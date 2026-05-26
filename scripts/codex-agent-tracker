@@ -18,6 +18,11 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
+from agent_command_center_activation import (
+    activate_agent_instructions as _activate_agent_instructions,
+    inject_programming_instructions as _inject_programming_instructions,
+)
+
 STATE_DIR = Path(os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR", Path.home() / ".local/state/codex-agent-tracker"))
 STATE_FILE = STATE_DIR / "state.json"
 LOCK_FILE = STATE_DIR / "state.lock"
@@ -45,18 +50,6 @@ AGENT_TYPES = {
         "lmstudio_model_env": "QWEN_CODEX_LMSTUDIO_MODEL",
     },
 }
-AGENT_ACTIVATION_ENV_VARS = {
-    "qa": "QA",
-    "ca": "CA",
-    "qr": "QR",
-    "cr": "CR",
-    "qwen": "QWEN",
-    "codex": "CODEX",
-}
-ACTIVATION_LOG_OUTPUT_LIMIT = 4000
-TRACKER_ENV_FILE = Path.home() / ".config/codex-agent-tracker/env"
-
-
 def now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -202,236 +195,14 @@ def resolve_project_root(cwd: str | None = None) -> str:
     return str(base.resolve())
 
 
-def _activation_output_snippet(output: object) -> str:
-    """Normalize subprocess output for compact single-line event logging.
-
-    Args:
-        output: Captured stdout or stderr from an activation subprocess.
-
-    Returns:
-        A trimmed, newline-escaped string suitable for the tracker event log.
-
-    Example:
-        _activation_output_snippet("line 1\nline 2") returns "line 1\\nline 2".
-    """
-    if output is None:
-        return ""
-    if isinstance(output, bytes):
-        text = output.decode("utf-8", errors="replace")
-    else:
-        text = str(output)
-    text = text.strip()
-    if not text:
-        return ""
-    text = text.replace("\n", "\\n")
-    if len(text) > ACTIVATION_LOG_OUTPUT_LIMIT:
-        text = f"...{text[-ACTIVATION_LOG_OUTPUT_LIMIT:]}"
-    return text
-
-
-def tracker_config_value(name: str) -> str:
-    """Read a tracker configuration value from the environment or env file.
-
-    Args:
-        name: Environment variable name to resolve.
-
-    Returns:
-        The resolved string value, or an empty string if unset.
-
-    Example:
-        tracker_config_value("AGENT_COMMAND_CENTER_PROGRAMMING_MD") returns the
-        exported value from the current process or ~/.config/codex-agent-tracker/env.
-    """
-    value = os.environ.get(name, "")
-    if value:
-        return value
-    try:
-        lines = TRACKER_ENV_FILE.read_text(encoding="utf-8").splitlines()
-    except Exception:
-        return ""
-
-    pattern = re.compile(rf"^\s*(?:export\s+)?{re.escape(name)}=(.*)\s*$")
-    for line in lines:
-        match = pattern.match(line)
-        if not match:
-            continue
-        raw_value = match.group(1).strip()
-        if (
-            len(raw_value) >= 2
-            and raw_value[0] == raw_value[-1]
-            and raw_value[0] in {"'", '"'}
-        ):
-            raw_value = raw_value[1:-1]
-        return raw_value.replace("$HOME", str(Path.home()))
-    return ""
-
-
-def configured_existing_file(*names: str) -> Path | None:
-    """Return the first existing file configured by any of the given variables.
-
-    Args:
-        *names: Environment/config variable names to check in order.
-
-    Returns:
-        A resolved Path for the first configured existing file, otherwise None.
-    """
-    for name in names:
-        value = tracker_config_value(name)
-        if not value:
-            continue
-        path = Path(value).expanduser()
-        if path.is_file():
-            return path.resolve()
-    return None
-
-
-def resolve_programming_md(project_path: str) -> Path | None:
-    """Find the programming.md file for prompt injection and AGENTS merging.
-
-    Args:
-        project_path: Absolute path to the target project root.
-
-    Returns:
-        The project-local programming.md path when present, otherwise the
-        configured shared programming.md path, or None when neither exists.
-    """
-    project_programming_md = Path(project_path) / "programming.md"
-    if project_programming_md.is_file():
-        return project_programming_md
-    return configured_existing_file(
-        "AGENT_COMMAND_CENTER_PROGRAMMING_MD",
-        "CODEX_AGENT_TRACKER_PROGRAMMING_MD",
-    )
-
-
-def resolve_activation_script(project_path: str) -> Path | None:
-    """Find the activation script for a target project.
-
-    Args:
-        project_path: Absolute path to the target project root.
-
-    Returns:
-        The project-local activation script when present, otherwise the
-        configured shared activation script, or None when neither exists.
-    """
-    project_activation_script = Path(project_path) / "scripts" / "activate_agent_instructions.sh"
-    if project_activation_script.is_file():
-        return project_activation_script
-    return configured_existing_file(
-        "AGENT_COMMAND_CENTER_ACTIVATION_SCRIPT",
-        "CODEX_AGENT_TRACKER_ACTIVATION_SCRIPT",
-    )
-
-
 def inject_programming_instructions(prompt: str, project_path: str) -> str:
-    """Append programming.md contents to an agent prompt when available.
-
-    Args:
-        prompt: Original prompt text supplied to ca/qa/cr/qr.
-        project_path: Absolute path to the project repository root.
-
-    Returns:
-        Prompt text with programming.md appended, or the original prompt if the
-        project has no programming.md, the prompt is empty, or the file cannot be
-        read.
-
-    Example:
-        inject_programming_instructions("Fix tests", "/repo") appends the
-        contents of /repo/programming.md under an instructions separator.
-    """
-    if not prompt:
-        return prompt
-    programming_md = resolve_programming_md(project_path)
-    if programming_md is None:
-        return prompt
-
-    try:
-        instructions = programming_md.read_text(encoding="utf-8")
-    except Exception as exc:
-        append_log(f"programming injection failed project={project_path} error={exc}")
-        return prompt
-    if instructions.strip():
-        return f"{prompt}\n\n--- INSTRUCTIONS ---\n{instructions}"
-    return prompt
+    """Append programming instructions using tracker logging."""
+    return _inject_programming_instructions(prompt, project_path, append_log=append_log)
 
 
 def activate_agent_instructions(project_path: str, agent_type: str) -> None:
-    """Run project activation automation for ca/qa/cr/qr agent commands.
-
-    Args:
-        project_path: Absolute path to the project repository root.
-        agent_type: Agent command identifier such as qa, ca, qr, or cr.
-
-    Returns:
-        None. Activation is best-effort so agent launch is not blocked by merge
-        or git failures.
-
-    Example:
-        activate_agent_instructions("/repo", "qa") runs
-        /repo/scripts/activate_agent_instructions.sh with QA=1.
-    """
-    var_name = AGENT_ACTIVATION_ENV_VARS.get(agent_type)
-    if not var_name:
-        append_log(f"agent activation skipped unknown-agent agent={agent_type} project={project_path}")
-        return
-
-    activation_script = resolve_activation_script(project_path)
-    if activation_script is None:
-        append_log(f"agent activation skipped missing-script agent={agent_type} project={project_path}")
-        return
-
-    programming_md = resolve_programming_md(project_path)
-    if programming_md is None:
-        append_log(f"agent activation skipped missing-programming-md agent={agent_type} project={project_path}")
-        return
-
-    env = os.environ.copy()
-    env["PROJECT_PATH"] = project_path
-    env["PROGRAMMING_MD"] = str(programming_md)
-    env["AGENT_COMMAND_CENTER_PROGRAMMING_MD"] = str(programming_md)
-    env[var_name] = "1"
-
-    try:
-        result = subprocess.run(
-            ["bash", str(activation_script)],
-            cwd=project_path,
-            env=env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            timeout=30,
-            check=False,
-        )
-    except subprocess.TimeoutExpired as exc:
-        append_log(
-            "agent activation timeout "
-            f"agent={agent_type} env={var_name} project={project_path} script={activation_script}"
-        )
-        stdout = _activation_output_snippet(exc.stdout)
-        stderr = _activation_output_snippet(exc.stderr)
-        if stdout:
-            append_log(f"agent activation stdout agent={agent_type}: {stdout}")
-        if stderr:
-            append_log(f"agent activation stderr agent={agent_type}: {stderr}")
-        return
-    except Exception as exc:
-        append_log(
-            "agent activation exception "
-            f"agent={agent_type} env={var_name} project={project_path} script={activation_script} error={exc}"
-        )
-        return
-
-    status = "ok" if result.returncode == 0 else "failed"
-    append_log(
-        "agent activation "
-        f"{status} agent={agent_type} env={var_name} project={project_path} returncode={result.returncode}"
-    )
-    stdout = _activation_output_snippet(result.stdout)
-    stderr = _activation_output_snippet(result.stderr)
-    if stdout:
-        append_log(f"agent activation stdout agent={agent_type}: {stdout}")
-    if stderr:
-        append_log(f"agent activation stderr agent={agent_type}: {stderr}")
+    """Run activation automation using tracker logging."""
+    _activate_agent_instructions(project_path, agent_type, append_log=append_log)
 
 
 def workspace_count(state: dict) -> int:
