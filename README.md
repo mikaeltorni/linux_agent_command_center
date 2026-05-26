@@ -16,7 +16,9 @@ Agent Command Center is the standalone runtime for project-aware Codex and Local
 agent_command_center/
 ├── lib/
 │   ├── codex_agent_tracker.sh      # Shared setup helper used by standalone and installation_scripts
-│   └── codex_cli.sh                # Codex notify hook and tracking helpers
+│   ├── codex_cli.sh                # Codex notify hook and tracking helpers
+│   ├── qwen_terminal.sh            # Qwen terminal restoration and follow-up input helpers
+│   └── qwen_codex.sh               # Qwen/Codex wrapper installation and model catalog helpers
 ├── scripts/
 │   ├── codex-agent-tracker         # Main tracker CLI
 │   ├── agent-command-center        # Thin command wrapper for codex-agent-tracker
@@ -95,6 +97,8 @@ codex-agents-cancel-shutdown
 `scripts/agent_command_center_activation.py` owns prompt instruction injection and activation-script resolution. The tracker imports this module and passes its event logger into the module, so activation diagnostics still land in `~/.local/state/codex-agent-tracker/events.log`.
 
 `lib/codex_agent_tracker.sh` is the shared installation boundary. Both the standalone installer and `installation_scripts` call `configure_codex_agent_tracker()` from this file, which keeps service generation and shell-helper creation single-sourced.
+
+`lib/qwen_codex.sh` owns the Qwen/Local Codex wrapper installation, Codex notify hook setup, model catalog generation, and Qwen config regeneration. It sources `lib/qwen_terminal.sh` for terminal reset and follow-up input helpers. The desktop installer reaches these functions only through its local `lib/agent_command_center.sh` entrypoint after this repository has been cloned.
 
 ## Configuration
 
