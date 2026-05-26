@@ -1,162 +1,44 @@
 # Agent Command Center
 
-A collection of reusable tools, scripts, and guidelines for managing AI agent workflows across projects. This repository contains the core components of the Agent Command Center system, including the codex-agent-tracker, wrapper generators, GNOME extensions, and supporting utilities.
+Agent Command Center is the standalone runtime for project-aware Codex and Local/Qwen agent sessions. It owns the tracker, tmux monitor, Local queue, workspace assignments, activation automation, wrapper generators, and TTS notifications. The `installation_scripts` repo can still install and start it, but the implementation lives here.
 
-## Contents
+## Technology Stack
 
-### Scripts (`scripts/`)
+- Bash for setup, systemd user-service generation, and wrapper entrypoints.
+- Python 3.10+ for tracker state, prompt activation, wrapper generation, model catalogs, and notifications.
+- tmux for the live monitor and Local queue worker.
+- systemd user services for persistent startup.
+- Optional LM Studio CLI integration for Local model throughput stats.
 
-#### Core Components
-- **`codex-agent-tracker`** — Main Python tracker that monitors agent sessions, manages workspaces, handles TTS voice announcements, tracks LM Studio model logs, and maintains state for the agent command center system. (2549 lines)
-- **`agent-command-center`** — Bash wrapper script that invokes the codex-agent-tracker with subcommands (status, lmstudio-status, request-shutdown, cancel-shutdown, reset, etc.)
-
-#### Wrapper Generators
-- **`generate_codex_wrappers.py`** — Generates numbered `codex{i}` wrapper scripts for parallel Codex agent sessions.
-- **`generate_qwen_wrappers.py`** — Generates numbered `qwen{i}` wrapper scripts for parallel Qwen agent sessions. Handles Python 3.12+ f-string backslash escaping.
-- **`wrapper_template.py`** — Template engine for generating agent wrapper scripts with proper environment variable handling and activation script integration.
-
-#### Configuration & Setup Tools
-- **`configure_resource_monitor.py`** — Configures the system resource monitor (CPU, memory, disk, VRAM) displayed in the tmux monitor window.
-- **`setup_codex_config.py`** — Sets up Codex agent configuration files.
-- **`update_codex_config.py`** — Updates existing Codex agent configuration with new settings.
-- **`generate_model_catalog.py`** — Generates a catalog of available LM Studio models for agent selection.
-
-#### Utilities
-- **`notify_agent.py`** — Sends notifications to active agent sessions.
-- **`logger_class.py`** — Centralized logging utility with levels: `verbose`, `debug`, `info`, `warn`, `error`. Includes timestamps, context, and structured output.
-- **`logging_core.py`** — Core logging infrastructure shared across all components.
-- **`logging_utils.py`** — Helper functions for consistent logging throughout the application.
-- **`toml_helpers.py`** — TOML file parsing and manipulation utilities.
-- **`patch_extension_metadata.py`** — Patches GNOME extension metadata files.
-- **`report_cuda_devices.py`** — Reports available CUDA devices for GPU-accelerated agent workloads.
-
-#### JavaScript Patches
-- **`patch_resource_monitor_disk.js`** — Patches the monitor-window-hotkeys extension to display disk usage.
-- **`patch_resource_monitor_vram.js`** — Patches the monitor-window-hotkeys extension to display VRAM usage.
-
-#### Activation & Integration
-- **`activate_agent_instructions.sh`** — Detects agent environment variables (QA, CA, QR, CR, QWEN, CODEX) and merges `programming.md` into project `AGENTS.md`. Auto-commits changes when merge occurs.
-
-### Bash Libraries (`lib/`)
-
-- **`codex_agent_tracker.sh`** — Agent Command Center configuration helpers. Provides:
-  - `configure_codex_agent_tracker()` — Full setup of the agent command center (tmux sessions, systemd services, wrapper scripts, shell environment).
-  - `prewarm_codex_agent_tracker_start_voices()` — Pre-warms TTS voices for agent start/end announcements.
-
-- **`systemd_helpers.sh`** — Common systemd user service management helpers:
-  - `enable_systemd_service()` — Enable and start a systemd user service.
-  - `restart_systemd_service()` — Restart a systemd user service.
-  - `reload_systemd_daemon()` — Reload the systemd daemon.
-
-### GNOME Extensions (`lib/configs/gnome-shell/extensions/`)
-
-- **`monitor-window-hotkeys@local/`** — Custom GNOME Shell extension that provides:
-  - Window management hotkeys (move, resize, tile windows)
-  - System resource monitoring display in a dedicated window
-  - Schema definitions for configurable keybindings via GSettings
-  
-  Contents:
-  - `extension.js` — Main extension code (14246 lines)
-  - `metadata.json` — Extension metadata
-  - `schemas/` — GSchema XML definitions and compiled schemas
-  - `apply-system-bindings.sh` — Script to apply system-level keybindings
-
-### Systemd Services (`lib/configs/window-hotkeys/`)
-
-- **`ctrl-back-window-tiler.service`** — Auto-starts the Ctrl+Back window right-half tiler on login.
-
-### Skills (`.agents/skills/`)
-
-- **`commit`** — Cautious git commit composer that inspects diffs, groups changes by feature, and stages commits one at a time.
-- **`refactoring`** — Systematic refactoring workflow following TDD principles with modular code organization.
-- **`programming_guidelines`** — Universal programming guidelines for writing clean, well-structured code. Portable version of AGENTS.md universal guidelines; apply directly when a repo doesn't have its own AGENTS.md or `programming.md` file.
-
-### Files
-
-- **`AGENTS.md`** — Full agent instructions (universal programming guidelines + project-specific rules).
-- **`LICENSE`** — MIT License (copied from [programming_prompts](https://github.com/mikaeltorni/programming_prompts)).
-
-## Architecture Overview
+## Project Structure
 
 ```
 agent_command_center/
-├── scripts/                    # Executable scripts and utilities
-│   ├── codex-agent-tracker     # Main tracker (Python)
-│   ├── agent-command-center    # Wrapper (Bash)
-│   ├── generate_*_wrappers.py  # Wrapper generators
-│   ├── wrapper_template.py     # Template engine
-│   ├── configure_resource_monitor.py
-│   ├── setup_codex_config.py
-│   ├── update_codex_config.py
+├── lib/
+│   ├── codex_agent_tracker.sh      # Shared setup helper used by standalone and installation_scripts
+│   └── codex_cli.sh                # Codex notify hook and tracking helpers
+├── scripts/
+│   ├── codex-agent-tracker         # Main tracker CLI
+│   ├── agent-command-center        # Thin command wrapper for codex-agent-tracker
+│   ├── agent_command_center_activation.py
+│   ├── activate_agent_instructions.sh
+│   ├── install_standalone.sh       # Standalone installer entrypoint
+│   ├── generate_codex_wrappers.py
+│   ├── generate_qwen_wrappers.py
 │   ├── generate_model_catalog.py
 │   ├── notify_agent.py
-│   ├── logger_class.py
-│   ├── logging_core.py
-│   ├── logging_utils.py
-│   ├── toml_helpers.py
-│   ├── patch_extension_metadata.py
-│   ├── report_cuda_devices.py
-│   ├── patch_resource_monitor_*.js
-│   └── activate_agent_instructions.sh
-├── lib/                        # Bash libraries and configs
-│   ├── codex_agent_tracker.sh  # Tracker configuration helpers
-│   ├── systemd_helpers.sh      # Systemd service helpers
-│   └── configs/                # Configuration files
-│       ├── gnome-shell/extensions/monitor-window-hotkeys@local/
-│       └── window-hotkeys/ctrl-back-window-tiler.service
-├── .agents/skills/             # Codex agent skills
-├── AGENTS.md                   # Agent instructions
-└── README.md                   # This file
+│   └── wrapper_template.py
+├── tests/
+│   └── test_*.py
+├── AGENTS.md
+└── README.md
 ```
 
-## Installation & Setup
+## Installation
 
-The Agent Command Center is typically installed as part of the [installation_scripts](https://github.com/mikaeltorni/installation_scripts) project. To install manually:
+### Via `installation_scripts`
 
-### Prerequisites
-
-- Ubuntu 24.04 (or compatible)
-- Python 3.10+
-- tmux
-- ffmpeg (for TTS)
-- GNOME Shell
-
-### Manual Installation Steps
-
-```bash
-# Clone the repository
-git clone https://github.com/mikaeltorni/agent_command_center.git ~/projects/agent_command_center
-cd ~/projects/agent_command_center
-
-# Install dependencies
-sudo apt install tmux python3 ffmpeg
-
-# Copy scripts to ~/.local/bin
-mkdir -p ~/.local/bin
-cp scripts/codex-agent-tracker ~/.local/bin/
-cp scripts/agent-command-center ~/.local/bin/
-chmod +x ~/.local/bin/codex-agent-tracker ~/.local/bin/agent-command-center
-
-# Generate wrapper scripts
-python3 scripts/generate_codex_wrappers.py
-python3 scripts/generate_qwen_wrappers.py
-
-# Install GNOME extension
-mkdir -p ~/.local/share/gnome-shell/extensions/monitor-window-hotkeys@local
-cp -r lib/configs/gnome-shell/extensions/monitor-window-hotkeys@local/* \
-    ~/.local/share/gnome-shell/extensions/monitor-window-hotkeys@local/
-
-# Compile schemas
-glib-compile-schemas lib/configs/gnome-shell/extensions/monitor-window-hotkeys@local/schemas/
-
-# Set up systemd services (requires target user context)
-mkdir -p ~/.config/systemd/user
-cp lib/codex_agent_tracker.sh .  # Source from install.sh instead
-```
-
-### Using the Installation Script
-
-The recommended approach is to use the installation_scripts project which handles all setup automatically:
+This is the full desktop setup path. The installer clones this repository to `~/projects/agent_command_center`, sources `lib/codex_agent_tracker.sh` from that clone, and creates the command-center user service and shell helpers.
 
 ```bash
 git clone https://github.com/mikaeltorni/installation_scripts.git ~/projects/installation_scripts
@@ -164,105 +46,107 @@ cd ~/projects/installation_scripts
 sudo bash install.sh
 ```
 
+### Standalone Install
+
+Use this when you only want Agent Command Center without the rest of the desktop installer.
+
+```bash
+git clone https://github.com/mikaeltorni/agent_command_center.git ~/projects/agent_command_center
+cd ~/projects/agent_command_center
+sudo bash scripts/install_standalone.sh
+```
+
+The standalone installer:
+
+- Installs runtime packages: `tmux`, `python3`, and `ffmpeg`.
+- Copies `codex-agent-tracker`, `agent-command-center`, and `agent_command_center_activation.py` to `~/.local/bin`.
+- Creates `agent-command-center-tmux.service` as a systemd user service.
+- Adds shell helpers: `ca`, `qa`, `cr`, `qr`, and `acc`.
+- Writes `~/.config/codex-agent-tracker/env` and appends a `.bashrc` source hook.
+- Generates optional numbered wrappers `codex1..codex10` and `qwen1..qwen10`.
+
+The standalone installer does not install the OpenAI Codex CLI, LM Studio, or the base `qwen` wrapper. Install those first or use the full `installation_scripts` installer.
+
 ## Usage
 
-### Shell Helper Commands
+```bash
+ca "prompt for OpenAI Codex"
+qa "prompt for the Local/Qwen queue"
+cr "resume Codex with a follow-up"
+qr "resume Local/Qwen with a follow-up"
+acc
+```
 
-After installation, the following commands are available in your PATH:
-
-| Command | Description |
-|---------|-------------|
-| `ca`    | Start Codex agent with interactive prompt |
-| `qa`    | Start QA agent with interactive prompt |
-| `cr`    | Start Code Review agent |
-| `qr`    | Start Quick Review agent |
-| `acc`   | Open Agent Command Center monitor (tmux session) |
-
-### Agent Command Center Subcommands
+Useful status commands:
 
 ```bash
-# Check status of all agents
 agent-command-center status
-
-# Check LM Studio model status
+agent-command-center queue list
+agent-command-center workspace list
 agent-command-center lmstudio-status
-
-# Request system shutdown when all agents are done
-agent-command-center request-shutdown
-
-# Cancel pending shutdown request
-agent-command-center cancel-shutdown
-
-# Reset agent state
-agent-command-center reset
+codex-agents-shutdown-when-done
+codex-agents-cancel-shutdown
 ```
 
-### Environment Variables
+## Architecture
 
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `CODEX_AGENT_TRACKER_STATE_DIR` | State directory for tracker | `~/.local/state/codex-agent-tracker` |
-| `AGENT_COMMAND_CENTER_TMUX_SESSION` | tmux session name | `agent_command_center` |
-| `AGENT_COMMAND_CENTER_WORKSPACE_COUNT` | Number of workspaces | `8` |
-| `AGENT_COMMAND_CENTER_QWEN_PARALLELISM` | Qwen parallelism level | `1` |
+`scripts/codex-agent-tracker` is the main CLI. It records live agent state in `~/.local/state/codex-agent-tracker/state.json`, watches Codex session logs, updates queue state, and renders the tmux monitor.
 
-## Development Workflow
+`scripts/agent_command_center_activation.py` owns prompt instruction injection and activation-script resolution. The tracker imports this module and passes its event logger into the module, so activation diagnostics still land in `~/.local/state/codex-agent-tracker/events.log`.
 
-### Running Tests
+`lib/codex_agent_tracker.sh` is the shared installation boundary. Both the standalone installer and `installation_scripts` call `configure_codex_agent_tracker()` from this file, which keeps service generation and shell-helper creation single-sourced.
+
+## Configuration
+
+Common environment overrides:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `AGENT_COMMAND_CENTER_TMUX_SESSION` | `agent_command_center` | tmux session name |
+| `AGENT_COMMAND_CENTER_WORKSPACE_COUNT` | `8` | workspace assignment count |
+| `AGENT_COMMAND_CENTER_QWEN_PARALLELISM` | `1` | concurrent Local/Qwen turns |
+| `CODEX_AGENT_TRACKER_STATE_DIR` | `~/.local/state/codex-agent-tracker` | tracker state/log directory |
+| `AGENT_COMMAND_CENTER_PROGRAMMING_MD` | repo `AGENTS.md` for standalone | shared fallback instructions |
+| `AGENT_COMMAND_CENTER_ACTIVATION_SCRIPT` | repo activation script | shared fallback activation script |
+
+## Development
+
+Run tests:
 
 ```bash
-# Run Python tests (if any exist)
-python3 -m pytest scripts/ -v
-
-# Run bash script syntax checks
-bash -n scripts/*.sh
+python3 -m pytest -q
+python3 tests/test_activation_module.py
+python3 tests/test_standalone_install.py
+bash -n scripts/install_standalone.sh lib/codex_agent_tracker.sh scripts/agent-command-center
 ```
 
-### Building for Production
-
-The scripts are self-contained and don't require a build step. Ensure all dependencies are installed:
+After editing `scripts/codex-agent-tracker` or imported runtime modules, update the installed copy and restart the user service:
 
 ```bash
-pip install toml  # For toml_helpers.py
+cp scripts/codex-agent-tracker "$HOME/.local/bin/codex-agent-tracker"
+cp scripts/agent_command_center_activation.py "$HOME/.local/bin/agent_command_center_activation.py"
+chmod +x "$HOME/.local/bin/codex-agent-tracker"
+systemctl --user restart agent-command-center-tmux.service
 ```
 
-## Project Structure
+Verify:
 
-This repository is designed as a shared library of agent management tools. It is cloned into the [installation_scripts](https://github.com/mikaeltorni/installation_scripts) project during setup, where the installation scripts reference these components to configure the user's system.
+```bash
+grep 'agent_command_center_activation' "$HOME/.local/bin/codex-agent-tracker"
+ps aux | grep codex-agent-tracker | grep -v grep
+```
 
-### Key Relationships
+## Troubleshooting
 
-- `install.sh` in installation_scripts sources `lib/codex_agent_tracker.sh` from this repo
-- The codex-agent-tracker Python script is installed to `~/.local/bin/`
-- GNOME extension files are copied to `~/.local/share/gnome-shell/extensions/`
-- Systemd services are enabled via the installation process
+- Logs: `cat ~/.local/state/codex-agent-tracker/events.log`
+- Voice logs: `cat ~/.local/state/codex-agent-tracker/voice.log`
+- Service status: `systemctl --user status agent-command-center-tmux.service`
+- Restart monitor: `systemctl --user restart agent-command-center-tmux.service`
+- Attach monitor: `tmux attach -t agent_command_center`
 
 ## Contributing
 
-1. Fork the repository
-2. Create a feature branch
-3. Make your changes
-4. Test thoroughly on Ubuntu 24.04
-5. Submit a pull request
-
-## Known Issues and Troubleshooting
-
-### Tracker not showing agent activity
-- Check logs: `cat ~/.local/state/codex-agent-tracker/events.log`
-- Verify tmux session: `tmux list-sessions`
-- Restart tracker: `systemctl --user restart codex-agent-tracker-tmux.service`
-
-### TTS voices not working
-- Ensure ffmpeg is installed: `sudo apt install ffmpeg`
-- Check voice gain: `CODEX_AGENT_TRACKER_VOICE_GAIN_DB=5`
-
-### GNOME extension not loading
-- Compile schemas: `glib-compile-schemas ~/.local/share/glib-2.0/schemas/`
-- Restart GNOME Shell (log out and back in required on Wayland)
-
-## License
-
-MIT License - see [LICENSE](LICENSE) file for details.
+Keep runtime behavior in this repository and installer orchestration in `installation_scripts`. Add tests before moving tracker behavior into a new module, and update this README when setup, commands, or module boundaries change.
 
 ## Disclaimer
 
