@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""Tests for notify_agent.py — simulation only, no system changes."""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+# Add scripts to path
+sys.path.insert(0, str(Path("scripts").resolve()))
+from importlib.util import spec_from_file_location, module_from_spec
+
+notify = spec_from_file_location("notify_agent", "./scripts/notify_agent.py")
+mod = module_from_spec(notify)
+notify.loader.exec_module(mod)
+
+
+def test_append_line_creates_parent_dirs():
+    """append_line should create parent directories and append content."""
+    with tempfile.TemporaryDirectory() as td:
+        p = Path(td) / "sub" / "file.log"
+        mod.append_line(p, "hello world\n")
+        assert p.read_text() == "hello world\n", f"Expected hello world, got {p.read_text()!r}"
+        mod.append_line(p, "second line\n")
+        assert p.read_text() == "hello world\nsecond line\n"
+
+
+def test_main_agent_turn_complete():
+    """main() should return 0 for agent-turn-complete type."""
+    proc = subprocess.run(
+        [sys.executable, "./scripts/notify_agent.py", json.dumps({"type": "agent-turn-complete"})],
+        capture_output=True, text=True,
+        env={**os.environ, "CODEX_AGENT_LABEL": "TestAgent"},
+    )
+    assert proc.returncode == 0
+
+
+def test_main_empty_payload_returns_zero():
+    """main() should return 0 when called with no arguments."""
+    proc = subprocess.run([sys.executable, "./scripts/notify_agent.py"], capture_output=True, text=True)
+    assert proc.returncode == 0, f"Expected returncode 0, got {proc.returncode}"
+
+
+def test_main_non_matching_type_returns_zero():
+    """main() should return 0 immediately for non-matching types."""
+    proc = subprocess.run(
+        [sys.executable, "./scripts/notify_agent.py", json.dumps({"type": "other-event"})],
+        capture_output=True, text=True,
+    )
+    assert proc.returncode == 0
+
+
+def test_notify_tracker_turn_complete_returns_false_without_queue_id():
+    """notify_tracker_turn_complete should return False when queue_id is empty."""
+    with tempfile.TemporaryDirectory() as td:
+        os.environ["CODEX_AGENT_QUEUE_ID"] = ""
+        result = mod.notify_tracker_turn_complete(0)
+        assert result is False, f"Expected False, got {result}"
+
+
+def test_play_tracker_voice_returns_false_when_tracker_missing():
+    """play_tracker_voice should return False when tracker binary is missing."""
+    import unittest.mock as mock
+
+    with tempfile.TemporaryDirectory() as td:
+        fake_home_path = Path(td)
+
+        def fake_home_func():
+            return fake_home_path
+
+        with mock.patch.object(Path, 'home', fake_home_func):
+            result = mod.play_tracker_voice("test", "af_heart", fake_home_path)
+            assert result is False, f"Expected False, got {result}"
+
+
+if __name__ == "__main__":
+    tests = [t for name, t in sorted(globals().items()) if name.startswith("test_") and callable(t)]
+    passed = failed = 0
+    for test_fn in tests:
+        try:
+            test_fn()
+            print(f"  PASS: {test_fn.__doc__}")
+            passed += 1
+        except Exception as e:
+            print(f"  FAIL: {test_fn.__doc__} — {e}")
+            failed += 1
+    print(f"\nResults: {passed} passed, {failed} failed")
+    sys.exit(failed)
