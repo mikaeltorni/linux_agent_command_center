@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+"""Tests for standalone Agent Command Center installation assets.
+
+Components:
+  - test_configure_installs_activation_module(): Verifies installer library
+    copies the extracted Python activation helper next to the tracker.
+  - test_standalone_installer_sources_shared_library(): Verifies standalone
+    setup reuses the shared configuration helper instead of duplicating logic.
+
+Usage:
+  python3 tests/test_standalone_install.py
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+
+
+def test_configure_installs_activation_module():
+    """configure_codex_agent_tracker should install the extracted activation module."""
+    source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
+    assert "agent_command_center_activation.py" in source
+    assert "install -D -m 0644" in source
+
+
+def test_standalone_installer_sources_shared_library():
+    """Standalone setup should source lib/codex_agent_tracker.sh and call its setup function."""
+    source = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
+    assert 'source "$SCRIPT_DIR/lib/codex_agent_tracker.sh"' in source
+    assert "configure_codex_agent_tracker" in source
+    assert "sudo bash scripts/install_standalone.sh" in (ROOT_DIR / "README.md").read_text(encoding="utf-8")
+
+
+if __name__ == "__main__":
+    tests = [t for name, t in sorted(globals().items()) if name.startswith("test_") and callable(t)]
+    failed = 0
+    for test_fn in tests:
+        try:
+            test_fn()
+            print(f"  PASS: {test_fn.__doc__}")
+        except Exception as exc:
+            failed += 1
+            print(f"  FAIL: {test_fn.__doc__} - {exc}")
+    raise SystemExit(failed)
