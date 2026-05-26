@@ -73,6 +73,7 @@ configure_codex_agent_tracker() {
   fi
   run_as_target install -D -m 0755 "$scripts_source/codex-agent-tracker" "$tracker_script"
   run_as_target install -D -m 0755 "$scripts_source/agent-command-center" "$command_center_script"
+  run_as_target install -D -m 0644 "$scripts_source/agent_command_center_activation.py" "$bin_dir/agent_command_center_activation.py"
 
   # LM Studio log runner — streams model logs to the tracker
   run_as_target tee "$lmstudio_log_runner" >/dev/null <<EOF
