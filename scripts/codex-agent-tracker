@@ -1,0 +1,2549 @@
+#!/usr/bin/env python3
+import argparse
+import fcntl
+import hashlib
+import json
+import os
+import re
+import shlex
+import signal
+import shutil
+import subprocess
+import sys
+import select
+import termios
+import tty
+import time
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+
+STATE_DIR = Path(os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR", Path.home() / ".local/state/codex-agent-tracker"))
+STATE_FILE = STATE_DIR / "state.json"
+LOCK_FILE = STATE_DIR / "state.lock"
+LOG_FILE = STATE_DIR / "events.log"
+VOICE_LOG_FILE = STATE_DIR / "voice.log"
+TRUTHY = {"1", "true", "yes", "y", "on", "shutdown", "poweroff"}
+VOICE_GAIN_DB = float(os.environ.get("CODEX_AGENT_TRACKER_VOICE_GAIN_DB", "5"))
+DEFAULT_WORKSPACE_COUNT = int(os.environ.get("AGENT_COMMAND_CENTER_WORKSPACE_COUNT", "8"))
+DEFAULT_QWEN_PARALLELISM = int(os.environ.get("AGENT_COMMAND_CENTER_QWEN_PARALLELISM", "1"))
+COMMAND_CENTER_TMUX_SESSION = os.environ.get("AGENT_COMMAND_CENTER_TMUX_SESSION", "agent_command_center")
+AGENT_TYPES = {
+    "codex": {
+        "display": "Codex",
+        "command": str(Path.home() / ".local/bin/codex"),
+        "args": [],
+        "codex_home": str(Path.home() / ".codex"),
+        "queue": False,
+    },
+    "qwen": {
+        "display": "Local",
+        "command": str(Path.home() / ".local/bin/qwen"),
+        "args": [],
+        "codex_home": str(Path.home() / ".codex-qwen"),
+        "queue": True,
+        "lmstudio_model_env": "QWEN_CODEX_LMSTUDIO_MODEL",
+    },
+}
+AGENT_ACTIVATION_ENV_VARS = {
+    "qa": "QA",
+    "ca": "CA",
+    "qr": "QR",
+    "cr": "CR",
+    "qwen": "QWEN",
+    "codex": "CODEX",
+}
+ACTIVATION_LOG_OUTPUT_LIMIT = 4000
+TRACKER_ENV_FILE = Path.home() / ".config/codex-agent-tracker/env"
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def boot_id() -> str:
+    try:
+        return Path("/proc/sys/kernel/random/boot_id").read_text(encoding="utf-8").strip()
+    except Exception:
+        return "unknown"
+
+
+def default_state() -> dict:
+    return {
+        "boot_id": boot_id(),
+        "agents": {},
+        "lmstudio": {},
+        "usage": {},
+        "workspaces": {},
+        "project_workspaces": {},
+        "qwen_queue": [],
+        "pending_qwen_interrupts": {},
+        "settings": {
+            "workspace_count": DEFAULT_WORKSPACE_COUNT,
+            "qwen_parallelism": DEFAULT_QWEN_PARALLELISM,
+        },
+        "shutdown_requested": False,
+        "shutdown_requested_at": None,
+    }
+
+
+def append_log(message: str) -> None:
+    try:
+        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        with LOG_FILE.open("a", encoding="utf-8") as f:
+            f.write(f"{now()} {message}\n")
+    except Exception:
+        pass
+
+
+def append_voice_log(message: str) -> None:
+    try:
+        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        with VOICE_LOG_FILE.open("a", encoding="utf-8") as f:
+            f.write(f"{now()} {message}\n")
+    except Exception:
+        pass
+
+
+def load_state() -> dict:
+    try:
+        old_state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        old_state = {}
+
+    current_boot = boot_id()
+    if old_state.get("boot_id") != current_boot:
+        # Boot changed — preserve persistent data (workspace assignments)
+        # but reset volatile runtime state.
+        preserved_workspaces = old_state.get("workspaces", {})
+        preserved_project_workspaces = old_state.get("project_workspaces", {})
+
+        state = default_state()
+        state["workspaces"] = preserved_workspaces
+        state["project_workspaces"] = preserved_project_workspaces
+    else:
+        state = old_state
+
+    state.setdefault("agents", {})
+    state.setdefault("lmstudio", {})
+    state.setdefault("usage", {})
+    state.setdefault("qwen_queue", [])
+    state.setdefault("pending_qwen_interrupts", {})
+    settings = state.setdefault("settings", {})
+    settings.setdefault("workspace_count", DEFAULT_WORKSPACE_COUNT)
+    settings.setdefault("qwen_parallelism", DEFAULT_QWEN_PARALLELISM)
+    state.setdefault("shutdown_requested", False)
+    state.setdefault("shutdown_requested_at", None)
+    state.setdefault("session_watch_initialized", False)
+    state.setdefault("session_offsets", {})
+    state.setdefault("session_context", {})
+    return state
+
+
+@contextmanager
+def locked_state():
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    with LOCK_FILE.open("a+", encoding="utf-8") as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        state = load_state()
+        yield state
+        tmp = STATE_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        tmp.replace(STATE_FILE)
+        fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+
+
+def pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except Exception:
+        return False
+
+
+def human_project_name(path: str) -> str:
+    name = Path(path).name or path
+    words = re.sub(r"[-_]+", " ", name).strip()
+    return words[:1].upper() + words[1:] if words else "Project"
+
+
+def voice_label(agent_display: str = "", label: str = "", kind: str = "") -> str:
+    display = (agent_display or ("Local" if kind == "qwen" else "Codex")).strip()
+    label = (label or "").strip()
+    if display and label:
+        if label == display or label.startswith(f"{display} "):
+            return label
+        return f"{display} {label}"
+    return label or display
+
+
+def resolve_project_root(cwd: str | None = None) -> str:
+    base = Path(cwd or os.getcwd()).expanduser()
+    try:
+        result = subprocess.run(
+            ["git", "rev-parse", "--show-toplevel"],
+            cwd=base,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=2,
+            check=False,
+        )
+        if result.returncode == 0 and result.stdout.strip():
+            return str(Path(result.stdout.strip()).resolve())
+    except Exception:
+        pass
+    return str(base.resolve())
+
+
+def _activation_output_snippet(output: object) -> str:
+    """Normalize subprocess output for compact single-line event logging.
+
+    Args:
+        output: Captured stdout or stderr from an activation subprocess.
+
+    Returns:
+        A trimmed, newline-escaped string suitable for the tracker event log.
+
+    Example:
+        _activation_output_snippet("line 1\nline 2") returns "line 1\\nline 2".
+    """
+    if output is None:
+        return ""
+    if isinstance(output, bytes):
+        text = output.decode("utf-8", errors="replace")
+    else:
+        text = str(output)
+    text = text.strip()
+    if not text:
+        return ""
+    text = text.replace("\n", "\\n")
+    if len(text) > ACTIVATION_LOG_OUTPUT_LIMIT:
+        text = f"...{text[-ACTIVATION_LOG_OUTPUT_LIMIT:]}"
+    return text
+
+
+def tracker_config_value(name: str) -> str:
+    """Read a tracker configuration value from the environment or env file.
+
+    Args:
+        name: Environment variable name to resolve.
+
+    Returns:
+        The resolved string value, or an empty string if unset.
+
+    Example:
+        tracker_config_value("AGENT_COMMAND_CENTER_PROGRAMMING_MD") returns the
+        exported value from the current process or ~/.config/codex-agent-tracker/env.
+    """
+    value = os.environ.get(name, "")
+    if value:
+        return value
+    try:
+        lines = TRACKER_ENV_FILE.read_text(encoding="utf-8").splitlines()
+    except Exception:
+        return ""
+
+    pattern = re.compile(rf"^\s*(?:export\s+)?{re.escape(name)}=(.*)\s*$")
+    for line in lines:
+        match = pattern.match(line)
+        if not match:
+            continue
+        raw_value = match.group(1).strip()
+        if (
+            len(raw_value) >= 2
+            and raw_value[0] == raw_value[-1]
+            and raw_value[0] in {"'", '"'}
+        ):
+            raw_value = raw_value[1:-1]
+        return raw_value.replace("$HOME", str(Path.home()))
+    return ""
+
+
+def configured_existing_file(*names: str) -> Path | None:
+    """Return the first existing file configured by any of the given variables.
+
+    Args:
+        *names: Environment/config variable names to check in order.
+
+    Returns:
+        A resolved Path for the first configured existing file, otherwise None.
+    """
+    for name in names:
+        value = tracker_config_value(name)
+        if not value:
+            continue
+        path = Path(value).expanduser()
+        if path.is_file():
+            return path.resolve()
+    return None
+
+
+def resolve_programming_md(project_path: str) -> Path | None:
+    """Find the programming.md file for prompt injection and AGENTS merging.
+
+    Args:
+        project_path: Absolute path to the target project root.
+
+    Returns:
+        The project-local programming.md path when present, otherwise the
+        configured shared programming.md path, or None when neither exists.
+    """
+    project_programming_md = Path(project_path) / "programming.md"
+    if project_programming_md.is_file():
+        return project_programming_md
+    return configured_existing_file(
+        "AGENT_COMMAND_CENTER_PROGRAMMING_MD",
+        "CODEX_AGENT_TRACKER_PROGRAMMING_MD",
+    )
+
+
+def resolve_activation_script(project_path: str) -> Path | None:
+    """Find the activation script for a target project.
+
+    Args:
+        project_path: Absolute path to the target project root.
+
+    Returns:
+        The project-local activation script when present, otherwise the
+        configured shared activation script, or None when neither exists.
+    """
+    project_activation_script = Path(project_path) / "scripts" / "activate_agent_instructions.sh"
+    if project_activation_script.is_file():
+        return project_activation_script
+    return configured_existing_file(
+        "AGENT_COMMAND_CENTER_ACTIVATION_SCRIPT",
+        "CODEX_AGENT_TRACKER_ACTIVATION_SCRIPT",
+    )
+
+
+def inject_programming_instructions(prompt: str, project_path: str) -> str:
+    """Append programming.md contents to an agent prompt when available.
+
+    Args:
+        prompt: Original prompt text supplied to ca/qa/cr/qr.
+        project_path: Absolute path to the project repository root.
+
+    Returns:
+        Prompt text with programming.md appended, or the original prompt if the
+        project has no programming.md, the prompt is empty, or the file cannot be
+        read.
+
+    Example:
+        inject_programming_instructions("Fix tests", "/repo") appends the
+        contents of /repo/programming.md under an instructions separator.
+    """
+    if not prompt:
+        return prompt
+    programming_md = resolve_programming_md(project_path)
+    if programming_md is None:
+        return prompt
+
+    try:
+        instructions = programming_md.read_text(encoding="utf-8")
+    except Exception as exc:
+        append_log(f"programming injection failed project={project_path} error={exc}")
+        return prompt
+    if instructions.strip():
+        return f"{prompt}\n\n--- INSTRUCTIONS ---\n{instructions}"
+    return prompt
+
+
+def activate_agent_instructions(project_path: str, agent_type: str) -> None:
+    """Run project activation automation for ca/qa/cr/qr agent commands.
+
+    Args:
+        project_path: Absolute path to the project repository root.
+        agent_type: Agent command identifier such as qa, ca, qr, or cr.
+
+    Returns:
+        None. Activation is best-effort so agent launch is not blocked by merge
+        or git failures.
+
+    Example:
+        activate_agent_instructions("/repo", "qa") runs
+        /repo/scripts/activate_agent_instructions.sh with QA=1.
+    """
+    var_name = AGENT_ACTIVATION_ENV_VARS.get(agent_type)
+    if not var_name:
+        append_log(f"agent activation skipped unknown-agent agent={agent_type} project={project_path}")
+        return
+
+    activation_script = resolve_activation_script(project_path)
+    if activation_script is None:
+        append_log(f"agent activation skipped missing-script agent={agent_type} project={project_path}")
+        return
+
+    programming_md = resolve_programming_md(project_path)
+    if programming_md is None:
+        append_log(f"agent activation skipped missing-programming-md agent={agent_type} project={project_path}")
+        return
+
+    env = os.environ.copy()
+    env["PROJECT_PATH"] = project_path
+    env["PROGRAMMING_MD"] = str(programming_md)
+    env["AGENT_COMMAND_CENTER_PROGRAMMING_MD"] = str(programming_md)
+    env[var_name] = "1"
+
+    try:
+        result = subprocess.run(
+            ["bash", str(activation_script)],
+            cwd=project_path,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        append_log(
+            "agent activation timeout "
+            f"agent={agent_type} env={var_name} project={project_path} script={activation_script}"
+        )
+        stdout = _activation_output_snippet(exc.stdout)
+        stderr = _activation_output_snippet(exc.stderr)
+        if stdout:
+            append_log(f"agent activation stdout agent={agent_type}: {stdout}")
+        if stderr:
+            append_log(f"agent activation stderr agent={agent_type}: {stderr}")
+        return
+    except Exception as exc:
+        append_log(
+            "agent activation exception "
+            f"agent={agent_type} env={var_name} project={project_path} script={activation_script} error={exc}"
+        )
+        return
+
+    status = "ok" if result.returncode == 0 else "failed"
+    append_log(
+        "agent activation "
+        f"{status} agent={agent_type} env={var_name} project={project_path} returncode={result.returncode}"
+    )
+    stdout = _activation_output_snippet(result.stdout)
+    stderr = _activation_output_snippet(result.stderr)
+    if stdout:
+        append_log(f"agent activation stdout agent={agent_type}: {stdout}")
+    if stderr:
+        append_log(f"agent activation stderr agent={agent_type}: {stderr}")
+
+
+def workspace_count(state: dict) -> int:
+    try:
+        value = int(state.get("settings", {}).get("workspace_count", DEFAULT_WORKSPACE_COUNT))
+    except Exception:
+        value = DEFAULT_WORKSPACE_COUNT
+    return max(1, value)
+
+
+def project_entry(state: dict, project_path: str) -> dict | None:
+    workspace = state.get("project_workspaces", {}).get(project_path)
+    if workspace is None:
+        return None
+    return state.get("workspaces", {}).get(str(workspace))
+
+
+def current_workspace_number() -> int | None:
+    if not shutil.which("gdbus"):
+        return None
+    script = "global.workspace_manager.get_active_workspace_index() + 1"
+    try:
+        result = subprocess.run(
+            [
+                "gdbus",
+                "call",
+                "--session",
+                "--dest",
+                "org.gnome.Shell",
+                "--object-path",
+                "/org/gnome/Shell",
+                "--method",
+                "org.gnome.Shell.Eval",
+                script,
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=1,
+            check=False,
+        )
+    except Exception:
+        return None
+    match = re.search(r'"(\d+)"', result.stdout)
+    if match:
+        return int(match.group(1))
+    return None
+
+
+def move_active_window_to_workspace(workspace: int) -> None:
+    if not shutil.which("gdbus"):
+        return
+    target = max(0, workspace - 1)
+    script = (
+        "let win = global.display.focus_window;"
+        "let ws = global.workspace_manager.get_workspace_by_index(%d);"
+        "if (win && ws) { win.change_workspace(ws); true; } else { false; }"
+    ) % target
+    try:
+        subprocess.run(
+            [
+                "gdbus",
+                "call",
+                "--session",
+                "--dest",
+                "org.gnome.Shell",
+                "--object-path",
+                "/org/gnome/Shell",
+                "--method",
+                "org.gnome.Shell.Eval",
+                script,
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=1,
+            check=False,
+        )
+    except Exception:
+        pass
+
+
+def set_project_workspace(state: dict, project_path: str, workspace: int, replace: bool = False) -> dict:
+    count = workspace_count(state)
+    if workspace < 1 or workspace > count:
+        raise ValueError(f"Workspace must be between 1 and {count}.")
+    key = str(workspace)
+    existing = state.setdefault("workspaces", {}).get(key)
+    if existing and existing.get("project_path") != project_path and not replace:
+        raise ValueError(f"Workspace {workspace} is already assigned to {existing.get('project_name', existing.get('project_path'))}.")
+    old_workspace = state.setdefault("project_workspaces", {}).get(project_path)
+    if old_workspace and str(old_workspace) != key:
+        state["workspaces"].pop(str(old_workspace), None)
+    entry = {
+        "project_path": project_path,
+        "project_name": human_project_name(project_path),
+        "assigned_at": now(),
+    }
+    state["workspaces"][key] = entry
+    state["project_workspaces"][project_path] = workspace
+    return entry
+
+
+def ensure_project_workspace(project_path: str) -> tuple[int, dict]:
+    while True:
+        with locked_state() as state:
+            entry = project_entry(state, project_path)
+            if entry:
+                workspace = int(state["project_workspaces"][project_path])
+                return workspace, entry
+            count = workspace_count(state)
+            active_workspace = current_workspace_number()
+            if active_workspace and 1 <= active_workspace <= count:
+                existing = state.get("workspaces", {}).get(str(active_workspace))
+                if not existing:
+                    entry = set_project_workspace(state, project_path, active_workspace)
+                    append_log(f"workspace auto-assign {active_workspace} {project_path}")
+                    return active_workspace, entry
+            occupied = {
+                int(number): item
+                for number, item in state.get("workspaces", {}).items()
+                if str(number).isdigit()
+            }
+        if not sys.stdin.isatty():
+            raise SystemExit(f"{project_path} has no workspace assignment. Run: agent-command-center workspace assign <1-{count}> {shlex.quote(project_path)}")
+        print(f"Assign workspace for {human_project_name(project_path)} ({project_path})")
+        if occupied:
+            for number, item in sorted(occupied.items()):
+                print(f"  {number}: {item.get('project_name')} - {item.get('project_path')}")
+        answer = input(f"Workspace 1-{count}: ").strip()
+        try:
+            workspace = int(answer)
+        except ValueError:
+            print(f"Enter a number from 1 to {count}.", file=sys.stderr)
+            continue
+        with locked_state() as state:
+            try:
+                entry = set_project_workspace(state, project_path, workspace)
+            except ValueError as exc:
+                print(str(exc), file=sys.stderr)
+                continue
+            append_log(f"workspace assign {workspace} {project_path}")
+            return workspace, entry
+
+
+def active_project_instance_number(state: dict, project_path: str, kind: str) -> int:
+    used = {
+        int(agent.get("instance_number"))
+        for agent in state.get("agents", {}).values()
+        if agent.get("project_path") == project_path
+        and agent.get("kind") == kind
+        and str(agent.get("instance_number", "")).isdigit()
+    }
+    number = 1
+    while number in used:
+        number += 1
+    return number
+
+
+def parse_time(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(value)
+    except Exception:
+        return None
+
+
+def shell_join(command: list[str]) -> str:
+    return " ".join(shlex.quote(part) for part in command)
+
+
+def tmux_has_session(session: str) -> bool:
+    return subprocess.run(["tmux", "has-session", "-t", session], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False).returncode == 0
+
+
+def ensure_command_center_session() -> None:
+    if not shutil.which("tmux"):
+        return
+    if tmux_has_session(COMMAND_CENTER_TMUX_SESSION):
+        return
+    tracker = str(Path(__file__).resolve())
+    subprocess.run(["tmux", "new-session", "-d", "-s", COMMAND_CENTER_TMUX_SESSION, "-n", "monitor", tracker, "monitor"], check=False)
+    subprocess.run(["tmux", "new-window", "-t", f"{COMMAND_CENTER_TMUX_SESSION}:", "-n", "qwen-queue", tracker, "queue-worker"], check=False)
+    subprocess.run(["tmux", "new-window", "-t", f"{COMMAND_CENTER_TMUX_SESSION}:", "-n", "shell", os.environ.get("SHELL", "/bin/bash")], check=False)
+
+
+def launch_in_tmux(name: str, cwd: str, env: dict[str, str], command: list[str]) -> None:
+    ensure_command_center_session()
+    env_parts = [f"{key}={shlex.quote(value)}" for key, value in env.items() if value is not None]
+    script = f"cd {shlex.quote(cwd)} && env {' '.join(env_parts)} {shell_join(command)}"
+    if shutil.which("tmux") and tmux_has_session(COMMAND_CENTER_TMUX_SESSION):
+        subprocess.run(["tmux", "new-window", "-t", f"{COMMAND_CENTER_TMUX_SESSION}:", "-n", name[:30], "bash", "-lc", script], check=False)
+    else:
+        subprocess.Popen(["bash", "-lc", script], cwd=cwd, start_new_session=True)
+
+
+def exec_agent_command(kind: str, project_path: str, env: dict[str, str], command: list[str]) -> None:
+    merged_env = os.environ.copy()
+    merged_env.update(env)
+    os.chdir(project_path)
+    os.execvpe(command[0], command, merged_env)
+
+
+def read_pending_tty_paste(timeout: float = 0.08, max_bytes: int = 262144) -> str:
+    if not sys.stdin.isatty():
+        return ""
+    fd = sys.stdin.fileno()
+    try:
+        old_attrs = termios.tcgetattr(fd)
+    except Exception:
+        return ""
+    chunks: list[str] = []
+    remaining = max_bytes
+    try:
+        tty.setcbreak(fd)
+        while remaining > 0:
+            readable, _, _ = select.select([fd], [], [], timeout)
+            if not readable:
+                break
+            data = os.read(fd, min(4096, remaining))
+            if not data:
+                break
+            remaining -= len(data)
+            chunks.append(data.decode("utf-8", "replace"))
+    except Exception:
+        return ""
+    finally:
+        try:
+            termios.tcsetattr(fd, termios.TCSADRAIN, old_attrs)
+        except Exception:
+            pass
+    return "".join(chunks)
+
+
+def prompt_from_args_or_stdin(parts: list[str]) -> str:
+    if parts:
+        prompt = " ".join(parts)
+        paste_tail = read_pending_tty_paste()
+        if paste_tail:
+            prompt = f"{prompt}\n{paste_tail}"
+        return prompt.strip()
+    return sys.stdin.read().strip()
+
+
+def agent_metadata_env(kind: str, project_path: str, workspace: int, project_name: str, instance_number: int) -> dict[str, str]:
+    label = f"{project_name} instance {instance_number}"
+    env = {
+        "CODEX_AGENT_LABEL": label,
+        "CODEX_AGENT_PROJECT_PATH": project_path,
+        "CODEX_AGENT_PROJECT_NAME": project_name,
+        "CODEX_AGENT_WORKSPACE": str(workspace),
+        "CODEX_AGENT_INSTANCE": str(instance_number),
+        "CODEX_AGENT_DISPLAY": AGENT_TYPES[kind]["display"],
+    }
+    if kind == "codex":
+        env["CODEX__TTS_VOICE"] = os.environ.get("CODEX_TTS_VOICE", os.environ.get("CODEX__TTS_VOICE", "af_bella"))
+    else:
+        env["CODEX__TTS_VOICE"] = os.environ.get("QWEN_CODEX_TTS_VOICE", "af_heart")
+    return env
+
+
+def read_cmdline(pid: int) -> list[str]:
+    try:
+        raw = Path(f"/proc/{pid}/cmdline").read_bytes()
+    except Exception:
+        return []
+    return [part.decode("utf-8", "replace") for part in raw.split(b"\0") if part]
+
+
+def read_environ(pid: int) -> dict[str, str]:
+    try:
+        raw = Path(f"/proc/{pid}/environ").read_bytes()
+    except Exception:
+        return {}
+    env = {}
+    for part in raw.split(b"\0"):
+        if b"=" not in part:
+            continue
+        key, value = part.split(b"=", 1)
+        env[key.decode("utf-8", "replace")] = value.decode("utf-8", "replace")
+    return env
+
+
+def read_stat(pid: int) -> tuple[int, int]:
+    try:
+        text = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
+        after_comm = text.rsplit(") ", 1)[1].split()
+        return int(after_comm[1]), int(after_comm[19])
+    except Exception:
+        return 0, 0
+
+
+def proc_uid(pid: int) -> int | None:
+    try:
+        for line in Path(f"/proc/{pid}/status").read_text(encoding="utf-8").splitlines():
+            if line.startswith("Uid:"):
+                return int(line.split()[1])
+    except Exception:
+        return None
+    return None
+
+
+def voice_for_kind(kind: str, env: dict[str, str]) -> str:
+    if env.get("CODEX__TTS_VOICE"):
+        return env["CODEX__TTS_VOICE"]
+    if kind == "qwen":
+        return "af_heart"
+    return "af_bella"
+
+
+def codex_home_for_kind(kind: str, env: dict[str, str]) -> str:
+    if env.get("CODEX_HOME"):
+        return env["CODEX_HOME"]
+    if kind == "qwen":
+        return str(Path.home() / ".codex-qwen")
+    return str(Path.home() / ".codex")
+
+
+def all_processes() -> dict[int, dict]:
+    uid = os.getuid()
+    processes = {}
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit():
+            continue
+        pid = int(entry.name)
+        if proc_uid(pid) != uid:
+            continue
+        cmdline = read_cmdline(pid)
+        if not cmdline:
+            continue
+        ppid, start_ticks = read_stat(pid)
+        processes[pid] = {
+            "pid": pid,
+            "ppid": ppid,
+            "start_ticks": start_ticks,
+            "cmdline": cmdline,
+            "env": None,
+        }
+    return processes
+
+
+def has_ancestor(pid: int, ancestor_pids: set[int], parent_by_pid: dict[int, int]) -> bool:
+    seen = set()
+    current = parent_by_pid.get(pid, 0)
+    while current and current not in seen:
+        if current in ancestor_pids:
+            return True
+        seen.add(current)
+        current = parent_by_pid.get(current, 0)
+    return False
+
+
+def classify_process(proc: dict) -> dict | None:
+    cmdline = proc["cmdline"]
+    joined = " ".join(cmdline)
+    exe = cmdline[0]
+    args = cmdline[1:]
+
+    ignored_fragments = (
+        "codex-agent-tracker",
+        "/notify_agent.py",
+        "kokoro-tts",
+        "app-server --analytics-default-enabled",
+        "/.cursor/extensions/",
+    )
+    if any(fragment in joined for fragment in ignored_fragments):
+        return None
+
+    wrapper_path = None
+    if exe.endswith("/bash") or exe == "bash" or exe.endswith("/sh") or exe == "sh":
+        for arg in args[:2]:
+            if arg.startswith(str(Path.home() / ".local/bin/")):
+                name = Path(arg).name
+                if name == "codex" or name == "qwen" or name.startswith("codex") or name.startswith("qwen"):
+                    wrapper_path = arg
+                    break
+
+    codex_bin = str(Path.home() / ".local/node/bin/codex")
+    qwen_bin = str(Path.home() / ".local/codex-qwen/bin/codex")
+    is_codex_node = exe == "node" and any(arg == codex_bin for arg in args)
+    is_qwen_node = exe == "node" and any(arg == qwen_bin for arg in args)
+    is_codex_vendor = "/.local/node/lib/node_modules/@openai/codex/" in exe and exe.endswith("/codex")
+    is_qwen_vendor = "/.local/codex-qwen/lib/node_modules/@openai/codex/" in exe and exe.endswith("/codex")
+
+    if not (wrapper_path or is_codex_node or is_qwen_node or is_codex_vendor or is_qwen_vendor):
+        return None
+
+    env = read_environ(proc["pid"])
+    proc["env"] = env
+    kind = "qwen" if (
+        is_qwen_node
+        or is_qwen_vendor
+        or (wrapper_path and Path(wrapper_path).name.startswith("qwen"))
+        or env.get("CODEX_HOME", "").endswith(".codex-qwen")
+        or "--profile qwen" in joined
+    ) else "codex"
+
+    label = env.get("CODEX_AGENT_LABEL")
+    if not label:
+        if wrapper_path:
+            name = Path(wrapper_path).name
+            if name.startswith("codex") and name[5:].isdigit():
+                label = f"Codex {name[5:]}"
+            elif name.startswith("qwen") and name[4:].isdigit():
+                label = f"Local {name[4:]}"
+            elif name == "qwen":
+                label = "Local"
+            else:
+                label = "Codex"
+        else:
+            label = "Local" if kind == "qwen" else "Codex"
+
+    cwd = ""
+    try:
+        cwd = str(Path(f"/proc/{proc['pid']}/cwd").resolve())
+    except Exception:
+        cwd = env.get("PWD", "")
+
+    return {
+        "kind": kind,
+        "label": label,
+        "cwd": cwd,
+        "command": joined,
+        "started_at": now(),
+        "voice": voice_for_kind(kind, env),
+        "codex_home": codex_home_for_kind(kind, env),
+        "lmstudio_model": env.get("CODEX_AGENT_LMSTUDIO_MODEL", ""),
+        "project_path": env.get("CODEX_AGENT_PROJECT_PATH", ""),
+        "project_name": env.get("CODEX_AGENT_PROJECT_NAME", ""),
+        "workspace": env.get("CODEX_AGENT_WORKSPACE", ""),
+        "instance_number": env.get("CODEX_AGENT_INSTANCE", ""),
+        "agent_display": env.get("CODEX_AGENT_DISPLAY", "Local" if kind == "qwen" else "Codex"),
+    }
+
+
+def scan_live_agents(state: dict) -> list[str]:
+    processes = all_processes()
+    parent_by_pid = {pid: proc["ppid"] for pid, proc in processes.items()}
+    candidates = {}
+    for pid, proc in processes.items():
+        info = classify_process(proc)
+        if info:
+            candidates[pid] = info
+
+    candidate_pids = set(candidates)
+    chosen = {}
+    for pid, info in candidates.items():
+        if has_ancestor(pid, candidate_pids - {pid}, parent_by_pid):
+            continue
+        chosen[pid] = info
+
+    tracked_pids = {
+        int(agent.get("pid") or 0)
+        for agent in state.get("agents", {}).values()
+        if int(agent.get("pid") or 0) > 0
+    }
+    added = []
+    for pid, info in sorted(chosen.items()):
+        if pid in tracked_pids:
+            continue
+        token = f"scan-{pid}-{processes[pid]['start_ticks']}"
+        state["agents"][token] = {
+            "token": token,
+            "pid": pid,
+            "started_at": info["started_at"],
+            "label": info["label"],
+            "kind": info["kind"],
+            "cwd": info["cwd"],
+            "command": info["command"],
+            "voice": info["voice"],
+            "codex_home": info["codex_home"],
+            "lmstudio_model": info.get("lmstudio_model", ""),
+            "project_path": info.get("project_path", ""),
+            "project_name": info.get("project_name", ""),
+            "workspace": info.get("workspace", ""),
+            "instance_number": info.get("instance_number", ""),
+            "agent_display": info.get("agent_display", ""),
+            "discovered": True,
+        }
+        added.append(info["label"])
+    if added:
+        append_log("discovered: " + ", ".join(added))
+    return added
+
+
+def session_roots() -> list[Path]:
+    return [
+        Path.home() / ".codex" / "sessions",
+        Path.home() / ".codex-qwen" / "sessions",
+    ]
+
+
+def session_root_for_kind(kind: str, codex_home: str | None = None) -> Path:
+    if codex_home:
+        return Path(codex_home).expanduser() / "sessions"
+    if kind == "qwen":
+        return Path.home() / ".codex-qwen" / "sessions"
+    return Path.home() / ".codex" / "sessions"
+
+
+def session_kind(path: Path) -> str:
+    if ".codex-qwen" in path.parts:
+        return "qwen"
+    return "codex"
+
+
+def list_session_files() -> list[Path]:
+    files = []
+    for root in session_roots():
+        if not root.is_dir():
+            continue
+        try:
+            files.extend(p for p in root.rglob("*.jsonl") if p.is_file())
+        except Exception:
+            continue
+    return files
+
+
+def latest_session_id(kind: str, cwd: str | None = None, codex_home: str | None = None) -> str:
+    root = session_root_for_kind(kind, codex_home)
+    if not root.is_dir():
+        return ""
+    try:
+        files = sorted(
+            (p for p in root.rglob("*.jsonl") if p.is_file()),
+            key=lambda path: path.stat().st_mtime,
+            reverse=True,
+        )
+    except Exception:
+        return ""
+    wanted_cwd = str(Path(cwd).resolve()) if cwd else ""
+    for path in files:
+        try:
+            with path.open("r", encoding="utf-8") as handle:
+                for line in handle:
+                    item = json.loads(line)
+                    if item.get("type") != "session_meta":
+                        continue
+                    payload = item.get("payload") or {}
+                    session_cwd = payload.get("cwd") or ""
+                    if wanted_cwd and session_cwd:
+                        try:
+                            if str(Path(session_cwd).resolve()) != wanted_cwd:
+                                break
+                        except Exception:
+                            if session_cwd != cwd:
+                                break
+                    return payload.get("id") or ""
+        except Exception:
+            continue
+    return ""
+
+
+def initialize_session_watch(state: dict) -> None:
+    if state.get("session_watch_initialized"):
+        return
+    offsets = state.setdefault("session_offsets", {})
+    for path in list_session_files():
+        try:
+            offsets[str(path)] = path.stat().st_size
+        except Exception:
+            continue
+    state["session_watch_initialized"] = True
+    append_log(f"session watch initialized files={len(offsets)}")
+
+
+def best_agent_for_session(state: dict, path: Path, cwd: str | None) -> dict:
+    kind = session_kind(path)
+    agents = [
+        agent
+        for agent in tracked_agents(state)
+        if agent.get("kind") == kind
+    ]
+    if cwd:
+        exact = [agent for agent in agents if agent.get("cwd") == cwd]
+        if exact:
+            return exact[-1]
+    if agents:
+        return agents[-1]
+    if kind == "qwen":
+        return {
+            "label": "Local",
+            "voice": "af_heart",
+            "codex_home": str(Path.home() / ".codex-qwen"),
+        }
+    return {
+        "label": "Codex",
+        "voice": "af_bella",
+        "codex_home": str(Path.home() / ".codex"),
+    }
+
+
+def queue_item_status(state: dict, queue_id: str) -> str:
+    if not queue_id:
+        return ""
+    for item in state.get("qwen_queue", []):
+        if item.get("id") == queue_id:
+            return item.get("status", "")
+    return ""
+
+
+def mark_agent_turn_started(state: dict, agent: dict, path: Path, context: dict) -> bool:
+    token = agent.get("token", "")
+    turn_id = context.get("turn_id") or ""
+    for stored in state.get("agents", {}).values():
+        if stored is agent or (token and stored.get("token") == token):
+            if turn_id and stored.get("active_turn") and stored.get("active_turn_id") == turn_id:
+                return False
+            if turn_id and context.get("last_completed_turn_id") == turn_id:
+                return False
+            if queue_item_status(state, stored.get("queue_id", "")) in {"done", "failed", "cancelled"}:
+                stored["queue_id"] = ""
+            stored["active_turn"] = True
+            stored["active_started_at"] = now()
+            stored["active_turn_id"] = turn_id
+            stored["show_until"] = None
+            state.setdefault("session_agent_tokens", {})[str(path)] = stored.get("token", "")
+            return True
+    return False
+
+
+def mark_agent_turn_completed(state: dict, agent: dict, path: Path, context: dict) -> bool:
+    token = agent.get("token") or state.setdefault("session_agent_tokens", {}).get(str(path), "")
+    for stored in state.get("agents", {}).values():
+        if stored is agent or (token and stored.get("token") == token):
+            if not stored.get("active_turn") and not stored.get("active_turn_id"):
+                return False
+            stored["active_turn"] = False
+            stored["active_completed_at"] = now()
+            stored["active_turn_id"] = ""
+            stored["show_until"] = now()
+            return True
+    return False
+
+
+def announce_finish_once(state: dict, key: str, label: str, voice: str, codex_home: str) -> None:
+    if not key or not label or not voice:
+        return
+    announcements = state.setdefault("finish_announcements", {})
+    current = datetime.now(timezone.utc)
+    for stored_key, timestamp in list(announcements.items()):
+        parsed = parse_time(timestamp)
+        if parsed and (current - parsed).total_seconds() > 3600:
+            announcements.pop(stored_key, None)
+    if key in announcements:
+        return
+    announcements[key] = now()
+    announce_finish_async(label, voice, codex_home)
+
+
+def interrupt_qwen_wrapper_after_turn(agent: dict, reason: str) -> None:
+    if agent.get("kind") != "qwen" or not agent.get("queue_id"):
+        return
+    child_pid = int(agent.get("child_pid") or 0)
+    if child_pid > 0 and pid_alive(child_pid):
+        try:
+            os.kill(child_pid, signal.SIGINT)
+            append_log(f"interrupt qwen child pid={child_pid} wrapper_pid={agent.get('pid')} reason={reason}")
+            return
+        except Exception as exc:
+            append_log(f"interrupt qwen child failed pid={child_pid}: {exc}")
+    wrapper_pid = int(agent.get("pid") or 0)
+    if wrapper_pid <= 0 or not pid_alive(wrapper_pid):
+        return
+    try:
+        pgid = os.getpgid(wrapper_pid)
+        if pgid > 0 and pgid != os.getpgrp():
+            os.killpg(pgid, signal.SIGINT)
+            append_log(f"interrupt qwen wrapper pgid={pgid} pid={wrapper_pid} reason={reason}")
+            return
+    except Exception as exc:
+        append_log(f"interrupt qwen wrapper pgid failed pid={wrapper_pid}: {exc}")
+    try:
+        os.kill(wrapper_pid, signal.SIGINT)
+        append_log(f"interrupt qwen wrapper pid={wrapper_pid} reason={reason}")
+    except Exception as exc:
+        append_log(f"interrupt qwen wrapper failed pid={wrapper_pid}: {exc}")
+
+
+def queue_qwen_interrupt(state: dict, agent: dict, reason: str) -> None:
+    token = agent.get("token") or ""
+    if not token:
+        return
+    state.setdefault("pending_qwen_interrupts", {})[token] = {
+        "requested_at": now(),
+        "reason": reason,
+    }
+
+
+def process_pending_qwen_interrupts(state: dict) -> None:
+    pending = state.setdefault("pending_qwen_interrupts", {})
+    for token, item in list(pending.items()):
+        agent = state.get("agents", {}).get(token)
+        if not agent:
+            pending.pop(token, None)
+            continue
+        pid = int(agent.get("pid") or 0)
+        if pid <= 0 or not pid_alive(pid):
+            pending.pop(token, None)
+            continue
+        interrupt_qwen_wrapper_after_turn(agent, item.get("reason", "pending-turn-complete"))
+        pending.pop(token, None)
+
+
+def spawn_pending_qwen_interrupt_processor(delay: float = 0.4) -> None:
+    try:
+        subprocess.Popen(
+            [
+                sys.executable,
+                str(Path(__file__).resolve()),
+                "process-pending-qwen-interrupts",
+                "--delay",
+                str(delay),
+            ],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        append_log("queued pending qwen interrupt processor")
+    except Exception as exc:
+        append_log(f"queue pending qwen interrupt processor failed: {exc}")
+
+
+def announce_prompt_started(state: dict, path: Path, context: dict) -> None:
+    cwd = context.get("cwd")
+    agent = best_agent_for_session(state, path, cwd)
+    if not agent.get("token"):
+        append_log(f"prompt start ignored untracked kind={session_kind(path)} cwd={cwd or ''}")
+        return
+    turn_id = context.get("turn_id") or ""
+    if turn_id and context.get("announced_turn_id") == turn_id:
+        return
+    if turn_id and context.get("last_completed_turn_id") == turn_id:
+        return
+    if not mark_agent_turn_started(state, agent, path, context):
+        return
+    if turn_id:
+        context["announced_turn_id"] = turn_id
+    label = agent.get("label") or ("Local" if session_kind(path) == "qwen" else "Codex")
+    append_log(f"prompt start {label} cwd={cwd or ''}")
+
+
+def complete_agent_turn_from_session(state: dict, path: Path, context: dict) -> None:
+    agent = best_agent_for_session(state, path, context.get("cwd"))
+    if not agent.get("token"):
+        append_log(f"turn complete ignored untracked kind={session_kind(path)} cwd={context.get('cwd') or ''}")
+        return
+    completed = mark_agent_turn_completed(state, agent, path, context)
+    queue_id = agent.get("queue_id", "")
+    if queue_id:
+        for item in state.get("qwen_queue", []):
+            if item.get("id") == queue_id and item.get("status") in {"queued", "running"}:
+                item["status"] = "done"
+                item["finished_at"] = now()
+                append_log(f"queue complete {queue_id} status=0 source=session")
+                break
+    if session_kind(path) == "qwen":
+        label = voice_label(agent.get("agent_display", ""), agent.get("label", "Local"), agent.get("kind", "qwen"))
+        voice = agent.get("voice") or "af_heart"
+        codex_home = agent.get("codex_home") or str(Path.home() / ".codex-qwen")
+        finish_key = queue_id or agent.get("token", "")
+        if completed:
+            announce_finish_once(state, finish_key, label, voice, codex_home)
+            queue_qwen_interrupt(state, agent, "session-task-complete")
+
+def process_session_line(state: dict, path: Path, line: str) -> bool:
+    try:
+        item = json.loads(line)
+    except Exception:
+        return False
+    payload = item.get("payload")
+    if not isinstance(payload, dict):
+        return False
+
+    path_key = str(path)
+    context_by_path = state.setdefault("session_context", {})
+    context = context_by_path.setdefault(path_key, {})
+
+    if item.get("type") == "turn_context":
+        context["cwd"] = payload.get("cwd") or context.get("cwd", "")
+        context["turn_id"] = payload.get("turn_id") or context.get("turn_id", "")
+        context["turn_context_turn_id"] = context["turn_id"]
+        if context.pop("pending_task_started", False):
+            announce_prompt_started(state, path, context)
+            return True
+        return False
+
+    if not isinstance(payload, dict):
+        return False
+
+    payload_type = payload.get("type")
+    if payload_type == "token_count":
+        kind = session_kind(path)
+        info = payload.get("info") or {}
+        state.setdefault("usage", {})[kind] = {
+            "updated_at": now(),
+            "total_token_usage": info.get("total_token_usage", {}),
+            "last_token_usage": info.get("last_token_usage", {}),
+            "model_context_window": info.get("model_context_window"),
+            "rate_limits": payload.get("rate_limits", {}),
+        }
+        return False
+
+    if payload_type == "task_started":
+        context["turn_id"] = payload.get("turn_id") or context.get("turn_id", "")
+        context["pending_task_started"] = True
+        if context.get("cwd") and context.get("turn_context_turn_id") == context.get("turn_id"):
+            context["pending_task_started"] = False
+            announce_prompt_started(state, path, context)
+            return True
+        return False
+
+    if payload_type == "task_complete":
+        if payload.get("turn_id") and payload.get("turn_id") == context.get("last_completed_turn_id"):
+            return False
+        context["last_completed_turn_id"] = payload.get("turn_id") or context.get("turn_id", "")
+        complete_agent_turn_from_session(state, path, context)
+        update_all_finished_announcement(state)
+        return False
+
+    if payload_type == "user_message":
+        last_timestamp = context.get("last_user_message_timestamp")
+        timestamp = item.get("timestamp", "")
+        if timestamp and timestamp == last_timestamp:
+            return False
+        context["last_user_message_timestamp"] = timestamp
+        return False
+
+    return False
+
+
+def watch_session_logs_once(state: dict) -> int:
+    initialize_session_watch(state)
+    offsets = state.setdefault("session_offsets", {})
+    announced = 0
+    for path in list_session_files():
+        path_key = str(path)
+        try:
+            size = path.stat().st_size
+        except Exception:
+            continue
+        offset = int(offsets.get(path_key, 0) or 0)
+        if size < offset:
+            offset = 0
+        if size == offset:
+            continue
+        try:
+            with path.open("r", encoding="utf-8") as f:
+                f.seek(offset)
+                for line in f:
+                    if process_session_line(state, path, line):
+                        announced += 1
+                offsets[path_key] = f.tell()
+        except Exception as exc:
+            append_log(f"session watch failed {path}: {exc}")
+            offsets[path_key] = size
+    return announced
+
+
+def clean_stale_agents(state: dict) -> list[str]:
+    removed = []
+    for token, agent in list(state.get("agents", {}).items()):
+        pid = int(agent.get("pid") or 0)
+        if not pid_alive(pid):
+            removed.append(agent.get("label") or token)
+            del state["agents"][token]
+    if removed:
+        append_log("stale removed: " + ", ".join(removed))
+    return removed
+
+
+def clean_stale_queue_items(state: dict) -> list[str]:
+    removed = []
+    for item in state.get("qwen_queue", []):
+        if item.get("status") not in {"queued", "running"}:
+            continue
+        owner_pid = int(item.get("owner_pid") or 0)
+        if owner_pid > 0 and not pid_alive(owner_pid):
+            item["status"] = "cancelled" if item.get("status") == "queued" else "failed"
+            item["finished_at"] = now()
+            item["stale_reason"] = "owner process exited"
+            removed.append(item.get("id", "unknown"))
+    if removed:
+        append_log("stale queue removed: " + ", ".join(removed))
+    return removed
+
+
+def tracked_agents(state: dict) -> list[dict]:
+    return sorted(state.get("agents", {}).values(), key=lambda item: item.get("started_at") or "")
+
+
+def active_agents(state: dict) -> list[dict]:
+    visible = []
+    current = datetime.now(timezone.utc)
+    for agent in state.get("agents", {}).values():
+        if agent.get("active_turn"):
+            visible.append(agent)
+            continue
+        show_until = parse_time(agent.get("show_until"))
+        if show_until and (current - show_until).total_seconds() < 3:
+            visible.append(agent)
+    return sorted(visible, key=lambda item: item.get("active_started_at") or item.get("started_at") or "")
+
+
+def fmt_number(value) -> str:
+    try:
+        return f"{int(value):,}"
+    except Exception:
+        return "?"
+
+
+def fmt_percent(value) -> str:
+    try:
+        return f"{float(value):.0f}%"
+    except Exception:
+        return "?"
+
+
+def fmt_tps(value) -> str:
+    try:
+        return f"{float(value):.1f} tok/s"
+    except Exception:
+        return "n/a"
+
+
+def usage_for_kind(state: dict, kind: str) -> dict:
+    return state.get("usage", {}).get(kind, {})
+
+
+def lmstudio_stats_for_agent(state: dict, agent: dict) -> dict:
+    model = agent.get("lmstudio_model") or ""
+    if not model:
+        return {}
+    return state.get("lmstudio", {}).get(model, {})
+
+
+def format_usage_summary(usage: dict) -> str:
+    if not usage:
+        return "usage n/a"
+    total = usage.get("total_token_usage", {}).get("total_tokens")
+    last = usage.get("last_token_usage", {}).get("total_tokens")
+    context = usage.get("model_context_window")
+    bits = []
+    if last is not None:
+        bits.append(f"last {fmt_number(last)} tok")
+    if total is not None:
+        bits.append(f"total {fmt_number(total)} tok")
+    if context is not None:
+        bits.append(f"ctx {fmt_number(context)}")
+    for key in ("primary", "secondary"):
+        limit = usage.get("rate_limits", {}).get(key)
+        if isinstance(limit, dict) and limit.get("used_percent") is not None:
+            bits.append(f"{key[:1]} {fmt_percent(limit.get('used_percent'))}")
+    return ", ".join(bits) if bits else "usage n/a"
+
+
+def format_lmstudio_summary(stats: dict) -> str:
+    if not stats:
+        return "LM TPS n/a"
+    parts = [fmt_tps(stats.get("tokensPerSecond"))]
+    predicted = stats.get("predictedTokensCount")
+    prompt = stats.get("promptTokensCount")
+    queued = stats.get("queued")
+    status = stats.get("status")
+    if predicted is not None:
+        parts.append(f"out {fmt_number(predicted)}")
+    if prompt is not None:
+        parts.append(f"in {fmt_number(prompt)}")
+    if status:
+        parts.append(str(status))
+    if queued not in (None, 0):
+        parts.append(f"q {queued}")
+    return ", ".join(parts)
+
+
+def format_duration(started_at: str | None) -> str:
+    if not started_at:
+        return "unknown"
+    try:
+        started = datetime.fromisoformat(started_at)
+        seconds = max(0, int((datetime.now(timezone.utc) - started).total_seconds()))
+    except Exception:
+        return "unknown"
+    minutes, seconds = divmod(seconds, 60)
+    hours, minutes = divmod(minutes, 60)
+    if hours:
+        return f"{hours}h {minutes}m"
+    if minutes:
+        return f"{minutes}m {seconds}s"
+    return f"{seconds}s"
+
+
+def print_agents(agents: list[dict], state: dict) -> None:
+    for agent in agents:
+        usage = format_usage_summary(usage_for_kind(state, agent.get("kind", "codex")))
+        lmstudio = format_lmstudio_summary(lmstudio_stats_for_agent(state, agent))
+        kind = agent.get("kind", "codex")
+        display = agent.get("agent_display") or ("Local" if kind == "qwen" else "Codex")
+        project_path = agent.get("project_path") or agent.get("cwd", "")
+        mapped_workspace = state.get("project_workspaces", {}).get(project_path)
+        mapped_entry = state.get("workspaces", {}).get(str(mapped_workspace), {}) if mapped_workspace else {}
+        workspace = agent.get("workspace") or mapped_workspace or "?"
+        project_name = agent.get("project_name") or mapped_entry.get("project_name") or human_project_name(project_path)
+        print(
+            f"- {project_name} ws {workspace} "
+            f"({display}, pid {agent.get('pid')}, "
+            f"{format_duration(agent.get('started_at'))}) "
+            f"{project_path}\n"
+            f"  label {agent.get('label', 'Agent')}; command cwd {agent.get('cwd', '')}\n"
+            f"  {usage}; {lmstudio}"
+        )
+
+
+def queue_counts(state: dict) -> dict[str, int]:
+    counts = {"queued": 0, "running": 0, "done": 0, "failed": 0, "cancelled": 0}
+    for item in state.get("qwen_queue", []):
+        status = item.get("status", "queued")
+        counts[status] = counts.get(status, 0) + 1
+    return counts
+
+
+def print_queue(state: dict) -> None:
+    queue = state.get("qwen_queue", [])
+    if not queue:
+        print("Local queue is empty.")
+        return
+    for item in queue:
+        prompt = item.get("prompt", "")
+        if len(prompt) > 90:
+            prompt = prompt[:87] + "..."
+        print(
+            f"- {item.get('id')} [{item.get('status')}] "
+            f"ws {item.get('workspace')} {item.get('project_name')} "
+            f"{item.get('created_at')}\n"
+            f"  {prompt}"
+        )
+
+
+def poweroff() -> None:
+    append_log("poweroff requested")
+    print("All tracked sessions are done. Shutting down now.", flush=True)
+    for cmd in (["systemctl", "poweroff"], ["loginctl", "poweroff"]):
+        try:
+            subprocess.run(cmd, check=True)
+            return
+        except Exception:
+            continue
+    print("Unable to request shutdown with systemctl or loginctl.", file=sys.stderr)
+
+
+def play_audio(audio_path: Path) -> bool:
+    for player in ("pw-play", "paplay", "aplay"):
+        player_path = shutil.which(player)
+        if not player_path:
+            continue
+        try:
+            result = subprocess.run(
+                [player_path, str(audio_path)],
+                check=False,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+        except Exception as exc:
+            append_voice_log(f"{player} exception: {exc}")
+            continue
+        if result.returncode == 0:
+            append_voice_log(f"played {audio_path} with {player}")
+            return True
+        append_voice_log(f"{player} failed rc={result.returncode}: {(result.stderr or '').strip()}")
+    return False
+
+
+def amplify_audio(input_path: Path, output_path: Path) -> bool:
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg or VOICE_GAIN_DB == 0:
+        return False
+    try:
+        result = subprocess.run(
+            [
+                ffmpeg,
+                "-y",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-i",
+                str(input_path),
+                "-filter:a",
+                f"volume={VOICE_GAIN_DB}dB",
+                str(output_path),
+            ],
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+    except Exception as exc:
+        append_voice_log(f"ffmpeg amplify exception: {exc}")
+        return False
+    if result.returncode == 0:
+        append_voice_log(f"amplified {input_path} to {output_path} gain={VOICE_GAIN_DB}dB")
+        return True
+    append_voice_log(f"ffmpeg amplify failed rc={result.returncode}: {(result.stderr or '').strip()}")
+    return False
+
+
+def resolve_uvx() -> str | None:
+    for candidate in (
+        shutil.which("uvx"),
+        str(Path.home() / ".local/bin/uvx"),
+        str(Path.home() / ".cargo/bin/uvx"),
+    ):
+        if candidate and Path(candidate).is_file() and os.access(candidate, os.X_OK):
+            return candidate
+    return None
+
+
+def speak_with_kokoro(text: str, voice: str, codex_home: Path, play: bool = True) -> bool:
+    uvx = resolve_uvx()
+    if not text or not voice or not uvx:
+        append_voice_log(f"kokoro skipped text={bool(text)} voice={voice!r} uvx={bool(uvx)}")
+        return False
+
+    tts_dir = codex_home / "tts"
+    if not (tts_dir / "kokoro-v1.0.onnx").is_file() or not (tts_dir / "voices-v1.0.bin").is_file():
+        append_voice_log(f"kokoro missing files in {tts_dir}")
+        return False
+
+    safe_voice = "".join(ch if ch.isalnum() else "_" for ch in voice.lower())[:24] or "voice"
+    safe_text = "".join(ch if ch.isalnum() else "_" for ch in text.lower())[:32] or "agent"
+    text_hash = hashlib.sha1(f"{voice}\0{text}".encode("utf-8")).hexdigest()[:10]
+    safe_name = f"{safe_voice}_{safe_text}_{text_hash}"
+    gain_suffix = f"_p{int(VOICE_GAIN_DB)}db" if VOICE_GAIN_DB else ""
+    audio_dir = STATE_DIR / "voice-cache"
+    audio_dir.mkdir(parents=True, exist_ok=True)
+    audio_path = audio_dir / f"{safe_name}{gain_suffix}.wav"
+    raw_audio_path = Path("/tmp") / f"codex_agent_tracker_{safe_name}_raw.wav"
+    input_path = Path("/tmp") / f"codex_agent_tracker_{safe_name}.txt"
+
+    if audio_path.is_file():
+        append_voice_log(f"using cached {audio_path} voice={voice} text={text!r}")
+        if not play:
+            return True
+        return play_audio(audio_path)
+
+    try:
+        input_path.write_text(text, encoding="utf-8")
+        env = os.environ.copy()
+        local_lib = tts_dir / "lib"
+        if local_lib.is_dir():
+            existing = env.get("LD_LIBRARY_PATH", "")
+            env["LD_LIBRARY_PATH"] = f"{local_lib}:{existing}" if existing else str(local_lib)
+        subprocess.run(
+            [
+                uvx,
+                "--from",
+                "kokoro-tts",
+                "kokoro-tts",
+                str(input_path),
+                str(raw_audio_path if VOICE_GAIN_DB else audio_path),
+                "--voice",
+                voice,
+            ],
+            cwd=tts_dir,
+            env=env,
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+    except subprocess.CalledProcessError as exc:
+        append_voice_log(f"kokoro failed rc={exc.returncode}: {(exc.stderr or '').strip()}")
+        return False
+    except Exception as exc:
+        append_voice_log(f"kokoro exception: {exc}")
+        return False
+
+    if VOICE_GAIN_DB:
+        if not amplify_audio(raw_audio_path, audio_path):
+            try:
+                raw_audio_path.replace(audio_path)
+                append_voice_log(f"using unamplified fallback {audio_path}")
+            except Exception as exc:
+                append_voice_log(f"audio fallback failed: {exc}")
+                return False
+
+    append_voice_log(f"generated {audio_path} voice={voice} text={text!r}")
+    if not play:
+        return True
+    return play_audio(audio_path)
+
+
+
+def fallback_speak(text: str) -> None:
+    for cmd in (("spd-say", text), ("espeak-ng", text)):
+        if shutil.which(cmd[0]):
+            try:
+                subprocess.run(cmd, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except Exception:
+                pass
+            return
+
+
+def announce_start_async(label: str, voice: str, codex_home: str) -> None:
+    if not voice:
+        return
+    try:
+        subprocess.Popen(
+            [
+                sys.executable,
+                str(Path(__file__).resolve()),
+                "voice",
+                "--text",
+                f"{label} started",
+                "--voice",
+                voice,
+                "--codex-home",
+                codex_home,
+            ],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        append_voice_log(f"queued start voice label={label} voice={voice} home={codex_home}")
+    except Exception as exc:
+        append_voice_log(f"queue start voice failed label={label}: {exc}")
+
+
+def announce_finish_async(label: str, voice: str, codex_home: str) -> None:
+    if not voice:
+        return
+    try:
+        subprocess.Popen(
+            [
+                sys.executable,
+                str(Path(__file__).resolve()),
+                "voice",
+                "--text",
+                f"{label} ended",
+                "--voice",
+                voice,
+                "--codex-home",
+                codex_home,
+            ],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        append_voice_log(f"queued finish voice label={label} voice={voice} home={codex_home}")
+    except Exception as exc:
+        append_voice_log(f"queue finish voice failed label={label}: {exc}")
+
+
+# Removed: blanket "All sessions finished working" announcement.
+# Individual agent completion sounds are handled by announce_finish_once().
+# def announce_all_finished_async() -> None:
+#     voice = os.environ.get("CODEX_TTS_VOICE", os.environ.get("CODEX__TTS_VOICE", "af_bella"))
+#     codex_home = str(Path.home() / ".codex")
+#     try:
+#         subprocess.Popen(
+#             [
+#                 sys.executable,
+#                 str(Path(__file__).resolve()),
+#                 "voice",
+#                 "--text",
+#                 "All sessions finished working",
+#                 "--voice",
+#                 voice,
+#                 "--codex-home",
+#                 codex_home,
+#             ],
+#             stdin=subprocess.DEVNULL,
+#             stdout=subprocess.DEVNULL,
+#             stderr=subprocess.DEVNULL,
+#             start_new_session=True,
+#         )
+#         append_voice_log("queued all agents finished voice")
+#     except Exception as exc:
+#         append_voice_log(f"queue all agents finished voice failed: {exc}")
+
+
+def has_active_or_queued_work(state: dict) -> bool:
+    for item in state.get("qwen_queue", []):
+        if item.get("status") in {"queued", "running"}:
+            return True
+    return False
+
+
+def update_all_finished_announcement(state: dict) -> None:
+    """Track whether all agents have been idle long enough to consider done.
+
+    This manages the all_done_since / all_done_announced state but does NOT
+    trigger any voice announcement — individual agent completion sounds are
+    handled by announce_finish_once() instead.  The blanket "All sessions
+    finished working" message is intentionally suppressed (it fires on every
+    boot when no agents are running).
+
+    Args:
+        state: The current tracker state dictionary.
+    """
+    if has_active_or_queued_work(state):
+        state["all_done_since"] = None
+        state["all_done_announced"] = False
+        return
+    if not state.get("all_done_since"):
+        state["all_done_since"] = now()
+        state["all_done_announced"] = False
+
+
+def cmd_start(args) -> int:
+    with locked_state() as state:
+        clean_stale_agents(state)
+        state["agents"][args.token] = {
+            "token": args.token,
+            "label": args.label,
+            "kind": args.kind,
+            "pid": args.pid,
+            "cwd": args.cwd,
+            "command": args.command,
+            "voice": args.voice,
+            "codex_home": args.codex_home,
+            "lmstudio_model": args.lmstudio_model,
+            "project_path": args.project_path,
+            "project_name": args.project_name,
+            "workspace": args.workspace,
+            "instance_number": args.instance_number,
+            "agent_display": args.agent_display or ("Local" if args.kind == "qwen" else "Codex"),
+            "queue_id": args.queue_id,
+            "started_at": now(),
+            "active_turn": True,
+            "active_started_at": now(),
+            "active_turn_id": "",
+            "show_until": None,
+        }
+    append_log(f"start {args.kind} {args.label} pid={args.pid}")
+    start_label = voice_label(args.agent_display, args.label, args.kind)
+    if start_label and args.voice:
+        announce_start_async(start_label, args.voice, args.codex_home)
+    if not args.quiet:
+        print(f"Tracking {args.label}.")
+    return 0
+
+
+def cmd_finish(args) -> int:
+    should_poweroff = False
+    with locked_state() as state:
+        agent = state.get("agents", {}).pop(args.token, None)
+        clean_stale_agents(state)
+        should_poweroff = bool(state.get("shutdown_requested") and not state.get("agents"))
+        if agent:
+            append_log(f"finish {agent.get('kind')} {agent.get('label')} status={args.status}")
+            queue_id = agent.get("queue_id")
+            if queue_id:
+                for item in state.get("qwen_queue", []):
+                    if item.get("id") == queue_id:
+                        item["status"] = "done" if args.status == 0 else "failed"
+                        item["finished_at"] = now()
+                        break
+            update_all_finished_announcement(state)
+            label = voice_label(agent.get("agent_display", ""), agent.get("label", ""), agent.get("kind", ""))
+            voice = agent.get("voice", "")
+            codex_home = agent.get("codex_home", "")
+            finish_key = queue_id or agent.get("active_turn_id") or args.token
+            if label and voice:
+                announce_finish_once(state, finish_key, label, voice, codex_home)
+    if should_poweroff:
+        poweroff()
+    return 0
+
+
+def cmd_status(_args) -> int:
+    with locked_state() as state:
+        removed = clean_stale_agents(state)
+        discovered = scan_live_agents(state)
+        process_pending_qwen_interrupts(state)
+        stale_queue = clean_stale_queue_items(state)
+        update_lmstudio_process_state(state)
+        agents = active_agents(state)
+        shutdown_requested = bool(state.get("shutdown_requested"))
+    if removed:
+        print("Removed stale sessions: " + ", ".join(removed))
+    if discovered:
+        print("Discovered live session(s): " + ", ".join(discovered))
+    if stale_queue:
+        print("Removed stale queue item(s): " + ", ".join(stale_queue))
+    if agents:
+        print(f"{len(agents)} tracked session(s) running:")
+        print_agents(agents, state)
+    else:
+        print("No tracked sessions running.")
+    if shutdown_requested:
+        print("Shutdown is armed and will run when tracked sessions finish.")
+    return 0
+
+
+def cmd_request_shutdown(_args) -> int:
+    with locked_state() as state:
+        clean_stale_agents(state)
+        scan_live_agents(state)
+        process_pending_qwen_interrupts(state)
+        agents = active_agents(state)
+        if agents:
+            state["shutdown_requested"] = True
+            state["shutdown_requested_at"] = now()
+            print(f"{len(agents)} tracked session(s) still running. Shutdown will run when they finish:")
+            print_agents(agents, state)
+            print("Cancel with: codex-agents-cancel-shutdown")
+            append_log("shutdown armed")
+            return 0
+
+    if sys.stdin.isatty():
+        answer = input("No tracked sessions running. Shut down anyway? [y/N] ").strip().lower()
+        if answer in {"y", "yes"}:
+            poweroff()
+        else:
+            print("Shutdown cancelled.")
+        return 0
+
+    print("No tracked sessions running. Not shutting down without interactive confirmation.")
+    return 1
+
+
+def cmd_cancel_shutdown(_args) -> int:
+    with locked_state() as state:
+        state["shutdown_requested"] = False
+        state["shutdown_requested_at"] = None
+    append_log("shutdown cancelled")
+    print("Shutdown request cancelled.")
+    return 0
+
+
+def cmd_reset(_args) -> int:
+    with locked_state() as state:
+        count = len(state.get("agents", {}))
+        queue_count = len(state.get("qwen_queue", []))
+        state["agents"] = {}
+        state["qwen_queue"] = []
+        state["pending_qwen_interrupts"] = {}
+        state["shutdown_requested"] = False
+        state["shutdown_requested_at"] = None
+        state["session_watch_initialized"] = False
+        state["session_offsets"] = {}
+        state["session_context"] = {}
+        state["all_done_since"] = None
+        state["all_done_announced"] = False
+    append_log(f"state reset agents={count} queue={queue_count}")
+    print(f"Tracker reset. Cleared {count} tracked session(s) and {queue_count} queue item(s); shutdown is not armed.")
+    return 0
+
+
+def cmd_watch_sessions_once(_args) -> int:
+    with locked_state() as state:
+        clean_stale_agents(state)
+        scan_live_agents(state)
+        count = watch_session_logs_once(state)
+        process_pending_qwen_interrupts(state)
+    print(f"Detected {count} prompt start(s).")
+    return 0
+
+
+def cmd_monitor(_args) -> int:
+    print("Codex/Local tracker monitor. Detach tmux with Ctrl-b, then d.", flush=True)
+    while True:
+        with locked_state() as state:
+            clean_stale_agents(state)
+            scan_live_agents(state)
+            clean_stale_queue_items(state)
+            mark_running_queue_done(state)
+            update_all_finished_announcement(state)
+            update_lmstudio_process_state(state)
+            prompt_starts = watch_session_logs_once(state)
+            process_pending_qwen_interrupts(state)
+            agents = active_agents(state)
+            counts = queue_counts(state)
+            shutdown_requested = bool(state.get("shutdown_requested"))
+            should_poweroff = shutdown_requested and not agents
+
+        print("\033[2J\033[H", end="")
+        print(f"Agent Command Center - {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+        print(f"State: {STATE_FILE}")
+        print()
+        if agents:
+            print(f"{len(agents)} tracked session(s) running:")
+            print_agents(agents, state)
+        else:
+            print("No tracked sessions running.")
+        print()
+        print(f"Local queue: queued {counts.get('queued', 0)}, running {counts.get('running', 0)}, done {counts.get('done', 0)}, failed {counts.get('failed', 0)}, cancelled {counts.get('cancelled', 0)}")
+        print("Shutdown armed: " + ("yes" if shutdown_requested else "no"))
+        print(f"Prompt starts detected this tick: {prompt_starts}")
+        print("Shutdown request: codex-agents-shutdown-when-done")
+        print("Commands: ca | qa | cr | qr | agent-command-center workspace list | agent-command-center queue list")
+        sys.stdout.flush()
+
+        if should_poweroff:
+            poweroff()
+            return 0
+        time.sleep(1)
+
+
+def cmd_shell_hook(args) -> int:
+    value = os.environ.get("CODEX_AGENTS_SHUTDOWN_WHEN_DONE", "")
+    if value.strip().lower() in TRUTHY:
+        return cmd_request_shutdown(args)
+    return 0
+
+
+def cmd_voice(args) -> int:
+    codex_home = Path(args.codex_home).expanduser()
+    if speak_with_kokoro(args.text, args.voice, codex_home, play=not args.no_play):
+        return 0
+    if not args.no_play:
+        fallback_speak(args.text)
+    return 0
+
+
+def update_lmstudio_process_state(state: dict) -> None:
+    lms = shutil.which("lms")
+    if not lms:
+        local_lms = Path.home() / ".lmstudio/bin/lms"
+        if local_lms.is_file():
+            lms = str(local_lms)
+    if not lms:
+        return
+    try:
+        result = subprocess.run(
+            [lms, "ps", "--json"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=2,
+            check=False,
+        )
+    except Exception:
+        return
+    if result.returncode != 0 or not result.stdout.strip():
+        return
+    try:
+        models = json.loads(result.stdout)
+    except Exception:
+        return
+    lmstudio = state.setdefault("lmstudio", {})
+    for model in models if isinstance(models, list) else []:
+        model_id = model.get("identifier") or model.get("modelKey") or model.get("path")
+        if not model_id:
+            continue
+        entry = lmstudio.setdefault(model_id, {})
+        entry.update({
+            "updated_at": now(),
+            "status": model.get("status"),
+            "queued": model.get("queued"),
+            "parallel": model.get("parallel"),
+            "contextLength": model.get("contextLength"),
+            "maxContextLength": model.get("maxContextLength"),
+            "displayName": model.get("displayName"),
+        })
+
+
+def cmd_lmstudio_log(args) -> int:
+    data = json.loads(sys.stdin.read() or "{}")
+    payload = data.get("data") if isinstance(data, dict) else {}
+    if not isinstance(payload, dict) or payload.get("type") != "llm.prediction.output":
+        return 0
+    model_id = payload.get("modelIdentifier")
+    stats = payload.get("stats")
+    if not model_id or not isinstance(stats, dict):
+        return 0
+    with locked_state() as state:
+        entry = state.setdefault("lmstudio", {}).setdefault(model_id, {})
+        entry.update(stats)
+        entry["updated_at"] = now()
+        entry["modelIdentifier"] = model_id
+    return 0
+
+
+def cmd_lmstudio_status(_args) -> int:
+    with locked_state() as state:
+        update_lmstudio_process_state(state)
+        lmstudio = dict(state.get("lmstudio", {}))
+    if not lmstudio:
+        print("No LM Studio stats observed yet.")
+        return 0
+    for model_id, stats in sorted(lmstudio.items()):
+        print(f"{model_id}: {format_lmstudio_summary(stats)}")
+    return 0
+
+
+def cmd_workspace_list(_args) -> int:
+    with locked_state() as state:
+        count = workspace_count(state)
+        workspaces = dict(state.get("workspaces", {}))
+    for number in range(1, count + 1):
+        item = workspaces.get(str(number))
+        if item:
+            print(f"{number}: {item.get('project_name')} - {item.get('project_path')}")
+        else:
+            print(f"{number}: unassigned")
+    return 0
+
+
+def cmd_workspace_current(_args) -> int:
+    project_path = resolve_project_root(os.getcwd())
+    with locked_state() as state:
+        workspace = state.get("project_workspaces", {}).get(project_path)
+        entry = project_entry(state, project_path)
+    if not workspace or not entry:
+        print(f"{project_path}: unassigned")
+        return 1
+    print(f"{workspace}: {entry.get('project_name')} - {project_path}")
+    return 0
+
+
+def cmd_workspace_assign(args) -> int:
+    project_path = resolve_project_root(args.path) if args.path else resolve_project_root(os.getcwd())
+    with locked_state() as state:
+        try:
+            entry = set_project_workspace(state, project_path, args.workspace, replace=args.replace)
+        except ValueError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
+    append_log(f"workspace assign {args.workspace} {project_path}")
+    print(f"Workspace {args.workspace}: {entry.get('project_name')} - {project_path}")
+    return 0
+
+
+def cmd_workspace_move(args) -> int:
+    args.replace = True
+    return cmd_workspace_assign(args)
+
+
+def cmd_workspace_clear(args) -> int:
+    target = args.target
+    with locked_state() as state:
+        removed = None
+        if target.isdigit():
+            removed = state.get("workspaces", {}).pop(target, None)
+            if removed:
+                state.get("project_workspaces", {}).pop(removed.get("project_path", ""), None)
+        else:
+            project_path = resolve_project_root(target)
+            workspace = state.get("project_workspaces", {}).pop(project_path, None)
+            if workspace:
+                removed = state.get("workspaces", {}).pop(str(workspace), None)
+        if not removed:
+            print(f"No assignment found for {target}.", file=sys.stderr)
+            return 1
+    append_log(f"workspace clear {target}")
+    print(f"Cleared {removed.get('project_name')} - {removed.get('project_path')}")
+    return 0
+
+
+def launch_agent(kind: str, prompt: str, resume: bool = False) -> int:
+    project_path = resolve_project_root(os.getcwd())
+    workspace, entry = ensure_project_workspace(project_path)
+    project_name = entry.get("project_name") or human_project_name(project_path)
+    move_active_window_to_workspace(workspace)
+    with locked_state() as state:
+        instance = active_project_instance_number(state, project_path, kind)
+    env = agent_metadata_env(kind, project_path, workspace, project_name, instance)
+    command = [AGENT_TYPES[kind]["command"], *AGENT_TYPES[kind].get("args", [])]
+    if resume:
+        command.append("resume")
+        if prompt:
+            command.append(prompt)
+    elif prompt:
+        command.append(prompt)
+    exec_agent_command(kind, project_path, env, command)
+    return 127
+
+
+def cmd_launch_codex(args) -> int:
+    project_path = resolve_project_root()
+    prompt = prompt_from_args_or_stdin(args.prompt)
+    prompt = inject_programming_instructions(prompt, project_path)
+    activate_agent_instructions(project_path, "ca")
+    return launch_agent("codex", prompt, resume=False)
+
+
+def cmd_resume_codex(args) -> int:
+    project_path = resolve_project_root()
+    prompt = prompt_from_args_or_stdin(args.prompt)
+    prompt = inject_programming_instructions(prompt, project_path)
+    activate_agent_instructions(project_path, "cr")
+    return launch_agent("codex", prompt, resume=True)
+
+
+def queue_qwen_turn(prompt: str, resume: bool = False, session_id: str = "") -> int:
+    if not prompt and not resume:
+        print("qa requires a prompt.", file=sys.stderr)
+        return 2
+    project_path = resolve_project_root(os.getcwd())
+    workspace, entry = ensure_project_workspace(project_path)
+    project_name = entry.get("project_name") or human_project_name(project_path)
+    move_active_window_to_workspace(workspace)
+    prefix = "qr" if resume else "qa"
+    item_id = f"{prefix}-{int(time.time())}-{os.getpid()}"
+    with locked_state() as state:
+        state.setdefault("qwen_queue", []).append({
+            "id": item_id,
+            "kind": "qwen",
+            "project_path": project_path,
+            "project_name": project_name,
+            "workspace": workspace,
+            "prompt": prompt,
+            "resume": resume,
+            "session_id": session_id,
+            "created_at": now(),
+            "status": "queued",
+            "owner_pid": os.getpid(),
+        })
+    append_log(f"queue qwen {'resume ' if resume else ''}{item_id} {project_path}")
+    print(f"Queued Local {item_id} for {project_name} on workspace {workspace}. Waiting for local GPU slot.", flush=True)
+    return wait_for_qwen_slot_and_exec(item_id)
+
+
+def cmd_queue_qwen(args) -> int:
+    project_path = resolve_project_root()
+    prompt = prompt_from_args_or_stdin(args.prompt)
+    prompt = inject_programming_instructions(prompt, project_path)
+    activate_agent_instructions(project_path, "qa")
+    return queue_qwen_turn(prompt, resume=False)
+
+
+def cmd_resume_qwen(args) -> int:
+    project_path = resolve_project_root()
+    prompt = prompt_from_args_or_stdin(args.prompt)
+    # Try direct launch first (like cr does for codex); fall back to queue if no slot.
+    with locked_state() as state:
+        clean_stale_agents(state)
+        scan_live_agents(state)
+        process_pending_qwen_interrupts(state)
+        clean_stale_queue_items(state)
+        mark_running_queue_done(state)
+        parallelism = int(state.get("settings", {}).get("qwen_parallelism", DEFAULT_QWEN_PARALLELISM) or 1)
+    if running_qwen_count(state) < parallelism:
+        # Direct launch — same path as cr/launch_agent for codex.
+        workspace, entry = ensure_project_workspace(project_path)
+        project_name = entry.get("project_name") or human_project_name(project_path)
+        with locked_state() as state:
+            instance = active_project_instance_number(state, project_path, "qwen")
+        env = agent_metadata_env("qwen", project_path, workspace, project_name, instance)
+        command = [AGENT_TYPES["qwen"]["command"], *AGENT_TYPES["qwen"].get("args", []), "resume"]
+        if args.session_id:
+            command.append(args.session_id)
+        enriched_prompt = inject_programming_instructions(prompt, project_path)
+        activate_agent_instructions(project_path, "qr")
+        if enriched_prompt:
+            command.append(enriched_prompt)
+        exec_agent_command("qwen", project_path, env, command)
+        return 127
+    # No slot available — fall back to queue with injected instructions.
+    enriched_prompt = inject_programming_instructions(prompt, project_path)
+    activate_agent_instructions(project_path, "qr")
+    return queue_qwen_turn(enriched_prompt, resume=True, session_id=args.session_id)
+
+
+def cmd_queue_list(_args) -> int:
+    with locked_state() as state:
+        clean_stale_queue_items(state)
+        print_queue(state)
+    return 0
+
+
+def cmd_queue_cancel(args) -> int:
+    with locked_state() as state:
+        for item in state.get("qwen_queue", []):
+            if item.get("id") == args.id and item.get("status") == "queued":
+                item["status"] = "cancelled"
+                item["finished_at"] = now()
+                print(f"Cancelled {args.id}.")
+                return 0
+    print(f"No queued item found for {args.id}.", file=sys.stderr)
+    return 1
+
+
+def cmd_queue_retry(args) -> int:
+    with locked_state() as state:
+        for item in state.get("qwen_queue", []):
+            if item.get("id") == args.id and item.get("status") in {"failed", "cancelled", "done"}:
+                item["status"] = "queued"
+                item["started_at"] = None
+                item["finished_at"] = None
+                item["token"] = None
+                print(f"Requeued {args.id}.")
+                return 0
+    print(f"No retryable item found for {args.id}.", file=sys.stderr)
+    return 1
+
+
+def cmd_queue_clear_done(_args) -> int:
+    with locked_state() as state:
+        before = len(state.get("qwen_queue", []))
+        state["qwen_queue"] = [
+            item for item in state.get("qwen_queue", [])
+            if item.get("status") not in {"done", "failed", "cancelled"}
+        ]
+        removed = before - len(state["qwen_queue"])
+    print(f"Removed {removed} completed queue item(s).")
+    return 0
+
+
+def running_qwen_count(state: dict) -> int:
+    queue_running = sum(1 for item in state.get("qwen_queue", []) if item.get("status") == "running")
+    active_qwen_turns = sum(
+        1
+        for agent in state.get("agents", {}).values()
+        if agent.get("kind") == "qwen" and agent.get("active_turn")
+    )
+    return max(queue_running, active_qwen_turns)
+
+
+def start_queued_qwen_item(item: dict, instance: int) -> str:
+    env = agent_metadata_env("qwen", item["project_path"], int(item["workspace"]), item["project_name"], instance)
+    token = f"{item['id']}-{int(time.time())}"
+    env["CODEX_AGENT_QUEUE_ID"] = item["id"]
+    command = [AGENT_TYPES["qwen"]["command"], *AGENT_TYPES["qwen"].get("args", [])]
+    if item.get("resume"):
+        command.append("resume")
+        if item.get("session_id"):
+            command.append(item["session_id"])
+    if item.get("prompt"):
+        command.append(item["prompt"])
+    launch_in_tmux(f"qwen-{item['workspace']}-{instance}", item["project_path"], env, command)
+    return token
+
+
+def wait_for_qwen_slot_and_exec(item_id: str) -> int:
+    while True:
+        exec_payload = None
+        with locked_state() as state:
+            clean_stale_agents(state)
+            scan_live_agents(state)
+            process_pending_qwen_interrupts(state)
+            clean_stale_queue_items(state)
+            mark_running_queue_done(state)
+            parallelism = int(state.get("settings", {}).get("qwen_parallelism", DEFAULT_QWEN_PARALLELISM) or 1)
+            item = next((entry for entry in state.get("qwen_queue", []) if entry.get("id") == item_id), None)
+            if not item:
+                print(f"Queue item {item_id} disappeared.", file=sys.stderr)
+                return 1
+            if item.get("status") == "cancelled":
+                print(f"Queue item {item_id} was cancelled.", file=sys.stderr)
+                return 1
+            queued_before = [
+                entry for entry in state.get("qwen_queue", [])
+                if entry.get("status") == "queued"
+                and entry.get("created_at", "") < item.get("created_at", "")
+            ]
+            if not queued_before and running_qwen_count(state) < parallelism:
+                instance = active_project_instance_number(state, item["project_path"], "qwen")
+                item["status"] = "running"
+                item["started_at"] = now()
+                item["instance_number"] = instance
+                env = agent_metadata_env("qwen", item["project_path"], int(item["workspace"]), item["project_name"], instance)
+                env["CODEX_AGENT_QUEUE_ID"] = item["id"]
+                command = [AGENT_TYPES["qwen"]["command"], *AGENT_TYPES["qwen"].get("args", [])]
+                if item.get("resume"):
+                    command.append("resume")
+                    if item.get("session_id"):
+                        command.append(item["session_id"])
+                if item.get("prompt"):
+                    command.append(item["prompt"])
+                append_log(f"queue exec qwen {item_id}")
+                exec_payload = (item["project_path"], env, command)
+        if exec_payload:
+            time.sleep(float(os.environ.get("AGENT_COMMAND_CENTER_QWEN_HANDOFF_DELAY", "6")))
+            project_path, env, command = exec_payload
+            exec_agent_command("qwen", project_path, env, command)
+            return 127
+        time.sleep(2)
+
+
+def queue_worker_tick() -> int:
+    with locked_state() as state:
+        clean_stale_agents(state)
+        scan_live_agents(state)
+        process_pending_qwen_interrupts(state)
+        clean_stale_queue_items(state)
+        mark_running_queue_done(state)
+        update_all_finished_announcement(state)
+    return 0
+
+
+def mark_running_queue_done(state: dict) -> None:
+    active_queue_ids = {
+        agent.get("queue_id")
+        for agent in state.get("agents", {}).values()
+        if agent.get("queue_id")
+    }
+    for item in state.get("qwen_queue", []):
+        if item.get("status") == "running" and item.get("id") not in active_queue_ids:
+            try:
+                started = datetime.fromisoformat(item.get("started_at", ""))
+                age = (datetime.now(timezone.utc) - started).total_seconds()
+            except Exception:
+                age = 999
+            if age < 10:
+                continue
+            item["status"] = "done"
+            item["finished_at"] = item.get("finished_at") or now()
+
+
+def cmd_queue_worker(_args) -> int:
+    print("Agent Command Center Local queue worker. Detach tmux with Ctrl-b, then d.", flush=True)
+    while True:
+        try:
+            launched = queue_worker_tick()
+            with locked_state() as state:
+                clean_stale_agents(state)
+                scan_live_agents(state)
+                process_pending_qwen_interrupts(state)
+                clean_stale_queue_items(state)
+                mark_running_queue_done(state)
+                update_all_finished_announcement(state)
+                counts = queue_counts(state)
+            print(f"{datetime.now().strftime('%Y-%m-%d %H:%M:%S')} queue {counts} launched={launched}", flush=True)
+        except KeyboardInterrupt:
+            return 130
+        except Exception as exc:
+            append_log(f"queue worker error: {exc}")
+            print(f"queue worker error: {exc}", file=sys.stderr, flush=True)
+        time.sleep(2)
+
+
+def cmd_turn_complete(args) -> int:
+    queue_id = args.queue_id
+    if not queue_id:
+        return 0
+    should_spawn_interrupt_processor = False
+    with locked_state() as state:
+        completed_agent = None
+        for item in state.get("qwen_queue", []):
+            if item.get("id") == queue_id and item.get("status") in {"queued", "running"}:
+                item["status"] = "done" if args.status == 0 else "failed"
+                item["finished_at"] = now()
+                append_log(f"queue complete {queue_id} status={args.status}")
+                break
+        for agent in state.get("agents", {}).values():
+            if agent.get("queue_id") == queue_id:
+                completed_agent = agent
+                if agent.get("active_turn") or agent.get("active_turn_id"):
+                    agent["active_turn"] = False
+                    agent["active_completed_at"] = now()
+                    agent["active_turn_id"] = ""
+                    agent["show_until"] = now()
+        if completed_agent:
+            announce_finish_once(
+                state,
+                queue_id,
+                voice_label(
+                    completed_agent.get("agent_display", ""),
+                    completed_agent.get("label", ""),
+                    completed_agent.get("kind", ""),
+                ),
+                completed_agent.get("voice", ""),
+                completed_agent.get("codex_home", ""),
+            )
+            queue_qwen_interrupt(state, completed_agent, "notify-turn-complete")
+            should_spawn_interrupt_processor = True
+        update_all_finished_announcement(state)
+    if should_spawn_interrupt_processor:
+        spawn_pending_qwen_interrupt_processor()
+    return 0
+
+
+def cmd_process_pending_qwen_interrupts(args) -> int:
+    if args.delay > 0:
+        time.sleep(args.delay)
+    with locked_state() as state:
+        process_pending_qwen_interrupts(state)
+    return 0
+
+
+def cmd_set_child_pid(args) -> int:
+    with locked_state() as state:
+        agent = state.get("agents", {}).get(args.token)
+        if not agent:
+            return 1
+        agent["child_pid"] = args.pid
+        append_log(f"child pid {agent.get('kind')} {agent.get('label')} wrapper={agent.get('pid')} child={args.pid}")
+    return 0
+
+
+def cmd_latest_session_id(args) -> int:
+    session_id = latest_session_id(args.kind, args.cwd, args.codex_home)
+    if not session_id:
+        return 1
+    print(session_id)
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Track Codex and Local sessions and optionally shut down when they finish.")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    start = sub.add_parser("start")
+    start.add_argument("--token", required=True)
+    start.add_argument("--label", required=True)
+    start.add_argument("--kind", required=True)
+    start.add_argument("--pid", type=int, required=True)
+    start.add_argument("--cwd", default="")
+    start.add_argument("--command", default="")
+    start.add_argument("--voice", default="")
+    start.add_argument("--codex-home", default=str(Path.home() / ".codex"))
+    start.add_argument("--lmstudio-model", default="")
+    start.add_argument("--project-path", default="")
+    start.add_argument("--project-name", default="")
+    start.add_argument("--workspace", default="")
+    start.add_argument("--instance-number", default="")
+    start.add_argument("--agent-display", default="")
+    start.add_argument("--queue-id", default="")
+    start.add_argument("--quiet", action="store_true")
+    start.set_defaults(func=cmd_start)
+
+    finish = sub.add_parser("finish")
+    finish.add_argument("--token", required=True)
+    finish.add_argument("--status", type=int, default=0)
+    finish.add_argument("--quiet", action="store_true")
+    finish.set_defaults(func=cmd_finish)
+
+    sub.add_parser("status").set_defaults(func=cmd_status)
+    sub.add_parser("request-shutdown").set_defaults(func=cmd_request_shutdown)
+    sub.add_parser("cancel-shutdown").set_defaults(func=cmd_cancel_shutdown)
+    sub.add_parser("reset").set_defaults(func=cmd_reset)
+    sub.add_parser("watch-sessions-once").set_defaults(func=cmd_watch_sessions_once)
+    sub.add_parser("monitor").set_defaults(func=cmd_monitor)
+    sub.add_parser("shell-hook").set_defaults(func=cmd_shell_hook)
+
+    voice = sub.add_parser("voice")
+    voice.add_argument("--text", required=True)
+    voice.add_argument("--voice", required=True)
+    voice.add_argument("--codex-home", required=True)
+    voice.add_argument("--no-play", action="store_true")
+    voice.set_defaults(func=cmd_voice)
+
+    sub.add_parser("lmstudio-log").set_defaults(func=cmd_lmstudio_log)
+    sub.add_parser("lmstudio-status").set_defaults(func=cmd_lmstudio_status)
+
+    sub.add_parser("ca").add_argument("prompt", nargs=argparse.REMAINDER)
+    parser_ca = sub.choices["ca"]
+    parser_ca.set_defaults(func=cmd_launch_codex)
+
+    sub.add_parser("cr").add_argument("prompt", nargs=argparse.REMAINDER)
+    parser_cr = sub.choices["cr"]
+    parser_cr.set_defaults(func=cmd_resume_codex)
+
+    sub.add_parser("qa").add_argument("prompt", nargs=argparse.REMAINDER)
+    parser_qa = sub.choices["qa"]
+    parser_qa.set_defaults(func=cmd_queue_qwen)
+
+    parser_qr = sub.add_parser("qr")
+    parser_qr.add_argument("--session-id", default="")
+    parser_qr.add_argument("prompt", nargs=argparse.REMAINDER)
+    parser_qr = sub.choices["qr"]
+    parser_qr.set_defaults(func=cmd_resume_qwen)
+
+    sub.add_parser("queue-worker").set_defaults(func=cmd_queue_worker)
+
+    process_pending = sub.add_parser("process-pending-qwen-interrupts")
+    process_pending.add_argument("--delay", type=float, default=0.0)
+    process_pending.set_defaults(func=cmd_process_pending_qwen_interrupts)
+
+    turn_complete = sub.add_parser("turn-complete")
+    turn_complete.add_argument("--queue-id", default="")
+    turn_complete.add_argument("--status", type=int, default=0)
+    turn_complete.set_defaults(func=cmd_turn_complete)
+
+    child_pid = sub.add_parser("set-child-pid")
+    child_pid.add_argument("--token", required=True)
+    child_pid.add_argument("--pid", type=int, required=True)
+    child_pid.set_defaults(func=cmd_set_child_pid)
+
+    latest = sub.add_parser("latest-session-id")
+    latest.add_argument("--kind", choices=["codex", "qwen"], default="qwen")
+    latest.add_argument("--cwd", default="")
+    latest.add_argument("--codex-home", default="")
+    latest.set_defaults(func=cmd_latest_session_id)
+
+    workspace = sub.add_parser("workspace")
+    workspace_sub = workspace.add_subparsers(dest="workspace_command", required=True)
+    workspace_sub.add_parser("list").set_defaults(func=cmd_workspace_list)
+    workspace_sub.add_parser("current").set_defaults(func=cmd_workspace_current)
+    workspace_assign = workspace_sub.add_parser("assign")
+    workspace_assign.add_argument("workspace", type=int)
+    workspace_assign.add_argument("path", nargs="?")
+    workspace_assign.add_argument("--replace", action="store_true")
+    workspace_assign.set_defaults(func=cmd_workspace_assign)
+    workspace_move = workspace_sub.add_parser("move")
+    workspace_move.add_argument("workspace", type=int)
+    workspace_move.add_argument("path", nargs="?")
+    workspace_move.set_defaults(func=cmd_workspace_move)
+    workspace_clear = workspace_sub.add_parser("clear")
+    workspace_clear.add_argument("target")
+    workspace_clear.set_defaults(func=cmd_workspace_clear)
+
+    queue = sub.add_parser("queue")
+    queue_sub = queue.add_subparsers(dest="queue_command", required=True)
+    queue_sub.add_parser("list").set_defaults(func=cmd_queue_list)
+    queue_cancel = queue_sub.add_parser("cancel")
+    queue_cancel.add_argument("id")
+    queue_cancel.set_defaults(func=cmd_queue_cancel)
+    queue_retry = queue_sub.add_parser("retry")
+    queue_retry.add_argument("id")
+    queue_retry.set_defaults(func=cmd_queue_retry)
+    queue_sub.add_parser("clear-done").set_defaults(func=cmd_queue_clear_done)
+
+    args = parser.parse_args()
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
