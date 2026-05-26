@@ -1,0 +1,221 @@
+#!/usr/bin/env python3
+"""
+generate_model_catalog.py — Write the Codex model-catalog.json used for TUI
+reasoning-level shortcuts.
+
+Components:
+  - load_defaults(defaults_py_path): Parse defaults.py and return config dict.
+  - _get(key, fallback="", defaults=None): Retrieve env var or default value.
+  - build_model_catalog(base_model, context_window): Create the model entry dict.
+  - write_model_catalog(codex_home, base_model, context_window): Write JSON file.
+  - main(): CLI entry point.
+
+Usage (called from bash):
+  python3 generate_model_catalog.py <codex_home> <lmstudio_model_name>
+"""
+
+import json
+import os
+import sys
+from pathlib import Path
+
+
+# ── Logging helper ───────────────────────────────────────────────────────────
+
+def _log(level: str, msg: str) -> None:
+    """Print a timestamped log message to stderr.
+
+    Args:
+        level: Log level string (info, warn, error).
+        msg: Message text.
+    """
+    print(f"[{level.upper()}] {msg}", file=sys.stderr)
+
+
+# ── Defaults loading ────────────────────────────────────────────────────────
+
+def load_defaults(defaults_py_path: str | Path) -> dict:
+    """Load configuration defaults from configs/lmstudio/defaults.py.
+
+    Args:
+        defaults_py_path: Path to defaults.py.
+
+    Returns:
+        A dict of {varname: value} parsed from the defaults file.
+    """
+    defaults_py_path = Path(defaults_py_path).resolve()
+    _DEFAULTS: dict = {}
+
+    try:
+        source = defaults_py_path.read_text(encoding="utf-8")
+        _DEFAULTS["__file__"] = str(defaults_py_path)
+        exec(source, _DEFAULTS)
+    except OSError as exc:
+        _log("warn", f"Could not read defaults file {defaults_py_path}: {exc}")
+    except Exception as exc:
+        _log("error", f"Error executing defaults.py: {exc}")
+
+    return _DEFAULTS
+
+
+def _get(key: str, fallback: str = "", defaults: dict | None = None) -> str:
+    """Return env[key] if set, else the default value.
+
+    Args:
+        key: Environment variable name to check first.
+        fallback: Fallback string if env var is not set.
+        defaults: Optional pre-loaded defaults dict.
+
+    Returns:
+        The environment variable value or the fallback string.
+    """
+    val = os.environ.get(key)
+    if val is not None:
+        return val
+    if defaults is not None:
+        return defaults.get(key, fallback)
+    return fallback
+
+
+# ── Model catalog building ──────────────────────────────────────────────────
+
+def build_model_catalog(
+    base_model: str,
+    context_window: int = 131072,
+) -> dict:
+    """Build a model entry dict for the Codex model-catalog.json.
+
+    Args:
+        base_model: Model identifier (without quant suffix).
+        context_window: Context window size in tokens.
+
+    Returns:
+        A dict representing a single model entry suitable for inclusion in
+        the models list of model-catalog.json.
+
+    Example:
+        >>> entry = build_model_catalog("qwen/qwen3.6-35b-a3b", 131072)
+        >>> "slug" in entry and entry["context_window"] == 131072
+        True
+    """
+    display_name = base_model.replace("-", " ").title()
+
+    return {
+        "slug": base_model,
+        "display_name": display_name,
+        "description": "Local model via LM Studio",
+        "default_reasoning_level": "high",
+        "supported_reasoning_levels": [
+            {"effort": "low", "description": "Fast responses with lighter reasoning"},
+            {"effort": "medium", "description": "Balances speed and reasoning depth for everyday tasks"},
+            {"effort": "high", "description": "Greater reasoning depth for complex problems"},
+        ],
+        "shell_type": "shell_command",
+        "visibility": "list",
+        "supported_in_api": True,
+        "priority": 0,
+        "additional_speed_tiers": [],
+        "service_tiers": [],
+        "availability_nux": None,
+        "upgrade": None,
+        "base_instructions": "",
+        "supports_reasoning_summaries": False,
+        "default_reasoning_summary": "none",
+        "support_verbosity": False,
+        "apply_patch_tool_type": "freeform",
+        "web_search_tool_type": "text",
+        "truncation_policy": {"mode": "tokens", "limit": 10000},
+        "supports_parallel_tool_calls": True,
+        "supports_streaming": True,
+        "supports_function_calling": True,
+        "supports_image_detail_original": True,
+        "context_window": context_window,
+        "max_context_window": context_window,
+        "effective_context_window_percent": 95,
+        "experimental_supported_tools": [],
+        "input_modalities": ["text", "image"],
+        "supports_search_tool": False,
+    }
+
+
+def write_model_catalog(
+    codex_home: str | Path,
+    base_model: str,
+    context_window: int = 131072,
+) -> Path:
+    """Write the model-catalog.json file to the specified codex home directory.
+
+    Args:
+        codex_home: Path to the Codex configuration directory.
+        base_model: Model identifier (without quant suffix).
+        context_window: Context window size in tokens.
+
+    Returns:
+        The path to the written catalog file.
+
+    Raises:
+        OSError: If the directory cannot be created or file cannot be written.
+    """
+    codex_home = Path(codex_home)
+    out_path = codex_home / "model-catalog.json"
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+
+    model_entry = build_model_catalog(base_model, context_window)
+    catalog = {"models": [model_entry]}
+
+    with open(out_path, "w", encoding="utf-8") as f:
+        json.dump(catalog, f, indent=2)
+
+    _log("info", f"Catalog updated: {len(catalog['models'])} models written to {out_path}")
+    return out_path
+
+
+# ── CLI entry point ─────────────────────────────────────────────────────────
+
+def main() -> int:
+    """CLI entry point for generate_model_catalog.py.
+
+    Expects exactly two positional arguments:
+      1. Path to codex home directory
+      2. LM Studio model name (quant suffix stripped automatically)
+
+    Environment variables:
+        QWEN_CODEX_CONTEXT_WINDOW — Override context window size.
+
+    Returns:
+        0 on success, 1 on error.
+    """
+    if len(sys.argv) != 3:
+        print(f"Usage: {sys.argv[0]} <codex_home> <lmstudio_model>", file=sys.stderr)
+        return 1
+
+    codex_home = Path(sys.argv[1])
+    lmstudio_model = sys.argv[2]
+
+    # Determine defaults path relative to this script
+    script_dir = Path(__file__).resolve().parent.parent / "configs" / "lmstudio"
+    defaults_py_path = script_dir / "defaults.py"
+    _DEFAULTS = load_defaults(defaults_py_path)
+
+    # Strip any quant suffix (e.g. @q3_k_s) — LM Studio API model IDs omit it.
+    base_model = lmstudio_model.split("@")[0]
+
+    context_window_str = os.environ.get(
+        "QWEN_CODEX_CONTEXT_WINDOW",
+        _get("QWEN_CODEX_CONTEXT_WINDOW", "131072", _DEFAULTS),
+    )
+    try:
+        context_window = int(context_window_str)
+    except ValueError:
+        context_window = 131072
+
+    try:
+        write_model_catalog(codex_home, base_model, context_window)
+        return 0
+    except Exception as exc:
+        print(f"Error writing model catalog: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
