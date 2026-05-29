@@ -49,6 +49,13 @@ AGENT_TYPES = {
         "queue": True,
         "lmstudio_model_env": "QWEN_CODEX_LMSTUDIO_MODEL",
     },
+    "api": {
+        "display": "API",
+        "command": str(Path.home() / ".local/bin/api"),
+        "args": [],
+        "codex_home": str(Path.home() / ".codex-api"),
+        "queue": False,
+    },
 }
 def now() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -167,7 +174,7 @@ def human_project_name(path: str) -> str:
 
 
 def voice_label(agent_display: str = "", label: str = "", kind: str = "") -> str:
-    display = (agent_display or ("Local" if kind == "qwen" else "Codex")).strip()
+    display = (agent_display or AGENT_TYPES.get(kind, AGENT_TYPES["codex"])["display"]).strip()
     label = (label or "").strip()
     if display and label:
         if label == display or label.startswith(f"{display} "):
@@ -326,7 +333,19 @@ def ensure_project_workspace(project_path: str) -> tuple[int, dict]:
                 if str(number).isdigit()
             }
         if not sys.stdin.isatty():
-            raise SystemExit(f"{project_path} has no workspace assignment. Run: agent-command-center workspace assign <1-{count}> {shlex.quote(project_path)}")
+            # No TTY available — use default workspace 1
+            active_workspace = current_workspace_number()
+            if active_workspace and 1 <= active_workspace <= count:
+                existing = state.get("workspaces", {}).get(str(active_workspace))
+                if not existing:
+                    entry = set_project_workspace(state, project_path, active_workspace)
+                    append_log(f"workspace auto-assign {active_workspace} {project_path}")
+                    return active_workspace, entry
+            # Fall back to workspace 1
+            with locked_state() as state:
+                entry = set_project_workspace(state, project_path, 1)
+                append_log(f"workspace default assign 1 {project_path}")
+                return 1, entry
         print(f"Assign workspace for {human_project_name(project_path)} ({project_path})")
         if occupied:
             for number, item in sorted(occupied.items()):
@@ -444,6 +463,10 @@ def prompt_from_args_or_stdin(parts: list[str]) -> str:
         if paste_tail:
             prompt = f"{prompt}\n{paste_tail}"
         return prompt.strip()
+    if not sys.stdin.isatty():
+        print("Error: no prompt provided and stdin is not a terminal. "
+              "Pass the prompt as an argument.", file=sys.stderr)
+        return ""
     return sys.stdin.read().strip()
 
 
@@ -459,6 +482,8 @@ def agent_metadata_env(kind: str, project_path: str, workspace: int, project_nam
     }
     if kind == "codex":
         env["CODEX__TTS_VOICE"] = os.environ.get("CODEX_TTS_VOICE", os.environ.get("CODEX__TTS_VOICE", "af_bella"))
+    elif kind == "api":
+        env["CODEX__TTS_VOICE"] = os.environ.get("FREELLMAPI_TTS_VOICE", os.environ.get("CODEX__TTS_VOICE", "af_bella"))
     else:
         env["CODEX__TTS_VOICE"] = os.environ.get("QWEN_CODEX_TTS_VOICE", "af_heart")
     return env
@@ -510,6 +535,8 @@ def voice_for_kind(kind: str, env: dict[str, str]) -> str:
         return env["CODEX__TTS_VOICE"]
     if kind == "qwen":
         return "af_heart"
+    if kind == "api":
+        return "af_bella"
     return "af_bella"
 
 
@@ -518,6 +545,8 @@ def codex_home_for_kind(kind: str, env: dict[str, str]) -> str:
         return env["CODEX_HOME"]
     if kind == "qwen":
         return str(Path.home() / ".codex-qwen")
+    if kind == "api":
+        return str(Path.home() / ".codex-api")
     return str(Path.home() / ".codex")
 
 
@@ -576,29 +605,42 @@ def classify_process(proc: dict) -> dict | None:
         for arg in args[:2]:
             if arg.startswith(str(Path.home() / ".local/bin/")):
                 name = Path(arg).name
-                if name == "codex" or name == "qwen" or name.startswith("codex") or name.startswith("qwen"):
+                if name == "codex" or name == "qwen" or name == "api" or name.startswith("codex") or name.startswith("qwen") or name.startswith("api"):
                     wrapper_path = arg
                     break
 
     codex_bin = str(Path.home() / ".local/node/bin/codex")
     qwen_bin = str(Path.home() / ".local/codex-qwen/bin/codex")
+    api_bin = str(Path.home() / ".local/codex-api/bin/codex")
     is_codex_node = exe == "node" and any(arg == codex_bin for arg in args)
     is_qwen_node = exe == "node" and any(arg == qwen_bin for arg in args)
+    is_api_node = exe == "node" and any(arg == api_bin for arg in args)
     is_codex_vendor = "/.local/node/lib/node_modules/@openai/codex/" in exe and exe.endswith("/codex")
     is_qwen_vendor = "/.local/codex-qwen/lib/node_modules/@openai/codex/" in exe and exe.endswith("/codex")
+    is_api_vendor = "/.local/codex-api/lib/node_modules/@openai/codex/" in exe and exe.endswith("/codex")
 
-    if not (wrapper_path or is_codex_node or is_qwen_node or is_codex_vendor or is_qwen_vendor):
+    if not (wrapper_path or is_codex_node or is_qwen_node or is_api_node or is_codex_vendor or is_qwen_vendor or is_api_vendor):
         return None
 
     env = read_environ(proc["pid"])
     proc["env"] = env
-    kind = "qwen" if (
+    if (
+        is_api_node
+        or is_api_vendor
+        or (wrapper_path and Path(wrapper_path).name.startswith("api"))
+        or env.get("CODEX_HOME", "").endswith(".codex-api")
+    ):
+        kind = "api"
+    elif (
         is_qwen_node
         or is_qwen_vendor
         or (wrapper_path and Path(wrapper_path).name.startswith("qwen"))
         or env.get("CODEX_HOME", "").endswith(".codex-qwen")
         or "--profile qwen" in joined
-    ) else "codex"
+    ):
+        kind = "qwen"
+    else:
+        kind = "codex"
 
     label = env.get("CODEX_AGENT_LABEL")
     if not label:
@@ -608,12 +650,16 @@ def classify_process(proc: dict) -> dict | None:
                 label = f"Codex {name[5:]}"
             elif name.startswith("qwen") and name[4:].isdigit():
                 label = f"Local {name[4:]}"
+            elif name.startswith("api") and name[3:].isdigit():
+                label = f"API {name[3:]}"
             elif name == "qwen":
                 label = "Local"
+            elif name == "api":
+                label = "API"
             else:
                 label = "Codex"
         else:
-            label = "Local" if kind == "qwen" else "Codex"
+            label = AGENT_TYPES.get(kind, AGENT_TYPES["codex"])["display"]
 
     cwd = ""
     try:
@@ -634,7 +680,7 @@ def classify_process(proc: dict) -> dict | None:
         "project_name": env.get("CODEX_AGENT_PROJECT_NAME", ""),
         "workspace": env.get("CODEX_AGENT_WORKSPACE", ""),
         "instance_number": env.get("CODEX_AGENT_INSTANCE", ""),
-        "agent_display": env.get("CODEX_AGENT_DISPLAY", "Local" if kind == "qwen" else "Codex"),
+        "agent_display": env.get("CODEX_AGENT_DISPLAY", AGENT_TYPES.get(kind, AGENT_TYPES["codex"])["display"]),
     }
 
 
@@ -692,6 +738,7 @@ def session_roots() -> list[Path]:
     return [
         Path.home() / ".codex" / "sessions",
         Path.home() / ".codex-qwen" / "sessions",
+        Path.home() / ".codex-api" / "sessions",
     ]
 
 
@@ -700,12 +747,16 @@ def session_root_for_kind(kind: str, codex_home: str | None = None) -> Path:
         return Path(codex_home).expanduser() / "sessions"
     if kind == "qwen":
         return Path.home() / ".codex-qwen" / "sessions"
+    if kind == "api":
+        return Path.home() / ".codex-api" / "sessions"
     return Path.home() / ".codex" / "sessions"
 
 
 def session_kind(path: Path) -> str:
     if ".codex-qwen" in path.parts:
         return "qwen"
+    if ".codex-api" in path.parts:
+        return "api"
     return "codex"
 
 
@@ -787,6 +838,12 @@ def best_agent_for_session(state: dict, path: Path, cwd: str | None) -> dict:
             "label": "Local",
             "voice": "af_heart",
             "codex_home": str(Path.home() / ".codex-qwen"),
+        }
+    if kind == "api":
+        return {
+            "label": "API",
+            "voice": "af_bella",
+            "codex_home": str(Path.home() / ".codex-api"),
         }
     return {
         "label": "Codex",
@@ -942,7 +999,7 @@ def announce_prompt_started(state: dict, path: Path, context: dict) -> None:
         return
     if turn_id:
         context["announced_turn_id"] = turn_id
-    label = agent.get("label") or ("Local" if session_kind(path) == "qwen" else "Codex")
+    label = agent.get("label") or AGENT_TYPES.get(session_kind(path), AGENT_TYPES["codex"])["display"]
     append_log(f"prompt start {label} cwd={cwd or ''}")
 
 
@@ -1201,7 +1258,7 @@ def print_agents(agents: list[dict], state: dict) -> None:
         usage = format_usage_summary(usage_for_kind(state, agent.get("kind", "codex")))
         lmstudio = format_lmstudio_summary(lmstudio_stats_for_agent(state, agent))
         kind = agent.get("kind", "codex")
-        display = agent.get("agent_display") or ("Local" if kind == "qwen" else "Codex")
+        display = agent.get("agent_display") or AGENT_TYPES.get(kind, AGENT_TYPES["codex"])["display"]
         project_path = agent.get("project_path") or agent.get("cwd", "")
         mapped_workspace = state.get("project_workspaces", {}).get(project_path)
         mapped_entry = state.get("workspaces", {}).get(str(mapped_workspace), {}) if mapped_workspace else {}
@@ -1532,7 +1589,7 @@ def cmd_start(args) -> int:
             "project_name": args.project_name,
             "workspace": args.workspace,
             "instance_number": args.instance_number,
-            "agent_display": args.agent_display or ("Local" if args.kind == "qwen" else "Codex"),
+            "agent_display": args.agent_display or AGENT_TYPES.get(args.kind, AGENT_TYPES["codex"])["display"],
             "queue_id": args.queue_id,
             "started_at": now(),
             "active_turn": True,
@@ -1879,17 +1936,49 @@ def launch_agent(kind: str, prompt: str, resume: bool = False) -> int:
 def cmd_launch_codex(args) -> int:
     project_path = resolve_project_root()
     prompt = prompt_from_args_or_stdin(args.prompt)
+    if not prompt:
+        print("ca requires a prompt.", file=sys.stderr)
+        return 2
     prompt = inject_programming_instructions(prompt, project_path)
     activate_agent_instructions(project_path, "ca")
     return launch_agent("codex", prompt, resume=False)
 
 
 def cmd_resume_codex(args) -> int:
+    """Resume a codex session.
+
+    If no prompt is provided and stdin is a TTY, codex will show its own
+    interactive session picker (no args → codex resume).
+    If a prompt IS provided it's passed as-is to `codex resume <prompt>`.
+    """
+    project_path = resolve_project_root()
+
+    # When no args given on a TTY, let codex show its own session picker.
+    if not args.prompt and sys.stdin.isatty():
+        prompt = ""
+    else:
+        prompt = prompt_from_args_or_stdin(args.prompt) or ""
+
+    if prompt:
+        prompt = inject_programming_instructions(prompt, project_path)
+        activate_agent_instructions(project_path, "cr")
+    return launch_agent("codex", prompt, resume=True)
+
+
+def cmd_launch_api(args) -> int:
     project_path = resolve_project_root()
     prompt = prompt_from_args_or_stdin(args.prompt)
     prompt = inject_programming_instructions(prompt, project_path)
-    activate_agent_instructions(project_path, "cr")
-    return launch_agent("codex", prompt, resume=True)
+    activate_agent_instructions(project_path, "fla")
+    return launch_agent("api", prompt, resume=False)
+
+
+def cmd_resume_api(args) -> int:
+    project_path = resolve_project_root()
+    prompt = prompt_from_args_or_stdin(args.prompt)
+    prompt = inject_programming_instructions(prompt, project_path)
+    activate_agent_instructions(project_path, "fr")
+    return launch_agent("api", prompt, resume=True)
 
 
 def queue_qwen_turn(prompt: str, resume: bool = False, session_id: str = "") -> int:
@@ -1930,8 +2019,23 @@ def cmd_queue_qwen(args) -> int:
 
 
 def cmd_resume_qwen(args) -> int:
+    """Resume a qwen session.
+
+    If no prompt is provided and stdin is a TTY, qwen will show its own
+    interactive session picker (no args → qwen resume).
+    Checks parallelism before launching to avoid running two qwen agents at once.
+    """
     project_path = resolve_project_root()
-    prompt = prompt_from_args_or_stdin(args.prompt)
+
+    # When no args given on a TTY, let qwen show its own session picker.
+    if not args.prompt and not args.session_id and sys.stdin.isatty():
+        prompt = ""
+    else:
+        prompt = prompt_from_args_or_stdin(args.prompt) or ""
+
+    if not prompt and not args.session_id:
+        print("qr requires a prompt.", file=sys.stderr)
+        return 2
     # Try direct launch first (like cr does for codex); fall back to queue if no slot.
     with locked_state() as state:
         clean_stale_agents(state)
@@ -2252,6 +2356,14 @@ def main() -> int:
     parser_cr = sub.choices["cr"]
     parser_cr.set_defaults(func=cmd_resume_codex)
 
+    sub.add_parser("fla").add_argument("prompt", nargs=argparse.REMAINDER)
+    parser_fla = sub.choices["fla"]
+    parser_fla.set_defaults(func=cmd_launch_api)
+
+    sub.add_parser("fr").add_argument("prompt", nargs=argparse.REMAINDER)
+    parser_fr = sub.choices["fr"]
+    parser_fr.set_defaults(func=cmd_resume_api)
+
     sub.add_parser("qa").add_argument("prompt", nargs=argparse.REMAINDER)
     parser_qa = sub.choices["qa"]
     parser_qa.set_defaults(func=cmd_queue_qwen)
@@ -2279,7 +2391,7 @@ def main() -> int:
     child_pid.set_defaults(func=cmd_set_child_pid)
 
     latest = sub.add_parser("latest-session-id")
-    latest.add_argument("--kind", choices=["codex", "qwen"], default="qwen")
+    latest.add_argument("--kind", choices=["codex", "qwen", "api"], default="qwen")
     latest.add_argument("--cwd", default="")
     latest.add_argument("--codex-home", default="")
     latest.set_defaults(func=cmd_latest_session_id)

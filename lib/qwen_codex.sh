@@ -6,6 +6,8 @@
 #   - download_tts_models(): Download TTS models with resume support.
 #   - install_qwen_codex_cli(): Install the isolated Local Codex CLI with TTS,
 #     config.toml, wrapper script, numbered wrappers, and voice pre-warming.
+#   - install_api_codex_cli(): Generate FreeLLMAPI wrapper scripts and coding
+#     fallback-rank documentation.
 #   - regenerate_qwen_config_toml(): Regenerate ~/.codex-qwen/config.toml from current defaults.
 #   - regenerate_qwen_model_catalog(): Regenerate the model catalog for TUI reasoning shortcuts.
 #
@@ -230,6 +232,22 @@ EOF
     python3 "$ACC_DIR/scripts/generate_qwen_wrappers.py"
 }
 
+# install_api_codex_cli — Generate FreeLLMAPI Codex wrappers.
+#   Uses FreeLLMAPI's OpenAI-compatible endpoint with model=auto so the
+#   FreeLLMAPI fallback chain handles budget exhaustion and failover.
+install_api_codex_cli() {
+  msg "Installing FreeLLMAPI Codex wrappers"
+  local generate_api_wrappers_script="$ACC_DIR/scripts/generate_api_wrappers.py"
+  run_as_target env \
+    PYTHONPATH="$ACC_DIR" \
+    TARGET_HOME="$TARGET_HOME" \
+    FREELLMAPI_BASE_URL="${FREELLMAPI_BASE_URL:-http://localhost:3001/v1}" \
+    FREELLMAPI_MODEL="${FREELLMAPI_MODEL:-auto}" \
+    FREELLMAPI_TTS_VOICE="${FREELLMAPI_TTS_VOICE:-${QWEN_CODEX_TTS_VOICE:-af_heart}}" \
+    FREELLMAPI_WRAPPER_COUNT="${FREELLMAPI_WRAPPER_COUNT:-${QWEN_CODEX_WRAPPER_COUNT:-10}}" \
+    python3 "$generate_api_wrappers_script"
+}
+
 # ── Config regeneration helpers ──────────────────────────────────────────────
 
 # regenerate_qwen_config_toml — Regenerate ~/.codex-qwen/config.toml from current defaults.
@@ -296,7 +314,9 @@ install_codex_notify_hook() {
   run_as_target install -D -m 0755 "$notify_agent_source" "$notify_script"
   local codex_status_line
   codex_status_line="$(toml_string_array CODEX_STATUS_LINE)"
-  TARGET_HOME="$TARGET_HOME" CODEX_STATUS_LINE_TOML="$codex_status_line" \
+  run_as_target env \
+    TARGET_HOME="$TARGET_HOME" \
+    CODEX_STATUS_LINE_TOML="$codex_status_line" \
     python3 "${INSTALLATION_SCRIPTS_DIR:-${SCRIPT_DIR:-$ACC_DIR}}/scripts/update_codex_config.py"
   cat >"$bin_dir/codex" <<'EOF'
 #!/usr/bin/env bash

@@ -23,6 +23,7 @@ from pathlib import Path
 ROOT_DIR = Path(__file__).resolve().parent.parent
 QWEN_CODEX_LIB = ROOT_DIR / "lib" / "qwen_codex.sh"
 QWEN_TERMINAL_LIB = ROOT_DIR / "lib" / "qwen_terminal.sh"
+CODEX_AGENT_TRACKER_LIB = ROOT_DIR / "lib" / "codex_agent_tracker.sh"
 
 
 def test_qwen_codex_lib_exists_with_expected_functions():
@@ -36,7 +37,7 @@ def test_qwen_codex_lib_exists_with_expected_functions():
                 [
                     "set -euo pipefail",
                     f"source {str(QWEN_CODEX_LIB)!r}",
-                    "declare -F install_qwen_codex_cli install_codex_notify_hook regenerate_qwen_config_toml regenerate_qwen_model_catalog >/dev/null",
+                    "declare -F install_qwen_codex_cli install_api_codex_cli install_codex_notify_hook regenerate_qwen_config_toml regenerate_qwen_model_catalog >/dev/null",
                 ]
             ),
         ],
@@ -115,6 +116,11 @@ def test_qwen_config_uses_profile_file_layout():
         )
     assert proc.returncode == 0, proc.stderr + proc.stdout
 
+
+def test_agent_command_helpers_compute_basename_at_runtime():
+    """Generated ca/qa/qr/cr wrappers should pass the command name, not their full path."""
+    source = CODEX_AGENT_TRACKER_LIB.read_text(encoding="utf-8")
+    assert 'cmd="\\$(basename "\\$0")"' in source
 
 
 def test_base_qwen_wrapper_disables_lmstudio_incompatible_multi_agent_tool():

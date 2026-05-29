@@ -32,6 +32,8 @@ AGENT_ACTIVATION_ENV_VARS = {
     "ca": "CA",
     "qr": "QR",
     "cr": "CR",
+    "fla": "FLA",
+    "fr": "FR",
     "qwen": "QWEN",
     "codex": "CODEX",
 }
@@ -256,7 +258,7 @@ def activate_agent_instructions(
 
     Args:
         project_path: Absolute path to the project repository root.
-        agent_type: Agent command identifier such as qa, ca, qr, or cr.
+        agent_type: Agent command identifier such as qa, ca, qr, cr, fla, or fr.
         append_log: Logger callback for diagnostics.
         environ: Environment mapping to copy into the subprocess environment.
         tracker_env_file: Installed tracker env file to inspect.

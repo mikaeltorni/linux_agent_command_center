@@ -9,7 +9,7 @@
 #
 # Sourced after lib/helpers.sh. Depends on: msg, run_as_target, apt_install, toml_string_array.
 # Also depends on global variables: CODEX_AGENT_TRACKER_*, AGENT_COMMAND_CENTER_*,
-# TARGET_HOME, SCRIPT_DIR, QWEN_CODEX_HOME, QWEN_CODEX_TTS_VOICE, etc.
+# TARGET_HOME, SCRIPT_DIR, QWEN_CODEX_HOME, QWEN_CODEX_TTS_VOICE, FREELLMAPI_*, etc.
 
 # ── Agent Command Center configuration ───────────────────────────────────────
 
@@ -20,7 +20,7 @@
 #     - lmstudio-log-runner wrapper script
 #     - tmux runner script with monitor/queue-worker/lmstudio/shell windows
 #     - systemd user services for both tracker and command center
-#     - Shell helper commands: ca, qa, cr, qr, acc
+#     - Shell helper commands: ca, qa, cr, qr, fla, fr, acc
 #     - Environment file with exports and shell functions
 #     - .bashrc sourcing hook
 configure_codex_agent_tracker() {
@@ -74,6 +74,7 @@ configure_codex_agent_tracker() {
   run_as_target install -D -m 0755 "$scripts_source/codex-agent-tracker" "$tracker_script"
   run_as_target install -D -m 0755 "$scripts_source/agent-command-center" "$command_center_script"
   run_as_target install -D -m 0644 "$scripts_source/agent_command_center_activation.py" "$bin_dir/agent_command_center_activation.py"
+  install_agent_command_center_skills "$acc_dir"
 
   # LM Studio log runner — streams model logs to the tracker
   run_as_target tee "$lmstudio_log_runner" >/dev/null <<EOF
@@ -90,10 +91,10 @@ if ! command -v lms >/dev/null 2>&1; then
 fi
 
 lms_cli="$TARGET_HOME/.lmstudio/bin/lms"
-if [ ! -x "$lms_cli" ]; then
-  lms_cli="$(command -v lms || true)"
+if [ ! -x "\$lms_cli" ]; then
+  lms_cli="\$(command -v lms || true)"
 fi
-if [ -z "$lms_cli" ]; then
+if [ -z "\$lms_cli" ]; then
   echo "lms CLI not found"
   sleep infinity
 fi
@@ -113,8 +114,8 @@ session="${AGENT_COMMAND_CENTER_TMUX_SESSION}"
 tracker="${tracker_script}"
 export CODEX_AGENT_TRACKER_STATE_DIR="${AGENT_COMMAND_CENTER_STATE_DIR}"
 export AGENT_COMMAND_CENTER_TMUX_SESSION="${AGENT_COMMAND_CENTER_TMUX_SESSION}"
-export AGENT_COMMAND_CENTER_WORKSPACE_COUNT="${AGENT_COMMAND_CENTER_WORKSPACE_COUNT}"
-export AGENT_COMMAND_CENTER_QWEN_PARALLELISM="${AGENT_COMMAND_CENTER_QWEN_PARALLELISM}"
+export AGENT_COMMAND_CENTER_WORKSPACE_COUNT="${AGENT_COMMAND_CENTER_WORKSPACE_COUNT:-8}"
+export AGENT_COMMAND_CENTER_QWEN_PARALLELISM="${AGENT_COMMAND_CENTER_QWEN_PARALLELISM:-1}"
 export AGENT_COMMAND_CENTER_PROGRAMMING_MD="${programming_md}"
 export AGENT_COMMAND_CENTER_ACTIVATION_SCRIPT="${activation_script}"
 
@@ -148,19 +149,15 @@ EOF
 
   run_as_target cp "$service_file" "$command_center_service_file"
 
-  # Shell helper commands: ca, qa, cr, qr, acc
-  for command_name in ca qa cr qr acc; do
-    local subcommand="$command_name"
-    if [ "$command_name" = "acc" ]; then
-      subcommand=""
-    fi
+  # Shell helper commands: ca, qa, cr, qr, fla, fr, acc
+  for command_name in ca qa cr qr fla fr acc; do
     run_as_target tee "$bin_dir/$command_name" >/dev/null <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
 export CODEX_AGENT_TRACKER_STATE_DIR="${AGENT_COMMAND_CENTER_STATE_DIR}"
 export AGENT_COMMAND_CENTER_TMUX_SESSION="${AGENT_COMMAND_CENTER_TMUX_SESSION}"
-export AGENT_COMMAND_CENTER_WORKSPACE_COUNT="${AGENT_COMMAND_CENTER_WORKSPACE_COUNT}"
-export AGENT_COMMAND_CENTER_QWEN_PARALLELISM="${AGENT_COMMAND_CENTER_QWEN_PARALLELISM}"
+export AGENT_COMMAND_CENTER_WORKSPACE_COUNT="${AGENT_COMMAND_CENTER_WORKSPACE_COUNT:-8}"
+export AGENT_COMMAND_CENTER_QWEN_PARALLELISM="${AGENT_COMMAND_CENTER_QWEN_PARALLELISM:-1}"
 export AGENT_COMMAND_CENTER_PROGRAMMING_MD="${programming_md}"
 export AGENT_COMMAND_CENTER_ACTIVATION_SCRIPT="${activation_script}"
 read_agent_command_prompt() {
@@ -173,10 +170,15 @@ read_agent_command_prompt() {
   printf '%s' "\$prompt"
 }
 
-if [ -n "$subcommand" ] && [ "\$#" -eq 0 ] && [ -t 0 ] && [ -t 1 ]; then
-  case "$subcommand" in
-    ca|qa)
-      printf '%s prompt> ' "$subcommand" >&2
+cmd="\$(basename "\$0")"
+if [ "\$cmd" = "acc" ]; then
+  cmd=""
+fi
+
+if [ -n "\$cmd" ] && [ "\$#" -eq 0 ] && [ -t 0 ] && [ -t 1 ]; then
+  case "\$cmd" in
+    ca|qa|fla)
+      printf '%s prompt> ' "\$cmd" >&2
       if prompt="\$(read_agent_command_prompt)"; then
         if [ -z "\$prompt" ]; then
           exit 0
@@ -184,11 +186,18 @@ if [ -n "$subcommand" ] && [ "\$#" -eq 0 ] && [ -t 0 ] && [ -t 1 ]; then
         set -- "\$prompt"
       fi
       ;;
+    cr|qr)
+      # Resume commands: empty input triggers agent's own session picker.
+      printf '%s prompt (or Enter for picker)> ' "\$cmd" >&2
+      if prompt="\$(read_agent_command_prompt)"; then
+        [ -n "\$prompt" ] && set -- "\$prompt"
+      fi
+      ;;
   esac
 fi
 
-if [ -n "$subcommand" ]; then
-  exec "$command_center_script" "$subcommand" "\$@"
+if [ -n "\$cmd" ]; then
+  exec "$command_center_script" "\$cmd" "\$@"
 fi
 exec "$command_center_script" "\$@"
 EOF
@@ -205,8 +214,8 @@ export CODEX_AGENT_TRACKER_RESTART_COMMAND="systemctl --user restart ${AGENT_COM
 export AGENT_COMMAND_CENTER_TMUX_SESSION="${AGENT_COMMAND_CENTER_TMUX_SESSION}"
 export AGENT_COMMAND_CENTER_SERVICE_NAME="${AGENT_COMMAND_CENTER_SERVICE_NAME}"
 export AGENT_COMMAND_CENTER_STATE_DIR="${AGENT_COMMAND_CENTER_STATE_DIR}"
-export AGENT_COMMAND_CENTER_WORKSPACE_COUNT="${AGENT_COMMAND_CENTER_WORKSPACE_COUNT}"
-export AGENT_COMMAND_CENTER_QWEN_PARALLELISM="${AGENT_COMMAND_CENTER_QWEN_PARALLELISM}"
+export AGENT_COMMAND_CENTER_WORKSPACE_COUNT="${AGENT_COMMAND_CENTER_WORKSPACE_COUNT:-8}"
+export AGENT_COMMAND_CENTER_QWEN_PARALLELISM="${AGENT_COMMAND_CENTER_QWEN_PARALLELISM:-1}"
 export AGENT_COMMAND_CENTER_MONITOR_COMMAND="tmux attach -t ${AGENT_COMMAND_CENTER_TMUX_SESSION}"
 export AGENT_COMMAND_CENTER_PROGRAMMING_MD="${programming_md}"
 export AGENT_COMMAND_CENTER_ACTIVATION_SCRIPT="${activation_script}"
@@ -259,6 +268,28 @@ EOF
   run_as_target systemctl --user disable "$CODEX_AGENT_TRACKER_SERVICE_NAME" >/dev/null 2>&1 || true
   enable_systemd_service "$AGENT_COMMAND_CENTER_SERVICE_NAME"
   loginctl enable-linger "$TARGET_USER" || true
+}
+
+# install_agent_command_center_skills ACC_DIR — Install bundled agent skills.
+#   Args:
+#     ACC_DIR: Agent Command Center repository path that contains .agents/skills.
+#   Returns:
+#     0 after copying available bundled skills, or when no bundled skill exists.
+install_agent_command_center_skills() {
+  local acc_dir="$1"
+  local commit_skill_source="$acc_dir/.agents/skills/commit/SKILL.md"
+  local commit_skill_target="$TARGET_HOME/.agents/skills/commit/SKILL.md"
+
+  if [ ! -f "$commit_skill_source" ] && [ -f "$SCRIPT_DIR/.agents/skills/commit/SKILL.md" ]; then
+    commit_skill_source="$SCRIPT_DIR/.agents/skills/commit/SKILL.md"
+  fi
+
+  if [ ! -f "$commit_skill_source" ]; then
+    msg "Bundled commit skill not found; skipping skill install"
+    return 0
+  fi
+
+  run_as_target install -D -m 0644 "$commit_skill_source" "$commit_skill_target"
 }
 
 # ── TTS voice pre-warming ────────────────────────────────────────────────────

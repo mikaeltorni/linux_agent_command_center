@@ -26,6 +26,15 @@ def test_configure_installs_activation_module():
     assert "install -D -m 0644" in source
 
 
+def test_configure_installs_bundled_commit_skill():
+    """configure_codex_agent_tracker should install the bundled commit skill."""
+    source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
+
+    assert "install_agent_command_center_skills" in source
+    assert ".agents/skills/commit/SKILL.md" in source
+    assert "$TARGET_HOME/.agents/skills/commit/SKILL.md" in source
+
+
 def test_standalone_installer_sources_shared_library():
     """Standalone setup should source lib/codex_agent_tracker.sh and call its setup function."""
     source = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
