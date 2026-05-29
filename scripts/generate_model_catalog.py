@@ -50,12 +50,38 @@ def load_defaults(defaults_py_path: str | Path) -> dict:
         source = defaults_py_path.read_text(encoding="utf-8")
         _DEFAULTS["__file__"] = str(defaults_py_path)
         exec(source, _DEFAULTS)
+        parsed_defaults = _DEFAULTS.get("defaults")
+        if isinstance(parsed_defaults, dict):
+            _DEFAULTS.update(parsed_defaults)
     except OSError as exc:
-        _log("warn", f"Could not read defaults file {defaults_py_path}: {exc}")
+        if os.environ.get("CODEX_MODEL_CATALOG_WARN_MISSING_DEFAULTS") == "1":
+            _log("warn", f"Could not read defaults file {defaults_py_path}: {exc}")
     except Exception as exc:
         _log("error", f"Error executing defaults.py: {exc}")
 
     return _DEFAULTS
+
+
+def resolve_defaults_py_path() -> Path:
+    """Resolve installation defaults used when Agent Command Center is delegated.
+
+    Returns:
+        Path to configs/lmstudio/defaults.py, preferring the installer checkout
+        passed by installation_scripts and falling back to this repository.
+    """
+    candidates = []
+    installer_dir = os.environ.get("INSTALLATION_SCRIPTS_DIR", "")
+    if installer_dir:
+        candidates.append(Path(installer_dir) / "configs" / "lmstudio" / "defaults.py")
+    target_home = os.environ.get("TARGET_HOME", "")
+    if target_home:
+        candidates.append(Path(target_home) / "projects" / "installation_scripts" / "configs" / "lmstudio" / "defaults.py")
+    candidates.append(Path(__file__).resolve().parent.parent / "configs" / "lmstudio" / "defaults.py")
+
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return candidates[0]
 
 
 def _get(key: str, fallback: str = "", defaults: dict | None = None) -> str:
@@ -192,10 +218,7 @@ def main() -> int:
     codex_home = Path(sys.argv[1])
     lmstudio_model = sys.argv[2]
 
-    # Determine defaults path relative to this script
-    script_dir = Path(__file__).resolve().parent.parent / "configs" / "lmstudio"
-    defaults_py_path = script_dir / "defaults.py"
-    _DEFAULTS = load_defaults(defaults_py_path)
+    _DEFAULTS = load_defaults(resolve_defaults_py_path())
 
     # Strip any quant suffix (e.g. @q3_k_s) — LM Studio API model IDs omit it.
     base_model = lmstudio_model.split("@")[0]

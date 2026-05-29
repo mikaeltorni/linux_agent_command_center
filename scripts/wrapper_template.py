@@ -18,7 +18,7 @@ Usage:
         index=1,
         codex_home="/home/mk/.codex-qwen",
         npm_prefix="/home/mk/.local/codex-qwen",
-        model="qwen/qwen3.6-35b-a3b",
+        model="unsloth/qwen3.6-35b-a3b",
         local_provider="lmstudio",
         voice="af_heart",
         reasoning_effort="high",
@@ -164,6 +164,7 @@ def generate_wrapper_body(
         "      --profile qwen \\\n"
         '      -m "' + model + '" \\\n'
         f'      -c model_reasoning_effort="{reasoning_effort}" \\\n'
+        "      --disable multi_agent \\\n"
         "      --yolo \\\n"
         '      "$@"\n'
         "  )\n"
@@ -204,12 +205,12 @@ def generate_wrapper_body(
         "sanitize_qwen_followup() {\n"
         '  local value="$1"\n'
         "  local esc=$'\\033'\n"
-        '  local csi="${esc}[\"\n'
+        '  local csi="${esc}["\n'
         '  local osc="${esc}]"\n'
         "  local csi_re='^[0-?]*[ -/]*[@-~](.*)$'\n"
         '  while [[ "$value" == *\"$csi\"* ]]; do\n'
-        '    local prefix="${value%%\\"$csi"\\*}"\n'
-        '    local rest="${value#*\\"$csi"}"\n'
+        '    local prefix="${value%%"$csi"*}"\n'
+        '    local rest="${value#*"$csi"}"\n'
         '    if [[ "$rest" =~ $csi_re ]]; then\n'
         '      value="${prefix}${BASH_REMATCH[1]}"\n'
         "    else\n"
@@ -217,19 +218,19 @@ def generate_wrapper_body(
         "    fi\n"
         "  done\n"
         '  while [[ "$value" == *\"$osc\"* ]]; do\n'
-        '    local prefix="${value%%\\"$osc"\\*}"\n'
-        '    local rest="${value#*\\"$osc"}"\n'
-        "    if [ \"$rest\" == *$'\\a'* ]; then\n"
+        '    local prefix="${value%%"$osc"*}"\n'
+        '    local rest="${value#*"$osc"}"\n'
+        "    if [[ \"$rest\" == *$'\\a'* ]]; then\n"
         '      value="${prefix}${rest#*$\'\\a\'}"\n'
-        '    elif [[ "$rest" == *"${esc}\\\\\\"* ]]; then\n'
-        '      value="${prefix}${rest#*"${esc}\\\\\\"}"\n'
+        '    elif [[ "$rest" == *"${esc}\\\\\\\\"* ]]; then\n'
+        '      value="${prefix}${rest#*"${esc}\\\\\\\\"}"\n'
         "    else\n"
         '      value="$prefix"\n'
         "    fi\n"
         "  done\n"
         '  while [[ "$value" == *\"$esc\"* ]]; do\n'
-        '    local prefix="${value%%\\"$esc"\\*}"\n'
-        '    local rest="${value#*\\"$esc"}"\n'
+        '    local prefix="${value%%"$esc"*}"\n'
+        '    local rest="${value#*"$esc"}"\n'
         "    if [ -n \"$rest\" ]; then\n"
         '      rest="${rest#?}"\n'
         "    fi\n"

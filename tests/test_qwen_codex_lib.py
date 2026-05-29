@@ -16,6 +16,7 @@ Usage:
 from __future__ import annotations
 
 import subprocess
+import tempfile
 from pathlib import Path
 
 
@@ -77,6 +78,84 @@ def test_no_stale_agent_scripts_dir_fallback():
     assert "agent_command_center_" not in source
     assert "ACC_DIR" in source
     assert 'source "$ACC_LIB_DIR/qwen_terminal.sh"' in source
+
+
+def test_qwen_config_uses_profile_file_layout():
+    """write_qwen_config_toml should avoid legacy [profiles.qwen] in config.toml."""
+    with tempfile.TemporaryDirectory() as tmp:
+        proc = subprocess.run(
+            [
+                "bash",
+                "-c",
+                "\n".join(
+                    [
+                        "set -euo pipefail",
+                        f"source {str(QWEN_CODEX_LIB)!r}",
+                        f"dest={tmp!r}",
+                        "toml_string_array() { local -n arr=$1; printf '['; local first=1 item; for item in \"${arr[@]}\"; do [ \"$first\" = 1 ] || printf ', '; first=0; printf '\"%s\"' \"$item\"; done; printf ']'; }",
+                        "run_as_target() { \"$@\"; }",
+                        "QWEN_CODEX_STATUS_LINE=(model current_dir)",
+                        "QWEN_CODEX_LOCAL_PROVIDER=lmstudio",
+                        "QWEN_CODEX_LMSTUDIO_MODEL=qwen/qwen3-coder-30b",
+                        "QWEN_CODEX_CONTEXT_WINDOW=131072",
+                        "QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT=65536",
+                        "QWEN_CODEX_REASONING_EFFORT=high",
+                        "write_qwen_config_toml \"$dest\"",
+                        "! grep -q '\\[profiles\\.qwen\\]' \"$dest/config.toml\"",
+                        "test -f \"$dest/qwen.config.toml\"",
+                        "grep -q 'model = \"qwen/qwen3-coder-30b\"' \"$dest/qwen.config.toml\"",
+                        "grep -q 'multi_agent = false' \"$dest/qwen.config.toml\"",
+                    ]
+                ),
+            ],
+            cwd=ROOT_DIR,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+
+
+
+def test_base_qwen_wrapper_disables_lmstudio_incompatible_multi_agent_tool():
+    """The base qwen wrapper should not send multi-agent custom tools to LM Studio."""
+    source = QWEN_CODEX_LIB.read_text(encoding="utf-8")
+    assert "--disable multi_agent" in source
+    assert 'tracker="\\$HOME/.local/bin/codex-agent-tracker"' in source
+
+
+def test_numbered_qwen_wrapper_template_is_valid_bash():
+    """Generated numbered qwen wrappers should pass bash syntax validation."""
+    with tempfile.TemporaryDirectory() as tmp:
+        wrapper_path = Path(tmp) / "qwen1"
+        proc = subprocess.run(
+            [
+                "python3",
+                "-c",
+                "\n".join(
+                    [
+                        "from scripts.wrapper_template import generate_wrapper_body",
+                        f"path = {str(wrapper_path)!r}",
+                        "body = generate_wrapper_body(1, '/tmp/codex-home', '/tmp/npm', 'model/name', 'lmstudio', 'af_heart', 'high')",
+                        "open(path, 'w', encoding='utf-8').write(body)",
+                    ]
+                ),
+            ],
+            cwd=ROOT_DIR,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stderr
+        assert "--disable multi_agent" in wrapper_path.read_text(encoding="utf-8")
+        proc = subprocess.run(
+            ["bash", "-n", str(wrapper_path)],
+            cwd=ROOT_DIR,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stderr
 
 
 if __name__ == "__main__":

@@ -69,6 +69,15 @@ The standalone installer:
 
 The standalone installer does not install the OpenAI Codex CLI, LM Studio, or the base `qwen` wrapper. Install those first or use the full `installation_scripts` installer.
 
+Local/Qwen wrappers use Codex's profile-file layout. The shared config lives in
+`~/.codex-qwen/config.toml`, while the `qwen` profile passed by `--profile qwen`
+lives in `~/.codex-qwen/qwen.config.toml`. Regenerate numbered wrappers with
+`scripts/generate_qwen_wrappers.py` after changing `scripts/wrapper_template.py`.
+The Local/Qwen profile disables Codex's `multi_agent` feature because LM Studio's
+Responses endpoint rejects that custom tool type with `tools.N.type`.
+The installer uses `high` reasoning effort for this local Qwen profile so
+short commands do not get stuck on underpowered reasoning defaults.
+
 ## Usage
 
 ```bash
@@ -99,6 +108,12 @@ codex-agents-cancel-shutdown
 `lib/codex_agent_tracker.sh` is the shared installation boundary. Both the standalone installer and `installation_scripts` call `configure_codex_agent_tracker()` from this file, which keeps service generation and shell-helper creation single-sourced.
 
 `lib/qwen_codex.sh` owns the Qwen/Local Codex wrapper installation, Codex notify hook setup, model catalog generation, and Qwen config regeneration. It sources `lib/qwen_terminal.sh` for terminal reset and follow-up input helpers. The desktop installer reaches these functions only through its local `lib/agent_command_center.sh` entrypoint after this repository has been cloned.
+
+When called from `installation_scripts`, model-catalog generation resolves
+LM Studio defaults from the installer checkout via `INSTALLATION_SCRIPTS_DIR`
+or `~/projects/installation_scripts/configs/lmstudio/defaults.py`. This keeps
+the runtime self-contained while still letting the desktop installer own local
+model defaults.
 
 ## Configuration
 

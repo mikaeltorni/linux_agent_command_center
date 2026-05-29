@@ -2,7 +2,7 @@
 # qwen_codex.sh — Local Codex CLI (qwen) installation and configuration helpers
 #
 # Components:
-#   - write_qwen_config_toml(): Write config.toml from shared template.
+#   - write_qwen_config_toml(): Write config.toml and qwen.config.toml from shared defaults.
 #   - download_tts_models(): Download TTS models with resume support.
 #   - install_qwen_codex_cli(): Install the isolated Local Codex CLI with TTS,
 #     config.toml, wrapper script, numbered wrappers, and voice pre-warming.
@@ -19,7 +19,7 @@ source "$ACC_LIB_DIR/qwen_terminal.sh"
 
 # ── Shared helpers ───────────────────────────────────────────────────────────
 
-# write_qwen_config_toml DEST_DIR — Write config.toml from current defaults.
+# write_qwen_config_toml DEST_DIR — Write config.toml and qwen.config.toml from current defaults.
 #   Args:
 #     $1: Destination directory (e.g., "$QWEN_CODEX_HOME")
 write_qwen_config_toml() {
@@ -31,25 +31,39 @@ oss_provider = "${QWEN_CODEX_LOCAL_PROVIDER}"
 model = "${QWEN_CODEX_LMSTUDIO_MODEL}"
 model_context_window = ${QWEN_CODEX_CONTEXT_WINDOW}
 model_auto_compact_token_limit = ${QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT}
-approval_policy = "on-request"
-sandbox_mode = "workspace-write"
+approval_policy = "never"
+sandbox_mode = "danger-full-access"
 model_supports_reasoning_summaries = false
 model_reasoning_summary = "detailed"
 model_reasoning_effort = "${QWEN_CODEX_REASONING_EFFORT}"
 notify = ["python3", "${dest_dir}/notify_agent.py"]
 model_catalog_json = "${dest_dir}/model-catalog.json"
 
-[profiles.qwen]
+[features]
+multi_agent = false
+
+[history]
+persistence = "save-all"
+
+[tui]
+status_line = ${qwen_status_line}
+EOF
+
+  run_as_target tee "${dest_dir}/qwen.config.toml" >/dev/null <<EOF
 oss_provider = "${QWEN_CODEX_LOCAL_PROVIDER}"
 model = "${QWEN_CODEX_LMSTUDIO_MODEL}"
 model_context_window = ${QWEN_CODEX_CONTEXT_WINDOW}
 model_auto_compact_token_limit = ${QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT}
-approval_policy = "on-request"
-sandbox_mode = "workspace-write"
+approval_policy = "never"
+sandbox_mode = "danger-full-access"
 model_supports_reasoning_summaries = false
 model_reasoning_summary = "detailed"
 model_reasoning_effort = "${QWEN_CODEX_REASONING_EFFORT}"
+notify = ["python3", "${dest_dir}/notify_agent.py"]
 model_catalog_json = "${dest_dir}/model-catalog.json"
+
+[features]
+multi_agent = false
 
 [history]
 persistence = "save-all"
@@ -100,7 +114,11 @@ install_qwen_codex_cli() {
   run_as_target npm install -g --prefix "$QWEN_CODEX_NPM_PREFIX" @openai/codex@latest
 
   # Generate model catalog with local model entry for TUI reasoning shortcuts.
-  run_as_target python3 "$model_catalog_script" "$QWEN_CODEX_HOME" "$QWEN_CODEX_LMSTUDIO_MODEL"
+  run_as_target env \
+    INSTALLATION_SCRIPTS_DIR="${INSTALLATION_SCRIPTS_DIR:-}" \
+    TARGET_HOME="$TARGET_HOME" \
+    QWEN_CODEX_CONTEXT_WINDOW="${QWEN_CODEX_CONTEXT_WINDOW:-131072}" \
+    python3 "$model_catalog_script" "$QWEN_CODEX_HOME" "$QWEN_CODEX_LMSTUDIO_MODEL"
 
   # Download TTS models (resume-capable)
   download_tts_models "$QWEN_CODEX_HOME/tts" "$QWEN_CODEX_TTS_MODEL_URL" "$QWEN_CODEX_TTS_VOICES_URL"
@@ -119,7 +137,7 @@ export CODEX_HOME="${CODEX_HOME:-$QWEN_CODEX_HOME}"
 export CODEX_AGENT_LABEL="\${CODEX_AGENT_LABEL:-Local}"
 export CODEX__TTS_VOICE="\${CODEX__TTS_VOICE:-$QWEN_CODEX_TTS_VOICE}"
 export CODEX_AGENT_LMSTUDIO_MODEL="${CODEX_AGENT_LMSTUDIO_MODEL:-$QWEN_CODEX_LMSTUDIO_MODEL}"
-tracker="$HOME/.local/bin/codex-agent-tracker"
+tracker="\$HOME/.local/bin/codex-agent-tracker"
 agent_run_id="qwen-\$\$-\$(date +%s)-\${RANDOM:-0}"
 tracking_active=0
 
@@ -182,6 +200,7 @@ run_qwen_codex() {
       --profile qwen \\
       -m "$QWEN_CODEX_LMSTUDIO_MODEL" \\
       -c model_reasoning_effort="$QWEN_CODEX_REASONING_EFFORT" \\
+      --disable multi_agent \\
       --yolo \\
       "\$@"
   )
@@ -221,9 +240,13 @@ regenerate_qwen_config_toml() {
   write_qwen_config_toml "$QWEN_CODEX_HOME"
 
   # Rebuild the model catalog so TUI reasoning-level shortcuts match the new context.
-  run_as_target bash -lc 'set -euo pipefail; CODEX_HOME_DIR_OK="$1"; LMSTUDIO_MODEL_OK="$2"; \
-    TARGET_HOME="$TARGET_HOME" CODEX_HOME="$CODEX_HOME_DIR_OK" LMSTUDIO_MODEL="$LMSTUDIO_MODEL_OK" \
-    python3 "$3"' _ "$QWEN_CODEX_HOME" "$QWEN_CODEX_LMSTUDIO_MODEL" "$model_catalog_script"
+  run_as_target env \
+    INSTALLATION_SCRIPTS_DIR="${INSTALLATION_SCRIPTS_DIR:-}" \
+    TARGET_HOME="$TARGET_HOME" \
+    CODEX_HOME="$QWEN_CODEX_HOME" \
+    LMSTUDIO_MODEL="$QWEN_CODEX_LMSTUDIO_MODEL" \
+    QWEN_CODEX_CONTEXT_WINDOW="${QWEN_CODEX_CONTEXT_WINDOW:-131072}" \
+    python3 "$model_catalog_script" "$QWEN_CODEX_HOME" "$QWEN_CODEX_LMSTUDIO_MODEL"
 
   msg "Qwen config.toml regenerated."
 }
@@ -236,9 +259,13 @@ regenerate_qwen_model_catalog() {
 
   msg "Regenerating model catalog for TUI reasoning shortcuts..."
 
-  run_as_target bash -lc 'set -euo pipefail; CODEX_HOME_DIR_OK="$1"; LMSTUDIO_MODEL_OK="$2"; \
-    TARGET_HOME="$TARGET_HOME" CODEX_HOME="$CODEX_HOME_DIR_OK" LMSTUDIO_MODEL="$LMSTUDIO_MODEL_OK" \
-    python3 "$3"' _ "$codex_home" "$lmstudio_model" "$model_catalog_script"
+  run_as_target env \
+    INSTALLATION_SCRIPTS_DIR="${INSTALLATION_SCRIPTS_DIR:-}" \
+    TARGET_HOME="$TARGET_HOME" \
+    CODEX_HOME="$codex_home" \
+    LMSTUDIO_MODEL="$lmstudio_model" \
+    QWEN_CODEX_CONTEXT_WINDOW="${QWEN_CODEX_CONTEXT_WINDOW:-131072}" \
+    python3 "$model_catalog_script" "$codex_home" "$lmstudio_model"
 
   msg "Model catalog regenerated successfully."
 }

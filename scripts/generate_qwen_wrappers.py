@@ -14,7 +14,7 @@ This script is invoked as:
   TARGET_HOME=/home/mk \
   QWEN_CODEX_HOME=${TARGET_HOME}/.codex-qwen \
   QWEN_CODEX_NPM_PREFIX=${TARGET_HOME}/.local/codex-qwen \
-  QWEN_CODEX_LMSTUDIO_MODEL=qwen/qwen3.6-35b-a3b \
+  QWEN_CODEX_LMSTUDIO_MODEL=unsloth/qwen3.6-35b-a3b \
   QWEN_CODEX_LOCAL_PROVIDER=lmstudio \
   QWEN_CODEX_WRAPPER_COUNT=10 \
   QWEN_CODEX_TTS_VOICE=af_heart \
