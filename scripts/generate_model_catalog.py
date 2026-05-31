@@ -107,7 +107,7 @@ def _get(key: str, fallback: str = "", defaults: dict | None = None) -> str:
 
 def build_model_catalog(
     base_model: str,
-    context_window: int = 131072,
+    context_window: int = 163840,
 ) -> dict:
     """Build a model entry dict for the Codex model-catalog.json.
 
@@ -120,8 +120,8 @@ def build_model_catalog(
         the models list of model-catalog.json.
 
     Example:
-        >>> entry = build_model_catalog("qwen/qwen3.6-35b-a3b", 131072)
-        >>> "slug" in entry and entry["context_window"] == 131072
+        >>> entry = build_model_catalog("qwen/qwen3.6-35b-a3b", 163840)
+        >>> "slug" in entry and entry["context_window"] == 163840
         True
     """
     display_name = base_model.replace("-", " ").title()
@@ -167,7 +167,7 @@ def build_model_catalog(
 def write_model_catalog(
     codex_home: str | Path,
     base_model: str,
-    context_window: int = 131072,
+    context_window: int = 163840,
 ) -> Path:
     """Write the model-catalog.json file to the specified codex home directory.
 
@@ -225,12 +225,12 @@ def main() -> int:
 
     context_window_str = os.environ.get(
         "QWEN_CODEX_CONTEXT_WINDOW",
-        _get("QWEN_CODEX_CONTEXT_WINDOW", "131072", _DEFAULTS),
+        _get("QWEN_CODEX_CONTEXT_WINDOW", "163840", _DEFAULTS),
     )
     try:
         context_window = int(context_window_str)
     except ValueError:
-        context_window = 131072
+        context_window = 163840
 
     try:
         write_model_catalog(codex_home, base_model, context_window)

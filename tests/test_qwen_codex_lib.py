@@ -98,7 +98,7 @@ def test_qwen_config_uses_profile_file_layout():
                         "QWEN_CODEX_STATUS_LINE=(model current_dir)",
                         "QWEN_CODEX_LOCAL_PROVIDER=lmstudio",
                         "QWEN_CODEX_LMSTUDIO_MODEL=qwen/qwen3-coder-30b",
-                        "QWEN_CODEX_CONTEXT_WINDOW=131072",
+                        "QWEN_CODEX_CONTEXT_WINDOW=163840",
                         "QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT=65536",
                         "QWEN_CODEX_REASONING_EFFORT=high",
                         "write_qwen_config_toml \"$dest\"",

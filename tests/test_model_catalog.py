@@ -18,7 +18,7 @@ mc.loader.exec_module(mod)
 
 def test_build_model_catalog_contains_required_keys():
     """build_model_catalog should return a dict with all required keys."""
-    entry = mod.build_model_catalog("qwen/qwen3.6-35b-a3b", 131072)
+    entry = mod.build_model_catalog("qwen/qwen3.6-35b-a3b", 163840)
     required_keys = [
         "slug", "display_name", "description", "default_reasoning_level",
         "supported_reasoning_levels", "context_window", "max_context_window",
@@ -44,7 +44,7 @@ def test_build_model_catalog_context_window():
 
 def test_build_model_catalog_display_name():
     """build_model_catalog display_name should be title-cased."""
-    entry = mod.build_model_catalog("qwen/qwen3.6-35b-a3b", 131072)
+    entry = mod.build_model_catalog("qwen/qwen3.6-35b-a3b", 163840)
     assert "Qwen" in entry["display_name"]
 
 
@@ -52,14 +52,14 @@ def test_write_model_catalog_creates_file():
     """write_model_catalog should create a valid JSON file."""
     with tempfile.TemporaryDirectory() as td:
         codex_home = Path(td) / ".codex"
-        out_path = mod.write_model_catalog(codex_home, "test-model", 32768)
+        out_path = mod.write_model_catalog(codex_home, "test-model", 163840)
 
         assert out_path.exists()
         data = json.loads(out_path.read_text())
         assert "models" in data
         assert len(data["models"]) == 1
         assert data["models"][0]["slug"] == "test-model"
-        assert data["models"][0]["context_window"] == 32768
+        assert data["models"][0]["context_window"] == 163840
 
 
 def test_write_model_catalog_creates_parent_dirs():
