@@ -3,7 +3,7 @@
 
 Components:
   - load_tracker_module(): Imports the executable tracker script as a module.
-  - test_agent_metadata_env_accepts_display_override(): Verifies command labels.
+  - test_agent_metadata_env_uses_codex_agent_display(): Verifies command labels.
   - test_prompt_from_args_preserves_parentheses(): Verifies shell-safe prompt text.
 
 These tests exercise pure helper behavior only; they do not launch agents or
@@ -37,8 +37,8 @@ def load_tracker_module():
     return module
 
 
-def test_agent_metadata_env_accepts_display_override(monkeypatch):
-    """CA and CR launches should be able to announce command-specific labels."""
+def test_agent_metadata_env_uses_codex_agent_display(monkeypatch):
+    """Codex runtime launches should announce as Codex Agent by default."""
     monkeypatch.setenv("CODEX_TTS_VOICE", "af_test")
     tracker = load_tracker_module()
 
@@ -48,10 +48,9 @@ def test_agent_metadata_env_accepts_display_override(monkeypatch):
         2,
         "Example Project",
         3,
-        display="Code Assistant",
     )
 
-    assert env["CODEX_AGENT_DISPLAY"] == "Code Assistant"
+    assert env["CODEX_AGENT_DISPLAY"] == "Codex Agent"
     assert env["CODEX_AGENT_LABEL"] == "Example Project instance 3"
     assert env["CODEX__TTS_VOICE"] == "af_test"
 

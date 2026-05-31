@@ -321,7 +321,7 @@ install_codex_notify_hook() {
   cat >"$bin_dir/codex" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
-export CODEX_AGENT_LABEL="${CODEX_AGENT_LABEL:-Codex}"
+export CODEX_AGENT_LABEL="${CODEX_AGENT_LABEL:-Codex Agent}"
 export CODEX__TTS_VOICE="${CODEX__TTS_VOICE:-__CODEX_TTS_VOICE__}"
 export CODEX_HOME="${CODEX_HOME:-$HOME/.codex}"
 export CODEX_AGENT_LMSTUDIO_MODEL="${CODEX_AGENT_LMSTUDIO_MODEL:-}"
@@ -343,7 +343,7 @@ if [ -z "$real_codex" ]; then
   exit 127
 fi
 if [ "${CODEX_AGENT_SKIP_TRACKER:-0}" != "1" ] && [ -x "$tracker" ]; then
-  "$tracker" start --quiet --token "$agent_run_id" --label "$CODEX_AGENT_LABEL" --kind codex --pid "$$" --cwd "$PWD" --command "codex $*" --voice "$CODEX__TTS_VOICE" --codex-home "$CODEX_HOME" --lmstudio-model "$CODEX_AGENT_LMSTUDIO_MODEL" --project-path "${CODEX_AGENT_PROJECT_PATH:-}" --project-name "${CODEX_AGENT_PROJECT_NAME:-}" --workspace "${CODEX_AGENT_WORKSPACE:-}" --instance-number "${CODEX_AGENT_INSTANCE:-}" --agent-display "${CODEX_AGENT_DISPLAY:-Codex}" --queue-id "${CODEX_AGENT_QUEUE_ID:-}" || true
+  "$tracker" start --quiet --token "$agent_run_id" --label "$CODEX_AGENT_LABEL" --kind codex --pid "$$" --cwd "$PWD" --command "codex $*" --voice "$CODEX__TTS_VOICE" --codex-home "$CODEX_HOME" --lmstudio-model "$CODEX_AGENT_LMSTUDIO_MODEL" --project-path "${CODEX_AGENT_PROJECT_PATH:-}" --project-name "${CODEX_AGENT_PROJECT_NAME:-}" --workspace "${CODEX_AGENT_WORKSPACE:-}" --instance-number "${CODEX_AGENT_INSTANCE:-}" --agent-display "${CODEX_AGENT_DISPLAY:-Codex Agent}" --queue-id "${CODEX_AGENT_QUEUE_ID:-}" || true
 fi
 finish_agent_tracking() {
   local status=$?
