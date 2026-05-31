@@ -10,6 +10,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path("scripts").resolve()))
 from importlib.util import spec_from_file_location, module_from_spec
 
+ROOT_DIR = Path(__file__).resolve().parent.parent
+
 mc = spec_from_file_location("generate_model_catalog", "./scripts/generate_model_catalog.py")
 mod = module_from_spec(mc)
 mod.__file__ = str(Path("./scripts/generate_model_catalog.py").resolve())
@@ -86,6 +88,42 @@ def test_get_env_overrides_default():
     result = mod._get("TEST_KEY", "fallback", {"FOO": "bar"})
     assert result == "from-env"
     del os.environ["TEST_KEY"]
+
+
+def test_resolve_defaults_prefers_acc_checkout_when_installer_missing():
+    """Agent Command Center should carry its own LM Studio defaults."""
+    previous_installer = os.environ.pop("INSTALLATION_SCRIPTS_DIR", None)
+    previous_home = os.environ.pop("TARGET_HOME", None)
+    try:
+        defaults_path = mod.resolve_defaults_py_path()
+    finally:
+        if previous_installer is not None:
+            os.environ["INSTALLATION_SCRIPTS_DIR"] = previous_installer
+        if previous_home is not None:
+            os.environ["TARGET_HOME"] = previous_home
+
+    assert defaults_path == ROOT_DIR / "configs" / "lmstudio" / "defaults.py"
+    assert defaults_path.is_file()
+
+
+def test_resolve_defaults_prefers_acc_checkout_over_installer_env():
+    """Installer defaults should be only a compatibility fallback."""
+    with tempfile.TemporaryDirectory() as td:
+        installer_defaults = Path(td) / "configs" / "lmstudio"
+        installer_defaults.mkdir(parents=True)
+        (installer_defaults / "defaults.py").write_text("QWEN_CODEX_CONTEXT_WINDOW = '1'\n", encoding="utf-8")
+
+        previous_installer = os.environ.get("INSTALLATION_SCRIPTS_DIR")
+        os.environ["INSTALLATION_SCRIPTS_DIR"] = td
+        try:
+            defaults_path = mod.resolve_defaults_py_path()
+        finally:
+            if previous_installer is None:
+                os.environ.pop("INSTALLATION_SCRIPTS_DIR", None)
+            else:
+                os.environ["INSTALLATION_SCRIPTS_DIR"] = previous_installer
+
+    assert defaults_path == ROOT_DIR / "configs" / "lmstudio" / "defaults.py"
 
 
 if __name__ == "__main__":

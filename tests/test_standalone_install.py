@@ -43,6 +43,15 @@ def test_standalone_installer_sources_shared_library():
     assert "sudo bash scripts/install_standalone.sh" in (ROOT_DIR / "README.md").read_text(encoding="utf-8")
 
 
+def test_standalone_installer_sources_lmstudio_defaults_and_helper():
+    """Standalone setup should reuse ACC-owned LM Studio defaults and helper functions."""
+    source = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
+
+    assert 'source "$SCRIPT_DIR/configs/lmstudio/defaults.sh"' in source
+    assert 'source "$SCRIPT_DIR/lib/lm_studio.sh"' in source
+    assert "configure_lm_studio_local_agents" in source
+
+
 if __name__ == "__main__":
     tests = [t for name, t in sorted(globals().items()) if name.startswith("test_") and callable(t)]
     failed = 0
