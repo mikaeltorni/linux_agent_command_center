@@ -20,6 +20,9 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+CONFIG_DIR="$SCRIPT_DIR/configs"
+# shellcheck source=/dev/null
+source "$SCRIPT_DIR/configs/lmstudio/defaults.sh"
 TARGET_USER="${SUDO_USER:-$USER}"
 TARGET_UID="$(id -u "$TARGET_USER")"
 TARGET_HOME="$(getent passwd "$TARGET_USER" | cut -d: -f6)"
@@ -42,7 +45,8 @@ AGENT_COMMAND_CENTER_DIR="${AGENT_COMMAND_CENTER_DIR:-$SCRIPT_DIR}"
 AGENT_COMMAND_CENTER_PROGRAMMING_MD="${AGENT_COMMAND_CENTER_PROGRAMMING_MD:-$SCRIPT_DIR/AGENTS.md}"
 QWEN_CODEX_HOME="${QWEN_CODEX_HOME:-$TARGET_HOME/.codex-qwen}"
 QWEN_CODEX_NPM_PREFIX="${QWEN_CODEX_NPM_PREFIX:-$TARGET_HOME/.local/codex-qwen}"
-QWEN_CODEX_LMSTUDIO_MODEL="${QWEN_CODEX_LMSTUDIO_MODEL:-unsloth/qwen3.6-35b-a3b}"
+QWEN_CODEX_LMSTUDIO_MODEL="${QWEN_CODEX_LMSTUDIO_MODEL:-${LMSTUDIO_CODING_AGENT_MODEL:-unsloth/qwen3.6-35b-a3b}}"
+QWEN_CODEX_AUTOCOMPLETE_LMSTUDIO_MODEL="${QWEN_CODEX_AUTOCOMPLETE_LMSTUDIO_MODEL:-${LMSTUDIO_AUTOCOMPLETE_MODEL:-qwen2.5-coder-1.5b-instruct}}"
 QWEN_CODEX_LOCAL_PROVIDER="${QWEN_CODEX_LOCAL_PROVIDER:-lmstudio}"
 QWEN_CODEX_TTS_VOICE="${QWEN_CODEX_TTS_VOICE:-af_heart}"
 QWEN_CODEX_REASONING_EFFORT="${QWEN_CODEX_REASONING_EFFORT:-high}"
@@ -53,6 +57,10 @@ FREELLMAPI_TTS_VOICE="${FREELLMAPI_TTS_VOICE:-af_heart}"
 FREELLMAPI_WRAPPER_COUNT="${FREELLMAPI_WRAPPER_COUNT:-10}"
 CODEX_TTS_VOICE="${CODEX_TTS_VOICE:-af_bella}"
 CODEX_WRAPPER_COUNT="${CODEX_WRAPPER_COUNT:-10}"
+LM_STUDIO_VERSION="${LM_STUDIO_VERSION:-0.4.9-1}"
+LMSTUDIO_USER_SERVICE_NAME="${LMSTUDIO_USER_SERVICE_NAME:-lmstudio-serve.service}"
+LMSTUDIO_SERVER_START_EXTRA="${LMSTUDIO_SERVER_START_EXTRA:-}"
+LMSTUDIO_DAEMON_SETTLE_SECONDS="${LMSTUDIO_DAEMON_SETTLE_SECONDS:-8}"
 
 msg() { printf '\n==> %s\n' "$*"; }
 
@@ -119,6 +127,9 @@ generate_agent_wrappers() {
 
 main() {
   msg "Installing Agent Command Center for $TARGET_USER"
+  # shellcheck source=/dev/null
+  source "$SCRIPT_DIR/lib/lm_studio.sh"
+  configure_lm_studio_local_agents
   # shellcheck source=/dev/null
   source "$SCRIPT_DIR/lib/codex_agent_tracker.sh"
   configure_codex_agent_tracker
