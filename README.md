@@ -147,6 +147,17 @@ Common environment overrides:
 | `FREELLMAPI_PROXY_PORT` | `3311` | local Responses compatibility proxy port |
 | `FREELLMAPI_TTS_VOICE` | `af_heart` | TTS voice for API agents |
 | `FREELLMAPI_WRAPPER_COUNT` | `10` | optional numbered `apiN` wrappers |
+| `QWEN_CODEX_FOLLOWUP_TIMEOUT` | `30` | seconds the queued Local follow-up prompt waits before exiting |
+
+Numbered agent commands such as `qwen1` through `qwenN`, `codex1` through
+`codexN`, and `api1` through `apiN` are generated wrappers. Agent activation
+uses command environment variables (`QA`, `CA`, `QR`, `CR`, `FLA`, `FR`,
+`QWEN`, `CODEX`) and does not use retired numeric activation variables.
+
+`ca` and `cr` launches announce as Code Assistant and Code Review while still
+using the Codex runtime. `qa`/`qr` launches keep Local/Qwen queue behavior.
+Queued Local follow-up prompts are limited by `QWEN_CODEX_FOLLOWUP_TIMEOUT` so
+an idle prompt cannot hold the invoking terminal indefinitely.
 
 ## Development
 

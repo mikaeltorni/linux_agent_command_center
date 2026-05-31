@@ -470,15 +470,36 @@ def prompt_from_args_or_stdin(parts: list[str]) -> str:
     return sys.stdin.read().strip()
 
 
-def agent_metadata_env(kind: str, project_path: str, workspace: int, project_name: str, instance_number: int) -> dict[str, str]:
+def agent_metadata_env(
+    kind: str,
+    project_path: str,
+    workspace: int,
+    project_name: str,
+    instance_number: int,
+    display: str | None = None,
+) -> dict[str, str]:
+    """Build wrapper environment metadata for an agent launch.
+
+    Args:
+        kind: Agent runtime kind, such as codex, qwen, or api.
+        project_path: Absolute project path assigned to the launch.
+        workspace: Workspace number for the project.
+        project_name: Human-readable project name.
+        instance_number: Project-local instance number for this runtime kind.
+        display: Optional command-specific display label for announcements.
+
+    Returns:
+        Environment variables consumed by wrappers and tracker start events.
+    """
     label = f"{project_name} instance {instance_number}"
+    display_name = display or AGENT_TYPES[kind]["display"]
     env = {
         "CODEX_AGENT_LABEL": label,
         "CODEX_AGENT_PROJECT_PATH": project_path,
         "CODEX_AGENT_PROJECT_NAME": project_name,
         "CODEX_AGENT_WORKSPACE": str(workspace),
         "CODEX_AGENT_INSTANCE": str(instance_number),
-        "CODEX_AGENT_DISPLAY": AGENT_TYPES[kind]["display"],
+        "CODEX_AGENT_DISPLAY": display_name,
     }
     if kind == "codex":
         env["CODEX__TTS_VOICE"] = os.environ.get("CODEX_TTS_VOICE", os.environ.get("CODEX__TTS_VOICE", "af_bella"))
@@ -1914,14 +1935,25 @@ def cmd_workspace_clear(args) -> int:
     return 0
 
 
-def launch_agent(kind: str, prompt: str, resume: bool = False) -> int:
+def launch_agent(kind: str, prompt: str, resume: bool = False, display: str | None = None) -> int:
+    """Launch an agent command in the current process.
+
+    Args:
+        kind: Agent runtime kind to launch.
+        prompt: Prompt to pass to the agent command.
+        resume: Whether to append the runtime's resume subcommand.
+        display: Optional command-specific display label for announcements.
+
+    Returns:
+        127 only if exec fails to replace the current process.
+    """
     project_path = resolve_project_root(os.getcwd())
     workspace, entry = ensure_project_workspace(project_path)
     project_name = entry.get("project_name") or human_project_name(project_path)
     move_active_window_to_workspace(workspace)
     with locked_state() as state:
         instance = active_project_instance_number(state, project_path, kind)
-    env = agent_metadata_env(kind, project_path, workspace, project_name, instance)
+    env = agent_metadata_env(kind, project_path, workspace, project_name, instance, display=display)
     command = [AGENT_TYPES[kind]["command"], *AGENT_TYPES[kind].get("args", [])]
     if resume:
         command.append("resume")
@@ -1941,7 +1973,7 @@ def cmd_launch_codex(args) -> int:
         return 2
     prompt = inject_programming_instructions(prompt, project_path)
     activate_agent_instructions(project_path, "ca")
-    return launch_agent("codex", prompt, resume=False)
+    return launch_agent("codex", prompt, resume=False, display="Code Assistant")
 
 
 def cmd_resume_codex(args) -> int:
@@ -1962,7 +1994,7 @@ def cmd_resume_codex(args) -> int:
     if prompt:
         prompt = inject_programming_instructions(prompt, project_path)
         activate_agent_instructions(project_path, "cr")
-    return launch_agent("codex", prompt, resume=True)
+    return launch_agent("codex", prompt, resume=True, display="Code Review")
 
 
 def cmd_launch_api(args) -> int:
