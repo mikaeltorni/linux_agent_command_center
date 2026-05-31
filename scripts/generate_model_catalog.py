@@ -63,20 +63,20 @@ def load_defaults(defaults_py_path: str | Path) -> dict:
 
 
 def resolve_defaults_py_path() -> Path:
-    """Resolve installation defaults used when Agent Command Center is delegated.
+    """Resolve LM Studio defaults for Agent Command Center model catalogs.
 
     Returns:
-        Path to configs/lmstudio/defaults.py, preferring the installer checkout
-        passed by installation_scripts and falling back to this repository.
+        Path to configs/lmstudio/defaults.py. This repository is canonical;
+        installer checkout defaults are retained only as a compatibility
+        fallback for older layouts.
     """
-    candidates = []
+    candidates = [Path(__file__).resolve().parent.parent / "configs" / "lmstudio" / "defaults.py"]
     installer_dir = os.environ.get("INSTALLATION_SCRIPTS_DIR", "")
     if installer_dir:
         candidates.append(Path(installer_dir) / "configs" / "lmstudio" / "defaults.py")
     target_home = os.environ.get("TARGET_HOME", "")
     if target_home:
         candidates.append(Path(target_home) / "projects" / "installation_scripts" / "configs" / "lmstudio" / "defaults.py")
-    candidates.append(Path(__file__).resolve().parent.parent / "configs" / "lmstudio" / "defaults.py")
 
     for candidate in candidates:
         if candidate.is_file():
