@@ -29,8 +29,6 @@ agent_command_center/
 │   ├── agent_command_center_activation.py
 │   ├── activate_agent_instructions.sh
 │   ├── install_standalone.sh       # Standalone installer entrypoint
-│   ├── generate_codex_wrappers.py
-│   ├── generate_qwen_wrappers.py
 │   ├── generate_api_wrappers.py
 │   ├── generate_model_catalog.py
 │   ├── notify_agent.py
@@ -72,14 +70,13 @@ The standalone installer:
 - Adds shell helpers: `ca`, `qa`, `cr`, `qr`, `fla`, `fr`, and `acc`.
 - Installs the bundled `commit` skill to `~/.agents/skills/commit/SKILL.md`.
 - Writes `~/.config/codex-agent-tracker/env` and appends a `.bashrc` source hook.
-- Generates optional numbered wrappers `codex1..codex10`, `qwen1..qwen10`, and `api1..api10`.
+- Removes retired `codex1..codex10` and `qwen1..qwen10` wrappers, and generates optional numbered API wrappers `api1..api10`.
 
 The standalone installer configures the LM Studio user service, but it does not install the OpenAI Codex CLI, the LM Studio AppImage, or the base `qwen` wrapper. Install those first or use the full `installation_scripts` installer.
 
 Local/Qwen wrappers use Codex's profile-file layout. The shared config lives in
 `~/.codex-qwen/config.toml`, while the `qwen` profile passed by `--profile qwen`
-lives in `~/.codex-qwen/qwen.config.toml`. Regenerate numbered wrappers with
-`scripts/generate_qwen_wrappers.py` after changing `scripts/wrapper_template.py`.
+lives in `~/.codex-qwen/qwen.config.toml`.
 The Local/Qwen profile disables Codex's `multi_agent` feature because LM Studio's
 Responses endpoint rejects that custom tool type with `tools.N.type`.
 The installer uses `high` reasoning effort for this local Qwen profile so
@@ -149,13 +146,13 @@ Common environment overrides:
 | `FREELLMAPI_WRAPPER_COUNT` | `10` | optional numbered `apiN` wrappers |
 | `QWEN_CODEX_FOLLOWUP_TIMEOUT` | `30` | seconds the queued Local follow-up prompt waits before exiting |
 
-Numbered agent commands such as `qwen1` through `qwenN`, `codex1` through
-`codexN`, and `api1` through `apiN` are generated wrappers. Agent activation
-uses command environment variables (`QA`, `CA`, `QR`, `CR`, `FLA`, `FR`,
-`QWEN`, `CODEX`) and does not use retired numeric activation variables.
+Numbered `qwen1..qwen10` and `codex1..codex10` wrappers are retired. Only
+`api1` through `apiN` remain generated numbered wrappers. Agent activation uses
+command environment variables (`QA`, `CA`, `QR`, `CR`, `FLA`, `FR`, `QWEN`,
+`CODEX`) and does not use retired numeric activation variables.
 
-`ca` and `cr` launches announce as Code Assistant and Code Review while still
-using the Codex runtime. `qa`/`qr` launches keep Local/Qwen queue behavior.
+`ca` and `cr` launches announce as Codex Agent while using the Codex runtime.
+`qa`/`qr` launches keep Local/Qwen queue behavior.
 Queued Local follow-up prompts are limited by `QWEN_CODEX_FOLLOWUP_TIMEOUT` so
 an idle prompt cannot hold the invoking terminal indefinitely.
 

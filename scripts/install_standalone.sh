@@ -50,13 +50,11 @@ QWEN_CODEX_AUTOCOMPLETE_LMSTUDIO_MODEL="${QWEN_CODEX_AUTOCOMPLETE_LMSTUDIO_MODEL
 QWEN_CODEX_LOCAL_PROVIDER="${QWEN_CODEX_LOCAL_PROVIDER:-lmstudio}"
 QWEN_CODEX_TTS_VOICE="${QWEN_CODEX_TTS_VOICE:-af_heart}"
 QWEN_CODEX_REASONING_EFFORT="${QWEN_CODEX_REASONING_EFFORT:-high}"
-QWEN_CODEX_WRAPPER_COUNT="${QWEN_CODEX_WRAPPER_COUNT:-10}"
 FREELLMAPI_BASE_URL="${FREELLMAPI_BASE_URL:-http://localhost:3001/v1}"
 FREELLMAPI_MODEL="${FREELLMAPI_MODEL:-auto}"
 FREELLMAPI_TTS_VOICE="${FREELLMAPI_TTS_VOICE:-af_heart}"
 FREELLMAPI_WRAPPER_COUNT="${FREELLMAPI_WRAPPER_COUNT:-10}"
 CODEX_TTS_VOICE="${CODEX_TTS_VOICE:-af_bella}"
-CODEX_WRAPPER_COUNT="${CODEX_WRAPPER_COUNT:-10}"
 LM_STUDIO_VERSION="${LM_STUDIO_VERSION:-0.4.9-1}"
 LMSTUDIO_USER_SERVICE_NAME="${LMSTUDIO_USER_SERVICE_NAME:-lmstudio-serve.service}"
 LMSTUDIO_SERVER_START_EXTRA="${LMSTUDIO_SERVER_START_EXTRA:-}"
@@ -94,26 +92,17 @@ enable_systemd_service() {
   run_as_target systemctl --user start "$service_name" || true
 }
 
-generate_agent_wrappers() {
-  msg "Generating optional numbered Codex and Local wrapper scripts"
-  run_as_target env \
-    PYTHONPATH="$SCRIPT_DIR" \
-    TARGET_HOME="$TARGET_HOME" \
-    CODEX_TTS_VOICE="$CODEX_TTS_VOICE" \
-    CODEX_WRAPPER_COUNT="$CODEX_WRAPPER_COUNT" \
-    python3 "$SCRIPT_DIR/scripts/generate_codex_wrappers.py"
+retire_numbered_codex_local_wrappers() {
+  msg "Removing retired numbered Codex and Local wrapper scripts"
+  local index
+  for index in {1..10}; do
+    run_as_target rm -f "$TARGET_HOME/.local/bin/codex${index}" "$TARGET_HOME/.local/bin/qwen${index}"
+  done
+}
 
-  run_as_target env \
-    PYTHONPATH="$SCRIPT_DIR" \
-    TARGET_HOME="$TARGET_HOME" \
-    QWEN_CODEX_HOME="$QWEN_CODEX_HOME" \
-    QWEN_CODEX_NPM_PREFIX="$QWEN_CODEX_NPM_PREFIX" \
-    QWEN_CODEX_LMSTUDIO_MODEL="$QWEN_CODEX_LMSTUDIO_MODEL" \
-    QWEN_CODEX_LOCAL_PROVIDER="$QWEN_CODEX_LOCAL_PROVIDER" \
-    QWEN_CODEX_TTS_VOICE="$QWEN_CODEX_TTS_VOICE" \
-    QWEN_CODEX_REASONING_EFFORT="$QWEN_CODEX_REASONING_EFFORT" \
-    QWEN_CODEX_WRAPPER_COUNT="$QWEN_CODEX_WRAPPER_COUNT" \
-    python3 "$SCRIPT_DIR/scripts/generate_qwen_wrappers.py"
+generate_agent_wrappers() {
+  msg "Generating optional numbered API wrapper scripts"
+  retire_numbered_codex_local_wrappers
 
   run_as_target env \
     PYTHONPATH="$SCRIPT_DIR" \

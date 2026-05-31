@@ -62,7 +62,6 @@ QWEN_CODEX_TTS_VOICE="af_heart"
 CODEX_TTS_VOICE="af_bella"
 
 # ── Wrappers ─────────────────────────────────────────────────────────────────
-QWEN_CODEX_WRAPPER_COUNT="10"
 QWEN_CODEX_WAIT_FOR_FOLLOWUP="1"
 
 # ── Workspace / command-center agent tracker ─────────────────────────────────

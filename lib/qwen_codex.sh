@@ -219,17 +219,10 @@ exit "\$status"
 EOF
   run_as_target chmod +x "$TARGET_HOME/.local/bin/$QWEN_CODEX_COMMAND"
 
-  run_as_target env \
-    PYTHONPATH="$ACC_DIR" \
-    TARGET_HOME="$TARGET_HOME" \
-    QWEN_CODEX_HOME="$QWEN_CODEX_HOME" \
-    QWEN_CODEX_NPM_PREFIX="$QWEN_CODEX_NPM_PREFIX" \
-    QWEN_CODEX_LMSTUDIO_MODEL="$QWEN_CODEX_LMSTUDIO_MODEL" \
-    QWEN_CODEX_LOCAL_PROVIDER="$QWEN_CODEX_LOCAL_PROVIDER" \
-    QWEN_CODEX_TTS_VOICE="$QWEN_CODEX_TTS_VOICE" \
-    QWEN_CODEX_REASONING_EFFORT="$QWEN_CODEX_REASONING_EFFORT" \
-    QWEN_CODEX_WRAPPER_COUNT="$QWEN_CODEX_WRAPPER_COUNT" \
-    python3 "$ACC_DIR/scripts/generate_qwen_wrappers.py"
+  local qwen_i
+  for qwen_i in {1..10}; do
+    run_as_target rm -f "$TARGET_HOME/.local/bin/qwen${qwen_i}"
+  done
 }
 
 # install_api_codex_cli — Generate FreeLLMAPI Codex wrappers.
@@ -244,7 +237,7 @@ install_api_codex_cli() {
     FREELLMAPI_BASE_URL="${FREELLMAPI_BASE_URL:-http://localhost:3001/v1}" \
     FREELLMAPI_MODEL="${FREELLMAPI_MODEL:-auto}" \
     FREELLMAPI_TTS_VOICE="${FREELLMAPI_TTS_VOICE:-${QWEN_CODEX_TTS_VOICE:-af_heart}}" \
-    FREELLMAPI_WRAPPER_COUNT="${FREELLMAPI_WRAPPER_COUNT:-${QWEN_CODEX_WRAPPER_COUNT:-10}}" \
+    FREELLMAPI_WRAPPER_COUNT="${FREELLMAPI_WRAPPER_COUNT:-10}" \
     python3 "$generate_api_wrappers_script"
 }
 
@@ -292,13 +285,11 @@ install_codex_notify_hook() {
   msg "Configuring Codex notify hook and agent wrappers"
   apt_install curl libportaudio2
   local notify_agent_source="$ACC_DIR/scripts/notify_agent.py"
-  local generate_wrappers_script="$ACC_DIR/scripts/generate_codex_wrappers.py"
   local codex_dir="$TARGET_HOME/.codex"
   local notify_script="$codex_dir/notify_agent.py"
   local tts_dir="$codex_dir/tts"
   local config_file="$codex_dir/config.toml"
   local bin_dir="$TARGET_HOME/.local/bin"
-  local wrapper_count="${QWEN_CODEX_WRAPPER_COUNT}"
   install -d -m 0755 "$codex_dir" "$tts_dir" "$bin_dir"
   chown -R "$TARGET_USER:$TARGET_USER" "$codex_dir" "$bin_dir"
   run_as_target bash -lc '
@@ -360,18 +351,11 @@ trap 'exit 143' TERM
 EOF
   sed -i "s/__CODEX_TTS_VOICE__/${CODEX_TTS_VOICE//\//\\/}/g" "$bin_dir/codex"
   chmod 0755 "$bin_dir/codex"
-  TARGET_HOME="$TARGET_HOME" CODEX_WRAPPER_COUNT="$wrapper_count" CODEX_TTS_VOICE="$CODEX_TTS_VOICE" \
-    python3 "$generate_wrappers_script"
-  local codex_start_labels=("Codex")
-  local codex_wrapper_count="$wrapper_count"
-  if [[ ! "$codex_wrapper_count" =~ ^[0-9]+$ ]] || [ "$codex_wrapper_count" -lt 1 ]; then
-    codex_wrapper_count=1
-  fi
   local codex_i
-  for ((codex_i = 1; codex_i <= codex_wrapper_count; codex_i++)); do
-    codex_start_labels+=("Codex $codex_i")
+  for codex_i in {1..10}; do
+    rm -f "$bin_dir/codex${codex_i}"
   done
-  prewarm_codex_agent_tracker_start_voices "$codex_dir" "$CODEX_TTS_VOICE" "${codex_start_labels[@]}"
+  prewarm_codex_agent_tracker_start_voices "$codex_dir" "$CODEX_TTS_VOICE" "Codex Agent"
   if [ ! -f "$TARGET_HOME/.bashrc" ]; then
     touch "$TARGET_HOME/.bashrc"
   fi
@@ -380,5 +364,5 @@ EOF
   fi
   chown "$TARGET_USER":"$TARGET_USER" "$codex_dir" "$notify_script" "$config_file" "$bin_dir"
   chown "$TARGET_USER":"$TARGET_USER" "$TARGET_HOME/.bashrc"
-  chown "$TARGET_USER":"$TARGET_USER" "$bin_dir"/codex* 2>/dev/null || true
+  chown "$TARGET_USER":"$TARGET_USER" "$bin_dir/codex" 2>/dev/null || true
 }
