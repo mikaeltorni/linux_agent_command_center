@@ -1,0 +1,16 @@
+[Unit]
+Description=LM Studio llmster + local OpenAI-compatible server
+After=graphical-session.target network-online.target
+Wants=graphical-session.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+Environment=HOME=%h
+Environment=PATH=%h/.lmstudio/bin:%h/.local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/bash %h/.local/bin/lmstudio-boot.sh
+ExecStop=-%h/.lmstudio/bin/lms server stop
+ExecStop=-%h/.lmstudio/bin/lms daemon down
+
+[Install]
+WantedBy=default.target
