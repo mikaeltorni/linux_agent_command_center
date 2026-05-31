@@ -4,14 +4,18 @@ generate_api_wrappers.py — Generate FreeLLMAPI Codex wrapper scripts.
 
 Components:
   - coding_model_rank_markdown(): Builds a documented coding-priority fallback list.
+  - toml_string(): Escapes a Python string for TOML output.
+  - generate_api_config(): Creates Codex config.toml for FreeLLMAPI.
+  - generate_api_model_catalog(): Creates Codex metadata for the routed model.
   - generate_api_wrapper(): Creates the base `api` wrapper script.
   - generate_numbered_api_wrapper(): Creates optional `api1` ... wrappers.
   - write_wrappers(): Writes wrapper scripts and rank documentation.
   - main(): CLI entry point driven by environment variables.
 
-The generated wrappers point Codex's OSS OpenAI-compatible transport at a
-FreeLLMAPI `/v1` endpoint and use `model=auto`, leaving budget exhaustion and
-provider fallback decisions to FreeLLMAPI itself.
+The generated wrappers point Codex at a local Responses-API compatibility
+proxy. The proxy forwards to FreeLLMAPI's `/v1/chat/completions` endpoint with
+`model=auto`, leaving budget exhaustion and provider fallback decisions to
+FreeLLMAPI itself.
 
 Usage:
   TARGET_HOME=/home/mk FREELLMAPI_BASE_URL=http://localhost:3001/v1 \
@@ -21,6 +25,7 @@ Usage:
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 import sys
@@ -83,7 +88,110 @@ def coding_model_rank_markdown() -> str:
     return "\n".join(lines)
 
 
-def generate_api_wrapper(home: Path, base_url: str, model: str, voice: str, label: str = "API") -> str:
+def toml_string(value: str) -> str:
+    """Escape a string for simple TOML double-quoted output.
+
+    Args:
+        value: Raw string value.
+
+    Returns:
+        TOML-compatible double-quoted string content including the quotes.
+    """
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def generate_api_config(proxy_base_url: str, model: str) -> str:
+    """Generate Codex configuration for the FreeLLMAPI custom provider.
+
+    Args:
+        proxy_base_url: Local Responses-compatible proxy `/v1` endpoint.
+        model: Model identifier to request; `auto` delegates routing to FreeLLMAPI.
+
+    Returns:
+        Complete `config.toml` content for `CODEX_HOME`.
+    """
+    base_url_toml = toml_string(proxy_base_url)
+    model_toml = toml_string(model)
+    return f"""model_provider = "freellmapi"
+model = {model_toml}
+model_catalog_json = "model-catalog.json"
+approval_policy = "never"
+sandbox_mode = "danger-full-access"
+model_supports_reasoning_summaries = false
+
+[model_providers.freellmapi]
+name = "FreeLLMAPI"
+base_url = {base_url_toml}
+env_key = "FREELLMAPI_API_KEY"
+wire_api = "responses"
+requires_openai_auth = false
+request_max_retries = 1
+stream_max_retries = 1
+stream_idle_timeout_ms = 300000
+
+[history]
+persistence = "save-all"
+"""
+
+
+def generate_api_model_catalog(model: str, context_window: int = 163840) -> str:
+    """Generate Codex model metadata for the FreeLLMAPI routed model.
+
+    Args:
+        model: Model identifier requested from FreeLLMAPI.
+        context_window: Conservative context window metadata for Codex.
+
+    Returns:
+        JSON text for Codex `model-catalog.json`.
+    """
+    entry = {
+        "slug": model,
+        "display_name": "FreeLLMAPI Auto" if model == "auto" else model,
+        "description": "FreeLLMAPI routed model",
+        "default_reasoning_level": "medium",
+        "supported_reasoning_levels": [
+            {"effort": "low", "description": "Fast responses with lighter reasoning"},
+            {"effort": "medium", "description": "Balanced coding responses"},
+            {"effort": "high", "description": "Deeper reasoning when the selected provider supports it"},
+        ],
+        "shell_type": "shell_command",
+        "visibility": "list",
+        "supported_in_api": True,
+        "priority": 0,
+        "additional_speed_tiers": [],
+        "service_tiers": [],
+        "availability_nux": None,
+        "upgrade": None,
+        "base_instructions": "",
+        "supports_reasoning_summaries": False,
+        "default_reasoning_summary": "none",
+        "support_verbosity": False,
+        "apply_patch_tool_type": "freeform",
+        "web_search_tool_type": "text",
+        "truncation_policy": {"mode": "tokens", "limit": 10000},
+        "supports_parallel_tool_calls": True,
+        "supports_streaming": True,
+        "supports_function_calling": True,
+        "supports_image_detail_original": False,
+        "context_window": context_window,
+        "max_context_window": context_window,
+        "effective_context_window_percent": 95,
+        "experimental_supported_tools": [],
+        "input_modalities": ["text"],
+        "supports_search_tool": False,
+    }
+    return json.dumps({"models": [entry]}, indent=2) + "\n"
+
+
+def generate_api_wrapper(
+    home: Path,
+    base_url: str,
+    model: str,
+    voice: str,
+    label: str = "API",
+    proxy_host: str = "127.0.0.1",
+    proxy_port: int = 3311,
+) -> str:
     """Generate the base FreeLLMAPI wrapper script.
 
     Args:
@@ -92,6 +200,8 @@ def generate_api_wrapper(home: Path, base_url: str, model: str, voice: str, labe
         model: Model identifier to request; `auto` delegates selection to FreeLLMAPI.
         voice: TTS voice id.
         label: Agent label shown in the tracker.
+        proxy_host: Local compatibility proxy bind host.
+        proxy_port: Local compatibility proxy bind port.
 
     Returns:
         Complete bash wrapper content.
@@ -100,15 +210,18 @@ def generate_api_wrapper(home: Path, base_url: str, model: str, voice: str, labe
     return f"""#!/usr/bin/env bash
 set -euo pipefail
 
-export CODEX_HOME="${{CODEX_HOME:-{codex_home}}}"
+export CODEX_HOME="${{FREELLMAPI_CODEX_HOME:-{codex_home}}}"
 export CODEX_AGENT_LABEL="${{CODEX_AGENT_LABEL:-{label}}}"
 export CODEX_AGENT_DISPLAY="${{CODEX_AGENT_DISPLAY:-API}}"
 export CODEX__TTS_VOICE="${{CODEX__TTS_VOICE:-{voice}}}"
-export CODEX_OSS_BASE_URL="${{FREELLMAPI_BASE_URL:-{base_url}}}"
-export OPENAI_BASE_URL="$CODEX_OSS_BASE_URL"
-export OPENAI_API_KEY="${{FREELLMAPI_API_KEY:-${{OPENAI_API_KEY:-freellmapi}}}}"
+export FREELLMAPI_API_KEY="${{FREELLMAPI_API_KEY:-${{OPENAI_API_KEY:-freellmapi-dev-key}}}}"
+export FREELLMAPI_TARGET_BASE_URL="${{FREELLMAPI_BASE_URL:-{base_url}}}"
+export FREELLMAPI_PROXY_HOST="${{FREELLMAPI_PROXY_HOST:-{proxy_host}}}"
+export FREELLMAPI_PROXY_PORT="${{FREELLMAPI_PROXY_PORT:-{proxy_port}}}"
+export FREELLMAPI_MODEL="${{FREELLMAPI_MODEL:-{model}}}"
 export CODEX_AGENT_SKIP_TRACKER=1
 tracker="$HOME/.local/bin/codex-agent-tracker"
+proxy_script="$CODEX_HOME/freellmapi_responses_proxy.py"
 agent_run_id="api-$$-$(date +%s)-${{RANDOM:-0}}"
 tracking_active=0
 
@@ -128,16 +241,109 @@ finish_agent_tracking() {{
   fi
 }}
 
+ensure_freellmapi_proxy() {{
+  if python3 - "$FREELLMAPI_PROXY_HOST" "$FREELLMAPI_PROXY_PORT" <<'PY' >/dev/null 2>&1
+import sys
+from urllib.request import urlopen
+host, port = sys.argv[1], sys.argv[2]
+urlopen(f"http://{{host}}:{{port}}/health", timeout=0.5).read()
+PY
+  then
+    return 0
+  fi
+  if [ ! -f "$proxy_script" ]; then
+    printf 'FreeLLMAPI compatibility proxy missing: %s\\n' "$proxy_script" >&2
+    return 1
+  fi
+  if command -v setsid >/dev/null 2>&1; then
+    setsid -f python3 "$proxy_script" --host "$FREELLMAPI_PROXY_HOST" --port "$FREELLMAPI_PROXY_PORT" \\
+      >>"$CODEX_HOME/freellmapi-responses-proxy.log" 2>&1
+  else
+    nohup python3 "$proxy_script" --host "$FREELLMAPI_PROXY_HOST" --port "$FREELLMAPI_PROXY_PORT" \\
+      >>"$CODEX_HOME/freellmapi-responses-proxy.log" 2>&1 &
+  fi
+  sleep 0.4
+}}
+
+ensure_freellmapi_backend() {{
+  local backend_status
+  backend_status="$(python3 - "$FREELLMAPI_TARGET_BASE_URL" "$FREELLMAPI_API_KEY" <<'PY'
+import json
+import sys
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+base_url = sys.argv[1].rstrip("/")
+api_key = sys.argv[2]
+request = Request(
+    f"{base_url}/chat/completions",
+    data=json.dumps({{"model": "auto", "messages": [{{"role": "user", "content": "ping"}}], "max_tokens": 1}}).encode(),
+    headers={{"content-type": "application/json", "authorization": f"Bearer {{api_key}}"}},
+    method="POST",
+)
+try:
+    urlopen(request, timeout=2).read()
+    print("ok")
+except HTTPError as exc:
+    body = exc.read().decode("utf-8", errors="replace")
+    if exc.code == 429 and "All models exhausted" in body:
+        print("no_provider_keys")
+    elif exc.code in (401, 403):
+        print("bad_unified_key")
+    else:
+        print(f"http_error:{{exc.code}}:{{body}}")
+except Exception as exc:
+    print(f"unreachable:{{exc}}")
+PY
+)"
+  case "$backend_status" in
+    ok)
+      return 0
+      ;;
+    no_provider_keys)
+      cat >&2 <<EOF
+FreeLLMAPI is running, but it has no usable provider keys yet.
+
+Open http://localhost:5173, add at least one provider key on the Keys page,
+copy the unified key from the Keys page header, and retry fla/api.
+EOF
+      return 1
+      ;;
+    bad_unified_key)
+      cat >&2 <<EOF
+FreeLLMAPI rejected FREELLMAPI_API_KEY.
+
+Open http://localhost:5173, copy the unified API key from the Keys page header,
+then set FREELLMAPI_API_KEY to that value and retry fla/api.
+EOF
+      return 1
+      ;;
+  esac
+  cat >&2 <<EOF
+FreeLLMAPI backend is not reachable at $FREELLMAPI_TARGET_BASE_URL.
+
+Start FreeLLMAPI first:
+  git clone https://github.com/tashfeenahmed/freellmapi.git "$HOME/projects/freellmapi"
+  cd "$HOME/projects/freellmapi"
+  npm install
+  npm run dev
+
+Then open http://localhost:3001, add provider keys, and retry fla/api.
+EOF
+  return 1
+}}
+
 trap 'status=$?; finish_agent_tracking "$status"; exit "$status"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+ensure_freellmapi_proxy
+ensure_freellmapi_backend
 start_agent_tracking
 set +e
-"/{home}/.local/bin/codex" \
-  -c sandbox_permissions="danger-full-access" \
-  -c approval_policy="never" \
-  -m "{model}" \
+exec "{home}/.local/bin/codex" \\
+  -c sandbox_permissions="danger-full-access" \\
+  -c approval_policy="never" \\
+  -m "{model}" \\
   "$@"
 status=$?
 set -e
@@ -190,6 +396,21 @@ def write_wrappers(home: Path, bin_dir: Path, base_url: str, model: str, voice: 
     api_path.write_text(generate_api_wrapper(home, base_url, model, voice), encoding="utf-8")
     api_path.chmod(0o755)
     written.append(api_path)
+
+    config_path = codex_home / "config.toml"
+    proxy_base_url = os.environ.get("FREELLMAPI_PROXY_BASE_URL", "http://127.0.0.1:3311/v1")
+    config_path.write_text(generate_api_config(proxy_base_url, model), encoding="utf-8")
+    written.append(config_path)
+
+    catalog_path = codex_home / "model-catalog.json"
+    catalog_path.write_text(generate_api_model_catalog(model), encoding="utf-8")
+    written.append(catalog_path)
+
+    proxy_source = Path(__file__).resolve().with_name("freellmapi_responses_proxy.py")
+    proxy_target = codex_home / "freellmapi_responses_proxy.py"
+    proxy_target.write_text(proxy_source.read_text(encoding="utf-8"), encoding="utf-8")
+    proxy_target.chmod(0o755)
+    written.append(proxy_target)
 
     for index in range(1, count + 1):
         path = bin_dir / f"api{index}"
