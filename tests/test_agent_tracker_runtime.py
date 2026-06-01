@@ -14,12 +14,21 @@ from __future__ import annotations
 
 import importlib.util
 import sys
+from contextlib import contextmanager
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parent.parent
 TRACKER_PATH = ROOT / "scripts" / "codex-agent-tracker"
+
+
+class _TtyStdin:
+    """Small stdin stub for tests that exercise TTY-only command branches."""
+
+    def isatty(self) -> bool:
+        """Return True so tracker command handlers take their interactive path."""
+        return True
 
 
 def load_tracker_module():
@@ -118,3 +127,113 @@ def test_finished_queue_id_does_not_clear_followup_chain():
     assert changed is True
     assert agent["queue_id"] == ""
     assert agent["followup_chain"] is True
+
+
+def test_qr_without_prompt_launches_resume_all_picker(monkeypatch):
+    """No-argument qr should launch Qwen's resume picker and preserve follow-up chaining."""
+    tracker = load_tracker_module()
+    state = {"agents": {}, "qwen_queue": [], "settings": {"qwen_parallelism": 1}}
+    launched = {}
+    activated = []
+
+    @contextmanager
+    def fake_locked_state():
+        yield state
+
+    monkeypatch.setattr(tracker.sys, "stdin", _TtyStdin())
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "clean_stale_agents", lambda state: None)
+    monkeypatch.setattr(tracker, "scan_live_agents", lambda state: None)
+    monkeypatch.setattr(tracker, "process_pending_qwen_interrupts", lambda state: None)
+    monkeypatch.setattr(tracker, "clean_stale_queue_items", lambda state: None)
+    monkeypatch.setattr(tracker, "mark_running_queue_done", lambda state: None)
+    monkeypatch.setattr(tracker, "running_qwen_count", lambda state: 0)
+    monkeypatch.setattr(tracker, "ensure_project_workspace", lambda path: (3, {"project_name": "Repo"}))
+    monkeypatch.setattr(tracker, "active_project_instance_number", lambda state, path, kind: 2)
+    monkeypatch.setattr(tracker, "activate_agent_instructions", lambda path, agent: activated.append((path, agent)))
+    monkeypatch.setattr(
+        tracker,
+        "exec_agent_command",
+        lambda kind, project_path, env, command: launched.update(
+            {"kind": kind, "project_path": project_path, "env": env, "command": command}
+        ),
+    )
+
+    result = tracker.cmd_resume_qwen(type("Args", (), {"prompt": [], "session_id": ""})())
+
+    assert result == 127
+    assert launched["kind"] == "qwen"
+    assert launched["command"] == [tracker.AGENT_TYPES["qwen"]["command"], "resume", "--all"]
+    assert launched["env"]["CODEX_AGENT_FOLLOWUP_CHAIN"] == "1"
+    assert activated == [("/repo", "qr")]
+
+
+def test_qr_prompt_direct_launch_marks_followup_chain(monkeypatch):
+    """Prompted direct qr resumes should also show the next qwen follow-up prompt."""
+    tracker = load_tracker_module()
+    state = {"agents": {}, "qwen_queue": [], "settings": {"qwen_parallelism": 1}}
+    launched = {}
+
+    @contextmanager
+    def fake_locked_state():
+        yield state
+
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "read_pending_tty_paste", lambda: "")
+    monkeypatch.setattr(tracker, "clean_stale_agents", lambda state: None)
+    monkeypatch.setattr(tracker, "scan_live_agents", lambda state: None)
+    monkeypatch.setattr(tracker, "process_pending_qwen_interrupts", lambda state: None)
+    monkeypatch.setattr(tracker, "clean_stale_queue_items", lambda state: None)
+    monkeypatch.setattr(tracker, "mark_running_queue_done", lambda state: None)
+    monkeypatch.setattr(tracker, "running_qwen_count", lambda state: 0)
+    monkeypatch.setattr(tracker, "ensure_project_workspace", lambda path: (3, {"project_name": "Repo"}))
+    monkeypatch.setattr(tracker, "active_project_instance_number", lambda state, path, kind: 2)
+    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: f"enriched: {prompt}")
+    monkeypatch.setattr(tracker, "activate_agent_instructions", lambda path, agent: None)
+    monkeypatch.setattr(
+        tracker,
+        "exec_agent_command",
+        lambda kind, project_path, env, command: launched.update({"env": env, "command": command}),
+    )
+
+    result = tracker.cmd_resume_qwen(type("Args", (), {"prompt": ["continue"], "session_id": ""})())
+
+    assert result == 127
+    assert launched["command"] == [tracker.AGENT_TYPES["qwen"]["command"], "resume", "enriched: continue"]
+    assert launched["env"]["CODEX_AGENT_FOLLOWUP_CHAIN"] == "1"
+
+
+def test_qr_without_prompt_queues_resume_all_picker_when_slot_busy(monkeypatch):
+    """No-argument qr should keep the picker request when waiting for a Local slot."""
+    tracker = load_tracker_module()
+    state = {"agents": {"busy": {"kind": "qwen", "active_turn": True}}, "qwen_queue": [], "settings": {"qwen_parallelism": 1}}
+    queued = {}
+
+    @contextmanager
+    def fake_locked_state():
+        yield state
+
+    monkeypatch.setattr(tracker.sys, "stdin", _TtyStdin())
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "clean_stale_agents", lambda state: None)
+    monkeypatch.setattr(tracker, "scan_live_agents", lambda state: None)
+    monkeypatch.setattr(tracker, "process_pending_qwen_interrupts", lambda state: None)
+    monkeypatch.setattr(tracker, "clean_stale_queue_items", lambda state: None)
+    monkeypatch.setattr(tracker, "mark_running_queue_done", lambda state: None)
+    monkeypatch.setattr(tracker, "running_qwen_count", lambda state: 1)
+    monkeypatch.setattr(tracker, "activate_agent_instructions", lambda path, agent: None)
+    monkeypatch.setattr(
+        tracker,
+        "queue_qwen_turn",
+        lambda prompt, resume=False, session_id="", resume_all=False: queued.update(
+            {"prompt": prompt, "resume": resume, "session_id": session_id, "resume_all": resume_all}
+        ) or 127,
+    )
+
+    result = tracker.cmd_resume_qwen(type("Args", (), {"prompt": [], "session_id": ""})())
+
+    assert result == 127
+    assert queued == {"prompt": "", "resume": True, "session_id": "", "resume_all": True}
