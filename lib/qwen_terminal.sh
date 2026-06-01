@@ -158,45 +158,48 @@ append_qwen_followup_char() {
 
 # ── Interactive follow-up reader ─────────────────────────────────────────────
 
-# read_qwen_followup — Interactive follow-up input reader.
-#   Reads characters from stdin, handles escape sequences and backspace,
-#   returns the sanitized result via stdout.
+# read_qwen_followup — Time-limited interactive follow-up input reader.
+#   Reads characters from stdin, handles escape sequences, backspace, and
+#   pasted multi-line input, then returns the sanitized result via stdout.
 #   Returns:
 #     0 on success (follow-up text available), 1 if timeout with no input.
 read_qwen_followup() {
-  local old_stty ch next_ch followup read_status
+  local old_stty ch next_ch followup read_status deadline now_seconds timeout_arg
 
   old_stty="$(stty -g 2>/dev/null || true)"
-  stty -icanon min 0 time 0 2>/dev/null || true
-  reset_qwen_terminal_modes >&2
-  printf '\n> ' >&2
-
   followup=""
-  read_status=0
+  deadline=$(( $(date +%s) + ${QWEN_CODEX_FOLLOWUP_TIMEOUT:-30} ))
+  stty -echo -icanon min 1 time 0 2>/dev/null || true
 
-  while IFS= read -r -s -N 1 -t 0.5 ch; do
+  while true; do
+    now_seconds=$(date +%s)
+    if [ "$now_seconds" -ge "$deadline" ]; then
+      read_status=1
+      break
+    fi
+    timeout_arg=$(( deadline - now_seconds ))
+    if ! IFS= read -r -s -N 1 -t "$timeout_arg" ch; then
+      read_status=1
+      break
+    fi
     case "$ch" in
-      $'\033')
-        IFS= read -r -s -N 1 -t 0.02 next_ch || break
-        case "$next_ch" in
-          '[')
-            IFS= read -r -s -N 1 -t 0.02 ch || break
-            case "$ch" in
-              A|B|C|D) continue ;;
-              *) read_status=1; break ;;
-            esac
-            ;;
-          *) read_status=1; break ;;
-        esac
-        ;;
-      $'\n')
-        break
-        ;;
-      $'\010'|$'\177')
-        if [ -n "$followup" ]; then
-          followup="${followup%?}"
-          printf '\b \b' >&2
+      $'\r'|$'\n')
+        if IFS= read -r -s -N 1 -t "${QWEN_CODEX_PASTE_CONTINUE_TIMEOUT:-0.08}" next_ch; then
+          followup="${followup}"$'\n'
+          printf '\n' >&2
+          case "$next_ch" in
+            $'\r'|$'\n')
+              followup="${followup}"$'\n'
+              printf '\n' >&2
+              ;;
+            *)
+              append_qwen_followup_char "$next_ch"
+              ;;
+          esac
+          continue
         fi
+        printf '\n' >&2
+        break
         ;;
       *)
         append_qwen_followup_char "$ch"
@@ -204,14 +207,15 @@ read_qwen_followup() {
     esac
   done
 
-  stty sane 2>/dev/null || true
+  read_status="${read_status:-0}"
   if [ -n "$old_stty" ]; then
     stty "$old_stty" 2>/dev/null || true
+  else
+    stty sane 2>/dev/null || true
   fi
-  printf '\r\n' >&2
 
   if [ "$read_status" -ne 0 ] && [ -z "$followup" ]; then
-    return 1
+    return "$read_status"
   fi
   sanitize_qwen_followup "$followup"
 }
