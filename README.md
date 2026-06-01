@@ -116,6 +116,10 @@ codex-agents-cancel-shutdown
 `lib/lm_studio.sh` owns LM Studio AppImage installation plus local-agent service generation. It writes `~/.config/lm-studio/serve.env`, installs `~/.local/bin/lmstudio-boot.sh`, copies canonical defaults into `~/.config/agent-command-center/configs/lmstudio/`, and creates `lmstudio-serve.service`.
 
 `lib/qwen_codex.sh` owns the Qwen/Local Codex wrapper installation, Codex notify hook setup, model catalog generation, and Qwen config regeneration. It sources `lib/qwen_terminal.sh` for terminal reset and follow-up input helpers. The desktop installer reaches these functions only through its local `lib/agent_command_center.sh` entrypoint after this repository has been cloned.
+The generated base `qwen` wrapper embeds the shared terminal reset helpers and
+restores terminal modes before returning to the shell, including Codex/Kitty
+keyboard protocol cleanup, so queued QA completions do not leave the console in
+an encoded-key state.
 
 Model-catalog generation uses `configs/lmstudio/defaults.py` from this repository. Installer-checkout defaults are kept only as a compatibility fallback for older layouts.
 
@@ -191,6 +195,9 @@ ps aux | grep codex-agent-tracker | grep -v grep
 - Service status: `systemctl --user status agent-command-center-tmux.service`
 - Restart monitor: `systemctl --user restart agent-command-center-tmux.service`
 - Attach monitor: `tmux attach -t agent_command_center`
+- If a terminal is already stuck printing `;...u` key fragments after a Local
+  run, start a fresh shell or run `reset`; new `qwen` runs restore the terminal
+  before returning.
 
 ## Contributing
 

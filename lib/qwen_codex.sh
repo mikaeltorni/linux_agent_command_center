@@ -143,6 +143,20 @@ tracker="\$HOME/.local/bin/codex-agent-tracker"
 agent_run_id="qwen-\$\$-\$(date +%s)-\${RANDOM:-0}"
 tracking_active=0
 
+$(declare -f reset_qwen_terminal_modes)
+$(declare -f drain_qwen_terminal_input)
+$(declare -f restore_qwen_terminal)
+$(declare -f sanitize_qwen_followup)
+$(declare -f consume_qwen_escape_sequence)
+$(declare -f append_qwen_followup_char)
+$(declare -f read_qwen_followup)
+
+restore_qwen_terminal_if_tty() {
+  if [ -t 2 ]; then
+    restore_qwen_terminal
+  fi
+}
+
 start_agent_tracking() {
   if [ -x "\$tracker" ]; then
     "\$tracker" start --quiet --token "\$agent_run_id" --label "\$CODEX_AGENT_LABEL" --kind qwen --pid "\$\$" --cwd "\$PWD" --command "$QWEN_CODEX_COMMAND \$*" --voice "\$CODEX__TTS_VOICE" --codex-home "\$CODEX_HOME" --lmstudio-model "\$CODEX_AGENT_LMSTUDIO_MODEL" --project-path "\${CODEX_AGENT_PROJECT_PATH:-}" --project-name "\${CODEX_AGENT_PROJECT_NAME:-}" --workspace "\${CODEX_AGENT_WORKSPACE:-}" --instance-number "\${CODEX_AGENT_INSTANCE:-}" --agent-display "\${CODEX_AGENT_DISPLAY:-Local}" --queue-id "\${CODEX_AGENT_QUEUE_ID:-}" || true
