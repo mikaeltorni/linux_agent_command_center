@@ -119,15 +119,21 @@ export AGENT_COMMAND_CENTER_QWEN_PARALLELISM="${AGENT_COMMAND_CENTER_QWEN_PARALL
 export AGENT_COMMAND_CENTER_PROGRAMMING_MD="${programming_md}"
 export AGENT_COMMAND_CENTER_ACTIVATION_SCRIPT="${activation_script}"
 
-if tmux has-session -t "\$session" 2>/dev/null; then
-  tmux kill-session -t "\$session"
-fi
+start_agent_command_center_session() {
+  if tmux has-session -t "\$session" 2>/dev/null; then
+    return 0
+  fi
+  tmux new-session -d -s "\$session" -n monitor "\$tracker monitor"
+  tmux new-window -t "\$session:" -n qwen-queue "\$tracker queue-worker"
+  tmux new-window -t "\$session:" -n lmstudio "${lmstudio_log_runner}"
+  tmux new-window -t "\$session:" -n shell "\${SHELL:-/bin/bash}"
+  tmux select-window -t "\$session:monitor"
+}
 
-tmux new-session -d -s "\$session" -n monitor "\$tracker monitor"
-tmux new-window -t "\$session:" -n qwen-queue "\$tracker queue-worker"
-tmux new-window -t "\$session:" -n lmstudio "${lmstudio_log_runner}"
-tmux new-window -t "\$session:" -n shell "\${SHELL:-/bin/bash}"
-tmux select-window -t "\$session:monitor"
+while true; do
+  start_agent_command_center_session
+  sleep "\${AGENT_COMMAND_CENTER_TMUX_KEEPALIVE_SECONDS:-10}"
+done
 EOF
   run_as_target chmod +x "$tmux_runner"
 
@@ -138,9 +144,10 @@ Description=Agent Command Center tmux monitor
 After=default.target
 
 [Service]
-Type=oneshot
-RemainAfterExit=yes
+Type=simple
 ExecStart=${tmux_runner}
+Restart=always
+RestartSec=5
 ExecStop=-/usr/bin/tmux kill-session -t ${AGENT_COMMAND_CENTER_TMUX_SESSION}
 
 [Install]

@@ -200,6 +200,9 @@ ps aux | grep codex-agent-tracker | grep -v grep
 - Service status: `systemctl --user status agent-command-center-tmux.service`
 - Restart monitor: `systemctl --user restart agent-command-center-tmux.service`
 - Attach monitor: `tmux attach -t agent_command_center`
+- The monitor service should show `active (running)` and `tmux list-sessions`
+  should include `agent_command_center`; the service runner recreates that tmux
+  session if it disappears.
 - If a terminal is already stuck printing `;...u` key fragments after a Local
   run, start a fresh shell or run `reset`; new `qwen` runs restore the terminal
   before returning.

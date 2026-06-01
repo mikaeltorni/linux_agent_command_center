@@ -65,6 +65,18 @@ def test_standalone_installer_only_generates_api_numbered_wrappers():
     assert "QWEN_CODEX_WRAPPER_COUNT" not in defaults
 
 
+def test_command_center_service_keeps_tmux_session_alive():
+    """Command-center service should keep a live monitor session instead of exiting once."""
+    source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
+
+    assert "start_agent_command_center_session() {" in source
+    assert "while true; do" in source
+    assert 'sleep "\\${AGENT_COMMAND_CENTER_TMUX_KEEPALIVE_SECONDS:-10}"' in source
+    assert "Type=simple" in source
+    assert "Restart=always" in source
+    assert "RemainAfterExit=yes" not in source
+
+
 if __name__ == "__main__":
     tests = [t for name, t in sorted(globals().items()) if name.startswith("test_") and callable(t)]
     failed = 0
