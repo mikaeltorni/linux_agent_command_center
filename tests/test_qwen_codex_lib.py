@@ -130,6 +130,42 @@ def test_base_qwen_wrapper_disables_lmstudio_incompatible_multi_agent_tool():
     assert 'tracker="\\$HOME/.local/bin/codex-agent-tracker"' in source
 
 
+def test_base_qwen_wrapper_restores_terminal_modes_after_codex_exit():
+    """The base qwen wrapper should clear terminal modes before returning to the shell."""
+    source = QWEN_CODEX_LIB.read_text(encoding="utf-8")
+
+    assert "$(declare -f reset_qwen_terminal_modes)" in source
+    assert "$(declare -f drain_qwen_terminal_input)" in source
+    assert "$(declare -f restore_qwen_terminal)" in source
+    assert "restore_qwen_terminal_if_tty() {" in source
+    assert 'restore_qwen_terminal_if_tty\nprompt_for_qwen_followup "\\$@"\nrestore_qwen_terminal_if_tty\nexit "\\$status"' in source
+
+
+def test_qwen_followup_reader_is_time_limited():
+    """read_qwen_followup should wait for the configured prompt timeout."""
+    source = QWEN_TERMINAL_LIB.read_text(encoding="utf-8")
+
+    assert 'deadline=$(( $(date +%s) + ${QWEN_CODEX_FOLLOWUP_TIMEOUT:-30} ))' in source
+    assert 'stty -echo -icanon min 1 time 0' in source
+    assert 'QWEN_CODEX_PASTE_CONTINUE_TIMEOUT' in source
+
+
+def test_base_qwen_wrapper_prompts_for_queued_followup():
+    """The base qwen wrapper should resume queued sessions from a follow-up prompt."""
+    source = QWEN_CODEX_LIB.read_text(encoding="utf-8")
+
+    assert "$(declare -f sanitize_qwen_followup)" in source
+    assert "$(declare -f consume_qwen_escape_sequence)" in source
+    assert "$(declare -f append_qwen_followup_char)" in source
+    assert "$(declare -f read_qwen_followup)" in source
+    assert "prompt_for_qwen_followup() {" in source
+    assert '[ -z "\\${CODEX_AGENT_QUEUE_ID:-}" ]' in source
+    assert 'latest-session-id --kind qwen --cwd "\\$PWD" --codex-home "\\$CODEX_HOME"' in source
+    assert "qwen follow-up> " in source
+    assert 'exec "\\$tracker" qr --session-id "\\$session_id" "\\$followup"' in source
+    assert 'prompt_for_qwen_followup "\\$@"' in source
+
+
 def test_numbered_qwen_wrapper_template_is_valid_bash():
     """Generated numbered qwen wrappers should pass bash syntax validation."""
     with tempfile.TemporaryDirectory() as tmp:
