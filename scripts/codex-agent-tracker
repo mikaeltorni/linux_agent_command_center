@@ -2002,7 +2002,7 @@ def cmd_resume_api(args) -> int:
     return launch_agent("api", prompt, resume=True)
 
 
-def queue_qwen_turn(prompt: str, resume: bool = False, session_id: str = "") -> int:
+def queue_qwen_turn(prompt: str, resume: bool = False, session_id: str = "", resume_all: bool = False) -> int:
     if not prompt and not resume:
         print("qa requires a prompt.", file=sys.stderr)
         return 2
@@ -2022,6 +2022,7 @@ def queue_qwen_turn(prompt: str, resume: bool = False, session_id: str = "") -> 
             "prompt": prompt,
             "resume": resume,
             "session_id": session_id,
+            "resume_all": resume_all,
             "created_at": now(),
             "status": "queued",
             "owner_pid": os.getpid(),
