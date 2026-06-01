@@ -2043,19 +2043,21 @@ def cmd_queue_qwen(args) -> int:
 def cmd_resume_qwen(args) -> int:
     """Resume a qwen session.
 
-    If no prompt is provided and stdin is a TTY, qwen will show its own
-    interactive session picker (no args → qwen resume).
+    If no prompt is provided and stdin is a TTY, qwen will show its full
+    interactive session picker (no args -> qwen resume --all).
     Checks parallelism before launching to avoid running two qwen agents at once.
     """
     project_path = resolve_project_root()
 
-    # When no args given on a TTY, let qwen show its own session picker.
-    if not args.prompt and not args.session_id and sys.stdin.isatty():
+    picker_requested = not args.prompt and not args.session_id and sys.stdin.isatty()
+
+    # When no args are given on a TTY, show qwen's full interactive session picker.
+    if picker_requested:
         prompt = ""
     else:
         prompt = prompt_from_args_or_stdin(args.prompt) or ""
 
-    if not prompt and not args.session_id:
+    if not prompt and not args.session_id and not picker_requested:
         print("qr requires a prompt.", file=sys.stderr)
         return 2
     # Try direct launch first (like cr does for codex); fall back to queue if no slot.
@@ -2073,19 +2075,22 @@ def cmd_resume_qwen(args) -> int:
         with locked_state() as state:
             instance = active_project_instance_number(state, project_path, "qwen")
         env = agent_metadata_env("qwen", project_path, workspace, project_name, instance)
+        env["CODEX_AGENT_FOLLOWUP_CHAIN"] = "1"
         command = [AGENT_TYPES["qwen"]["command"], *AGENT_TYPES["qwen"].get("args", []), "resume"]
+        if picker_requested:
+            command.append("--all")
         if args.session_id:
             command.append(args.session_id)
-        enriched_prompt = inject_programming_instructions(prompt, project_path)
         activate_agent_instructions(project_path, "qr")
-        if enriched_prompt:
+        if prompt:
+            enriched_prompt = inject_programming_instructions(prompt, project_path)
             command.append(enriched_prompt)
         exec_agent_command("qwen", project_path, env, command)
         return 127
     # No slot available — fall back to queue with injected instructions.
-    enriched_prompt = inject_programming_instructions(prompt, project_path)
+    enriched_prompt = inject_programming_instructions(prompt, project_path) if prompt else ""
     activate_agent_instructions(project_path, "qr")
-    return queue_qwen_turn(enriched_prompt, resume=True, session_id=args.session_id)
+    return queue_qwen_turn(enriched_prompt, resume=True, session_id=args.session_id, resume_all=picker_requested)
 
 
 def cmd_queue_list(_args) -> int:
@@ -2150,6 +2155,8 @@ def start_queued_qwen_item(item: dict, instance: int) -> str:
     command = [AGENT_TYPES["qwen"]["command"], *AGENT_TYPES["qwen"].get("args", [])]
     if item.get("resume"):
         command.append("resume")
+        if item.get("resume_all"):
+            command.append("--all")
         if item.get("session_id"):
             command.append(item["session_id"])
     if item.get("prompt"):
@@ -2190,6 +2197,8 @@ def wait_for_qwen_slot_and_exec(item_id: str) -> int:
                 command = [AGENT_TYPES["qwen"]["command"], *AGENT_TYPES["qwen"].get("args", [])]
                 if item.get("resume"):
                     command.append("resume")
+                    if item.get("resume_all"):
+                        command.append("--all")
                     if item.get("session_id"):
                         command.append(item["session_id"])
                 if item.get("prompt"):
