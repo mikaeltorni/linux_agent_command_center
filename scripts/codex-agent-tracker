@@ -1602,6 +1602,7 @@ def cmd_start(args) -> int:
             "instance_number": args.instance_number,
             "agent_display": args.agent_display or AGENT_TYPES.get(args.kind, AGENT_TYPES["codex"])["display"],
             "queue_id": args.queue_id,
+            "followup_chain": str(args.followup_chain).lower() in TRUTHY,
             "started_at": now(),
             "active_turn": True,
             "active_started_at": now(),
@@ -2341,6 +2342,7 @@ def main() -> int:
     start.add_argument("--instance-number", default="")
     start.add_argument("--agent-display", default="")
     start.add_argument("--queue-id", default="")
+    start.add_argument("--followup-chain", default="")
     start.add_argument("--quiet", action="store_true")
     start.set_defaults(func=cmd_start)
 
