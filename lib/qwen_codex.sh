@@ -159,7 +159,7 @@ restore_qwen_terminal_if_tty() {
 
 start_agent_tracking() {
   if [ -x "\$tracker" ]; then
-    "\$tracker" start --quiet --token "\$agent_run_id" --label "\$CODEX_AGENT_LABEL" --kind qwen --pid "\$\$" --cwd "\$PWD" --command "$QWEN_CODEX_COMMAND \$*" --voice "\$CODEX__TTS_VOICE" --codex-home "\$CODEX_HOME" --lmstudio-model "\$CODEX_AGENT_LMSTUDIO_MODEL" --project-path "\${CODEX_AGENT_PROJECT_PATH:-}" --project-name "\${CODEX_AGENT_PROJECT_NAME:-}" --workspace "\${CODEX_AGENT_WORKSPACE:-}" --instance-number "\${CODEX_AGENT_INSTANCE:-}" --agent-display "\${CODEX_AGENT_DISPLAY:-Local}" --queue-id "\${CODEX_AGENT_QUEUE_ID:-}" || true
+    "\$tracker" start --quiet --token "\$agent_run_id" --label "\$CODEX_AGENT_LABEL" --kind qwen --pid "\$\$" --cwd "\$PWD" --command "$QWEN_CODEX_COMMAND \$*" --voice "\$CODEX__TTS_VOICE" --codex-home "\$CODEX_HOME" --lmstudio-model "\$CODEX_AGENT_LMSTUDIO_MODEL" --project-path "\${CODEX_AGENT_PROJECT_PATH:-}" --project-name "\${CODEX_AGENT_PROJECT_NAME:-}" --workspace "\${CODEX_AGENT_WORKSPACE:-}" --instance-number "\${CODEX_AGENT_INSTANCE:-}" --agent-display "\${CODEX_AGENT_DISPLAY:-Local}" --queue-id "\${CODEX_AGENT_QUEUE_ID:-}" --followup-chain "\${CODEX_AGENT_FOLLOWUP_CHAIN:-}" || true
     tracking_active=1
   fi
 }
@@ -190,7 +190,7 @@ prompt_for_qwen_followup() {
   if ! should_prompt_for_followup "\$@"; then
     return 0
   fi
-  if [ "\${QWEN_CODEX_WAIT_FOR_FOLLOWUP:-1}" != "1" ] || [ -z "\${CODEX_AGENT_QUEUE_ID:-}" ] || [ ! -t 0 ] || [ ! -t 2 ] || [ ! -x "\$tracker" ]; then
+  if [ "\${QWEN_CODEX_WAIT_FOR_FOLLOWUP:-1}" != "1" ] || { [ -z "\${CODEX_AGENT_QUEUE_ID:-}" ] && [ "\${CODEX_AGENT_FOLLOWUP_CHAIN:-}" != "1" ]; } || [ ! -t 0 ] || [ ! -t 2 ] || [ ! -x "\$tracker" ]; then
     return 0
   fi
   session_id="\$("\$tracker" latest-session-id --kind qwen --cwd "\$PWD" --codex-home "\$CODEX_HOME" 2>/dev/null || true)"
@@ -203,7 +203,7 @@ prompt_for_qwen_followup() {
   if followup="\$(read_qwen_followup)"; then
     restore_qwen_terminal_if_tty
     if [ -n "\$followup" ]; then
-      exec "\$tracker" qr --session-id "\$session_id" "\$followup"
+      CODEX_AGENT_FOLLOWUP_CHAIN=1 CODEX_AGENT_QUEUE_ID= exec "\$tracker" qr --session-id "\$session_id" "\$followup"
     fi
   else
     restore_qwen_terminal_if_tty
