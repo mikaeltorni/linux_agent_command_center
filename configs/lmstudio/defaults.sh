@@ -55,7 +55,7 @@ LMSTUDIO_LLM_RUNTIME_ALIAS="llama.cpp-linux-x86_64-nvidia-cuda12-avx2@2.13.0"
 QWEN_CODEX_CONTEXT_WINDOW="163840"
 
 # ── Local Codex — other defaults ─────────────────────────────────────────────
-QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT="24576"
+QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT="131072"
 QWEN_CODEX_REASONING_EFFORT="high"
 QWEN_CODEX_LOCAL_PROVIDER="lmstudio"
 QWEN_CODEX_TTS_VOICE="af_heart"

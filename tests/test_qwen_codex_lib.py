@@ -117,10 +117,27 @@ def test_qwen_config_uses_profile_file_layout():
     assert proc.returncode == 0, proc.stderr + proc.stdout
 
 
+def test_qwen_default_auto_compact_limit_tracks_long_context_window():
+    """Local/Qwen defaults should not compact near a 32k-sized window."""
+    defaults = (ROOT_DIR / "configs" / "lmstudio" / "defaults.sh").read_text(encoding="utf-8")
+
+    assert 'QWEN_CODEX_CONTEXT_WINDOW="163840"' in defaults
+    assert 'QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT="131072"' in defaults
+
+
 def test_agent_command_helpers_compute_basename_at_runtime():
     """Generated ca/qa/qr/cr wrappers should pass the command name, not their full path."""
     source = CODEX_AGENT_TRACKER_LIB.read_text(encoding="utf-8")
     assert 'cmd="\\$(basename "\\$0")"' in source
+
+
+def test_qr_helper_bypasses_prompt_to_open_picker_immediately():
+    """Generated qr helper should let no-argument qr reach the resume picker directly."""
+    source = CODEX_AGENT_TRACKER_LIB.read_text(encoding="utf-8")
+
+    assert "cr|qr)" not in source
+    assert "cr)" in source
+    assert "qr prompt (or Enter for picker)" not in source
 
 
 def test_base_qwen_wrapper_disables_lmstudio_incompatible_multi_agent_tool():

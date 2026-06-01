@@ -46,7 +46,7 @@ Current setup: coding agent uses **Q3_K_S** (Unsloth UD), autocomplete uses **Q8
 
 ```bash
 lms ls --llm                                  # list downloaded LLMs
-lms load unsloth/qwen3.6-35b-a3b --gpu max -c 32768 --parallel 1 -y   # load manually
+lms load unsloth/qwen3.6-35b-a3b --gpu max -c 163840 --parallel 1 -y  # load manually
 lms server status                            # check HTTP API
 curl http://localhost:1234/v1/models         # OpenAI-compatible endpoint
 ```
