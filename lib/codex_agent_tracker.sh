@@ -186,7 +186,7 @@ if [ -n "\$cmd" ] && [ "\$#" -eq 0 ] && [ -t 0 ] && [ -t 1 ]; then
         set -- "\$prompt"
       fi
       ;;
-    cr|qr)
+    cr)
       # Resume commands: empty input triggers agent's own session picker.
       printf '%s prompt (or Enter for picker)> ' "\$cmd" >&2
       if prompt="\$(read_agent_command_prompt)"; then
