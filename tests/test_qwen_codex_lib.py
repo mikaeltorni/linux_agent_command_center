@@ -160,9 +160,11 @@ def test_base_qwen_wrapper_prompts_for_queued_followup():
     assert "$(declare -f read_qwen_followup)" in source
     assert "prompt_for_qwen_followup() {" in source
     assert '[ -z "\\${CODEX_AGENT_QUEUE_ID:-}" ]' in source
+    assert 'CODEX_AGENT_FOLLOWUP_CHAIN' in source
+    assert '--followup-chain "\\${CODEX_AGENT_FOLLOWUP_CHAIN:-}"' in source
     assert 'latest-session-id --kind qwen --cwd "\\$PWD" --codex-home "\\$CODEX_HOME"' in source
     assert "qwen follow-up> " in source
-    assert 'exec "\\$tracker" qr --session-id "\\$session_id" "\\$followup"' in source
+    assert 'CODEX_AGENT_FOLLOWUP_CHAIN=1 CODEX_AGENT_QUEUE_ID= exec "\\$tracker" qr --session-id "\\$session_id" "\\$followup"' in source
     assert 'prompt_for_qwen_followup "\\$@"' in source
 
 

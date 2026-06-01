@@ -159,9 +159,11 @@ command environment variables (`QA`, `CA`, `QR`, `CR`, `FLA`, `FR`, `QWEN`,
 `qa`/`qr` launches keep Local/Qwen queue behavior.
 Queued Local runs restore terminal modes after Codex exits, then show a
 `qwen follow-up>` prompt in the invoking terminal. Entering text resumes the
-latest Local session through `qr`; empty input exits. The prompt is limited by
-`QWEN_CODEX_FOLLOWUP_TIMEOUT` so an idle prompt cannot hold the terminal
-indefinitely.
+latest Local session through `qr`; empty input exits. Follow-up-launched `qr`
+turns are marked as the same prompt chain, so the wrapper regains control and
+shows the next `qwen follow-up>` prompt after each completed Local turn. The
+prompt is limited by `QWEN_CODEX_FOLLOWUP_TIMEOUT` so an idle prompt cannot
+hold the terminal indefinitely.
 
 ## Development
 
