@@ -922,7 +922,7 @@ def announce_finish_once(state: dict, key: str, label: str, voice: str, codex_ho
 
 
 def interrupt_qwen_wrapper_after_turn(agent: dict, reason: str) -> None:
-    if agent.get("kind") != "qwen" or not agent.get("queue_id"):
+    if agent.get("kind") != "qwen" or not (agent.get("queue_id") or agent.get("followup_chain")):
         return
     child_pid = int(agent.get("child_pid") or 0)
     if child_pid > 0 and pid_alive(child_pid):
