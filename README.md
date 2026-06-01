@@ -89,6 +89,7 @@ ca "prompt for OpenAI Codex"
 qa "prompt for the Local/Qwen queue"
 cr "resume Codex with a follow-up"
 qr "resume Local/Qwen with a follow-up"
+qr                         # open Qwen's full resume picker
 fla "prompt for FreeLLMAPI via Codex"
 fr "resume FreeLLMAPI via Codex"
 acc
@@ -141,6 +142,7 @@ Common environment overrides:
 | `LMSTUDIO_AUTOCOMPLETE_MODEL` | `qwen2.5-coder-1.5b-instruct` | optional autocomplete model key |
 | `LMSTUDIO_DAEMON_SETTLE_SECONDS` | `8` | wait after `lms daemon up` before loading models |
 | `LMSTUDIO_LLM_RUNTIME_ALIAS` | CUDA llama.cpp runtime alias | optional LM Studio runtime selection |
+| `QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT` | `131072` | Local/Qwen token count that triggers automatic context compaction |
 | `FREELLMAPI_BASE_URL` | `http://localhost:3001/v1` | FreeLLMAPI OpenAI-compatible endpoint |
 | `FREELLMAPI_API_KEY` | falls back to `OPENAI_API_KEY`, then `freellmapi-dev-key` | API key passed to FreeLLMAPI |
 | `FREELLMAPI_MODEL` | `auto` | model requested from FreeLLMAPI |
@@ -149,6 +151,8 @@ Common environment overrides:
 | `FREELLMAPI_TTS_VOICE` | `af_heart` | TTS voice for API agents |
 | `FREELLMAPI_WRAPPER_COUNT` | `10` | optional numbered `apiN` wrappers |
 | `QWEN_CODEX_FOLLOWUP_TIMEOUT` | `30` | seconds the queued Local follow-up prompt waits before exiting |
+| `QWEN_CODEX_PICKER_HANDOFF_TIMEOUT` | `120` | seconds `qr` waits for a resume-picker selection before leaving Qwen in control |
+| `QWEN_CODEX_DIRECT_FOLLOWUP_TIMEOUT` | `7200` | seconds a direct chained `qr` turn may wait for task completion before leaving Qwen in control |
 
 Numbered `qwen1..qwen10` and `codex1..codex10` wrappers are retired. Only
 `api1` through `apiN` remain generated numbered wrappers. Agent activation uses
@@ -163,7 +167,15 @@ latest Local session through `qr`; empty input exits. Follow-up-launched `qr`
 turns are marked as the same prompt chain, so the wrapper regains control and
 shows the next `qwen follow-up>` prompt after each completed Local turn. The
 prompt is limited by `QWEN_CODEX_FOLLOWUP_TIMEOUT` so an idle prompt cannot
-hold the terminal indefinitely.
+hold the terminal indefinitely. Direct follow-up turns also watch the selected
+session log for a new `task_complete` event, so the prompt chain continues even
+if the external monitor is restarted or unavailable.
+
+Running `qr` without a prompt opens Qwen's full `resume --all` picker in the
+current terminal. After a session is selected, the wrapper detects the new
+Qwen shell snapshot, interrupts the Codex TUI, and returns to the normal
+`qwen follow-up>` prompt for that selected thread. If no selection is detected
+within `QWEN_CODEX_PICKER_HANDOFF_TIMEOUT`, Qwen remains in control.
 
 ## Development
 

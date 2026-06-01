@@ -155,7 +155,7 @@ def test_base_qwen_wrapper_restores_terminal_modes_after_codex_exit():
     assert "$(declare -f drain_qwen_terminal_input)" in source
     assert "$(declare -f restore_qwen_terminal)" in source
     assert "restore_qwen_terminal_if_tty() {" in source
-    assert 'restore_qwen_terminal_if_tty\nprompt_for_qwen_followup "\\$@"\nrestore_qwen_terminal_if_tty\nexit "\\$status"' in source
+    assert 'restore_qwen_terminal_if_tty\nif should_show_qwen_followup_after_status "\\$status"; then\n  prompt_for_qwen_followup "\\$@"\nfi\nrestore_qwen_terminal_if_tty\nexit "\\$status"' in source
 
 
 def test_qwen_followup_reader_is_time_limited():
@@ -183,6 +183,86 @@ def test_base_qwen_wrapper_prompts_for_queued_followup():
     assert "qwen follow-up> " in source
     assert 'CODEX_AGENT_FOLLOWUP_CHAIN=1 CODEX_AGENT_QUEUE_ID= exec "\\$tracker" qr --session-id "\\$session_id" "\\$followup"' in source
     assert 'prompt_for_qwen_followup "\\$@"' in source
+
+
+def test_base_qwen_wrapper_prompts_after_tracker_interrupt_status():
+    """Tracker-interrupted queue/follow-up turns should still show the next follow-up prompt."""
+    source = QWEN_CODEX_LIB.read_text(encoding="utf-8")
+
+    assert "should_show_qwen_followup_after_status() {" in source
+    assert 'local status="\\$1"' in source
+    assert '[ "\\$status" -eq 0 ]' in source
+    assert '[ "\\$status" -ge 128 ]' in source
+    assert '[ -n "\\${CODEX_AGENT_QUEUE_ID:-}" ] || [ "\\${CODEX_AGENT_FOLLOWUP_CHAIN:-}" = "1" ]' in source
+    assert 'if should_show_qwen_followup_after_status "\\$status"; then' in source
+
+
+def test_base_qwen_wrapper_hands_resume_picker_back_to_followup_prompt():
+    """The base qwen wrapper should interrupt qr picker sessions after selection."""
+    source = QWEN_CODEX_LIB.read_text(encoding="utf-8")
+
+    assert "start_qwen_picker_handoff_watcher() {" in source
+    assert "is_qwen_resume_all_picker() {" in source
+    assert '"\\$1" = "resume" ] && [ "\\$2" = "--all"' in source
+    assert 'CODEX_AGENT_FOLLOWUP_CHAIN=1' in source
+    assert 'shell_snapshots' in source
+    assert 'selected_session_id="\\${snapshot_name%%.*}"' in source
+    assert 'printf \'%s\\n\' "\\$selected_session_id" >"\\$selected_session_file"' in source
+    assert 'kill -INT "\\$child_pid"' in source
+    assert 'CODEX_AGENT_SELECTED_SESSION_FILE="\\$selected_session_file"' in source
+
+
+def test_base_qwen_wrapper_interrupts_direct_followup_after_task_complete():
+    """Direct qr follow-up turns should stay foreground while watching for completion."""
+    source = QWEN_CODEX_LIB.read_text(encoding="utf-8")
+
+    assert "is_qwen_direct_followup_resume() {" in source
+    assert "start_qwen_direct_followup_watcher() {" in source
+    assert "find_qwen_session_file() {" in source
+    assert "qwen_task_complete_count() {" in source
+    assert '[ "\\$1" = "resume" ] && [ "\\${2:-}" != "" ] && [[ "\\$2" != -* ]]' in source
+    assert '[ "\\${CODEX_AGENT_FOLLOWUP_CHAIN:-}" = "1" ] && [ -z "\\${CODEX_AGENT_QUEUE_ID:-}" ]' in source
+    assert 'find "\\$CODEX_HOME/sessions" -type f -name "*\\$session_id.jsonl"' in source
+    assert 'grep -c \'"type":"task_complete"\' "\\$session_file"' in source
+    assert 'local wrapper_pid="\\$1" session_id="\\$2" initial_complete_count="\\$3"' in source
+    assert 'current_count="\\$(qwen_task_complete_count "\\$session_file")"' in source
+    assert '[ "\\$current_count" -gt "\\$initial_complete_count" ]' in source
+    assert 'kill -INT "-\\$wrapper_pid"' in source
+    assert 'start_qwen_direct_followup_watcher "\\$\\$" "\\$direct_followup_session_id" "\\$direct_followup_complete_count"' in source
+    direct_branch_idx = source.index('if [ -n "\\$direct_followup_session_id" ]; then')
+    foreground_exec_idx = source.index('exec "$QWEN_CODEX_NPM_PREFIX/bin/codex" \\\\', direct_branch_idx)
+    background_exec_idx = source.index(') &', foreground_exec_idx)
+    assert foreground_exec_idx < background_exec_idx
+
+
+def test_base_qwen_wrapper_prefers_selected_picker_session_for_followup():
+    """The follow-up prompt should use the picker-selected session before latest-session fallback."""
+    source = QWEN_CODEX_LIB.read_text(encoding="utf-8")
+    selected_idx = source.index('selected_session_file="\\${CODEX_AGENT_SELECTED_SESSION_FILE:-}"')
+    latest_idx = source.index('latest-session-id --kind qwen --cwd "\\$PWD" --codex-home "\\$CODEX_HOME"')
+
+    assert selected_idx < latest_idx
+    assert '[ -n "\\$selected_session_file" ] && [ -s "\\$selected_session_file" ]' in source
+    assert 'session_id="\\$(sed -n \'1p\' "\\$selected_session_file" 2>/dev/null || true)"' in source
+
+
+def test_base_qwen_wrapper_registers_child_process_with_tracker():
+    """The picker handoff path should expose the background Codex child pid to the tracker."""
+    source = QWEN_CODEX_LIB.read_text(encoding="utf-8")
+
+    assert 'local child_pid handoff_watcher_pid direct_watcher_pid status selected_session_file' in source
+    assert '--pid "\\$child_pid"' in source
+    assert '"\\$tracker" set-child-pid --token "\\$agent_run_id" --pid "\\$child_pid" || true' in source
+    assert 'wait "\\$child_pid"' in source
+
+
+def test_base_qwen_wrapper_keeps_non_picker_runs_in_foreground():
+    """The base qwen wrapper should not background normal qa prompt runs."""
+    source = QWEN_CODEX_LIB.read_text(encoding="utf-8")
+
+    assert 'if [ -z "\\$selected_session_file" ] && [ -z "\\$direct_followup_session_id" ]; then' in source
+    assert 'status=\\$?\n    finish_agent_tracking "\\$status"\n    return "\\$status"' in source
+    assert 'if should_show_qwen_followup_after_status "\\$status"; then\n  prompt_for_qwen_followup "\\$@"\nfi' in source
 
 
 def test_numbered_qwen_wrapper_template_is_valid_bash():
