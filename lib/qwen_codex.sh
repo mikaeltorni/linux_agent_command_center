@@ -185,9 +185,35 @@ should_prompt_for_followup() {
   return 0
 }
 
-trap 'status=\$?; finish_agent_tracking "\$status"; exit "\$status"' EXIT
+prompt_for_qwen_followup() {
+  local session_id followup
+  if ! should_prompt_for_followup "\$@"; then
+    return 0
+  fi
+  if [ "\${QWEN_CODEX_WAIT_FOR_FOLLOWUP:-1}" != "1" ] || [ -z "\${CODEX_AGENT_QUEUE_ID:-}" ] || [ ! -t 0 ] || [ ! -t 2 ] || [ ! -x "\$tracker" ]; then
+    return 0
+  fi
+  session_id="\$("\$tracker" latest-session-id --kind qwen --cwd "\$PWD" --codex-home "\$CODEX_HOME" 2>/dev/null || true)"
+  if [ -z "\$session_id" ]; then
+    return 0
+  fi
+  restore_qwen_terminal_if_tty
+  printf '\nType a prompt to continue this Local session. Empty input exits.\n' >&2
+  printf 'qwen follow-up> ' >&2
+  if followup="\$(read_qwen_followup)"; then
+    restore_qwen_terminal_if_tty
+    if [ -n "\$followup" ]; then
+      exec "\$tracker" qr --session-id "\$session_id" "\$followup"
+    fi
+  else
+    restore_qwen_terminal_if_tty
+  fi
+  return 0
+}
+
+trap 'status=\$?; finish_agent_tracking "\$status"; restore_qwen_terminal_if_tty; exit "\$status"' EXIT
 trap ':' INT
-trap 'exit 143' TERM
+trap 'status=143; finish_agent_tracking "\$status"; restore_qwen_terminal_if_tty; exit "\$status"' TERM
 
 ensure_lmstudio_server() {
   export PATH="\$HOME/.lmstudio/bin:\$HOME/.local/bin:\$PATH"
@@ -229,6 +255,9 @@ set +e
 run_qwen_codex "\$@"
 status=\$?
 set -e
+restore_qwen_terminal_if_tty
+prompt_for_qwen_followup "\$@"
+restore_qwen_terminal_if_tty
 exit "\$status"
 EOF
   run_as_target chmod +x "$TARGET_HOME/.local/bin/$QWEN_CODEX_COMMAND"

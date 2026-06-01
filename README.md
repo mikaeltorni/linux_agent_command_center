@@ -157,8 +157,11 @@ command environment variables (`QA`, `CA`, `QR`, `CR`, `FLA`, `FR`, `QWEN`,
 
 `ca` and `cr` launches announce as Codex Agent while using the Codex runtime.
 `qa`/`qr` launches keep Local/Qwen queue behavior.
-Queued Local follow-up prompts are limited by `QWEN_CODEX_FOLLOWUP_TIMEOUT` so
-an idle prompt cannot hold the invoking terminal indefinitely.
+Queued Local runs restore terminal modes after Codex exits, then show a
+`qwen follow-up>` prompt in the invoking terminal. Entering text resumes the
+latest Local session through `qr`; empty input exits. The prompt is limited by
+`QWEN_CODEX_FOLLOWUP_TIMEOUT` so an idle prompt cannot hold the terminal
+indefinitely.
 
 ## Development
 
