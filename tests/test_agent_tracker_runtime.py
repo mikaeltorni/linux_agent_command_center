@@ -54,7 +54,6 @@ def test_agent_metadata_env_uses_codex_agent_display(monkeypatch):
     env = tracker.agent_metadata_env(
         "codex",
         "/repo",
-        2,
         "Example Project",
         3,
     )
@@ -62,6 +61,7 @@ def test_agent_metadata_env_uses_codex_agent_display(monkeypatch):
     assert env["CODEX_AGENT_DISPLAY"] == "Codex Agent"
     assert env["CODEX_AGENT_LABEL"] == "Example Project instance 3"
     assert env["CODEX__TTS_VOICE"] == "af_test"
+    assert "CODEX_AGENT_WORKSPACE" not in env
 
 
 def test_agent_metadata_env_uses_kilo_agent_display_and_voice(monkeypatch):
@@ -72,7 +72,6 @@ def test_agent_metadata_env_uses_kilo_agent_display_and_voice(monkeypatch):
     env = tracker.agent_metadata_env(
         "kilo",
         "/repo",
-        4,
         "Example Project",
         1,
     )
@@ -196,7 +195,6 @@ def test_qr_without_prompt_launches_resume_all_picker(monkeypatch):
     monkeypatch.setattr(tracker, "clean_stale_queue_items", lambda state: None)
     monkeypatch.setattr(tracker, "mark_running_queue_done", lambda state: None)
     monkeypatch.setattr(tracker, "running_qwen_count", lambda state: 0)
-    monkeypatch.setattr(tracker, "ensure_project_workspace", lambda path: (3, {"project_name": "Repo"}))
     monkeypatch.setattr(tracker, "active_project_instance_number", lambda state, path, kind: 2)
     monkeypatch.setattr(tracker, "activate_agent_instructions", lambda path, agent: activated.append((path, agent)))
     monkeypatch.setattr(
@@ -235,7 +233,6 @@ def test_qr_prompt_direct_launch_marks_followup_chain(monkeypatch):
     monkeypatch.setattr(tracker, "clean_stale_queue_items", lambda state: None)
     monkeypatch.setattr(tracker, "mark_running_queue_done", lambda state: None)
     monkeypatch.setattr(tracker, "running_qwen_count", lambda state: 0)
-    monkeypatch.setattr(tracker, "ensure_project_workspace", lambda path: (3, {"project_name": "Repo"}))
     monkeypatch.setattr(tracker, "active_project_instance_number", lambda state, path, kind: 2)
     monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: f"enriched: {prompt}")
     monkeypatch.setattr(tracker, "activate_agent_instructions", lambda path, agent: None)

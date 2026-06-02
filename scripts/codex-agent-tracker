@@ -30,7 +30,6 @@ LOG_FILE = STATE_DIR / "events.log"
 VOICE_LOG_FILE = STATE_DIR / "voice.log"
 TRUTHY = {"1", "true", "yes", "y", "on", "shutdown", "poweroff"}
 VOICE_GAIN_DB = float(os.environ.get("CODEX_AGENT_TRACKER_VOICE_GAIN_DB", "5"))
-DEFAULT_WORKSPACE_COUNT = int(os.environ.get("AGENT_COMMAND_CENTER_WORKSPACE_COUNT", "8"))
 DEFAULT_QWEN_PARALLELISM = int(os.environ.get("AGENT_COMMAND_CENTER_QWEN_PARALLELISM", "1"))
 COMMAND_CENTER_TMUX_SESSION = os.environ.get("AGENT_COMMAND_CENTER_TMUX_SESSION", "agent_command_center")
 AGENT_TYPES = {
@@ -81,12 +80,9 @@ def default_state() -> dict:
         "agents": {},
         "lmstudio": {},
         "usage": {},
-        "workspaces": {},
-        "project_workspaces": {},
         "qwen_queue": [],
         "pending_qwen_interrupts": {},
         "settings": {
-            "workspace_count": DEFAULT_WORKSPACE_COUNT,
             "qwen_parallelism": DEFAULT_QWEN_PARALLELISM,
         },
         "shutdown_requested": False,
@@ -120,14 +116,8 @@ def load_state() -> dict:
 
     current_boot = boot_id()
     if old_state.get("boot_id") != current_boot:
-        # Boot changed — preserve persistent data (workspace assignments)
-        # but reset volatile runtime state.
-        preserved_workspaces = old_state.get("workspaces", {})
-        preserved_project_workspaces = old_state.get("project_workspaces", {})
-
+        # Boot changed; reset volatile runtime state.
         state = default_state()
-        state["workspaces"] = preserved_workspaces
-        state["project_workspaces"] = preserved_project_workspaces
     else:
         state = old_state
 
@@ -137,7 +127,6 @@ def load_state() -> dict:
     state.setdefault("qwen_queue", [])
     state.setdefault("pending_qwen_interrupts", {})
     settings = state.setdefault("settings", {})
-    settings.setdefault("workspace_count", DEFAULT_WORKSPACE_COUNT)
     settings.setdefault("qwen_parallelism", DEFAULT_QWEN_PARALLELISM)
     state.setdefault("shutdown_requested", False)
     state.setdefault("shutdown_requested_at", None)
@@ -240,160 +229,6 @@ def inject_programming_instructions(prompt: str, project_path: str) -> str:
 def activate_agent_instructions(project_path: str, agent_type: str) -> None:
     """Run activation automation using tracker logging."""
     _activate_agent_instructions(project_path, agent_type, append_log=append_log)
-
-
-def workspace_count(state: dict) -> int:
-    try:
-        value = int(state.get("settings", {}).get("workspace_count", DEFAULT_WORKSPACE_COUNT))
-    except Exception:
-        value = DEFAULT_WORKSPACE_COUNT
-    return max(1, value)
-
-
-def project_entry(state: dict, project_path: str) -> dict | None:
-    workspace = state.get("project_workspaces", {}).get(project_path)
-    if workspace is None:
-        return None
-    return state.get("workspaces", {}).get(str(workspace))
-
-
-def current_workspace_number() -> int | None:
-    if not shutil.which("gdbus"):
-        return None
-    script = "global.workspace_manager.get_active_workspace_index() + 1"
-    try:
-        result = subprocess.run(
-            [
-                "gdbus",
-                "call",
-                "--session",
-                "--dest",
-                "org.gnome.Shell",
-                "--object-path",
-                "/org/gnome/Shell",
-                "--method",
-                "org.gnome.Shell.Eval",
-                script,
-            ],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            text=True,
-            timeout=1,
-            check=False,
-        )
-    except Exception:
-        return None
-    match = re.search(r'"(\d+)"', result.stdout)
-    if match:
-        return int(match.group(1))
-    return None
-
-
-def move_active_window_to_workspace(workspace: int) -> None:
-    if not shutil.which("gdbus"):
-        return
-    target = max(0, workspace - 1)
-    script = (
-        "let win = global.display.focus_window;"
-        "let ws = global.workspace_manager.get_workspace_by_index(%d);"
-        "if (win && ws) { win.change_workspace(ws); true; } else { false; }"
-    ) % target
-    try:
-        subprocess.run(
-            [
-                "gdbus",
-                "call",
-                "--session",
-                "--dest",
-                "org.gnome.Shell",
-                "--object-path",
-                "/org/gnome/Shell",
-                "--method",
-                "org.gnome.Shell.Eval",
-                script,
-            ],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=1,
-            check=False,
-        )
-    except Exception:
-        pass
-
-
-def set_project_workspace(state: dict, project_path: str, workspace: int, replace: bool = False) -> dict:
-    count = workspace_count(state)
-    if workspace < 1 or workspace > count:
-        raise ValueError(f"Workspace must be between 1 and {count}.")
-    key = str(workspace)
-    existing = state.setdefault("workspaces", {}).get(key)
-    if existing and existing.get("project_path") != project_path and not replace:
-        raise ValueError(f"Workspace {workspace} is already assigned to {existing.get('project_name', existing.get('project_path'))}.")
-    old_workspace = state.setdefault("project_workspaces", {}).get(project_path)
-    if old_workspace and str(old_workspace) != key:
-        state["workspaces"].pop(str(old_workspace), None)
-    entry = {
-        "project_path": project_path,
-        "project_name": human_project_name(project_path),
-        "assigned_at": now(),
-    }
-    state["workspaces"][key] = entry
-    state["project_workspaces"][project_path] = workspace
-    return entry
-
-
-def ensure_project_workspace(project_path: str) -> tuple[int, dict]:
-    while True:
-        with locked_state() as state:
-            entry = project_entry(state, project_path)
-            if entry:
-                workspace = int(state["project_workspaces"][project_path])
-                return workspace, entry
-            count = workspace_count(state)
-            active_workspace = current_workspace_number()
-            if active_workspace and 1 <= active_workspace <= count:
-                existing = state.get("workspaces", {}).get(str(active_workspace))
-                if not existing:
-                    entry = set_project_workspace(state, project_path, active_workspace)
-                    append_log(f"workspace auto-assign {active_workspace} {project_path}")
-                    return active_workspace, entry
-            occupied = {
-                int(number): item
-                for number, item in state.get("workspaces", {}).items()
-                if str(number).isdigit()
-            }
-        if not sys.stdin.isatty():
-            # No TTY available — use default workspace 1
-            active_workspace = current_workspace_number()
-            if active_workspace and 1 <= active_workspace <= count:
-                existing = state.get("workspaces", {}).get(str(active_workspace))
-                if not existing:
-                    entry = set_project_workspace(state, project_path, active_workspace)
-                    append_log(f"workspace auto-assign {active_workspace} {project_path}")
-                    return active_workspace, entry
-            # Fall back to workspace 1
-            with locked_state() as state:
-                entry = set_project_workspace(state, project_path, 1)
-                append_log(f"workspace default assign 1 {project_path}")
-                return 1, entry
-        print(f"Assign workspace for {human_project_name(project_path)} ({project_path})")
-        if occupied:
-            for number, item in sorted(occupied.items()):
-                print(f"  {number}: {item.get('project_name')} - {item.get('project_path')}")
-        answer = input(f"Workspace 1-{count}: ").strip()
-        try:
-            workspace = int(answer)
-        except ValueError:
-            print(f"Enter a number from 1 to {count}.", file=sys.stderr)
-            continue
-        with locked_state() as state:
-            try:
-                entry = set_project_workspace(state, project_path, workspace)
-            except ValueError as exc:
-                print(str(exc), file=sys.stderr)
-                continue
-            append_log(f"workspace assign {workspace} {project_path}")
-            return workspace, entry
 
 
 def active_project_instance_number(state: dict, project_path: str, kind: str) -> int:
@@ -500,13 +335,12 @@ def prompt_from_args_or_stdin(parts: list[str]) -> str:
     return sys.stdin.read().strip()
 
 
-def agent_metadata_env(kind: str, project_path: str, workspace: int, project_name: str, instance_number: int) -> dict[str, str]:
+def agent_metadata_env(kind: str, project_path: str, project_name: str, instance_number: int) -> dict[str, str]:
     """Build wrapper environment metadata for an agent launch.
 
     Args:
         kind: Agent runtime kind, such as codex, qwen, or api.
         project_path: Absolute project path assigned to the launch.
-        workspace: Workspace number for the project.
         project_name: Human-readable project name.
         instance_number: Project-local instance number for this runtime kind.
     Returns:
@@ -517,7 +351,6 @@ def agent_metadata_env(kind: str, project_path: str, workspace: int, project_nam
         "CODEX_AGENT_LABEL": label,
         "CODEX_AGENT_PROJECT_PATH": project_path,
         "CODEX_AGENT_PROJECT_NAME": project_name,
-        "CODEX_AGENT_WORKSPACE": str(workspace),
         "CODEX_AGENT_INSTANCE": str(instance_number),
         "CODEX_AGENT_DISPLAY": AGENT_TYPES[kind]["display"],
     }
@@ -737,7 +570,6 @@ def classify_process(proc: dict) -> dict | None:
         "lmstudio_model": env.get("CODEX_AGENT_LMSTUDIO_MODEL", ""),
         "project_path": env.get("CODEX_AGENT_PROJECT_PATH", ""),
         "project_name": env.get("CODEX_AGENT_PROJECT_NAME", ""),
-        "workspace": env.get("CODEX_AGENT_WORKSPACE", ""),
         "instance_number": env.get("CODEX_AGENT_INSTANCE", ""),
         "agent_display": env.get("CODEX_AGENT_DISPLAY", AGENT_TYPES.get(kind, AGENT_TYPES["codex"])["display"]),
     }
@@ -782,7 +614,6 @@ def scan_live_agents(state: dict) -> list[str]:
             "lmstudio_model": info.get("lmstudio_model", ""),
             "project_path": info.get("project_path", ""),
             "project_name": info.get("project_name", ""),
-            "workspace": info.get("workspace", ""),
             "instance_number": info.get("instance_number", ""),
             "agent_display": info.get("agent_display", ""),
             "discovered": True,
@@ -1319,12 +1150,9 @@ def print_agents(agents: list[dict], state: dict) -> None:
         kind = agent.get("kind", "codex")
         display = agent.get("agent_display") or AGENT_TYPES.get(kind, AGENT_TYPES["codex"])["display"]
         project_path = agent.get("project_path") or agent.get("cwd", "")
-        mapped_workspace = state.get("project_workspaces", {}).get(project_path)
-        mapped_entry = state.get("workspaces", {}).get(str(mapped_workspace), {}) if mapped_workspace else {}
-        workspace = agent.get("workspace") or mapped_workspace or "?"
-        project_name = agent.get("project_name") or mapped_entry.get("project_name") or human_project_name(project_path)
+        project_name = agent.get("project_name") or human_project_name(project_path)
         print(
-            f"- {project_name} ws {workspace} "
+            f"- {project_name} "
             f"({display}, pid {agent.get('pid')}, "
             f"{format_duration(agent.get('started_at'))}) "
             f"{project_path}\n"
@@ -1352,7 +1180,7 @@ def print_queue(state: dict) -> None:
             prompt = prompt[:87] + "..."
         print(
             f"- {item.get('id')} [{item.get('status')}] "
-            f"ws {item.get('workspace')} {item.get('project_name')} "
+            f"{item.get('project_name')} "
             f"{item.get('created_at')}\n"
             f"  {prompt}"
         )
@@ -1646,7 +1474,6 @@ def cmd_start(args) -> int:
             "lmstudio_model": args.lmstudio_model,
             "project_path": args.project_path,
             "project_name": args.project_name,
-            "workspace": args.workspace,
             "instance_number": args.instance_number,
             "agent_display": args.agent_display or AGENT_TYPES.get(args.kind, AGENT_TYPES["codex"])["display"],
             "queue_id": args.queue_id,
@@ -1814,7 +1641,7 @@ def cmd_monitor(_args) -> int:
         print("Shutdown armed: " + ("yes" if shutdown_requested else "no"))
         print(f"Prompt starts detected this tick: {prompt_starts}")
         print("Shutdown request: codex-agents-shutdown-when-done")
-        print("Commands: ca | ka | qa | cr | qr | agent-command-center workspace list | agent-command-center queue list")
+        print("Commands: ca | ka | qa | cr | qr | agent-command-center queue list")
         sys.stdout.flush()
 
         if should_poweroff:
@@ -1910,70 +1737,6 @@ def cmd_lmstudio_status(_args) -> int:
     return 0
 
 
-def cmd_workspace_list(_args) -> int:
-    with locked_state() as state:
-        count = workspace_count(state)
-        workspaces = dict(state.get("workspaces", {}))
-    for number in range(1, count + 1):
-        item = workspaces.get(str(number))
-        if item:
-            print(f"{number}: {item.get('project_name')} - {item.get('project_path')}")
-        else:
-            print(f"{number}: unassigned")
-    return 0
-
-
-def cmd_workspace_current(_args) -> int:
-    project_path = resolve_project_root(os.getcwd())
-    with locked_state() as state:
-        workspace = state.get("project_workspaces", {}).get(project_path)
-        entry = project_entry(state, project_path)
-    if not workspace or not entry:
-        print(f"{project_path}: unassigned")
-        return 1
-    print(f"{workspace}: {entry.get('project_name')} - {project_path}")
-    return 0
-
-
-def cmd_workspace_assign(args) -> int:
-    project_path = resolve_project_root(args.path) if args.path else resolve_project_root(os.getcwd())
-    with locked_state() as state:
-        try:
-            entry = set_project_workspace(state, project_path, args.workspace, replace=args.replace)
-        except ValueError as exc:
-            print(str(exc), file=sys.stderr)
-            return 2
-    append_log(f"workspace assign {args.workspace} {project_path}")
-    print(f"Workspace {args.workspace}: {entry.get('project_name')} - {project_path}")
-    return 0
-
-
-def cmd_workspace_move(args) -> int:
-    args.replace = True
-    return cmd_workspace_assign(args)
-
-
-def cmd_workspace_clear(args) -> int:
-    target = args.target
-    with locked_state() as state:
-        removed = None
-        if target.isdigit():
-            removed = state.get("workspaces", {}).pop(target, None)
-            if removed:
-                state.get("project_workspaces", {}).pop(removed.get("project_path", ""), None)
-        else:
-            project_path = resolve_project_root(target)
-            workspace = state.get("project_workspaces", {}).pop(project_path, None)
-            if workspace:
-                removed = state.get("workspaces", {}).pop(str(workspace), None)
-        if not removed:
-            print(f"No assignment found for {target}.", file=sys.stderr)
-            return 1
-    append_log(f"workspace clear {target}")
-    print(f"Cleared {removed.get('project_name')} - {removed.get('project_path')}")
-    return 0
-
-
 def launch_agent(kind: str, prompt: str, resume: bool = False) -> int:
     """Launch an agent command in the current process.
 
@@ -1985,12 +1748,10 @@ def launch_agent(kind: str, prompt: str, resume: bool = False) -> int:
         127 only if exec fails to replace the current process.
     """
     project_path = resolve_project_root(os.getcwd())
-    workspace, entry = ensure_project_workspace(project_path)
-    project_name = entry.get("project_name") or human_project_name(project_path)
-    move_active_window_to_workspace(workspace)
+    project_name = human_project_name(project_path)
     with locked_state() as state:
         instance = active_project_instance_number(state, project_path, kind)
-    env = agent_metadata_env(kind, project_path, workspace, project_name, instance)
+    env = agent_metadata_env(kind, project_path, project_name, instance)
     command = [AGENT_TYPES[kind]["command"], *AGENT_TYPES[kind].get("args", [])]
     if resume:
         command.append("resume")
@@ -2075,9 +1836,7 @@ def queue_qwen_turn(prompt: str, resume: bool = False, session_id: str = "", res
         print("qa requires a prompt.", file=sys.stderr)
         return 2
     project_path = resolve_project_root(os.getcwd())
-    workspace, entry = ensure_project_workspace(project_path)
-    project_name = entry.get("project_name") or human_project_name(project_path)
-    move_active_window_to_workspace(workspace)
+    project_name = human_project_name(project_path)
     prefix = "qr" if resume else "qa"
     item_id = f"{prefix}-{int(time.time())}-{os.getpid()}"
     with locked_state() as state:
@@ -2086,7 +1845,6 @@ def queue_qwen_turn(prompt: str, resume: bool = False, session_id: str = "", res
             "kind": "qwen",
             "project_path": project_path,
             "project_name": project_name,
-            "workspace": workspace,
             "prompt": prompt,
             "resume": resume,
             "session_id": session_id,
@@ -2096,7 +1854,7 @@ def queue_qwen_turn(prompt: str, resume: bool = False, session_id: str = "", res
             "owner_pid": os.getpid(),
         })
     append_log(f"queue qwen {'resume ' if resume else ''}{item_id} {project_path}")
-    print(f"Queued Local {item_id} for {project_name} on workspace {workspace}. Waiting for local GPU slot.", flush=True)
+    print(f"Queued Local {item_id} for {project_name}. Waiting for local GPU slot.", flush=True)
     return wait_for_qwen_slot_and_exec(item_id)
 
 
@@ -2138,11 +1896,10 @@ def cmd_resume_qwen(args) -> int:
         parallelism = int(state.get("settings", {}).get("qwen_parallelism", DEFAULT_QWEN_PARALLELISM) or 1)
     if running_qwen_count(state) < parallelism:
         # Direct launch — same path as cr/launch_agent for codex.
-        workspace, entry = ensure_project_workspace(project_path)
-        project_name = entry.get("project_name") or human_project_name(project_path)
+        project_name = human_project_name(project_path)
         with locked_state() as state:
             instance = active_project_instance_number(state, project_path, "qwen")
-        env = agent_metadata_env("qwen", project_path, workspace, project_name, instance)
+        env = agent_metadata_env("qwen", project_path, project_name, instance)
         env["CODEX_AGENT_FOLLOWUP_CHAIN"] = "1"
         command = [AGENT_TYPES["qwen"]["command"], *AGENT_TYPES["qwen"].get("args", []), "resume"]
         if picker_requested:
@@ -2217,7 +1974,7 @@ def running_qwen_count(state: dict) -> int:
 
 
 def start_queued_qwen_item(item: dict, instance: int) -> str:
-    env = agent_metadata_env("qwen", item["project_path"], int(item["workspace"]), item["project_name"], instance)
+    env = agent_metadata_env("qwen", item["project_path"], item["project_name"], instance)
     token = f"{item['id']}-{int(time.time())}"
     env["CODEX_AGENT_QUEUE_ID"] = item["id"]
     command = [AGENT_TYPES["qwen"]["command"], *AGENT_TYPES["qwen"].get("args", [])]
@@ -2229,7 +1986,7 @@ def start_queued_qwen_item(item: dict, instance: int) -> str:
             command.append(item["session_id"])
     if item.get("prompt"):
         command.append(item["prompt"])
-    launch_in_tmux(f"qwen-{item['workspace']}-{instance}", item["project_path"], env, command)
+    launch_in_tmux(f"qwen-{instance}", item["project_path"], env, command)
     return token
 
 
@@ -2260,7 +2017,7 @@ def wait_for_qwen_slot_and_exec(item_id: str) -> int:
                 item["status"] = "running"
                 item["started_at"] = now()
                 item["instance_number"] = instance
-                env = agent_metadata_env("qwen", item["project_path"], int(item["workspace"]), item["project_name"], instance)
+                env = agent_metadata_env("qwen", item["project_path"], item["project_name"], instance)
                 env["CODEX_AGENT_QUEUE_ID"] = item["id"]
                 command = [AGENT_TYPES["qwen"]["command"], *AGENT_TYPES["qwen"].get("args", [])]
                 if item.get("resume"):
@@ -2416,7 +2173,6 @@ def main() -> int:
     start.add_argument("--lmstudio-model", default="")
     start.add_argument("--project-path", default="")
     start.add_argument("--project-name", default="")
-    start.add_argument("--workspace", default="")
     start.add_argument("--instance-number", default="")
     start.add_argument("--agent-display", default="")
     start.add_argument("--queue-id", default="")
@@ -2499,23 +2255,6 @@ def main() -> int:
     latest.add_argument("--cwd", default="")
     latest.add_argument("--codex-home", default="")
     latest.set_defaults(func=cmd_latest_session_id)
-
-    workspace = sub.add_parser("workspace")
-    workspace_sub = workspace.add_subparsers(dest="workspace_command", required=True)
-    workspace_sub.add_parser("list").set_defaults(func=cmd_workspace_list)
-    workspace_sub.add_parser("current").set_defaults(func=cmd_workspace_current)
-    workspace_assign = workspace_sub.add_parser("assign")
-    workspace_assign.add_argument("workspace", type=int)
-    workspace_assign.add_argument("path", nargs="?")
-    workspace_assign.add_argument("--replace", action="store_true")
-    workspace_assign.set_defaults(func=cmd_workspace_assign)
-    workspace_move = workspace_sub.add_parser("move")
-    workspace_move.add_argument("workspace", type=int)
-    workspace_move.add_argument("path", nargs="?")
-    workspace_move.set_defaults(func=cmd_workspace_move)
-    workspace_clear = workspace_sub.add_parser("clear")
-    workspace_clear.add_argument("target")
-    workspace_clear.set_defaults(func=cmd_workspace_clear)
 
     queue = sub.add_parser("queue")
     queue_sub = queue.add_subparsers(dest="queue_command", required=True)

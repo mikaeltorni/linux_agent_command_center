@@ -104,7 +104,6 @@ def generate_wrapper_body(
         '      --lmstudio-model "$CODEX_AGENT_LMSTUDIO_MODEL" \\\n'
         '      --project-path "${CODEX_AGENT_PROJECT_PATH:-}" \\\n'
         '      --project-name "${CODEX_AGENT_PROJECT_NAME:-}" \\\n'
-        '      --workspace "${CODEX_AGENT_WORKSPACE:-}" \\\n'
         '      --instance-number "${CODEX_AGENT_INSTANCE:-}" \\\n'
         '      --agent-display "${CODEX_AGENT_DISPLAY:-Local}" \\\n'
         '      --queue-id "${CODEX_AGENT_QUEUE_ID:-}" || true\n'

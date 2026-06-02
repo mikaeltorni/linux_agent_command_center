@@ -227,7 +227,7 @@ tracking_active=0
 
 start_agent_tracking() {{
   if [ -x "$tracker" ]; then
-    "$tracker" start --quiet --token "$agent_run_id" --label "$CODEX_AGENT_LABEL" --kind api --pid "$$" --cwd "$PWD" --command "api $*" --voice "$CODEX__TTS_VOICE" --codex-home "$CODEX_HOME" --project-path "${{CODEX_AGENT_PROJECT_PATH:-}}" --project-name "${{CODEX_AGENT_PROJECT_NAME:-}}" --workspace "${{CODEX_AGENT_WORKSPACE:-}}" --instance-number "${{CODEX_AGENT_INSTANCE:-}}" --agent-display "$CODEX_AGENT_DISPLAY" --queue-id "${{CODEX_AGENT_QUEUE_ID:-}}" || true
+    "$tracker" start --quiet --token "$agent_run_id" --label "$CODEX_AGENT_LABEL" --kind api --pid "$$" --cwd "$PWD" --command "api $*" --voice "$CODEX__TTS_VOICE" --codex-home "$CODEX_HOME" --project-path "${{CODEX_AGENT_PROJECT_PATH:-}}" --project-name "${{CODEX_AGENT_PROJECT_NAME:-}}" --instance-number "${{CODEX_AGENT_INSTANCE:-}}" --agent-display "$CODEX_AGENT_DISPLAY" --queue-id "${{CODEX_AGENT_QUEUE_ID:-}}" || true
     tracking_active=1
   fi
 }}

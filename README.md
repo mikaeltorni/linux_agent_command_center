@@ -1,6 +1,6 @@
 # Agent Command Center
 
-Agent Command Center is the standalone runtime for project-aware Codex, Local/Qwen, and FreeLLMAPI agent sessions. It owns the tracker, tmux monitor, Local queue, workspace assignments, activation automation, wrapper generators, and TTS notifications. The `installation_scripts` repo can still install and start it, but the implementation lives here.
+Agent Command Center is the standalone runtime for project-aware Codex, Local/Qwen, and FreeLLMAPI agent sessions. It owns the tracker, tmux monitor, Local queue, activation automation, wrapper generators, and TTS notifications. The `installation_scripts` repo can still install and start it, but the implementation lives here.
 
 ## Technology Stack
 
@@ -99,8 +99,8 @@ acc
 ```
 
 `ka` is tracker-backed like `ca`: it enriches the prompt with the configured
-programming instructions, runs activation with `KA=1`, assigns the project
-workspace, and launches Kilo as `kilo run --auto <prompt>`. The installed
+programming instructions, runs activation with `KA=1`, and launches Kilo as
+`kilo run --auto <prompt>`. The installed
 `~/.local/bin/kilo` wrapper adds TTS start/end hooks and preserves direct Kilo
 usage. Missing Kilo config files are created with `instructions: ["AGENTS.md"]`
 and `permission: "allow"`; existing provider config is left in place. After a
@@ -113,7 +113,6 @@ Useful status commands:
 ```bash
 agent-command-center status
 agent-command-center queue list
-agent-command-center workspace list
 agent-command-center lmstudio-status
 codex-agents-shutdown-when-done
 codex-agents-cancel-shutdown
@@ -146,7 +145,6 @@ Common environment overrides:
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `AGENT_COMMAND_CENTER_TMUX_SESSION` | `agent_command_center` | tmux session name |
-| `AGENT_COMMAND_CENTER_WORKSPACE_COUNT` | `8` | workspace assignment count |
 | `AGENT_COMMAND_CENTER_QWEN_PARALLELISM` | `1` | concurrent Local/Qwen turns |
 | `CODEX_AGENT_TRACKER_STATE_DIR` | `~/.local/state/codex-agent-tracker` | tracker state/log directory |
 | `AGENT_COMMAND_CENTER_PROGRAMMING_MD` | repo `AGENTS.md` for standalone | shared fallback instructions |
