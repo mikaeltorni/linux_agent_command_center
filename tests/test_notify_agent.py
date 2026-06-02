@@ -30,11 +30,17 @@ def test_append_line_creates_parent_dirs():
 
 def test_main_agent_turn_complete():
     """main() should return 0 for agent-turn-complete type."""
-    proc = subprocess.run(
-        [sys.executable, "./scripts/notify_agent.py", json.dumps({"type": "agent-turn-complete"})],
-        capture_output=True, text=True,
-        env={**os.environ, "CODEX_AGENT_LABEL": "TestAgent"},
-    )
+    with tempfile.TemporaryDirectory() as td:
+        proc = subprocess.run(
+            [sys.executable, "./scripts/notify_agent.py", json.dumps({"type": "agent-turn-complete"})],
+            capture_output=True, text=True,
+            env={
+                **os.environ,
+                "CODEX_AGENT_LABEL": "TestAgent",
+                "CODEX_AGENT_QUEUE_ID": "",
+                "CODEX_HOME": str(Path(td) / ".codex-qwen"),
+            },
+        )
     assert proc.returncode == 0
 
 
