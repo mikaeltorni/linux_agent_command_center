@@ -73,6 +73,9 @@ def test_shared_installer_creates_tracker_backed_kilo_helper():
     assert "prompt_for_kilo_followup() {" in source
     assert "ka follow-up> " in source
     assert "kilo_args=(run --continue" in source
+    assert 'followup_token="kilo-followup-' in source
+    assert 'start_kilo_tracking "$followup_token"' in source
+    assert "finish_kilo_tracking \"$followup_token\" \"$status\"" in source
     assert "for command_name in ca qa cr qr fla fr ka acc" in source
     assert "ca|qa|fla|ka)" in source
     assert '--kind kilo' in source

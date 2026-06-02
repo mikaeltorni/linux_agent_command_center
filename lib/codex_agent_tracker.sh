@@ -89,9 +89,13 @@ if [ "${KILO_AUTO_APPROVE:-1}" = "1" ] && [ "${kilo_args[0]:-}" = "run" ]; then
   fi
 fi
 
-if [ "${CODEX_AGENT_SKIP_TRACKER:-0}" != "1" ] && [ -x "$tracker" ]; then
+start_kilo_tracking() {
+  local token="$1"
+  if [ "${CODEX_AGENT_SKIP_TRACKER:-0}" = "1" ] || [ ! -x "$tracker" ]; then
+    return 0
+  fi
   "$tracker" start --quiet \
-    --token "$agent_run_id" \
+    --token "$token" \
     --label "$CODEX_AGENT_LABEL" \
     --kind kilo \
     --pid "$$" \
@@ -105,14 +109,23 @@ if [ "${CODEX_AGENT_SKIP_TRACKER:-0}" != "1" ] && [ -x "$tracker" ]; then
     --instance-number "${CODEX_AGENT_INSTANCE:-}" \
     --agent-display "${CODEX_AGENT_DISPLAY:-Kilo Agent}" \
     --queue-id "${CODEX_AGENT_QUEUE_ID:-}" || true
-fi
+}
+
+finish_kilo_tracking() {
+  local token="$1"
+  local status="$2"
+  if [ "${CODEX_AGENT_SKIP_TRACKER:-0}" = "1" ] || [ ! -x "$tracker" ]; then
+    return 0
+  fi
+  "$tracker" finish --quiet --token "$token" --status "$status" || true
+}
+
+start_kilo_tracking "$agent_run_id"
 
 finish_agent_tracking() {
   local status=$?
   trap - EXIT INT TERM
-  if [ "${CODEX_AGENT_SKIP_TRACKER:-0}" != "1" ] && [ -x "$tracker" ]; then
-    "$tracker" finish --quiet --token "$agent_run_id" --status "$status" || true
-  fi
+  finish_kilo_tracking "$agent_run_id" "$status"
   exit "$status"
 }
 
@@ -159,10 +172,14 @@ prompt_for_kilo_followup() {
     if [ "${KILO_AUTO_APPROVE:-1}" = "1" ]; then
       kilo_args=(run --continue --auto "$followup")
     fi
+    local followup_token
+    followup_token="kilo-followup-$$-$(date +%s)-${RANDOM:-0}"
+    start_kilo_tracking "$followup_token"
     set +e
     "$real_kilo" "${kilo_args[@]}"
     local status=$?
     set -e
+    finish_kilo_tracking "$followup_token" "$status"
     if [ "$status" -ne 0 ]; then
       return "$status"
     fi
