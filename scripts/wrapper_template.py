@@ -239,102 +239,43 @@ def generate_wrapper_body(
         "  printf '%s' \"$value\"\n"
         "}\n"
         "\n"
-        "consume_qwen_escape_sequence() {\n"
-        "  local ch\n"
-        '  IFS= read -r -s -N 1 -t 0.02 ch || return 0\n'
-        '  case "$ch" in\n'
-        "    '[')\n"
-        '      while IFS= read -r -s -N 1 -t 0.02 ch; do\n'
-        '        case "$ch" in\n'
-        "          [@-~]) break ;;\n"
-        "        esac\n"
-        "      done\n"
-        "      ;;\n"
-        "    ']')\n"
-        '      while IFS= read -r -s -N 1 -t 0.02 ch; do\n'
-        "        if [ \"$ch\" = $'\\a' ]; then\n"
-        "          break\n"
-        "        fi\n"
-        "        if [ \"$ch\" = $'\\033' ]; then\n"
-        '          IFS= read -r -s -N 1 -t 0.02 ch || break\n'
-        '          [ "$ch" = "\\\\" ] && break\n'
-        "        fi\n"
-        "      done\n"
-        "      ;;\n"
-        "  esac\n"
-        "}\n"
-        "\n"
-        'append_qwen_followup_char() {\n'
-        '  local ch="$1"\n'
-        '  case "$ch" in\n'
-        "    $'\\177'|$'\\b')\n"
-        '      if [ -n "$followup" ]; then\n'
-        '        followup="${followup%?}"\n'
-        "        printf '\\b \\b' >&2\n"
-        "      fi\n"
-        "      ;;\n"
-        "    $'\\033')\n"
-        '      consume_qwen_escape_sequence\n'
-        "      ;;\n"
-        "    $'\\t')\n"
-        '      followup="${followup} "\n'
-        "      printf ' ' >&2\n"
-        '      ;;\n'
-        '    *)\n'
-        '      if [[ "$ch" == [[:print:]] ]]; then\n'
-        '        followup="${followup}${ch}"\n'
-        '        printf \'%s\' "$ch" >&2\n'
-        '      fi\n'
-        '      ;;\n'
-        '  esac\n'
-        '}\n'
         '\n'
+        '# read_qwen_followup — Line-based interactive follow-up input reader (no per-character timeout).\n'
+        '#   Reads full lines from stdin, handles multi-line paste detection, then returns\n'
+        '#   the sanitized result via stdout. Matches kilo/ka behavior: no overall deadline,\n'
+        '#   only a short timeout for detecting pasted continuation lines.\n'
+        '#   Returns:\n'
+        '#     0 on success (follow-up text available), 1 if interrupted with no input.\n'
         'read_qwen_followup() {\n'
-        '  local old_stty ch next_ch followup read_status\n'
+        '  local old_stty line prompt followup\n'
         '  old_stty="$(stty -g 2>/dev/null || true)"\n'
-        '  followup=""\n'
-        '  stty -echo -icanon min 1 time 0 2>/dev/null || true\n'
-        '  while true; do\n'
-        '    if ! IFS= read -r -s -N 1 -t 0.5 ch; then\n'
-        '      # No input for 0.5 s — keep waiting (no overall deadline)\n'
-        '      continue\n'
-        '    fi\n'
-        '    case "$ch" in\n'
-        "      $'\\r'|$'\\n')\n"
-        '        if IFS= read -r -s -N 1 -t "${QWEN_CODEX_PASTE_CONTINUE_TIMEOUT:-0.08}" next_ch; then\n'
-        '          followup="${followup}"$\'\\n\'\n'
-        "          printf '\\n' >&2\n"
-        '          case "$next_ch" in\n'
-        "            $'\\r'|$'\\n')\n"
-        '              followup="${followup}"$\'\\n\'\n'
-        "              printf '\\n' >&2\n"
-        '              ;;\n'
-        '            *)\n'
-        '              append_qwen_followup_char "$next_ch"\n'
-        '              ;;\n'
-        '          esac\n'
-        '          continue\n'
-        '        fi\n'
-        "        printf '\\n' >&2\n"
-        '        break\n'
-        '        ;;\n'
-        '      *)\n'
-        '        append_qwen_followup_char "$ch"\n'
-        '        ;;\n'
-        '    esac\n'
-        '  done\n'
-        '  read_status="${read_status:-0}"\n'
+        '  stty -echo -icanon min 0 time 0 2>/dev/null || true\n'
+        '\n'
+        "  # Read the first line (no timeout — waits indefinitely for user input)\n"
+        '  if ! IFS= read -r line; then\n'
+        '    stty "$old_stty" 2>/dev/null || stty sane 2>/dev/null || true\n'
+        '    return 1\n'
+        "  fi\n"
+        '  prompt="$line"\n'
+        '\n'
+        "  # Read additional lines with paste-detection timeout (keeps reading while more\n"
+        "  # data arrives within the timeout window, enabling multi-line paste support)\n"
+        '  while IFS= read -r -t "${QWEN_CODEX_PASTE_CONTINUE_TIMEOUT:-0.08}" line; do\n'
+        '    prompt="${prompt}"$'\\n'"${line}";\n'
+        "  done\n"
+        '\n'
         '  if [ -n "$old_stty" ]; then\n'
         '    stty "$old_stty" 2>/dev/null || true\n'
         '  else\n'
         '    stty sane 2>/dev/null || true\n'
-        '  fi\n'
-        '  if [ "$read_status" -ne 0 ] && [ -z "$followup" ]; then\n'
-        '    return "$read_status"\n'
-        '  fi\n'
-        '  sanitize_qwen_followup "$followup"\n'
-        '}\n'
+        "  fi\n"
         '\n'
+        '  if [ -z "$prompt" ]; then\n'
+        '    return 1\n'
+        "  fi\n"
+        '  sanitize_qwen_followup "$prompt"\n'
+        '}\n'
+
         'if should_prompt_for_followup "$@" && [ "${QWEN_CODEX_WAIT_FOR_FOLLOWUP:-1}" = "1" ] && [ -n "${CODEX_AGENT_QUEUE_ID:-}" ] && [ -t 0 ] && [ -t 1 ] && [ -x "$tracker" ]; then\n'
         '  session_id="$("$tracker" latest-session-id --kind qwen --cwd "$PWD" --codex-home "$CODEX_HOME" 2>/dev/null || true)"\n'
         '  if [ -n "$session_id" ]; then\n'

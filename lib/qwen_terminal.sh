@@ -158,57 +158,39 @@ append_qwen_followup_char() {
 
 # ── Interactive follow-up reader ─────────────────────────────────────────────
 
-# read_qwen_followup — Interactive follow-up input reader (no overall timeout).
-#   Reads characters from stdin, handles escape sequences, backspace, and
-#   pasted multi-line input, then returns the sanitized result via stdout.
+# read_qwen_followup — Line-based interactive follow-up input reader (no per-character timeout).
+#   Reads full lines from stdin, handles multi-line paste detection, then returns
+#   the sanitized result via stdout. Matches kilo/ka behavior: no overall deadline,
+#   only a short timeout for detecting pasted continuation lines.
 #   Returns:
 #     0 on success (follow-up text available), 1 if interrupted with no input.
 read_qwen_followup() {
-  local old_stty ch next_ch followup read_status
+  local old_stty line prompt
 
   old_stty="$(stty -g 2>/dev/null || true)"
-  followup=""
-  stty -echo -icanon min 1 time 0 2>/dev/null || true
+  stty -echo -icanon min 0 time 0 2>/dev/null || true
 
-  while true; do
-    if ! IFS= read -r -s -N 1 -t 0.5 ch; then
-      # No input for 0.5 s — keep waiting (no overall deadline)
-      continue
-    fi
-    case "$ch" in
-      $'\r'|$'\n')
-        if IFS= read -r -s -N 1 -t "${QWEN_CODEX_PASTE_CONTINUE_TIMEOUT:-0.08}" next_ch; then
-          followup="${followup}"$'\n'
-          printf '\n' >&2
-          case "$next_ch" in
-            $'\r'|$'\n')
-              followup="${followup}"$'\n'
-              printf '\n' >&2
-              ;;
-            *)
-              append_qwen_followup_char "$next_ch"
-              ;;
-          esac
-          continue
-        fi
-        printf '\n' >&2
-        break
-        ;;
-      *)
-        append_qwen_followup_char "$ch"
-        ;;
-    esac
+  # Read the first line (no timeout — waits indefinitely for user input)
+  if ! IFS= read -r line; then
+    stty "$old_stty" 2>/dev/null || stty sane 2>/dev/null || true
+    return 1
+  fi
+  prompt="$line"
+
+  # Read additional lines with paste-detection timeout (keeps reading while more
+  # data arrives within the timeout window, enabling multi-line paste support)
+  while IFS= read -r -t "${QWEN_CODEX_PASTE_CONTINUE_TIMEOUT:-0.08}" line; do
+    prompt="${prompt}"$'\n'"${line}"
   done
 
-  read_status="${read_status:-0}"
   if [ -n "$old_stty" ]; then
     stty "$old_stty" 2>/dev/null || true
   else
     stty sane 2>/dev/null || true
   fi
 
-  if [ "$read_status" -ne 0 ] && [ -z "$followup" ]; then
-    return "$read_status"
+  if [ -z "$prompt" ]; then
+    return 1
   fi
-  sanitize_qwen_followup "$followup"
+  sanitize_qwen_followup "$prompt"
 }
