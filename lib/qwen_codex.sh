@@ -245,9 +245,8 @@ start_qwen_direct_followup_watcher() {
   qwen_direct_followup_watcher_pid=""
   (
     set +e
-    local deadline=\$(( \$(date +%s) + \${QWEN_CODEX_DIRECT_FOLLOWUP_TIMEOUT:-7200} ))
     local session_file current_count
-    while kill -0 "\$wrapper_pid" 2>/dev/null && [ "\$(date +%s)" -le "\$deadline" ]; do
+    while kill -0 "\$wrapper_pid" 2>/dev/null; do
       session_file="\$(find_qwen_session_file "\$session_id" 2>/dev/null || true)"
       if [ -n "\$session_file" ]; then
         current_count="\$(qwen_task_complete_count "\$session_file")"

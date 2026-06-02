@@ -158,29 +158,22 @@ append_qwen_followup_char() {
 
 # ── Interactive follow-up reader ─────────────────────────────────────────────
 
-# read_qwen_followup — Time-limited interactive follow-up input reader.
+# read_qwen_followup — Interactive follow-up input reader (no overall timeout).
 #   Reads characters from stdin, handles escape sequences, backspace, and
 #   pasted multi-line input, then returns the sanitized result via stdout.
 #   Returns:
-#     0 on success (follow-up text available), 1 if timeout with no input.
+#     0 on success (follow-up text available), 1 if interrupted with no input.
 read_qwen_followup() {
-  local old_stty ch next_ch followup read_status deadline now_seconds timeout_arg
+  local old_stty ch next_ch followup read_status
 
   old_stty="$(stty -g 2>/dev/null || true)"
   followup=""
-  deadline=$(( $(date +%s) + ${QWEN_CODEX_FOLLOWUP_TIMEOUT:-30} ))
   stty -echo -icanon min 1 time 0 2>/dev/null || true
 
   while true; do
-    now_seconds=$(date +%s)
-    if [ "$now_seconds" -ge "$deadline" ]; then
-      read_status=1
-      break
-    fi
-    timeout_arg=$(( deadline - now_seconds ))
-    if ! IFS= read -r -s -N 1 -t "$timeout_arg" ch; then
-      read_status=1
-      break
+    if ! IFS= read -r -s -N 1 -t 0.5 ch; then
+      # No input for 0.5 s — keep waiting (no overall deadline)
+      continue
     fi
     case "$ch" in
       $'\r'|$'\n')

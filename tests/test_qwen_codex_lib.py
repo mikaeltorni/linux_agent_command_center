@@ -158,13 +158,15 @@ def test_base_qwen_wrapper_restores_terminal_modes_after_codex_exit():
     assert 'restore_qwen_terminal_if_tty\nif should_show_qwen_followup_after_status "\\$status"; then\n  prompt_for_qwen_followup "\\$@"\nfi\nrestore_qwen_terminal_if_tty\nexit "\\$status"' in source
 
 
-def test_qwen_followup_reader_is_time_limited():
-    """read_qwen_followup should wait for the configured prompt timeout."""
+def test_qwen_followup_reader_has_no_overall_deadline():
+    """read_qwen_followup should have no overall deadline timeout."""
     source = QWEN_TERMINAL_LIB.read_text(encoding="utf-8")
 
-    assert 'deadline=$(( $(date +%s) + ${QWEN_CODEX_FOLLOWUP_TIMEOUT:-30} ))' in source
+    assert 'deadline' not in source or 'QWEN_CODEX_FOLLOWUP_TIMEOUT' not in source
     assert 'stty -echo -icanon min 1 time 0' in source
     assert 'QWEN_CODEX_PASTE_CONTINUE_TIMEOUT' in source
+    # Should use a short per-character timeout for paste detection, not an overall deadline
+    assert '-t 0.5 ch' in source
 
 
 def test_base_qwen_wrapper_prompts_for_queued_followup():
