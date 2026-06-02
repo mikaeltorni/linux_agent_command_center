@@ -164,9 +164,7 @@ Common environment overrides:
 | `KILO_TTS_VOICE` | `af_sarah` | TTS voice for tracked Kilo Agent runs |
 | `KILO_AUTO_APPROVE` | `1` | adds `--auto` to direct `kilo run` calls when missing |
 | `KILO_AGENT_WAIT_FOR_FOLLOWUP` | `1` | shows `ka follow-up>` after successful interactive Kilo runs |
-| `QWEN_CODEX_FOLLOWUP_TIMEOUT` | `30` | seconds the queued Local follow-up prompt waits before exiting |
 | `QWEN_CODEX_PICKER_HANDOFF_TIMEOUT` | `120` | seconds `qr` waits for a resume-picker selection before leaving Qwen in control |
-| `QWEN_CODEX_DIRECT_FOLLOWUP_TIMEOUT` | `7200` | seconds a direct chained `qr` turn may wait for task completion before leaving Qwen in control |
 
 Numbered `qwen1..qwen10` and `codex1..codex10` wrappers are retired. Only
 `api1` through `apiN` remain generated numbered wrappers. Agent activation uses
@@ -181,8 +179,7 @@ Queued Local runs restore terminal modes after Codex exits, then show a
 latest Local session through `qr`; empty input exits. Follow-up-launched `qr`
 turns are marked as the same prompt chain, so the wrapper regains control and
 shows the next `qwen follow-up>` prompt after each completed Local turn. The
-prompt is limited by `QWEN_CODEX_FOLLOWUP_TIMEOUT` so an idle prompt cannot
-hold the terminal indefinitely. Direct follow-up turns also watch the selected
+prompt waits indefinitely for user input (no timeout), allowing arbitrarily long prompts to be entered. Direct follow-up turns also watch the selected
 session log for a new `task_complete` event, so the prompt chain continues even
 if the external monitor is restarted or unavailable.
 
