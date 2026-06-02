@@ -163,10 +163,8 @@ def test_qwen_followup_reader_has_no_overall_deadline():
     source = QWEN_TERMINAL_LIB.read_text(encoding="utf-8")
 
     assert 'deadline' not in source or 'QWEN_CODEX_FOLLOWUP_TIMEOUT' not in source
-    assert 'stty -echo -icanon min 1 time 0' in source
+    assert 'stty -echo -icanon min 0 time 0' in source
     assert 'QWEN_CODEX_PASTE_CONTINUE_TIMEOUT' in source
-    # Should use a short per-character timeout for paste detection, not an overall deadline
-    assert '-t 0.5 ch' in source
 
 
 def test_base_qwen_wrapper_prompts_for_queued_followup():

@@ -165,7 +165,7 @@ append_qwen_followup_char() {
 #   Returns:
 #     0 on success (follow-up text available), 1 if interrupted with no input.
 read_qwen_followup() {
-  local old_stty line prompt
+  local old_stty line prompt followup
 
   old_stty="$(stty -g 2>/dev/null || true)"
   stty -echo -icanon min 0 time 0 2>/dev/null || true
@@ -180,7 +180,7 @@ read_qwen_followup() {
   # Read additional lines with paste-detection timeout (keeps reading while more
   # data arrives within the timeout window, enabling multi-line paste support)
   while IFS= read -r -t "${QWEN_CODEX_PASTE_CONTINUE_TIMEOUT:-0.08}" line; do
-    prompt="${prompt}"$'\n'"${line}"
+    prompt="${prompt}"$'\n'"${line}";
   done
 
   if [ -n "$old_stty" ]; then
