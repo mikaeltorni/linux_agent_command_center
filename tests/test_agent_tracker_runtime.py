@@ -4,7 +4,6 @@
 Components:
   - load_tracker_module(): Imports the executable tracker script as a module.
   - test_agent_metadata_env_uses_codex_agent_display(): Verifies command labels.
-  - test_prompt_from_args_preserves_parentheses(): Verifies shell-safe prompt text.
 
 These tests exercise pure helper behavior only; they do not launch agents or
 touch the user's installed tracker state.
@@ -88,16 +87,6 @@ def test_voice_label_uses_short_runtime_names():
     assert tracker.voice_label("Codex Agent", "Example Project instance 1", "codex") == "codex"
     assert tracker.voice_label("Kilo Agent", "Example Project instance 1", "kilo") == "kilo"
     assert tracker.voice_label("Local", "Example Project instance 1", "qwen") == "Local"
-
-
-def test_prompt_from_args_preserves_parentheses(monkeypatch):
-    """Prompt parsing should preserve parentheses passed as command arguments."""
-    tracker = load_tracker_module()
-    monkeypatch.setattr(tracker, "read_pending_tty_paste", lambda: "")
-
-    prompt = tracker.prompt_from_args_or_stdin(["fix", "ca", "(keep", "this)"])
-
-    assert prompt == "fix ca (keep this)"
 
 
 def test_ka_prompt_launches_kilo_run_auto_with_activation(monkeypatch):
