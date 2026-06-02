@@ -82,6 +82,15 @@ def test_agent_metadata_env_uses_kilo_agent_display_and_voice(monkeypatch):
     assert env["CODEX__TTS_VOICE"] == "af_kilo"
 
 
+def test_voice_label_uses_short_runtime_names():
+    """TTS labels should announce short runtime names without project or Agent suffixes."""
+    tracker = load_tracker_module()
+
+    assert tracker.voice_label("Codex Agent", "Example Project instance 1", "codex") == "codex"
+    assert tracker.voice_label("Kilo Agent", "Example Project instance 1", "kilo") == "kilo"
+    assert tracker.voice_label("Local", "Example Project instance 1", "qwen") == "Local"
+
+
 def test_prompt_from_args_preserves_parentheses(monkeypatch):
     """Prompt parsing should preserve parentheses passed as command arguments."""
     tracker = load_tracker_module()

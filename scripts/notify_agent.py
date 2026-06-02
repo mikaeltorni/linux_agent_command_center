@@ -108,6 +108,30 @@ def notify_tracker_turn_complete(status: int = 0) -> bool:
         return False
 
 
+def notification_label(agent_display: str, agent_label: str) -> str:
+    """Return the compact runtime label used for fallback TTS speech.
+
+    Args:
+        agent_display: Runtime display name from CODEX_AGENT_DISPLAY.
+        agent_label: Session label from CODEX_AGENT_LABEL.
+
+    Returns:
+        The short spoken runtime name.
+    """
+    display = (agent_display or "").strip()
+    label = (agent_label or "").strip()
+    normalized = display or label
+    if normalized == "Codex Agent":
+        return "codex"
+    if normalized == "Kilo Agent":
+        return "kilo"
+    if normalized.startswith("Local"):
+        return "Local"
+    if normalized == "API":
+        return "API"
+    return normalized or "Local"
+
+
 def main() -> int:
     """Main entry point — process agent-turn-complete notifications.
 
@@ -128,7 +152,8 @@ def main() -> int:
     if payload.get("type") not in (None, "agent-turn-complete"):
         return 0
 
-    agent = os.environ.get("CODEX_AGENT_LABEL", "Local")
+    agent_label = os.environ.get("CODEX_AGENT_LABEL", "Local")
+    agent = notification_label(os.environ.get("CODEX_AGENT_DISPLAY", ""), agent_label)
     text = f"{agent} ended"
     voice = os.environ.get("CODEX__TTS_VOICE", "af_heart")
     codex_home = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex-qwen"))

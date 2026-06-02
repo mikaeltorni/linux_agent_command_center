@@ -181,13 +181,36 @@ def human_project_name(path: str) -> str:
 
 
 def voice_label(agent_display: str = "", label: str = "", kind: str = "") -> str:
-    display = (agent_display or AGENT_TYPES.get(kind, AGENT_TYPES["codex"])["display"]).strip()
+    """Return the short runtime name used for TTS announcements.
+
+    Args:
+        agent_display: Display label supplied by the runtime wrapper.
+        label: Project/session label supplied by the wrapper.
+        kind: Agent runtime kind.
+
+    Returns:
+        A compact spoken label. Project labels are intentionally ignored so
+        announcements stay stable, short, and free of repeated "Agent" suffixes.
+    """
+    canonical = {
+        "codex": "codex",
+        "kilo": "kilo",
+        "qwen": "Local",
+        "api": "API",
+    }
+    if kind in canonical:
+        return canonical[kind]
+
+    display = (agent_display or "").strip()
     label = (label or "").strip()
-    if display and label:
-        if label == display or label.startswith(f"{display} "):
-            return label
-        return f"{display} {label}"
-    return label or display
+    normalized = display or label
+    if normalized == "Codex Agent":
+        return "codex"
+    if normalized == "Kilo Agent":
+        return "kilo"
+    if normalized.startswith("Local"):
+        return "Local"
+    return normalized
 
 
 def resolve_project_root(cwd: str | None = None) -> str:

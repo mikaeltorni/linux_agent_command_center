@@ -38,6 +38,13 @@ def test_main_agent_turn_complete():
     assert proc.returncode == 0
 
 
+def test_notification_label_uses_short_runtime_names():
+    """Notify fallback speech should use short runtime names."""
+    assert mod.notification_label("Codex Agent", "Example Project instance 1") == "codex"
+    assert mod.notification_label("Kilo Agent", "Example Project instance 1") == "kilo"
+    assert mod.notification_label("Local", "Example Project instance 1") == "Local"
+
+
 def test_main_empty_payload_returns_zero():
     """main() should return 0 when called with no arguments."""
     proc = subprocess.run([sys.executable, "./scripts/notify_agent.py"], capture_output=True, text=True)
