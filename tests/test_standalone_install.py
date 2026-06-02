@@ -65,6 +65,26 @@ def test_standalone_installer_only_generates_api_numbered_wrappers():
     assert "QWEN_CODEX_WRAPPER_COUNT" not in defaults
 
 
+def test_shared_installer_creates_tracker_backed_kilo_helper():
+    """Shared setup should install ka through agent-command-center, not direct Kilo calls."""
+    source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
+
+    assert "install_kilo_cli_wrapper" in source
+    assert "for command_name in ca qa cr qr fla fr ka acc" in source
+    assert "ca|qa|fla|ka)" in source
+    assert '--kind kilo' in source
+    assert 'exec "$command_center_script" "\\$cmd" "\\$@"' in source
+    assert 'exec kilo --auto "$@"' not in source
+
+
+def test_standalone_installer_reuses_shared_kilo_setup():
+    """Standalone setup should not duplicate a separate direct ka wrapper."""
+    source = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
+
+    assert "install_ka_wrapper()" not in source
+    assert "install_kilo_command()" not in source
+
+
 def test_command_center_service_keeps_tmux_session_alive():
     """Command-center service should keep a live monitor session instead of exiting once."""
     source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")

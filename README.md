@@ -9,6 +9,7 @@ Agent Command Center is the standalone runtime for project-aware Codex, Local/Qw
 - tmux for the live monitor and Local queue worker.
 - systemd user services for persistent startup.
 - LM Studio CLI integration for Local model service startup and throughput stats.
+- Kilo Code CLI integration for tracked autonomous `ka` runs.
 - Optional FreeLLMAPI integration through an OpenAI-compatible `/v1` endpoint.
 
 ## Project Structure
@@ -67,7 +68,8 @@ The standalone installer:
 - Copies `codex-agent-tracker`, `agent-command-center`, and `agent_command_center_activation.py` to `~/.local/bin`.
 - Writes LM Studio local-agent defaults, `serve.env`, `lmstudio-boot.sh`, and the `lmstudio-serve.service` user service.
 - Creates `agent-command-center-tmux.service` as a systemd user service.
-- Adds shell helpers: `ca`, `qa`, `cr`, `qr`, `fla`, `fr`, and `acc`.
+- Adds shell helpers: `ca`, `ka`, `qa`, `cr`, `qr`, `fla`, `fr`, and `acc`.
+- Installs a tracked `~/.local/bin/kilo` wrapper plus `.kilo/command/ka` bridge for Kilo CLI command integration.
 - Installs the bundled `commit` skill to `~/.agents/skills/commit/SKILL.md`.
 - Writes `~/.config/codex-agent-tracker/env` and appends a `.bashrc` source hook.
 - Removes retired `codex1..codex10` and `qwen1..qwen10` wrappers, and generates optional numbered API wrappers `api1..api10`.
@@ -86,6 +88,7 @@ short commands do not get stuck on underpowered reasoning defaults.
 
 ```bash
 ca "prompt for OpenAI Codex"
+ka "prompt for Kilo Agent"
 qa "prompt for the Local/Qwen queue"
 cr "resume Codex with a follow-up"
 qr "resume Local/Qwen with a follow-up"
@@ -94,6 +97,13 @@ fla "prompt for FreeLLMAPI via Codex"
 fr "resume FreeLLMAPI via Codex"
 acc
 ```
+
+`ka` is tracker-backed like `ca`: it enriches the prompt with the configured
+programming instructions, runs activation with `KA=1`, assigns the project
+workspace, and launches Kilo as `kilo run --auto <prompt>`. The installed
+`~/.local/bin/kilo` wrapper adds TTS start/end hooks and preserves direct Kilo
+usage. Missing Kilo config files are created with `instructions: ["AGENTS.md"]`
+and `permission: "allow"`; existing provider config is left in place.
 
 Useful status commands:
 
@@ -150,16 +160,19 @@ Common environment overrides:
 | `FREELLMAPI_PROXY_PORT` | `3311` | local Responses compatibility proxy port |
 | `FREELLMAPI_TTS_VOICE` | `af_heart` | TTS voice for API agents |
 | `FREELLMAPI_WRAPPER_COUNT` | `10` | optional numbered `apiN` wrappers |
+| `KILO_TTS_VOICE` | `af_sarah` | TTS voice for tracked Kilo Agent runs |
+| `KILO_AUTO_APPROVE` | `1` | adds `--auto` to direct `kilo run` calls when missing |
 | `QWEN_CODEX_FOLLOWUP_TIMEOUT` | `30` | seconds the queued Local follow-up prompt waits before exiting |
 | `QWEN_CODEX_PICKER_HANDOFF_TIMEOUT` | `120` | seconds `qr` waits for a resume-picker selection before leaving Qwen in control |
 | `QWEN_CODEX_DIRECT_FOLLOWUP_TIMEOUT` | `7200` | seconds a direct chained `qr` turn may wait for task completion before leaving Qwen in control |
 
 Numbered `qwen1..qwen10` and `codex1..codex10` wrappers are retired. Only
 `api1` through `apiN` remain generated numbered wrappers. Agent activation uses
-command environment variables (`QA`, `CA`, `QR`, `CR`, `FLA`, `FR`, `QWEN`,
+command environment variables (`QA`, `CA`, `QR`, `CR`, `KA`, `FLA`, `FR`, `QWEN`,
 `CODEX`) and does not use retired numeric activation variables.
 
 `ca` and `cr` launches announce as Codex Agent while using the Codex runtime.
+`ka` launches announce as Kilo Agent while using the Kilo CLI runtime.
 `qa`/`qr` launches keep Local/Qwen queue behavior.
 Queued Local runs restore terminal modes after Codex exits, then show a
 `qwen follow-up>` prompt in the invoking terminal. Entering text resumes the

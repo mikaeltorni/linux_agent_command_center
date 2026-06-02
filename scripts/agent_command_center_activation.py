@@ -32,6 +32,7 @@ AGENT_ACTIVATION_ENV_VARS = {
     "ca": "CA",
     "qr": "QR",
     "cr": "CR",
+    "ka": "KA",
     "fla": "FLA",
     "fr": "FR",
     "qwen": "QWEN",

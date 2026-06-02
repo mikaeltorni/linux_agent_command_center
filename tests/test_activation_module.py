@@ -132,6 +132,15 @@ def test_configured_fallback_programming_and_activation_script():
         assert f"PROGRAMMING_MD={programming_md}\n" in env_text, env_text
 
 
+def test_activation_maps_ka_to_kilo_agent():
+    """Kilo Agent launches should activate with KA=1 like other agent helpers."""
+    source = MODULE_PATH.read_text(encoding="utf-8")
+    shell_source = ACTIVATION_SCRIPT_PATH.read_text(encoding="utf-8")
+
+    assert '"ka": "KA"' in source
+    assert "[KA]=\"Kilo Agent\"" in shell_source
+
+
 def test_activation_script_respects_project_path_and_programming_override():
     """Activation script should merge shared programming.md into target AGENTS.md."""
     with tempfile.TemporaryDirectory() as td:

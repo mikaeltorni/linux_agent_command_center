@@ -64,6 +64,10 @@ CODEX_TTS_VOICE="af_bella"
 # ── Wrappers ─────────────────────────────────────────────────────────────────
 QWEN_CODEX_WAIT_FOR_FOLLOWUP="1"
 
+# ── Kilo CLI settings ───────────────────────────────────────────────────────
+KILO_TTS_VOICE="af_sarah"
+KILO_AUTO_APPROVE="1"               # Enable autonomous mode (--auto) by default
+
 # ── Workspace / command-center agent tracker ─────────────────────────────────
 AGENT_COMMAND_CENTER_WORKSPACE_COUNT="8"
 AGENT_COMMAND_CENTER_QWEN_PARALLELISM="1"

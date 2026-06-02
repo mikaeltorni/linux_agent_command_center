@@ -56,6 +56,13 @@ AGENT_TYPES = {
         "codex_home": str(Path.home() / ".codex-api"),
         "queue": False,
     },
+    "kilo": {
+        "display": "Kilo Agent",
+        "command": str(Path.home() / ".local/bin/kilo"),
+        "args": ["run", "--auto"],
+        "codex_home": str(Path.home() / ".codex"),
+        "queue": False,
+    },
 }
 def now() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -493,6 +500,8 @@ def agent_metadata_env(kind: str, project_path: str, workspace: int, project_nam
     }
     if kind == "codex":
         env["CODEX__TTS_VOICE"] = os.environ.get("CODEX_TTS_VOICE", os.environ.get("CODEX__TTS_VOICE", "af_bella"))
+    elif kind == "kilo":
+        env["CODEX__TTS_VOICE"] = os.environ.get("KILO_TTS_VOICE", os.environ.get("CODEX__TTS_VOICE", "af_sarah"))
     elif kind == "api":
         env["CODEX__TTS_VOICE"] = os.environ.get("FREELLMAPI_TTS_VOICE", os.environ.get("CODEX__TTS_VOICE", "af_bella"))
     else:
@@ -546,6 +555,8 @@ def voice_for_kind(kind: str, env: dict[str, str]) -> str:
         return env["CODEX__TTS_VOICE"]
     if kind == "qwen":
         return "af_heart"
+    if kind == "kilo":
+        return os.environ.get("KILO_TTS_VOICE", "af_sarah")
     if kind == "api":
         return "af_bella"
     return "af_bella"
@@ -558,6 +569,8 @@ def codex_home_for_kind(kind: str, env: dict[str, str]) -> str:
         return str(Path.home() / ".codex-qwen")
     if kind == "api":
         return str(Path.home() / ".codex-api")
+    if kind == "kilo":
+        return str(Path.home() / ".codex")
     return str(Path.home() / ".codex")
 
 
@@ -616,7 +629,12 @@ def classify_process(proc: dict) -> dict | None:
         for arg in args[:2]:
             if arg.startswith(str(Path.home() / ".local/bin/")):
                 name = Path(arg).name
-                if name == "codex" or name == "qwen" or name == "api" or name.startswith("codex") or name.startswith("qwen") or name.startswith("api"):
+                if (
+                    name in {"codex", "qwen", "api", "kilo"}
+                    or name.startswith("codex")
+                    or name.startswith("qwen")
+                    or name.startswith("api")
+                ):
                     wrapper_path = arg
                     break
 
@@ -636,6 +654,11 @@ def classify_process(proc: dict) -> dict | None:
     env = read_environ(proc["pid"])
     proc["env"] = env
     if (
+        (wrapper_path and Path(wrapper_path).name == "kilo")
+        or env.get("CODEX_AGENT_DISPLAY") == "Kilo Agent"
+    ):
+        kind = "kilo"
+    elif (
         is_api_node
         or is_api_vendor
         or (wrapper_path and Path(wrapper_path).name.startswith("api"))
@@ -667,6 +690,8 @@ def classify_process(proc: dict) -> dict | None:
                 label = "Local"
             elif name == "api":
                 label = "API"
+            elif name == "kilo":
+                label = "Kilo Agent"
             else:
                 label = "Codex"
         else:
@@ -1766,7 +1791,7 @@ def cmd_monitor(_args) -> int:
         print("Shutdown armed: " + ("yes" if shutdown_requested else "no"))
         print(f"Prompt starts detected this tick: {prompt_starts}")
         print("Shutdown request: codex-agents-shutdown-when-done")
-        print("Commands: ca | qa | cr | qr | agent-command-center workspace list | agent-command-center queue list")
+        print("Commands: ca | ka | qa | cr | qr | agent-command-center workspace list | agent-command-center queue list")
         sys.stdout.flush()
 
         if should_poweroff:
@@ -1963,6 +1988,26 @@ def cmd_launch_codex(args) -> int:
     prompt = inject_programming_instructions(prompt, project_path)
     activate_agent_instructions(project_path, "ca")
     return launch_agent("codex", prompt, resume=False)
+
+
+def cmd_launch_kilo(args) -> int:
+    """Launch Kilo Code through the tracked `ka` helper path.
+
+    Args:
+        args: Parsed argparse namespace with a prompt remainder list.
+
+    Returns:
+        The launch status code from `launch_agent`, or 2 when no prompt is
+        available.
+    """
+    project_path = resolve_project_root()
+    prompt = prompt_from_args_or_stdin(args.prompt)
+    if not prompt:
+        print("ka requires a prompt.", file=sys.stderr)
+        return 2
+    prompt = inject_programming_instructions(prompt, project_path)
+    activate_agent_instructions(project_path, "ka")
+    return launch_agent("kilo", prompt, resume=False)
 
 
 def cmd_resume_codex(args) -> int:
@@ -2383,6 +2428,10 @@ def main() -> int:
     sub.add_parser("ca").add_argument("prompt", nargs=argparse.REMAINDER)
     parser_ca = sub.choices["ca"]
     parser_ca.set_defaults(func=cmd_launch_codex)
+
+    sub.add_parser("ka").add_argument("prompt", nargs=argparse.REMAINDER)
+    parser_ka = sub.choices["ka"]
+    parser_ka.set_defaults(func=cmd_launch_kilo)
 
     sub.add_parser("cr").add_argument("prompt", nargs=argparse.REMAINDER)
     parser_cr = sub.choices["cr"]

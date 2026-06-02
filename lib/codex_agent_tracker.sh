@@ -13,6 +13,172 @@
 
 # ── Agent Command Center configuration ───────────────────────────────────────
 
+# install_kilo_cli_wrapper — Install tracked Kilo CLI and ka helper wrappers.
+#   Creates:
+#     - ~/.local/bin/kilo: a transparent tracked wrapper around @kilocode/cli.
+#     - ~/.kilo/command/ka: a Kilo command bridge into agent-command-center ka.
+#   It also creates default Kilo config files only when missing so existing
+#   provider credentials are preserved.
+install_kilo_cli_wrapper() {
+  msg "Installing Kilo CLI wrapper"
+
+  local bin_dir="$TARGET_HOME/.local/bin"
+  local kilo_config_dir="${TARGET_HOME}/.config/kilo"
+  local kilo_command_dir="${TARGET_HOME}/.kilo/command"
+  local kilo_jsonc="${kilo_config_dir}/kilo.jsonc"
+  local kilo_opencode_json="${kilo_config_dir}/opencode.json"
+
+  run_as_target mkdir -p "$bin_dir" "$kilo_config_dir" "$kilo_command_dir"
+
+  run_as_target tee "$bin_dir/kilo" >/dev/null <<'EOF'
+#!/usr/bin/env bash
+# kilo — Agent Command Center tracked wrapper for Kilo CLI
+# Wraps the real Kilo CLI with tracker/TTS start and finish hooks.
+
+set -euo pipefail
+
+export CODEX_AGENT_LABEL="${CODEX_AGENT_LABEL:-Kilo Agent}"
+export CODEX_AGENT_DISPLAY="${CODEX_AGENT_DISPLAY:-Kilo Agent}"
+export CODEX__TTS_VOICE="${CODEX__TTS_VOICE:-__KILO_TTS_VOICE__}"
+export CODEX_HOME="${CODEX_HOME:-$HOME/.codex}"
+
+tracker="$HOME/.local/bin/codex-agent-tracker"
+agent_run_id="kilo-$$-$(date +%s)-${RANDOM:-0}"
+self="$(readlink -f "$0" 2>/dev/null || printf '%s\n' "$0")"
+real_kilo=""
+
+candidate_is_usable_kilo() {
+  local candidate="$1"
+  local candidate_real
+  [ -n "$candidate" ] || return 1
+  [ -x "$candidate" ] || return 1
+  candidate_real="$(readlink -f "$candidate" 2>/dev/null || printf '%s\n' "$candidate")"
+  [ "$candidate_real" != "$self" ]
+}
+
+if candidate_is_usable_kilo "${KILO_BIN:-}"; then
+  real_kilo="$KILO_BIN"
+fi
+
+if [ -z "$real_kilo" ]; then
+  for candidate in /usr/local/bin/kilo /usr/bin/kilo "$HOME/.npm-global/bin/kilo" /usr/local/bin/kilocode /usr/bin/kilocode "$HOME/.npm-global/bin/kilocode"; do
+    if candidate_is_usable_kilo "$candidate"; then
+      real_kilo="$candidate"
+      break
+    fi
+  done
+fi
+
+if [ -z "$real_kilo" ]; then
+  printf 'Unable to find the real Kilo CLI outside %s\n' "$self" >&2
+  exit 127
+fi
+
+kilo_args=("$@")
+if [ "${KILO_AUTO_APPROVE:-1}" = "1" ] && [ "${kilo_args[0]:-}" = "run" ]; then
+  has_auto_flag=0
+  for arg in "${kilo_args[@]}"; do
+    case "$arg" in
+      --auto|--dangerously-skip-permissions)
+        has_auto_flag=1
+        ;;
+    esac
+  done
+  if [ "$has_auto_flag" = "0" ]; then
+    kilo_args=(run --auto "${kilo_args[@]:1}")
+  fi
+fi
+
+if [ "${CODEX_AGENT_SKIP_TRACKER:-0}" != "1" ] && [ -x "$tracker" ]; then
+  "$tracker" start --quiet \
+    --token "$agent_run_id" \
+    --label "$CODEX_AGENT_LABEL" \
+    --kind kilo \
+    --pid "$$" \
+    --cwd "$PWD" \
+    --command "kilo ${kilo_args[*]}" \
+    --voice "$CODEX__TTS_VOICE" \
+    --codex-home "$CODEX_HOME" \
+    --project-path "${CODEX_AGENT_PROJECT_PATH:-}" \
+    --project-name "${CODEX_AGENT_PROJECT_NAME:-}" \
+    --workspace "${CODEX_AGENT_WORKSPACE:-}" \
+    --instance-number "${CODEX_AGENT_INSTANCE:-}" \
+    --agent-display "${CODEX_AGENT_DISPLAY:-Kilo Agent}" \
+    --queue-id "${CODEX_AGENT_QUEUE_ID:-}" || true
+fi
+
+finish_agent_tracking() {
+  local status=$?
+  trap - EXIT INT TERM
+  if [ "${CODEX_AGENT_SKIP_TRACKER:-0}" != "1" ] && [ -x "$tracker" ]; then
+    "$tracker" finish --quiet --token "$agent_run_id" --status "$status" || true
+  fi
+  exit "$status"
+}
+
+trap finish_agent_tracking EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+"$real_kilo" "${kilo_args[@]}"
+EOF
+
+  local kilo_tts_voice="${KILO_TTS_VOICE:-af_sarah}"
+  run_as_target sed -i "s/__KILO_TTS_VOICE__/${kilo_tts_voice//\//\\/}/g" "$bin_dir/kilo"
+  run_as_target chmod +x "$bin_dir/kilo"
+
+  if [ ! -f "$kilo_jsonc" ]; then
+    run_as_target tee "$kilo_jsonc" >/dev/null <<'EOF'
+{
+  "$schema": "https://app.kilo.ai/config.json",
+  "permission": "allow",
+  "instructions": ["AGENTS.md"]
+}
+EOF
+  fi
+
+  if [ ! -f "$kilo_opencode_json" ]; then
+    run_as_target tee "$kilo_opencode_json" >/dev/null <<'EOF'
+{
+  "$schema": "https://app.kilo.ai/config.json",
+  "permission": "allow",
+  "instructions": ["AGENTS.md"]
+}
+EOF
+  fi
+
+  run_as_target tee "$kilo_command_dir/ka" >/dev/null <<'EOF'
+#!/usr/bin/env bash
+# ka — Kilo Agent command bridge for Kilo CLI custom commands.
+
+set -euo pipefail
+
+read_agent_command_prompt() {
+  local line prompt
+  IFS= read -r line || return
+  prompt="$line"
+  while IFS= read -r -t "${AGENT_COMMAND_CENTER_PASTE_CONTINUE_TIMEOUT:-0.08}" line; do
+    prompt="${prompt}"$'\n'"${line}"
+  done
+  printf '%s' "$prompt"
+}
+
+if [ "$#" -eq 0 ] && [ -t 0 ] && [ -t 1 ]; then
+  printf 'ka prompt> ' >&2
+  if prompt="$(read_agent_command_prompt)"; then
+    if [ -z "$prompt" ]; then
+      exit 0
+    fi
+    set -- "$prompt"
+  fi
+fi
+
+exec "$HOME/.local/bin/agent-command-center" ka "$@"
+EOF
+  run_as_target chmod +x "$kilo_command_dir/ka"
+
+  prewarm_codex_agent_tracker_start_voices "$TARGET_HOME/.codex" "${KILO_TTS_VOICE:-af_sarah}" "Kilo Agent"
+}
+
 # configure_codex_agent_tracker — Install and configure the agent command center.
 #   Sets up:
 #     - codex-agent-tracker binary (from scripts/)
@@ -156,8 +322,12 @@ EOF
 
   run_as_target cp "$service_file" "$command_center_service_file"
 
-  # Shell helper commands: ca, qa, cr, qr, fla, fr, acc
-  for command_name in ca qa cr qr fla fr acc; do
+  # ── Kilo CLI wrapper installation ──────────────────────────────────────────
+
+  install_kilo_cli_wrapper
+
+  # Shell helper commands: ca, ka, qa, cr, qr, fla, fr, acc
+  for command_name in ca qa cr qr fla fr ka acc; do
     run_as_target tee "$bin_dir/$command_name" >/dev/null <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
@@ -184,7 +354,7 @@ fi
 
 if [ -n "\$cmd" ] && [ "\$#" -eq 0 ] && [ -t 0 ] && [ -t 1 ]; then
   case "\$cmd" in
-    ca|qa|fla)
+    ca|qa|fla|ka)
       printf '%s prompt> ' "\$cmd" >&2
       if prompt="\$(read_agent_command_prompt)"; then
         if [ -z "\$prompt" ]; then

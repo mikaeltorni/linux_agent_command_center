@@ -64,6 +64,24 @@ def test_agent_metadata_env_uses_codex_agent_display(monkeypatch):
     assert env["CODEX__TTS_VOICE"] == "af_test"
 
 
+def test_agent_metadata_env_uses_kilo_agent_display_and_voice(monkeypatch):
+    """Kilo runtime launches should announce with the configured Kilo voice."""
+    monkeypatch.setenv("KILO_TTS_VOICE", "af_kilo")
+    tracker = load_tracker_module()
+
+    env = tracker.agent_metadata_env(
+        "kilo",
+        "/repo",
+        4,
+        "Example Project",
+        1,
+    )
+
+    assert env["CODEX_AGENT_DISPLAY"] == "Kilo Agent"
+    assert env["CODEX_AGENT_LABEL"] == "Example Project instance 1"
+    assert env["CODEX__TTS_VOICE"] == "af_kilo"
+
+
 def test_prompt_from_args_preserves_parentheses(monkeypatch):
     """Prompt parsing should preserve parentheses passed as command arguments."""
     tracker = load_tracker_module()
@@ -72,6 +90,26 @@ def test_prompt_from_args_preserves_parentheses(monkeypatch):
     prompt = tracker.prompt_from_args_or_stdin(["fix", "ca", "(keep", "this)"])
 
     assert prompt == "fix ca (keep this)"
+
+
+def test_ka_prompt_launches_kilo_run_auto_with_activation(monkeypatch):
+    """Prompted ka launches should enrich prompts, activate KA, and run Kilo autonomously."""
+    tracker = load_tracker_module()
+    launched = {}
+    activated = []
+
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "read_pending_tty_paste", lambda: "")
+    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: f"enriched: {prompt}")
+    monkeypatch.setattr(tracker, "activate_agent_instructions", lambda path, agent: activated.append((path, agent)))
+    monkeypatch.setattr(tracker, "launch_agent", lambda kind, prompt, resume=False: launched.update({"kind": kind, "prompt": prompt, "resume": resume}) or 127)
+
+    result = tracker.cmd_launch_kilo(type("Args", (), {"prompt": ["fix", "tests"]})())
+
+    assert result == 127
+    assert launched == {"kind": "kilo", "prompt": "enriched: fix tests", "resume": False}
+    assert tracker.AGENT_TYPES["kilo"]["args"] == ["run", "--auto"]
+    assert activated == [("/repo", "ka")]
 
 
 def test_followup_chain_allows_qwen_interrupt_without_queue_id(monkeypatch):

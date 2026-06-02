@@ -3,7 +3,7 @@
 #   into the project's AGENTS.md, auto-committing when changes occur.
 #
 # Components:
-#   - detect_active_agents(): Check which of QA/CA/QR/CR/FLA/FR/QWEN/CODEX are set.
+#   - detect_active_agents(): Check which of QA/CA/QR/CR/KA/FLA/FR/QWEN/CODEX are set.
 #   - needs_merge(): Compare current AGENTS.md against a proposed merge.
 #   - perform_merge(): Merge programming.md sections into AGENTS.md.
 #   - auto_commit(): Stage and commit changes with a descriptive message.
@@ -49,6 +49,7 @@ declare -A AGENT_MAP=(
   [CA]="Code Assistant"
   [QR]="Quick Review"
   [CR]="Code Review"
+  [KA]="Kilo Agent"
   [FLA]="FreeLLMAPI Agent"
   [FR]="FreeLLMAPI Resume"
   [QWEN]="Qwen Agent"
@@ -276,7 +277,7 @@ main() {
   active_agents=$(detect_active_agents)
 
   if [ -z "$active_agents" ]; then
-    log_info "No agent environment variables (QA/CA/QR/CR/FLA/FR/QWEN/CODEX) are set. Skipping activation."
+    log_info "No agent environment variables (QA/CA/QR/CR/KA/FLA/FR/QWEN/CODEX) are set. Skipping activation."
     return 0
   fi
 
