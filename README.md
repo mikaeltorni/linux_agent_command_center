@@ -103,7 +103,10 @@ programming instructions, runs activation with `KA=1`, assigns the project
 workspace, and launches Kilo as `kilo run --auto <prompt>`. The installed
 `~/.local/bin/kilo` wrapper adds TTS start/end hooks and preserves direct Kilo
 usage. Missing Kilo config files are created with `instructions: ["AGENTS.md"]`
-and `permission: "allow"`; existing provider config is left in place.
+and `permission: "allow"`; existing provider config is left in place. After a
+successful interactive run, `ka` shows `ka follow-up>` and resumes the latest
+Kilo session with `kilo run --continue --auto <prompt>`; press Enter on an
+empty prompt to return to the shell.
 
 Useful status commands:
 
@@ -162,6 +165,7 @@ Common environment overrides:
 | `FREELLMAPI_WRAPPER_COUNT` | `10` | optional numbered `apiN` wrappers |
 | `KILO_TTS_VOICE` | `af_sarah` | TTS voice for tracked Kilo Agent runs |
 | `KILO_AUTO_APPROVE` | `1` | adds `--auto` to direct `kilo run` calls when missing |
+| `KILO_AGENT_WAIT_FOR_FOLLOWUP` | `1` | shows `ka follow-up>` after successful interactive Kilo runs |
 | `QWEN_CODEX_FOLLOWUP_TIMEOUT` | `30` | seconds the queued Local follow-up prompt waits before exiting |
 | `QWEN_CODEX_PICKER_HANDOFF_TIMEOUT` | `120` | seconds `qr` waits for a resume-picker selection before leaving Qwen in control |
 | `QWEN_CODEX_DIRECT_FOLLOWUP_TIMEOUT` | `7200` | seconds a direct chained `qr` turn may wait for task completion before leaving Qwen in control |

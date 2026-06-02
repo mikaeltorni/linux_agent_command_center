@@ -119,7 +119,65 @@ finish_agent_tracking() {
 trap finish_agent_tracking EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+
+read_kilo_followup() {
+  local line prompt
+  IFS= read -r line || return
+  prompt="$line"
+  while IFS= read -r -t "${AGENT_COMMAND_CENTER_PASTE_CONTINUE_TIMEOUT:-0.08}" line; do
+    prompt="${prompt}"$'\n'"${line}"
+  done
+  printf '%s' "$prompt"
+}
+
+should_prompt_for_kilo_followup() {
+  local arg
+  [ "${KILO_AGENT_WAIT_FOR_FOLLOWUP:-1}" = "1" ] || return 1
+  [ -t 0 ] && [ -t 1 ] || return 1
+  [ "${kilo_args[0]:-}" = "run" ] || return 1
+  for arg in "${kilo_args[@]}"; do
+    case "$arg" in
+      -h|--help|--version|--format=json|--format)
+        return 1
+        ;;
+    esac
+  done
+  return 0
+}
+
+prompt_for_kilo_followup() {
+  local followup
+  while true; do
+    printf 'ka follow-up> ' >&2
+    if ! followup="$(read_kilo_followup)"; then
+      return 0
+    fi
+    if [ -z "$followup" ]; then
+      return 0
+    fi
+    kilo_args=(run --continue "$followup")
+    if [ "${KILO_AUTO_APPROVE:-1}" = "1" ]; then
+      kilo_args=(run --continue --auto "$followup")
+    fi
+    set +e
+    "$real_kilo" "${kilo_args[@]}"
+    local status=$?
+    set -e
+    if [ "$status" -ne 0 ]; then
+      return "$status"
+    fi
+  done
+}
+
+set +e
 "$real_kilo" "${kilo_args[@]}"
+status=$?
+set -e
+if [ "$status" -eq 0 ] && should_prompt_for_kilo_followup; then
+  prompt_for_kilo_followup
+  status=$?
+fi
+exit "$status"
 EOF
 
   local kilo_tts_voice="${KILO_TTS_VOICE:-af_sarah}"

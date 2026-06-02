@@ -70,6 +70,9 @@ def test_shared_installer_creates_tracker_backed_kilo_helper():
     source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
 
     assert "install_kilo_cli_wrapper" in source
+    assert "prompt_for_kilo_followup() {" in source
+    assert "ka follow-up> " in source
+    assert "kilo_args=(run --continue" in source
     assert "for command_name in ca qa cr qr fla fr ka acc" in source
     assert "ca|qa|fla|ka)" in source
     assert '--kind kilo' in source
