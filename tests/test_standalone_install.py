@@ -31,8 +31,8 @@ def test_configure_installs_bundled_commit_skill():
     source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
 
     assert "install_agent_command_center_skills" in source
-    assert ".agents/skills/commit/SKILL.md" in source
-    assert "$TARGET_HOME/.agents/skills/commit/SKILL.md" in source
+    assert "programming_prompts/skills/commit/SKILL.md" in source
+    assert "$TARGET_HOME/programming_prompts/skills/commit/SKILL.md" in source
 
 
 def test_standalone_installer_sources_shared_library():
