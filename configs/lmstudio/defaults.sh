@@ -55,11 +55,33 @@ LMSTUDIO_LLM_RUNTIME_ALIAS="llama.cpp-linux-x86_64-nvidia-cuda12-avx2@2.13.0"
 QWEN_CODEX_CONTEXT_WINDOW="163840"
 
 # ── Local Codex — other defaults ─────────────────────────────────────────────
+QWEN_CODEX_COMMAND="qwen"
 QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT="131072"
 QWEN_CODEX_REASONING_EFFORT="high"
 QWEN_CODEX_LOCAL_PROVIDER="lmstudio"
 QWEN_CODEX_TTS_VOICE="af_heart"
 CODEX_TTS_VOICE="af_bella"
+QWEN_CODEX_TTS_MODEL_URL="https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files/kokoro-v1.0.onnx"
+QWEN_CODEX_TTS_VOICES_URL="https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files/voices-v1.0.bin"
+CODEX_TTS_MODEL_URL="${QWEN_CODEX_TTS_MODEL_URL}"
+CODEX_TTS_VOICES_URL="${QWEN_CODEX_TTS_VOICES_URL}"
+
+QWEN_CODEX_STATUS_LINE=(
+  "model-with-reasoning"
+  "current-dir"
+  "context-remaining"
+)
+
+CODEX_STATUS_LINE=(
+  "model-with-reasoning"
+  "current-dir"
+  "context-remaining"
+  "five-hour-limit"
+  "weekly-limit"
+  "used-tokens"
+  "total-input-tokens"
+  "total-output-tokens"
+)
 
 # ── Wrappers ─────────────────────────────────────────────────────────────────
 QWEN_CODEX_WAIT_FOR_FOLLOWUP="1"
@@ -71,3 +93,21 @@ KILO_AGENT_WAIT_FOR_FOLLOWUP="1"
 
 # ── Command-center agent tracker ─────────────────────────────────────────────
 AGENT_COMMAND_CENTER_QWEN_PARALLELISM="1"
+
+agent_command_center_apply_target_defaults() {
+  if [ -z "${TARGET_HOME:-}" ]; then
+    printf 'TARGET_HOME must be set before applying Agent Command Center defaults.\n' >&2
+    return 1
+  fi
+
+  QWEN_CODEX_HOME="${QWEN_CODEX_HOME:-$TARGET_HOME/.codex-qwen}"
+  QWEN_CODEX_NPM_PREFIX="${QWEN_CODEX_NPM_PREFIX:-$TARGET_HOME/.local/codex-qwen}"
+  QWEN_CODEX_LMSTUDIO_MODEL="${QWEN_CODEX_LMSTUDIO_MODEL:-${LMSTUDIO_CODING_AGENT_MODEL:-unsloth/qwen3.6-35b-a3b}}"
+  QWEN_CODEX_AUTOCOMPLETE_LMSTUDIO_MODEL="${QWEN_CODEX_AUTOCOMPLETE_LMSTUDIO_MODEL:-${LMSTUDIO_AUTOCOMPLETE_MODEL:-qwen2.5-coder-1.5b-instruct}}"
+  FREELLMAPI_BASE_URL="${FREELLMAPI_BASE_URL:-http://localhost:3001/v1}"
+  FREELLMAPI_MODEL="${FREELLMAPI_MODEL:-auto}"
+  FREELLMAPI_TTS_VOICE="${FREELLMAPI_TTS_VOICE:-af_heart}"
+  FREELLMAPI_WRAPPER_COUNT="${FREELLMAPI_WRAPPER_COUNT:-10}"
+  LMSTUDIO_USER_SERVICE_NAME="${LMSTUDIO_USER_SERVICE_NAME:-lmstudio-serve.service}"
+  LMSTUDIO_SERVER_START_EXTRA="${LMSTUDIO_SERVER_START_EXTRA:-}"
+}

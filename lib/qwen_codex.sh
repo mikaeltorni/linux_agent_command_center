@@ -616,7 +616,7 @@ install_codex_notify_hook() {
   run_as_target env \
     TARGET_HOME="$TARGET_HOME" \
     CODEX_STATUS_LINE_TOML="$codex_status_line" \
-    python3 "${INSTALLATION_SCRIPTS_DIR:-${SCRIPT_DIR:-$ACC_DIR}}/scripts/update_codex_config.py"
+    python3 "$ACC_DIR/scripts/update_codex_config.py"
   cat >"$bin_dir/codex" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail

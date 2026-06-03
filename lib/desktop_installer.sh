@@ -16,6 +16,10 @@ ACC_DESKTOP_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ACC_DESKTOP_DIR="$(cd "$ACC_DESKTOP_LIB_DIR/.." && pwd)"
 
 # shellcheck source=/dev/null
+source "$ACC_DESKTOP_DIR/configs/lmstudio/defaults.sh"
+agent_command_center_apply_target_defaults
+
+# shellcheck source=/dev/null
 source "$ACC_DESKTOP_LIB_DIR/lm_studio.sh"
 # shellcheck source=/dev/null
 source "$ACC_DESKTOP_LIB_DIR/qwen_codex.sh"
@@ -46,7 +50,7 @@ refresh_codex_config() {
   run_as_target env \
     TARGET_HOME="$TARGET_HOME" \
     CODEX_STATUS_LINE_TOML="$codex_status_line" \
-    python3 "${INSTALLATION_SCRIPTS_DIR:-${SCRIPT_DIR:-$ACC_DESKTOP_DIR}}/scripts/update_codex_config.py"
+    python3 "$ACC_DESKTOP_DIR/scripts/update_codex_config.py"
 
   msg "Codex config.toml regenerated."
 }

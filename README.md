@@ -129,11 +129,15 @@ codex-agents-cancel-shutdown
 
 `lib/lm_studio.sh` owns LM Studio AppImage installation plus local-agent service generation. It writes `~/.config/lm-studio/serve.env`, installs `~/.local/bin/lmstudio-boot.sh`, copies canonical defaults into `~/.config/agent-command-center/configs/lmstudio/`, and creates `lmstudio-serve.service`.
 
+`configs/lmstudio/defaults.sh` is the source of truth for Agent Command Center
+defaults, including Local/Qwen homes, Codex status-line entries, TTS URLs, LM
+Studio model settings, FreeLLMAPI wrapper defaults, and Kilo settings.
+
 `lib/desktop_installer.sh` is the full desktop installer boundary consumed by
-`installation_scripts`. It bundles LM Studio setup, Codex CLI installation,
-Local/Qwen wrapper installation, Codex notify-hook setup, shared skill linking,
-tracker runtime setup, and config refreshes so the desktop installer does not
-expose those detailed helper names.
+`installation_scripts`. It sources those defaults, then bundles LM Studio setup,
+Codex CLI installation, Local/Qwen wrapper installation, Codex notify-hook setup,
+shared skill linking, tracker runtime setup, and config refreshes so the desktop
+installer does not expose those detailed helper names.
 
 `lib/qwen_codex.sh` owns the Qwen/Local Codex wrapper installation, Codex notify hook setup, model catalog generation, shared Codex skill linking, and Qwen config regeneration. It sources `lib/qwen_terminal.sh` for terminal reset and follow-up input helpers. The desktop installer reaches these functions only through its local `lib/agent_command_center.sh` entrypoint after this repository has been cloned.
 The shared Codex skills are single-sourced here as `commit`,

@@ -7,6 +7,8 @@
 #
 # Sourced after lib/helpers.sh. Depends on: msg, run_as_target, apt_install, toml_string_array.
 # Also depends on global variables: CODEX_TTS_*, TARGET_HOME, SCRIPT_DIR (for non-agent scripts), etc.
+ACC_CODEX_CLI_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ACC_CODEX_CLI_DIR="$(cd "$ACC_CODEX_CLI_LIB_DIR/.." && pwd)"
 
 # ── Codex CLI wrapper + notify hook installation ─────────────────────────────
 
@@ -14,7 +16,7 @@
 #   TTS notification hook, numbered wrappers, and voice pre-warming.
 #   Uses:
 #     - $AGENT_SCRIPTS_DIR for agent scripts (notify_agent.py, generate_codex_wrappers.py)
-#     - $INSTALLATION_SCRIPTS_DIR for non-agent scripts (update_codex_config.py)
+#     - Agent Command Center scripts for update_codex_config.py
 install_codex_notify_hook() {
   msg "Configuring Codex notify hook and agent wrappers"
 
@@ -48,7 +50,7 @@ install_codex_notify_hook() {
   local codex_status_line
   codex_status_line="$(toml_string_array CODEX_STATUS_LINE)"
   TARGET_HOME="$TARGET_HOME" CODEX_STATUS_LINE_TOML="$codex_status_line" \
-    python3 "${INSTALLATION_SCRIPTS_DIR:-$SCRIPT_DIR}/scripts/update_codex_config.py"
+    python3 "$ACC_CODEX_CLI_DIR/scripts/update_codex_config.py"
 
   # Generate the codex wrapper script with full agent tracking, terminal handling, and follow-up support
   run_as_target tee "$bin_dir/codex" >/dev/null <<EOF
