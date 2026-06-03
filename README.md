@@ -70,7 +70,7 @@ The standalone installer:
 - Creates `agent-command-center-tmux.service` as a systemd user service.
 - Adds shell helpers: `ca`, `ka`, `qa`, `cr`, `qr`, `fla`, `fr`, and `acc`.
 - Installs a tracked `~/.local/bin/kilo` wrapper plus `.kilo/command/ka` bridge for Kilo CLI command integration.
-- Installs the bundled `commit` skill to `~/.agents/skills/commit/SKILL.md`.
+- Installs the bundled `commit` skill to `~/programming_prompts/skills/commit/SKILL.md`.
 - Writes `~/.config/codex-agent-tracker/env` and appends a `.bashrc` source hook.
 - Removes retired `codex1..codex10` and `qwen1..qwen10` wrappers, and generates optional numbered API wrappers `api1..api10`.
 

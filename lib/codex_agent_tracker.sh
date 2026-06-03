@@ -518,19 +518,14 @@ EOF
   loginctl enable-linger "$TARGET_USER" || true
 }
 
-# install_agent_command_center_skills ACC_DIR — Install bundled agent skills.
+# install_agent_command_center_skills — Install bundled agent skills.
 #   Args:
-#     ACC_DIR: Agent Command Center repository path that contains .agents/skills.
+#     (none) — uses PROGRAMMING_PROMPTS_DIR for the source of truth.
 #   Returns:
 #     0 after copying available bundled skills, or when no bundled skill exists.
 install_agent_command_center_skills() {
-  local acc_dir="$1"
-  local commit_skill_source="$acc_dir/.agents/skills/commit/SKILL.md"
-  local commit_skill_target="$TARGET_HOME/.agents/skills/commit/SKILL.md"
-
-  if [ ! -f "$commit_skill_source" ] && [ -f "$SCRIPT_DIR/.agents/skills/commit/SKILL.md" ]; then
-    commit_skill_source="$SCRIPT_DIR/.agents/skills/commit/SKILL.md"
-  fi
+  local commit_skill_source="${PROGRAMMING_PROMPTS_DIR}/skills/commit/SKILL.md"
+  local commit_skill_target="$TARGET_HOME/programming_prompts/skills/commit/SKILL.md"
 
   if [ ! -f "$commit_skill_source" ]; then
     msg "Bundled commit skill not found; skipping skill install"
