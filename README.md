@@ -250,6 +250,20 @@ ps aux | grep codex-agent-tracker | grep -v grep
 
 Keep runtime behavior in this repository and installer orchestration in `installation_scripts`. Add tests before moving tracker behavior into a new module, and update this README when setup, commands, or module boundaries change.
 
+## Part of 7-Repo Desktop Setup Chain
+
+This repository is **Phase 4** in the desktop setup chain:
+
+1. `linux_installations_setup` — Base packages, hardware, apps
+2. `linux_configuration_setup` — GNOME desktop, autostart, GSettings
+3. `linux_hotkey_setup` — GNOME hotkeys and workspace bindings
+4. **`agent_command_center` (this repo)** — Agent command center components
+5. `linux_programming_setup` — Cursor IDE, VS Code extensions
+6. `ubuntu_2404_taskbar_system_status_monitor` — Taskbar system monitor extension
+7. `phrase_automation` — Phrase automation tmux service
+
+It is automatically cloned and run by the main installer (`installation_scripts/install.sh`).
+
 ## Disclaimer
 
 This software is provided under the MIT License on an **“as is”** basis, without warranties of any kind. To the maximum extent permitted by applicable law, the authors and copyright holders shall not be liable for any claims, damages, losses, or other liability arising from the use of this software.
