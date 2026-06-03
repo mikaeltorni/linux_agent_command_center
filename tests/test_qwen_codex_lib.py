@@ -8,6 +8,8 @@ Components:
     functions moved with the Qwen/Codex installer helper.
   - test_no_stale_agent_scripts_dir_fallback(): Verifies the moved library uses
     its own repository paths rather than installation_scripts-era fallbacks.
+  - test_shared_codex_skills_have_agent_command_center_defaults(): Verifies
+    shared skill defaults are owned by Agent Command Center.
 
 Usage:
   python3 tests/test_qwen_codex_lib.py
@@ -79,6 +81,57 @@ def test_no_stale_agent_scripts_dir_fallback():
     assert "agent_command_center_" not in source
     assert "ACC_DIR" in source
     assert 'source "$ACC_LIB_DIR/qwen_terminal.sh"' in source
+
+
+def test_shared_codex_skills_have_agent_command_center_defaults():
+    """Shared Codex skill defaults should be owned by Agent Command Center."""
+    source = QWEN_CODEX_LIB.read_text(encoding="utf-8")
+
+    assert "CODEX_SHARED_SKILLS=(" in source
+    assert '"commit"' in source
+    assert '"programming_guidelines"' in source
+    assert '"refactoring"' in source
+    assert "install_shared_codex_skills() {" in source
+    assert "codex_shared_skill_source() {" in source
+
+
+def test_shared_skills_are_resolved_from_programming_prompts_repo():
+    """Shared Codex skills should link from AGENTS_SKILLS_DIR into both Codex homes."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        skills_dir = root / "programming_prompts" / "skills"
+        target_home = root / "home"
+        for skill in ("commit", "programming_guidelines", "refactoring"):
+            (skills_dir / skill).mkdir(parents=True)
+            (skills_dir / skill / "SKILL.md").write_text(f"# {skill}\n", encoding="utf-8")
+
+        proc = subprocess.run(
+            [
+                "bash",
+                "-c",
+                "\n".join(
+                    [
+                        "set -euo pipefail",
+                        f"source {str(QWEN_CODEX_LIB)!r}",
+                        f"TARGET_HOME={str(target_home)!r}",
+                        "QWEN_CODEX_HOME=\"$TARGET_HOME/.codex-qwen\"",
+                        f"AGENTS_SKILLS_DIR={str(skills_dir)!r}",
+                        "msg() { :; }",
+                        "run_as_target() { \"$@\"; }",
+                        "install_shared_codex_skills",
+                        "readlink \"$TARGET_HOME/.codex/skills/programming_guidelines\"",
+                        "readlink \"$TARGET_HOME/.codex-qwen/skills/refactoring\"",
+                    ]
+                ),
+            ],
+            cwd=ROOT_DIR,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+
+    assert proc.returncode == 0, proc.stderr
+    assert str(skills_dir) in proc.stdout
 
 
 def test_qwen_config_uses_profile_file_layout():

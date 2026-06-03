@@ -3,6 +3,7 @@
 #
 # Components:
 #   - write_qwen_config_toml(): Write config.toml and qwen.config.toml from shared defaults.
+#   - install_shared_codex_skills(): Link shared Codex skills to target user homes.
 #   - download_tts_models(): Download TTS models with resume support.
 #   - install_qwen_codex_cli(): Install the isolated Local Codex CLI with TTS,
 #     config.toml, wrapper script, numbered wrappers, and voice pre-warming.
@@ -19,7 +20,71 @@ ACC_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ACC_DIR="$(cd "$ACC_LIB_DIR/.." && pwd)"
 source "$ACC_LIB_DIR/qwen_terminal.sh"
 
+CODEX_SHARED_SKILLS=(
+  "commit"
+  "programming_guidelines"
+  "refactoring"
+)
+
 # ── Shared helpers ───────────────────────────────────────────────────────────
+
+# codex_shared_skill_source SKILL — Resolve a shared Codex skill directory.
+#   Args:
+#     $1: Skill name to resolve from the programming_prompts skills directory.
+#   Returns:
+#     Prints the resolved skill directory path.
+codex_shared_skill_source() {
+  local skill="$1" skill_dir
+  local candidates=()
+
+  if [ -n "${AGENTS_SKILLS_DIR:-}" ]; then
+    candidates+=("$AGENTS_SKILLS_DIR")
+  fi
+  if [ -n "${PROGRAMMING_PROMPTS_DIR:-}" ]; then
+    candidates+=("$PROGRAMMING_PROMPTS_DIR/skills")
+  fi
+  if [ -n "${TARGET_HOME:-}" ]; then
+    candidates+=("$TARGET_HOME/projects/programming_prompts/skills")
+  fi
+  candidates+=("$ACC_DIR/programming_prompts/skills")
+
+  for skill_dir in "${candidates[@]}"; do
+    if [ -f "$skill_dir/$skill/SKILL.md" ]; then
+      printf '%s\n' "$skill_dir/$skill"
+      return 0
+    fi
+  done
+
+  return 1
+}
+
+# install_shared_codex_skills — Link shared skills into Codex and Local/Qwen homes.
+install_shared_codex_skills() {
+  msg "Linking shared Codex skills"
+
+  local skill source
+  for skill in "${CODEX_SHARED_SKILLS[@]}"; do
+    if ! source="$(codex_shared_skill_source "$skill")"; then
+      echo "Missing shared skill source for: $skill" >&2
+      return 1
+    fi
+
+    run_as_target bash -lc '
+      set -euo pipefail
+      source_dir="$1"
+      skill_name="$2"
+      shift 2
+      for codex_home in "$@"; do
+        mkdir -p "$codex_home/skills"
+        target="$codex_home/skills/$skill_name"
+        if [ -e "$target" ] || [ -L "$target" ]; then
+          rm -rf "$target"
+        fi
+        ln -s "$source_dir" "$target"
+      done
+    ' _ "$source" "$skill" "$TARGET_HOME/.codex" "$QWEN_CODEX_HOME"
+  done
+}
 
 # write_qwen_config_toml DEST_DIR — Write config.toml and qwen.config.toml from current defaults.
 #   Args:

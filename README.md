@@ -128,7 +128,11 @@ codex-agents-cancel-shutdown
 
 `lib/lm_studio.sh` owns LM Studio AppImage installation plus local-agent service generation. It writes `~/.config/lm-studio/serve.env`, installs `~/.local/bin/lmstudio-boot.sh`, copies canonical defaults into `~/.config/agent-command-center/configs/lmstudio/`, and creates `lmstudio-serve.service`.
 
-`lib/qwen_codex.sh` owns the Qwen/Local Codex wrapper installation, Codex notify hook setup, model catalog generation, and Qwen config regeneration. It sources `lib/qwen_terminal.sh` for terminal reset and follow-up input helpers. The desktop installer reaches these functions only through its local `lib/agent_command_center.sh` entrypoint after this repository has been cloned.
+`lib/qwen_codex.sh` owns the Qwen/Local Codex wrapper installation, Codex notify hook setup, model catalog generation, shared Codex skill linking, and Qwen config regeneration. It sources `lib/qwen_terminal.sh` for terminal reset and follow-up input helpers. The desktop installer reaches these functions only through its local `lib/agent_command_center.sh` entrypoint after this repository has been cloned.
+The shared Codex skills are single-sourced here as `commit`,
+`programming_guidelines`, and `refactoring`; they are resolved from
+`~/projects/programming_prompts/skills` and linked into both `~/.codex/skills`
+and `~/.codex-qwen/skills`.
 The generated base `qwen` wrapper embeds the shared terminal reset helpers and
 restores terminal modes before returning to the shell, including Codex/Kitty
 keyboard protocol cleanup, so queued QA completions do not leave the console in
