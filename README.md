@@ -37,6 +37,8 @@ agent_command_center/
 │   └── wrapper_template.py
 ├── tests/
 │   └── test_*.py
+├── utilities/
+│   └── nuke_codex.sh       # Complete Codex removal utility
 ├── AGENTS.md
 └── README.md
 ```
