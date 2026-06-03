@@ -39,7 +39,7 @@ def test_qwen_codex_lib_exists_with_expected_functions():
                 [
                     "set -euo pipefail",
                     f"source {str(QWEN_CODEX_LIB)!r}",
-                    "declare -F install_qwen_codex_cli install_api_codex_cli install_codex_notify_hook regenerate_qwen_config_toml regenerate_qwen_model_catalog >/dev/null",
+                    "declare -F install_codex_cli install_qwen_codex_cli install_api_codex_cli install_codex_notify_hook regenerate_qwen_config_toml regenerate_qwen_model_catalog >/dev/null",
                 ]
             ),
         ],

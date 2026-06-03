@@ -2,6 +2,7 @@
 # qwen_codex.sh — Local Codex CLI (qwen) installation and configuration helpers
 #
 # Components:
+#   - install_codex_cli(): Install @openai/codex CLI via npm.
 #   - write_qwen_config_toml(): Write config.toml and qwen.config.toml from shared defaults.
 #   - install_shared_codex_skills(): Link shared Codex skills to target user homes.
 #   - download_tts_models(): Download TTS models with resume support.
@@ -27,6 +28,22 @@ CODEX_SHARED_SKILLS=(
 )
 
 # ── Shared helpers ───────────────────────────────────────────────────────────
+
+# install_codex_cli — Install the OpenAI Codex CLI via npm.
+install_codex_cli() {
+  msg "Installing Codex CLI (@openai/codex)"
+
+  if ! need_cmd npm; then
+    apt_install nodejs npm
+  fi
+
+  # Install globally; ignore failures so the rest of the script can continue.
+  if ! NPM_CONFIG_PREFIX=/usr/local npm install -g @openai/codex; then
+    if ! npm install -g @openai/codex; then
+      log "warn" "Failed to install codex via npm, continuing anyway."
+    fi
+  fi
+}
 
 # codex_shared_skill_source SKILL — Resolve a shared Codex skill directory.
 #   Args:
