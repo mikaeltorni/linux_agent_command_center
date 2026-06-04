@@ -290,19 +290,23 @@ def generate_wrapper_body(
         '\n'
         'read_qwen_followup() {\n'
         '  local old_stty line prompt followup\n'
+        '  # Open /dev/tty explicitly so we always read from the controlling\n'
+        '  # terminal, even if stdin was affected by the codex subprocess.\n'
+        "  exec 3<>/dev/tty\n"
         '  old_stty="$(stty -g 2>/dev/null || true)"\n'
         '  stty -echo -icanon min 0 time 0 2>/dev/null || true\n'
 
         '  # Read the first line (no timeout — waits indefinitely for user input)\n'
-        '  if ! IFS= read -r line; then\n'
+        '  if ! IFS= read -r line <&3; then\n'
         '    stty "$old_stty" 2>/dev/null || stty sane 2>/dev/null || true\n'
+        '    exec 3<&-\n'
         '    return 1\n'
         '  fi\n'
         '  prompt="$line"\n'
 
         '  # Read additional lines with paste-detection timeout (keeps reading while more\n'
         '  # data arrives within the timeout window, enabling multi-line paste support)\n'
-        '  while IFS= read -r -t "${QWEN_CODEX_PASTE_CONTINUE_TIMEOUT:-0.08}" line; do\n'
+        '  while IFS= read -r -t "${QWEN_CODEX_PASTE_CONTINUE_TIMEOUT:-0.08}" line <&3; do\n'
         "    prompt=\"${prompt}\"$'\\n'\"${line}\";\n"
         '  done\n'
 
@@ -312,6 +316,7 @@ def generate_wrapper_body(
         '    stty sane 2>/dev/null || true\n'
         '  fi\n'
 
+        '  exec 3<&-\n'
         '  if [ -z "$prompt" ]; then\n'
         '    return 1\n'
         '  fi\n'
