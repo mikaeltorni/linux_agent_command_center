@@ -230,6 +230,7 @@ agent_run_id="qwen-\$\$-\$(date +%s)-\${RANDOM:-0}"
 tracking_active=0
 qwen_picker_handoff_watcher_pid=""
 qwen_direct_followup_watcher_pid=""
+qwen_queued_turn_watcher_pid=""
 
 $(declare -f reset_qwen_terminal_modes)
 $(declare -f drain_qwen_terminal_input)
@@ -348,6 +349,37 @@ start_qwen_direct_followup_watcher() {
   qwen_direct_followup_watcher_pid="\$!"
 }
 
+start_qwen_queued_turn_watcher() {
+  local child_pid="\$1" marker_file="\$2" selected_session_file="\$3"
+  qwen_queued_turn_watcher_pid=""
+  (
+    set +e
+    local session_file session_name session_id
+    while kill -0 "\$child_pid" 2>/dev/null; do
+      session_file="\$(find "\$CODEX_HOME/sessions" -type f -name '*.jsonl' -print 2>/dev/null | grep -Fvx -f "\$marker_file" | head -n 1)"
+      if [ -n "\$session_file" ]; then
+        session_name="\${session_file##*/}"
+        session_id="\${session_name%.jsonl}"
+        session_id="\${session_id: -36}"
+        if grep -q '"type":"task_complete"' "\$session_file" 2>/dev/null; then
+          if [ -n "\$selected_session_file" ]; then
+            printf '%s\n' "\$session_id" >"\$selected_session_file"
+          fi
+          kill -INT "\$child_pid" 2>/dev/null || true
+          sleep 0.2
+          if kill -0 "\$child_pid" 2>/dev/null; then
+            kill -TERM "\$child_pid" 2>/dev/null || true
+          fi
+          return 0
+        fi
+      fi
+      sleep 0.2
+    done
+    return 0
+  ) &
+  qwen_queued_turn_watcher_pid="\$!"
+}
+
 prompt_for_qwen_followup() {
   local session_id followup selected_session_file
   if ! should_prompt_for_followup "\$@"; then
@@ -414,9 +446,10 @@ ensure_lmstudio_server
 
 run_qwen_codex() {
   start_agent_tracking
-  local child_pid handoff_watcher_pid direct_watcher_pid status selected_session_file marker_file direct_followup_session_id direct_followup_complete_count direct_followup_session_file
+  local child_pid handoff_watcher_pid direct_watcher_pid queued_watcher_pid status selected_session_file marker_file direct_followup_session_id direct_followup_complete_count direct_followup_session_file
   handoff_watcher_pid=""
   direct_watcher_pid=""
+  queued_watcher_pid=""
   selected_session_file=""
   marker_file=""
   direct_followup_session_id=""
@@ -437,7 +470,7 @@ run_qwen_codex() {
     direct_followup_complete_count="\$(qwen_task_complete_count "\$direct_followup_session_file")"
   fi
   set +e
-  if [ -z "\$selected_session_file" ] && [ -z "\$direct_followup_session_id" ]; then
+  if [ -z "\$selected_session_file" ] && [ -z "\$direct_followup_session_id" ] && [ -z "\${CODEX_AGENT_QUEUE_ID:-}" ]; then
     (
       trap - INT
       exec "$QWEN_CODEX_NPM_PREFIX/bin/codex" \\
@@ -453,6 +486,52 @@ run_qwen_codex() {
         "\$@"
     )
     status=\$?
+    finish_agent_tracking "\$status"
+    return "\$status"
+  fi
+  if [ -n "\${CODEX_AGENT_QUEUE_ID:-}" ] && [ -z "\$selected_session_file" ]; then
+    selected_session_file="\$(mktemp "\${TMPDIR:-/tmp}/qwen-selected-session.XXXXXX" 2>/dev/null || true)"
+    marker_file="\$(mktemp "\${TMPDIR:-/tmp}/qwen-queue-marker.XXXXXX" 2>/dev/null || true)"
+    if [ -n "\$selected_session_file" ]; then
+      export CODEX_AGENT_SELECTED_SESSION_FILE="\$selected_session_file"
+    fi
+    if [ -n "\$marker_file" ]; then
+      find "\$CODEX_HOME/sessions" -type f -name '*.jsonl' -print >"\$marker_file" 2>/dev/null || true
+    fi
+    (
+      trap - INT
+      exec "$QWEN_CODEX_NPM_PREFIX/bin/codex" \\
+        --oss \\
+        --local-provider "$QWEN_CODEX_LOCAL_PROVIDER" \\
+        --profile qwen \\
+        -m "$QWEN_CODEX_LMSTUDIO_MODEL" \\
+        -c model_reasoning_effort="$QWEN_CODEX_REASONING_EFFORT" \\
+        --disable multi_agent \\
+        --disable apps \\
+        --disable enable_mcp_apps \\
+        --yolo \\
+        "\$@"
+    ) </dev/tty &
+    child_pid=\$!
+    if [ "\$tracking_active" = "1" ] && [ -x "\$tracker" ]; then
+      "\$tracker" set-child-pid --token "\$agent_run_id" --pid "\$child_pid" || true
+    fi
+    if [ -n "\$marker_file" ]; then
+      start_qwen_queued_turn_watcher "\$child_pid" "\$marker_file" "\$selected_session_file"
+      queued_watcher_pid="\$qwen_queued_turn_watcher_pid"
+    fi
+    wait "\$child_pid"
+    status=\$?
+    if [ -n "\$queued_watcher_pid" ]; then
+      kill "\$queued_watcher_pid" 2>/dev/null || true
+      wait "\$queued_watcher_pid" 2>/dev/null || true
+    fi
+    if [ -n "\$marker_file" ]; then
+      rm -f "\$marker_file"
+    fi
+    if [ -n "\$selected_session_file" ] && [ -s "\$selected_session_file" ] && [ "\$status" -ge 128 ]; then
+      status=0
+    fi
     finish_agent_tracking "\$status"
     return "\$status"
   fi

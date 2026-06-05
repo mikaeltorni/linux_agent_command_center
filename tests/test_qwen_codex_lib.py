@@ -367,17 +367,32 @@ def test_base_qwen_wrapper_registers_child_process_with_tracker():
     """The picker handoff path should expose the background Codex child pid to the tracker."""
     source = QWEN_CODEX_LIB.read_text(encoding="utf-8")
 
-    assert 'local child_pid handoff_watcher_pid direct_watcher_pid status selected_session_file' in source
+    assert 'local child_pid handoff_watcher_pid direct_watcher_pid queued_watcher_pid status selected_session_file' in source
     assert '--pid "\\$child_pid"' in source
     assert '"\\$tracker" set-child-pid --token "\\$agent_run_id" --pid "\\$child_pid" || true' in source
     assert 'wait "\\$child_pid"' in source
 
 
-def test_base_qwen_wrapper_keeps_non_picker_runs_in_foreground():
-    """The base qwen wrapper should not background normal qa prompt runs."""
+def test_base_qwen_wrapper_tracks_queued_codex_child_for_hook_handoff():
+    """Queued qa runs should detect task completion locally and return to follow-up."""
     source = QWEN_CODEX_LIB.read_text(encoding="utf-8")
 
-    assert 'if [ -z "\\$selected_session_file" ] && [ -z "\\$direct_followup_session_id" ]; then' in source
+    assert "start_qwen_queued_turn_watcher() {" in source
+    assert 'find "\\$CODEX_HOME/sessions" -type f -name \'*.jsonl\' -print 2>/dev/null | grep -Fvx -f "\\$marker_file"' in source
+    assert 'find "\\$CODEX_HOME/sessions" -type f -name \'*.jsonl\' -print >"\\$marker_file"' in source
+    assert 'grep -q \'"type":"task_complete"\' "\\$session_file"' in source
+    assert 'printf \'%s\\n\' "\\$session_id" >"\\$selected_session_file"' in source
+    assert 'kill -INT "\\$child_pid"' in source
+    assert 'kill -TERM "\\$child_pid"' in source
+    assert 'if [ -z "\\$selected_session_file" ] && [ -z "\\$direct_followup_session_id" ] && [ -z "\\${CODEX_AGENT_QUEUE_ID:-}" ]; then' in source
+    assert 'if [ -n "\\${CODEX_AGENT_QUEUE_ID:-}" ] && [ -z "\\$selected_session_file" ]; then' in source
+    queue_branch_idx = source.index('if [ -n "\\${CODEX_AGENT_QUEUE_ID:-}" ] && [ -z "\\$selected_session_file" ]; then')
+    tty_idx = source.index(') </dev/tty &', queue_branch_idx)
+    set_child_idx = source.index('"\\$tracker" set-child-pid --token "\\$agent_run_id" --pid "\\$child_pid" || true', queue_branch_idx)
+    watcher_idx = source.index('start_qwen_queued_turn_watcher "\\$child_pid" "\\$marker_file" "\\$selected_session_file"', set_child_idx)
+    wait_idx = source.index('wait "\\$child_pid"', watcher_idx)
+    finish_idx = source.index('finish_agent_tracking "\\$status"', wait_idx)
+    assert queue_branch_idx < tty_idx < set_child_idx < watcher_idx < wait_idx < finish_idx
     assert 'status=\\$?\n    finish_agent_tracking "\\$status"\n    return "\\$status"' in source
     assert 'if should_show_qwen_followup_after_status "\\$status"; then\n  prompt_for_qwen_followup "\\$@"\nfi' in source
 
