@@ -81,8 +81,9 @@ The standalone installer configures the LM Studio user service, but it does not 
 Local/Qwen wrappers use Codex's profile-file layout. The shared config lives in
 `~/.codex-qwen/config.toml`, while the `qwen` profile passed by `--profile qwen`
 lives in `~/.codex-qwen/qwen.config.toml`.
-The Local/Qwen profile disables Codex's `multi_agent` feature because LM Studio's
-Responses endpoint rejects that custom tool type with `tools.N.type`.
+The Local/Qwen profile disables Codex's `multi_agent`, `apps`, and
+`enable_mcp_apps` features because LM Studio's Responses endpoint rejects those
+custom tool types with `tools.N.type`.
 The installer uses `high` reasoning effort for this local Qwen profile so
 short commands do not get stuck on underpowered reasoning defaults.
 

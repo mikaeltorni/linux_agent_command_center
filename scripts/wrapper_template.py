@@ -164,6 +164,8 @@ def generate_wrapper_body(
         '      -m "' + model + '" \\\n'
         f'      -c model_reasoning_effort="{reasoning_effort}" \\\n'
         "      --disable multi_agent \\\n"
+        "      --disable apps \\\n"
+        "      --disable enable_mcp_apps \\\n"
         "      --yolo \\\n"
         '      "$@"\n'
         "  )\n"

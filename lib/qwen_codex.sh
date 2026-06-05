@@ -125,6 +125,8 @@ model_catalog_json = "${dest_dir}/model-catalog.json"
 
 [features]
 multi_agent = false
+apps = false
+enable_mcp_apps = false
 
 [history]
 persistence = "save-all"
@@ -148,6 +150,8 @@ model_catalog_json = "${dest_dir}/model-catalog.json"
 
 [features]
 multi_agent = false
+apps = false
+enable_mcp_apps = false
 
 [history]
 persistence = "save-all"
@@ -443,6 +447,8 @@ run_qwen_codex() {
         -m "$QWEN_CODEX_LMSTUDIO_MODEL" \\
         -c model_reasoning_effort="$QWEN_CODEX_REASONING_EFFORT" \\
         --disable multi_agent \\
+        --disable apps \\
+        --disable enable_mcp_apps \\
         --yolo \\
         "\$@"
     )
@@ -462,6 +468,8 @@ run_qwen_codex() {
         -m "$QWEN_CODEX_LMSTUDIO_MODEL" \\
         -c model_reasoning_effort="$QWEN_CODEX_REASONING_EFFORT" \\
         --disable multi_agent \\
+        --disable apps \\
+        --disable enable_mcp_apps \\
         --yolo \\
         "\$@"
     )
@@ -485,6 +493,8 @@ run_qwen_codex() {
       -m "$QWEN_CODEX_LMSTUDIO_MODEL" \\
       -c model_reasoning_effort="$QWEN_CODEX_REASONING_EFFORT" \\
       --disable multi_agent \\
+      --disable apps \\
+      --disable enable_mcp_apps \\
       --yolo \\
       "\$@"
   ) &

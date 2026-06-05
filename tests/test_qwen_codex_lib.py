@@ -164,6 +164,8 @@ def test_qwen_config_uses_profile_file_layout():
                         "test -f \"$dest/qwen.config.toml\"",
                         "grep -q 'model = \"qwen/qwen3-coder-30b\"' \"$dest/qwen.config.toml\"",
                         "grep -q 'multi_agent = false' \"$dest/qwen.config.toml\"",
+                        "grep -q 'apps = false' \"$dest/qwen.config.toml\"",
+                        "grep -q 'enable_mcp_apps = false' \"$dest/qwen.config.toml\"",
                     ]
                 ),
             ],
@@ -198,10 +200,12 @@ def test_qr_helper_bypasses_prompt_to_open_picker_immediately():
     assert "qr prompt (or Enter for picker)" not in source
 
 
-def test_base_qwen_wrapper_disables_lmstudio_incompatible_multi_agent_tool():
-    """The base qwen wrapper should not send multi-agent custom tools to LM Studio."""
+def test_base_qwen_wrapper_disables_lmstudio_incompatible_custom_tools():
+    """The base qwen wrapper should not send unsupported custom tools to LM Studio."""
     source = QWEN_CODEX_LIB.read_text(encoding="utf-8")
     assert "--disable multi_agent" in source
+    assert "--disable apps" in source
+    assert "--disable enable_mcp_apps" in source
     assert 'tracker="\\$HOME/.local/bin/codex-agent-tracker"' in source
 
 
