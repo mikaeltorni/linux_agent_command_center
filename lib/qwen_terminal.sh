@@ -158,24 +158,27 @@ append_qwen_followup_char() {
 
 # ── Interactive follow-up reader ─────────────────────────────────────────────
 
-# read_qwen_followup — Line-based interactive follow-up input reader (no per-character timeout).
-#   Reads full lines from stdin, handles multi-line paste detection, then returns
-#   the sanitized result via stdout. Matches kilo/ka behavior: no overall deadline,
-#   only a short timeout for detecting pasted continuation lines.
+# read_qwen_followup — Blocking line-based interactive follow-up input reader.
+#   Reads full lines from the controlling terminal, handles multi-line paste
+#   detection, then returns the sanitized result via stdout. Matches kilo/ka
+#   behavior: no overall deadline, only a short timeout for detecting pasted
+#   continuation lines after the first submitted line.
 #   Returns:
 #     0 on success (follow-up text available), 1 if interrupted with no input.
 read_qwen_followup() {
   local old_stty line prompt followup
   # Open /dev/tty explicitly so we always read from the controlling
   # terminal, even if stdin was affected by the codex subprocess.
-  exec 3<>/dev/tty
+  if ! exec 3<>/dev/tty; then
+    return 1
+  fi
 
-  old_stty="$(stty -g 2>/dev/null || true)"
-  stty -echo -icanon min 0 time 0 2>/dev/null || true
+  old_stty="$(stty -g <&3 2>/dev/null || true)"
+  stty echo icanon icrnl min 1 time 0 <&3 2>/dev/null || true
 
   # Read the first line (no timeout — waits indefinitely for user input)
   if ! IFS= read -r line <&3; then
-    stty "$old_stty" 2>/dev/null || stty sane 2>/dev/null || true
+    stty "$old_stty" <&3 2>/dev/null || stty sane <&3 2>/dev/null || true
     exec 3<&-
     return 1
   fi
@@ -188,9 +191,9 @@ read_qwen_followup() {
   done
 
   if [ -n "$old_stty" ]; then
-    stty "$old_stty" 2>/dev/null || true
+    stty "$old_stty" <&3 2>/dev/null || true
   else
-    stty sane 2>/dev/null || true
+    stty sane <&3 2>/dev/null || true
   fi
 
   exec 3<&-

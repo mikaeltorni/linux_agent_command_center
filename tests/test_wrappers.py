@@ -87,9 +87,9 @@ def test_qwen_followup_is_queue_scoped_and_no_overall_timeout():
     )
 
     assert '[ -n "${CODEX_AGENT_QUEUE_ID:-}" ]' in body
-    # No overall deadline timeout — only per-character timeouts for paste detection
+    # No overall deadline timeout — only a timeout after Enter for paste detection.
     assert "QWEN_CODEX_FOLLOWUP_TIMEOUT" not in body
-    # No per-character timeout — only paste-detection timeout
+    assert "stty echo icanon icrnl min 1 time 0 <&3" in body
     assert "QWEN_CODEX_PASTE_CONTINUE_TIMEOUT" in body
 
 

@@ -292,13 +292,15 @@ def generate_wrapper_body(
         '  local old_stty line prompt followup\n'
         '  # Open /dev/tty explicitly so we always read from the controlling\n'
         '  # terminal, even if stdin was affected by the codex subprocess.\n'
-        "  exec 3<>/dev/tty\n"
-        '  old_stty="$(stty -g 2>/dev/null || true)"\n'
-        '  stty -echo -icanon min 0 time 0 2>/dev/null || true\n'
+        "  if ! exec 3<>/dev/tty; then\n"
+        "    return 1\n"
+        "  fi\n"
+        '  old_stty="$(stty -g <&3 2>/dev/null || true)"\n'
+        '  stty echo icanon icrnl min 1 time 0 <&3 2>/dev/null || true\n'
 
         '  # Read the first line (no timeout — waits indefinitely for user input)\n'
         '  if ! IFS= read -r line <&3; then\n'
-        '    stty "$old_stty" 2>/dev/null || stty sane 2>/dev/null || true\n'
+        '    stty "$old_stty" <&3 2>/dev/null || stty sane <&3 2>/dev/null || true\n'
         '    exec 3<&-\n'
         '    return 1\n'
         '  fi\n'
@@ -311,9 +313,9 @@ def generate_wrapper_body(
         '  done\n'
 
         '  if [ -n "$old_stty" ]; then\n'
-        '    stty "$old_stty" 2>/dev/null || true\n'
+        '    stty "$old_stty" <&3 2>/dev/null || true\n'
         '  else\n'
-        '    stty sane 2>/dev/null || true\n'
+        '    stty sane <&3 2>/dev/null || true\n'
         '  fi\n'
 
         '  exec 3<&-\n'
