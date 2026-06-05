@@ -183,6 +183,8 @@ def test_qwen_default_auto_compact_limit_tracks_long_context_window():
 
     assert 'QWEN_CODEX_CONTEXT_WINDOW="163840"' in defaults
     assert 'QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT="131072"' in defaults
+    assert "releases/download/model-files-v1.0/kokoro-v1.0.onnx" in defaults
+    assert "releases/download/model-files-v1.0/voices-v1.0.bin" in defaults
 
 
 def test_agent_command_helpers_compute_basename_at_runtime():
