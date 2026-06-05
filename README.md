@@ -1,6 +1,6 @@
 # Agent Command Center
 
-Agent Command Center is the standalone runtime for project-aware Codex, Local/Qwen, and FreeLLMAPI agent sessions. It owns the tracker, tmux monitor, Local queue, activation automation, wrapper generators, and TTS notifications. The `installation_scripts` repo can still install and start it, but the implementation lives here.
+Agent Command Center is the standalone runtime for project-aware Codex, Local/Qwen, and FreeLLMAPI agent sessions. It owns the tracker, tmux monitor, Local queue, prompt instruction injection, wrapper generators, and TTS notifications. The `installation_scripts` repo can still install and start it, but the implementation lives here.
 
 ## Technology Stack
 
@@ -29,7 +29,6 @@ agent_command_center/
 │   ├── codex-agent-tracker         # Main tracker CLI
 │   ├── agent-command-center        # Thin command wrapper for codex-agent-tracker
 │   ├── agent_command_center_activation.py
-│   ├── activate_agent_instructions.sh
 │   ├── install_standalone.sh       # Standalone installer entrypoint
 │   ├── generate_api_wrappers.py
 │   ├── generate_model_catalog.py
@@ -125,12 +124,10 @@ codex-agents-cancel-shutdown
 
 `scripts/codex-agent-tracker` is the main CLI. It records live agent state in `~/.local/state/codex-agent-tracker/state.json`, watches Codex session logs, updates queue state, and renders the tmux monitor.
 
-`scripts/agent_command_center_activation.py` owns prompt instruction injection and activation-script resolution. The tracker imports this module and passes its event logger into the module, so activation diagnostics still land in `~/.local/state/codex-agent-tracker/events.log`.
-Before each agent activation it also regenerates the
-`general-programming-guidelines` Codex plugin skill from the canonical
-`programming.md` and copies that prompt to Kilo's global
-`~/.config/kilo/AGENTS.md`. This applies to `ca`, `qa`, `ka`, `fla`, `cr`,
-`qr`, and `fr`; unchanged files are left untouched.
+`scripts/agent_command_center_activation.py` owns prompt instruction injection
+and programming-skill synchronization helpers. The tracker imports prompt
+injection from this module and passes its event logger into it. Agent launches
+do not modify project `AGENTS.md` files.
 
 The canonical plugin source lives at
 `~/projects/programming_prompts/plugins/general-programming-guidelines`.
@@ -178,7 +175,6 @@ Common environment overrides:
 | `AGENT_COMMAND_CENTER_QWEN_PARALLELISM` | `1` | concurrent Local/Qwen turns |
 | `CODEX_AGENT_TRACKER_STATE_DIR` | `~/.local/state/codex-agent-tracker` | tracker state/log directory |
 | `AGENT_COMMAND_CENTER_PROGRAMMING_MD` | repo `AGENTS.md` for standalone | shared fallback instructions |
-| `AGENT_COMMAND_CENTER_ACTIVATION_SCRIPT` | repo activation script | shared fallback activation script |
 | `LMSTUDIO_CODING_AGENT_MODEL` | `unsloth/qwen3.6-35b-a3b` | Local/Qwen coding model key |
 | `LMSTUDIO_AUTOCOMPLETE_MODEL` | `qwen2.5-coder-1.5b-instruct` | optional autocomplete model key |
 | `LMSTUDIO_DAEMON_SETTLE_SECONDS` | `8` | wait after `lms daemon up` before loading models |
@@ -197,9 +193,7 @@ Common environment overrides:
 | `QWEN_CODEX_PICKER_HANDOFF_TIMEOUT` | `120` | seconds `qr` waits for a resume-picker selection before leaving Qwen in control |
 
 Numbered `qwen1..qwen10` and `codex1..codex10` wrappers are retired. Only
-`api1` through `apiN` remain generated numbered wrappers. Agent activation uses
-command environment variables (`QA`, `CA`, `QR`, `CR`, `KA`, `FLA`, `FR`, `QWEN`,
-`CODEX`) and does not use retired numeric activation variables.
+`api1` through `apiN` remain generated numbered wrappers.
 
 `ca` and `cr` launches announce as Codex Agent while using the Codex runtime.
 `ka` launches announce as Kilo Agent while using the Kilo CLI runtime.
