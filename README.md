@@ -126,6 +126,19 @@ codex-agents-cancel-shutdown
 `scripts/codex-agent-tracker` is the main CLI. It records live agent state in `~/.local/state/codex-agent-tracker/state.json`, watches Codex session logs, updates queue state, and renders the tmux monitor.
 
 `scripts/agent_command_center_activation.py` owns prompt instruction injection and activation-script resolution. The tracker imports this module and passes its event logger into the module, so activation diagnostics still land in `~/.local/state/codex-agent-tracker/events.log`.
+Before each agent activation it also regenerates the
+`general-programming-guidelines` Codex plugin skill from the canonical
+`programming.md` and copies that prompt to Kilo's global
+`~/.config/kilo/AGENTS.md`. This applies to `ca`, `qa`, `ka`, `fla`, `cr`,
+`qr`, and `fr`; unchanged files are left untouched.
+
+The canonical plugin source lives at
+`~/projects/programming_prompts/plugins/general-programming-guidelines`.
+Synchronization refreshes its repository skill, the personal marketplace
+plugin at `~/plugins/general-programming-guidelines`, installed Codex cache
+copies, and Kilo's global `~/.kilo/skills/programming-guidelines` skill. Kilo
+also receives the byte-identical canonical prompt through its always-on global
+`AGENTS.md`; the skill remains available for explicit or task-matched use.
 
 `lib/codex_agent_tracker.sh` is the shared installation boundary. Both the standalone installer and `installation_scripts` call `configure_codex_agent_tracker()` from this file, which keeps service generation and shell-helper creation single-sourced.
 
@@ -237,6 +250,10 @@ ps aux | grep codex-agent-tracker | grep -v grep
 ## Troubleshooting
 
 - Logs: `cat ~/.local/state/codex-agent-tracker/events.log`
+- Plugin sync: `grep "programming plugin sync" ~/.local/state/codex-agent-tracker/events.log`
+- Kilo instructions: `cmp ~/projects/programming_prompts/programming.md ~/.config/kilo/AGENTS.md`
+- Codex plugin: `codex plugin list | grep general-programming-guidelines`
+- Kilo skill: `kilo debug skill | grep programming-guidelines`
 - Voice logs: `cat ~/.local/state/codex-agent-tracker/voice.log`
 - Service status: `systemctl --user status agent-command-center-tmux.service`
 - Restart monitor: `systemctl --user restart agent-command-center-tmux.service`

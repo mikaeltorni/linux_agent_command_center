@@ -141,6 +141,70 @@ def test_activation_maps_ka_to_kilo_agent():
     assert "[KA]=\"Kilo Agent\"" in shell_source
 
 
+def test_sync_programming_plugin_updates_codex_and_kilo_instruction_files():
+    """Shared programming instructions should refresh both agent runtimes."""
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        programming_md = root / "programming.md"
+        plugin_skill = root / "plugin" / "skills" / "programming-guidelines" / "SKILL.md"
+        kilo_agents = root / ".config" / "kilo" / "AGENTS.md"
+        programming_md.write_text("# Canonical rules\n\nUse tests first.\n", encoding="utf-8")
+
+        module = load_activation_module()
+        changed = module.sync_programming_plugin(
+            programming_md,
+            plugin_skill=plugin_skill,
+            kilo_agents_md=kilo_agents,
+        )
+
+        assert changed == [plugin_skill, kilo_agents]
+        assert "name: programming-guidelines" in plugin_skill.read_text(encoding="utf-8")
+        assert "Use tests first." in plugin_skill.read_text(encoding="utf-8")
+        assert kilo_agents.read_text(encoding="utf-8") == programming_md.read_text(encoding="utf-8")
+
+
+def test_sync_programming_plugin_is_idempotent():
+    """Unchanged programming instructions should not rewrite synchronized files."""
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        programming_md = root / "programming.md"
+        plugin_skill = root / "plugin" / "skills" / "programming-guidelines" / "SKILL.md"
+        kilo_agents = root / ".config" / "kilo" / "AGENTS.md"
+        programming_md.write_text("# Canonical rules\n", encoding="utf-8")
+
+        module = load_activation_module()
+        module.sync_programming_plugin(
+            programming_md,
+            plugin_skill=plugin_skill,
+            kilo_agents_md=kilo_agents,
+        )
+        changed = module.sync_programming_plugin(
+            programming_md,
+            plugin_skill=plugin_skill,
+            kilo_agents_md=kilo_agents,
+        )
+
+        assert changed == []
+
+
+def test_sync_programming_plugin_does_not_create_repo_plugin_for_fallback_agents_file():
+    """Fallback AGENTS.md sources should not create a plugin beside themselves."""
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        fallback_agents = root / "AGENTS.md"
+        kilo_agents = root / ".config" / "kilo" / "AGENTS.md"
+        fallback_agents.write_text("# Fallback rules\n", encoding="utf-8")
+
+        module = load_activation_module()
+        module.sync_programming_plugin(
+            fallback_agents,
+            kilo_agents_md=kilo_agents,
+            home=root / "home",
+        )
+
+        assert not (root / "plugins").exists()
+
+
 def test_activation_script_respects_project_path_and_programming_override():
     """Activation script should merge shared programming.md into target AGENTS.md."""
     with tempfile.TemporaryDirectory() as td:
