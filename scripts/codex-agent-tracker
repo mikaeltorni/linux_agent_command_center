@@ -783,7 +783,7 @@ def mark_agent_turn_completed(state: dict, agent: dict, path: Path, context: dic
     return False
 
 
-def announce_finish_once(state: dict, key: str, label: str, voice: str, codex_home: str) -> None:
+def announce_finish_once(state: dict, key: str, label: str, voice: str, codex_home: str, project_name: str = "") -> None:
     if not key or not label or not voice:
         return
     announcements = state.setdefault("finish_announcements", {})
@@ -795,7 +795,7 @@ def announce_finish_once(state: dict, key: str, label: str, voice: str, codex_ho
     if key in announcements:
         return
     announcements[key] = now()
-    announce_finish_async(label, voice, codex_home)
+    announce_finish_async(label, voice, codex_home, project_name)
 
 
 def interrupt_qwen_wrapper_after_turn(agent: dict, reason: str) -> None:
@@ -911,7 +911,7 @@ def complete_agent_turn_from_session(state: dict, path: Path, context: dict) -> 
         codex_home = agent.get("codex_home") or str(Path.home() / ".codex-qwen")
         finish_key = queue_id or agent.get("token", "")
         if completed:
-            announce_finish_once(state, finish_key, label, voice, codex_home)
+            announce_finish_once(state, finish_key, label, voice, codex_home, agent.get("project_name", ""))
             queue_qwen_interrupt(state, agent, "session-task-complete")
 
 def process_session_line(state: dict, path: Path, line: str) -> bool:
@@ -1349,17 +1349,21 @@ def fallback_speak(text: str) -> None:
             return
 
 
-def announce_start_async(label: str, voice: str, codex_home: str) -> None:
+def announce_start_async(label: str, voice: str, codex_home: str, project_name: str = "") -> None:
     if not voice:
         return
     try:
+        if project_name:
+            text = f"Project {project_name} started"
+        else:
+            text = f"{label} started"
         subprocess.Popen(
             [
                 sys.executable,
                 str(Path(__file__).resolve()),
                 "voice",
                 "--text",
-                f"{label} started",
+                text,
                 "--voice",
                 voice,
                 "--codex-home",
@@ -1370,22 +1374,26 @@ def announce_start_async(label: str, voice: str, codex_home: str) -> None:
             stderr=subprocess.DEVNULL,
             start_new_session=True,
         )
-        append_voice_log(f"queued start voice label={label} voice={voice} home={codex_home}")
+        append_voice_log(f"queued start voice label={label} project={project_name} voice={voice} home={codex_home}")
     except Exception as exc:
         append_voice_log(f"queue start voice failed label={label}: {exc}")
 
 
-def announce_finish_async(label: str, voice: str, codex_home: str) -> None:
+def announce_finish_async(label: str, voice: str, codex_home: str, project_name: str = "") -> None:
     if not voice:
         return
     try:
+        if project_name:
+            text = f"Finished working on Project {project_name}"
+        else:
+            text = f"{label} ended"
         subprocess.Popen(
             [
                 sys.executable,
                 str(Path(__file__).resolve()),
                 "voice",
                 "--text",
-                f"{label} ended",
+                text,
                 "--voice",
                 voice,
                 "--codex-home",
@@ -1396,7 +1404,7 @@ def announce_finish_async(label: str, voice: str, codex_home: str) -> None:
             stderr=subprocess.DEVNULL,
             start_new_session=True,
         )
-        append_voice_log(f"queued finish voice label={label} voice={voice} home={codex_home}")
+        append_voice_log(f"queued finish voice label={label} project={project_name} voice={voice} home={codex_home}")
     except Exception as exc:
         append_voice_log(f"queue finish voice failed label={label}: {exc}")
 
@@ -1485,7 +1493,7 @@ def cmd_start(args) -> int:
     append_log(f"start {args.kind} {args.label} pid={args.pid}")
     start_label = voice_label(args.agent_display, args.label, args.kind)
     if start_label and args.voice:
-        announce_start_async(start_label, args.voice, args.codex_home)
+        announce_start_async(start_label, args.voice, args.codex_home, args.project_name or "")
     if not args.quiet:
         print(f"Tracking {args.label}.")
     return 0
@@ -1512,7 +1520,7 @@ def cmd_finish(args) -> int:
             codex_home = agent.get("codex_home", "")
             finish_key = queue_id or agent.get("active_turn_id") or args.token
             if label and voice:
-                announce_finish_once(state, finish_key, label, voice, codex_home)
+                announce_finish_once(state, finish_key, label, voice, codex_home, agent.get("project_name", ""))
     if should_poweroff:
         poweroff()
     return 0
@@ -2112,6 +2120,7 @@ def cmd_turn_complete(args) -> int:
                 ),
                 completed_agent.get("voice", ""),
                 completed_agent.get("codex_home", ""),
+                completed_agent.get("project_name", ""),
             )
             queue_qwen_interrupt(state, completed_agent, "notify-turn-complete")
             should_spawn_interrupt_processor = True
