@@ -5,7 +5,6 @@ Components:
   - load_tracker_module(): Imports the tracker without executing its CLI.
   - test_tracker_defines_api_agent_type(): Verifies API agent defaults.
   - test_tracker_api_session_paths(): Verifies isolated API session storage.
-  - test_activation_maps_fla_and_fr(): Verifies activation env variables.
   - test_installer_creates_api_helpers(): Verifies shell helper installation.
   - test_api_wrapper_configures_custom_chat_provider(): Verifies Codex custom
     provider configuration for FreeLLMAPI.
@@ -63,17 +62,6 @@ def test_tracker_api_session_paths():
 
     assert str(module.session_root_for_kind("api")).endswith("/.codex-api/sessions")
     assert module.session_kind(Path.home() / ".codex-api" / "sessions" / "session.jsonl") == "api"
-
-
-def test_activation_maps_fla_and_fr():
-    """Activation helpers should map FreeLLMAPI launch/resume commands."""
-    source = (ROOT_DIR / "scripts" / "agent_command_center_activation.py").read_text(encoding="utf-8")
-    shell_source = (ROOT_DIR / "scripts" / "activate_agent_instructions.sh").read_text(encoding="utf-8")
-
-    assert '"fla": "FLA"' in source
-    assert '"fr": "FR"' in source
-    assert "[FLA]=\"FreeLLMAPI Agent\"" in shell_source
-    assert "[FR]=\"FreeLLMAPI Resume\"" in shell_source
 
 
 def test_installer_creates_api_helpers():

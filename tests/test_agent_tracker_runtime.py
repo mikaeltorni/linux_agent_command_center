@@ -89,16 +89,14 @@ def test_voice_label_uses_short_runtime_names():
     assert tracker.voice_label("Local", "Example Project instance 1", "qwen") == "Local"
 
 
-def test_ka_prompt_launches_kilo_run_auto_with_activation(monkeypatch):
-    """Prompted ka launches should enrich prompts, activate KA, and run Kilo autonomously."""
+def test_ka_prompt_launches_kilo_run_auto(monkeypatch):
+    """Prompted ka launches should enrich prompts and run Kilo autonomously."""
     tracker = load_tracker_module()
     launched = {}
-    activated = []
 
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
     monkeypatch.setattr(tracker, "read_pending_tty_paste", lambda: "")
     monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: f"enriched: {prompt}")
-    monkeypatch.setattr(tracker, "activate_agent_instructions", lambda path, agent: activated.append((path, agent)))
     monkeypatch.setattr(tracker, "launch_agent", lambda kind, prompt, resume=False: launched.update({"kind": kind, "prompt": prompt, "resume": resume}) or 127)
 
     result = tracker.cmd_launch_kilo(type("Args", (), {"prompt": ["fix", "tests"]})())
@@ -106,7 +104,6 @@ def test_ka_prompt_launches_kilo_run_auto_with_activation(monkeypatch):
     assert result == 127
     assert launched == {"kind": "kilo", "prompt": "enriched: fix tests", "resume": False}
     assert tracker.AGENT_TYPES["kilo"]["args"] == ["run", "--auto"]
-    assert activated == [("/repo", "ka")]
 
 
 def test_followup_chain_allows_qwen_interrupt_without_queue_id(monkeypatch):
@@ -169,7 +166,6 @@ def test_qr_without_prompt_launches_resume_all_picker(monkeypatch):
     tracker = load_tracker_module()
     state = {"agents": {}, "qwen_queue": [], "settings": {"qwen_parallelism": 1}}
     launched = {}
-    activated = []
 
     @contextmanager
     def fake_locked_state():
@@ -185,7 +181,6 @@ def test_qr_without_prompt_launches_resume_all_picker(monkeypatch):
     monkeypatch.setattr(tracker, "mark_running_queue_done", lambda state: None)
     monkeypatch.setattr(tracker, "running_qwen_count", lambda state: 0)
     monkeypatch.setattr(tracker, "active_project_instance_number", lambda state, path, kind: 2)
-    monkeypatch.setattr(tracker, "activate_agent_instructions", lambda path, agent: activated.append((path, agent)))
     monkeypatch.setattr(
         tracker,
         "exec_agent_command",
@@ -200,7 +195,6 @@ def test_qr_without_prompt_launches_resume_all_picker(monkeypatch):
     assert launched["kind"] == "qwen"
     assert launched["command"] == [tracker.AGENT_TYPES["qwen"]["command"], "resume", "--all"]
     assert launched["env"]["CODEX_AGENT_FOLLOWUP_CHAIN"] == "1"
-    assert activated == [("/repo", "qr")]
 
 
 def test_qr_prompt_direct_launch_marks_followup_chain(monkeypatch):
@@ -224,7 +218,6 @@ def test_qr_prompt_direct_launch_marks_followup_chain(monkeypatch):
     monkeypatch.setattr(tracker, "running_qwen_count", lambda state: 0)
     monkeypatch.setattr(tracker, "active_project_instance_number", lambda state, path, kind: 2)
     monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: f"enriched: {prompt}")
-    monkeypatch.setattr(tracker, "activate_agent_instructions", lambda path, agent: None)
     monkeypatch.setattr(
         tracker,
         "exec_agent_command",
@@ -257,7 +250,6 @@ def test_qr_without_prompt_queues_resume_all_picker_when_slot_busy(monkeypatch):
     monkeypatch.setattr(tracker, "clean_stale_queue_items", lambda state: None)
     monkeypatch.setattr(tracker, "mark_running_queue_done", lambda state: None)
     monkeypatch.setattr(tracker, "running_qwen_count", lambda state: 1)
-    monkeypatch.setattr(tracker, "activate_agent_instructions", lambda path, agent: None)
     monkeypatch.setattr(
         tracker,
         "queue_qwen_turn",

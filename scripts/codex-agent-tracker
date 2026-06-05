@@ -18,10 +18,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-from agent_command_center_activation import (
-    activate_agent_instructions as _activate_agent_instructions,
-    inject_programming_instructions as _inject_programming_instructions,
-)
+from agent_command_center_activation import inject_programming_instructions as _inject_programming_instructions
 
 STATE_DIR = Path(os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR", Path.home() / ".local/state/codex-agent-tracker"))
 LOG_DIR = Path(
@@ -230,11 +227,6 @@ def resolve_project_root(cwd: str | None = None) -> str:
 def inject_programming_instructions(prompt: str, project_path: str) -> str:
     """Append programming instructions using tracker logging."""
     return _inject_programming_instructions(prompt, project_path, append_log=append_log)
-
-
-def activate_agent_instructions(project_path: str, agent_type: str) -> None:
-    """Run activation automation using tracker logging."""
-    _activate_agent_instructions(project_path, agent_type, append_log=append_log)
 
 
 def active_project_instance_number(state: dict, project_path: str, kind: str) -> int:
@@ -1776,7 +1768,6 @@ def cmd_launch_codex(args) -> int:
         print("ca requires a prompt.", file=sys.stderr)
         return 2
     prompt = inject_programming_instructions(prompt, project_path)
-    activate_agent_instructions(project_path, "ca")
     return launch_agent("codex", prompt, resume=False)
 
 
@@ -1796,7 +1787,6 @@ def cmd_launch_kilo(args) -> int:
         print("ka requires a prompt.", file=sys.stderr)
         return 2
     prompt = inject_programming_instructions(prompt, project_path)
-    activate_agent_instructions(project_path, "ka")
     return launch_agent("kilo", prompt, resume=False)
 
 
@@ -1817,7 +1807,6 @@ def cmd_resume_codex(args) -> int:
 
     if prompt:
         prompt = inject_programming_instructions(prompt, project_path)
-        activate_agent_instructions(project_path, "cr")
     return launch_agent("codex", prompt, resume=True)
 
 
@@ -1825,7 +1814,6 @@ def cmd_launch_api(args) -> int:
     project_path = resolve_project_root()
     prompt = prompt_from_args_or_stdin(args.prompt)
     prompt = inject_programming_instructions(prompt, project_path)
-    activate_agent_instructions(project_path, "fla")
     return launch_agent("api", prompt, resume=False)
 
 
@@ -1833,7 +1821,6 @@ def cmd_resume_api(args) -> int:
     project_path = resolve_project_root()
     prompt = prompt_from_args_or_stdin(args.prompt)
     prompt = inject_programming_instructions(prompt, project_path)
-    activate_agent_instructions(project_path, "fr")
     return launch_agent("api", prompt, resume=True)
 
 
@@ -1868,7 +1855,6 @@ def cmd_queue_qwen(args) -> int:
     project_path = resolve_project_root()
     prompt = prompt_from_args_or_stdin(args.prompt)
     prompt = inject_programming_instructions(prompt, project_path)
-    activate_agent_instructions(project_path, "qa")
     return queue_qwen_turn(prompt, resume=False)
 
 
@@ -1912,7 +1898,6 @@ def cmd_resume_qwen(args) -> int:
             command.append("--all")
         if args.session_id:
             command.append(args.session_id)
-        activate_agent_instructions(project_path, "qr")
         if prompt:
             enriched_prompt = inject_programming_instructions(prompt, project_path)
             command.append(enriched_prompt)
@@ -1920,7 +1905,6 @@ def cmd_resume_qwen(args) -> int:
         return 127
     # No slot available — fall back to queue with injected instructions.
     enriched_prompt = inject_programming_instructions(prompt, project_path) if prompt else ""
-    activate_agent_instructions(project_path, "qr")
     return queue_qwen_turn(enriched_prompt, resume=True, session_id=args.session_id, resume_all=picker_requested)
 
 

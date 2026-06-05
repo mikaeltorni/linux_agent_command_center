@@ -20,10 +20,18 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 
 
 def test_configure_installs_activation_module():
-    """configure_codex_agent_tracker should install the extracted activation module."""
+    """configure_codex_agent_tracker should install the prompt helper module."""
     source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
     assert "agent_command_center_activation.py" in source
     assert "install -D -m 0644" in source
+
+
+def test_configure_does_not_install_agents_merge_automation():
+    """Installer output must not reference the removed AGENTS.md merge script."""
+    source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
+
+    assert "activate_agent_instructions.sh" not in source
+    assert "AGENT_COMMAND_CENTER_ACTIVATION_SCRIPT" not in source
 
 
 def test_configure_installs_bundled_commit_skill():

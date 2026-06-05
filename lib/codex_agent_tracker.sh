@@ -291,13 +291,6 @@ configure_codex_agent_tracker() {
     programming_md="$acc_dir/AGENTS.md"
   fi
 
-  local activation_script=""
-  if [ -d "$acc_dir/scripts" ] && [ -f "$acc_dir/scripts/activate_agent_instructions.sh" ]; then
-    activation_script="$acc_dir/scripts/activate_agent_instructions.sh"
-  elif [ -f "$SCRIPT_DIR/scripts/activate_agent_instructions.sh" ]; then
-    activation_script="$SCRIPT_DIR/scripts/activate_agent_instructions.sh"
-  fi
-
   local tmux_runner="$bin_dir/codex-agent-tracker-tmux-runner"
   local lmstudio_log_runner="$bin_dir/codex-agent-tracker-lmstudio-log-runner"
   local env_file="$config_dir/env"
@@ -356,7 +349,6 @@ export CODEX_AGENT_TRACKER_STATE_DIR="${AGENT_COMMAND_CENTER_STATE_DIR}"
 export AGENT_COMMAND_CENTER_TMUX_SESSION="${AGENT_COMMAND_CENTER_TMUX_SESSION}"
 export AGENT_COMMAND_CENTER_QWEN_PARALLELISM="${AGENT_COMMAND_CENTER_QWEN_PARALLELISM:-1}"
 export AGENT_COMMAND_CENTER_PROGRAMMING_MD="${programming_md}"
-export AGENT_COMMAND_CENTER_ACTIVATION_SCRIPT="${activation_script}"
 
 start_agent_command_center_session() {
   if tmux has-session -t "\$session" 2>/dev/null; then
@@ -408,7 +400,6 @@ export CODEX_AGENT_TRACKER_STATE_DIR="${AGENT_COMMAND_CENTER_STATE_DIR}"
 export AGENT_COMMAND_CENTER_TMUX_SESSION="${AGENT_COMMAND_CENTER_TMUX_SESSION}"
 export AGENT_COMMAND_CENTER_QWEN_PARALLELISM="${AGENT_COMMAND_CENTER_QWEN_PARALLELISM:-1}"
 export AGENT_COMMAND_CENTER_PROGRAMMING_MD="${programming_md}"
-export AGENT_COMMAND_CENTER_ACTIVATION_SCRIPT="${activation_script}"
 read_agent_command_prompt() {
   local line prompt
   IFS= read -r line || return
@@ -466,7 +457,6 @@ export AGENT_COMMAND_CENTER_STATE_DIR="${AGENT_COMMAND_CENTER_STATE_DIR}"
 export AGENT_COMMAND_CENTER_QWEN_PARALLELISM="${AGENT_COMMAND_CENTER_QWEN_PARALLELISM:-1}"
 export AGENT_COMMAND_CENTER_MONITOR_COMMAND="tmux attach -t ${AGENT_COMMAND_CENTER_TMUX_SESSION}"
 export AGENT_COMMAND_CENTER_PROGRAMMING_MD="${programming_md}"
-export AGENT_COMMAND_CENTER_ACTIVATION_SCRIPT="${activation_script}"
 
 agent-command-center-monitor() {
   tmux attach -t "${AGENT_COMMAND_CENTER_TMUX_SESSION}"
