@@ -23,6 +23,14 @@ from datetime import datetime
 from pathlib import Path
 
 
+def repository_log_dir(home: Path | None = None) -> Path:
+    """Return the Agent Command Center repository-local log directory."""
+    configured = os.environ.get("AGENT_COMMAND_CENTER_LOG_DIR", "")
+    if configured:
+        return Path(configured).expanduser()
+    return (home or Path.home()) / "projects" / "agent_command_center" / ".log"
+
+
 def run(cmd):
     """Execute a command silently, suppressing all output and errors.
 
@@ -163,8 +171,7 @@ def main() -> int:
         f"{datetime.now().isoformat()} {agent} "
         f"type={payload.get('type')} cwd={payload.get('cwd')}\n"
     )
-    append_line(codex_home / "notify.log", line)
-    append_line(Path("/tmp") / "qwen_codex_notify.log", line)
+    append_line(repository_log_dir() / "notify.log", line)
     if notify_tracker_turn_complete(0):
         return 0
     if codex_home.name == ".codex-qwen":

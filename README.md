@@ -249,12 +249,13 @@ ps aux | grep codex-agent-tracker | grep -v grep
 
 ## Troubleshooting
 
-- Logs: `cat ~/.local/state/codex-agent-tracker/events.log`
-- Plugin sync: `grep "programming plugin sync" ~/.local/state/codex-agent-tracker/events.log`
+- Runtime logs are stored under the repository-local `.log/` directory.
+- Logs: `cat ~/projects/agent_command_center/.log/events.log`
+- Plugin sync: `grep "programming plugin sync" ~/projects/agent_command_center/.log/events.log`
 - Kilo instructions: `cmp ~/projects/programming_prompts/programming.md ~/.config/kilo/AGENTS.md`
 - Codex plugin: `codex plugin list | grep general-programming-guidelines`
 - Kilo skill: `kilo debug skill | grep programming-guidelines`
-- Voice logs: `cat ~/.local/state/codex-agent-tracker/voice.log`
+- Voice logs: `cat ~/projects/agent_command_center/.log/voice.log`
 - Service status: `systemctl --user status agent-command-center-tmux.service`
 - Restart monitor: `systemctl --user restart agent-command-center-tmux.service`
 - Attach monitor: `tmux attach -t agent_command_center`

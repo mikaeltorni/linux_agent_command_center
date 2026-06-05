@@ -24,10 +24,16 @@ from agent_command_center_activation import (
 )
 
 STATE_DIR = Path(os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR", Path.home() / ".local/state/codex-agent-tracker"))
+LOG_DIR = Path(
+    os.environ.get(
+        "AGENT_COMMAND_CENTER_LOG_DIR",
+        Path.home() / "projects" / "agent_command_center" / ".log",
+    )
+)
 STATE_FILE = STATE_DIR / "state.json"
 LOCK_FILE = STATE_DIR / "state.lock"
-LOG_FILE = STATE_DIR / "events.log"
-VOICE_LOG_FILE = STATE_DIR / "voice.log"
+LOG_FILE = LOG_DIR / "events.log"
+VOICE_LOG_FILE = LOG_DIR / "voice.log"
 TRUTHY = {"1", "true", "yes", "y", "on", "shutdown", "poweroff"}
 VOICE_GAIN_DB = float(os.environ.get("CODEX_AGENT_TRACKER_VOICE_GAIN_DB", "5"))
 DEFAULT_QWEN_PARALLELISM = int(os.environ.get("AGENT_COMMAND_CENTER_QWEN_PARALLELISM", "1"))
@@ -92,7 +98,7 @@ def default_state() -> dict:
 
 def append_log(message: str) -> None:
     try:
-        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
         with LOG_FILE.open("a", encoding="utf-8") as f:
             f.write(f"{now()} {message}\n")
     except Exception:
@@ -101,7 +107,7 @@ def append_log(message: str) -> None:
 
 def append_voice_log(message: str) -> None:
     try:
-        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
         with VOICE_LOG_FILE.open("a", encoding="utf-8") as f:
             f.write(f"{now()} {message}\n")
     except Exception:

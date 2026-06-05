@@ -242,6 +242,8 @@ finish_agent_tracking() {{
 }}
 
 ensure_freellmapi_proxy() {{
+  local log_dir="${{AGENT_COMMAND_CENTER_LOG_DIR:-$HOME/projects/agent_command_center/.log}}"
+  mkdir -p "$log_dir"
   if python3 - "$FREELLMAPI_PROXY_HOST" "$FREELLMAPI_PROXY_PORT" <<'PY' >/dev/null 2>&1
 import sys
 from urllib.request import urlopen
@@ -257,10 +259,10 @@ PY
   fi
   if command -v setsid >/dev/null 2>&1; then
     setsid -f python3 "$proxy_script" --host "$FREELLMAPI_PROXY_HOST" --port "$FREELLMAPI_PROXY_PORT" \\
-      >>"$CODEX_HOME/freellmapi-responses-proxy.log" 2>&1
+      >>"$log_dir/freellmapi-responses-proxy.log" 2>&1
   else
     nohup python3 "$proxy_script" --host "$FREELLMAPI_PROXY_HOST" --port "$FREELLMAPI_PROXY_PORT" \\
-      >>"$CODEX_HOME/freellmapi-responses-proxy.log" 2>&1 &
+      >>"$log_dir/freellmapi-responses-proxy.log" 2>&1 &
   fi
   sleep 0.4
 }}

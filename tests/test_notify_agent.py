@@ -28,6 +28,14 @@ def test_append_line_creates_parent_dirs():
         assert p.read_text() == "hello world\nsecond line\n"
 
 
+def test_repository_log_dir_defaults_to_hidden_log_folder():
+    """Agent Command Center logs should default to its repository .log folder."""
+    with tempfile.TemporaryDirectory() as td:
+        home = Path(td)
+        expected = home / "projects" / "agent_command_center" / ".log"
+        assert mod.repository_log_dir(home=home) == expected
+
+
 def test_main_agent_turn_complete():
     """main() should return 0 for agent-turn-complete type."""
     with tempfile.TemporaryDirectory() as td:
