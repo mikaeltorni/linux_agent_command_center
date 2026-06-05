@@ -1349,14 +1349,22 @@ def fallback_speak(text: str) -> None:
             return
 
 
+def agent_announcement_text(label: str, project_name: str, event: str) -> str:
+    """Build the spoken start or finish message for a tracked agent."""
+    if project_name:
+        if event == "start":
+            return f"Project {project_name} started"
+        return f"Finished working on Project {project_name}"
+    if event == "start":
+        return f"{label} started"
+    return f"{label} ended"
+
+
 def announce_start_async(label: str, voice: str, codex_home: str, project_name: str = "") -> None:
     if not voice:
         return
     try:
-        if project_name:
-            text = f"Project {project_name} started"
-        else:
-            text = f"{label} started"
+        text = agent_announcement_text(label, project_name, "start")
         subprocess.Popen(
             [
                 sys.executable,
@@ -1383,10 +1391,7 @@ def announce_finish_async(label: str, voice: str, codex_home: str, project_name:
     if not voice:
         return
     try:
-        if project_name:
-            text = f"Finished working on Project {project_name}"
-        else:
-            text = f"{label} ended"
+        text = agent_announcement_text(label, project_name, "finish")
         subprocess.Popen(
             [
                 sys.executable,

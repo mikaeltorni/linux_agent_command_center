@@ -89,6 +89,54 @@ def test_voice_label_uses_short_runtime_names():
     assert tracker.voice_label("Local", "Example Project instance 1", "qwen") == "Local"
 
 
+def test_project_announcement_text_overrides_runtime_label():
+    """Tracked agents should speak the project name for both lifecycle events."""
+    tracker = load_tracker_module()
+
+    for label in ("Local", "codex", "kilo"):
+        assert tracker.agent_announcement_text(label, "Example Project", "start") == "Project Example Project started"
+        assert tracker.agent_announcement_text(label, "Example Project", "finish") == "Finished working on Project Example Project"
+
+
+def test_project_announcement_text_falls_back_to_runtime_label():
+    """Untracked direct sessions should retain the short runtime announcements."""
+    tracker = load_tracker_module()
+
+    assert tracker.agent_announcement_text("Local", "", "start") == "Local started"
+    assert tracker.agent_announcement_text("codex", "", "finish") == "codex ended"
+
+
+def test_launch_agent_passes_project_metadata_for_qa_ca_and_ka(monkeypatch):
+    """Local, Codex, and Kilo launch environments should all include project metadata."""
+    tracker = load_tracker_module()
+    launches = []
+    state = {"agents": {}, "qwen_queue": [], "settings": {}}
+
+    @contextmanager
+    def fake_locked_state():
+        yield state
+
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo/example_project")
+    monkeypatch.setattr(tracker, "human_project_name", lambda path: "Example Project")
+    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "active_project_instance_number", lambda state, path, kind: 1)
+    monkeypatch.setattr(
+        tracker,
+        "exec_agent_command",
+        lambda kind, project_path, env, command: launches.append((kind, env)),
+    )
+
+    tracker.launch_agent("codex", "prompt")
+    tracker.launch_agent("kilo", "prompt")
+    env = tracker.agent_metadata_env("qwen", "/repo/example_project", "Example Project", 1)
+    launches.append(("qwen", env))
+
+    assert {kind for kind, _env in launches} == {"codex", "kilo", "qwen"}
+    for _kind, launch_env in launches:
+        assert launch_env["CODEX_AGENT_PROJECT_PATH"] == "/repo/example_project"
+        assert launch_env["CODEX_AGENT_PROJECT_NAME"] == "Example Project"
+
+
 def test_ka_prompt_launches_kilo_run_auto(monkeypatch):
     """Prompted ka launches should enrich prompts and run Kilo autonomously."""
     tracker = load_tracker_module()
