@@ -103,7 +103,6 @@ def test_inline_defaults_has_expected_keys():
     """_DEFAULTS should contain all canonical default keys."""
     expected_keys = [
         "LMSTUDIO_CODING_AGENT_MODEL",
-        "LMSTUDIO_AUTOCOMPLETE_MODEL",
         "LMSTUDIO_CODING_AGENT_CONTEXT",
         "QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT",
         "QWEN_CODEX_REASONING_EFFORT",

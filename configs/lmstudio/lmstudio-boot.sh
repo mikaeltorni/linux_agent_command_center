@@ -5,6 +5,10 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null || cd "$HOME/.config/lm-studio" && pwd)"
 # shellcheck source=/dev/null
 [ -f "$SCRIPT_DIR/defaults.sh" ] && . "$SCRIPT_DIR/defaults.sh"
+# Optional editor autocomplete model owned by linux_programming_setup.
+# shellcheck source=/dev/null
+[ -f "$HOME/.config/linux-programming-setup/lmstudio/autocomplete.env" ] && \
+  . "$HOME/.config/linux-programming-setup/lmstudio/autocomplete.env"
 
 export PATH="${HOME}/.lmstudio/bin:${HOME}/.local/bin:/usr/bin:/bin"
 

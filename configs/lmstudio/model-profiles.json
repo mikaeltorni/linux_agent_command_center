@@ -29,18 +29,6 @@
       "ttl": 0,
       "identifier": "",
       "yes": true
-    },
-    {
-      "id": "qwen2.5-coder-1.5b-instruct",
-      "description": "Small CPU-resident coder for autocomplete",
-      "boot_preload": false,
-      "model_key": "qwen2.5-coder-1.5b-instruct",
-      "gpu": "off",
-      "context_length": 8192,
-      "parallel": 1,
-      "ttl": 0,
-      "identifier": "",
-      "yes": true
     }
   ]
 }
