@@ -161,7 +161,7 @@ def build_config(
     """
     if status_line is None:
         status_line = (
-            '["model-with-reasoning","current-dir","context-remaining",'
+            '["model-with-reasoning","current-dir","context-remaining","five-hour-limit","weekly-limit",'
             '"used-tokens","total-input-tokens","total-output-tokens"]'
         )
     if notify_script is None:
