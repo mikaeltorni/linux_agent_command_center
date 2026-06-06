@@ -43,8 +43,8 @@ def log(level: str, msg: str) -> None:
 _DEFAULTS: dict[str, str] = {
     "LMSTUDIO_CODING_AGENT_MODEL": "unsloth/qwen3.6-35b-a3b",
     "LMSTUDIO_AUTOCOMPLETE_MODEL": "qwen2.5-coder-1.5b-instruct",
-    "LMSTUDIO_CODING_AGENT_CONTEXT": "163840",
-    "QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT": "24576",
+    "LMSTUDIO_CODING_AGENT_CONTEXT": "131072",
+    "QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT": "114688",
     "QWEN_CODEX_REASONING_EFFORT": "high",
     "QWEN_CODEX_LOCAL_PROVIDER": "lmstudio",
 }

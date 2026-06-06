@@ -23,10 +23,10 @@ LMSTUDIO_AUTOCOMPLETE_MODEL="qwen2.5-coder-1.5b-instruct"
 
 # ── LM Studio — lms context / GPU / parallelism coding-agent ──────────────────
 # Context window in tokens for the primary coding-agent model
-LMSTUDIO_CODING_AGENT_CONTEXT="163840"
+LMSTUDIO_CODING_AGENT_CONTEXT="131072"
 
 # GPU offload target for the coding agent: "max" | "off" | 0..1 float
-LMSTUDIO_CODING_AGENT_GPU="max"
+LMSTUDIO_CODING_AGENT_GPU="0.95"
 
 # Maximum parallel predictions for the coding agent (set 1 = single session)
 LMSTUDIO_CODING_AGENT_PARALLEL="1"
@@ -52,11 +52,11 @@ LMSTUDIO_CUDA_VISIBLE_DEVICES=""
 LMSTUDIO_LLM_RUNTIME_ALIAS="llama.cpp-linux-x86_64-nvidia-cuda12-avx2@2.13.0"
 
 # ── Local Codex — context window ─────────────────────────────────────────────
-QWEN_CODEX_CONTEXT_WINDOW="163840"
+QWEN_CODEX_CONTEXT_WINDOW="131072"
 
 # ── Local Codex — other defaults ─────────────────────────────────────────────
 QWEN_CODEX_COMMAND="qwen"
-QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT="131072"
+QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT="114688"
 QWEN_CODEX_REASONING_EFFORT="high"
 QWEN_CODEX_LOCAL_PROVIDER="lmstudio"
 QWEN_CODEX_TTS_VOICE="af_heart"

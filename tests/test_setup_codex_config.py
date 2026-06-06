@@ -53,7 +53,7 @@ def test_build_config_uses_real_defaults():
 
     assert cfg["model"] == "unsloth/qwen3.6-35b-a3b"
     assert cfg["oss_provider"] == "lmstudio"
-    assert cfg["model_context_window"] == 163840
+    assert cfg["model_context_window"] == 131072
 
 
 def test_build_config_env_override():

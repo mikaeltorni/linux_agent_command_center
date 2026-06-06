@@ -5,7 +5,7 @@
     "lms_server_start": "https://lmstudio.ai/docs/cli/serve/server-start",
     "headless_llmster": "https://lmstudio.ai/docs/developer/core/headless_llmster",
     "ttl_jit": "https://lmstudio.ai/docs/developer/core/ttl-and-auto-evict",
-    "notes": "Each profile mirrors `lms load` flags. Adjust gpu (off|max|0..1), context_length, parallel, ttl, identifier. 128k on a 35B MoE GGUF may exceed 24GB VRAM for KV cache; lower context_length or gpu offload if loads fail."
+    "notes": "Each profile mirrors `lms load` flags. Adjust gpu (off|max|0..1), context_length, parallel, ttl, identifier."
   },
   "lms_load_option_reference": {
     "model_key": "Argument to lms load / served id (e.g. qwen3.6-35b-a3b).",
@@ -23,8 +23,8 @@
       "description": "Primary Unsloth Qwen3.6 35B MoE (Q3_K_M) \u2014 Codex OSS default",
       "boot_preload": true,
       "model_key": "unsloth/qwen3.6-35b-a3b",
-      "gpu": "max",
-      "context_length": 163840,
+      "gpu": "0.95",
+      "context_length": 131072,
       "parallel": 1,
       "ttl": 0,
       "identifier": "",

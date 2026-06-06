@@ -205,7 +205,7 @@ install_qwen_codex_cli() {
   run_as_target env \
     INSTALLATION_SCRIPTS_DIR="${INSTALLATION_SCRIPTS_DIR:-}" \
     TARGET_HOME="$TARGET_HOME" \
-    QWEN_CODEX_CONTEXT_WINDOW="${QWEN_CODEX_CONTEXT_WINDOW:-163840}" \
+    QWEN_CODEX_CONTEXT_WINDOW="${QWEN_CODEX_CONTEXT_WINDOW:-131072}" \
     python3 "$model_catalog_script" "$QWEN_CODEX_HOME" "$QWEN_CODEX_LMSTUDIO_MODEL"
 
   # Download TTS models (resume-capable)
@@ -653,7 +653,7 @@ regenerate_qwen_config_toml() {
     TARGET_HOME="$TARGET_HOME" \
     CODEX_HOME="$QWEN_CODEX_HOME" \
     LMSTUDIO_MODEL="$QWEN_CODEX_LMSTUDIO_MODEL" \
-    QWEN_CODEX_CONTEXT_WINDOW="${QWEN_CODEX_CONTEXT_WINDOW:-163840}" \
+    QWEN_CODEX_CONTEXT_WINDOW="${QWEN_CODEX_CONTEXT_WINDOW:-131072}" \
     python3 "$model_catalog_script" "$QWEN_CODEX_HOME" "$QWEN_CODEX_LMSTUDIO_MODEL"
 
   msg "Qwen config.toml regenerated."
@@ -672,7 +672,7 @@ regenerate_qwen_model_catalog() {
     TARGET_HOME="$TARGET_HOME" \
     CODEX_HOME="$codex_home" \
     LMSTUDIO_MODEL="$lmstudio_model" \
-    QWEN_CODEX_CONTEXT_WINDOW="${QWEN_CODEX_CONTEXT_WINDOW:-163840}" \
+    QWEN_CODEX_CONTEXT_WINDOW="${QWEN_CODEX_CONTEXT_WINDOW:-131072}" \
     python3 "$model_catalog_script" "$codex_home" "$lmstudio_model"
 
   msg "Model catalog regenerated successfully."
