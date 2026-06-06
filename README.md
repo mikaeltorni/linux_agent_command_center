@@ -91,9 +91,11 @@ short commands do not get stuck on underpowered reasoning defaults.
 
 ```bash
 ca "prompt for OpenAI Codex"
+ca -m "prompt with medium reasoning"  # -l, -m, -h, or -xh; default: -l
 ka "prompt for Kilo Agent"
 qa "prompt for the Local/Qwen queue"
 cr "resume Codex with a follow-up"
+cr -xh "resume with extra-high reasoning"
 qr "resume Local/Qwen with a follow-up"
 qr                         # open Qwen's full resume picker
 fla "prompt for FreeLLMAPI via Codex"

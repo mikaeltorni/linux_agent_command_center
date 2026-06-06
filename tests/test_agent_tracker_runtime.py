@@ -137,6 +137,71 @@ def test_launch_agent_passes_project_metadata_for_qa_ca_and_ka(monkeypatch):
         assert launch_env["CODEX_AGENT_PROJECT_NAME"] == "Example Project"
 
 
+def test_launch_agent_places_reasoning_override_before_resume(monkeypatch):
+    """Codex reasoning overrides should be global options, not prompt text."""
+    tracker = load_tracker_module()
+    launched = {}
+    state = {"agents": {}, "qwen_queue": [], "settings": {}}
+
+    @contextmanager
+    def fake_locked_state():
+        yield state
+
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
+    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "active_project_instance_number", lambda state, path, kind: 1)
+    monkeypatch.setattr(
+        tracker,
+        "exec_agent_command",
+        lambda kind, project_path, env, command: launched.update({"command": command}),
+    )
+
+    tracker.launch_agent("codex", "continue", resume=True, reasoning_effort="xhigh")
+
+    assert launched["command"] == [
+        tracker.AGENT_TYPES["codex"]["command"],
+        "-c",
+        'model_reasoning_effort="xhigh"',
+        "resume",
+        "continue",
+    ]
+
+
+def test_ca_passes_reasoning_separately_from_prompt(monkeypatch):
+    """The ca reasoning selection should not be included in the AI prompt."""
+    tracker = load_tracker_module()
+    launched = {}
+
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "read_pending_tty_paste", lambda: "")
+    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: prompt)
+    monkeypatch.setattr(
+        tracker,
+        "launch_agent",
+        lambda kind, prompt, resume=False, reasoning_effort=None: launched.update(
+            {
+                "kind": kind,
+                "prompt": prompt,
+                "resume": resume,
+                "reasoning_effort": reasoning_effort,
+            }
+        )
+        or 127,
+    )
+
+    args = type("Args", (), {"prompt": ["hello"], "reasoning_effort": "medium"})()
+    result = tracker.cmd_launch_codex(args)
+
+    assert result == 127
+    assert launched == {
+        "kind": "codex",
+        "prompt": "hello",
+        "resume": False,
+        "reasoning_effort": "medium",
+    }
+
+
 def test_ka_prompt_launches_kilo_run_auto(monkeypatch):
     """Prompted ka launches should enrich prompts and run Kilo autonomously."""
     tracker = load_tracker_module()

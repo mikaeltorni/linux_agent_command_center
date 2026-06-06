@@ -1748,13 +1748,19 @@ def cmd_lmstudio_status(_args) -> int:
     return 0
 
 
-def launch_agent(kind: str, prompt: str, resume: bool = False) -> int:
+def launch_agent(
+    kind: str,
+    prompt: str,
+    resume: bool = False,
+    reasoning_effort: str | None = None,
+) -> int:
     """Launch an agent command in the current process.
 
     Args:
         kind: Agent runtime kind to launch.
         prompt: Prompt to pass to the agent command.
         resume: Whether to append the runtime's resume subcommand.
+        reasoning_effort: Optional Codex reasoning effort override.
     Returns:
         127 only if exec fails to replace the current process.
     """
@@ -1764,6 +1770,8 @@ def launch_agent(kind: str, prompt: str, resume: bool = False) -> int:
         instance = active_project_instance_number(state, project_path, kind)
     env = agent_metadata_env(kind, project_path, project_name, instance)
     command = [AGENT_TYPES[kind]["command"], *AGENT_TYPES[kind].get("args", [])]
+    if reasoning_effort:
+        command.extend(["-c", f'model_reasoning_effort="{reasoning_effort}"'])
     if resume:
         command.append("resume")
         if prompt:
@@ -1781,7 +1789,12 @@ def cmd_launch_codex(args) -> int:
         print("ca requires a prompt.", file=sys.stderr)
         return 2
     prompt = inject_programming_instructions(prompt, project_path)
-    return launch_agent("codex", prompt, resume=False)
+    return launch_agent(
+        "codex",
+        prompt,
+        resume=False,
+        reasoning_effort=args.reasoning_effort,
+    )
 
 
 def cmd_launch_kilo(args) -> int:
@@ -1820,7 +1833,12 @@ def cmd_resume_codex(args) -> int:
 
     if prompt:
         prompt = inject_programming_instructions(prompt, project_path)
-    return launch_agent("codex", prompt, resume=True)
+    return launch_agent(
+        "codex",
+        prompt,
+        resume=True,
+        reasoning_effort=args.reasoning_effort,
+    )
 
 
 def cmd_launch_api(args) -> int:
@@ -2208,16 +2226,30 @@ def main() -> int:
     sub.add_parser("lmstudio-log").set_defaults(func=cmd_lmstudio_log)
     sub.add_parser("lmstudio-status").set_defaults(func=cmd_lmstudio_status)
 
-    sub.add_parser("ca").add_argument("prompt", nargs=argparse.REMAINDER)
-    parser_ca = sub.choices["ca"]
+    parser_ca = sub.add_parser("ca", add_help=False)
+    parser_ca.add_argument("--help", action="help")
+    ca_reasoning = parser_ca.add_mutually_exclusive_group()
+    ca_reasoning.add_argument("-l", dest="reasoning_effort", action="store_const", const="low")
+    ca_reasoning.add_argument("-m", dest="reasoning_effort", action="store_const", const="medium")
+    ca_reasoning.add_argument("-h", dest="reasoning_effort", action="store_const", const="high")
+    ca_reasoning.add_argument("-xh", dest="reasoning_effort", action="store_const", const="xhigh")
+    parser_ca.set_defaults(reasoning_effort="low")
+    parser_ca.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_ca.set_defaults(func=cmd_launch_codex)
 
     sub.add_parser("ka").add_argument("prompt", nargs=argparse.REMAINDER)
     parser_ka = sub.choices["ka"]
     parser_ka.set_defaults(func=cmd_launch_kilo)
 
-    sub.add_parser("cr").add_argument("prompt", nargs=argparse.REMAINDER)
-    parser_cr = sub.choices["cr"]
+    parser_cr = sub.add_parser("cr", add_help=False)
+    parser_cr.add_argument("--help", action="help")
+    cr_reasoning = parser_cr.add_mutually_exclusive_group()
+    cr_reasoning.add_argument("-l", dest="reasoning_effort", action="store_const", const="low")
+    cr_reasoning.add_argument("-m", dest="reasoning_effort", action="store_const", const="medium")
+    cr_reasoning.add_argument("-h", dest="reasoning_effort", action="store_const", const="high")
+    cr_reasoning.add_argument("-xh", dest="reasoning_effort", action="store_const", const="xhigh")
+    parser_cr.set_defaults(reasoning_effort="low")
+    parser_cr.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_cr.set_defaults(func=cmd_resume_codex)
 
     sub.add_parser("fla").add_argument("prompt", nargs=argparse.REMAINDER)
