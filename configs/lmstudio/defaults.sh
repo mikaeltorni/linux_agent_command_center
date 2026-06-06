@@ -32,9 +32,9 @@ LMSTUDIO_CODING_AGENT_GPU="0.95"
 LMSTUDIO_CODING_AGENT_PARALLEL="1"
 
 # ── LM Studio — autocomplete context / GPU / parallelism ─────────────────────
-LMSTUDIO_AUTOCOMPLETE_CONTEXT="32768"
-LMSTUDIO_AUTOCOMPLETE_GPU="max"
-LMSTUDIO_AUTOCOMPLETE_PARALLEL="8"
+LMSTUDIO_AUTOCOMPLETE_CONTEXT="8192"
+LMSTUDIO_AUTOCOMPLETE_GPU="off"
+LMSTUDIO_AUTOCOMPLETE_PARALLEL="1"
 
 # ── LM Studio — lms load -c / --gpu / --parallel (preloaded on boot) ──────────
 # Denormalised aliases for serve.env / lmstudio-boot.sh to avoid bash fallback

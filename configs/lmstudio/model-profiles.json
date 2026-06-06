@@ -32,12 +32,12 @@
     },
     {
       "id": "qwen2.5-coder-1.5b-instruct",
-      "description": "Small fast coder for quick edits",
+      "description": "Small CPU-resident coder for autocomplete",
       "boot_preload": false,
       "model_key": "qwen2.5-coder-1.5b-instruct",
-      "gpu": "max",
-      "context_length": 163840,
-      "parallel": 8,
+      "gpu": "off",
+      "context_length": 8192,
+      "parallel": 1,
       "ttl": 0,
       "identifier": "",
       "yes": true
