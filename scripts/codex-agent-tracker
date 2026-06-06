@@ -1351,13 +1351,14 @@ def fallback_speak(text: str) -> None:
 
 def agent_announcement_text(label: str, project_name: str, event: str) -> str:
     """Build the spoken start or finish message for a tracked agent."""
+    display_label = label.capitalize() if label else "Agent"
     if project_name:
         if event == "start":
-            return f"Project {project_name} started"
-        return f"Finished working on Project {project_name}"
+            return f"{display_label} started on {project_name}"
+        return f"Finished working on {display_label} {project_name}"
     if event == "start":
-        return f"{label} started"
-    return f"{label} ended"
+        return f"{display_label} started"
+    return f"{display_label} ended"
 
 
 def announce_start_async(label: str, voice: str, codex_home: str, project_name: str = "") -> None:
