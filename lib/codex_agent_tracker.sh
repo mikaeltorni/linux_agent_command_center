@@ -514,6 +514,10 @@ EOF
 #   Returns:
 #     0 after copying available bundled skills, or when no bundled skill exists.
 install_agent_command_center_skills() {
+  if [ -z "${PROGRAMMING_PROMPTS_DIR:-}" ]; then
+    msg "PROGRAMMING_PROMPTS_DIR not set; skipping skill install"
+    return 0
+  fi
   local commit_skill_source="${PROGRAMMING_PROMPTS_DIR}/skills/commit/SKILL.md"
   local commit_skill_target="$TARGET_HOME/programming_prompts/skills/commit/SKILL.md"
 
