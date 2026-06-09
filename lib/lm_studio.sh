@@ -34,11 +34,14 @@ fi
 
 
 install_lm_studio() {
-  if need_cmd lm-studio; then
+  local lm_studio_version="${LM_STUDIO_VERSION:-0.4.16-2}"
+  local installed_version_file="/opt/lm-studio/.agent-command-center-version"
+  if need_cmd lm-studio \
+    && [ -f "$installed_version_file" ] \
+    && [ "$(cat "$installed_version_file")" = "$lm_studio_version" ]; then
     return
   fi
 
-  local lm_studio_version="${LM_STUDIO_VERSION:-0.4.9-1}"
   msg "Installing LM Studio (${lm_studio_version})"
   apt_install curl unzip wget xdg-utils
 
@@ -78,6 +81,7 @@ install_lm_studio() {
 exec /opt/lm-studio/LMStudio "$@"
 WRAPPER
   chmod +x /usr/local/bin/lm-studio
+  printf '%s\n' "$lm_studio_version" > "$installed_version_file"
 
   local desktop_file="/usr/share/applications/lm-studio.desktop"
   if [ ! -f "$desktop_file" ]; then
