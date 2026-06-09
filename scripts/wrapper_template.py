@@ -18,7 +18,7 @@ Usage:
         index=1,
         codex_home="/home/mk/.codex-qwen",
         npm_prefix="/home/mk/.local/codex-qwen",
-        model="unsloth/qwen3.6-35b-a3b",
+        model="nex-n2-mini",
         local_provider="lmstudio",
         voice="af_heart",
         reasoning_effort="high",

@@ -70,7 +70,7 @@ The standalone installer:
 - Copies `codex-agent-tracker`, `agent-command-center`, and `agent_command_center_activation.py` to `~/.local/bin`.
 - Writes LM Studio local-agent defaults, `serve.env`, `lmstudio-boot.sh`, and the `lmstudio-serve.service` user service.
 - Creates `agent-command-center-tmux.service` as a systemd user service.
-- Adds shell helpers: `ca`, `ka`, `qa`, `cr`, `qr`, `fla`, `fr`, and `acc`.
+- Adds shell helpers: `ca`, `ka`, `qa`, `cr`, `qr`, `fr`, and `acc`.
 - Installs a tracked `~/.local/bin/kilo` wrapper plus `.kilo/command/ka` bridge for Kilo CLI command integration.
 - Installs the bundled `commit` skill to `~/programming_prompts/skills/commit/SKILL.md`.
 - Writes `~/.config/codex-agent-tracker/env` and appends a `.bashrc` source hook.
@@ -96,10 +96,7 @@ ka "prompt for Kilo Agent"
 qa "prompt for the Local/Qwen queue"
 cr "resume Codex with a follow-up"
 cr -xh "resume with extra-high reasoning"
-qr "resume Local/Qwen with a follow-up"
 qr                         # open Qwen's full resume picker
-fla "prompt for FreeLLMAPI via Codex"
-fr "resume FreeLLMAPI via Codex"
 acc
 ```
 
@@ -178,7 +175,7 @@ Common environment overrides:
 | `AGENT_COMMAND_CENTER_QWEN_PARALLELISM` | `1` | concurrent Local/Qwen turns |
 | `CODEX_AGENT_TRACKER_STATE_DIR` | `~/.local/state/codex-agent-tracker` | tracker state/log directory |
 | `AGENT_COMMAND_CENTER_PROGRAMMING_MD` | repo `AGENTS.md` for standalone | shared fallback instructions |
-| `LMSTUDIO_CODING_AGENT_MODEL` | `unsloth/qwen3.6-35b-a3b` | Local/Qwen coding model key |
+| `LMSTUDIO_CODING_AGENT_MODEL` | `nex-n2-mini` | Local/Qwen coding model key |
 | `LMSTUDIO_DAEMON_SETTLE_SECONDS` | `8` | wait after `lms daemon up` before loading models |
 | `LMSTUDIO_LLM_RUNTIME_ALIAS` | CUDA llama.cpp runtime alias | optional LM Studio runtime selection |
 | `QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT` | `131072` | Local/Qwen token count that triggers automatic context compaction |

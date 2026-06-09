@@ -306,7 +306,7 @@ PY
 FreeLLMAPI is running, but it has no usable provider keys yet.
 
 Open http://localhost:5173, add at least one provider key on the Keys page,
-copy the unified key from the Keys page header, and retry fla/api.
+copy the unified key from the Keys page header, and retry api.
 EOF
       return 1
       ;;
@@ -315,7 +315,7 @@ EOF
 FreeLLMAPI rejected FREELLMAPI_API_KEY.
 
 Open http://localhost:5173, copy the unified API key from the Keys page header,
-then set FREELLMAPI_API_KEY to that value and retry fla/api.
+then set FREELLMAPI_API_KEY to that value and retry api.
 EOF
       return 1
       ;;
@@ -329,7 +329,7 @@ Start FreeLLMAPI first:
   npm install
   npm run dev
 
-Then open http://localhost:3001, add provider keys, and retry fla/api.
+Then open http://localhost:3001, add provider keys, and retry api.
 EOF
   return 1
 }}

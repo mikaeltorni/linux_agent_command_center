@@ -40,7 +40,7 @@ rm -rf "$TARGET_HOME/.local/codex-qwen" "$TARGET_HOME/.local/node" "$TARGET_HOME
 
 # Remove Codex wrapper scripts
 echo "Removing Codex wrapper scripts..."
-rm -f "$TARGET_HOME/.local/bin/"{codex,qwen,api,ca,cr,qa,qr,fla,fr,acc}*
+rm -f "$TARGET_HOME/.local/bin/"{codex,qwen,api,ca,cr,qa,qr,fr,acc}*
 rm -f "$TARGET_HOME/.local/bin/"{codex,qwen,api}{1..10}
 
 # Remove Codex configuration and data directories
@@ -83,7 +83,7 @@ else
 fi
 
 # Check wrapper scripts
-if ls "$TARGET_HOME/.local/bin/"{codex,qwen,api,ca,cr,qa,qr,fla,fr,acc}* 2>/dev/null | head -1 | grep -q .; then
+if ls "$TARGET_HOME/.local/bin/"{codex,qwen,api,ca,cr,qa,qr,fr,acc}* 2>/dev/null | head -1 | grep -q .; then
     echo "⚠ Warning: Some Codex wrapper scripts remain"
 else
     echo "✓ No Codex wrapper scripts found"
