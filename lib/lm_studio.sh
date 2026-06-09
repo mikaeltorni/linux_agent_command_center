@@ -197,6 +197,14 @@ restart_lmstudio_daemon() {
   sleep 2
   "$LMS_CLI" daemon up >/dev/null 2>&1 || true
   sleep "${LMSTUDIO_DAEMON_SETTLE_SECONDS}"
+  if ! "$LMS_CLI" ps --json >/dev/null 2>&1; then
+    if [ -x "${LMSTUDIO_APPIMAGE_PATH:-}" ]; then
+      mkdir -p "${HOME}/.local/state"
+      nohup "${LMSTUDIO_APPIMAGE_PATH}" --no-sandbox \
+        >"${HOME}/.local/state/lm-studio-app.log" 2>&1 &
+      sleep "${LMSTUDIO_DAEMON_SETTLE_SECONDS}"
+    fi
+  fi
 }
 start_lmstudio_server() {
   local output
@@ -235,8 +243,7 @@ model_is_available() {
     [ "$short_model" != "$model" ] && lmstudio_model_key_exists "$short_model"
   }
 }
-"$LMS_CLI" daemon up >/dev/null 2>&1 || true
-sleep "${LMSTUDIO_DAEMON_SETTLE_SECONDS}"
+restart_lmstudio_daemon
 for _ in 1 2 3 4 5; do
   if start_lmstudio_server; then
     break
