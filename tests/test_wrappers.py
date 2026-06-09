@@ -16,7 +16,7 @@ def test_qwen_wrapper_template_has_functions():
     body = generate_wrapper_body(
         index=1, codex_home="/home/test/.codex-qwen",
         npm_prefix="/home/test/.local/codex-qwen",
-        model="qwen/qwen3.6-35b-a3b", local_provider="lmstudio",
+        model="qwopus3.6-27b-v2-mtp", local_provider="lmstudio",
         voice="af_heart", reasoning_effort="high"
     )
 
@@ -38,7 +38,7 @@ def test_qwen_wrapper_template_has_tts():
     body = generate_wrapper_body(
         index=1, codex_home="/home/test/.codex-qwen",
         npm_prefix="/home/test/.local/codex-qwen",
-        model="qwen/qwen3.6-35b-a3b", local_provider="lmstudio",
+        model="qwopus3.6-27b-v2-mtp", local_provider="lmstudio",
         voice="af_heart", reasoning_effort="high"
     )
     assert "CODEX__TTS_VOICE" in body
@@ -49,7 +49,7 @@ def test_qwen_wrapper_template_has_tracking():
     body = generate_wrapper_body(
         index=1, codex_home="/home/test/.codex-qwen",
         npm_prefix="/home/test/.local/codex-qwen",
-        model="qwen/qwen3.6-35b-a3b", local_provider="lmstudio",
+        model="qwopus3.6-27b-v2-mtp", local_provider="lmstudio",
         voice="af_heart", reasoning_effort="high"
     )
     assert "--token" in body
@@ -60,7 +60,7 @@ def test_qwen_wrapper_template_has_terminal_reset():
     body = generate_wrapper_body(
         index=1, codex_home="/home/test/.codex-qwen",
         npm_prefix="/home/test/.local/codex-qwen",
-        model="qwen/qwen3.6-35b-a3b", local_provider="lmstudio",
+        model="qwopus3.6-27b-v2-mtp", local_provider="lmstudio",
         voice="af_heart", reasoning_effort="high"
     )
     assert "reset_qwen_terminal_modes() {" in body
@@ -73,7 +73,7 @@ def test_qwen_wrapper_template_has_followup():
     body = generate_wrapper_body(
         index=1, codex_home="/home/test/.codex-qwen",
         npm_prefix="/home/test/.local/codex-qwen",
-        model="qwen/qwen3.6-35b-a3b", local_provider="lmstudio",
+        model="qwopus3.6-27b-v2-mtp", local_provider="lmstudio",
         voice="af_heart", reasoning_effort="high"
     )
     assert "sanitize_qwen_followup() {" in body
@@ -86,7 +86,7 @@ def test_qwen_followup_is_queue_scoped_and_no_overall_timeout():
     body = generate_wrapper_body(
         index=1, codex_home="/home/test/.codex-qwen",
         npm_prefix="/home/test/.local/codex-qwen",
-        model="qwen/qwen3.6-35b-a3b", local_provider="lmstudio",
+        model="qwopus3.6-27b-v2-mtp", local_provider="lmstudio",
         voice="af_heart", reasoning_effort="high"
     )
 

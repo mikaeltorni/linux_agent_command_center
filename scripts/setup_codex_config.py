@@ -41,9 +41,9 @@ def log(level: str, msg: str) -> None:
 # ── Inline canonical defaults (previously from configs/lmstudio/defaults.sh) ──
 
 _DEFAULTS: dict[str, str] = {
-    "LMSTUDIO_CODING_AGENT_MODEL": "unsloth/qwen3.6-35b-a3b",
-    "LMSTUDIO_CODING_AGENT_CONTEXT": "131072",
-    "QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT": "114688",
+    "LMSTUDIO_CODING_AGENT_MODEL": "qwopus3.6-27b-v2-mtp",
+    "LMSTUDIO_CODING_AGENT_CONTEXT": "32768",
+    "QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT": "28672",
     "QWEN_CODEX_REASONING_EFFORT": "high",
     "QWEN_CODEX_LOCAL_PROVIDER": "lmstudio",
 }

@@ -114,9 +114,9 @@ def test_inline_defaults_has_expected_keys():
 
 def test_inline_defaults_has_correct_values():
     """_DEFAULTS should have the correct canonical default values."""
-    assert mod._DEFAULTS["LMSTUDIO_CODING_AGENT_MODEL"] == "unsloth/qwen3.6-35b-a3b"
+    assert mod._DEFAULTS["LMSTUDIO_CODING_AGENT_MODEL"] == "qwopus3.6-27b-v2-mtp"
     assert mod._DEFAULTS["QWEN_CODEX_LOCAL_PROVIDER"] == "lmstudio"
-    assert mod._DEFAULTS["LMSTUDIO_CODING_AGENT_CONTEXT"] == "131072"
+    assert mod._DEFAULTS["LMSTUDIO_CODING_AGENT_CONTEXT"] == "32768"
 
 
 def test_main_removes_unsupported_local_model_keys():
@@ -135,7 +135,7 @@ notify = ["python3", "/tmp/notify_agent.py"]
 # END CODEX NOTIFY (generated)
 
 [profiles.qwen]
-model = "unsloth/qwen3.6-35b-a3b"
+model = "qwopus3.6-27b-v2-mtp"
 
 [projects."/repo"]
 trust_level = "trusted"
