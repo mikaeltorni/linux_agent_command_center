@@ -1976,6 +1976,11 @@ def cmd_resume_codex(args) -> int:
     )
 
 
+def cmd_supergoal_search(args) -> int:
+    print(fetch_supergoal_research(args.repo or ""))
+    return 0
+
+
 def queue_qwen_turn(prompt: str, resume: bool = False, session_id: str = "", resume_all: bool = False) -> int:
     if not prompt and not resume:
         print("qa requires a prompt.", file=sys.stderr)
@@ -2299,8 +2304,7 @@ def cmd_latest_session_id(args) -> int:
     print(session_id)
     return 0
 
-
-def main() -> int:
+def _build_parser():
     parser = argparse.ArgumentParser(description="Track Codex and Local sessions and optionally shut down when they finish.")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -2349,6 +2353,9 @@ def main() -> int:
 
     parser_ca = sub.add_parser("ca", add_help=False)
     parser_ca.add_argument("--help", action="help")
+    goal_mode = parser_ca.add_mutually_exclusive_group()
+    goal_mode.add_argument("-g", "--goal", dest="goal", action="store_true", help="prefix the prompt with /goal")
+    parser_ca.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
     ca_reasoning = parser_ca.add_mutually_exclusive_group()
     ca_reasoning.add_argument("-l", dest="reasoning_effort", action="store_const", const="low")
     ca_reasoning.add_argument("-m", dest="reasoning_effort", action="store_const", const="medium")
@@ -2364,6 +2371,9 @@ def main() -> int:
 
     parser_cr = sub.add_parser("cr", add_help=False)
     parser_cr.add_argument("--help", action="help")
+    goal_mode = parser_cr.add_mutually_exclusive_group()
+    goal_mode.add_argument("-g", "--goal", dest="goal", action="store_true", help="prefix the prompt with /goal")
+    parser_cr.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
     cr_reasoning = parser_cr.add_mutually_exclusive_group()
     cr_reasoning.add_argument("-l", dest="reasoning_effort", action="store_const", const="low")
     cr_reasoning.add_argument("-m", dest="reasoning_effort", action="store_const", const="medium")
@@ -2373,7 +2383,6 @@ def main() -> int:
     parser_cr.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_cr.set_defaults(func=cmd_resume_codex)
 
-    
 
     sub.add_parser("qa").add_argument("prompt", nargs=argparse.REMAINDER)
     parser_qa = sub.choices["qa"]
@@ -2384,6 +2393,10 @@ def main() -> int:
     parser_qr.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_qr = sub.choices["qr"]
     parser_qr.set_defaults(func=cmd_resume_qwen)
+
+    sg = sub.add_parser("sg", help="search the web for a repository supergoal")
+    sg.add_argument("repo", nargs="?")
+    sg.set_defaults(func=cmd_supergoal_search)
 
     sub.add_parser("queue-worker").set_defaults(func=cmd_queue_worker)
 
