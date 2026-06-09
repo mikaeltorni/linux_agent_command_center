@@ -84,8 +84,8 @@ def test_shared_installer_creates_tracker_backed_kilo_helper():
     assert 'followup_token="kilo-followup-' in source
     assert 'start_kilo_tracking "$followup_token"' in source
     assert "finish_kilo_tracking \"$followup_token\" \"$status\"" in source
-    assert "for command_name in ca qa cr qr fla fr ka acc" in source
-    assert "ca|qa|fla|ka)" in source
+    assert "for command_name in ca qa cr qr fr ka acc" in source
+    assert "ca|qa|ka)" in source
     assert '--kind kilo' in source
     assert 'exec "$command_center_script" "\\$cmd" "\\$@"' in source
     assert 'exec kilo --auto "$@"' not in source

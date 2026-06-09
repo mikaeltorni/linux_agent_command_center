@@ -1842,20 +1842,6 @@ def cmd_resume_codex(args) -> int:
     )
 
 
-def cmd_launch_api(args) -> int:
-    project_path = resolve_project_root()
-    prompt = prompt_from_args_or_stdin(args.prompt)
-    prompt = inject_programming_instructions(prompt, project_path)
-    return launch_agent("api", prompt, resume=False)
-
-
-def cmd_resume_api(args) -> int:
-    project_path = resolve_project_root()
-    prompt = prompt_from_args_or_stdin(args.prompt)
-    prompt = inject_programming_instructions(prompt, project_path)
-    return launch_agent("api", prompt, resume=True)
-
-
 def queue_qwen_turn(prompt: str, resume: bool = False, session_id: str = "", resume_all: bool = False) -> int:
     if not prompt and not resume:
         print("qa requires a prompt.", file=sys.stderr)
@@ -2253,13 +2239,7 @@ def main() -> int:
     parser_cr.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_cr.set_defaults(func=cmd_resume_codex)
 
-    sub.add_parser("fla").add_argument("prompt", nargs=argparse.REMAINDER)
-    parser_fla = sub.choices["fla"]
-    parser_fla.set_defaults(func=cmd_launch_api)
-
-    sub.add_parser("fr").add_argument("prompt", nargs=argparse.REMAINDER)
-    parser_fr = sub.choices["fr"]
-    parser_fr.set_defaults(func=cmd_resume_api)
+    
 
     sub.add_parser("qa").add_argument("prompt", nargs=argparse.REMAINDER)
     parser_qa = sub.choices["qa"]

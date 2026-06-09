@@ -70,7 +70,7 @@ The standalone installer:
 - Copies `codex-agent-tracker`, `agent-command-center`, and `agent_command_center_activation.py` to `~/.local/bin`.
 - Writes LM Studio local-agent defaults, `serve.env`, `lmstudio-boot.sh`, and the `lmstudio-serve.service` user service.
 - Creates `agent-command-center-tmux.service` as a systemd user service.
-- Adds shell helpers: `ca`, `ka`, `qa`, `cr`, `qr`, `fla`, `fr`, and `acc`.
+- Adds shell helpers: `ca`, `ka`, `qa`, `cr`, `qr`, `fr`, and `acc`.
 - Installs a tracked `~/.local/bin/kilo` wrapper plus `.kilo/command/ka` bridge for Kilo CLI command integration.
 - Installs the bundled `commit` skill to `~/programming_prompts/skills/commit/SKILL.md`.
 - Writes `~/.config/codex-agent-tracker/env` and appends a `.bashrc` source hook.
@@ -96,10 +96,7 @@ ka "prompt for Kilo Agent"
 qa "prompt for the Local/Qwen queue"
 cr "resume Codex with a follow-up"
 cr -xh "resume with extra-high reasoning"
-qr "resume Local/Qwen with a follow-up"
 qr                         # open Qwen's full resume picker
-fla "prompt for FreeLLMAPI via Codex"
-fr "resume FreeLLMAPI via Codex"
 acc
 ```
 
