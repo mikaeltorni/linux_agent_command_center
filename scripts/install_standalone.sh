@@ -104,6 +104,12 @@ main() {
   # shellcheck source=/dev/null
   source "$SCRIPT_DIR/lib/lm_studio.sh"
   configure_lm_studio_local_agents
+  install_lmstudio_config_assets
+  # shellcheck source=/dev/null
+  source "$SCRIPT_DIR/lib/qwen_codex.sh"
+  install_codex_cli
+  install_codex_notify_hook
+  install_shared_codex_skills
   # shellcheck source=/dev/null
   source "$SCRIPT_DIR/lib/codex_agent_tracker.sh"
   configure_codex_agent_tracker
