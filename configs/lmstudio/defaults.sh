@@ -40,6 +40,7 @@ LMSTUDIO_BOOT_PARALLEL="${LMSTUDIO_CODING_AGENT_PARALLEL}"
 
 # ── LM Studio — boot / daemon behaviour ──────────────────────────────────────
 LMSTUDIO_BOOT_PRELOAD="1"            # auto-load coding-agent model on boot
+LMSTUDIO_DOWNLOAD_MODELS="1"         # set 0 only for offline/test installation
 LMSTUDIO_DAEMON_SETTLE_SECONDS="8"   # wait after lms daemon up before loading
 LMSTUDIO_ENABLE_LOCAL_SERVICE="1"
 LMSTUDIO_RUN_INSTALLER_CLI_BUNDLE="1"

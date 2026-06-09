@@ -61,6 +61,7 @@ def test_configure_lmstudio_local_agents_writes_boot_assets():
                     f"CONFIG_DIR={str(ROOT_DIR / 'configs')!r}",
                     "QWEN_CODEX_LMSTUDIO_MODEL=nex-n2-mini@q3_k_xl",
                     "LMSTUDIO_BOOT_PRELOAD=1",
+                    "LMSTUDIO_DOWNLOAD_MODELS=0",
                     "LMSTUDIO_BOOT_CONTEXT=163840",
                     "LMSTUDIO_CODING_AGENT_GPU=max",
                     "LMSTUDIO_CODING_AGENT_PARALLEL=1",
@@ -87,6 +88,9 @@ def test_configure_lmstudio_local_agents_writes_boot_assets():
                     "grep -F '. \"$HOME/.config/linux-programming-setup/lmstudio/autocomplete.env\"' \"$TARGET_HOME/.local/bin/lmstudio-boot.sh\"",
                     "grep -F 'ExecStart=' \"$TARGET_HOME/.config/systemd/user/lmstudio-serve.service\"",
                     "test -f \"$TARGET_HOME/.config/agent-command-center/configs/lmstudio/defaults.sh\"",
+                    "test -x \"$TARGET_HOME/.local/bin/lmstudio-model\"",
+                    "test -x \"$TARGET_HOME/.local/bin/nex\"",
+                    "test -x \"$TARGET_HOME/.local/bin/ornstein\"",
                 ]
             )
         )

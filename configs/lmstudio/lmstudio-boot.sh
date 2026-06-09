@@ -91,7 +91,10 @@ for _ in 1 2 3 4 5; do
   sleep 3
 done
 
-if [ "${LMSTUDIO_BOOT_PRELOAD}" = "1" ] && [ -n "${LMSTUDIO_BOOT_LOAD_MODEL}" ]; then
+MODEL_SELECTOR="$HOME/.local/bin/lmstudio-model"
+if [ "${LMSTUDIO_BOOT_PRELOAD}" = "1" ] && [ -x "$MODEL_SELECTOR" ]; then
+  "$MODEL_SELECTOR" --restore >/dev/null
+elif [ "${LMSTUDIO_BOOT_PRELOAD}" = "1" ] && [ -n "${LMSTUDIO_BOOT_LOAD_MODEL}" ]; then
   if model_is_available "${LMSTUDIO_BOOT_LOAD_MODEL}"; then
     load_key="$(resolve_lmstudio_load_key "${LMSTUDIO_BOOT_LOAD_MODEL}")"
     "$LMS_CLI" unload "${LMSTUDIO_BOOT_LOAD_MODEL}" >/dev/null 2>&1 || "$LMS_CLI" unload "${load_key}" >/dev/null 2>&1 || true
