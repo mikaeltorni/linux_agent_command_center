@@ -100,6 +100,23 @@ qr                         # open Qwen's full resume picker
 acc
 ```
 
+Shell metacharacters such as semicolons must be quoted or escaped when a
+prompt is supplied on the command line. Otherwise, the shell interprets them
+before `ca`, `ka`, or `qa` receives the prompt:
+
+```bash
+qa "fix this; then run tests"
+qa fix this\; then run tests
+```
+
+Alternatively, run the command without arguments and enter the prompt at its
+interactive prompt, where semicolons can be typed normally:
+
+```text
+$ qa
+qa prompt> fix this; then run tests
+```
+
 `ka` is tracker-backed like `ca`: it enriches the prompt with the configured
 programming instructions, runs activation with `KA=1`, and launches Kilo as
 `kilo run --auto <prompt>`. The installed
