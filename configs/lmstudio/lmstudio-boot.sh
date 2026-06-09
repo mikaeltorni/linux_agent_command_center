@@ -34,13 +34,6 @@ restart_lmstudio_daemon() {
   pkill -u "$(id -un)" -f '(^|/)llmster( |$)' || true
   sleep 2
   "$LMS_CLI" daemon up >/dev/null 2>&1 || true
-  sleep 2
-  if ! "$LMS_CLI" ps >/dev/null 2>&1; then
-    local appimage="${LMSTUDIO_APPIMAGE_PATH:-${HOME}/.local/opt/lm-studio/LM-Studio.AppImage}"
-    if [ -x "$appimage" ]; then
-      nohup "$appimage" --no-sandbox >"${HOME}/.local/state/lm-studio.log" 2>&1 &
-    fi
-  fi
   sleep "${LMSTUDIO_DAEMON_SETTLE_SECONDS}"
 }
 
@@ -85,7 +78,8 @@ model_is_available() {
   }
 }
 
-restart_lmstudio_daemon
+"$LMS_CLI" daemon up >/dev/null 2>&1 || true
+sleep "${LMSTUDIO_DAEMON_SETTLE_SECONDS}"
 
 for _ in 1 2 3 4 5; do
   if start_lmstudio_server; then
@@ -100,9 +94,9 @@ if [ "${LMSTUDIO_BOOT_PRELOAD}" = "1" ] && [ -n "${LMSTUDIO_BOOT_LOAD_MODEL}" ];
     "$LMS_CLI" unload "${LMSTUDIO_BOOT_LOAD_MODEL}" >/dev/null 2>&1 || "$LMS_CLI" unload "${load_key}" >/dev/null 2>&1 || true
     # shellcheck disable=SC2086
     "$LMS_CLI" load \
-      -c "${LMSTUDIO_BOOT_CONTEXT}" \
-      --gpu "${LMSTUDIO_BOOT_GPU}" \
-      --parallel "${LMSTUDIO_BOOT_PARALLEL}" \
+      -c "${LMSTUDIO_CODING_AGENT_CONTEXT}" \
+      --gpu "${LMSTUDIO_CODING_AGENT_GPU}" \
+      --parallel "${LMSTUDIO_CODING_AGENT_PARALLEL}" \
       --identifier "${LMSTUDIO_BOOT_LOAD_MODEL}" \
       ${LMSTUDIO_BOOT_LOAD_EXTRA:-} \
       "${load_key}" \

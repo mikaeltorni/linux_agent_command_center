@@ -41,15 +41,14 @@ LMSTUDIO_DAEMON_SETTLE_SECONDS="8"   # wait after lms daemon up before loading
 LMSTUDIO_ENABLE_LOCAL_SERVICE="1"
 LMSTUDIO_RUN_INSTALLER_CLI_BUNDLE="1"
 LMSTUDIO_CUDA_VISIBLE_DEVICES=""
-LMSTUDIO_LLM_RUNTIME_ALIAS="llama.cpp-linux-x86_64-nvidia-cuda-avx2@2.20.1"
-LMSTUDIO_APPIMAGE_PATH="${HOME}/.local/opt/lm-studio/LM-Studio.AppImage"
+LMSTUDIO_LLM_RUNTIME_ALIAS="llama.cpp-linux-x86_64-nvidia-cuda12-avx2@2.13.0"
 
 # ── Local Codex — context window ─────────────────────────────────────────────
-QWEN_CODEX_CONTEXT_WINDOW="32768"
+QWEN_CODEX_CONTEXT_WINDOW="131072"
 
 # ── Local Codex — other defaults ─────────────────────────────────────────────
 QWEN_CODEX_COMMAND="qwen"
-QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT="28672"
+QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT="114688"
 QWEN_CODEX_REASONING_EFFORT="high"
 QWEN_CODEX_LOCAL_PROVIDER="lmstudio"
 QWEN_CODEX_TTS_VOICE="af_heart"
