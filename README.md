@@ -93,6 +93,7 @@ short commands do not get stuck on underpowered reasoning defaults.
 ca "prompt for OpenAI Codex"
 ca -m "prompt with medium reasoning"  # -l, -m, -h, or -xh; default: -l
 ca -g "ask the repo /goal question"
+ca -sg "start editing all of the code"
 agent-command-center sg mikaeltorni/agent_command_center
 ka "prompt for Kilo Agent"
 qa "prompt for the Local/Qwen queue"
@@ -108,7 +109,7 @@ Place shortcut flags immediately after the command name and before quoted prompt
 
 - `ca/cr -l`, `-m`, `-h`, and `-xh` pass Codex reasoning effort separately from the prompt.
 - `ca/cr -g` prefixes a Codex prompt with `/goal`. Use it before prompt text, for example `agent-command-center ca -g improve project direction`.
-- `ca/cr -sg/--supergoal <repo> [prompt]` searches the web for `<repo>`'s supergoal and includes that research in the launch prompt. For a print-only lookup, use `agent-command-center sg <repo>`.
+- `ca/cr -sg/--supergoal "prompt"` searches the current Git remote (or this repo's default) for its supergoal, prefixes the prompt with `/goal`, and includes that research in the launch prompt. Use `<owner/repo>` or a GitHub URL before the prompt when you want another repository, for example `agent-command-center ca -sg mikaeltorni/agent_command_center improve project direction`. For a print-only lookup, use `agent-command-center sg <repo>`.
 
 If no repository is supplied, these options default to the current Git remote; outside a git checkout they use `mikaeltorni/agent_command_center`.
 

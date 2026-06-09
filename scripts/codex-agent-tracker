@@ -37,6 +37,7 @@ TRUTHY = {"1", "true", "yes", "y", "on", "shutdown", "poweroff"}
 VOICE_GAIN_DB = float(os.environ.get("CODEX_AGENT_TRACKER_VOICE_GAIN_DB", "5"))
 DEFAULT_QWEN_PARALLELISM = int(os.environ.get("AGENT_COMMAND_CENTER_QWEN_PARALLELISM", "1"))
 DEFAULT_GITHUB_REPOSITORY = "mikaeltorni/agent_command_center"
+SUPERGOAL_DEFAULT_PROMPT_TOKEN = "__ACC_SUPERGOAL_DEFAULT_PROMPT__"
 COMMAND_CENTER_TMUX_SESSION = os.environ.get("AGENT_COMMAND_CENTER_TMUX_SESSION", "agent_command_center")
 AGENT_TYPES = {
     "codex": {
@@ -350,6 +351,49 @@ def normalize_github_slug(value: str | None) -> str | None:
         parts = [part for part in parts if part]
         candidate = "/".join(parts[:2])
     return candidate.replace(".git", "").strip("/") or None
+
+
+def _looks_like_repo_arg(value: str) -> bool:
+    if not value.strip() or value.startswith("-"):
+        return False
+    candidate = value.strip()
+    return "/" in candidate and all(not char.isspace() for char in candidate)
+
+
+def _normalize_ca_cr_argv(argv: list[str]) -> list[str]:
+    if not argv or argv[0] not in {"ca", "cr"}:
+        return argv
+
+    normalized: list[str] = []
+    index = 0
+    while index < len(argv):
+        arg = argv[index]
+        if arg in {"-sg", "--supergoal"}:
+            if index + 1 >= len(argv):
+                normalized.extend([arg, SUPERGOAL_DEFAULT_PROMPT_TOKEN])
+            elif not _looks_like_repo_arg(argv[index + 1]):
+                normalized.extend([arg, SUPERGOAL_DEFAULT_PROMPT_TOKEN, *argv[index + 1:]])
+                break
+            else:
+                normalized.append(arg)
+        elif arg.startswith("--supergoal="):
+            value = arg.split("=", 1)[1]
+            if not value or _looks_like_repo_arg(value):
+                normalized.append(arg)
+            else:
+                normalized.extend([arg, SUPERGOAL_DEFAULT_PROMPT_TOKEN, *argv[index + 1:]])
+                break
+        else:
+            normalized.append(arg)
+        index += 1
+    return normalized
+
+
+def _supergoal_args(args) -> tuple[str, bool]:
+    value = getattr(args, "supergoal_repo", "") or ""
+    if value == SUPERGOAL_DEFAULT_PROMPT_TOKEN:
+        return "", True
+    return value, bool(value)
 
 
 def _read_git_config_value(key: str) -> str | None:
@@ -1920,21 +1964,23 @@ def launch_agent(
 def cmd_launch_codex(args) -> int:
     project_path = resolve_project_root()
     prompt = prompt_from_args_or_stdin(args.prompt)
-    supergoal_repo = getattr(args, "supergoal_repo", "") or ""
+    supergoal_repo, supergoal_requested = _supergoal_args(args)
 
-    if not prompt and supergoal_repo:
+    if not prompt and supergoal_requested:
         print(fetch_supergoal_research(supergoal_repo))
         return 0
     if not prompt:
         print("ca requires a prompt.", file=sys.stderr)
         return 2
 
-    if getattr(args, "goal", False):
+    if getattr(args, "goal", False) or supergoal_requested:
         prompt = f"/goal {prompt}"
-    research = fetch_supergoal_research(supergoal_repo) if supergoal_repo else ""
+    research = fetch_supergoal_research(supergoal_repo) if supergoal_requested else ""
     if research:
-        prompt = f"{prompt}\n\nSearch results for `{supergoal_repo}`:\n{research}\n"
+        search_target = supergoal_repo or "the default repository"
+        prompt = f"{prompt}\n\nSearch results for `{search_target}`:\n{research}\n"
 
+    set_terminal_prompt_title(prompt)
     prompt = inject_programming_instructions(prompt, project_path)
     return launch_agent(
         "codex",
@@ -1978,18 +2024,19 @@ def cmd_resume_codex(args) -> int:
     else:
         prompt = prompt_from_args_or_stdin(args.prompt) or ""
 
-    supergoal_repo = getattr(args, "supergoal_repo", "") or ""
-    research = fetch_supergoal_research(supergoal_repo) if prompt else ""
-    if not prompt and supergoal_repo:
+    supergoal_repo, supergoal_requested = _supergoal_args(args)
+    research = fetch_supergoal_research(supergoal_repo) if prompt and supergoal_requested else ""
+    if not prompt and supergoal_requested:
         print(research)
         return 0
     if not prompt:
         return launch_agent("codex", "", resume=True, reasoning_effort=args.reasoning_effort)
 
-    if getattr(args, "goal", False):
+    if getattr(args, "goal", False) or supergoal_requested:
         prompt = f"/goal {prompt}"
     if research:
-        prompt = f"{prompt}\n\nSearch results for `{supergoal_repo}`:\n{research}\n"
+        search_target = supergoal_repo or "the default repository"
+        prompt = f"{prompt}\n\nSearch results for `{search_target}`:\n{research}\n"
 
     prompt = inject_programming_instructions(prompt, project_path)
     return launch_agent(
@@ -2458,7 +2505,8 @@ def _build_parser():
 
 
 def parse_args(argv=None):
-    return _build_parser().parse_args(argv if argv is not None else sys.argv[1:])
+    parsed_argv = _normalize_ca_cr_argv(argv if argv is not None else sys.argv[1:])
+    return _build_parser().parse_args(parsed_argv)
 
 
 def run_cli(args_obj: argparse.Namespace) -> int:

@@ -226,6 +226,15 @@ def test_tracker_parser_accepts_goal_and_supergoal_shortcuts():
     assert args.prompt == ["follow up"]
 
 
+    args = tracker.parse_args(["ca", "-sg", "start", "editing"])
+    assert args.reasoning_effort == "low"
+    assert args.goal is False
+    repo_arg, supergoal_requested = tracker._supergoal_args(args)
+    assert repo_arg == ""
+    assert supergoal_requested is True
+    assert args.prompt == ["start", "editing"]
+
+
 def test_ca_goal_supergoal_prefixes_and_researches(monkeypatch):
     """The ca goal shortcut should launch /goal with web research included."""
     tracker = load_tracker_module()
@@ -272,6 +281,38 @@ def test_ca_goal_supergoal_prefixes_and_researches(monkeypatch):
         "resume": False,
         "reasoning_effort": "low",
     }
+
+
+def test_ca_supergoal_also_uses_goal_prefix(monkeypatch):
+    """A prompted -sg supergoal request should run the repo question prefix too."""
+    tracker = load_tracker_module()
+    launched = {}
+    fetch_calls = []
+
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "read_pending_tty_paste", lambda: "")
+    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: prompt)
+    monkeypatch.setattr(
+        tracker,
+        "fetch_supergoal_research",
+        lambda repo="": fetch_calls.append(repo) or f"research for {repo}",
+    )
+    monkeypatch.setattr(
+        tracker,
+        "launch_agent",
+        lambda kind, prompt, resume=False, reasoning_effort=None: launched.update(
+            {"kind": kind, "prompt": prompt, "resume": resume, "reasoning_effort": reasoning_effort}
+        )
+        or 127,
+    )
+
+    result = tracker.cmd_launch_codex(tracker.parse_args(["ca", "-sg", "start", "editing"]))
+
+    assert result == 127
+    assert fetch_calls == [""]
+    assert launched["prompt"].startswith("/goal start editing\n")
+    assert "\nSearch results for `the default repository`:\nresearch for \n" in launched["prompt"]
+    assert launched["reasoning_effort"] == "low"
 
 
 def test_sg_search_prints_supergoal_results(monkeypatch):
