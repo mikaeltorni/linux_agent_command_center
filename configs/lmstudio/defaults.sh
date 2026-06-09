@@ -16,14 +16,14 @@
 # ── LM Studio — model keys ───────────────────────────────────────────────────
 # Coding-agent model (LM Studio API model key). Strip any @quant suffix
 # before passing to lms load via serve.env / lmstudio-boot.sh.
-LMSTUDIO_CODING_AGENT_MODEL="unsloth/qwen3.6-35b-a3b"
+LMSTUDIO_CODING_AGENT_MODEL="qwen3.6-35b-a3b"
 
 # ── LM Studio — lms context / GPU / parallelism coding-agent ──────────────────
 # Context window in tokens for the primary coding-agent model
 LMSTUDIO_CODING_AGENT_CONTEXT="131072"
 
 # GPU offload target for the coding agent: "max" | "off" | 0..1 float
-LMSTUDIO_CODING_AGENT_GPU="0.95"
+LMSTUDIO_CODING_AGENT_GPU="max"
 
 # Maximum parallel predictions for the coding agent (set 1 = single session)
 LMSTUDIO_CODING_AGENT_PARALLEL="1"
@@ -41,7 +41,8 @@ LMSTUDIO_DAEMON_SETTLE_SECONDS="8"   # wait after lms daemon up before loading
 LMSTUDIO_ENABLE_LOCAL_SERVICE="1"
 LMSTUDIO_RUN_INSTALLER_CLI_BUNDLE="1"
 LMSTUDIO_CUDA_VISIBLE_DEVICES=""
-LMSTUDIO_LLM_RUNTIME_ALIAS="llama.cpp-linux-x86_64-nvidia-cuda12-avx2@2.13.0"
+LMSTUDIO_LLM_RUNTIME_ALIAS="llama.cpp-linux-x86_64-nvidia-cuda-avx2@2.20.1"
+LMSTUDIO_APPIMAGE_PATH="${HOME}/.local/opt/lm-studio/LM-Studio.AppImage"
 
 # ── Local Codex — context window ─────────────────────────────────────────────
 QWEN_CODEX_CONTEXT_WINDOW="131072"
