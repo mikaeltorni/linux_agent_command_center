@@ -8,7 +8,7 @@
     "notes": "Each profile mirrors `lms load` flags. Adjust gpu (off|max|0..1), context_length, parallel, ttl, identifier."
   },
   "lms_load_option_reference": {
-    "model_key": "Argument to lms load / served id (e.g. nex-n2-mini).",
+    "model_key": "Argument to lms load / served id (e.g. qwen3.6-35b-a3b).",
     "gpu": "off | max | float 0..1 \u2014 fraction of layers on GPU (llama.cpp offload).",
     "context_length": "-c / --context-length \u2014 prompt+generation window in tokens.",
     "parallel": "--parallel \u2014 max concurrent predictions (continuous batching).",
@@ -19,10 +19,10 @@
   },
   "profiles": [
     {
-      "id": "nex-n2-mini",
-      "description": "Primary Nex-N2-mini 35B MoE (UD-Q3_K_XL) \u2014 Codex OSS default",
+      "id": "qwen3.6-35b-a3b",
+      "description": "Primary Unsloth Qwen3.6 35B MoE (Q3_K_M) \u2014 Codex OSS default",
       "boot_preload": true,
-      "model_key": "nex-n2-mini",
+      "model_key": "qwen3.6-35b-a3b",
       "gpu": "max",
       "context_length": 131072,
       "parallel": 1,

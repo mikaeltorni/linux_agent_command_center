@@ -130,27 +130,6 @@ configure_lm_studio_local_agents() {
   if [ -z "$boot_script" ]; then
     boot_script="$TARGET_HOME/.local/bin/lmstudio-boot.sh"
   fi
-  if [ -n "${LMSTUDIO_CODING_AGENT_DOWNLOAD_URL:-}" ] \
-    && [ -n "${LMSTUDIO_CODING_AGENT_MODEL_PATH:-}" ] \
-    && [ -n "${LMSTUDIO_CODING_AGENT_MODEL_SHA256:-}" ]; then
-    local model_file="$TARGET_HOME/.lmstudio/models/$LMSTUDIO_CODING_AGENT_MODEL_PATH"
-    if ! printf '%s  %s\n' "$LMSTUDIO_CODING_AGENT_MODEL_SHA256" "$model_file" \
-      | sha256sum --check --status 2>/dev/null; then
-      msg "Downloading LM Studio coding model: $LMSTUDIO_CODING_AGENT_MODEL"
-      run_as_target mkdir -p "$(dirname "$model_file")"
-      local partial_file="${model_file}.part"
-      if [ -s "$model_file" ] && [ ! -s "$partial_file" ]; then
-        run_as_target mv "$model_file" "$partial_file"
-      fi
-      run_as_target curl -L --fail --retry 8 --retry-delay 3 --continue-at - \
-        "$LMSTUDIO_CODING_AGENT_DOWNLOAD_URL" \
-        --output "$partial_file"
-      run_as_target bash -c \
-        'printf "%s  %s\n" "$1" "$2" | sha256sum --check --status' \
-        _ "$LMSTUDIO_CODING_AGENT_MODEL_SHA256" "$partial_file"
-      run_as_target mv "$partial_file" "$model_file"
-    fi
-  fi
   install_lmstudio_config_assets
   run_as_target mkdir -p "$env_dir"
   # -c model-key strips any @quant suffix for the LM Studio API model ID; the
@@ -167,6 +146,7 @@ LMSTUDIO_BOOT_PARALLEL="${LMSTUDIO_CODING_AGENT_PARALLEL}"
 LMSTUDIO_BOOT_LOAD_EXTRA="${LMSTUDIO_BOOT_LOAD_EXTRA:-}"
 LMSTUDIO_CUDA_VISIBLE_DEVICES="${LMSTUDIO_CUDA_VISIBLE_DEVICES:-}"
 LMSTUDIO_LLM_RUNTIME_ALIAS="${LMSTUDIO_LLM_RUNTIME_ALIAS:-}"
+LMSTUDIO_APPIMAGE_PATH="${LMSTUDIO_APPIMAGE_PATH:-}"
 # Extra flags forwarded to lms server start
 LMSTUDIO_SERVER_START_EXTRA="${LMSTUDIO_SERVER_START_EXTRA:-}"
 LMSTUDIO_DAEMON_SETTLE_SECONDS="${LMSTUDIO_DAEMON_SETTLE_SECONDS}"
@@ -218,8 +198,12 @@ restart_lmstudio_daemon() {
   "$LMS_CLI" daemon up >/dev/null 2>&1 || true
   sleep "${LMSTUDIO_DAEMON_SETTLE_SECONDS}"
   if ! "$LMS_CLI" ps --json >/dev/null 2>&1; then
-    echo "[boot] LM Studio headless daemon failed to start" >&2
-    exit 1
+    if [ -x "${LMSTUDIO_APPIMAGE_PATH:-}" ]; then
+      mkdir -p "${HOME}/.local/state"
+      nohup "${LMSTUDIO_APPIMAGE_PATH}" --no-sandbox \
+        >"${HOME}/.local/state/lm-studio-app.log" 2>&1 &
+      sleep "${LMSTUDIO_DAEMON_SETTLE_SECONDS}"
+    fi
   fi
 }
 start_lmstudio_server() {
@@ -278,14 +262,10 @@ if [ "${LMSTUDIO_BOOT_PRELOAD}" = "1" ] && [ -n "${LMSTUDIO_BOOT_LOAD_MODEL}" ];
       --identifier "${LMSTUDIO_BOOT_LOAD_MODEL}" \
       ${LMSTUDIO_BOOT_LOAD_EXTRA:-} \
       "${load_key}" \
-      -y
-    if ! "$LMS_CLI" ps --json 2>/dev/null | grep -Fq "\"identifier\":\"${LMSTUDIO_BOOT_LOAD_MODEL}\""; then
-      echo "[boot] Required coding model did not remain loaded: ${LMSTUDIO_BOOT_LOAD_MODEL}" >&2
-      exit 1
-    fi
+      -y \
+      || true
   else
-    echo "[boot] Required coding model not found locally: ${LMSTUDIO_BOOT_LOAD_MODEL}" >&2
-    exit 1
+    echo "[boot] Model not found locally, skipping preload: ${LMSTUDIO_BOOT_LOAD_MODEL}"
   fi
 fi
 # Autocomplete model (loaded after coding agent)

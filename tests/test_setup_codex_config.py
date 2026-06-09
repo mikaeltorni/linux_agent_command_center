@@ -51,7 +51,7 @@ def test_build_config_uses_real_defaults():
         os.environ.clear()
         os.environ.update(saved_env)
 
-    assert cfg["model"] == "nex-n2-mini"
+    assert cfg["model"] == "qwen3.6-35b-a3b"
     assert cfg["oss_provider"] == "lmstudio"
     assert cfg["model_context_window"] == 131072
 
