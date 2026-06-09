@@ -92,6 +92,8 @@ short commands do not get stuck on underpowered reasoning defaults.
 ```bash
 ca "prompt for OpenAI Codex"
 ca -m "prompt with medium reasoning"  # -l, -m, -h, or -xh; default: -l
+ca -g "ask the repo /goal question"
+agent-command-center sg mikaeltorni/agent_command_center
 ka "prompt for Kilo Agent"
 qa "prompt for the Local/Qwen queue"
 cr "resume Codex with a follow-up"
@@ -99,6 +101,16 @@ cr -xh "resume with extra-high reasoning"
 qr                         # open Qwen's full resume picker
 acc
 ```
+
+Shortcuts:
+
+Place shortcut flags immediately after the command name and before quoted prompts because the remaining words are treated as the AI prompt. Use `--` if a literal prompt must start with an option-looking word.
+
+- `ca/cr -l`, `-m`, `-h`, and `-xh` pass Codex reasoning effort separately from the prompt.
+- `ca/cr -g` prefixes a Codex prompt with `/goal`. Use it before prompt text, for example `agent-command-center ca -g improve project direction`.
+- `ca/cr -sg/--supergoal <repo> [prompt]` searches the web for `<repo>`'s supergoal and includes that research in the launch prompt. For a print-only lookup, use `agent-command-center sg <repo>`.
+
+If no repository is supplied, these options default to the current Git remote; outside a git checkout they use `mikaeltorni/agent_command_center`.
 
 Shell metacharacters such as semicolons must be quoted or escaped when a
 prompt is supplied on the command line. Otherwise, the shell interprets them
