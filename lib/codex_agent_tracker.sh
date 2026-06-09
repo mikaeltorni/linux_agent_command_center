@@ -270,9 +270,20 @@ configure_codex_agent_tracker() {
 
   local bin_dir="$TARGET_HOME/.local/bin"
   local config_dir="$TARGET_HOME/.config/codex-agent-tracker"
+  local kitty_config_dir="$TARGET_HOME/.config/kitty"
+  local kitty_config_file="$kitty_config_dir/kitty.conf"
   local systemd_dir="$TARGET_HOME/.config/systemd/user"
   local tracker_script="$bin_dir/$CODEX_AGENT_TRACKER_COMMAND"
   local command_center_script="$bin_dir/$AGENT_COMMAND_CENTER_COMMAND"
+
+  run_as_target mkdir -p "$kitty_config_dir"
+  if [ ! -f "$kitty_config_file" ] || ! grep -Eq '^[[:space:]]*allow_remote_control[[:space:]]+yes([[:space:]]*(#.*)?)?$' "$kitty_config_file"; then
+    run_as_target tee -a "$kitty_config_file" >/dev/null <<'EOF'
+
+# Required for Agent Command Center to keep ca/qa prompt titles in Kitty tabs.
+allow_remote_control yes
+EOF
+  fi
 
   # Resolve agent_command_center directory (cloned repo) or fall back to SCRIPT_DIR
   local acc_dir="${AGENT_COMMAND_CENTER_DIR:-}"

@@ -91,6 +91,14 @@ def test_shared_installer_creates_tracker_backed_kilo_helper():
     assert 'exec kilo --auto "$@"' not in source
 
 
+def test_shared_installer_enables_kitty_prompt_tab_titles():
+    """Shared setup should allow ca/qa to set persistent Kitty tab titles."""
+    source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
+
+    assert 'local kitty_config_file="$kitty_config_dir/kitty.conf"' in source
+    assert "allow_remote_control yes" in source
+
+
 def test_standalone_installer_reuses_shared_kilo_setup():
     """Standalone setup should not duplicate a separate direct ka wrapper."""
     source = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")

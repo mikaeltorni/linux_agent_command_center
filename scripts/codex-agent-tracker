@@ -292,6 +292,51 @@ def exec_agent_command(kind: str, project_path: str, env: dict[str, str], comman
     os.execvpe(command[0], command, merged_env)
 
 
+def set_terminal_prompt_title(prompt: str, max_length: int = 80) -> None:
+    """Set and, in Kitty, lock the window title to the user-supplied prompt."""
+    if not prompt or not sys.stdout.isatty() or os.environ.get("TERM") == "dumb":
+        return
+    title = " ".join(prompt.split())
+    title = "".join(char for char in title if char.isprintable())
+    if not title:
+        return
+    if len(title) > max_length:
+        title = f"{title[:max_length - 3].rstrip()}..."
+    kitty_window_id = os.environ.get("KITTY_WINDOW_ID", "")
+    if kitty_window_id and shutil.which("kitty"):
+        commands = [
+            [
+                "kitty",
+                "@",
+                "set-tab-title",
+                "--match",
+                f"window_id:{kitty_window_id}",
+                title,
+            ],
+            [
+                "kitty",
+                "@",
+                "set-window-title",
+                "--match",
+                f"id:{kitty_window_id}",
+                title,
+            ],
+        ]
+        results = [
+            subprocess.run(
+                command,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
+            for command in commands
+        ]
+        if all(result.returncode == 0 for result in results):
+            return
+    sys.stdout.write(f"\033]2;{title}\007")
+    sys.stdout.flush()
+
+
 def read_pending_tty_paste(timeout: float = 0.08, max_bytes: int = 262144) -> str:
     if not sys.stdin.isatty():
         return ""
@@ -2082,6 +2127,7 @@ def queue_qwen_turn(prompt: str, resume: bool = False, session_id: str = "", res
 def cmd_queue_qwen(args) -> int:
     project_path = resolve_project_root()
     prompt = prompt_from_args_or_stdin(args.prompt)
+    set_terminal_prompt_title(prompt)
     prompt = inject_programming_instructions(prompt, project_path)
     return queue_qwen_turn(prompt, resume=False)
 

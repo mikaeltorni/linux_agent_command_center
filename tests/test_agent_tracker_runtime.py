@@ -169,6 +169,87 @@ def test_launch_agent_places_reasoning_override_before_resume(monkeypatch):
     ]
 
 
+def test_terminal_prompt_title_compacts_and_truncates_tty_output(monkeypatch):
+    """Prompt titles should be readable and bounded for Kitty tabs."""
+    tracker = load_tracker_module()
+
+    class FakeTty:
+        def __init__(self):
+            self.value = ""
+            self.flushed = False
+
+        def isatty(self):
+            return True
+
+        def write(self, value):
+            self.value += value
+
+        def flush(self):
+            self.flushed = True
+
+    output = FakeTty()
+    monkeypatch.setattr(tracker.sys, "stdout", output)
+    monkeypatch.setenv("TERM", "xterm-kitty")
+    monkeypatch.delenv("KITTY_WINDOW_ID", raising=False)
+
+    tracker.set_terminal_prompt_title("  fix\n   the tests " + ("x" * 100), max_length=24)
+
+    assert output.value == "\033]2;fix the tests xxxxxxx...\007"
+    assert output.flushed is True
+
+
+def test_terminal_prompt_title_skips_non_tty(monkeypatch):
+    """Redirected command output must not contain terminal control sequences."""
+    tracker = load_tracker_module()
+    output = io.StringIO()
+    monkeypatch.setattr(tracker.sys, "stdout", output)
+
+    tracker.set_terminal_prompt_title("fix tests")
+
+    assert output.getvalue() == ""
+
+
+def test_terminal_prompt_title_locks_kitty_window(monkeypatch):
+    """Kitty titles should be permanent so Codex cannot replace them."""
+    tracker = load_tracker_module()
+    calls = []
+
+    class FakeTty(io.StringIO):
+        def isatty(self):
+            return True
+
+    monkeypatch.setattr(tracker.sys, "stdout", FakeTty())
+    monkeypatch.setenv("TERM", "xterm-kitty")
+    monkeypatch.setenv("KITTY_WINDOW_ID", "42")
+    monkeypatch.setattr(tracker.shutil, "which", lambda command: "/usr/bin/kitty")
+    monkeypatch.setattr(
+        tracker.subprocess,
+        "run",
+        lambda command, **kwargs: calls.append((command, kwargs))
+        or type("Result", (), {"returncode": 0})(),
+    )
+
+    tracker.set_terminal_prompt_title("fix qa and ca")
+
+    assert calls[0][0] == [
+        "kitty",
+        "@",
+        "set-tab-title",
+        "--match",
+        "window_id:42",
+        "fix qa and ca",
+    ]
+    assert calls[1][0] == [
+        "kitty",
+        "@",
+        "set-window-title",
+        "--match",
+        "id:42",
+        "fix qa and ca",
+    ]
+    assert tracker.sys.stdout.getvalue() == ""
+
+
 def test_ca_passes_reasoning_separately_from_prompt(monkeypatch):
     """The ca reasoning selection should not be included in the AI prompt."""
     tracker = load_tracker_module()
@@ -201,6 +282,46 @@ def test_ca_passes_reasoning_separately_from_prompt(monkeypatch):
         "resume": False,
         "reasoning_effort": "medium",
     }
+
+
+def test_ca_sets_terminal_title_from_raw_prompt(monkeypatch):
+    """Codex launches should title the terminal before prompt enrichment."""
+    tracker = load_tracker_module()
+    titled = []
+
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "read_pending_tty_paste", lambda: "")
+    monkeypatch.setattr(tracker, "set_terminal_prompt_title", titled.append)
+    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: f"enriched: {prompt}")
+    monkeypatch.setattr(tracker, "launch_agent", lambda *args, **kwargs: 127)
+
+    result = tracker.cmd_launch_codex(tracker.parse_args(["ca", "fix", "tests"]))
+
+    assert result == 127
+    assert titled == ["fix tests"]
+
+
+def test_qa_sets_terminal_title_from_raw_prompt(monkeypatch):
+    """Local launches should title the terminal before prompt enrichment."""
+    tracker = load_tracker_module()
+    titled = []
+    queued = []
+
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "read_pending_tty_paste", lambda: "")
+    monkeypatch.setattr(tracker, "set_terminal_prompt_title", titled.append)
+    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: f"enriched: {prompt}")
+    monkeypatch.setattr(
+        tracker,
+        "queue_qwen_turn",
+        lambda prompt, resume=False: queued.append(prompt) or 127,
+    )
+
+    result = tracker.cmd_queue_qwen(type("Args", (), {"prompt": ["fix", "tests"]})())
+
+    assert result == 127
+    assert titled == ["fix tests"]
+    assert queued == ["enriched: fix tests"]
 
 
 def test_tracker_parser_accepts_goal_and_supergoal_shortcuts():
