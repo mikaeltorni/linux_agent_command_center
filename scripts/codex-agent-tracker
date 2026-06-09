@@ -1920,9 +1920,21 @@ def launch_agent(
 def cmd_launch_codex(args) -> int:
     project_path = resolve_project_root()
     prompt = prompt_from_args_or_stdin(args.prompt)
+    supergoal_repo = getattr(args, "supergoal_repo", "") or ""
+
+    if not prompt and supergoal_repo:
+        print(fetch_supergoal_research(supergoal_repo))
+        return 0
     if not prompt:
         print("ca requires a prompt.", file=sys.stderr)
         return 2
+
+    if getattr(args, "goal", False):
+        prompt = f"/goal {prompt}"
+    research = fetch_supergoal_research(supergoal_repo) if supergoal_repo else ""
+    if research:
+        prompt = f"{prompt}\n\nSearch results for `{supergoal_repo}`:\n{research}\n"
+
     prompt = inject_programming_instructions(prompt, project_path)
     return launch_agent(
         "codex",
@@ -1966,8 +1978,20 @@ def cmd_resume_codex(args) -> int:
     else:
         prompt = prompt_from_args_or_stdin(args.prompt) or ""
 
-    if prompt:
-        prompt = inject_programming_instructions(prompt, project_path)
+    supergoal_repo = getattr(args, "supergoal_repo", "") or ""
+    research = fetch_supergoal_research(supergoal_repo) if prompt else ""
+    if not prompt and supergoal_repo:
+        print(research)
+        return 0
+    if not prompt:
+        return launch_agent("codex", "", resume=True, reasoning_effort=args.reasoning_effort)
+
+    if getattr(args, "goal", False):
+        prompt = f"/goal {prompt}"
+    if research:
+        prompt = f"{prompt}\n\nSearch results for `{supergoal_repo}`:\n{research}\n"
+
+    prompt = inject_programming_instructions(prompt, project_path)
     return launch_agent(
         "codex",
         prompt,
