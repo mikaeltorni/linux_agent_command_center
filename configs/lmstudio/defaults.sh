@@ -45,7 +45,6 @@ LMSTUDIO_ENABLE_LOCAL_SERVICE="1"
 LMSTUDIO_RUN_INSTALLER_CLI_BUNDLE="1"
 LMSTUDIO_CUDA_VISIBLE_DEVICES=""
 LMSTUDIO_LLM_RUNTIME_ALIAS="llama.cpp-linux-x86_64-nvidia-cuda-avx2@2.20.1"
-LMSTUDIO_APPIMAGE_PATH="${HOME}/.local/opt/lm-studio/LM-Studio.AppImage"
 
 # ── Local Codex — context window ─────────────────────────────────────────────
 QWEN_CODEX_CONTEXT_WINDOW="131072"
