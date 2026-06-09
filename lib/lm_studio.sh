@@ -116,6 +116,62 @@ install_lmstudio_config_assets() {
     mode="0755"
     run_as_target install -D -m "$mode" "$ACC_LMSTUDIO_CONFIG_DIR/lmstudio-boot.sh" "$target_config_dir/lmstudio-boot.sh"
   fi
+  run_as_target install -D -m 0755 \
+    "$ACC_LMSTUDIO_DIR/scripts/lmstudio_model_selector.py" \
+    "$TARGET_HOME/.local/bin/lmstudio-model"
+}
+
+download_lmstudio_coding_models() {
+  if [ "${LMSTUDIO_DOWNLOAD_MODELS:-1}" != "1" ]; then
+    return
+  fi
+  local catalog="$ACC_LMSTUDIO_CONFIG_DIR/model-profiles.json"
+  while IFS=$'\t' read -r model_id download_url model_path sha256; do
+    [ -n "$download_url" ] || continue
+    local model_file="$TARGET_HOME/.lmstudio/models/$model_path"
+    if printf '%s  %s\n' "$sha256" "$model_file" | sha256sum --check --status 2>/dev/null; then
+      continue
+    fi
+    msg "Downloading LM Studio coding model: $model_id"
+    run_as_target mkdir -p "$(dirname "$model_file")"
+    local partial_file="${model_file}.part"
+    run_as_target curl -L --fail --retry 8 --retry-delay 3 --continue-at - \
+      "$download_url" --output "$partial_file"
+    run_as_target bash -c \
+      'printf "%s  %s\n" "$1" "$2" | sha256sum --check --status' \
+      _ "$sha256" "$partial_file"
+    run_as_target mv "$partial_file" "$model_file"
+  done < <(python3 - "$catalog" <<'PY'
+import json
+import sys
+with open(sys.argv[1], encoding="utf-8") as handle:
+    for profile in json.load(handle)["profiles"]:
+        print("\t".join(str(profile.get(key, "")) for key in
+                        ("id", "download_url", "model_path", "sha256")))
+PY
+)
+}
+
+install_lmstudio_model_commands() {
+  local catalog="$ACC_LMSTUDIO_CONFIG_DIR/model-profiles.json"
+  while IFS=$'\t' read -r command_name profile_id model_key; do
+    [ -n "$command_name" ] || continue
+    run_as_target tee "$TARGET_HOME/.local/bin/$command_name" >/dev/null <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+"$TARGET_HOME/.local/bin/lmstudio-model" "$profile_id" >/dev/null
+export CODEX_AGENT_LMSTUDIO_MODEL="$model_key"
+exec "$TARGET_HOME/.local/bin/${QWEN_CODEX_COMMAND:-qwen}" "\$@"
+EOF
+    run_as_target chmod 0755 "$TARGET_HOME/.local/bin/$command_name"
+  done < <(python3 - "$catalog" <<'PY'
+import json
+import sys
+with open(sys.argv[1], encoding="utf-8") as handle:
+    for profile in json.load(handle)["profiles"]:
+        print("\t".join((profile.get("command", ""), profile["id"], profile["model_key"])))
+PY
+)
 }
 
 
@@ -130,28 +186,9 @@ configure_lm_studio_local_agents() {
   if [ -z "$boot_script" ]; then
     boot_script="$TARGET_HOME/.local/bin/lmstudio-boot.sh"
   fi
-  if [ -n "${LMSTUDIO_CODING_AGENT_DOWNLOAD_URL:-}" ] \
-    && [ -n "${LMSTUDIO_CODING_AGENT_MODEL_PATH:-}" ] \
-    && [ -n "${LMSTUDIO_CODING_AGENT_MODEL_SHA256:-}" ]; then
-    local model_file="$TARGET_HOME/.lmstudio/models/$LMSTUDIO_CODING_AGENT_MODEL_PATH"
-    if ! printf '%s  %s\n' "$LMSTUDIO_CODING_AGENT_MODEL_SHA256" "$model_file" \
-      | sha256sum --check --status 2>/dev/null; then
-      msg "Downloading LM Studio coding model: $LMSTUDIO_CODING_AGENT_MODEL"
-      run_as_target mkdir -p "$(dirname "$model_file")"
-      local partial_file="${model_file}.part"
-      if [ -s "$model_file" ] && [ ! -s "$partial_file" ]; then
-        run_as_target mv "$model_file" "$partial_file"
-      fi
-      run_as_target curl -L --fail --retry 8 --retry-delay 3 --continue-at - \
-        "$LMSTUDIO_CODING_AGENT_DOWNLOAD_URL" \
-        --output "$partial_file"
-      run_as_target bash -c \
-        'printf "%s  %s\n" "$1" "$2" | sha256sum --check --status' \
-        _ "$LMSTUDIO_CODING_AGENT_MODEL_SHA256" "$partial_file"
-      run_as_target mv "$partial_file" "$model_file"
-    fi
-  fi
+  download_lmstudio_coding_models
   install_lmstudio_config_assets
+  install_lmstudio_model_commands
   run_as_target mkdir -p "$env_dir"
   # -c model-key strips any @quant suffix for the LM Studio API model ID; the
   #   quant is only relevant in the catalog for CLI display purposes.

@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "documentation": {
     "lms_load": "https://lmstudio.ai/docs/cli/models (lms load)",
     "lms_server_start": "https://lmstudio.ai/docs/cli/serve/server-start",
@@ -20,9 +20,30 @@
   "profiles": [
     {
       "id": "nex-n2-mini",
+      "command": "nex",
       "description": "Primary Nex-N2-mini 35B MoE (UD-Q3_K_XL) \u2014 Codex OSS default",
       "boot_preload": true,
       "model_key": "nex-n2-mini",
+      "download_url": "https://huggingface.co/sjakek/Nex-N2-mini-GGUF/resolve/4df5b2279b45ea798a3d0b56c5c66014cfd8b91f/Nex-N2-mini-UD-Q3_K_XL.gguf?download=true",
+      "model_path": "sjakek/Nex-N2-mini-GGUF/Nex-N2-mini-UD-Q3_K_XL.gguf",
+      "sha256": "1b744f5358b0e080792fb8b113ec129ea49d2e4d61898d507d3848379fd8a40d",
+      "gpu": "max",
+      "context_length": 131072,
+      "parallel": 1,
+      "ttl": 0,
+      "identifier": "",
+      "yes": true
+    },
+    {
+      "id": "ornstein",
+      "command": "ornstein",
+      "description": "Ornstein 3.6 35B-A3B RYS (F16_Q3_K_M) \u2014 deeper reasoning backup",
+      "boot_preload": false,
+      "model_key": "ornstein-3.6-35b-a3b-rys",
+      "download_url": "https://huggingface.co/Biomanticus/Ornstein-3.6-35B-A3B-RYS-gguf/resolve/00986403585b2bb7bd7b1c7bdb8af8aaf0a50b0f/Ornstein-3.6-35B-A3B-RYS-F16_Q3_K_M.gguf?download=true",
+      "model_path": "Biomanticus/Ornstein-3.6-35B-A3B-RYS-gguf/Ornstein-3.6-35B-A3B-RYS-F16_Q3_K_M.gguf",
+      "sha256": "dacb6634ac6bd59248e04e053ee3554dbae2643116cc0a34cd68fd0791399cd8",
+      "size_bytes": 17162962272,
       "gpu": "max",
       "context_length": 131072,
       "parallel": 1,

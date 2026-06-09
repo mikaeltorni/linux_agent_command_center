@@ -477,7 +477,7 @@ run_qwen_codex() {
         --oss \\
         --local-provider "$QWEN_CODEX_LOCAL_PROVIDER" \\
         --profile qwen \\
-        -m "$QWEN_CODEX_LMSTUDIO_MODEL" \\
+        -m "\$CODEX_AGENT_LMSTUDIO_MODEL" \\
         -c model_reasoning_effort="$QWEN_CODEX_REASONING_EFFORT" \\
         --disable multi_agent \\
         --disable apps \\
@@ -504,7 +504,7 @@ run_qwen_codex() {
         --oss \\
         --local-provider "$QWEN_CODEX_LOCAL_PROVIDER" \\
         --profile qwen \\
-        -m "$QWEN_CODEX_LMSTUDIO_MODEL" \\
+        -m "\$CODEX_AGENT_LMSTUDIO_MODEL" \\
         -c model_reasoning_effort="$QWEN_CODEX_REASONING_EFFORT" \\
         --disable multi_agent \\
         --disable apps \\
@@ -544,7 +544,7 @@ run_qwen_codex() {
         --oss \\
         --local-provider "$QWEN_CODEX_LOCAL_PROVIDER" \\
         --profile qwen \\
-        -m "$QWEN_CODEX_LMSTUDIO_MODEL" \\
+        -m "\$CODEX_AGENT_LMSTUDIO_MODEL" \\
         -c model_reasoning_effort="$QWEN_CODEX_REASONING_EFFORT" \\
         --disable multi_agent \\
         --disable apps \\
@@ -569,7 +569,7 @@ run_qwen_codex() {
       --oss \\
       --local-provider "$QWEN_CODEX_LOCAL_PROVIDER" \\
       --profile qwen \\
-      -m "$QWEN_CODEX_LMSTUDIO_MODEL" \\
+      -m "\$CODEX_AGENT_LMSTUDIO_MODEL" \\
       -c model_reasoning_effort="$QWEN_CODEX_REASONING_EFFORT" \\
       --disable multi_agent \\
       --disable apps \\
