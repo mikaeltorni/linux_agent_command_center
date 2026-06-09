@@ -36,11 +36,8 @@ restart_lmstudio_daemon() {
   "$LMS_CLI" daemon up >/dev/null 2>&1 || true
   sleep "${LMSTUDIO_DAEMON_SETTLE_SECONDS}"
   if ! "$LMS_CLI" ps --json >/dev/null 2>&1; then
-    if [ -x "${LMSTUDIO_APPIMAGE_PATH:-}" ]; then
-      nohup "${LMSTUDIO_APPIMAGE_PATH}" --no-sandbox \
-        >"${HOME}/.local/state/lm-studio-app.log" 2>&1 &
-      sleep "${LMSTUDIO_DAEMON_SETTLE_SECONDS}"
-    fi
+    echo "[boot] LM Studio headless daemon failed to start" >&2
+    exit 1
   fi
 }
 
@@ -100,16 +97,20 @@ if [ "${LMSTUDIO_BOOT_PRELOAD}" = "1" ] && [ -n "${LMSTUDIO_BOOT_LOAD_MODEL}" ];
     "$LMS_CLI" unload "${LMSTUDIO_BOOT_LOAD_MODEL}" >/dev/null 2>&1 || "$LMS_CLI" unload "${load_key}" >/dev/null 2>&1 || true
     # shellcheck disable=SC2086
     "$LMS_CLI" load \
-      -c "${LMSTUDIO_CODING_AGENT_CONTEXT}" \
-      --gpu "${LMSTUDIO_CODING_AGENT_GPU}" \
-      --parallel "${LMSTUDIO_CODING_AGENT_PARALLEL}" \
+      -c "${LMSTUDIO_BOOT_CONTEXT}" \
+      --gpu "${LMSTUDIO_BOOT_GPU}" \
+      --parallel "${LMSTUDIO_BOOT_PARALLEL}" \
       --identifier "${LMSTUDIO_BOOT_LOAD_MODEL}" \
       ${LMSTUDIO_BOOT_LOAD_EXTRA:-} \
       "${load_key}" \
-      -y \
-      || true
+      -y
+    if ! "$LMS_CLI" ps --json 2>/dev/null | grep -Fq "\"identifier\":\"${LMSTUDIO_BOOT_LOAD_MODEL}\""; then
+      echo "[boot] Required coding model did not remain loaded: ${LMSTUDIO_BOOT_LOAD_MODEL}" >&2
+      exit 1
+    fi
   else
-    echo "[boot] Model not found locally, skipping preload: ${LMSTUDIO_BOOT_LOAD_MODEL}"
+    echo "[boot] Required coding model not found locally: ${LMSTUDIO_BOOT_LOAD_MODEL}" >&2
+    exit 1
   fi
 fi
 
