@@ -59,7 +59,7 @@ def test_configure_lmstudio_local_agents_writes_boot_assets():
                     "DISPLAY_VAL=:0",
                     f"SCRIPT_DIR={str(ROOT_DIR)!r}",
                     f"CONFIG_DIR={str(ROOT_DIR / 'configs')!r}",
-                    "QWEN_CODEX_LMSTUDIO_MODEL=qwen3.6-35b-a3b@q3_k_s",
+                    "QWEN_CODEX_LMSTUDIO_MODEL=nex-n2-mini@q3_k_xl",
                     "LMSTUDIO_BOOT_PRELOAD=1",
                     "LMSTUDIO_BOOT_CONTEXT=163840",
                     "LMSTUDIO_CODING_AGENT_GPU=max",

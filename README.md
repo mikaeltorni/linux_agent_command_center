@@ -175,7 +175,7 @@ Common environment overrides:
 | `AGENT_COMMAND_CENTER_QWEN_PARALLELISM` | `1` | concurrent Local/Qwen turns |
 | `CODEX_AGENT_TRACKER_STATE_DIR` | `~/.local/state/codex-agent-tracker` | tracker state/log directory |
 | `AGENT_COMMAND_CENTER_PROGRAMMING_MD` | repo `AGENTS.md` for standalone | shared fallback instructions |
-| `LMSTUDIO_CODING_AGENT_MODEL` | `qwen3.6-35b-a3b` | Local/Qwen coding model key |
+| `LMSTUDIO_CODING_AGENT_MODEL` | `nex-n2-mini` | Local/Qwen coding model key |
 | `LMSTUDIO_DAEMON_SETTLE_SECONDS` | `8` | wait after `lms daemon up` before loading models |
 | `LMSTUDIO_LLM_RUNTIME_ALIAS` | CUDA llama.cpp runtime alias | optional LM Studio runtime selection |
 | `QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT` | `131072` | Local/Qwen token count that triggers automatic context compaction |

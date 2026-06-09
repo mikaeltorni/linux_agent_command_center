@@ -16,7 +16,10 @@
 # ── LM Studio — model keys ───────────────────────────────────────────────────
 # Coding-agent model (LM Studio API model key). Strip any @quant suffix
 # before passing to lms load via serve.env / lmstudio-boot.sh.
-LMSTUDIO_CODING_AGENT_MODEL="qwen3.6-35b-a3b"
+LMSTUDIO_CODING_AGENT_MODEL="nex-n2-mini"
+LMSTUDIO_CODING_AGENT_DOWNLOAD_URL="https://huggingface.co/sjakek/Nex-N2-mini-GGUF/resolve/4df5b2279b45ea798a3d0b56c5c66014cfd8b91f/Nex-N2-mini-UD-Q3_K_XL.gguf?download=true"
+LMSTUDIO_CODING_AGENT_MODEL_PATH="sjakek/Nex-N2-mini-GGUF/Nex-N2-mini-UD-Q3_K_XL.gguf"
+LMSTUDIO_CODING_AGENT_MODEL_SHA256="1b744f5358b0e080792fb8b113ec129ea49d2e4d61898d507d3848379fd8a40d"
 
 # ── LM Studio — lms context / GPU / parallelism coding-agent ──────────────────
 # Context window in tokens for the primary coding-agent model
@@ -95,7 +98,7 @@ agent_command_center_apply_target_defaults() {
 
   QWEN_CODEX_HOME="${QWEN_CODEX_HOME:-$TARGET_HOME/.codex-qwen}"
   QWEN_CODEX_NPM_PREFIX="${QWEN_CODEX_NPM_PREFIX:-$TARGET_HOME/.local/codex-qwen}"
-  QWEN_CODEX_LMSTUDIO_MODEL="${QWEN_CODEX_LMSTUDIO_MODEL:-${LMSTUDIO_CODING_AGENT_MODEL:-qwen3.6-35b-a3b}}"
+  QWEN_CODEX_LMSTUDIO_MODEL="${QWEN_CODEX_LMSTUDIO_MODEL:-${LMSTUDIO_CODING_AGENT_MODEL:-nex-n2-mini}}"
   FREELLMAPI_BASE_URL="${FREELLMAPI_BASE_URL:-http://localhost:3001/v1}"
   FREELLMAPI_MODEL="${FREELLMAPI_MODEL:-auto}"
   FREELLMAPI_TTS_VOICE="${FREELLMAPI_TTS_VOICE:-af_heart}"
