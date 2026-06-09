@@ -2283,10 +2283,20 @@ def main() -> int:
     queue_retry.add_argument("id")
     queue_retry.set_defaults(func=cmd_queue_retry)
     queue_sub.add_parser("clear-done").set_defaults(func=cmd_queue_clear_done)
+    return parser
 
-    args = parser.parse_args()
-    return args.func(args)
 
+def parse_args(argv=None):
+    return _build_parser().parse_args(argv if argv is not None else sys.argv[1:])
+
+
+def run_cli(args_obj: argparse.Namespace) -> int:
+    return args_obj.func(args_obj)
+
+
+def main(argv=None) -> int:
+    parsed_args = parse_args(sys.argv[1:] if argv is None else argv)
+    return run_cli(parsed_args)
 
 if __name__ == "__main__":
     raise SystemExit(main())
