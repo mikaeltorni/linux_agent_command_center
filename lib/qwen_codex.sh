@@ -440,16 +440,6 @@ ensure_lmstudio_server() {
   if "\$lms_cli" server status 2>/dev/null | grep -qi 'not running'; then
     systemctl --user start "$LMSTUDIO_USER_SERVICE_NAME" >/dev/null 2>&1 || "\$lms_cli" server start >/dev/null 2>&1 || true
   fi
-  local env_file="\$HOME/.config/lm-studio/serve.env"
-  [ -f "\$env_file" ] && . "\$env_file"
-  local model="$QWEN_CODEX_LMSTUDIO_MODEL"
-  local context="\${LMSTUDIO_BOOT_CONTEXT:-32768}"
-  local gpu="\${LMSTUDIO_BOOT_GPU:-0.8}"
-  local parallel="\${LMSTUDIO_BOOT_PARALLEL:-1}"
-  if ! "\$lms_cli" ps --json 2>/dev/null | jq -e --arg model "\$model" --argjson context "\$context" --argjson parallel "\$parallel" '.[] | select(.identifier == \$model and .contextLength == \$context and .parallel == \$parallel)' >/dev/null; then
-    "\$lms_cli" unload "\$model" >/dev/null 2>&1 || true
-    "\$lms_cli" load "\$model" --gpu "\$gpu" -c "\$context" --parallel "\$parallel" --identifier "\$model" -y >/dev/null
-  fi
 }
 
 ensure_lmstudio_server

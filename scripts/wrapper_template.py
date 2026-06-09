@@ -148,16 +148,6 @@ def generate_wrapper_body(
         '  if "$lms_cli" server status 2>/dev/null | grep -qi \'not running\'; then\n'
         '    systemctl --user start lmstudio-serve.service >/dev/null 2>&1 || "$lms_cli" server start >/dev/null 2>&1 || true\n'
         "  fi\n"
-        '  local env_file="$HOME/.config/lm-studio/serve.env"\n'
-        '  [ -f "$env_file" ] && . "$env_file"\n'
-        f'  local model="{model}"\n'
-        '  local context="${LMSTUDIO_BOOT_CONTEXT:-32768}"\n'
-        '  local gpu="${LMSTUDIO_BOOT_GPU:-0.8}"\n'
-        '  local parallel="${LMSTUDIO_BOOT_PARALLEL:-1}"\n'
-        '  if ! "$lms_cli" ps --json 2>/dev/null | jq -e --arg model "$model" --argjson context "$context" --argjson parallel "$parallel" \'.[] | select(.identifier == $model and .contextLength == $context and .parallel == $parallel)\' >/dev/null; then\n'
-        '    "$lms_cli" unload "$model" >/dev/null 2>&1 || true\n'
-        '    "$lms_cli" load "$model" --gpu "$gpu" -c "$context" --parallel "$parallel" --identifier "$model" -y >/dev/null\n'
-        "  fi\n"
         "}\n"
         "\n"
         "ensure_lmstudio_server\n"

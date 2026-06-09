@@ -26,8 +26,6 @@ def test_qwen_wrapper_template_has_functions():
     assert "finish_agent_tracking() {" in body
     assert "should_prompt_for_followup() {" in body
     assert "ensure_lmstudio_server() {" in body
-    assert "contextLength == $context" in body
-    assert "--parallel \"$parallel\"" in body
     assert "run_qwen_codex() {" in body
     assert "--disable apps" in body
     assert "--disable enable_mcp_apps" in body
