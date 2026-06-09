@@ -6,7 +6,8 @@ This directory contains configuration assets for running local LLM agents via LM
 
 | Variable | Purpose | Default |
 |---|---|---|
-| `QWEN_CODEX_LMSTUDIO_MODEL` | Coding agent model key | `qwen3.6-35b-a3b` |
+| `QWEN_CODEX_LMSTUDIO_MODEL` | Coding agent model key | `nex-n2-mini` |
+| `LMSTUDIO_CODING_AGENT_DOWNLOAD_URL` | Pinned GGUF download | Nex-N2-mini UD-Q3_K_XL |
 
 This value is defaulted from `defaults.sh` and can be overridden by either the
 standalone Agent Command Center installer or the full desktop installer.
@@ -48,7 +49,7 @@ Current coding-agent setup uses **Q3_K_S** (Unsloth UD).
 
 ```bash
 lms ls --llm                                  # list downloaded LLMs
-lms load qwen3.6-35b-a3b --gpu max -c 131072 --parallel 1 -y  # load manually
+lms load nex-n2-mini --gpu max -c 131072 --parallel 1 -y  # load manually
 lms server status                            # check HTTP API
 curl http://localhost:1234/v1/models         # OpenAI-compatible endpoint
 ```
