@@ -12,8 +12,9 @@ touch the user's installed tracker state.
 from __future__ import annotations
 
 import importlib.util
+import io
 import sys
-from contextlib import contextmanager
+from contextlib import redirect_stdout, contextmanager
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
 
@@ -202,6 +203,95 @@ def test_ca_passes_reasoning_separately_from_prompt(monkeypatch):
     }
 
 
+def test_tracker_parser_accepts_goal_and_supergoal_shortcuts():
+    """Command-line flags should be recognized before the REMAINDER prompt."""
+    tracker = load_tracker_module()
+
+    args = tracker.parse_args(["ca", "-l", "fix", "tests"])
+    assert args.reasoning_effort == "low"
+    assert args.prompt == ["fix", "tests"]
+    assert args.goal is False
+    assert args.supergoal_repo == ""
+
+    args = tracker.parse_args([
+        "cr",
+        "-g",
+        "--supergoal",
+        "mikaeltorni/agent_command_center",
+        "follow up",
+    ])
+    assert args.reasoning_effort == "low"
+    assert args.goal is True
+    assert args.supergoal_repo == "mikaeltorni/agent_command_center"
+    assert args.prompt == ["follow up"]
+
+
+def test_ca_goal_supergoal_prefixes_and_researches(monkeypatch):
+    """The ca goal shortcut should launch /goal with web research included."""
+    tracker = load_tracker_module()
+    launched = {}
+
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "read_pending_tty_paste", lambda: "")
+    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: prompt)
+    monkeypatch.setattr(
+        tracker,
+        "fetch_supergoal_research",
+        lambda repo="": f"research for {repo}",
+    )
+    monkeypatch.setattr(
+        tracker,
+        "launch_agent",
+        lambda kind, prompt, resume=False, reasoning_effort=None: launched.update(
+            {
+                "kind": kind,
+                "prompt": prompt,
+                "resume": resume,
+                "reasoning_effort": reasoning_effort,
+            }
+        )
+        or 127,
+    )
+
+    args = type("Args", (), {
+        "prompt": ["improve"],
+        "reasoning_effort": "low",
+        "goal": True,
+        "supergoal_repo": "mikaeltorni/agent_command_center",
+    })()
+    result = tracker.cmd_launch_codex(args)
+
+    assert result == 127
+    assert launched == {
+        "kind": "codex",
+        "prompt": (
+            "/goal improve\n"
+            "\nSearch results for `mikaeltorni/agent_command_center`:\n"
+            "research for mikaeltorni/agent_command_center\n"
+        ),
+        "resume": False,
+        "reasoning_effort": "low",
+    }
+
+
+def test_sg_search_prints_supergoal_results(monkeypatch):
+    """The sg subcommand should print internet research without launching a session."""
+    tracker = load_tracker_module()
+    captured = io.StringIO()
+
+    monkeypatch.setattr(
+        tracker,
+        "fetch_supergoal_research",
+        lambda repo="": f"research for {repo}",
+    )
+
+    with redirect_stdout(captured):
+        result = tracker.cmd_supergoal_search(type("Args", (), {"repo": "mikaeltorni/agent_command_center"})())
+
+    assert result == 0
+    assert captured.getvalue() == "research for mikaeltorni/agent_command_center\n"
+
+
 def test_ka_prompt_launches_kilo_run_auto(monkeypatch):
     """Prompted ka launches should enrich prompts and run Kilo autonomously."""
     tracker = load_tracker_module()
@@ -210,7 +300,11 @@ def test_ka_prompt_launches_kilo_run_auto(monkeypatch):
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
     monkeypatch.setattr(tracker, "read_pending_tty_paste", lambda: "")
     monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: f"enriched: {prompt}")
-    monkeypatch.setattr(tracker, "launch_agent", lambda kind, prompt, resume=False: launched.update({"kind": kind, "prompt": prompt, "resume": resume}) or 127)
+    monkeypatch.setattr(
+        tracker,
+        "launch_agent",
+        lambda kind, prompt, resume=False: launched.update({"kind": kind, "prompt": prompt, "resume": resume}) or 127,
+    )
 
     result = tracker.cmd_launch_kilo(type("Args", (), {"prompt": ["fix", "tests"]})())
 
