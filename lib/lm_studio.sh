@@ -130,6 +130,27 @@ configure_lm_studio_local_agents() {
   if [ -z "$boot_script" ]; then
     boot_script="$TARGET_HOME/.local/bin/lmstudio-boot.sh"
   fi
+  if [ -n "${LMSTUDIO_CODING_AGENT_DOWNLOAD_URL:-}" ] \
+    && [ -n "${LMSTUDIO_CODING_AGENT_MODEL_PATH:-}" ] \
+    && [ -n "${LMSTUDIO_CODING_AGENT_MODEL_SHA256:-}" ]; then
+    local model_file="$TARGET_HOME/.lmstudio/models/$LMSTUDIO_CODING_AGENT_MODEL_PATH"
+    if ! printf '%s  %s\n' "$LMSTUDIO_CODING_AGENT_MODEL_SHA256" "$model_file" \
+      | sha256sum --check --status 2>/dev/null; then
+      msg "Downloading LM Studio coding model: $LMSTUDIO_CODING_AGENT_MODEL"
+      run_as_target mkdir -p "$(dirname "$model_file")"
+      local partial_file="${model_file}.part"
+      if [ -s "$model_file" ] && [ ! -s "$partial_file" ]; then
+        run_as_target mv "$model_file" "$partial_file"
+      fi
+      run_as_target curl -L --fail --retry 8 --retry-delay 3 --continue-at - \
+        "$LMSTUDIO_CODING_AGENT_DOWNLOAD_URL" \
+        --output "$partial_file"
+      run_as_target bash -c \
+        'printf "%s  %s\n" "$1" "$2" | sha256sum --check --status' \
+        _ "$LMSTUDIO_CODING_AGENT_MODEL_SHA256" "$partial_file"
+      run_as_target mv "$partial_file" "$model_file"
+    fi
+  fi
   install_lmstudio_config_assets
   run_as_target mkdir -p "$env_dir"
   # -c model-key strips any @quant suffix for the LM Studio API model ID; the
