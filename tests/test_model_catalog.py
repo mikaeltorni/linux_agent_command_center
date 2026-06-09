@@ -20,7 +20,7 @@ mc.loader.exec_module(mod)
 
 def test_build_model_catalog_contains_required_keys():
     """build_model_catalog should return a dict with all required keys."""
-    entry = mod.build_model_catalog("qwopus3.6-27b-v2-mtp", 163840)
+    entry = mod.build_model_catalog("qwen/qwen3.6-35b-a3b", 163840)
     required_keys = [
         "slug", "display_name", "description", "default_reasoning_level",
         "supported_reasoning_levels", "context_window", "max_context_window",
@@ -46,8 +46,8 @@ def test_build_model_catalog_context_window():
 
 def test_build_model_catalog_display_name():
     """build_model_catalog display_name should be title-cased."""
-    entry = mod.build_model_catalog("qwopus3.6-27b-v2-mtp", 163840)
-    assert "Qwopus" in entry["display_name"]
+    entry = mod.build_model_catalog("qwen/qwen3.6-35b-a3b", 163840)
+    assert "Qwen" in entry["display_name"]
 
 
 def test_write_model_catalog_creates_file():

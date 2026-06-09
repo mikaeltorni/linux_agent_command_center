@@ -75,7 +75,7 @@ def test_configure_lmstudio_local_agents_writes_boot_assets():
                     "enable_systemd_service() { :; }",
                     "source lib/lm_studio.sh",
                     "configure_lm_studio_local_agents",
-                    "grep -F 'LMSTUDIO_BOOT_LOAD_MODEL=\"qwopus3.6-27b-v2-mtp\"' \"$TARGET_HOME/.config/lm-studio/serve.env\"",
+                    "grep -F 'LMSTUDIO_BOOT_LOAD_MODEL=\"unsloth/qwen3.6-35b-a3b\"' \"$TARGET_HOME/.config/lm-studio/serve.env\"",
                     "grep -F 'LMSTUDIO_CUDA_VISIBLE_DEVICES=\"0\"' \"$TARGET_HOME/.config/lm-studio/serve.env\"",
                     "grep -F 'LMSTUDIO_DAEMON_SETTLE_SECONDS=\"8\"' \"$TARGET_HOME/.config/lm-studio/serve.env\"",
                     "! grep -F 'LMSTUDIO_AUTOCOMPLETE_' \"$TARGET_HOME/.config/lm-studio/serve.env\"",

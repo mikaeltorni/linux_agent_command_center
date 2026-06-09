@@ -181,8 +181,8 @@ def test_qwen_default_auto_compact_limit_leaves_context_headroom():
     """Local/Qwen defaults should compact before exhausting the 32k window."""
     defaults = (ROOT_DIR / "configs" / "lmstudio" / "defaults.sh").read_text(encoding="utf-8")
 
-    assert 'QWEN_CODEX_CONTEXT_WINDOW="32768"' in defaults
-    assert 'QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT="28672"' in defaults
+    assert 'QWEN_CODEX_CONTEXT_WINDOW="131072"' in defaults
+    assert 'QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT="114688"' in defaults
     assert "releases/download/model-files-v1.0/kokoro-v1.0.onnx" in defaults
     assert "releases/download/model-files-v1.0/voices-v1.0.bin" in defaults
 

@@ -6,7 +6,7 @@ This directory contains configuration assets for running local LLM agents via LM
 
 | Variable | Purpose | Default |
 |---|---|---|
-| `QWEN_CODEX_LMSTUDIO_MODEL` | Coding agent model key | `qwopus3.6-27b-v2-mtp` |
+| `QWEN_CODEX_LMSTUDIO_MODEL` | Coding agent model key | `unsloth/qwen3.6-35b-a3b` |
 
 This value is defaulted from `defaults.sh` and can be overridden by either the
 standalone Agent Command Center installer or the full desktop installer.
@@ -48,7 +48,7 @@ Current coding-agent setup uses **Q3_K_S** (Unsloth UD).
 
 ```bash
 lms ls --llm                                  # list downloaded LLMs
-lms load qwopus3.6-27b-v2-mtp --gpu 0.8 -c 32768 --parallel 1 -y  # load manually
+lms load unsloth/qwen3.6-35b-a3b --gpu max -c 131072 --parallel 1 -y  # load manually
 lms server status                            # check HTTP API
 curl http://localhost:1234/v1/models         # OpenAI-compatible endpoint
 ```

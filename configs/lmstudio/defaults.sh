@@ -16,14 +16,14 @@
 # ── LM Studio — model keys ───────────────────────────────────────────────────
 # Coding-agent model (LM Studio API model key). Strip any @quant suffix
 # before passing to lms load via serve.env / lmstudio-boot.sh.
-LMSTUDIO_CODING_AGENT_MODEL="qwopus3.6-27b-v2-mtp"
+LMSTUDIO_CODING_AGENT_MODEL="unsloth/qwen3.6-35b-a3b"
 
 # ── LM Studio — lms context / GPU / parallelism coding-agent ──────────────────
 # Context window in tokens for the primary coding-agent model
-LMSTUDIO_CODING_AGENT_CONTEXT="32768"
+LMSTUDIO_CODING_AGENT_CONTEXT="131072"
 
 # GPU offload target for the coding agent: "max" | "off" | 0..1 float
-LMSTUDIO_CODING_AGENT_GPU="0.8"
+LMSTUDIO_CODING_AGENT_GPU="0.95"
 
 # Maximum parallel predictions for the coding agent (set 1 = single session)
 LMSTUDIO_CODING_AGENT_PARALLEL="1"
@@ -94,7 +94,7 @@ agent_command_center_apply_target_defaults() {
 
   QWEN_CODEX_HOME="${QWEN_CODEX_HOME:-$TARGET_HOME/.codex-qwen}"
   QWEN_CODEX_NPM_PREFIX="${QWEN_CODEX_NPM_PREFIX:-$TARGET_HOME/.local/codex-qwen}"
-  QWEN_CODEX_LMSTUDIO_MODEL="${QWEN_CODEX_LMSTUDIO_MODEL:-${LMSTUDIO_CODING_AGENT_MODEL:-qwopus3.6-27b-v2-mtp}}"
+  QWEN_CODEX_LMSTUDIO_MODEL="${QWEN_CODEX_LMSTUDIO_MODEL:-${LMSTUDIO_CODING_AGENT_MODEL:-unsloth/qwen3.6-35b-a3b}}"
   FREELLMAPI_BASE_URL="${FREELLMAPI_BASE_URL:-http://localhost:3001/v1}"
   FREELLMAPI_MODEL="${FREELLMAPI_MODEL:-auto}"
   FREELLMAPI_TTS_VOICE="${FREELLMAPI_TTS_VOICE:-af_heart}"
