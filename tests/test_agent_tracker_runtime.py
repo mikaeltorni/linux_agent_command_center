@@ -454,6 +454,31 @@ def test_sg_search_prints_supergoal_results(monkeypatch):
     assert captured.getvalue() == "research for mikaeltorni/agent_command_center\n"
 
 
+def test_duckduckgo_supergoal_parser_unescapes_html(monkeypatch):
+    """The supergoal web parser should handle escaped search-result HTML."""
+    tracker = load_tracker_module()
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+        def read(self):
+            return b"<a rel=\"nofollow\">Repository purpose &amp; mission</a>"
+
+    monkeypatch.setattr(
+        tracker.request,
+        "urlopen",
+        lambda url, headers=None, timeout=8.0: FakeResponse(),
+    )
+
+    results = tracker._duckduckgo_supergoal_results("example/repo")
+
+    assert any(result == "Search result: Repository purpose & mission" for result in results)
+
+
 def test_ka_prompt_launches_kilo_run_auto(monkeypatch):
     """Prompted ka launches should enrich prompts and run Kilo autonomously."""
     tracker = load_tracker_module()

@@ -523,7 +523,7 @@ def _duckduckgo_supergoal_results(repo: str, timeout: float = 8.0) -> list[str]:
             continue
         plain = re.sub(r"<(script|style).*?</\1>", "\n", html, flags=re.S | re.I)
         plain = re.sub(r"<[^>]+>", "\n", plain)
-        plain = html_module.unescape(parse.unquote(html.unescape(plain))).replace("\xa0", " ")
+        plain = html_module.unescape(parse.unquote(html_module.unescape(plain))).replace("\xa0", " ")
         for line in plain.splitlines():
             stripped = " ".join(line.strip().split())
             if len(stripped) < 24 or len(stripped) > 180:
@@ -1574,11 +1574,14 @@ def fallback_speak(text: str) -> None:
 
 def agent_announcement_text(label: str, project_name: str, event: str) -> str:
     """Build the spoken start or finish message for a tracked agent."""
-    display_label = label.capitalize() if label else "Agent"
+    if label == "codex":
+        display_label = "codex"
+    else:
+        display_label = label.capitalize() if label else "Agent"
     if project_name:
         if event == "start":
-            return f"{display_label} started on {project_name}"
-        return f"Finished working on {display_label} {project_name}"
+            return f"Project {project_name} started"
+        return f"Finished working on Project {project_name}"
     if event == "start":
         return f"{display_label} started"
     return f"{display_label} ended"
