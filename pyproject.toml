@@ -1,0 +1,25 @@
+[project]
+name = "agent-command-center"
+version = "0.1.0"
+description = "Agent command center components for LM Studio, Codex, Qwen, and TTS automation."
+requires-python = ">=3.12"
+dependencies = [
+    "pyyaml>=6.0.3",
+]
+
+[project.optional-dependencies]
+test = [
+    "pytest>=9.0.3",
+    "pytest-mock>=3.14.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+pythonpath = ["scripts"]
+testpaths = ["tests"]
+
+# Supply-chain protection: uv wrapper script enforces rolling 24-hour delay
+# Run `uv run python scripts/uv_wrapper.py sync` instead of `uv sync` directly
