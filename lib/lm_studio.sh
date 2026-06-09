@@ -195,6 +195,13 @@ restart_lmstudio_daemon() {
   pkill -u "$(id -un)" -f '(^|/)llmster( |$)' || true
   sleep 2
   "$LMS_CLI" daemon up >/dev/null 2>&1 || true
+  sleep 2
+  if ! "$LMS_CLI" ps >/dev/null 2>&1; then
+    local appimage="${LMSTUDIO_APPIMAGE_PATH:-${HOME}/.local/opt/lm-studio/LM-Studio.AppImage}"
+    if [ -x "$appimage" ]; then
+      nohup "$appimage" --no-sandbox >"${HOME}/.local/state/lm-studio.log" 2>&1 &
+    fi
+  fi
   sleep "${LMSTUDIO_DAEMON_SETTLE_SECONDS}"
 }
 start_lmstudio_server() {
@@ -234,8 +241,7 @@ model_is_available() {
     [ "$short_model" != "$model" ] && lmstudio_model_key_exists "$short_model"
   }
 }
-"$LMS_CLI" daemon up >/dev/null 2>&1 || true
-sleep "${LMSTUDIO_DAEMON_SETTLE_SECONDS}"
+restart_lmstudio_daemon
 for _ in 1 2 3 4 5; do
   if start_lmstudio_server; then
     break
