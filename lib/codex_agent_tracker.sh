@@ -537,18 +537,32 @@ EOF
 #   Returns:
 #     0 after copying available bundled skills, or when no bundled skill exists.
 install_agent_command_center_skills() {
-  if [ -z "${PROGRAMMING_PROMPTS_DIR:-}" ]; then
-    msg "PROGRAMMING_PROMPTS_DIR not set; skipping skill install"
+  local prompts_dir="${PROGRAMMING_PROMPTS_DIR:-$TARGET_HOME/projects/programming_prompts}"
+  if [ -z "$prompts_dir" ] || [ ! -d "$prompts_dir" ]; then
+    msg "programming_prompts repo not found at '$prompts_dir'; skipping skill install"
     return 0
   fi
-  local commit_skill_source="${PROGRAMMING_PROMPTS_DIR}/skills/commit/SKILL.md"
+
+  # The commit skill may live at skills/commit or under a plugin
+  # (plugins/*/skills/commit). Resolve whichever exists.
+  local commit_skill_source="" candidate
+  if [ -f "$prompts_dir/skills/commit/SKILL.md" ]; then
+    commit_skill_source="$prompts_dir/skills/commit/SKILL.md"
+  else
+    for candidate in "$prompts_dir"/plugins/*/skills/commit/SKILL.md; do
+      if [ -f "$candidate" ]; then
+        commit_skill_source="$candidate"
+        break
+      fi
+    done
+  fi
+
+  if [ -z "$commit_skill_source" ]; then
+    msg "Commit skill not found under '$prompts_dir'; skipping skill install"
+    return 0
+  fi
+
   local commit_skill_target="$TARGET_HOME/programming_prompts/skills/commit/SKILL.md"
-
-  if [ ! -f "$commit_skill_source" ]; then
-    msg "Bundled commit skill not found; skipping skill install"
-    return 0
-  fi
-
   run_as_target install -D -m 0644 "$commit_skill_source" "$commit_skill_target"
 }
 
@@ -560,10 +574,17 @@ install_claude_code() {
 
   run_as_target bash -c '
     set -euo pipefail
+    export PATH="$HOME/.local/bin:$PATH"
     if ! command -v claude >/dev/null 2>&1; then
       curl -fsSL https://claude.ai/install.sh | bash
     fi
-    claude install stable
+    # The native installer drops claude into ~/.local/bin, which may not be on
+    # PATH in this non-interactive shell; resolve it explicitly before updating.
+    claude_bin="$(command -v claude || true)"
+    [ -x "$claude_bin" ] || claude_bin="$HOME/.local/bin/claude"
+    if [ -x "$claude_bin" ]; then
+      "$claude_bin" install stable || true
+    fi
   '
 
   local prompts_dir="${PROGRAMMING_PROMPTS_DIR:-$TARGET_HOME/projects/programming_prompts}"

@@ -94,7 +94,7 @@ def test_shared_codex_skills_have_agent_command_center_defaults():
 
     assert "CODEX_SHARED_SKILLS=(" in source
     assert '"commit"' in source
-    assert '"programming_guidelines"' in source
+    assert '"programming-guidelines"' in source
     assert '"refactoring"' in source
     assert "install_shared_codex_skills() {" in source
     assert "codex_shared_skill_source() {" in source
@@ -106,7 +106,7 @@ def test_shared_skills_are_resolved_from_programming_prompts_repo():
         root = Path(tmp)
         skills_dir = root / "programming_prompts" / "skills"
         target_home = root / "home"
-        for skill in ("commit", "programming_guidelines", "refactoring"):
+        for skill in ("commit", "programming-guidelines", "refactoring"):
             (skills_dir / skill).mkdir(parents=True)
             (skills_dir / skill / "SKILL.md").write_text(f"# {skill}\n", encoding="utf-8")
 
@@ -124,7 +124,7 @@ def test_shared_skills_are_resolved_from_programming_prompts_repo():
                         "msg() { :; }",
                         "run_as_target() { \"$@\"; }",
                         "install_shared_codex_skills",
-                        "readlink \"$TARGET_HOME/.codex/skills/programming_guidelines\"",
+                        "readlink \"$TARGET_HOME/.codex/skills/programming-guidelines\"",
                         "readlink \"$TARGET_HOME/.codex-qwen/skills/refactoring\"",
                     ]
                 ),
@@ -137,6 +137,76 @@ def test_shared_skills_are_resolved_from_programming_prompts_repo():
 
     assert proc.returncode == 0, proc.stderr
     assert str(skills_dir) in proc.stdout
+
+
+def test_shared_skill_resolves_from_plugin_tree():
+    """The commit skill lives under plugins/*/skills in programming_prompts."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        prompts_dir = root / "programming_prompts"
+        commit_skill = prompts_dir / "plugins" / "commit-guidelines" / "skills" / "commit"
+        commit_skill.mkdir(parents=True)
+        (commit_skill / "SKILL.md").write_text("# commit\n", encoding="utf-8")
+
+        proc = subprocess.run(
+            [
+                "bash",
+                "-c",
+                "\n".join(
+                    [
+                        "set -euo pipefail",
+                        f"source {str(QWEN_CODEX_LIB)!r}",
+                        f"PROGRAMMING_PROMPTS_DIR={str(prompts_dir)!r}",
+                        "codex_shared_skill_source commit",
+                    ]
+                ),
+            ],
+            cwd=ROOT_DIR,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+
+    assert proc.returncode == 0, proc.stderr
+    assert str(commit_skill) in proc.stdout
+
+
+def test_missing_shared_skill_does_not_abort_install():
+    """A missing optional skill should be skipped, not abort the whole installer."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        skills_dir = root / "programming_prompts" / "skills"
+        target_home = root / "home"
+        # Only provide 'refactoring'; 'commit' and 'programming_guidelines' are absent.
+        (skills_dir / "refactoring").mkdir(parents=True)
+        (skills_dir / "refactoring" / "SKILL.md").write_text("# refactoring\n", encoding="utf-8")
+
+        proc = subprocess.run(
+            [
+                "bash",
+                "-c",
+                "\n".join(
+                    [
+                        "set -euo pipefail",
+                        f"source {str(QWEN_CODEX_LIB)!r}",
+                        f"TARGET_HOME={str(target_home)!r}",
+                        "QWEN_CODEX_HOME=\"$TARGET_HOME/.codex-qwen\"",
+                        f"AGENTS_SKILLS_DIR={str(skills_dir)!r}",
+                        "msg() { :; }",
+                        "run_as_target() { \"$@\"; }",
+                        "install_shared_codex_skills",
+                        "readlink \"$TARGET_HOME/.codex/skills/refactoring\"",
+                    ]
+                ),
+            ],
+            cwd=ROOT_DIR,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+
+    assert proc.returncode == 0, proc.stderr
+    assert str(skills_dir / "refactoring") in proc.stdout
 
 
 def test_qwen_config_uses_profile_file_layout():

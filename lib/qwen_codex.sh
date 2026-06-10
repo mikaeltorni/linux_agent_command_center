@@ -21,7 +21,7 @@ source "$ACC_LIB_DIR/qwen_terminal.sh"
 
 CODEX_SHARED_SKILLS=(
   "commit"
-  "programming_guidelines"
+  "programming-guidelines"
   "refactoring"
 )
 
@@ -49,7 +49,7 @@ install_codex_cli() {
 #   Returns:
 #     Prints the resolved skill directory path.
 codex_shared_skill_source() {
-  local skill="$1" skill_dir
+  local skill="$1" skill_dir plugin_skill
   local candidates=()
 
   if [ -n "${AGENTS_SKILLS_DIR:-}" ]; then
@@ -61,13 +61,28 @@ codex_shared_skill_source() {
   if [ -n "${TARGET_HOME:-}" ]; then
     candidates+=("$TARGET_HOME/projects/programming_prompts/skills")
   fi
-  candidates+=("$ACC_DIR/programming_prompts/skills")
 
+  # Top-level skills directories (e.g. programming_prompts/skills/refactoring).
   for skill_dir in "${candidates[@]}"; do
     if [ -f "$skill_dir/$skill/SKILL.md" ]; then
       printf '%s\n' "$skill_dir/$skill"
       return 0
     fi
+  done
+
+  # Plugin-provided skills (e.g. programming_prompts/plugins/commit-guidelines/
+  # skills/commit). Search the plugins tree of each prompts root.
+  local roots=()
+  [ -n "${PROGRAMMING_PROMPTS_DIR:-}" ] && roots+=("$PROGRAMMING_PROMPTS_DIR")
+  [ -n "${TARGET_HOME:-}" ] && roots+=("$TARGET_HOME/projects/programming_prompts")
+  local root
+  for root in "${roots[@]}"; do
+    for plugin_skill in "$root"/plugins/*/skills/"$skill"; do
+      if [ -f "$plugin_skill/SKILL.md" ]; then
+        printf '%s\n' "$plugin_skill"
+        return 0
+      fi
+    done
   done
 
   return 1
@@ -80,8 +95,8 @@ install_shared_codex_skills() {
   local skill source
   for skill in "${CODEX_SHARED_SKILLS[@]}"; do
     if ! source="$(codex_shared_skill_source "$skill")"; then
-      echo "Missing shared skill source for: $skill" >&2
-      return 1
+      msg "Shared skill source not found for '$skill'; skipping"
+      continue
     fi
 
     run_as_target bash -lc '
