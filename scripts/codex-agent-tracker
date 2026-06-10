@@ -2162,9 +2162,19 @@ def cmd_resume_qwen(args) -> int:
     else:
         prompt = prompt_from_args_or_stdin(args.prompt) or ""
 
+    supergoal_repo, supergoal_requested = _supergoal_args(args)
+    if not prompt and supergoal_requested:
+        print(fetch_supergoal_research(supergoal_repo))
+        return 0
     if not prompt and not args.session_id and not picker_requested:
         print("qr requires a prompt.", file=sys.stderr)
         return 2
+    if prompt and (getattr(args, "goal", False) or supergoal_requested):
+        prompt = f"/goal {prompt}"
+    research = fetch_supergoal_research(supergoal_repo) if prompt and supergoal_requested else ""
+    if research:
+        search_target = supergoal_repo or "the default repository"
+        prompt = f"{prompt}\n\nSearch results for `{search_target}`:\n{research}\n"
     # Try direct launch first (like cr does for codex); fall back to queue if no slot.
     with locked_state() as state:
         clean_stale_agents(state)
