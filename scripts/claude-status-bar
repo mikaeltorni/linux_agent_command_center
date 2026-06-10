@@ -4,18 +4,18 @@
 Claude Code invokes this with the status-line JSON on stdin and renders the
 first line printed to stdout in the bottom bar (next to "bypass permissions on").
 
-Outputs model, effort, directory, context usage, session cost and — when the
-running Claude version exposes them — rate-limit details. Field names are
-probed defensively so the bar degrades gracefully across versions.
+Bar layout:
+    model + reasoning effort | full project path | context-window usage |
+    5h rate limit | weekly rate limit | diff count | total cost
 """
 
 import json
-import os
 import sys
+import time
 
 
-def _fmt_k(n: float) -> str:
-    """Format a token/number count as a compact string."""
+def _fmt_tokens(n: float) -> str:
+    """Format a token count as a compact string (e.g. 63.2k, 1.0M)."""
     n = int(n)
     if n >= 1_000_000:
         return f"{n / 1_000_000:.1f}M"
@@ -24,13 +24,19 @@ def _fmt_k(n: float) -> str:
     return str(n)
 
 
-def _dig(data: dict, *names):
-    """Return the first present, non-empty value among the given keys."""
-    for name in names:
-        val = data.get(name)
-        if val not in (None, ""):
-            return val
-    return None
+def _fmt_reset(ts) -> str:
+    """Format a unix reset timestamp as compact time-remaining (e.g. 2h13m)."""
+    try:
+        remaining = int(ts) - int(time.time())
+    except (TypeError, ValueError):
+        return ""
+    if remaining <= 0:
+        return "now"
+    hours, rem = divmod(remaining, 3600)
+    minutes = rem // 60
+    if hours:
+        return f"{hours}h{minutes:02d}m"
+    return f"{minutes}m"
 
 
 def main() -> None:
@@ -40,83 +46,54 @@ def main() -> None:
     except (json.JSONDecodeError, EOFError, ValueError):
         data = {}
 
-    # One-time debug dump so we can confirm which fields this Claude version
-    # actually provides. Remove the file to capture a fresh sample.
-    debug_path = "/tmp/claude-status-bar-input.json"
-    if not os.path.exists(debug_path):
-        try:
-            with open(debug_path, "w", encoding="utf-8") as fh:
-                json.dump(data, fh, indent=2)
-        except OSError:
-            pass
-
     parts = []
 
-    # Model — supported as nested object {id, display_name} or a flat string.
-    model = data.get("model")
-    if isinstance(model, dict):
-        model_name = _dig(model, "display_name", "id")
-    else:
-        model_name = model
-    if model_name:
-        parts.append(str(model_name).replace("claude-", "").replace("-latest", ""))
+    # Model + reasoning effort (one/two words).
+    model = data.get("model") or {}
+    model_name = model.get("display_name") or model.get("id") or ""
+    effort = (data.get("effort") or {}).get("level")
+    if model_name and effort:
+        parts.append(f"{model_name} · {effort}")
+    elif model_name:
+        parts.append(str(model_name))
 
-    # Effort / thinking level.
-    effort = _dig(data, "effort", "effortLevel")
-    if effort:
-        parts.append(f"effort:{effort}")
+    # Full project path.
+    workspace = data.get("workspace") or {}
+    project_path = workspace.get("project_dir") or workspace.get("current_dir") or data.get("cwd")
+    if project_path:
+        parts.append(str(project_path))
 
-    # Rate-limit tier and remaining budget (only on versions that expose them).
-    tier = _dig(data, "rateLimitTier", "rate_limit_tier")
-    if tier:
-        parts.append(f"tier:{tier}")
+    # Context-window usage in numbers.
+    ctx = data.get("context_window") or {}
+    used = ctx.get("total_input_tokens")
+    size = ctx.get("context_window_size")
+    pct = ctx.get("used_percentage")
+    if used is not None and size:
+        ctx_str = f"ctx {_fmt_tokens(used)}/{_fmt_tokens(size)}"
+        if pct is not None:
+            ctx_str += f" ({pct}%)"
+        parts.append(ctx_str)
 
-    rl = data.get("rateLimit") or data.get("rate_limit")
-    if isinstance(rl, dict):
-        remaining = _dig(rl, "remaining", "tokensRemaining", "tokens_remaining")
-        reset = _dig(rl, "resetsAt", "resets_at", "reset")
-        if remaining is not None:
-            parts.append(f"left:{_fmt_k(remaining)}")
-        if reset:
-            parts.append(f"reset:{reset}")
+    # Rate limits — 5-hour and weekly windows.
+    rl = data.get("rate_limits") or {}
+    five = rl.get("five_hour") or {}
+    if five.get("used_percentage") is not None:
+        reset = _fmt_reset(five.get("resets_at"))
+        parts.append(f"5h:{five['used_percentage']}%" + (f" (~{reset})" if reset else ""))
+    week = rl.get("seven_day") or {}
+    if week.get("used_percentage") is not None:
+        reset = _fmt_reset(week.get("resets_at"))
+        parts.append(f"wk:{week['used_percentage']}%" + (f" (~{reset})" if reset else ""))
 
-    # Token usage — flat fields or a nested usage object.
-    usage = data.get("usage") if isinstance(data.get("usage"), dict) else data
-    input_tok = _dig(usage, "inputTokens", "input_tokens")
-    output_tok = _dig(usage, "outputTokens", "output_tokens")
-    cache_read = _dig(usage, "cacheReadTokens", "cache_read_tokens")
-    tok_parts = []
-    if input_tok is not None:
-        tok_parts.append(f"in:{_fmt_k(input_tok)}")
-    if output_tok is not None:
-        tok_parts.append(f"out:{_fmt_k(output_tok)}")
-    if cache_read not in (None, 0):
-        tok_parts.append(f"cache:{_fmt_k(cache_read)}")
-    if tok_parts:
-        parts.append(" ".join(tok_parts))
-
-    if data.get("exceeds_200k_tokens"):
-        parts.append(">200k")
-
-    # Session cost and edit stats.
-    cost = data.get("cost")
-    if isinstance(cost, dict):
-        usd = cost.get("total_cost_usd")
-        if usd is not None:
-            parts.append(f"${usd:.2f}")
-        added = cost.get("total_lines_added")
-        removed = cost.get("total_lines_removed")
-        if added or removed:
-            parts.append(f"+{added or 0}/-{removed or 0}")
-
-    # Working directory (basename keeps the bar short).
-    workspace = data.get("workspace")
-    cwd = None
-    if isinstance(workspace, dict):
-        cwd = _dig(workspace, "current_dir", "project_dir")
-    cwd = cwd or data.get("cwd")
-    if cwd:
-        parts.append(os.path.basename(str(cwd).rstrip("/")) or str(cwd))
+    # Diff count and total cost.
+    cost = data.get("cost") or {}
+    added = cost.get("total_lines_added")
+    removed = cost.get("total_lines_removed")
+    if added is not None or removed is not None:
+        parts.append(f"+{added or 0}/-{removed or 0}")
+    usd = cost.get("total_cost_usd")
+    if usd is not None:
+        parts.append(f"${usd:.2f}")
 
     print(" | ".join(p for p in parts if p))
 
