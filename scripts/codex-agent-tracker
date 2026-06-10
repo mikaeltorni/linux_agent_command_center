@@ -405,8 +405,8 @@ def _looks_like_repo_arg(value: str) -> bool:
     return "/" in candidate and all(not char.isspace() for char in candidate)
 
 
-def _normalize_ca_cr_argv(argv: list[str]) -> list[str]:
-    if not argv or argv[0] not in {"ca", "cr"}:
+def _normalize_goal_argv(argv: list[str]) -> list[str]:
+    if not argv or argv[0] not in {"ca", "cr", "qa", "qr"}:
         return argv
 
     normalized: list[str] = []
@@ -2554,7 +2554,7 @@ def _build_parser():
 
 
 def parse_args(argv=None):
-    parsed_argv = _normalize_ca_cr_argv(argv if argv is not None else sys.argv[1:])
+    parsed_argv = _normalize_goal_argv(argv if argv is not None else sys.argv[1:])
     return _build_parser().parse_args(parsed_argv)
 
 
