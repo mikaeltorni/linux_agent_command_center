@@ -39,6 +39,16 @@ DEFAULT_QWEN_PARALLELISM = int(os.environ.get("AGENT_COMMAND_CENTER_QWEN_PARALLE
 DEFAULT_GITHUB_REPOSITORY = "mikaeltorni/agent_command_center"
 SUPERGOAL_DEFAULT_PROMPT_TOKEN = "__ACC_SUPERGOAL_DEFAULT_PROMPT__"
 COMMIT_SKILL_PREFIX = "/skill commit\n"
+# Claude Code has no `/skill` command and exposes the commit skill under an
+# install-dependent plugin namespace (e.g. commit-guidelines:commit), so a slash
+# invocation is brittle. The skill permits model-invocation and its description
+# triggers on exactly this request, so a natural-language instruction activates
+# it deterministically and degrades gracefully if the skill is absent.
+CLAUDE_COMMIT_INSTRUCTION = (
+    "Use the commit skill (commit-guidelines) to inspect all staged and unstaged "
+    "git changes in the current repository and create clean, logical commits. "
+    "Plan the commits first, then stage and commit them one at a time."
+)
 COMMIT_TTS_MESSAGE_TEMPLATE = "{project_name} commit complete"
 COMMAND_CENTER_TMUX_SESSION = os.environ.get("AGENT_COMMAND_CENTER_TMUX_SESSION", "agent_command_center")
 AGENT_TYPES = {
@@ -298,12 +308,32 @@ def apply_commit_skill(prompt: str) -> str:
     """Prefix commits so Codex/Kilo/Qwen can auto-use the commit skill."""
     stripped = prompt.lstrip()
     lowered = stripped.lower()
-    if not stripped or (
+    if (
         lowered.startswith(("/skill commit", "@commit"))
         or lowered in {"--add-skill=commit", "--add-skill commit"}
     ):
         return prompt
+    if not stripped:
+        # Bare commit-mode launch (e.g. `cac` with no prompt): run the commit
+        # skill against the current repository with no extra instructions.
+        return COMMIT_SKILL_PREFIX.strip()
     return f"{COMMIT_SKILL_PREFIX}{prompt}"
+
+
+def apply_claude_commit_skill(prompt: str) -> str:
+    """Build a Claude Code commit prompt that activates the commit skill.
+
+    Claude Code does not support `/skill commit`; it activates skills by model
+    invocation. A bare launch sends the standing commit instruction; a launch
+    with a prompt appends that prompt as additional context.
+    """
+    stripped = prompt.strip()
+    if not stripped:
+        return CLAUDE_COMMIT_INSTRUCTION
+    lowered = stripped.lower()
+    if lowered.startswith(("/commit", "/skill commit", "@commit")):
+        return prompt
+    return f"{CLAUDE_COMMIT_INSTRUCTION}\n\nAdditional context: {prompt}"
 
 
 def completion_message_for_project(project_name: str) -> str:
@@ -528,14 +558,21 @@ def read_pending_tty_paste(timeout: float = 0.08, max_bytes: int = 262144) -> st
     return "".join(chunks)
 
 
-def prompt_from_args_or_stdin(parts: list[str]) -> str:
-    """Resolve a prompt from arguments, buffered input, or stdin."""
+def prompt_from_args_or_stdin(parts: list[str], allow_empty: bool = False) -> str:
+    """Resolve a prompt from arguments, buffered input, or stdin.
+
+    When ``allow_empty`` is set (e.g. bare commit-mode aliases like ``cac``),
+    an absent prompt returns "" immediately instead of blocking on stdin, so
+    the caller can run with no user instructions.
+    """
     if parts:
         prompt = " ".join(parts)
         paste_tail = read_pending_tty_paste()
         if paste_tail:
             prompt = f"{prompt}\n{paste_tail}"
         return prompt.strip()
+    if allow_empty:
+        return ""
     if not sys.stdin.isatty():
         print("Error: no prompt provided and stdin is not a terminal. "
               "Pass the prompt as an argument.", file=sys.stderr)
@@ -2392,18 +2429,18 @@ def launch_agent(
 def cmd_launch_codex(args) -> int:
     """Handle the launch codex command."""
     project_path = resolve_project_root()
-    raw_prompt = prompt_from_args_or_stdin(args.prompt)
+    raw_prompt = prompt_from_args_or_stdin(args.prompt, allow_empty=getattr(args, "commit_mode", False))
     supergoal_repo, supergoal_requested = _supergoal_args(args)
 
     if not raw_prompt and supergoal_requested:
         print(fetch_supergoal_research(supergoal_repo))
         return 0
-    if not raw_prompt:
+    commit_mode = getattr(args, "commit_mode", False)
+    if not raw_prompt and not commit_mode:
         print(f"{getattr(args, 'command', 'ca')} requires a prompt.", file=sys.stderr)
         return 2
 
     prompt = raw_prompt
-    commit_mode = getattr(args, "commit_mode", False)
     if getattr(args, "goal", False) or supergoal_requested:
         prompt = f"/goal {prompt}"
     research = fetch_supergoal_research(supergoal_repo) if supergoal_requested else ""
@@ -2418,7 +2455,7 @@ def cmd_launch_codex(args) -> int:
         prompt = apply_commit_skill(prompt)
     prompt = inject_programming_instructions(prompt, project_path)
     kwargs = {}
-    if commit_mode and raw_prompt.strip():
+    if commit_mode:
         kwargs["completion_message"] = completion_message_for_project(human_project_name(project_path))
     return launch_agent(
         "codex",
@@ -2432,15 +2469,15 @@ def cmd_launch_codex(args) -> int:
 def cmd_launch_claude(args) -> int:
     """Launch Claude Code with ACC prompt conventions."""
     project_path = resolve_project_root()
-    raw_prompt = prompt_from_args_or_stdin(args.prompt)
+    raw_prompt = prompt_from_args_or_stdin(args.prompt, allow_empty=getattr(args, "commit_mode", False))
     supergoal_repo, supergoal_requested = _supergoal_args(args)
     if not raw_prompt and supergoal_requested:
         print(fetch_supergoal_research(supergoal_repo))
         return 0
-    if not raw_prompt:
+    commit_mode = getattr(args, "commit_mode", False)
+    if not raw_prompt and not commit_mode:
         print(f"{getattr(args, 'command', 'cca')} requires a prompt.", file=sys.stderr)
         return 2
-    commit_mode = getattr(args, "commit_mode", False)
     prompt = raw_prompt
     if getattr(args, "goal", False) or supergoal_requested:
         prompt = f"/goal {prompt}"
@@ -2454,10 +2491,10 @@ def cmd_launch_claude(args) -> int:
         prompt_title_with_git_context(raw_prompt, project_path) if commit_mode else prompt
     )
     if commit_mode:
-        prompt = apply_commit_skill(prompt)
+        prompt = apply_claude_commit_skill(prompt)
     prompt = inject_programming_instructions(prompt, project_path)
     kwargs = {}
-    if commit_mode and raw_prompt.strip():
+    if commit_mode:
         kwargs["completion_message"] = completion_message_for_project(human_project_name(project_path))
     return launch_agent(
         "claude",
@@ -2478,15 +2515,15 @@ def cmd_launch_kilo(args) -> int:
         available.
     """
     project_path = resolve_project_root()
-    raw_prompt = prompt_from_args_or_stdin(args.prompt)
+    raw_prompt = prompt_from_args_or_stdin(args.prompt, allow_empty=getattr(args, "commit_mode", False))
     supergoal_repo, supergoal_requested = _supergoal_args(args)
     if not raw_prompt and supergoal_requested:
         print(fetch_supergoal_research(supergoal_repo))
         return 0
-    if not raw_prompt:
+    commit_mode = getattr(args, "commit_mode", False)
+    if not raw_prompt and not commit_mode:
         print(f"{getattr(args, 'command', 'ka')} requires a prompt.", file=sys.stderr)
         return 2
-    commit_mode = getattr(args, "commit_mode", False)
     prompt = raw_prompt
     if getattr(args, "goal", False) or supergoal_requested:
         prompt = f"/goal {prompt}"
@@ -2500,7 +2537,7 @@ def cmd_launch_kilo(args) -> int:
     prompt = inject_programming_instructions(prompt, project_path)
     kwargs = {}
     reasoning_effort = getattr(args, "reasoning_effort", None)
-    if commit_mode and raw_prompt.strip():
+    if commit_mode:
         kwargs["completion_message"] = completion_message_for_project(human_project_name(project_path))
     if reasoning_effort:
         kwargs["reasoning_effort"] = reasoning_effort
@@ -2611,15 +2648,15 @@ def queue_qwen_turn(
 def cmd_queue_qwen(args) -> int:
     """Handle the queue qwen command."""
     project_path = resolve_project_root()
-    raw_prompt = prompt_from_args_or_stdin(args.prompt)
+    raw_prompt = prompt_from_args_or_stdin(args.prompt, allow_empty=getattr(args, "commit_mode", False))
     supergoal_repo, supergoal_requested = _supergoal_args(args)
     if not raw_prompt and supergoal_requested:
         print(fetch_supergoal_research(supergoal_repo))
         return 0
-    if not raw_prompt:
+    commit_mode = getattr(args, "commit_mode", False)
+    if not raw_prompt and not commit_mode:
         print(f"{getattr(args, 'command', 'qa')} requires a prompt.", file=sys.stderr)
         return 2
-    commit_mode = getattr(args, "commit_mode", False)
     project_name = human_project_name(project_path)
     prompt = raw_prompt
     if getattr(args, "goal", False) or supergoal_requested:
@@ -2634,7 +2671,7 @@ def cmd_queue_qwen(args) -> int:
         prompt = apply_commit_skill(prompt)
     prompt = inject_programming_instructions(prompt, project_path)
     kwargs = {}
-    if commit_mode and raw_prompt.strip():
+    if commit_mode:
         kwargs["completion_message"] = completion_message_for_project(project_name)
     return queue_qwen_turn(prompt, resume=False, **kwargs)
 

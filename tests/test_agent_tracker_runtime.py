@@ -836,12 +836,15 @@ def test_commit_alias_launches_apply_skill_and_project_titles(monkeypatch):
 
     expected_title = "fix tests · Project X · main abc1234"
     expected_prompt = "enriched:/skill commit\nfix tests"
+    claude_prompt = (
+        f"enriched:{tracker.CLAUDE_COMMIT_INSTRUCTION}\n\nAdditional context: fix tests"
+    )
     completion_message = "Project X commit complete"
     assert titled == [expected_title] * 4
 
     for kind, prompt, resume, reasoning_effort, kwargs in launched:
         assert kind in {"codex", "claude", "kilo"}
-        assert prompt == expected_prompt
+        assert prompt == (claude_prompt if kind == "claude" else expected_prompt)
         assert resume is False
         assert reasoning_effort == "low"
         assert kwargs["completion_message"] == completion_message
@@ -850,6 +853,50 @@ def test_commit_alias_launches_apply_skill_and_project_titles(monkeypatch):
     assert queued_prompt == expected_prompt
     assert queued_resume is False
     assert queued_completion == completion_message
+
+
+def test_prompt_from_args_allow_empty_does_not_read_stdin(monkeypatch):
+    """allow_empty must short-circuit before stdin so bare `cac` never blocks."""
+    tracker = load_tracker_module()
+
+    def boom():
+        raise AssertionError("stdin.read() must not be called when allow_empty=True")
+
+    monkeypatch.setattr(tracker.sys.stdin, "read", boom)
+    assert tracker.prompt_from_args_or_stdin([], allow_empty=True) == ""
+
+
+def test_bare_commit_alias_runs_commit_skill_without_prompt(monkeypatch):
+    """`cac`/`ccc`/`kac` with no prompt should auto-run the commit skill on the cwd repo."""
+    tracker = load_tracker_module()
+    launched = []
+
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo/example")
+    monkeypatch.setattr(tracker, "human_project_name", lambda path: "Project X")
+    monkeypatch.setattr(tracker, "git_summary_for_project", lambda project_path="": "main abc1234")
+    monkeypatch.setattr(tracker, "read_pending_tty_paste", lambda: "")
+    monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda *a, **k: None)
+    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: prompt)
+
+    def fake_launch_agent(kind, prompt, resume=False, reasoning_effort=None, **kwargs):
+        launched.append((kind, prompt, kwargs))
+        return 127
+
+    monkeypatch.setattr(tracker, "launch_agent", fake_launch_agent)
+
+    for alias, kind in (("cac", "codex"), ("kac", "kilo"), ("ccc", "claude")):
+        args = tracker.parse_args([alias])
+        assert args.commit_mode is True
+        result = getattr(tracker, f"cmd_launch_{kind}")(args)
+        assert result == 127
+
+    assert len(launched) == 3
+    for kind, prompt, kwargs in launched:
+        if kind == "claude":
+            assert prompt == tracker.CLAUDE_COMMIT_INSTRUCTION
+        else:
+            assert prompt == "/skill commit"
+        assert kwargs["completion_message"] == "Project X commit complete"
 
 
 def test_claude_launch_uses_native_effort_and_resume_flags(monkeypatch):

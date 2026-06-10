@@ -412,7 +412,8 @@ EOF
   install_kilo_cli_wrapper
 
   # Shell helper commands: ca, cca, ka, qa, cr, ccr, qr, fr, acc
-  for command_name in ca cca qa cr ccr qr fr ka acc; do
+  # Commit-mode aliases: cac, ccc, kac, qac
+  for command_name in ca cca qa cr ccr qr fr ka acc cac ccc kac qac; do
     run_as_target tee "$bin_dir/$command_name" >/dev/null <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
