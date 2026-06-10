@@ -21,5 +21,13 @@ build-backend = "hatchling.build"
 pythonpath = ["scripts"]
 testpaths = ["tests"]
 
-# Supply-chain protection: uv wrapper script enforces rolling 24-hour delay
-# Run `uv run python scripts/uv_wrapper.py sync` instead of `uv sync` directly
+[tool.uv]
+# Supply-chain protection: ignore package releases published in the last 24 hours.
+# Rolling window recalculated at each uv invocation (relies on PyPI PEP 700 metadata).
+# uv enforces this natively — no wrapper script required.
+exclude-newer = "24 hours"
+
+[tool.uv.pip]
+# Enforce hash verification for all `uv pip` subcommands.
+require-hashes = true
+verify-hashes = true
