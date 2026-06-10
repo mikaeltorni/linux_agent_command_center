@@ -9,7 +9,7 @@
 #
 # Sourced after lib/helpers.sh. Depends on: msg, run_as_target, apt_install, toml_string_array.
 # Also depends on global variables: CODEX_AGENT_TRACKER_*, AGENT_COMMAND_CENTER_*,
-# TARGET_HOME, SCRIPT_DIR, QWEN_CODEX_HOME, QWEN_CODEX_TTS_VOICE, FREELLMAPI_*, etc.
+# TARGET_HOME, SCRIPT_DIR, QWEN_CODEX_HOME, QWEN_CODEX_TTS_VOICE, etc.
 
 # ── Agent Command Center configuration ───────────────────────────────────────
 

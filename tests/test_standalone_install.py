@@ -60,12 +60,13 @@ def test_standalone_installer_sources_lmstudio_defaults_and_helper():
     assert "configure_lm_studio_local_agents" in source
 
 
-def test_standalone_installer_only_generates_api_numbered_wrappers():
-    """Standalone setup should retire numbered Codex and Local wrappers only."""
+def test_standalone_installer_retires_numbered_wrappers():
+    """Standalone setup should retire numbered Codex and Local wrappers."""
     source = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
     defaults = (ROOT_DIR / "configs" / "lmstudio" / "defaults.sh").read_text(encoding="utf-8")
 
-    assert "generate_api_wrappers.py" in source
+    assert "retire_numbered_codex_local_wrappers" in source
+    assert "generate_api_wrappers.py" not in source
     assert "generate_codex_wrappers.py" not in source
     assert "generate_qwen_wrappers.py" not in source
     assert "QWEN_CODEX_WRAPPER_COUNT" not in source

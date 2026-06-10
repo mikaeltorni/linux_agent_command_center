@@ -91,21 +91,6 @@ retire_numbered_codex_local_wrappers() {
   done
 }
 
-# Generate configured agent wrapper scripts.
-generate_agent_wrappers() {
-  msg "Generating optional numbered API wrapper scripts"
-  retire_numbered_codex_local_wrappers
-
-  run_as_target env \
-    PYTHONPATH="$SCRIPT_DIR" \
-    TARGET_HOME="$TARGET_HOME" \
-    FREELLMAPI_BASE_URL="$FREELLMAPI_BASE_URL" \
-    FREELLMAPI_MODEL="$FREELLMAPI_MODEL" \
-    FREELLMAPI_TTS_VOICE="$FREELLMAPI_TTS_VOICE" \
-    FREELLMAPI_WRAPPER_COUNT="$FREELLMAPI_WRAPPER_COUNT" \
-    python3 "$SCRIPT_DIR/scripts/generate_api_wrappers.py"
-}
-
 # Run the standalone installer entry point.
 main() {
   msg "Installing Agent Command Center for $TARGET_USER"
@@ -122,7 +107,7 @@ main() {
   source "$SCRIPT_DIR/lib/codex_agent_tracker.sh"
   install_claude_code
   configure_codex_agent_tracker
-  generate_agent_wrappers
+  retire_numbered_codex_local_wrappers
   msg "Agent Command Center installed. Restart shells or source ~/.config/codex-agent-tracker/env."
 }
 
