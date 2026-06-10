@@ -39,6 +39,15 @@ def _fmt_reset(ts) -> str:
     return f"{minutes}m"
 
 
+def _fmt_reset_day(ts) -> str:
+    """Format a unix reset timestamp as local weekday + clock time (e.g. Mon 14:30)."""
+    try:
+        reset = int(ts)
+    except (TypeError, ValueError):
+        return ""
+    return time.strftime("%a %H:%M", time.localtime(reset))
+
+
 def main() -> None:
     """Read status-line input from stdin and print the bar text."""
     try:
@@ -83,7 +92,13 @@ def main() -> None:
     week = rl.get("seven_day") or {}
     if week.get("used_percentage") is not None:
         reset = _fmt_reset(week.get("resets_at"))
-        parts.append(f"wk:{100 - week['used_percentage']}% left" + (f" (~{reset})" if reset else ""))
+        reset_day = _fmt_reset_day(week.get("resets_at"))
+        suffix = ""
+        if reset_day:
+            suffix = f" (resets {reset_day}" + (f", ~{reset})" if reset else ")")
+        elif reset:
+            suffix = f" (~{reset})"
+        parts.append(f"wk:{100 - week['used_percentage']}% left" + suffix)
 
     # Diff count and total cost.
     cost = data.get("cost") or {}
