@@ -633,7 +633,7 @@ def agent_metadata_env(kind: str, project_path: str, project_name: str, instance
     elif kind == "kilo":
         env["CODEX__TTS_VOICE"] = os.environ.get("KILO_TTS_VOICE", os.environ.get("CODEX__TTS_VOICE", "af_sarah"))
     elif kind == "api":
-        env["CODEX__TTS_VOICE"] = os.environ.get("FREELLMAPI_TTS_VOICE", os.environ.get("CODEX__TTS_VOICE", "af_bella"))
+        env["CODEX__TTS_VOICE"] = os.environ.get("API_TTS_VOICE", os.environ.get("CODEX__TTS_VOICE", "af_bella"))
     else:
         env["CODEX__TTS_VOICE"] = os.environ.get("QWEN_CODEX_TTS_VOICE", "af_heart")
     return env
