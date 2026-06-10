@@ -2504,14 +2504,19 @@ def _build_parser():
     parser_cr.set_defaults(func=cmd_resume_codex)
 
 
-    sub.add_parser("qa").add_argument("prompt", nargs=argparse.REMAINDER)
-    parser_qa = sub.choices["qa"]
+    parser_qa = sub.add_parser("qa")
+    qa_goal_mode = parser_qa.add_mutually_exclusive_group()
+    qa_goal_mode.add_argument("-g", "--goal", dest="goal", action="store_true", help="prefix the prompt with /goal")
+    parser_qa.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
+    parser_qa.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_qa.set_defaults(func=cmd_queue_qwen)
 
     parser_qr = sub.add_parser("qr")
     parser_qr.add_argument("--session-id", default="")
+    qr_goal_mode = parser_qr.add_mutually_exclusive_group()
+    qr_goal_mode.add_argument("-g", "--goal", dest="goal", action="store_true", help="prefix the prompt with /goal")
+    parser_qr.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
     parser_qr.add_argument("prompt", nargs=argparse.REMAINDER)
-    parser_qr = sub.choices["qr"]
     parser_qr.set_defaults(func=cmd_resume_qwen)
 
     sg = sub.add_parser("sg", help="search the web for a repository supergoal")

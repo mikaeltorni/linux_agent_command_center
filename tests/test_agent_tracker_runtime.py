@@ -355,6 +355,17 @@ def test_tracker_parser_accepts_goal_and_supergoal_shortcuts():
     assert supergoal_requested is True
     assert args.prompt == ["start", "editing"]
 
+    args = tracker.parse_args(["qa", "-g", "fix", "local"])
+    assert args.goal is True
+    assert args.supergoal_repo == ""
+    assert args.prompt == ["fix", "local"]
+
+    args = tracker.parse_args(["qa", "-sg", "start", "editing"])
+    repo_arg, supergoal_requested = tracker._supergoal_args(args)
+    assert repo_arg == ""
+    assert supergoal_requested is True
+    assert args.prompt == ["start", "editing"]
+
 
 def test_ca_goal_supergoal_prefixes_and_researches(monkeypatch):
     """The ca goal shortcut should launch /goal with web research included."""
