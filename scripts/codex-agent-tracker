@@ -413,7 +413,8 @@ def _looks_like_repo_arg(value: str) -> bool:
 
 
 def _normalize_goal_argv(argv: list[str]) -> list[str]:
-    if not argv or argv[0] not in {"ca", "cr", "qa", "qr"}:
+    """Normalize goal shortcut arguments before parsing."""
+    if not argv or argv[0] not in {"ca", "cr", "ka", "qa", "qr"}:
         return argv
 
     normalized: list[str] = []
@@ -2087,9 +2088,19 @@ def cmd_launch_kilo(args) -> int:
     """
     project_path = resolve_project_root()
     prompt = prompt_from_args_or_stdin(args.prompt)
+    supergoal_repo, supergoal_requested = _supergoal_args(args)
+    if not prompt and supergoal_requested:
+        print(fetch_supergoal_research(supergoal_repo))
+        return 0
     if not prompt:
         print("ka requires a prompt.", file=sys.stderr)
         return 2
+    if getattr(args, "goal", False) or supergoal_requested:
+        prompt = f"/goal {prompt}"
+    research = fetch_supergoal_research(supergoal_repo) if supergoal_requested else ""
+    if research:
+        search_target = supergoal_repo or "the default repository"
+        prompt = f"{prompt}\n\nSearch results for `{search_target}`:\n{research}\n"
     prompt = inject_programming_instructions(prompt, project_path)
     return launch_agent("kilo", prompt, resume=False)
 
@@ -2578,8 +2589,11 @@ def _build_parser():
     parser_cca.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_cca.set_defaults(func=cmd_launch_claude)
 
-    sub.add_parser("ka").add_argument("prompt", nargs=argparse.REMAINDER)
-    parser_ka = sub.choices["ka"]
+    parser_ka = sub.add_parser("ka")
+    ka_goal_mode = parser_ka.add_mutually_exclusive_group()
+    ka_goal_mode.add_argument("-g", "--goal", dest="goal", action="store_true", help="prefix the prompt with /goal")
+    parser_ka.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
+    parser_ka.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_ka.set_defaults(func=cmd_launch_kilo)
 
     parser_cr = sub.add_parser("cr", add_help=False)

@@ -447,6 +447,17 @@ def test_claude_launch_uses_native_effort_and_resume_flags(monkeypatch):
     assert supergoal_requested is True
     assert args.prompt == ["start", "editing"]
 
+    args = tracker.parse_args(["ka", "-g", "fix", "with", "kilo"])
+    assert args.goal is True
+    assert args.supergoal_repo == ""
+    assert args.prompt == ["fix", "with", "kilo"]
+
+    args = tracker.parse_args(["ka", "-sg", "start", "editing"])
+    repo_arg, supergoal_requested = tracker._supergoal_args(args)
+    assert repo_arg == ""
+    assert supergoal_requested is True
+    assert args.prompt == ["start", "editing"]
+
 
 def test_ca_goal_supergoal_prefixes_and_researches(monkeypatch):
     """The ca goal shortcut should launch /goal with web research included."""
@@ -585,11 +596,36 @@ def test_ka_prompt_launches_kilo_run_auto(monkeypatch):
         lambda kind, prompt, resume=False: launched.update({"kind": kind, "prompt": prompt, "resume": resume}) or 127,
     )
 
-    result = tracker.cmd_launch_kilo(type("Args", (), {"prompt": ["fix", "tests"]})())
+    result = tracker.cmd_launch_kilo(
+        type("Args", (), {"prompt": ["fix", "tests"], "goal": False, "supergoal_repo": ""})()
+    )
 
     assert result == 127
     assert launched == {"kind": "kilo", "prompt": "enriched: fix tests", "resume": False}
     assert tracker.AGENT_TYPES["kilo"]["args"] == ["run", "--auto"]
+
+
+def test_ka_goal_prefix_reaches_kilo(monkeypatch):
+    """Kilo goal shortcuts should pass the shared /goal convention to the CLI."""
+    tracker = load_tracker_module()
+    launched = {}
+
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "read_pending_tty_paste", lambda: "")
+    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: prompt)
+    monkeypatch.setattr(
+        tracker,
+        "launch_agent",
+        lambda kind, prompt, resume=False: launched.update(
+            {"kind": kind, "prompt": prompt, "resume": resume}
+        )
+        or 127,
+    )
+
+    result = tracker.cmd_launch_kilo(tracker.parse_args(["ka", "-g", "finish", "the", "task"]))
+
+    assert result == 127
+    assert launched == {"kind": "kilo", "prompt": "/goal finish the task", "resume": False}
 
 
 def test_followup_chain_allows_qwen_interrupt_without_queue_id(monkeypatch):
