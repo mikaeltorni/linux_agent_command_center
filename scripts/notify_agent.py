@@ -1,17 +1,28 @@
 #!/usr/bin/env python3
 """
-notify_agent.py — Voice/TTS notification hook for Codex and Local turns.
+notify_agent.py — Voice/TTS notification hook for Codex, Local and Claude turns.
 
 Bash wraps the codex binary and sets the following env vars:
-  CODEX_AGENT_LABEL  — human-readable display name (e.g. "Local", "Codex 3")
-  CODEX__TTS_VOICE   — Kokoro TTS voice id (e.g. "af_heart", "af_bella")
-  CODEX_HOME         — config directory (e.g. ~/.codex-qwen or ~/.codex)
+  CODEX_AGENT_LABEL        — human-readable display name (e.g. "Local", "Codex 3")
+  CODEX_AGENT_PROJECT_NAME — human-readable project name (e.g. "agent_command_center")
+  CODEX_AGENT_PROJECT_PATH — absolute project path assigned to the launch
+  CODEX__TTS_VOICE         — Kokoro TTS voice id (e.g. "af_heart", "af_bella")
+  CODEX_HOME               — config directory (e.g. ~/.codex-qwen, ~/.codex, ~/.claude)
 
-Usage (called by codex via the config.toml notify hook):
-  python3 notify_agent.py [JSON-PAYLOAD]
+Two invocation styles are supported so every runtime shares one hook script:
 
-Called with a JSON payload on stdin.  The codex CLI passes:
-  {"type": "agent-turn-complete", "cwd": "...", …}
+  * Codex / Local — called by codex via the config.toml ``notify`` hook with the
+    JSON payload as the first CLI argument:
+        python3 notify_agent.py '{"type": "agent-turn-complete", "cwd": "..."}'
+
+  * Claude Code — called by the ``SessionStart`` and ``Stop`` hooks with the JSON
+    payload on stdin:
+        {"hook_event_name": "SessionStart", "cwd": "...", …}
+        {"hook_event_name": "Stop", "cwd": "...", …}
+
+  Claude start/finish announcements are routed through the codex-agent-tracker
+  ``announce`` command so the spoken wording matches the Codex/Local/Kilo
+  session-log announcements exactly.
 """
 
 import json
@@ -84,6 +95,57 @@ def play_tracker_voice(text: str, voice: str, codex_home: Path) -> bool:
     return result.returncode == 0
 
 
+def play_tracker_announce(
+    event: str,
+    label: str,
+    project_name: str,
+    project_path: str,
+    voice: str,
+    codex_home: Path,
+) -> bool:
+    """Speak a shared start/finish announcement via codex-agent-tracker.
+
+    Args:
+        event: Either "start" or "finish".
+        label: Runtime label passed to the tracker (e.g. "claude").
+        project_name: Human-readable project name spoken in the announcement.
+        project_path: Absolute project path assigned to the launch.
+        voice: Kokoro TTS voice id.
+        codex_home: Config directory used for the TTS voice cache.
+
+    Returns:
+        True if the tracker handled the announcement, False otherwise.
+    """
+    tracker = Path.home() / ".local/bin/codex-agent-tracker"
+    if not voice or not tracker.is_file():
+        return False
+    try:
+        result = subprocess.run(
+            [
+                str(tracker),
+                "announce",
+                "--event",
+                event,
+                "--label",
+                label,
+                "--project-name",
+                project_name,
+                "--project-path",
+                project_path,
+                "--voice",
+                voice,
+                "--codex-home",
+                str(codex_home),
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+    except Exception:
+        return False
+    return result.returncode == 0
+
+
 def notify_tracker_turn_complete(status: int = 0) -> bool:
     """Notify the codex-agent-tracker that a turn has completed.
 
@@ -140,21 +202,113 @@ def notification_label(agent_display: str, agent_label: str) -> str:
     return normalized or "Local"
 
 
-def main() -> int:
-    """Main entry point — process agent-turn-complete notifications.
+def read_payload() -> dict:
+    """Read the hook JSON payload from CLI args (Codex) or stdin (Claude).
 
-    Reads the JSON payload from command-line arguments, logs the event,
-    and triggers TTS notification if configured.
+    Returns:
+        The decoded payload dict, or an empty dict when none is supplied.
+    """
+    if len(sys.argv) >= 2:
+        try:
+            return json.loads(sys.argv[1])
+        except Exception:
+            return {"type": "unknown", "raw": sys.argv[1]}
+    if not sys.stdin.isatty():
+        try:
+            raw = sys.stdin.read()
+        except Exception:
+            raw = ""
+        if raw.strip():
+            try:
+                return json.loads(raw)
+            except Exception:
+                return {}
+    return {}
+
+
+def project_name_from(payload: dict) -> str:
+    """Resolve the human-readable project name for an announcement.
+
+    Prefers the launcher-provided env metadata and falls back to the basename
+    of the hook's working directory.
+
+    Args:
+        payload: The decoded hook payload.
+
+    Returns:
+        The project name, or an empty string when none can be derived.
+    """
+    name = os.environ.get("CODEX_AGENT_PROJECT_NAME", "").strip()
+    if name:
+        return name
+    cwd = (
+        os.environ.get("CODEX_AGENT_PROJECT_PATH", "")
+        or payload.get("cwd", "")
+        or os.getcwd()
+    )
+    return Path(cwd).name if cwd else ""
+
+
+def handle_claude_hook(hook_event: str, payload: dict) -> int:
+    """Announce Claude Code session start/finish via the shared tracker wording.
+
+    Args:
+        hook_event: The Claude ``hook_event_name`` (e.g. "SessionStart", "Stop").
+        payload: The decoded hook payload from stdin.
+
+    Returns:
+        0 always; announcement failures fall back to a plain TTS engine.
+    """
+    if hook_event == "SessionStart":
+        event = "start"
+    elif hook_event == "Stop":
+        event = "finish"
+    else:
+        return 0
+
+    project_name = project_name_from(payload)
+    project_path = os.environ.get("CODEX_AGENT_PROJECT_PATH", "") or payload.get("cwd", "")
+    voice = os.environ.get("CODEX__TTS_VOICE") or os.environ.get("CLAUDE_TTS_VOICE", "af_sky")
+    codex_home = Path(os.environ.get("CODEX_HOME", Path.home() / ".claude"))
+
+    append_line(
+        repository_log_dir() / "notify.log",
+        f"{datetime.now().isoformat()} Claude event={hook_event} "
+        f"project={project_name} cwd={payload.get('cwd')}\n",
+    )
+
+    if play_tracker_announce(event, "claude", project_name, project_path, voice, codex_home):
+        return 0
+
+    # Fallback when the tracker is unavailable: keep the wording project-aware.
+    if event == "start":
+        text = f"Project {project_name} started" if project_name else ""
+    else:
+        text = f"Finished working on Project {project_name}" if project_name else "Claude ended"
+    if text:
+        if shutil.which("spd-say"):
+            run(["spd-say", text])
+        elif shutil.which("espeak-ng"):
+            run(["espeak-ng", text])
+    return 0
+
+
+def main() -> int:
+    """Main entry point — process agent start/finish notifications.
+
+    Reads the JSON payload from CLI args (Codex/Local) or stdin (Claude Code),
+    logs the event, and triggers a TTS notification if configured.
 
     Returns:
         0 on success (always succeeds; errors are suppressed).
     """
-    payload = {}
-    if len(sys.argv) >= 2:
-        try:
-            payload = json.loads(sys.argv[1])
-        except Exception:
-            payload = {"type": "unknown", "raw": sys.argv[1]}
+    payload = read_payload()
+
+    # Claude Code hooks carry hook_event_name and route through the shared
+    # tracker announcement so wording matches the other runtimes.
+    hook_event = payload.get("hook_event_name", "")
+    if hook_event:
+        return handle_claude_hook(hook_event, payload)
 
     # Only act on agent-turn-complete (or untyped call with no args)
     if payload.get("type") not in (None, "agent-turn-complete"):

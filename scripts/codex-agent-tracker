@@ -38,6 +38,8 @@ VOICE_GAIN_DB = float(os.environ.get("CODEX_AGENT_TRACKER_VOICE_GAIN_DB", "5"))
 DEFAULT_QWEN_PARALLELISM = int(os.environ.get("AGENT_COMMAND_CENTER_QWEN_PARALLELISM", "1"))
 DEFAULT_GITHUB_REPOSITORY = "mikaeltorni/agent_command_center"
 SUPERGOAL_DEFAULT_PROMPT_TOKEN = "__ACC_SUPERGOAL_DEFAULT_PROMPT__"
+COMMIT_SKILL_PREFIX = "/skill commit\n"
+COMMIT_TTS_MESSAGE_TEMPLATE = "{project_name} commit complete"
 COMMAND_CENTER_TMUX_SESSION = os.environ.get("AGENT_COMMAND_CENTER_TMUX_SESSION", "agent_command_center")
 AGENT_TYPES = {
     "codex": {
@@ -190,6 +192,124 @@ def human_project_name(path: str) -> str:
     name = Path(path).name or path
     words = re.sub(r"[-_]+", " ", name).strip()
     return words[:1].upper() + words[1:] if words else "Project"
+
+
+def project_folder_name(project_path: str = "") -> str:
+    """Return the current project folder name for spoken context."""
+    path_text = (project_path or "").strip()
+    if not path_text:
+        return "Project"
+    try:
+        name = Path(path_text).expanduser().name.strip()
+    except Exception:
+        name = ""
+    if not name or name in {".", ".."}:
+        name = Path(path_text).name.strip()
+    return name or human_project_name(project_path)
+
+
+def normalize_task_description(task_description: str | None) -> str:
+    """Normalize task text for spoken completion announcements."""
+    return " ".join((task_description or "").split()) if isinstance(task_description, str) else ""
+
+
+def task_description_from_command(command: str) -> str:
+    """Extract the likely user-facing prompt from a launcher command string."""
+    try:
+        parts = shlex.split(command)
+    except ValueError:
+        return normalize_task_description(command)
+    if not parts:
+        return ""
+    executable = Path(parts[0]).name.lower()
+    if executable in {"codex", "qwen", "api"} and len(parts) > 1:
+        return normalize_task_description(" ".join(parts[1:]))
+    if executable == "kilo" and len(parts) > 2 and parts[1] == "run":
+        return normalize_task_description(" ".join(parts[2:]))
+    return normalize_task_description(command)
+
+
+def git_summary_for_project(project_path: str | None = "") -> str | None:
+    """Return a compact Git branch/commit label for Kitty titles and status."""
+    if not project_path or str(project_path).strip() in {"", "."}:
+        return None
+    cwd = str(Path(project_path).expanduser().resolve())
+    try:
+        branch_result = subprocess.run(
+            ["git", "-C", cwd, "rev-parse", "--abbrev-ref", "HEAD"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=2,
+            check=False,
+        )
+        commit_result = subprocess.run(
+            ["git", "-C", cwd, "rev-parse", "--short", "HEAD"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=2,
+            check=False,
+        )
+    except Exception:
+        return None
+    branch = (branch_result.stdout or "").strip() if branch_result.returncode == 0 else ""
+    commit_hash = (
+        (commit_result.stdout or "").strip()[:7]
+        if commit_result.returncode == 0 and commit_result.stdout.strip()
+        else ""
+    )
+    if not branch and not commit_hash:
+        return None
+    ref_label = branch if branch and branch != "HEAD" else "detached"
+    return f"{ref_label} {commit_hash}" if (branch or commit_hash) else None
+
+
+def project_git_context(project_path: str | None = "") -> str:
+    """Return the visible project/Git context used in terminal titles."""
+    label = human_project_name(project_path or "")
+    git_summary = git_summary_for_project(project_path or "")
+    if not git_summary:
+        return label
+    return f"{label} · {git_summary}"
+
+
+def prompt_title_with_git_context(prompt: str, project_path: str | None = "") -> str:
+    """Render a terminal title with the active Git context included."""
+    raw_prompt = prompt.strip()
+    normalized_prompt = normalize_task_description(raw_prompt) or ""
+    display_prompt = normalized_prompt or raw_prompt[:40]
+    if not raw_prompt:
+        return project_git_context(project_path or "")
+    context = project_git_context(project_path or "")
+    max_title_length = 96
+    # Preserve the Git/project context when possible; trim prompt text first.
+    if len(context) >= max_title_length - 4:
+        return f"{context[:max_title_length - 3].rstrip()}..."
+
+    available_prompt_chars = max(0, max_title_length - 4 - len(context))
+    shortened_prompt = display_prompt[:available_prompt_chars].rstrip() + (
+        "..." if len(display_prompt) > available_prompt_chars else ""
+    )
+    return f"{shortened_prompt} · {context}"
+
+
+def apply_commit_skill(prompt: str) -> str:
+    """Prefix commits so Codex/Kilo/Qwen can auto-use the commit skill."""
+    stripped = prompt.lstrip()
+    lowered = stripped.lower()
+    if not stripped or (
+        lowered.startswith(("/skill commit", "@commit"))
+        or lowered in {"--add-skill=commit", "--add-skill commit"}
+    ):
+        return prompt
+    return f"{COMMIT_SKILL_PREFIX}{prompt}"
+
+
+def completion_message_for_project(project_name: str) -> str:
+    """Build a spoken completion message for code-commit launches."""
+    project_label = project_name or "Agent Command Center"
+    return COMMIT_TTS_MESSAGE_TEMPLATE.format(project_name=project_label)
 
 
 def voice_label(agent_display: str = "", label: str = "", kind: str = "") -> str:
@@ -609,7 +729,13 @@ def fetch_supergoal_research(repo_arg: str | None = "") -> str:
     return "\n".join(lines)
 
 
-def agent_metadata_env(kind: str, project_path: str, project_name: str, instance_number: int) -> dict[str, str]:
+def agent_metadata_env(
+    kind: str,
+    project_path: str,
+    project_name: str,
+    instance_number: int,
+    completion_message: str = "",
+) -> dict[str, str]:
     """Build wrapper environment metadata for an agent launch.
 
     Args:
@@ -617,6 +743,7 @@ def agent_metadata_env(kind: str, project_path: str, project_name: str, instance
         project_path: Absolute project path assigned to the launch.
         project_name: Human-readable project name.
         instance_number: Project-local instance number for this runtime kind.
+        completion_message: Optional spoken completion message for special commands.
     Returns:
         Environment variables consumed by wrappers and tracker start events.
     """
@@ -627,6 +754,8 @@ def agent_metadata_env(kind: str, project_path: str, project_name: str, instance
         "CODEX_AGENT_PROJECT_NAME": project_name,
         "CODEX_AGENT_INSTANCE": str(instance_number),
         "CODEX_AGENT_DISPLAY": AGENT_TYPES[kind]["display"],
+        "CODEX_AGENT_COMPLETION_MESSAGE": completion_message,
+        "CODEX_HOME": AGENT_TYPES[kind].get("codex_home", str(Path.home() / ".codex")),
     }
     if kind == "codex":
         env["CODEX__TTS_VOICE"] = os.environ.get("CODEX_TTS_VOICE", os.environ.get("CODEX__TTS_VOICE", "af_bella"))
@@ -634,6 +763,8 @@ def agent_metadata_env(kind: str, project_path: str, project_name: str, instance
         env["CODEX__TTS_VOICE"] = os.environ.get("KILO_TTS_VOICE", os.environ.get("CODEX__TTS_VOICE", "af_sarah"))
     elif kind == "api":
         env["CODEX__TTS_VOICE"] = os.environ.get("API_TTS_VOICE", os.environ.get("CODEX__TTS_VOICE", "af_bella"))
+    elif kind == "claude":
+        env["CODEX__TTS_VOICE"] = os.environ.get("CLAUDE_TTS_VOICE", "af_sky")
     else:
         env["CODEX__TTS_VOICE"] = os.environ.get("QWEN_CODEX_TTS_VOICE", "af_heart")
     return env
@@ -692,6 +823,8 @@ def voice_for_kind(kind: str, env: dict[str, str]) -> str:
         return "af_heart"
     if kind == "kilo":
         return os.environ.get("KILO_TTS_VOICE", "af_sarah")
+    if kind == "claude":
+        return os.environ.get("CLAUDE_TTS_VOICE", "af_sky")
     if kind == "api":
         return "af_bella"
     return "af_bella"
@@ -1079,7 +1212,17 @@ def mark_agent_turn_completed(state: dict, agent: dict, path: Path, context: dic
     return False
 
 
-def announce_finish_once(state: dict, key: str, label: str, voice: str, codex_home: str, project_name: str = "") -> None:
+def announce_finish_once(
+    state: dict,
+    key: str,
+    label: str,
+    voice: str,
+    codex_home: str,
+    project_name: str = "",
+    current_project_path: str = "",
+    task_description: str = "",
+    completion_message: str = "",
+) -> None:
     """Queue one completion announcement per agent turn."""
     if not key or not label or not voice:
         return
@@ -1092,7 +1235,18 @@ def announce_finish_once(state: dict, key: str, label: str, voice: str, codex_ho
     if key in announcements:
         return
     announcements[key] = now()
-    announce_finish_async(label, voice, codex_home, project_name)
+    kwargs = {}
+    if completion_message.strip():
+        kwargs["completion_message"] = completion_message.strip()
+    announce_finish_async(
+        label,
+        voice,
+        codex_home,
+        project_name,
+        current_project_path,
+        task_description,
+        **kwargs,
+    )
 
 
 def interrupt_qwen_wrapper_after_turn(agent: dict, reason: str) -> None:
@@ -1208,13 +1362,24 @@ def complete_agent_turn_from_session(state: dict, path: Path, context: dict) -> 
                 item["finished_at"] = now()
                 append_log(f"queue complete {queue_id} status=0 source=session")
                 break
-    if session_kind(path) == "qwen":
-        label = voice_label(agent.get("agent_display", ""), agent.get("label", "Local"), agent.get("kind", "qwen"))
-        voice = agent.get("voice") or "af_heart"
-        codex_home = agent.get("codex_home") or str(Path.home() / ".codex-qwen")
+    if completed:
+        kind = session_kind(path)
+        label = voice_label(agent.get("agent_display", ""), agent.get("label"), kind)
+        voice = agent.get("voice") or voice_for_kind(kind, {})
+        codex_home = agent.get("codex_home") or codex_home_for_kind(kind, {})
         finish_key = queue_id or agent.get("token", "")
-        if completed:
-            announce_finish_once(state, finish_key, label, voice, codex_home, agent.get("project_name", ""))
+        announce_finish_once(
+            state,
+            finish_key,
+            label,
+            voice,
+            codex_home,
+            agent.get("project_name", ""),
+            agent.get("project_path") or agent.get("cwd", ""),
+            agent.get("task_description", ""),
+            agent.get("completion_message", "").strip(),
+        )
+        if kind == "qwen":
             queue_qwen_interrupt(state, agent, "session-task-complete")
 
 def process_session_line(state: dict, path: Path, line: str) -> bool:
@@ -1279,17 +1444,13 @@ def process_session_line(state: dict, path: Path, line: str) -> bool:
         if timestamp and timestamp == last_timestamp:
             return False
         context["last_user_message_timestamp"] = timestamp
-        if session_kind(path) == "codex":
-            agent = best_agent_for_session(state, path, context.get("cwd"))
-            kitty_window_id = agent.get("kitty_window_id", "")
-            terminal_device = agent.get("terminal_device", "")
-            message = payload.get("message") or ""
-            if message and (kitty_window_id or terminal_device):
-                set_terminal_prompt_title(
-                    message,
-                    kitty_window_id=kitty_window_id,
-                    terminal_device=terminal_device,
-                )
+        message = payload.get("message") or ""
+        agent = best_agent_for_session(state, path, context.get("cwd"))
+        agent["task_description"] = normalize_task_description(message)
+        kitty_window_id = agent.get("kitty_window_id", "")
+        terminal_device = agent.get("terminal_device", "")
+        if session_kind(path) == "codex" and message and (kitty_window_id or terminal_device):
+            set_terminal_prompt_title(message, kitty_window_id=kitty_window_id, terminal_device=terminal_device)
         return False
 
     return False
@@ -1688,19 +1849,33 @@ def fallback_speak(text: str) -> None:
             return
 
 
-def agent_announcement_text(label: str, project_name: str, event: str) -> str:
+def agent_announcement_text(
+    label: str,
+    project_name: str,
+    event: str,
+    current_project_path: str = "",
+    task_description: str = "",
+    completion_message: str = "",
+) -> str:
     """Build the spoken start or finish message for a tracked agent."""
+    if event == "finish" and completion_message.strip():
+        return completion_message.strip()
     if label == "codex":
         display_label = "codex"
     else:
         display_label = label.capitalize() if label else "Agent"
-    if project_name:
-        if event == "start":
-            return f"Project {project_name} started"
-        return f"Finished working on Project {project_name}"
+    normalized_task = normalize_task_description(task_description)
+    folder = project_folder_name(current_project_path)
     if event == "start":
+        if project_name:
+            return f"Project {project_name} started"
         return f"{display_label} started"
-    return f"{display_label} ended"
+    fallback_context = human_project_name(project_name) if project_name else ""
+    if not current_project_path and not normalized_task:
+        return f"Finished working on Project {project_name}" if project_name else f"{display_label} ended"
+    if normalized_task:
+        return f"{folder}: work on a {normalized_task}"
+    return f"{folder} completed"
 
 
 def announce_start_async(label: str, voice: str, codex_home: str, project_name: str = "") -> None:
@@ -1731,12 +1906,27 @@ def announce_start_async(label: str, voice: str, codex_home: str, project_name: 
         append_voice_log(f"queue start voice failed label={label}: {exc}")
 
 
-def announce_finish_async(label: str, voice: str, codex_home: str, project_name: str = "") -> None:
+def announce_finish_async(
+    label: str,
+    voice: str,
+    codex_home: str,
+    project_name: str = "",
+    current_project_path: str = "",
+    task_description: str = "",
+    completion_message: str = "",
+) -> None:
     """Queue an asynchronous agent-finish announcement."""
     if not voice:
         return
     try:
-        text = agent_announcement_text(label, project_name, "finish")
+        text = agent_announcement_text(
+            label,
+            project_name,
+            "finish",
+            current_project_path=current_project_path,
+            task_description=task_description,
+            completion_message=completion_message,
+        )
         subprocess.Popen(
             [
                 sys.executable,
@@ -1832,6 +2022,8 @@ def cmd_start(args) -> int:
             "lmstudio_model": args.lmstudio_model,
             "project_path": args.project_path,
             "project_name": args.project_name,
+            "completion_message": getattr(args, "completion_message", "") or "",
+            "task_description": task_description_from_command(args.command),
             "instance_number": args.instance_number,
             "agent_display": args.agent_display or AGENT_TYPES.get(args.kind, AGENT_TYPES["codex"])["display"],
             "queue_id": args.queue_id,
@@ -1875,7 +2067,17 @@ def cmd_finish(args) -> int:
             codex_home = agent.get("codex_home", "")
             finish_key = queue_id or agent.get("active_turn_id") or args.token
             if label and voice:
-                announce_finish_once(state, finish_key, label, voice, codex_home, agent.get("project_name", ""))
+                announce_finish_once(
+                    state,
+                    finish_key,
+                    label,
+                    voice,
+                    codex_home,
+                    agent.get("project_name", ""),
+                    agent.get("project_path") or agent.get("cwd", ""),
+                    agent.get("task_description", ""),
+                    agent.get("completion_message", "").strip(),
+                )
     if should_poweroff:
         poweroff()
     return 0
@@ -2008,7 +2210,7 @@ def cmd_monitor(_args) -> int:
         print("Shutdown armed: " + ("yes" if shutdown_requested else "no"))
         print(f"Prompt starts detected this tick: {prompt_starts}")
         print("Shutdown request: codex-agents-shutdown-when-done")
-        print("Commands: ca | ka | qa | cr | qr | agent-command-center queue list")
+        print("Commands: cac | ccc | kac | qac | ca | ka | qa | cr | qr | agent-command-center queue list")
         sys.stdout.flush()
 
         if should_poweroff:
@@ -2032,6 +2234,36 @@ def cmd_voice(args) -> int:
         return 0
     if not args.no_play:
         fallback_speak(args.text)
+    return 0
+
+
+def cmd_announce(args) -> int:
+    """Speak a start or finish announcement using the shared wording.
+
+    This is the single source of truth for spoken start/finish text so hook
+    driven runtimes (e.g. Claude Code via notify_agent.py) sound identical to
+    the session-log driven runtimes (Codex, Local, Kilo).
+
+    Args:
+        args: Parsed argparse namespace describing the announcement.
+
+    Returns:
+        0 always; failures fall back to a plain text-to-speech engine.
+    """
+    text = agent_announcement_text(
+        args.label or "",
+        args.project_name or "",
+        args.event,
+        current_project_path=args.project_path or "",
+        task_description=args.task_description or "",
+        completion_message=args.completion_message or "",
+    )
+    if not text:
+        return 0
+    codex_home = Path(args.codex_home).expanduser()
+    if speak_with_kokoro(text, args.voice, codex_home, play=True):
+        return 0
+    fallback_speak(text)
     return 0
 
 
@@ -2114,6 +2346,7 @@ def launch_agent(
     prompt: str,
     resume: bool = False,
     reasoning_effort: str | None = None,
+    completion_message: str = "",
 ) -> int:
     """Launch an agent command in the current process.
 
@@ -2129,7 +2362,14 @@ def launch_agent(
     project_name = human_project_name(project_path)
     with locked_state() as state:
         instance = active_project_instance_number(state, project_path, kind)
-    env = agent_metadata_env(kind, project_path, project_name, instance)
+    env = agent_metadata_env(
+        kind,
+        project_path,
+        project_name,
+        instance,
+    )
+    if completion_message.strip():
+        env["CODEX_AGENT_COMPLETION_MESSAGE"] = completion_message
     command = [AGENT_TYPES[kind]["command"], *AGENT_TYPES[kind].get("args", [])]
     if reasoning_effort:
         if kind == "claude":
@@ -2152,16 +2392,18 @@ def launch_agent(
 def cmd_launch_codex(args) -> int:
     """Handle the launch codex command."""
     project_path = resolve_project_root()
-    prompt = prompt_from_args_or_stdin(args.prompt)
+    raw_prompt = prompt_from_args_or_stdin(args.prompt)
     supergoal_repo, supergoal_requested = _supergoal_args(args)
 
-    if not prompt and supergoal_requested:
+    if not raw_prompt and supergoal_requested:
         print(fetch_supergoal_research(supergoal_repo))
         return 0
-    if not prompt:
-        print("ca requires a prompt.", file=sys.stderr)
+    if not raw_prompt:
+        print(f"{getattr(args, 'command', 'ca')} requires a prompt.", file=sys.stderr)
         return 2
 
+    prompt = raw_prompt
+    commit_mode = getattr(args, "commit_mode", False)
     if getattr(args, "goal", False) or supergoal_requested:
         prompt = f"/goal {prompt}"
     research = fetch_supergoal_research(supergoal_repo) if supergoal_requested else ""
@@ -2169,27 +2411,37 @@ def cmd_launch_codex(args) -> int:
         search_target = supergoal_repo or "the default repository"
         prompt = f"{prompt}\n\nSearch results for `{search_target}`:\n{research}\n"
 
-    set_terminal_prompt_title(prompt)
+    set_terminal_prompt_title(
+        prompt_title_with_git_context(raw_prompt, project_path) if commit_mode else prompt
+    )
+    if commit_mode:
+        prompt = apply_commit_skill(prompt)
     prompt = inject_programming_instructions(prompt, project_path)
+    kwargs = {}
+    if commit_mode and raw_prompt.strip():
+        kwargs["completion_message"] = completion_message_for_project(human_project_name(project_path))
     return launch_agent(
         "codex",
         prompt,
         resume=False,
         reasoning_effort=args.reasoning_effort,
+        **kwargs,
     )
 
 
 def cmd_launch_claude(args) -> int:
     """Launch Claude Code with ACC prompt conventions."""
     project_path = resolve_project_root()
-    prompt = prompt_from_args_or_stdin(args.prompt)
+    raw_prompt = prompt_from_args_or_stdin(args.prompt)
     supergoal_repo, supergoal_requested = _supergoal_args(args)
-    if not prompt and supergoal_requested:
+    if not raw_prompt and supergoal_requested:
         print(fetch_supergoal_research(supergoal_repo))
         return 0
-    if not prompt:
-        print("cca requires a prompt.", file=sys.stderr)
+    if not raw_prompt:
+        print(f"{getattr(args, 'command', 'cca')} requires a prompt.", file=sys.stderr)
         return 2
+    commit_mode = getattr(args, "commit_mode", False)
+    prompt = raw_prompt
     if getattr(args, "goal", False) or supergoal_requested:
         prompt = f"/goal {prompt}"
     if getattr(args, "recursive", False):
@@ -2198,9 +2450,21 @@ def cmd_launch_claude(args) -> int:
     if research:
         target = supergoal_repo or "the default repository"
         prompt = f"{prompt}\n\nSearch results for `{target}`:\n{research}\n"
-    set_terminal_prompt_title(prompt)
+    set_terminal_prompt_title(
+        prompt_title_with_git_context(raw_prompt, project_path) if commit_mode else prompt
+    )
+    if commit_mode:
+        prompt = apply_commit_skill(prompt)
     prompt = inject_programming_instructions(prompt, project_path)
-    return launch_agent("claude", prompt, reasoning_effort=args.reasoning_effort)
+    kwargs = {}
+    if commit_mode and raw_prompt.strip():
+        kwargs["completion_message"] = completion_message_for_project(human_project_name(project_path))
+    return launch_agent(
+        "claude",
+        prompt,
+        reasoning_effort=args.reasoning_effort,
+        **kwargs,
+    )
 
 
 def cmd_launch_kilo(args) -> int:
@@ -2214,22 +2478,33 @@ def cmd_launch_kilo(args) -> int:
         available.
     """
     project_path = resolve_project_root()
-    prompt = prompt_from_args_or_stdin(args.prompt)
+    raw_prompt = prompt_from_args_or_stdin(args.prompt)
     supergoal_repo, supergoal_requested = _supergoal_args(args)
-    if not prompt and supergoal_requested:
+    if not raw_prompt and supergoal_requested:
         print(fetch_supergoal_research(supergoal_repo))
         return 0
-    if not prompt:
-        print("ka requires a prompt.", file=sys.stderr)
+    if not raw_prompt:
+        print(f"{getattr(args, 'command', 'ka')} requires a prompt.", file=sys.stderr)
         return 2
+    commit_mode = getattr(args, "commit_mode", False)
+    prompt = raw_prompt
     if getattr(args, "goal", False) or supergoal_requested:
         prompt = f"/goal {prompt}"
     research = fetch_supergoal_research(supergoal_repo) if supergoal_requested else ""
     if research:
         search_target = supergoal_repo or "the default repository"
         prompt = f"{prompt}\n\nSearch results for `{search_target}`:\n{research}\n"
+    if commit_mode:
+        set_terminal_prompt_title(prompt_title_with_git_context(raw_prompt, project_path))
+        prompt = apply_commit_skill(prompt)
     prompt = inject_programming_instructions(prompt, project_path)
-    return launch_agent("kilo", prompt, resume=False)
+    kwargs = {}
+    reasoning_effort = getattr(args, "reasoning_effort", None)
+    if commit_mode and raw_prompt.strip():
+        kwargs["completion_message"] = completion_message_for_project(human_project_name(project_path))
+    if reasoning_effort:
+        kwargs["reasoning_effort"] = reasoning_effort
+    return launch_agent("kilo", prompt, resume=False, **kwargs)
 
 
 def cmd_resume_codex(args) -> int:
@@ -2298,7 +2573,13 @@ def cmd_supergoal_search(args) -> int:
     return 0
 
 
-def queue_qwen_turn(prompt: str, resume: bool = False, session_id: str = "", resume_all: bool = False) -> int:
+def queue_qwen_turn(
+    prompt: str,
+    resume: bool = False,
+    session_id: str = "",
+    resume_all: bool = False,
+    completion_message: str = "",
+) -> int:
     """Queue qwen turn."""
     if not prompt and not resume:
         print("qa requires a prompt.", file=sys.stderr)
@@ -2314,6 +2595,7 @@ def queue_qwen_turn(prompt: str, resume: bool = False, session_id: str = "", res
             "project_path": project_path,
             "project_name": project_name,
             "prompt": prompt,
+            "completion_message": completion_message or "",
             "resume": resume,
             "session_id": session_id,
             "resume_all": resume_all,
@@ -2329,20 +2611,32 @@ def queue_qwen_turn(prompt: str, resume: bool = False, session_id: str = "", res
 def cmd_queue_qwen(args) -> int:
     """Handle the queue qwen command."""
     project_path = resolve_project_root()
-    prompt = prompt_from_args_or_stdin(args.prompt)
+    raw_prompt = prompt_from_args_or_stdin(args.prompt)
     supergoal_repo, supergoal_requested = _supergoal_args(args)
-    if not prompt and supergoal_requested:
+    if not raw_prompt and supergoal_requested:
         print(fetch_supergoal_research(supergoal_repo))
         return 0
+    if not raw_prompt:
+        print(f"{getattr(args, 'command', 'qa')} requires a prompt.", file=sys.stderr)
+        return 2
+    commit_mode = getattr(args, "commit_mode", False)
+    project_name = human_project_name(project_path)
+    prompt = raw_prompt
     if getattr(args, "goal", False) or supergoal_requested:
         prompt = f"/goal {prompt}"
     research = fetch_supergoal_research(supergoal_repo) if supergoal_requested else ""
     if research:
         search_target = supergoal_repo or "the default repository"
         prompt = f"{prompt}\n\nSearch results for `{search_target}`:\n{research}\n"
-    set_terminal_prompt_title(prompt)
+    title_prompt = raw_prompt if not commit_mode else prompt_title_with_git_context(raw_prompt, project_path)
+    set_terminal_prompt_title(title_prompt)
+    if commit_mode:
+        prompt = apply_commit_skill(prompt)
     prompt = inject_programming_instructions(prompt, project_path)
-    return queue_qwen_turn(prompt, resume=False)
+    kwargs = {}
+    if commit_mode and raw_prompt.strip():
+        kwargs["completion_message"] = completion_message_for_project(project_name)
+    return queue_qwen_turn(prompt, resume=False, **kwargs)
 
 
 def cmd_resume_qwen(args) -> int:
@@ -2467,7 +2761,13 @@ def running_qwen_count(state: dict) -> int:
 
 def start_queued_qwen_item(item: dict, instance: int) -> str:
     """Start a queued Qwen item and return its tracker token."""
-    env = agent_metadata_env("qwen", item["project_path"], item["project_name"], instance)
+    env = agent_metadata_env(
+        "qwen",
+        item["project_path"],
+        item["project_name"],
+        instance,
+        item.get("completion_message", ""),
+    )
     token = f"{item['id']}-{int(time.time())}"
     env["CODEX_AGENT_QUEUE_ID"] = item["id"]
     command = [AGENT_TYPES["qwen"]["command"], *AGENT_TYPES["qwen"].get("args", [])]
@@ -2511,7 +2811,13 @@ def wait_for_qwen_slot_and_exec(item_id: str) -> int:
                 item["status"] = "running"
                 item["started_at"] = now()
                 item["instance_number"] = instance
-                env = agent_metadata_env("qwen", item["project_path"], item["project_name"], instance)
+                env = agent_metadata_env(
+                    "qwen",
+                    item["project_path"],
+                    item["project_name"],
+                    instance,
+                    item.get("completion_message", ""),
+                )
                 env["CODEX_AGENT_QUEUE_ID"] = item["id"]
                 command = [AGENT_TYPES["qwen"]["command"], *AGENT_TYPES["qwen"].get("args", [])]
                 if item.get("resume"):
@@ -2621,6 +2927,9 @@ def cmd_turn_complete(args) -> int:
                 completed_agent.get("voice", ""),
                 completed_agent.get("codex_home", ""),
                 completed_agent.get("project_name", ""),
+                completed_agent.get("project_path") or completed_agent.get("cwd", ""),
+                completed_agent.get("task_description", ""),
+                completed_agent.get("completion_message", "").strip(),
             )
             queue_qwen_interrupt(state, completed_agent, "notify-turn-complete")
             should_spawn_interrupt_processor = True
@@ -2675,6 +2984,7 @@ def _build_parser():
     start.add_argument("--lmstudio-model", default="")
     start.add_argument("--project-path", default="")
     start.add_argument("--project-name", default="")
+    start.add_argument("--completion-message", default="")
     start.add_argument("--instance-number", default="")
     start.add_argument("--agent-display", default="")
     start.add_argument("--queue-id", default="")
@@ -2704,6 +3014,17 @@ def _build_parser():
     voice.add_argument("--codex-home", required=True)
     voice.add_argument("--no-play", action="store_true")
     voice.set_defaults(func=cmd_voice)
+
+    announce = sub.add_parser("announce")
+    announce.add_argument("--event", required=True, choices=["start", "finish"])
+    announce.add_argument("--voice", required=True)
+    announce.add_argument("--codex-home", required=True)
+    announce.add_argument("--label", default="")
+    announce.add_argument("--project-name", default="")
+    announce.add_argument("--project-path", default="")
+    announce.add_argument("--task-description", default="")
+    announce.add_argument("--completion-message", default="")
+    announce.set_defaults(func=cmd_announce)
 
     sub.add_parser("lmstudio-log").set_defaults(func=cmd_lmstudio_log)
     sub.add_parser("lmstudio-status").set_defaults(func=cmd_lmstudio_status)
@@ -2786,6 +3107,52 @@ def _build_parser():
     parser_qr.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
     parser_qr.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_qr.set_defaults(func=cmd_resume_qwen)
+
+    # Commit-mode aliases.
+    parser_commit_codex = sub.add_parser("cac", add_help=False)
+    parser_commit_codex.add_argument("--help", action="help")
+    commit_goal_mode = parser_commit_codex.add_mutually_exclusive_group()
+    commit_goal_mode.add_argument("-g", "--goal", dest="goal", action="store_true", help="prefix the prompt with /goal before applying the commit skill")
+    parser_commit_codex.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
+    commit_reasoning = parser_commit_codex.add_mutually_exclusive_group()
+    commit_reasoning.add_argument("-l", dest="reasoning_effort", action="store_const", const="low")
+    commit_reasoning.add_argument("-m", dest="reasoning_effort", action="store_const", const="medium")
+    commit_reasoning.add_argument("-h", dest="reasoning_effort", action="store_const", const="high")
+    commit_reasoning.add_argument("-xh", dest="reasoning_effort", action="store_const", const="xhigh")
+    parser_commit_codex.set_defaults(reasoning_effort="low")
+    parser_commit_codex.add_argument("prompt", nargs=argparse.REMAINDER)
+    parser_commit_codex.set_defaults(func=cmd_launch_codex, commit_mode=True)
+
+    parser_commit_claude = sub.add_parser("ccc", add_help=False)
+    parser_commit_claude.add_argument("--help", action="help")
+    parser_commit_claude.add_argument("-g", "--goal", dest="goal", action="store_true", help="prefix the prompt with /goal before applying the commit skill")
+    parser_commit_claude.add_argument("-r", "--recursive", dest="recursive", action="store_true", help="run the prompt through Claude's bundled /loop skill before applying the commit skill")
+    parser_commit_claude.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
+    ccc_effort = parser_commit_claude.add_mutually_exclusive_group()
+    ccc_effort.add_argument("-l", dest="reasoning_effort", action="store_const", const="low")
+    ccc_effort.add_argument("-m", dest="reasoning_effort", action="store_const", const="medium")
+    ccc_effort.add_argument("-h", dest="reasoning_effort", action="store_const", const="high")
+    ccc_effort.add_argument("-xh", dest="reasoning_effort", action="store_const", const="xhigh")
+    parser_commit_claude.set_defaults(reasoning_effort="low")
+    parser_commit_claude.add_argument("prompt", nargs=argparse.REMAINDER)
+    parser_commit_claude.set_defaults(func=cmd_launch_claude, commit_mode=True)
+
+    parser_commit_kilo = sub.add_parser("kac", add_help=False)
+    parser_commit_kilo.add_argument("--help", action="help")
+    parser_commit_kilo.add_argument("-g", "--goal", dest="goal", action="store_true", help="prefix the prompt with /goal before applying the commit skill")
+    parser_commit_kilo.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
+    parser_commit_kilo.set_defaults(reasoning_effort="low")
+    parser_commit_kilo.add_argument("prompt", nargs=argparse.REMAINDER)
+    parser_commit_kilo.set_defaults(func=cmd_launch_kilo, commit_mode=True)
+
+    parser_qac = sub.add_parser("qac", add_help=False)
+    parser_qac.add_argument("--help", action="help")
+    qac_goal_mode = parser_qac.add_mutually_exclusive_group()
+    qac_goal_mode.add_argument("-g", "--goal", dest="goal", action="store_true", help="prefix the prompt with /goal before applying the commit skill")
+    parser_qac.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
+    parser_qac.set_defaults(reasoning_effort="low")
+    parser_qac.add_argument("prompt", nargs=argparse.REMAINDER)
+    parser_qac.set_defaults(func=cmd_queue_qwen, commit_mode=True)
 
     sg = sub.add_parser("sg", help="search the web for a repository supergoal")
     sg.add_argument("repo", nargs="?")

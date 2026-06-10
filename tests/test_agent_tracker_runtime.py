@@ -91,6 +91,44 @@ def test_voice_label_uses_short_runtime_names():
     assert tracker.voice_label("Local", "Example Project instance 1", "qwen") == "Local"
 
 
+def test_launch_agent_attaches_completion_message_to_runtime_env(monkeypatch):
+    """Launch environments should include completion text for TTS on finish."""
+    monkeypatch.setenv("CODEX_TTS_VOICE", "af_test")
+    tracker = load_tracker_module()
+    launched_envs = []
+    state = {"agents": {}, "qwen_queue": [], "settings": {}}
+
+    @contextmanager
+    def fake_locked_state():
+        """Provide a test double for locked state."""
+        yield state
+
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo/example_project")
+    monkeypatch.setattr(tracker, "human_project_name", lambda path: "Project X")
+    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+
+    def fake_agent_metadata_env(*args):
+        """Capture the base runtime metadata returned by agent_metadata_env."""
+        return {"CODEX_AGENT_DISPLAY": "Codex Agent"}
+
+    def fake_exec_agent_command(kind, path, env, command):
+        """Capture launch environment without replacing this process."""
+        launched_envs.append(env.copy())
+        return 127
+
+    monkeypatch.setattr(tracker, "agent_metadata_env", fake_agent_metadata_env)
+    monkeypatch.setattr(tracker, "exec_agent_command", fake_exec_agent_command)
+
+    result = tracker.launch_agent(
+        "codex",
+        "fix tests",
+        completion_message="Project X commit complete",
+    )
+
+    assert result == 127
+    assert launched_envs[0]["CODEX_AGENT_COMPLETION_MESSAGE"] == "Project X commit complete"
+
+
 def test_project_announcement_text_overrides_runtime_label():
     """Tracked agents should speak the project name for both lifecycle events."""
     tracker = load_tracker_module()
@@ -106,6 +144,157 @@ def test_project_announcement_text_falls_back_to_runtime_label():
 
     assert tracker.agent_announcement_text("Local", "", "start") == "Local started"
     assert tracker.agent_announcement_text("codex", "", "finish") == "codex ended"
+
+
+def test_project_announcement_text_prefers_current_folder_and_task_for_finish():
+    """Tracked completions should start with the current project folder."""
+    tracker = load_tracker_module()
+
+    text = tracker.agent_announcement_text(
+        "Local",
+        "Agent Command Center",
+        "finish",
+        "/home/mk/projects/agent_command_center",
+        "fix the tests",
+    )
+    assert text == "agent_command_center: work on a fix the tests"
+    assert tracker.agent_announcement_text(
+        "Local",
+        "Agent Command Center",
+        "finish",
+        "/home/mk/projects/agent_command_center",
+    ) == "agent_command_center completed"
+
+
+def test_tracker_finish_uses_current_folder_and_stored_task(monkeypatch):
+    """Tracker finish events should carry project path and task description."""
+    tracker = load_tracker_module()
+    state = {
+        "agents": {
+            "run-1": {
+                "token": "run-1",
+                "kind": "codex",
+                "label": "Example Project instance 1",
+                "agent_display": "Codex Agent",
+                "cwd": "/home/mk/projects/agent_command_center",
+                "project_path": "/home/mk/projects/agent_command_center",
+                "project_name": "Agent Command Center",
+                "task_description": "fix the tests",
+                "voice": "af_test",
+                "codex_home": str(Path.home() / ".codex"),
+            }
+        },
+        "qwen_queue": [],
+        "settings": {},
+    }
+    captured = {}
+
+    @contextmanager
+    def fake_locked_state():
+        """Provide the tracked agent state used by cmd_finish."""
+        yield state
+
+    def fake_announce_finish_once(*args, **kwargs):
+        """Capture the finish announcement arguments."""
+        captured.update(
+            {
+                "key": args[0] if len(args) > 0 else kwargs.get("key"),
+                "label": args[2] if len(args) > 2 else "",
+                "voice": args[3] if len(args) > 3 else kwargs.get("voice"),
+                "codex_home": args[4] if len(args) > 4 else kwargs.get("codex_home"),
+                "project_name": args[5] if len(args) > 5 else "",
+                "current_project_path": args[6] if len(args) > 6 else "",
+                "task_description": args[7] if len(args) > 7 else "",
+            }
+        )
+        captured.update(kwargs)
+
+    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "announce_finish_once", fake_announce_finish_once)
+
+    result = tracker.cmd_finish(type("Args", (), {"token": "run-1", "status": 0, "quiet": True})())
+
+    assert result == 0
+    assert captured["label"] == "codex"
+    assert captured["voice"] == "af_test"
+    assert captured["project_name"] == "Agent Command Center"
+    assert captured["current_project_path"] == "/home/mk/projects/agent_command_center"
+    assert captured["task_description"] == "fix the tests"
+    expected = tracker.agent_announcement_text(
+        captured["label"],
+        captured["project_name"],
+        "finish",
+        captured["current_project_path"],
+        captured["task_description"],
+    )
+    assert expected == "agent_command_center: work on a fix the tests"
+
+
+def test_tracker_finish_speaks_stored_completion_message(monkeypatch):
+    """Finish announcements should use stored completion text when present."""
+    tracker = load_tracker_module()
+    state = {
+        "agents": {
+            "run-1": {
+                "token": "run-1",
+                "kind": "codex",
+                "label": "Project X instance 1",
+                "agent_display": "Codex Agent",
+                "cwd": "/home/mk/projects/agent_command_center",
+                "project_path": "/home/mk/projects/agent_command_center",
+                "project_name": "Project X",
+                "task_description": "",
+                "active_turn": True,
+                "voice": "af_test",
+                "codex_home": str(Path.home() / ".codex"),
+                "completion_message": "Project X commit complete",
+            }
+        },
+        "qwen_queue": [],
+        "settings": {},
+    }
+    captured = {}
+    popen_calls = []
+
+    @contextmanager
+    def fake_locked_state():
+        """Provide the tracked agent state used by cmd_finish."""
+        yield state
+
+    def fake_agent_announcement_text(
+        label,
+        project_name,
+        event,
+        current_project_path="",
+        task_description="",
+        completion_message="",
+    ):
+        """Capture the announcement text generator arguments."""
+        captured["announcement"] = {
+            "label": label,
+            "project_name": project_name,
+            "event": event,
+            "current_project_path": current_project_path,
+            "task_description": task_description,
+            "completion_message": completion_message,
+        }
+        return completion_message or f"{label} {event}"
+
+    def fake_popen(args, **kwargs):
+        """Capture the voice subprocess request without running it."""
+        popen_calls.append((args, kwargs))
+        return object()
+
+    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "agent_announcement_text", fake_agent_announcement_text)
+    monkeypatch.setattr(tracker.subprocess, "Popen", fake_popen)
+
+    result = tracker.cmd_finish(type("Args", (), {"token": "run-1", "status": 0, "quiet": True})())
+
+    expected = "Project X commit complete"
+    assert result == 0
+    assert captured["announcement"]["completion_message"] == expected
+    assert popen_calls[0][0][4] == expected
 
 
 def test_launch_agent_passes_project_metadata_for_qa_ca_and_ka(monkeypatch):
@@ -259,6 +448,17 @@ def test_terminal_prompt_title_locks_kitty_window(monkeypatch):
     assert tracker.sys.stdout.getvalue() == ""
 
 
+def test_prompt_title_with_git_context_includes_project_and_commit(monkeypatch):
+    """Commit-mode titles should keep the project name and Git summary visible."""
+    tracker = load_tracker_module()
+    monkeypatch.setattr(tracker, "human_project_name", lambda path: "Project X")
+    monkeypatch.setattr(tracker, "git_summary_for_project", lambda project_path="": "main abc1234")
+
+    assert tracker.prompt_title_with_git_context("fix tests", "/repo/example") == (
+        "fix tests · Project X · main abc1234"
+    )
+
+
 def test_terminal_prompt_title_targets_kitty_without_tty(monkeypatch):
     """The background watcher should update a captured Kitty window."""
     tracker = load_tracker_module()
@@ -335,6 +535,69 @@ def test_codex_followup_user_message_updates_captured_kitty_title(monkeypatch, t
             {"kitty_window_id": "91", "terminal_device": ""},
         )
     ]
+    assert state["agents"]["codex-run"]["task_description"] == "fix the follow up"
+
+
+def test_codex_session_complete_uses_stored_task_description(monkeypatch, tmp_path):
+    """Native Codex session completions should announce the stored task."""
+    tracker = load_tracker_module()
+    path = tmp_path / "rollout.jsonl"
+    state = {
+        "agents": {
+            "codex-run": {
+                "token": "codex-run",
+                "kind": "codex",
+                "label": "Codex Agent",
+                "agent_display": "Codex Agent",
+                "cwd": "/home/mk/projects/agent_command_center",
+                "project_path": "/home/mk/projects/agent_command_center",
+                "project_name": "Agent Command Center",
+                "task_description": "",
+                "active_turn": False,
+                "voice": "af_test",
+                "codex_home": str(Path.home() / ".codex"),
+            }
+        },
+        "session_context": {str(path): {"cwd": "/home/mk/projects/agent_command_center"}},
+        "qwen_queue": [],
+        "settings": {},
+    }
+    captured = {}
+
+    def fake_announce_finish_once(*args, **kwargs):
+        """Capture completion announcements."""
+        captured.update(
+            {
+                "key": args[0] if len(args) > 0 else kwargs.get("key"),
+                "label": args[2] if len(args) > 2 else "",
+                "voice": args[3] if len(args) > 3 else kwargs.get("voice"),
+                "codex_home": args[4] if len(args) > 4 else kwargs.get("codex_home"),
+                "project_name": args[5] if len(args) > 5 else "",
+                "current_project_path": args[6] if len(args) > 6 else "",
+                "task_description": args[7] if len(args) > 7 else "",
+            }
+        )
+        captured.update(kwargs)
+
+    monkeypatch.setattr(tracker, "announce_finish_once", fake_announce_finish_once)
+
+    tracker.process_session_line(state, path, json.dumps({"timestamp": "2026-06-10T11:59:59Z", "type": "turn_context", "payload": {"cwd": "/home/mk/projects/agent_command_center", "turn_id": "turn-1"}}))
+    tracker.process_session_line(state, path, json.dumps({"timestamp": "2026-06-10T12:00:00Z", "type": "event_msg", "payload": {"type": "user_message", "message": "fix the tests"}}))
+    tracker.process_session_line(state, path, json.dumps({"timestamp": "2026-06-10T12:00:01Z", "type": "event_msg", "payload": {"type": "task_started", "turn_id": "turn-1"}}))
+    tracker.process_session_line(state, path, json.dumps({"timestamp": "2026-06-10T12:00:02Z", "type": "event_msg", "payload": {"type": "task_complete", "turn_id": "turn-1"}}))
+
+    assert captured["label"] == "codex"
+    assert captured["project_name"] == "Agent Command Center"
+    assert captured["current_project_path"] == "/home/mk/projects/agent_command_center"
+    assert captured["task_description"] == "fix the tests"
+    expected = tracker.agent_announcement_text(
+        captured["label"],
+        captured["project_name"],
+        "finish",
+        captured["current_project_path"],
+        captured["task_description"],
+    )
+    assert expected == "agent_command_center: work on a fix the tests"
 
 
 def test_ca_passes_reasoning_separately_from_prompt(monkeypatch):
@@ -495,6 +758,98 @@ def test_tracker_parser_accepts_goal_and_supergoal_shortcuts():
     args = tracker.parse_args(["ccr", "-xh"])
     assert args.reasoning_effort == "xhigh"
     assert args.prompt == []
+
+
+def test_commit_alias_parser_accepts_flags():
+    """Commit aliases should keep their special shortcuts and commit mode on."""
+    tracker = load_tracker_module()
+
+    args = tracker.parse_args(["cac", "-g", "fix", "tests"])
+    assert args.commit_mode is True
+    assert args.goal is True
+    assert args.reasoning_effort == "low"
+    assert args.prompt == ["fix", "tests"]
+
+    args = tracker.parse_args(["kac", "-g", "start", "editing"])
+    assert args.commit_mode is True
+    assert args.reasoning_effort == "low"
+    assert args.prompt == ["start", "editing"]
+
+    args = tracker.parse_args(["qac", "-g", "fix", "local"])
+    assert args.commit_mode is True
+    assert args.goal is True
+    assert args.reasoning_effort == "low"
+    assert args.prompt == ["fix", "local"]
+
+    args = tracker.parse_args(["ccc", "-r", "-g", "keep", "working"])
+    assert args.commit_mode is True
+    assert args.recursive is True
+    assert args.goal is True
+    assert args.reasoning_effort == "low"
+    assert args.prompt == ["keep", "working"]
+
+
+def test_commit_alias_launches_apply_skill_and_project_titles(monkeypatch):
+    """Commit aliases should prefix prompts, use project/git titles, and carry completion messages."""
+    tracker = load_tracker_module()
+    launched = []
+    titled = []
+    queued = []
+
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo/example")
+    monkeypatch.setattr(tracker, "human_project_name", lambda path: "Project X")
+    monkeypatch.setattr(tracker, "git_summary_for_project", lambda project_path="": "main abc1234")
+    monkeypatch.setattr(tracker, "read_pending_tty_paste", lambda: "")
+    monkeypatch.setattr(tracker, "set_terminal_prompt_title", titled.append)
+    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: f"enriched:{prompt}")
+
+    def fake_launch_agent(kind, prompt, resume=False, reasoning_effort=None, **kwargs):
+        """Capture launch kwargs without actually launching."""
+        launched.append((kind, prompt, resume, reasoning_effort, kwargs))
+        return 127
+
+    monkeypatch.setattr(tracker, "launch_agent", fake_launch_agent)
+
+    def fake_queue_qwen_turn(
+        prompt,
+        resume=False,
+        session_id="",
+        resume_all=False,
+        completion_message="",
+        **kwargs,
+    ):
+        """Capture queued Qwen kwargs without actually queuing."""
+        queued.append((prompt, resume, completion_message))
+        return 127
+
+    monkeypatch.setattr(tracker, "queue_qwen_turn", fake_queue_qwen_turn)
+
+    for alias, kind in (("cac", "codex"), ("kac", "kilo"), ("ccc", "claude")):
+        args = tracker.parse_args([alias, "fix", "tests"])
+        assert args.commit_mode is True
+        result = getattr(tracker, f"cmd_launch_{kind}")(args)
+        assert result == 127
+
+    args = tracker.parse_args(["qac", "fix", "tests"])
+    result = tracker.cmd_queue_qwen(args)
+    assert result == 127
+
+    expected_title = "fix tests · Project X · main abc1234"
+    expected_prompt = "enriched:/skill commit\nfix tests"
+    completion_message = "Project X commit complete"
+    assert titled == [expected_title] * 4
+
+    for kind, prompt, resume, reasoning_effort, kwargs in launched:
+        assert kind in {"codex", "claude", "kilo"}
+        assert prompt == expected_prompt
+        assert resume is False
+        assert reasoning_effort == "low"
+        assert kwargs["completion_message"] == completion_message
+
+    queued_prompt, queued_resume, queued_completion = queued[0]
+    assert queued_prompt == expected_prompt
+    assert queued_resume is False
+    assert queued_completion == completion_message
 
 
 def test_claude_launch_uses_native_effort_and_resume_flags(monkeypatch):

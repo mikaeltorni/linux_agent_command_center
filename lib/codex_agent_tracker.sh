@@ -592,6 +592,55 @@ install_claude_code() {
       run_as_target cp -a "$skill_dir/." "$claude_skills_dir/$(basename "$skill_dir")/"
     done
   fi
+
+  configure_claude_notifications
+}
+
+# configure_claude_notifications — Install the Claude TTS notification scripts
+#   and wire the SessionStart/Stop hooks into the target's
+#   ~/.claude/settings.json.  Both hooks call the same notify_agent.py script so
+#   start and finish announcements stay identical to the Codex/Local/Kilo
+#   runtimes.  The settings merge is idempotent and preserves unrelated keys.
+#   The bottom status bar lives in the standalone claude_code_status_bar
+#   repository, configured by linux_programming_setup.
+configure_claude_notifications() {
+  local scripts_source="${AGENT_SCRIPTS_DIR:-${AGENT_COMMAND_CENTER_DIR:-$SCRIPT_DIR}}/scripts"
+  if [ ! -d "$scripts_source" ]; then
+    scripts_source="$SCRIPT_DIR/scripts"
+  fi
+  local claude_dir="$TARGET_HOME/.claude"
+  local notify_script="$claude_dir/notify_agent.py"
+  local settings_file="$claude_dir/settings.json"
+
+  run_as_target mkdir -p "$claude_dir"
+  run_as_target install -D -m 0755 "$scripts_source/notify_agent.py" "$notify_script"
+
+  run_as_target env \
+    CLAUDE_SETTINGS_FILE="$settings_file" \
+    CLAUDE_NOTIFY_SCRIPT="$notify_script" \
+    python3 - <<'PY'
+import json
+import os
+from pathlib import Path
+
+settings_file = Path(os.environ["CLAUDE_SETTINGS_FILE"])
+notify_cmd = f"python3 {os.environ['CLAUDE_NOTIFY_SCRIPT']}"
+
+try:
+    settings = json.loads(settings_file.read_text())
+    if not isinstance(settings, dict):
+        settings = {}
+except Exception:
+    settings = {}
+
+hook_entry = {"matcher": "", "hooks": [{"type": "command", "command": notify_cmd}]}
+hooks = settings.setdefault("hooks", {})
+for event in ("SessionStart", "Stop"):
+    hooks[event] = [hook_entry]
+
+settings_file.parent.mkdir(parents=True, exist_ok=True)
+settings_file.write_text(json.dumps(settings, indent=2) + "\n")
+PY
 }
 
 # ── TTS voice pre-warming ────────────────────────────────────────────────────

@@ -82,6 +82,64 @@ def test_notify_tracker_turn_complete_returns_false_without_queue_id():
         assert result is False, f"Expected False, got {result}"
 
 
+def test_project_name_from_prefers_env_then_cwd():
+    """project_name_from should prefer env metadata, then fall back to cwd basename."""
+    old = os.environ.get("CODEX_AGENT_PROJECT_NAME")
+    try:
+        os.environ["CODEX_AGENT_PROJECT_NAME"] = "agent_command_center"
+        assert mod.project_name_from({"cwd": "/tmp/other"}) == "agent_command_center"
+        os.environ["CODEX_AGENT_PROJECT_NAME"] = ""
+        os.environ.pop("CODEX_AGENT_PROJECT_PATH", None)
+        assert mod.project_name_from({"cwd": "/home/mk/projects/demo_repo"}) == "demo_repo"
+    finally:
+        if old is None:
+            os.environ.pop("CODEX_AGENT_PROJECT_NAME", None)
+        else:
+            os.environ["CODEX_AGENT_PROJECT_NAME"] = old
+
+
+def test_handle_claude_hook_routes_events_to_tracker_announce():
+    """SessionStart/Stop should map to start/finish tracker announcements."""
+    import unittest.mock as mock
+
+    calls = []
+
+    def fake_announce(event, label, project_name, project_path, voice, codex_home):
+        """Record the announcement parameters and report success."""
+        calls.append((event, label, project_name))
+        return True
+
+    old = os.environ.get("CODEX_AGENT_PROJECT_NAME")
+    os.environ["CODEX_AGENT_PROJECT_NAME"] = "agent_command_center"
+    try:
+        with mock.patch.object(mod, "play_tracker_announce", fake_announce):
+            assert mod.handle_claude_hook("SessionStart", {"cwd": "/x"}) == 0
+            assert mod.handle_claude_hook("Stop", {"cwd": "/x"}) == 0
+            assert mod.handle_claude_hook("SubagentStop", {"cwd": "/x"}) == 0
+    finally:
+        if old is None:
+            os.environ.pop("CODEX_AGENT_PROJECT_NAME", None)
+        else:
+            os.environ["CODEX_AGENT_PROJECT_NAME"] = old
+
+    assert calls == [
+        ("start", "claude", "agent_command_center"),
+        ("finish", "claude", "agent_command_center"),
+    ], f"Unexpected announce calls: {calls}"
+
+
+def test_main_reads_claude_stop_hook_from_stdin():
+    """main() should treat stdin hook_event_name payloads as Claude hooks."""
+    proc = subprocess.run(
+        [sys.executable, "./scripts/notify_agent.py"],
+        input=json.dumps({"hook_event_name": "Stop", "cwd": "/tmp"}),
+        capture_output=True,
+        text=True,
+        env={**os.environ, "CODEX_AGENT_PROJECT_NAME": "agent_command_center"},
+    )
+    assert proc.returncode == 0, proc.stderr
+
+
 def test_play_tracker_voice_returns_false_when_tracker_missing():
     """play_tracker_voice should return False when tracker binary is missing."""
     import unittest.mock as mock
