@@ -68,7 +68,7 @@ def test_installer_creates_api_helpers():
     """Shared installer should create fr helper next to ca/cr/qa/qr."""
     source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
 
-    assert "for command_name in ca qa cr qr fr ka acc" in source
+    assert "for command_name in ca cca qa cr ccr qr fr ka acc" in source
     assert "ca|qa|ka)" in source
 
 
