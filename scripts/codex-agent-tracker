@@ -299,9 +299,15 @@ def exec_agent_command(kind: str, project_path: str, env: dict[str, str], comman
     os.execvpe(command[0], command, merged_env)
 
 
-def set_terminal_prompt_title(prompt: str, max_length: int = 80) -> None:
+def set_terminal_prompt_title(
+    prompt: str,
+    max_length: int = 80,
+    kitty_window_id: str | None = None,
+    terminal_device: str | None = None,
+) -> None:
     """Set and, in Kitty, lock the window title to the user-supplied prompt."""
-    if not prompt or not sys.stdout.isatty() or os.environ.get("TERM") == "dumb":
+    target_kitty_window = kitty_window_id or os.environ.get("KITTY_WINDOW_ID", "")
+    if not prompt or (not target_kitty_window and not terminal_device and not sys.stdout.isatty()) or os.environ.get("TERM") == "dumb":
         return
     title = " ".join(prompt.split())
     title = "".join(char for char in title if char.isprintable())
@@ -309,15 +315,14 @@ def set_terminal_prompt_title(prompt: str, max_length: int = 80) -> None:
         return
     if len(title) > max_length:
         title = f"{title[:max_length - 3].rstrip()}..."
-    kitty_window_id = os.environ.get("KITTY_WINDOW_ID", "")
-    if kitty_window_id and shutil.which("kitty"):
+    if target_kitty_window and shutil.which("kitty"):
         commands = [
             [
                 "kitty",
                 "@",
                 "set-tab-title",
                 "--match",
-                f"window_id:{kitty_window_id}",
+                f"window_id:{target_kitty_window}",
                 title,
             ],
             [
@@ -325,7 +330,7 @@ def set_terminal_prompt_title(prompt: str, max_length: int = 80) -> None:
                 "@",
                 "set-window-title",
                 "--match",
-                f"id:{kitty_window_id}",
+                f"id:{target_kitty_window}",
                 title,
             ],
         ]
@@ -340,11 +345,22 @@ def set_terminal_prompt_title(prompt: str, max_length: int = 80) -> None:
         ]
         if all(result.returncode == 0 for result in results):
             return
-    sys.stdout.write(f"\033]2;{title}\007")
-    sys.stdout.flush()
+    title_sequence = f"\033]2;{title}\007"
+    if terminal_device:
+        try:
+            with Path(terminal_device).open("w", encoding="utf-8") as terminal:
+                terminal.write(title_sequence)
+                terminal.flush()
+            return
+        except OSError as exc:
+            append_log(f"terminal title write failed device={terminal_device} error={exc}")
+    if sys.stdout.isatty():
+        sys.stdout.write(title_sequence)
+        sys.stdout.flush()
 
 
 def read_pending_tty_paste(timeout: float = 0.08, max_bytes: int = 262144) -> str:
+    """Read text already buffered by the terminal."""
     if not sys.stdin.isatty():
         return ""
     fd = sys.stdin.fileno()
@@ -1206,6 +1222,17 @@ def process_session_line(state: dict, path: Path, line: str) -> bool:
         if timestamp and timestamp == last_timestamp:
             return False
         context["last_user_message_timestamp"] = timestamp
+        if session_kind(path) == "codex":
+            agent = best_agent_for_session(state, path, context.get("cwd"))
+            kitty_window_id = agent.get("kitty_window_id", "")
+            terminal_device = agent.get("terminal_device", "")
+            message = payload.get("message") or ""
+            if message and (kitty_window_id or terminal_device):
+                set_terminal_prompt_title(
+                    message,
+                    kitty_window_id=kitty_window_id,
+                    terminal_device=terminal_device,
+                )
         return False
 
     return False
@@ -1724,6 +1751,8 @@ def cmd_start(args) -> int:
             "agent_display": args.agent_display or AGENT_TYPES.get(args.kind, AGENT_TYPES["codex"])["display"],
             "queue_id": args.queue_id,
             "followup_chain": str(args.followup_chain).lower() in TRUTHY,
+            "kitty_window_id": args.kitty_window_id,
+            "terminal_device": args.terminal_device,
             "started_at": now(),
             "active_turn": True,
             "active_started_at": now(),
@@ -2534,6 +2563,8 @@ def _build_parser():
     start.add_argument("--agent-display", default="")
     start.add_argument("--queue-id", default="")
     start.add_argument("--followup-chain", default="")
+    start.add_argument("--kitty-window-id", default="")
+    start.add_argument("--terminal-device", default="")
     start.add_argument("--quiet", action="store_true")
     start.set_defaults(func=cmd_start)
 

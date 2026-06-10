@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import importlib.util
 import io
+import json
 import sys
 from contextlib import redirect_stdout, contextmanager
 from importlib.machinery import SourceFileLoader
@@ -203,6 +204,7 @@ def test_terminal_prompt_title_skips_non_tty(monkeypatch):
     tracker = load_tracker_module()
     output = io.StringIO()
     monkeypatch.setattr(tracker.sys, "stdout", output)
+    monkeypatch.delenv("KITTY_WINDOW_ID", raising=False)
 
     tracker.set_terminal_prompt_title("fix tests")
 
@@ -248,6 +250,84 @@ def test_terminal_prompt_title_locks_kitty_window(monkeypatch):
         "fix qa and ca",
     ]
     assert tracker.sys.stdout.getvalue() == ""
+
+
+def test_terminal_prompt_title_targets_kitty_without_tty(monkeypatch):
+    """The background watcher should update a captured Kitty window."""
+    tracker = load_tracker_module()
+    calls = []
+    monkeypatch.setattr(tracker.sys, "stdout", io.StringIO())
+    monkeypatch.setenv("TERM", "xterm-kitty")
+    monkeypatch.setattr(tracker.shutil, "which", lambda command: "/usr/bin/kitty")
+    monkeypatch.setattr(
+        tracker.subprocess,
+        "run",
+        lambda command, **kwargs: calls.append(command)
+        or type("Result", (), {"returncode": 0})(),
+    )
+
+    tracker.set_terminal_prompt_title("follow up prompt", kitty_window_id="73")
+
+    assert calls == [
+        ["kitty", "@", "set-tab-title", "--match", "window_id:73", "follow up prompt"],
+        ["kitty", "@", "set-window-title", "--match", "id:73", "follow up prompt"],
+    ]
+
+
+def test_terminal_prompt_title_writes_captured_terminal_device(monkeypatch, tmp_path):
+    """The watcher should fall back to the launch terminal when Kitty RPC is unavailable."""
+    tracker = load_tracker_module()
+    terminal = tmp_path / "terminal"
+    terminal.write_text("", encoding="utf-8")
+    monkeypatch.setattr(tracker.sys, "stdout", io.StringIO())
+    monkeypatch.setenv("TERM", "xterm-kitty")
+    monkeypatch.setattr(tracker.shutil, "which", lambda command: None)
+
+    tracker.set_terminal_prompt_title(
+        "follow up prompt",
+        kitty_window_id="73",
+        terminal_device=str(terminal),
+    )
+
+    assert terminal.read_text(encoding="utf-8") == "\033]2;follow up prompt\007"
+
+
+def test_codex_followup_user_message_updates_captured_kitty_title(monkeypatch, tmp_path):
+    """Native Codex follow-ups should retitle the original Kitty window once."""
+    tracker = load_tracker_module()
+    titled = []
+    path = tmp_path / "rollout.jsonl"
+    state = tracker.default_state()
+    state["agents"]["codex-run"] = {
+        "token": "codex-run",
+        "kind": "codex",
+        "cwd": "/project",
+        "kitty_window_id": "91",
+        "started_at": tracker.now(),
+    }
+    state.setdefault("session_context", {})[str(path)] = {"cwd": "/project"}
+    monkeypatch.setattr(
+        tracker,
+        "set_terminal_prompt_title",
+        lambda prompt, **kwargs: titled.append((prompt, kwargs)),
+    )
+    line = json.dumps(
+        {
+            "timestamp": "2026-06-10T12:00:00Z",
+            "type": "event_msg",
+            "payload": {"type": "user_message", "message": "fix the follow up"},
+        }
+    )
+
+    tracker.process_session_line(state, path, line)
+    tracker.process_session_line(state, path, line)
+
+    assert titled == [
+        (
+            "fix the follow up",
+            {"kitty_window_id": "91", "terminal_device": ""},
+        )
+    ]
 
 
 def test_ca_passes_reasoning_separately_from_prompt(monkeypatch):
