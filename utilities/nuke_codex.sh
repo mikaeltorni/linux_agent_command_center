@@ -3,7 +3,7 @@
 #
 # This script removes:
 #   - Global and local NPM Codex packages (@openai/codex)
-#   - All Codex wrapper scripts (codex, qwen, api, ca, cr, qa, qr, fla, fr, acc)
+#   - All Codex wrapper scripts (codex, qwen, api, ca, cr, qa, qr, acc)
 #   - Numbered Codex wrappers (codex1-10, qwen1-10, api1-10)
 #   - Codex configuration and data directories (.codex, .codex-qwen, .codex-api)
 #   - Agent-command-center tracker and related binaries
