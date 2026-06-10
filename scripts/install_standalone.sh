@@ -41,12 +41,38 @@ AGENT_COMMAND_CENTER_COMMAND="${AGENT_COMMAND_CENTER_COMMAND:-agent-command-cent
 AGENT_COMMAND_CENTER_STATE_DIR="${AGENT_COMMAND_CENTER_STATE_DIR:-$CODEX_AGENT_TRACKER_STATE_DIR}"
 AGENT_COMMAND_CENTER_QWEN_PARALLELISM="${AGENT_COMMAND_CENTER_QWEN_PARALLELISM:-1}"
 AGENT_COMMAND_CENTER_DIR="${AGENT_COMMAND_CENTER_DIR:-$SCRIPT_DIR}"
+# The programming_prompts repo is cloned separately (installation_scripts workflow)
+# into the target user's projects folder; it is the source of truth for shared
+# agent skills (commit lives under plugins/commit-guidelines/skills/commit).
+PROGRAMMING_PROMPTS_DIR="${PROGRAMMING_PROMPTS_DIR:-$TARGET_HOME/projects/programming_prompts}"
+export PROGRAMMING_PROMPTS_DIR
 AGENT_COMMAND_CENTER_PROGRAMMING_MD="${AGENT_COMMAND_CENTER_PROGRAMMING_MD:-$SCRIPT_DIR/AGENTS.md}"
 LM_STUDIO_VERSION="${LM_STUDIO_VERSION:-0.4.16-2}"
 agent_command_center_apply_target_defaults
 
 # Print a standalone installer status message.
 msg() { printf '\n==> %s\n' "$*"; }
+
+# Return success if the named command is available on PATH.
+need_cmd() { command -v "$1" >/dev/null 2>&1; }
+
+# Render a bash array (passed by name) as a TOML/JSON array string, e.g.
+# CODEX_STATUS_LINE=(a b) -> ["a","b"]. Empty/unset arrays render as [].
+toml_string_array() {
+  local -n _arr="$1" 2>/dev/null || { printf '[]'; return 0; }
+  local out="" item
+  for item in "${_arr[@]:-}"; do
+    [ -z "$item" ] && continue
+    item="${item//\\/\\\\}"
+    item="${item//\"/\\\"}"
+    if [ -z "$out" ]; then
+      out="\"$item\""
+    else
+      out="$out,\"$item\""
+    fi
+  done
+  printf '[%s]' "$out"
+}
 
 # Run a command as the installation target user.
 run_as_target() {
@@ -100,11 +126,13 @@ main() {
   install_lmstudio_config_assets
   # shellcheck source=/dev/null
   source "$SCRIPT_DIR/lib/qwen_codex.sh"
+  # codex_agent_tracker.sh defines helpers (e.g. prewarm_codex_agent_tracker_start_voices)
+  # that qwen_codex.sh's install_codex_notify_hook relies on, so source it first.
+  # shellcheck source=/dev/null
+  source "$SCRIPT_DIR/lib/codex_agent_tracker.sh"
   install_codex_cli
   install_codex_notify_hook
   install_shared_codex_skills
-  # shellcheck source=/dev/null
-  source "$SCRIPT_DIR/lib/codex_agent_tracker.sh"
   install_claude_code
   configure_codex_agent_tracker
   retire_numbered_codex_local_wrappers

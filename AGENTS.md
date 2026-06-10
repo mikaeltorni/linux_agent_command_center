@@ -10,6 +10,22 @@ systemctl --user restart codex-agent-tracker-tmux.service
 
 This is required for TTS announcements, session watching, queue management, and all other tracker features to pick up your edits.
 
+## Always re-run the installer after changes
+
+Whenever you modify wrapper generation, shell helper commands, or anything in
+`lib/codex_agent_tracker.sh` / `scripts/install_standalone.sh`, you must re-run
+the installer so the generated wrappers and config are regenerated on this
+machine:
+
+```bash
+sudo bash install.sh
+```
+
+The installer requires sudo. If you cannot provide a password non-interactively,
+ask the user to run it via `! sudo bash install.sh` in the session. Always do
+this as the final step of any change that touches install/wrapper logic — do not
+consider the change complete until the installer has been re-run.
+
 ## Clean Installation Compatibility
 
 All repository changes must remain compatible with a clean installation run

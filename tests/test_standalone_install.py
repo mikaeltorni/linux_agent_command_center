@@ -60,6 +60,14 @@ def test_standalone_installer_sources_lmstudio_defaults_and_helper():
     assert "configure_lm_studio_local_agents" in source
 
 
+def test_standalone_installer_defines_qwen_codex_helper_deps():
+    """qwen_codex.sh depends on need_cmd/toml_string_array; the installer must define them."""
+    source = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
+
+    assert "need_cmd()" in source
+    assert "toml_string_array()" in source
+
+
 def test_standalone_installer_retires_numbered_wrappers():
     """Standalone setup should retire numbered Codex and Local wrappers."""
     source = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
