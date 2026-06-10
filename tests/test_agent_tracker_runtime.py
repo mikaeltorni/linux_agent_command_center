@@ -317,11 +317,55 @@ def test_qa_sets_terminal_title_from_raw_prompt(monkeypatch):
         lambda prompt, resume=False: queued.append(prompt) or 127,
     )
 
-    result = tracker.cmd_queue_qwen(type("Args", (), {"prompt": ["fix", "tests"]})())
+    result = tracker.cmd_queue_qwen(
+        type("Args", (), {"prompt": ["fix", "tests"], "goal": False, "supergoal_repo": ""})()
+    )
 
     assert result == 127
     assert titled == ["fix tests"]
     assert queued == ["enriched: fix tests"]
+
+
+def test_qa_goal_preserves_goal_prefix_for_local_activation(monkeypatch):
+    """Local goal shortcuts should reach activation with /goal at the prompt start."""
+    tracker = load_tracker_module()
+    queued = []
+
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "read_pending_tty_paste", lambda: "")
+    monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda prompt: None)
+    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: prompt)
+    monkeypatch.setattr(
+        tracker,
+        "queue_qwen_turn",
+        lambda prompt, resume=False: queued.append(prompt) or 127,
+    )
+
+    result = tracker.cmd_queue_qwen(tracker.parse_args(["qa", "-g", "fix", "tests"]))
+
+    assert result == 127
+    assert queued == ["/goal fix tests"]
+
+
+def test_qa_literal_goal_prompt_is_preserved(monkeypatch):
+    """A literal qa /goal prompt should not be stripped or rewritten."""
+    tracker = load_tracker_module()
+    queued = []
+
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "read_pending_tty_paste", lambda: "")
+    monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda prompt: None)
+    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: prompt)
+    monkeypatch.setattr(
+        tracker,
+        "queue_qwen_turn",
+        lambda prompt, resume=False: queued.append(prompt) or 127,
+    )
+
+    result = tracker.cmd_queue_qwen(tracker.parse_args(["qa", "/goal", "fix", "tests"]))
+
+    assert result == 127
+    assert queued == ["/goal fix tests"]
 
 
 def test_tracker_parser_accepts_goal_and_supergoal_shortcuts():

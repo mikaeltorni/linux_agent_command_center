@@ -2130,6 +2130,16 @@ def queue_qwen_turn(prompt: str, resume: bool = False, session_id: str = "", res
 def cmd_queue_qwen(args) -> int:
     project_path = resolve_project_root()
     prompt = prompt_from_args_or_stdin(args.prompt)
+    supergoal_repo, supergoal_requested = _supergoal_args(args)
+    if not prompt and supergoal_requested:
+        print(fetch_supergoal_research(supergoal_repo))
+        return 0
+    if getattr(args, "goal", False) or supergoal_requested:
+        prompt = f"/goal {prompt}"
+    research = fetch_supergoal_research(supergoal_repo) if supergoal_requested else ""
+    if research:
+        search_target = supergoal_repo or "the default repository"
+        prompt = f"{prompt}\n\nSearch results for `{search_target}`:\n{research}\n"
     set_terminal_prompt_title(prompt)
     prompt = inject_programming_instructions(prompt, project_path)
     return queue_qwen_turn(prompt, resume=False)
