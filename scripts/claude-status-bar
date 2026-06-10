@@ -74,16 +74,16 @@ def main() -> None:
             ctx_str += f" ({pct}%)"
         parts.append(ctx_str)
 
-    # Rate limits — 5-hour and weekly windows.
+    # Rate limits — 5-hour and weekly windows, shown as remaining (100 - used).
     rl = data.get("rate_limits") or {}
     five = rl.get("five_hour") or {}
     if five.get("used_percentage") is not None:
         reset = _fmt_reset(five.get("resets_at"))
-        parts.append(f"5h:{five['used_percentage']}%" + (f" (~{reset})" if reset else ""))
+        parts.append(f"5h:{100 - five['used_percentage']}% left" + (f" (~{reset})" if reset else ""))
     week = rl.get("seven_day") or {}
     if week.get("used_percentage") is not None:
         reset = _fmt_reset(week.get("resets_at"))
-        parts.append(f"wk:{week['used_percentage']}%" + (f" (~{reset})" if reset else ""))
+        parts.append(f"wk:{100 - week['used_percentage']}% left" + (f" (~{reset})" if reset else ""))
 
     # Diff count and total cost.
     cost = data.get("cost") or {}
