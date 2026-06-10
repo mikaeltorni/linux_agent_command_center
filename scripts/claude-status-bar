@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""Claude Code status bar script.
+
+Claude Code invokes this with the status-line JSON on stdin and renders the
+first line printed to stdout in the bottom bar (next to "bypass permissions on").
+
+Outputs model, effort, directory, context usage, session cost and — when the
+running Claude version exposes them — rate-limit details. Field names are
+probed defensively so the bar degrades gracefully across versions.
+"""
+
+import json
+import os
+import sys
+
+
+def _fmt_k(n: float) -> str:
+    """Format a token/number count as a compact string."""
+    n = int(n)
+    if n >= 1_000_000:
+        return f"{n / 1_000_000:.1f}M"
+    if n >= 1_000:
+        return f"{n / 1_000:.1f}k"
+    return str(n)
+
+
+def _dig(data: dict, *names):
+    """Return the first present, non-empty value among the given keys."""
+    for name in names:
+        val = data.get(name)
+        if val not in (None, ""):
+            return val
+    return None
+
+
+def main() -> None:
+    """Read status-line input from stdin and print the bar text."""
+    try:
+        data = json.load(sys.stdin)
+    except (json.JSONDecodeError, EOFError, ValueError):
+        data = {}
+
+    # One-time debug dump so we can confirm which fields this Claude version
+    # actually provides. Remove the file to capture a fresh sample.
+    debug_path = "/tmp/claude-status-bar-input.json"
+    if not os.path.exists(debug_path):
+        try:
+            with open(debug_path, "w", encoding="utf-8") as fh:
+                json.dump(data, fh, indent=2)
+        except OSError:
+            pass
+
+    parts = []
+
+    # Model — supported as nested object {id, display_name} or a flat string.
+    model = data.get("model")
+    if isinstance(model, dict):
+        model_name = _dig(model, "display_name", "id")
+    else:
+        model_name = model
+    if model_name:
+        parts.append(str(model_name).replace("claude-", "").replace("-latest", ""))
+
+    # Effort / thinking level.
+    effort = _dig(data, "effort", "effortLevel")
+    if effort:
+        parts.append(f"effort:{effort}")
+
+    # Rate-limit tier and remaining budget (only on versions that expose them).
+    tier = _dig(data, "rateLimitTier", "rate_limit_tier")
+    if tier:
+        parts.append(f"tier:{tier}")
+
+    rl = data.get("rateLimit") or data.get("rate_limit")
+    if isinstance(rl, dict):
+        remaining = _dig(rl, "remaining", "tokensRemaining", "tokens_remaining")
+        reset = _dig(rl, "resetsAt", "resets_at", "reset")
+        if remaining is not None:
+            parts.append(f"left:{_fmt_k(remaining)}")
+        if reset:
+            parts.append(f"reset:{reset}")
+
+    # Token usage — flat fields or a nested usage object.
+    usage = data.get("usage") if isinstance(data.get("usage"), dict) else data
+    input_tok = _dig(usage, "inputTokens", "input_tokens")
+    output_tok = _dig(usage, "outputTokens", "output_tokens")
+    cache_read = _dig(usage, "cacheReadTokens", "cache_read_tokens")
+    tok_parts = []
+    if input_tok is not None:
+        tok_parts.append(f"in:{_fmt_k(input_tok)}")
+    if output_tok is not None:
+        tok_parts.append(f"out:{_fmt_k(output_tok)}")
+    if cache_read not in (None, 0):
+        tok_parts.append(f"cache:{_fmt_k(cache_read)}")
+    if tok_parts:
+        parts.append(" ".join(tok_parts))
+
+    if data.get("exceeds_200k_tokens"):
+        parts.append(">200k")
+
+    # Session cost and edit stats.
+    cost = data.get("cost")
+    if isinstance(cost, dict):
+        usd = cost.get("total_cost_usd")
+        if usd is not None:
+            parts.append(f"${usd:.2f}")
+        added = cost.get("total_lines_added")
+        removed = cost.get("total_lines_removed")
+        if added or removed:
+            parts.append(f"+{added or 0}/-{removed or 0}")
+
+    # Working directory (basename keeps the bar short).
+    workspace = data.get("workspace")
+    cwd = None
+    if isinstance(workspace, dict):
+        cwd = _dig(workspace, "current_dir", "project_dir")
+    cwd = cwd or data.get("cwd")
+    if cwd:
+        parts.append(os.path.basename(str(cwd).rstrip("/")) or str(cwd))
+
+    print(" | ".join(p for p in parts if p))
+
+
+if __name__ == "__main__":
+    main()
