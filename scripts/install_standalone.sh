@@ -112,6 +112,7 @@ main() {
   install_shared_codex_skills
   # shellcheck source=/dev/null
   source "$SCRIPT_DIR/lib/codex_agent_tracker.sh"
+  install_claude_code
   configure_codex_agent_tracker
   generate_agent_wrappers
   msg "Agent Command Center installed. Restart shells or source ~/.config/codex-agent-tracker/env."

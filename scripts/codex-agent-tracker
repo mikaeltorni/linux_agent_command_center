@@ -69,6 +69,13 @@ AGENT_TYPES = {
         "codex_home": str(Path.home() / ".codex"),
         "queue": False,
     },
+    "claude": {
+        "display": "Claude Agent",
+        "command": str(Path.home() / ".local/bin/claude"),
+        "args": [],
+        "codex_home": str(Path.home() / ".claude"),
+        "queue": False,
+    },
 }
 def now() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -1998,9 +2005,15 @@ def launch_agent(
     env = agent_metadata_env(kind, project_path, project_name, instance)
     command = [AGENT_TYPES[kind]["command"], *AGENT_TYPES[kind].get("args", [])]
     if reasoning_effort:
-        command.extend(["-c", f'model_reasoning_effort="{reasoning_effort}"'])
+        if kind == "claude":
+            command.extend(["--effort", reasoning_effort])
+        else:
+            command.extend(["-c", f'model_reasoning_effort="{reasoning_effort}"'])
     if resume:
-        command.append("resume")
+        if kind == "claude":
+            command.append("--continue" if prompt else "--resume")
+        else:
+            command.append("resume")
         if prompt:
             command.append(prompt)
     elif prompt:
@@ -2036,6 +2049,30 @@ def cmd_launch_codex(args) -> int:
         resume=False,
         reasoning_effort=args.reasoning_effort,
     )
+
+
+def cmd_launch_claude(args) -> int:
+    """Launch Claude Code with ACC prompt conventions."""
+    project_path = resolve_project_root()
+    prompt = prompt_from_args_or_stdin(args.prompt)
+    supergoal_repo, supergoal_requested = _supergoal_args(args)
+    if not prompt and supergoal_requested:
+        print(fetch_supergoal_research(supergoal_repo))
+        return 0
+    if not prompt:
+        print("cca requires a prompt.", file=sys.stderr)
+        return 2
+    if getattr(args, "goal", False) or supergoal_requested:
+        prompt = f"/goal {prompt}"
+    if getattr(args, "recursive", False):
+        prompt = f"/loop {prompt}"
+    research = fetch_supergoal_research(supergoal_repo) if supergoal_requested else ""
+    if research:
+        target = supergoal_repo or "the default repository"
+        prompt = f"{prompt}\n\nSearch results for `{target}`:\n{research}\n"
+    set_terminal_prompt_title(prompt)
+    prompt = inject_programming_instructions(prompt, project_path)
+    return launch_agent("claude", prompt, reasoning_effort=args.reasoning_effort)
 
 
 def cmd_launch_kilo(args) -> int:
@@ -2093,6 +2130,28 @@ def cmd_resume_codex(args) -> int:
         resume=True,
         reasoning_effort=args.reasoning_effort,
     )
+
+
+def cmd_resume_claude(args) -> int:
+    """Resume a Claude Code session with optional ACC prompt conventions."""
+    project_path = resolve_project_root()
+    prompt = "" if not args.prompt and sys.stdin.isatty() else (prompt_from_args_or_stdin(args.prompt) or "")
+    supergoal_repo, supergoal_requested = _supergoal_args(args)
+    if not prompt and supergoal_requested:
+        print(fetch_supergoal_research(supergoal_repo))
+        return 0
+    if not prompt:
+        return launch_agent("claude", "", resume=True, reasoning_effort=args.reasoning_effort)
+    if getattr(args, "goal", False) or supergoal_requested:
+        prompt = f"/goal {prompt}"
+    if getattr(args, "recursive", False):
+        prompt = f"/loop {prompt}"
+    research = fetch_supergoal_research(supergoal_repo) if supergoal_requested else ""
+    if research:
+        target = supergoal_repo or "the default repository"
+        prompt = f"{prompt}\n\nSearch results for `{target}`:\n{research}\n"
+    prompt = inject_programming_instructions(prompt, project_path)
+    return launch_agent("claude", prompt, resume=True, reasoning_effort=args.reasoning_effort)
 
 
 def cmd_supergoal_search(args) -> int:
@@ -2505,6 +2564,20 @@ def _build_parser():
     parser_ca.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_ca.set_defaults(func=cmd_launch_codex)
 
+    parser_cca = sub.add_parser("cca", add_help=False)
+    parser_cca.add_argument("--help", action="help")
+    parser_cca.add_argument("-g", "--goal", action="store_true", help="prefix the prompt with /goal")
+    parser_cca.add_argument("-r", "--recursive", action="store_true", help="run the prompt through Claude's /loop skill")
+    parser_cca.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
+    cca_effort = parser_cca.add_mutually_exclusive_group()
+    cca_effort.add_argument("-l", dest="reasoning_effort", action="store_const", const="low")
+    cca_effort.add_argument("-m", dest="reasoning_effort", action="store_const", const="medium")
+    cca_effort.add_argument("-h", dest="reasoning_effort", action="store_const", const="high")
+    cca_effort.add_argument("-xh", dest="reasoning_effort", action="store_const", const="xhigh")
+    parser_cca.set_defaults(reasoning_effort="low")
+    parser_cca.add_argument("prompt", nargs=argparse.REMAINDER)
+    parser_cca.set_defaults(func=cmd_launch_claude)
+
     sub.add_parser("ka").add_argument("prompt", nargs=argparse.REMAINDER)
     parser_ka = sub.choices["ka"]
     parser_ka.set_defaults(func=cmd_launch_kilo)
@@ -2522,6 +2595,20 @@ def _build_parser():
     parser_cr.set_defaults(reasoning_effort="low")
     parser_cr.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_cr.set_defaults(func=cmd_resume_codex)
+
+    parser_ccr = sub.add_parser("ccr", add_help=False)
+    parser_ccr.add_argument("--help", action="help")
+    parser_ccr.add_argument("-g", "--goal", action="store_true", help="prefix the prompt with /goal")
+    parser_ccr.add_argument("-r", "--recursive", action="store_true", help="run the prompt through Claude's /loop skill")
+    parser_ccr.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
+    ccr_effort = parser_ccr.add_mutually_exclusive_group()
+    ccr_effort.add_argument("-l", dest="reasoning_effort", action="store_const", const="low")
+    ccr_effort.add_argument("-m", dest="reasoning_effort", action="store_const", const="medium")
+    ccr_effort.add_argument("-h", dest="reasoning_effort", action="store_const", const="high")
+    ccr_effort.add_argument("-xh", dest="reasoning_effort", action="store_const", const="xhigh")
+    parser_ccr.set_defaults(reasoning_effort="low")
+    parser_ccr.add_argument("prompt", nargs=argparse.REMAINDER)
+    parser_ccr.set_defaults(func=cmd_resume_claude)
 
 
     parser_qa = sub.add_parser("qa")

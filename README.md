@@ -93,6 +93,8 @@ short commands do not get stuck on underpowered reasoning defaults.
 ca "prompt for OpenAI Codex"
 ca -m "prompt with medium reasoning"  # -l, -m, -h, or -xh; default: -l
 ca -g "ask the repo /goal question"
+cca -r -g -h "keep working recursively with Claude"
+ccr "resume the latest Claude session"
 ca -sg "start editing all of the code"
 agent-command-center sg mikaeltorni/agent_command_center
 ka "prompt for Kilo Agent"

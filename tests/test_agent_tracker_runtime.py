@@ -399,6 +399,43 @@ def test_tracker_parser_accepts_goal_and_supergoal_shortcuts():
     assert supergoal_requested is True
     assert args.prompt == ["start", "editing"]
 
+    args = tracker.parse_args(["cca", "-r", "-g", "-h", "keep", "working"])
+    assert args.recursive is True
+    assert args.goal is True
+    assert args.reasoning_effort == "high"
+    assert args.prompt == ["keep", "working"]
+
+    args = tracker.parse_args(["ccr", "-xh"])
+    assert args.reasoning_effort == "xhigh"
+    assert args.prompt == []
+
+
+def test_claude_launch_uses_native_effort_and_resume_flags(monkeypatch):
+    """Claude launches should use its CLI flags instead of Codex config flags."""
+    tracker = load_tracker_module()
+    commands = []
+
+    @contextmanager
+    def fake_locked_state():
+        yield {"agents": {}}
+
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
+    monkeypatch.setattr(tracker, "active_project_instance_number", lambda *args: 1)
+    monkeypatch.setattr(tracker, "agent_metadata_env", lambda *args: {})
+    monkeypatch.setattr(tracker, "exec_agent_command", lambda kind, path, env, command: commands.append(command))
+    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+
+    tracker.launch_agent("claude", "continue work", resume=True, reasoning_effort="high")
+
+    assert commands == [[
+        str(Path.home() / ".local/bin/claude"),
+        "--effort",
+        "high",
+        "--continue",
+        "continue work",
+    ]]
+
     args = tracker.parse_args(["qa", "-g", "fix", "local"])
     assert args.goal is True
     assert args.supergoal_repo == ""

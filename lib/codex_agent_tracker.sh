@@ -260,7 +260,7 @@ EOF
 #     - lmstudio-log-runner wrapper script
 #     - tmux runner script with monitor/queue-worker/lmstudio/shell windows
 #     - systemd user services for both tracker and command center
-#     - Shell helper commands: ca, qa, cr, qr, fr, acc
+#     - Shell helper commands: ca, cca, qa, cr, ccr, qr, fr, acc
 #     - Environment file with exports and shell functions
 #     - .bashrc sourcing hook
 configure_codex_agent_tracker() {
@@ -402,8 +402,8 @@ EOF
 
   install_kilo_cli_wrapper
 
-  # Shell helper commands: ca, ka, qa, cr, qr, fr, acc
-  for command_name in ca qa cr qr fr ka acc; do
+  # Shell helper commands: ca, cca, ka, qa, cr, ccr, qr, fr, acc
+  for command_name in ca cca qa cr ccr qr fr ka acc; do
     run_as_target tee "$bin_dir/$command_name" >/dev/null <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
@@ -428,7 +428,7 @@ fi
 
 if [ -n "\$cmd" ] && [ "\$#" -eq 0 ] && [ -t 0 ] && [ -t 1 ]; then
   case "\$cmd" in
-    ca|qa|ka)
+    ca|cca|qa|ka)
       printf '%s prompt> ' "\$cmd" >&2
       if prompt="\$(read_agent_command_prompt)"; then
         if [ -z "\$prompt" ]; then
@@ -437,7 +437,7 @@ if [ -n "\$cmd" ] && [ "\$#" -eq 0 ] && [ -t 0 ] && [ -t 1 ]; then
         set -- "\$prompt"
       fi
       ;;
-    cr)
+    cr|ccr)
       # Resume commands: empty input triggers agent's own session picker.
       printf '%s prompt (or Enter for picker)> ' "\$cmd" >&2
       if prompt="\$(read_agent_command_prompt)"; then
@@ -538,6 +538,49 @@ install_agent_command_center_skills() {
   fi
 
   run_as_target install -D -m 0644 "$commit_skill_source" "$commit_skill_target"
+}
+
+# install_claude_code — Install Claude Code and shared Claude plugins/skills.
+#   Uses Anthropic's native installer and keeps programming_prompts as the
+#   source of truth for user-wide Claude extensions.
+install_claude_code() {
+  msg "Installing Claude Code"
+
+  run_as_target bash -c '
+    set -euo pipefail
+    if ! command -v claude >/dev/null 2>&1; then
+      curl -fsSL https://claude.ai/install.sh | bash
+    fi
+    claude install stable
+  '
+
+  local prompts_dir="${PROGRAMMING_PROMPTS_DIR:-$TARGET_HOME/projects/programming_prompts}"
+  local claude_skills_dir="$TARGET_HOME/.claude/skills"
+  local plugin_dir skill_dir plugin_name
+
+  run_as_target mkdir -p "$claude_skills_dir"
+  if [ -d "$prompts_dir/plugins" ]; then
+    for plugin_dir in "$prompts_dir"/plugins/*; do
+      [ -f "$plugin_dir/.codex-plugin/plugin.json" ] || continue
+      plugin_name="$(basename "$plugin_dir")"
+      run_as_target mkdir -p "$claude_skills_dir/$plugin_name"
+      run_as_target cp -a "$plugin_dir/." "$claude_skills_dir/$plugin_name/"
+      if [ -f "$claude_skills_dir/$plugin_name/.codex-plugin/plugin.json" ]; then
+        run_as_target mkdir -p "$claude_skills_dir/$plugin_name/.claude-plugin"
+        run_as_target cp \
+          "$claude_skills_dir/$plugin_name/.codex-plugin/plugin.json" \
+          "$claude_skills_dir/$plugin_name/.claude-plugin/plugin.json"
+      fi
+    done
+  fi
+
+  if [ -d "$prompts_dir/skills" ]; then
+    for skill_dir in "$prompts_dir"/skills/*; do
+      [ -f "$skill_dir/SKILL.md" ] || continue
+      run_as_target mkdir -p "$claude_skills_dir/$(basename "$skill_dir")"
+      run_as_target cp -a "$skill_dir/." "$claude_skills_dir/$(basename "$skill_dir")/"
+    done
+  fi
 }
 
 # ── TTS voice pre-warming ────────────────────────────────────────────────────
