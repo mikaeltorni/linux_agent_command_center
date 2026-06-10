@@ -72,7 +72,7 @@ AGENT_TYPES = {
     "claude": {
         "display": "Claude Agent",
         "command": str(Path.home() / ".local/bin/claude"),
-        "args": [],
+        "args": ["--dangerously-skip-permissions"],
         "codex_home": str(Path.home() / ".claude"),
         "queue": False,
     },

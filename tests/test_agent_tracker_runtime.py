@@ -518,6 +518,7 @@ def test_claude_launch_uses_native_effort_and_resume_flags(monkeypatch):
 
     assert commands == [[
         str(Path.home() / ".local/bin/claude"),
+        "--dangerously-skip-permissions",
         "--effort",
         "high",
         "--continue",
