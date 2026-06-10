@@ -11,12 +11,19 @@ import subprocess
 import sys
 
 
+def log(level: str, message: str) -> None:
+    """Write a leveled model-selector diagnostic to stderr."""
+    print(f"[{level.upper()}] {message}", file=sys.stderr)
+
+
 def load_profiles(path: Path) -> list[dict]:
+    """Load model profiles from the catalog."""
     with path.open(encoding="utf-8") as handle:
         return json.load(handle)["profiles"]
 
 
 def selected_profile(profiles: list[dict], requested: str | None, state_file: Path) -> dict:
+    """Resolve the persisted or default model profile."""
     selected = requested or ""
     if requested is None and state_file.is_file():
         selected = state_file.read_text(encoding="utf-8").strip()
@@ -29,6 +36,7 @@ def selected_profile(profiles: list[dict], requested: str | None, state_file: Pa
 
 
 def run_lms(lms: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+    """Run an LM Studio CLI command."""
     return subprocess.run(
         [str(lms), *args],
         check=check,
@@ -58,6 +66,7 @@ def load_model(profile: dict, lms: Path) -> subprocess.CompletedProcess[str]:
 
 
 def switch_model(profile: dict, profiles: list[dict], lms: Path) -> None:
+    """Unload catalog models and load the selected profile."""
     run_lms(lms, "server", "start", check=False)
     loaded = run_lms(lms, "ps", "--json", check=False)
     previous = None
@@ -81,12 +90,13 @@ def switch_model(profile: dict, profiles: list[dict], lms: Path) -> None:
     if result.returncode:
         sys.stderr.write(result.stderr or result.stdout)
         if previous and previous["id"] != profile["id"]:
-            print(f"Restoring previous model: {previous['model_key']}", file=sys.stderr)
+            log("warn", f"Restoring previous model: {previous['model_key']}")
             load_model(previous, lms)
         raise RuntimeError(f"Failed to load LM Studio model: {profile['model_key']}")
 
 
 def main() -> int:
+    """Run the command-line entry point."""
     parser = argparse.ArgumentParser()
     parser.add_argument("profile", nargs="?", help="profile id or command")
     parser.add_argument("--restore", action="store_true", help="restore the persisted profile")
@@ -116,5 +126,5 @@ if __name__ == "__main__":
     try:
         raise SystemExit(main())
     except (OSError, ValueError, RuntimeError) as exc:
-        print(f"lmstudio-model: {exc}", file=sys.stderr)
+        log("error", f"lmstudio-model: {exc}")
         raise SystemExit(1)

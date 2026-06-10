@@ -15,24 +15,28 @@ ACC_LMSTUDIO_DIR="$(cd "$ACC_LMSTUDIO_LIB_DIR/.." && pwd)"
 ACC_LMSTUDIO_CONFIG_DIR="$ACC_LMSTUDIO_DIR/configs/lmstudio"
 
 if ! declare -F log >/dev/null 2>&1; then
+  # Write a setup log message.
   log() {
     printf '[%s] %s\n' "$1" "$2" >&2
   }
 fi
 
 if ! declare -F timed_start >/dev/null 2>&1; then
+  # Start a named setup timer.
   timed_start() {
     :
   }
 fi
 
 if ! declare -F timed_end >/dev/null 2>&1; then
+  # Finish a named setup timer.
   timed_end() {
     :
   }
 fi
 
 
+# Install the LM Studio application and CLI.
 install_lm_studio() {
   local lm_studio_version="${LM_STUDIO_VERSION:-0.4.16-2}"
   local installed_version_file="/opt/lm-studio/.agent-command-center-version"
@@ -102,6 +106,7 @@ DESKTOP
 }
 
 
+# Install LM Studio configuration assets.
 install_lmstudio_config_assets() {
   local target_config_dir="$TARGET_HOME/.config/agent-command-center/configs/lmstudio"
   local asset mode
@@ -121,6 +126,7 @@ install_lmstudio_config_assets() {
     "$TARGET_HOME/.local/bin/lmstudio-model"
 }
 
+# Download configured LM Studio coding models.
 download_lmstudio_coding_models() {
   if [ "${LMSTUDIO_DOWNLOAD_MODELS:-1}" != "1" ]; then
     return
@@ -152,6 +158,7 @@ PY
 )
 }
 
+# Install model selection commands.
 install_lmstudio_model_commands() {
   local catalog="$ACC_LMSTUDIO_CONFIG_DIR/model-profiles.json"
   while IFS=$'\t' read -r command_name profile_id model_key; do
@@ -175,6 +182,7 @@ PY
 }
 
 
+# Configure LM Studio for local agent runtimes.
 configure_lm_studio_local_agents() {
   timed_start "configure_lm_studio_local_agents"
   msg "Configuring LM Studio local agents (serve.env + boot context/parallel flags)"
@@ -249,6 +257,7 @@ if "$LMS_CLI" daemon status 2>&1 | grep -qi "Invalid passkey"; then
   pkill -u "$(id -un)" -f '(^|/)llmster( |$)' || true
   sleep 2
 fi
+# Restart the LM Studio daemon.
 restart_lmstudio_daemon() {
   pkill -u "$(id -un)" -f '(^|/)llmster( |$)' || true
   sleep 2
@@ -259,6 +268,7 @@ restart_lmstudio_daemon() {
     exit 1
   fi
 }
+# Start the LM Studio server with retry handling.
 start_lmstudio_server() {
   local output
   output="$("$LMS_CLI" server start 2>&1)"
@@ -274,10 +284,12 @@ start_lmstudio_server() {
   printf '%s\n' "$output" >&2
   return "$status"
 }
+# Return whether a model key exists in the catalog.
 lmstudio_model_key_exists() {
   local model="$1"
   "$LMS_CLI" ls --json 2>/dev/null | grep -Fq "\"modelKey\":\"${model}\""
 }
+# Resolve a catalog key to an installed model key.
 resolve_lmstudio_load_key() {
   local model="$1"
   local short_model="${model##*/}"
@@ -289,6 +301,7 @@ resolve_lmstudio_load_key() {
     printf '%s\n' "$model"
   fi
 }
+# Return whether a model is available locally.
 model_is_available() {
   local model="$1"
   local short_model="${model##*/}"

@@ -47,6 +47,7 @@ agent_run_id="kilo-$$-$(date +%s)-${RANDOM:-0}"
 self="$(readlink -f "$0" 2>/dev/null || printf '%s\n' "$0")"
 real_kilo=""
 
+# Return whether a Kilo executable candidate is usable.
 candidate_is_usable_kilo() {
   local candidate="$1"
   local candidate_real
@@ -89,6 +90,7 @@ if [ "${KILO_AUTO_APPROVE:-1}" = "1" ] && [ "${kilo_args[0]:-}" = "run" ]; then
   fi
 fi
 
+# Register the current Kilo run with the tracker.
 start_kilo_tracking() {
   local token="$1"
   if [ "${CODEX_AGENT_SKIP_TRACKER:-0}" = "1" ] || [ ! -x "$tracker" ]; then
@@ -110,6 +112,7 @@ start_kilo_tracking() {
     --queue-id "${CODEX_AGENT_QUEUE_ID:-}" || true
 }
 
+# Finish the current Kilo tracker record.
 finish_kilo_tracking() {
   local token="$1"
   local status="$2"
@@ -121,6 +124,7 @@ finish_kilo_tracking() {
 
 start_kilo_tracking "$agent_run_id"
 
+# Finish the current agent tracker record.
 finish_agent_tracking() {
   local status=$?
   trap - EXIT INT TERM
@@ -132,6 +136,7 @@ trap finish_agent_tracking EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+# Read one Kilo follow-up prompt.
 read_kilo_followup() {
   local line prompt
   IFS= read -r line || return
@@ -142,6 +147,7 @@ read_kilo_followup() {
   printf '%s' "$prompt"
 }
 
+# Return whether interactive Kilo follow-up is enabled.
 should_prompt_for_kilo_followup() {
   local arg
   [ "${KILO_AGENT_WAIT_FOR_FOLLOWUP:-1}" = "1" ] || return 1
@@ -157,6 +163,7 @@ should_prompt_for_kilo_followup() {
   return 0
 }
 
+# Run the interactive Kilo follow-up loop.
 prompt_for_kilo_followup() {
   local followup
   while true; do
@@ -226,6 +233,7 @@ EOF
 
 set -euo pipefail
 
+# Read an agent prompt from arguments or the terminal.
 read_agent_command_prompt() {
   local line prompt
   IFS= read -r line || return
@@ -361,6 +369,7 @@ export AGENT_COMMAND_CENTER_TMUX_SESSION="${AGENT_COMMAND_CENTER_TMUX_SESSION}"
 export AGENT_COMMAND_CENTER_QWEN_PARALLELISM="${AGENT_COMMAND_CENTER_QWEN_PARALLELISM:-1}"
 export AGENT_COMMAND_CENTER_PROGRAMMING_MD="${programming_md}"
 
+# Start the persistent command-center tmux session.
 start_agent_command_center_session() {
   if tmux has-session -t "\$session" 2>/dev/null; then
     return 0
@@ -411,6 +420,7 @@ export CODEX_AGENT_TRACKER_STATE_DIR="${AGENT_COMMAND_CENTER_STATE_DIR}"
 export AGENT_COMMAND_CENTER_TMUX_SESSION="${AGENT_COMMAND_CENTER_TMUX_SESSION}"
 export AGENT_COMMAND_CENTER_QWEN_PARALLELISM="${AGENT_COMMAND_CENTER_QWEN_PARALLELISM:-1}"
 export AGENT_COMMAND_CENTER_PROGRAMMING_MD="${programming_md}"
+# Read an agent prompt from arguments or the terminal.
 read_agent_command_prompt() {
   local line prompt
   IFS= read -r line || return
@@ -493,6 +503,7 @@ codex-agents-reset() {
   agent-command-center reset "\$@"
 }
 
+# Update terminal metadata before each shell prompt.
 _codex_agent_tracker_prompt_hook() {
   if [ -n "\${CODEX_AGENTS_SHUTDOWN_WHEN_DONE:-}" ]; then
     CODEX_AGENTS_SHUTDOWN_WHEN_DONE="\$CODEX_AGENTS_SHUTDOWN_WHEN_DONE" agent-command-center shell-hook

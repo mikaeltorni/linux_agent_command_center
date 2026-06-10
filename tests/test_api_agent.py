@@ -65,11 +65,11 @@ def test_tracker_api_session_paths():
 
 
 def test_installer_creates_api_helpers():
-    """Shared installer should create fr helper next to ca/cr/qa/qr."""
+    """Shared installer should create the configured agent helper commands."""
     source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
 
     assert "for command_name in ca cca qa cr ccr qr fr ka acc" in source
-    assert "ca|qa|ka)" in source
+    assert "ca|cca|qa|ka)" in source
 
 
 def test_api_wrapper_configures_custom_chat_provider():

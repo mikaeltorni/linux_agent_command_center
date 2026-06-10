@@ -26,7 +26,7 @@ from pathlib import Path
 # ── Logging helper ───────────────────────────────────────────────────────────
 
 def log(level: str, msg: str) -> None:
-    """Print a timestamped log message to stderr.
+    """Print a leveled log message to stderr.
 
     Args:
         level: Log level string (info, warn, error).
@@ -113,7 +113,7 @@ def main() -> int:
     try:
         home = Path(os.environ["TARGET_HOME"])
     except KeyError as exc:
-        print(f"Error: TARGET_HOME not set ({exc})", file=sys.stderr)
+        log("error", f"TARGET_HOME not set ({exc})")
         return 1
 
     bin_dir = home / ".local" / "bin"
@@ -134,7 +134,7 @@ def main() -> int:
         write_wrappers(home, bin_dir, voice, count)
         return 0
     except Exception as exc:
-        print(f"Error writing wrappers: {exc}", file=sys.stderr)
+        log("error", f"Error writing wrappers: {exc}")
         return 1
 
 

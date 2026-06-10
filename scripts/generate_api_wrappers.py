@@ -33,6 +33,11 @@ import sys
 from scripts.wrapper_template import validate_count
 
 
+def log(level: str, message: str) -> None:
+    """Write a leveled wrapper-generation diagnostic to stderr."""
+    print(f"[{level.upper()}] {message}", file=sys.stderr)
+
+
 CODING_MODEL_RANKS: tuple[str, ...] = (
     "Gemini 2.5 Pro",
     "GPT-4.1 (GitHub)",
@@ -424,7 +429,7 @@ def write_wrappers(home: Path, bin_dir: Path, base_url: str, model: str, voice: 
     rank_path.write_text(coding_model_rank_markdown(), encoding="utf-8")
     written.append(rank_path)
 
-    print(f"[INFO] Wrote FreeLLMAPI wrapper assets to {bin_dir} and {codex_home}", file=sys.stderr)
+    log("info", f"Wrote FreeLLMAPI wrapper assets to {bin_dir} and {codex_home}")
     return written
 
 
@@ -437,7 +442,7 @@ def main() -> int:
     try:
         home = Path(os.environ["TARGET_HOME"])
     except KeyError as exc:
-        print(f"Error: TARGET_HOME not set ({exc})", file=sys.stderr)
+        log("error", f"TARGET_HOME not set ({exc})")
         return 1
 
     base_url = os.environ.get("FREELLMAPI_BASE_URL", "http://localhost:3001/v1")
@@ -446,14 +451,14 @@ def main() -> int:
     try:
         count = int(os.environ.get("FREELLMAPI_WRAPPER_COUNT", "10"))
     except ValueError as exc:
-        print(f"Error: Invalid FREELLMAPI_WRAPPER_COUNT ({exc}), defaulting to 10.", file=sys.stderr)
+        log("warn", f"Invalid FREELLMAPI_WRAPPER_COUNT ({exc}), defaulting to 10")
         count = 10
 
     try:
         write_wrappers(home, home / ".local" / "bin", base_url, model, voice, validate_count(count))
         return 0
     except Exception as exc:
-        print(f"Error writing FreeLLMAPI wrappers: {exc}", file=sys.stderr)
+        log("error", f"Error writing FreeLLMAPI wrappers: {exc}")
         return 1
 
 

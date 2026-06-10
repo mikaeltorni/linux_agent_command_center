@@ -29,6 +29,13 @@ import sys
 from scripts.wrapper_template import generate_wrapper_body, validate_count
 
 
+# ── Logging helper ───────────────────────────────────────────────────────────
+
+def log(level: str, message: str) -> None:
+    """Write a leveled diagnostic message to stderr."""
+    print(f"[{level.upper()}] {message}", file=sys.stderr)
+
+
 # ── Write wrappers ──────────────────────────────────────────────────────────
 
 def write_wrappers(
@@ -68,7 +75,7 @@ def write_wrappers(
         p.chmod(0o755)
         written.append(p)
 
-    print(f"[INFO] Wrote {len(written)} qwen wrappers to {bin_dir}", file=sys.stderr)
+    log("info", f"Wrote {len(written)} qwen wrappers to {bin_dir}")
     return written
 
 
@@ -96,7 +103,7 @@ def main() -> int:
 
     for key in required:
         if key not in os.environ:
-            print(f"Error: Required environment variable {key} is not set.", file=sys.stderr)
+            log("error", f"Required environment variable {key} is not set")
             return 1
 
     home = Path(os.environ["TARGET_HOME"])
@@ -112,7 +119,7 @@ def main() -> int:
     try:
         count = int(os.environ.get("QWEN_CODEX_WRAPPER_COUNT", "10"))
     except ValueError as exc:
-        print(f"Error: Invalid QWEN_CODEX_WRAPPER_COUNT ({exc}), defaulting to 10.", file=sys.stderr)
+        log("warn", f"Invalid QWEN_CODEX_WRAPPER_COUNT ({exc}), defaulting to 10")
         count = 10
 
     count = validate_count(count)
@@ -131,7 +138,7 @@ def main() -> int:
         )
         return 0
     except Exception as exc:
-        print(f"Error writing wrappers: {exc}", file=sys.stderr)
+        log("error", f"Error writing wrappers: {exc}")
         return 1
 
 

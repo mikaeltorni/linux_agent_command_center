@@ -240,12 +240,14 @@ $(declare -f consume_qwen_escape_sequence)
 $(declare -f append_qwen_followup_char)
 $(declare -f read_qwen_followup)
 
+# Restore terminal modes when attached to a TTY.
 restore_qwen_terminal_if_tty() {
   if [ -t 2 ]; then
     restore_qwen_terminal
   fi
 }
 
+# Register the current agent run with the tracker.
 start_agent_tracking() {
   if [ -x "\$tracker" ]; then
     "\$tracker" start --quiet --token "\$agent_run_id" --label "\$CODEX_AGENT_LABEL" --kind qwen --pid "\$\$" --cwd "\$PWD" --command "$QWEN_CODEX_COMMAND \$*" --voice "\$CODEX__TTS_VOICE" --codex-home "\$CODEX_HOME" --lmstudio-model "\$CODEX_AGENT_LMSTUDIO_MODEL" --project-path "\${CODEX_AGENT_PROJECT_PATH:-}" --project-name "\${CODEX_AGENT_PROJECT_NAME:-}" --instance-number "\${CODEX_AGENT_INSTANCE:-}" --agent-display "\${CODEX_AGENT_DISPLAY:-Local}" --queue-id "\${CODEX_AGENT_QUEUE_ID:-}" --followup-chain "\${CODEX_AGENT_FOLLOWUP_CHAIN:-}" || true
@@ -253,6 +255,7 @@ start_agent_tracking() {
   fi
 }
 
+# Finish the current agent tracker record.
 finish_agent_tracking() {
   local status="\${1:-\$?}"
   trap - EXIT INT TERM
@@ -262,6 +265,7 @@ finish_agent_tracking() {
   fi
 }
 
+# Return whether Local follow-up prompting is enabled.
 should_prompt_for_followup() {
   local arg
   for arg in "\$@"; do
@@ -274,10 +278,12 @@ should_prompt_for_followup() {
   return 0
 }
 
+# Return whether arguments request the full resume picker.
 is_qwen_resume_all_picker() {
   [ "\$#" -eq 2 ] && [ "\$1" = "resume" ] && [ "\$2" = "--all" ]
 }
 
+# Watch for resume-picker handoff completion.
 start_qwen_picker_handoff_watcher() {
   local child_pid="\$1" selected_session_file="\$2" marker_file="\$3"
   qwen_picker_handoff_watcher_pid=""
@@ -306,10 +312,12 @@ start_qwen_picker_handoff_watcher() {
   qwen_picker_handoff_watcher_pid="\$!"
 }
 
+# Return whether arguments resume a direct follow-up.
 is_qwen_direct_followup_resume() {
   [ "\$#" -ge 3 ] && [ "\$1" = "resume" ] && [ "\${2:-}" != "" ] && [[ "\$2" != -* ]] && [ "\${CODEX_AGENT_FOLLOWUP_CHAIN:-}" = "1" ] && [ -z "\${CODEX_AGENT_QUEUE_ID:-}" ]
 }
 
+# Find the session log for a Local session ID.
 find_qwen_session_file() {
   local session_id="\$1"
   if [ -z "\$session_id" ] || [ ! -d "\$CODEX_HOME/sessions" ]; then
@@ -318,6 +326,7 @@ find_qwen_session_file() {
   find "\$CODEX_HOME/sessions" -type f -name "*\$session_id.jsonl" -printf '%T@ %p\n' 2>/dev/null | sort -nr | sed -n '1{s/^[^ ]* //;p;}'
 }
 
+# Count completed tasks in a Local session log.
 qwen_task_complete_count() {
   local session_file="\$1"
   if [ -z "\$session_file" ] || [ ! -f "\$session_file" ]; then
@@ -327,6 +336,7 @@ qwen_task_complete_count() {
   grep -c '"type":"task_complete"' "\$session_file" 2>/dev/null || printf '0\n'
 }
 
+# Watch a direct follow-up until task completion.
 start_qwen_direct_followup_watcher() {
   local wrapper_pid="\$1" session_id="\$2" initial_complete_count="\$3"
   qwen_direct_followup_watcher_pid=""
@@ -349,6 +359,7 @@ start_qwen_direct_followup_watcher() {
   qwen_direct_followup_watcher_pid="\$!"
 }
 
+# Watch a queued Local turn until task completion.
 start_qwen_queued_turn_watcher() {
   local child_pid="\$1" marker_file="\$2" selected_session_file="\$3"
   qwen_queued_turn_watcher_pid=""
@@ -380,6 +391,7 @@ start_qwen_queued_turn_watcher() {
   qwen_queued_turn_watcher_pid="\$!"
 }
 
+# Run the interactive Local follow-up loop.
 prompt_for_qwen_followup() {
   local session_id followup selected_session_file
   if ! should_prompt_for_followup "\$@"; then
@@ -413,6 +425,7 @@ prompt_for_qwen_followup() {
   return 0
 }
 
+# Return whether a completed run should show follow-up input.
 should_show_qwen_followup_after_status() {
   local status="\$1"
   if [ "\$status" -eq 0 ]; then
@@ -428,6 +441,7 @@ trap 'status=\$?; finish_agent_tracking "\$status"; restore_qwen_terminal_if_tty
 trap ':' INT
 trap 'status=143; finish_agent_tracking "\$status"; restore_qwen_terminal_if_tty; exit "\$status"' TERM
 
+# Ensure the LM Studio server is ready.
 ensure_lmstudio_server() {
   export PATH="\$HOME/.lmstudio/bin:\$HOME/.local/bin:\$PATH"
   local lms_cli="\$HOME/.lmstudio/bin/lms"
@@ -444,6 +458,7 @@ ensure_lmstudio_server() {
 
 ensure_lmstudio_server
 
+# Run the Local/Qwen Codex wrapper.
 run_qwen_codex() {
   start_agent_tracking
   local child_pid handoff_watcher_pid direct_watcher_pid queued_watcher_pid status selected_session_file marker_file direct_followup_session_id direct_followup_complete_count direct_followup_session_file
@@ -678,6 +693,7 @@ regenerate_qwen_model_catalog() {
   msg "Model catalog regenerated successfully."
 }
 
+# Install the Codex notification hook.
 install_codex_notify_hook() {
   msg "Configuring Codex notify hook and agent wrappers"
   apt_install curl libportaudio2
@@ -734,6 +750,7 @@ if [ "${CODEX_AGENT_SKIP_TRACKER:-0}" != "1" ] && [ -x "$tracker" ]; then
   terminal_device="$(tty 2>/dev/null || true)"
   "$tracker" start --quiet --token "$agent_run_id" --label "$CODEX_AGENT_LABEL" --kind codex --pid "$$" --cwd "$PWD" --command "codex $*" --voice "$CODEX__TTS_VOICE" --codex-home "$CODEX_HOME" --lmstudio-model "$CODEX_AGENT_LMSTUDIO_MODEL" --project-path "${CODEX_AGENT_PROJECT_PATH:-}" --project-name "${CODEX_AGENT_PROJECT_NAME:-}" --instance-number "${CODEX_AGENT_INSTANCE:-}" --agent-display "${CODEX_AGENT_DISPLAY:-Codex Agent}" --queue-id "${CODEX_AGENT_QUEUE_ID:-}" --kitty-window-id "${KITTY_WINDOW_ID:-}" --terminal-device "$terminal_device" || true
 fi
+# Finish the current agent tracker record.
 finish_agent_tracking() {
   local status=$?
   trap - EXIT INT TERM

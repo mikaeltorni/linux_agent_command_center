@@ -116,6 +116,7 @@ def test_launch_agent_passes_project_metadata_for_qa_ca_and_ka(monkeypatch):
 
     @contextmanager
     def fake_locked_state():
+        """Provide a test double for locked state."""
         yield state
 
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo/example_project")
@@ -147,6 +148,7 @@ def test_launch_agent_places_reasoning_override_before_resume(monkeypatch):
 
     @contextmanager
     def fake_locked_state():
+        """Provide a test double for locked state."""
         yield state
 
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
@@ -176,16 +178,20 @@ def test_terminal_prompt_title_compacts_and_truncates_tty_output(monkeypatch):
 
     class FakeTty:
         def __init__(self):
+            """Initialize the helper instance."""
             self.value = ""
             self.flushed = False
 
         def isatty(self):
+            """Report whether the test stream is attached to a terminal."""
             return True
 
         def write(self, value):
+            """Capture text written to the test stream."""
             self.value += value
 
         def flush(self):
+            """Flush the test stream."""
             self.flushed = True
 
     output = FakeTty()
@@ -218,6 +224,7 @@ def test_terminal_prompt_title_locks_kitty_window(monkeypatch):
 
     class FakeTty(io.StringIO):
         def isatty(self):
+            """Report whether the test stream is attached to a terminal."""
             return True
 
     monkeypatch.setattr(tracker.sys, "stdout", FakeTty())
@@ -497,6 +504,7 @@ def test_claude_launch_uses_native_effort_and_resume_flags(monkeypatch):
 
     @contextmanager
     def fake_locked_state():
+        """Provide an empty tracker state for the Claude launch."""
         yield {"agents": {}}
 
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
@@ -643,12 +651,15 @@ def test_duckduckgo_supergoal_parser_unescapes_html(monkeypatch):
 
     class FakeResponse:
         def __enter__(self):
+            """Enter the test context manager."""
             return self
 
         def __exit__(self, exc_type, exc, tb):
+            """Exit the test context manager."""
             return False
 
         def read(self):
+            """Read the configured test input."""
             return b"<a rel=\"nofollow\">Repository purpose &amp; mission</a>"
 
     monkeypatch.setattr(
@@ -771,6 +782,7 @@ def test_qr_without_prompt_launches_resume_all_picker(monkeypatch):
 
     @contextmanager
     def fake_locked_state():
+        """Provide a test double for locked state."""
         yield state
 
     monkeypatch.setattr(tracker.sys, "stdin", _TtyStdin())
@@ -807,6 +819,7 @@ def test_qr_prompt_direct_launch_marks_followup_chain(monkeypatch):
 
     @contextmanager
     def fake_locked_state():
+        """Provide a test double for locked state."""
         yield state
 
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
@@ -841,6 +854,7 @@ def test_qr_without_prompt_queues_resume_all_picker_when_slot_busy(monkeypatch):
 
     @contextmanager
     def fake_locked_state():
+        """Provide a test double for locked state."""
         yield state
 
     monkeypatch.setattr(tracker.sys, "stdin", _TtyStdin())

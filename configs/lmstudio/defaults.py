@@ -26,6 +26,7 @@ _DEFAULTS_SH = Path(__file__).with_name("defaults.sh")
 
 
 def _parse_defaults(path: Path) -> dict:
+    """Parse shell defaults into Python values."""
     pat = re.compile(r'^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*"([^"]*)"')
     out: dict = {}
     try:
@@ -50,6 +51,7 @@ def get_defaults() -> dict:
 
 class _Namespace(dict):
     def __getattr__(self, name: str) -> str:
+        """Resolve a default value by attribute name."""
         return self[name]
 
 # Re-export as both dict-style and attribute-style

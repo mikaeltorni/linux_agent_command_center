@@ -45,8 +45,10 @@ AGENT_COMMAND_CENTER_PROGRAMMING_MD="${AGENT_COMMAND_CENTER_PROGRAMMING_MD:-$SCR
 LM_STUDIO_VERSION="${LM_STUDIO_VERSION:-0.4.16-2}"
 agent_command_center_apply_target_defaults
 
+# Print a standalone installer status message.
 msg() { printf '\n==> %s\n' "$*"; }
 
+# Run a command as the installation target user.
 run_as_target() {
   sudo -H -u "$TARGET_USER" env \
     HOME="$TARGET_HOME" \
@@ -58,6 +60,7 @@ run_as_target() {
     "$@"
 }
 
+# Install required apt packages.
 apt_install() {
   if [ "$APT_UPDATED" -eq 0 ]; then
     apt-get update
@@ -66,10 +69,12 @@ apt_install() {
   DEBIAN_FRONTEND=noninteractive apt-get install -y "$@"
 }
 
+# Reload the target user systemd manager.
 reload_systemd_daemon() {
   run_as_target systemctl --user daemon-reload || true
 }
 
+# Enable and start a target user service.
 enable_systemd_service() {
   local service_name="$1"
   run_as_target systemctl --user daemon-reload || true
@@ -77,6 +82,7 @@ enable_systemd_service() {
   run_as_target systemctl --user start "$service_name" || true
 }
 
+# Remove retired numbered local wrappers.
 retire_numbered_codex_local_wrappers() {
   msg "Removing retired numbered Codex and Local wrapper scripts"
   local index
@@ -85,6 +91,7 @@ retire_numbered_codex_local_wrappers() {
   done
 }
 
+# Generate configured agent wrapper scripts.
 generate_agent_wrappers() {
   msg "Generating optional numbered API wrapper scripts"
   retire_numbered_codex_local_wrappers
@@ -99,6 +106,7 @@ generate_agent_wrappers() {
     python3 "$SCRIPT_DIR/scripts/generate_api_wrappers.py"
 }
 
+# Run the standalone installer entry point.
 main() {
   msg "Installing Agent Command Center for $TARGET_USER"
   # shellcheck source=/dev/null

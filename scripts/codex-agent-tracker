@@ -78,10 +78,12 @@ AGENT_TYPES = {
     },
 }
 def now() -> str:
+    """Return the current local timestamp."""
     return datetime.now(timezone.utc).isoformat()
 
 
 def boot_id() -> str:
+    """Return the current Linux boot identifier."""
     try:
         return Path("/proc/sys/kernel/random/boot_id").read_text(encoding="utf-8").strip()
     except Exception:
@@ -89,6 +91,7 @@ def boot_id() -> str:
 
 
 def default_state() -> dict:
+    """Build a new empty tracker state."""
     return {
         "boot_id": boot_id(),
         "agents": {},
@@ -105,6 +108,7 @@ def default_state() -> dict:
 
 
 def append_log(message: str) -> None:
+    """Append a timestamped tracker event."""
     try:
         LOG_DIR.mkdir(parents=True, exist_ok=True)
         with LOG_FILE.open("a", encoding="utf-8") as f:
@@ -114,6 +118,7 @@ def append_log(message: str) -> None:
 
 
 def append_voice_log(message: str) -> None:
+    """Append a timestamped voice event."""
     try:
         LOG_DIR.mkdir(parents=True, exist_ok=True)
         with VOICE_LOG_FILE.open("a", encoding="utf-8") as f:
@@ -123,6 +128,7 @@ def append_voice_log(message: str) -> None:
 
 
 def load_state() -> dict:
+    """Load and normalize tracker state from disk."""
     try:
         old_state = json.loads(STATE_FILE.read_text(encoding="utf-8"))
     except Exception:
@@ -152,6 +158,7 @@ def load_state() -> dict:
 
 @contextmanager
 def locked_state():
+    """Yield tracker state while holding the process lock."""
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     with LOCK_FILE.open("a+", encoding="utf-8") as lock:
         fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
@@ -164,6 +171,7 @@ def locked_state():
 
 
 def pid_alive(pid: int) -> bool:
+    """Return whether a process ID is currently alive."""
     if pid <= 0:
         return False
     try:
@@ -178,6 +186,7 @@ def pid_alive(pid: int) -> bool:
 
 
 def human_project_name(path: str) -> str:
+    """Convert a project path into a display name."""
     name = Path(path).name or path
     words = re.sub(r"[-_]+", " ", name).strip()
     return words[:1].upper() + words[1:] if words else "Project"
@@ -217,6 +226,7 @@ def voice_label(agent_display: str = "", label: str = "", kind: str = "") -> str
 
 
 def resolve_project_root(cwd: str | None = None) -> str:
+    """Resolve the project root for the current launch."""
     base = Path(cwd or os.getcwd()).expanduser()
     try:
         result = subprocess.run(
@@ -241,6 +251,7 @@ def inject_programming_instructions(prompt: str, project_path: str) -> str:
 
 
 def active_project_instance_number(state: dict, project_path: str, kind: str) -> int:
+    """Return the next visible instance number for a project."""
     used = {
         int(agent.get("instance_number"))
         for agent in state.get("agents", {}).values()
@@ -255,6 +266,7 @@ def active_project_instance_number(state: dict, project_path: str, kind: str) ->
 
 
 def parse_time(value: str | None) -> datetime | None:
+    """Parse an ISO timestamp into a datetime."""
     if not value:
         return None
     try:
@@ -264,14 +276,17 @@ def parse_time(value: str | None) -> datetime | None:
 
 
 def shell_join(command: list[str]) -> str:
+    """Render command arguments for shell display."""
     return " ".join(shlex.quote(part) for part in command)
 
 
 def tmux_has_session(session: str) -> bool:
+    """Return whether the configured tmux session exists."""
     return subprocess.run(["tmux", "has-session", "-t", session], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False).returncode == 0
 
 
 def ensure_command_center_session() -> None:
+    """Ensure the command-center tmux session is running."""
     if not shutil.which("tmux"):
         return
     if tmux_has_session(COMMAND_CENTER_TMUX_SESSION):
@@ -283,6 +298,7 @@ def ensure_command_center_session() -> None:
 
 
 def launch_in_tmux(name: str, cwd: str, env: dict[str, str], command: list[str]) -> None:
+    """Launch a tracked command in a tmux window."""
     ensure_command_center_session()
     env_parts = [f"{key}={shlex.quote(value)}" for key, value in env.items() if value is not None]
     script = f"cd {shlex.quote(cwd)} && env {' '.join(env_parts)} {shell_join(command)}"
@@ -293,6 +309,7 @@ def launch_in_tmux(name: str, cwd: str, env: dict[str, str], command: list[str])
 
 
 def exec_agent_command(kind: str, project_path: str, env: dict[str, str], command: list[str]) -> None:
+    """Replace the current process with an agent command."""
     merged_env = os.environ.copy()
     merged_env.update(env)
     os.chdir(project_path)
@@ -392,6 +409,7 @@ def read_pending_tty_paste(timeout: float = 0.08, max_bytes: int = 262144) -> st
 
 
 def prompt_from_args_or_stdin(parts: list[str]) -> str:
+    """Resolve a prompt from arguments, buffered input, or stdin."""
     if parts:
         prompt = " ".join(parts)
         paste_tail = read_pending_tty_paste()
@@ -406,6 +424,7 @@ def prompt_from_args_or_stdin(parts: list[str]) -> str:
 
 
 def normalize_github_slug(value: str | None) -> str | None:
+    """Normalize a GitHub repository reference to owner/name form."""
     if not value:
         return None
     candidate = value.strip()
@@ -422,6 +441,7 @@ def normalize_github_slug(value: str | None) -> str | None:
 
 
 def _looks_like_repo_arg(value: str) -> bool:
+    """Return whether a value resembles a repository argument."""
     if not value.strip() or value.startswith("-"):
         return False
     candidate = value.strip()
@@ -459,6 +479,7 @@ def _normalize_goal_argv(argv: list[str]) -> list[str]:
 
 
 def _supergoal_args(args) -> tuple[str, bool]:
+    """Resolve supergoal repository options from parsed arguments."""
     value = getattr(args, "supergoal_repo", "") or ""
     if value == SUPERGOAL_DEFAULT_PROMPT_TOKEN:
         return "", True
@@ -466,6 +487,7 @@ def _supergoal_args(args) -> tuple[str, bool]:
 
 
 def _read_git_config_value(key: str) -> str | None:
+    """Read one value from the local Git configuration."""
     config = Path.cwd() / ".git" / "config"
     try:
         raw = config.read_text(encoding="utf-8")
@@ -478,6 +500,7 @@ def _read_git_config_value(key: str) -> str | None:
 
 
 def resolve_repo_slug(repo_arg: str | None = None) -> str | None:
+    """Resolve the repository slug used for supergoal research."""
     normalized = normalize_github_slug(repo_arg)
     if normalized:
         return normalized
@@ -486,6 +509,7 @@ def resolve_repo_slug(repo_arg: str | None = None) -> str | None:
 
 
 def _http_json(url: str, timeout: float = 8.0) -> dict | None:
+    """Fetch and decode a JSON document over HTTP."""
     try:
         headers = {"User-Agent": "agent-command-center"}
         with request.urlopen(RequestWithHeaders(url, headers), timeout=timeout) as response:
@@ -497,11 +521,13 @@ def _http_json(url: str, timeout: float = 8.0) -> dict | None:
 
 class RequestWithHeaders(request.Request):
     def __init__(self, url: str, headers: dict[str, str]) -> None:
+        """Initialize a request and merge the supplied headers."""
         super().__init__(url)
         self.headers.update(headers)
 
 
 def _readme_for_repo(repo: str) -> str | None:
+    """Fetch the preferred README text for a GitHub repository."""
     try:
         headers = {
             "Accept": "application/vnd.github.raw+text",
@@ -517,6 +543,7 @@ def _readme_for_repo(repo: str) -> str | None:
 
 
 def _supergoal_lines_from_readme(readme: str | None) -> list[str]:
+    """Extract likely project-goal lines from README text."""
     if not readme:
         return []
     matches: list[str] = []
@@ -531,6 +558,7 @@ def _supergoal_lines_from_readme(readme: str | None) -> list[str]:
 
 
 def _duckduckgo_supergoal_results(repo: str, timeout: float = 8.0) -> list[str]:
+    """Search DuckDuckGo for repository goal context."""
     queries = (
         f"{repo} supergoal",
         f"what is the {repo} repository goal",
@@ -559,6 +587,7 @@ def _duckduckgo_supergoal_results(repo: str, timeout: float = 8.0) -> list[str]:
 
 
 def fetch_supergoal_research(repo_arg: str | None = "") -> str:
+    """Collect repository goal context from primary and search sources."""
     repo = normalize_github_slug(repo_arg) or resolve_repo_slug() or DEFAULT_GITHUB_REPOSITORY
     if not repo:
         return ""
@@ -611,6 +640,7 @@ def agent_metadata_env(kind: str, project_path: str, project_name: str, instance
 
 
 def read_cmdline(pid: int) -> list[str]:
+    """Read a process command line from procfs."""
     try:
         raw = Path(f"/proc/{pid}/cmdline").read_bytes()
     except Exception:
@@ -619,6 +649,7 @@ def read_cmdline(pid: int) -> list[str]:
 
 
 def read_environ(pid: int) -> dict[str, str]:
+    """Read selected process environment values from procfs."""
     try:
         raw = Path(f"/proc/{pid}/environ").read_bytes()
     except Exception:
@@ -633,6 +664,7 @@ def read_environ(pid: int) -> dict[str, str]:
 
 
 def read_stat(pid: int) -> tuple[int, int]:
+    """Read process hierarchy and start-time data from procfs."""
     try:
         text = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
         after_comm = text.rsplit(") ", 1)[1].split()
@@ -642,6 +674,7 @@ def read_stat(pid: int) -> tuple[int, int]:
 
 
 def proc_uid(pid: int) -> int | None:
+    """Read the owner UID for a process."""
     try:
         for line in Path(f"/proc/{pid}/status").read_text(encoding="utf-8").splitlines():
             if line.startswith("Uid:"):
@@ -652,6 +685,7 @@ def proc_uid(pid: int) -> int | None:
 
 
 def voice_for_kind(kind: str, env: dict[str, str]) -> str:
+    """Return the configured TTS voice for an agent kind."""
     if env.get("CODEX__TTS_VOICE"):
         return env["CODEX__TTS_VOICE"]
     if kind == "qwen":
@@ -664,6 +698,7 @@ def voice_for_kind(kind: str, env: dict[str, str]) -> str:
 
 
 def codex_home_for_kind(kind: str, env: dict[str, str]) -> str:
+    """Return the Codex home directory for an agent kind."""
     if env.get("CODEX_HOME"):
         return env["CODEX_HOME"]
     if kind == "qwen":
@@ -676,6 +711,7 @@ def codex_home_for_kind(kind: str, env: dict[str, str]) -> str:
 
 
 def all_processes() -> dict[int, dict]:
+    """Collect process metadata used for agent discovery."""
     uid = os.getuid()
     processes = {}
     for entry in Path("/proc").iterdir():
@@ -699,6 +735,7 @@ def all_processes() -> dict[int, dict]:
 
 
 def has_ancestor(pid: int, ancestor_pids: set[int], parent_by_pid: dict[int, int]) -> bool:
+    """Return whether a process descends from a target PID."""
     seen = set()
     current = parent_by_pid.get(pid, 0)
     while current and current not in seen:
@@ -710,6 +747,7 @@ def has_ancestor(pid: int, ancestor_pids: set[int], parent_by_pid: dict[int, int
 
 
 def classify_process(proc: dict) -> dict | None:
+    """Classify a process as a supported agent runtime."""
     cmdline = proc["cmdline"]
     joined = " ".join(cmdline)
     exe = cmdline[0]
@@ -821,6 +859,7 @@ def classify_process(proc: dict) -> dict | None:
 
 
 def scan_live_agents(state: dict) -> list[str]:
+    """Discover live agent processes and update tracker state."""
     processes = all_processes()
     parent_by_pid = {pid: proc["ppid"] for pid, proc in processes.items()}
     candidates = {}
@@ -870,6 +909,7 @@ def scan_live_agents(state: dict) -> list[str]:
 
 
 def session_roots() -> list[Path]:
+    """Return session-log roots for supported runtimes."""
     return [
         Path.home() / ".codex" / "sessions",
         Path.home() / ".codex-qwen" / "sessions",
@@ -878,6 +918,7 @@ def session_roots() -> list[Path]:
 
 
 def session_root_for_kind(kind: str, codex_home: str | None = None) -> Path:
+    """Return the session-log root for an agent kind."""
     if codex_home:
         return Path(codex_home).expanduser() / "sessions"
     if kind == "qwen":
@@ -888,6 +929,7 @@ def session_root_for_kind(kind: str, codex_home: str | None = None) -> Path:
 
 
 def session_kind(path: Path) -> str:
+    """Infer the agent kind for a session-log path."""
     if ".codex-qwen" in path.parts:
         return "qwen"
     if ".codex-api" in path.parts:
@@ -896,6 +938,7 @@ def session_kind(path: Path) -> str:
 
 
 def list_session_files() -> list[Path]:
+    """List known session log files in chronological order."""
     files = []
     for root in session_roots():
         if not root.is_dir():
@@ -908,6 +951,7 @@ def list_session_files() -> list[Path]:
 
 
 def latest_session_id(kind: str, cwd: str | None = None, codex_home: str | None = None) -> str:
+    """Return the newest session identifier for a runtime."""
     root = session_root_for_kind(kind, codex_home)
     if not root.is_dir():
         return ""
@@ -943,6 +987,7 @@ def latest_session_id(kind: str, cwd: str | None = None, codex_home: str | None 
 
 
 def initialize_session_watch(state: dict) -> None:
+    """Initialize offsets for existing session logs."""
     if state.get("session_watch_initialized"):
         return
     offsets = state.setdefault("session_offsets", {})
@@ -956,6 +1001,7 @@ def initialize_session_watch(state: dict) -> None:
 
 
 def best_agent_for_session(state: dict, path: Path, cwd: str | None) -> dict:
+    """Choose the tracked agent matching a session event."""
     kind = session_kind(path)
     agents = [
         agent
@@ -988,6 +1034,7 @@ def best_agent_for_session(state: dict, path: Path, cwd: str | None) -> dict:
 
 
 def queue_item_status(state: dict, queue_id: str) -> str:
+    """Return the current status of a queue item."""
     if not queue_id:
         return ""
     for item in state.get("qwen_queue", []):
@@ -997,6 +1044,7 @@ def queue_item_status(state: dict, queue_id: str) -> str:
 
 
 def mark_agent_turn_started(state: dict, agent: dict, path: Path, context: dict) -> bool:
+    """Mark a tracked agent turn as active."""
     token = agent.get("token", "")
     turn_id = context.get("turn_id") or ""
     for stored in state.get("agents", {}).values():
@@ -1017,6 +1065,7 @@ def mark_agent_turn_started(state: dict, agent: dict, path: Path, context: dict)
 
 
 def mark_agent_turn_completed(state: dict, agent: dict, path: Path, context: dict) -> bool:
+    """Mark a tracked agent turn as completed."""
     token = agent.get("token") or state.setdefault("session_agent_tokens", {}).get(str(path), "")
     for stored in state.get("agents", {}).values():
         if stored is agent or (token and stored.get("token") == token):
@@ -1031,6 +1080,7 @@ def mark_agent_turn_completed(state: dict, agent: dict, path: Path, context: dic
 
 
 def announce_finish_once(state: dict, key: str, label: str, voice: str, codex_home: str, project_name: str = "") -> None:
+    """Queue one completion announcement per agent turn."""
     if not key or not label or not voice:
         return
     announcements = state.setdefault("finish_announcements", {})
@@ -1046,6 +1096,7 @@ def announce_finish_once(state: dict, key: str, label: str, voice: str, codex_ho
 
 
 def interrupt_qwen_wrapper_after_turn(agent: dict, reason: str) -> None:
+    """Interrupt a Qwen wrapper after its tracked turn completes."""
     if agent.get("kind") != "qwen" or not (agent.get("queue_id") or agent.get("followup_chain")):
         return
     child_pid = int(agent.get("child_pid") or 0)
@@ -1075,6 +1126,7 @@ def interrupt_qwen_wrapper_after_turn(agent: dict, reason: str) -> None:
 
 
 def queue_qwen_interrupt(state: dict, agent: dict, reason: str) -> None:
+    """Record a pending Qwen wrapper interrupt."""
     token = agent.get("token") or ""
     if not token:
         return
@@ -1085,6 +1137,7 @@ def queue_qwen_interrupt(state: dict, agent: dict, reason: str) -> None:
 
 
 def process_pending_qwen_interrupts(state: dict) -> None:
+    """Process pending Qwen wrapper interrupts."""
     pending = state.setdefault("pending_qwen_interrupts", {})
     for token, item in list(pending.items()):
         agent = state.get("agents", {}).get(token)
@@ -1100,6 +1153,7 @@ def process_pending_qwen_interrupts(state: dict) -> None:
 
 
 def spawn_pending_qwen_interrupt_processor(delay: float = 0.4) -> None:
+    """Start a detached pending-interrupt processor."""
     try:
         subprocess.Popen(
             [
@@ -1120,6 +1174,7 @@ def spawn_pending_qwen_interrupt_processor(delay: float = 0.4) -> None:
 
 
 def announce_prompt_started(state: dict, path: Path, context: dict) -> None:
+    """Record and announce a detected prompt start."""
     cwd = context.get("cwd")
     agent = best_agent_for_session(state, path, cwd)
     if not agent.get("token"):
@@ -1139,6 +1194,7 @@ def announce_prompt_started(state: dict, path: Path, context: dict) -> None:
 
 
 def complete_agent_turn_from_session(state: dict, path: Path, context: dict) -> None:
+    """Complete a tracked turn from a session-log event."""
     agent = best_agent_for_session(state, path, context.get("cwd"))
     if not agent.get("token"):
         append_log(f"turn complete ignored untracked kind={session_kind(path)} cwd={context.get('cwd') or ''}")
@@ -1162,6 +1218,7 @@ def complete_agent_turn_from_session(state: dict, path: Path, context: dict) -> 
             queue_qwen_interrupt(state, agent, "session-task-complete")
 
 def process_session_line(state: dict, path: Path, line: str) -> bool:
+    """Process one JSONL session event."""
     try:
         item = json.loads(line)
     except Exception:
@@ -1239,6 +1296,7 @@ def process_session_line(state: dict, path: Path, line: str) -> bool:
 
 
 def watch_session_logs_once(state: dict) -> int:
+    """Consume newly appended events from session logs."""
     initialize_session_watch(state)
     offsets = state.setdefault("session_offsets", {})
     announced = 0
@@ -1267,6 +1325,7 @@ def watch_session_logs_once(state: dict) -> int:
 
 
 def clean_stale_agents(state: dict) -> list[str]:
+    """Remove tracker entries for exited agents."""
     removed = []
     for token, agent in list(state.get("agents", {}).items()):
         pid = int(agent.get("pid") or 0)
@@ -1279,6 +1338,7 @@ def clean_stale_agents(state: dict) -> list[str]:
 
 
 def clean_stale_queue_items(state: dict) -> list[str]:
+    """Remove stale running entries from the Local queue."""
     removed = []
     for item in state.get("qwen_queue", []):
         if item.get("status") not in {"queued", "running"}:
@@ -1295,10 +1355,12 @@ def clean_stale_queue_items(state: dict) -> list[str]:
 
 
 def tracked_agents(state: dict) -> list[dict]:
+    """Return all tracked agent records."""
     return sorted(state.get("agents", {}).values(), key=lambda item: item.get("started_at") or "")
 
 
 def active_agents(state: dict) -> list[dict]:
+    """Return agent records that are currently active."""
     visible = []
     current = datetime.now(timezone.utc)
     for agent in state.get("agents", {}).values():
@@ -1312,6 +1374,7 @@ def active_agents(state: dict) -> list[dict]:
 
 
 def fmt_number(value) -> str:
+    """Format a numeric metric for monitor display."""
     try:
         return f"{int(value):,}"
     except Exception:
@@ -1319,6 +1382,7 @@ def fmt_number(value) -> str:
 
 
 def fmt_percent(value) -> str:
+    """Format a ratio as a percentage."""
     try:
         return f"{float(value):.0f}%"
     except Exception:
@@ -1326,6 +1390,7 @@ def fmt_percent(value) -> str:
 
 
 def fmt_tps(value) -> str:
+    """Format tokens per second for monitor display."""
     try:
         return f"{float(value):.1f} tok/s"
     except Exception:
@@ -1333,10 +1398,12 @@ def fmt_tps(value) -> str:
 
 
 def usage_for_kind(state: dict, kind: str) -> dict:
+    """Return aggregate usage counters for an agent kind."""
     return state.get("usage", {}).get(kind, {})
 
 
 def lmstudio_stats_for_agent(state: dict, agent: dict) -> dict:
+    """Return LM Studio metrics associated with an agent."""
     model = agent.get("lmstudio_model") or ""
     if not model:
         return {}
@@ -1344,6 +1411,7 @@ def lmstudio_stats_for_agent(state: dict, agent: dict) -> dict:
 
 
 def format_usage_summary(usage: dict) -> str:
+    """Format token usage for the monitor."""
     if not usage:
         return "usage n/a"
     total = usage.get("total_token_usage", {}).get("total_tokens")
@@ -1364,6 +1432,7 @@ def format_usage_summary(usage: dict) -> str:
 
 
 def format_lmstudio_summary(stats: dict) -> str:
+    """Format LM Studio throughput for the monitor."""
     if not stats:
         return "LM TPS n/a"
     parts = [fmt_tps(stats.get("tokensPerSecond"))]
@@ -1383,6 +1452,7 @@ def format_lmstudio_summary(stats: dict) -> str:
 
 
 def format_duration(started_at: str | None) -> str:
+    """Format elapsed seconds as a compact duration."""
     if not started_at:
         return "unknown"
     try:
@@ -1400,6 +1470,7 @@ def format_duration(started_at: str | None) -> str:
 
 
 def print_agents(agents: list[dict], state: dict) -> None:
+    """Render tracked agents to standard output."""
     for agent in agents:
         usage = format_usage_summary(usage_for_kind(state, agent.get("kind", "codex")))
         lmstudio = format_lmstudio_summary(lmstudio_stats_for_agent(state, agent))
@@ -1418,6 +1489,7 @@ def print_agents(agents: list[dict], state: dict) -> None:
 
 
 def queue_counts(state: dict) -> dict[str, int]:
+    """Count Local queue items by status."""
     counts = {"queued": 0, "running": 0, "done": 0, "failed": 0, "cancelled": 0}
     for item in state.get("qwen_queue", []):
         status = item.get("status", "queued")
@@ -1426,6 +1498,7 @@ def queue_counts(state: dict) -> dict[str, int]:
 
 
 def print_queue(state: dict) -> None:
+    """Render Local queue state to standard output."""
     queue = state.get("qwen_queue", [])
     if not queue:
         print("Local queue is empty.")
@@ -1443,18 +1516,22 @@ def print_queue(state: dict) -> None:
 
 
 def poweroff() -> None:
+    """Request a system poweroff through available system services."""
     append_log("poweroff requested")
     print("All tracked sessions are done. Shutting down now.", flush=True)
     for cmd in (["systemctl", "poweroff"], ["loginctl", "poweroff"]):
         try:
             subprocess.run(cmd, check=True)
             return
-        except Exception:
+        except Exception as exc:
+            append_log(f"poweroff command failed command={shell_join(cmd)} error={exc}")
             continue
+    append_log("poweroff failed: no available command succeeded")
     print("Unable to request shutdown with systemctl or loginctl.", file=sys.stderr)
 
 
 def play_audio(audio_path: Path) -> bool:
+    """Play an audio file with the first available player."""
     for player in ("pw-play", "paplay", "aplay"):
         player_path = shutil.which(player)
         if not player_path:
@@ -1478,6 +1555,7 @@ def play_audio(audio_path: Path) -> bool:
 
 
 def amplify_audio(input_path: Path, output_path: Path) -> bool:
+    """Create a gain-adjusted copy of an audio file."""
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg or VOICE_GAIN_DB == 0:
         return False
@@ -1511,6 +1589,7 @@ def amplify_audio(input_path: Path, output_path: Path) -> bool:
 
 
 def resolve_uvx() -> str | None:
+    """Resolve the uvx executable used for TTS."""
     for candidate in (
         shutil.which("uvx"),
         str(Path.home() / ".local/bin/uvx"),
@@ -1522,6 +1601,7 @@ def resolve_uvx() -> str | None:
 
 
 def speak_with_kokoro(text: str, voice: str, codex_home: Path, play: bool = True) -> bool:
+    """Generate and play speech with Kokoro TTS."""
     uvx = resolve_uvx()
     if not text or not voice or not uvx:
         append_voice_log(f"kokoro skipped text={bool(text)} voice={voice!r} uvx={bool(uvx)}")
@@ -1598,6 +1678,7 @@ def speak_with_kokoro(text: str, voice: str, codex_home: Path, play: bool = True
 
 
 def fallback_speak(text: str) -> None:
+    """Speak text with a desktop fallback synthesizer."""
     for cmd in (("spd-say", text), ("espeak-ng", text)):
         if shutil.which(cmd[0]):
             try:
@@ -1623,6 +1704,7 @@ def agent_announcement_text(label: str, project_name: str, event: str) -> str:
 
 
 def announce_start_async(label: str, voice: str, codex_home: str, project_name: str = "") -> None:
+    """Queue an asynchronous agent-start announcement."""
     if not voice:
         return
     try:
@@ -1650,6 +1732,7 @@ def announce_start_async(label: str, voice: str, codex_home: str, project_name: 
 
 
 def announce_finish_async(label: str, voice: str, codex_home: str, project_name: str = "") -> None:
+    """Queue an asynchronous agent-finish announcement."""
     if not voice:
         return
     try:
@@ -1705,6 +1788,7 @@ def announce_finish_async(label: str, voice: str, codex_home: str, project_name:
 
 
 def has_active_or_queued_work(state: dict) -> bool:
+    """Return whether tracked or queued work remains."""
     for item in state.get("qwen_queue", []):
         if item.get("status") in {"queued", "running"}:
             return True
@@ -1733,6 +1817,7 @@ def update_all_finished_announcement(state: dict) -> None:
 
 
 def cmd_start(args) -> int:
+    """Handle the start command."""
     with locked_state() as state:
         clean_stale_agents(state)
         state["agents"][args.token] = {
@@ -1769,6 +1854,7 @@ def cmd_start(args) -> int:
 
 
 def cmd_finish(args) -> int:
+    """Handle the finish command."""
     should_poweroff = False
     with locked_state() as state:
         agent = state.get("agents", {}).pop(args.token, None)
@@ -1796,6 +1882,7 @@ def cmd_finish(args) -> int:
 
 
 def cmd_status(_args) -> int:
+    """Handle the status command."""
     with locked_state() as state:
         removed = clean_stale_agents(state)
         discovered = scan_live_agents(state)
@@ -1821,6 +1908,7 @@ def cmd_status(_args) -> int:
 
 
 def cmd_request_shutdown(_args) -> int:
+    """Handle the request shutdown command."""
     with locked_state() as state:
         clean_stale_agents(state)
         scan_live_agents(state)
@@ -1848,6 +1936,7 @@ def cmd_request_shutdown(_args) -> int:
 
 
 def cmd_cancel_shutdown(_args) -> int:
+    """Handle the cancel shutdown command."""
     with locked_state() as state:
         state["shutdown_requested"] = False
         state["shutdown_requested_at"] = None
@@ -1857,6 +1946,7 @@ def cmd_cancel_shutdown(_args) -> int:
 
 
 def cmd_reset(_args) -> int:
+    """Handle the reset command."""
     with locked_state() as state:
         count = len(state.get("agents", {}))
         queue_count = len(state.get("qwen_queue", []))
@@ -1876,6 +1966,7 @@ def cmd_reset(_args) -> int:
 
 
 def cmd_watch_sessions_once(_args) -> int:
+    """Handle the watch sessions once command."""
     with locked_state() as state:
         clean_stale_agents(state)
         scan_live_agents(state)
@@ -1886,6 +1977,7 @@ def cmd_watch_sessions_once(_args) -> int:
 
 
 def cmd_monitor(_args) -> int:
+    """Handle the monitor command."""
     print("Codex/Local tracker monitor. Detach tmux with Ctrl-b, then d.", flush=True)
     while True:
         with locked_state() as state:
@@ -1926,6 +2018,7 @@ def cmd_monitor(_args) -> int:
 
 
 def cmd_shell_hook(args) -> int:
+    """Handle the shell hook command."""
     value = os.environ.get("CODEX_AGENTS_SHUTDOWN_WHEN_DONE", "")
     if value.strip().lower() in TRUTHY:
         return cmd_request_shutdown(args)
@@ -1933,6 +2026,7 @@ def cmd_shell_hook(args) -> int:
 
 
 def cmd_voice(args) -> int:
+    """Handle the voice command."""
     codex_home = Path(args.codex_home).expanduser()
     if speak_with_kokoro(args.text, args.voice, codex_home, play=not args.no_play):
         return 0
@@ -1942,6 +2036,7 @@ def cmd_voice(args) -> int:
 
 
 def update_lmstudio_process_state(state: dict) -> None:
+    """Update lmstudio process state."""
     lms = shutil.which("lms")
     if not lms:
         local_lms = Path.home() / ".lmstudio/bin/lms"
@@ -1984,6 +2079,7 @@ def update_lmstudio_process_state(state: dict) -> None:
 
 
 def cmd_lmstudio_log(args) -> int:
+    """Handle the lmstudio log command."""
     data = json.loads(sys.stdin.read() or "{}")
     payload = data.get("data") if isinstance(data, dict) else {}
     if not isinstance(payload, dict) or payload.get("type") != "llm.prediction.output":
@@ -2001,6 +2097,7 @@ def cmd_lmstudio_log(args) -> int:
 
 
 def cmd_lmstudio_status(_args) -> int:
+    """Handle the lmstudio status command."""
     with locked_state() as state:
         update_lmstudio_process_state(state)
         lmstudio = dict(state.get("lmstudio", {}))
@@ -2053,6 +2150,7 @@ def launch_agent(
 
 
 def cmd_launch_codex(args) -> int:
+    """Handle the launch codex command."""
     project_path = resolve_project_root()
     prompt = prompt_from_args_or_stdin(args.prompt)
     supergoal_repo, supergoal_requested = _supergoal_args(args)
@@ -2195,11 +2293,13 @@ def cmd_resume_claude(args) -> int:
 
 
 def cmd_supergoal_search(args) -> int:
+    """Handle the supergoal search command."""
     print(fetch_supergoal_research(args.repo or ""))
     return 0
 
 
 def queue_qwen_turn(prompt: str, resume: bool = False, session_id: str = "", resume_all: bool = False) -> int:
+    """Queue qwen turn."""
     if not prompt and not resume:
         print("qa requires a prompt.", file=sys.stderr)
         return 2
@@ -2227,6 +2327,7 @@ def queue_qwen_turn(prompt: str, resume: bool = False, session_id: str = "", res
 
 
 def cmd_queue_qwen(args) -> int:
+    """Handle the queue qwen command."""
     project_path = resolve_project_root()
     prompt = prompt_from_args_or_stdin(args.prompt)
     supergoal_repo, supergoal_requested = _supergoal_args(args)
@@ -2305,6 +2406,7 @@ def cmd_resume_qwen(args) -> int:
 
 
 def cmd_queue_list(_args) -> int:
+    """Handle the queue list command."""
     with locked_state() as state:
         clean_stale_queue_items(state)
         print_queue(state)
@@ -2312,6 +2414,7 @@ def cmd_queue_list(_args) -> int:
 
 
 def cmd_queue_cancel(args) -> int:
+    """Handle the queue cancel command."""
     with locked_state() as state:
         for item in state.get("qwen_queue", []):
             if item.get("id") == args.id and item.get("status") == "queued":
@@ -2324,6 +2427,7 @@ def cmd_queue_cancel(args) -> int:
 
 
 def cmd_queue_retry(args) -> int:
+    """Handle the queue retry command."""
     with locked_state() as state:
         for item in state.get("qwen_queue", []):
             if item.get("id") == args.id and item.get("status") in {"failed", "cancelled", "done"}:
@@ -2338,6 +2442,7 @@ def cmd_queue_retry(args) -> int:
 
 
 def cmd_queue_clear_done(_args) -> int:
+    """Handle the queue clear done command."""
     with locked_state() as state:
         before = len(state.get("qwen_queue", []))
         state["qwen_queue"] = [
@@ -2350,6 +2455,7 @@ def cmd_queue_clear_done(_args) -> int:
 
 
 def running_qwen_count(state: dict) -> int:
+    """Count queued and directly tracked Qwen turns."""
     queue_running = sum(1 for item in state.get("qwen_queue", []) if item.get("status") == "running")
     active_qwen_turns = sum(
         1
@@ -2360,6 +2466,7 @@ def running_qwen_count(state: dict) -> int:
 
 
 def start_queued_qwen_item(item: dict, instance: int) -> str:
+    """Start a queued Qwen item and return its tracker token."""
     env = agent_metadata_env("qwen", item["project_path"], item["project_name"], instance)
     token = f"{item['id']}-{int(time.time())}"
     env["CODEX_AGENT_QUEUE_ID"] = item["id"]
@@ -2377,6 +2484,7 @@ def start_queued_qwen_item(item: dict, instance: int) -> str:
 
 
 def wait_for_qwen_slot_and_exec(item_id: str) -> int:
+    """Wait for Qwen capacity, then execute the queued item."""
     while True:
         exec_payload = None
         with locked_state() as state:
@@ -2425,6 +2533,7 @@ def wait_for_qwen_slot_and_exec(item_id: str) -> int:
 
 
 def queue_worker_tick() -> int:
+    """Start queued Qwen work while capacity is available."""
     with locked_state() as state:
         clean_stale_agents(state)
         scan_live_agents(state)
@@ -2436,6 +2545,7 @@ def queue_worker_tick() -> int:
 
 
 def mark_running_queue_done(state: dict) -> None:
+    """Finish queue entries that no active agent owns."""
     active_queue_ids = {
         agent.get("queue_id")
         for agent in state.get("agents", {}).values()
@@ -2455,6 +2565,7 @@ def mark_running_queue_done(state: dict) -> None:
 
 
 def cmd_queue_worker(_args) -> int:
+    """Handle the queue worker command."""
     print("Agent Command Center Local queue worker. Detach tmux with Ctrl-b, then d.", flush=True)
     while True:
         try:
@@ -2477,6 +2588,7 @@ def cmd_queue_worker(_args) -> int:
 
 
 def cmd_turn_complete(args) -> int:
+    """Handle the turn complete command."""
     queue_id = args.queue_id
     if not queue_id:
         return 0
@@ -2519,6 +2631,7 @@ def cmd_turn_complete(args) -> int:
 
 
 def cmd_process_pending_qwen_interrupts(args) -> int:
+    """Handle the process pending qwen interrupts command."""
     if args.delay > 0:
         time.sleep(args.delay)
     with locked_state() as state:
@@ -2527,6 +2640,7 @@ def cmd_process_pending_qwen_interrupts(args) -> int:
 
 
 def cmd_set_child_pid(args) -> int:
+    """Handle the set child pid command."""
     with locked_state() as state:
         agent = state.get("agents", {}).get(args.token)
         if not agent:
@@ -2537,6 +2651,7 @@ def cmd_set_child_pid(args) -> int:
 
 
 def cmd_latest_session_id(args) -> int:
+    """Handle the latest session id command."""
     session_id = latest_session_id(args.kind, args.cwd, args.codex_home)
     if not session_id:
         return 1
@@ -2544,6 +2659,7 @@ def cmd_latest_session_id(args) -> int:
     return 0
 
 def _build_parser():
+    """Build the command-line argument parser."""
     parser = argparse.ArgumentParser(description="Track Codex and Local sessions and optionally shut down when they finish.")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -2711,15 +2827,18 @@ def _build_parser():
 
 
 def parse_args(argv=None):
+    """Parse tracker command-line arguments."""
     parsed_argv = _normalize_goal_argv(argv if argv is not None else sys.argv[1:])
     return _build_parser().parse_args(parsed_argv)
 
 
 def run_cli(args_obj: argparse.Namespace) -> int:
+    """Dispatch parsed command-line arguments."""
     return args_obj.func(args_obj)
 
 
 def main(argv=None) -> int:
+    """Run the command-line entry point."""
     parsed_args = parse_args(sys.argv[1:] if argv is None else argv)
     return run_cli(parsed_args)
 

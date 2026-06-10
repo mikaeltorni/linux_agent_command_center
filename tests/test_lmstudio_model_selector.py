@@ -19,6 +19,7 @@ SPEC.loader.exec_module(MOD)
 
 
 def test_catalog_contains_nex_and_ornstein_downloads():
+    """Verify that catalog contains nex and ornstein downloads."""
     catalog = json.loads(
         (ROOT_DIR / "configs/lmstudio/model-profiles.json").read_text(encoding="utf-8")
     )
@@ -33,6 +34,7 @@ def test_catalog_contains_nex_and_ornstein_downloads():
 
 
 def test_restore_uses_persisted_profile_then_boot_default():
+    """Verify that restore uses persisted profile then boot default."""
     profiles = MOD.load_profiles(ROOT_DIR / "configs/lmstudio/model-profiles.json")
     with tempfile.TemporaryDirectory() as td:
         state_file = Path(td) / "selected-model"
@@ -42,10 +44,12 @@ def test_restore_uses_persisted_profile_then_boot_default():
 
 
 def test_failed_switch_restores_previous_model(monkeypatch):
+    """Verify that failed switch restores previous model."""
     profiles = MOD.load_profiles(ROOT_DIR / "configs/lmstudio/model-profiles.json")
     calls = []
 
     def fake_run(_lms, *args, check=True):
+        """Provide a test double for run."""
         calls.append(args)
         if args[:2] == ("ps", "--json"):
             return MOD.subprocess.CompletedProcess(args, 0, '[{"identifier":"nex-n2-mini"}]', "")

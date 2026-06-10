@@ -90,6 +90,7 @@ def test_play_tracker_voice_returns_false_when_tracker_missing():
         fake_home_path = Path(td)
 
         def fake_home_func():
+            """Provide a test double for home func."""
             return fake_home_path
 
         with mock.patch.object(Path, 'home', fake_home_func):

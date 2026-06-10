@@ -253,6 +253,7 @@ def test_qwen_followup_reader_waits_for_tty_input():
     output = bytearray()
 
     def read_until(marker: bytes, timeout: float) -> bool:
+        """Read terminal output until a marker appears or time expires."""
         deadline = time.monotonic() + timeout
         while marker not in output and time.monotonic() < deadline:
             readable, _, _ = select.select([master_fd], [], [], 0.05)

@@ -5,7 +5,7 @@ Agent Command Center is the standalone runtime for project-aware Codex, Local/Qw
 ## Technology Stack
 
 - Bash for setup, systemd user-service generation, and wrapper entrypoints.
-- Python 3.10+ for tracker state, prompt activation, wrapper generation, model catalogs, and notifications.
+- Python 3.12+ for tracker state, prompt activation, wrapper generation, model catalogs, and notifications.
 - tmux for the live monitor and Local queue worker.
 - systemd user services for persistent startup.
 - LM Studio CLI integration for Local model service startup and throughput stats.
@@ -99,9 +99,12 @@ ca -sg "start editing all of the code"
 agent-command-center sg mikaeltorni/agent_command_center
 ka "prompt for Kilo Agent"
 qa "prompt for the Local/Qwen queue"
+qa -g "ask the repo /goal question with Local/Qwen"
+qa -sg "research the repo goal, then queue Local/Qwen"
 cr "resume Codex with a follow-up"
 cr -xh "resume with extra-high reasoning"
 qr                         # open Qwen's full resume picker
+qr -g "resume Local/Qwen with a /goal follow-up"
 acc
 ```
 
@@ -110,8 +113,11 @@ Shortcuts:
 Place shortcut flags immediately after the command name and before quoted prompts because the remaining words are treated as the AI prompt. Use `--` if a literal prompt must start with an option-looking word.
 
 - `ca/cr -l`, `-m`, `-h`, and `-xh` pass Codex reasoning effort separately from the prompt.
-- `ca/cr -g` prefixes a Codex prompt with `/goal`. Use it before prompt text, for example `agent-command-center ca -g improve project direction`.
-- `ca/cr -sg/--supergoal "prompt"` searches the current Git remote (or this repo's default) for its supergoal, prefixes the prompt with `/goal`, and includes that research in the launch prompt. Use `<owner/repo>` or a GitHub URL before the prompt when you want another repository, for example `agent-command-center ca -sg mikaeltorni/agent_command_center improve project direction`. For a print-only lookup, use `agent-command-center sg <repo>`.
+- `ca/cr/qa/qr -g` prefixes a prompt with `/goal`. Use it before prompt text, for example `agent-command-center qa -g improve project direction`.
+- `cca` launches Claude Code and `ccr` resumes it. Claude effort shortcuts are
+  `-l`, `-m`, `-h`, and `-xh`; `-r/--recursive` invokes Claude's bundled
+  `/loop` skill. Both commands also support `-g` and `-sg/--supergoal`.
+- `ca/cr/qa/qr -sg/--supergoal "prompt"` searches the current Git remote (or this repo's default) for its supergoal, prefixes the prompt with `/goal`, and includes that research in the launch prompt. Use `<owner/repo>` or a GitHub URL before the prompt when you want another repository, for example `agent-command-center qa -sg mikaeltorni/agent_command_center improve project direction`. For a print-only lookup, use `agent-command-center sg <repo>`.
 
 If no repository is supplied, these options default to the current Git remote; outside a git checkout they use `mikaeltorni/agent_command_center`.
 
@@ -246,6 +252,28 @@ Qwen shell snapshot, interrupts the Codex TUI, and returns to the normal
 within `QWEN_CODEX_PICKER_HANDOFF_TIMEOUT`, Qwen remains in control.
 
 ## Development
+
+### Function Documentation
+
+Every Python function, including test helpers, must have a concise docstring
+that states its responsibility. Every shell function must have a concise
+responsibility comment immediately above its definition. The test suite
+enforces both requirements in `tests/test_function_documentation.py`.
+
+### Logging And Debugging
+
+- Tracker lifecycle and diagnostic events go through `append_log()` and are
+  written to `.log/events.log` with timestamps.
+- TTS generation and playback diagnostics go through `append_voice_log()` and
+  are written to `.log/voice.log`.
+- Python setup tools use their leveled `log()` or `_log()` helper for
+  diagnostics; normal command output remains on stdout and warnings/errors go
+  to stderr.
+- Shell installation code uses the shared `log`, `msg`, `timed_start`, and
+  `timed_end` helpers instead of ad hoc debug output.
+- Log messages should identify the operation and include relevant identifiers,
+  status codes, paths, or exception text. Do not log credentials, tokens, or
+  complete environment payloads.
 
 Run tests:
 

@@ -31,7 +31,7 @@ import sys
 # ── Logging helper ───────────────────────────────────────────────────────────
 
 def log(level: str, msg: str) -> None:
-    """Print a timestamped log message to stderr.
+    """Print a leveled log message to stderr.
 
     Args:
         level: Log level string (info, warn, error).

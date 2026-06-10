@@ -67,7 +67,7 @@ PROFILES_QWEN_SECTION_RE = re.compile(
 # ── Logging helper (simple, no external deps) ────────────────────────────────
 
 def _log(level: str, msg: str) -> None:
-    """Print a timestamped log message to stderr.
+    """Print a leveled log message to stderr.
 
     Args:
         level: Log level string (info, warn, error).
@@ -272,7 +272,7 @@ def main() -> int:
 
     home_str = os.environ.get("TARGET_HOME")
     if not home_str:
-        print("Error: TARGET_HOME environment variable is required.", file=sys.stderr)
+        _log("error", "TARGET_HOME environment variable is required")
         return 1
 
     home = Path(home_str)
@@ -298,7 +298,7 @@ def main() -> int:
         )
         return 0
     except Exception as exc:
-        print(f"Error writing config: {exc}", file=sys.stderr)
+        _log("error", f"Error writing config: {exc}")
         return 1
 
 
