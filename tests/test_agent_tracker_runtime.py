@@ -529,9 +529,11 @@ def test_codex_followup_user_message_updates_captured_kitty_title(monkeypatch, t
     tracker.process_session_line(state, path, line)
     tracker.process_session_line(state, path, line)
 
+    # Retitling always appends the project context (" · Project") after the
+    # raw follow-up text.
     assert titled == [
         (
-            "fix the follow up",
+            "fix the follow up · Project",
             {"kitty_window_id": "91", "terminal_device": ""},
         )
     ]
@@ -648,7 +650,9 @@ def test_ca_sets_terminal_title_from_raw_prompt(monkeypatch):
     result = tracker.cmd_launch_codex(tracker.parse_args(["ca", "fix", "tests"]))
 
     assert result == 127
-    assert titled == ["fix tests"]
+    # Titles are built from the raw prompt (not the enriched text) and always
+    # carry the project context appended after " · ".
+    assert titled == ["fix tests · Repo"]
 
 
 def test_qa_sets_terminal_title_from_raw_prompt(monkeypatch):
@@ -672,7 +676,9 @@ def test_qa_sets_terminal_title_from_raw_prompt(monkeypatch):
     )
 
     assert result == 127
-    assert titled == ["fix tests"]
+    # Titles are built from the raw prompt (not the enriched text) and always
+    # carry the project context appended after " · ".
+    assert titled == ["fix tests · Repo"]
     assert queued == ["enriched: fix tests"]
 
 
