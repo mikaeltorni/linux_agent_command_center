@@ -860,6 +860,7 @@ def test_prompt_from_args_allow_empty_does_not_read_stdin(monkeypatch):
     tracker = load_tracker_module()
 
     def boom():
+        """Fail loudly if stdin.read() is invoked despite allow_empty=True."""
         raise AssertionError("stdin.read() must not be called when allow_empty=True")
 
     monkeypatch.setattr(tracker.sys.stdin, "read", boom)
@@ -879,6 +880,7 @@ def test_bare_commit_alias_runs_commit_skill_without_prompt(monkeypatch):
     monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: prompt)
 
     def fake_launch_agent(kind, prompt, resume=False, reasoning_effort=None, **kwargs):
+        """Record the launch invocation and return a sentinel exit code."""
         launched.append((kind, prompt, kwargs))
         return 127
 
