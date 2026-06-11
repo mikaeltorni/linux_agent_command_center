@@ -234,34 +234,22 @@ def inject_programming_instructions(
     environ: Mapping[str, str] | None = None,
     tracker_env_file: Path = TRACKER_ENV_FILE,
 ) -> str:
-    """Append programming.md contents to an agent prompt when available.
+    """Return the prompt unchanged.
+
+    Programming instructions (AGENTS.md / programming.md) are read automatically
+    by the agent runtimes via their `instructions` configuration, so there is no
+    need to append the contents to the prompt itself. This function is retained
+    as a no-op so existing call sites keep working.
 
     Args:
         prompt: Original prompt text supplied to ca/qa/cr/qr.
         project_path: Absolute path to the project repository root.
-        append_log: Logger callback for diagnostics.
-        environ: Environment mapping to read before the env file.
-        tracker_env_file: Installed tracker env file to inspect.
+        append_log: Logger callback for diagnostics (unused).
+        environ: Environment mapping (unused).
+        tracker_env_file: Installed tracker env file (unused).
 
     Returns:
-        Prompt text with programming.md appended, or the original prompt if no
-        readable instructions are available.
+        The original prompt, unmodified.
     """
-    if not prompt:
-        return prompt
-    programming_md = resolve_programming_md(
-        project_path,
-        environ=environ,
-        tracker_env_file=tracker_env_file,
-    )
-    if programming_md is None:
-        return prompt
-
-    try:
-        instructions = programming_md.read_text(encoding="utf-8")
-    except Exception as exc:
-        append_log(f"programming injection failed project={project_path} error={exc}")
-        return prompt
-    if instructions.strip():
-        return f"{prompt}\n\n--- INSTRUCTIONS ---\n{instructions}"
+    del project_path, append_log, environ, tracker_env_file
     return prompt

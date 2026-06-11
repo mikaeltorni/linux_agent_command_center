@@ -50,8 +50,8 @@ def load_activation_module():
     return module
 
 
-def test_configured_fallback_programming_instructions():
-    """Projects without local instructions should use the configured shared file."""
+def test_inject_programming_instructions_is_noop():
+    """Prompts are returned unchanged; agents read AGENTS.md automatically."""
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
         project = root / "project"
@@ -64,7 +64,8 @@ def test_configured_fallback_programming_instructions():
         with temporary_env(AGENT_COMMAND_CENTER_PROGRAMMING_MD=str(programming_md)):
             enriched = module.inject_programming_instructions("prompt", str(project), append_log=lambda _msg: None)
 
-        assert "shared instructions" in enriched, enriched
+        assert enriched == "prompt", enriched
+        assert "shared instructions" not in enriched, enriched
 
 
 def test_sync_programming_plugin_updates_codex_and_kilo_instruction_files():
