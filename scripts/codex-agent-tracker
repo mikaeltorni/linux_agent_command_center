@@ -240,7 +240,7 @@ def task_description_from_command(command: str) -> str:
 
 
 def git_summary_for_project(project_path: str | None = "") -> str | None:
-    """Return a compact Git branch/commit label for Kitty titles and status."""
+    """Return a compact Git branch label for Kitty titles and status."""
     if not project_path or str(project_path).strip() in {"", "."}:
         return None
     cwd = str(Path(project_path).expanduser().resolve())
@@ -253,26 +253,12 @@ def git_summary_for_project(project_path: str | None = "") -> str | None:
             timeout=2,
             check=False,
         )
-        commit_result = subprocess.run(
-            ["git", "-C", cwd, "rev-parse", "--short", "HEAD"],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            text=True,
-            timeout=2,
-            check=False,
-        )
     except Exception:
         return None
     branch = (branch_result.stdout or "").strip() if branch_result.returncode == 0 else ""
-    commit_hash = (
-        (commit_result.stdout or "").strip()[:7]
-        if commit_result.returncode == 0 and commit_result.stdout.strip()
-        else ""
-    )
-    if not branch and not commit_hash:
+    if not branch:
         return None
-    ref_label = branch if branch and branch != "HEAD" else "detached"
-    return f"{ref_label} {commit_hash}" if (branch or commit_hash) else None
+    return branch if branch != "HEAD" else "detached"
 
 
 def project_git_context(project_path: str | None = "") -> str:
