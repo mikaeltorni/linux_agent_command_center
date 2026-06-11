@@ -167,9 +167,6 @@ def build_config(
     if notify_script is None:
         notify_script = str(home / ".codex" / "notify_agent.py")
 
-    ctx_int = int(ctx) if str(ctx).isnumeric() else 0
-    compact_int = int(compact) if str(compact).isnumeric() else 0
-
     tui = (
         "[tui]\n"
         f"status_line = {status_line}\n"
