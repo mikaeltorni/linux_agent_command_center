@@ -1898,7 +1898,6 @@ def agent_announcement_text(
         if project_name:
             return f"Project {project_name} started"
         return f"{display_label} started"
-    fallback_context = human_project_name(project_name) if project_name else ""
     if not current_project_path and not normalized_task:
         return f"Finished working on Project {project_name}" if project_name else f"{display_label} ended"
     if normalized_task:
@@ -2772,30 +2771,6 @@ def running_qwen_count(state: dict) -> int:
         if agent.get("kind") == "qwen" and agent.get("active_turn")
     )
     return max(queue_running, active_qwen_turns)
-
-
-def start_queued_qwen_item(item: dict, instance: int) -> str:
-    """Start a queued Qwen item and return its tracker token."""
-    env = agent_metadata_env(
-        "qwen",
-        item["project_path"],
-        item["project_name"],
-        instance,
-        item.get("completion_message", ""),
-    )
-    token = f"{item['id']}-{int(time.time())}"
-    env["CODEX_AGENT_QUEUE_ID"] = item["id"]
-    command = [AGENT_TYPES["qwen"]["command"], *AGENT_TYPES["qwen"].get("args", [])]
-    if item.get("resume"):
-        command.append("resume")
-        if item.get("resume_all"):
-            command.append("--all")
-        if item.get("session_id"):
-            command.append(item["session_id"])
-    if item.get("prompt"):
-        command.append(item["prompt"])
-    launch_in_tmux(f"qwen-{instance}", item["project_path"], env, command)
-    return token
 
 
 def wait_for_qwen_slot_and_exec(item_id: str) -> int:
