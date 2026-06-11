@@ -8,7 +8,7 @@ from pathlib import Path
 # Add project root to path so we can import scripts.*
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from scripts.wrapper_template import generate_wrapper_body, validate_count
+from scripts.wrapper_template import generate_wrapper_body
 
 
 def test_qwen_wrapper_template_has_functions():

@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Tests for update_codex_config.py — simulation only, no system changes."""
 
-import json
 import os
 import sys
 import tempfile

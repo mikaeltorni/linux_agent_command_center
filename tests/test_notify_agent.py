@@ -3,7 +3,6 @@
 
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -76,7 +75,7 @@ def test_main_non_matching_type_returns_zero():
 
 def test_notify_tracker_turn_complete_returns_false_without_queue_id():
     """notify_tracker_turn_complete should return False when queue_id is empty."""
-    with tempfile.TemporaryDirectory() as td:
+    with tempfile.TemporaryDirectory():
         os.environ["CODEX_AGENT_QUEUE_ID"] = ""
         result = mod.notify_tracker_turn_complete(0)
         assert result is False, f"Expected False, got {result}"

@@ -70,6 +70,7 @@ def test_write_model_catalog_creates_parent_dirs():
         codex_home = Path(td) / "deep" / "nested" / ".codex"
         out_path = mod.write_model_catalog(codex_home, "test-model", 16384)
         assert codex_home.exists()
+        assert out_path.exists()
 
 
 def test_load_defaults_with_mock_file():
