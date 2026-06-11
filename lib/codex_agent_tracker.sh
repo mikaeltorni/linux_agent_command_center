@@ -503,14 +503,6 @@ codex-agents-cancel-shutdown() {
 codex-agents-reset() {
   agent-command-center reset "\$@"
 }
-
-# Update terminal metadata before each shell prompt.
-_codex_agent_tracker_prompt_hook() {
-  if [ -n "\${CODEX_AGENTS_SHUTDOWN_WHEN_DONE:-}" ]; then
-    CODEX_AGENTS_SHUTDOWN_WHEN_DONE="\$CODEX_AGENTS_SHUTDOWN_WHEN_DONE" agent-command-center shell-hook
-    unset CODEX_AGENTS_SHUTDOWN_WHEN_DONE
-  fi
-}
 EOF
 
   # Add bashrc sourcing hook

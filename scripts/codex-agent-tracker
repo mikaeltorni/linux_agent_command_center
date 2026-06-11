@@ -2247,14 +2247,6 @@ def cmd_monitor(_args) -> int:
         time.sleep(1)
 
 
-def cmd_shell_hook(args) -> int:
-    """Handle the shell hook command."""
-    value = os.environ.get("CODEX_AGENTS_SHUTDOWN_WHEN_DONE", "")
-    if value.strip().lower() in TRUTHY:
-        return cmd_request_shutdown(args)
-    return 0
-
-
 def cmd_voice(args) -> int:
     """Handle the voice command."""
     codex_home = Path(args.codex_home).expanduser()
@@ -3029,7 +3021,6 @@ def _build_parser():
     sub.add_parser("reset").set_defaults(func=cmd_reset)
     sub.add_parser("watch-sessions-once").set_defaults(func=cmd_watch_sessions_once)
     sub.add_parser("monitor").set_defaults(func=cmd_monitor)
-    sub.add_parser("shell-hook").set_defaults(func=cmd_shell_hook)
 
     voice = sub.add_parser("voice")
     voice.add_argument("--text", required=True)
