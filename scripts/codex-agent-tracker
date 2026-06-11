@@ -278,7 +278,7 @@ def prompt_title_with_git_context(prompt: str, project_path: str | None = "") ->
     if not raw_prompt:
         return project_git_context(project_path or "")
     context = project_git_context(project_path or "")
-    max_title_length = 96
+    max_title_length = 255
     # Preserve the Git/project context when possible; trim prompt text first.
     if len(context) >= max_title_length - 4:
         return f"{context[:max_title_length - 3].rstrip()}..."
@@ -454,7 +454,7 @@ def exec_agent_command(kind: str, project_path: str, env: dict[str, str], comman
 
 def set_terminal_prompt_title(
     prompt: str,
-    max_length: int = 80,
+    max_length: int = 255,
     kitty_window_id: str | None = None,
     terminal_device: str | None = None,
 ) -> None:
