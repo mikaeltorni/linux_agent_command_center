@@ -583,7 +583,11 @@ install_claude_code() {
     claude_bin="$(command -v claude || true)"
     [ -x "$claude_bin" ] || claude_bin="$HOME/.local/bin/claude"
     if [ -x "$claude_bin" ]; then
-      "$claude_bin" install stable || true
+      # Track the "latest" channel and pull updates on every installer run so
+      # this machine never lags behind upstream Claude Code. The stable
+      # channel can trail by multiple point releases.
+      "$claude_bin" install latest || true
+      "$claude_bin" update || true
     fi
   '
 
