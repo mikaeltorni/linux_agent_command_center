@@ -1487,7 +1487,12 @@ def process_session_line(state: dict, path: Path, line: str) -> bool:
         kitty_window_id = agent.get("kitty_window_id", "")
         terminal_device = agent.get("terminal_device", "")
         if session_kind(path) == "codex" and message and (kitty_window_id or terminal_device):
-            set_terminal_prompt_title(message, kitty_window_id=kitty_window_id, terminal_device=terminal_device)
+            project_path = agent.get("project_path") or agent.get("cwd", "")
+            set_terminal_prompt_title(
+                prompt_title_with_git_context(message, project_path),
+                kitty_window_id=kitty_window_id,
+                terminal_device=terminal_device,
+            )
         return False
 
     return False
@@ -2448,9 +2453,7 @@ def cmd_launch_codex(args) -> int:
         search_target = supergoal_repo or "the default repository"
         prompt = f"{prompt}\n\nSearch results for `{search_target}`:\n{research}\n"
 
-    set_terminal_prompt_title(
-        prompt_title_with_git_context(raw_prompt, project_path) if commit_mode else prompt
-    )
+    set_terminal_prompt_title(prompt_title_with_git_context(raw_prompt, project_path))
     if commit_mode:
         prompt = apply_commit_skill(prompt)
     prompt = inject_programming_instructions(prompt, project_path)
@@ -2487,9 +2490,7 @@ def cmd_launch_claude(args) -> int:
     if research:
         target = supergoal_repo or "the default repository"
         prompt = f"{prompt}\n\nSearch results for `{target}`:\n{research}\n"
-    set_terminal_prompt_title(
-        prompt_title_with_git_context(raw_prompt, project_path) if commit_mode else prompt
-    )
+    set_terminal_prompt_title(prompt_title_with_git_context(raw_prompt, project_path))
     if commit_mode:
         prompt = apply_claude_commit_skill(prompt)
     prompt = inject_programming_instructions(prompt, project_path)
@@ -2531,8 +2532,8 @@ def cmd_launch_kilo(args) -> int:
     if research:
         search_target = supergoal_repo or "the default repository"
         prompt = f"{prompt}\n\nSearch results for `{search_target}`:\n{research}\n"
+    set_terminal_prompt_title(prompt_title_with_git_context(raw_prompt, project_path))
     if commit_mode:
-        set_terminal_prompt_title(prompt_title_with_git_context(raw_prompt, project_path))
         prompt = apply_commit_skill(prompt)
     prompt = inject_programming_instructions(prompt, project_path)
     kwargs = {}
@@ -2665,8 +2666,7 @@ def cmd_queue_qwen(args) -> int:
     if research:
         search_target = supergoal_repo or "the default repository"
         prompt = f"{prompt}\n\nSearch results for `{search_target}`:\n{research}\n"
-    title_prompt = raw_prompt if not commit_mode else prompt_title_with_git_context(raw_prompt, project_path)
-    set_terminal_prompt_title(title_prompt)
+    set_terminal_prompt_title(prompt_title_with_git_context(raw_prompt, project_path))
     if commit_mode:
         prompt = apply_commit_skill(prompt)
     prompt = inject_programming_instructions(prompt, project_path)
