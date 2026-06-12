@@ -1,5 +1,7 @@
 # Agent Command Center
 
+> Part of [installation_scripts](https://github.com/mikaeltorni/installation_scripts) — the master installer that orchestrates a productivity-focused Ubuntu 24.04 desktop setup (workspaces, hotkeys, window tiling, programming tools, and more).
+
 Agent Command Center is the standalone runtime for project-aware Codex, Local/Qwen, and Claude agent sessions. It owns the tracker, tmux monitor, Local queue, prompt instruction injection, wrapper generators, and TTS notifications. The `installation_scripts` repo can still install and start it, but the implementation lives here.
 
 ## Technology Stack
