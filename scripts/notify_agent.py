@@ -102,6 +102,7 @@ def play_tracker_announce(
     project_path: str,
     voice: str,
     codex_home: Path,
+    model_name: str = "",
 ) -> bool:
     """Speak a shared start/finish announcement via codex-agent-tracker.
 
@@ -112,6 +113,7 @@ def play_tracker_announce(
         project_path: Absolute project path assigned to the launch.
         voice: Kokoro TTS voice id.
         codex_home: Config directory used for the TTS voice cache.
+        model_name: Spoken model name announced before the message, if known.
 
     Returns:
         True if the tracker handled the announcement, False otherwise.
@@ -136,6 +138,8 @@ def play_tracker_announce(
                 voice,
                 "--codex-home",
                 str(codex_home),
+                "--model-name",
+                model_name,
             ],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -270,6 +274,7 @@ def handle_claude_hook(hook_event: str, payload: dict) -> int:
     project_path = os.environ.get("CODEX_AGENT_PROJECT_PATH", "") or payload.get("cwd", "")
     voice = os.environ.get("CODEX__TTS_VOICE") or os.environ.get("CLAUDE_TTS_VOICE", "af_sky")
     codex_home = Path(os.environ.get("CODEX_HOME", Path.home() / ".claude"))
+    model_name = os.environ.get("CODEX_AGENT_MODEL_NAME", "").strip()
 
     append_line(
         repository_log_dir() / "notify.log",
@@ -277,14 +282,15 @@ def handle_claude_hook(hook_event: str, payload: dict) -> int:
         f"project={project_name} cwd={payload.get('cwd')}\n",
     )
 
-    if play_tracker_announce(event, "claude", project_name, project_path, voice, codex_home):
+    if play_tracker_announce(event, "claude", project_name, project_path, voice, codex_home, model_name):
         return 0
 
     # Fallback when the tracker is unavailable: keep the wording project-aware.
+    prefix = f"{model_name}. " if model_name else ""
     if event == "start":
-        text = f"Project {project_name} started" if project_name else ""
+        text = f"{prefix}Project {project_name} started" if project_name else ""
     else:
-        text = f"Finished working on Project {project_name}" if project_name else "Claude ended"
+        text = f"{prefix}Finished working on Project {project_name}" if project_name else f"{prefix}Claude ended"
     if text:
         if shutil.which("spd-say"):
             run(["spd-say", text])

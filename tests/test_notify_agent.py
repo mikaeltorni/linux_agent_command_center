@@ -103,7 +103,7 @@ def test_handle_claude_hook_routes_events_to_tracker_announce():
 
     calls = []
 
-    def fake_announce(event, label, project_name, project_path, voice, codex_home):
+    def fake_announce(event, label, project_name, project_path, voice, codex_home, model_name=""):
         """Record the announcement parameters and report success."""
         calls.append((event, label, project_name))
         return True

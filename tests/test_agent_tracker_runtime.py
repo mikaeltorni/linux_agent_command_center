@@ -146,8 +146,8 @@ def test_project_announcement_text_falls_back_to_runtime_label():
     assert tracker.agent_announcement_text("codex", "", "finish") == "codex ended"
 
 
-def test_project_announcement_text_prefers_current_folder_and_task_for_finish():
-    """Tracked completions should start with the current project folder."""
+def test_project_announcement_text_uses_runtime_and_folder_for_finish():
+    """Tracked completions should identify the runtime and current folder."""
     tracker = load_tracker_module()
 
     text = tracker.agent_announcement_text(
@@ -157,13 +157,34 @@ def test_project_announcement_text_prefers_current_folder_and_task_for_finish():
         "/home/mk/projects/agent_command_center",
         "fix the tests",
     )
-    assert text == "agent_command_center: work on a fix the tests"
+    assert text == "Local finished on agent_command_center"
     assert tracker.agent_announcement_text(
         "Local",
         "Agent Command Center",
         "finish",
         "/home/mk/projects/agent_command_center",
-    ) == "agent_command_center completed"
+    ) == "Local finished on agent_command_center"
+
+
+def test_launcher_finish_announcements_do_not_speak_prompt():
+    """ca, ka, cca, and qa completions should use a short stable message."""
+    tracker = load_tracker_module()
+    cases = [
+        ("codex", "Codex Agent", "codex finished on mk"),
+        ("kilo", "Kilo Agent", "kilo finished on mk"),
+        ("claude", "Claude Agent", "claude finished on mk"),
+        ("qwen", "Local", "Local finished on mk"),
+    ]
+
+    for kind, agent_display, expected in cases:
+        label = tracker.voice_label(agent_display, "mk instance 1", kind)
+        assert tracker.agent_announcement_text(
+            label,
+            "Mk",
+            "finish",
+            "/home/mk",
+            "read this entire prompt aloud",
+        ) == expected
 
 
 def test_tracker_finish_uses_current_folder_and_stored_task(monkeypatch):
@@ -227,7 +248,7 @@ def test_tracker_finish_uses_current_folder_and_stored_task(monkeypatch):
         captured["current_project_path"],
         captured["task_description"],
     )
-    assert expected == "agent_command_center: work on a fix the tests"
+    assert expected == "codex finished on agent_command_center"
 
 
 def test_tracker_finish_speaks_stored_completion_message(monkeypatch):
@@ -268,6 +289,7 @@ def test_tracker_finish_speaks_stored_completion_message(monkeypatch):
         current_project_path="",
         task_description="",
         completion_message="",
+        model_name="",
     ):
         """Capture the announcement text generator arguments."""
         captured["announcement"] = {
@@ -277,6 +299,7 @@ def test_tracker_finish_speaks_stored_completion_message(monkeypatch):
             "current_project_path": current_project_path,
             "task_description": task_description,
             "completion_message": completion_message,
+            "model_name": model_name,
         }
         return completion_message or f"{label} {event}"
 
@@ -599,7 +622,7 @@ def test_codex_session_complete_uses_stored_task_description(monkeypatch, tmp_pa
         captured["current_project_path"],
         captured["task_description"],
     )
-    assert expected == "agent_command_center: work on a fix the tests"
+    assert expected == "codex finished on agent_command_center"
 
 
 def test_ca_passes_reasoning_separately_from_prompt(monkeypatch):
@@ -1289,3 +1312,61 @@ def test_qr_without_prompt_queues_resume_all_picker_when_slot_busy(monkeypatch):
 
     assert result == 127
     assert queued == {"prompt": "", "resume": True, "session_id": "", "resume_all": True}
+
+
+def test_announcement_text_prefixes_model_name():
+    """Launcher-tracked announcements should lead with the full model name."""
+    tracker = load_tracker_module()
+
+    assert tracker.agent_announcement_text(
+        "claude", "Example Project", "start", model_name="Claude Fable 5"
+    ) == "Claude Fable 5. Project Example Project started"
+    assert tracker.agent_announcement_text(
+        "codex",
+        "Agent Command Center",
+        "finish",
+        "/home/mk/projects/agent_command_center",
+        model_name="GPT-5.5",
+    ) == "GPT-5.5. codex finished on agent_command_center"
+    assert tracker.agent_announcement_text(
+        "codex",
+        "Example Project",
+        "finish",
+        completion_message="Example Project commit complete",
+        model_name="GPT-5.5",
+    ) == "GPT-5.5. Example Project commit complete"
+    # Sessions launched outside the helpers carry no model name and keep the
+    # original wording.
+    assert tracker.agent_announcement_text("codex", "", "finish") == "codex ended"
+
+
+def test_default_model_for_kind_reads_runtime_configs(monkeypatch, tmp_path):
+    """Default models should come from each runtime's own config files."""
+    tracker = load_tracker_module()
+
+    codex_home = tmp_path / "codex"
+    codex_home.mkdir()
+    (codex_home / "config.toml").write_text('model = "gpt-5.5"\n', encoding="utf-8")
+    claude_home = tmp_path / "claude"
+    claude_home.mkdir()
+    (claude_home / "settings.json").write_text(json.dumps({"model": "haiku"}), encoding="utf-8")
+    monkeypatch.setitem(tracker.AGENT_TYPES["codex"], "codex_home", str(codex_home))
+    monkeypatch.setitem(tracker.AGENT_TYPES["claude"], "codex_home", str(claude_home))
+    monkeypatch.setenv("QWEN_CODEX_LMSTUDIO_MODEL", "qwen3-coder-30b")
+
+    assert tracker.default_model_for_kind("codex") == "gpt-5.5"
+    assert tracker.default_model_for_kind("claude") == "haiku"
+    assert tracker.default_model_for_kind("qwen") == "qwen3-coder-30b"
+
+
+def test_agent_metadata_env_includes_spoken_model_name(monkeypatch, tmp_path):
+    """Launcher env metadata should carry the spoken default model name."""
+    tracker = load_tracker_module()
+    codex_home = tmp_path / "codex"
+    codex_home.mkdir()
+    (codex_home / "config.toml").write_text('model = "gpt-5.5"\n', encoding="utf-8")
+    monkeypatch.setitem(tracker.AGENT_TYPES["codex"], "codex_home", str(codex_home))
+
+    env = tracker.agent_metadata_env("codex", "/repo", "Example Project", 1)
+
+    assert env["CODEX_AGENT_MODEL_NAME"] == "GPT-5.5"
