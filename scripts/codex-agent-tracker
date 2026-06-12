@@ -21,6 +21,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from agent_command_center_activation import inject_programming_instructions as _inject_programming_instructions
+from agent_model_catalog import (
+    COMMIT_DEFAULT_MODELS,
+    format_model_list,
+    resolve_model_flag,
+    spoken_model_name,
+)
 
 STATE_DIR = Path(os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR", Path.home() / ".local/state/codex-agent-tracker"))
 LOG_DIR = Path(
@@ -34,7 +40,7 @@ LOCK_FILE = STATE_DIR / "state.lock"
 LOG_FILE = LOG_DIR / "events.log"
 VOICE_LOG_FILE = LOG_DIR / "voice.log"
 TRUTHY = {"1", "true", "yes", "y", "on", "shutdown", "poweroff"}
-VOICE_GAIN_DB = float(os.environ.get("CODEX_AGENT_TRACKER_VOICE_GAIN_DB", "5"))
+VOICE_GAIN_DB = float(os.environ.get("CODEX_AGENT_TRACKER_VOICE_GAIN_DB", "2"))
 DEFAULT_QWEN_PARALLELISM = int(os.environ.get("AGENT_COMMAND_CENTER_QWEN_PARALLELISM", "1"))
 DEFAULT_GITHUB_REPOSITORY = "mikaeltorni/agent_command_center"
 SUPERGOAL_DEFAULT_PROMPT_TOKEN = "__ACC_SUPERGOAL_DEFAULT_PROMPT__"
@@ -345,6 +351,7 @@ def voice_label(agent_display: str = "", label: str = "", kind: str = "") -> str
         "kilo": "kilo",
         "qwen": "Local",
         "api": "API",
+        "claude": "claude",
     }
     if kind in canonical:
         return canonical[kind]
@@ -621,6 +628,40 @@ def _normalize_goal_argv(argv: list[str]) -> list[str]:
     return normalized
 
 
+def _normalize_model_argv(argv: list[str]) -> list[str]:
+    """Translate launcher model shortcuts into the shared --model option."""
+    if not argv:
+        return argv
+    command_kinds = {
+        "ca": "codex",
+        "cac": "codex",
+        "cca": "claude",
+        "ccc": "claude",
+        "ka": "kilo",
+        "kac": "kilo",
+    }
+    kind = command_kinds.get(argv[0])
+    if not kind:
+        return argv
+
+    normalized = list(argv)
+    native_options = {
+        "kilo": {"-g", "--goal", "-sg", "--supergoal", "--model", "-h", "--help"},
+    }
+    for index, value in enumerate(normalized[1:], start=1):
+        if value == "--":
+            break
+        if not value.startswith("-"):
+            break
+        model = resolve_model_flag(kind, value)
+        if model is None and kind == "kilo" and value not in native_options["kilo"]:
+            model = resolve_model_flag(kind, value, refresh_kilo=True)
+        if model:
+            normalized[index:index + 1] = ["--model", model]
+            break
+    return normalized
+
+
 def _supergoal_args(args) -> tuple[str, bool]:
     """Resolve supergoal repository options from parsed arguments."""
     value = getattr(args, "supergoal_repo", "") or ""
@@ -752,6 +793,28 @@ def fetch_supergoal_research(repo_arg: str | None = "") -> str:
     return "\n".join(lines)
 
 
+def default_model_for_kind(kind: str) -> str:
+    """Read the configured default model identifier for an agent runtime."""
+    try:
+        if kind == "claude":
+            settings_path = Path(AGENT_TYPES["claude"]["codex_home"]) / "settings.json"
+            settings = json.loads(settings_path.read_text(encoding="utf-8"))
+            return str(settings.get("model") or "")
+        if kind == "kilo":
+            config_text = (Path.home() / ".config/kilo/kilo.jsonc").read_text(encoding="utf-8")
+            match = re.search(r'"model"\s*:\s*"([^"]+)"', config_text)
+            return match.group(1) if match else ""
+        if kind == "qwen":
+            lmstudio_model = os.environ.get(AGENT_TYPES["qwen"]["lmstudio_model_env"], "")
+            if lmstudio_model:
+                return lmstudio_model
+        config_path = Path(AGENT_TYPES[kind]["codex_home"]) / "config.toml"
+        match = re.search(r'^\s*model\s*=\s*"([^"]+)"', config_path.read_text(encoding="utf-8"), re.MULTILINE)
+        return match.group(1) if match else ""
+    except Exception:
+        return ""
+
+
 def agent_metadata_env(
     kind: str,
     project_path: str,
@@ -778,6 +841,7 @@ def agent_metadata_env(
         "CODEX_AGENT_INSTANCE": str(instance_number),
         "CODEX_AGENT_DISPLAY": AGENT_TYPES[kind]["display"],
         "CODEX_AGENT_COMPLETION_MESSAGE": completion_message,
+        "CODEX_AGENT_MODEL_NAME": spoken_model_name(kind, default_model_for_kind(kind)),
         "CODEX_HOME": AGENT_TYPES[kind].get("codex_home", str(Path.home() / ".codex")),
     }
     if kind == "codex":
@@ -1007,6 +1071,7 @@ def classify_process(proc: dict) -> dict | None:
         "voice": voice_for_kind(kind, env),
         "codex_home": codex_home_for_kind(kind, env),
         "lmstudio_model": env.get("CODEX_AGENT_LMSTUDIO_MODEL", ""),
+        "model_name": env.get("CODEX_AGENT_MODEL_NAME", ""),
         "project_path": env.get("CODEX_AGENT_PROJECT_PATH", ""),
         "project_name": env.get("CODEX_AGENT_PROJECT_NAME", ""),
         "instance_number": env.get("CODEX_AGENT_INSTANCE", ""),
@@ -1052,6 +1117,7 @@ def scan_live_agents(state: dict) -> list[str]:
             "voice": info["voice"],
             "codex_home": info["codex_home"],
             "lmstudio_model": info.get("lmstudio_model", ""),
+            "model_name": info.get("model_name", ""),
             "project_path": info.get("project_path", ""),
             "project_name": info.get("project_name", ""),
             "instance_number": info.get("instance_number", ""),
@@ -1245,6 +1311,7 @@ def announce_finish_once(
     current_project_path: str = "",
     task_description: str = "",
     completion_message: str = "",
+    model_name: str = "",
 ) -> None:
     """Queue one completion announcement per agent turn."""
     if not key or not label or not voice:
@@ -1261,6 +1328,8 @@ def announce_finish_once(
     kwargs = {}
     if completion_message.strip():
         kwargs["completion_message"] = completion_message.strip()
+    if model_name.strip():
+        kwargs["model_name"] = model_name.strip()
     announce_finish_async(
         label,
         voice,
@@ -1401,6 +1470,7 @@ def complete_agent_turn_from_session(state: dict, path: Path, context: dict) -> 
             agent.get("project_path") or agent.get("cwd", ""),
             agent.get("task_description", ""),
             agent.get("completion_message", "").strip(),
+            agent.get("model_name", ""),
         )
         if kind == "qwen":
             queue_qwen_interrupt(state, agent, "session-task-complete")
@@ -1884,33 +1954,34 @@ def agent_announcement_text(
     current_project_path: str = "",
     task_description: str = "",
     completion_message: str = "",
+    model_name: str = "",
 ) -> str:
     """Build the spoken start or finish message for a tracked agent."""
+    prefix = f"{model_name.strip()}. " if model_name.strip() else ""
     if event == "finish" and completion_message.strip():
-        return completion_message.strip()
-    if label == "codex":
-        display_label = "codex"
+        return f"{prefix}{completion_message.strip()}"
+    if label in {"codex", "kilo", "claude"}:
+        display_label = label
     else:
         display_label = label.capitalize() if label else "Agent"
-    normalized_task = normalize_task_description(task_description)
     folder = project_folder_name(current_project_path)
     if event == "start":
         if project_name:
-            return f"Project {project_name} started"
-        return f"{display_label} started"
-    if not current_project_path and not normalized_task:
-        return f"Finished working on Project {project_name}" if project_name else f"{display_label} ended"
-    if normalized_task:
-        return f"{folder}: work on a {normalized_task}"
-    return f"{folder} completed"
+            return f"{prefix}Project {project_name} started"
+        return f"{prefix}{display_label} started"
+    if not current_project_path:
+        if project_name:
+            return f"{prefix}Finished working on Project {project_name}"
+        return f"{prefix}{display_label} ended"
+    return f"{prefix}{display_label} finished on {folder}"
 
 
-def announce_start_async(label: str, voice: str, codex_home: str, project_name: str = "") -> None:
+def announce_start_async(label: str, voice: str, codex_home: str, project_name: str = "", model_name: str = "") -> None:
     """Queue an asynchronous agent-start announcement."""
     if not voice:
         return
     try:
-        text = agent_announcement_text(label, project_name, "start")
+        text = agent_announcement_text(label, project_name, "start", model_name=model_name)
         subprocess.Popen(
             [
                 sys.executable,
@@ -1941,6 +2012,7 @@ def announce_finish_async(
     current_project_path: str = "",
     task_description: str = "",
     completion_message: str = "",
+    model_name: str = "",
 ) -> None:
     """Queue an asynchronous agent-finish announcement."""
     if not voice:
@@ -1953,6 +2025,7 @@ def announce_finish_async(
             current_project_path=current_project_path,
             task_description=task_description,
             completion_message=completion_message,
+            model_name=model_name,
         )
         subprocess.Popen(
             [
@@ -2047,6 +2120,7 @@ def cmd_start(args) -> int:
             "voice": args.voice,
             "codex_home": args.codex_home,
             "lmstudio_model": args.lmstudio_model,
+            "model_name": os.environ.get("CODEX_AGENT_MODEL_NAME", ""),
             "project_path": args.project_path,
             "project_name": args.project_name,
             "completion_message": getattr(args, "completion_message", "") or "",
@@ -2066,7 +2140,13 @@ def cmd_start(args) -> int:
     append_log(f"start {args.kind} {args.label} pid={args.pid}")
     start_label = voice_label(args.agent_display, args.label, args.kind)
     if start_label and args.voice:
-        announce_start_async(start_label, args.voice, args.codex_home, args.project_name or "")
+        announce_start_async(
+            start_label,
+            args.voice,
+            args.codex_home,
+            args.project_name or "",
+            model_name=os.environ.get("CODEX_AGENT_MODEL_NAME", ""),
+        )
     if not args.quiet:
         print(f"Tracking {args.label}.")
     return 0
@@ -2104,6 +2184,7 @@ def cmd_finish(args) -> int:
                     agent.get("project_path") or agent.get("cwd", ""),
                     agent.get("task_description", ""),
                     agent.get("completion_message", "").strip(),
+                    agent.get("model_name", ""),
                 )
     if should_poweroff:
         poweroff()
@@ -2276,6 +2357,7 @@ def cmd_announce(args) -> int:
         current_project_path=args.project_path or "",
         task_description=args.task_description or "",
         completion_message=args.completion_message or "",
+        model_name=getattr(args, "model_name", "") or "",
     )
     if not text:
         return 0
@@ -2366,6 +2448,7 @@ def launch_agent(
     resume: bool = False,
     reasoning_effort: str | None = None,
     completion_message: str = "",
+    model: str | None = None,
 ) -> int:
     """Launch an agent command in the current process.
 
@@ -2374,6 +2457,7 @@ def launch_agent(
         prompt: Prompt to pass to the agent command.
         resume: Whether to append the runtime's resume subcommand.
         reasoning_effort: Optional Codex reasoning effort override.
+        model: Optional exact upstream model identifier.
     Returns:
         127 only if exec fails to replace the current process.
     """
@@ -2389,7 +2473,11 @@ def launch_agent(
     )
     if completion_message.strip():
         env["CODEX_AGENT_COMPLETION_MESSAGE"] = completion_message
+    if model:
+        env["CODEX_AGENT_MODEL_NAME"] = spoken_model_name(kind, model)
     command = [AGENT_TYPES[kind]["command"], *AGENT_TYPES[kind].get("args", [])]
+    if model:
+        command.extend(["--model" if kind in {"claude", "kilo"} else "-m", model])
     if reasoning_effort:
         if kind == "claude":
             command.extend(["--effort", reasoning_effort])
@@ -2410,6 +2498,9 @@ def launch_agent(
 
 def cmd_launch_codex(args) -> int:
     """Handle the launch codex command."""
+    if args.prompt == ["ls"]:
+        print(format_model_list("codex", "ca"))
+        return 0
     project_path = resolve_project_root()
     raw_prompt = prompt_from_args_or_stdin(args.prompt, allow_empty=getattr(args, "commit_mode", False))
     supergoal_repo, supergoal_requested = _supergoal_args(args)
@@ -2437,6 +2528,9 @@ def cmd_launch_codex(args) -> int:
     kwargs = {}
     if commit_mode:
         kwargs["completion_message"] = completion_message_for_project(human_project_name(project_path))
+    model = getattr(args, "model", None)
+    if model:
+        kwargs["model"] = model
     return launch_agent(
         "codex",
         prompt,
@@ -2448,6 +2542,9 @@ def cmd_launch_codex(args) -> int:
 
 def cmd_launch_claude(args) -> int:
     """Launch Claude Code with ACC prompt conventions."""
+    if args.prompt == ["ls"]:
+        print(format_model_list("claude", "cca"))
+        return 0
     project_path = resolve_project_root()
     raw_prompt = prompt_from_args_or_stdin(args.prompt, allow_empty=getattr(args, "commit_mode", False))
     supergoal_repo, supergoal_requested = _supergoal_args(args)
@@ -2474,6 +2571,9 @@ def cmd_launch_claude(args) -> int:
     kwargs = {}
     if commit_mode:
         kwargs["completion_message"] = completion_message_for_project(human_project_name(project_path))
+    model = getattr(args, "model", None)
+    if model:
+        kwargs["model"] = model
     return launch_agent(
         "claude",
         prompt,
@@ -2492,6 +2592,9 @@ def cmd_launch_kilo(args) -> int:
         The launch status code from `launch_agent`, or 2 when no prompt is
         available.
     """
+    if args.prompt == ["ls"]:
+        print(format_model_list("kilo", "ka", refresh_kilo=True))
+        return 0
     project_path = resolve_project_root()
     raw_prompt = prompt_from_args_or_stdin(args.prompt, allow_empty=getattr(args, "commit_mode", False))
     supergoal_repo, supergoal_requested = _supergoal_args(args)
@@ -2519,6 +2622,9 @@ def cmd_launch_kilo(args) -> int:
         kwargs["completion_message"] = completion_message_for_project(human_project_name(project_path))
     if reasoning_effort:
         kwargs["reasoning_effort"] = reasoning_effort
+    model = getattr(args, "model", None)
+    if model:
+        kwargs["model"] = model
     return launch_agent("kilo", prompt, resume=False, **kwargs)
 
 
@@ -3013,6 +3119,7 @@ def _build_parser():
     announce.add_argument("--project-path", default="")
     announce.add_argument("--task-description", default="")
     announce.add_argument("--completion-message", default="")
+    announce.add_argument("--model-name", default="")
     announce.set_defaults(func=cmd_announce)
 
     sub.add_parser("lmstudio-log").set_defaults(func=cmd_lmstudio_log)
@@ -3023,6 +3130,7 @@ def _build_parser():
     goal_mode = parser_ca.add_mutually_exclusive_group()
     goal_mode.add_argument("-g", "--goal", dest="goal", action="store_true", help="prefix the prompt with /goal")
     parser_ca.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
+    parser_ca.add_argument("--model", default="")
     ca_reasoning = parser_ca.add_mutually_exclusive_group()
     ca_reasoning.add_argument("-l", dest="reasoning_effort", action="store_const", const="low")
     ca_reasoning.add_argument("-m", dest="reasoning_effort", action="store_const", const="medium")
@@ -3037,6 +3145,7 @@ def _build_parser():
     parser_cca.add_argument("-g", "--goal", action="store_true", help="prefix the prompt with /goal")
     parser_cca.add_argument("-r", "--recursive", action="store_true", help="run the prompt through Claude's /loop skill")
     parser_cca.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
+    parser_cca.add_argument("--model", default="")
     cca_effort = parser_cca.add_mutually_exclusive_group()
     cca_effort.add_argument("-l", dest="reasoning_effort", action="store_const", const="low")
     cca_effort.add_argument("-m", dest="reasoning_effort", action="store_const", const="medium")
@@ -3050,6 +3159,7 @@ def _build_parser():
     ka_goal_mode = parser_ka.add_mutually_exclusive_group()
     ka_goal_mode.add_argument("-g", "--goal", dest="goal", action="store_true", help="prefix the prompt with /goal")
     parser_ka.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
+    parser_ka.add_argument("--model", default="")
     parser_ka.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_ka.set_defaults(func=cmd_launch_kilo)
 
@@ -3103,6 +3213,7 @@ def _build_parser():
     commit_goal_mode = parser_commit_codex.add_mutually_exclusive_group()
     commit_goal_mode.add_argument("-g", "--goal", dest="goal", action="store_true", help="prefix the prompt with /goal before applying the commit skill")
     parser_commit_codex.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
+    parser_commit_codex.add_argument("--model", default=COMMIT_DEFAULT_MODELS["codex"])
     commit_reasoning = parser_commit_codex.add_mutually_exclusive_group()
     commit_reasoning.add_argument("-l", dest="reasoning_effort", action="store_const", const="low")
     commit_reasoning.add_argument("-m", dest="reasoning_effort", action="store_const", const="medium")
@@ -3117,6 +3228,7 @@ def _build_parser():
     parser_commit_claude.add_argument("-g", "--goal", dest="goal", action="store_true", help="prefix the prompt with /goal before applying the commit skill")
     parser_commit_claude.add_argument("-r", "--recursive", dest="recursive", action="store_true", help="run the prompt through Claude's bundled /loop skill before applying the commit skill")
     parser_commit_claude.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
+    parser_commit_claude.add_argument("--model", default=COMMIT_DEFAULT_MODELS["claude"])
     ccc_effort = parser_commit_claude.add_mutually_exclusive_group()
     ccc_effort.add_argument("-l", dest="reasoning_effort", action="store_const", const="low")
     ccc_effort.add_argument("-m", dest="reasoning_effort", action="store_const", const="medium")
@@ -3130,6 +3242,7 @@ def _build_parser():
     parser_commit_kilo.add_argument("--help", action="help")
     parser_commit_kilo.add_argument("-g", "--goal", dest="goal", action="store_true", help="prefix the prompt with /goal before applying the commit skill")
     parser_commit_kilo.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
+    parser_commit_kilo.add_argument("--model", default=COMMIT_DEFAULT_MODELS["kilo"])
     parser_commit_kilo.set_defaults(reasoning_effort="low")
     parser_commit_kilo.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_commit_kilo.set_defaults(func=cmd_launch_kilo, commit_mode=True)
@@ -3184,7 +3297,8 @@ def _build_parser():
 
 def parse_args(argv=None):
     """Parse tracker command-line arguments."""
-    parsed_argv = _normalize_goal_argv(argv if argv is not None else sys.argv[1:])
+    parsed_argv = _normalize_model_argv(argv if argv is not None else sys.argv[1:])
+    parsed_argv = _normalize_goal_argv(parsed_argv)
     return _build_parser().parse_args(parsed_argv)
 
 
