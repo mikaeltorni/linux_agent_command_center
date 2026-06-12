@@ -26,11 +26,13 @@ the installer so the generated wrappers and config are regenerated on this
 machine:
 
 ```bash
-sudo bash install.sh
+bash install.sh
 ```
 
-The installer requires sudo. If you cannot provide a password non-interactively,
-ask the user to run it via `! sudo bash install.sh` in the session. Always do
+The installer is root-optional: run it without sudo. Root-only steps (apt
+packages) are skipped and reported; only if one of those reported steps is
+actually needed should you ask the user to run `! sudo bash install.sh` in the
+session. Always do
 this as the final step of any change that touches install/wrapper logic — do not
 consider the change complete until the installer has been re-run.
 
@@ -45,31 +47,3 @@ complete setup.
 
 Keep installation steps idempotent and verify the clean-install path for every
 change.
-
-## Reloading GNOME Shell
-
-When a change needs GNOME Shell to reload (extensions, themes, shell-side
-configuration), reload it in place — never log the user out or terminate the
-session.
-
-- X11 session: run the complete command
-  `xdotool key Alt+F2; sleep 1; xdotool type r; xdotool key Return`.
-  This opens the GNOME run dialog, enters its internal `r` command, and submits
-  it, restarting gnome-shell while preserving open windows and applications.
-  Do not open Alt+F2 by itself to test or inspect the dialog; that interrupts
-  the human's active work. Always run the complete sequence when a reload is
-  required.
-- Wayland session: there is no in-place reload. Ask the user to log out and
-  back in themselves. Do NOT initiate it.
-
-Never use any of the following to force changes through, regardless of session
-type:
-
-- `gnome-session-quit` / `--logout` / `--force`
-- `loginctl terminate-session …` / `loginctl kill-user …`
-- `systemctl --user stop gnome-session*` or similar unit stops
-- `pkill -HUP gnome-shell`, `killall gnome-shell`, or any signal that ends the
-  shell process on Wayland
-
-Losing the user's open work is a worse outcome than waiting for them to reload
-manually.
