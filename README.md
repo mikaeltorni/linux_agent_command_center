@@ -28,6 +28,7 @@ agent_command_center/
 │   ├── codex-agent-tracker         # Main tracker CLI
 │   ├── agent-command-center        # Thin command wrapper for codex-agent-tracker
 │   ├── agent_command_center_activation.py
+│   ├── agent_model_catalog.py      # Codex, Claude, and free Kilo model flags
 │   ├── install_standalone.sh       # Standalone installer entrypoint
 │   ├── generate_model_catalog.py
 │   ├── notify_agent.py
@@ -65,7 +66,7 @@ sudo bash scripts/install_standalone.sh
 The standalone installer:
 
 - Installs runtime packages: `tmux`, `python3`, and `ffmpeg`.
-- Copies `codex-agent-tracker`, `agent-command-center`, and `agent_command_center_activation.py` to `~/.local/bin`.
+- Copies `codex-agent-tracker`, `agent-command-center`, `agent_command_center_activation.py`, and `agent_model_catalog.py` to `~/.local/bin`.
 - Writes LM Studio local-agent defaults, `serve.env`, `lmstudio-boot.sh`, and the `lmstudio-serve.service` user service.
 - Creates `agent-command-center-tmux.service` as a systemd user service.
 - Adds shell helpers: `ca`, `ka`, `qa`, `cr`, `qr`, `fr`, and `acc`.
@@ -89,13 +90,21 @@ short commands do not get stuck on underpowered reasoning defaults.
 
 ```bash
 ca "prompt for OpenAI Codex"
+ca -gpt-5.5 "run with GPT-5.5"
+ca ls                      # list supported Codex models
 ca -m "prompt with medium reasoning"  # -l, -m, -h, or -xh; default: -l
 ca -g "ask the repo /goal question"
+cca -opus-4.8 "run with Claude Opus 4.8"
+cca -fable-5 "run with Claude Fable 5"
+cca -mythos-5 "run with Claude Mythos 5"  # Project Glasswing access required
+cca ls                     # list supported Claude Code models
 cca -r -g -h "keep working recursively with Claude"
 ccr "resume the latest Claude session"
 ca -sg "start editing all of the code"
 agent-command-center sg mikaeltorni/agent_command_center
 ka "prompt for Kilo Agent"
+ka -auto-free "run with Kilo Auto Free"
+ka ls                      # list current free Kilo agent models
 qa "prompt for the Local/Qwen queue"
 qa -g "ask the repo /goal question with Local/Qwen"
 qa -sg "research the repo goal, then queue Local/Qwen"
@@ -111,11 +120,16 @@ Shortcuts:
 Place shortcut flags immediately after the command name and before quoted prompts because the remaining words are treated as the AI prompt. Use `--` if a literal prompt must start with an option-looking word.
 
 - `ca/cr -l`, `-m`, `-h`, and `-xh` pass Codex reasoning effort separately from the prompt.
+- `ca -<model>`, `cca -<model>`, and `ka -<model>` select an exact upstream
+  model for that launch. Run `ca ls`, `cca ls`, or `ka ls` to print every
+  supported flag and exact model ID. Kilo lists only zero-cost text models
+  that support tool use; it refreshes from Kilo's public model endpoint and
+  falls back to the bundled catalog when offline.
 - `ca/cr/qa/qr -g` prefixes a prompt with `/goal`. Use it before prompt text, for example `agent-command-center qa -g improve project direction`.
 - `cca` launches Claude Code and `ccr` resumes it. Claude effort shortcuts are
   `-l`, `-m`, `-h`, and `-xh`; `-r/--recursive` invokes Claude's bundled
   `/loop` skill. Both commands also support `-g` and `-sg/--supergoal`.
-- Commit-mode aliases (`cac` for Codex, `ccc` for Claude Code, `kac` for Kilo, and `qac` for Local Qwen) auto-prepend `/skill commit`, surface the project Git summary in Kitty titles when available, and announce `<project> commit complete` on finish.
+- Commit-mode aliases (`cac` for Codex, `ccc` for Claude Code, `kac` for Kilo, and `qac` for Local Qwen) auto-prepend `/skill commit`, surface the project Git summary in Kitty titles when available, and announce `<project> commit complete` on finish. To conserve cost and rate limits, bare `cac`, `ccc`, and `kac` default to `gpt-5.4-mini`, `claude-haiku-4-5-20251001`, and `kilo-auto/free` respectively. Explicit model flags still override the default, for example `cac -gpt-5.5` or `ccc -opus-4.8`.
 - `ca/cr/qa/qr -sg/--supergoal "prompt"` searches the current Git remote (or this repo's default) for its supergoal, prefixes the prompt with `/goal`, and includes that research in the launch prompt. Use `<owner/repo>` or a GitHub URL before the prompt when you want another repository, for example `agent-command-center qa -sg mikaeltorni/agent_command_center improve project direction`. For a print-only lookup, use `agent-command-center sg <repo>`.
 
 If no repository is supplied, these options default to the current Git remote; outside a git checkout they use `mikaeltorni/agent_command_center`.
@@ -265,6 +279,8 @@ enforces both requirements in `tests/test_function_documentation.py`.
   status codes, paths, or exception text. Do not log credentials, tokens, or
   complete environment payloads.
 
+### TTS Development Overlay
+
 Run tests:
 
 ```bash
@@ -274,6 +290,12 @@ python3 tests/test_activation_module.py
 python3 tests/test_standalone_install.py
 bash -n scripts/install_standalone.sh lib/codex_agent_tracker.sh lib/lm_studio.sh scripts/agent-command-center
 ```
+
+When running the test suite or any code path that invokes TTS agents, regular
+TTS commands, or runtime TTS playback logic, play the default robotic test voice
+saying exactly `test` at the same time as normal TTS output. This overlap keeps
+local humans from mistaking automated development speech for real operations on
+the machine.
 
 After editing `scripts/codex-agent-tracker` or imported runtime modules, update the installed copy and restart the user tracker service:
 

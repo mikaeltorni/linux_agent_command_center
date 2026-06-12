@@ -10,6 +10,14 @@ systemctl --user restart codex-agent-tracker-tmux.service
 
 This is required for TTS announcements, session watching, queue management, and all other tracker features to pick up your edits.
 
+## Test TTS Voice Overlay
+
+When running tests or any development command/code path that touches TTS agents,
+regular TTS commands, or the runtime code that invokes them, play the default
+robotic test voice saying exactly `test` at the same time as normal TTS output.
+This overlap is required so local humans do not confuse automated test/development
+speech with production operations running on the same machine.
+
 ## Always re-run the installer after changes
 
 Whenever you modify wrapper generation, shell helper commands, or anything in
@@ -44,10 +52,13 @@ When a change needs GNOME Shell to reload (extensions, themes, shell-side
 configuration), reload it in place — never log the user out or terminate the
 session.
 
-- X11 session: run
-  `busctl --user call org.gnome.Shell /org/gnome/Shell org.gnome.Shell Eval s 'Meta.restart("Restarting…")'`
-  (equivalent to pressing Alt+F2 → `r`). This restarts gnome-shell while
-  preserving the user's open windows and applications.
+- X11 session: run the complete command
+  `xdotool key Alt+F2; sleep 1; xdotool type r; xdotool key Return`.
+  This opens the GNOME run dialog, enters its internal `r` command, and submits
+  it, restarting gnome-shell while preserving open windows and applications.
+  Do not open Alt+F2 by itself to test or inspect the dialog; that interrupts
+  the human's active work. Always run the complete sequence when a reload is
+  required.
 - Wayland session: there is no in-place reload. Ask the user to log out and
   back in themselves. Do NOT initiate it.
 
