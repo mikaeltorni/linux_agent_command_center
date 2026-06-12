@@ -29,7 +29,9 @@ install_codex_notify_hook() {
   local bin_dir="$TARGET_HOME/.local/bin"
 
   install -d -m 0755 "$codex_dir" "$tts_dir" "$bin_dir"
-  chown -R "$TARGET_USER:$TARGET_USER" "$codex_dir" "$bin_dir"
+  if [ "$(id -u)" -eq 0 ]; then
+    chown -R "$TARGET_USER:$TARGET_USER" "$codex_dir" "$bin_dir"
+  fi
 
   # Download TTS models (resume-capable)
   run_as_target bash -lc '
@@ -113,7 +115,9 @@ EOF
     echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$TARGET_HOME/.bashrc"
   fi
 
-  chown "$TARGET_USER":"$TARGET_USER" "$codex_dir" "$notify_script" "$config_file" "$bin_dir"
-  chown "$TARGET_USER":"$TARGET_USER" "$TARGET_HOME/.bashrc"
-  chown "$TARGET_USER":"$TARGET_USER" "$bin_dir/codex" 2>/dev/null || true
+  if [ "$(id -u)" -eq 0 ]; then
+    chown "$TARGET_USER":"$TARGET_USER" "$codex_dir" "$notify_script" "$config_file" "$bin_dir"
+    chown "$TARGET_USER":"$TARGET_USER" "$TARGET_HOME/.bashrc"
+    chown "$TARGET_USER":"$TARGET_USER" "$bin_dir/codex" 2>/dev/null || true
+  fi
 }

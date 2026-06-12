@@ -46,6 +46,15 @@ install_lm_studio() {
     return
   fi
 
+  if [ "$(id -u)" -ne 0 ]; then
+    if declare -F note_sudo_required >/dev/null 2>&1; then
+      note_sudo_required "install LM Studio to /opt/lm-studio and /usr/local/bin/lm-studio"
+    else
+      msg "SKIP (requires sudo): LM Studio install to /opt and /usr/local/bin"
+    fi
+    return 0
+  fi
+
   msg "Installing LM Studio (${lm_studio_version})"
   apt_install curl unzip wget xdg-utils
 

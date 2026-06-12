@@ -10,14 +10,10 @@
 #     wrapper scripts by reusing lib/codex_agent_tracker.sh.
 #
 # Usage:
-#   sudo bash scripts/install_standalone.sh
+#   bash scripts/install_standalone.sh        # user-level install; apt steps skipped and reported
+#   sudo bash scripts/install_standalone.sh   # full install including apt packages
 
 set -euo pipefail
-
-if [ "$(id -u)" -ne 0 ]; then
-  printf 'Please run with sudo: sudo bash scripts/install_standalone.sh\n' >&2
-  exit 1
-fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CONFIG_DIR="$SCRIPT_DIR/configs"
@@ -56,6 +52,26 @@ msg() { printf '\n==> %s\n' "$*"; }
 # Return success if the named command is available on PATH.
 need_cmd() { command -v "$1" >/dev/null 2>&1; }
 
+# Return success when running with root privileges.
+is_root() { [ "$(id -u)" -eq 0 ]; }
+
+# Root-only steps skipped during a non-root run; reported at the end.
+SUDO_REQUIRED_STEPS=()
+
+# Record a skipped root-only step for the final report.
+note_sudo_required() {
+  SUDO_REQUIRED_STEPS+=("$1")
+  msg "SKIP (requires sudo): $1"
+}
+
+# Print all root-only steps skipped this run, if any.
+report_sudo_required() {
+  [ "${#SUDO_REQUIRED_STEPS[@]}" -eq 0 ] && return 0
+  msg "The following steps still require root and were skipped:"
+  printf '    - %s\n' "${SUDO_REQUIRED_STEPS[@]}"
+  msg "Apply them with: sudo bash scripts/install_standalone.sh"
+}
+
 # Render a bash array (passed by name) as a TOML/JSON array string, e.g.
 # CODEX_STATUS_LINE=(a b) -> ["a","b"]. Empty/unset arrays render as [].
 toml_string_array() {
@@ -76,23 +92,43 @@ toml_string_array() {
 
 # Run a command as the installation target user.
 run_as_target() {
-  sudo -H -u "$TARGET_USER" env \
-    HOME="$TARGET_HOME" \
-    USER="$TARGET_USER" \
-    LOGNAME="$TARGET_USER" \
-    XDG_RUNTIME_DIR="$RUNTIME_DIR" \
-    DBUS_SESSION_BUS_ADDRESS="$USER_BUS" \
-    DISPLAY="$DISPLAY_VAL" \
-    "$@"
+  if [ "$(id -un)" = "$TARGET_USER" ]; then
+    env \
+      HOME="$TARGET_HOME" \
+      USER="$TARGET_USER" \
+      LOGNAME="$TARGET_USER" \
+      XDG_RUNTIME_DIR="$RUNTIME_DIR" \
+      DBUS_SESSION_BUS_ADDRESS="$USER_BUS" \
+      DISPLAY="$DISPLAY_VAL" \
+      "$@"
+  else
+    sudo -H -u "$TARGET_USER" env \
+      HOME="$TARGET_HOME" \
+      USER="$TARGET_USER" \
+      LOGNAME="$TARGET_USER" \
+      XDG_RUNTIME_DIR="$RUNTIME_DIR" \
+      DBUS_SESSION_BUS_ADDRESS="$USER_BUS" \
+      DISPLAY="$DISPLAY_VAL" \
+      "$@"
+  fi
 }
 
-# Install required apt packages.
+# Install required apt packages (skipped with a notice when not root).
 apt_install() {
+  local missing=() pkg
+  for pkg in "$@"; do
+    dpkg -s "$pkg" >/dev/null 2>&1 || missing+=("$pkg")
+  done
+  [ "${#missing[@]}" -eq 0 ] && return 0
+  if ! is_root; then
+    note_sudo_required "apt install ${missing[*]}"
+    return 0
+  fi
   if [ "$APT_UPDATED" -eq 0 ]; then
     apt-get update
     APT_UPDATED=1
   fi
-  DEBIAN_FRONTEND=noninteractive apt-get install -y "$@"
+  DEBIAN_FRONTEND=noninteractive apt-get install -y "${missing[@]}"
 }
 
 # Reload the target user systemd manager.
@@ -136,6 +172,7 @@ main() {
   install_claude_code
   configure_codex_agent_tracker
   retire_numbered_codex_local_wrappers
+  report_sudo_required
   msg "Agent Command Center installed. Restart shells or source ~/.config/codex-agent-tracker/env."
 }
 

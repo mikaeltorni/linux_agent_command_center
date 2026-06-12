@@ -7,7 +7,8 @@
 #   - Codex agent tracker setup
 #   - API wrapper script generation
 #
-# Usage: sudo bash install.sh
+# Usage: bash install.sh        # user-level install; apt steps skipped and reported
+#        sudo bash install.sh   # full install including apt packages
 
 set -euo pipefail
 

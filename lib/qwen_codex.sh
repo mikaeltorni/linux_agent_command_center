@@ -36,6 +36,14 @@ install_codex_cli() {
   fi
 
   # Install globally; ignore failures so the rest of the script can continue.
+  # Without root, install into the target user's ~/.local prefix instead of
+  # /usr/local so no sudo is needed (~/.local/bin is already on PATH).
+  if [ "$(id -u)" -ne 0 ]; then
+    if ! run_as_target npm install -g --prefix "$TARGET_HOME/.local" @openai/codex; then
+      log "warn" "Failed to install codex via npm (user prefix), continuing anyway."
+    fi
+    return 0
+  fi
   if ! NPM_CONFIG_PREFIX=/usr/local npm install -g @openai/codex; then
     if ! npm install -g @openai/codex; then
       log "warn" "Failed to install codex via npm, continuing anyway."
@@ -701,7 +709,9 @@ install_codex_notify_hook() {
   local config_file="$codex_dir/config.toml"
   local bin_dir="$TARGET_HOME/.local/bin"
   install -d -m 0755 "$codex_dir" "$tts_dir" "$bin_dir"
-  chown -R "$TARGET_USER:$TARGET_USER" "$codex_dir" "$bin_dir"
+  if [ "$(id -u)" -eq 0 ]; then
+    chown -R "$TARGET_USER:$TARGET_USER" "$codex_dir" "$bin_dir"
+  fi
   run_as_target bash -lc '
     set -euo pipefail
     cd "$1"
@@ -774,7 +784,9 @@ EOF
   if ! grep -qs 'HOME/.local/bin' "$TARGET_HOME/.bashrc"; then
     echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$TARGET_HOME/.bashrc"
   fi
-  chown "$TARGET_USER":"$TARGET_USER" "$codex_dir" "$notify_script" "$config_file" "$bin_dir"
-  chown "$TARGET_USER":"$TARGET_USER" "$TARGET_HOME/.bashrc"
-  chown "$TARGET_USER":"$TARGET_USER" "$bin_dir/codex" 2>/dev/null || true
+  if [ "$(id -u)" -eq 0 ]; then
+    chown "$TARGET_USER":"$TARGET_USER" "$codex_dir" "$notify_script" "$config_file" "$bin_dir"
+    chown "$TARGET_USER":"$TARGET_USER" "$TARGET_HOME/.bashrc"
+    chown "$TARGET_USER":"$TARGET_USER" "$bin_dir/codex" 2>/dev/null || true
+  fi
 }
