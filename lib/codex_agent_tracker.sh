@@ -327,6 +327,7 @@ EOF
   run_as_target install -D -m 0755 "$scripts_source/agent-command-center" "$command_center_script"
   run_as_target install -D -m 0644 "$scripts_source/agent_command_center_activation.py" "$bin_dir/agent_command_center_activation.py"
   run_as_target install -D -m 0644 "$scripts_source/agent_model_catalog.py" "$bin_dir/agent_model_catalog.py"
+  run_as_target install -D -m 0644 "$scripts_source/tracker_project_context.py" "$bin_dir/tracker_project_context.py"
   install_agent_command_center_skills "$acc_dir"
 
   # LM Studio log runner — streams model logs to the tracker

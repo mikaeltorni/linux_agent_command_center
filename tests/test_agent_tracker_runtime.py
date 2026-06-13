@@ -19,6 +19,8 @@ from contextlib import redirect_stdout, contextmanager
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
 
+import tracker_project_context
+
 
 ROOT = Path(__file__).resolve().parent.parent
 TRACKER_PATH = ROOT / "scripts" / "codex-agent-tracker"
@@ -474,8 +476,12 @@ def test_terminal_prompt_title_locks_kitty_window(monkeypatch):
 def test_prompt_title_with_git_context_includes_project_and_commit(monkeypatch):
     """Commit-mode titles should keep the project name and Git summary visible."""
     tracker = load_tracker_module()
-    monkeypatch.setattr(tracker, "human_project_name", lambda path: "Project X")
-    monkeypatch.setattr(tracker, "git_summary_for_project", lambda project_path="": "main abc1234")
+    monkeypatch.setattr(tracker_project_context, "human_project_name", lambda path: "Project X")
+    monkeypatch.setattr(
+        tracker_project_context,
+        "git_summary_for_project",
+        lambda project_path="": "main abc1234",
+    )
 
     assert tracker.prompt_title_with_git_context("fix tests", "/repo/example") == (
         "fix tests · Project X · main abc1234"
@@ -827,7 +833,12 @@ def test_commit_alias_launches_apply_skill_and_project_titles(monkeypatch):
 
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo/example")
     monkeypatch.setattr(tracker, "human_project_name", lambda path: "Project X")
-    monkeypatch.setattr(tracker, "git_summary_for_project", lambda project_path="": "main abc1234")
+    monkeypatch.setattr(tracker_project_context, "human_project_name", lambda path: "Project X")
+    monkeypatch.setattr(
+        tracker_project_context,
+        "git_summary_for_project",
+        lambda project_path="": "main abc1234",
+    )
     monkeypatch.setattr(tracker, "read_pending_tty_paste", lambda: "")
     monkeypatch.setattr(tracker, "set_terminal_prompt_title", titled.append)
     monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: f"enriched:{prompt}")

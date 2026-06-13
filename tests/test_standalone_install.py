@@ -26,6 +26,13 @@ def test_configure_installs_activation_module():
     assert "install -D -m 0644" in source
 
 
+def test_configure_installs_tracker_project_context_module():
+    """configure_codex_agent_tracker should install tracker project helpers."""
+    source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
+
+    assert "tracker_project_context.py" in source
+
+
 def test_configure_does_not_install_agents_merge_automation():
     """Installer output must not reference the removed AGENTS.md merge script."""
     source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
