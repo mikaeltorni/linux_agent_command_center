@@ -91,21 +91,28 @@ def test_standalone_installer_retires_numbered_wrappers():
 
 def test_shared_installer_creates_tracker_backed_kilo_helper():
     """Shared setup should install ka through agent-command-center, not direct Kilo calls."""
-    source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
+    tracker_source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(
+        encoding="utf-8"
+    )
+    kilo_source = (ROOT_DIR / "lib" / "kilo_cli.sh").read_text(encoding="utf-8")
 
-    assert "install_kilo_cli_wrapper" in source
-    assert "prompt_for_kilo_followup() {" in source
-    assert "ka follow-up> " in source
-    assert "kilo_args=(run --continue" in source
-    assert 'followup_token="kilo-followup-' in source
-    assert 'start_kilo_tracking "$followup_token"' in source
-    assert "finish_kilo_tracking \"$followup_token\" \"$status\"" in source
-    assert "for command_name in ca cca qa cr ccr qr fr ka acc cac ccc kac qac" in source
-    assert "ca|cca|qa|ka)" in source
-    assert "cr|ccr)" in source
-    assert '--kind kilo' in source
-    assert 'exec "$command_center_script" "\\$cmd" "\\$@"' in source
-    assert 'exec kilo --auto "$@"' not in source
+    assert 'source "$ACC_TRACKER_LIB_DIR/kilo_cli.sh"' in tracker_source
+    assert "install_kilo_cli_wrapper" in tracker_source
+    assert "prompt_for_kilo_followup() {" in kilo_source
+    assert "ka follow-up> " in kilo_source
+    assert "kilo_args=(run --continue" in kilo_source
+    assert 'followup_token="kilo-followup-' in kilo_source
+    assert 'start_kilo_tracking "$followup_token"' in kilo_source
+    assert 'finish_kilo_tracking "$followup_token" "$status"' in kilo_source
+    assert (
+        "for command_name in ca cca qa cr ccr qr fr ka acc cac ccc kac qac"
+        in tracker_source
+    )
+    assert "ca|cca|qa|ka)" in tracker_source
+    assert "cr|ccr)" in tracker_source
+    assert "--kind kilo" in kilo_source
+    assert 'exec "$command_center_script" "\\$cmd" "\\$@"' in tracker_source
+    assert 'exec kilo --auto "$@"' not in kilo_source
 
 
 def test_shared_installer_enables_kitty_prompt_tab_titles():

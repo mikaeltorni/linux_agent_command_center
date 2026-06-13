@@ -23,6 +23,7 @@ agent_command_center/
 │   ├── codex_agent_tracker.sh      # Shared setup helper used by standalone and installation_scripts
 │   ├── codex_cli.sh                # Codex notify hook and tracking helpers
 │   ├── desktop_installer.sh        # High-level desktop installer boundary
+│   ├── kilo_cli.sh                 # Tracked Kilo wrapper and command bridge installer
 │   ├── lm_studio.sh                # LM Studio AppImage install and local service setup
 │   ├── qwen_terminal.sh            # Qwen terminal restoration and follow-up input helpers
 │   └── qwen_codex.sh               # Qwen/Codex wrapper installation and model catalog helpers
@@ -190,7 +191,7 @@ copies, and Kilo's global `~/.kilo/skills/programming-guidelines` skill. Kilo
 also receives the byte-identical canonical prompt through its always-on global
 `AGENTS.md`; the skill remains available for explicit or task-matched use.
 
-`lib/codex_agent_tracker.sh` is the shared installation boundary. Both the standalone installer and `installation_scripts` call `configure_codex_agent_tracker()` from this file, which keeps service generation and shell-helper creation single-sourced.
+`lib/codex_agent_tracker.sh` is the shared installation boundary. Both the standalone installer and `installation_scripts` call `configure_codex_agent_tracker()` from this file, which keeps service generation and shell-helper creation single-sourced. It sources `lib/kilo_cli.sh`, which owns generation of the tracked `kilo` wrapper, Kilo configuration defaults, and the `.kilo/command/ka` bridge.
 
 `lib/lm_studio.sh` owns LM Studio AppImage installation plus local-agent service generation. It writes `~/.config/lm-studio/serve.env`, installs `~/.local/bin/lmstudio-boot.sh`, copies canonical defaults into `~/.config/agent-command-center/configs/lmstudio/`, and creates `lmstudio-serve.service`.
 
@@ -290,7 +291,7 @@ python3 -m pytest -q
 python3 tests/test_lm_studio_lib.py
 python3 tests/test_activation_module.py
 python3 tests/test_standalone_install.py
-bash -n scripts/install_standalone.sh lib/codex_agent_tracker.sh lib/lm_studio.sh scripts/agent-command-center
+bash -n scripts/install_standalone.sh lib/codex_agent_tracker.sh lib/kilo_cli.sh lib/lm_studio.sh scripts/agent-command-center
 ```
 
 When running the test suite or any code path that invokes TTS agents, regular
