@@ -11,6 +11,7 @@ touch the user's installed tracker state.
 
 from __future__ import annotations
 
+import argparse
 import importlib.util
 import io
 import json
@@ -1439,3 +1440,161 @@ def test_agent_metadata_env_includes_spoken_model_name(monkeypatch, tmp_path):
     env = tracker.agent_metadata_env("codex", "/repo", "Example Project", 1)
 
     assert env["CODEX_AGENT_MODEL_NAME"] == "GPT-5.5"
+
+
+# --- Workspace announcement -------------------------------------------------
+
+
+def test_xprop_desktop_index_parses_cardinal(monkeypatch):
+    """The xprop parser should extract the 0-based desktop index."""
+    tracker = load_tracker_module()
+    monkeypatch.setattr(
+        tracker, "_capture_command", lambda cmd, timeout=1.0: "_NET_WM_DESKTOP(CARDINAL) = 3"
+    )
+    assert tracker._xprop_desktop_index(["-id", "0x1", "_NET_WM_DESKTOP"]) == 3
+
+
+def test_xprop_desktop_index_rejects_sticky_and_garbage(monkeypatch):
+    """Sticky windows (0xFFFFFFFF -> -1) and unparseable output yield None."""
+    tracker = load_tracker_module()
+    monkeypatch.setattr(tracker, "_capture_command", lambda cmd, timeout=1.0: "_NET_WM_DESKTOP(CARDINAL) = -1")
+    assert tracker._xprop_desktop_index(["-root", "_NET_WM_DESKTOP"]) is None
+    monkeypatch.setattr(tracker, "_capture_command", lambda cmd, timeout=1.0: "no property")
+    assert tracker._xprop_desktop_index(["-root", "_NET_WM_DESKTOP"]) is None
+
+
+def test_detect_terminal_workspace_prefers_windowid(monkeypatch):
+    """On X11, the CLI's own terminal window decides the spoken workspace."""
+    tracker = load_tracker_module()
+    monkeypatch.setenv("WINDOWID", "0xabc")
+
+    def fake_capture(cmd, timeout=1.0):
+        """Return desktop output only for the CLI's own window query."""
+        if cmd[:1] == ["xprop"] and "_NET_WM_DESKTOP" in cmd and "0xabc" in cmd:
+            return "_NET_WM_DESKTOP(CARDINAL) = 3"
+        return ""  # sway/hyprland unavailable
+
+    monkeypatch.setattr(tracker, "_capture_command", fake_capture)
+    # 0-based index 3 -> human-friendly workspace 4.
+    assert tracker.detect_terminal_workspace() == "4"
+
+
+def test_detect_terminal_workspace_falls_back_to_current_desktop(monkeypatch):
+    """Without a window id, the visible workspace is the best available guess."""
+    tracker = load_tracker_module()
+    monkeypatch.delenv("WINDOWID", raising=False)
+
+    def fake_capture(cmd, timeout=1.0):
+        """Report a 0x0 active window so detection falls back to current desktop."""
+        if cmd == ["xprop", "-root", "_NET_ACTIVE_WINDOW"]:
+            return "_NET_ACTIVE_WINDOW(WINDOW): window id # 0x0"
+        if cmd == ["xprop", "-root", "_NET_CURRENT_DESKTOP"]:
+            return "_NET_CURRENT_DESKTOP(CARDINAL) = 1"
+        return ""
+
+    monkeypatch.setattr(tracker, "_capture_command", fake_capture)
+    assert tracker.detect_terminal_workspace() == "2"
+
+
+def test_detect_terminal_workspace_supports_sway(monkeypatch):
+    """sway's focused workspace name is used for non-X11 terminals."""
+    tracker = load_tracker_module()
+    monkeypatch.delenv("WINDOWID", raising=False)
+
+    def fake_capture(cmd, timeout=1.0):
+        """Return a sway workspace list with one focused entry."""
+        if cmd == ["swaymsg", "-t", "get_workspaces"]:
+            return json.dumps([{"name": "1", "focused": False}, {"name": "code", "focused": True}])
+        return ""
+
+    monkeypatch.setattr(tracker, "_capture_command", fake_capture)
+    assert tracker.detect_terminal_workspace() == "code"
+
+
+def test_detect_terminal_workspace_empty_when_undetectable(monkeypatch):
+    """No detector succeeding yields an empty label (suffix is then skipped)."""
+    tracker = load_tracker_module()
+    monkeypatch.delenv("WINDOWID", raising=False)
+    monkeypatch.setattr(tracker, "_capture_command", lambda cmd, timeout=1.0: "")
+    assert tracker.detect_terminal_workspace() == ""
+
+
+def test_with_workspace_suffix_appends_detected_workspace(monkeypatch):
+    """Every spoken message should end by stating the workspace."""
+    tracker = load_tracker_module()
+    monkeypatch.delenv("AGENT_COMMAND_CENTER_ANNOUNCE_WORKSPACE", raising=False)
+    monkeypatch.setattr(tracker, "detect_terminal_workspace", lambda: "4")
+
+    assert tracker.with_workspace_suffix("Project X started") == "Project X started on workspace 4"
+    # Trailing punctuation is normalized before the suffix is added.
+    assert tracker.with_workspace_suffix("codex ended.") == "codex ended on workspace 4"
+
+
+def test_with_workspace_suffix_is_idempotent(monkeypatch):
+    """Re-applying the suffix must not stack duplicate workspace phrases."""
+    tracker = load_tracker_module()
+    monkeypatch.delenv("AGENT_COMMAND_CENTER_ANNOUNCE_WORKSPACE", raising=False)
+    monkeypatch.setattr(tracker, "detect_terminal_workspace", lambda: "4")
+
+    once = tracker.with_workspace_suffix("Project X started")
+    assert tracker.with_workspace_suffix(once) == once
+
+
+def test_with_workspace_suffix_noop_when_undetectable(monkeypatch):
+    """Messages are unchanged when the workspace cannot be determined."""
+    tracker = load_tracker_module()
+    monkeypatch.delenv("AGENT_COMMAND_CENTER_ANNOUNCE_WORKSPACE", raising=False)
+    monkeypatch.setattr(tracker, "detect_terminal_workspace", lambda: "")
+    assert tracker.with_workspace_suffix("Project X started") == "Project X started"
+
+
+def test_with_workspace_suffix_respects_disable_env(monkeypatch):
+    """Setting the opt-out env var leaves the message untouched."""
+    tracker = load_tracker_module()
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_ANNOUNCE_WORKSPACE", "0")
+    monkeypatch.setattr(tracker, "detect_terminal_workspace", lambda: "4")
+    assert tracker.with_workspace_suffix("Project X started") == "Project X started"
+
+
+def test_cmd_voice_speaks_with_workspace_suffix(monkeypatch):
+    """cmd_voice (daemon + direct path) routes text through the suffix."""
+    tracker = load_tracker_module()
+    monkeypatch.setattr(tracker, "with_workspace_suffix", lambda text: f"{text} on workspace 4")
+    spoken = {}
+
+    def fake_speak(text, voice, codex_home, play=True):
+        """Capture the text handed to the synthesizer without speaking."""
+        spoken["text"] = text
+        return True
+
+    monkeypatch.setattr(tracker, "speak_with_kokoro", fake_speak)
+    args = argparse.Namespace(text="codex ended", voice="af_sky", codex_home="/tmp", no_play=False)
+    assert tracker.cmd_voice(args) == 0
+    assert spoken["text"] == "codex ended on workspace 4"
+
+
+def test_cmd_announce_speaks_with_workspace_suffix(monkeypatch):
+    """cmd_announce (Claude hook path) routes text through the suffix."""
+    tracker = load_tracker_module()
+    monkeypatch.setattr(tracker, "with_workspace_suffix", lambda text: f"{text} on workspace 4")
+    spoken = {}
+
+    def fake_speak(text, voice, codex_home, play=True):
+        """Capture the text handed to the synthesizer without speaking."""
+        spoken["text"] = text
+        return True
+
+    monkeypatch.setattr(tracker, "speak_with_kokoro", fake_speak)
+    args = argparse.Namespace(
+        label="claude",
+        project_name="Example Project",
+        event="start",
+        project_path="",
+        task_description="",
+        completion_message="",
+        model_name="",
+        voice="af_sky",
+        codex_home="/tmp",
+    )
+    assert tracker.cmd_announce(args) == 0
+    assert spoken["text"] == "Project Example Project started on workspace 4"

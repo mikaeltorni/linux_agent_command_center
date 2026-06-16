@@ -36,6 +36,7 @@ from tracker_project_context import (
     project_git_context,
     prompt_title_with_git_context,
     task_description_from_command,
+    test_run_message_for_project,
 )
 
 STATE_DIR = Path(os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR", Path.home() / ".local/state/codex-agent-tracker"))
@@ -1671,7 +1672,16 @@ def poweroff() -> None:
 
 
 def play_audio(audio_path: Path) -> bool:
-    """Play an audio file with the first available player."""
+    """Play an audio file with the first available player.
+
+    Honors ``CODEX_AGENT_TRACKER_NO_AUDIO``: when set, voice clips are still
+    generated/cached but never played. The test suite sets this so unmocked
+    code paths that reach the tracker (e.g. notify_agent subprocess tests) do
+    not blast real production TTS on top of the single test-voice overlay.
+    """
+    if os.environ.get("CODEX_AGENT_TRACKER_NO_AUDIO"):
+        append_voice_log(f"playback suppressed (CODEX_AGENT_TRACKER_NO_AUDIO) for {audio_path}")
+        return False
     for player in ("pw-play", "paplay", "aplay"):
         player_path = shutil.which(player)
         if not player_path:
@@ -1738,6 +1748,150 @@ def resolve_uvx() -> str | None:
         if candidate and Path(candidate).is_file() and os.access(candidate, os.X_OK):
             return candidate
     return None
+
+
+def _capture_command(cmd: list[str], timeout: float = 1.0) -> str:
+    """Run ``cmd`` and return its stripped stdout, or "" on any failure.
+
+    Args:
+        cmd: Command and arguments to execute.
+        timeout: Seconds to wait before giving up.
+
+    Returns:
+        The stripped standard output, or an empty string when the command is
+        missing, errors, times out, or exits non-zero.
+    """
+    if not cmd or not shutil.which(cmd[0]):
+        return ""
+    try:
+        result = subprocess.run(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+    except Exception:
+        return ""
+    if result.returncode != 0:
+        return ""
+    return (result.stdout or "").strip()
+
+
+def _xprop_desktop_index(args: list[str]) -> int | None:
+    """Return the 0-based EWMH desktop index from an ``xprop`` query.
+
+    Args:
+        args: Arguments passed to ``xprop`` (e.g. ``["-id", wid, "_NET_WM_DESKTOP"]``).
+
+    Returns:
+        The desktop index, or None when unavailable or sticky/all-desktops
+        (reported as 0xFFFFFFFF, i.e. a negative value).
+    """
+    out = _capture_command(["xprop"] + args)
+    # Example: "_NET_WM_DESKTOP(CARDINAL) = 3"
+    if "=" not in out:
+        return None
+    value = out.rsplit("=", 1)[1].strip()
+    try:
+        index = int(value)
+    except ValueError:
+        return None
+    return index if index >= 0 else None
+
+
+def detect_terminal_workspace(window_id: str = "") -> str:
+    """Best-effort detection of the workspace hosting the CLI's terminal.
+
+    Works across compositors so the announcement is correct for kitty and any
+    other terminal emulator:
+      * GNOME/X11 and other EWMH window managers (via ``xprop``)
+      * sway (via ``swaymsg``)
+      * Hyprland (via ``hyprctl``)
+
+    On X11 the CLI's own terminal window (``$WINDOWID``) is preferred so the
+    spoken workspace matches where the agent actually runs; the active window
+    and the currently visible workspace are used as fallbacks (e.g. when the
+    daemon announces on behalf of a session it did not spawn directly).
+
+    Args:
+        window_id: Explicit X11 window id; defaults to ``$WINDOWID`` when unset.
+
+    Returns:
+        A human-friendly workspace label (e.g. "4"), or "" when undetectable.
+    """
+    # Wayland tiling compositors expose the focused workspace directly.
+    sway = _capture_command(["swaymsg", "-t", "get_workspaces"])
+    if sway:
+        try:
+            for workspace in json.loads(sway):
+                if isinstance(workspace, dict) and workspace.get("focused"):
+                    name = str(workspace.get("name") or workspace.get("num") or "").strip()
+                    if name:
+                        return name
+        except Exception:
+            pass
+    hypr = _capture_command(["hyprctl", "activeworkspace", "-j"])
+    if hypr:
+        try:
+            data = json.loads(hypr)
+            name = str(data.get("name") or data.get("id") or "").strip()
+            if name:
+                return name
+        except Exception:
+            pass
+
+    # X11 EWMH: prefer the CLI's own terminal window, then the active window,
+    # then the currently visible workspace. Indices are 0-based; humans count
+    # workspaces from 1.
+    wid = (window_id or os.environ.get("WINDOWID", "")).strip()
+    if wid:
+        index = _xprop_desktop_index(["-id", wid, "_NET_WM_DESKTOP"])
+        if index is not None:
+            return str(index + 1)
+    active = _capture_command(["xprop", "-root", "_NET_ACTIVE_WINDOW"])
+    if "=" in active:
+        active_id = active.rsplit("=", 1)[1].strip().split(",")[0].strip()
+        if active_id and active_id not in {"0x0", "0"}:
+            index = _xprop_desktop_index(["-id", active_id, "_NET_WM_DESKTOP"])
+            if index is not None:
+                return str(index + 1)
+    index = _xprop_desktop_index(["-root", "_NET_CURRENT_DESKTOP"])
+    if index is not None:
+        return str(index + 1)
+    return ""
+
+
+def with_workspace_suffix(text: str, workspace: str | None = None) -> str:
+    """Append ``on workspace <N>`` to a spoken message.
+
+    Applied at the TTS chokepoints so every announcement ends by stating the
+    workspace the CLI is on. Detection is best-effort: when the workspace
+    cannot be determined the text is returned unchanged. Set
+    ``AGENT_COMMAND_CENTER_ANNOUNCE_WORKSPACE=0`` to disable.
+
+    Args:
+        text: The message about to be spoken.
+        workspace: Pre-resolved workspace label; detected when None.
+
+    Returns:
+        The message, with a workspace suffix when one is available.
+    """
+    if not text:
+        return text
+    disabled = os.environ.get("AGENT_COMMAND_CENTER_ANNOUNCE_WORKSPACE", "1").strip().lower()
+    if disabled in {"0", "false", "no", "off"}:
+        return text
+    workspace = detect_terminal_workspace() if workspace is None else workspace
+    workspace = (workspace or "").strip()
+    if not workspace:
+        return text
+    suffix = f"on workspace {workspace}"
+    stripped = text.rstrip().rstrip(".")
+    if stripped.lower().endswith(suffix.lower()):
+        return text
+    return f"{stripped} {suffix}"
 
 
 def speak_with_kokoro(text: str, voice: str, codex_home: Path, play: bool = True) -> bool:
@@ -2211,10 +2365,11 @@ def cmd_monitor(_args) -> int:
 def cmd_voice(args) -> int:
     """Handle the voice command."""
     codex_home = Path(args.codex_home).expanduser()
-    if speak_with_kokoro(args.text, args.voice, codex_home, play=not args.no_play):
+    text = with_workspace_suffix(args.text)
+    if speak_with_kokoro(text, args.voice, codex_home, play=not args.no_play):
         return 0
     if not args.no_play:
-        fallback_speak(args.text)
+        fallback_speak(text)
     return 0
 
 
@@ -2242,6 +2397,7 @@ def cmd_announce(args) -> int:
     )
     if not text:
         return 0
+    text = with_workspace_suffix(text)
     codex_home = Path(args.codex_home).expanduser()
     if speak_with_kokoro(text, args.voice, codex_home, play=True):
         return 0
