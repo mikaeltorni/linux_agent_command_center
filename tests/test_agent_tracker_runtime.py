@@ -11,6 +11,7 @@ touch the user's installed tracker state.
 
 from __future__ import annotations
 
+import argparse
 import importlib.util
 import io
 import json
@@ -744,6 +745,7 @@ def test_ca_sets_terminal_title_from_raw_prompt(monkeypatch):
 
 def test_qa_sets_terminal_title_from_raw_prompt(monkeypatch):
     """Local launches should title the terminal before prompt enrichment."""
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_QWEN_GOAL_DEFAULT", "0")
     tracker = load_tracker_module()
     titled = []
     queued = []
@@ -771,6 +773,7 @@ def test_qa_sets_terminal_title_from_raw_prompt(monkeypatch):
 
 def test_qa_goal_preserves_goal_prefix_for_local_activation(monkeypatch):
     """Local goal shortcuts should reach activation with /goal at the prompt start."""
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_QWEN_GOAL_DEFAULT", "0")
     tracker = load_tracker_module()
     queued = []
 
@@ -792,6 +795,7 @@ def test_qa_goal_preserves_goal_prefix_for_local_activation(monkeypatch):
 
 def test_qa_literal_goal_prompt_is_preserved(monkeypatch):
     """A literal qa /goal prompt should not be stripped or rewritten."""
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_QWEN_GOAL_DEFAULT", "0")
     tracker = load_tracker_module()
     queued = []
 
@@ -1048,6 +1052,15 @@ def test_claude_launch_uses_native_effort_and_resume_flags(monkeypatch):
     assert repo_arg == ""
     assert supergoal_requested is True
     assert args.prompt == ["start", "editing"]
+
+
+def test_claude_metadata_env_enables_demo_privacy_mode():
+    """Claude launches should hide account details in the startup UI."""
+    tracker = load_tracker_module()
+
+    env = tracker.agent_metadata_env("claude", "/repo", "Repo", 1)
+
+    assert env["IS_DEMO"] == "1"
 
 
 def test_ca_goal_supergoal_prefixes_and_researches(monkeypatch):
@@ -1316,6 +1329,7 @@ def test_qr_without_prompt_launches_resume_all_picker(monkeypatch):
 
 def test_qr_prompt_direct_launch_marks_followup_chain(monkeypatch):
     """Prompted direct qr resumes should also show the next qwen follow-up prompt."""
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_QWEN_GOAL_DEFAULT", "0")
     tracker = load_tracker_module()
     state = {"agents": {}, "qwen_queue": [], "settings": {"qwen_parallelism": 1}}
     launched = {}
@@ -1439,3 +1453,426 @@ def test_agent_metadata_env_includes_spoken_model_name(monkeypatch, tmp_path):
     env = tracker.agent_metadata_env("codex", "/repo", "Example Project", 1)
 
     assert env["CODEX_AGENT_MODEL_NAME"] == "GPT-5.5"
+
+
+# --- Workspace announcement -------------------------------------------------
+
+
+def test_xprop_desktop_index_parses_cardinal(monkeypatch):
+    """The xprop parser should extract the 0-based desktop index."""
+    tracker = load_tracker_module()
+    monkeypatch.setattr(
+        tracker, "_capture_command", lambda cmd, timeout=1.0: "_NET_WM_DESKTOP(CARDINAL) = 3"
+    )
+    assert tracker._xprop_desktop_index(["-id", "0x1", "_NET_WM_DESKTOP"]) == 3
+
+
+def test_xprop_desktop_index_rejects_sticky_and_garbage(monkeypatch):
+    """Sticky windows (0xFFFFFFFF -> -1) and unparseable output yield None."""
+    tracker = load_tracker_module()
+    monkeypatch.setattr(tracker, "_capture_command", lambda cmd, timeout=1.0: "_NET_WM_DESKTOP(CARDINAL) = -1")
+    assert tracker._xprop_desktop_index(["-root", "_NET_WM_DESKTOP"]) is None
+    monkeypatch.setattr(tracker, "_capture_command", lambda cmd, timeout=1.0: "no property")
+    assert tracker._xprop_desktop_index(["-root", "_NET_WM_DESKTOP"]) is None
+
+
+def test_detect_terminal_workspace_prefers_windowid(monkeypatch):
+    """On X11, the CLI's own terminal window decides the spoken workspace."""
+    tracker = load_tracker_module()
+    monkeypatch.setenv("WINDOWID", "0xabc")
+
+    def fake_capture(cmd, timeout=1.0):
+        """Return desktop output only for the CLI's own window query."""
+        if cmd[:1] == ["xprop"] and "_NET_WM_DESKTOP" in cmd and "0xabc" in cmd:
+            return "_NET_WM_DESKTOP(CARDINAL) = 3"
+        return ""  # sway/hyprland unavailable
+
+    monkeypatch.setattr(tracker, "_capture_command", fake_capture)
+    # 0-based index 3 -> human-friendly workspace 4.
+    assert tracker.detect_terminal_workspace() == "4"
+
+
+def test_detect_terminal_workspace_falls_back_to_current_desktop(monkeypatch):
+    """Without a window id, the visible workspace is the best available guess."""
+    tracker = load_tracker_module()
+    monkeypatch.delenv("WINDOWID", raising=False)
+
+    def fake_capture(cmd, timeout=1.0):
+        """Report a 0x0 active window so detection falls back to current desktop."""
+        if cmd == ["xprop", "-root", "_NET_ACTIVE_WINDOW"]:
+            return "_NET_ACTIVE_WINDOW(WINDOW): window id # 0x0"
+        if cmd == ["xprop", "-root", "_NET_CURRENT_DESKTOP"]:
+            return "_NET_CURRENT_DESKTOP(CARDINAL) = 1"
+        return ""
+
+    monkeypatch.setattr(tracker, "_capture_command", fake_capture)
+    assert tracker.detect_terminal_workspace() == "2"
+
+
+def test_detect_terminal_workspace_supports_sway(monkeypatch):
+    """sway's focused workspace name is used for non-X11 terminals."""
+    tracker = load_tracker_module()
+    monkeypatch.delenv("WINDOWID", raising=False)
+
+    def fake_capture(cmd, timeout=1.0):
+        """Return a sway workspace list with one focused entry."""
+        if cmd == ["swaymsg", "-t", "get_workspaces"]:
+            return json.dumps([{"name": "1", "focused": False}, {"name": "code", "focused": True}])
+        return ""
+
+    monkeypatch.setattr(tracker, "_capture_command", fake_capture)
+    assert tracker.detect_terminal_workspace() == "code"
+
+
+def test_detect_terminal_workspace_empty_when_undetectable(monkeypatch):
+    """No detector succeeding yields an empty label (suffix is then skipped)."""
+    tracker = load_tracker_module()
+    monkeypatch.delenv("WINDOWID", raising=False)
+    monkeypatch.setattr(tracker, "_capture_command", lambda cmd, timeout=1.0: "")
+    assert tracker.detect_terminal_workspace() == ""
+
+
+def test_with_workspace_suffix_appends_detected_workspace(monkeypatch):
+    """Every spoken message should end by stating the workspace."""
+    tracker = load_tracker_module()
+    monkeypatch.delenv("AGENT_COMMAND_CENTER_ANNOUNCE_WORKSPACE", raising=False)
+    monkeypatch.setattr(tracker, "detect_terminal_workspace", lambda: "4")
+
+    assert tracker.with_workspace_suffix("Project X started") == "Project X started on workspace 4"
+    # Trailing punctuation is normalized before the suffix is added.
+    assert tracker.with_workspace_suffix("codex ended.") == "codex ended on workspace 4"
+
+
+def test_with_workspace_suffix_is_idempotent(monkeypatch):
+    """Re-applying the suffix must not stack duplicate workspace phrases."""
+    tracker = load_tracker_module()
+    monkeypatch.delenv("AGENT_COMMAND_CENTER_ANNOUNCE_WORKSPACE", raising=False)
+    monkeypatch.setattr(tracker, "detect_terminal_workspace", lambda: "4")
+
+    once = tracker.with_workspace_suffix("Project X started")
+    assert tracker.with_workspace_suffix(once) == once
+
+
+def test_with_workspace_suffix_noop_when_undetectable(monkeypatch):
+    """Messages are unchanged when the workspace cannot be determined."""
+    tracker = load_tracker_module()
+    monkeypatch.delenv("AGENT_COMMAND_CENTER_ANNOUNCE_WORKSPACE", raising=False)
+    monkeypatch.setattr(tracker, "detect_terminal_workspace", lambda: "")
+    assert tracker.with_workspace_suffix("Project X started") == "Project X started"
+
+
+def test_with_workspace_suffix_respects_disable_env(monkeypatch):
+    """Setting the opt-out env var leaves the message untouched."""
+    tracker = load_tracker_module()
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_ANNOUNCE_WORKSPACE", "0")
+    monkeypatch.setattr(tracker, "detect_terminal_workspace", lambda: "4")
+    assert tracker.with_workspace_suffix("Project X started") == "Project X started"
+
+
+def test_cmd_voice_speaks_with_workspace_suffix(monkeypatch):
+    """cmd_voice (daemon + direct path) routes text through the suffix."""
+    tracker = load_tracker_module()
+    monkeypatch.setattr(tracker, "with_workspace_suffix", lambda text: f"{text} on workspace 4")
+    spoken = {}
+
+    def fake_speak(text, voice, codex_home, play=True):
+        """Capture the text handed to the synthesizer without speaking."""
+        spoken["text"] = text
+        return True
+
+    monkeypatch.setattr(tracker, "speak_with_kokoro", fake_speak)
+    args = argparse.Namespace(text="codex ended", voice="af_sky", codex_home="/tmp", no_play=False)
+    assert tracker.cmd_voice(args) == 0
+    assert spoken["text"] == "codex ended on workspace 4"
+
+
+def test_cmd_announce_speaks_with_workspace_suffix(monkeypatch):
+    """cmd_announce (Claude hook path) routes text through the suffix."""
+    tracker = load_tracker_module()
+    monkeypatch.setattr(tracker, "with_workspace_suffix", lambda text: f"{text} on workspace 4")
+    spoken = {}
+
+    def fake_speak(text, voice, codex_home, play=True):
+        """Capture the text handed to the synthesizer without speaking."""
+        spoken["text"] = text
+        return True
+
+    monkeypatch.setattr(tracker, "speak_with_kokoro", fake_speak)
+    args = argparse.Namespace(
+        label="claude",
+        project_name="Example Project",
+        event="start",
+        project_path="",
+        task_description="",
+        completion_message="",
+        model_name="",
+        voice="af_sky",
+        codex_home="/tmp",
+    )
+    assert tracker.cmd_announce(args) == 0
+    assert spoken["text"] == "Project Example Project started on workspace 4"
+
+
+# ── ACC silent toggle ─────────────────────────────────────────────────────────
+
+
+def _silent_args(action=None, voice="af_sky", codex_home="/tmp"):
+    """Build a Namespace for cmd_silent matching the registered subparser."""
+    return argparse.Namespace(action=action, voice=voice, codex_home=codex_home)
+
+
+def test_acc_silent_env_overrides_flag_file(monkeypatch, tmp_path):
+    """ACC_SILENT env wins over the persisted flag and ignores blank values."""
+    tracker = load_tracker_module()
+    flag = tmp_path / "silent"
+    flag.write_text("0\n", encoding="utf-8")
+    monkeypatch.setattr(tracker, "SILENT_FLAG_FILE", flag)
+
+    monkeypatch.setenv("ACC_SILENT", "1")
+    assert tracker.acc_silent_enabled() is True
+    monkeypatch.setenv("ACC_SILENT", "off")
+    assert tracker.acc_silent_enabled() is False
+    # Blank env falls through to the (currently disabled) flag file.
+    monkeypatch.setenv("ACC_SILENT", "  ")
+    assert tracker.acc_silent_enabled() is False
+
+
+def test_acc_silent_reads_flag_file_when_env_unset(monkeypatch, tmp_path):
+    """With no env override the persisted flag decides silence."""
+    tracker = load_tracker_module()
+    flag = tmp_path / "silent"
+    monkeypatch.setattr(tracker, "SILENT_FLAG_FILE", flag)
+    monkeypatch.delenv("ACC_SILENT", raising=False)
+
+    assert tracker.acc_silent_enabled() is False
+    flag.write_text("1\n", encoding="utf-8")
+    assert tracker.acc_silent_enabled() is True
+    flag.write_text("0\n", encoding="utf-8")
+    assert tracker.acc_silent_enabled() is False
+
+
+def test_play_audio_suppressed_when_silent(monkeypatch):
+    """Silent mode suppresses playback (returning success) unless bypassed."""
+    tracker = load_tracker_module()
+    monkeypatch.delenv("CODEX_AGENT_TRACKER_NO_AUDIO", raising=False)
+    monkeypatch.setattr(tracker, "acc_silent_enabled", lambda: True)
+
+    def fail_run(*a, **k):
+        """Fail loudly if a player is actually invoked while muted."""
+        raise AssertionError("play_audio must not spawn a player while muted")
+
+    monkeypatch.setattr(tracker.subprocess, "run", fail_run)
+    # Suppressed playback reports success so callers do not fall back to spd-say.
+    assert tracker.play_audio(Path("/tmp/x.wav")) is True
+
+    # ignore_silent bypasses suppression and reaches the player loop.
+    played = {}
+    monkeypatch.setattr(tracker.shutil, "which", lambda name: f"/usr/bin/{name}")
+
+    def ok_run(cmd, **k):
+        """Record the player invocation and report success."""
+        played["cmd"] = cmd
+        return argparse.Namespace(returncode=0, stderr="")
+
+    monkeypatch.setattr(tracker.subprocess, "run", ok_run)
+    assert tracker.play_audio(Path("/tmp/x.wav"), ignore_silent=True) is True
+    assert played["cmd"][0].endswith("pw-play")
+
+
+def test_fallback_speak_suppressed_when_silent(monkeypatch):
+    """Silent mode suppresses the desktop fallback synthesizer."""
+    tracker = load_tracker_module()
+    monkeypatch.delenv("CODEX_AGENT_TRACKER_NO_AUDIO", raising=False)
+    monkeypatch.setattr(tracker, "acc_silent_enabled", lambda: True)
+
+    calls = []
+    monkeypatch.setattr(tracker.shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(
+        tracker.subprocess, "run", lambda *a, **k: calls.append(a) or None
+    )
+
+    tracker.fallback_speak("hello")
+    assert calls == []
+    # ignore_silent lets the toggle confirmation speak.
+    tracker.fallback_speak("hello", ignore_silent=True)
+    assert len(calls) == 1
+
+
+def test_cmd_silent_toggle_persists_and_announces(monkeypatch, tmp_path):
+    """Toggling flips the persisted flag and speaks the matching confirmation."""
+    tracker = load_tracker_module()
+    flag = tmp_path / "silent"
+    monkeypatch.setattr(tracker, "SILENT_FLAG_FILE", flag)
+    monkeypatch.delenv("ACC_SILENT", raising=False)
+    monkeypatch.setattr(tracker, "with_workspace_suffix", lambda text, workspace=None: text)
+
+    spoken = []
+
+    def fake_speak(text, voice, codex_home, play=True, ignore_silent=False):
+        """Capture toggle announcements and assert they bypass suppression."""
+        spoken.append((text, ignore_silent))
+        return True
+
+    monkeypatch.setattr(tracker, "speak_with_kokoro", fake_speak)
+
+    # Starts off -> toggle enables it.
+    assert tracker.cmd_silent(_silent_args("toggle")) == 0
+    assert tracker.acc_silent_enabled() is True
+    assert spoken[-1] == (tracker.SILENT_ENABLED_TEXT, True)
+
+    # Toggle again disables it.
+    assert tracker.cmd_silent(_silent_args("toggle")) == 0
+    assert tracker.acc_silent_enabled() is False
+    assert spoken[-1] == (tracker.SILENT_DISABLED_TEXT, True)
+
+
+def test_cmd_silent_on_off_and_status(monkeypatch, tmp_path, capsys):
+    """Explicit on/off set state and status prints it without speaking."""
+    tracker = load_tracker_module()
+    flag = tmp_path / "silent"
+    monkeypatch.setattr(tracker, "SILENT_FLAG_FILE", flag)
+    monkeypatch.delenv("ACC_SILENT", raising=False)
+    monkeypatch.setattr(tracker, "with_workspace_suffix", lambda text, workspace=None: text)
+
+    spoken = []
+    monkeypatch.setattr(
+        tracker,
+        "speak_with_kokoro",
+        lambda *a, **k: spoken.append(a) or True,
+    )
+
+    assert tracker.cmd_silent(_silent_args("on")) == 0
+    assert flag.read_text(encoding="utf-8").strip() == "1"
+
+    spoken.clear()
+    assert tracker.cmd_silent(_silent_args("status")) == 0
+    assert capsys.readouterr().out.strip().splitlines()[-1] == "on"
+    assert spoken == []  # status never speaks
+
+    assert tracker.cmd_silent(_silent_args("off")) == 0
+    assert flag.read_text(encoding="utf-8").strip() == "0"
+
+
+# --- Goal-mode default for Local/Qwen launches ------------------------------
+
+def test_agent_metadata_env_qwen_defaults_to_goal_mode(monkeypatch):
+    """Local launches run in goal mode by default so unfinished stops continue."""
+    monkeypatch.delenv("AGENT_COMMAND_CENTER_QWEN_GOAL_DEFAULT", raising=False)
+    tracker = load_tracker_module()
+
+    env = tracker.agent_metadata_env("qwen", "/repo", "Example Project", 1)
+
+    assert env["CODEX_AGENT_GOAL_MODE"] == "1"
+
+
+def test_agent_metadata_env_qwen_goal_mode_can_be_disabled(monkeypatch):
+    """The goal-mode default is opt-out via the environment toggle."""
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_QWEN_GOAL_DEFAULT", "0")
+    tracker = load_tracker_module()
+
+    env = tracker.agent_metadata_env("qwen", "/repo", "Example Project", 1)
+
+    assert "CODEX_AGENT_GOAL_MODE" not in env
+
+
+def test_codex_metadata_env_never_sets_goal_mode(monkeypatch):
+    """Goal mode is a Local-only workaround; other runtimes are unaffected."""
+    monkeypatch.delenv("AGENT_COMMAND_CENTER_QWEN_GOAL_DEFAULT", raising=False)
+    tracker = load_tracker_module()
+
+    env = tracker.agent_metadata_env("codex", "/repo", "Example Project", 1)
+
+    assert "CODEX_AGENT_GOAL_MODE" not in env
+
+
+def test_qa_goal_default_appends_marker_instruction(monkeypatch):
+    """A plain qa launch carries the END-hook instruction so the model learns it."""
+    monkeypatch.delenv("AGENT_COMMAND_CENTER_QWEN_GOAL_DEFAULT", raising=False)
+    monkeypatch.delenv("CODEX_AGENT_GOAL_CONTINUATION", raising=False)
+    tracker = load_tracker_module()
+    queued = []
+
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "read_pending_tty_paste", lambda: "")
+    monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda prompt: None)
+    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: prompt)
+    monkeypatch.setattr(
+        tracker,
+        "queue_qwen_turn",
+        lambda prompt, resume=False: queued.append(prompt) or 127,
+    )
+
+    result = tracker.cmd_queue_qwen(tracker.parse_args(["qa", "fix", "tests"]))
+
+    assert result == 127
+    assert queued[0].startswith("fix tests")
+    assert tracker.GOAL_ACHIEVED_MARKER in queued[0]
+
+
+def test_apply_qwen_goal_instructions_skips_during_continuation(monkeypatch):
+    """Auto-continuations must not re-append the full instruction block."""
+    monkeypatch.delenv("AGENT_COMMAND_CENTER_QWEN_GOAL_DEFAULT", raising=False)
+    monkeypatch.setenv("CODEX_AGENT_GOAL_CONTINUATION", "1")
+    tracker = load_tracker_module()
+
+    assert tracker.apply_qwen_goal_instructions("keep going") == "keep going"
+
+
+def _write_session(tmp_path, lines):
+    """Write a synthetic qwen session log and return its codex-home + id."""
+    session_id = "0123abcd-0000-0000-0000-000000000001"
+    sessions = tmp_path / "sessions" / "2026" / "06" / "16"
+    sessions.mkdir(parents=True, exist_ok=True)
+    path = sessions / f"rollout-2026-06-16T00-00-00-{session_id}.jsonl"
+    path.write_text("\n".join(json.dumps(line) for line in lines) + "\n", encoding="utf-8")
+    return str(tmp_path), session_id
+
+
+def test_cmd_goal_check_reports_achieved_for_marker(monkeypatch, tmp_path, capsys):
+    """A final message carrying the END hook is reported as achieved."""
+    tracker = load_tracker_module()
+    home, session_id = _write_session(
+        tmp_path,
+        [
+            {"type": "event_msg", "payload": {"type": "task_complete",
+             "last_agent_message": "Did the work and verified it.\n[[GOAL_ACHIEVED]]"}},
+        ],
+    )
+
+    rc = tracker.cmd_goal_check(tracker.parse_args(
+        ["goal-check", "--session-id", session_id, "--codex-home", home]))
+
+    assert rc == 0
+    assert capsys.readouterr().out.strip() == "achieved"
+
+
+def test_cmd_goal_check_requests_continuation_when_unfinished(monkeypatch, tmp_path, capsys):
+    """A final message with no hook and unfinished text requests continuation."""
+    tracker = load_tracker_module()
+    home, session_id = _write_session(
+        tmp_path,
+        [
+            {"type": "event_msg", "payload": {"type": "task_complete",
+             "last_agent_message": "Edited one file. Next I will run the tests."}},
+        ],
+    )
+
+    rc = tracker.cmd_goal_check(tracker.parse_args(
+        ["goal-check", "--session-id", session_id, "--codex-home", home]))
+
+    out = capsys.readouterr().out.splitlines()
+    assert rc == 0
+    assert out[0] == "continue"
+    # The continuation prompt is printed for the wrapper to resume with.
+    assert any(tracker.GOAL_ACHIEVED_MARKER in line for line in out[1:])
+
+
+def test_cmd_goal_check_missing_session_continues(monkeypatch, tmp_path, capsys):
+    """An unreadable session (nothing produced) is treated as an interruption."""
+    tracker = load_tracker_module()
+
+    rc = tracker.cmd_goal_check(tracker.parse_args(
+        ["goal-check", "--session-id", "does-not-exist", "--codex-home", str(tmp_path)]))
+
+    assert rc == 0
+    assert capsys.readouterr().out.splitlines()[0] == "continue"

@@ -255,8 +255,10 @@ def test_refresh_qwen_notify_hook_is_non_destructive():
     helper = source.split("refresh_qwen_notify_hook() {", 1)[1].split("# ── Config regeneration helpers", 1)[0]
     assert 'install -D -m 0755 "$notify_agent_source" "$QWEN_CODEX_HOME/notify_agent.py"' in helper
     assert 'write_qwen_config_toml "$QWEN_CODEX_HOME"' in helper
-    assert "CODEX_AGENT_RUN_ID" in helper
-    assert "sed -i '/^agent_run_id=/a export CODEX_AGENT_RUN_ID=" in helper
+    # The refresh path regenerates the full wrapper from the current template
+    # (which already exports CODEX_AGENT_RUN_ID) so shell-helper changes deploy
+    # without the destructive reinstall that would wipe Local sessions.
+    assert "write_qwen_wrapper" in helper
     assert "rm -rf" not in helper
     assert "npm install" not in helper
 
@@ -303,7 +305,7 @@ def test_base_qwen_wrapper_restores_terminal_modes_after_codex_exit():
     assert "$(declare -f drain_qwen_terminal_input)" in source
     assert "$(declare -f restore_qwen_terminal)" in source
     assert "restore_qwen_terminal_if_tty() {" in source
-    assert 'restore_qwen_terminal_if_tty\nif should_show_qwen_followup_after_status "\\$status"; then\n  prompt_for_qwen_followup "\\$@"\nfi\nrestore_qwen_terminal_if_tty\nexit "\\$status"' in source
+    assert 'restore_qwen_terminal_if_tty\nif should_show_qwen_followup_after_status "\\$status"; then\n  maybe_auto_continue_qwen_goal "\\$@"\n  prompt_for_qwen_followup "\\$@"\nfi\nrestore_qwen_terminal_if_tty\nexit "\\$status"' in source
 
 
 def test_qwen_followup_reader_has_no_overall_deadline():
@@ -480,7 +482,7 @@ def test_base_qwen_wrapper_tracks_queued_codex_child_for_hook_handoff():
     finish_idx = source.index('finish_agent_tracking "\\$status"', wait_idx)
     assert queue_branch_idx < tty_idx < set_child_idx < watcher_idx < wait_idx < finish_idx
     assert 'status=\\$?\n    finish_agent_tracking "\\$status"\n    return "\\$status"' in source
-    assert 'if should_show_qwen_followup_after_status "\\$status"; then\n  prompt_for_qwen_followup "\\$@"\nfi' in source
+    assert 'if should_show_qwen_followup_after_status "\\$status"; then\n  maybe_auto_continue_qwen_goal "\\$@"\n  prompt_for_qwen_followup "\\$@"\nfi' in source
 
 
 def test_numbered_qwen_wrapper_template_is_valid_bash():

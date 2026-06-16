@@ -129,6 +129,7 @@ Place shortcut flags immediately after the command name and before quoted prompt
   that support tool use; it refreshes from Kilo's public model endpoint and
   falls back to the bundled catalog when offline.
 - `ca/cr/qa/qr -g` prefixes a prompt with `/goal`. Use it before prompt text, for example `agent-command-center qa -g improve project direction`.
+- **Local/Qwen goal mode (auto-continue).** Local models on the current backend sometimes end a turn before the task is actually finished, and Codex emits the same `task_complete` event for a real finish and a premature stop, so that event alone cannot tell the END hook from an INTERRUPTION. Every Local launch therefore runs in *goal mode* by default (as if `-g`): the launch prompt teaches the model to end its final message with the line `[[GOAL_ACHIEVED]]` only when the whole task is done, and the wrapper inspects the final console message after each turn. If the END-hook marker is present the turn is finished; if it is absent (and a conservative "looks complete" heuristic does not say otherwise) the wrapper treats the stop as an interruption and automatically resumes the session to keep working. Auto-continuations are bounded by `QWEN_CODEX_GOAL_MAX_CONTINUATIONS` (default `8`) before control returns to the normal follow-up prompt. Set `AGENT_COMMAND_CENTER_QWEN_GOAL_DEFAULT=0` to opt out and restore plain single-turn Local launches. The decision is exposed for scripting via `codex-agent-tracker goal-check --session-id <id> --codex-home <home>`, which prints `achieved` or `continue`.
 - `cca` launches Claude Code and `ccr` resumes it. Claude effort shortcuts are
   `-l`, `-m`, `-h`, and `-xh`; `-r/--recursive` invokes Claude's bundled
   `/loop` skill. Both commands also support `-g` and `-sg/--supergoal`.
@@ -173,6 +174,28 @@ agent-command-center lmstudio-status
 codex-agents-shutdown-when-done
 codex-agents-cancel-shutdown
 ```
+
+### Silent mode
+
+`agent-command-center silent` mutes every TTS announcement (Codex, Claude, Kilo,
+API and Local alike) across the daemon and per-turn hooks. Switching state speaks
+its own confirmation line — "silent mode enabled / unmuted" — that always plays,
+even while muted, so the toggle is audible.
+
+```bash
+agent-command-center silent on      # mute all announcements
+agent-command-center silent off     # restore announcements
+agent-command-center silent toggle  # flip the current state (default action)
+agent-command-center silent status  # print "on" or "off"
+codex-agents-silent toggle          # same, via the shell helper
+```
+
+The state persists to `~/.local/state/codex-agent-tracker/silent`. The
+`ACC_SILENT` environment variable overrides the persisted flag for a single
+invocation (`ACC_SILENT=1 …` mutes, `ACC_SILENT=0 …` forces sound). While muted,
+voice clips are still synthesized and cached — only playback is skipped — so the
+first announcement after unmuting has no extra latency. Each toggle is audited in
+`.log/events.log` and `.log/voice.log`.
 
 ## Architecture
 

@@ -239,6 +239,15 @@ install_qwen_codex_cli() {
   write_qwen_config_toml "$QWEN_CODEX_HOME"
 
   # Generate the qwen wrapper script with full agent tracking, terminal handling, and follow-up support
+  write_qwen_wrapper
+}
+
+# write_qwen_wrapper — Generate the Local/Qwen wrapper script into ~/.local/bin.
+#   Idempotent and non-destructive: it only (re)writes the wrapper and removes
+#   the retired numbered wrappers, so both the full install and the lightweight
+#   refresh path can deploy wrapper changes without touching user state.
+#   Depends on the QWEN_CODEX_* config variables being set by the caller.
+write_qwen_wrapper() {
   run_as_target tee "$TARGET_HOME/.local/bin/$QWEN_CODEX_COMMAND" >/dev/null <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
@@ -460,6 +469,46 @@ should_show_qwen_followup_after_status() {
   return 1
 }
 
+# Auto-continue a goal-mode Local turn that stopped before the goal was reached.
+# Local models on the current backend sometimes end a turn before the task is
+# finished, and Codex emits the same task_complete for a real finish and a
+# premature stop. When CODEX_AGENT_GOAL_MODE is set, ask the tracker whether the
+# final console message carries the goal-achieved END hook; if not, the stop is
+# an interruption, so resume the session automatically with a continuation
+# prompt — bounded by QWEN_CODEX_GOAL_MAX_CONTINUATIONS. Execs on continuation
+# (never returns); returns otherwise so the normal follow-up prompt can run.
+maybe_auto_continue_qwen_goal() {
+  [ "\${CODEX_AGENT_GOAL_MODE:-}" = "1" ] || return 0
+  { [ -n "\${CODEX_AGENT_QUEUE_ID:-}" ] || [ "\${CODEX_AGENT_FOLLOWUP_CHAIN:-}" = "1" ]; } || return 0
+  [ -x "\$tracker" ] || return 0
+  { [ -t 0 ] && [ -t 2 ]; } || return 0
+  local max continuation session_id selected_session_file decision_output decision cont_prompt
+  max="\${QWEN_CODEX_GOAL_MAX_CONTINUATIONS:-8}"
+  continuation=\$(( \${CODEX_AGENT_GOAL_CONTINUATION:-0} + 1 ))
+  if [ "\$continuation" -gt "\$max" ]; then
+    return 0
+  fi
+  session_id=""
+  selected_session_file="\${CODEX_AGENT_SELECTED_SESSION_FILE:-}"
+  if [ -n "\$selected_session_file" ] && [ -s "\$selected_session_file" ]; then
+    session_id="\$(sed -n '1p' "\$selected_session_file" 2>/dev/null || true)"
+  fi
+  if [ -z "\$session_id" ]; then
+    session_id="\$("\$tracker" latest-session-id --kind qwen --cwd "\$PWD" --codex-home "\$CODEX_HOME" 2>/dev/null || true)"
+  fi
+  [ -n "\$session_id" ] || return 0
+  decision_output="\$("\$tracker" goal-check --session-id "\$session_id" --codex-home "\$CODEX_HOME" 2>/dev/null || true)"
+  decision="\$(printf '%s\n' "\$decision_output" | sed -n '1p')"
+  [ "\$decision" = "continue" ] || return 0
+  cont_prompt="\$(printf '%s\n' "\$decision_output" | sed -n '2,\$p')"
+  if [ -z "\$cont_prompt" ]; then
+    cont_prompt="Continue working toward the goal. You stopped before it was complete."
+  fi
+  restore_qwen_terminal_if_tty
+  printf '\n[goal mode] Local turn stopped before the goal was reached; continuing automatically (%s/%s).\n' "\$continuation" "\$max" >&2
+  CODEX_AGENT_FOLLOWUP_CHAIN=1 CODEX_AGENT_QUEUE_ID= CODEX_AGENT_GOAL_CONTINUATION="\$continuation" exec "\$tracker" qr --session-id "\$session_id" "\$cont_prompt"
+}
+
 trap 'status=\$?; finish_agent_tracking "\$status"; restore_qwen_terminal_if_tty; exit "\$status"' EXIT
 trap ':' INT
 trap 'status=143; finish_agent_tracking "\$status"; restore_qwen_terminal_if_tty; exit "\$status"' TERM
@@ -647,6 +696,7 @@ status=\$?
 set -e
 restore_qwen_terminal_if_tty
 if should_show_qwen_followup_after_status "\$status"; then
+  maybe_auto_continue_qwen_goal "\$@"
   prompt_for_qwen_followup "\$@"
 fi
 restore_qwen_terminal_if_tty
@@ -668,12 +718,12 @@ refresh_qwen_notify_hook() {
   fi
 
   local notify_agent_source="$ACC_DIR/scripts/notify_agent.py"
-  local qwen_wrapper="$TARGET_HOME/.local/bin/$QWEN_CODEX_COMMAND"
   run_as_target install -D -m 0755 "$notify_agent_source" "$QWEN_CODEX_HOME/notify_agent.py"
   write_qwen_config_toml "$QWEN_CODEX_HOME"
-  if [ -f "$qwen_wrapper" ] && ! run_as_target grep -qs 'CODEX_AGENT_RUN_ID' "$qwen_wrapper"; then
-    run_as_target sed -i '/^agent_run_id=/a export CODEX_AGENT_RUN_ID="$agent_run_id"' "$qwen_wrapper"
-  fi
+  # Regenerate the wrapper from the current template so shell-helper changes
+  # (terminal handling, goal-mode auto-continue, follow-up) deploy without the
+  # destructive full reinstall that would wipe the user's Local sessions.
+  write_qwen_wrapper
 }
 
 # ── Config regeneration helpers ──────────────────────────────────────────────
