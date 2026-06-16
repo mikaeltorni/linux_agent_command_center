@@ -371,13 +371,16 @@ install_claude_code() {
   configure_claude_notifications
 }
 
-# configure_claude_notifications — Install the Claude TTS notification scripts
-#   and wire the SessionStart/Stop hooks into the target's
-#   ~/.claude/settings.json.  Both hooks call the same notify_agent.py script so
-#   start and finish announcements stay identical to the Codex/Local/Kilo
-#   runtimes.  The settings merge is idempotent and preserves unrelated keys.
-#   The bottom status bar lives in the standalone claude_code_status_bar
-#   repository, configured by linux_programming_setup.
+# configure_claude_notifications — Install the Claude TTS notification scripts,
+#   the AGENTS.md loader, and wire the SessionStart/Stop hooks into the target's
+#   ~/.claude/settings.json.  notify_agent.py keeps start/finish announcements
+#   identical to the Codex/Local/Kilo runtimes, while load_project_agents.py
+#   injects each project's AGENTS.md at session start so Claude Code shares the
+#   single source of truth Codex already reads (no per-project CLAUDE.md or
+#   symlink needed).  The settings merge is idempotent and preserves unrelated
+#   keys and any hooks the user added themselves.  The bottom status bar lives in
+#   the standalone claude_code_status_bar repository, configured by
+#   linux_programming_setup.
 configure_claude_notifications() {
   local scripts_source="${AGENT_SCRIPTS_DIR:-${AGENT_COMMAND_CENTER_DIR:-$SCRIPT_DIR}}/scripts"
   if [ ! -d "$scripts_source" ]; then
@@ -385,14 +388,17 @@ configure_claude_notifications() {
   fi
   local claude_dir="$TARGET_HOME/.claude"
   local notify_script="$claude_dir/notify_agent.py"
+  local agents_script="$claude_dir/load_project_agents.py"
   local settings_file="$claude_dir/settings.json"
 
   run_as_target mkdir -p "$claude_dir"
   run_as_target install -D -m 0755 "$scripts_source/notify_agent.py" "$notify_script"
+  run_as_target install -D -m 0755 "$scripts_source/load_project_agents.py" "$agents_script"
 
   run_as_target env \
     CLAUDE_SETTINGS_FILE="$settings_file" \
     CLAUDE_NOTIFY_SCRIPT="$notify_script" \
+    CLAUDE_AGENTS_SCRIPT="$agents_script" \
     python3 - <<'PY'
 import json
 import os
@@ -400,6 +406,7 @@ from pathlib import Path
 
 settings_file = Path(os.environ["CLAUDE_SETTINGS_FILE"])
 notify_cmd = f"python3 {os.environ['CLAUDE_NOTIFY_SCRIPT']}"
+agents_cmd = f"python3 {os.environ['CLAUDE_AGENTS_SCRIPT']}"
 
 try:
     settings = json.loads(settings_file.read_text())
@@ -408,10 +415,34 @@ try:
 except Exception:
     settings = {}
 
-hook_entry = {"matcher": "", "hooks": [{"type": "command", "command": notify_cmd}]}
 hooks = settings.setdefault("hooks", {})
-for event in ("SessionStart", "Stop"):
-    hooks[event] = [hook_entry]
+
+
+def ensure_command(event, command):
+    """Ensure one matcher-"" entry under ``event`` carries ``command`` once.
+
+    Existing entries (including user-added hooks for other commands) are kept;
+    the command is only appended if no entry already runs it, so re-running the
+    installer never duplicates a hook.
+    """
+    entries = hooks.setdefault(event, [])
+    if not isinstance(entries, list):
+        entries = []
+        hooks[event] = entries
+    for entry in entries:
+        for hook in entry.get("hooks", []):
+            if hook.get("command") == command:
+                return
+    for entry in entries:
+        if entry.get("matcher", "") == "":
+            entry.setdefault("hooks", []).append({"type": "command", "command": command})
+            return
+    entries.append({"matcher": "", "hooks": [{"type": "command", "command": command}]})
+
+
+ensure_command("SessionStart", notify_cmd)
+ensure_command("SessionStart", agents_cmd)
+ensure_command("Stop", notify_cmd)
 
 settings_file.parent.mkdir(parents=True, exist_ok=True)
 settings_file.write_text(json.dumps(settings, indent=2) + "\n")
