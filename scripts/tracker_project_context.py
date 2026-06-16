@@ -9,6 +9,7 @@ from pathlib import Path
 
 
 COMMIT_TTS_MESSAGE_TEMPLATE = "{project_name} commit complete"
+TEST_TTS_MESSAGE_TEMPLATE = "{project_name} test"
 
 
 def human_project_name(path: str) -> str:
@@ -107,3 +108,17 @@ def completion_message_for_project(project_name: str) -> str:
     """Build a spoken completion message for code-commit launches."""
     project_label = project_name or "Agent Command Center"
     return COMMIT_TTS_MESSAGE_TEMPLATE.format(project_name=project_label)
+
+
+def test_run_message_for_project(project_name: str) -> str:
+    """Build a spoken announcement for a test-suite run.
+
+    Args:
+        project_name: Human-readable project name; falls back to the repo's
+            default label when empty so the announcement is never blank.
+
+    Returns:
+        The spoken text, e.g. ``"Agent command center test"``.
+    """
+    project_label = project_name or "Agent Command Center"
+    return TEST_TTS_MESSAGE_TEMPLATE.format(project_name=project_label)

@@ -1678,10 +1678,15 @@ def play_audio(audio_path: Path) -> bool:
     generated/cached but never played. The test suite sets this so unmocked
     code paths that reach the tracker (e.g. notify_agent subprocess tests) do
     not blast real production TTS on top of the single test-voice overlay.
+
+    When suppressed this returns ``True`` (success), not ``False`` — a False
+    here is read by callers as "playback failed" and triggers the desktop
+    ``fallback_speak`` (spd-say/espeak), which would speak the message anyway.
+    Reporting success keeps suppression total and silent.
     """
     if os.environ.get("CODEX_AGENT_TRACKER_NO_AUDIO"):
         append_voice_log(f"playback suppressed (CODEX_AGENT_TRACKER_NO_AUDIO) for {audio_path}")
-        return False
+        return True
     for player in ("pw-play", "paplay", "aplay"):
         player_path = shutil.which(player)
         if not player_path:
@@ -1972,7 +1977,14 @@ def speak_with_kokoro(text: str, voice: str, codex_home: Path, play: bool = True
 
 
 def fallback_speak(text: str) -> None:
-    """Speak text with a desktop fallback synthesizer."""
+    """Speak text with a desktop fallback synthesizer.
+
+    Honors ``CODEX_AGENT_TRACKER_NO_AUDIO`` so suppressed test/dev runs stay
+    silent even on code paths that reach the fallback directly.
+    """
+    if os.environ.get("CODEX_AGENT_TRACKER_NO_AUDIO"):
+        append_voice_log(f"fallback_speak suppressed (CODEX_AGENT_TRACKER_NO_AUDIO) text={text!r}")
+        return
     for cmd in (("spd-say", text), ("espeak-ng", text)):
         if shutil.which(cmd[0]):
             try:

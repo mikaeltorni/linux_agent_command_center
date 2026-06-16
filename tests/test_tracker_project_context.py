@@ -44,3 +44,11 @@ def test_completion_message_uses_default_project_name():
     tracker = load_tracker_module()
 
     assert tracker.completion_message_for_project("") == "Agent Command Center commit complete"
+
+
+def test_test_run_message_is_project_aware():
+    """Test-run announcement should append 'test' to the project name."""
+    tracker = load_tracker_module()
+
+    assert tracker.test_run_message_for_project("Agent command center") == "Agent command center test"
+    assert tracker.test_run_message_for_project("") == "Agent Command Center test"
