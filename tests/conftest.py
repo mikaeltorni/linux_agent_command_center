@@ -27,12 +27,34 @@ _SCRIPTS_DIR = _REPO_ROOT / "scripts"
 sys.path.insert(0, str(_SCRIPTS_DIR))
 
 
+def _with_workspace_suffix(text: str) -> str:
+    """Append the tracker's "on workspace N" suffix, reusing its shared helper.
+
+    Loads ``scripts/codex-agent-tracker`` (an extension-less script) the same
+    way the runtime tests do and calls its ``with_workspace_suffix`` so the
+    overlay ends with the workspace the way every other announcement does.
+    Best-effort: returns the text unchanged if the helper is unavailable.
+    """
+    try:
+        import importlib.util
+        from importlib.machinery import SourceFileLoader
+
+        tracker_path = _SCRIPTS_DIR / "codex-agent-tracker"
+        loader = SourceFileLoader("codex_agent_tracker_runtime", str(tracker_path))
+        spec = importlib.util.spec_from_loader("codex_agent_tracker_runtime", loader)
+        module = importlib.util.module_from_spec(spec)
+        loader.exec_module(module)
+        return module.with_workspace_suffix(text)
+    except Exception:
+        return text
+
+
 def _test_overlay_text() -> str:
-    """Return the project-aware announcement, e.g. ``"Agent command center test"``."""
+    """Return the announcement, e.g. ``"Agent command center test on workspace 4"``."""
     from tracker_project_context import human_project_name, test_run_message_for_project
 
     project_name = human_project_name(str(_REPO_ROOT))
-    return test_run_message_for_project(project_name)
+    return _with_workspace_suffix(test_run_message_for_project(project_name))
 
 
 def _speak_async(text: str) -> None:
