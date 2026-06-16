@@ -73,6 +73,16 @@ def test_standalone_installer_defines_qwen_codex_helper_deps():
 
     assert "need_cmd()" in source
     assert "toml_string_array()" in source
+    assert "refresh_qwen_notify_hook" in source
+
+
+def test_codex_wrappers_export_tracker_run_id_for_notify_hooks():
+    """Generated Codex wrappers should pass their tracker token to notify hooks."""
+    codex_source = (ROOT_DIR / "lib" / "codex_cli.sh").read_text(encoding="utf-8")
+    qwen_source = (ROOT_DIR / "lib" / "qwen_codex.sh").read_text(encoding="utf-8")
+
+    assert 'export CODEX_AGENT_RUN_ID="\\$agent_run_id"' in codex_source
+    assert 'export CODEX_AGENT_RUN_ID="$agent_run_id"' in qwen_source
 
 
 def test_standalone_installer_retires_numbered_wrappers():

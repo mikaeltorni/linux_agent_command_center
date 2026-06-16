@@ -631,6 +631,64 @@ def test_codex_session_complete_uses_stored_task_description(monkeypatch, tmp_pa
     assert expected == "codex finished on agent_command_center"
 
 
+def test_turn_complete_accepts_codex_agent_run_token(monkeypatch):
+    """Direct Codex notify hooks should complete the active tracker token."""
+    tracker = load_tracker_module()
+    state = {
+        "agents": {
+            "codex-run": {
+                "token": "codex-run",
+                "kind": "codex",
+                "label": "Agent Command Center instance 1",
+                "agent_display": "Codex Agent",
+                "cwd": "/home/mk/projects/agent_command_center",
+                "project_path": "/home/mk/projects/agent_command_center",
+                "project_name": "Agent Command Center",
+                "task_description": "fix tts",
+                "active_turn": True,
+                "active_turn_id": "",
+                "voice": "af_test",
+                "codex_home": str(Path.home() / ".codex"),
+                "model_name": "GPT-5.5",
+            }
+        },
+        "qwen_queue": [],
+        "settings": {},
+    }
+    captured = {}
+
+    @contextmanager
+    def fake_locked_state():
+        """Provide the tracker state used by cmd_turn_complete."""
+        yield state
+
+    def fake_announce_finish_once(*args, **kwargs):
+        """Capture completion announcements."""
+        captured.update(
+            {
+                "key": args[1],
+                "label": args[2],
+                "task_description": args[7],
+                "model_name": args[9],
+            }
+        )
+        captured.update(kwargs)
+
+    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "announce_finish_once", fake_announce_finish_once)
+
+    args = type("Args", (), {"queue_id": "", "token": "codex-run", "status": 0})()
+    assert tracker.cmd_turn_complete(args) == 0
+
+    assert state["agents"]["codex-run"]["active_turn"] is False
+    assert captured == {
+        "key": "codex-run",
+        "label": "codex",
+        "task_description": "fix tts",
+        "model_name": "GPT-5.5",
+    }
+
+
 def test_ca_passes_reasoning_separately_from_prompt(monkeypatch):
     """The ca reasoning selection should not be included in the AI prompt."""
     tracker = load_tracker_module()

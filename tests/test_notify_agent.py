@@ -77,8 +77,42 @@ def test_notify_tracker_turn_complete_returns_false_without_queue_id():
     """notify_tracker_turn_complete should return False when queue_id is empty."""
     with tempfile.TemporaryDirectory():
         os.environ["CODEX_AGENT_QUEUE_ID"] = ""
+        os.environ.pop("CODEX_AGENT_RUN_ID", None)
         result = mod.notify_tracker_turn_complete(0)
         assert result is False, f"Expected False, got {result}"
+
+
+def test_notify_tracker_turn_complete_passes_token_without_queue_id(monkeypatch, tmp_path):
+    """notify_tracker_turn_complete should use CODEX_AGENT_RUN_ID for direct Codex hooks."""
+    fake_home = tmp_path
+    tracker = fake_home / ".local/bin/codex-agent-tracker"
+    tracker.parent.mkdir(parents=True)
+    tracker.write_text("#!/bin/sh\n", encoding="utf-8")
+    calls = []
+
+    def fake_home_func():
+        """Return a temporary home containing a fake tracker."""
+        return fake_home
+
+    def fake_run(command, **kwargs):
+        """Capture the tracker invocation without running it."""
+        calls.append((command, kwargs))
+        return type("Result", (), {"returncode": 0})()
+
+    monkeypatch.setattr(Path, "home", fake_home_func)
+    monkeypatch.setattr(mod.subprocess, "run", fake_run)
+    monkeypatch.setenv("CODEX_AGENT_QUEUE_ID", "")
+    monkeypatch.setenv("CODEX_AGENT_RUN_ID", "codex-123")
+
+    assert mod.notify_tracker_turn_complete(0) is True
+    assert calls[0][0] == [
+        str(tracker),
+        "turn-complete",
+        "--status",
+        "0",
+        "--token",
+        "codex-123",
+    ]
 
 
 def test_project_name_from_prefers_env_then_cwd():

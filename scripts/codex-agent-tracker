@@ -2873,29 +2873,33 @@ def cmd_queue_worker(_args) -> int:
 def cmd_turn_complete(args) -> int:
     """Handle the turn complete command."""
     queue_id = args.queue_id
-    if not queue_id:
+    token = getattr(args, "token", "") or ""
+    if not queue_id and not token:
         return 0
     should_spawn_interrupt_processor = False
     with locked_state() as state:
         completed_agent = None
-        for item in state.get("qwen_queue", []):
-            if item.get("id") == queue_id and item.get("status") in {"queued", "running"}:
-                item["status"] = "done" if args.status == 0 else "failed"
-                item["finished_at"] = now()
-                append_log(f"queue complete {queue_id} status={args.status}")
-                break
+        if queue_id:
+            for item in state.get("qwen_queue", []):
+                if item.get("id") == queue_id and item.get("status") in {"queued", "running"}:
+                    item["status"] = "done" if args.status == 0 else "failed"
+                    item["finished_at"] = now()
+                    append_log(f"queue complete {queue_id} status={args.status}")
+                    break
         for agent in state.get("agents", {}).values():
-            if agent.get("queue_id") == queue_id:
+            if (queue_id and agent.get("queue_id") == queue_id) or (token and agent.get("token") == token):
                 completed_agent = agent
                 if agent.get("active_turn") or agent.get("active_turn_id"):
                     agent["active_turn"] = False
                     agent["active_completed_at"] = now()
                     agent["active_turn_id"] = ""
                     agent["show_until"] = now()
+                break
         if completed_agent:
+            finish_key = queue_id or completed_agent.get("token", "") or token
             announce_finish_once(
                 state,
-                queue_id,
+                finish_key,
                 voice_label(
                     completed_agent.get("agent_display", ""),
                     completed_agent.get("label", ""),
@@ -2907,9 +2911,11 @@ def cmd_turn_complete(args) -> int:
                 completed_agent.get("project_path") or completed_agent.get("cwd", ""),
                 completed_agent.get("task_description", ""),
                 completed_agent.get("completion_message", "").strip(),
+                completed_agent.get("model_name", ""),
             )
-            queue_qwen_interrupt(state, completed_agent, "notify-turn-complete")
-            should_spawn_interrupt_processor = True
+            if completed_agent.get("kind") == "qwen":
+                queue_qwen_interrupt(state, completed_agent, "notify-turn-complete")
+                should_spawn_interrupt_processor = True
         update_all_finished_announcement(state)
     if should_spawn_interrupt_processor:
         spawn_pending_qwen_interrupt_processor()
@@ -3149,6 +3155,7 @@ def _build_parser():
 
     turn_complete = sub.add_parser("turn-complete")
     turn_complete.add_argument("--queue-id", default="")
+    turn_complete.add_argument("--token", default="")
     turn_complete.add_argument("--status", type=int, default=0)
     turn_complete.set_defaults(func=cmd_turn_complete)
 

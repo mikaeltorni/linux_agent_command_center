@@ -19,6 +19,7 @@ Usage (called from install.sh):
 """
 
 import fcntl
+import json
 import os
 import re
 import sys
@@ -26,7 +27,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from scripts.toml_helpers import replace_table_section
+from scripts.toml_helpers import insert_notify_block, replace_table_section
 
 LEGACY_HEADERLESS_QWEN_PROFILE_RE = re.compile(
     r"""(?ms)
@@ -171,8 +172,14 @@ def build_config(
         "[tui]\n"
         f"status_line = {status_line}\n"
     )
+    notify_block = (
+        "# BEGIN CODEX NOTIFY (generated)\n"
+        f"notify = {json.dumps(['python3', notify_script])}\n"
+        "# END CODEX NOTIFY (generated)\n"
+    )
 
     return {
+        "notify_block": notify_block,
         "tui": tui,
     }
 
@@ -228,6 +235,9 @@ def write_config(
         try:
             text = cfg_path.read_text("utf-8") if cfg_path.exists() else ""
             text = remove_legacy_generated_fragments(text)
+
+            # Upsert root-level Codex notify hook before any table headers.
+            text = insert_notify_block(text, config["notify_block"])
 
             # Upsert [tui] status_line
             text = replace_table_section(text, "tui", config["tui"])

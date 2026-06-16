@@ -44,7 +44,7 @@ def test_qwen_codex_lib_exists_with_expected_functions():
                 [
                     "set -euo pipefail",
                     f"source {str(QWEN_CODEX_LIB)!r}",
-                    "declare -F install_codex_cli install_qwen_codex_cli install_codex_notify_hook regenerate_qwen_config_toml regenerate_qwen_model_catalog >/dev/null",
+                    "declare -F install_codex_cli install_qwen_codex_cli install_codex_notify_hook refresh_qwen_notify_hook regenerate_qwen_config_toml regenerate_qwen_model_catalog >/dev/null",
                 ]
             ),
         ],
@@ -247,6 +247,20 @@ def test_qwen_config_uses_profile_file_layout():
     assert proc.returncode == 0, proc.stderr + proc.stdout
 
 
+def test_refresh_qwen_notify_hook_is_non_destructive():
+    """refresh_qwen_notify_hook should update hook assets without reinstalling Local Codex."""
+    source = QWEN_CODEX_LIB.read_text(encoding="utf-8")
+
+    assert "refresh_qwen_notify_hook() {" in source
+    helper = source.split("refresh_qwen_notify_hook() {", 1)[1].split("# ── Config regeneration helpers", 1)[0]
+    assert 'install -D -m 0755 "$notify_agent_source" "$QWEN_CODEX_HOME/notify_agent.py"' in helper
+    assert 'write_qwen_config_toml "$QWEN_CODEX_HOME"' in helper
+    assert "CODEX_AGENT_RUN_ID" in helper
+    assert "sed -i '/^agent_run_id=/a export CODEX_AGENT_RUN_ID=" in helper
+    assert "rm -rf" not in helper
+    assert "npm install" not in helper
+
+
 def test_qwen_default_auto_compact_limit_leaves_context_headroom():
     """Local/Qwen defaults should compact before exhausting the 32k window."""
     defaults = (ROOT_DIR / "configs" / "lmstudio" / "defaults.sh").read_text(encoding="utf-8")
@@ -438,6 +452,7 @@ def test_base_qwen_wrapper_registers_child_process_with_tracker():
     """The picker handoff path should expose the background Codex child pid to the tracker."""
     source = QWEN_CODEX_LIB.read_text(encoding="utf-8")
 
+    assert 'export CODEX_AGENT_RUN_ID="\\$agent_run_id"' in source
     assert 'local child_pid handoff_watcher_pid direct_watcher_pid queued_watcher_pid status selected_session_file' in source
     assert '--pid "\\$child_pid"' in source
     assert '"\\$tracker" set-child-pid --token "\\$agent_run_id" --pid "\\$child_pid" || true' in source

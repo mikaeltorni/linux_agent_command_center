@@ -8,6 +8,7 @@
 #   - download_tts_models(): Download TTS models with resume support.
 #   - install_qwen_codex_cli(): Install the isolated Local Codex CLI with TTS,
 #     config.toml, wrapper script, numbered wrappers, and voice pre-warming.
+#   - refresh_qwen_notify_hook(): Refresh an existing Local/Qwen notify hook.
 #   - regenerate_qwen_config_toml(): Regenerate ~/.codex-qwen/config.toml from current defaults.
 #   - regenerate_qwen_model_catalog(): Regenerate the model catalog for TUI reasoning shortcuts.
 #
@@ -248,6 +249,7 @@ export CODEX__TTS_VOICE="\${CODEX__TTS_VOICE:-$QWEN_CODEX_TTS_VOICE}"
 export CODEX_AGENT_LMSTUDIO_MODEL="${CODEX_AGENT_LMSTUDIO_MODEL:-$QWEN_CODEX_LMSTUDIO_MODEL}"
 tracker="\$HOME/.local/bin/codex-agent-tracker"
 agent_run_id="qwen-\$\$-\$(date +%s)-\${RANDOM:-0}"
+export CODEX_AGENT_RUN_ID="\$agent_run_id"
 tracking_active=0
 qwen_picker_handoff_watcher_pid=""
 qwen_direct_followup_watcher_pid=""
@@ -658,6 +660,22 @@ EOF
   done
 }
 
+# refresh_qwen_notify_hook — Refresh an existing Local/Qwen notify hook without
+#   reinstalling the isolated Codex runtime or deleting user state.
+refresh_qwen_notify_hook() {
+  if [ ! -d "$QWEN_CODEX_HOME" ]; then
+    return 0
+  fi
+
+  local notify_agent_source="$ACC_DIR/scripts/notify_agent.py"
+  local qwen_wrapper="$TARGET_HOME/.local/bin/$QWEN_CODEX_COMMAND"
+  run_as_target install -D -m 0755 "$notify_agent_source" "$QWEN_CODEX_HOME/notify_agent.py"
+  write_qwen_config_toml "$QWEN_CODEX_HOME"
+  if [ -f "$qwen_wrapper" ] && ! run_as_target grep -qs 'CODEX_AGENT_RUN_ID' "$qwen_wrapper"; then
+    run_as_target sed -i '/^agent_run_id=/a export CODEX_AGENT_RUN_ID="$agent_run_id"' "$qwen_wrapper"
+  fi
+}
+
 # ── Config regeneration helpers ──────────────────────────────────────────────
 
 # regenerate_qwen_config_toml — Regenerate ~/.codex-qwen/config.toml from current defaults.
@@ -738,6 +756,7 @@ export CODEX_HOME="${CODEX_HOME:-$HOME/.codex}"
 export CODEX_AGENT_LMSTUDIO_MODEL="${CODEX_AGENT_LMSTUDIO_MODEL:-}"
 tracker="$HOME/.local/bin/codex-agent-tracker"
 agent_run_id="codex-$$-$(date +%s)-${RANDOM:-0}"
+export CODEX_AGENT_RUN_ID="$agent_run_id"
 self="$(readlink -f "$0" 2>/dev/null || printf '%s\n' "$0")"
 real_codex=""
 for candidate in "$HOME/.local/node/bin/codex" /usr/local/bin/codex /usr/bin/codex "$HOME/.npm-global/bin/codex"; do

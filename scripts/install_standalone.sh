@@ -168,6 +168,7 @@ main() {
   source "$SCRIPT_DIR/lib/codex_agent_tracker.sh"
   install_codex_cli
   install_codex_notify_hook
+  refresh_qwen_notify_hook
   install_shared_codex_skills
   install_claude_code
   configure_codex_agent_tracker

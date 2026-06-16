@@ -64,6 +64,7 @@ export CODEX_HOME="${CODEX_HOME:-$HOME/.codex}"
 export CODEX_AGENT_LMSTUDIO_MODEL="${CODEX_AGENT_LMSTUDIO_MODEL:-}"
 tracker="$HOME/.local/bin/codex-agent-tracker"
 agent_run_id="codex-\$\$-\$(date +%s)-\${RANDOM:-0}"
+export CODEX_AGENT_RUN_ID="\$agent_run_id"
 self="\$(readlink -f "\$0" 2>/dev/null || printf '%s\n' "\$0")"
 real_codex=""
 for candidate in "$HOME/.local/node/bin/codex" /usr/local/bin/codex /usr/bin/codex "$HOME/.npm-global/bin/codex"; do

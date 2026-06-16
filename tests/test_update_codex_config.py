@@ -65,7 +65,7 @@ def test_remove_legacy_generated_fragments_removes_qwen_profile():
 
 
 def test_build_config_returns_supported_user_sections():
-    """build_config should return only supported main Codex config sections."""
+    """build_config should return supported main Codex config sections."""
     with tempfile.TemporaryDirectory() as td:
         home = Path(td) / "home"
         config = mod.build_config(
@@ -78,7 +78,8 @@ def test_build_config_returns_supported_user_sections():
         )
     assert "tui" in config
     assert "profiles_qwen" not in config
-    assert "notify_block" not in config
+    assert "notify_block" in config
+    assert 'notify = ["python3", ' in config["notify_block"]
 
 
 def test_build_config_does_not_write_local_model_profile():
@@ -118,8 +119,8 @@ def test_inline_defaults_has_correct_values():
     assert mod._DEFAULTS["LMSTUDIO_CODING_AGENT_CONTEXT"] == "131072"
 
 
-def test_main_removes_unsupported_local_model_keys():
-    """main() should remove generated notify and qwen profile blocks from ~/.codex."""
+def test_main_rewrites_notify_and_removes_unsupported_local_model_keys():
+    """main() should rewrite notify and remove qwen profile blocks from ~/.codex."""
     saved_env = os.environ.copy()
     try:
         with tempfile.TemporaryDirectory() as td:
@@ -153,7 +154,9 @@ trust_level = "trusted"
 
             written = cfg_path.read_text(encoding="utf-8")
             assert "[profiles.qwen]" not in written
-            assert "notify =" not in written
+            assert 'notify = ["python3", ' in written
+            assert "/tmp/notify_agent.py" not in written
+            assert str(home / ".codex" / "notify_agent.py") in written
             assert '[projects."/repo"]' in written
             assert "[tui]" in written
     finally:
@@ -202,6 +205,30 @@ status_line = ["old"]
         assert "oss_provider" not in project_block
         assert "[profiles.qwen]" not in written
         assert 'model = "test-model"' not in written
+
+
+def test_write_config_inserts_notify_block_before_tables():
+    """write_config should add a root-level notify hook before TOML tables."""
+    with tempfile.TemporaryDirectory() as td:
+        home = Path(td) / "home"
+        cfg_path = home / ".codex" / "config.toml"
+        cfg_path.parent.mkdir(parents=True)
+        cfg_path.write_text(
+            """[projects."/repo"]
+trust_level = "trusted"
+
+[tui]
+status_line = ["old"]
+""",
+            encoding="utf-8",
+        )
+
+        mod.write_config(cfg_path=cfg_path, home=home)
+
+        written = cfg_path.read_text(encoding="utf-8")
+        assert written.startswith("# BEGIN CODEX NOTIFY (generated)\nnotify = ")
+        assert str(home / ".codex" / "notify_agent.py") in written
+        assert written.index("notify = ") < written.index("[projects.\"/repo\"]")
 
 
 def test_get_env_overrides_default():

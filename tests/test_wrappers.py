@@ -51,6 +51,7 @@ def test_qwen_wrapper_template_has_tracking():
         voice="af_heart", reasoning_effort="high"
     )
     assert "--token" in body
+    assert 'export CODEX_AGENT_RUN_ID="$agent_run_id"' in body
 
 
 def test_qwen_wrapper_template_has_terminal_reset():

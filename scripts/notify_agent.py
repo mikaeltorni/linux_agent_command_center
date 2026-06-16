@@ -161,18 +161,22 @@ def notify_tracker_turn_complete(status: int = 0) -> bool:
     """
     tracker = Path.home() / ".local/bin/codex-agent-tracker"
     queue_id = os.environ.get("CODEX_AGENT_QUEUE_ID", "")
-    if not queue_id or not tracker.is_file():
+    token = os.environ.get("CODEX_AGENT_RUN_ID", "")
+    if (not queue_id and not token) or not tracker.is_file():
         return False
     try:
+        command = [
+            str(tracker),
+            "turn-complete",
+            "--status",
+            str(status),
+        ]
+        if queue_id:
+            command.extend(["--queue-id", queue_id])
+        if token:
+            command.extend(["--token", token])
         result = subprocess.run(
-            [
-                str(tracker),
-                "turn-complete",
-                "--queue-id",
-                queue_id,
-                "--status",
-                str(status),
-            ],
+            command,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             check=False,
