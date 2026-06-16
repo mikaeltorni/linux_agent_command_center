@@ -745,6 +745,7 @@ def test_ca_sets_terminal_title_from_raw_prompt(monkeypatch):
 
 def test_qa_sets_terminal_title_from_raw_prompt(monkeypatch):
     """Local launches should title the terminal before prompt enrichment."""
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_QWEN_GOAL_DEFAULT", "0")
     tracker = load_tracker_module()
     titled = []
     queued = []
@@ -772,6 +773,7 @@ def test_qa_sets_terminal_title_from_raw_prompt(monkeypatch):
 
 def test_qa_goal_preserves_goal_prefix_for_local_activation(monkeypatch):
     """Local goal shortcuts should reach activation with /goal at the prompt start."""
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_QWEN_GOAL_DEFAULT", "0")
     tracker = load_tracker_module()
     queued = []
 
@@ -793,6 +795,7 @@ def test_qa_goal_preserves_goal_prefix_for_local_activation(monkeypatch):
 
 def test_qa_literal_goal_prompt_is_preserved(monkeypatch):
     """A literal qa /goal prompt should not be stripped or rewritten."""
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_QWEN_GOAL_DEFAULT", "0")
     tracker = load_tracker_module()
     queued = []
 
@@ -1326,6 +1329,7 @@ def test_qr_without_prompt_launches_resume_all_picker(monkeypatch):
 
 def test_qr_prompt_direct_launch_marks_followup_chain(monkeypatch):
     """Prompted direct qr resumes should also show the next qwen follow-up prompt."""
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_QWEN_GOAL_DEFAULT", "0")
     tracker = load_tracker_module()
     state = {"agents": {}, "qwen_queue": [], "settings": {"qwen_parallelism": 1}}
     launched = {}
@@ -1607,3 +1611,128 @@ def test_cmd_announce_speaks_with_workspace_suffix(monkeypatch):
     )
     assert tracker.cmd_announce(args) == 0
     assert spoken["text"] == "Project Example Project started on workspace 4"
+
+
+# --- Goal-mode default for Local/Qwen launches ------------------------------
+
+def test_agent_metadata_env_qwen_defaults_to_goal_mode(monkeypatch):
+    """Local launches run in goal mode by default so unfinished stops continue."""
+    monkeypatch.delenv("AGENT_COMMAND_CENTER_QWEN_GOAL_DEFAULT", raising=False)
+    tracker = load_tracker_module()
+
+    env = tracker.agent_metadata_env("qwen", "/repo", "Example Project", 1)
+
+    assert env["CODEX_AGENT_GOAL_MODE"] == "1"
+
+
+def test_agent_metadata_env_qwen_goal_mode_can_be_disabled(monkeypatch):
+    """The goal-mode default is opt-out via the environment toggle."""
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_QWEN_GOAL_DEFAULT", "0")
+    tracker = load_tracker_module()
+
+    env = tracker.agent_metadata_env("qwen", "/repo", "Example Project", 1)
+
+    assert "CODEX_AGENT_GOAL_MODE" not in env
+
+
+def test_codex_metadata_env_never_sets_goal_mode(monkeypatch):
+    """Goal mode is a Local-only workaround; other runtimes are unaffected."""
+    monkeypatch.delenv("AGENT_COMMAND_CENTER_QWEN_GOAL_DEFAULT", raising=False)
+    tracker = load_tracker_module()
+
+    env = tracker.agent_metadata_env("codex", "/repo", "Example Project", 1)
+
+    assert "CODEX_AGENT_GOAL_MODE" not in env
+
+
+def test_qa_goal_default_appends_marker_instruction(monkeypatch):
+    """A plain qa launch carries the END-hook instruction so the model learns it."""
+    monkeypatch.delenv("AGENT_COMMAND_CENTER_QWEN_GOAL_DEFAULT", raising=False)
+    monkeypatch.delenv("CODEX_AGENT_GOAL_CONTINUATION", raising=False)
+    tracker = load_tracker_module()
+    queued = []
+
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "read_pending_tty_paste", lambda: "")
+    monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda prompt: None)
+    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: prompt)
+    monkeypatch.setattr(
+        tracker,
+        "queue_qwen_turn",
+        lambda prompt, resume=False: queued.append(prompt) or 127,
+    )
+
+    result = tracker.cmd_queue_qwen(tracker.parse_args(["qa", "fix", "tests"]))
+
+    assert result == 127
+    assert queued[0].startswith("fix tests")
+    assert tracker.GOAL_ACHIEVED_MARKER in queued[0]
+
+
+def test_apply_qwen_goal_instructions_skips_during_continuation(monkeypatch):
+    """Auto-continuations must not re-append the full instruction block."""
+    monkeypatch.delenv("AGENT_COMMAND_CENTER_QWEN_GOAL_DEFAULT", raising=False)
+    monkeypatch.setenv("CODEX_AGENT_GOAL_CONTINUATION", "1")
+    tracker = load_tracker_module()
+
+    assert tracker.apply_qwen_goal_instructions("keep going") == "keep going"
+
+
+def _write_session(tmp_path, lines):
+    """Write a synthetic qwen session log and return its codex-home + id."""
+    session_id = "0123abcd-0000-0000-0000-000000000001"
+    sessions = tmp_path / "sessions" / "2026" / "06" / "16"
+    sessions.mkdir(parents=True, exist_ok=True)
+    path = sessions / f"rollout-2026-06-16T00-00-00-{session_id}.jsonl"
+    path.write_text("\n".join(json.dumps(line) for line in lines) + "\n", encoding="utf-8")
+    return str(tmp_path), session_id
+
+
+def test_cmd_goal_check_reports_achieved_for_marker(monkeypatch, tmp_path, capsys):
+    """A final message carrying the END hook is reported as achieved."""
+    tracker = load_tracker_module()
+    home, session_id = _write_session(
+        tmp_path,
+        [
+            {"type": "event_msg", "payload": {"type": "task_complete",
+             "last_agent_message": "Did the work and verified it.\n[[GOAL_ACHIEVED]]"}},
+        ],
+    )
+
+    rc = tracker.cmd_goal_check(tracker.parse_args(
+        ["goal-check", "--session-id", session_id, "--codex-home", home]))
+
+    assert rc == 0
+    assert capsys.readouterr().out.strip() == "achieved"
+
+
+def test_cmd_goal_check_requests_continuation_when_unfinished(monkeypatch, tmp_path, capsys):
+    """A final message with no hook and unfinished text requests continuation."""
+    tracker = load_tracker_module()
+    home, session_id = _write_session(
+        tmp_path,
+        [
+            {"type": "event_msg", "payload": {"type": "task_complete",
+             "last_agent_message": "Edited one file. Next I will run the tests."}},
+        ],
+    )
+
+    rc = tracker.cmd_goal_check(tracker.parse_args(
+        ["goal-check", "--session-id", session_id, "--codex-home", home]))
+
+    out = capsys.readouterr().out.splitlines()
+    assert rc == 0
+    assert out[0] == "continue"
+    # The continuation prompt is printed for the wrapper to resume with.
+    assert any(tracker.GOAL_ACHIEVED_MARKER in line for line in out[1:])
+
+
+def test_cmd_goal_check_missing_session_continues(monkeypatch, tmp_path, capsys):
+    """An unreadable session (nothing produced) is treated as an interruption."""
+    tracker = load_tracker_module()
+
+    rc = tracker.cmd_goal_check(tracker.parse_args(
+        ["goal-check", "--session-id", "does-not-exist", "--codex-home", str(tmp_path)]))
+
+    assert rc == 0
+    assert capsys.readouterr().out.splitlines()[0] == "continue"
