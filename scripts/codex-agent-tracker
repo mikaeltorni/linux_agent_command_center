@@ -734,6 +734,7 @@ def agent_metadata_env(
         env["CODEX__TTS_VOICE"] = os.environ.get("API_TTS_VOICE", os.environ.get("CODEX__TTS_VOICE", "af_bella"))
     elif kind == "claude":
         env["CODEX__TTS_VOICE"] = os.environ.get("CLAUDE_TTS_VOICE", "af_sky")
+        env["IS_DEMO"] = "1"
     else:
         env["CODEX__TTS_VOICE"] = os.environ.get("QWEN_CODEX_TTS_VOICE", "af_heart")
     return env

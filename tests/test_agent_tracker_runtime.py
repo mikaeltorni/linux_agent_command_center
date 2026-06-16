@@ -1051,6 +1051,15 @@ def test_claude_launch_uses_native_effort_and_resume_flags(monkeypatch):
     assert args.prompt == ["start", "editing"]
 
 
+def test_claude_metadata_env_enables_demo_privacy_mode():
+    """Claude launches should hide account details in the startup UI."""
+    tracker = load_tracker_module()
+
+    env = tracker.agent_metadata_env("claude", "/repo", "Repo", 1)
+
+    assert env["IS_DEMO"] == "1"
+
+
 def test_ca_goal_supergoal_prefixes_and_researches(monkeypatch):
     """The ca goal shortcut should launch /goal with web research included."""
     tracker = load_tracker_module()
