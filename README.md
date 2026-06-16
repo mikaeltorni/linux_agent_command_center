@@ -175,6 +175,28 @@ codex-agents-shutdown-when-done
 codex-agents-cancel-shutdown
 ```
 
+### Silent mode
+
+`agent-command-center silent` mutes every TTS announcement (Codex, Claude, Kilo,
+API and Local alike) across the daemon and per-turn hooks. Switching state speaks
+its own confirmation line — "silent mode enabled / unmuted" — that always plays,
+even while muted, so the toggle is audible.
+
+```bash
+agent-command-center silent on      # mute all announcements
+agent-command-center silent off     # restore announcements
+agent-command-center silent toggle  # flip the current state (default action)
+agent-command-center silent status  # print "on" or "off"
+codex-agents-silent toggle          # same, via the shell helper
+```
+
+The state persists to `~/.local/state/codex-agent-tracker/silent`. The
+`ACC_SILENT` environment variable overrides the persisted flag for a single
+invocation (`ACC_SILENT=1 …` mutes, `ACC_SILENT=0 …` forces sound). While muted,
+voice clips are still synthesized and cached — only playback is skipped — so the
+first announcement after unmuting has no extra latency. Each toggle is audited in
+`.log/events.log` and `.log/voice.log`.
+
 ## Architecture
 
 `scripts/codex-agent-tracker` is the main CLI. It records live agent state in `~/.local/state/codex-agent-tracker/state.json`, watches Codex session logs, updates queue state, and renders the tmux monitor.

@@ -56,6 +56,7 @@ LOG_DIR = Path(
 )
 STATE_FILE = STATE_DIR / "state.json"
 LOCK_FILE = STATE_DIR / "state.lock"
+SILENT_FLAG_FILE = STATE_DIR / "silent"
 LOG_FILE = LOG_DIR / "events.log"
 VOICE_LOG_FILE = LOG_DIR / "voice.log"
 TRUTHY = {"1", "true", "yes", "y", "on", "shutdown", "poweroff"}
@@ -160,6 +161,31 @@ def append_voice_log(message: str) -> None:
             f.write(f"{now()} {message}\n")
     except Exception:
         pass
+
+
+def acc_silent_enabled() -> bool:
+    """Return whether ACC silent mode is muting TTS announcements.
+
+    Silence is controlled by two sources so the long-running tracker daemon and
+    the short-lived per-turn invocations (e.g. ``announce`` subprocesses and the
+    Claude ``notify_agent.py`` hook) all agree:
+
+    * ``ACC_SILENT`` environment variable — when set to a recognized value it
+      overrides everything, so ``ACC_SILENT=1 agent-command-center ...`` mutes a
+      single foreground invocation without touching persisted state.
+    * the persisted ``silent`` flag file written by the ``silent`` subcommand —
+      the cross-process toggle that survives across separate runtimes.
+
+    Returns:
+        True when announcements should be suppressed, False otherwise.
+    """
+    env = os.environ.get("ACC_SILENT")
+    if env is not None and env.strip() != "":
+        return env.strip().lower() in TRUTHY
+    try:
+        return SILENT_FLAG_FILE.read_text(encoding="utf-8").strip().lower() in TRUTHY
+    except Exception:
+        return False
 
 
 def load_state() -> dict:
@@ -1720,13 +1746,17 @@ def poweroff() -> None:
     print("Unable to request shutdown with systemctl or loginctl.", file=sys.stderr)
 
 
-def play_audio(audio_path: Path) -> bool:
+def play_audio(audio_path: Path, ignore_silent: bool = False) -> bool:
     """Play an audio file with the first available player.
 
     Honors ``CODEX_AGENT_TRACKER_NO_AUDIO``: when set, voice clips are still
     generated/cached but never played. The test suite sets this so unmocked
     code paths that reach the tracker (e.g. notify_agent subprocess tests) do
     not blast real production TTS on top of the single test-voice overlay.
+
+    Also honors ACC silent mode (see :func:`acc_silent_enabled`): when active,
+    playback is suppressed unless ``ignore_silent`` is set — the latter lets the
+    ``silent`` toggle speak its own enable/disable announcement.
 
     When suppressed this returns ``True`` (success), not ``False`` — a False
     here is read by callers as "playback failed" and triggers the desktop
@@ -1735,6 +1765,9 @@ def play_audio(audio_path: Path) -> bool:
     """
     if os.environ.get("CODEX_AGENT_TRACKER_NO_AUDIO"):
         append_voice_log(f"playback suppressed (CODEX_AGENT_TRACKER_NO_AUDIO) for {audio_path}")
+        return True
+    if not ignore_silent and acc_silent_enabled():
+        append_voice_log(f"playback suppressed (ACC silent) for {audio_path}")
         return True
     for player in ("pw-play", "paplay", "aplay"):
         player_path = shutil.which(player)
@@ -1948,8 +1981,19 @@ def with_workspace_suffix(text: str, workspace: str | None = None) -> str:
     return f"{stripped} {suffix}"
 
 
-def speak_with_kokoro(text: str, voice: str, codex_home: Path, play: bool = True) -> bool:
-    """Generate and play speech with Kokoro TTS."""
+def speak_with_kokoro(
+    text: str,
+    voice: str,
+    codex_home: Path,
+    play: bool = True,
+    ignore_silent: bool = False,
+) -> bool:
+    """Generate and play speech with Kokoro TTS.
+
+    ``ignore_silent`` is forwarded to :func:`play_audio` so the ``silent`` toggle
+    can voice its own enable/disable announcement even while ACC silent mode is
+    suppressing every other announcement.
+    """
     uvx = resolve_uvx()
     if not text or not voice or not uvx:
         append_voice_log(f"kokoro skipped text={bool(text)} voice={voice!r} uvx={bool(uvx)}")
@@ -1975,7 +2019,7 @@ def speak_with_kokoro(text: str, voice: str, codex_home: Path, play: bool = True
         append_voice_log(f"using cached {audio_path} voice={voice} text={text!r}")
         if not play:
             return True
-        return play_audio(audio_path)
+        return play_audio(audio_path, ignore_silent=ignore_silent)
 
     try:
         input_path.write_text(text, encoding="utf-8")
@@ -2021,18 +2065,23 @@ def speak_with_kokoro(text: str, voice: str, codex_home: Path, play: bool = True
     append_voice_log(f"generated {audio_path} voice={voice} text={text!r}")
     if not play:
         return True
-    return play_audio(audio_path)
+    return play_audio(audio_path, ignore_silent=ignore_silent)
 
 
 
-def fallback_speak(text: str) -> None:
+def fallback_speak(text: str, ignore_silent: bool = False) -> None:
     """Speak text with a desktop fallback synthesizer.
 
     Honors ``CODEX_AGENT_TRACKER_NO_AUDIO`` so suppressed test/dev runs stay
-    silent even on code paths that reach the fallback directly.
+    silent even on code paths that reach the fallback directly. Also honors ACC
+    silent mode (see :func:`acc_silent_enabled`) unless ``ignore_silent`` is set,
+    which lets the ``silent`` toggle voice its own enable/disable announcement.
     """
     if os.environ.get("CODEX_AGENT_TRACKER_NO_AUDIO"):
         append_voice_log(f"fallback_speak suppressed (CODEX_AGENT_TRACKER_NO_AUDIO) text={text!r}")
+        return
+    if not ignore_silent and acc_silent_enabled():
+        append_voice_log(f"fallback_speak suppressed (ACC silent) text={text!r}")
         return
     for cmd in (("spd-say", text), ("espeak-ng", text)):
         if shutil.which(cmd[0]):
@@ -2463,6 +2512,65 @@ def cmd_announce(args) -> int:
     if speak_with_kokoro(text, args.voice, codex_home, play=True):
         return 0
     fallback_speak(text)
+    return 0
+
+
+SILENT_ENABLED_TEXT = "Agent command center silent mode enabled. Announcements muted."
+SILENT_DISABLED_TEXT = "Agent command center silent mode unmuted. Announcements restored."
+
+
+def set_acc_silent(enabled: bool) -> None:
+    """Persist the ACC silent toggle flag so all runtimes honor it."""
+    SILENT_FLAG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = SILENT_FLAG_FILE.with_suffix(".tmp")
+    tmp.write_text("1\n" if enabled else "0\n", encoding="utf-8")
+    tmp.replace(SILENT_FLAG_FILE)
+
+
+def cmd_silent(args) -> int:
+    """Mute or unmute every ACC TTS announcement via a persisted toggle.
+
+    Supports ``on``, ``off``, ``toggle`` (default) and ``status``. The new state
+    is persisted to :data:`SILENT_FLAG_FILE` so the long-running daemon and every
+    per-turn announce subprocess agree. Switching state speaks a dedicated
+    enable/disable line that bypasses the very suppression it controls, so a
+    human always hears the toggle confirm itself.
+
+    Args:
+        args: Parsed argparse namespace with ``action``/``voice``/``codex_home``.
+
+    Returns:
+        0 always; ``status`` prints the current state.
+    """
+    action = (getattr(args, "action", None) or "toggle").lower()
+    current = acc_silent_enabled()
+
+    if action == "status":
+        print("on" if current else "off")
+        return 0
+    if action == "on":
+        target = True
+    elif action == "off":
+        target = False
+    elif action == "toggle":
+        target = not current
+    else:
+        print(f"unknown silent action: {action}", file=sys.stderr)
+        return 2
+
+    set_acc_silent(target)
+    append_log(f"silent {'on' if target else 'off'} (was {'on' if current else 'off'})")
+    append_voice_log(f"silent toggled -> {'on' if target else 'off'}")
+    print("on" if target else "off")
+
+    # Announce the new state, bypassing the suppression this toggle controls so
+    # the confirmation is always audible (test runs still stay silent via
+    # CODEX_AGENT_TRACKER_NO_AUDIO).
+    text = SILENT_ENABLED_TEXT if target else SILENT_DISABLED_TEXT
+    text = with_workspace_suffix(text)
+    codex_home = Path(args.codex_home).expanduser()
+    if not speak_with_kokoro(text, args.voice, codex_home, play=True, ignore_silent=True):
+        fallback_speak(text, ignore_silent=True)
     return 0
 
 
@@ -3306,6 +3414,20 @@ def _build_parser():
     announce.add_argument("--completion-message", default="")
     announce.add_argument("--model-name", default="")
     announce.set_defaults(func=cmd_announce)
+
+    silent = sub.add_parser("silent", help="mute/unmute all ACC TTS announcements")
+    silent.add_argument(
+        "action",
+        nargs="?",
+        choices=["on", "off", "toggle", "status"],
+        default="toggle",
+    )
+    silent.add_argument("--voice", default=os.environ.get("CODEX__TTS_VOICE", "af_sky"))
+    silent.add_argument(
+        "--codex-home",
+        default=os.environ.get("CODEX_HOME", str(Path.home() / ".codex")),
+    )
+    silent.set_defaults(func=cmd_silent)
 
     sub.add_parser("lmstudio-log").set_defaults(func=cmd_lmstudio_log)
     sub.add_parser("lmstudio-status").set_defaults(func=cmd_lmstudio_status)

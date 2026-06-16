@@ -1613,6 +1613,146 @@ def test_cmd_announce_speaks_with_workspace_suffix(monkeypatch):
     assert spoken["text"] == "Project Example Project started on workspace 4"
 
 
+# ── ACC silent toggle ─────────────────────────────────────────────────────────
+
+
+def _silent_args(action=None, voice="af_sky", codex_home="/tmp"):
+    """Build a Namespace for cmd_silent matching the registered subparser."""
+    return argparse.Namespace(action=action, voice=voice, codex_home=codex_home)
+
+
+def test_acc_silent_env_overrides_flag_file(monkeypatch, tmp_path):
+    """ACC_SILENT env wins over the persisted flag and ignores blank values."""
+    tracker = load_tracker_module()
+    flag = tmp_path / "silent"
+    flag.write_text("0\n", encoding="utf-8")
+    monkeypatch.setattr(tracker, "SILENT_FLAG_FILE", flag)
+
+    monkeypatch.setenv("ACC_SILENT", "1")
+    assert tracker.acc_silent_enabled() is True
+    monkeypatch.setenv("ACC_SILENT", "off")
+    assert tracker.acc_silent_enabled() is False
+    # Blank env falls through to the (currently disabled) flag file.
+    monkeypatch.setenv("ACC_SILENT", "  ")
+    assert tracker.acc_silent_enabled() is False
+
+
+def test_acc_silent_reads_flag_file_when_env_unset(monkeypatch, tmp_path):
+    """With no env override the persisted flag decides silence."""
+    tracker = load_tracker_module()
+    flag = tmp_path / "silent"
+    monkeypatch.setattr(tracker, "SILENT_FLAG_FILE", flag)
+    monkeypatch.delenv("ACC_SILENT", raising=False)
+
+    assert tracker.acc_silent_enabled() is False
+    flag.write_text("1\n", encoding="utf-8")
+    assert tracker.acc_silent_enabled() is True
+    flag.write_text("0\n", encoding="utf-8")
+    assert tracker.acc_silent_enabled() is False
+
+
+def test_play_audio_suppressed_when_silent(monkeypatch):
+    """Silent mode suppresses playback (returning success) unless bypassed."""
+    tracker = load_tracker_module()
+    monkeypatch.delenv("CODEX_AGENT_TRACKER_NO_AUDIO", raising=False)
+    monkeypatch.setattr(tracker, "acc_silent_enabled", lambda: True)
+
+    def fail_run(*a, **k):
+        """Fail loudly if a player is actually invoked while muted."""
+        raise AssertionError("play_audio must not spawn a player while muted")
+
+    monkeypatch.setattr(tracker.subprocess, "run", fail_run)
+    # Suppressed playback reports success so callers do not fall back to spd-say.
+    assert tracker.play_audio(Path("/tmp/x.wav")) is True
+
+    # ignore_silent bypasses suppression and reaches the player loop.
+    played = {}
+    monkeypatch.setattr(tracker.shutil, "which", lambda name: f"/usr/bin/{name}")
+
+    def ok_run(cmd, **k):
+        """Record the player invocation and report success."""
+        played["cmd"] = cmd
+        return argparse.Namespace(returncode=0, stderr="")
+
+    monkeypatch.setattr(tracker.subprocess, "run", ok_run)
+    assert tracker.play_audio(Path("/tmp/x.wav"), ignore_silent=True) is True
+    assert played["cmd"][0].endswith("pw-play")
+
+
+def test_fallback_speak_suppressed_when_silent(monkeypatch):
+    """Silent mode suppresses the desktop fallback synthesizer."""
+    tracker = load_tracker_module()
+    monkeypatch.delenv("CODEX_AGENT_TRACKER_NO_AUDIO", raising=False)
+    monkeypatch.setattr(tracker, "acc_silent_enabled", lambda: True)
+
+    calls = []
+    monkeypatch.setattr(tracker.shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(
+        tracker.subprocess, "run", lambda *a, **k: calls.append(a) or None
+    )
+
+    tracker.fallback_speak("hello")
+    assert calls == []
+    # ignore_silent lets the toggle confirmation speak.
+    tracker.fallback_speak("hello", ignore_silent=True)
+    assert len(calls) == 1
+
+
+def test_cmd_silent_toggle_persists_and_announces(monkeypatch, tmp_path):
+    """Toggling flips the persisted flag and speaks the matching confirmation."""
+    tracker = load_tracker_module()
+    flag = tmp_path / "silent"
+    monkeypatch.setattr(tracker, "SILENT_FLAG_FILE", flag)
+    monkeypatch.delenv("ACC_SILENT", raising=False)
+    monkeypatch.setattr(tracker, "with_workspace_suffix", lambda text, workspace=None: text)
+
+    spoken = []
+
+    def fake_speak(text, voice, codex_home, play=True, ignore_silent=False):
+        """Capture toggle announcements and assert they bypass suppression."""
+        spoken.append((text, ignore_silent))
+        return True
+
+    monkeypatch.setattr(tracker, "speak_with_kokoro", fake_speak)
+
+    # Starts off -> toggle enables it.
+    assert tracker.cmd_silent(_silent_args("toggle")) == 0
+    assert tracker.acc_silent_enabled() is True
+    assert spoken[-1] == (tracker.SILENT_ENABLED_TEXT, True)
+
+    # Toggle again disables it.
+    assert tracker.cmd_silent(_silent_args("toggle")) == 0
+    assert tracker.acc_silent_enabled() is False
+    assert spoken[-1] == (tracker.SILENT_DISABLED_TEXT, True)
+
+
+def test_cmd_silent_on_off_and_status(monkeypatch, tmp_path, capsys):
+    """Explicit on/off set state and status prints it without speaking."""
+    tracker = load_tracker_module()
+    flag = tmp_path / "silent"
+    monkeypatch.setattr(tracker, "SILENT_FLAG_FILE", flag)
+    monkeypatch.delenv("ACC_SILENT", raising=False)
+    monkeypatch.setattr(tracker, "with_workspace_suffix", lambda text, workspace=None: text)
+
+    spoken = []
+    monkeypatch.setattr(
+        tracker,
+        "speak_with_kokoro",
+        lambda *a, **k: spoken.append(a) or True,
+    )
+
+    assert tracker.cmd_silent(_silent_args("on")) == 0
+    assert flag.read_text(encoding="utf-8").strip() == "1"
+
+    spoken.clear()
+    assert tracker.cmd_silent(_silent_args("status")) == 0
+    assert capsys.readouterr().out.strip().splitlines()[-1] == "on"
+    assert spoken == []  # status never speaks
+
+    assert tracker.cmd_silent(_silent_args("off")) == 0
+    assert flag.read_text(encoding="utf-8").strip() == "0"
+
+
 # --- Goal-mode default for Local/Qwen launches ------------------------------
 
 def test_agent_metadata_env_qwen_defaults_to_goal_mode(monkeypatch):

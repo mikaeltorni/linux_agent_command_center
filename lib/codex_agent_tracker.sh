@@ -261,6 +261,10 @@ codex-agents-cancel-shutdown() {
 codex-agents-reset() {
   agent-command-center reset "\$@"
 }
+
+codex-agents-silent() {
+  agent-command-center silent "\$@"
+}
 EOF
 
   # Add bashrc sourcing hook
