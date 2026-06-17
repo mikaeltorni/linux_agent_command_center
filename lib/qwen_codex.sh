@@ -22,6 +22,8 @@ source "$ACC_LIB_DIR/qwen_terminal.sh"
 
 CODEX_SHARED_SKILLS=(
   "commit"
+  "init-project"
+  "linux-configuration"
   "programming-guidelines"
   "refactoring"
 )
@@ -210,7 +212,7 @@ download_tts_models() {
 install_qwen_codex_cli() {
   msg "Installing isolated Local Codex CLI (${QWEN_CODEX_COMMAND})"
 
-  apt_install curl nodejs npm libportaudio2
+  apt_install curl nodejs npm libportaudio2 python3
   local model_catalog_script="$ACC_DIR/scripts/generate_model_catalog.py"
   local notify_agent_source="$ACC_DIR/scripts/notify_agent.py"
 

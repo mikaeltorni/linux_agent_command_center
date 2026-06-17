@@ -94,6 +94,8 @@ def test_shared_codex_skills_have_agent_command_center_defaults():
 
     assert "CODEX_SHARED_SKILLS=(" in source
     assert '"commit"' in source
+    assert '"init-project"' in source
+    assert '"linux-configuration"' in source
     assert '"programming-guidelines"' in source
     assert '"refactoring"' in source
     assert "install_shared_codex_skills() {" in source
@@ -106,7 +108,13 @@ def test_shared_skills_are_resolved_from_programming_prompts_repo():
         root = Path(tmp)
         skills_dir = root / "programming_prompts" / "skills"
         target_home = root / "home"
-        for skill in ("commit", "programming-guidelines", "refactoring"):
+        for skill in (
+            "commit",
+            "init-project",
+            "linux-configuration",
+            "programming-guidelines",
+            "refactoring",
+        ):
             (skills_dir / skill).mkdir(parents=True)
             (skills_dir / skill / "SKILL.md").write_text(f"# {skill}\n", encoding="utf-8")
 
@@ -125,6 +133,8 @@ def test_shared_skills_are_resolved_from_programming_prompts_repo():
                         "run_as_target() { \"$@\"; }",
                         "install_shared_codex_skills",
                         "readlink \"$TARGET_HOME/.codex/skills/programming-guidelines\"",
+                        "readlink \"$TARGET_HOME/.codex/skills/linux-configuration\"",
+                        "readlink \"$TARGET_HOME/.codex-qwen/skills/init-project\"",
                         "readlink \"$TARGET_HOME/.codex-qwen/skills/refactoring\"",
                     ]
                 ),
@@ -169,6 +179,52 @@ def test_shared_skill_resolves_from_plugin_tree():
 
     assert proc.returncode == 0, proc.stderr
     assert str(commit_skill) in proc.stdout
+
+
+def test_shared_desktop_and_init_skills_resolve_from_plugin_tree():
+    """Plugin skills beyond commit should also deploy to Codex and Local homes."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        prompts_dir = root / "programming_prompts"
+        target_home = root / "home"
+        plugin_skills = {
+            "init-project": "init-project",
+            "linux-desktop-configuration": "linux-configuration",
+        }
+        for plugin_name, skill_name in plugin_skills.items():
+            skill_dir = prompts_dir / "plugins" / plugin_name / "skills" / skill_name
+            skill_dir.mkdir(parents=True)
+            (skill_dir / "SKILL.md").write_text(f"# {skill_name}\n", encoding="utf-8")
+
+        proc = subprocess.run(
+            [
+                "bash",
+                "-c",
+                "\n".join(
+                    [
+                        "set -euo pipefail",
+                        f"source {str(QWEN_CODEX_LIB)!r}",
+                        f"TARGET_HOME={str(target_home)!r}",
+                        "QWEN_CODEX_HOME=\"$TARGET_HOME/.codex-qwen\"",
+                        f"PROGRAMMING_PROMPTS_DIR={str(prompts_dir)!r}",
+                        "CODEX_SHARED_SKILLS=(init-project linux-configuration)",
+                        "msg() { :; }",
+                        "run_as_target() { \"$@\"; }",
+                        "install_shared_codex_skills",
+                        "readlink \"$TARGET_HOME/.codex/skills/linux-configuration\"",
+                        "readlink \"$TARGET_HOME/.codex-qwen/skills/init-project\"",
+                    ]
+                ),
+            ],
+            cwd=ROOT_DIR,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+
+    assert proc.returncode == 0, proc.stderr
+    assert "linux-desktop-configuration/skills/linux-configuration" in proc.stdout
+    assert "init-project/skills/init-project" in proc.stdout
 
 
 def test_missing_shared_skill_does_not_abort_install():
