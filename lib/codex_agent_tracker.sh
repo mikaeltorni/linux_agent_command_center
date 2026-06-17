@@ -126,6 +126,14 @@ export CODEX_AGENT_TRACKER_STATE_DIR="${AGENT_COMMAND_CENTER_STATE_DIR}"
 export AGENT_COMMAND_CENTER_TMUX_SESSION="${AGENT_COMMAND_CENTER_TMUX_SESSION}"
 export AGENT_COMMAND_CENTER_QWEN_PARALLELISM="${AGENT_COMMAND_CENTER_QWEN_PARALLELISM:-1}"
 export AGENT_COMMAND_CENTER_PROGRAMMING_MD="${programming_md}"
+runner_lock="\${CODEX_AGENT_TRACKER_STATE_DIR}/tmux-runner.lock"
+
+mkdir -p "\$CODEX_AGENT_TRACKER_STATE_DIR"
+exec 9>"\$runner_lock"
+if ! flock -n 9; then
+  echo "Another Agent Command Center tmux runner is already active." >&2
+  exit 0
+fi
 
 # Start the persistent command-center tmux session.
 start_agent_command_center_session() {
