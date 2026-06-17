@@ -31,6 +31,11 @@ def test_marker_detected_through_markdown_emphasis():
     assert gc.message_has_goal_marker("done\n`goal_achieved`") is True
 
 
+def test_marker_detected_at_end_of_short_final_answer():
+    """Tiny Local answers sometimes put the END hook on the same final line."""
+    assert gc.message_has_goal_marker("Hi! [[GOAL_ACHIEVED]]") is True
+
+
 def test_marker_quoted_in_prose_is_not_the_hook():
     """Quoting the instruction mid-message must not be mistaken for the hook."""
     text = (
@@ -39,6 +44,7 @@ def test_marker_quoted_in_prose_is_not_the_hook():
         "Now running the tests.\nStill working on the rest of it."
     )
     assert gc.message_has_goal_marker(text) is False
+    assert gc.message_has_goal_marker("When done, end with [[GOAL_ACHIEVED]]") is False
 
 
 def test_marker_absent():

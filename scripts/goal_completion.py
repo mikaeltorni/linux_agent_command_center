@@ -131,6 +131,24 @@ def _normalize_marker_line(line: str) -> str:
     return re.sub(r"[^A-Za-z_]", "", line).upper()
 
 
+def _line_ends_with_goal_marker(line: str) -> bool:
+    """Return whether a short final answer ends with the marker token.
+
+    Some Local models emit tiny final answers like ``Hi! [[GOAL_ACHIEVED]]``
+    despite being instructed to put the hook on its own line. Accept that shape
+    while still rejecting instructional prose such as "end with ...".
+    """
+    if _normalize_marker_line(line) == _MARKER_TOKEN:
+        return True
+    stripped = line.strip()
+    if not re.search(r"(?:\[\[\s*)?goal_achieved(?:\s*\]\])?(?:[`*_~\s.!?]*)$", stripped, re.IGNORECASE):
+        return False
+    prefix = re.split(r"(?:\[\[\s*)?goal_achieved", stripped, maxsplit=1, flags=re.IGNORECASE)[0]
+    if re.search(r"\b(?:end|finish|finished|final|line|output|print|emit|marker|hook|when|until|only|must|should|do not)\b", prefix, re.IGNORECASE):
+        return False
+    return len(prefix.strip()) <= 80
+
+
 def message_has_goal_marker(text: str | None) -> bool:
     """Return whether ``text`` ends with the goal-achieved END hook.
 
@@ -148,7 +166,7 @@ def message_has_goal_marker(text: str | None) -> bool:
         return False
     lines = [line for line in text.splitlines() if line.strip()]
     for line in lines[-_MARKER_TAIL_LINES:]:
-        if _normalize_marker_line(line) == _MARKER_TOKEN:
+        if _line_ends_with_goal_marker(line):
             return True
     return False
 
