@@ -249,6 +249,103 @@ def test_main_reads_claude_stop_hook_from_stdin():
     assert proc.returncode == 0, proc.stderr
 
 
+def test_clarify_voice_defaults_to_energetic_female_voice(monkeypatch):
+    """clarify_voice should default to the energetic voice and honor the override."""
+    monkeypatch.delenv("CLAUDE_CLARIFY_VOICE", raising=False)
+    assert mod.clarify_voice() == "af_jessica"
+    monkeypatch.setenv("CLAUDE_CLARIFY_VOICE", "af_kore")
+    assert mod.clarify_voice() == "af_kore"
+
+
+def test_is_clarification_question_detects_trailing_question_mark():
+    """A turn that ends on a question mark counts as a clarification request."""
+    assert mod.is_clarification_question("Which database should we use?") is True
+    assert mod.is_clarification_question("  done with the migration?  ") is True
+    assert mod.is_clarification_question("I finished the migration.") is False
+    assert mod.is_clarification_question("") is False
+
+
+def test_last_assistant_message_from_transcript_returns_latest_text(tmp_path):
+    """The latest assistant text turn should be returned, skipping tool calls."""
+    transcript = tmp_path / "session.jsonl"
+    lines = [
+        {"type": "user", "promptSource": "user", "message": {"role": "user", "content": "add dark mode"}},
+        {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "working on it"}]}},
+        # A tool-call-only assistant turn carries no text blocks.
+        {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "name": "Bash"}]}},
+        {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Which theme should we default to?"}]}},
+    ]
+    transcript.write_text("\n".join(json.dumps(line) for line in lines), encoding="utf-8")
+    assert mod.last_assistant_message_from_transcript(str(transcript)) == "Which theme should we default to?"
+
+
+def test_handle_claude_stop_routes_question_to_clarify(tmp_path):
+    """A Stop turn ending in a question should announce via clarify, not finish."""
+    import unittest.mock as mock
+
+    transcript = tmp_path / "session.jsonl"
+    lines = [
+        {"type": "user", "promptSource": "user", "message": {"role": "user", "content": "add a dark mode toggle"}},
+        {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "What should we do about persistence?"}]}},
+    ]
+    transcript.write_text("\n".join(json.dumps(line) for line in lines), encoding="utf-8")
+
+    clarify_calls = []
+    announce_calls = []
+
+    def fake_clarify(project_name, project_path, task_description, voice, codex_home):
+        """Record clarify routing and report success."""
+        clarify_calls.append((project_name, task_description, voice))
+        return True
+
+    def fake_announce(*args, **kwargs):
+        """Record finish announcement attempts (should not happen)."""
+        announce_calls.append(args)
+        return True
+
+    old = os.environ.get("CODEX_AGENT_PROJECT_NAME")
+    os.environ["CODEX_AGENT_PROJECT_NAME"] = "agent_command_center"
+    try:
+        with mock.patch.object(mod, "play_tracker_clarify", fake_clarify):
+            with mock.patch.object(mod, "play_tracker_announce", fake_announce):
+                assert mod.handle_claude_hook(
+                    "Stop", {"cwd": "/x", "transcript_path": str(transcript)}
+                ) == 0
+    finally:
+        if old is None:
+            os.environ.pop("CODEX_AGENT_PROJECT_NAME", None)
+        else:
+            os.environ["CODEX_AGENT_PROJECT_NAME"] = old
+
+    assert clarify_calls == [("agent_command_center", "add a dark mode toggle", "af_jessica")]
+    assert announce_calls == [], "Finish announcement must be skipped for clarification turns"
+
+
+def test_handle_claude_stop_finishes_when_not_a_question(tmp_path):
+    """A Stop turn ending in a statement should announce finish, not clarify."""
+    import unittest.mock as mock
+
+    transcript = tmp_path / "session.jsonl"
+    lines = [
+        {"type": "user", "promptSource": "user", "message": {"role": "user", "content": "add a dark mode toggle"}},
+        {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Done — dark mode is wired up."}]}},
+    ]
+    transcript.write_text("\n".join(json.dumps(line) for line in lines), encoding="utf-8")
+
+    clarify_calls = []
+    announce_calls = []
+
+    with mock.patch.object(mod, "play_tracker_clarify", lambda *a, **k: clarify_calls.append(a) or True):
+        with mock.patch.object(mod, "play_tracker_announce", lambda *a, **k: announce_calls.append(a) or True):
+            with mock.patch.dict(os.environ, {"CODEX_AGENT_PROJECT_NAME": "agent_command_center"}, clear=False):
+                assert mod.handle_claude_hook(
+                    "Stop", {"cwd": "/x", "transcript_path": str(transcript)}
+                ) == 0
+
+    assert clarify_calls == []
+    assert len(announce_calls) == 1
+
+
 def test_play_tracker_voice_returns_false_when_tracker_missing():
     """play_tracker_voice should return False when tracker binary is missing."""
     import unittest.mock as mock
