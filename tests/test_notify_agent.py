@@ -131,13 +131,33 @@ def test_project_name_from_prefers_env_then_cwd():
             os.environ["CODEX_AGENT_PROJECT_NAME"] = old
 
 
+def test_last_user_prompt_from_transcript_extracts_latest_real_prompt(tmp_path):
+    """The latest genuine user prompt should be returned, skipping tool turns."""
+    transcript = tmp_path / "session.jsonl"
+    lines = [
+        {"type": "user", "promptSource": "user", "message": {"role": "user", "content": "add a dark mode toggle"}},
+        {"type": "assistant", "message": {"role": "assistant", "content": "ok"}},
+        # A tool-result turn is also type=user; it must be skipped.
+        {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "content": "done"}]}},
+        {"type": "user", "promptSource": "user", "message": {"role": "user", "content": [{"type": "text", "text": "now fix the flaky test"}]}},
+    ]
+    transcript.write_text("\n".join(json.dumps(line) for line in lines), encoding="utf-8")
+    assert mod.last_user_prompt_from_transcript(str(transcript)) == "now fix the flaky test"
+
+
+def test_last_user_prompt_from_transcript_handles_missing_file():
+    """A missing or empty transcript path should yield an empty string."""
+    assert mod.last_user_prompt_from_transcript("") == ""
+    assert mod.last_user_prompt_from_transcript("/nonexistent/transcript.jsonl") == ""
+
+
 def test_handle_claude_hook_routes_events_to_tracker_announce():
     """SessionStart/Stop should map to start/finish tracker announcements."""
     import unittest.mock as mock
 
     calls = []
 
-    def fake_announce(event, label, project_name, project_path, voice, codex_home, model_name=""):
+    def fake_announce(event, label, project_name, project_path, voice, codex_home, model_name="", task_description=""):
         """Record the announcement parameters and report success."""
         calls.append((event, label, project_name))
         return True
@@ -159,6 +179,62 @@ def test_handle_claude_hook_routes_events_to_tracker_announce():
         ("start", "claude", "agent_command_center"),
         ("finish", "claude", "agent_command_center"),
     ], f"Unexpected announce calls: {calls}"
+
+
+def test_handle_claude_user_prompt_submit_updates_tracker_title():
+    """Claude prompt-submit hooks should ask the tracker to retitle Kitty."""
+    import unittest.mock as mock
+
+    calls = []
+
+    def fake_title(prompt, project_path, codex_home):
+        """Capture the title update request and report success."""
+        calls.append((prompt, project_path, codex_home.name))
+        return True
+
+    with mock.patch.object(mod, "update_tracker_title", fake_title):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            assert mod.handle_claude_hook(
+                "UserPromptSubmit",
+                {"cwd": "/repo/example", "prompt": "  investigate\nsecurity  "},
+            ) == 0
+
+    assert calls == [("investigate security", "/repo/example", ".claude")]
+
+
+def test_update_tracker_title_passes_kitty_metadata_to_tracker():
+    """The prompt hook should pass Kitty routing metadata to the tracker title command."""
+    import unittest.mock as mock
+
+    calls = []
+
+    def fake_run(command, **kwargs):
+        """Capture subprocess command and return success."""
+        calls.append((command, kwargs))
+        return type("Result", (), {"returncode": 0})()
+
+    with mock.patch.object(Path, "home", lambda: Path("/home/test")):
+        with mock.patch.object(Path, "is_file", lambda self: True):
+            with mock.patch.object(mod.subprocess, "run", fake_run):
+                with mock.patch.dict(
+                    os.environ,
+                    {
+                        "KITTY_WINDOW_ID": "7",
+                        "KITTY_LISTEN_ON": "unix:@kitty-test",
+                        "KITTY_PID": "595051",
+                        "CODEX_AGENT_TERMINAL_DEVICE": "/dev/pts/4",
+                    },
+                    clear=False,
+                ):
+                    assert mod.update_tracker_title("fix tests", "/repo/example", Path("/home/test/.claude")) is True
+
+    command = calls[0][0]
+    assert command[:4] == ["/home/test/.local/bin/codex-agent-tracker", "title", "--prompt", "fix tests"]
+    assert "--kitty-window-id" in command
+    assert command[command.index("--kitty-window-id") + 1] == "7"
+    assert command[command.index("--kitty-listen-on") + 1] == "unix:@kitty-test"
+    assert command[command.index("--kitty-pid") + 1] == "595051"
+    assert command[command.index("--terminal-device") + 1] == "/dev/pts/4"
 
 
 def test_main_reads_claude_stop_hook_from_stdin():

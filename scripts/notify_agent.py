@@ -19,6 +19,7 @@ Two invocation styles are supported so every runtime shares one hook script:
     payload on stdin:
         {"hook_event_name": "SessionStart", "cwd": "...", …}
         {"hook_event_name": "Stop", "cwd": "...", …}
+        {"hook_event_name": "UserPromptSubmit", "prompt": "...", "cwd": "...", …}
 
   Claude start/finish announcements are routed through the codex-agent-tracker
   ``announce`` command so the spoken wording matches the Codex/Local/Kilo
@@ -150,6 +151,51 @@ def play_tracker_announce(
     return result.returncode == 0
 
 
+def user_prompt_from_payload(payload: dict) -> str:
+    """Return the user prompt text from a Claude hook payload."""
+    for key in ("prompt", "message", "input"):
+        value = payload.get(key)
+        if isinstance(value, str) and value.strip():
+            return " ".join(value.split())
+    return ""
+
+
+def update_tracker_title(prompt: str, project_path: str, codex_home: Path) -> bool:
+    """Ask the tracker to summarize ``prompt`` and write the terminal title."""
+    tracker = Path.home() / ".local/bin/codex-agent-tracker"
+    if not prompt or not tracker.is_file():
+        return False
+    try:
+        command = [
+            str(tracker),
+            "title",
+            "--prompt",
+            prompt,
+            "--project-path",
+            project_path,
+            "--codex-home",
+            str(codex_home),
+            "--kitty-window-id",
+            os.environ.get("KITTY_WINDOW_ID", ""),
+            "--kitty-listen-on",
+            os.environ.get("KITTY_LISTEN_ON", ""),
+            "--kitty-pid",
+            os.environ.get("KITTY_PID", ""),
+        ]
+        terminal_device = os.environ.get("CODEX_AGENT_TERMINAL_DEVICE", "")
+        if terminal_device:
+            command.extend(["--terminal-device", terminal_device])
+        result = subprocess.run(
+            command,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+    except Exception:
+        return False
+    return result.returncode == 0
+
+
 def notify_tracker_turn_complete(status: int = 0) -> bool:
     """Notify the codex-agent-tracker that a turn has completed.
 
@@ -267,6 +313,21 @@ def handle_claude_hook(hook_event: str, payload: dict) -> int:
     Returns:
         0 always; announcement failures fall back to a plain TTS engine.
     """
+    project_name = project_name_from(payload)
+    project_path = os.environ.get("CODEX_AGENT_PROJECT_PATH", "") or payload.get("cwd", "")
+    voice = os.environ.get("CODEX__TTS_VOICE") or os.environ.get("CLAUDE_TTS_VOICE", "af_sky")
+    codex_home = Path(os.environ.get("CODEX_HOME", Path.home() / ".claude"))
+
+    if hook_event == "UserPromptSubmit":
+        prompt = user_prompt_from_payload(payload)
+        update_tracker_title(prompt, project_path, codex_home)
+        append_line(
+            repository_log_dir() / "notify.log",
+            f"{datetime.now().isoformat()} Claude event={hook_event} "
+            f"project={project_name} cwd={payload.get('cwd')} prompt={prompt[:60]!r}\n",
+        )
+        return 0
+
     if hook_event == "SessionStart":
         event = "start"
     elif hook_event == "Stop":
