@@ -505,7 +505,30 @@ maybe_auto_continue_qwen_goal() {
     cont_prompt="Continue working toward the goal. You stopped before it was complete."
   fi
   restore_qwen_terminal_if_tty
-  printf '\n[goal mode] Local turn stopped before the goal was reached; continuing automatically (%s/%s).\n' "\$continuation" "\$max" >&2
+  # Hold the loop before resuming so the user can break out. The wrapper ignores
+  # SIGINT (trap ':' INT) so a premature stop never tears down the terminal; here
+  # we temporarily catch it during a short countdown so pressing Ctrl-C cancels
+  # the whole goal loop instead of silently advancing to the next continuation.
+  local hold remaining aborted
+  hold="\${QWEN_CODEX_GOAL_CONTINUE_DELAY:-5}"
+  case "\$hold" in (*[!0-9]*|'') hold=5;; esac
+  aborted=0
+  printf '\n[goal mode] Local turn stopped before the goal was reached (%s/%s).\n' "\$continuation" "\$max" >&2
+  trap 'aborted=1' INT
+  remaining="\$hold"
+  while [ "\$remaining" -gt 0 ]; do
+    printf '\r[goal mode] continuing automatically in %ss — press Ctrl-C to stop. ' "\$remaining" >&2
+    sleep 1
+    [ "\$aborted" = "1" ] && break
+    remaining=\$(( remaining - 1 ))
+  done
+  trap ':' INT
+  printf '\r\033[K' >&2
+  if [ "\$aborted" = "1" ]; then
+    printf '[goal mode] Auto-continue cancelled — goal loop stopped.\n' >&2
+    return 0
+  fi
+  printf '[goal mode] Continuing automatically (%s/%s).\n' "\$continuation" "\$max" >&2
   CODEX_AGENT_FOLLOWUP_CHAIN=1 CODEX_AGENT_QUEUE_ID= CODEX_AGENT_GOAL_CONTINUATION="\$continuation" exec "\$tracker" qr --session-id "\$session_id" "\$cont_prompt"
 }
 
