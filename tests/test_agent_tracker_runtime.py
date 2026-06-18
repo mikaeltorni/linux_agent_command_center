@@ -169,6 +169,43 @@ def test_project_announcement_text_uses_runtime_and_folder_for_finish():
     ) == "Local finished on agent_command_center"
 
 
+def test_clarify_announcement_text_is_project_focused_question():
+    """Clarification questions mirror the project wording as an energetic ask."""
+    tracker = load_tracker_module()
+
+    assert (
+        tracker.clarify_announcement_text("Example Project")
+        == "Project Example Project needs your input. What should we do next?"
+    )
+    assert (
+        tracker.clarify_announcement_text(
+            "", "/home/mk/projects/agent_command_center"
+        )
+        == "Project agent_command_center needs your input. What should we do next?"
+    )
+
+
+def test_clarify_announcement_text_does_not_speak_prompt():
+    """The raw driving prompt must never be spoken in the clarification."""
+    tracker = load_tracker_module()
+
+    text = tracker.clarify_announcement_text(
+        "Mk",
+        "/home/mk",
+    )
+    assert text == "Project Mk needs your input. What should we do next?"
+
+
+def test_clarify_announcement_text_falls_back_without_project():
+    """A clarification with no project still asks for input."""
+    tracker = load_tracker_module()
+
+    assert (
+        tracker.clarify_announcement_text("", "")
+        == "I need your input. What should we do next?"
+    )
+
+
 def test_launcher_finish_announcements_do_not_speak_prompt():
     """ca, ka, cca, and qa completions should use a short stable message."""
     tracker = load_tracker_module()

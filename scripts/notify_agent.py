@@ -19,6 +19,7 @@ Two invocation styles are supported so every runtime shares one hook script:
     payload on stdin:
         {"hook_event_name": "SessionStart", "cwd": "...", …}
         {"hook_event_name": "Stop", "cwd": "...", …}
+        {"hook_event_name": "UserPromptSubmit", "prompt": "...", "cwd": "...", …}
 
   Claude start/finish announcements are routed through the codex-agent-tracker
   ``announce`` command so the spoken wording matches the Codex/Local/Kilo
@@ -32,6 +33,17 @@ import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
+
+
+# Energetic female Kokoro voice reserved for "asks for further input"
+# clarification questions, so they are instantly distinguishable from the
+# regular start/finish announcements. Overridable via CLAUDE_CLARIFY_VOICE.
+DEFAULT_CLARIFY_VOICE = "af_jessica"
+
+
+def clarify_voice() -> str:
+    """Return the energetic TTS voice id used for clarification questions."""
+    return (os.environ.get("CLAUDE_CLARIFY_VOICE") or "").strip() or DEFAULT_CLARIFY_VOICE
 
 
 def repository_log_dir(home: Path | None = None) -> Path:
@@ -95,6 +107,177 @@ def play_tracker_voice(text: str, voice: str, codex_home: Path) -> bool:
     return result.returncode == 0
 
 
+def last_user_prompt_from_transcript(transcript_path: str) -> str:
+    """Return the most recent genuine user prompt from a Claude transcript.
+
+    Claude Code Stop hooks carry a ``transcript_path`` to the session JSONL.
+    Each genuine user turn is a ``{"type": "user", "promptSource": "user"}``
+    line whose ``message.content`` is the prompt (a string, or a list of text
+    blocks). Tool results and sidechain entries are also ``type: user`` and are
+    skipped. The latest matching prompt is the task that just completed and is
+    what the finish announcement should summarize.
+
+    Args:
+        transcript_path: Filesystem path to the session JSONL transcript.
+
+    Returns:
+        The latest user prompt text, or an empty string when unavailable.
+    """
+    if not transcript_path:
+        return ""
+    try:
+        lines = Path(transcript_path).read_text(encoding="utf-8").splitlines()
+    except (OSError, ValueError):
+        return ""
+    for raw in reversed(lines):
+        raw = raw.strip()
+        if not raw:
+            continue
+        try:
+            entry = json.loads(raw)
+        except ValueError:
+            continue
+        if entry.get("type") != "user" or entry.get("isSidechain"):
+            continue
+        if entry.get("promptSource") not in (None, "user"):
+            continue
+        message = entry.get("message")
+        if not isinstance(message, dict) or message.get("role") != "user":
+            continue
+        content = message.get("content")
+        text = ""
+        if isinstance(content, str):
+            text = content
+        elif isinstance(content, list):
+            parts = [
+                block.get("text", "")
+                for block in content
+                if isinstance(block, dict) and block.get("type") == "text"
+            ]
+            # A list that carried any tool_result block is a tool turn, not a
+            # genuine prompt; skip it.
+            if any(isinstance(b, dict) and b.get("type") == "tool_result" for b in content):
+                continue
+            text = " ".join(p for p in parts if p)
+        text = " ".join(text.split())
+        # Skip slash-command envelopes and empty prompts.
+        if text and not text.startswith("<"):
+            return text
+    return ""
+
+
+def last_assistant_message_from_transcript(transcript_path: str) -> str:
+    """Return the most recent assistant text turn from a Claude transcript.
+
+    Used to decide whether a completed turn ended by asking the human a
+    clarifying question. Reads the session JSONL backwards for the latest
+    ``{"type": "assistant"}`` entry and joins its text blocks; tool-call-only
+    turns yield an empty string.
+
+    Args:
+        transcript_path: Filesystem path to the session JSONL transcript.
+
+    Returns:
+        The latest assistant message text, or an empty string when unavailable.
+    """
+    if not transcript_path:
+        return ""
+    try:
+        lines = Path(transcript_path).read_text(encoding="utf-8").splitlines()
+    except (OSError, ValueError):
+        return ""
+    for raw in reversed(lines):
+        raw = raw.strip()
+        if not raw:
+            continue
+        try:
+            entry = json.loads(raw)
+        except ValueError:
+            continue
+        if entry.get("type") != "assistant" or entry.get("isSidechain"):
+            continue
+        message = entry.get("message")
+        if not isinstance(message, dict) or message.get("role") != "assistant":
+            continue
+        content = message.get("content")
+        if isinstance(content, str):
+            text = content
+        elif isinstance(content, list):
+            parts = [
+                block.get("text", "")
+                for block in content
+                if isinstance(block, dict) and block.get("type") == "text"
+            ]
+            text = " ".join(p for p in parts if p)
+        else:
+            text = ""
+        return " ".join(text.split())
+    return ""
+
+
+def is_clarification_question(text: str) -> bool:
+    """Return whether an assistant turn ended by asking for further input.
+
+    A turn that finishes on a question mark is treated as a request for
+    clarification rather than completed work, so the finish announcement is
+    swapped for the energetic clarification question.
+
+    Args:
+        text: The assistant's final spoken/visible message.
+
+    Returns:
+        True when the message ends with a question mark.
+    """
+    return text.strip().endswith("?")
+
+
+def play_tracker_clarify(
+    project_name: str,
+    project_path: str,
+    task_description: str,
+    voice: str,
+    codex_home: Path,
+) -> bool:
+    """Speak an energetic "what should we do next?" clarification question.
+
+    Args:
+        project_name: Human-readable project name spoken in the question.
+        project_path: Absolute project path assigned to the launch.
+        task_description: User prompt summarized into the spoken feature.
+        voice: Energetic Kokoro TTS voice id for clarification questions.
+        codex_home: Config directory used for the TTS voice cache.
+
+    Returns:
+        True if the tracker handled the question, False otherwise.
+    """
+    tracker = Path.home() / ".local/bin/codex-agent-tracker"
+    if not voice or not tracker.is_file():
+        return False
+    try:
+        result = subprocess.run(
+            [
+                str(tracker),
+                "clarify",
+                "--voice",
+                voice,
+                "--codex-home",
+                str(codex_home),
+                "--project-name",
+                project_name,
+                "--project-path",
+                project_path,
+                "--task-description",
+                task_description,
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+    except Exception:
+        return False
+    return result.returncode == 0
+
+
 def play_tracker_announce(
     event: str,
     label: str,
@@ -103,6 +286,7 @@ def play_tracker_announce(
     voice: str,
     codex_home: Path,
     model_name: str = "",
+    task_description: str = "",
 ) -> bool:
     """Speak a shared start/finish announcement via codex-agent-tracker.
 
@@ -114,6 +298,7 @@ def play_tracker_announce(
         voice: Kokoro TTS voice id.
         codex_home: Config directory used for the TTS voice cache.
         model_name: Spoken model name announced before the message, if known.
+        task_description: User prompt summarized into the finish announcement.
 
     Returns:
         True if the tracker handled the announcement, False otherwise.
@@ -140,7 +325,54 @@ def play_tracker_announce(
                 str(codex_home),
                 "--model-name",
                 model_name,
+                "--task-description",
+                task_description,
             ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+    except Exception:
+        return False
+    return result.returncode == 0
+
+
+def user_prompt_from_payload(payload: dict) -> str:
+    """Return the user prompt text from a Claude hook payload."""
+    for key in ("prompt", "message", "input"):
+        value = payload.get(key)
+        if isinstance(value, str) and value.strip():
+            return " ".join(value.split())
+    return ""
+
+
+def update_tracker_title(prompt: str, project_path: str, codex_home: Path) -> bool:
+    """Ask the tracker to summarize ``prompt`` and write the terminal title."""
+    tracker = Path.home() / ".local/bin/codex-agent-tracker"
+    if not prompt or not tracker.is_file():
+        return False
+    try:
+        command = [
+            str(tracker),
+            "title",
+            "--prompt",
+            prompt,
+            "--project-path",
+            project_path,
+            "--codex-home",
+            str(codex_home),
+            "--kitty-window-id",
+            os.environ.get("KITTY_WINDOW_ID", ""),
+            "--kitty-listen-on",
+            os.environ.get("KITTY_LISTEN_ON", ""),
+            "--kitty-pid",
+            os.environ.get("KITTY_PID", ""),
+        ]
+        terminal_device = os.environ.get("CODEX_AGENT_TERMINAL_DEVICE", "")
+        if terminal_device:
+            command.extend(["--terminal-device", terminal_device])
+        result = subprocess.run(
+            command,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             check=False,
@@ -267,6 +499,21 @@ def handle_claude_hook(hook_event: str, payload: dict) -> int:
     Returns:
         0 always; announcement failures fall back to a plain TTS engine.
     """
+    project_name = project_name_from(payload)
+    project_path = os.environ.get("CODEX_AGENT_PROJECT_PATH", "") or payload.get("cwd", "")
+    voice = os.environ.get("CODEX__TTS_VOICE") or os.environ.get("CLAUDE_TTS_VOICE", "af_sky")
+    codex_home = Path(os.environ.get("CODEX_HOME", Path.home() / ".claude"))
+
+    if hook_event == "UserPromptSubmit":
+        prompt = user_prompt_from_payload(payload)
+        update_tracker_title(prompt, project_path, codex_home)
+        append_line(
+            repository_log_dir() / "notify.log",
+            f"{datetime.now().isoformat()} Claude event={hook_event} "
+            f"project={project_name} cwd={payload.get('cwd')} prompt={prompt[:60]!r}\n",
+        )
+        return 0
+
     if hook_event == "SessionStart":
         event = "start"
     elif hook_event == "Stop":
@@ -274,19 +521,40 @@ def handle_claude_hook(hook_event: str, payload: dict) -> int:
     else:
         return 0
 
-    project_name = project_name_from(payload)
-    project_path = os.environ.get("CODEX_AGENT_PROJECT_PATH", "") or payload.get("cwd", "")
-    voice = os.environ.get("CODEX__TTS_VOICE") or os.environ.get("CLAUDE_TTS_VOICE", "af_sky")
-    codex_home = Path(os.environ.get("CODEX_HOME", Path.home() / ".claude"))
     model_name = os.environ.get("CODEX_AGENT_MODEL_NAME", "").strip()
+    transcript_path = payload.get("transcript_path", "")
+    # Detect the prompt that drove this turn so the finish announcement can
+    # summarize it into a feature label. Only needed for the finish event.
+    task_description = (
+        last_user_prompt_from_transcript(transcript_path) if event == "finish" else ""
+    )
+
+    # A turn that ends by asking the human a question is a request for further
+    # input, not finished work: swap the finish announcement for the energetic
+    # clarification question ("What should we do on project X with the …?").
+    if event == "finish":
+        last_assistant = last_assistant_message_from_transcript(transcript_path)
+        if is_clarification_question(last_assistant):
+            append_line(
+                repository_log_dir() / "notify.log",
+                f"{datetime.now().isoformat()} Claude event={hook_event} clarify "
+                f"project={project_name} cwd={payload.get('cwd')} "
+                f"question={last_assistant[:60]!r}\n",
+            )
+            if play_tracker_clarify(
+                project_name, project_path, task_description, clarify_voice(), codex_home
+            ):
+                return 0
 
     append_line(
         repository_log_dir() / "notify.log",
         f"{datetime.now().isoformat()} Claude event={hook_event} "
-        f"project={project_name} cwd={payload.get('cwd')}\n",
+        f"project={project_name} cwd={payload.get('cwd')} prompt={task_description[:60]!r}\n",
     )
 
-    if play_tracker_announce(event, "claude", project_name, project_path, voice, codex_home, model_name):
+    if play_tracker_announce(
+        event, "claude", project_name, project_path, voice, codex_home, model_name, task_description
+    ):
         return 0
 
     # Fallback when the tracker is unavailable: keep the wording project-aware.

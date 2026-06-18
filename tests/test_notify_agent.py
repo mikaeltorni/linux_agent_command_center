@@ -131,13 +131,33 @@ def test_project_name_from_prefers_env_then_cwd():
             os.environ["CODEX_AGENT_PROJECT_NAME"] = old
 
 
+def test_last_user_prompt_from_transcript_extracts_latest_real_prompt(tmp_path):
+    """The latest genuine user prompt should be returned, skipping tool turns."""
+    transcript = tmp_path / "session.jsonl"
+    lines = [
+        {"type": "user", "promptSource": "user", "message": {"role": "user", "content": "add a dark mode toggle"}},
+        {"type": "assistant", "message": {"role": "assistant", "content": "ok"}},
+        # A tool-result turn is also type=user; it must be skipped.
+        {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "content": "done"}]}},
+        {"type": "user", "promptSource": "user", "message": {"role": "user", "content": [{"type": "text", "text": "now fix the flaky test"}]}},
+    ]
+    transcript.write_text("\n".join(json.dumps(line) for line in lines), encoding="utf-8")
+    assert mod.last_user_prompt_from_transcript(str(transcript)) == "now fix the flaky test"
+
+
+def test_last_user_prompt_from_transcript_handles_missing_file():
+    """A missing or empty transcript path should yield an empty string."""
+    assert mod.last_user_prompt_from_transcript("") == ""
+    assert mod.last_user_prompt_from_transcript("/nonexistent/transcript.jsonl") == ""
+
+
 def test_handle_claude_hook_routes_events_to_tracker_announce():
     """SessionStart/Stop should map to start/finish tracker announcements."""
     import unittest.mock as mock
 
     calls = []
 
-    def fake_announce(event, label, project_name, project_path, voice, codex_home, model_name=""):
+    def fake_announce(event, label, project_name, project_path, voice, codex_home, model_name="", task_description=""):
         """Record the announcement parameters and report success."""
         calls.append((event, label, project_name))
         return True
@@ -161,6 +181,62 @@ def test_handle_claude_hook_routes_events_to_tracker_announce():
     ], f"Unexpected announce calls: {calls}"
 
 
+def test_handle_claude_user_prompt_submit_updates_tracker_title():
+    """Claude prompt-submit hooks should ask the tracker to retitle Kitty."""
+    import unittest.mock as mock
+
+    calls = []
+
+    def fake_title(prompt, project_path, codex_home):
+        """Capture the title update request and report success."""
+        calls.append((prompt, project_path, codex_home.name))
+        return True
+
+    with mock.patch.object(mod, "update_tracker_title", fake_title):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            assert mod.handle_claude_hook(
+                "UserPromptSubmit",
+                {"cwd": "/repo/example", "prompt": "  investigate\nsecurity  "},
+            ) == 0
+
+    assert calls == [("investigate security", "/repo/example", ".claude")]
+
+
+def test_update_tracker_title_passes_kitty_metadata_to_tracker():
+    """The prompt hook should pass Kitty routing metadata to the tracker title command."""
+    import unittest.mock as mock
+
+    calls = []
+
+    def fake_run(command, **kwargs):
+        """Capture subprocess command and return success."""
+        calls.append((command, kwargs))
+        return type("Result", (), {"returncode": 0})()
+
+    with mock.patch.object(Path, "home", lambda: Path("/home/test")):
+        with mock.patch.object(Path, "is_file", lambda self: True):
+            with mock.patch.object(mod.subprocess, "run", fake_run):
+                with mock.patch.dict(
+                    os.environ,
+                    {
+                        "KITTY_WINDOW_ID": "7",
+                        "KITTY_LISTEN_ON": "unix:@kitty-test",
+                        "KITTY_PID": "595051",
+                        "CODEX_AGENT_TERMINAL_DEVICE": "/dev/pts/4",
+                    },
+                    clear=False,
+                ):
+                    assert mod.update_tracker_title("fix tests", "/repo/example", Path("/home/test/.claude")) is True
+
+    command = calls[0][0]
+    assert command[:4] == ["/home/test/.local/bin/codex-agent-tracker", "title", "--prompt", "fix tests"]
+    assert "--kitty-window-id" in command
+    assert command[command.index("--kitty-window-id") + 1] == "7"
+    assert command[command.index("--kitty-listen-on") + 1] == "unix:@kitty-test"
+    assert command[command.index("--kitty-pid") + 1] == "595051"
+    assert command[command.index("--terminal-device") + 1] == "/dev/pts/4"
+
+
 def test_main_reads_claude_stop_hook_from_stdin():
     """main() should treat stdin hook_event_name payloads as Claude hooks."""
     proc = subprocess.run(
@@ -171,6 +247,103 @@ def test_main_reads_claude_stop_hook_from_stdin():
         env={**os.environ, "CODEX_AGENT_PROJECT_NAME": "agent_command_center"},
     )
     assert proc.returncode == 0, proc.stderr
+
+
+def test_clarify_voice_defaults_to_energetic_female_voice(monkeypatch):
+    """clarify_voice should default to the energetic voice and honor the override."""
+    monkeypatch.delenv("CLAUDE_CLARIFY_VOICE", raising=False)
+    assert mod.clarify_voice() == "af_jessica"
+    monkeypatch.setenv("CLAUDE_CLARIFY_VOICE", "af_kore")
+    assert mod.clarify_voice() == "af_kore"
+
+
+def test_is_clarification_question_detects_trailing_question_mark():
+    """A turn that ends on a question mark counts as a clarification request."""
+    assert mod.is_clarification_question("Which database should we use?") is True
+    assert mod.is_clarification_question("  done with the migration?  ") is True
+    assert mod.is_clarification_question("I finished the migration.") is False
+    assert mod.is_clarification_question("") is False
+
+
+def test_last_assistant_message_from_transcript_returns_latest_text(tmp_path):
+    """The latest assistant text turn should be returned, skipping tool calls."""
+    transcript = tmp_path / "session.jsonl"
+    lines = [
+        {"type": "user", "promptSource": "user", "message": {"role": "user", "content": "add dark mode"}},
+        {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "working on it"}]}},
+        # A tool-call-only assistant turn carries no text blocks.
+        {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "name": "Bash"}]}},
+        {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Which theme should we default to?"}]}},
+    ]
+    transcript.write_text("\n".join(json.dumps(line) for line in lines), encoding="utf-8")
+    assert mod.last_assistant_message_from_transcript(str(transcript)) == "Which theme should we default to?"
+
+
+def test_handle_claude_stop_routes_question_to_clarify(tmp_path):
+    """A Stop turn ending in a question should announce via clarify, not finish."""
+    import unittest.mock as mock
+
+    transcript = tmp_path / "session.jsonl"
+    lines = [
+        {"type": "user", "promptSource": "user", "message": {"role": "user", "content": "add a dark mode toggle"}},
+        {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "What should we do about persistence?"}]}},
+    ]
+    transcript.write_text("\n".join(json.dumps(line) for line in lines), encoding="utf-8")
+
+    clarify_calls = []
+    announce_calls = []
+
+    def fake_clarify(project_name, project_path, task_description, voice, codex_home):
+        """Record clarify routing and report success."""
+        clarify_calls.append((project_name, task_description, voice))
+        return True
+
+    def fake_announce(*args, **kwargs):
+        """Record finish announcement attempts (should not happen)."""
+        announce_calls.append(args)
+        return True
+
+    old = os.environ.get("CODEX_AGENT_PROJECT_NAME")
+    os.environ["CODEX_AGENT_PROJECT_NAME"] = "agent_command_center"
+    try:
+        with mock.patch.object(mod, "play_tracker_clarify", fake_clarify):
+            with mock.patch.object(mod, "play_tracker_announce", fake_announce):
+                assert mod.handle_claude_hook(
+                    "Stop", {"cwd": "/x", "transcript_path": str(transcript)}
+                ) == 0
+    finally:
+        if old is None:
+            os.environ.pop("CODEX_AGENT_PROJECT_NAME", None)
+        else:
+            os.environ["CODEX_AGENT_PROJECT_NAME"] = old
+
+    assert clarify_calls == [("agent_command_center", "add a dark mode toggle", "af_jessica")]
+    assert announce_calls == [], "Finish announcement must be skipped for clarification turns"
+
+
+def test_handle_claude_stop_finishes_when_not_a_question(tmp_path):
+    """A Stop turn ending in a statement should announce finish, not clarify."""
+    import unittest.mock as mock
+
+    transcript = tmp_path / "session.jsonl"
+    lines = [
+        {"type": "user", "promptSource": "user", "message": {"role": "user", "content": "add a dark mode toggle"}},
+        {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Done — dark mode is wired up."}]}},
+    ]
+    transcript.write_text("\n".join(json.dumps(line) for line in lines), encoding="utf-8")
+
+    clarify_calls = []
+    announce_calls = []
+
+    with mock.patch.object(mod, "play_tracker_clarify", lambda *a, **k: clarify_calls.append(a) or True):
+        with mock.patch.object(mod, "play_tracker_announce", lambda *a, **k: announce_calls.append(a) or True):
+            with mock.patch.dict(os.environ, {"CODEX_AGENT_PROJECT_NAME": "agent_command_center"}, clear=False):
+                assert mod.handle_claude_hook(
+                    "Stop", {"cwd": "/x", "transcript_path": str(transcript)}
+                ) == 0
+
+    assert clarify_calls == []
+    assert len(announce_calls) == 1
 
 
 def test_play_tracker_voice_returns_false_when_tracker_missing():

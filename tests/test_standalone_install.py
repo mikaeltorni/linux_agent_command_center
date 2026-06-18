@@ -146,6 +146,8 @@ def test_command_center_service_keeps_tmux_session_alive():
     source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
 
     assert "start_agent_command_center_session() {" in source
+    assert 'runner_lock="\\${CODEX_AGENT_TRACKER_STATE_DIR}/tmux-runner.lock"' in source
+    assert "flock -n 9" in source
     assert "while true; do" in source
     assert 'sleep "\\${AGENT_COMMAND_CENTER_TMUX_KEEPALIVE_SECONDS:-10}"' in source
     assert "Type=simple" in source

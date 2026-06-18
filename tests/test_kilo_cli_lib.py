@@ -13,8 +13,15 @@ TRACKER_LIB = ROOT_DIR / "lib" / "codex_agent_tracker.sh"
 KILO_LIB = ROOT_DIR / "lib" / "kilo_cli.sh"
 
 
-def run_kilo_installer(target_home: Path) -> subprocess.CompletedProcess[str]:
+def run_kilo_installer(
+    target_home: Path, programming_prompts_dir: Path | None = None
+) -> subprocess.CompletedProcess[str]:
     """Run the Kilo installer function with local filesystem test doubles."""
+    prompts_assignment = (
+        f"PROGRAMMING_PROMPTS_DIR={str(programming_prompts_dir)!r}"
+        if programming_prompts_dir
+        else ":"
+    )
     return subprocess.run(
         [
             "bash",
@@ -24,6 +31,7 @@ def run_kilo_installer(target_home: Path) -> subprocess.CompletedProcess[str]:
                     "set -euo pipefail",
                     f"source {str(TRACKER_LIB)!r}",
                     f"TARGET_HOME={str(target_home)!r}",
+                    prompts_assignment,
                     "KILO_TTS_VOICE=af_test",
                     "msg() { :; }",
                     'run_as_target() { "$@"; }',
@@ -37,6 +45,33 @@ def run_kilo_installer(target_home: Path) -> subprocess.CompletedProcess[str]:
         capture_output=True,
         check=False,
     )
+
+
+def write_programming_prompt_source(root: Path) -> Path:
+    """Create a minimal programming_prompts tree for Kilo installer tests."""
+    prompts_dir = root / "programming_prompts"
+    skill_file = (
+        prompts_dir
+        / "plugins"
+        / "general-programming-guidelines"
+        / "skills"
+        / "programming-guidelines"
+        / "SKILL.md"
+    )
+    skill_file.parent.mkdir(parents=True)
+    skill_file.write_text(
+        "\n".join(
+            [
+                "# General Programming Guidelines",
+                "Preserve the user's wording.",
+                "test the change in a sandbox or temporary home directory",
+                "placeholder defaults such as `0`",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    return prompts_dir
 
 
 def test_tracker_library_exposes_extracted_kilo_installer():
@@ -115,6 +150,23 @@ def test_kilo_installer_preserves_existing_configuration():
         assert proc.returncode == 0, proc.stderr
         assert kilo_jsonc.read_text(encoding="utf-8") == '{"provider": "existing"}\n'
         assert opencode_json.read_text(encoding="utf-8") == '{"token": "preserved"}\n'
+
+
+def test_kilo_installer_refreshes_programming_instructions():
+    """Kilo should receive the canonical programming prompt during install."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        target_home = root / "home"
+        prompts_dir = write_programming_prompt_source(root)
+
+        proc = run_kilo_installer(target_home, prompts_dir)
+
+        agents_md = target_home / ".config" / "kilo" / "AGENTS.md"
+        skill_md = target_home / ".kilo" / "skills" / "programming-guidelines" / "SKILL.md"
+        assert proc.returncode == 0, proc.stderr
+        assert agents_md.read_text(encoding="utf-8") == skill_md.read_text(encoding="utf-8")
+        assert "Preserve the user's wording" in agents_md.read_text(encoding="utf-8")
+        assert "temporary home directory" in skill_md.read_text(encoding="utf-8")
 
 
 def test_kilo_installer_propagates_target_filesystem_failures():

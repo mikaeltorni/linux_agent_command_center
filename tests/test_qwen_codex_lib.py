@@ -94,6 +94,8 @@ def test_shared_codex_skills_have_agent_command_center_defaults():
 
     assert "CODEX_SHARED_SKILLS=(" in source
     assert '"commit"' in source
+    assert '"init-project"' in source
+    assert '"linux-configuration"' in source
     assert '"programming-guidelines"' in source
     assert '"refactoring"' in source
     assert "install_shared_codex_skills() {" in source
@@ -106,7 +108,13 @@ def test_shared_skills_are_resolved_from_programming_prompts_repo():
         root = Path(tmp)
         skills_dir = root / "programming_prompts" / "skills"
         target_home = root / "home"
-        for skill in ("commit", "programming-guidelines", "refactoring"):
+        for skill in (
+            "commit",
+            "init-project",
+            "linux-configuration",
+            "programming-guidelines",
+            "refactoring",
+        ):
             (skills_dir / skill).mkdir(parents=True)
             (skills_dir / skill / "SKILL.md").write_text(f"# {skill}\n", encoding="utf-8")
 
@@ -125,6 +133,8 @@ def test_shared_skills_are_resolved_from_programming_prompts_repo():
                         "run_as_target() { \"$@\"; }",
                         "install_shared_codex_skills",
                         "readlink \"$TARGET_HOME/.codex/skills/programming-guidelines\"",
+                        "readlink \"$TARGET_HOME/.codex/skills/linux-configuration\"",
+                        "readlink \"$TARGET_HOME/.codex-qwen/skills/init-project\"",
                         "readlink \"$TARGET_HOME/.codex-qwen/skills/refactoring\"",
                     ]
                 ),
@@ -169,6 +179,52 @@ def test_shared_skill_resolves_from_plugin_tree():
 
     assert proc.returncode == 0, proc.stderr
     assert str(commit_skill) in proc.stdout
+
+
+def test_shared_desktop_and_init_skills_resolve_from_plugin_tree():
+    """Plugin skills beyond commit should also deploy to Codex and Local homes."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        prompts_dir = root / "programming_prompts"
+        target_home = root / "home"
+        plugin_skills = {
+            "init-project": "init-project",
+            "linux-desktop-configuration": "linux-configuration",
+        }
+        for plugin_name, skill_name in plugin_skills.items():
+            skill_dir = prompts_dir / "plugins" / plugin_name / "skills" / skill_name
+            skill_dir.mkdir(parents=True)
+            (skill_dir / "SKILL.md").write_text(f"# {skill_name}\n", encoding="utf-8")
+
+        proc = subprocess.run(
+            [
+                "bash",
+                "-c",
+                "\n".join(
+                    [
+                        "set -euo pipefail",
+                        f"source {str(QWEN_CODEX_LIB)!r}",
+                        f"TARGET_HOME={str(target_home)!r}",
+                        "QWEN_CODEX_HOME=\"$TARGET_HOME/.codex-qwen\"",
+                        f"PROGRAMMING_PROMPTS_DIR={str(prompts_dir)!r}",
+                        "CODEX_SHARED_SKILLS=(init-project linux-configuration)",
+                        "msg() { :; }",
+                        "run_as_target() { \"$@\"; }",
+                        "install_shared_codex_skills",
+                        "readlink \"$TARGET_HOME/.codex/skills/linux-configuration\"",
+                        "readlink \"$TARGET_HOME/.codex-qwen/skills/init-project\"",
+                    ]
+                ),
+            ],
+            cwd=ROOT_DIR,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+
+    assert proc.returncode == 0, proc.stderr
+    assert "linux-desktop-configuration/skills/linux-configuration" in proc.stdout
+    assert "init-project/skills/init-project" in proc.stdout
 
 
 def test_missing_shared_skill_does_not_abort_install():
@@ -312,9 +368,11 @@ def test_qwen_followup_reader_has_no_overall_deadline():
     """read_qwen_followup should have no overall deadline timeout."""
     source = QWEN_TERMINAL_LIB.read_text(encoding="utf-8")
 
-    assert 'deadline' not in source or 'QWEN_CODEX_FOLLOWUP_TIMEOUT' not in source
-    assert 'stty echo icanon icrnl min 1 time 0 <&3' in source
-    assert 'QWEN_CODEX_PASTE_CONTINUE_TIMEOUT' in source
+    assert "python3" in source
+    assert 'os.open("/dev/tty", os.O_RDWR)' in source
+    assert "termios.tcsetattr" in source or "tty.setraw" in source
+    assert "QWEN_CODEX_PASTE_CONTINUE_TIMEOUT" in source
+    assert '"timeout"' not in source and "while IFS= read -r -s -N 1 ch <&3" not in source
 
 
 def test_qwen_followup_reader_waits_for_tty_input():
@@ -370,6 +428,115 @@ def test_qwen_followup_reader_waits_for_tty_input():
             pass
         os.close(master_fd)
 
+
+
+
+def test_qwen_followup_reader_moves_cursor_before_editing():
+    """Ctrl-left followed by delete should edit at the moved cursor position."""
+    command = "\n".join(
+        [
+            "set -euo pipefail",
+            f"source {str(QWEN_TERMINAL_LIB)!r}",
+            "printf 'READY\\n'",
+            "if followup=\"$(read_qwen_followup)\"; then",
+            "  printf 'FOLLOWUP=%s\\n' \"$followup\"",
+            "else",
+            "  printf 'FAILED\\n'",
+            "fi",
+        ]
+    )
+    pid, master_fd = pty.fork()
+    if pid == 0:
+        os.chdir(ROOT_DIR)
+        os.execvp("bash", ["bash", "-c", command])
+
+    output = bytearray()
+
+    def read_until(marker: bytes, timeout: float) -> bool:
+        """Read terminal output until a marker appears or time expires."""
+        deadline = time.monotonic() + timeout
+        while marker not in output and time.monotonic() < deadline:
+            readable, _, _ = select.select([master_fd], [], [], 0.05)
+            if not readable:
+                continue
+            try:
+                output.extend(os.read(master_fd, 4096))
+            except OSError:
+                break
+        return marker in output
+
+    try:
+        assert read_until(b"READY", 2), bytes(output)
+        time.sleep(0.2)
+        exited_pid, _ = os.waitpid(pid, os.WNOHANG)
+        assert exited_pid == 0, bytes(output)
+        assert b"FAILED" not in output
+
+        os.write(master_fd, b"hello world\x1b[1D\x7fX\r")
+        assert read_until(b"FOLLOWUP=helloXworld", 2), bytes(output)
+    finally:
+        try:
+            exited_pid, _ = os.waitpid(pid, os.WNOHANG)
+            if exited_pid == 0:
+                os.kill(pid, signal.SIGKILL)
+                os.waitpid(pid, 0)
+        except ChildProcessError:
+            pass
+        os.close(master_fd)
+
+
+def test_qwen_followup_reader_handles_utf8_sequence():
+    """read_qwen_followup should accept UTF-8 characters split across raw bytes."""
+    command = "\n".join(
+        [
+            "set -euo pipefail",
+            f"source {str(QWEN_TERMINAL_LIB)!r}",
+            "printf 'READY\\n'",
+            "if followup=\"$(read_qwen_followup)\"; then",
+            "  printf 'FOLLOWUP=%s\\n' \"$followup\"",
+            "else",
+            "  printf 'FAILED\\n'",
+            "fi",
+        ]
+    )
+    pid, master_fd = pty.fork()
+    if pid == 0:
+        os.chdir(ROOT_DIR)
+        os.execvp("bash", ["bash", "-c", command])
+
+    output = bytearray()
+
+    def read_until(marker: bytes, timeout: float) -> bool:
+        """Read terminal output until a marker appears or time expires."""
+        deadline = time.monotonic() + timeout
+        while marker not in output and time.monotonic() < deadline:
+            readable, _, _ = select.select([master_fd], [], [], 0.05)
+            if not readable:
+                continue
+            try:
+                output.extend(os.read(master_fd, 4096))
+            except OSError:
+                break
+        return marker in output
+
+    try:
+        assert read_until(b"READY", 2), bytes(output)
+        time.sleep(0.1)
+        exited_pid, _ = os.waitpid(pid, os.WNOHANG)
+        assert exited_pid == 0, bytes(output)
+        assert b"FAILED" not in output
+
+        os.write(master_fd, b"hello \xc3\xb6\r")
+        assert read_until(b"FOLLOWUP=hello \xc3\xb6", 2), bytes(output)
+    finally:
+        try:
+            exited_pid, _ = os.waitpid(pid, os.WNOHANG)
+            if exited_pid == 0:
+                os.kill(pid, signal.SIGKILL)
+                os.waitpid(pid, 0)
+        except ChildProcessError:
+            pass
+        os.close(master_fd)
 
 def test_base_qwen_wrapper_prompts_for_queued_followup():
     """The base qwen wrapper should resume queued sessions from a follow-up prompt."""
@@ -483,6 +650,24 @@ def test_base_qwen_wrapper_tracks_queued_codex_child_for_hook_handoff():
     assert queue_branch_idx < tty_idx < set_child_idx < watcher_idx < wait_idx < finish_idx
     assert 'status=\\$?\n    finish_agent_tracking "\\$status"\n    return "\\$status"' in source
     assert 'if should_show_qwen_followup_after_status "\\$status"; then\n  maybe_auto_continue_qwen_goal "\\$@"\n  prompt_for_qwen_followup "\\$@"\nfi' in source
+
+
+def test_auto_continue_holds_loop_with_cancellable_countdown():
+    """Goal-mode auto-continue should pause and let Ctrl-C abort the loop."""
+    source = QWEN_CODEX_LIB.read_text(encoding="utf-8")
+
+    assert 'hold="\\${QWEN_CODEX_GOAL_CONTINUE_DELAY:-5}"' in source
+    assert "trap 'aborted=1' INT" in source
+    assert '[goal mode] continuing automatically in %ss — press Ctrl-C to stop. ' in source
+    assert '[goal mode] Auto-continue cancelled — goal loop stopped.' in source
+    # The cancellable hold must run before the resuming exec.
+    hold_idx = source.index('hold="\\${QWEN_CODEX_GOAL_CONTINUE_DELAY:-5}"')
+    exec_idx = source.index(
+        'CODEX_AGENT_GOAL_CONTINUATION="\\$continuation" exec "\\$tracker" qr',
+        hold_idx,
+    )
+    cancel_idx = source.index('[goal mode] Auto-continue cancelled', hold_idx)
+    assert hold_idx < cancel_idx < exec_idx
 
 
 def test_numbered_qwen_wrapper_template_is_valid_bash():

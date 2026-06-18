@@ -2,12 +2,34 @@
 # kilo_cli.sh — Kilo CLI wrapper installation helpers.
 #
 # Components:
+#   - install_kilo_programming_instructions(): Refresh Kilo instruction files
+#     from programming_prompts while preserving provider configuration.
 #   - install_kilo_cli_wrapper(): Install tracked Kilo CLI and ka helper
 #     wrappers while preserving existing Kilo provider configuration.
 #
 # Sourced after installer helpers. Depends on: msg, run_as_target,
 # prewarm_codex_agent_tracker_start_voices.
 # Also depends on global variables: TARGET_HOME and KILO_TTS_VOICE.
+
+# install_kilo_programming_instructions — Install shared programming guidance for Kilo.
+#   Args:
+#     (none) — uses PROGRAMMING_PROMPTS_DIR for the source of truth.
+#   Returns:
+#     0 after copying the programming guideline skill, or when the source is absent.
+install_kilo_programming_instructions() {
+  local prompts_dir="${PROGRAMMING_PROMPTS_DIR:-$TARGET_HOME/projects/programming_prompts}"
+  local skill_source="$prompts_dir/plugins/general-programming-guidelines/skills/programming-guidelines/SKILL.md"
+  local kilo_config_dir="${TARGET_HOME}/.config/kilo"
+  local kilo_skill_dir="${TARGET_HOME}/.kilo/skills/programming-guidelines"
+
+  if [ ! -f "$skill_source" ]; then
+    msg "programming-guidelines skill not found at '$skill_source'; skipping Kilo instructions"
+    return 0
+  fi
+
+  run_as_target install -D -m 0644 "$skill_source" "$kilo_config_dir/AGENTS.md"
+  run_as_target install -D -m 0644 "$skill_source" "$kilo_skill_dir/SKILL.md"
+}
 
 # install_kilo_cli_wrapper — Install tracked Kilo CLI and ka helper wrappers.
 #   Creates:
@@ -222,6 +244,8 @@ EOF
 }
 EOF
   fi
+
+  install_kilo_programming_instructions
 
   run_as_target tee "$kilo_command_dir/ka" >/dev/null <<'EOF'
 #!/usr/bin/env bash
