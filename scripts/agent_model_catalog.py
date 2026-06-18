@@ -165,6 +165,12 @@ def resolve_model_flag(kind: str, value: str, refresh_kilo: bool = False) -> str
 _SPOKEN_ACRONYMS = {"gpt": "GPT", "api": "API", "xs": "XS"}
 
 
+def _tts_ready_label(label: str) -> str:
+    """Return a label shaped for fast, natural TTS pronunciation."""
+    words = [part for part in re.split(r"[\s-]+", label.strip()) if part]
+    return " ".join(words).replace(".", " point ")
+
+
 def spoken_model_name(kind: str, model_id: str) -> str:
     """Return the full spoken model name used in TTS announcements."""
     normalized = (model_id or "").strip()
@@ -172,14 +178,14 @@ def spoken_model_name(kind: str, model_id: str) -> str:
         return ""
     for spec in MODEL_CATALOGS.get(kind, ()):
         if normalized in {spec.model, spec.flag, *spec.aliases}:
-            return spec.label
+            return _tts_ready_label(spec.label)
     name = normalized.rsplit("/", 1)[-1].removesuffix(":free")
     words = [part for part in re.split(r"[-_]+", name) if part]
     spoken = " ".join(
         _SPOKEN_ACRONYMS.get(word.lower(), word[:1].upper() + word[1:] if word[:1].isalpha() else word)
         for word in words
     )
-    return spoken or normalized
+    return _tts_ready_label(spoken or normalized)
 
 
 def format_model_list(kind: str, command: str, refresh_kilo: bool = False) -> str:

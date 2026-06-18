@@ -148,13 +148,14 @@ def test_installer_copies_model_catalog_module():
 
 
 def test_spoken_model_name_uses_catalog_labels():
-    """Catalog model IDs, flags, and aliases should resolve to full labels."""
+    """Catalog model IDs, flags, and aliases should resolve to TTS-ready labels."""
     catalog = load_module("agent_model_catalog_spoken_test", SCRIPTS / "agent_model_catalog.py")
 
     assert catalog.spoken_model_name("claude", "claude-fable-5") == "Claude Fable 5"
     assert catalog.spoken_model_name("claude", "fable") == "Claude Fable 5"
-    assert catalog.spoken_model_name("claude", "haiku") == "Claude Haiku 4.5"
-    assert catalog.spoken_model_name("codex", "gpt-5.5") == "GPT-5.5"
+    assert catalog.spoken_model_name("claude", "haiku") == "Claude Haiku 4 point 5"
+    assert catalog.spoken_model_name("claude", "opus") == "Claude Opus 4 point 8"
+    assert catalog.spoken_model_name("codex", "gpt-5.5") == "GPT 5 point 5"
     assert catalog.spoken_model_name("kilo", "kilo-auto/free") == "Auto Free"
 
 
@@ -165,4 +166,5 @@ def test_spoken_model_name_humanizes_unknown_ids():
     assert catalog.spoken_model_name("qwen", "qwen3-coder-30b") == "Qwen3 Coder 30b"
     assert catalog.spoken_model_name("kilo", "acme/super-model:free") == "Super Model"
     assert catalog.spoken_model_name("codex", "gpt-6-mini") == "GPT 6 Mini"
+    assert catalog.spoken_model_name("kilo", "provider/step-3.7-flash:free") == "Step 3 point 7 Flash"
     assert catalog.spoken_model_name("claude", "") == ""
