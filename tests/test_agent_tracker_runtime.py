@@ -1790,6 +1790,77 @@ def test_cmd_silent_on_off_and_status(monkeypatch, tmp_path, capsys):
     assert flag.read_text(encoding="utf-8").strip() == "0"
 
 
+# ── ACC TTS speed ------------------------------------------------------------
+
+
+def test_current_tts_speed_defaults_to_installed_env(monkeypatch, tmp_path):
+    """The installed default supplies speed until acc speed persists a value."""
+    tracker = load_tracker_module()
+    monkeypatch.setattr(tracker, "TTS_SPEED_FILE", tmp_path / "tts-speed")
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_TTS_SPEED", "1.5")
+
+    assert tracker.current_tts_speed() == 1.5
+
+
+def test_current_tts_speed_prefers_persisted_value(monkeypatch, tmp_path):
+    """Persisted speed wins over the shell default exported by installer env."""
+    tracker = load_tracker_module()
+    speed_file = tmp_path / "tts-speed"
+    speed_file.write_text("1.25\n", encoding="utf-8")
+    monkeypatch.setattr(tracker, "TTS_SPEED_FILE", speed_file)
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_TTS_SPEED", "1.5")
+
+    assert tracker.current_tts_speed() == 1.25
+
+
+def test_cmd_speed_sets_status_and_rejects_invalid(monkeypatch, tmp_path, capsys):
+    """acc speed reads, writes, and validates the shared TTS speed setting."""
+    tracker = load_tracker_module()
+    speed_file = tmp_path / "tts-speed"
+    monkeypatch.setattr(tracker, "TTS_SPEED_FILE", speed_file)
+    monkeypatch.delenv("AGENT_COMMAND_CENTER_TTS_SPEED", raising=False)
+
+    assert tracker.cmd_speed(argparse.Namespace(value=None)) == 0
+    assert capsys.readouterr().out.strip() == "1.5"
+
+    assert tracker.cmd_speed(argparse.Namespace(value="1.25")) == 0
+    assert speed_file.read_text(encoding="utf-8").strip() == "1.25"
+    assert capsys.readouterr().out.strip() == "1.25"
+
+    assert tracker.cmd_speed(argparse.Namespace(value="0")) == 2
+    assert speed_file.read_text(encoding="utf-8").strip() == "1.25"
+
+
+def test_speak_with_kokoro_passes_speed_and_caches_by_speed(monkeypatch, tmp_path):
+    """Kokoro generation receives --speed and speed-specific cache filenames."""
+    tracker = load_tracker_module()
+    codex_home = tmp_path / "codex"
+    tts_dir = codex_home / "tts"
+    tts_dir.mkdir(parents=True)
+    (tts_dir / "kokoro-v1.0.onnx").write_text("", encoding="utf-8")
+    (tts_dir / "voices-v1.0.bin").write_text("", encoding="utf-8")
+    monkeypatch.setattr(tracker, "STATE_DIR", tmp_path / "state")
+    monkeypatch.setattr(tracker, "VOICE_GAIN_DB", 0)
+    monkeypatch.setattr(tracker, "resolve_uvx", lambda: "/usr/bin/uvx")
+    monkeypatch.setattr(tracker, "current_tts_speed", lambda: 1.25)
+    monkeypatch.setattr(tracker, "play_audio", lambda path, ignore_silent=False: True)
+    calls = []
+
+    def fake_run(cmd, **kwargs):
+        """Capture the Kokoro command and create the requested output file."""
+        calls.append(cmd)
+        Path(cmd[5]).write_text("wav", encoding="utf-8")
+        return argparse.Namespace(returncode=0, stderr="")
+
+    monkeypatch.setattr(tracker.subprocess, "run", fake_run)
+
+    assert tracker.speak_with_kokoro("hello", "af_sky", codex_home) is True
+    assert calls[0][-2:] == ["--speed", "1.25"]
+    audio_files = list((tmp_path / "state" / "voice-cache").glob("*.wav"))
+    assert len(audio_files) == 1
+    assert "_s1_25" in audio_files[0].name
+
+
 # --- Goal-mode default for Local/Qwen launches ------------------------------
 
 def test_agent_metadata_env_qwen_defaults_to_goal_mode(monkeypatch):

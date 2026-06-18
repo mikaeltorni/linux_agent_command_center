@@ -97,6 +97,7 @@ def test_standalone_installer_retires_numbered_wrappers():
     assert "QWEN_CODEX_WRAPPER_COUNT" not in source
     assert "CODEX_WRAPPER_COUNT" not in source
     assert "QWEN_CODEX_WRAPPER_COUNT" not in defaults
+    assert 'AGENT_COMMAND_CENTER_TTS_SPEED="1.5"' in defaults
 
 
 def test_shared_installer_creates_tracker_backed_kilo_helper():
@@ -118,6 +119,8 @@ def test_shared_installer_creates_tracker_backed_kilo_helper():
         "for command_name in ca cca qa cr ccr qr fr ka acc cac ccc kac qac"
         in tracker_source
     )
+    assert 'export AGENT_COMMAND_CENTER_TTS_SPEED="${AGENT_COMMAND_CENTER_TTS_SPEED:-1.5}"' in tracker_source
+    assert "codex-agents-speed() {" in tracker_source
     assert "ca|cca|qa|ka)" in tracker_source
     assert "cr|ccr)" in tracker_source
     assert "--kind kilo" in kilo_source

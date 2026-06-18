@@ -57,10 +57,12 @@ LOG_DIR = Path(
 STATE_FILE = STATE_DIR / "state.json"
 LOCK_FILE = STATE_DIR / "state.lock"
 SILENT_FLAG_FILE = STATE_DIR / "silent"
+TTS_SPEED_FILE = STATE_DIR / "tts-speed"
 LOG_FILE = LOG_DIR / "events.log"
 VOICE_LOG_FILE = LOG_DIR / "voice.log"
 TRUTHY = {"1", "true", "yes", "y", "on", "shutdown", "poweroff"}
 VOICE_GAIN_DB = float(os.environ.get("CODEX_AGENT_TRACKER_VOICE_GAIN_DB", "2"))
+DEFAULT_TTS_SPEED = 1.5
 DEFAULT_QWEN_PARALLELISM = int(os.environ.get("AGENT_COMMAND_CENTER_QWEN_PARALLELISM", "1"))
 DEFAULT_GITHUB_REPOSITORY = "mikaeltorni/agent_command_center"
 SUPERGOAL_DEFAULT_PROMPT_TOKEN = "__ACC_SUPERGOAL_DEFAULT_PROMPT__"
@@ -186,6 +188,55 @@ def acc_silent_enabled() -> bool:
         return SILENT_FLAG_FILE.read_text(encoding="utf-8").strip().lower() in TRUTHY
     except Exception:
         return False
+
+
+def parse_tts_speed(value: str) -> float:
+    """Validate and normalize a TTS speed multiplier."""
+    try:
+        speed = float(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("speed must be a positive number") from exc
+    if speed <= 0:
+        raise ValueError("speed must be greater than 0")
+    return speed
+
+
+def format_tts_speed(speed: float) -> str:
+    """Return a compact, stable string for a TTS speed multiplier."""
+    return f"{speed:.3f}".rstrip("0").rstrip(".")
+
+
+def current_tts_speed() -> float:
+    """Return the configured TTS speed multiplier.
+
+    ``acc speed <value>`` writes the persistent state file used by all tracker
+    processes. ``AGENT_COMMAND_CENTER_TTS_SPEED`` supplies the install-time
+    default before a persisted value exists.
+    """
+    try:
+        text = TTS_SPEED_FILE.read_text(encoding="utf-8").strip()
+    except Exception:
+        text = ""
+    if text:
+        try:
+            return parse_tts_speed(text)
+        except ValueError:
+            append_voice_log(f"invalid persisted TTS speed={text!r}; using default")
+    env = os.environ.get("AGENT_COMMAND_CENTER_TTS_SPEED")
+    if env is not None and env.strip():
+        try:
+            return parse_tts_speed(env.strip())
+        except ValueError:
+            append_voice_log(f"invalid AGENT_COMMAND_CENTER_TTS_SPEED={env!r}; using default")
+    return DEFAULT_TTS_SPEED
+
+
+def set_tts_speed(speed: float) -> None:
+    """Persist the TTS speed multiplier for all ACC announcements."""
+    TTS_SPEED_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = TTS_SPEED_FILE.with_suffix(".tmp")
+    tmp.write_text(format_tts_speed(speed) + "\n", encoding="utf-8")
+    tmp.replace(TTS_SPEED_FILE)
 
 
 def load_state() -> dict:
@@ -2004,14 +2055,17 @@ def speak_with_kokoro(
         append_voice_log(f"kokoro missing files in {tts_dir}")
         return False
 
+    speed = current_tts_speed()
     safe_voice = "".join(ch if ch.isalnum() else "_" for ch in voice.lower())[:24] or "voice"
     safe_text = "".join(ch if ch.isalnum() else "_" for ch in text.lower())[:32] or "agent"
-    text_hash = hashlib.sha1(f"{voice}\0{text}".encode("utf-8")).hexdigest()[:10]
+    speed_text = format_tts_speed(speed)
+    text_hash = hashlib.sha1(f"{voice}\0{speed_text}\0{text}".encode("utf-8")).hexdigest()[:10]
     safe_name = f"{safe_voice}_{safe_text}_{text_hash}"
     gain_suffix = f"_p{int(VOICE_GAIN_DB)}db" if VOICE_GAIN_DB else ""
+    speed_suffix = f"_s{speed_text.replace('.', '_')}"
     audio_dir = STATE_DIR / "voice-cache"
     audio_dir.mkdir(parents=True, exist_ok=True)
-    audio_path = audio_dir / f"{safe_name}{gain_suffix}.wav"
+    audio_path = audio_dir / f"{safe_name}{speed_suffix}{gain_suffix}.wav"
     raw_audio_path = Path("/tmp") / f"codex_agent_tracker_{safe_name}_raw.wav"
     input_path = Path("/tmp") / f"codex_agent_tracker_{safe_name}.txt"
 
@@ -2038,6 +2092,8 @@ def speak_with_kokoro(
                 str(raw_audio_path if VOICE_GAIN_DB else audio_path),
                 "--voice",
                 voice,
+                "--speed",
+                speed_text,
             ],
             cwd=tts_dir,
             env=env,
@@ -2062,7 +2118,7 @@ def speak_with_kokoro(
                 append_voice_log(f"audio fallback failed: {exc}")
                 return False
 
-    append_voice_log(f"generated {audio_path} voice={voice} text={text!r}")
+    append_voice_log(f"generated {audio_path} voice={voice} speed={speed_text} text={text!r}")
     if not play:
         return True
     return play_audio(audio_path, ignore_silent=ignore_silent)
@@ -2627,6 +2683,25 @@ def cmd_silent(args) -> int:
     codex_home = Path(args.codex_home).expanduser()
     if not speak_with_kokoro(text, args.voice, codex_home, play=True, ignore_silent=True):
         fallback_speak(text, ignore_silent=True)
+    return 0
+
+
+def cmd_speed(args) -> int:
+    """Read or update the persisted TTS speed multiplier."""
+    value = getattr(args, "value", None)
+    if value is None or value == "status":
+        print(format_tts_speed(current_tts_speed()))
+        return 0
+    try:
+        speed = parse_tts_speed(value)
+    except ValueError as exc:
+        print(f"invalid speed: {exc}", file=sys.stderr)
+        return 2
+    set_tts_speed(speed)
+    speed_text = format_tts_speed(speed)
+    append_log(f"tts speed set to {speed_text}")
+    append_voice_log(f"tts speed set to {speed_text}")
+    print(speed_text)
     return 0
 
 
@@ -3492,6 +3567,10 @@ def _build_parser():
         default=os.environ.get("CODEX_HOME", str(Path.home() / ".codex")),
     )
     silent.set_defaults(func=cmd_silent)
+
+    speed = sub.add_parser("speed", help="read/update the ACC TTS speed multiplier")
+    speed.add_argument("value", nargs="?", default=None, help="positive speed multiplier, or status")
+    speed.set_defaults(func=cmd_speed)
 
     sub.add_parser("lmstudio-log").set_defaults(func=cmd_lmstudio_log)
     sub.add_parser("lmstudio-status").set_defaults(func=cmd_lmstudio_status)
