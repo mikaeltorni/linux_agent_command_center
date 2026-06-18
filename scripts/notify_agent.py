@@ -231,6 +231,100 @@ def is_clarification_question(text: str) -> bool:
     return text.strip().endswith("?")
 
 
+# Tools whose use marks a turn as a request for human input. AskUserQuestion is
+# Claude Code's structured "ask the user" mechanism; a turn that ends on it is a
+# clarification even though it emits no trailing question-mark text.
+CLARIFY_TOOL_NAMES = frozenset({"AskUserQuestion"})
+
+
+def last_assistant_turn(transcript_path: str) -> tuple[str, list[str]]:
+    """Return the assistant's final uninterrupted output as ``(text, tools)``.
+
+    This is the contiguous run of assistant entries at the very end of the
+    transcript — everything the assistant emitted since its last input of any
+    kind. The scan walks backward and stops at the first user entry, whether a
+    typed prompt or a ``tool_result`` carrying a tool's (or an answered
+    ``AskUserQuestion``'s) output. That boundary matters: it means a turn which
+    *asked* a question and then received an answer and kept working is judged by
+    what it did last, not by the now-answered question — so a mid-turn
+    ``AskUserQuestion`` is not mistaken for a pending clarification.
+
+    A single emission is often split across several entries (separate
+    ``thinking``, ``text`` and ``tool_use`` blocks), so the blocks are gathered
+    together; looking at only the last entry would miss the question when the
+    output ends on a tool call (e.g. ``AskUserQuestion``) or a thinking block.
+
+    Args:
+        transcript_path: Filesystem path to the session JSONL transcript.
+
+    Returns:
+        A ``(text, tool_names)`` pair for the trailing assistant output. Both
+        are empty when the transcript is unavailable.
+    """
+    if not transcript_path:
+        return "", []
+    try:
+        lines = Path(transcript_path).read_text(encoding="utf-8").splitlines()
+    except (OSError, ValueError):
+        return "", []
+    texts: list[str] = []
+    tools: list[str] = []
+    for raw in reversed(lines):
+        raw = raw.strip()
+        if not raw:
+            continue
+        try:
+            entry = json.loads(raw)
+        except ValueError:
+            continue
+        etype = entry.get("type")
+        if entry.get("isSidechain"):
+            continue
+        message = entry.get("message")
+        if not isinstance(message, dict):
+            # Skip bookkeeping entries (last-prompt, mode, system, …) that carry
+            # no chat message; they do not interrupt the assistant's output.
+            continue
+        if etype == "user":
+            # Any user entry — typed prompt or tool_result — ends the trailing
+            # assistant run.
+            break
+        if etype != "assistant":
+            continue
+        content = message.get("content")
+        if isinstance(content, str):
+            texts.append(content)
+        elif isinstance(content, list):
+            for block in content:
+                if not isinstance(block, dict):
+                    continue
+                if block.get("type") == "text" and block.get("text"):
+                    texts.append(block["text"])
+                elif block.get("type") == "tool_use" and block.get("name"):
+                    tools.append(block["name"])
+    texts.reverse()
+    tools.reverse()
+    return " ".join(" ".join(texts).split()), tools
+
+
+def is_clarification_turn(text: str, tool_names: list[str]) -> bool:
+    """Return whether the final assistant turn is a request for human input.
+
+    True when the turn used a clarification tool (e.g. ``AskUserQuestion``) or
+    its visible text ends on a question mark.
+
+    Args:
+        text: The combined assistant text for the turn.
+        tool_names: Tool names invoked during the turn.
+
+    Returns:
+        True when the turn asks the human for further input.
+    """
+    if any(name in CLARIFY_TOOL_NAMES for name in tool_names):
+        return True
+    return is_clarification_question(text)
+
+
 def play_tracker_clarify(
     project_name: str,
     project_path: str,
@@ -533,13 +627,14 @@ def handle_claude_hook(hook_event: str, payload: dict) -> int:
     # input, not finished work: swap the finish announcement for the energetic
     # clarification question ("What should we do on project X with the …?").
     if event == "finish":
-        last_assistant = last_assistant_message_from_transcript(transcript_path)
-        if is_clarification_question(last_assistant):
+        turn_text, turn_tools = last_assistant_turn(transcript_path)
+        if is_clarification_turn(turn_text, turn_tools):
+            detail = turn_text or ("+".join(turn_tools))
             append_line(
                 repository_log_dir() / "notify.log",
                 f"{datetime.now().isoformat()} Claude event={hook_event} clarify "
                 f"project={project_name} cwd={payload.get('cwd')} "
-                f"question={last_assistant[:60]!r}\n",
+                f"question={detail[:60]!r}\n",
             )
             if play_tracker_clarify(
                 project_name, project_path, task_description, clarify_voice(), codex_home

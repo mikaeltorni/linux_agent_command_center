@@ -346,6 +346,61 @@ def test_handle_claude_stop_finishes_when_not_a_question(tmp_path):
     assert len(announce_calls) == 1
 
 
+def test_last_assistant_turn_spans_thinking_and_tool_blocks(tmp_path):
+    """The final turn's text and tools are gathered across split entries."""
+    transcript = tmp_path / "session.jsonl"
+    lines = [
+        {"type": "user", "promptSource": "user", "message": {"role": "user", "content": "wire up auth"}},
+        {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "Which auth method should we use?"}]}},
+        {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "thinking", "thinking": "deciding"}]}},
+        {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "name": "AskUserQuestion", "input": {}}]}},
+    ]
+    transcript.write_text("\n".join(json.dumps(line) for line in lines), encoding="utf-8")
+    text, tools = mod.last_assistant_turn(str(transcript))
+    assert text == "Which auth method should we use?"
+    assert tools == ["AskUserQuestion"]
+
+
+def test_is_clarification_turn_detects_ask_user_question_tool():
+    """A turn using AskUserQuestion is a clarification even with no question text."""
+    assert mod.is_clarification_turn("", ["Bash", "AskUserQuestion"]) is True
+    assert mod.is_clarification_turn("Pick one:", ["AskUserQuestion"]) is True
+    assert mod.is_clarification_turn("Which one?", []) is True
+    assert mod.is_clarification_turn("All set.", ["Bash"]) is False
+    assert mod.is_clarification_turn("", []) is False
+
+
+def test_handle_claude_stop_routes_ask_user_question_tool_to_clarify(tmp_path):
+    """A Stop turn ending on the AskUserQuestion tool must route to clarify.
+
+    This is the real-world failure: the turn ends on a tool_use block with no
+    trailing question-mark text, so the old last-message check missed it.
+    """
+    import unittest.mock as mock
+
+    transcript = tmp_path / "session.jsonl"
+    lines = [
+        {"type": "user", "promptSource": "user", "message": {"role": "user", "content": "add a dark mode toggle"}},
+        {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "thinking", "thinking": "ask the user"}]}},
+        {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "name": "AskUserQuestion", "input": {}}]}},
+    ]
+    transcript.write_text("\n".join(json.dumps(line) for line in lines), encoding="utf-8")
+
+    clarify_calls = []
+    announce_calls = []
+
+    with mock.patch.object(mod, "play_tracker_clarify", lambda *a, **k: clarify_calls.append(a) or True):
+        with mock.patch.object(mod, "play_tracker_announce", lambda *a, **k: announce_calls.append(a) or True):
+            with mock.patch.dict(os.environ, {"CODEX_AGENT_PROJECT_NAME": "agent_command_center"}, clear=False):
+                assert mod.handle_claude_hook(
+                    "Stop", {"cwd": "/x", "transcript_path": str(transcript)}
+                ) == 0
+
+    assert len(clarify_calls) == 1
+    assert clarify_calls[0][:3] == ("agent_command_center", "/x", "add a dark mode toggle")
+    assert announce_calls == [], "Finish announcement must be skipped for clarification turns"
+
+
 def test_play_tracker_voice_returns_false_when_tracker_missing():
     """play_tracker_voice should return False when tracker binary is missing."""
     import unittest.mock as mock
