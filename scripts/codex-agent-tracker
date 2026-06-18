@@ -2121,6 +2121,34 @@ def agent_announcement_text(
     return f"{prefix}{display_label} finished on {folder}"
 
 
+def clarify_announcement_text(
+    project_name: str,
+    current_project_path: str = "",
+) -> str:
+    """Build the spoken clarification question for a tracked agent.
+
+    A turn that ends by asking the human a question is a request for further
+    input rather than completed work. The wording mirrors the start/finish
+    announcements (project-focused, no raw prompt text spoken) but is phrased
+    as an energetic question so it is instantly distinguishable from the
+    regular finish announcement regardless of which runtime produced it.
+
+    Args:
+        project_name: Human-readable project name spoken in the question.
+        current_project_path: Absolute project path used to derive a folder
+            fallback when no project name is available.
+
+    Returns:
+        The spoken clarification question.
+    """
+    target = project_name.strip()
+    if not target and current_project_path.strip():
+        target = project_folder_name(current_project_path)
+    if target:
+        return f"Project {target} needs your input. What should we do next?"
+    return "I need your input. What should we do next?"
+
+
 def announce_start_async(label: str, voice: str, codex_home: str, project_name: str = "", model_name: str = "") -> None:
     """Queue an asynchronous agent-start announcement."""
     if not voice:
@@ -2504,6 +2532,34 @@ def cmd_announce(args) -> int:
         task_description=args.task_description or "",
         completion_message=args.completion_message or "",
         model_name=getattr(args, "model_name", "") or "",
+    )
+    if not text:
+        return 0
+    text = with_workspace_suffix(text)
+    codex_home = Path(args.codex_home).expanduser()
+    if speak_with_kokoro(text, args.voice, codex_home, play=True):
+        return 0
+    fallback_speak(text)
+    return 0
+
+
+def cmd_clarify(args) -> int:
+    """Speak a clarification question using the shared, runtime-agnostic wording.
+
+    This is the single source of truth for the spoken clarification question so
+    every runtime that asks the human for input (e.g. Claude Code via
+    notify_agent.py, and Codex through the same path) sounds identical and uses
+    the dedicated energetic voice no matter which harness produced the turn.
+
+    Args:
+        args: Parsed argparse namespace describing the clarification.
+
+    Returns:
+        0 always; failures fall back to a plain text-to-speech engine.
+    """
+    text = clarify_announcement_text(
+        args.project_name or "",
+        current_project_path=args.project_path or "",
     )
     if not text:
         return 0
@@ -3414,6 +3470,14 @@ def _build_parser():
     announce.add_argument("--completion-message", default="")
     announce.add_argument("--model-name", default="")
     announce.set_defaults(func=cmd_announce)
+
+    clarify = sub.add_parser("clarify")
+    clarify.add_argument("--voice", required=True)
+    clarify.add_argument("--codex-home", required=True)
+    clarify.add_argument("--project-name", default="")
+    clarify.add_argument("--project-path", default="")
+    clarify.add_argument("--task-description", default="")
+    clarify.set_defaults(func=cmd_clarify)
 
     silent = sub.add_parser("silent", help="mute/unmute all ACC TTS announcements")
     silent.add_argument(
