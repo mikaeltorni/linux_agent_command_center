@@ -353,6 +353,44 @@ def test_base_qwen_wrapper_disables_lmstudio_incompatible_custom_tools():
     assert 'tracker="\\$HOME/.local/bin/codex-agent-tracker"' in source
 
 
+def test_base_qwen_wrapper_preserves_selector_model_env():
+    """The base qwen wrapper should keep model values set by nex/ornstein."""
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp) / "home"
+        home.mkdir()
+        proc = subprocess.run(
+            [
+                "bash",
+                "-c",
+                "\n".join(
+                    [
+                        "set -euo pipefail",
+                        f"source {str(QWEN_CODEX_LIB)!r}",
+                        f"TARGET_HOME={str(home)!r}",
+                        "QWEN_CODEX_HOME=\"$TARGET_HOME/.codex-qwen\"",
+                        "QWEN_CODEX_COMMAND=qwen",
+                        "QWEN_CODEX_NPM_PREFIX=\"$TARGET_HOME/.local/codex-qwen\"",
+                        "QWEN_CODEX_TTS_VOICE=af_heart",
+                        "QWEN_CODEX_LMSTUDIO_MODEL=nex-n2-mini",
+                        "QWEN_CODEX_LOCAL_PROVIDER=lmstudio",
+                        "QWEN_CODEX_REASONING_EFFORT=high",
+                        "LMSTUDIO_USER_SERVICE_NAME=lmstudio-serve.service",
+                        "msg() { :; }",
+                        "run_as_target() { \"$@\"; }",
+                        "mkdir -p \"$TARGET_HOME/.local/bin\"",
+                        "write_qwen_wrapper",
+                        "grep -F 'export CODEX_AGENT_LMSTUDIO_MODEL=\"${CODEX_AGENT_LMSTUDIO_MODEL:-nex-n2-mini}\"' \"$TARGET_HOME/.local/bin/qwen\"",
+                    ]
+                ),
+            ],
+            cwd=ROOT_DIR,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+
+
 def test_base_qwen_wrapper_restores_terminal_modes_after_codex_exit():
     """The base qwen wrapper should clear terminal modes before returning to the shell."""
     source = QWEN_CODEX_LIB.read_text(encoding="utf-8")
@@ -361,7 +399,7 @@ def test_base_qwen_wrapper_restores_terminal_modes_after_codex_exit():
     assert "$(declare -f drain_qwen_terminal_input)" in source
     assert "$(declare -f restore_qwen_terminal)" in source
     assert "restore_qwen_terminal_if_tty() {" in source
-    assert 'restore_qwen_terminal_if_tty\nif should_show_qwen_followup_after_status "\\$status"; then\n  maybe_auto_continue_qwen_goal "\\$@"\n  prompt_for_qwen_followup "\\$@"\nfi\nrestore_qwen_terminal_if_tty\nexit "\\$status"' in source
+    assert 'restore_qwen_terminal_if_tty\nif should_show_qwen_followup_after_status "\\$status"; then\n  prompt_for_qwen_followup "\\$@"\nfi\nrestore_qwen_terminal_if_tty\nexit "\\$status"' in source
 
 
 def test_qwen_followup_reader_has_no_overall_deadline():
@@ -649,25 +687,7 @@ def test_base_qwen_wrapper_tracks_queued_codex_child_for_hook_handoff():
     finish_idx = source.index('finish_agent_tracking "\\$status"', wait_idx)
     assert queue_branch_idx < tty_idx < set_child_idx < watcher_idx < wait_idx < finish_idx
     assert 'status=\\$?\n    finish_agent_tracking "\\$status"\n    return "\\$status"' in source
-    assert 'if should_show_qwen_followup_after_status "\\$status"; then\n  maybe_auto_continue_qwen_goal "\\$@"\n  prompt_for_qwen_followup "\\$@"\nfi' in source
-
-
-def test_auto_continue_holds_loop_with_cancellable_countdown():
-    """Goal-mode auto-continue should pause and let Ctrl-C abort the loop."""
-    source = QWEN_CODEX_LIB.read_text(encoding="utf-8")
-
-    assert 'hold="\\${QWEN_CODEX_GOAL_CONTINUE_DELAY:-5}"' in source
-    assert "trap 'aborted=1' INT" in source
-    assert '[goal mode] continuing automatically in %ss — press Ctrl-C to stop. ' in source
-    assert '[goal mode] Auto-continue cancelled — goal loop stopped.' in source
-    # The cancellable hold must run before the resuming exec.
-    hold_idx = source.index('hold="\\${QWEN_CODEX_GOAL_CONTINUE_DELAY:-5}"')
-    exec_idx = source.index(
-        'CODEX_AGENT_GOAL_CONTINUATION="\\$continuation" exec "\\$tracker" qr',
-        hold_idx,
-    )
-    cancel_idx = source.index('[goal mode] Auto-continue cancelled', hold_idx)
-    assert hold_idx < cancel_idx < exec_idx
+    assert 'if should_show_qwen_followup_after_status "\\$status"; then\n  prompt_for_qwen_followup "\\$@"\nfi' in source
 
 
 def test_numbered_qwen_wrapper_template_is_valid_bash():

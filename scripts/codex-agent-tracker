@@ -28,14 +28,6 @@ from agent_model_catalog import (
     resolve_model_flag,
     spoken_model_name,
 )
-from goal_completion import (
-    DECISION_ACHIEVED,
-    DECISION_CONTINUE,
-    GOAL_ACHIEVED_MARKER,
-    classify_turn_end,
-    continuation_prompt,
-    goal_instruction_block,
-)
 from openrouter_summarizer import (
     STATUS_OK,
     summarize_prompt,
@@ -934,47 +926,7 @@ def agent_metadata_env(
         env["IS_DEMO"] = "1"
     else:
         env["CODEX__TTS_VOICE"] = os.environ.get("QWEN_CODEX_TTS_VOICE", "af_heart")
-    if kind == "qwen" and qwen_goal_default_enabled():
-        # Local models on the current backend sometimes stop a turn before the
-        # task is finished. Run every Local launch in goal mode so the wrapper
-        # can detect an unfinished stop and auto-continue. See goal_completion.
-        env["CODEX_AGENT_GOAL_MODE"] = "1"
     return env
-
-
-def qwen_goal_default_enabled() -> bool:
-    """Return whether Local/Qwen launches default to goal mode (``-g``).
-
-    Goal mode is on unless ``AGENT_COMMAND_CENTER_QWEN_GOAL_DEFAULT`` is set to a
-    falsey value, so the goal-achieved continuation workaround applies to every
-    Local turn without the user passing ``-g``.
-    """
-    value = os.environ.get("AGENT_COMMAND_CENTER_QWEN_GOAL_DEFAULT", "1").strip().lower()
-    return value not in {"0", "false", "no", "off"}
-
-
-def apply_qwen_goal_instructions(prompt: str) -> str:
-    """Append the goal-mode END-hook instruction to a Local launch prompt.
-
-    Teaches the model the marker discipline :mod:`goal_completion` relies on.
-    Skipped when goal mode is disabled, when the prompt is empty, when the block
-    is already present, or during an automatic continuation (the continuation
-    prompt already restates the discipline).
-
-    Args:
-        prompt: The Local launch prompt after any ``/goal`` prefixing.
-
-    Returns:
-        The prompt, with the instruction block appended when appropriate.
-    """
-    if not prompt or not qwen_goal_default_enabled():
-        return prompt
-    if os.environ.get("CODEX_AGENT_GOAL_CONTINUATION", "").strip():
-        return prompt
-    block = goal_instruction_block()
-    if block in prompt:
-        return prompt
-    return f"{prompt}\n\n{block}"
 
 
 def read_cmdline(pid: int) -> list[str]:
@@ -3492,8 +3444,6 @@ def cmd_queue_qwen(args) -> int:
         set_terminal_prompt_title(summarized_prompt_title(raw_prompt, project_path))
     if commit_mode:
         prompt = apply_commit_skill(prompt)
-    else:
-        prompt = apply_qwen_goal_instructions(prompt)
     prompt = inject_programming_instructions(prompt, project_path)
     kwargs = {}
     if commit_mode:
@@ -3531,8 +3481,6 @@ def cmd_resume_qwen(args) -> int:
     if research:
         search_target = supergoal_repo or "the default repository"
         prompt = f"{prompt}\n\nSearch results for `{search_target}`:\n{research}\n"
-    if prompt:
-        prompt = apply_qwen_goal_instructions(prompt)
     # Try direct launch first (like cr does for codex); fall back to queue if no slot.
     with locked_state() as state:
         clean_stale_agents(state)
@@ -3814,82 +3762,6 @@ def cmd_latest_session_id(args) -> int:
     return 0
 
 
-def find_session_file_by_id(session_id: str, codex_home: str | None = None) -> Path | None:
-    """Return the newest Local session log whose name carries ``session_id``.
-
-    Args:
-        session_id: The session UUID to locate.
-        codex_home: Optional Codex home overriding the default qwen root.
-
-    Returns:
-        The matching session-log path, or None when none is found.
-    """
-    root = session_root_for_kind("qwen", codex_home)
-    if not session_id or not root.is_dir():
-        return None
-    try:
-        matches = sorted(
-            (path for path in root.rglob(f"*{session_id}.jsonl") if path.is_file()),
-            key=lambda path: path.stat().st_mtime,
-            reverse=True,
-        )
-    except Exception:
-        return None
-    return matches[0] if matches else None
-
-
-def last_agent_message_in_session(session_file: Path) -> str:
-    """Return the final agent console message recorded in a session log.
-
-    Prefers the ``last_agent_message`` carried on the most recent
-    ``task_complete`` event, falling back to the last ``agent_message`` payload.
-
-    Args:
-        session_file: Path to a Codex/Local JSONL session log.
-
-    Returns:
-        The final agent message, or an empty string when unavailable.
-    """
-    last = ""
-    try:
-        with session_file.open("r", encoding="utf-8") as handle:
-            for line in handle:
-                try:
-                    item = json.loads(line)
-                except Exception:
-                    continue
-                payload = item.get("payload")
-                if not isinstance(payload, dict):
-                    continue
-                payload_type = payload.get("type")
-                if payload_type == "task_complete" and payload.get("last_agent_message"):
-                    last = payload["last_agent_message"]
-                elif payload_type == "agent_message" and payload.get("message"):
-                    last = payload["message"]
-    except Exception:
-        return last
-    return last
-
-
-def cmd_goal_check(args) -> int:
-    """Decide whether a finished Local turn reached its goal or stopped early.
-
-    Reads the session's final console message and classifies the turn end via
-    :func:`goal_completion.classify_turn_end`. Prints the decision
-    (``achieved`` or ``continue``) on the first line; when the decision is
-    ``continue`` the auto-continuation prompt is printed on the following lines.
-    Always exits 0 so the wrapper can rely on stdout alone.
-    """
-    goal_active = str(args.goal_active or "1").strip().lower() not in {"0", "false", "no", "off"}
-    session_file = find_session_file_by_id(args.session_id, args.codex_home or None)
-    message = last_agent_message_in_session(session_file) if session_file else ""
-    decision = classify_turn_end(message, goal_active=goal_active)
-    print(decision)
-    if decision == DECISION_CONTINUE:
-        print(continuation_prompt())
-    return 0
-
-
 def _build_parser():
     """Build the command-line argument parser."""
     parser = argparse.ArgumentParser(description="Track Codex and Local sessions and optionally shut down when they finish.")
@@ -4149,12 +4021,6 @@ def _build_parser():
     latest.add_argument("--cwd", default="")
     latest.add_argument("--codex-home", default="")
     latest.set_defaults(func=cmd_latest_session_id)
-
-    goal_check = sub.add_parser("goal-check")
-    goal_check.add_argument("--session-id", default="")
-    goal_check.add_argument("--codex-home", default="")
-    goal_check.add_argument("--goal-active", default="1")
-    goal_check.set_defaults(func=cmd_goal_check)
 
     queue = sub.add_parser("queue")
     queue_sub = queue.add_subparsers(dest="queue_command", required=True)
