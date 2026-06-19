@@ -1512,6 +1512,43 @@ def test_qr_without_prompt_queues_resume_all_picker_when_slot_busy(monkeypatch):
     assert queued == {"prompt": "", "resume": True, "session_id": "", "resume_all": True}
 
 
+def test_queued_qwen_turn_preserves_selector_model_env(monkeypatch):
+    """Queued qa launches should receive the selector model from the enqueue env."""
+    tracker = load_tracker_module()
+    state = {"agents": {}, "qwen_queue": [], "settings": {"qwen_parallelism": 1}}
+    launched = []
+
+    @contextmanager
+    def fake_locked_state():
+        """Provide shared queue state for the enqueue and exec phases."""
+        yield state
+
+    def fake_exec(kind, project_path, env, command):
+        """Capture the would-be exec payload without replacing the test process."""
+        launched.append((kind, project_path, env, command))
+
+    monkeypatch.setenv("CODEX_AGENT_LMSTUDIO_MODEL", "ornstein3.6-35b-a3b")
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_QWEN_HANDOFF_DELAY", "0")
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
+    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "clean_stale_agents", lambda state: None)
+    monkeypatch.setattr(tracker, "scan_live_agents", lambda state: None)
+    monkeypatch.setattr(tracker, "process_pending_qwen_interrupts", lambda state: None)
+    monkeypatch.setattr(tracker, "clean_stale_queue_items", lambda state: None)
+    monkeypatch.setattr(tracker, "mark_running_queue_done", lambda state: None)
+    monkeypatch.setattr(tracker, "running_qwen_count", lambda state: 0)
+    monkeypatch.setattr(tracker, "active_project_instance_number", lambda state, path, kind: 1)
+    monkeypatch.setattr(tracker, "exec_agent_command", fake_exec)
+
+    result = tracker.queue_qwen_turn("fix tests")
+
+    assert result == 127
+    assert launched
+    assert launched[0][2]["CODEX_AGENT_LMSTUDIO_MODEL"] == "ornstein3.6-35b-a3b"
+    assert launched[0][2]["CODEX_AGENT_QUEUE_ID"].startswith("qa-")
+
+
 def test_announcement_text_prefixes_model_name():
     """Launcher-tracked announcements should lead with the full model name."""
     tracker = load_tracker_module()

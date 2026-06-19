@@ -3457,6 +3457,7 @@ def queue_qwen_turn(
     project_name = human_project_name(project_path)
     prefix = "qr" if resume else "qa"
     item_id = f"{prefix}-{int(time.time())}-{os.getpid()}"
+    lmstudio_model = os.environ.get("CODEX_AGENT_LMSTUDIO_MODEL", "").strip()
     with locked_state() as state:
         state.setdefault("qwen_queue", []).append({
             "id": item_id,
@@ -3468,6 +3469,7 @@ def queue_qwen_turn(
             "resume": resume,
             "session_id": session_id,
             "resume_all": resume_all,
+            "lmstudio_model": lmstudio_model,
             "created_at": now(),
             "status": "queued",
             "owner_pid": os.getpid(),
@@ -3670,6 +3672,9 @@ def wait_for_qwen_slot_and_exec(item_id: str) -> int:
                     item.get("completion_message", ""),
                 )
                 env["CODEX_AGENT_QUEUE_ID"] = item["id"]
+                if item.get("lmstudio_model"):
+                    env["CODEX_AGENT_LMSTUDIO_MODEL"] = item["lmstudio_model"]
+                    env["CODEX_AGENT_MODEL_NAME"] = spoken_model_name("qwen", item["lmstudio_model"])
                 command = [AGENT_TYPES["qwen"]["command"], *AGENT_TYPES["qwen"].get("args", [])]
                 if item.get("resume"):
                     command.append("resume")
