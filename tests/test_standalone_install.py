@@ -85,6 +85,18 @@ def test_codex_wrappers_export_tracker_run_id_for_notify_hooks():
     assert 'export CODEX_AGENT_RUN_ID="$agent_run_id"' in qwen_source
 
 
+def test_generated_wrappers_start_test_tts_overlay():
+    """Generated wrappers should trigger the dedicated test/development TTS marker."""
+    codex_source = (ROOT_DIR / "lib" / "codex_cli.sh").read_text(encoding="utf-8")
+    qwen_source = (ROOT_DIR / "lib" / "qwen_codex.sh").read_text(encoding="utf-8")
+    kilo_source = (ROOT_DIR / "lib" / "kilo_cli.sh").read_text(encoding="utf-8")
+
+    for source in (codex_source, qwen_source, kilo_source):
+        assert "acc_test_tts_overlay_needed() {" in source
+        assert "test-tts-overlay --codex-home" in source
+        assert "Finish the current agent tracker record" not in source
+
+
 def test_standalone_installer_retires_numbered_wrappers():
     """Standalone setup should retire numbered Codex and Local wrappers."""
     source = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
@@ -97,7 +109,12 @@ def test_standalone_installer_retires_numbered_wrappers():
     assert "QWEN_CODEX_WRAPPER_COUNT" not in source
     assert "CODEX_WRAPPER_COUNT" not in source
     assert "QWEN_CODEX_WRAPPER_COUNT" not in defaults
-    assert 'AGENT_COMMAND_CENTER_TTS_SPEED="1.5"' in defaults
+    # TTS speed/volume defaults are intentionally left unset (commented) so the
+    # acc speed/volume commands govern out of the box; an uncommented value would
+    # force a fixed install-wide override that shadows them.
+    assert '\n# AGENT_COMMAND_CENTER_TTS_SPEED="1.5"' in defaults
+    assert '\n# AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT="125"' in defaults
+    assert '\nAGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT=' not in defaults
 
 
 def test_shared_installer_creates_tracker_backed_kilo_helper():
@@ -119,8 +136,23 @@ def test_shared_installer_creates_tracker_backed_kilo_helper():
         "for command_name in ca cca qa cr ccr qr fr ka acc cac ccc kac qac"
         in tracker_source
     )
-    assert 'export AGENT_COMMAND_CENTER_TTS_SPEED="${AGENT_COMMAND_CENTER_TTS_SPEED:-1.5}"' in tracker_source
+    # The generated scripts must NOT freeze a default TTS speed/volume (which
+    # would shadow `acc speed` / `acc volume`); they only re-export the env var
+    # when the operator explicitly set one.
+    assert '"${AGENT_COMMAND_CENTER_TTS_SPEED:-1.5}"' not in tracker_source
+    assert '"${AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT:-125}"' not in tracker_source
+    assert 'tts_speed_export="export AGENT_COMMAND_CENTER_TTS_SPEED=' in tracker_source
+    assert 'tts_volume_export="export AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT=' in tracker_source
+    assert '${tts_speed_export}' in tracker_source
+    assert '${tts_volume_export}' in tracker_source
+    assert '[ "${AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT}" != "125" ] || [ ! -s "${AGENT_COMMAND_CENTER_STATE_DIR}/tts-volume" ]' in tracker_source
+    assert (
+        'if [ "\\${AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT:-}" = "125" ] && [ -s "\\${CODEX_AGENT_TRACKER_STATE_DIR}/tts-volume" ]; then'
+        in tracker_source
+    )
+    assert "unset AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT" in tracker_source
     assert "codex-agents-speed() {" in tracker_source
+    assert "codex-agents-volume() {" in tracker_source
     assert "ca|cca|qa|ka)" in tracker_source
     assert "cr|ccr)" in tracker_source
     assert "--kind kilo" in kilo_source

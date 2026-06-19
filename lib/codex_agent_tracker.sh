@@ -73,6 +73,17 @@ EOF
 
   run_as_target mkdir -p "$bin_dir" "$config_dir" "$systemd_dir" "$AGENT_COMMAND_CENTER_STATE_DIR"
 
+  local tts_speed_export=""
+  local tts_volume_export=""
+  if [ -n "${AGENT_COMMAND_CENTER_TTS_SPEED:-}" ]; then
+    tts_speed_export="export AGENT_COMMAND_CENTER_TTS_SPEED=\"${AGENT_COMMAND_CENTER_TTS_SPEED}\""
+  fi
+  if [ -n "${AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT:-}" ]; then
+    if [ "${AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT}" != "125" ] || [ ! -s "${AGENT_COMMAND_CENTER_STATE_DIR}/tts-volume" ]; then
+      tts_volume_export="export AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT=\"${AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT}\""
+    fi
+  fi
+
   # Install from acc_dir if available, otherwise fall back to SCRIPT_DIR
   local scripts_source="$acc_dir/scripts"
   if [ ! -d "$scripts_source" ]; then
@@ -125,7 +136,15 @@ tracker="${tracker_script}"
 export CODEX_AGENT_TRACKER_STATE_DIR="${AGENT_COMMAND_CENTER_STATE_DIR}"
 export AGENT_COMMAND_CENTER_TMUX_SESSION="${AGENT_COMMAND_CENTER_TMUX_SESSION}"
 export AGENT_COMMAND_CENTER_QWEN_PARALLELISM="${AGENT_COMMAND_CENTER_QWEN_PARALLELISM:-1}"
-export AGENT_COMMAND_CENTER_TTS_SPEED="${AGENT_COMMAND_CENTER_TTS_SPEED:-1.5}"
+# TTS speed/volume are resolved by the tracker as: env var (if set) > acc
+# speed/volume saved value > built-in default. Only bake an export here when the
+# operator explicitly configured one (e.g. in defaults.sh); never freeze a
+# default, which would shadow the acc speed/volume commands.
+${tts_speed_export}
+${tts_volume_export}
+if [ "\${AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT:-}" = "125" ] && [ -s "\${CODEX_AGENT_TRACKER_STATE_DIR}/tts-volume" ]; then
+  unset AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT
+fi
 export AGENT_COMMAND_CENTER_PROGRAMMING_MD="${programming_md}"
 runner_lock="\${CODEX_AGENT_TRACKER_STATE_DIR}/tmux-runner.lock"
 
@@ -187,7 +206,13 @@ set -euo pipefail
 export CODEX_AGENT_TRACKER_STATE_DIR="${AGENT_COMMAND_CENTER_STATE_DIR}"
 export AGENT_COMMAND_CENTER_TMUX_SESSION="${AGENT_COMMAND_CENTER_TMUX_SESSION}"
 export AGENT_COMMAND_CENTER_QWEN_PARALLELISM="${AGENT_COMMAND_CENTER_QWEN_PARALLELISM:-1}"
-export AGENT_COMMAND_CENTER_TTS_SPEED="${AGENT_COMMAND_CENTER_TTS_SPEED:-1.5}"
+# TTS speed/volume: env var (if set) > acc speed/volume saved value > default.
+# Only bake an export when explicitly configured; never freeze a shadowing default.
+${tts_speed_export}
+${tts_volume_export}
+if [ "\${AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT:-}" = "125" ] && [ -s "\${CODEX_AGENT_TRACKER_STATE_DIR}/tts-volume" ]; then
+  unset AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT
+fi
 export AGENT_COMMAND_CENTER_PROGRAMMING_MD="${programming_md}"
 # Read an agent prompt from arguments or the terminal.
 read_agent_command_prompt() {
@@ -245,7 +270,13 @@ export AGENT_COMMAND_CENTER_TMUX_SESSION="${AGENT_COMMAND_CENTER_TMUX_SESSION}"
 export AGENT_COMMAND_CENTER_SERVICE_NAME="${AGENT_COMMAND_CENTER_SERVICE_NAME}"
 export AGENT_COMMAND_CENTER_STATE_DIR="${AGENT_COMMAND_CENTER_STATE_DIR}"
 export AGENT_COMMAND_CENTER_QWEN_PARALLELISM="${AGENT_COMMAND_CENTER_QWEN_PARALLELISM:-1}"
-export AGENT_COMMAND_CENTER_TTS_SPEED="${AGENT_COMMAND_CENTER_TTS_SPEED:-1.5}"
+# TTS speed/volume: env var (if set) > acc speed/volume saved value > default.
+# Only bake an export when explicitly configured; never freeze a shadowing default.
+${tts_speed_export}
+${tts_volume_export}
+if [ "\${AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT:-}" = "125" ] && [ -s "${AGENT_COMMAND_CENTER_STATE_DIR}/tts-volume" ]; then
+  unset AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT
+fi
 export AGENT_COMMAND_CENTER_MONITOR_COMMAND="tmux attach -t ${AGENT_COMMAND_CENTER_TMUX_SESSION}"
 export AGENT_COMMAND_CENTER_PROGRAMMING_MD="${programming_md}"
 
@@ -279,6 +310,10 @@ codex-agents-silent() {
 
 codex-agents-speed() {
   agent-command-center speed "\$@"
+}
+
+codex-agents-volume() {
+  agent-command-center volume "\$@"
 }
 EOF
 

@@ -13,6 +13,12 @@ Design goals:
   * Distinguishes the two billing failures the user cares about — rate limits
     (HTTP 429) and exhausted credits (HTTP 402) — so the tracker can play a
     separate spoken warning for each via an otherwise-unused female TTS voice.
+  * Caches each successful label on disk keyed by the (model, normalized
+    prompt) pair. The Kitty terminal title and the spoken finish announcement
+    summarize the *same* prompt in two separate processes (turn start vs. turn
+    end); without a shared cache each made its own non-deterministic API call
+    and the two could disagree (e.g. "window move crash" vs. "window drag
+    crash"). The cache pins one label for both and halves the API traffic.
 
 The model id is intentionally a single constant (overridable via the
 ``OPENROUTER_SUMMARY_MODEL`` environment variable) so it can be swapped later
@@ -21,9 +27,11 @@ without touching call sites.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
+import time
 from pathlib import Path
 from typing import NamedTuple
 from urllib import error, request
@@ -39,6 +47,13 @@ DEFAULT_SUMMARY_MODEL = "qwen/qwen3.5-flash-02-23"
 # (the project already uses af_bella, af_heart, af_sarah and af_sky). af_nova
 # is reserved for the API warning sounds so they are unmistakable.
 DEFAULT_WARNING_VOICE = "af_nova"
+
+# How long a cached label stays valid. The title is summarized at turn start
+# and the announcement at turn end, so the window only needs to outlast a
+# single agent turn; six hours covers even very long-running turns while
+# bounding how stale a reused label for an identical prompt can get. Override
+# with OPENROUTER_SUMMARY_CACHE_TTL (seconds); a value <= 0 disables the cache.
+DEFAULT_SUMMARY_CACHE_TTL_SECONDS = 6 * 60 * 60
 
 OPENROUTER_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions"
 
@@ -107,6 +122,85 @@ def request_timeout() -> float:
     except ValueError:
         return 8.0
     return value if value > 0 else 8.0
+
+
+# --- Label cache -----------------------------------------------------------
+#
+# Shared on-disk cache so the two call sites that summarize the same prompt —
+# the Kitty terminal title (turn start) and the spoken finish announcement
+# (turn end) — always render the identical feature label. Both normalize the
+# prompt the same way (collapse whitespace), so the same key falls out here.
+
+def summary_cache_ttl() -> float:
+    """Return the cache lifetime in seconds (``<= 0`` disables caching)."""
+    raw = (os.environ.get("OPENROUTER_SUMMARY_CACHE_TTL") or "").strip()
+    if not raw:
+        return float(DEFAULT_SUMMARY_CACHE_TTL_SECONDS)
+    try:
+        return float(raw)
+    except ValueError:
+        return float(DEFAULT_SUMMARY_CACHE_TTL_SECONDS)
+
+
+def summary_cache_dir() -> Path:
+    """Return the directory holding cached labels.
+
+    Defaults under the tracker state dir so it sits beside the voice cache and
+    is cleaned up by the same state lifecycle. ``OPENROUTER_SUMMARY_CACHE_DIR``
+    overrides it (the test suite points it at a tmp dir for isolation).
+    """
+    override = (os.environ.get("OPENROUTER_SUMMARY_CACHE_DIR") or "").strip()
+    if override:
+        return Path(override).expanduser()
+    state_home = (os.environ.get("XDG_STATE_HOME") or "").strip() or str(
+        Path.home() / ".local" / "state"
+    )
+    return Path(state_home) / "codex-agent-tracker" / "summary-cache"
+
+
+def _summary_cache_path(model: str, prompt: str) -> Path:
+    """Return the cache file path for a ``(model, prompt)`` pair."""
+    digest = hashlib.sha256(f"{model}\n{prompt}".encode("utf-8")).hexdigest()
+    return summary_cache_dir() / f"{digest}.txt"
+
+
+def read_cached_label(model: str, prompt: str) -> str | None:
+    """Return a fresh cached label for ``prompt``, or ``None`` to summarize.
+
+    Never raises: any filesystem problem is treated as a cache miss so the
+    caller falls back to a live summarization.
+    """
+    ttl = summary_cache_ttl()
+    if ttl <= 0:
+        return None
+    try:
+        path = _summary_cache_path(model, prompt)
+        if not path.is_file():
+            return None
+        if (time.time() - path.stat().st_mtime) > ttl:
+            return None
+        label = path.read_text(encoding="utf-8").strip()
+        return label or None
+    except OSError:
+        return None
+
+
+def write_cached_label(model: str, prompt: str, label: str) -> None:
+    """Persist ``label`` for ``prompt`` so the paired call site reuses it.
+
+    Never raises: caching is best-effort and a write failure must not break the
+    announcement it supports.
+    """
+    if not label or summary_cache_ttl() <= 0:
+        return
+    try:
+        path = _summary_cache_path(model, prompt)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(label, encoding="utf-8")
+        tmp.replace(path)
+    except OSError:
+        pass
 
 
 def env_file_candidates() -> list[Path]:
@@ -261,12 +355,21 @@ def summarize_prompt(
     if not cleaned_prompt:
         return SummaryResult(STATUS_SKIPPED, "", "empty prompt")
 
+    resolved_model = model or summary_model()
+
+    # Reuse a label already computed for this exact prompt so the terminal
+    # title and the spoken announcement (summarized in separate processes)
+    # never disagree, and the second call avoids a redundant API request.
+    cached_label = read_cached_label(resolved_model, cleaned_prompt)
+    if cached_label:
+        return SummaryResult(STATUS_OK, cached_label, "cache")
+
     resolved_key = (key or "").strip() or api_key()
     if not resolved_key:
         return SummaryResult(STATUS_NO_KEY, "", "no OPENROUTER_API_KEY")
 
     payload = {
-        "model": model or summary_model(),
+        "model": resolved_model,
         "messages": [
             {"role": "system", "content": _SYSTEM_PROMPT},
             {"role": "user", "content": cleaned_prompt},
@@ -307,6 +410,7 @@ def summarize_prompt(
     label = clean_label(content or "")
     if not label:
         return SummaryResult(STATUS_ERROR, "", "empty label")
+    write_cached_label(resolved_model, cleaned_prompt, label)
     return SummaryResult(STATUS_OK, label, "")
 
 

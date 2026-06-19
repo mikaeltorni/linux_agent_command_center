@@ -360,6 +360,67 @@ def test_tracker_finish_speaks_stored_completion_message(monkeypatch):
     assert popen_calls[0][0][4] == expected
 
 
+def test_announce_finish_once_reuses_stored_feature_label(monkeypatch):
+    """ca/qa/ka finishes speak the feature label the launch title cached.
+
+    With no explicit completion message, the finish announcement reads the
+    per-project label stored when the launch summarized the prompt, so the
+    spoken feature matches the terminal title without a second OpenRouter call.
+    """
+    tracker = load_tracker_module()
+    forwarded = {}
+
+    monkeypatch.setattr(
+        tracker, "read_project_feature_label", lambda project_path: "Fix window drag crash"
+    )
+
+    def fake_async(label, voice, codex_home, project_name, current_project_path, task_description, **kwargs):
+        """Capture the completion message handed to the async announcer."""
+        forwarded["completion_message"] = kwargs.get("completion_message", "")
+
+    monkeypatch.setattr(tracker, "announce_finish_async", fake_async)
+
+    tracker.announce_finish_once(
+        {"finish_announcements": {}},
+        "key-1",
+        "Codex",
+        "af_test",
+        str(Path.home() / ".codex"),
+        project_name="example",
+        current_project_path="/repo/example",
+        task_description="please fix the crash when dragging a window",
+    )
+
+    assert forwarded["completion_message"] == "Project example done with Fix window drag crash"
+
+
+def test_announce_finish_once_explicit_message_wins_over_stored_label(monkeypatch):
+    """An explicit completion message (e.g. commit flows) is never overridden."""
+    tracker = load_tracker_module()
+    forwarded = {}
+
+    monkeypatch.setattr(tracker, "read_project_feature_label", lambda project_path: "Some cached feature")
+
+    def fake_async(label, voice, codex_home, project_name, current_project_path, task_description, **kwargs):
+        """Capture the completion message handed to the async announcer."""
+        forwarded["completion_message"] = kwargs.get("completion_message", "")
+
+    monkeypatch.setattr(tracker, "announce_finish_async", fake_async)
+
+    tracker.announce_finish_once(
+        {"finish_announcements": {}},
+        "key-2",
+        "Codex",
+        "af_test",
+        str(Path.home() / ".codex"),
+        project_name="Project X",
+        current_project_path="/repo/example",
+        completion_message="Project X commit complete",
+    )
+
+    assert forwarded["completion_message"] == "Project X commit complete"
+
+
 def test_launch_agent_passes_project_metadata_for_qa_ca_and_ka(monkeypatch):
     """Local, Codex, and Kilo launch environments should all include project metadata."""
     tracker = load_tracker_module()
@@ -761,35 +822,57 @@ def test_ca_passes_reasoning_separately_from_prompt(monkeypatch):
     }
 
 
-def test_ca_sets_terminal_title_from_raw_prompt(monkeypatch):
-    """Codex launches should title the terminal before prompt enrichment."""
+def test_ca_sets_terminal_title_from_prompt_summary(monkeypatch):
+    """Codex launches title the terminal with the summarized feature label.
+
+    The label is summarized from the raw prompt (not the enriched text) and
+    cached for the project so the finish announcement speaks the same feature;
+    the title still carries the project context appended after " · ".
+    """
     tracker = load_tracker_module()
     titled = []
+    stored = []
 
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
     monkeypatch.setattr(tracker, "read_pending_tty_paste", lambda: "")
     monkeypatch.setattr(tracker, "set_terminal_prompt_title", titled.append)
+    monkeypatch.setattr(
+        tracker,
+        "summarize_prompt",
+        lambda *a, **k: type("R", (), {"status": tracker.STATUS_OK, "label": "Fix tests", "detail": ""})(),
+    )
+    monkeypatch.setattr(
+        tracker, "store_project_feature_label", lambda project_path, label: stored.append((project_path, label))
+    )
     monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: f"enriched: {prompt}")
     monkeypatch.setattr(tracker, "launch_agent", lambda *args, **kwargs: 127)
 
     result = tracker.cmd_launch_codex(tracker.parse_args(["ca", "fix", "tests"]))
 
     assert result == 127
-    # Titles are built from the raw prompt (not the enriched text) and always
-    # carry the project context appended after " · ".
-    assert titled == ["fix tests · Repo"]
+    assert titled == ["Fix tests · Repo"]
+    assert stored == [("/repo", "Fix tests")]
 
 
-def test_qa_sets_terminal_title_from_raw_prompt(monkeypatch):
-    """Local launches should title the terminal before prompt enrichment."""
+def test_qa_sets_terminal_title_from_prompt_summary(monkeypatch):
+    """Local launches title the terminal with the summarized feature label."""
     monkeypatch.setenv("AGENT_COMMAND_CENTER_QWEN_GOAL_DEFAULT", "0")
     tracker = load_tracker_module()
     titled = []
     queued = []
+    stored = []
 
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
     monkeypatch.setattr(tracker, "read_pending_tty_paste", lambda: "")
     monkeypatch.setattr(tracker, "set_terminal_prompt_title", titled.append)
+    monkeypatch.setattr(
+        tracker,
+        "summarize_prompt",
+        lambda *a, **k: type("R", (), {"status": tracker.STATUS_OK, "label": "Fix tests", "detail": ""})(),
+    )
+    monkeypatch.setattr(
+        tracker, "store_project_feature_label", lambda project_path, label: stored.append((project_path, label))
+    )
     monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: f"enriched: {prompt}")
     monkeypatch.setattr(
         tracker,
@@ -802,9 +885,8 @@ def test_qa_sets_terminal_title_from_raw_prompt(monkeypatch):
     )
 
     assert result == 127
-    # Titles are built from the raw prompt (not the enriched text) and always
-    # carry the project context appended after " · ".
-    assert titled == ["fix tests · Repo"]
+    assert titled == ["Fix tests · Repo"]
+    assert stored == [("/repo", "Fix tests")]
     assert queued == ["enriched: fix tests"]
 
 
@@ -1266,10 +1348,10 @@ def test_ka_goal_prefix_reaches_kilo(monkeypatch):
         or 127,
     )
 
-    result = tracker.cmd_launch_kilo(tracker.parse_args(["ka", "-g", "finish", "the", "task"]))
+    result = tracker.cmd_launch_kilo(tracker.parse_args(["ka", "-g", "complete", "requested", "work"]))
 
     assert result == 127
-    assert launched == {"kind": "kilo", "prompt": "/goal finish the task", "resume": False}
+    assert launched == {"kind": "kilo", "prompt": "/goal complete requested work", "resume": False}
 
 
 def test_followup_chain_allows_qwen_interrupt_without_queue_id(monkeypatch):
@@ -1489,7 +1571,7 @@ def test_agent_metadata_env_includes_spoken_model_name(monkeypatch, tmp_path):
 
     env = tracker.agent_metadata_env("codex", "/repo", "Example Project", 1)
 
-    assert env["CODEX_AGENT_MODEL_NAME"] == "GPT-5.5"
+    assert env["CODEX_AGENT_MODEL_NAME"] == "GPT 5 point 5"
 
 
 # --- Workspace announcement -------------------------------------------------
@@ -1621,6 +1703,44 @@ def test_cmd_voice_speaks_with_workspace_suffix(monkeypatch):
     args = argparse.Namespace(text="codex ended", voice="af_sky", codex_home="/tmp", no_play=False)
     assert tracker.cmd_voice(args) == 0
     assert spoken["text"] == "codex ended on workspace 4"
+
+
+def test_cmd_test_tts_overlay_uses_reserved_voice_and_bypasses_no_audio(monkeypatch):
+    """The explicit test overlay should speak the OpenRouter marker audibly."""
+    tracker = load_tracker_module()
+    spoken = []
+    fallbacks = []
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_NO_AUDIO", "1")
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_ANNOUNCE_WORKSPACE", "1")
+
+    def fake_speak(text, voice, codex_home, play=True, ignore_silent=False):
+        """Capture the overlay call and assert no-audio was cleared for it."""
+        spoken.append((text, voice, str(codex_home), play, ignore_silent))
+        assert "CODEX_AGENT_TRACKER_NO_AUDIO" not in tracker.os.environ
+        assert tracker.os.environ["AGENT_COMMAND_CENTER_ANNOUNCE_WORKSPACE"] == "0"
+        return True
+
+    monkeypatch.setattr(tracker, "speak_with_kokoro", fake_speak)
+    monkeypatch.setattr(tracker, "fallback_speak", lambda text, ignore_silent=False: fallbacks.append(text))
+
+    args = argparse.Namespace(text=tracker.TEST_TTS_MESSAGE, voice=tracker.TEST_TTS_VOICE, codex_home="/tmp")
+    assert tracker.cmd_test_tts_overlay(args) == 0
+    assert spoken == [("OPENROUTER API SUMMARY testing", "af_nova", "/tmp", True, True)]
+    assert fallbacks == []
+    assert tracker.os.environ["CODEX_AGENT_TRACKER_NO_AUDIO"] == "1"
+    assert tracker.os.environ["AGENT_COMMAND_CENTER_ANNOUNCE_WORKSPACE"] == "1"
+
+
+def test_cmd_test_tts_overlay_respects_opt_out(monkeypatch):
+    """The test overlay can be disabled for environments without audio."""
+    tracker = load_tracker_module()
+    spoken = []
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_TEST_TTS", "0")
+    monkeypatch.setattr(tracker, "speak_with_kokoro", lambda *args, **kwargs: spoken.append(args) or True)
+
+    args = argparse.Namespace(text=tracker.TEST_TTS_MESSAGE, voice=tracker.TEST_TTS_VOICE, codex_home="/tmp")
+    assert tracker.cmd_test_tts_overlay(args) == 0
+    assert spoken == []
 
 
 def test_cmd_announce_speaks_with_workspace_suffix(monkeypatch):
@@ -1802,15 +1922,26 @@ def test_current_tts_speed_defaults_to_installed_env(monkeypatch, tmp_path):
     assert tracker.current_tts_speed() == 1.5
 
 
-def test_current_tts_speed_prefers_persisted_value(monkeypatch, tmp_path):
-    """Persisted speed wins over the shell default exported by installer env."""
+def test_current_tts_speed_uses_persisted_when_env_unset(monkeypatch, tmp_path):
+    """With no env override, the acc-speed persisted value governs."""
     tracker = load_tracker_module()
     speed_file = tmp_path / "tts-speed"
     speed_file.write_text("1.25\n", encoding="utf-8")
     monkeypatch.setattr(tracker, "TTS_SPEED_FILE", speed_file)
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_TTS_SPEED", "1.5")
+    monkeypatch.delenv("AGENT_COMMAND_CENTER_TTS_SPEED", raising=False)
 
     assert tracker.current_tts_speed() == 1.25
+
+
+def test_current_tts_speed_env_overrides_persisted_value(monkeypatch, tmp_path):
+    """An explicitly set env var wins over the acc-speed persisted value."""
+    tracker = load_tracker_module()
+    speed_file = tmp_path / "tts-speed"
+    speed_file.write_text("1.25\n", encoding="utf-8")
+    monkeypatch.setattr(tracker, "TTS_SPEED_FILE", speed_file)
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_TTS_SPEED", "2.0")
+
+    assert tracker.current_tts_speed() == 2.0
 
 
 def test_cmd_speed_sets_status_and_rejects_invalid(monkeypatch, tmp_path, capsys):
@@ -1840,9 +1971,9 @@ def test_speak_with_kokoro_passes_speed_and_caches_by_speed(monkeypatch, tmp_pat
     (tts_dir / "kokoro-v1.0.onnx").write_text("", encoding="utf-8")
     (tts_dir / "voices-v1.0.bin").write_text("", encoding="utf-8")
     monkeypatch.setattr(tracker, "STATE_DIR", tmp_path / "state")
-    monkeypatch.setattr(tracker, "VOICE_GAIN_DB", 0)
     monkeypatch.setattr(tracker, "resolve_uvx", lambda: "/usr/bin/uvx")
     monkeypatch.setattr(tracker, "current_tts_speed", lambda: 1.25)
+    monkeypatch.setattr(tracker, "current_tts_volume_percent", lambda: 100)
     monkeypatch.setattr(tracker, "play_audio", lambda path, ignore_silent=False: True)
     calls = []
 
@@ -1859,6 +1990,130 @@ def test_speak_with_kokoro_passes_speed_and_caches_by_speed(monkeypatch, tmp_pat
     audio_files = list((tmp_path / "state" / "voice-cache").glob("*.wav"))
     assert len(audio_files) == 1
     assert "_s1_25" in audio_files[0].name
+
+
+# ── ACC TTS volume -----------------------------------------------------------
+
+
+def test_current_tts_volume_defaults_to_installed_env(monkeypatch, tmp_path):
+    """The installed default supplies volume until acc volume persists a value."""
+    tracker = load_tracker_module()
+    monkeypatch.setattr(tracker, "TTS_VOLUME_FILE", tmp_path / "tts-volume")
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT", "125")
+
+    assert tracker.current_tts_volume_percent() == 125
+
+
+def test_current_tts_volume_uses_persisted_when_env_unset(monkeypatch, tmp_path):
+    """With no env override, the acc-volume persisted value governs."""
+    tracker = load_tracker_module()
+    volume_file = tmp_path / "tts-volume"
+    volume_file.write_text("80%\n", encoding="utf-8")
+    monkeypatch.setattr(tracker, "TTS_VOLUME_FILE", volume_file)
+    monkeypatch.delenv("AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT", raising=False)
+
+    assert tracker.current_tts_volume_percent() == 80
+
+
+def test_current_tts_volume_env_overrides_persisted_value(monkeypatch, tmp_path):
+    """An explicitly set env var wins over the acc-volume persisted value."""
+    tracker = load_tracker_module()
+    volume_file = tmp_path / "tts-volume"
+    volume_file.write_text("80%\n", encoding="utf-8")
+    monkeypatch.setattr(tracker, "TTS_VOLUME_FILE", volume_file)
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT", "250")
+
+    assert tracker.current_tts_volume_percent() == 250
+
+
+def test_cmd_volume_sets_status_and_rejects_invalid(monkeypatch, tmp_path, capsys):
+    """acc volume reads, writes, and validates the shared TTS volume setting."""
+    tracker = load_tracker_module()
+    volume_file = tmp_path / "tts-volume"
+    monkeypatch.setattr(tracker, "TTS_VOLUME_FILE", volume_file)
+    monkeypatch.delenv("AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT", raising=False)
+
+    assert tracker.cmd_volume(argparse.Namespace(value=None)) == 0
+    assert capsys.readouterr().out.strip() == "125%"
+
+    assert tracker.cmd_volume(argparse.Namespace(value="80%")) == 0
+    assert volume_file.read_text(encoding="utf-8").strip() == "80%"
+    assert capsys.readouterr().out.strip() == "80%"
+
+    assert tracker.cmd_volume(argparse.Namespace(value="0")) == 2
+    assert volume_file.read_text(encoding="utf-8").strip() == "80%"
+
+
+def test_tts_volume_percent_converts_to_db_gain():
+    """125% volume maps to the decibel gain used by ffmpeg."""
+    tracker = load_tracker_module()
+
+    assert tracker.format_gain_db(tracker.tts_volume_percent_to_db(100)) == "0"
+    assert tracker.format_gain_db(tracker.tts_volume_percent_to_db(125)) == "1.938"
+
+
+def test_speak_with_kokoro_applies_volume_gain_and_caches_by_volume(monkeypatch, tmp_path):
+    """Kokoro output is amplified using the configured volume percentage."""
+    tracker = load_tracker_module()
+    codex_home = tmp_path / "codex"
+    tts_dir = codex_home / "tts"
+    tts_dir.mkdir(parents=True)
+    (tts_dir / "kokoro-v1.0.onnx").write_text("", encoding="utf-8")
+    (tts_dir / "voices-v1.0.bin").write_text("", encoding="utf-8")
+    monkeypatch.setattr(tracker, "STATE_DIR", tmp_path / "state")
+    monkeypatch.setattr(tracker, "resolve_uvx", lambda: "/usr/bin/uvx")
+    monkeypatch.setattr(tracker, "current_tts_speed", lambda: 1.5)
+    monkeypatch.setattr(tracker, "current_tts_volume_percent", lambda: 125)
+    monkeypatch.setattr(tracker, "play_audio", lambda path, ignore_silent=False: True)
+    calls = []
+    gains = []
+
+    def fake_run(cmd, **kwargs):
+        """Capture the Kokoro command and create the raw output file."""
+        calls.append(cmd)
+        Path(cmd[5]).write_text("raw", encoding="utf-8")
+        return argparse.Namespace(returncode=0, stderr="")
+
+    def fake_amplify(input_path, output_path, gain_db):
+        """Capture gain and create the final output file."""
+        gains.append(gain_db)
+        output_path.write_text("wav", encoding="utf-8")
+        return True
+
+    monkeypatch.setattr(tracker.subprocess, "run", fake_run)
+    monkeypatch.setattr(tracker, "amplify_audio", fake_amplify)
+
+    assert tracker.speak_with_kokoro("hello", "af_sky", codex_home) is True
+    assert calls[0][-2:] == ["--speed", "1.5"]
+    assert tracker.format_gain_db(gains[0]) == "1.938"
+    audio_files = list((tmp_path / "state" / "voice-cache").glob("*.wav"))
+    assert len(audio_files) == 1
+    assert "_v125" in audio_files[0].name
+
+
+def test_amplify_audio_limits_only_when_boosting(monkeypatch, tmp_path):
+    """Positive gain is followed by a limiter; attenuation is left unclipped."""
+    tracker = load_tracker_module()
+    monkeypatch.setattr(tracker.shutil, "which", lambda name: "/usr/bin/ffmpeg")
+    filters = []
+
+    def fake_run(cmd, **kwargs):
+        """Capture the ffmpeg -filter:a argument."""
+        filters.append(cmd[cmd.index("-filter:a") + 1])
+        return argparse.Namespace(returncode=0, stderr="")
+
+    monkeypatch.setattr(tracker.subprocess, "run", fake_run)
+
+    src = tmp_path / "raw.wav"
+    out = tmp_path / "out.wav"
+
+    # Boosting (+6 dB ≈ 200%) must brick-wall limit to avoid hard clipping.
+    assert tracker.amplify_audio(src, out, 6.021) is True
+    assert filters[-1] == "volume=6.021dB,alimiter=limit=0.95:level=false"
+
+    # Attenuating (-6 dB ≈ 50%) cannot clip, so no limiter is added.
+    assert tracker.amplify_audio(src, out, -6.021) is True
+    assert filters[-1] == "volume=-6.021dB"
 
 
 # --- Goal-mode default for Local/Qwen launches ------------------------------

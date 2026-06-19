@@ -47,8 +47,8 @@ def test_completion_message_uses_default_project_name():
 
 
 def test_test_run_message_is_project_aware():
-    """Test-run announcement should append 'test' to the project name."""
+    """Test-run announcement should use the fixed OpenRouter marker phrase."""
     tracker = load_tracker_module()
 
-    assert tracker.test_run_message_for_project("Agent command center") == "Agent command center test"
-    assert tracker.test_run_message_for_project("") == "Agent Command Center test"
+    assert tracker.test_run_message_for_project("Agent command center") == "OPENROUTER API SUMMARY testing"
+    assert tracker.test_run_message_for_project("") == "OPENROUTER API SUMMARY testing"

@@ -132,11 +132,13 @@ def last_user_prompt_from_transcript(transcript_path: str) -> str:
     """Return the most recent genuine user prompt from a Claude transcript.
 
     Claude Code Stop hooks carry a ``transcript_path`` to the session JSONL.
-    Each genuine user turn is a ``{"type": "user", "promptSource": "user"}``
-    line whose ``message.content`` is the prompt (a string, or a list of text
-    blocks). Tool results and sidechain entries are also ``type: user`` and are
-    skipped. The latest matching prompt is the task that just completed and is
-    what the finish announcement should summarize.
+    Each genuine user turn is a ``type: user`` line whose ``promptSource`` is
+    ``"typed"`` (the common case), ``"user"`` or absent, and whose
+    ``message.content`` is the prompt (a string, or a list of text blocks). Tool
+    results and sidechain entries are also ``type: user`` and are skipped. The
+    latest matching prompt is the task that just completed and is what the finish
+    announcement summarizes — and it must be the *same* text the title hook saw
+    at submit time so both resolve to one cached OpenRouter summary.
 
     Args:
         transcript_path: Filesystem path to the session JSONL transcript.
@@ -160,7 +162,7 @@ def last_user_prompt_from_transcript(transcript_path: str) -> str:
             continue
         if entry.get("type") != "user" or entry.get("isSidechain"):
             continue
-        if entry.get("promptSource") not in (None, "user"):
+        if entry.get("promptSource") not in (None, "user", "typed"):
             continue
         message = entry.get("message")
         if not isinstance(message, dict) or message.get("role") != "user":

@@ -212,6 +212,22 @@ codex-agents-speed                  # print the current speed
 
 The state persists to `~/.local/state/codex-agent-tracker/tts-speed`.
 
+### TTS volume
+
+`agent-command-center volume` reads or updates the shared Kokoro playback volume
+percentage. The default is `125%`; ACC converts the percentage to ffmpeg dB gain
+for the generated voice clip.
+
+```bash
+agent-command-center volume         # print the current volume
+agent-command-center volume 125     # set voice volume to 125%
+agent-command-center volume 125%    # same
+acc volume 125                      # same, via the shell helper
+codex-agents-volume                 # print the current volume
+```
+
+The state persists to `~/.local/state/codex-agent-tracker/tts-volume`.
+
 ## Architecture
 
 `scripts/codex-agent-tracker` is the main CLI. It records live agent state in `~/.local/state/codex-agent-tracker/state.json`, watches Codex session logs, updates queue state, and renders the tmux monitor.
@@ -265,6 +281,7 @@ Common environment overrides:
 | `AGENT_COMMAND_CENTER_TMUX_SESSION` | `agent_command_center` | tmux session name |
 | `AGENT_COMMAND_CENTER_QWEN_PARALLELISM` | `1` | concurrent Local/Qwen turns |
 | `AGENT_COMMAND_CENTER_TTS_SPEED` | `1.5` | default Kokoro speech speed before `acc speed` persists a value |
+| `AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT` | `125` | default Kokoro voice volume before `acc volume` persists a value |
 | `CODEX_AGENT_TRACKER_STATE_DIR` | `~/.local/state/codex-agent-tracker` | tracker state/log directory |
 | `AGENT_COMMAND_CENTER_PROGRAMMING_MD` | repo `AGENTS.md` for standalone | shared fallback instructions |
 | `LMSTUDIO_CODING_AGENT_MODEL` | `nex-n2-mini` | Local/Qwen coding model key |
@@ -335,9 +352,14 @@ bash -n scripts/install_standalone.sh lib/codex_agent_tracker.sh lib/kilo_cli.sh
 
 When running the test suite or any code path that invokes TTS agents, regular
 TTS commands, or runtime TTS playback logic, play the default robotic test voice
-saying exactly `test` at the same time as normal TTS output. This overlap keeps
-local humans from mistaking automated development speech for real operations on
-the machine.
+saying exactly `OPENROUTER API SUMMARY testing` at the same time as normal TTS
+output. The pytest hook and installed agent wrappers use `af_nova`, the
+OpenRouter API summary warning voice reserved away from the console runtime
+voices. Pytest then suppresses production tracker audio for the rest of the
+run; wrappers start the marker in the background when launch arguments mention
+test runners, `tests`, TTS, or voice work. You can also trigger it directly with
+`codex-agent-tracker test-tts-overlay`. Set `AGENT_COMMAND_CENTER_TEST_TTS=0`
+only for environments that cannot play local audio.
 
 After editing `scripts/codex-agent-tracker` or imported runtime modules, update the installed copy and restart the user tracker service:
 

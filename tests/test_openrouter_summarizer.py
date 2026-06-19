@@ -97,6 +97,56 @@ def test_summarize_prompt_returns_cleaned_label_on_success(monkeypatch):
     assert result.label == "Persistent dark mode toggle"
 
 
+def test_summarize_prompt_reuses_cached_label_for_repeated_prompt(monkeypatch):
+    """A repeated prompt must reuse the first label, not call the API again.
+
+    This is the guarantee that keeps the Kitty title and the spoken finish
+    announcement identical: both summarize the same prompt in separate
+    processes, so the second summary has to come from the shared cache rather
+    than a second, independently varying API call.
+    """
+    prompt = "fix the crash when dragging a window across monitors"
+    first = {"choices": [{"message": {"content": "Fix window drag crash"}}]}
+    monkeypatch.setattr(summ.request, "urlopen", _fake_urlopen_returning(first))
+    initial = summ.summarize_prompt(prompt, key="k")
+    assert initial.status == summ.STATUS_OK
+    assert initial.label == "Fix window drag crash"
+
+    # The API would now return a different label, but the cache must win so the
+    # paired call site speaks/shows exactly what the first one did.
+    calls = {"count": 0}
+    different = {"choices": [{"message": {"content": "Fix window move crash"}}]}
+
+    def _tripwire(req, timeout=None):
+        """Count any second API call and return a divergent label if hit."""
+        calls["count"] += 1
+        return _fake_urlopen_returning(different)(req, timeout=timeout)
+
+    monkeypatch.setattr(summ.request, "urlopen", _tripwire)
+    repeated = summ.summarize_prompt(prompt, key="k")
+    assert repeated.status == summ.STATUS_OK
+    assert repeated.label == "Fix window drag crash"
+    assert calls["count"] == 0
+
+
+def test_summarize_prompt_cache_disabled_by_zero_ttl(monkeypatch):
+    """A non-positive TTL disables the cache so every call hits the API."""
+    monkeypatch.setenv("OPENROUTER_SUMMARY_CACHE_TTL", "0")
+    prompt = "add a persistent dark mode toggle"
+    calls = {"count": 0}
+
+    def _counting(req, timeout=None):
+        """Count each API call and return a fixed label."""
+        calls["count"] += 1
+        payload = {"choices": [{"message": {"content": "Dark mode toggle"}}]}
+        return _fake_urlopen_returning(payload)(req, timeout=timeout)
+
+    monkeypatch.setattr(summ.request, "urlopen", _counting)
+    assert summ.summarize_prompt(prompt, key="k").label == "Dark mode toggle"
+    assert summ.summarize_prompt(prompt, key="k").label == "Dark mode toggle"
+    assert calls["count"] == 2
+
+
 def test_summarize_prompt_classifies_rate_limit(monkeypatch):
     """HTTP 429 should be classified as a rate limit."""
 
