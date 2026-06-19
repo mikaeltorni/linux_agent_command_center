@@ -36,3 +36,4 @@ def pytest_sessionstart(session) -> None:
     played, and the desktop fallback is suppressed too).
     """
     os.environ.setdefault("CODEX_AGENT_TRACKER_NO_AUDIO", "1")
+    os.environ.setdefault("AGENT_COMMAND_CENTER_USE_EXTERNAL_KITTY_DESCRIPTION", "0")

@@ -31,6 +31,18 @@ def test_configure_installs_tracker_project_context_module():
     source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
 
     assert "tracker_project_context.py" in source
+    assert "openrouter_summarizer.py" in source
+
+
+def test_configure_links_standalone_kitty_title_repository():
+    """ACC should integrate with linux_kitty_terminal_description when present."""
+    source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
+    readme = (ROOT_DIR / "README.md").read_text(encoding="utf-8")
+
+    assert "install_kitty_terminal_description_integration" in source
+    assert "linux_kitty_terminal_description" in source
+    assert "OPENROUTER_API_KEY" in source
+    assert "linux_kitty_terminal_description" in readme
 
 
 def test_configure_does_not_install_agents_merge_automation():

@@ -93,10 +93,12 @@ EOF
   run_as_target install -D -m 0755 "$scripts_source/agent-command-center" "$command_center_script"
   run_as_target install -D -m 0644 "$scripts_source/agent_command_center_activation.py" "$bin_dir/agent_command_center_activation.py"
   run_as_target install -D -m 0644 "$scripts_source/agent_model_catalog.py" "$bin_dir/agent_model_catalog.py"
+  run_as_target install -D -m 0644 "$scripts_source/openrouter_summarizer.py" "$bin_dir/openrouter_summarizer.py"
   run_as_target install -D -m 0644 "$scripts_source/tracker_project_context.py" "$bin_dir/tracker_project_context.py"
   # Drop the obsolete Local/Qwen goal-mode helper from earlier installs.
   run_as_target rm -f "$bin_dir/goal_completion.py"
   install_agent_command_center_skills "$acc_dir"
+  install_kitty_terminal_description_integration "$acc_dir"
 
   # LM Studio log runner — streams model logs to the tracker
   run_as_target tee "$lmstudio_log_runner" >/dev/null <<EOF
@@ -402,6 +404,90 @@ install_agent_command_center_skills() {
 
   local commit_skill_target="$TARGET_HOME/programming_prompts/skills/commit/SKILL.md"
   run_as_target install -D -m 0644 "$commit_skill_source" "$commit_skill_target"
+}
+
+# copy_openrouter_key_to_kitty_terminal_description SOURCE_ENV TARGET_ENV —
+# copy only OPENROUTER_API_KEY from Agent Command Center's local .env into the
+# standalone Kitty title tool's private env file. Existing unrelated env values
+# in TARGET_ENV are preserved.
+copy_openrouter_key_to_kitty_terminal_description() {
+  local source_env="$1"
+  local target_env="$2"
+
+  [ -f "$source_env" ] || return 0
+  if ! grep -Eq '^[[:space:]]*(export[[:space:]]+)?OPENROUTER_API_KEY=' "$source_env"; then
+    return 0
+  fi
+
+  run_as_target mkdir -p "$(dirname "$target_env")"
+  run_as_target env \
+    SOURCE_ENV="$source_env" \
+    TARGET_ENV="$target_env" \
+    python3 - <<'PY'
+import os
+from pathlib import Path
+
+source = Path(os.environ["SOURCE_ENV"])
+target = Path(os.environ["TARGET_ENV"])
+
+key_line = ""
+for raw in source.read_text(encoding="utf-8").splitlines():
+    stripped = raw.strip()
+    if not stripped or stripped.startswith("#") or "=" not in stripped:
+        continue
+    key = stripped.split("=", 1)[0].strip()
+    if key.startswith("export "):
+        key = key[len("export "):].strip()
+    if key == "OPENROUTER_API_KEY":
+        key_line = stripped
+        break
+
+if not key_line:
+    raise SystemExit(0)
+
+lines = []
+if target.exists():
+    for raw in target.read_text(encoding="utf-8").splitlines():
+        stripped = raw.strip()
+        key = stripped.split("=", 1)[0].strip() if "=" in stripped else ""
+        if key.startswith("export "):
+            key = key[len("export "):].strip()
+        if key != "OPENROUTER_API_KEY":
+            lines.append(raw)
+lines.append(key_line)
+target.parent.mkdir(parents=True, exist_ok=True)
+target.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
+target.chmod(0o600)
+PY
+  msg "Transferred OpenRouter API key to linux_kitty_terminal_description env"
+}
+
+# install_kitty_terminal_description_integration ACC_DIR — link Agent Command
+# Center with the standalone Kitty terminal title repository when it is checked
+# out as a sibling. Missing checkouts are tolerated so ACC remains independently
+# installable.
+install_kitty_terminal_description_integration() {
+  local acc_dir="$1"
+  local repo_dir="${LINUX_KITTY_TERMINAL_DESCRIPTION_DIR:-$TARGET_HOME/projects/linux_kitty_terminal_description}"
+  local target_env="$TARGET_HOME/.config/linux-kitty-terminal-description/openrouter.env"
+  local source_env=""
+
+  if [ -f "$acc_dir/.env" ]; then
+    source_env="$acc_dir/.env"
+  elif [ -f "$SCRIPT_DIR/.env" ]; then
+    source_env="$SCRIPT_DIR/.env"
+  fi
+
+  if [ -n "$source_env" ]; then
+    copy_openrouter_key_to_kitty_terminal_description "$source_env" "$target_env"
+  fi
+
+  if [ -x "$repo_dir/install.sh" ]; then
+    msg "Installing linked linux_kitty_terminal_description repository"
+    run_as_target bash "$repo_dir/install.sh"
+  else
+    msg "linux_kitty_terminal_description repo not found at '$repo_dir'; skipping linked title installer"
+  fi
 }
 
 # install_claude_code — Install Claude Code and shared Claude plugins/skills.

@@ -69,8 +69,9 @@ sudo bash scripts/install_standalone.sh
 The standalone installer:
 
 - Installs runtime packages: `tmux`, `python3`, and `ffmpeg`.
-- Copies `codex-agent-tracker`, `agent-command-center`, `agent_command_center_activation.py`, and `agent_model_catalog.py` to `~/.local/bin`.
+- Copies `codex-agent-tracker`, `agent-command-center`, `agent_command_center_activation.py`, `agent_model_catalog.py`, `openrouter_summarizer.py`, and tracker helper modules to `~/.local/bin`.
 - Writes LM Studio local-agent defaults, `serve.env`, `lmstudio-boot.sh`, and the `lmstudio-serve.service` user service.
+- Installs the linked [`linux_kitty_terminal_description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) repository when it exists at `~/projects/linux_kitty_terminal_description`, and transfers `OPENROUTER_API_KEY` from this repo's `.env` into that tool's private env file.
 - Creates `agent-command-center-tmux.service` as a systemd user service.
 - Adds shell helpers: `ca`, `ka`, `qa`, `cr`, `qr`, `fr`, and `acc`.
 - Installs a tracked `~/.local/bin/kilo` wrapper plus `.kilo/command/ka` bridge for Kilo CLI command integration.
@@ -132,7 +133,7 @@ Place shortcut flags immediately after the command name and before quoted prompt
 - `cca` launches Claude Code and `ccr` resumes it. Claude effort shortcuts are
   `-l`, `-m`, `-h`, and `-xh`; `-r/--recursive` invokes Claude's bundled
   `/loop` skill. Both commands also support `-g` and `-sg/--supergoal`.
-- Commit-mode aliases (`cac` for Codex, `ccc` for Claude Code, `kac` for Kilo, and `qac` for Local Qwen) auto-prepend `/skill commit`, surface the project Git summary in Kitty titles when available, and announce `<project> commit complete` on finish. To conserve cost and rate limits, bare `cac`, `ccc`, and `kac` default to `gpt-5.4-mini`, `claude-haiku-4-5-20251001`, and `kilo-auto/free` respectively. Explicit model flags still override the default, for example `cac -gpt-5.5` or `ccc -opus-4.8`.
+- Commit-mode aliases (`cac` for Codex, `ccc` for Claude Code, `kac` for Kilo, and `qac` for Local Qwen) auto-prepend `/skill commit`, surface the project Git summary in Kitty titles when available, and announce `<project> commit complete` on finish. Prompt title summaries are delegated to [`linux_kitty_terminal_description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) when `kitty-terminal-description` is installed, with this repo's built-in summarizer kept as fallback. To conserve cost and rate limits, bare `cac`, `ccc`, and `kac` default to `gpt-5.4-mini`, `claude-haiku-4-5-20251001`, and `kilo-auto/free` respectively. Explicit model flags still override the default, for example `cac -gpt-5.5` or `ccc -opus-4.8`.
 - `ca/cr/qa/qr -sg/--supergoal "prompt"` searches the current Git remote (or this repo's default) for its supergoal, prefixes the prompt with `/goal`, and includes that research in the launch prompt. Use `<owner/repo>` or a GitHub URL before the prompt when you want another repository, for example `agent-command-center qa -sg mikaeltorni/agent_command_center improve project direction`. For a print-only lookup, use `agent-command-center sg <repo>`.
 
 If no repository is supplied, these options default to the current Git remote; outside a git checkout they use `mikaeltorni/agent_command_center`.
@@ -252,6 +253,8 @@ also receives the byte-identical canonical prompt through its always-on global
 
 `lib/codex_agent_tracker.sh` is the shared installation boundary. Both the standalone installer and `installation_scripts` call `configure_codex_agent_tracker()` from this file, which keeps service generation and shell-helper creation single-sourced. It sources `lib/kilo_cli.sh`, which owns generation of the tracked `kilo` wrapper, Kilo configuration defaults, and the `.kilo/command/ka` bridge.
 
+Kitty prompt-title generation lives in the sibling [`linux_kitty_terminal_description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) repository. ACC installs and uses it when available, copies `OPENROUTER_API_KEY` from this repository's `.env` to `~/.config/linux-kitty-terminal-description/openrouter.env`, and falls back to the bundled summarizer if the standalone command is absent.
+
 `lib/lm_studio.sh` owns LM Studio AppImage installation plus local-agent service generation. It writes `~/.config/lm-studio/serve.env`, installs `~/.local/bin/lmstudio-boot.sh`, copies canonical defaults into `~/.config/agent-command-center/configs/lmstudio/`, and creates `lmstudio-serve.service`.
 
 `configs/lmstudio/defaults.sh` is the source of truth for Agent Command Center
@@ -288,6 +291,7 @@ Common environment overrides:
 | `AGENT_COMMAND_CENTER_TTS_SPEED` | `1.5` | default Kokoro speech speed before `acc speed` persists a value |
 | `AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT` | `1000` | default Kokoro voice volume before `acc volume` persists a value |
 | `CODEX_AGENT_TRACKER_STATE_DIR` | `~/.local/state/codex-agent-tracker` | tracker state/log directory |
+| `AGENT_COMMAND_CENTER_USE_EXTERNAL_KITTY_DESCRIPTION` | `1` | use `kitty-terminal-description` for prompt title summaries when installed |
 | `AGENT_COMMAND_CENTER_PROGRAMMING_MD` | repo `AGENTS.md` for standalone | shared fallback instructions |
 | `LMSTUDIO_CODING_AGENT_MODEL` | `nex-n2-mini` | Local/Qwen coding model key |
 | `LMSTUDIO_DOWNLOAD_MODELS` | `1` | download all cataloged coding models during installation |

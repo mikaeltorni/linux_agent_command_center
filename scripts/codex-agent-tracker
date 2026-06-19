@@ -590,6 +590,57 @@ def set_terminal_prompt_title(
         sys.stdout.flush()
 
 
+def external_kitty_description(prompt: str, project_path: str = "") -> dict[str, str] | None:
+    """Return title metadata from linux_kitty_terminal_description when present.
+
+    The standalone repository owns prompt-to-title generation. Agent Command
+    Center keeps its local implementation as a fallback for machines where the
+    sibling repo has not been installed yet.
+    """
+    disabled = os.environ.get("AGENT_COMMAND_CENTER_USE_EXTERNAL_KITTY_DESCRIPTION", "1").strip().lower()
+    if disabled in {"0", "false", "no", "off"}:
+        return None
+    command = shutil.which("kitty-terminal-description")
+    if not command:
+        return None
+    try:
+        result = subprocess.run(
+            [
+                command,
+                "describe",
+                "--prompt",
+                prompt,
+                "--project-path",
+                project_path,
+                "--json",
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+    except Exception as exc:
+        append_log(f"kitty description external failed: {exc}")
+        return None
+    if result.returncode != 0:
+        append_log(f"kitty description external rc={result.returncode}")
+        return None
+    try:
+        payload = json.loads(result.stdout or "{}")
+    except ValueError as exc:
+        append_log(f"kitty description external bad json: {exc}")
+        return None
+    if not isinstance(payload, dict):
+        return None
+    return {
+        "status": str(payload.get("status") or ""),
+        "label": str(payload.get("label") or ""),
+        "title": str(payload.get("title") or ""),
+        "detail": str(payload.get("detail") or ""),
+    }
+
+
 def read_pending_tty_paste(timeout: float = 0.08, max_bytes: int = 262144) -> str:
     """Read text already buffered by the terminal."""
     if not sys.stdin.isatty():
@@ -2833,6 +2884,18 @@ def summarized_prompt_title(prompt: str, project_path: str = "", codex_home: str
     fallback = prompt_title_with_git_context(prompt, project_path)
     if not task:
         return fallback
+    external = external_kitty_description(task, project_path)
+    if external and external.get("title"):
+        status = external.get("status", "")
+        label = external.get("label", "")
+        if status == STATUS_OK and label:
+            append_log(f"external kitty prompt title status=ok label={label!r}")
+            store_project_feature_label(project_path, label)
+            return external["title"]
+        append_log(f"external kitty prompt title status={status} detail={external.get('detail', '')}")
+        if codex_home and play_summary_warning(status, Path(codex_home).expanduser()):
+            append_voice_log(f"external prompt title summary unavailable status={status} detail={external.get('detail', '')}")
+        return external["title"]
     result = summarize_prompt(task)
     if result.status == STATUS_OK and result.label:
         append_log(f"openrouter prompt title status=ok label={result.label!r}")
