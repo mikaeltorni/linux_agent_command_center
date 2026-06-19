@@ -65,25 +65,6 @@ agent_run_id="kilo-$$-$(date +%s)-${RANDOM:-0}"
 self="$(readlink -f "$0" 2>/dev/null || printf '%s\n' "$0")"
 real_kilo=""
 
-# Return whether this launch should include the test/development TTS marker.
-acc_test_tts_overlay_needed() {
-  local joined=" $* "
-  joined="${joined,,}"
-  case "$joined" in
-    *pytest*|*" python -m unittest "*|*" python3 -m unittest "*|*" tests/"*|*" test "*|*" tests "*|*" tts"*|*" voice"*)
-      return 0
-      ;;
-  esac
-  return 1
-}
-
-# Start the test/development TTS marker without blocking the Kilo launch.
-acc_start_test_tts_overlay_if_needed() {
-  if [ -x "$tracker" ] && acc_test_tts_overlay_needed "$@"; then
-    "$tracker" test-tts-overlay --codex-home "$CODEX_HOME" >/dev/null 2>&1 &
-  fi
-}
-
 # Return whether a Kilo executable candidate is usable.
 candidate_is_usable_kilo() {
   local candidate="$1"
@@ -147,7 +128,6 @@ start_kilo_tracking() {
     --instance-number "${CODEX_AGENT_INSTANCE:-}" \
     --agent-display "${CODEX_AGENT_DISPLAY:-Kilo Agent}" \
     --queue-id "${CODEX_AGENT_QUEUE_ID:-}" || true
-  acc_start_test_tts_overlay_if_needed "${kilo_args[@]}"
 }
 
 # Close the current Kilo tracker record.

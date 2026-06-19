@@ -350,16 +350,9 @@ python3 tests/test_standalone_install.py
 bash -n scripts/install_standalone.sh lib/codex_agent_tracker.sh lib/kilo_cli.sh lib/lm_studio.sh scripts/agent-command-center
 ```
 
-When running the test suite or any code path that invokes TTS agents, regular
-TTS commands, or runtime TTS playback logic, play the default robotic test voice
-saying exactly `OPENROUTER API SUMMARY testing` at the same time as normal TTS
-output. The pytest hook and installed agent wrappers use `af_nova`, the
-OpenRouter API summary warning voice reserved away from the console runtime
-voices. Pytest then suppresses production tracker audio for the rest of the
-run; wrappers start the marker in the background when launch arguments mention
-test runners, `tests`, TTS, or voice work. You can also trigger it directly with
-`codex-agent-tracker test-tts-overlay`. Set `AGENT_COMMAND_CENTER_TEST_TTS=0`
-only for environments that cannot play local audio.
+The pytest session hook suppresses production tracker audio for the duration of
+the run so tests and development commands do not speak live agent
+announcements.
 
 After editing `scripts/codex-agent-tracker` or imported runtime modules, update the installed copy and restart the user tracker service:
 

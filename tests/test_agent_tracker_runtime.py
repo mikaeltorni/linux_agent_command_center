@@ -1705,44 +1705,6 @@ def test_cmd_voice_speaks_with_workspace_suffix(monkeypatch):
     assert spoken["text"] == "codex ended on workspace 4"
 
 
-def test_cmd_test_tts_overlay_uses_reserved_voice_and_bypasses_no_audio(monkeypatch):
-    """The explicit test overlay should speak the OpenRouter marker audibly."""
-    tracker = load_tracker_module()
-    spoken = []
-    fallbacks = []
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_NO_AUDIO", "1")
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_ANNOUNCE_WORKSPACE", "1")
-
-    def fake_speak(text, voice, codex_home, play=True, ignore_silent=False):
-        """Capture the overlay call and assert no-audio was cleared for it."""
-        spoken.append((text, voice, str(codex_home), play, ignore_silent))
-        assert "CODEX_AGENT_TRACKER_NO_AUDIO" not in tracker.os.environ
-        assert tracker.os.environ["AGENT_COMMAND_CENTER_ANNOUNCE_WORKSPACE"] == "0"
-        return True
-
-    monkeypatch.setattr(tracker, "speak_with_kokoro", fake_speak)
-    monkeypatch.setattr(tracker, "fallback_speak", lambda text, ignore_silent=False: fallbacks.append(text))
-
-    args = argparse.Namespace(text=tracker.TEST_TTS_MESSAGE, voice=tracker.TEST_TTS_VOICE, codex_home="/tmp")
-    assert tracker.cmd_test_tts_overlay(args) == 0
-    assert spoken == [("OPENROUTER API SUMMARY testing", "af_nova", "/tmp", True, True)]
-    assert fallbacks == []
-    assert tracker.os.environ["CODEX_AGENT_TRACKER_NO_AUDIO"] == "1"
-    assert tracker.os.environ["AGENT_COMMAND_CENTER_ANNOUNCE_WORKSPACE"] == "1"
-
-
-def test_cmd_test_tts_overlay_respects_opt_out(monkeypatch):
-    """The test overlay can be disabled for environments without audio."""
-    tracker = load_tracker_module()
-    spoken = []
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_TEST_TTS", "0")
-    monkeypatch.setattr(tracker, "speak_with_kokoro", lambda *args, **kwargs: spoken.append(args) or True)
-
-    args = argparse.Namespace(text=tracker.TEST_TTS_MESSAGE, voice=tracker.TEST_TTS_VOICE, codex_home="/tmp")
-    assert tracker.cmd_test_tts_overlay(args) == 0
-    assert spoken == []
-
-
 def test_cmd_announce_speaks_with_workspace_suffix(monkeypatch):
     """cmd_announce (Claude hook path) routes text through the suffix."""
     tracker = load_tracker_module()

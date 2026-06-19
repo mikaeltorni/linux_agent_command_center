@@ -85,15 +85,15 @@ def test_codex_wrappers_export_tracker_run_id_for_notify_hooks():
     assert 'export CODEX_AGENT_RUN_ID="$agent_run_id"' in qwen_source
 
 
-def test_generated_wrappers_start_test_tts_overlay():
-    """Generated wrappers should trigger the dedicated test/development TTS marker."""
+def test_generated_wrappers_do_not_start_test_tts_overlay():
+    """Generated wrappers should not auto-play a test/development TTS marker."""
     codex_source = (ROOT_DIR / "lib" / "codex_cli.sh").read_text(encoding="utf-8")
     qwen_source = (ROOT_DIR / "lib" / "qwen_codex.sh").read_text(encoding="utf-8")
     kilo_source = (ROOT_DIR / "lib" / "kilo_cli.sh").read_text(encoding="utf-8")
 
     for source in (codex_source, qwen_source, kilo_source):
-        assert "acc_test_tts_overlay_needed() {" in source
-        assert "test-tts-overlay --codex-home" in source
+        assert "acc_test_tts_overlay_needed() {" not in source
+        assert "test-tts-overlay --codex-home" not in source
         assert "Finish the current agent tracker record" not in source
 
 

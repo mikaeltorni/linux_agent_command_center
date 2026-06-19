@@ -266,25 +266,6 @@ qwen_picker_handoff_watcher_pid=""
 qwen_direct_followup_watcher_pid=""
 qwen_queued_turn_watcher_pid=""
 
-# Return whether this launch should include the test/development TTS marker.
-acc_test_tts_overlay_needed() {
-  local joined=" \$* "
-  joined="\${joined,,}"
-  case "\$joined" in
-    *pytest*|*" python -m unittest "*|*" python3 -m unittest "*|*" tests/"*|*" test "*|*" tests "*|*" tts"*|*" voice"*)
-      return 0
-      ;;
-  esac
-  return 1
-}
-
-# Start the test/development TTS marker without blocking the agent launch.
-acc_start_test_tts_overlay_if_needed() {
-  if [ -x "\$tracker" ] && acc_test_tts_overlay_needed "\$@"; then
-    "\$tracker" test-tts-overlay --codex-home "\$CODEX_HOME" >/dev/null 2>&1 &
-  fi
-}
-
 $(declare -f reset_qwen_terminal_modes)
 $(declare -f drain_qwen_terminal_input)
 $(declare -f restore_qwen_terminal)
@@ -304,7 +285,6 @@ restore_qwen_terminal_if_tty() {
 start_agent_tracking() {
   if [ -x "\$tracker" ]; then
     "\$tracker" start --quiet --token "\$agent_run_id" --label "\$CODEX_AGENT_LABEL" --kind qwen --pid "\$\$" --cwd "\$PWD" --command "$QWEN_CODEX_COMMAND \$*" --voice "\$CODEX__TTS_VOICE" --codex-home "\$CODEX_HOME" --lmstudio-model "\$CODEX_AGENT_LMSTUDIO_MODEL" --project-path "\${CODEX_AGENT_PROJECT_PATH:-}" --project-name "\${CODEX_AGENT_PROJECT_NAME:-}" --instance-number "\${CODEX_AGENT_INSTANCE:-}" --agent-display "\${CODEX_AGENT_DISPLAY:-Local}" --queue-id "\${CODEX_AGENT_QUEUE_ID:-}" --followup-chain "\${CODEX_AGENT_FOLLOWUP_CHAIN:-}" || true
-    acc_start_test_tts_overlay_if_needed "\$@"
     tracking_active=1
   fi
 }
@@ -852,26 +832,6 @@ export CODEX_AGENT_LMSTUDIO_MODEL="${CODEX_AGENT_LMSTUDIO_MODEL:-}"
 tracker="$HOME/.local/bin/codex-agent-tracker"
 agent_run_id="codex-$$-$(date +%s)-${RANDOM:-0}"
 export CODEX_AGENT_RUN_ID="$agent_run_id"
-
-# Return whether this launch should include the test/development TTS marker.
-acc_test_tts_overlay_needed() {
-  local joined=" $* "
-  joined="${joined,,}"
-  case "$joined" in
-    *pytest*|*" python -m unittest "*|*" python3 -m unittest "*|*" tests/"*|*" test "*|*" tests "*|*" tts"*|*" voice"*)
-      return 0
-      ;;
-  esac
-  return 1
-}
-
-# Start the test/development TTS marker without blocking the agent launch.
-acc_start_test_tts_overlay_if_needed() {
-  if [ -x "$tracker" ] && acc_test_tts_overlay_needed "$@"; then
-    "$tracker" test-tts-overlay --codex-home "$CODEX_HOME" >/dev/null 2>&1 &
-  fi
-}
-
 self="$(readlink -f "$0" 2>/dev/null || printf '%s\n' "$0")"
 real_codex=""
 for candidate in "$HOME/.local/node/bin/codex" /usr/local/bin/codex /usr/bin/codex "$HOME/.npm-global/bin/codex"; do
@@ -890,7 +850,6 @@ fi
 if [ "${CODEX_AGENT_SKIP_TRACKER:-0}" != "1" ] && [ -x "$tracker" ]; then
   terminal_device="$(tty 2>/dev/null || true)"
   "$tracker" start --quiet --token "$agent_run_id" --label "$CODEX_AGENT_LABEL" --kind codex --pid "$$" --cwd "$PWD" --command "codex $*" --voice "$CODEX__TTS_VOICE" --codex-home "$CODEX_HOME" --lmstudio-model "$CODEX_AGENT_LMSTUDIO_MODEL" --project-path "${CODEX_AGENT_PROJECT_PATH:-}" --project-name "${CODEX_AGENT_PROJECT_NAME:-}" --instance-number "${CODEX_AGENT_INSTANCE:-}" --agent-display "${CODEX_AGENT_DISPLAY:-Codex Agent}" --queue-id "${CODEX_AGENT_QUEUE_ID:-}" --kitty-window-id "${KITTY_WINDOW_ID:-}" --terminal-device "$terminal_device" || true
-  acc_start_test_tts_overlay_if_needed "$@"
 fi
 
 # Close the current agent tracker record.

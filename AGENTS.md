@@ -10,18 +10,6 @@ systemctl --user restart codex-agent-tracker-tmux.service
 
 This is required for TTS announcements, session watching, queue management, and all other tracker features to pick up your edits.
 
-## Test TTS Voice Overlay
-
-When running tests or any development command/code path that touches TTS agents,
-regular TTS commands, or the runtime code that invokes them, play the default
-robotic test voice saying exactly `OPENROUTER API SUMMARY testing` at the same
-time as normal TTS output. Use the dedicated OpenRouter summary test voice
-(`af_nova` by default), which must remain different from the console runtime
-voices. The tracker command is `codex-agent-tracker test-tts-overlay`, and the
-installed wrappers should invoke it for test runner, `tests`, TTS, and voice
-work. This overlap is required so local humans do not confuse automated
-test/development speech with production operations running on the same machine.
-
 ## Always re-run the installer after changes
 
 Whenever you modify wrapper generation, shell helper commands, or anything in

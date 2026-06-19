@@ -42,8 +42,6 @@ from openrouter_summarizer import (
     warning_for_status,
 )
 from tracker_project_context import (
-    TEST_TTS_MESSAGE,
-    TEST_TTS_VOICE,
     completion_message_for_project,
     git_summary_for_project,
     human_project_name,
@@ -2678,44 +2676,6 @@ def cmd_voice(args) -> int:
     return 0
 
 
-def test_tts_overlay_enabled() -> bool:
-    """Return whether the audible test/development TTS overlay is enabled."""
-    value = os.environ.get("AGENT_COMMAND_CENTER_TEST_TTS", "1").strip().lower()
-    return value not in {"0", "false", "no", "off"}
-
-
-@contextmanager
-def force_test_tts_audio():
-    """Temporarily allow the test overlay to play even during muted test runs."""
-    old_no_audio = os.environ.pop("CODEX_AGENT_TRACKER_NO_AUDIO", None)
-    old_workspace = os.environ.get("AGENT_COMMAND_CENTER_ANNOUNCE_WORKSPACE")
-    os.environ["AGENT_COMMAND_CENTER_ANNOUNCE_WORKSPACE"] = "0"
-    try:
-        yield
-    finally:
-        if old_no_audio is not None:
-            os.environ["CODEX_AGENT_TRACKER_NO_AUDIO"] = old_no_audio
-        if old_workspace is None:
-            os.environ.pop("AGENT_COMMAND_CENTER_ANNOUNCE_WORKSPACE", None)
-        else:
-            os.environ["AGENT_COMMAND_CENTER_ANNOUNCE_WORKSPACE"] = old_workspace
-
-
-def cmd_test_tts_overlay(args) -> int:
-    """Speak the dedicated test/development overlay phrase."""
-    if not test_tts_overlay_enabled():
-        append_voice_log("test TTS overlay skipped (AGENT_COMMAND_CENTER_TEST_TTS=0)")
-        return 0
-    codex_home = Path(args.codex_home).expanduser()
-    text = args.text or TEST_TTS_MESSAGE
-    voice = args.voice or os.environ.get("AGENT_COMMAND_CENTER_TEST_TTS_VOICE", TEST_TTS_VOICE)
-    with force_test_tts_audio():
-        if speak_with_kokoro(text, voice, codex_home, play=True, ignore_silent=True):
-            return 0
-        fallback_speak(text, ignore_silent=True)
-    return 0
-
-
 # How long a stored per-project feature label is reused before the finish
 # announcement falls back to summarizing the prompt itself. Long enough to
 # outlast any single agent turn (including goal-mode auto-continues), short
@@ -3950,15 +3910,6 @@ def _build_parser():
     voice.add_argument("--codex-home", required=True)
     voice.add_argument("--no-play", action="store_true")
     voice.set_defaults(func=cmd_voice)
-
-    test_tts = sub.add_parser("test-tts-overlay", help="play the dedicated test/development TTS marker")
-    test_tts.add_argument("--text", default=TEST_TTS_MESSAGE)
-    test_tts.add_argument("--voice", default=os.environ.get("AGENT_COMMAND_CENTER_TEST_TTS_VOICE", TEST_TTS_VOICE))
-    test_tts.add_argument(
-        "--codex-home",
-        default=os.environ.get("CODEX_HOME", str(Path.home() / ".codex")),
-    )
-    test_tts.set_defaults(func=cmd_test_tts_overlay)
 
     announce = sub.add_parser("announce")
     announce.add_argument("--event", required=True, choices=["start", "finish"])

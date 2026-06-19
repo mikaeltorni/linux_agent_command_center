@@ -9,8 +9,7 @@ from pathlib import Path
 
 
 COMMIT_TTS_MESSAGE_TEMPLATE = "{project_name} commit complete"
-TEST_TTS_MESSAGE = "OPENROUTER API SUMMARY testing"
-TEST_TTS_VOICE = "af_nova"
+TEST_TTS_MESSAGE_TEMPLATE = "{project_name} test"
 
 
 def human_project_name(path: str) -> str:
@@ -119,6 +118,7 @@ def test_run_message_for_project(project_name: str) -> str:
             default label when empty so the announcement is never blank.
 
     Returns:
-        The fixed test overlay text.
+        The spoken text, e.g. ``"Agent command center test"``.
     """
-    return TEST_TTS_MESSAGE
+    project_label = project_name or "Agent Command Center"
+    return TEST_TTS_MESSAGE_TEMPLATE.format(project_name=project_label)
