@@ -438,12 +438,13 @@ except Exception:
 hooks = settings.setdefault("hooks", {})
 
 
-def ensure_command(event, command):
-    """Ensure one matcher-"" entry under ``event`` carries ``command`` once.
+def ensure_command(event, command, matcher=""):
+    """Ensure one ``matcher`` entry under ``event`` carries ``command`` once.
 
     Existing entries (including user-added hooks for other commands) are kept;
     the command is only appended if no entry already runs it, so re-running the
-    installer never duplicates a hook.
+    installer never duplicates a hook. ``matcher`` selects/creates the entry the
+    command is attached to (defaults to "", i.e. all events for the type).
     """
     entries = hooks.setdefault(event, [])
     if not isinstance(entries, list):
@@ -454,15 +455,22 @@ def ensure_command(event, command):
             if hook.get("command") == command:
                 return
     for entry in entries:
-        if entry.get("matcher", "") == "":
+        if entry.get("matcher", "") == matcher:
             entry.setdefault("hooks", []).append({"type": "command", "command": command})
             return
-    entries.append({"matcher": "", "hooks": [{"type": "command", "command": command}]})
+    entries.append({"matcher": matcher, "hooks": [{"type": "command", "command": command}]})
 
 
 ensure_command("SessionStart", notify_cmd)
 ensure_command("SessionStart", agents_cmd)
 ensure_command("Stop", notify_cmd)
+# Claude Code's dedicated "needs your attention" signal — permission prompts,
+# 60s idle waits and MCP elicitation dialogs. Fires while a turn is paused
+# waiting on the human, which the Stop hook never catches.
+ensure_command("Notification", notify_cmd)
+# Spoken warning before destructive tool calls. Scoped to the tools whose input
+# the danger detector inspects so the hook is not invoked on every tool call.
+ensure_command("PreToolUse", notify_cmd, matcher="Bash|Write|Edit|NotebookEdit")
 
 settings_file.parent.mkdir(parents=True, exist_ok=True)
 settings_file.write_text(json.dumps(settings, indent=2) + "\n")

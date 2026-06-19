@@ -15,11 +15,20 @@ Two invocation styles are supported so every runtime shares one hook script:
     JSON payload as the first CLI argument:
         python3 notify_agent.py '{"type": "agent-turn-complete", "cwd": "..."}'
 
-  * Claude Code — called by the ``SessionStart`` and ``Stop`` hooks with the JSON
-    payload on stdin:
+  * Claude Code — called by several lifecycle hooks with the JSON payload on
+    stdin:
         {"hook_event_name": "SessionStart", "cwd": "...", …}
         {"hook_event_name": "Stop", "cwd": "...", …}
         {"hook_event_name": "UserPromptSubmit", "prompt": "...", "cwd": "...", …}
+        {"hook_event_name": "Notification", "message": "...", "cwd": "...", …}
+        {"hook_event_name": "PreToolUse", "tool_name": "Bash",
+         "tool_input": {"command": "..."}, "cwd": "...", …}
+
+    The ``Notification`` hook is Claude Code's dedicated "needs your attention"
+    signal — it fires for permission prompts, 60-second idle waits and MCP
+    elicitation dialogs, i.e. exactly while a turn is paused waiting on the
+    human (the ``Stop`` hook never fires then). ``PreToolUse`` fires before each
+    tool call and is used to warn out loud about destructive operations.
 
   Claude start/finish announcements are routed through the codex-agent-tracker
   ``announce`` command so the spoken wording matches the Codex/Local/Kilo
@@ -28,6 +37,7 @@ Two invocation styles are supported so every runtime shares one hook script:
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -40,10 +50,21 @@ from pathlib import Path
 # regular start/finish announcements. Overridable via CLAUDE_CLARIFY_VOICE.
 DEFAULT_CLARIFY_VOICE = "af_jessica"
 
+# Distinct, urgent Kokoro voice reserved for the dangerous-operation warning
+# fired from the Claude Code ``PreToolUse`` hook, so a "Claude is about to run
+# something destructive" alert is never confused with a routine announcement or
+# a clarification question. Overridable via CLAUDE_DANGER_VOICE.
+DEFAULT_DANGER_VOICE = "am_onyx"
+
 
 def clarify_voice() -> str:
     """Return the energetic TTS voice id used for clarification questions."""
     return (os.environ.get("CLAUDE_CLARIFY_VOICE") or "").strip() or DEFAULT_CLARIFY_VOICE
+
+
+def danger_voice() -> str:
+    """Return the urgent TTS voice id used for dangerous-operation warnings."""
+    return (os.environ.get("CLAUDE_DANGER_VOICE") or "").strip() or DEFAULT_DANGER_VOICE
 
 
 def repository_log_dir(home: Path | None = None) -> Path:
@@ -325,6 +346,64 @@ def is_clarification_turn(text: str, tool_names: list[str]) -> bool:
     return is_clarification_question(text)
 
 
+# (compiled regex, short spoken reason) pairs for destructive shell operations
+# the PreToolUse hook should warn about out loud. Kept deliberately
+# high-signal — a false alarm trains the human to ignore the alert, which is
+# worse than missing one. Patterns are matched case-insensitively against the
+# Bash ``command`` string.
+_DANGEROUS_COMMAND_PATTERNS = (
+    (re.compile(r"\brm\s+(-\w*\s+)*-?\w*[rf]\w*[rf]\w*", re.I), "recursive force remove"),
+    (re.compile(r"\brm\s+-[rfRF]+\s+(/|~|\$HOME|\*)", re.I), "remove of a root or home path"),
+    (re.compile(r"\b(mkfs|fdisk|parted|wipefs)\b", re.I), "disk format or partition"),
+    (re.compile(r"\bdd\s+.*\bof=/dev/", re.I), "raw write to a device"),
+    (re.compile(r">\s*/dev/(sd|nvme|vd|mmcblk)", re.I), "overwrite of a block device"),
+    (re.compile(r"\bgit\s+push\b.*(--force\b|--force-with-lease\b|\s-f\b)", re.I), "force push"),
+    (re.compile(r"\bgit\s+reset\s+--hard\b", re.I), "hard git reset"),
+    (re.compile(r"\bgit\s+clean\s+-\w*[fd]", re.I), "git clean of untracked files"),
+    (re.compile(r"\bchmod\s+-R\s+0*777\b", re.I), "recursive world-writable chmod"),
+    (re.compile(r"\bchown\s+-R\b.*\s/(\s|$)", re.I), "recursive chown of root"),
+    (re.compile(r"\b(shutdown|reboot|halt|poweroff)\b", re.I), "shutdown or reboot"),
+    (re.compile(r":\s*\(\s*\)\s*\{.*\|.*&\s*\}\s*;", re.I), "fork bomb"),
+    (re.compile(r"\bcurl\b.*\|\s*(sudo\s+)?(ba)?sh\b", re.I), "pipe a download straight into a shell"),
+    (re.compile(r"\bwget\b.*\|\s*(sudo\s+)?(ba)?sh\b", re.I), "pipe a download straight into a shell"),
+    (re.compile(r"\btruncate\b.*-s\s*0", re.I), "truncate a file to zero"),
+    (re.compile(r"\bDROP\s+(TABLE|DATABASE)\b", re.I), "drop a database table"),
+)
+
+
+def dangerous_tool_reason(tool_name: str, tool_input: dict) -> str:
+    """Return a short spoken reason when a tool call looks destructive.
+
+    Inspects a Claude Code ``PreToolUse`` payload's ``tool_name`` / ``tool_input``
+    and returns a brief human description (e.g. ``"force push"``) when the call
+    matches a known destructive pattern, or an empty string otherwise. Only Bash
+    commands are scanned today, plus a blanket warning when a write/edit targets
+    an obviously system path.
+
+    Args:
+        tool_name: The tool about to run (e.g. ``"Bash"``, ``"Write"``).
+        tool_input: The tool arguments dict from the hook payload.
+
+    Returns:
+        A short reason string, or ``""`` when nothing dangerous is detected.
+    """
+    if not isinstance(tool_input, dict):
+        return ""
+    if tool_name == "Bash":
+        command = tool_input.get("command", "")
+        if not isinstance(command, str) or not command.strip():
+            return ""
+        for pattern, reason in _DANGEROUS_COMMAND_PATTERNS:
+            if pattern.search(command):
+                return reason
+        return ""
+    if tool_name in ("Write", "Edit", "NotebookEdit"):
+        path = tool_input.get("file_path") or tool_input.get("notebook_path") or ""
+        if isinstance(path, str) and re.match(r"^(/etc|/boot|/usr|/bin|/sbin|/lib)\b", path):
+            return "write to a system path"
+    return ""
+
+
 def play_tracker_clarify(
     project_name: str,
     project_path: str,
@@ -583,6 +662,115 @@ def project_name_from(payload: dict) -> str:
     return Path(cwd).name if cwd else ""
 
 
+def speak_with_fallback(text: str, voice: str, codex_home: Path) -> bool:
+    """Speak ``text`` via the tracker TTS voice, falling back to system engines.
+
+    Args:
+        text: The phrase to speak.
+        voice: Kokoro TTS voice id for the tracker.
+        codex_home: Config directory used for the TTS voice cache.
+
+    Returns:
+        True when something spoke the phrase, False otherwise.
+    """
+    if not text:
+        return False
+    if play_tracker_voice(text, voice, codex_home):
+        return True
+    if shutil.which("spd-say"):
+        run(["spd-say", text])
+        return True
+    if shutil.which("espeak-ng"):
+        run(["espeak-ng", text])
+        return True
+    return False
+
+
+def handle_notification(payload: dict, project_name: str, codex_home: Path) -> int:
+    """Speak an attention alert for a Claude Code ``Notification`` hook event.
+
+    Claude Code fires the ``Notification`` hook when it needs the human — a
+    permission dialog appeared, it has gone idle waiting for input, or an MCP
+    server is requesting input. Unlike ``Stop``, this fires *while the turn is
+    paused*, which is exactly the "Claude is waiting on me" moment that the
+    transcript-based ``Stop`` clarification detection cannot catch. The alert is
+    spoken in the energetic clarification voice so it is instantly
+    distinguishable from routine start/finish announcements.
+
+    Args:
+        payload: The decoded hook payload (carries a ``message`` field).
+        project_name: Human-readable project name spoken in the alert.
+        codex_home: Config directory used for the TTS voice cache.
+
+    Returns:
+        0 always.
+    """
+    message = ""
+    raw = payload.get("message")
+    if isinstance(raw, str):
+        message = " ".join(raw.split())
+    where = f"Project {project_name}. " if project_name else ""
+    spoken = f"{where}Claude needs your attention. {message}".strip()
+    append_line(
+        repository_log_dir() / "notify.log",
+        f"{datetime.now().isoformat()} Claude event=Notification "
+        f"project={project_name} cwd={payload.get('cwd')} message={message[:80]!r}\n",
+    )
+    speak_with_fallback(spoken, clarify_voice(), codex_home)
+    return 0
+
+
+def handle_pretooluse(payload: dict, project_name: str, codex_home: Path) -> int:
+    """Speak a warning before Claude Code runs a destructive tool call.
+
+    Fires from the ``PreToolUse`` hook. When the pending ``tool_name`` /
+    ``tool_input`` matches a known destructive pattern (see
+    :func:`dangerous_tool_reason`) an urgent spoken warning is emitted so the
+    human can intervene — important because this machine runs Claude in
+    ``bypassPermissions`` mode, where no permission dialog would otherwise
+    appear. The hook is non-blocking: it exits 0 and lets the tool proceed,
+    only adding awareness (set ``CLAUDE_DANGER_BLOCK=1`` to deny instead).
+
+    Args:
+        payload: The decoded hook payload (carries ``tool_name`` / ``tool_input``).
+        project_name: Human-readable project name spoken in the warning.
+        codex_home: Config directory used for the TTS voice cache.
+
+    Returns:
+        0 always (the warning never blocks the tool call).
+    """
+    tool_name = payload.get("tool_name", "")
+    tool_input = payload.get("tool_input", {})
+    reason = dangerous_tool_reason(tool_name, tool_input)
+    if not reason:
+        return 0
+
+    where = f"on project {project_name}" if project_name else ""
+    spoken = " ".join(f"Warning. Claude is about to {reason} {where}.".split())
+    append_line(
+        repository_log_dir() / "notify.log",
+        f"{datetime.now().isoformat()} Claude event=PreToolUse danger "
+        f"project={project_name} tool={tool_name} reason={reason!r}\n",
+    )
+    speak_with_fallback(spoken, danger_voice(), codex_home)
+
+    # Opt-in hard block: emit the PreToolUse deny decision so Claude Code stops
+    # the call and surfaces the reason. Off by default — awareness only.
+    if (os.environ.get("CLAUDE_DANGER_BLOCK") or "").strip() in ("1", "true", "yes"):
+        print(
+            json.dumps(
+                {
+                    "hookSpecificOutput": {
+                        "hookEventName": "PreToolUse",
+                        "permissionDecision": "deny",
+                        "permissionDecisionReason": f"Blocked by notify_agent: {reason}.",
+                    }
+                }
+            )
+        )
+    return 0
+
+
 def handle_claude_hook(hook_event: str, payload: dict) -> int:
     """Announce Claude Code session start/finish via the shared tracker wording.
 
@@ -607,6 +795,12 @@ def handle_claude_hook(hook_event: str, payload: dict) -> int:
             f"project={project_name} cwd={payload.get('cwd')} prompt={prompt[:60]!r}\n",
         )
         return 0
+
+    if hook_event == "Notification":
+        return handle_notification(payload, project_name, codex_home)
+
+    if hook_event == "PreToolUse":
+        return handle_pretooluse(payload, project_name, codex_home)
 
     if hook_event == "SessionStart":
         event = "start"
