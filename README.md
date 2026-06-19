@@ -390,6 +390,37 @@ This repository is **Phase 4** in the desktop setup chain:
 
 It is automatically cloned and run by the main installer (`installation_scripts/install.sh`).
 
+## Component selection
+
+This repository's `install.sh` participates in the shared installer
+component menu (see the [`installation_scripts`](https://github.com/mikaeltorni/installation_scripts)
+master installer). Run standalone, it offers an interactive submenu on a
+terminal; the master installer drives it non-interactively.
+
+```bash
+bash install.sh                 # interactive component selection (TTY), else defaults
+bash install.sh --default       # install all default-on components, no prompts
+bash install.sh --all           # install every component, no prompts
+bash install.sh --select a,b    # install exactly these component ids
+bash install.sh --list-components  # print: id<TAB>label<TAB>default
+```
+
+In the interactive menu, **space** toggles a component, `a`/`n` select all
+or none, and **Enter** installs the selection. Components:
+
+| Component id | Description | Default |
+|---|---|---|
+| `lm_studio` | LM Studio local agents configuration | on |
+| `lmstudio_assets` | LM Studio config assets | on |
+| `codex_cli` | Codex CLI | on |
+| `codex_notify_hook` | Codex notify hook | on |
+| `qwen_notify_hook` | Qwen notify hook refresh | on |
+| `shared_skills` | Shared Codex skills (from programming_prompts) | on |
+| `claude_code` | Claude Code CLI | on |
+| `agent_tracker` | Codex agent tracker tmux service | on |
+| `tts_announcements` | Linked TTS announcements (optional) | off |
+
+
 ## Disclaimer
 
 This software is provided under the MIT License on an **“as is”** basis, without warranties of any kind. To the maximum extent permitted by applicable law, the authors and copyright holders shall not be liable for any claims, damages, losses, or other liability arising from the use of this software.

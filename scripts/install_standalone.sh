@@ -184,29 +184,46 @@ install_tts_announcements() {
   fi
 }
 
+# Source the installer libraries that define the component functions. These were
+# previously sourced inside main(); they are pulled up so component_main can
+# resolve each component's install function for --select and --default runs.
+# codex_agent_tracker.sh defines helpers (e.g.
+# prewarm_codex_agent_tracker_start_voices) that qwen_codex.sh's
+# install_codex_notify_hook relies on, so it is sourced before that function runs.
+# shellcheck source=/dev/null
+source "$SCRIPT_DIR/lib/lm_studio.sh"
+# shellcheck source=/dev/null
+source "$SCRIPT_DIR/lib/qwen_codex.sh"
+# shellcheck source=/dev/null
+source "$SCRIPT_DIR/lib/codex_agent_tracker.sh"
+
+# Component selection runtime and this repository's component manifest.
+# shellcheck source=/dev/null
+# Load the shared installer component framework. Its single source of truth is
+# the linux_installation_scripts_functions repository (cloned as a sibling by
+# installation_scripts, or downloaded on demand) -- no per-repo vendored copy.
+for __isc_d in "${ISC_FUNCTIONS_DIR:-}" \
+               "$SCRIPT_DIR/../linux_installation_scripts_functions" \
+               "$HOME/projects/linux_installation_scripts_functions"; do
+  [ -n "$__isc_d" ] && [ -f "$__isc_d/component_loader.sh" ] && { source "$__isc_d/component_loader.sh"; break; }
+done
+declare -F isc_activate_components >/dev/null 2>&1 || \
+  source <(curl -fsSL "https://raw.githubusercontent.com/mikaeltorni/linux_installation_scripts_functions/${ISC_FUNCTIONS_REF:-master}/component_loader.sh")
+isc_activate_components
+# shellcheck source=/dev/null
+source "$SCRIPT_DIR/installer/components.sh"
+
 # Run the standalone installer entry point.
 main() {
   msg "Installing Agent Command Center for $TARGET_USER"
-  # shellcheck source=/dev/null
-  source "$SCRIPT_DIR/lib/lm_studio.sh"
-  configure_lm_studio_local_agents
-  install_lmstudio_config_assets
-  # shellcheck source=/dev/null
-  source "$SCRIPT_DIR/lib/qwen_codex.sh"
-  # codex_agent_tracker.sh defines helpers (e.g. prewarm_codex_agent_tracker_start_voices)
-  # that qwen_codex.sh's install_codex_notify_hook relies on, so source it first.
-  # shellcheck source=/dev/null
-  source "$SCRIPT_DIR/lib/codex_agent_tracker.sh"
-  install_codex_cli
-  install_codex_notify_hook
-  refresh_qwen_notify_hook
-  install_shared_codex_skills
-  install_claude_code
-  configure_codex_agent_tracker
-  retire_numbered_codex_local_wrappers
-  install_tts_announcements
-  report_sudo_required
+  component_main "$@"
   msg "Agent Command Center installed. Restart shells or source ~/.config/codex-agent-tracker/env."
 }
+
+# Listing/help must print only their own output (the master installer parses
+# --list-components); bypass the surrounding messages for those.
+case "${1:-}" in
+  --list-components|--help|-h) component_main "$@"; exit $? ;;
+esac
 
 main "$@"
