@@ -258,6 +258,7 @@ export CODEX_HOME="${CODEX_HOME:-$QWEN_CODEX_HOME}"
 export CODEX_AGENT_LABEL="\${CODEX_AGENT_LABEL:-Local}"
 export CODEX__TTS_VOICE="\${CODEX__TTS_VOICE:-$QWEN_CODEX_TTS_VOICE}"
 export CODEX_AGENT_LMSTUDIO_MODEL="\${CODEX_AGENT_LMSTUDIO_MODEL:-$QWEN_CODEX_LMSTUDIO_MODEL}"
+export CODEX_AGENT_QWEN_CONSOLE_MODEL="\${CODEX_AGENT_QWEN_CONSOLE_MODEL:-$QWEN_CODEX_LMSTUDIO_MODEL}"
 tracker="\$HOME/.local/bin/codex-agent-tracker"
 agent_run_id="qwen-\$\$-\$(date +%s)-\${RANDOM:-0}"
 export CODEX_AGENT_RUN_ID="\$agent_run_id"
@@ -495,7 +496,7 @@ ensure_lmstudio_server
 # Run the Local/Qwen Codex wrapper.
 run_qwen_codex() {
   start_agent_tracking "\$@"
-  local child_pid handoff_watcher_pid direct_watcher_pid queued_watcher_pid status selected_session_file marker_file direct_followup_session_id direct_followup_complete_count direct_followup_session_file
+  local child_pid handoff_watcher_pid direct_watcher_pid queued_watcher_pid status selected_session_file marker_file direct_followup_session_id direct_followup_complete_count direct_followup_session_file qwen_model_arg
   handoff_watcher_pid=""
   direct_watcher_pid=""
   queued_watcher_pid=""
@@ -503,6 +504,7 @@ run_qwen_codex() {
   marker_file=""
   direct_followup_session_id=""
   direct_followup_complete_count=0
+  qwen_model_arg="\$CODEX_AGENT_QWEN_CONSOLE_MODEL"
   if is_qwen_resume_all_picker "\$@" && [ "\${CODEX_AGENT_FOLLOWUP_CHAIN:-}" = "1" ] && [ -t 0 ] && [ -t 2 ]; then
     selected_session_file="\$(mktemp "\${TMPDIR:-/tmp}/qwen-selected-session.XXXXXX" 2>/dev/null || true)"
     marker_file="\$(mktemp "\${TMPDIR:-/tmp}/qwen-picker-marker.XXXXXX" 2>/dev/null || true)"
@@ -526,7 +528,7 @@ run_qwen_codex() {
         --oss \\
         --local-provider "$QWEN_CODEX_LOCAL_PROVIDER" \\
         --profile qwen \\
-        -m "\$CODEX_AGENT_LMSTUDIO_MODEL" \\
+        -m "\$qwen_model_arg" \\
         -c model_reasoning_effort="$QWEN_CODEX_REASONING_EFFORT" \\
         --disable multi_agent \\
         --disable apps \\
@@ -539,6 +541,7 @@ run_qwen_codex() {
     return "\$status"
   fi
   if [ -n "\${CODEX_AGENT_QUEUE_ID:-}" ] && [ -z "\$selected_session_file" ]; then
+    qwen_model_arg="\$CODEX_AGENT_LMSTUDIO_MODEL"
     selected_session_file="\$(mktemp "\${TMPDIR:-/tmp}/qwen-selected-session.XXXXXX" 2>/dev/null || true)"
     marker_file="\$(mktemp "\${TMPDIR:-/tmp}/qwen-queue-marker.XXXXXX" 2>/dev/null || true)"
     if [ -n "\$selected_session_file" ]; then
@@ -553,7 +556,7 @@ run_qwen_codex() {
         --oss \\
         --local-provider "$QWEN_CODEX_LOCAL_PROVIDER" \\
         --profile qwen \\
-        -m "\$CODEX_AGENT_LMSTUDIO_MODEL" \\
+        -m "\$qwen_model_arg" \\
         -c model_reasoning_effort="$QWEN_CODEX_REASONING_EFFORT" \\
         --disable multi_agent \\
         --disable apps \\
@@ -593,7 +596,7 @@ run_qwen_codex() {
         --oss \\
         --local-provider "$QWEN_CODEX_LOCAL_PROVIDER" \\
         --profile qwen \\
-        -m "\$CODEX_AGENT_LMSTUDIO_MODEL" \\
+        -m "\$qwen_model_arg" \\
         -c model_reasoning_effort="$QWEN_CODEX_REASONING_EFFORT" \\
         --disable multi_agent \\
         --disable apps \\
@@ -618,7 +621,7 @@ run_qwen_codex() {
       --oss \\
       --local-provider "$QWEN_CODEX_LOCAL_PROVIDER" \\
       --profile qwen \\
-      -m "\$CODEX_AGENT_LMSTUDIO_MODEL" \\
+      -m "\$qwen_model_arg" \\
       -c model_reasoning_effort="$QWEN_CODEX_REASONING_EFFORT" \\
       --disable multi_agent \\
       --disable apps \\

@@ -391,6 +391,47 @@ def test_base_qwen_wrapper_preserves_selector_model_env():
     assert proc.returncode == 0, proc.stderr + proc.stdout
 
 
+def test_base_qwen_wrapper_uses_selector_model_only_for_queued_qa():
+    """Selector model env should not force plain Local console launches."""
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp) / "home"
+        home.mkdir()
+        proc = subprocess.run(
+            [
+                "bash",
+                "-c",
+                "\n".join(
+                    [
+                        "set -euo pipefail",
+                        f"source {str(QWEN_CODEX_LIB)!r}",
+                        f"TARGET_HOME={str(home)!r}",
+                        "QWEN_CODEX_HOME=\"$TARGET_HOME/.codex-qwen\"",
+                        "QWEN_CODEX_COMMAND=qwen",
+                        "QWEN_CODEX_NPM_PREFIX=\"$TARGET_HOME/.local/codex-qwen\"",
+                        "QWEN_CODEX_TTS_VOICE=af_heart",
+                        "QWEN_CODEX_LMSTUDIO_MODEL=nex-n2-mini",
+                        "QWEN_CODEX_LOCAL_PROVIDER=lmstudio",
+                        "QWEN_CODEX_REASONING_EFFORT=high",
+                        "LMSTUDIO_USER_SERVICE_NAME=lmstudio-serve.service",
+                        "msg() { :; }",
+                        "run_as_target() { \"$@\"; }",
+                        "mkdir -p \"$TARGET_HOME/.local/bin\"",
+                        "write_qwen_wrapper",
+                        "wrapper=\"$TARGET_HOME/.local/bin/qwen\"",
+                        "grep -F 'export CODEX_AGENT_QWEN_CONSOLE_MODEL=\"${CODEX_AGENT_QWEN_CONSOLE_MODEL:-nex-n2-mini}\"' \"$wrapper\"",
+                        "grep -F 'qwen_model_arg=\"$CODEX_AGENT_QWEN_CONSOLE_MODEL\"' \"$wrapper\"",
+                        "grep -F 'qwen_model_arg=\"$CODEX_AGENT_LMSTUDIO_MODEL\"' \"$wrapper\"",
+                    ]
+                ),
+            ],
+            cwd=ROOT_DIR,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+
+
 def test_base_qwen_wrapper_restores_terminal_modes_after_codex_exit():
     """The base qwen wrapper should clear terminal modes before returning to the shell."""
     source = QWEN_CODEX_LIB.read_text(encoding="utf-8")
