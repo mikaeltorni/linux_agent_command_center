@@ -133,6 +133,10 @@ set -euo pipefail
 
 session="${AGENT_COMMAND_CENTER_TMUX_SESSION}"
 tracker="${tracker_script}"
+ACC_RUNTIME_ENV_FILE="${config_dir}/env"
+if [ -f "\$ACC_RUNTIME_ENV_FILE" ]; then
+  . "\$ACC_RUNTIME_ENV_FILE" >/dev/null || true
+fi
 export CODEX_AGENT_TRACKER_STATE_DIR="${AGENT_COMMAND_CENTER_STATE_DIR}"
 export AGENT_COMMAND_CENTER_TMUX_SESSION="${AGENT_COMMAND_CENTER_TMUX_SESSION}"
 export AGENT_COMMAND_CENTER_QWEN_PARALLELISM="${AGENT_COMMAND_CENTER_QWEN_PARALLELISM:-1}"
@@ -203,6 +207,10 @@ EOF
     run_as_target tee "$bin_dir/$command_name" >/dev/null <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
+ACC_RUNTIME_ENV_FILE="${config_dir}/env"
+if [ -f "\$ACC_RUNTIME_ENV_FILE" ]; then
+  . "\$ACC_RUNTIME_ENV_FILE" >/dev/null || true
+fi
 export CODEX_AGENT_TRACKER_STATE_DIR="${AGENT_COMMAND_CENTER_STATE_DIR}"
 export AGENT_COMMAND_CENTER_TMUX_SESSION="${AGENT_COMMAND_CENTER_TMUX_SESSION}"
 export AGENT_COMMAND_CENTER_QWEN_PARALLELISM="${AGENT_COMMAND_CENTER_QWEN_PARALLELISM:-1}"

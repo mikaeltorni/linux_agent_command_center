@@ -152,6 +152,8 @@ def test_shared_installer_creates_tracker_backed_kilo_helper():
         in tracker_source
     )
     assert "unset AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT" in tracker_source
+    assert 'ACC_RUNTIME_ENV_FILE="${config_dir}/env"' in tracker_source
+    assert '. "\\$ACC_RUNTIME_ENV_FILE" >/dev/null || true' in tracker_source
     assert "codex-agents-speed() {" in tracker_source
     assert "codex-agents-volume() {" in tracker_source
     assert "ca|cca|qa|ka)" in tracker_source
