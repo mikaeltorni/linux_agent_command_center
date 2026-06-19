@@ -30,7 +30,9 @@ agent.
 Add another object to `model-profiles.json`. The installer downloads it and
 creates its `command` launcher automatically. Running `nex` or `ornstein`
 unloads the other catalog models, loads the requested model, persists that
-choice, and starts Local Codex with the matching model identifier.
+choice, and routes any prompt through `qa` with the matching model identifier.
+With no arguments, the launcher prints the selected model key and exits; it does
+not open the Local Codex console.
 
 ## Quantization reference (Unsloth GGUF)
 

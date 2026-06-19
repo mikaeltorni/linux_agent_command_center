@@ -177,7 +177,18 @@ install_lmstudio_model_commands() {
 set -euo pipefail
 "$TARGET_HOME/.local/bin/lmstudio-model" "$profile_id" >/dev/null
 export CODEX_AGENT_LMSTUDIO_MODEL="$model_key"
-exec "$TARGET_HOME/.local/bin/${QWEN_CODEX_COMMAND:-qwen}" "\$@"
+if [ "\$#" -eq 0 ]; then
+  printf '%s\n' "$model_key"
+  exit 0
+fi
+case "\${1:-}" in
+  qa|qr|qac)
+    exec "$TARGET_HOME/.local/bin/agent-command-center" "\$@"
+    ;;
+  *)
+    exec "$TARGET_HOME/.local/bin/agent-command-center" "qa" "\$@"
+    ;;
+esac
 EOF
     run_as_target chmod 0755 "$TARGET_HOME/.local/bin/$command_name"
   done < <(python3 - "$catalog" <<'PY'

@@ -91,6 +91,9 @@ def test_configure_lmstudio_local_agents_writes_boot_assets():
                     "test -x \"$TARGET_HOME/.local/bin/lmstudio-model\"",
                     "test -x \"$TARGET_HOME/.local/bin/nex\"",
                     "test -x \"$TARGET_HOME/.local/bin/ornstein\"",
+                    "grep -F \"exec \\\"$TARGET_HOME/.local/bin/agent-command-center\\\" \\\"qa\\\" \\\"\\$@\\\"\" \"$TARGET_HOME/.local/bin/nex\"",
+                    "grep -F \"exec \\\"$TARGET_HOME/.local/bin/agent-command-center\\\" \\\"\\$@\\\"\" \"$TARGET_HOME/.local/bin/nex\"",
+                    "! grep -F \"exec \\\"$TARGET_HOME/.local/bin/qwen\\\"\" \"$TARGET_HOME/.local/bin/nex\"",
                 ]
             )
         )
