@@ -68,26 +68,23 @@ def test_inject_programming_instructions_is_noop():
         assert "shared instructions" not in enriched, enriched
 
 
-def test_sync_programming_plugin_updates_codex_and_kilo_instruction_files():
-    """Shared programming instructions should refresh both agent runtimes."""
+def test_sync_programming_plugin_updates_codex_instruction_files():
+    """Shared programming instructions should refresh the Codex plugin skill."""
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
         programming_md = root / "programming.md"
         plugin_skill = root / "plugin" / "skills" / "programming-guidelines" / "SKILL.md"
-        kilo_agents = root / ".config" / "kilo" / "AGENTS.md"
         programming_md.write_text("# Canonical rules\n\nUse tests first.\n", encoding="utf-8")
 
         module = load_activation_module()
         changed = module.sync_programming_plugin(
             programming_md,
             plugin_skill=plugin_skill,
-            kilo_agents_md=kilo_agents,
         )
 
-        assert changed == [plugin_skill, kilo_agents]
+        assert changed == [plugin_skill]
         assert "name: programming-guidelines" in plugin_skill.read_text(encoding="utf-8")
         assert "Use tests first." in plugin_skill.read_text(encoding="utf-8")
-        assert kilo_agents.read_text(encoding="utf-8") == programming_md.read_text(encoding="utf-8")
 
 
 def test_sync_programming_plugin_is_idempotent():
@@ -96,19 +93,16 @@ def test_sync_programming_plugin_is_idempotent():
         root = Path(td)
         programming_md = root / "programming.md"
         plugin_skill = root / "plugin" / "skills" / "programming-guidelines" / "SKILL.md"
-        kilo_agents = root / ".config" / "kilo" / "AGENTS.md"
         programming_md.write_text("# Canonical rules\n", encoding="utf-8")
 
         module = load_activation_module()
         module.sync_programming_plugin(
             programming_md,
             plugin_skill=plugin_skill,
-            kilo_agents_md=kilo_agents,
         )
         changed = module.sync_programming_plugin(
             programming_md,
             plugin_skill=plugin_skill,
-            kilo_agents_md=kilo_agents,
         )
 
         assert changed == []
@@ -119,13 +113,11 @@ def test_sync_programming_plugin_does_not_create_repo_plugin_for_fallback_agents
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
         fallback_agents = root / "AGENTS.md"
-        kilo_agents = root / ".config" / "kilo" / "AGENTS.md"
         fallback_agents.write_text("# Fallback rules\n", encoding="utf-8")
 
         module = load_activation_module()
         module.sync_programming_plugin(
             fallback_agents,
-            kilo_agents_md=kilo_agents,
             home=root / "home",
         )
 

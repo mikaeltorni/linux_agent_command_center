@@ -31,7 +31,7 @@ Two invocation styles are supported so every runtime shares one hook script:
     tool call and is used to warn out loud about destructive operations.
 
   Claude start/finish announcements are routed through the codex-agent-tracker
-  ``announce`` command so the spoken wording matches the Codex/Local/Kilo
+  ``announce`` command so the spoken wording matches the Codex/Local
   session-log announcements exactly.
 """
 
@@ -608,8 +608,6 @@ def notification_label(agent_display: str, agent_label: str) -> str:
     normalized = display or label
     if normalized == "Codex Agent":
         return "codex"
-    if normalized == "Kilo Agent":
-        return "kilo"
     if normalized.startswith("Local"):
         return "Local"
     if normalized == "API":

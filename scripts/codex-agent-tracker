@@ -100,13 +100,6 @@ AGENT_TYPES = {
         "codex_home": str(Path.home() / ".codex-api"),
         "queue": False,
     },
-    "kilo": {
-        "display": "Kilo Agent",
-        "command": str(Path.home() / ".local/bin/kilo"),
-        "args": ["run", "--auto"],
-        "codex_home": str(Path.home() / ".codex"),
-        "queue": False,
-    },
     "claude": {
         "display": "Claude Agent",
         "command": str(Path.home() / ".local/bin/claude"),
@@ -401,7 +394,7 @@ def pid_alive(pid: int) -> bool:
 
 
 def apply_commit_skill(prompt: str) -> str:
-    """Prefix commits so Codex/Kilo/Qwen can auto-use the commit skill."""
+    """Prefix commits so Codex/Qwen can auto-use the commit skill."""
     stripped = prompt.lstrip()
     lowered = stripped.lower()
     if (
@@ -446,7 +439,6 @@ def voice_label(agent_display: str = "", label: str = "", kind: str = "") -> str
     """
     canonical = {
         "codex": "codex",
-        "kilo": "kilo",
         "qwen": "Local",
         "api": "API",
         "claude": "claude",
@@ -459,8 +451,6 @@ def voice_label(agent_display: str = "", label: str = "", kind: str = "") -> str
     normalized = display or label
     if normalized == "Codex Agent":
         return "codex"
-    if normalized == "Kilo Agent":
-        return "kilo"
     if normalized.startswith("Local"):
         return "Local"
     return normalized
@@ -759,25 +749,18 @@ def _normalize_model_argv(argv: list[str]) -> list[str]:
         "cac": "codex",
         "cca": "claude",
         "ccc": "claude",
-        "ka": "kilo",
-        "kac": "kilo",
     }
     kind = command_kinds.get(argv[0])
     if not kind:
         return argv
 
     normalized = list(argv)
-    native_options = {
-        "kilo": {"-g", "--goal", "-sg", "--supergoal", "--model", "-h", "--help"},
-    }
     for index, value in enumerate(normalized[1:], start=1):
         if value == "--":
             break
         if not value.startswith("-"):
             break
         model = resolve_model_flag(kind, value)
-        if model is None and kind == "kilo" and value not in native_options["kilo"]:
-            model = resolve_model_flag(kind, value, refresh_kilo=True)
         if model:
             normalized[index:index + 1] = ["--model", model]
             break
@@ -915,6 +898,32 @@ def fetch_supergoal_research(repo_arg: str | None = "") -> str:
     return "\n".join(lines)
 
 
+def persisted_lmstudio_model() -> str:
+    """Resolve the model key last selected by the standalone `lmstudio-model` command.
+
+    The model selector (`lmstudio-model`, exposed as the `nex`/`ornstein` wrappers)
+    persists the chosen profile id to ``~/.config/lm-studio/selected-model`` and
+    switches the GPU-resident model. When a later `qa` is launched in a fresh shell
+    the wrapper's transient ``CODEX_AGENT_LMSTUDIO_MODEL`` export is gone, so without
+    this fallback `qa` would queue against the config default and mismatch the loaded
+    model. Mapping the persisted profile id back to its model key keeps the two in sync.
+    """
+    home = Path.home()
+    state_file = home / ".config" / "lm-studio" / "selected-model"
+    catalog = home / ".config" / "agent-command-center" / "configs" / "lmstudio" / "model-profiles.json"
+    try:
+        selected = state_file.read_text(encoding="utf-8").strip()
+        if not selected:
+            return ""
+        profiles = json.loads(catalog.read_text(encoding="utf-8"))["profiles"]
+    except (OSError, ValueError, KeyError):
+        return ""
+    for profile in profiles:
+        if selected in (profile.get("id"), profile.get("command"), profile.get("model_key")):
+            return str(profile.get("model_key") or "")
+    return ""
+
+
 def default_model_for_kind(kind: str) -> str:
     """Read the configured default model identifier for an agent runtime."""
     try:
@@ -922,10 +931,6 @@ def default_model_for_kind(kind: str) -> str:
             settings_path = Path(AGENT_TYPES["claude"]["codex_home"]) / "settings.json"
             settings = json.loads(settings_path.read_text(encoding="utf-8"))
             return str(settings.get("model") or "")
-        if kind == "kilo":
-            config_text = (Path.home() / ".config/kilo/kilo.jsonc").read_text(encoding="utf-8")
-            match = re.search(r'"model"\s*:\s*"([^"]+)"', config_text)
-            return match.group(1) if match else ""
         if kind == "qwen":
             lmstudio_model = os.environ.get(AGENT_TYPES["qwen"]["lmstudio_model_env"], "")
             if lmstudio_model:
@@ -968,8 +973,6 @@ def agent_metadata_env(
     }
     if kind == "codex":
         env["CODEX__TTS_VOICE"] = os.environ.get("CODEX_TTS_VOICE", os.environ.get("CODEX__TTS_VOICE", "af_bella"))
-    elif kind == "kilo":
-        env["CODEX__TTS_VOICE"] = os.environ.get("KILO_TTS_VOICE", os.environ.get("CODEX__TTS_VOICE", "af_sarah"))
     elif kind == "api":
         env["CODEX__TTS_VOICE"] = os.environ.get("API_TTS_VOICE", os.environ.get("CODEX__TTS_VOICE", "af_bella"))
     elif kind == "claude":
@@ -1031,8 +1034,6 @@ def voice_for_kind(kind: str, env: dict[str, str]) -> str:
         return env["CODEX__TTS_VOICE"]
     if kind == "qwen":
         return "af_heart"
-    if kind == "kilo":
-        return os.environ.get("KILO_TTS_VOICE", "af_sarah")
     if kind == "claude":
         return os.environ.get("CLAUDE_TTS_VOICE", "af_sky")
     if kind == "api":
@@ -1048,8 +1049,6 @@ def codex_home_for_kind(kind: str, env: dict[str, str]) -> str:
         return str(Path.home() / ".codex-qwen")
     if kind == "api":
         return str(Path.home() / ".codex-api")
-    if kind == "kilo":
-        return str(Path.home() / ".codex")
     return str(Path.home() / ".codex")
 
 
@@ -1112,7 +1111,7 @@ def classify_process(proc: dict) -> dict | None:
             if arg.startswith(str(Path.home() / ".local/bin/")):
                 name = Path(arg).name
                 if (
-                    name in {"codex", "qwen", "api", "kilo"}
+                    name in {"codex", "qwen", "api"}
                     or name.startswith("codex")
                     or name.startswith("qwen")
                     or name.startswith("api")
@@ -1136,11 +1135,6 @@ def classify_process(proc: dict) -> dict | None:
     env = read_environ(proc["pid"])
     proc["env"] = env
     if (
-        (wrapper_path and Path(wrapper_path).name == "kilo")
-        or env.get("CODEX_AGENT_DISPLAY") == "Kilo Agent"
-    ):
-        kind = "kilo"
-    elif (
         is_api_node
         or is_api_vendor
         or (wrapper_path and Path(wrapper_path).name.startswith("api"))
@@ -1172,8 +1166,6 @@ def classify_process(proc: dict) -> dict | None:
                 label = "Local"
             elif name == "api":
                 label = "API"
-            elif name == "kilo":
-                label = "Kilo Agent"
             else:
                 label = "Codex"
         else:
@@ -2299,7 +2291,7 @@ def agent_announcement_text(
     prefix = f"{model_name.strip()}. " if model_name.strip() else ""
     if event == "finish" and completion_message.strip():
         return f"{prefix}{completion_message.strip()}"
-    if label in {"codex", "kilo", "claude"}:
+    if label in {"codex", "claude"}:
         display_label = label
     else:
         display_label = label.capitalize() if label else "Agent"
@@ -2761,7 +2753,7 @@ def stored_completion_message(project_name: str, project_path: str = "") -> str:
 
     Reads the feature label the launch/title path already cached for this
     project — no OpenRouter call — so session-log driven finish announcements
-    (Codex/Local/Kilo, run from the monitor loop) speak the same feature shown
+    (Codex/Local, run from the monitor loop) speak the same feature shown
     in the terminal title without blocking the monitor on the network. Returns
     ``""`` when no fresh label is stored, so the caller keeps the generic
     "finished on <folder>" wording.
@@ -2913,7 +2905,7 @@ def cmd_announce(args) -> int:
 
     This is the single source of truth for spoken start/finish text so hook
     driven runtimes (e.g. Claude Code via notify_agent.py) sound identical to
-    the session-log driven runtimes (Codex, Local, Kilo).
+    the session-log driven runtimes (Codex, Local).
 
     Args:
         args: Parsed argparse namespace describing the announcement.
@@ -3204,7 +3196,7 @@ def launch_agent(
         env["CODEX_AGENT_MODEL_NAME"] = spoken_model_name(kind, model)
     command = [AGENT_TYPES[kind]["command"], *AGENT_TYPES[kind].get("args", [])]
     if model:
-        command.extend(["--model" if kind in {"claude", "kilo"} else "-m", model])
+        command.extend(["--model" if kind == "claude" else "-m", model])
     if reasoning_effort:
         if kind == "claude":
             command.extend(["--effort", reasoning_effort])
@@ -3323,59 +3315,6 @@ def cmd_launch_claude(args) -> int:
     )
 
 
-def cmd_launch_kilo(args) -> int:
-    """Launch Kilo Code through the tracked `ka` helper path.
-
-    Args:
-        args: Parsed argparse namespace with a prompt remainder list.
-
-    Returns:
-        The launch status code from `launch_agent`, or 2 when no prompt is
-        available.
-    """
-    if args.prompt == ["ls"]:
-        print(format_model_list("kilo", "ka", refresh_kilo=True))
-        return 0
-    project_path = resolve_project_root()
-    raw_prompt = prompt_from_args_or_stdin(args.prompt, allow_empty=getattr(args, "commit_mode", False))
-    supergoal_repo, supergoal_requested = _supergoal_args(args)
-    if not raw_prompt and supergoal_requested:
-        print(fetch_supergoal_research(supergoal_repo))
-        return 0
-    commit_mode = getattr(args, "commit_mode", False)
-    if not raw_prompt and not commit_mode:
-        print(f"{getattr(args, 'command', 'ka')} requires a prompt.", file=sys.stderr)
-        return 2
-    prompt = raw_prompt
-    if getattr(args, "goal", False) or supergoal_requested:
-        prompt = f"/goal {prompt}"
-    research = fetch_supergoal_research(supergoal_repo) if supergoal_requested else ""
-    if research:
-        search_target = supergoal_repo or "the default repository"
-        prompt = f"{prompt}\n\nSearch results for `{search_target}`:\n{research}\n"
-    if commit_mode:
-        # Commit flows speak an explicit "commit complete" message, so keep the
-        # raw prompt as the title rather than spending an OpenRouter call.
-        set_terminal_prompt_title(prompt_title_with_git_context(raw_prompt, project_path))
-    else:
-        # Normal launches summarize the prompt for the title and cache the label
-        # so the finish announcement speaks the same feature (one API call).
-        set_terminal_prompt_title(summarized_prompt_title(raw_prompt, project_path))
-    if commit_mode:
-        prompt = apply_commit_skill(prompt)
-    prompt = inject_programming_instructions(prompt, project_path)
-    kwargs = {}
-    reasoning_effort = getattr(args, "reasoning_effort", None)
-    if commit_mode:
-        kwargs["completion_message"] = completion_message_for_project(human_project_name(project_path))
-    if reasoning_effort:
-        kwargs["reasoning_effort"] = reasoning_effort
-    model = getattr(args, "model", None)
-    if model:
-        kwargs["model"] = model
-    return launch_agent("kilo", prompt, resume=False, **kwargs)
-
-
 def cmd_resume_codex(args) -> int:
     """Resume a codex session.
 
@@ -3458,6 +3397,8 @@ def queue_qwen_turn(
     prefix = "qr" if resume else "qa"
     item_id = f"{prefix}-{int(time.time())}-{os.getpid()}"
     lmstudio_model = os.environ.get("CODEX_AGENT_LMSTUDIO_MODEL", "").strip()
+    if not lmstudio_model:
+        lmstudio_model = persisted_lmstudio_model()
     with locked_state() as state:
         state.setdefault("qwen_queue", []).append({
             "id": item_id,
@@ -3962,14 +3903,6 @@ def _build_parser():
     parser_cca.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_cca.set_defaults(func=cmd_launch_claude)
 
-    parser_ka = sub.add_parser("ka")
-    ka_goal_mode = parser_ka.add_mutually_exclusive_group()
-    ka_goal_mode.add_argument("-g", "--goal", dest="goal", action="store_true", help="prefix the prompt with /goal")
-    parser_ka.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
-    parser_ka.add_argument("--model", default="")
-    parser_ka.add_argument("prompt", nargs=argparse.REMAINDER)
-    parser_ka.set_defaults(func=cmd_launch_kilo)
-
     parser_cr = sub.add_parser("cr", add_help=False)
     parser_cr.add_argument("--help", action="help")
     goal_mode = parser_cr.add_mutually_exclusive_group()
@@ -4044,15 +3977,6 @@ def _build_parser():
     parser_commit_claude.set_defaults(reasoning_effort="low")
     parser_commit_claude.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_commit_claude.set_defaults(func=cmd_launch_claude, commit_mode=True)
-
-    parser_commit_kilo = sub.add_parser("kac", add_help=False)
-    parser_commit_kilo.add_argument("--help", action="help")
-    parser_commit_kilo.add_argument("-g", "--goal", dest="goal", action="store_true", help="prefix the prompt with /goal before applying the commit skill")
-    parser_commit_kilo.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
-    parser_commit_kilo.add_argument("--model", default=COMMIT_DEFAULT_MODELS["kilo"])
-    parser_commit_kilo.set_defaults(reasoning_effort="low")
-    parser_commit_kilo.add_argument("prompt", nargs=argparse.REMAINDER)
-    parser_commit_kilo.set_defaults(func=cmd_launch_kilo, commit_mode=True)
 
     parser_qac = sub.add_parser("qac", add_help=False)
     parser_qac.add_argument("--help", action="help")

@@ -23,7 +23,6 @@ def test_task_description_helpers_normalize_supported_commands():
     assert tracker.normalize_task_description("  fix\n  tests  ") == "fix tests"
     assert tracker.normalize_task_description(None) == ""
     assert tracker.task_description_from_command("codex  fix   tests") == "fix tests"
-    assert tracker.task_description_from_command("kilo run 'fix tests'") == "fix tests"
     assert tracker.task_description_from_command("codex 'unterminated") == "codex 'unterminated"
 
 

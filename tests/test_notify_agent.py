@@ -54,7 +54,6 @@ def test_main_agent_turn_complete():
 def test_notification_label_uses_short_runtime_names():
     """Notify fallback speech should use short runtime names."""
     assert mod.notification_label("Codex Agent", "Example Project instance 1") == "codex"
-    assert mod.notification_label("Kilo Agent", "Example Project instance 1") == "kilo"
     assert mod.notification_label("Local", "Example Project instance 1") == "Local"
 
 

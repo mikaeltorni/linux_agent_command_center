@@ -141,10 +141,9 @@ def sync_programming_plugin(
     programming_md: Path,
     *,
     plugin_skill: Path | None = None,
-    kilo_agents_md: Path | None = None,
     home: Path | None = None,
 ) -> list[Path]:
-    """Refresh generated Codex plugin and always-on Kilo instruction files."""
+    """Refresh generated Codex plugin instruction files."""
     instructions = programming_md.read_text(encoding="utf-8")
     resolved_home = home or Path.home()
     repository_plugin_skill = (
@@ -159,11 +158,6 @@ def sync_programming_plugin(
         resolved_home
         / "plugins"
         / "general-programming-guidelines"
-        / "skills"
-        / "programming-guidelines"
-        / "SKILL.md",
-        resolved_home
-        / ".kilo"
         / "skills"
         / "programming-guidelines"
         / "SKILL.md",
@@ -184,12 +178,10 @@ def sync_programming_plugin(
                 "*/skills/programming-guidelines/SKILL.md"
             )
         )
-    resolved_kilo_agents = kilo_agents_md or (resolved_home / ".config" / "kilo" / "AGENTS.md")
     generated_skill = f"{PROGRAMMING_SKILL_HEADER}{instructions.rstrip()}\n"
 
     changed: list[Path] = []
     synchronized_files = [(path, generated_skill) for path in resolved_plugin_skills]
-    synchronized_files.append((resolved_kilo_agents, instructions))
     for path, content in synchronized_files:
         if path is None:
             continue

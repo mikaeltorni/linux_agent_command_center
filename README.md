@@ -11,7 +11,6 @@ Agent Command Center is the standalone runtime for project-aware Codex, Local/Qw
 - tmux for the live monitor and Local queue worker.
 - systemd user services for persistent startup.
 - LM Studio CLI integration for Local model service startup and throughput stats.
-- Kilo Code CLI integration for tracked autonomous `ka` runs.
 
 ## Project Structure
 
@@ -23,7 +22,6 @@ agent_command_center/
 │   ├── codex_agent_tracker.sh      # Shared setup helper used by standalone and installation_scripts
 │   ├── codex_cli.sh                # Codex notify hook and tracking helpers
 │   ├── desktop_installer.sh        # High-level desktop installer boundary
-│   ├── kilo_cli.sh                 # Tracked Kilo wrapper and command bridge installer
 │   ├── lm_studio.sh                # LM Studio AppImage install and local service setup
 │   ├── qwen_terminal.sh            # Qwen terminal restoration and follow-up input helpers
 │   └── qwen_codex.sh               # Qwen/Codex wrapper installation and model catalog helpers
@@ -31,7 +29,7 @@ agent_command_center/
 │   ├── codex-agent-tracker         # Main tracker CLI
 │   ├── agent-command-center        # Thin command wrapper for codex-agent-tracker
 │   ├── agent_command_center_activation.py
-│   ├── agent_model_catalog.py      # Codex, Claude, and free Kilo model flags
+│   ├── agent_model_catalog.py      # Codex and Claude model flags
 │   ├── install_standalone.sh       # Standalone installer entrypoint
 │   ├── generate_model_catalog.py
 │   ├── notify_agent.py
@@ -73,8 +71,7 @@ The standalone installer:
 - Writes LM Studio local-agent defaults, `serve.env`, `lmstudio-boot.sh`, and the `lmstudio-serve.service` user service.
 - Installs the linked [`linux_kitty_terminal_description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) repository when it exists at `~/projects/linux_kitty_terminal_description`, and transfers `OPENROUTER_API_KEY` from this repo's `.env` into that tool's private env file.
 - Creates `agent-command-center-tmux.service` as a systemd user service.
-- Adds shell helpers: `ca`, `ka`, `qa`, `cr`, `qr`, `fr`, and `acc`.
-- Installs a tracked `~/.local/bin/kilo` wrapper plus `.kilo/command/ka` bridge for Kilo CLI command integration.
+- Adds shell helpers: `ca`, `qa`, `cr`, `qr`, `fr`, and `acc`.
 - Installs the bundled `commit` skill to `~/programming_prompts/skills/commit/SKILL.md`.
 - Writes `~/.config/codex-agent-tracker/env` and appends a `.bashrc` source hook.
 - Removes retired `codex1..codex10` and `qwen1..qwen10` wrappers, and generates optional numbered API wrappers `api1..api10`.
@@ -106,9 +103,6 @@ cca -r -g -h "keep working recursively with Claude"
 ccr "resume the latest Claude session"
 ca -sg "start editing all of the code"
 agent-command-center sg mikaeltorni/agent_command_center
-ka "prompt for Kilo Agent"
-ka -auto-free "run with Kilo Auto Free"
-ka ls                      # list current free Kilo agent models
 qa "prompt for the Local/Qwen queue"
 qa -g "ask the repo /goal question with Local/Qwen"
 qa -sg "research the repo goal, then queue Local/Qwen"
@@ -124,23 +118,21 @@ Shortcuts:
 Place shortcut flags immediately after the command name and before quoted prompts because the remaining words are treated as the AI prompt. Use `--` if a literal prompt must start with an option-looking word.
 
 - `ca/cr -l`, `-m`, `-h`, and `-xh` pass Codex reasoning effort separately from the prompt.
-- `ca -<model>`, `cca -<model>`, and `ka -<model>` select an exact upstream
-  model for that launch. Run `ca ls`, `cca ls`, or `ka ls` to print every
-  supported flag and exact model ID. Kilo lists only zero-cost text models
-  that support tool use; it refreshes from Kilo's public model endpoint and
-  falls back to the bundled catalog when offline.
+- `ca -<model>` and `cca -<model>` select an exact upstream model for that
+  launch. Run `ca ls` or `cca ls` to print every supported flag and exact
+  model ID.
 - `ca/cr/qa/qr -g` prefixes a prompt with `/goal`. Use it before prompt text, for example `agent-command-center qa -g improve project direction`.
 - `cca` launches Claude Code and `ccr` resumes it. Claude effort shortcuts are
   `-l`, `-m`, `-h`, and `-xh`; `-r/--recursive` invokes Claude's bundled
   `/loop` skill. Both commands also support `-g` and `-sg/--supergoal`.
-- Commit-mode aliases (`cac` for Codex, `ccc` for Claude Code, `kac` for Kilo, and `qac` for Local Qwen) auto-prepend `/skill commit`, surface the project Git summary in Kitty titles when available, and announce `<project> commit complete` on finish. Prompt title summaries are delegated to [`linux_kitty_terminal_description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) when `kitty-terminal-description` is installed, with this repo's built-in summarizer kept as fallback. To conserve cost and rate limits, bare `cac`, `ccc`, and `kac` default to `gpt-5.4-mini`, `claude-haiku-4-5-20251001`, and `kilo-auto/free` respectively. Explicit model flags still override the default, for example `cac -gpt-5.5` or `ccc -opus-4.8`.
+- Commit-mode aliases (`cac` for Codex, `ccc` for Claude Code, and `qac` for Local Qwen) auto-prepend `/skill commit`, surface the project Git summary in Kitty titles when available, and announce `<project> commit complete` on finish. Prompt title summaries are delegated to [`linux_kitty_terminal_description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) when `kitty-terminal-description` is installed, with this repo's built-in summarizer kept as fallback. To conserve cost and rate limits, bare `cac` and `ccc` default to `gpt-5.4-mini` and `claude-haiku-4-5-20251001` respectively. Explicit model flags still override the default, for example `cac -gpt-5.5` or `ccc -opus-4.8`.
 - `ca/cr/qa/qr -sg/--supergoal "prompt"` searches the current Git remote (or this repo's default) for its supergoal, prefixes the prompt with `/goal`, and includes that research in the launch prompt. Use `<owner/repo>` or a GitHub URL before the prompt when you want another repository, for example `agent-command-center qa -sg mikaeltorni/agent_command_center improve project direction`. For a print-only lookup, use `agent-command-center sg <repo>`.
 
 If no repository is supplied, these options default to the current Git remote; outside a git checkout they use `mikaeltorni/agent_command_center`.
 
 Shell metacharacters such as semicolons must be quoted or escaped when a
 prompt is supplied on the command line. Otherwise, the shell interprets them
-before `ca`, `ka`, or `qa` receives the prompt:
+before `ca` or `qa` receives the prompt:
 
 ```bash
 qa "fix this; then run tests"
@@ -155,16 +147,6 @@ $ qa
 qa prompt> fix this; then run tests
 ```
 
-`ka` is tracker-backed like `ca`: it enriches the prompt with the configured
-programming instructions, runs activation with `KA=1`, and launches Kilo as
-`kilo run --auto <prompt>`. The installed
-`~/.local/bin/kilo` wrapper adds TTS start/end hooks and preserves direct Kilo
-usage. Missing Kilo config files are created with `instructions: ["AGENTS.md"]`
-and `permission: "allow"`; existing provider config is left in place. After a
-successful interactive run, `ka` shows `ka follow-up>` and resumes the latest
-Kilo session with `kilo run --continue --auto <prompt>`; press Enter on an
-empty prompt to return to the shell.
-
 Useful status commands:
 
 ```bash
@@ -177,7 +159,7 @@ codex-agents-cancel-shutdown
 
 ### Silent mode
 
-`agent-command-center silent` mutes every TTS announcement (Codex, Claude, Kilo,
+`agent-command-center silent` mutes every TTS announcement (Codex, Claude,
 API and Local alike) across the daemon and per-turn hooks. Switching state speaks
 its own confirmation line — "silent mode enabled / unmuted" — that always plays,
 even while muted, so the toggle is audible.
@@ -246,12 +228,10 @@ do not modify project `AGENTS.md` files.
 The canonical plugin source lives at
 `~/projects/programming_prompts/plugins/general-programming-guidelines`.
 Synchronization refreshes its repository skill, the personal marketplace
-plugin at `~/plugins/general-programming-guidelines`, installed Codex cache
-copies, and Kilo's global `~/.kilo/skills/programming-guidelines` skill. Kilo
-also receives the byte-identical canonical prompt through its always-on global
-`AGENTS.md`; the skill remains available for explicit or task-matched use.
+plugin at `~/plugins/general-programming-guidelines`, and installed Codex cache
+copies.
 
-`lib/codex_agent_tracker.sh` is the shared installation boundary. Both the standalone installer and `installation_scripts` call `configure_codex_agent_tracker()` from this file, which keeps service generation and shell-helper creation single-sourced. It sources `lib/kilo_cli.sh`, which owns generation of the tracked `kilo` wrapper, Kilo configuration defaults, and the `.kilo/command/ka` bridge.
+`lib/codex_agent_tracker.sh` is the shared installation boundary. Both the standalone installer and `installation_scripts` call `configure_codex_agent_tracker()` from this file, which keeps service generation and shell-helper creation single-sourced.
 
 Kitty prompt-title generation lives in the sibling [`linux_kitty_terminal_description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) repository. ACC installs and uses it when available, copies `OPENROUTER_API_KEY` from this repository's `.env` to `~/.config/linux-kitty-terminal-description/openrouter.env`, and falls back to the bundled summarizer if the standalone command is absent.
 
@@ -259,7 +239,7 @@ Kitty prompt-title generation lives in the sibling [`linux_kitty_terminal_descri
 
 `configs/lmstudio/defaults.sh` is the source of truth for Agent Command Center
 defaults, including Local/Qwen homes, Codex status-line entries, TTS URLs, LM
-Studio model settings, and Kilo settings.
+Studio model settings.
 
 `lib/desktop_installer.sh` is the full desktop installer boundary consumed by
 `installation_scripts`. It sources those defaults, then bundles LM Studio setup,
@@ -298,15 +278,11 @@ Common environment overrides:
 | `LMSTUDIO_DAEMON_SETTLE_SECONDS` | `8` | wait after `lms daemon up` before loading models |
 | `LMSTUDIO_LLM_RUNTIME_ALIAS` | CUDA llama.cpp runtime alias | optional LM Studio runtime selection |
 | `QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT` | `131072` | Local/Qwen token count that triggers automatic context compaction |
-| `KILO_TTS_VOICE` | `af_sarah` | TTS voice for tracked Kilo Agent runs |
-| `KILO_AUTO_APPROVE` | `1` | adds `--auto` to direct `kilo run` calls when missing |
-| `KILO_AGENT_WAIT_FOR_FOLLOWUP` | `1` | shows `ka follow-up>` after successful interactive Kilo runs |
 | `QWEN_CODEX_PICKER_HANDOFF_TIMEOUT` | `120` | seconds `qr` waits for a resume-picker selection before leaving Qwen in control |
 
 Numbered `qwen1..qwen10` and `codex1..codex10` wrappers are retired.
 
 `ca` and `cr` launches announce as Codex Agent while using the Codex runtime.
-`ka` launches announce as Kilo Agent while using the Kilo CLI runtime.
 `qa`/`qr` launches keep Local/Qwen queue behavior.
 Queued Local runs restore terminal modes after Codex exits, then show a
 `qwen follow-up>` prompt in the invoking terminal. Entering text resumes the
@@ -356,7 +332,7 @@ python3 -m pytest -q
 python3 tests/test_lm_studio_lib.py
 python3 tests/test_activation_module.py
 python3 tests/test_standalone_install.py
-bash -n scripts/install_standalone.sh lib/codex_agent_tracker.sh lib/kilo_cli.sh lib/lm_studio.sh scripts/agent-command-center
+bash -n scripts/install_standalone.sh lib/codex_agent_tracker.sh lib/lm_studio.sh scripts/agent-command-center
 ```
 
 The pytest session hook suppresses production tracker audio for the duration of
@@ -384,9 +360,7 @@ ps aux | grep codex-agent-tracker | grep -v grep
 - Runtime logs are stored under the repository-local `.log/` directory.
 - Logs: `cat ~/projects/agent_command_center/.log/events.log`
 - Plugin sync: `grep "programming plugin sync" ~/projects/agent_command_center/.log/events.log`
-- Kilo instructions: `cmp ~/projects/programming_prompts/programming.md ~/.config/kilo/AGENTS.md`
 - Codex plugin: `codex plugin list | grep general-programming-guidelines`
-- Kilo skill: `kilo debug skill | grep programming-guidelines`
 - Voice logs: `cat ~/projects/agent_command_center/.log/voice.log`
 - Service status: `systemctl --user status agent-command-center-tmux.service`
 - Restart monitor: `systemctl --user restart agent-command-center-tmux.service`

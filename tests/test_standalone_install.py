@@ -101,9 +101,8 @@ def test_generated_wrappers_do_not_start_test_tts_overlay():
     """Generated wrappers should not auto-play a test/development TTS marker."""
     codex_source = (ROOT_DIR / "lib" / "codex_cli.sh").read_text(encoding="utf-8")
     qwen_source = (ROOT_DIR / "lib" / "qwen_codex.sh").read_text(encoding="utf-8")
-    kilo_source = (ROOT_DIR / "lib" / "kilo_cli.sh").read_text(encoding="utf-8")
 
-    for source in (codex_source, qwen_source, kilo_source):
+    for source in (codex_source, qwen_source):
         assert "acc_test_tts_overlay_needed() {" not in source
         assert "test-tts-overlay --codex-home" not in source
         assert "Finish the current agent tracker record" not in source
@@ -129,23 +128,14 @@ def test_standalone_installer_retires_numbered_wrappers():
     assert '\nAGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT=' not in defaults
 
 
-def test_shared_installer_creates_tracker_backed_kilo_helper():
-    """Shared setup should install ka through agent-command-center, not direct Kilo calls."""
+def test_shared_installer_generates_tracker_backed_helpers():
+    """Shared setup should install launcher helpers through agent-command-center."""
     tracker_source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(
         encoding="utf-8"
     )
-    kilo_source = (ROOT_DIR / "lib" / "kilo_cli.sh").read_text(encoding="utf-8")
 
-    assert 'source "$ACC_TRACKER_LIB_DIR/kilo_cli.sh"' in tracker_source
-    assert "install_kilo_cli_wrapper" in tracker_source
-    assert "prompt_for_kilo_followup() {" in kilo_source
-    assert "ka follow-up> " in kilo_source
-    assert "kilo_args=(run --continue" in kilo_source
-    assert 'followup_token="kilo-followup-' in kilo_source
-    assert 'start_kilo_tracking "$followup_token"' in kilo_source
-    assert 'finish_kilo_tracking "$followup_token" "$status"' in kilo_source
     assert (
-        "for command_name in ca cca qa cr ccr qr fr ka acc cac ccc kac qac"
+        "for command_name in ca cca qa cr ccr qr fr acc cac ccc qac"
         in tracker_source
     )
     # The generated scripts must NOT freeze a default TTS speed/volume (which
@@ -168,11 +158,9 @@ def test_shared_installer_creates_tracker_backed_kilo_helper():
     assert '. "\\$ACC_RUNTIME_ENV_FILE" >/dev/null || true' in tracker_source
     assert "codex-agents-speed() {" in tracker_source
     assert "codex-agents-volume() {" in tracker_source
-    assert "ca|cca|qa|ka)" in tracker_source
+    assert "ca|cca|qa)" in tracker_source
     assert "cr|ccr)" in tracker_source
-    assert "--kind kilo" in kilo_source
     assert 'exec "$command_center_script" "\\$cmd" "\\$@"' in tracker_source
-    assert 'exec kilo --auto "$@"' not in kilo_source
 
 
 def test_shared_installer_enables_kitty_prompt_tab_titles():
@@ -181,14 +169,6 @@ def test_shared_installer_enables_kitty_prompt_tab_titles():
 
     assert 'local kitty_config_file="$kitty_config_dir/kitty.conf"' in source
     assert "allow_remote_control yes" in source
-
-
-def test_standalone_installer_reuses_shared_kilo_setup():
-    """Standalone setup should not duplicate a separate direct ka wrapper."""
-    source = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
-
-    assert "install_ka_wrapper()" not in source
-    assert "install_kilo_command()" not in source
 
 
 def test_command_center_service_keeps_tmux_session_alive():

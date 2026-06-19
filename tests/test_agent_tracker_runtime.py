@@ -68,29 +68,11 @@ def test_agent_metadata_env_uses_codex_agent_display(monkeypatch):
     assert "CODEX_AGENT_WORKSPACE" not in env
 
 
-def test_agent_metadata_env_uses_kilo_agent_display_and_voice(monkeypatch):
-    """Kilo runtime launches should announce with the configured Kilo voice."""
-    monkeypatch.setenv("KILO_TTS_VOICE", "af_kilo")
-    tracker = load_tracker_module()
-
-    env = tracker.agent_metadata_env(
-        "kilo",
-        "/repo",
-        "Example Project",
-        1,
-    )
-
-    assert env["CODEX_AGENT_DISPLAY"] == "Kilo Agent"
-    assert env["CODEX_AGENT_LABEL"] == "Example Project instance 1"
-    assert env["CODEX__TTS_VOICE"] == "af_kilo"
-
-
 def test_voice_label_uses_short_runtime_names():
     """TTS labels should announce short runtime names without project or Agent suffixes."""
     tracker = load_tracker_module()
 
     assert tracker.voice_label("Codex Agent", "Example Project instance 1", "codex") == "codex"
-    assert tracker.voice_label("Kilo Agent", "Example Project instance 1", "kilo") == "kilo"
     assert tracker.voice_label("Local", "Example Project instance 1", "qwen") == "Local"
 
 
@@ -136,7 +118,7 @@ def test_project_announcement_text_overrides_runtime_label():
     """Tracked agents should speak the project name for both lifecycle events."""
     tracker = load_tracker_module()
 
-    for label in ("Local", "codex", "kilo"):
+    for label in ("Local", "codex"):
         assert tracker.agent_announcement_text(label, "Example Project", "start") == "Project Example Project started"
         assert tracker.agent_announcement_text(label, "Example Project", "finish") == "Finished working on Project Example Project"
 
@@ -207,11 +189,10 @@ def test_clarify_announcement_text_falls_back_without_project():
 
 
 def test_launcher_finish_announcements_do_not_speak_prompt():
-    """ca, ka, cca, and qa completions should use a short stable message."""
+    """ca, cca, and qa completions should use a short stable message."""
     tracker = load_tracker_module()
     cases = [
         ("codex", "Codex Agent", "codex finished on mk"),
-        ("kilo", "Kilo Agent", "kilo finished on mk"),
         ("claude", "Claude Agent", "claude finished on mk"),
         ("qwen", "Local", "Local finished on mk"),
     ]
@@ -361,7 +342,7 @@ def test_tracker_finish_speaks_stored_completion_message(monkeypatch):
 
 
 def test_announce_finish_once_reuses_stored_feature_label(monkeypatch):
-    """ca/qa/ka finishes speak the feature label the launch title cached.
+    """ca/qa finishes speak the feature label the launch title cached.
 
     With no explicit completion message, the finish announcement reads the
     per-project label stored when the launch summarized the prompt, so the
@@ -421,8 +402,8 @@ def test_announce_finish_once_explicit_message_wins_over_stored_label(monkeypatc
     assert forwarded["completion_message"] == "Project X commit complete"
 
 
-def test_launch_agent_passes_project_metadata_for_qa_ca_and_ka(monkeypatch):
-    """Local, Codex, and Kilo launch environments should all include project metadata."""
+def test_launch_agent_passes_project_metadata_for_qa_and_ca(monkeypatch):
+    """Local and Codex launch environments should all include project metadata."""
     tracker = load_tracker_module()
     launches = []
     state = {"agents": {}, "qwen_queue": [], "settings": {}}
@@ -443,11 +424,10 @@ def test_launch_agent_passes_project_metadata_for_qa_ca_and_ka(monkeypatch):
     )
 
     tracker.launch_agent("codex", "prompt")
-    tracker.launch_agent("kilo", "prompt")
     env = tracker.agent_metadata_env("qwen", "/repo/example_project", "Example Project", 1)
     launches.append(("qwen", env))
 
-    assert {kind for kind, _env in launches} == {"codex", "kilo", "qwen"}
+    assert {kind for kind, _env in launches} == {"codex", "qwen"}
     for _kind, launch_env in launches:
         assert launch_env["CODEX_AGENT_PROJECT_PATH"] == "/repo/example_project"
         assert launch_env["CODEX_AGENT_PROJECT_NAME"] == "Example Project"
@@ -983,11 +963,6 @@ def test_commit_alias_parser_accepts_flags():
     assert args.reasoning_effort == "low"
     assert args.prompt == ["fix", "tests"]
 
-    args = tracker.parse_args(["kac", "-g", "start", "editing"])
-    assert args.commit_mode is True
-    assert args.reasoning_effort == "low"
-    assert args.prompt == ["start", "editing"]
-
     args = tracker.parse_args(["qac", "-g", "fix", "local"])
     assert args.commit_mode is True
     assert args.goal is True
@@ -1042,7 +1017,7 @@ def test_commit_alias_launches_apply_skill_and_project_titles(monkeypatch):
 
     monkeypatch.setattr(tracker, "queue_qwen_turn", fake_queue_qwen_turn)
 
-    for alias, kind in (("cac", "codex"), ("kac", "kilo"), ("ccc", "claude")):
+    for alias, kind in (("cac", "codex"), ("ccc", "claude")):
         args = tracker.parse_args([alias, "fix", "tests"])
         assert args.commit_mode is True
         result = getattr(tracker, f"cmd_launch_{kind}")(args)
@@ -1058,10 +1033,10 @@ def test_commit_alias_launches_apply_skill_and_project_titles(monkeypatch):
         f"enriched:{tracker.CLAUDE_COMMIT_INSTRUCTION}\n\nAdditional context: fix tests"
     )
     completion_message = "Project X commit complete"
-    assert titled == [expected_title] * 4
+    assert titled == [expected_title] * 3
 
     for kind, prompt, resume, reasoning_effort, kwargs in launched:
-        assert kind in {"codex", "claude", "kilo"}
+        assert kind in {"codex", "claude"}
         assert prompt == (claude_prompt if kind == "claude" else expected_prompt)
         assert resume is False
         assert reasoning_effort == "low"
@@ -1086,7 +1061,7 @@ def test_prompt_from_args_allow_empty_does_not_read_stdin(monkeypatch):
 
 
 def test_bare_commit_alias_runs_commit_skill_without_prompt(monkeypatch):
-    """`cac`/`ccc`/`kac` with no prompt should auto-run the commit skill on the cwd repo."""
+    """`cac`/`ccc` with no prompt should auto-run the commit skill on the cwd repo."""
     tracker = load_tracker_module()
     launched = []
 
@@ -1104,13 +1079,13 @@ def test_bare_commit_alias_runs_commit_skill_without_prompt(monkeypatch):
 
     monkeypatch.setattr(tracker, "launch_agent", fake_launch_agent)
 
-    for alias, kind in (("cac", "codex"), ("kac", "kilo"), ("ccc", "claude")):
+    for alias, kind in (("cac", "codex"), ("ccc", "claude")):
         args = tracker.parse_args([alias])
         assert args.commit_mode is True
         result = getattr(tracker, f"cmd_launch_{kind}")(args)
         assert result == 127
 
-    assert len(launched) == 3
+    assert len(launched) == 2
     for kind, prompt, kwargs in launched:
         if kind == "claude":
             assert prompt == tracker.CLAUDE_COMMIT_INSTRUCTION
@@ -1153,17 +1128,6 @@ def test_claude_launch_uses_native_effort_and_resume_flags(monkeypatch):
     assert args.prompt == ["fix", "local"]
 
     args = tracker.parse_args(["qa", "-sg", "start", "editing"])
-    repo_arg, supergoal_requested = tracker._supergoal_args(args)
-    assert repo_arg == ""
-    assert supergoal_requested is True
-    assert args.prompt == ["start", "editing"]
-
-    args = tracker.parse_args(["ka", "-g", "fix", "with", "kilo"])
-    assert args.goal is True
-    assert args.supergoal_repo == ""
-    assert args.prompt == ["fix", "with", "kilo"]
-
-    args = tracker.parse_args(["ka", "-sg", "start", "editing"])
     repo_arg, supergoal_requested = tracker._supergoal_args(args)
     assert repo_arg == ""
     assert supergoal_requested is True
@@ -1303,52 +1267,6 @@ def test_duckduckgo_supergoal_parser_unescapes_html(monkeypatch):
     results = tracker._duckduckgo_supergoal_results("example/repo")
 
     assert any(result == "Search result: Repository purpose & mission" for result in results)
-
-
-def test_ka_prompt_launches_kilo_run_auto(monkeypatch):
-    """Prompted ka launches should enrich prompts and run Kilo autonomously."""
-    tracker = load_tracker_module()
-    launched = {}
-
-    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
-    monkeypatch.setattr(tracker, "read_pending_tty_paste", lambda: "")
-    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: f"enriched: {prompt}")
-    monkeypatch.setattr(
-        tracker,
-        "launch_agent",
-        lambda kind, prompt, resume=False: launched.update({"kind": kind, "prompt": prompt, "resume": resume}) or 127,
-    )
-
-    result = tracker.cmd_launch_kilo(
-        type("Args", (), {"prompt": ["fix", "tests"], "goal": False, "supergoal_repo": ""})()
-    )
-
-    assert result == 127
-    assert launched == {"kind": "kilo", "prompt": "enriched: fix tests", "resume": False}
-    assert tracker.AGENT_TYPES["kilo"]["args"] == ["run", "--auto"]
-
-
-def test_ka_goal_prefix_reaches_kilo(monkeypatch):
-    """Kilo goal shortcuts should pass the shared /goal convention to the CLI."""
-    tracker = load_tracker_module()
-    launched = {}
-
-    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
-    monkeypatch.setattr(tracker, "read_pending_tty_paste", lambda: "")
-    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: prompt)
-    monkeypatch.setattr(
-        tracker,
-        "launch_agent",
-        lambda kind, prompt, resume=False: launched.update(
-            {"kind": kind, "prompt": prompt, "resume": resume}
-        )
-        or 127,
-    )
-
-    result = tracker.cmd_launch_kilo(tracker.parse_args(["ka", "-g", "complete", "requested", "work"]))
-
-    assert result == 127
-    assert launched == {"kind": "kilo", "prompt": "/goal complete requested work", "resume": False}
 
 
 def test_followup_chain_allows_qwen_interrupt_without_queue_id(monkeypatch):
@@ -1605,6 +1523,41 @@ def test_agent_metadata_env_includes_spoken_model_name(monkeypatch, tmp_path):
     env = tracker.agent_metadata_env("codex", "/repo", "Example Project", 1)
 
     assert env["CODEX_AGENT_MODEL_NAME"] == "GPT 5 point 5"
+
+
+def _write_lmstudio_selection(home, selected):
+    """Persist a selected-model state file and a minimal profile catalog under HOME."""
+    state_file = home / ".config" / "lm-studio" / "selected-model"
+    state_file.parent.mkdir(parents=True, exist_ok=True)
+    state_file.write_text(selected + "\n", encoding="utf-8")
+    catalog = home / ".config" / "agent-command-center" / "configs" / "lmstudio" / "model-profiles.json"
+    catalog.parent.mkdir(parents=True, exist_ok=True)
+    catalog.write_text(
+        json.dumps({
+            "profiles": [
+                {"id": "nex-n2-mini", "command": "nex", "model_key": "nex-n2-mini"},
+                {"id": "ornstein", "command": "ornstein", "model_key": "ornstein3.6-35b-a3b"},
+            ]
+        }),
+        encoding="utf-8",
+    )
+
+
+def test_persisted_lmstudio_model_resolves_profile_id_to_model_key(monkeypatch, tmp_path):
+    """A standalone `ornstein` selection should resolve to its model key for later `qa`."""
+    tracker = load_tracker_module()
+    monkeypatch.setattr(tracker.Path, "home", classmethod(lambda cls: tmp_path))
+    _write_lmstudio_selection(tmp_path, "ornstein")
+
+    assert tracker.persisted_lmstudio_model() == "ornstein3.6-35b-a3b"
+
+
+def test_persisted_lmstudio_model_missing_state_returns_empty(monkeypatch, tmp_path):
+    """Without a persisted selection the resolver yields an empty string."""
+    tracker = load_tracker_module()
+    monkeypatch.setattr(tracker.Path, "home", classmethod(lambda cls: tmp_path))
+
+    assert tracker.persisted_lmstudio_model() == ""
 
 
 # --- Workspace announcement -------------------------------------------------

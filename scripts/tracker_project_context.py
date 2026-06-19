@@ -49,8 +49,6 @@ def task_description_from_command(command: str) -> str:
     executable = Path(parts[0]).name.lower()
     if executable in {"codex", "qwen", "api"} and len(parts) > 1:
         return normalize_task_description(" ".join(parts[1:]))
-    if executable == "kilo" and len(parts) > 2 and parts[1] == "run":
-        return normalize_task_description(" ".join(parts[2:]))
     return normalize_task_description(command)
 
 

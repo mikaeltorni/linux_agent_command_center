@@ -13,9 +13,6 @@
 
 ACC_TRACKER_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-# shellcheck source=/dev/null
-source "$ACC_TRACKER_LIB_DIR/kilo_cli.sh"
-
 # configure_codex_agent_tracker — Install and configure the agent command center.
 #   Sets up:
 #     - codex-agent-tracker binary (from scripts/)
@@ -225,13 +222,9 @@ EOF
 
   run_as_target cp "$service_file" "$command_center_service_file"
 
-  # ── Kilo CLI wrapper installation ──────────────────────────────────────────
-
-  install_kilo_cli_wrapper
-
-  # Shell helper commands: ca, cca, ka, qa, cr, ccr, qr, fr, acc
-  # Commit-mode aliases: cac, ccc, kac, qac
-  for command_name in ca cca qa cr ccr qr fr ka acc cac ccc kac qac; do
+  # Shell helper commands: ca, cca, qa, cr, ccr, qr, fr, acc
+  # Commit-mode aliases: cac, ccc, qac
+  for command_name in ca cca qa cr ccr qr fr acc cac ccc qac; do
     run_as_target tee "$bin_dir/$command_name" >/dev/null <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
@@ -268,7 +261,7 @@ fi
 
 if [ -n "\$cmd" ] && [ "\$#" -eq 0 ] && [ -t 0 ] && [ -t 1 ]; then
   case "\$cmd" in
-    ca|cca|qa|ka)
+    ca|cca|qa)
       printf '%s prompt> ' "\$cmd" >&2
       if prompt="\$(read_agent_command_prompt)"; then
         if [ -z "\$prompt" ]; then
@@ -549,7 +542,7 @@ install_claude_code() {
 # configure_claude_notifications — Install the Claude TTS notification scripts,
 #   the AGENTS.md loader, and wire the SessionStart/Stop hooks into the target's
 #   ~/.claude/settings.json.  notify_agent.py keeps start/finish announcements
-#   identical to the Codex/Local/Kilo runtimes, while load_project_agents.py
+#   identical to the Codex/Local runtimes, while load_project_agents.py
 #   injects each project's AGENTS.md at session start so Claude Code shares the
 #   single source of truth Codex already reads (no per-project CLAUDE.md or
 #   symlink needed).  The settings merge is idempotent and preserves unrelated
