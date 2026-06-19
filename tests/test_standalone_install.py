@@ -89,7 +89,7 @@ def test_standalone_installer_defines_qwen_codex_helper_deps():
 
 
 def test_codex_wrappers_export_tracker_run_id_for_notify_hooks():
-    """Generated Codex wrappers should pass their tracker token to notify hooks."""
+    """Generated Codex wrappers should pass their tracker token to compatible hooks."""
     codex_source = (ROOT_DIR / "lib" / "codex_cli.sh").read_text(encoding="utf-8")
     qwen_source = (ROOT_DIR / "lib" / "qwen_codex.sh").read_text(encoding="utf-8")
 
@@ -103,9 +103,29 @@ def test_generated_wrappers_do_not_start_test_tts_overlay():
     qwen_source = (ROOT_DIR / "lib" / "qwen_codex.sh").read_text(encoding="utf-8")
 
     for source in (codex_source, qwen_source):
-        assert "acc_test_tts_overlay_needed() {" not in source
         assert "test-tts-overlay --codex-home" not in source
         assert "Finish the current agent tracker record" not in source
+
+
+def test_standalone_tts_announcements_installer_is_opt_in():
+    """The linked TTS installer must not replace ACC wrappers by default."""
+    source = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
+
+    assert "AGENT_COMMAND_CENTER_INSTALL_TTS_ANNOUNCEMENTS" in source
+    assert 'AGENT_COMMAND_CENTER_INSTALL_TTS_ANNOUNCEMENTS:-0' in source
+    assert "https://github.com/mikaeltorni/linux_codex_claude_code_tts_announcements.git" in source
+    assert "$TARGET_HOME/projects/linux_codex_claude_code_tts_announcements" in source
+    assert 'run_as_target mkdir -p "$(dirname "$TTS_ANNOUNCEMENTS_DIR")"' in source
+
+
+def test_claude_loader_removes_retired_notify_hook():
+    """Claude setup should keep AGENTS loading but remove the retired ACC notify hook."""
+    source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
+
+    assert "load_project_agents.py" in source
+    assert "legacy_notify_cmd" in source
+    assert "remove_command(legacy_notify_cmd)" in source
+    assert "CLAUDE_NOTIFY_SCRIPT" not in source
 
 
 def test_standalone_installer_retires_numbered_wrappers():

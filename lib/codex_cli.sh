@@ -1,29 +1,27 @@
 #!/usr/bin/env bash
-# codex_cli.sh — Codex CLI wrapper and notify hook installation helpers
+# codex_cli.sh — Codex CLI wrapper installation helpers
 #
 # Components:
-#   - install_codex_notify_hook(): Install the codex CLI wrapper with agent tracking,
-#     TTS notification hook and voice pre-warming.
+#   - install_codex_notify_hook(): Install the codex CLI wrapper with agent tracking
+#     and voice pre-warming.
 #
 # Sourced after lib/helpers.sh. Depends on: msg, run_as_target, apt_install, toml_string_array.
 # Also depends on global variables: CODEX_TTS_*, TARGET_HOME, SCRIPT_DIR (for non-agent scripts), etc.
 ACC_CODEX_CLI_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ACC_CODEX_CLI_DIR="$(cd "$ACC_CODEX_CLI_LIB_DIR/.." && pwd)"
 
-# ── Codex CLI wrapper + notify hook installation ─────────────────────────────
+# ── Codex CLI wrapper installation ───────────────────────────────────────────
 
 # install_codex_notify_hook — Install the codex CLI wrapper with agent tracking,
-#   TTS notification hook, numbered wrappers, and voice pre-warming.
+#   numbered wrapper retirement, and voice pre-warming.
 #   Uses:
-#     - $AGENT_SCRIPTS_DIR for agent scripts (notify_agent.py, generate_codex_wrappers.py)
 #     - Agent Command Center scripts for update_codex_config.py
 install_codex_notify_hook() {
-  msg "Configuring Codex notify hook and agent wrappers"
+  msg "Configuring Codex agent wrapper"
 
   apt_install curl libportaudio2
 
   local codex_dir="$TARGET_HOME/.codex"
-  local notify_script="$codex_dir/notify_agent.py"
   local tts_dir="$codex_dir/tts"
   local config_file="$codex_dir/config.toml"
   local bin_dir="$TARGET_HOME/.local/bin"
@@ -45,10 +43,8 @@ install_codex_notify_hook() {
     fi
   ' _ "$codex_dir/tts" "$CODEX_TTS_MODEL_URL" "$CODEX_TTS_VOICES_URL"
 
-  # Install notify_agent.py from agent scripts directory
-  run_as_target install -D -m 0755 "${AGENT_SCRIPTS_DIR:-$SCRIPT_DIR}/scripts/notify_agent.py" "$notify_script"
 
-  # Update config.toml with codex status line and notify hook
+  # Update config.toml with the Codex status line.
   local codex_status_line
   codex_status_line="$(toml_string_array CODEX_STATUS_LINE)"
   TARGET_HOME="$TARGET_HOME" CODEX_STATUS_LINE_TOML="$codex_status_line" \
@@ -118,7 +114,7 @@ EOF
   fi
 
   if [ "$(id -u)" -eq 0 ]; then
-    chown "$TARGET_USER":"$TARGET_USER" "$codex_dir" "$notify_script" "$config_file" "$bin_dir"
+    chown "$TARGET_USER":"$TARGET_USER" "$codex_dir" "$config_file" "$bin_dir"
     chown "$TARGET_USER":"$TARGET_USER" "$TARGET_HOME/.bashrc"
     chown "$TARGET_USER":"$TARGET_USER" "$bin_dir/codex" 2>/dev/null || true
   fi

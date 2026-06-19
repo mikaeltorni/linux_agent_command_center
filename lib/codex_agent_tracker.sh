@@ -539,13 +539,12 @@ install_claude_code() {
   configure_claude_notifications
 }
 
-# configure_claude_notifications — Install the Claude TTS notification scripts,
-#   the AGENTS.md loader, and wire the SessionStart/Stop hooks into the target's
-#   ~/.claude/settings.json.  notify_agent.py keeps start/finish announcements
-#   identical to the Codex/Local runtimes, while load_project_agents.py
-#   injects each project's AGENTS.md at session start so Claude Code shares the
-#   single source of truth Codex already reads (no per-project CLAUDE.md or
-#   symlink needed).  The settings merge is idempotent and preserves unrelated
+# configure_claude_notifications — Install the Claude AGENTS.md loader and wire
+#   its SessionStart hook into the target's ~/.claude/settings.json.
+#   load_project_agents.py injects each project's AGENTS.md at session start so
+#   Claude Code shares the single source of truth Codex already reads (no
+#   per-project CLAUDE.md or symlink needed).  The settings merge is idempotent,
+#   removes the retired ACC-owned notify_agent.py hook, and preserves unrelated
 #   keys and any hooks the user added themselves.  The bottom status bar lives in
 #   the standalone claude_code_status_bar repository, configured by
 #   linux_programming_setup.
@@ -555,17 +554,14 @@ configure_claude_notifications() {
     scripts_source="$SCRIPT_DIR/scripts"
   fi
   local claude_dir="$TARGET_HOME/.claude"
-  local notify_script="$claude_dir/notify_agent.py"
   local agents_script="$claude_dir/load_project_agents.py"
   local settings_file="$claude_dir/settings.json"
 
   run_as_target mkdir -p "$claude_dir"
-  run_as_target install -D -m 0755 "$scripts_source/notify_agent.py" "$notify_script"
   run_as_target install -D -m 0755 "$scripts_source/load_project_agents.py" "$agents_script"
 
   run_as_target env \
     CLAUDE_SETTINGS_FILE="$settings_file" \
-    CLAUDE_NOTIFY_SCRIPT="$notify_script" \
     CLAUDE_AGENTS_SCRIPT="$agents_script" \
     python3 - <<'PY'
 import json
@@ -573,8 +569,8 @@ import os
 from pathlib import Path
 
 settings_file = Path(os.environ["CLAUDE_SETTINGS_FILE"])
-notify_cmd = f"python3 {os.environ['CLAUDE_NOTIFY_SCRIPT']}"
 agents_cmd = f"python3 {os.environ['CLAUDE_AGENTS_SCRIPT']}"
+legacy_notify_cmd = f"python3 {settings_file.parent / 'notify_agent.py'}"
 
 try:
     settings = json.loads(settings_file.read_text())
@@ -584,6 +580,27 @@ except Exception:
     settings = {}
 
 hooks = settings.setdefault("hooks", {})
+
+
+def remove_command(command):
+    """Remove one retired generated hook command while preserving other hooks."""
+    for event, entries in list(hooks.items()):
+        if not isinstance(entries, list):
+            continue
+        kept_entries = []
+        for entry in entries:
+            entry_hooks = entry.get("hooks", [])
+            if not isinstance(entry_hooks, list):
+                kept_entries.append(entry)
+                continue
+            entry["hooks"] = [
+                hook
+                for hook in entry_hooks
+                if hook.get("command") != command
+            ]
+            if entry["hooks"]:
+                kept_entries.append(entry)
+        hooks[event] = kept_entries
 
 
 def ensure_command(event, command, matcher=""):
@@ -609,16 +626,8 @@ def ensure_command(event, command, matcher=""):
     entries.append({"matcher": matcher, "hooks": [{"type": "command", "command": command}]})
 
 
-ensure_command("SessionStart", notify_cmd)
+remove_command(legacy_notify_cmd)
 ensure_command("SessionStart", agents_cmd)
-ensure_command("Stop", notify_cmd)
-# Claude Code's dedicated "needs your attention" signal — permission prompts,
-# 60s idle waits and MCP elicitation dialogs. Fires while a turn is paused
-# waiting on the human, which the Stop hook never catches.
-ensure_command("Notification", notify_cmd)
-# Spoken warning before destructive tool calls. Scoped to the tools whose input
-# the danger detector inspects so the hook is not invoked on every tool call.
-ensure_command("PreToolUse", notify_cmd, matcher="Bash|Write|Edit|NotebookEdit")
 
 settings_file.parent.mkdir(parents=True, exist_ok=True)
 settings_file.write_text(json.dumps(settings, indent=2) + "\n")

@@ -5,12 +5,12 @@ update_codex_config.py — Idempotently write ~/.codex/config.toml with inline d
 Components:
   - _DEFAULTS: Inline dict of canonical default configuration values.
   - _get(key, fallback=""): Retrieve env var or default value.
-  - build_config(home, provider, model, ctx, compact, effort, status_line, notify_script):
+  - build_config(home, provider, model, ctx, compact, effort, status_line):
     Assemble supported canonical config sections.
   - write_config(cfg_path, home, ...): Main logic — read, modify, write with file locking.
   - main(): CLI entry point.
 
-Uses toml_helpers for TOML string manipulation (replace_table_section, insert_notify_block).
+Uses toml_helpers for TOML string manipulation (replace_table_section).
 
 Usage (called from install.sh):
   TARGET_HOME=/home/mk \
@@ -19,7 +19,6 @@ Usage (called from install.sh):
 """
 
 import fcntl
-import json
 import os
 import re
 import sys
@@ -27,7 +26,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from scripts.toml_helpers import insert_notify_block, replace_table_section
+from scripts.toml_helpers import replace_table_section
 
 LEGACY_HEADERLESS_QWEN_PROFILE_RE = re.compile(
     r"""(?ms)
@@ -155,7 +154,9 @@ def build_config(
         effort: Reasoning effort level ("low", "medium", "high").
         status_line: TOML array string for [tui] status_line. Defaults to a
             sensible list of tokens.
-        notify_script: Path to the notify_agent.py script.
+        notify_script: Deprecated and ignored. Legacy generated notify hooks
+            are removed by write_config(); TTS hook installation now belongs to
+            the dedicated announcements repository.
 
     Returns:
         A dict with the supported TOML section bodies.
@@ -165,21 +166,13 @@ def build_config(
             '["model-with-reasoning","current-dir","context-remaining","five-hour-limit","weekly-limit",'
             '"used-tokens","total-input-tokens","total-output-tokens"]'
         )
-    if notify_script is None:
-        notify_script = str(home / ".codex" / "notify_agent.py")
 
     tui = (
         "[tui]\n"
         f"status_line = {status_line}\n"
     )
-    notify_block = (
-        "# BEGIN CODEX NOTIFY (generated)\n"
-        f"notify = {json.dumps(['python3', notify_script])}\n"
-        "# END CODEX NOTIFY (generated)\n"
-    )
 
     return {
-        "notify_block": notify_block,
         "tui": tui,
     }
 
@@ -207,7 +200,8 @@ def write_config(
         home: Target user's home directory.
         provider, model, ctx, compact, effort: Config parameters.
         status_line: TOML array string for [tui] status_line.
-        notify_script: Path to the notify_agent.py script.
+        notify_script: Deprecated and ignored. Kept for callers from older
+            installer revisions.
 
     Returns:
         The path to the written config file.
@@ -235,9 +229,6 @@ def write_config(
         try:
             text = cfg_path.read_text("utf-8") if cfg_path.exists() else ""
             text = remove_legacy_generated_fragments(text)
-
-            # Upsert root-level Codex notify hook before any table headers.
-            text = insert_notify_block(text, config["notify_block"])
 
             # Upsert [tui] status_line
             text = replace_table_section(text, "tui", config["tui"])
@@ -289,7 +280,6 @@ def main() -> int:
     effort = _get_default("CODEX_REASONING_EFFORT", "QWEN_CODEX_REASONING_EFFORT", "high", _DEFAULTS)
     provider = _get_default("CODEX_LOCAL_PROVIDER", "QWEN_CODEX_LOCAL_PROVIDER", "", _DEFAULTS)
     status_line = os.environ.get("CODEX_STATUS_LINE_TOML")
-    notify_script = str(home / ".codex" / "notify_agent.py")
 
     try:
         write_config(
@@ -301,7 +291,6 @@ def main() -> int:
             compact=compact,
             effort=effort,
             status_line=status_line,
-            notify_script=notify_script,
         )
         return 0
     except Exception as exc:

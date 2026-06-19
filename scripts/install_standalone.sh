@@ -46,6 +46,13 @@ AGENT_COMMAND_CENTER_PROGRAMMING_MD="${AGENT_COMMAND_CENTER_PROGRAMMING_MD:-$SCR
 LM_STUDIO_VERSION="${LM_STUDIO_VERSION:-0.4.16-2}"
 agent_command_center_apply_target_defaults
 
+# Optional linked TTS announcements repository. Disabled by default because ACC
+# owns its generated codex/qwen wrappers; linked installers must be explicitly
+# opted in so they cannot replace those wrappers unexpectedly.
+TTS_ANNOUNCEMENTS_DIR="${TTS_ANNOUNCEMENTS_DIR:-$TARGET_HOME/projects/linux_codex_claude_code_tts_announcements}"
+TTS_ANNOUNCEMENTS_REPO_URL="${TTS_ANNOUNCEMENTS_REPO_URL:-https://github.com/mikaeltorni/linux_codex_claude_code_tts_announcements.git}"
+AGENT_COMMAND_CENTER_INSTALL_TTS_ANNOUNCEMENTS="${AGENT_COMMAND_CENTER_INSTALL_TTS_ANNOUNCEMENTS:-0}"
+
 # Print a standalone installer status message.
 msg() { printf '\n==> %s\n' "$*"; }
 
@@ -153,6 +160,30 @@ retire_numbered_codex_local_wrappers() {
   done
 }
 
+# Optionally install TTS announcement hooks from the dedicated linked repo.
+install_tts_announcements() {
+  if [ "$AGENT_COMMAND_CENTER_INSTALL_TTS_ANNOUNCEMENTS" != "1" ]; then
+    msg "Skipping optional linked TTS announcements installer (set AGENT_COMMAND_CENTER_INSTALL_TTS_ANNOUNCEMENTS=1 to run it)"
+    return 0
+  fi
+
+  if [ ! -d "$TTS_ANNOUNCEMENTS_DIR/.git" ]; then
+    msg "Cloning TTS announcements repository..."
+    run_as_target mkdir -p "$(dirname "$TTS_ANNOUNCEMENTS_DIR")"
+    run_as_target git clone "$TTS_ANNOUNCEMENTS_REPO_URL" "$TTS_ANNOUNCEMENTS_DIR" || {
+      msg "TTS announcements repository clone failed; skipping linked installer"
+      return 0
+    }
+  fi
+
+  if [ -f "$TTS_ANNOUNCEMENTS_DIR/install.sh" ]; then
+    msg "Installing TTS announcement hooks..."
+    run_as_target bash "$TTS_ANNOUNCEMENTS_DIR/install.sh" || true
+  else
+    msg "TTS announcements installer not found at '$TTS_ANNOUNCEMENTS_DIR/install.sh'; skipping"
+  fi
+}
+
 # Run the standalone installer entry point.
 main() {
   msg "Installing Agent Command Center for $TARGET_USER"
@@ -173,6 +204,7 @@ main() {
   install_claude_code
   configure_codex_agent_tracker
   retire_numbered_codex_local_wrappers
+  install_tts_announcements
   report_sudo_required
   msg "Agent Command Center installed. Restart shells or source ~/.config/codex-agent-tracker/env."
 }

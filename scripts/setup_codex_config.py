@@ -11,8 +11,7 @@ Components:
   - main(): CLI entry point — prints JSON to stdout.
 
 Output JSON keys: model, model_context_window, model_auto_compact_token_limit,
-model_reasoning_effort, oss_provider, profile, provider, model_catalog_json,
-notify (list).
+model_reasoning_effort, oss_provider, profile, provider, model_catalog_json.
 
 Usage (called from bash):
   python3 setup_codex_config.py [--profile qwen] [--output /path/to/output.json]
@@ -99,7 +98,7 @@ def build_config(
 
     Returns:
         A dict with keys: model, model_context_window, model_auto_compact_token_limit,
-        model_reasoning_effort, oss_provider, profile, provider, model_catalog_json, notify.
+        model_reasoning_effort, oss_provider, profile, provider, model_catalog_json.
 
     Raises:
         ValueError: If context or auto_compact values cannot be converted to int.
@@ -144,7 +143,6 @@ def build_config(
         "profile": profile,
         "provider": provider,
         "model_catalog_json": str(Path(codex_home) / "model-catalog.json"),
-        "notify": ["python3", str(home / ".codex" / "notify_agent.py")],
     }
 
 

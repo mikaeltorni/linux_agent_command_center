@@ -8,7 +8,7 @@
 #   - download_tts_models(): Download TTS models with resume support.
 #   - install_qwen_codex_cli(): Install the isolated Local Codex CLI with TTS,
 #     config.toml, wrapper script, numbered wrappers, and voice pre-warming.
-#   - refresh_qwen_notify_hook(): Refresh an existing Local/Qwen notify hook.
+#   - refresh_qwen_notify_hook(): Refresh existing Local/Qwen config and wrapper files.
 #   - regenerate_qwen_config_toml(): Regenerate ~/.codex-qwen/config.toml from current defaults.
 #   - regenerate_qwen_model_catalog(): Regenerate the model catalog for TUI reasoning shortcuts.
 #
@@ -144,7 +144,6 @@ sandbox_mode = "danger-full-access"
 model_supports_reasoning_summaries = true
 model_reasoning_summary = "detailed"
 model_reasoning_effort = "${QWEN_CODEX_REASONING_EFFORT}"
-notify = ["python3", "${dest_dir}/notify_agent.py"]
 model_catalog_json = "${dest_dir}/model-catalog.json"
 
 [features]
@@ -169,7 +168,6 @@ sandbox_mode = "danger-full-access"
 model_supports_reasoning_summaries = true
 model_reasoning_summary = "detailed"
 model_reasoning_effort = "${QWEN_CODEX_REASONING_EFFORT}"
-notify = ["python3", "${dest_dir}/notify_agent.py"]
 model_catalog_json = "${dest_dir}/model-catalog.json"
 
 [features]
@@ -206,7 +204,7 @@ download_tts_models() {
 
 # ── Local Codex CLI installation ─────────────────────────────────────────────
 
-# install_qwen_codex_cli — Install the isolated Local Codex CLI with full TTS support,
+# install_qwen_codex_cli — Install the isolated Local Codex CLI with tracker support,
 # config.toml, wrapper script (with agent tracking, terminal handling, follow-up),
 # numbered wrappers, and voice pre-warming.
 install_qwen_codex_cli() {
@@ -214,7 +212,6 @@ install_qwen_codex_cli() {
 
   apt_install curl nodejs npm libportaudio2 python3
   local model_catalog_script="$ACC_DIR/scripts/generate_model_catalog.py"
-  local notify_agent_source="$ACC_DIR/scripts/notify_agent.py"
 
   run_as_target rm -rf "$QWEN_CODEX_NPM_PREFIX" "$QWEN_CODEX_HOME"
   run_as_target mkdir -p \
@@ -235,7 +232,6 @@ install_qwen_codex_cli() {
   # Download TTS models (resume-capable)
   download_tts_models "$QWEN_CODEX_HOME/tts" "$QWEN_CODEX_TTS_MODEL_URL" "$QWEN_CODEX_TTS_VOICES_URL"
 
-  run_as_target install -D -m 0755 "$notify_agent_source" "$QWEN_CODEX_HOME/notify_agent.py"
 
   # Generate config.toml from shared template
   write_qwen_config_toml "$QWEN_CODEX_HOME"
@@ -674,15 +670,13 @@ EOF
   done
 }
 
-# refresh_qwen_notify_hook — Refresh an existing Local/Qwen notify hook without
+# refresh_qwen_notify_hook — Refresh existing Local/Qwen config and wrapper files without
 #   reinstalling the isolated Codex runtime or deleting user state.
 refresh_qwen_notify_hook() {
   if [ ! -d "$QWEN_CODEX_HOME" ]; then
     return 0
   fi
 
-  local notify_agent_source="$ACC_DIR/scripts/notify_agent.py"
-  run_as_target install -D -m 0755 "$notify_agent_source" "$QWEN_CODEX_HOME/notify_agent.py"
   write_qwen_config_toml "$QWEN_CODEX_HOME"
   # Regenerate the wrapper from the current template so shell-helper changes
   # (terminal handling, follow-up) deploy without the destructive full reinstall
@@ -730,13 +724,11 @@ regenerate_qwen_model_catalog() {
   msg "Model catalog regenerated successfully."
 }
 
-# Install the Codex notification hook.
+# Install the Codex wrapper.
 install_codex_notify_hook() {
-  msg "Configuring Codex notify hook and agent wrappers"
+  msg "Configuring Codex agent wrapper"
   apt_install curl libportaudio2
-  local notify_agent_source="$ACC_DIR/scripts/notify_agent.py"
   local codex_dir="$TARGET_HOME/.codex"
-  local notify_script="$codex_dir/notify_agent.py"
   local tts_dir="$codex_dir/tts"
   local config_file="$codex_dir/config.toml"
   local bin_dir="$TARGET_HOME/.local/bin"
@@ -754,7 +746,6 @@ install_codex_notify_hook() {
       curl -L --fail --continue-at - "$3" --output voices-v1.0.bin
     fi
   ' _ "$codex_dir/tts" "$CODEX_TTS_MODEL_URL" "$CODEX_TTS_VOICES_URL"
-  run_as_target install -D -m 0755 "$notify_agent_source" "$notify_script"
   local codex_status_line
   codex_status_line="$(toml_string_array CODEX_STATUS_LINE)"
   run_as_target env \
@@ -819,7 +810,7 @@ EOF
     echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$TARGET_HOME/.bashrc"
   fi
   if [ "$(id -u)" -eq 0 ]; then
-    chown "$TARGET_USER":"$TARGET_USER" "$codex_dir" "$notify_script" "$config_file" "$bin_dir"
+    chown "$TARGET_USER":"$TARGET_USER" "$codex_dir" "$config_file" "$bin_dir"
     chown "$TARGET_USER":"$TARGET_USER" "$TARGET_HOME/.bashrc"
     chown "$TARGET_USER":"$TARGET_USER" "$bin_dir/codex" 2>/dev/null || true
   fi

@@ -309,7 +309,6 @@ def test_refresh_qwen_notify_hook_is_non_destructive():
 
     assert "refresh_qwen_notify_hook() {" in source
     helper = source.split("refresh_qwen_notify_hook() {", 1)[1].split("# ── Config regeneration helpers", 1)[0]
-    assert 'install -D -m 0755 "$notify_agent_source" "$QWEN_CODEX_HOME/notify_agent.py"' in helper
     assert 'write_qwen_config_toml "$QWEN_CODEX_HOME"' in helper
     # The refresh path regenerates the full wrapper from the current template
     # (which already exports CODEX_AGENT_RUN_ID) so shell-helper changes deploy

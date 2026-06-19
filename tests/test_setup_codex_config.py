@@ -96,8 +96,8 @@ def test_main_prints_valid_json():
     assert isinstance(parsed, dict)
 
 
-def test_notify_list_contains_python3():
-    """notify list should contain python3 and correct path."""
+def test_build_config_omits_notify_hook():
+    """TTS notify hooks are installed outside this config helper."""
     os.environ["LMSTUDIO_MODEL"] = "test-model"
     try:
         cfg4 = mod.build_config(
@@ -105,8 +105,7 @@ def test_notify_list_contains_python3():
             home=Path("/home/test"),
             codex_home="/home/test/.codex-qwen"
         )
-        assert cfg4["notify"][0] == "python3"
-        assert ".codex/notify_agent.py" in cfg4["notify"][1]
+        assert "notify" not in cfg4
     finally:
         del os.environ["LMSTUDIO_MODEL"]
 

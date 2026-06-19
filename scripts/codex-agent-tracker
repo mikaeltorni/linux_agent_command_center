@@ -162,8 +162,8 @@ def acc_silent_enabled() -> bool:
     """Return whether ACC silent mode is muting TTS announcements.
 
     Silence is controlled by two sources so the long-running tracker daemon and
-    the short-lived per-turn invocations (e.g. ``announce`` subprocesses and the
-    Claude ``notify_agent.py`` hook) all agree:
+    the short-lived per-turn invocations (e.g. ``announce`` subprocesses and
+    compatible external hook scripts) all agree:
 
     * ``ACC_SILENT`` environment variable — when set to a recognized value it
       overrides everything, so ``ACC_SILENT=1 agent-command-center ...`` mutes a
@@ -1916,8 +1916,7 @@ def play_audio(audio_path: Path, ignore_silent: bool = False) -> bool:
 
     Honors ``CODEX_AGENT_TRACKER_NO_AUDIO``: when set, voice clips are still
     generated/cached but never played. The test suite sets this so unmocked
-    code paths that reach the tracker (e.g. notify_agent subprocess tests) do
-    not blast real production TTS on top of the single test-voice overlay.
+    code paths that reach the tracker do not play real production TTS.
 
     Also honors ACC silent mode (see :func:`acc_silent_enabled`): when active,
     playback is suppressed unless ``ignore_silent`` is set — the latter lets the
@@ -2903,9 +2902,9 @@ def summarized_prompt_title(prompt: str, project_path: str = "", codex_home: str
 def cmd_announce(args) -> int:
     """Speak a start or finish announcement using the shared wording.
 
-    This is the single source of truth for spoken start/finish text so hook
-    driven runtimes (e.g. Claude Code via notify_agent.py) sound identical to
-    the session-log driven runtimes (Codex, Local).
+    This is the single source of truth for spoken start/finish text so
+    compatible hook-driven runtimes sound identical to the session-log driven
+    runtimes (Codex, Local).
 
     Args:
         args: Parsed argparse namespace describing the announcement.
@@ -2948,9 +2947,8 @@ def cmd_clarify(args) -> int:
     """Speak a clarification question using the shared, runtime-agnostic wording.
 
     This is the single source of truth for the spoken clarification question so
-    every runtime that asks the human for input (e.g. Claude Code via
-    notify_agent.py, and Codex through the same path) sounds identical and uses
-    the dedicated energetic voice no matter which harness produced the turn.
+    every runtime that asks the human for input sounds identical and uses the
+    dedicated energetic voice no matter which harness produced the turn.
 
     Args:
         args: Parsed argparse namespace describing the clarification.

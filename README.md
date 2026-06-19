@@ -20,7 +20,7 @@ agent_command_center/
 │   └── lmstudio/                  # LM Studio defaults, boot assets, and service docs
 ├── lib/
 │   ├── codex_agent_tracker.sh      # Shared setup helper used by standalone and installation_scripts
-│   ├── codex_cli.sh                # Codex notify hook and tracking helpers
+│   ├── codex_cli.sh                # Codex wrapper and tracking helpers
 │   ├── desktop_installer.sh        # High-level desktop installer boundary
 │   ├── lm_studio.sh                # LM Studio AppImage install and local service setup
 │   ├── qwen_terminal.sh            # Qwen terminal restoration and follow-up input helpers
@@ -32,7 +32,6 @@ agent_command_center/
 │   ├── agent_model_catalog.py      # Codex and Claude model flags
 │   ├── install_standalone.sh       # Standalone installer entrypoint
 │   ├── generate_model_catalog.py
-│   ├── notify_agent.py
 │   └── wrapper_template.py
 ├── tests/
 │   └── test_*.py
@@ -75,6 +74,7 @@ The standalone installer:
 - Installs the bundled `commit` skill to `~/programming_prompts/skills/commit/SKILL.md`.
 - Writes `~/.config/codex-agent-tracker/env` and appends a `.bashrc` source hook.
 - Removes retired `codex1..codex10` and `qwen1..qwen10` wrappers, and generates optional numbered API wrappers `api1..api10`.
+- Can run the linked [`linux_codex_claude_code_tts_announcements`](https://github.com/mikaeltorni/linux_codex_claude_code_tts_announcements) installer when explicitly requested with `AGENT_COMMAND_CENTER_INSTALL_TTS_ANNOUNCEMENTS=1`.
 
 The standalone installer configures the LM Studio user service, but it does not install the OpenAI Codex CLI, the LM Studio AppImage, or the base `qwen` wrapper. Install those first or use the full `installation_scripts` installer.
 
@@ -243,11 +243,11 @@ Studio model settings.
 
 `lib/desktop_installer.sh` is the full desktop installer boundary consumed by
 `installation_scripts`. It sources those defaults, then bundles LM Studio setup,
-Codex CLI installation, Local/Qwen wrapper installation, Codex notify-hook setup,
+Codex CLI installation, Local/Qwen wrapper installation, Codex wrapper setup,
 shared skill linking, tracker runtime setup, and config refreshes so the desktop
 installer does not expose those detailed helper names.
 
-`lib/qwen_codex.sh` owns the Qwen/Local Codex wrapper installation, Codex notify hook setup, model catalog generation, shared Codex skill linking, and Qwen config regeneration. It sources `lib/qwen_terminal.sh` for terminal reset and follow-up input helpers. The desktop installer reaches these functions only through its local `lib/agent_command_center.sh` entrypoint after this repository has been cloned.
+`lib/qwen_codex.sh` owns the Qwen/Local Codex wrapper installation, Codex wrapper setup, model catalog generation, shared Codex skill linking, and Qwen config regeneration. It sources `lib/qwen_terminal.sh` for terminal reset and follow-up input helpers. The desktop installer reaches these functions only through its local `lib/agent_command_center.sh` entrypoint after this repository has been cloned.
 The shared Codex skills are single-sourced here as `commit`,
 `programming_guidelines`, and `refactoring`; they are resolved from
 `~/projects/programming_prompts/skills` and linked into both `~/.codex/skills`
