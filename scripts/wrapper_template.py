@@ -90,7 +90,7 @@ def generate_wrapper_body(
         f'export CODEX_HOME="{codex_home}"\n'
         f'export CODEX_AGENT_LABEL="Local {index}"\n'
         f'export CODEX__TTS_VOICE="{voice}"\n'
-        f'export CODEX_AGENT_LMSTUDIO_MODEL="{model}"\n'
+        f'export CODEX_AGENT_LMSTUDIO_MODEL="${{CODEX_AGENT_LMSTUDIO_MODEL:-{model}}}"\n'
         'tracker="$HOME/.local/bin/codex-agent-tracker"\n'
         f'agent_run_id="qwen{index}-$$-$(date +%s)-${{RANDOM:-0}}"\n'
         'export CODEX_AGENT_RUN_ID="$agent_run_id"\n'

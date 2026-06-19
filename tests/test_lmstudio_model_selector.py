@@ -26,10 +26,13 @@ def test_catalog_contains_nex_and_ornstein_downloads():
     profiles = {profile["id"]: profile for profile in catalog["profiles"]}
     assert profiles["nex-n2-mini"]["command"] == "nex"
     assert profiles["ornstein"]["command"] == "ornstein"
-    assert profiles["ornstein"]["model_key"] == "ornstein-3.6-35b-a3b-rys"
-    assert profiles["ornstein"]["size_bytes"] == 17162962272
+    assert profiles["ornstein"]["model_key"] == "ornstein3.6-35b-a3b"
+    assert profiles["ornstein"]["model_path"] == (
+        "GestaltLabs/Ornstein3.6-35B-A3B-GGUF/Ornstein3.6-35B-A3B-Q3_K_M.gguf"
+    )
+    assert profiles["ornstein"]["size_bytes"] == 16764764224
     assert profiles["ornstein"]["sha256"] == (
-        "dacb6634ac6bd59248e04e053ee3554dbae2643116cc0a34cd68fd0791399cd8"
+        "07fad75444252096bf053a4593b3e161583208ee96f9289822b66ce1b5d19cbd"
     )
 
 
@@ -53,7 +56,7 @@ def test_failed_switch_restores_previous_model(monkeypatch):
         calls.append(args)
         if args[:2] == ("ps", "--json"):
             return MOD.subprocess.CompletedProcess(args, 0, '[{"identifier":"nex-n2-mini"}]', "")
-        if args[0] == "load" and "ornstein-3.6-35b-a3b-rys" in args:
+        if args[0] == "load" and "ornstein3.6-35b-a3b" in args:
             return MOD.subprocess.CompletedProcess(args, 1, "", "load failed\n")
         return MOD.subprocess.CompletedProcess(args, 0, "", "")
 
@@ -66,5 +69,45 @@ def test_failed_switch_restores_previous_model(monkeypatch):
         raise AssertionError("failed target load should raise")
 
     load_calls = [call for call in calls if call[0] == "load"]
-    assert "ornstein-3.6-35b-a3b-rys" in load_calls[0]
+    assert "ornstein3.6-35b-a3b" in load_calls[0]
     assert "nex-n2-mini" in load_calls[1]
+
+
+def test_load_model_resolves_local_model_key_from_catalog_path(monkeypatch):
+    """Verify load uses the local key while preserving the configured API id."""
+    profile = {
+        "id": "ornstein",
+        "model_key": "ornstein3.6-35b-a3b",
+        "model_path": "GestaltLabs/Ornstein3.6-35B-A3B-GGUF/Ornstein3.6-35B-A3B-Q3_K_M.gguf",
+        "context_length": 131072,
+        "gpu": "max",
+        "parallel": 1,
+        "ttl": 0,
+    }
+    calls = []
+
+    def fake_run(_lms, *args, check=True):
+        """Provide a test double for run."""
+        calls.append(args)
+        if args[:2] == ("ls", "--json"):
+            return MOD.subprocess.CompletedProcess(
+                args,
+                0,
+                json.dumps([
+                    {
+                        "modelKey": "ornstein3.6-35b-a3b-q3_k_m",
+                        "path": profile["model_path"],
+                    }
+                ]),
+                "",
+            )
+        return MOD.subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(MOD, "run_lms", fake_run)
+
+    MOD.load_model(profile, Path("/fake/lms"))
+
+    load_call = next(call for call in calls if call[0] == "load")
+    assert "--identifier" in load_call
+    assert load_call[load_call.index("--identifier") + 1] == "ornstein3.6-35b-a3b"
+    assert "ornstein3.6-35b-a3b-q3_k_m" in load_call

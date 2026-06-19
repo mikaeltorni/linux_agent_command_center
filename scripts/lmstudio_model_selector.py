@@ -46,8 +46,44 @@ def run_lms(lms: Path, *args: str, check: bool = True) -> subprocess.CompletedPr
     )
 
 
+def profile_identifier(profile: dict) -> str:
+    """Return the stable API identifier for a profile."""
+    return profile.get("identifier") or profile["model_key"]
+
+
+def model_matches_profile(item: dict, profile: dict) -> bool:
+    """Return whether an LM Studio catalog item matches a profile."""
+    model_path = profile.get("model_path") or ""
+    model_key = profile["model_key"]
+    identifiers = {
+        item.get("modelKey") or "",
+        item.get("path") or "",
+        item.get("indexedModelIdentifier") or "",
+    }
+    if model_key in identifiers or model_path in identifiers:
+        return True
+    if model_path:
+        model_name = Path(model_path).name
+        return any(value.endswith(model_name) for value in identifiers if value)
+    return False
+
+
+def resolve_load_key(profile: dict, lms: Path) -> str:
+    """Resolve a profile to the local LM Studio model key used by `lms load`."""
+    listed = run_lms(lms, "ls", "--json", check=False)
+    if listed.returncode == 0:
+        try:
+            for item in json.loads(listed.stdout):
+                if model_matches_profile(item, profile):
+                    return item.get("modelKey") or profile["model_key"]
+        except json.JSONDecodeError:
+            pass
+    return profile["model_key"]
+
+
 def load_model(profile: dict, lms: Path) -> subprocess.CompletedProcess[str]:
     """Load one profile and return the CLI result."""
+    load_key = resolve_load_key(profile, lms)
     args = [
         "load",
         "-c",
@@ -57,11 +93,11 @@ def load_model(profile: dict, lms: Path) -> subprocess.CompletedProcess[str]:
         "--parallel",
         str(profile["parallel"]),
         "--identifier",
-        profile["model_key"],
+        profile_identifier(profile),
     ]
     if profile.get("ttl"):
         args.extend(["--ttl", str(profile["ttl"])])
-    args.extend([profile["model_key"], "-y"])
+    args.extend([load_key, "-y"])
     return run_lms(lms, *args, check=False)
 
 
@@ -77,22 +113,29 @@ def switch_model(profile: dict, profiles: list[dict], lms: Path) -> None:
                 for item in json.loads(loaded.stdout)
             }
             previous = next(
-                (candidate for candidate in profiles if candidate["model_key"] in identifiers),
+                (
+                    candidate for candidate in profiles
+                    if profile_identifier(candidate) in identifiers
+                    or candidate["model_key"] in identifiers
+                ),
                 None,
             )
         except json.JSONDecodeError:
             pass
 
     for candidate in profiles:
-        run_lms(lms, "unload", candidate["model_key"], check=False)
+        unload_keys = {candidate["model_key"], profile_identifier(candidate)}
+        unload_keys.add(resolve_load_key(candidate, lms))
+        for unload_key in unload_keys:
+            run_lms(lms, "unload", unload_key, check=False)
 
     result = load_model(profile, lms)
     if result.returncode:
         sys.stderr.write(result.stderr or result.stdout)
         if previous and previous["id"] != profile["id"]:
-            log("warn", f"Restoring previous model: {previous['model_key']}")
+            log("warn", f"Restoring previous model: {profile_identifier(previous)}")
             load_model(previous, lms)
-        raise RuntimeError(f"Failed to load LM Studio model: {profile['model_key']}")
+        raise RuntimeError(f"Failed to load LM Studio model: {profile_identifier(profile)}")
 
 
 def main() -> int:
