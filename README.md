@@ -366,7 +366,7 @@ After editing `scripts/codex-agent-tracker` or imported runtime modules, update 
 cp scripts/codex-agent-tracker "$HOME/.local/bin/codex-agent-tracker"
 cp scripts/agent_command_center_activation.py "$HOME/.local/bin/agent_command_center_activation.py"
 chmod +x "$HOME/.local/bin/codex-agent-tracker"
-systemctl --user restart codex-agent-tracker-tmux.service
+systemctl --user restart agent-command-center-tmux.service
 ```
 
 Verify:
@@ -385,8 +385,8 @@ ps aux | grep codex-agent-tracker | grep -v grep
 - Codex plugin: `codex plugin list | grep general-programming-guidelines`
 - Kilo skill: `kilo debug skill | grep programming-guidelines`
 - Voice logs: `cat ~/projects/agent_command_center/.log/voice.log`
-- Service status: `systemctl --user status codex-agent-tracker-tmux.service`
-- Restart monitor: `systemctl --user restart codex-agent-tracker-tmux.service`
+- Service status: `systemctl --user status agent-command-center-tmux.service`
+- Restart monitor: `systemctl --user restart agent-command-center-tmux.service`
 - Attach monitor: `tmux attach -t agent_command_center`
 - The monitor service should show `active (running)` and `tmux list-sessions`
   should include `agent_command_center`; the service runner recreates that tmux

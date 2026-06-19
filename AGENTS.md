@@ -5,7 +5,7 @@
 If you modify `scripts/codex-agent-tracker` (or any file it sources), restart the tracker so changes take effect:
 
 ```bash
-systemctl --user restart codex-agent-tracker-tmux.service
+systemctl --user restart agent-command-center-tmux.service
 ```
 
 This is required for TTS announcements, session watching, queue management, and all other tracker features to pick up your edits.
