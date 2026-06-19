@@ -1957,13 +1957,13 @@ def test_speak_with_kokoro_passes_speed_and_caches_by_speed(monkeypatch, tmp_pat
 # ── ACC TTS volume -----------------------------------------------------------
 
 
-def test_current_tts_volume_defaults_to_installed_env(monkeypatch, tmp_path):
-    """The installed default supplies volume until acc volume persists a value."""
+def test_current_tts_volume_legacy_default_env_falls_back_to_new_default(monkeypatch, tmp_path):
+    """Legacy generated 125 exports fall back to the new default without saved overrides."""
     tracker = load_tracker_module()
     monkeypatch.setattr(tracker, "TTS_VOLUME_FILE", tmp_path / "tts-volume")
     monkeypatch.setenv("AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT", "125")
 
-    assert tracker.current_tts_volume_percent() == 125
+    assert tracker.current_tts_volume_percent() == 1000
 
 
 def test_current_tts_volume_uses_persisted_when_env_unset(monkeypatch, tmp_path):
@@ -1988,6 +1988,41 @@ def test_current_tts_volume_env_overrides_persisted_value(monkeypatch, tmp_path)
     assert tracker.current_tts_volume_percent() == 250
 
 
+def test_current_tts_volume_ignores_legacy_default_env_when_persisted(monkeypatch, tmp_path):
+    """Old generated shells exported 125; saved acc-volume should still govern."""
+    tracker = load_tracker_module()
+    volume_file = tmp_path / "tts-volume"
+    volume_file.write_text("80%\n", encoding="utf-8")
+    monkeypatch.setattr(tracker, "TTS_VOLUME_FILE", volume_file)
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT", "125")
+
+    assert tracker.current_tts_volume_percent() == 80
+
+
+def test_current_tts_volume_percent_env_remains_explicit_override(monkeypatch, tmp_path):
+    """A percent-suffixed env value can still deliberately choose 125%."""
+    tracker = load_tracker_module()
+    volume_file = tmp_path / "tts-volume"
+    volume_file.write_text("80%\n", encoding="utf-8")
+    monkeypatch.setattr(tracker, "TTS_VOLUME_FILE", volume_file)
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT", "125%")
+
+    assert tracker.current_tts_volume_percent() == 125
+
+
+def test_agent_child_env_removes_legacy_default_volume(monkeypatch, tmp_path):
+    """Launched agents should not inherit stale generated 125 volume exports."""
+    tracker = load_tracker_module()
+    volume_file = tmp_path / "tts-volume"
+    volume_file.write_text("80%\n", encoding="utf-8")
+    monkeypatch.setattr(tracker, "TTS_VOLUME_FILE", volume_file)
+    env = {"AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT": "125"}
+
+    tracker.remove_legacy_default_tts_volume_env(env)
+
+    assert "AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT" not in env
+
+
 def test_cmd_volume_sets_status_and_rejects_invalid(monkeypatch, tmp_path, capsys):
     """acc volume reads, writes, and validates the shared TTS volume setting."""
     tracker = load_tracker_module()
@@ -1996,7 +2031,7 @@ def test_cmd_volume_sets_status_and_rejects_invalid(monkeypatch, tmp_path, capsy
     monkeypatch.delenv("AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT", raising=False)
 
     assert tracker.cmd_volume(argparse.Namespace(value=None)) == 0
-    assert capsys.readouterr().out.strip() == "125%"
+    assert capsys.readouterr().out.strip() == "1000%"
 
     assert tracker.cmd_volume(argparse.Namespace(value="80%")) == 0
     assert volume_file.read_text(encoding="utf-8").strip() == "80%"

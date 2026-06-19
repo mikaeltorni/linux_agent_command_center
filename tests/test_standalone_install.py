@@ -113,7 +113,7 @@ def test_standalone_installer_retires_numbered_wrappers():
     # acc speed/volume commands govern out of the box; an uncommented value would
     # force a fixed install-wide override that shadows them.
     assert '\n# AGENT_COMMAND_CENTER_TTS_SPEED="1.5"' in defaults
-    assert '\n# AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT="125"' in defaults
+    assert '\n# AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT="1000"' in defaults
     assert '\nAGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT=' not in defaults
 
 
@@ -140,6 +140,7 @@ def test_shared_installer_creates_tracker_backed_kilo_helper():
     # would shadow `acc speed` / `acc volume`); they only re-export the env var
     # when the operator explicitly set one.
     assert '"${AGENT_COMMAND_CENTER_TTS_SPEED:-1.5}"' not in tracker_source
+    assert '"${AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT:-1000}"' not in tracker_source
     assert '"${AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT:-125}"' not in tracker_source
     assert 'tts_speed_export="export AGENT_COMMAND_CENTER_TTS_SPEED=' in tracker_source
     assert 'tts_volume_export="export AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT=' in tracker_source

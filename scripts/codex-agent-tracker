@@ -69,7 +69,8 @@ LOG_FILE = LOG_DIR / "events.log"
 VOICE_LOG_FILE = LOG_DIR / "voice.log"
 TRUTHY = {"1", "true", "yes", "y", "on", "shutdown", "poweroff"}
 DEFAULT_TTS_SPEED = 1.5
-DEFAULT_TTS_VOLUME_PERCENT = 125.0
+DEFAULT_TTS_VOLUME_PERCENT = 1000.0
+LEGACY_DEFAULT_TTS_VOLUME_ENV = "125"
 DEFAULT_QWEN_PARALLELISM = int(os.environ.get("AGENT_COMMAND_CENTER_QWEN_PARALLELISM", "1"))
 DEFAULT_GITHUB_REPOSITORY = "mikaeltorni/agent_command_center"
 SUPERGOAL_DEFAULT_PROMPT_TOKEN = "__ACC_SUPERGOAL_DEFAULT_PROMPT__"
@@ -285,6 +286,21 @@ def format_gain_db(gain_db: float) -> str:
     return f"{gain_db:.3f}".rstrip("0").rstrip(".")
 
 
+def persisted_tts_volume_percent() -> float | None:
+    """Return the saved ACC volume percentage, or None when unavailable."""
+    try:
+        text = TTS_VOLUME_FILE.read_text(encoding="utf-8").strip()
+    except Exception:
+        return None
+    if not text:
+        return None
+    try:
+        return parse_tts_volume_percent(text)
+    except ValueError:
+        append_voice_log(f"invalid persisted TTS volume={text!r}; using default")
+        return None
+
+
 def current_tts_volume_percent() -> float:
     """Return the configured TTS volume percentage.
 
@@ -295,26 +311,35 @@ def current_tts_volume_percent() -> float:
       2. the value persisted by ``acc volume`` for the running daemon.
       3. the built-in default.
 
-    The installer no longer freezes the env var to a default, so an unset
-    variable genuinely falls through to the persisted value instead of silently
-    shadowing it.
+    Older generated shells exported the default ``125`` value. Treat that exact
+    legacy export as unset when a valid saved ``acc volume`` value exists, so
+    direct announcement paths and long-lived shells do not shadow the current
+    default or saved value forever.
     """
     env = os.environ.get("AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT")
     if env is not None and env.strip():
-        try:
-            return parse_tts_volume_percent(env.strip())
-        except ValueError:
-            append_voice_log(f"invalid AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT={env!r}; ignoring")
-    try:
-        text = TTS_VOLUME_FILE.read_text(encoding="utf-8").strip()
-    except Exception:
-        text = ""
-    if text:
-        try:
-            return parse_tts_volume_percent(text)
-        except ValueError:
-            append_voice_log(f"invalid persisted TTS volume={text!r}; using default")
+        env_text = env.strip()
+        if env_text == LEGACY_DEFAULT_TTS_VOLUME_ENV:
+            persisted = persisted_tts_volume_percent()
+            if persisted is not None:
+                return persisted
+        else:
+            try:
+                return parse_tts_volume_percent(env_text)
+            except ValueError:
+                append_voice_log(f"invalid AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT={env!r}; ignoring")
+    persisted = persisted_tts_volume_percent()
+    if persisted is not None:
+        return persisted
     return DEFAULT_TTS_VOLUME_PERCENT
+
+
+def remove_legacy_default_tts_volume_env(env: dict[str, str]) -> None:
+    """Drop stale generated default volume exports from a child environment."""
+    if env.get("AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT", "").strip() != LEGACY_DEFAULT_TTS_VOLUME_ENV:
+        return
+    if persisted_tts_volume_percent() is not None:
+        env.pop("AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT", None)
 
 
 def set_tts_volume_percent(percent: float) -> None:
@@ -508,6 +533,7 @@ def exec_agent_command(kind: str, project_path: str, env: dict[str, str], comman
     """Replace the current process with an agent command."""
     merged_env = os.environ.copy()
     merged_env.update(env)
+    remove_legacy_default_tts_volume_env(merged_env)
     os.chdir(project_path)
     os.execvpe(command[0], command, merged_env)
 

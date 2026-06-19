@@ -58,11 +58,11 @@ QWEN_CODEX_LOCAL_PROVIDER="lmstudio"
 QWEN_CODEX_TTS_VOICE="af_heart"
 CODEX_TTS_VOICE="af_bella"
 # TTS speed/volume resolve as: env var (if set) > `acc speed` / `acc volume`
-# saved value > the tracker's built-in default (speed 1.5, volume 125%). Leave
+# saved value > the tracker's built-in default (speed 1.5, volume 1000). Leave
 # these unset so the acc speed/volume commands govern out of the box; assign a
 # value here only to force a fixed install-wide override that wins over acc.
 # AGENT_COMMAND_CENTER_TTS_SPEED="1.5"
-# AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT="125"
+# AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT="1000"
 QWEN_CODEX_TTS_MODEL_URL="https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx"
 QWEN_CODEX_TTS_VOICES_URL="https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin"
 CODEX_TTS_MODEL_URL="${QWEN_CODEX_TTS_MODEL_URL}"

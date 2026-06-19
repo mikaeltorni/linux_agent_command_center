@@ -215,18 +215,24 @@ The state persists to `~/.local/state/codex-agent-tracker/tts-speed`.
 ### TTS volume
 
 `agent-command-center volume` reads or updates the shared Kokoro playback volume
-percentage. The default is `125%`; ACC converts the percentage to ffmpeg dB gain
+percentage. The default is `1000%`; ACC converts the percentage to ffmpeg dB gain
 for the generated voice clip.
 
 ```bash
 agent-command-center volume         # print the current volume
-agent-command-center volume 125     # set voice volume to 125%
-agent-command-center volume 125%    # same
-acc volume 125                      # same, via the shell helper
+agent-command-center volume 1000    # set voice volume to 1000%
+agent-command-center volume 1000%   # same
+acc volume 1000                     # same, via the shell helper
 codex-agents-volume                 # print the current volume
 ```
 
 The state persists to `~/.local/state/codex-agent-tracker/tts-volume`.
+
+To force a fixed volume for the running tmux service, set
+`AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT` before rerunning the installer and
+restart the tracker service; otherwise source the generated
+`.config/codex-agent-tracker/env` file in new shells and use `acc volume` to
+persist a per-user override.
 
 ## Architecture
 
@@ -281,7 +287,7 @@ Common environment overrides:
 | `AGENT_COMMAND_CENTER_TMUX_SESSION` | `agent_command_center` | tmux session name |
 | `AGENT_COMMAND_CENTER_QWEN_PARALLELISM` | `1` | concurrent Local/Qwen turns |
 | `AGENT_COMMAND_CENTER_TTS_SPEED` | `1.5` | default Kokoro speech speed before `acc speed` persists a value |
-| `AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT` | `125` | default Kokoro voice volume before `acc volume` persists a value |
+| `AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT` | `1000` | default Kokoro voice volume before `acc volume` persists a value |
 | `CODEX_AGENT_TRACKER_STATE_DIR` | `~/.local/state/codex-agent-tracker` | tracker state/log directory |
 | `AGENT_COMMAND_CENTER_PROGRAMMING_MD` | repo `AGENTS.md` for standalone | shared fallback instructions |
 | `LMSTUDIO_CODING_AGENT_MODEL` | `nex-n2-mini` | Local/Qwen coding model key |
