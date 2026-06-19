@@ -160,15 +160,38 @@ if ! flock -n 9; then
 fi
 
 # Start the persistent command-center tmux session.
+agent_command_center_session_exists() {
+  tmux list-sessions -F '#S' 2>/dev/null | grep -Fx -- "\$session" >/dev/null
+}
+
+# Return whether a named command-center tmux window exists.
+agent_command_center_window_exists() {
+  local window_name="\$1"
+  tmux list-windows -t "\$session" -F '#W' 2>/dev/null | grep -Fx -- "\$window_name" >/dev/null
+}
+
+# Create the command-center tmux session and its worker windows when missing.
 start_agent_command_center_session() {
-  if tmux has-session -t "\$session" 2>/dev/null; then
+  if ! agent_command_center_session_exists; then
+    tmux new-session -d -s "\$session" -n monitor "\$tracker monitor" || return 0
+    sleep 0.2
+  fi
+  if ! agent_command_center_session_exists; then
     return 0
   fi
-  tmux new-session -d -s "\$session" -n monitor "\$tracker monitor"
-  tmux new-window -t "\$session:" -n qwen-queue "\$tracker queue-worker"
-  tmux new-window -t "\$session:" -n lmstudio "${lmstudio_log_runner}"
-  tmux new-window -t "\$session:" -n shell "\${SHELL:-/bin/bash}"
-  tmux select-window -t "\$session:monitor"
+  if ! agent_command_center_window_exists monitor; then
+    tmux new-window -t "\$session:" -n monitor "\$tracker monitor" || true
+  fi
+  if ! agent_command_center_window_exists qwen-queue; then
+    tmux new-window -t "\$session:" -n qwen-queue "\$tracker queue-worker" || true
+  fi
+  if ! agent_command_center_window_exists lmstudio; then
+    tmux new-window -t "\$session:" -n lmstudio "${lmstudio_log_runner}" || true
+  fi
+  if ! agent_command_center_window_exists shell; then
+    tmux new-window -t "\$session:" -n shell "\${SHELL:-/bin/bash}" || true
+  fi
+  tmux select-window -t "\$session:monitor" 2>/dev/null || true
 }
 
 while true; do
@@ -189,7 +212,9 @@ Type=simple
 ExecStart=${tmux_runner}
 Restart=always
 RestartSec=5
-ExecStop=-/usr/bin/tmux kill-session -t ${AGENT_COMMAND_CENTER_TMUX_SESSION}
+# The runner owns tmux session reconciliation. Do not kill the session during
+# service restarts; doing so can race with the new runner and leave the unit
+# active without a monitor session.
 
 [Install]
 WantedBy=default.target
