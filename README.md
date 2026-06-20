@@ -2,7 +2,7 @@
 
 > Part of [installation_scripts](https://github.com/mikaeltorni/installation_scripts) — the master installer that orchestrates a productivity-focused Ubuntu 24.04 desktop setup (workspaces, hotkeys, window tiling, programming tools, and more). Tested on Ubuntu 24.04.4 LTS.
 
-Agent Command Center is the standalone runtime for project-aware Codex, Local/Qwen, and Claude agent sessions. It owns the tracker, tmux monitor, Local queue, prompt instruction injection, wrapper generators, and TTS notifications. The `installation_scripts` repo can still install and start it, but the implementation lives here.
+Agent Command Center is the standalone runtime for project-aware Codex, Local/Qwen, and Claude agent sessions. It owns the tracker, tmux monitor, Local queue, prompt instruction injection, and wrapper generators. Spoken announcements are delegated to the standalone [`agent-tts`](https://github.com/mikaeltorni/linux_codex_claude_code_tts_announcements) speech engine — the tracker decides *when* and *what* to announce (including OpenRouter finish-label summarization), and the engine performs all synthesis, playback, and the speed/volume/voice/silent tunables. The `installation_scripts` repo can still install and start it, but the implementation lives here.
 
 ## Repository dependencies
 
@@ -20,11 +20,13 @@ below only enhance it and never block installation when absent.
   [`linux_kitty_terminal_description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) —
   when present, ACC transfers its `OPENROUTER_API_KEY` and wires Kitty
   prompt-title summaries.
-- **Optional component (default-off):**
+- **Speech engine (recommended, default-on):**
   [`linux_codex_claude_code_tts_announcements`](https://github.com/mikaeltorni/linux_codex_claude_code_tts_announcements) —
-  ACC clones and installs it only when its `tts_announcements` component is
-  enabled. That repository depends back on ACC's `codex-agent-tracker` at
-  runtime; the dependency is one-way (ACC does not need it).
+  ships the standalone `agent-tts` engine the tracker delegates *all* speech to.
+  ACC installs it through its recommended `tts_announcements` component; when the
+  engine is absent the tracker stays fully functional but silent, so TTS is a
+  soft dependency, never a hard one. (That repository's notify *hooks* in turn
+  call back into `codex-agent-tracker` for announcement orchestration.)
 
 See the full cross-repository map in
 [installation_scripts/DEPENDENCIES.md](https://github.com/mikaeltorni/installation_scripts/blob/master/DEPENDENCIES.md).
@@ -99,7 +101,7 @@ The standalone installer:
 - Installs the bundled `commit` skill to `~/programming_prompts/skills/commit/SKILL.md`.
 - Writes `~/.config/codex-agent-tracker/env` and appends a `.bashrc` source hook.
 - Removes retired `codex1..codex10` and `qwen1..qwen10` wrappers, and generates optional numbered API wrappers `api1..api10`.
-- Can run the linked [`linux_codex_claude_code_tts_announcements`](https://github.com/mikaeltorni/linux_codex_claude_code_tts_announcements) installer when explicitly requested with `AGENT_COMMAND_CENTER_INSTALL_TTS_ANNOUNCEMENTS=1`.
+- Installs the linked [`linux_codex_claude_code_tts_announcements`](https://github.com/mikaeltorni/linux_codex_claude_code_tts_announcements) repository through its recommended (default-on) `tts_announcements` component, providing the `agent-tts` speech engine the tracker delegates to plus the notify hooks.
 
 The standalone installer configures the LM Studio user service, but it does not install the OpenAI Codex CLI, the LM Studio AppImage, or the base `qwen` wrapper. Install those first or use the full `installation_scripts` installer.
 
@@ -197,12 +199,12 @@ agent-command-center silent status  # print "on" or "off"
 codex-agents-silent toggle          # same, via the shell helper
 ```
 
-The state persists to `~/.local/state/codex-agent-tracker/silent`. The
-`ACC_SILENT` environment variable overrides the persisted flag for a single
-invocation (`ACC_SILENT=1 …` mutes, `ACC_SILENT=0 …` forces sound). While muted,
-voice clips are still synthesized and cached — only playback is skipped — so the
-first announcement after unmuting has no extra latency. Each toggle is audited in
-`.log/events.log` and `.log/voice.log`.
+These commands delegate to the `agent-tts` engine, which owns the toggle. The
+state persists to `~/.local/state/agent-tts/silent`. The `ATTS_SILENT`
+environment variable (legacy `ACC_SILENT` still honored) overrides the persisted
+flag for a single invocation (`ATTS_SILENT=1 …` mutes, `ATTS_SILENT=0 …` forces
+sound). While muted, voice clips are still synthesized and cached — only playback
+is skipped — so the first announcement after unmuting has no extra latency.
 
 ### TTS speed
 
@@ -217,7 +219,9 @@ acc speed 1.25                      # same, via the shell helper
 codex-agents-speed                  # print the current speed
 ```
 
-The state persists to `~/.local/state/codex-agent-tracker/tts-speed`.
+These commands delegate to the `agent-tts` engine; the state persists to
+`~/.local/state/agent-tts/tts-speed`. `ATTS_SPEED` (legacy
+`AGENT_COMMAND_CENTER_TTS_SPEED`) overrides it for a single invocation.
 
 ### TTS volume
 
@@ -233,11 +237,12 @@ acc volume 1000                     # same, via the shell helper
 codex-agents-volume                 # print the current volume
 ```
 
-The state persists to `~/.local/state/codex-agent-tracker/tts-volume`.
+These commands delegate to the `agent-tts` engine; the state persists to
+`~/.local/state/agent-tts/tts-volume`.
 
-To force a fixed volume for the running tmux service, set
-`AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT` before rerunning the installer and
-restart the tracker service; otherwise source the generated
+To force a fixed volume for the running tmux service, set `ATTS_VOLUME_PERCENT`
+(legacy `AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT` still honored) before rerunning
+the installer and restart the tracker service; otherwise source the generated
 `.config/codex-agent-tracker/env` file in new shells and use `acc volume` to
 persist a per-user override.
 
