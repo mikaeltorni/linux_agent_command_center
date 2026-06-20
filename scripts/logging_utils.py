@@ -76,11 +76,11 @@ def _component_file_name(name: str) -> str:
 
     Args:
         name: Logger name, typically a module ``__name__`` such as
-            ``"scripts.openrouter_summarizer"`` or ``"__main__"``.
+            ``"scripts.tracker_project_context"`` or ``"__main__"``.
 
     Returns:
         str: A flat, filesystem-safe file name where dotted module paths are
-            collapsed to their final segment (``openrouter_summarizer.log``) so
+            collapsed to their final segment (``tracker_project_context.log``) so
             related records from one component land in one predictable file.
     """
     leaf = name.rsplit(".", 1)[-1].strip() or "agent_command_center"

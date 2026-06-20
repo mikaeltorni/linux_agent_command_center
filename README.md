@@ -2,7 +2,7 @@
 
 > Part of [installation_scripts](https://github.com/mikaeltorni/installation_scripts) — the master installer that orchestrates a productivity-focused Ubuntu 24.04 desktop setup (workspaces, hotkeys, window tiling, programming tools, and more). Tested on Ubuntu 24.04.4 LTS.
 
-Agent Command Center is the standalone runtime for project-aware Codex, Local/Qwen, and Claude agent sessions. It owns the tracker, tmux monitor, Local queue, prompt instruction injection, and wrapper generators. Spoken announcements are delegated to the standalone [`agent-tts`](https://github.com/mikaeltorni/linux_codex_claude_code_tts_announcements) speech engine — the tracker decides *when* and *what* to announce (including OpenRouter finish-label summarization), and the engine performs all synthesis, playback, and the speed/volume/voice/silent tunables. The `installation_scripts` repo can still install and start it, but the implementation lives here.
+Agent Command Center is the standalone runtime for project-aware Codex, Local/Qwen, and Claude agent sessions. It owns the tracker, tmux monitor, Local queue, prompt instruction injection, and wrapper generators. Spoken announcements are delegated to the standalone [`agent-tts`](https://github.com/mikaeltorni/linux_codex_claude_code_tts_announcements) speech engine — the tracker decides *when* and *what* to announce (delegating finish-label summarization to the standalone [`kitty-terminal-description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) CLI, which now owns OpenRouter summarization outright), and the engine performs all synthesis, playback, and the speed/volume/voice/silent tunables. The `installation_scripts` repo can still install and start it, but the implementation lives here.
 
 ## Repository dependencies
 
@@ -93,7 +93,7 @@ sudo bash scripts/install_standalone.sh
 The standalone installer:
 
 - Installs runtime packages: `tmux`, `python3`, and `ffmpeg`.
-- Copies `codex-agent-tracker`, `agent-command-center`, `agent_command_center_activation.py`, `agent_model_catalog.py`, `openrouter_summarizer.py`, `openrouter_summary_cache.py`, and tracker helper modules to `~/.local/bin`.
+- Copies `codex-agent-tracker`, `agent-command-center`, `agent_command_center_activation.py`, `agent_model_catalog.py`, and tracker helper modules to `~/.local/bin`. (OpenRouter summarization is no longer bundled here — it lives in `linux_kitty_terminal_description` and is reached through its CLI.)
 - Writes LM Studio local-agent defaults, `serve.env`, `lmstudio-boot.sh`, and the `lmstudio-serve.service` user service.
 - Installs the linked [`linux_kitty_terminal_description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) repository when it exists at `~/projects/linux_kitty_terminal_description`, and transfers `OPENROUTER_API_KEY` from this repo's `.env` into that tool's private env file.
 - Creates `agent-command-center-tmux.service` as a systemd user service.
@@ -152,7 +152,7 @@ Place shortcut flags immediately after the command name and before quoted prompt
 - `cca` launches Claude Code and `ccr` resumes it. Claude effort shortcuts are
   `-l`, `-m`, `-h`, and `-xh`; `-r/--recursive` invokes Claude's bundled
   `/loop` skill. Both commands also support `-g` and `-sg/--supergoal`.
-- Commit-mode aliases (`cac` for Codex, `ccc` for Claude Code, and `qac` for Local Qwen) auto-prepend `/skill commit`, surface the project Git summary in Kitty titles when available, and announce `<project> commit complete` on finish. Prompt title summaries are delegated to [`linux_kitty_terminal_description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) when `kitty-terminal-description` is installed, with this repo's built-in summarizer kept as fallback. To conserve cost and rate limits, bare `cac` and `ccc` default to `gpt-5.4-mini` and `claude-haiku-4-5-20251001` respectively. Explicit model flags still override the default, for example `cac -gpt-5.5` or `ccc -opus-4.8`.
+- Commit-mode aliases (`cac` for Codex, `ccc` for Claude Code, and `qac` for Local Qwen) auto-prepend `/skill commit`, surface the project Git summary in Kitty titles when available, and announce `<project> commit complete` on finish. Prompt title summaries are delegated entirely to [`linux_kitty_terminal_description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) via the `kitty-terminal-description` CLI; when it is absent the title falls back to the raw prompt (this repo no longer bundles a summarizer). To conserve cost and rate limits, bare `cac` and `ccc` default to `gpt-5.4-mini` and `claude-haiku-4-5-20251001` respectively. Explicit model flags still override the default, for example `cac -gpt-5.5` or `ccc -opus-4.8`.
 - `ca/cr/qa/qr -sg/--supergoal "prompt"` searches the current Git remote (or this repo's default) for its supergoal, prefixes the prompt with `/goal`, and includes that research in the launch prompt. Use `<owner/repo>` or a GitHub URL before the prompt when you want another repository, for example `agent-command-center qa -sg mikaeltorni/agent_command_center improve project direction`. For a print-only lookup, use `agent-command-center sg <repo>`.
 
 If no repository is supplied, these options default to the current Git remote; outside a git checkout they use `mikaeltorni/agent_command_center`.
@@ -263,7 +263,7 @@ copies.
 
 `lib/codex_agent_tracker.sh` is the shared installation boundary. Both the standalone installer and `installation_scripts` call `configure_codex_agent_tracker()` from this file, which keeps service generation and shell-helper creation single-sourced.
 
-Kitty prompt-title generation lives in the sibling [`linux_kitty_terminal_description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) repository. ACC installs and uses it when available, copies `OPENROUTER_API_KEY` from this repository's `.env` to `~/.config/linux-kitty-terminal-description/openrouter.env`, and falls back to the bundled summarizer if the standalone command is absent.
+Kitty prompt-title generation lives in the sibling [`linux_kitty_terminal_description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) repository. ACC installs and uses it when available, copies `OPENROUTER_API_KEY` from this repository's `.env` to `~/.config/linux-kitty-terminal-description/openrouter.env`, and falls back to the raw-prompt title if the standalone command is absent (the summarizer now lives only in that repository).
 
 `lib/lm_studio.sh` owns LM Studio AppImage installation plus local-agent service generation. It writes `~/.config/lm-studio/serve.env`, installs `~/.local/bin/lmstudio-boot.sh`, copies canonical defaults into `~/.config/agent-command-center/configs/lmstudio/`, and creates `lmstudio-serve.service`.
 

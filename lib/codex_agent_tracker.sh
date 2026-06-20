@@ -96,8 +96,6 @@ EOF
   run_as_target install -D -m 0644 "$scripts_source/agent_command_center_activation.py" "$bin_dir/agent_command_center_activation.py"
   run_as_target install -D -m 0644 "$scripts_source/agent_model_catalog.py" "$bin_dir/agent_model_catalog.py"
   run_as_target install -D -m 0644 "$scripts_source/logging_utils.py" "$bin_dir/logging_utils.py"
-  run_as_target install -D -m 0644 "$scripts_source/openrouter_summary_cache.py" "$bin_dir/openrouter_summary_cache.py"
-  run_as_target install -D -m 0644 "$scripts_source/openrouter_summarizer.py" "$bin_dir/openrouter_summarizer.py"
   run_as_target install -D -m 0644 "$scripts_source/tracker_project_context.py" "$bin_dir/tracker_project_context.py"
   # Drop the obsolete Local/Qwen goal-mode helper from earlier installs.
   run_as_target rm -f "$bin_dir/goal_completion.py"

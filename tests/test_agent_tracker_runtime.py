@@ -684,8 +684,8 @@ def test_ca_sets_terminal_title_from_prompt_summary(monkeypatch):
     monkeypatch.setattr(tracker, "set_terminal_prompt_title", titled.append)
     monkeypatch.setattr(
         tracker,
-        "summarize_prompt",
-        lambda *a, **k: type("R", (), {"status": tracker.STATUS_OK, "label": "Fix tests", "detail": ""})(),
+        "external_kitty_description",
+        lambda *a, **k: {"status": tracker.STATUS_OK, "label": "Fix tests", "title": "Fix tests · Repo", "detail": ""},
     )
     monkeypatch.setattr(
         tracker, "store_project_feature_label", lambda project_path, label: stored.append((project_path, label))
@@ -712,8 +712,8 @@ def test_qa_sets_terminal_title_from_prompt_summary(monkeypatch):
     monkeypatch.setattr(tracker, "set_terminal_prompt_title", titled.append)
     monkeypatch.setattr(
         tracker,
-        "summarize_prompt",
-        lambda *a, **k: type("R", (), {"status": tracker.STATUS_OK, "label": "Fix tests", "detail": ""})(),
+        "external_kitty_description",
+        lambda *a, **k: {"status": tracker.STATUS_OK, "label": "Fix tests", "title": "Fix tests · Repo", "detail": ""},
     )
     monkeypatch.setattr(
         tracker, "store_project_feature_label", lambda project_path, label: stored.append((project_path, label))
@@ -1558,3 +1558,40 @@ def test_announce_recently_spoken_disabled_with_zero_window(monkeypatch):
     text = "Project demo done with Fix TTS on workspace 4"
     assert tracker.announce_recently_spoken("finish", "demo", text) is False
     assert tracker.announce_recently_spoken("finish", "demo", text) is False
+
+
+def test_warning_for_status_only_for_billing_failures():
+    """Spoken warnings exist for the two billing failures and nothing else.
+
+    The summarizer itself moved to linux_kitty_terminal_description; the spoken
+    billing-warning orchestration stays in the tracker, so it is tested here.
+    """
+    tracker = load_tracker_module()
+    assert tracker.warning_for_status(tracker.STATUS_OK) is None
+    assert tracker.warning_for_status("error") is None
+    rate = tracker.warning_for_status(tracker.STATUS_RATE_LIMITED)
+    credits = tracker.warning_for_status(tracker.STATUS_OUT_OF_CREDITS)
+    assert rate is not None and credits is not None
+    assert rate[0] != credits[0]  # distinct spoken text per failure
+    assert rate[1] == credits[1] == tracker.DEFAULT_WARNING_VOICE
+
+
+def test_warning_voice_default_and_override(monkeypatch):
+    """The warning voice is an unused American female voice and env-overridable."""
+    tracker = load_tracker_module()
+    already_used = {"af_bella", "af_heart", "af_sarah", "af_sky"}
+    monkeypatch.delenv("OPENROUTER_WARNING_VOICE", raising=False)
+    assert tracker.DEFAULT_WARNING_VOICE.startswith("af_")
+    assert tracker.DEFAULT_WARNING_VOICE not in already_used
+    assert tracker.warning_voice() == tracker.DEFAULT_WARNING_VOICE
+    monkeypatch.setenv("OPENROUTER_WARNING_VOICE", "af_custom")
+    assert tracker.warning_voice() == "af_custom"
+
+
+def test_summarized_prompt_title_falls_back_when_kitty_absent(monkeypatch):
+    """With no kitty CLI the title is the raw-prompt fallback, never a crash."""
+    tracker = load_tracker_module()
+    monkeypatch.setattr(tracker, "external_kitty_description", lambda *a, **k: None)
+    monkeypatch.setattr(tracker, "normalize_task_description", lambda prompt: prompt)
+    monkeypatch.setattr(tracker, "prompt_title_with_git_context", lambda prompt, path="": f"RAW:{prompt}")
+    assert tracker.summarized_prompt_title("fix the crash", "/repo") == "RAW:fix the crash"

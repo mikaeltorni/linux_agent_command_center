@@ -67,8 +67,18 @@ def test_configure_installs_tracker_project_context_module():
     source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
 
     assert "tracker_project_context.py" in source
-    assert "openrouter_summary_cache.py" in source
-    assert "openrouter_summarizer.py" in source
+
+
+def test_configure_no_longer_installs_summarizer_modules():
+    """The OpenRouter summarizer moved to linux_kitty_terminal_description.
+
+    The tracker now consumes it through the ``kitty-terminal-description`` CLI,
+    so its installer must not copy a local summarizer/cache module any more.
+    """
+    source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
+
+    assert "openrouter_summary_cache.py" not in source
+    assert "openrouter_summarizer.py" not in source
 
 
 def test_tracker_installs_all_project_local_python_imports():

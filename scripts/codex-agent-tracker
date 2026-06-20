@@ -27,11 +27,6 @@ from agent_model_catalog import (
     resolve_model_flag,
     spoken_model_name,
 )
-from openrouter_summarizer import (
-    STATUS_OK,
-    summarize_prompt,
-    warning_for_status,
-)
 from tracker_project_context import (
     completion_message_for_project,
     git_summary_for_project,
@@ -43,6 +38,43 @@ from tracker_project_context import (
     task_description_from_command,
     test_run_message_for_project,
 )
+
+# Prompt-to-label summarization lives entirely in the standalone
+# linux_kitty_terminal_description repository; the tracker consumes it through
+# the `kitty-terminal-description` CLI (see external_kitty_description). Only the
+# status vocabulary and the spoken billing-warning orchestration stay here,
+# because deciding *when* and *how* to announce a failure is the tracker's job.
+STATUS_OK = "ok"
+STATUS_RATE_LIMITED = "rate_limited"
+STATUS_OUT_OF_CREDITS = "out_of_credits"
+
+DEFAULT_WARNING_VOICE = "af_nova"
+WARNING_MESSAGES = {
+    STATUS_RATE_LIMITED: "Open router rate limited. Prompt summary skipped.",
+    STATUS_OUT_OF_CREDITS: "Open router out of credits. Prompt summary skipped.",
+}
+
+
+def warning_voice() -> str:
+    """Return the TTS voice id used for OpenRouter billing-warning sounds."""
+    return (os.environ.get("OPENROUTER_WARNING_VOICE") or "").strip() or DEFAULT_WARNING_VOICE
+
+
+def warning_for_status(status: str) -> "tuple[str, str] | None":
+    """Return ``(spoken_text, voice)`` for a billing-failure status, else None.
+
+    Args:
+        status: A ``STATUS_*`` code from the kitty summarizer payload.
+
+    Returns:
+        A ``(text, voice)`` pair when the status warrants a spoken warning
+        (rate limited or out of credits), otherwise ``None``.
+    """
+    message = WARNING_MESSAGES.get(status)
+    if not message:
+        return None
+    return message, warning_voice()
+
 
 STATE_DIR = Path(os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR", Path.home() / ".local/state/codex-agent-tracker"))
 LOG_DIR = Path(
@@ -2218,12 +2250,12 @@ def play_summary_warning(status: str, codex_home: Path) -> bool:
     """Speak the OpenRouter warning sound for a billing-failure status.
 
     Rate-limited and out-of-credits failures get distinct spoken warnings in an
-    otherwise-unused female voice (see ``openrouter_summarizer``) so a human can
+    otherwise-unused female voice (see ``warning_for_status``) so a human can
     tell which one happened. The actual speech is delegated to the agent-tts
     engine, which honors ``ATTS_NO_AUDIO`` so test runs stay silent.
 
     Args:
-        status: A ``STATUS_*`` code from :func:`summarize_prompt`.
+        status: A ``STATUS_*`` code from the kitty summarizer payload.
         codex_home: Config directory holding the TTS voice assets.
 
     Returns:
@@ -2282,12 +2314,17 @@ def summarized_completion_message(
     task = " ".join((task_description or "").split())
     if not task:
         return ""
-    result = summarize_prompt(task)
-    if result.status == STATUS_OK and result.label:
-        store_project_feature_label(project_path, result.label)
-        return f"Project {project_label} done with {result.label}"
-    if play_summary_warning(result.status, codex_home):
-        append_log(f"summary unavailable status={result.status} detail={result.detail}")
+    # The kitty CLI owns summarization; fall back to generic wording when it is
+    # unavailable so a missing sibling repo never breaks the announcement.
+    external = external_kitty_description(task, project_path)
+    if external:
+        status = external.get("status", "")
+        label = external.get("label", "")
+        if status == STATUS_OK and label:
+            store_project_feature_label(project_path, label)
+            return f"Project {project_label} done with {label}"
+        if play_summary_warning(status, codex_home):
+            append_log(f"summary unavailable status={status} detail={external.get('detail', '')}")
     return ""
 
 
@@ -2324,15 +2361,8 @@ def summarized_prompt_title(prompt: str, project_path: str = "", codex_home: str
         if codex_home and play_summary_warning(status, Path(codex_home).expanduser()):
             append_log(f"external prompt title summary unavailable status={status} detail={external.get('detail', '')}")
         return external["title"]
-    result = summarize_prompt(task)
-    if result.status == STATUS_OK and result.label:
-        append_log(f"openrouter prompt title status=ok label={result.label!r}")
-        # Record the label so the finish announcement speaks this exact feature.
-        store_project_feature_label(project_path, result.label)
-        return prompt_title_with_git_context(result.label, project_path)
-    append_log(f"openrouter prompt title status={result.status} detail={result.detail}")
-    if codex_home and play_summary_warning(result.status, Path(codex_home).expanduser()):
-        append_log(f"prompt title summary unavailable status={result.status} detail={result.detail}")
+    # The kitty CLI owns prompt summarization; when it is unavailable (sibling
+    # repo not installed) fall back to the raw-prompt title.
     return fallback
 
 
