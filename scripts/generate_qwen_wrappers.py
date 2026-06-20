@@ -24,16 +24,24 @@ This script is invoked as:
 
 import os
 from pathlib import Path
-import sys
 
+from scripts.logging_utils import get_logger, log_leveled
 from scripts.wrapper_template import generate_wrapper_body, validate_count
+
+logger = get_logger(__name__)
 
 
 # ── Logging helper ───────────────────────────────────────────────────────────
 
 def log(level: str, message: str) -> None:
-    """Write a leveled diagnostic message to stderr."""
-    print(f"[{level.upper()}] {message}", file=sys.stderr)
+    """Record a leveled diagnostic message through the centralized logger.
+
+    Args:
+        level: Log level string ("info", "warn", or "error"); unknown levels
+            fall back to ``INFO``.
+        message: Message text to record under the repository ``.log/`` tree.
+    """
+    log_leveled(logger, level, message)
 
 
 # ── Write wrappers ──────────────────────────────────────────────────────────

@@ -19,17 +19,25 @@ import os
 import sys
 from pathlib import Path
 
+try:
+    from logging_utils import get_logger, log_leveled
+except ModuleNotFoundError:  # Imported as part of the ``scripts`` package.
+    from scripts.logging_utils import get_logger, log_leveled
+
+logger = get_logger(__name__)
+
 
 # ── Logging helper ───────────────────────────────────────────────────────────
 
 def _log(level: str, msg: str) -> None:
-    """Print a leveled log message to stderr.
+    """Record a leveled log message through the centralized logger.
 
     Args:
-        level: Log level string (info, warn, error).
-        msg: Message text.
+        level: Log level string ("info", "warn", or "error"); unknown levels
+            fall back to ``INFO``.
+        msg: Message text to record under the repository ``.log/`` tree.
     """
-    print(f"[{level.upper()}] {msg}", file=sys.stderr)
+    log_leveled(logger, level, msg)
 
 
 # ── Defaults loading ────────────────────────────────────────────────────────

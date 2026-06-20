@@ -3,8 +3,9 @@
 generate_codex_wrappers.py — Generate codex1 … codex{N} numbered wrapper scripts.
 
 Components:
-  - log(level, msg): Timestamped logging helper (prints to stderr).
-  - validate_count(count): Ensure wrapper count is at least 1.
+  - log(level, msg): Leveled logging helper routed through logging_utils.
+  - validate_count(count): Shared wrapper-count guard imported from
+    wrapper_template (kept single-sourced rather than duplicated here).
   - generate_wrapper(index, home, voice): Create a single wrapper script string.
   - write_wrappers(home, bin_dir, voice, count): Generate and write all wrappers.
   - main(): CLI entry point — reads env vars and generates wrappers.
@@ -19,37 +20,32 @@ Environment variables read (set by the bash installer before calling this script
 """
 
 import os
-import sys
 from pathlib import Path
+
+try:
+    from logging_utils import get_logger, log_leveled
+    from wrapper_template import validate_count
+except ModuleNotFoundError:  # Imported as part of the ``scripts`` package.
+    from scripts.logging_utils import get_logger, log_leveled
+    from scripts.wrapper_template import validate_count
+
+logger = get_logger(__name__)
 
 
 # ── Logging helper ───────────────────────────────────────────────────────────
 
 def log(level: str, msg: str) -> None:
-    """Print a leveled log message to stderr.
+    """Record a leveled log message through the centralized logger.
+
+    Routes to the repository ``.log/`` directory (and stderr) via
+    :mod:`logging_utils` instead of printing straight to stderr.
 
     Args:
-        level: Log level string (info, warn, error).
-        msg: Message text.
+        level: Log level string ("info", "warn", or "error"); unknown levels
+            fall back to ``INFO``.
+        msg: Message text to record.
     """
-    print(f"[{level.upper()}] {msg}", file=sys.stderr)
-
-
-# ── Validation ───────────────────────────────────────────────────────────────
-
-def validate_count(count: int) -> int:
-    """Ensure wrapper count is at least 1.
-
-    Args:
-        count: Requested number of wrappers.
-
-    Returns:
-        The validated count (minimum 1).
-    """
-    if count < 1:
-        log("warn", f"Wrapper count {count} is less than 1, defaulting to 1")
-        return 1
-    return count
+    log_leveled(logger, level, msg)
 
 
 # ── Wrapper generation ───────────────────────────────────────────────────────

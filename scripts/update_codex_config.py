@@ -26,7 +26,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from scripts.logging_utils import get_logger, log_leveled
 from scripts.toml_helpers import replace_table_section
+
+logger = get_logger(__name__)
 
 LEGACY_HEADERLESS_QWEN_PROFILE_RE = re.compile(
     r"""(?ms)
@@ -67,13 +70,19 @@ PROFILES_QWEN_SECTION_RE = re.compile(
 # ── Logging helper (simple, no external deps) ────────────────────────────────
 
 def _log(level: str, msg: str) -> None:
-    """Print a leveled log message to stderr.
+    """Emit a leveled message through the centralized logger.
+
+    Routes to the repository ``.log/`` directory (and stderr) via
+    :mod:`logging_utils`, replacing the previous bare ``print`` to stderr so
+    installer config writes are captured in the same structured log files as the
+    rest of the application.
 
     Args:
-        level: Log level string (info, warn, error).
-        msg: Message text.
+        level: Log level string ("info", "warn"/"warning", or "error");
+            unknown levels fall back to ``INFO``.
+        msg: Message text to record.
     """
-    print(f"[{level.upper()}] {msg}", file=sys.stderr)
+    log_leveled(logger, level, msg)
 
 
 # ── Defaults loading ────────────────────────────────────────────────────────

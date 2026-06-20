@@ -3,7 +3,7 @@
 setup_codex_config.py — Build a per-wrapper Codex agent config object as JSON.
 
 Components:
-  - log(level, msg): Timestamped logging helper (prints to stderr).
+  - log(level, msg): Leveled logging helper routed through logging_utils.
   - _DEFAULTS: Inline dict of canonical default configuration values.
   - _get_env_or_default(key, fallback_key): Retrieve env var or default value.
   - build_config(profile, home, codex_home, model, context, auto_compact, reasoning, local_provider, provider):
@@ -19,20 +19,27 @@ Usage (called from bash):
 
 import json
 import os
-import sys
 from pathlib import Path
+
+try:
+    from logging_utils import get_logger, log_leveled
+except ModuleNotFoundError:  # Imported as part of the ``scripts`` package.
+    from scripts.logging_utils import get_logger, log_leveled
+
+logger = get_logger(__name__)
 
 
 # ── Logging helper ───────────────────────────────────────────────────────────
 
 def log(level: str, msg: str) -> None:
-    """Print a leveled log message to stderr.
+    """Record a leveled log message through the centralized logger.
 
     Args:
-        level: Log level string (info, warn, error).
-        msg: Message text.
+        level: Log level string ("info", "warn", or "error"); unknown levels
+            fall back to ``INFO``.
+        msg: Message text to record under the repository ``.log/`` tree.
     """
-    print(f"[{level.upper()}] {msg}", file=sys.stderr)
+    log_leveled(logger, level, msg)
 
 
 # ── Defaults loading ────────────────────────────────────────────────────────
