@@ -16,6 +16,15 @@ import os
 import sys
 from pathlib import Path
 
+try:
+    from logging_utils import get_logger
+except ModuleNotFoundError:  # Imported as part of the ``scripts`` package.
+    from scripts.logging_utils import get_logger
+
+# Logs to the repository ``.log/`` tree (and stderr); stdout stays reserved for
+# the AGENTS.md body that Claude Code folds into the session context.
+logger = get_logger(__name__)
+
 
 def _project_root() -> Path:
     """Return the project directory Claude Code launched in."""
@@ -27,11 +36,13 @@ def main() -> int:
     """Print the project's AGENTS.md with a header, or nothing if absent."""
     agents_file = _project_root() / "AGENTS.md"
     if not agents_file.is_file():
+        logger.debug("No AGENTS.md found at %s; nothing to inject", agents_file)
         return 0
     try:
         body = agents_file.read_text(encoding="utf-8")
-    except OSError:
+    except OSError as exc:
         # A hook must never break a session over an unreadable file.
+        logger.warning("Could not read %s: %s", agents_file, exc)
         return 0
     sys.stdout.write(
         "# AGENTS.md (shared with Codex — single source of truth)\n\n" + body

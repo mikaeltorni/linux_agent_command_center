@@ -7,6 +7,9 @@ import shlex
 import subprocess
 from pathlib import Path
 
+from logging_utils import get_logger
+
+logger = get_logger(__name__)
 
 COMMIT_TTS_MESSAGE_TEMPLATE = "{project_name} commit complete"
 TEST_TTS_MESSAGE_TEMPLATE = "{project_name} test"
@@ -43,6 +46,7 @@ def task_description_from_command(command: str) -> str:
     try:
         parts = shlex.split(command)
     except ValueError:
+        logger.debug("Unbalanced quotes in command; using raw text: %r", command)
         return normalize_task_description(command)
     if not parts:
         return ""
@@ -66,10 +70,12 @@ def git_summary_for_project(project_path: str | None = "") -> str | None:
             timeout=2,
             check=False,
         )
-    except Exception:
+    except Exception as exc:
+        logger.debug("git branch lookup failed for %s: %s", cwd, exc)
         return None
     branch = (branch_result.stdout or "").strip() if branch_result.returncode == 0 else ""
     if not branch:
+        logger.debug("No git branch resolved for %s (rc=%s)", cwd, branch_result.returncode)
         return None
     return branch if branch != "HEAD" else "detached"
 

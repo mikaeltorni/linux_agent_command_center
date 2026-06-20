@@ -17,6 +17,13 @@ Usage:
 
 import re
 
+try:
+    from logging_utils import get_logger
+except ModuleNotFoundError:  # Imported as part of the ``scripts`` package.
+    from scripts.logging_utils import get_logger
+
+logger = get_logger(__name__)
+
 
 def replace_table_section(source: str, table: str, body: str) -> str:
     """Replace an existing TOML section or append it if missing.
@@ -42,7 +49,9 @@ def replace_table_section(source: str, table: str, body: str) -> str:
         replacement = f"{header}\n{clean_body.rstrip()}\n\n"
     pattern = re.compile(rf"(?ms)^(\[{re.escape(table)}\][ \t]*\n).*?(?=^\[|\Z)")
     if pattern.search(source):
+        logger.debug("Replacing existing TOML section [%s]", table)
         return pattern.sub(replacement, source, count=1)
+    logger.debug("Appending new TOML section [%s]", table)
     return source.rstrip() + "\n\n" + replacement
 
 

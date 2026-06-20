@@ -11,11 +11,15 @@ from __future__ import annotations
 
 import argparse
 import json
-import logging
 from pathlib import Path
 from typing import Any
 
-logger = logging.getLogger(__name__)
+try:
+    from logging_utils import get_logger
+except ModuleNotFoundError:  # Imported as part of the ``scripts`` package.
+    from scripts.logging_utils import get_logger
+
+logger = get_logger(__name__)
 
 
 def _env_key(line: str) -> str:
@@ -153,7 +157,6 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     """Run one installer config operation."""
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
     args = build_parser().parse_args(argv)
     if args.command == "copy-openrouter-key":
         copy_openrouter_key(args.source_env, args.target_env)

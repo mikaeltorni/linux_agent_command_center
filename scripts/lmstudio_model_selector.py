@@ -10,10 +10,23 @@ from pathlib import Path
 import subprocess
 import sys
 
+try:
+    from logging_utils import get_logger, log_leveled
+except ModuleNotFoundError:  # Imported as part of the ``scripts`` package.
+    from scripts.logging_utils import get_logger, log_leveled
+
+logger = get_logger(__name__)
+
 
 def log(level: str, message: str) -> None:
-    """Write a leveled model-selector diagnostic to stderr."""
-    print(f"[{level.upper()}] {message}", file=sys.stderr)
+    """Record a leveled model-selector diagnostic through the centralized logger.
+
+    Args:
+        level: Log level string ("info", "warn", or "error"); unknown levels
+            fall back to ``INFO``.
+        message: Message text to record under the repository ``.log/`` tree.
+    """
+    log_leveled(logger, level, message)
 
 
 def load_profiles(path: Path) -> list[dict]:

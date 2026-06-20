@@ -6,6 +6,12 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+try:
+    from logging_utils import get_logger
+except ModuleNotFoundError:  # Imported as part of the ``scripts`` package.
+    from scripts.logging_utils import get_logger
+
+logger = get_logger(__name__)
 
 COMMIT_DEFAULT_MODELS = {
     "codex": "gpt-5.4-mini",
@@ -73,6 +79,7 @@ def resolve_model_flag(kind: str, value: str) -> str | None:
     for spec in model_specs(kind):
         if normalized in {spec.flag, *spec.aliases}:
             return spec.model
+    logger.debug("No %s model matched flag %r", kind, value)
     return None
 
 

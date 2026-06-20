@@ -36,6 +36,15 @@ from pathlib import Path
 from typing import NamedTuple
 from urllib import error, request
 
+try:
+    from logging_utils import get_logger
+except ModuleNotFoundError:  # Imported as part of the ``scripts`` package.
+    from scripts.logging_utils import get_logger
+
+# Module logger. Records cache hits, request lifecycle, and every failure mode
+# under the repository ``.log/`` tree. The API key is never logged.
+logger = get_logger(__name__)
+
 
 # --- Configuration ---------------------------------------------------------
 
@@ -353,6 +362,7 @@ def summarize_prompt(
     """
     cleaned_prompt = " ".join((prompt or "").split())
     if not cleaned_prompt:
+        logger.debug("Summarization skipped: empty prompt")
         return SummaryResult(STATUS_SKIPPED, "", "empty prompt")
 
     resolved_model = model or summary_model()
@@ -362,11 +372,19 @@ def summarize_prompt(
     # never disagree, and the second call avoids a redundant API request.
     cached_label = read_cached_label(resolved_model, cleaned_prompt)
     if cached_label:
+        logger.debug("Cache hit for model=%s (%d chars)", resolved_model, len(cleaned_prompt))
         return SummaryResult(STATUS_OK, cached_label, "cache")
 
     resolved_key = (key or "").strip() or api_key()
     if not resolved_key:
+        logger.info("Summarization skipped: no OPENROUTER_API_KEY available")
         return SummaryResult(STATUS_NO_KEY, "", "no OPENROUTER_API_KEY")
+
+    logger.info(
+        "Requesting summary from OpenRouter: model=%s, prompt_chars=%d",
+        resolved_model,
+        len(cleaned_prompt),
+    )
 
     payload = {
         "model": resolved_model,
@@ -397,20 +415,25 @@ def summarize_prompt(
         except Exception:
             err_body = ""
         status = _classify_http_error(exc.code, err_body)
+        logger.warning("OpenRouter HTTP %s -> %s: %s", exc.code, status, err_body[:200])
         return SummaryResult(status, "", f"HTTP {exc.code}: {err_body[:200]}")
     except (error.URLError, TimeoutError, OSError) as exc:
+        logger.warning("OpenRouter request failed: %s", exc)
         return SummaryResult(STATUS_ERROR, "", f"request failed: {exc}")
 
     try:
         parsed = json.loads(body)
         content = parsed["choices"][0]["message"]["content"]
     except (ValueError, KeyError, IndexError, TypeError) as exc:
+        logger.warning("OpenRouter returned an unparseable response: %s", exc)
         return SummaryResult(STATUS_ERROR, "", f"bad response: {exc}")
 
     label = clean_label(content or "")
     if not label:
+        logger.warning("OpenRouter response produced an empty label after cleanup")
         return SummaryResult(STATUS_ERROR, "", "empty label")
     write_cached_label(resolved_model, cleaned_prompt, label)
+    logger.info("Summary label resolved: %r", label)
     return SummaryResult(STATUS_OK, label, "")
 
 

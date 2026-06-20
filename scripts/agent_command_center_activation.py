@@ -22,6 +22,15 @@ import tempfile
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
+try:
+    from logging_utils import get_logger
+except ModuleNotFoundError:  # Imported as part of the ``scripts`` package.
+    from scripts.logging_utils import get_logger
+
+# Module logger for internal diagnostics. Callers also pass an ``append_log``
+# callback (see ``LogFunction``) for tracker-facing messages; this logger
+# captures low-level boundary failures into the repository ``.log/`` tree.
+logger = get_logger(__name__)
 
 TRACKER_ENV_FILE = Path.home() / ".config/codex-agent-tracker/env"
 LogFunction = Callable[[str], None]
@@ -75,7 +84,8 @@ def tracker_config_value(
 
     try:
         lines = tracker_env_file.read_text(encoding="utf-8").splitlines()
-    except Exception:
+    except Exception as exc:
+        logger.debug("Could not read tracker env file %s: %s", tracker_env_file, exc)
         return ""
 
     pattern = re.compile(rf"^\s*(?:export\s+)?{re.escape(name)}=(.*)\s*$")
