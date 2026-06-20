@@ -196,6 +196,8 @@ source "$SCRIPT_DIR/lib/lm_studio.sh"
 source "$SCRIPT_DIR/lib/qwen_codex.sh"
 # shellcheck source=/dev/null
 source "$SCRIPT_DIR/lib/codex_agent_tracker.sh"
+# shellcheck source=/dev/null
+source "$SCRIPT_DIR/lib/git_identity.sh"
 
 # Component selection runtime and this repository's component manifest.
 # shellcheck source=/dev/null

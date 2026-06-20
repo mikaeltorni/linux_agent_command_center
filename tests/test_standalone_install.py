@@ -253,6 +253,23 @@ def test_shared_installer_enables_kitty_prompt_tab_titles():
     assert "allow_remote_control yes" in source
 
 
+def test_standalone_installer_registers_git_identity_component():
+    """ACC should source the git identity lib and offer it as a component."""
+    source = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
+    components = (ROOT_DIR / "installer" / "components.sh").read_text(encoding="utf-8")
+    lib = (ROOT_DIR / "lib" / "git_identity.sh").read_text(encoding="utf-8")
+    readme = (ROOT_DIR / "README.md").read_text(encoding="utf-8")
+
+    assert 'source "$SCRIPT_DIR/lib/git_identity.sh"' in source
+    assert "git_identity|" in components
+    assert "configure_git_identity" in components
+    assert "configure_git_identity()" in lib
+    # Identity must come only from the public global git config, never auth creds.
+    assert "git config --global --get user.name" in lib
+    assert "core.hooksPath" in lib
+    assert "| `git_identity` |" in readme
+
+
 def test_command_center_service_keeps_tmux_session_alive():
     """Command-center service should keep a live monitor session instead of exiting once."""
     source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")

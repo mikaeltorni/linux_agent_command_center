@@ -22,6 +22,7 @@ ISC_COMPONENTS=(
   "shared_skills|Shared Codex skills (from programming_prompts)|on|install_shared_codex_skills"
   "claude_code|Claude Code CLI|on|install_claude_code"
   "agent_tracker|Codex agent tracker tmux service|on|configure_codex_agent_tracker"
+  "git_identity|Git/Claude/Codex author identity & attribution|on|configure_git_identity"
   "tts_announcements|Linked TTS announcements (optional)|off|acc_install_tts"
 )
 

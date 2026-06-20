@@ -418,7 +418,18 @@ or none, and **Enter** installs the selection. Components:
 | `shared_skills` | Shared Codex skills (from programming_prompts) | on |
 | `claude_code` | Claude Code CLI | on |
 | `agent_tracker` | Codex agent tracker tmux service | on |
+| `git_identity` | Git/Claude/Codex author identity & attribution | on |
 | `tts_announcements` | Linked TTS announcements (optional) | off |
+
+The `git_identity` component re-applies your existing public Git author
+identity (read only from `git config --global user.name`/`user.email` — never
+from Claude, OpenAI, GitHub, SSH, or token credentials), forces Claude's
+attribution to `Co-Authored-By: Claude <noreply@anthropic.com>`, disables
+OpenAI/Codex commit attribution in `~/.codex/config.toml`, and installs a
+global `commit-msg` sanitizer hook (`~/.git-hooks/`) that canonicalizes AI
+trailers. It never creates a commit or rewrites history. If a global
+`core.hooksPath` is already set elsewhere it is preserved, and a missing global
+identity is reported and skipped rather than invented.
 
 ## Disclaimer
 
