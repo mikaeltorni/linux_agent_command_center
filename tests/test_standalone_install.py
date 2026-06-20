@@ -13,10 +13,45 @@ Usage:
 
 from __future__ import annotations
 
+import ast
+import re
 from pathlib import Path
 
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
+
+
+def _python_modules_installed_by_tracker_config(source: str) -> set[str]:
+    """Return Python module names copied beside the installed tracker."""
+    copied = set(
+        re.findall(
+            r'install -D -m 0644 "\$scripts_source/([^"]+)\.py" "\$bin_dir/[^"]+\.py"',
+            source,
+        )
+    )
+    if 'install -D -m 0755 "$scripts_source/codex-agent-tracker"' in source:
+        copied.add("codex-agent-tracker")
+    return copied
+
+
+def _local_imports(path: Path, local_modules: set[str]) -> set[str]:
+    """Return project-local module imports used by ``path``."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    imports: set[str] = set()
+    for node in ast.walk(tree):
+        module = ""
+        if isinstance(node, ast.Import):
+            candidates = [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            candidates = [node.module]
+        else:
+            continue
+        for candidate in candidates:
+            parts = candidate.split(".")
+            module = parts[1] if parts[0] == "scripts" and len(parts) > 1 else parts[0]
+            if module in local_modules:
+                imports.add(module)
+    return imports
 
 
 def test_configure_installs_activation_module():
@@ -32,7 +67,26 @@ def test_configure_installs_tracker_project_context_module():
     source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
 
     assert "tracker_project_context.py" in source
+    assert "openrouter_summary_cache.py" in source
     assert "openrouter_summarizer.py" in source
+
+
+def test_tracker_installs_all_project_local_python_imports():
+    """Installed tracker modules should include their project-local imports."""
+    scripts_dir = ROOT_DIR / "scripts"
+    source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
+    installed_modules = _python_modules_installed_by_tracker_config(source)
+    local_modules = {path.stem for path in scripts_dir.glob("*.py")}
+
+    checked_modules = installed_modules | {"codex-agent-tracker"}
+    missing: dict[str, list[str]] = {}
+    for module in sorted(checked_modules):
+        path = scripts_dir / module if module == "codex-agent-tracker" else scripts_dir / f"{module}.py"
+        for dependency in _local_imports(path, local_modules):
+            if dependency not in installed_modules:
+                missing.setdefault(module, []).append(dependency)
+
+    assert missing == {}
 
 
 def test_configure_links_standalone_kitty_title_repository():

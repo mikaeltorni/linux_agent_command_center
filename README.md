@@ -66,7 +66,7 @@ sudo bash scripts/install_standalone.sh
 The standalone installer:
 
 - Installs runtime packages: `tmux`, `python3`, and `ffmpeg`.
-- Copies `codex-agent-tracker`, `agent-command-center`, `agent_command_center_activation.py`, `agent_model_catalog.py`, `openrouter_summarizer.py`, and tracker helper modules to `~/.local/bin`.
+- Copies `codex-agent-tracker`, `agent-command-center`, `agent_command_center_activation.py`, `agent_model_catalog.py`, `openrouter_summarizer.py`, `openrouter_summary_cache.py`, and tracker helper modules to `~/.local/bin`.
 - Writes LM Studio local-agent defaults, `serve.env`, `lmstudio-boot.sh`, and the `lmstudio-serve.service` user service.
 - Installs the linked [`linux_kitty_terminal_description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) repository when it exists at `~/projects/linux_kitty_terminal_description`, and transfers `OPENROUTER_API_KEY` from this repo's `.env` into that tool's private env file.
 - Creates `agent-command-center-tmux.service` as a systemd user service.
@@ -419,7 +419,6 @@ or none, and **Enter** installs the selection. Components:
 | `claude_code` | Claude Code CLI | on |
 | `agent_tracker` | Codex agent tracker tmux service | on |
 | `tts_announcements` | Linked TTS announcements (optional) | off |
-
 
 ## Disclaimer
 
