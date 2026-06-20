@@ -1451,6 +1451,26 @@ def test_cmd_announce_delegates_to_agent_tts(monkeypatch):
     assert engine_args[engine_args.index("--project-name") + 1] == "Example Project"
 
 
+def test_clarify_parser_accepts_question_from_notify_hook():
+    """The clarify subcommand must accept --question the notify hook passes."""
+    tracker = load_tracker_module()
+    args = tracker.parse_args(
+        ["clarify", "--voice", "af_jessica", "--codex-home", "/tmp", "--question", "needs input"]
+    )
+    assert args.func is tracker.cmd_clarify
+    assert args.question == "needs input"
+
+
+def test_cmd_clarify_delegates_to_agent_tts(monkeypatch):
+    """cmd_clarify forwards the clarification to the agent-tts engine."""
+    tracker = load_tracker_module()
+    calls = _capture_agent_tts(monkeypatch, tracker)
+    args = argparse.Namespace(voice="af_jessica", codex_home="/tmp", project_name="demo", project_path="")
+    assert tracker.cmd_clarify(args) == 0
+    assert calls[0][1][0] == "clarify"
+    assert calls[0][1][calls[0][1].index("--project-name") + 1] == "demo"
+
+
 def test_cmd_announce_degrades_without_engine(monkeypatch):
     """A missing agent-tts engine must not fail the announcement command."""
     tracker = load_tracker_module()

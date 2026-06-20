@@ -3268,6 +3268,9 @@ def _build_parser():
     clarify.add_argument("--project-name", default="")
     clarify.add_argument("--project-path", default="")
     clarify.add_argument("--task-description", default="")
+    # Accepted for notify-hook compatibility; the spoken question is project-based
+    # and never echoes raw attention text, so this value is intentionally ignored.
+    clarify.add_argument("--question", default="")
     clarify.set_defaults(func=cmd_clarify)
 
     title = sub.add_parser("title", help="summarize a prompt and set the terminal title")
