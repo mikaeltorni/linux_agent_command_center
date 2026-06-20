@@ -19,13 +19,15 @@ sys.path.insert(0, str(_SCRIPTS_DIR))
 
 @pytest.fixture(autouse=True)
 def _isolated_summary_cache(tmp_path, monkeypatch):
-    """Point the OpenRouter summary cache at a fresh per-test directory.
+    """Point the OpenRouter summary cache and tracker state at fresh dirs.
 
     Keeps tests deterministic and offline: they never read a label cached by a
-    previous run (which would skip a mocked API call) and never pollute the
-    real tracker state dir.
+    previous run (which would skip a mocked API call) and never read or pollute
+    the real tracker state dir (e.g. the hook-announcement dedup ledger), which
+    would otherwise make state-touching paths order-dependent.
     """
     monkeypatch.setenv("OPENROUTER_SUMMARY_CACHE_DIR", str(tmp_path / "summary-cache"))
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path / "tracker-state"))
 
 
 def pytest_sessionstart(session) -> None:

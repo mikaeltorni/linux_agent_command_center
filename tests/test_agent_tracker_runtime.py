@@ -2097,3 +2097,43 @@ def test_amplify_audio_limits_only_when_boosting(monkeypatch, tmp_path):
     # Attenuating (-6 dB ≈ 50%) cannot clip, so no limiter is added.
     assert tracker.amplify_audio(src, out, -6.021) is True
     assert filters[-1] == "volume=-6.021dB"
+
+
+def test_announce_recently_spoken_suppresses_refired_hook(monkeypatch):
+    """A re-fired Stop/SessionStart hook must not replay the identical clip."""
+    tracker = load_tracker_module()
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_ANNOUNCE_DEDUP_SECONDS", "300")
+    state = {}
+
+    @contextmanager
+    def fake_locked_state():
+        """Provide a shared in-memory state for the dedup helper."""
+        yield state
+
+    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+
+    text = "Project demo done with Fix TTS on workspace 4"
+    # First utterance speaks; an identical repeat within the window is suppressed.
+    assert tracker.announce_recently_spoken("finish", "demo", text) is False
+    assert tracker.announce_recently_spoken("finish", "demo", text) is True
+    # A different feature label, or a different event, is a distinct announcement.
+    assert tracker.announce_recently_spoken("finish", "demo", "Project demo done with Other") is False
+    assert tracker.announce_recently_spoken("start", "demo", text) is False
+
+
+def test_announce_recently_spoken_disabled_with_zero_window(monkeypatch):
+    """A zero dedup window disables suppression entirely."""
+    tracker = load_tracker_module()
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_ANNOUNCE_DEDUP_SECONDS", "0")
+    state = {}
+
+    @contextmanager
+    def fake_locked_state():
+        """Provide a shared in-memory state for the dedup helper."""
+        yield state
+
+    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+
+    text = "Project demo done with Fix TTS on workspace 4"
+    assert tracker.announce_recently_spoken("finish", "demo", text) is False
+    assert tracker.announce_recently_spoken("finish", "demo", text) is False

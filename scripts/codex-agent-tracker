@@ -2899,6 +2899,64 @@ def summarized_prompt_title(prompt: str, project_path: str = "", codex_home: str
     return fallback
 
 
+def announce_dedup_window() -> float:
+    """Return the hook-announcement dedup window in seconds (0 disables).
+
+    Claude Code re-fires lifecycle hooks: ``SessionStart`` repeats on every
+    context compaction/resume, and ``Stop`` repeats whenever a blocking Stop
+    hook (e.g. a ``/goal`` condition) keeps the turn going. Each re-fire would
+    otherwise replay the identical cached clip a minute or two later — the
+    "announcement comes again, like run again" symptom. Suppress an identical
+    spoken announcement seen within this window. Override with
+    ``AGENT_COMMAND_CENTER_ANNOUNCE_DEDUP_SECONDS``; set to 0 to disable.
+    """
+    raw = os.environ.get("AGENT_COMMAND_CENTER_ANNOUNCE_DEDUP_SECONDS", "")
+    if raw.strip():
+        try:
+            return max(0.0, float(raw))
+        except ValueError:
+            pass
+    return 300.0
+
+
+def announce_recently_spoken(event: str, project_name: str, text: str) -> bool:
+    """Return whether this exact announcement was already spoken recently.
+
+    Records the first time an ``(event, project, text)`` triple is spoken and
+    suppresses identical repeats until :func:`announce_dedup_window` seconds have
+    elapsed since that first utterance, so re-fired hooks do not replay the clip.
+    The window is measured from the first utterance (not refreshed on each
+    suppressed repeat) so a genuinely new identical announcement is heard again
+    once the window passes.
+
+    Args:
+        event: Announcement event keyword (e.g. ``"start"``/``"finish"``).
+        project_name: Project name spoken in the announcement.
+        text: The fully-resolved spoken text.
+
+    Returns:
+        True when the announcement should be suppressed as a recent duplicate.
+    """
+    window = announce_dedup_window()
+    if window <= 0 or not text:
+        return False
+    key = hashlib.sha256(f"{event}\0{project_name}\0{text}".encode("utf-8")).hexdigest()
+    current = datetime.now(timezone.utc)
+    with locked_state() as state:
+        seen = state.setdefault("hook_announcements", {})
+        # Bound the dict: drop entries older than an hour or the window.
+        cutoff = max(window, 3600.0)
+        for stored_key, timestamp in list(seen.items()):
+            parsed = parse_time(timestamp)
+            if not parsed or (current - parsed).total_seconds() > cutoff:
+                seen.pop(stored_key, None)
+        parsed = parse_time(seen.get(key))
+        if parsed and (current - parsed).total_seconds() <= window:
+            return True
+        seen[key] = current.isoformat()
+    return False
+
+
 def cmd_announce(args) -> int:
     """Speak a start or finish announcement using the shared wording.
 
@@ -2937,6 +2995,11 @@ def cmd_announce(args) -> int:
     if not text:
         return 0
     text = with_workspace_suffix(text)
+    if announce_recently_spoken(args.event, args.project_name or "", text):
+        append_voice_log(
+            f"dedup announce event={args.event} project={args.project_name or ''} text={text[:60]!r}"
+        )
+        return 0
     if speak_with_kokoro(text, args.voice, codex_home, play=True):
         return 0
     fallback_speak(text)
