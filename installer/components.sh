@@ -23,12 +23,15 @@ ISC_COMPONENTS=(
   "claude_code|Claude Code CLI|on|install_claude_code"
   "agent_tracker|Codex agent tracker tmux service|on|configure_codex_agent_tracker"
   "git_identity|Git/Claude/Codex author identity & attribution|on|configure_git_identity"
-  "tts_announcements|Linked TTS announcements (optional)|off|acc_install_tts"
+  "tts_announcements|Linked TTS announcements engine + hooks (recommended)|on|acc_install_tts"
 )
 
-# acc_install_tts - install the optional linked TTS announcements repo. Enabling
-# this component opts in explicitly (the underlying installer otherwise skips
-# unless AGENT_COMMAND_CENTER_INSTALL_TTS_ANNOUNCEMENTS=1).
+# acc_install_tts - install the linked TTS announcements repo, which provides
+# the standalone agent-tts speech engine the tracker delegates all speech to,
+# plus the Codex/Claude notify hooks. Recommended and enabled by default;
+# disabling it leaves the tracker fully functional but silent. Enabling this
+# component opts in explicitly (the underlying installer otherwise skips unless
+# AGENT_COMMAND_CENTER_INSTALL_TTS_ANNOUNCEMENTS=1).
 acc_install_tts() {
   AGENT_COMMAND_CENTER_INSTALL_TTS_ANNOUNCEMENTS=1 install_tts_announcements
 }

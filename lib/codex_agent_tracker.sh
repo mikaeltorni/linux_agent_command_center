@@ -70,15 +70,20 @@ EOF
 
   run_as_target mkdir -p "$bin_dir" "$config_dir" "$systemd_dir" "$AGENT_COMMAND_CENTER_STATE_DIR"
 
+  # The agent-tts engine owns the speed/volume tunables (resolved as: ATTS_*
+  # env > saved `agent-tts speed`/`volume` value > built-in default). Only bake
+  # an explicit operator override into the generated shells; never freeze a
+  # default, which would shadow the saved values. Honor the legacy
+  # AGENT_COMMAND_CENTER_TTS_* names so existing defaults.sh files keep working.
+  local tts_speed_value="${ATTS_SPEED:-${AGENT_COMMAND_CENTER_TTS_SPEED:-}}"
+  local tts_volume_value="${ATTS_VOLUME_PERCENT:-${AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT:-}}"
   local tts_speed_export=""
   local tts_volume_export=""
-  if [ -n "${AGENT_COMMAND_CENTER_TTS_SPEED:-}" ]; then
-    tts_speed_export="export AGENT_COMMAND_CENTER_TTS_SPEED=\"${AGENT_COMMAND_CENTER_TTS_SPEED}\""
+  if [ -n "$tts_speed_value" ]; then
+    tts_speed_export="export ATTS_SPEED=\"${tts_speed_value}\""
   fi
-  if [ -n "${AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT:-}" ]; then
-    if [ "${AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT}" != "125" ] || [ ! -s "${AGENT_COMMAND_CENTER_STATE_DIR}/tts-volume" ]; then
-      tts_volume_export="export AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT=\"${AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT}\""
-    fi
+  if [ -n "$tts_volume_value" ]; then
+    tts_volume_export="export ATTS_VOLUME_PERCENT=\"${tts_volume_value}\""
   fi
 
   # Install from acc_dir if available, otherwise fall back to SCRIPT_DIR
@@ -142,15 +147,10 @@ fi
 export CODEX_AGENT_TRACKER_STATE_DIR="${AGENT_COMMAND_CENTER_STATE_DIR}"
 export AGENT_COMMAND_CENTER_TMUX_SESSION="${AGENT_COMMAND_CENTER_TMUX_SESSION}"
 export AGENT_COMMAND_CENTER_QWEN_PARALLELISM="${AGENT_COMMAND_CENTER_QWEN_PARALLELISM:-1}"
-# TTS speed/volume are resolved by the tracker as: env var (if set) > acc
-# speed/volume saved value > built-in default. Only bake an export here when the
-# operator explicitly configured one (e.g. in defaults.sh); never freeze a
-# default, which would shadow the acc speed/volume commands.
+# Speed/volume are owned by the agent-tts engine (ATTS_* env > saved value >
+# default). Only an explicit operator override is baked here.
 ${tts_speed_export}
 ${tts_volume_export}
-if [ "\${AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT:-}" = "125" ] && [ -s "\${CODEX_AGENT_TRACKER_STATE_DIR}/tts-volume" ]; then
-  unset AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT
-fi
 export AGENT_COMMAND_CENTER_PROGRAMMING_MD="${programming_md}"
 runner_lock="\${CODEX_AGENT_TRACKER_STATE_DIR}/tmux-runner.lock"
 
@@ -237,13 +237,10 @@ fi
 export CODEX_AGENT_TRACKER_STATE_DIR="${AGENT_COMMAND_CENTER_STATE_DIR}"
 export AGENT_COMMAND_CENTER_TMUX_SESSION="${AGENT_COMMAND_CENTER_TMUX_SESSION}"
 export AGENT_COMMAND_CENTER_QWEN_PARALLELISM="${AGENT_COMMAND_CENTER_QWEN_PARALLELISM:-1}"
-# TTS speed/volume: env var (if set) > acc speed/volume saved value > default.
-# Only bake an export when explicitly configured; never freeze a shadowing default.
+# Speed/volume are owned by the agent-tts engine (ATTS_* env > saved value >
+# default). Only an explicit operator override is baked here.
 ${tts_speed_export}
 ${tts_volume_export}
-if [ "\${AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT:-}" = "125" ] && [ -s "\${CODEX_AGENT_TRACKER_STATE_DIR}/tts-volume" ]; then
-  unset AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT
-fi
 export AGENT_COMMAND_CENTER_PROGRAMMING_MD="${programming_md}"
 # Read an agent prompt from arguments or the terminal.
 read_agent_command_prompt() {
@@ -301,13 +298,10 @@ export AGENT_COMMAND_CENTER_TMUX_SESSION="${AGENT_COMMAND_CENTER_TMUX_SESSION}"
 export AGENT_COMMAND_CENTER_SERVICE_NAME="${AGENT_COMMAND_CENTER_SERVICE_NAME}"
 export AGENT_COMMAND_CENTER_STATE_DIR="${AGENT_COMMAND_CENTER_STATE_DIR}"
 export AGENT_COMMAND_CENTER_QWEN_PARALLELISM="${AGENT_COMMAND_CENTER_QWEN_PARALLELISM:-1}"
-# TTS speed/volume: env var (if set) > acc speed/volume saved value > default.
-# Only bake an export when explicitly configured; never freeze a shadowing default.
+# Speed/volume are owned by the agent-tts engine (ATTS_* env > saved value >
+# default). Only an explicit operator override is baked here.
 ${tts_speed_export}
 ${tts_volume_export}
-if [ "\${AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT:-}" = "125" ] && [ -s "${AGENT_COMMAND_CENTER_STATE_DIR}/tts-volume" ]; then
-  unset AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT
-fi
 export AGENT_COMMAND_CENTER_MONITOR_COMMAND="tmux attach -t ${AGENT_COMMAND_CENTER_TMUX_SESSION}"
 export AGENT_COMMAND_CENTER_PROGRAMMING_MD="${programming_md}"
 
