@@ -3,7 +3,6 @@ import argparse
 import fcntl
 import hashlib
 import json
-import math
 import os
 import re
 import shlex
@@ -54,15 +53,8 @@ LOG_DIR = Path(
 )
 STATE_FILE = STATE_DIR / "state.json"
 LOCK_FILE = STATE_DIR / "state.lock"
-SILENT_FLAG_FILE = STATE_DIR / "silent"
-TTS_SPEED_FILE = STATE_DIR / "tts-speed"
-TTS_VOLUME_FILE = STATE_DIR / "tts-volume"
 LOG_FILE = LOG_DIR / "events.log"
-VOICE_LOG_FILE = LOG_DIR / "voice.log"
 TRUTHY = {"1", "true", "yes", "y", "on", "shutdown", "poweroff"}
-DEFAULT_TTS_SPEED = 1.5
-DEFAULT_TTS_VOLUME_PERCENT = 1000.0
-LEGACY_DEFAULT_TTS_VOLUME_ENV = "125"
 DEFAULT_QWEN_PARALLELISM = int(os.environ.get("AGENT_COMMAND_CENTER_QWEN_PARALLELISM", "1"))
 DEFAULT_GITHUB_REPOSITORY = "mikaeltorni/agent_command_center"
 SUPERGOAL_DEFAULT_PROMPT_TOKEN = "__ACC_SUPERGOAL_DEFAULT_PROMPT__"
@@ -148,191 +140,73 @@ def append_log(message: str) -> None:
         pass
 
 
-def append_voice_log(message: str) -> None:
-    """Append a timestamped voice event."""
-    try:
-        LOG_DIR.mkdir(parents=True, exist_ok=True)
-        with VOICE_LOG_FILE.open("a", encoding="utf-8") as f:
-            f.write(f"{now()} {message}\n")
-    except Exception:
-        pass
+def agent_tts_bin() -> str:
+    """Return the `agent-tts` speech-engine executable to delegate speech to.
+
+    All text-to-speech (synthesis, playback, speed/volume/silent, voice, and the
+    spoken wording) lives in the standalone ``agent-tts`` engine from the
+    linux_codex_claude_code_tts_announcements repository. The tracker only
+    decides *when* and *what* to announce and shells out to that engine.
+
+    Prefers ``~/.local/bin/agent-tts`` (the installed launcher) and falls back to
+    the bare name resolved via ``PATH``.
+    """
+    local = Path.home() / ".local/bin/agent-tts"
+    if local.is_file():
+        return str(local)
+    return "agent-tts"
 
 
-def acc_silent_enabled() -> bool:
-    """Return whether ACC silent mode is muting TTS announcements.
+def agent_tts_available() -> bool:
+    """Return whether the `agent-tts` speech engine is installed/resolvable.
 
-    Silence is controlled by two sources so the long-running tracker daemon and
-    the short-lived per-turn invocations (e.g. ``announce`` subprocesses and
-    compatible external hook scripts) all agree:
+    The engine is an optional, recommended component: when it is absent the
+    tracker stays fully functional and simply does not speak, so TTS is never a
+    hard dependency.
+    """
+    return Path(agent_tts_bin()).is_file() or shutil.which("agent-tts") is not None
 
-    * ``ACC_SILENT`` environment variable — when set to a recognized value it
-      overrides everything, so ``ACC_SILENT=1 agent-command-center ...`` mutes a
-      single foreground invocation without touching persisted state.
-    * the persisted ``silent`` flag file written by the ``silent`` subcommand —
-      the cross-process toggle that survives across separate runtimes.
+
+def run_agent_tts(args: list[str], *, inherit_output: bool = False) -> int:
+    """Run the `agent-tts` engine synchronously, degrading gracefully.
+
+    Args:
+        args: Engine subcommand and arguments (e.g. ``["speed", "2"]``).
+        inherit_output: When True, let the engine write to this process's
+            stdout/stderr (used by the read/printing verbs speed/volume/silent);
+            otherwise output is suppressed.
 
     Returns:
-        True when announcements should be suppressed, False otherwise.
+        The engine exit code, or 0 when the engine is not installed (a missing
+        optional engine must not fail the caller).
     """
-    env = os.environ.get("ACC_SILENT")
-    if env is not None and env.strip() != "":
-        return env.strip().lower() in TRUTHY
+    if not agent_tts_available():
+        append_log("agent-tts not installed; skipping speech delegation")
+        return 0
+    streams = {} if inherit_output else {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
     try:
-        return SILENT_FLAG_FILE.read_text(encoding="utf-8").strip().lower() in TRUTHY
-    except Exception:
-        return False
+        result = subprocess.run([agent_tts_bin(), *args], check=False, **streams)
+    except Exception as exc:
+        append_log(f"agent-tts launch failed: {exc}")
+        return 0
+    return result.returncode
 
 
-def parse_tts_speed(value: str) -> float:
-    """Validate and normalize a TTS speed multiplier."""
-    try:
-        speed = float(value)
-    except (TypeError, ValueError) as exc:
-        raise ValueError("speed must be a positive number") from exc
-    if speed <= 0:
-        raise ValueError("speed must be greater than 0")
-    return speed
-
-
-def format_tts_speed(speed: float) -> str:
-    """Return a compact, stable string for a TTS speed multiplier."""
-    return f"{speed:.3f}".rstrip("0").rstrip(".")
-
-
-def current_tts_speed() -> float:
-    """Return the configured TTS speed multiplier.
-
-    Unified resolution order, shared with :func:`current_tts_volume_percent`:
-
-      1. ``AGENT_COMMAND_CENTER_TTS_SPEED`` when explicitly set — an environment
-         variable is a deliberate override, so it wins.
-      2. the value persisted by ``acc speed`` for the running daemon.
-      3. the built-in default.
-
-    The installer no longer freezes the env var to a default, so an unset
-    variable genuinely falls through to the persisted value instead of silently
-    shadowing it.
-    """
-    env = os.environ.get("AGENT_COMMAND_CENTER_TTS_SPEED")
-    if env is not None and env.strip():
-        try:
-            return parse_tts_speed(env.strip())
-        except ValueError:
-            append_voice_log(f"invalid AGENT_COMMAND_CENTER_TTS_SPEED={env!r}; ignoring")
-    try:
-        text = TTS_SPEED_FILE.read_text(encoding="utf-8").strip()
-    except Exception:
-        text = ""
-    if text:
-        try:
-            return parse_tts_speed(text)
-        except ValueError:
-            append_voice_log(f"invalid persisted TTS speed={text!r}; using default")
-    return DEFAULT_TTS_SPEED
-
-
-def set_tts_speed(speed: float) -> None:
-    """Persist the TTS speed multiplier for all ACC announcements."""
-    TTS_SPEED_FILE.parent.mkdir(parents=True, exist_ok=True)
-    tmp = TTS_SPEED_FILE.with_suffix(".tmp")
-    tmp.write_text(format_tts_speed(speed) + "\n", encoding="utf-8")
-    tmp.replace(TTS_SPEED_FILE)
-
-
-def parse_tts_volume_percent(value: str) -> float:
-    """Validate and normalize a TTS volume percentage."""
-    raw = str(value).strip()
-    if raw.endswith("%"):
-        raw = raw[:-1].strip()
-    try:
-        percent = float(raw)
-    except (TypeError, ValueError) as exc:
-        raise ValueError("volume must be a positive percentage") from exc
-    if percent <= 0:
-        raise ValueError("volume must be greater than 0%")
-    return percent
-
-
-def format_tts_volume_percent(percent: float) -> str:
-    """Return a compact percentage string for a TTS volume setting."""
-    text = f"{percent:.3f}".rstrip("0").rstrip(".")
-    return f"{text}%"
-
-
-def tts_volume_percent_to_db(percent: float) -> float:
-    """Convert a linear volume percentage to an ffmpeg decibel gain."""
-    return 20.0 * math.log10(percent / 100.0)
-
-
-def format_gain_db(gain_db: float) -> str:
-    """Return a compact, stable decibel string for logs and ffmpeg."""
-    if abs(gain_db) < 0.0005:
-        gain_db = 0.0
-    return f"{gain_db:.3f}".rstrip("0").rstrip(".")
-
-
-def persisted_tts_volume_percent() -> float | None:
-    """Return the saved ACC volume percentage, or None when unavailable."""
-    try:
-        text = TTS_VOLUME_FILE.read_text(encoding="utf-8").strip()
-    except Exception:
-        return None
-    if not text:
-        return None
-    try:
-        return parse_tts_volume_percent(text)
-    except ValueError:
-        append_voice_log(f"invalid persisted TTS volume={text!r}; using default")
-        return None
-
-
-def current_tts_volume_percent() -> float:
-    """Return the configured TTS volume percentage.
-
-    Unified resolution order, shared with :func:`current_tts_speed`:
-
-      1. ``AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT`` when explicitly set — an
-         environment variable is a deliberate override, so it wins.
-      2. the value persisted by ``acc volume`` for the running daemon.
-      3. the built-in default.
-
-    Older generated shells exported the default ``125`` value. Treat that exact
-    legacy export as unset when a valid saved ``acc volume`` value exists, so
-    direct announcement paths and long-lived shells do not shadow the current
-    default or saved value forever.
-    """
-    env = os.environ.get("AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT")
-    if env is not None and env.strip():
-        env_text = env.strip()
-        if env_text == LEGACY_DEFAULT_TTS_VOLUME_ENV:
-            persisted = persisted_tts_volume_percent()
-            if persisted is not None:
-                return persisted
-        else:
-            try:
-                return parse_tts_volume_percent(env_text)
-            except ValueError:
-                append_voice_log(f"invalid AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT={env!r}; ignoring")
-    persisted = persisted_tts_volume_percent()
-    if persisted is not None:
-        return persisted
-    return DEFAULT_TTS_VOLUME_PERCENT
-
-
-def remove_legacy_default_tts_volume_env(env: dict[str, str]) -> None:
-    """Drop stale generated default volume exports from a child environment."""
-    if env.get("AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT", "").strip() != LEGACY_DEFAULT_TTS_VOLUME_ENV:
+def spawn_agent_tts(args: list[str]) -> None:
+    """Fire-and-forget an `agent-tts` invocation in a detached process."""
+    if not agent_tts_available():
+        append_log("agent-tts not installed; skipping async speech delegation")
         return
-    if persisted_tts_volume_percent() is not None:
-        env.pop("AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT", None)
-
-
-def set_tts_volume_percent(percent: float) -> None:
-    """Persist the TTS volume percentage for all ACC announcements."""
-    TTS_VOLUME_FILE.parent.mkdir(parents=True, exist_ok=True)
-    tmp = TTS_VOLUME_FILE.with_suffix(".tmp")
-    tmp.write_text(format_tts_volume_percent(percent) + "\n", encoding="utf-8")
-    tmp.replace(TTS_VOLUME_FILE)
+    try:
+        subprocess.Popen(
+            [agent_tts_bin(), *args],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except Exception as exc:
+        append_log(f"agent-tts async launch failed: {exc}")
 
 
 def load_state() -> dict:
@@ -515,7 +389,6 @@ def exec_agent_command(kind: str, project_path: str, env: dict[str, str], comman
     """Replace the current process with an agent command."""
     merged_env = os.environ.copy()
     merged_env.update(env)
-    remove_legacy_default_tts_volume_env(merged_env)
     os.chdir(project_path)
     os.execvpe(command[0], command, merged_env)
 
@@ -1911,455 +1784,29 @@ def poweroff() -> None:
     print("Unable to request shutdown with systemctl or loginctl.", file=sys.stderr)
 
 
-def play_audio(audio_path: Path, ignore_silent: bool = False) -> bool:
-    """Play an audio file with the first available player.
-
-    Honors ``CODEX_AGENT_TRACKER_NO_AUDIO``: when set, voice clips are still
-    generated/cached but never played. The test suite sets this so unmocked
-    code paths that reach the tracker do not play real production TTS.
-
-    Also honors ACC silent mode (see :func:`acc_silent_enabled`): when active,
-    playback is suppressed unless ``ignore_silent`` is set — the latter lets the
-    ``silent`` toggle speak its own enable/disable announcement.
-
-    When suppressed this returns ``True`` (success), not ``False`` — a False
-    here is read by callers as "playback failed" and triggers the desktop
-    ``fallback_speak`` (spd-say/espeak), which would speak the message anyway.
-    Reporting success keeps suppression total and silent.
-    """
-    if os.environ.get("CODEX_AGENT_TRACKER_NO_AUDIO"):
-        append_voice_log(f"playback suppressed (CODEX_AGENT_TRACKER_NO_AUDIO) for {audio_path}")
-        return True
-    if not ignore_silent and acc_silent_enabled():
-        append_voice_log(f"playback suppressed (ACC silent) for {audio_path}")
-        return True
-    for player in ("pw-play", "paplay", "aplay"):
-        player_path = shutil.which(player)
-        if not player_path:
-            continue
-        try:
-            result = subprocess.run(
-                [player_path, str(audio_path)],
-                check=False,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.PIPE,
-                text=True,
-            )
-        except Exception as exc:
-            append_voice_log(f"{player} exception: {exc}")
-            continue
-        if result.returncode == 0:
-            append_voice_log(f"played {audio_path} with {player}")
-            return True
-        append_voice_log(f"{player} failed rc={result.returncode}: {(result.stderr or '').strip()}")
-    return False
-
-
-def amplify_audio(input_path: Path, output_path: Path, gain_db: float) -> bool:
-    """Create a gain-adjusted copy of an audio file.
-
-    Kokoro output is quiet (peaks near -8 dBFS), so users routinely raise the
-    volume past the point where positive gain would push peaks above 0 dBFS.
-    Baking that gain straight into the 16-bit samples would hard-clip them into
-    buzzy distortion, making higher levels sound broken rather than louder. To
-    keep amplified speech clean, a brick-wall limiter follows the gain stage
-    whenever we boost; attenuation (gain <= 0) never clips, so it is left
-    untouched to avoid the limiter's lookahead coloration.
-    """
-    ffmpeg = shutil.which("ffmpeg")
-    if not ffmpeg or abs(gain_db) < 0.0005:
-        return False
-    gain_text = format_gain_db(gain_db)
-    audio_filter = f"volume={gain_text}dB"
-    if gain_db > 0:
-        audio_filter += ",alimiter=limit=0.95:level=false"
-    try:
-        result = subprocess.run(
-            [
-                ffmpeg,
-                "-y",
-                "-hide_banner",
-                "-loglevel",
-                "error",
-                "-i",
-                str(input_path),
-                "-filter:a",
-                audio_filter,
-                str(output_path),
-            ],
-            check=False,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
-    except Exception as exc:
-        append_voice_log(f"ffmpeg amplify exception: {exc}")
-        return False
-    if result.returncode == 0:
-        append_voice_log(f"amplified {input_path} to {output_path} filter={audio_filter}")
-        return True
-    append_voice_log(f"ffmpeg amplify failed rc={result.returncode}: {(result.stderr or '').strip()}")
-    return False
-
-
-def resolve_uvx() -> str | None:
-    """Resolve the uvx executable used for TTS."""
-    for candidate in (
-        shutil.which("uvx"),
-        str(Path.home() / ".local/bin/uvx"),
-        str(Path.home() / ".cargo/bin/uvx"),
-    ):
-        if candidate and Path(candidate).is_file() and os.access(candidate, os.X_OK):
-            return candidate
-    return None
-
-
-def _capture_command(cmd: list[str], timeout: float = 1.0) -> str:
-    """Run ``cmd`` and return its stripped stdout, or "" on any failure.
-
-    Args:
-        cmd: Command and arguments to execute.
-        timeout: Seconds to wait before giving up.
-
-    Returns:
-        The stripped standard output, or an empty string when the command is
-        missing, errors, times out, or exits non-zero.
-    """
-    if not cmd or not shutil.which(cmd[0]):
-        return ""
-    try:
-        result = subprocess.run(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            text=True,
-            timeout=timeout,
-            check=False,
-        )
-    except Exception:
-        return ""
-    if result.returncode != 0:
-        return ""
-    return (result.stdout or "").strip()
-
-
-def _xprop_desktop_index(args: list[str]) -> int | None:
-    """Return the 0-based EWMH desktop index from an ``xprop`` query.
-
-    Args:
-        args: Arguments passed to ``xprop`` (e.g. ``["-id", wid, "_NET_WM_DESKTOP"]``).
-
-    Returns:
-        The desktop index, or None when unavailable or sticky/all-desktops
-        (reported as 0xFFFFFFFF, i.e. a negative value).
-    """
-    out = _capture_command(["xprop"] + args)
-    # Example: "_NET_WM_DESKTOP(CARDINAL) = 3"
-    if "=" not in out:
-        return None
-    value = out.rsplit("=", 1)[1].strip()
-    try:
-        index = int(value)
-    except ValueError:
-        return None
-    return index if index >= 0 else None
-
-
-def detect_terminal_workspace(window_id: str = "") -> str:
-    """Best-effort detection of the workspace hosting the CLI's terminal.
-
-    Works across compositors so the announcement is correct for kitty and any
-    other terminal emulator:
-      * GNOME/X11 and other EWMH window managers (via ``xprop``)
-      * sway (via ``swaymsg``)
-      * Hyprland (via ``hyprctl``)
-
-    On X11 the CLI's own terminal window (``$WINDOWID``) is preferred so the
-    spoken workspace matches where the agent actually runs; the active window
-    and the currently visible workspace are used as fallbacks (e.g. when the
-    daemon announces on behalf of a session it did not spawn directly).
-
-    Args:
-        window_id: Explicit X11 window id; defaults to ``$WINDOWID`` when unset.
-
-    Returns:
-        A human-friendly workspace label (e.g. "4"), or "" when undetectable.
-    """
-    # Wayland tiling compositors expose the focused workspace directly.
-    sway = _capture_command(["swaymsg", "-t", "get_workspaces"])
-    if sway:
-        try:
-            for workspace in json.loads(sway):
-                if isinstance(workspace, dict) and workspace.get("focused"):
-                    name = str(workspace.get("name") or workspace.get("num") or "").strip()
-                    if name:
-                        return name
-        except Exception:
-            pass
-    hypr = _capture_command(["hyprctl", "activeworkspace", "-j"])
-    if hypr:
-        try:
-            data = json.loads(hypr)
-            name = str(data.get("name") or data.get("id") or "").strip()
-            if name:
-                return name
-        except Exception:
-            pass
-
-    # X11 EWMH: prefer the CLI's own terminal window, then the active window,
-    # then the currently visible workspace. Indices are 0-based; humans count
-    # workspaces from 1.
-    wid = (window_id or os.environ.get("WINDOWID", "")).strip()
-    if wid:
-        index = _xprop_desktop_index(["-id", wid, "_NET_WM_DESKTOP"])
-        if index is not None:
-            return str(index + 1)
-    active = _capture_command(["xprop", "-root", "_NET_ACTIVE_WINDOW"])
-    if "=" in active:
-        active_id = active.rsplit("=", 1)[1].strip().split(",")[0].strip()
-        if active_id and active_id not in {"0x0", "0"}:
-            index = _xprop_desktop_index(["-id", active_id, "_NET_WM_DESKTOP"])
-            if index is not None:
-                return str(index + 1)
-    index = _xprop_desktop_index(["-root", "_NET_CURRENT_DESKTOP"])
-    if index is not None:
-        return str(index + 1)
-    return ""
-
-
-def with_workspace_suffix(text: str, workspace: str | None = None) -> str:
-    """Append ``on workspace <N>`` to a spoken message.
-
-    Applied at the TTS chokepoints so every announcement ends by stating the
-    workspace the CLI is on. Detection is best-effort: when the workspace
-    cannot be determined the text is returned unchanged. Set
-    ``AGENT_COMMAND_CENTER_ANNOUNCE_WORKSPACE=0`` to disable.
-
-    Args:
-        text: The message about to be spoken.
-        workspace: Pre-resolved workspace label; detected when None.
-
-    Returns:
-        The message, with a workspace suffix when one is available.
-    """
-    if not text:
-        return text
-    disabled = os.environ.get("AGENT_COMMAND_CENTER_ANNOUNCE_WORKSPACE", "1").strip().lower()
-    if disabled in {"0", "false", "no", "off"}:
-        return text
-    workspace = detect_terminal_workspace() if workspace is None else workspace
-    workspace = (workspace or "").strip()
-    if not workspace:
-        return text
-    suffix = f"on workspace {workspace}"
-    stripped = text.rstrip().rstrip(".")
-    if stripped.lower().endswith(suffix.lower()):
-        return text
-    return f"{stripped} {suffix}"
-
-
-def speak_with_kokoro(
-    text: str,
-    voice: str,
-    codex_home: Path,
-    play: bool = True,
-    ignore_silent: bool = False,
-) -> bool:
-    """Generate and play speech with Kokoro TTS.
-
-    ``ignore_silent`` is forwarded to :func:`play_audio` so the ``silent`` toggle
-    can voice its own enable/disable announcement even while ACC silent mode is
-    suppressing every other announcement.
-    """
-    uvx = resolve_uvx()
-    if not text or not voice or not uvx:
-        append_voice_log(f"kokoro skipped text={bool(text)} voice={voice!r} uvx={bool(uvx)}")
-        return False
-
-    tts_dir = codex_home / "tts"
-    if not (tts_dir / "kokoro-v1.0.onnx").is_file() or not (tts_dir / "voices-v1.0.bin").is_file():
-        append_voice_log(f"kokoro missing files in {tts_dir}")
-        return False
-
-    speed = current_tts_speed()
-    volume_percent = current_tts_volume_percent()
-    gain_db = tts_volume_percent_to_db(volume_percent)
-    safe_voice = "".join(ch if ch.isalnum() else "_" for ch in voice.lower())[:24] or "voice"
-    safe_text = "".join(ch if ch.isalnum() else "_" for ch in text.lower())[:32] or "agent"
-    speed_text = format_tts_speed(speed)
-    volume_text = format_tts_volume_percent(volume_percent)
-    text_hash = hashlib.sha1(f"{voice}\0{speed_text}\0{volume_text}\0{text}".encode("utf-8")).hexdigest()[:10]
-    safe_name = f"{safe_voice}_{safe_text}_{text_hash}"
-    speed_suffix = f"_s{speed_text.replace('.', '_')}"
-    volume_suffix = f"_v{volume_text.rstrip('%').replace('.', '_')}"
-    audio_dir = STATE_DIR / "voice-cache"
-    audio_dir.mkdir(parents=True, exist_ok=True)
-    audio_path = audio_dir / f"{safe_name}{speed_suffix}{volume_suffix}.wav"
-    raw_audio_path = Path("/tmp") / f"codex_agent_tracker_{safe_name}_raw.wav"
-    input_path = Path("/tmp") / f"codex_agent_tracker_{safe_name}.txt"
-
-    if audio_path.is_file():
-        append_voice_log(f"using cached {audio_path} voice={voice} text={text!r}")
-        if not play:
-            return True
-        return play_audio(audio_path, ignore_silent=ignore_silent)
-
-    try:
-        input_path.write_text(text, encoding="utf-8")
-        env = os.environ.copy()
-        local_lib = tts_dir / "lib"
-        if local_lib.is_dir():
-            existing = env.get("LD_LIBRARY_PATH", "")
-            env["LD_LIBRARY_PATH"] = f"{local_lib}:{existing}" if existing else str(local_lib)
-        subprocess.run(
-            [
-                uvx,
-                "--from",
-                "kokoro-tts",
-                "kokoro-tts",
-                str(input_path),
-                str(raw_audio_path if abs(gain_db) >= 0.0005 else audio_path),
-                "--voice",
-                voice,
-                "--speed",
-                speed_text,
-            ],
-            cwd=tts_dir,
-            env=env,
-            check=True,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
-    except subprocess.CalledProcessError as exc:
-        append_voice_log(f"kokoro failed rc={exc.returncode}: {(exc.stderr or '').strip()}")
-        return False
-    except Exception as exc:
-        append_voice_log(f"kokoro exception: {exc}")
-        return False
-
-    if abs(gain_db) >= 0.0005:
-        if not amplify_audio(raw_audio_path, audio_path, gain_db):
-            try:
-                raw_audio_path.replace(audio_path)
-                append_voice_log(f"using unamplified fallback {audio_path}")
-            except Exception as exc:
-                append_voice_log(f"audio fallback failed: {exc}")
-                return False
-
-    append_voice_log(f"generated {audio_path} voice={voice} speed={speed_text} volume={volume_text} text={text!r}")
-    if not play:
-        return True
-    return play_audio(audio_path, ignore_silent=ignore_silent)
-
-
-
-def fallback_speak(text: str, ignore_silent: bool = False) -> None:
-    """Speak text with a desktop fallback synthesizer.
-
-    Honors ``CODEX_AGENT_TRACKER_NO_AUDIO`` so suppressed test/dev runs stay
-    silent even on code paths that reach the fallback directly. Also honors ACC
-    silent mode (see :func:`acc_silent_enabled`) unless ``ignore_silent`` is set,
-    which lets the ``silent`` toggle voice its own enable/disable announcement.
-    """
-    if os.environ.get("CODEX_AGENT_TRACKER_NO_AUDIO"):
-        append_voice_log(f"fallback_speak suppressed (CODEX_AGENT_TRACKER_NO_AUDIO) text={text!r}")
-        return
-    if not ignore_silent and acc_silent_enabled():
-        append_voice_log(f"fallback_speak suppressed (ACC silent) text={text!r}")
-        return
-    for cmd in (("spd-say", text), ("espeak-ng", text)):
-        if shutil.which(cmd[0]):
-            try:
-                subprocess.run(cmd, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            except Exception:
-                pass
-            return
-
-
-def agent_announcement_text(
-    label: str,
-    project_name: str,
-    event: str,
-    current_project_path: str = "",
-    task_description: str = "",
-    completion_message: str = "",
-    model_name: str = "",
-) -> str:
-    """Build the spoken start or finish message for a tracked agent."""
-    prefix = f"{model_name.strip()}. " if model_name.strip() else ""
-    if event == "finish" and completion_message.strip():
-        return f"{prefix}{completion_message.strip()}"
-    if label in {"codex", "claude"}:
-        display_label = label
-    else:
-        display_label = label.capitalize() if label else "Agent"
-    folder = project_folder_name(current_project_path)
-    if event == "start":
-        if project_name:
-            return f"{prefix}Project {project_name} started"
-        return f"{prefix}{display_label} started"
-    if not current_project_path:
-        if project_name:
-            return f"{prefix}Finished working on Project {project_name}"
-        return f"{prefix}{display_label} ended"
-    return f"{prefix}{display_label} finished on {folder}"
-
-
-def clarify_announcement_text(
-    project_name: str,
-    current_project_path: str = "",
-) -> str:
-    """Build the spoken clarification question for a tracked agent.
-
-    A turn that ends by asking the human a question is a request for further
-    input rather than completed work. The wording mirrors the start/finish
-    announcements (project-focused, no raw prompt text spoken) but is phrased
-    as an energetic question so it is instantly distinguishable from the
-    regular finish announcement regardless of which runtime produced it.
-
-    Args:
-        project_name: Human-readable project name spoken in the question.
-        current_project_path: Absolute project path used to derive a folder
-            fallback when no project name is available.
-
-    Returns:
-        The spoken clarification question.
-    """
-    target = project_name.strip()
-    if not target and current_project_path.strip():
-        target = project_folder_name(current_project_path)
-    if target:
-        return f"Project {target} needs your input. What should we do next?"
-    return "I need your input. What should we do next?"
-
 
 def announce_start_async(label: str, voice: str, codex_home: str, project_name: str = "", model_name: str = "") -> None:
-    """Queue an asynchronous agent-start announcement."""
+    """Queue an asynchronous agent-start announcement via the agent-tts engine."""
     if not voice:
         return
-    try:
-        text = agent_announcement_text(label, project_name, "start", model_name=model_name)
-        subprocess.Popen(
-            [
-                sys.executable,
-                str(Path(__file__).resolve()),
-                "voice",
-                "--text",
-                text,
-                "--voice",
-                voice,
-                "--codex-home",
-                codex_home,
-            ],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
-        )
-        append_voice_log(f"queued start voice label={label} project={project_name} voice={voice} home={codex_home}")
-    except Exception as exc:
-        append_voice_log(f"queue start voice failed label={label}: {exc}")
+    spawn_agent_tts(
+        [
+            "announce",
+            "--event",
+            "start",
+            "--voice",
+            voice,
+            "--codex-home",
+            codex_home,
+            "--label",
+            label,
+            "--project-name",
+            project_name,
+            "--model-name",
+            model_name,
+        ]
+    )
+    append_log(f"queued start announce label={label} project={project_name} voice={voice}")
 
 
 def announce_finish_async(
@@ -2372,39 +1819,33 @@ def announce_finish_async(
     completion_message: str = "",
     model_name: str = "",
 ) -> None:
-    """Queue an asynchronous agent-finish announcement."""
+    """Queue an asynchronous agent-finish announcement via the agent-tts engine."""
     if not voice:
         return
-    try:
-        text = agent_announcement_text(
-            label,
-            project_name,
+    spawn_agent_tts(
+        [
+            "announce",
+            "--event",
             "finish",
-            current_project_path=current_project_path,
-            task_description=task_description,
-            completion_message=completion_message,
-            model_name=model_name,
-        )
-        subprocess.Popen(
-            [
-                sys.executable,
-                str(Path(__file__).resolve()),
-                "voice",
-                "--text",
-                text,
-                "--voice",
-                voice,
-                "--codex-home",
-                codex_home,
-            ],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
-        )
-        append_voice_log(f"queued finish voice label={label} project={project_name} voice={voice} home={codex_home}")
-    except Exception as exc:
-        append_voice_log(f"queue finish voice failed label={label}: {exc}")
+            "--voice",
+            voice,
+            "--codex-home",
+            codex_home,
+            "--label",
+            label,
+            "--project-name",
+            project_name,
+            "--project-path",
+            current_project_path,
+            "--task-description",
+            task_description,
+            "--completion-message",
+            completion_message,
+            "--model-name",
+            model_name,
+        ]
+    )
+    append_log(f"queued finish announce label={label} project={project_name} voice={voice}")
 
 
 # Removed: blanket "All sessions finished working" announcement.
@@ -2686,13 +2127,11 @@ def cmd_monitor(_args) -> int:
 
 
 def cmd_voice(args) -> int:
-    """Handle the voice command."""
-    codex_home = Path(args.codex_home).expanduser()
-    text = with_workspace_suffix(args.text)
-    if speak_with_kokoro(text, args.voice, codex_home, play=not args.no_play):
-        return 0
-    if not args.no_play:
-        fallback_speak(text)
+    """Speak a literal line of text by delegating to the agent-tts engine."""
+    engine_args = ["voice", "--text", args.text, "--voice", args.voice, "--codex-home", args.codex_home]
+    if args.no_play:
+        engine_args.append("--no-play")
+    run_agent_tts(engine_args)
     return 0
 
 
@@ -2780,24 +2219,22 @@ def play_summary_warning(status: str, codex_home: Path) -> bool:
 
     Rate-limited and out-of-credits failures get distinct spoken warnings in an
     otherwise-unused female voice (see ``openrouter_summarizer``) so a human can
-    tell which one happened. Honors ``CODEX_AGENT_TRACKER_NO_AUDIO`` via the
-    underlying playback helpers, so test runs stay silent.
+    tell which one happened. The actual speech is delegated to the agent-tts
+    engine, which honors ``ATTS_NO_AUDIO`` so test runs stay silent.
 
     Args:
         status: A ``STATUS_*`` code from :func:`summarize_prompt`.
-        codex_home: Config directory used for the TTS voice cache.
+        codex_home: Config directory holding the TTS voice assets.
 
     Returns:
-        True when a warning was synthesized/queued, False otherwise.
+        True when a warning was dispatched, False otherwise.
     """
     warning = warning_for_status(status)
     if not warning:
         return False
     text, voice = warning
-    append_voice_log(f"openrouter warning status={status} voice={voice}")
-    if speak_with_kokoro(text, voice, codex_home, play=True):
-        return True
-    fallback_speak(text)
+    append_log(f"openrouter warning status={status} voice={voice}")
+    run_agent_tts(["voice", "--text", text, "--voice", voice, "--codex-home", str(codex_home)])
     return True
 
 
@@ -2850,7 +2287,7 @@ def summarized_completion_message(
         store_project_feature_label(project_path, result.label)
         return f"Project {project_label} done with {result.label}"
     if play_summary_warning(result.status, codex_home):
-        append_voice_log(f"summary unavailable status={result.status} detail={result.detail}")
+        append_log(f"summary unavailable status={result.status} detail={result.detail}")
     return ""
 
 
@@ -2885,7 +2322,7 @@ def summarized_prompt_title(prompt: str, project_path: str = "", codex_home: str
             return external["title"]
         append_log(f"external kitty prompt title status={status} detail={external.get('detail', '')}")
         if codex_home and play_summary_warning(status, Path(codex_home).expanduser()):
-            append_voice_log(f"external prompt title summary unavailable status={status} detail={external.get('detail', '')}")
+            append_log(f"external prompt title summary unavailable status={status} detail={external.get('detail', '')}")
         return external["title"]
     result = summarize_prompt(task)
     if result.status == STATUS_OK and result.label:
@@ -2895,7 +2332,7 @@ def summarized_prompt_title(prompt: str, project_path: str = "", codex_home: str
         return prompt_title_with_git_context(result.label, project_path)
     append_log(f"openrouter prompt title status={result.status} detail={result.detail}")
     if codex_home and play_summary_warning(result.status, Path(codex_home).expanduser()):
-        append_voice_log(f"prompt title summary unavailable status={result.status} detail={result.detail}")
+        append_log(f"prompt title summary unavailable status={result.status} detail={result.detail}")
     return fallback
 
 
@@ -2958,20 +2395,22 @@ def announce_recently_spoken(event: str, project_name: str, text: str) -> bool:
 
 
 def cmd_announce(args) -> int:
-    """Speak a start or finish announcement using the shared wording.
+    """Speak a start or finish announcement by delegating to the agent-tts engine.
 
-    This is the single source of truth for spoken start/finish text so
-    compatible hook-driven runtimes sound identical to the session-log driven
-    runtimes (Codex, Local).
+    The tracker keeps the two agent-orchestration concerns it owns — summarizing
+    a finished prompt into a spoken feature label (via OpenRouter) and de-duping
+    re-fired announcements against tracker state — then hands the wording,
+    workspace suffix, synthesis, and playback to the ``agent-tts`` engine.
 
     Args:
         args: Parsed argparse namespace describing the announcement.
 
     Returns:
-        0 always; failures fall back to a plain text-to-speech engine.
+        0 always; a missing engine simply produces no speech.
     """
     codex_home = Path(args.codex_home).expanduser()
     completion_message = args.completion_message or ""
+    model_name = getattr(args, "model_name", "") or ""
     # Finish announcements gain a feature label compressed from the prompt via
     # OpenRouter, e.g. "Project X done with <feature>". The label is cached by
     # prompt so it is the same one the terminal title used — one API source for
@@ -2983,53 +2422,53 @@ def cmd_announce(args) -> int:
             codex_home,
             args.project_path or "",
         )
-    text = agent_announcement_text(
-        args.label or "",
-        args.project_name or "",
-        args.event,
-        current_project_path=args.project_path or "",
-        task_description=args.task_description or "",
-        completion_message=completion_message,
-        model_name=getattr(args, "model_name", "") or "",
+    # De-dupe on the logical announcement content (not the spoken text, which the
+    # engine may decorate with a workspace suffix) so re-fired hooks stay quiet.
+    signature = "\0".join([args.label or "", model_name, completion_message])
+    if announce_recently_spoken(args.event, args.project_name or "", signature):
+        append_log(f"dedup announce event={args.event} project={args.project_name or ''}")
+        return 0
+    run_agent_tts(
+        [
+            "announce",
+            "--event",
+            args.event,
+            "--voice",
+            args.voice,
+            "--codex-home",
+            str(codex_home),
+            "--label",
+            args.label or "",
+            "--project-name",
+            args.project_name or "",
+            "--project-path",
+            args.project_path or "",
+            "--task-description",
+            args.task_description or "",
+            "--completion-message",
+            completion_message,
+            "--model-name",
+            model_name,
+        ]
     )
-    if not text:
-        return 0
-    text = with_workspace_suffix(text)
-    if announce_recently_spoken(args.event, args.project_name or "", text):
-        append_voice_log(
-            f"dedup announce event={args.event} project={args.project_name or ''} text={text[:60]!r}"
-        )
-        return 0
-    if speak_with_kokoro(text, args.voice, codex_home, play=True):
-        return 0
-    fallback_speak(text)
     return 0
 
 
 def cmd_clarify(args) -> int:
-    """Speak a clarification question using the shared, runtime-agnostic wording.
-
-    This is the single source of truth for the spoken clarification question so
-    every runtime that asks the human for input sounds identical and uses the
-    dedicated energetic voice no matter which harness produced the turn.
-
-    Args:
-        args: Parsed argparse namespace describing the clarification.
-
-    Returns:
-        0 always; failures fall back to a plain text-to-speech engine.
-    """
-    text = clarify_announcement_text(
-        args.project_name or "",
-        current_project_path=args.project_path or "",
+    """Speak a clarification question by delegating to the agent-tts engine."""
+    run_agent_tts(
+        [
+            "clarify",
+            "--voice",
+            args.voice,
+            "--codex-home",
+            args.codex_home,
+            "--project-name",
+            args.project_name or "",
+            "--project-path",
+            args.project_path or "",
+        ]
     )
-    if not text:
-        return 0
-    text = with_workspace_suffix(text)
-    codex_home = Path(args.codex_home).expanduser()
-    if speak_with_kokoro(text, args.voice, codex_home, play=True):
-        return 0
-    fallback_speak(text)
     return 0
 
 
@@ -3050,102 +2489,34 @@ def cmd_title(args) -> int:
     return 0
 
 
-SILENT_ENABLED_TEXT = "Agent command center silent mode enabled. Announcements muted."
-SILENT_DISABLED_TEXT = "Agent command center silent mode unmuted. Announcements restored."
-
-
-def set_acc_silent(enabled: bool) -> None:
-    """Persist the ACC silent toggle flag so all runtimes honor it."""
-    SILENT_FLAG_FILE.parent.mkdir(parents=True, exist_ok=True)
-    tmp = SILENT_FLAG_FILE.with_suffix(".tmp")
-    tmp.write_text("1\n" if enabled else "0\n", encoding="utf-8")
-    tmp.replace(SILENT_FLAG_FILE)
-
-
 def cmd_silent(args) -> int:
-    """Mute or unmute every ACC TTS announcement via a persisted toggle.
+    """Mute or unmute every agent TTS announcement (delegated to agent-tts).
 
-    Supports ``on``, ``off``, ``toggle`` (default) and ``status``. The new state
-    is persisted to :data:`SILENT_FLAG_FILE` so the long-running daemon and every
-    per-turn announce subprocess agree. Switching state speaks a dedicated
-    enable/disable line that bypasses the very suppression it controls, so a
-    human always hears the toggle confirm itself.
-
-    Args:
-        args: Parsed argparse namespace with ``action``/``voice``/``codex_home``.
+    Supports ``on``, ``off``, ``toggle`` (default) and ``status``. The persisted
+    toggle, its confirmation announcement, and the printed state are all owned by
+    the ``agent-tts`` engine; this is a thin pass-through that keeps the
+    ``agent-command-center silent`` command working.
 
     Returns:
-        0 always; ``status`` prints the current state.
+        The engine exit code, or 0 when the engine is not installed.
     """
-    action = (getattr(args, "action", None) or "toggle").lower()
-    current = acc_silent_enabled()
-
-    if action == "status":
-        print("on" if current else "off")
-        return 0
-    if action == "on":
-        target = True
-    elif action == "off":
-        target = False
-    elif action == "toggle":
-        target = not current
-    else:
-        print(f"unknown silent action: {action}", file=sys.stderr)
-        return 2
-
-    set_acc_silent(target)
-    append_log(f"silent {'on' if target else 'off'} (was {'on' if current else 'off'})")
-    append_voice_log(f"silent toggled -> {'on' if target else 'off'}")
-    print("on" if target else "off")
-
-    # Announce the new state, bypassing the suppression this toggle controls so
-    # the confirmation is always audible (test runs still stay silent via
-    # CODEX_AGENT_TRACKER_NO_AUDIO).
-    text = SILENT_ENABLED_TEXT if target else SILENT_DISABLED_TEXT
-    text = with_workspace_suffix(text)
-    codex_home = Path(args.codex_home).expanduser()
-    if not speak_with_kokoro(text, args.voice, codex_home, play=True, ignore_silent=True):
-        fallback_speak(text, ignore_silent=True)
-    return 0
+    action = getattr(args, "action", None) or "toggle"
+    return run_agent_tts(
+        ["silent", action, "--voice", args.voice, "--codex-home", args.codex_home],
+        inherit_output=True,
+    )
 
 
 def cmd_speed(args) -> int:
-    """Read or update the persisted TTS speed multiplier."""
+    """Read or update the TTS speed multiplier (delegated to agent-tts)."""
     value = getattr(args, "value", None)
-    if value is None or value == "status":
-        print(format_tts_speed(current_tts_speed()))
-        return 0
-    try:
-        speed = parse_tts_speed(value)
-    except ValueError as exc:
-        print(f"invalid speed: {exc}", file=sys.stderr)
-        return 2
-    set_tts_speed(speed)
-    speed_text = format_tts_speed(speed)
-    append_log(f"tts speed set to {speed_text}")
-    append_voice_log(f"tts speed set to {speed_text}")
-    print(speed_text)
-    return 0
+    return run_agent_tts(["speed"] + ([value] if value is not None else []), inherit_output=True)
 
 
 def cmd_volume(args) -> int:
-    """Read or update the persisted TTS volume percentage."""
+    """Read or update the TTS volume percentage (delegated to agent-tts)."""
     value = getattr(args, "value", None)
-    if value is None or value == "status":
-        print(format_tts_volume_percent(current_tts_volume_percent()))
-        return 0
-    try:
-        percent = parse_tts_volume_percent(value)
-    except ValueError as exc:
-        print(f"invalid volume: {exc}", file=sys.stderr)
-        return 2
-    set_tts_volume_percent(percent)
-    percent_text = format_tts_volume_percent(percent)
-    gain_text = format_gain_db(tts_volume_percent_to_db(percent))
-    append_log(f"tts volume set to {percent_text} ({gain_text}dB)")
-    append_voice_log(f"tts volume set to {percent_text} ({gain_text}dB)")
-    print(percent_text)
-    return 0
+    return run_agent_tts(["volume"] + ([value] if value is not None else []), inherit_output=True)
 
 
 def update_lmstudio_process_state(state: dict) -> None:

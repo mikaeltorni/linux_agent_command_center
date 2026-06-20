@@ -114,100 +114,6 @@ def test_launch_agent_attaches_completion_message_to_runtime_env(monkeypatch):
     assert launched_envs[0]["CODEX_AGENT_COMPLETION_MESSAGE"] == "Project X commit complete"
 
 
-def test_project_announcement_text_overrides_runtime_label():
-    """Tracked agents should speak the project name for both lifecycle events."""
-    tracker = load_tracker_module()
-
-    for label in ("Local", "codex"):
-        assert tracker.agent_announcement_text(label, "Example Project", "start") == "Project Example Project started"
-        assert tracker.agent_announcement_text(label, "Example Project", "finish") == "Finished working on Project Example Project"
-
-
-def test_project_announcement_text_falls_back_to_runtime_label():
-    """Untracked direct sessions should retain the short runtime announcements."""
-    tracker = load_tracker_module()
-
-    assert tracker.agent_announcement_text("Local", "", "start") == "Local started"
-    assert tracker.agent_announcement_text("codex", "", "finish") == "codex ended"
-
-
-def test_project_announcement_text_uses_runtime_and_folder_for_finish():
-    """Tracked completions should identify the runtime and current folder."""
-    tracker = load_tracker_module()
-
-    text = tracker.agent_announcement_text(
-        "Local",
-        "Agent Command Center",
-        "finish",
-        "/home/mk/projects/agent_command_center",
-        "fix the tests",
-    )
-    assert text == "Local finished on agent_command_center"
-    assert tracker.agent_announcement_text(
-        "Local",
-        "Agent Command Center",
-        "finish",
-        "/home/mk/projects/agent_command_center",
-    ) == "Local finished on agent_command_center"
-
-
-def test_clarify_announcement_text_is_project_focused_question():
-    """Clarification questions mirror the project wording as an energetic ask."""
-    tracker = load_tracker_module()
-
-    assert (
-        tracker.clarify_announcement_text("Example Project")
-        == "Project Example Project needs your input. What should we do next?"
-    )
-    assert (
-        tracker.clarify_announcement_text(
-            "", "/home/mk/projects/agent_command_center"
-        )
-        == "Project agent_command_center needs your input. What should we do next?"
-    )
-
-
-def test_clarify_announcement_text_does_not_speak_prompt():
-    """The raw driving prompt must never be spoken in the clarification."""
-    tracker = load_tracker_module()
-
-    text = tracker.clarify_announcement_text(
-        "Mk",
-        "/home/mk",
-    )
-    assert text == "Project Mk needs your input. What should we do next?"
-
-
-def test_clarify_announcement_text_falls_back_without_project():
-    """A clarification with no project still asks for input."""
-    tracker = load_tracker_module()
-
-    assert (
-        tracker.clarify_announcement_text("", "")
-        == "I need your input. What should we do next?"
-    )
-
-
-def test_launcher_finish_announcements_do_not_speak_prompt():
-    """ca, cca, and qa completions should use a short stable message."""
-    tracker = load_tracker_module()
-    cases = [
-        ("codex", "Codex Agent", "codex finished on mk"),
-        ("claude", "Claude Agent", "claude finished on mk"),
-        ("qwen", "Local", "Local finished on mk"),
-    ]
-
-    for kind, agent_display, expected in cases:
-        label = tracker.voice_label(agent_display, "mk instance 1", kind)
-        assert tracker.agent_announcement_text(
-            label,
-            "Mk",
-            "finish",
-            "/home/mk",
-            "read this entire prompt aloud",
-        ) == expected
-
-
 def test_tracker_finish_uses_current_folder_and_stored_task(monkeypatch):
     """Tracker finish events should carry project path and task description."""
     tracker = load_tracker_module()
@@ -262,14 +168,6 @@ def test_tracker_finish_uses_current_folder_and_stored_task(monkeypatch):
     assert captured["project_name"] == "Agent Command Center"
     assert captured["current_project_path"] == "/home/mk/projects/agent_command_center"
     assert captured["task_description"] == "fix the tests"
-    expected = tracker.agent_announcement_text(
-        captured["label"],
-        captured["project_name"],
-        "finish",
-        captured["current_project_path"],
-        captured["task_description"],
-    )
-    assert expected == "codex finished on agent_command_center"
 
 
 def test_tracker_finish_speaks_stored_completion_message(monkeypatch):
@@ -295,50 +193,26 @@ def test_tracker_finish_speaks_stored_completion_message(monkeypatch):
         "qwen_queue": [],
         "settings": {},
     }
-    captured = {}
-    popen_calls = []
+    spawned = []
 
     @contextmanager
     def fake_locked_state():
         """Provide the tracked agent state used by cmd_finish."""
         yield state
 
-    def fake_agent_announcement_text(
-        label,
-        project_name,
-        event,
-        current_project_path="",
-        task_description="",
-        completion_message="",
-        model_name="",
-    ):
-        """Capture the announcement text generator arguments."""
-        captured["announcement"] = {
-            "label": label,
-            "project_name": project_name,
-            "event": event,
-            "current_project_path": current_project_path,
-            "task_description": task_description,
-            "completion_message": completion_message,
-            "model_name": model_name,
-        }
-        return completion_message or f"{label} {event}"
-
-    def fake_popen(args, **kwargs):
-        """Capture the voice subprocess request without running it."""
-        popen_calls.append((args, kwargs))
-        return object()
-
     monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
-    monkeypatch.setattr(tracker, "agent_announcement_text", fake_agent_announcement_text)
-    monkeypatch.setattr(tracker.subprocess, "Popen", fake_popen)
+    monkeypatch.setattr(tracker, "agent_tts_available", lambda: True)
+    monkeypatch.setattr(tracker, "spawn_agent_tts", lambda args: spawned.append(args))
 
     result = tracker.cmd_finish(type("Args", (), {"token": "run-1", "status": 0, "quiet": True})())
 
     expected = "Project X commit complete"
     assert result == 0
-    assert captured["announcement"]["completion_message"] == expected
-    assert popen_calls[0][0][4] == expected
+    # The stored completion message is forwarded to the agent-tts announce verb.
+    engine_args = spawned[0]
+    assert engine_args[0] == "announce"
+    assert engine_args[engine_args.index("--event") + 1] == "finish"
+    assert engine_args[engine_args.index("--completion-message") + 1] == expected
 
 
 def test_announce_finish_once_reuses_stored_feature_label(monkeypatch):
@@ -700,14 +574,6 @@ def test_codex_session_complete_uses_stored_task_description(monkeypatch, tmp_pa
     assert captured["project_name"] == "Agent Command Center"
     assert captured["current_project_path"] == "/home/mk/projects/agent_command_center"
     assert captured["task_description"] == "fix the tests"
-    expected = tracker.agent_announcement_text(
-        captured["label"],
-        captured["project_name"],
-        "finish",
-        captured["current_project_path"],
-        captured["task_description"],
-    )
-    assert expected == "codex finished on agent_command_center"
 
 
 def test_turn_complete_accepts_codex_agent_run_token(monkeypatch):
@@ -1467,32 +1333,6 @@ def test_queued_qwen_turn_preserves_selector_model_env(monkeypatch):
     assert launched[0][2]["CODEX_AGENT_QUEUE_ID"].startswith("qa-")
 
 
-def test_announcement_text_prefixes_model_name():
-    """Launcher-tracked announcements should lead with the full model name."""
-    tracker = load_tracker_module()
-
-    assert tracker.agent_announcement_text(
-        "claude", "Example Project", "start", model_name="Claude Fable 5"
-    ) == "Claude Fable 5. Project Example Project started"
-    assert tracker.agent_announcement_text(
-        "codex",
-        "Agent Command Center",
-        "finish",
-        "/home/mk/projects/agent_command_center",
-        model_name="GPT-5.5",
-    ) == "GPT-5.5. codex finished on agent_command_center"
-    assert tracker.agent_announcement_text(
-        "codex",
-        "Example Project",
-        "finish",
-        completion_message="Example Project commit complete",
-        model_name="GPT-5.5",
-    ) == "GPT-5.5. Example Project commit complete"
-    # Sessions launched outside the helpers carry no model name and keep the
-    # original wording.
-    assert tracker.agent_announcement_text("codex", "", "finish") == "codex ended"
-
-
 def test_default_model_for_kind_reads_runtime_configs(monkeypatch, tmp_path):
     """Default models should come from each runtime's own config files."""
     tracker = load_tracker_module()
@@ -1563,146 +1403,35 @@ def test_persisted_lmstudio_model_missing_state_returns_empty(monkeypatch, tmp_p
 # --- Workspace announcement -------------------------------------------------
 
 
-def test_xprop_desktop_index_parses_cardinal(monkeypatch):
-    """The xprop parser should extract the 0-based desktop index."""
-    tracker = load_tracker_module()
+def _capture_agent_tts(monkeypatch, tracker):
+    """Patch the engine delegators to capture calls and report it as installed."""
+    calls = []
+    monkeypatch.setattr(tracker, "agent_tts_available", lambda: True)
     monkeypatch.setattr(
-        tracker, "_capture_command", lambda cmd, timeout=1.0: "_NET_WM_DESKTOP(CARDINAL) = 3"
+        tracker, "run_agent_tts", lambda args, **kwargs: calls.append(("run", args, kwargs)) or 0
     )
-    assert tracker._xprop_desktop_index(["-id", "0x1", "_NET_WM_DESKTOP"]) == 3
+    monkeypatch.setattr(
+        tracker, "spawn_agent_tts", lambda args: calls.append(("spawn", args, {}))
+    )
+    return calls
 
 
-def test_xprop_desktop_index_rejects_sticky_and_garbage(monkeypatch):
-    """Sticky windows (0xFFFFFFFF -> -1) and unparseable output yield None."""
+def test_cmd_voice_delegates_to_agent_tts(monkeypatch):
+    """cmd_voice forwards the literal text/voice to the agent-tts engine."""
     tracker = load_tracker_module()
-    monkeypatch.setattr(tracker, "_capture_command", lambda cmd, timeout=1.0: "_NET_WM_DESKTOP(CARDINAL) = -1")
-    assert tracker._xprop_desktop_index(["-root", "_NET_WM_DESKTOP"]) is None
-    monkeypatch.setattr(tracker, "_capture_command", lambda cmd, timeout=1.0: "no property")
-    assert tracker._xprop_desktop_index(["-root", "_NET_WM_DESKTOP"]) is None
-
-
-def test_detect_terminal_workspace_prefers_windowid(monkeypatch):
-    """On X11, the CLI's own terminal window decides the spoken workspace."""
-    tracker = load_tracker_module()
-    monkeypatch.setenv("WINDOWID", "0xabc")
-
-    def fake_capture(cmd, timeout=1.0):
-        """Return desktop output only for the CLI's own window query."""
-        if cmd[:1] == ["xprop"] and "_NET_WM_DESKTOP" in cmd and "0xabc" in cmd:
-            return "_NET_WM_DESKTOP(CARDINAL) = 3"
-        return ""  # sway/hyprland unavailable
-
-    monkeypatch.setattr(tracker, "_capture_command", fake_capture)
-    # 0-based index 3 -> human-friendly workspace 4.
-    assert tracker.detect_terminal_workspace() == "4"
-
-
-def test_detect_terminal_workspace_falls_back_to_current_desktop(monkeypatch):
-    """Without a window id, the visible workspace is the best available guess."""
-    tracker = load_tracker_module()
-    monkeypatch.delenv("WINDOWID", raising=False)
-
-    def fake_capture(cmd, timeout=1.0):
-        """Report a 0x0 active window so detection falls back to current desktop."""
-        if cmd == ["xprop", "-root", "_NET_ACTIVE_WINDOW"]:
-            return "_NET_ACTIVE_WINDOW(WINDOW): window id # 0x0"
-        if cmd == ["xprop", "-root", "_NET_CURRENT_DESKTOP"]:
-            return "_NET_CURRENT_DESKTOP(CARDINAL) = 1"
-        return ""
-
-    monkeypatch.setattr(tracker, "_capture_command", fake_capture)
-    assert tracker.detect_terminal_workspace() == "2"
-
-
-def test_detect_terminal_workspace_supports_sway(monkeypatch):
-    """sway's focused workspace name is used for non-X11 terminals."""
-    tracker = load_tracker_module()
-    monkeypatch.delenv("WINDOWID", raising=False)
-
-    def fake_capture(cmd, timeout=1.0):
-        """Return a sway workspace list with one focused entry."""
-        if cmd == ["swaymsg", "-t", "get_workspaces"]:
-            return json.dumps([{"name": "1", "focused": False}, {"name": "code", "focused": True}])
-        return ""
-
-    monkeypatch.setattr(tracker, "_capture_command", fake_capture)
-    assert tracker.detect_terminal_workspace() == "code"
-
-
-def test_detect_terminal_workspace_empty_when_undetectable(monkeypatch):
-    """No detector succeeding yields an empty label (suffix is then skipped)."""
-    tracker = load_tracker_module()
-    monkeypatch.delenv("WINDOWID", raising=False)
-    monkeypatch.setattr(tracker, "_capture_command", lambda cmd, timeout=1.0: "")
-    assert tracker.detect_terminal_workspace() == ""
-
-
-def test_with_workspace_suffix_appends_detected_workspace(monkeypatch):
-    """Every spoken message should end by stating the workspace."""
-    tracker = load_tracker_module()
-    monkeypatch.delenv("AGENT_COMMAND_CENTER_ANNOUNCE_WORKSPACE", raising=False)
-    monkeypatch.setattr(tracker, "detect_terminal_workspace", lambda: "4")
-
-    assert tracker.with_workspace_suffix("Project X started") == "Project X started on workspace 4"
-    # Trailing punctuation is normalized before the suffix is added.
-    assert tracker.with_workspace_suffix("codex ended.") == "codex ended on workspace 4"
-
-
-def test_with_workspace_suffix_is_idempotent(monkeypatch):
-    """Re-applying the suffix must not stack duplicate workspace phrases."""
-    tracker = load_tracker_module()
-    monkeypatch.delenv("AGENT_COMMAND_CENTER_ANNOUNCE_WORKSPACE", raising=False)
-    monkeypatch.setattr(tracker, "detect_terminal_workspace", lambda: "4")
-
-    once = tracker.with_workspace_suffix("Project X started")
-    assert tracker.with_workspace_suffix(once) == once
-
-
-def test_with_workspace_suffix_noop_when_undetectable(monkeypatch):
-    """Messages are unchanged when the workspace cannot be determined."""
-    tracker = load_tracker_module()
-    monkeypatch.delenv("AGENT_COMMAND_CENTER_ANNOUNCE_WORKSPACE", raising=False)
-    monkeypatch.setattr(tracker, "detect_terminal_workspace", lambda: "")
-    assert tracker.with_workspace_suffix("Project X started") == "Project X started"
-
-
-def test_with_workspace_suffix_respects_disable_env(monkeypatch):
-    """Setting the opt-out env var leaves the message untouched."""
-    tracker = load_tracker_module()
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_ANNOUNCE_WORKSPACE", "0")
-    monkeypatch.setattr(tracker, "detect_terminal_workspace", lambda: "4")
-    assert tracker.with_workspace_suffix("Project X started") == "Project X started"
-
-
-def test_cmd_voice_speaks_with_workspace_suffix(monkeypatch):
-    """cmd_voice (daemon + direct path) routes text through the suffix."""
-    tracker = load_tracker_module()
-    monkeypatch.setattr(tracker, "with_workspace_suffix", lambda text: f"{text} on workspace 4")
-    spoken = {}
-
-    def fake_speak(text, voice, codex_home, play=True):
-        """Capture the text handed to the synthesizer without speaking."""
-        spoken["text"] = text
-        return True
-
-    monkeypatch.setattr(tracker, "speak_with_kokoro", fake_speak)
+    calls = _capture_agent_tts(monkeypatch, tracker)
     args = argparse.Namespace(text="codex ended", voice="af_sky", codex_home="/tmp", no_play=False)
     assert tracker.cmd_voice(args) == 0
-    assert spoken["text"] == "codex ended on workspace 4"
+    kind, engine_args, _ = calls[0]
+    assert kind == "run" and engine_args[0] == "voice"
+    assert engine_args[engine_args.index("--text") + 1] == "codex ended"
+    assert engine_args[engine_args.index("--voice") + 1] == "af_sky"
 
 
-def test_cmd_announce_speaks_with_workspace_suffix(monkeypatch):
-    """cmd_announce (Claude hook path) routes text through the suffix."""
+def test_cmd_announce_delegates_to_agent_tts(monkeypatch):
+    """cmd_announce forwards the announcement fields to the agent-tts engine."""
     tracker = load_tracker_module()
-    monkeypatch.setattr(tracker, "with_workspace_suffix", lambda text: f"{text} on workspace 4")
-    spoken = {}
-
-    def fake_speak(text, voice, codex_home, play=True):
-        """Capture the text handed to the synthesizer without speaking."""
-        spoken["text"] = text
-        return True
-
-    monkeypatch.setattr(tracker, "speak_with_kokoro", fake_speak)
+    calls = _capture_agent_tts(monkeypatch, tracker)
     args = argparse.Namespace(
         label="claude",
         project_name="Example Project",
@@ -1715,10 +1444,25 @@ def test_cmd_announce_speaks_with_workspace_suffix(monkeypatch):
         codex_home="/tmp",
     )
     assert tracker.cmd_announce(args) == 0
-    assert spoken["text"] == "Project Example Project started on workspace 4"
+    kind, engine_args, _ = calls[0]
+    assert kind == "run" and engine_args[0] == "announce"
+    assert engine_args[engine_args.index("--event") + 1] == "start"
+    assert engine_args[engine_args.index("--label") + 1] == "claude"
+    assert engine_args[engine_args.index("--project-name") + 1] == "Example Project"
 
 
-# ── ACC silent toggle ─────────────────────────────────────────────────────────
+def test_cmd_announce_degrades_without_engine(monkeypatch):
+    """A missing agent-tts engine must not fail the announcement command."""
+    tracker = load_tracker_module()
+    monkeypatch.setattr(tracker, "agent_tts_available", lambda: False)
+    args = argparse.Namespace(
+        label="codex", project_name="X", event="start", project_path="",
+        task_description="", completion_message="", model_name="", voice="af_sky", codex_home="/tmp",
+    )
+    assert tracker.cmd_announce(args) == 0
+
+
+# ── Silent / speed / volume now delegate to the agent-tts engine ───────────────
 
 
 def _silent_args(action=None, voice="af_sky", codex_home="/tmp"):
@@ -1726,377 +1470,34 @@ def _silent_args(action=None, voice="af_sky", codex_home="/tmp"):
     return argparse.Namespace(action=action, voice=voice, codex_home=codex_home)
 
 
-def test_acc_silent_env_overrides_flag_file(monkeypatch, tmp_path):
-    """ACC_SILENT env wins over the persisted flag and ignores blank values."""
+def test_cmd_silent_delegates_to_agent_tts(monkeypatch):
+    """cmd_silent forwards the action to the engine with inherited output."""
     tracker = load_tracker_module()
-    flag = tmp_path / "silent"
-    flag.write_text("0\n", encoding="utf-8")
-    monkeypatch.setattr(tracker, "SILENT_FLAG_FILE", flag)
-
-    monkeypatch.setenv("ACC_SILENT", "1")
-    assert tracker.acc_silent_enabled() is True
-    monkeypatch.setenv("ACC_SILENT", "off")
-    assert tracker.acc_silent_enabled() is False
-    # Blank env falls through to the (currently disabled) flag file.
-    monkeypatch.setenv("ACC_SILENT", "  ")
-    assert tracker.acc_silent_enabled() is False
-
-
-def test_acc_silent_reads_flag_file_when_env_unset(monkeypatch, tmp_path):
-    """With no env override the persisted flag decides silence."""
-    tracker = load_tracker_module()
-    flag = tmp_path / "silent"
-    monkeypatch.setattr(tracker, "SILENT_FLAG_FILE", flag)
-    monkeypatch.delenv("ACC_SILENT", raising=False)
-
-    assert tracker.acc_silent_enabled() is False
-    flag.write_text("1\n", encoding="utf-8")
-    assert tracker.acc_silent_enabled() is True
-    flag.write_text("0\n", encoding="utf-8")
-    assert tracker.acc_silent_enabled() is False
-
-
-def test_play_audio_suppressed_when_silent(monkeypatch):
-    """Silent mode suppresses playback (returning success) unless bypassed."""
-    tracker = load_tracker_module()
-    monkeypatch.delenv("CODEX_AGENT_TRACKER_NO_AUDIO", raising=False)
-    monkeypatch.setattr(tracker, "acc_silent_enabled", lambda: True)
-
-    def fail_run(*a, **k):
-        """Fail loudly if a player is actually invoked while muted."""
-        raise AssertionError("play_audio must not spawn a player while muted")
-
-    monkeypatch.setattr(tracker.subprocess, "run", fail_run)
-    # Suppressed playback reports success so callers do not fall back to spd-say.
-    assert tracker.play_audio(Path("/tmp/x.wav")) is True
-
-    # ignore_silent bypasses suppression and reaches the player loop.
-    played = {}
-    monkeypatch.setattr(tracker.shutil, "which", lambda name: f"/usr/bin/{name}")
-
-    def ok_run(cmd, **k):
-        """Record the player invocation and report success."""
-        played["cmd"] = cmd
-        return argparse.Namespace(returncode=0, stderr="")
-
-    monkeypatch.setattr(tracker.subprocess, "run", ok_run)
-    assert tracker.play_audio(Path("/tmp/x.wav"), ignore_silent=True) is True
-    assert played["cmd"][0].endswith("pw-play")
-
-
-def test_fallback_speak_suppressed_when_silent(monkeypatch):
-    """Silent mode suppresses the desktop fallback synthesizer."""
-    tracker = load_tracker_module()
-    monkeypatch.delenv("CODEX_AGENT_TRACKER_NO_AUDIO", raising=False)
-    monkeypatch.setattr(tracker, "acc_silent_enabled", lambda: True)
-
-    calls = []
-    monkeypatch.setattr(tracker.shutil, "which", lambda name: f"/usr/bin/{name}")
-    monkeypatch.setattr(
-        tracker.subprocess, "run", lambda *a, **k: calls.append(a) or None
-    )
-
-    tracker.fallback_speak("hello")
-    assert calls == []
-    # ignore_silent lets the toggle confirmation speak.
-    tracker.fallback_speak("hello", ignore_silent=True)
-    assert len(calls) == 1
-
-
-def test_cmd_silent_toggle_persists_and_announces(monkeypatch, tmp_path):
-    """Toggling flips the persisted flag and speaks the matching confirmation."""
-    tracker = load_tracker_module()
-    flag = tmp_path / "silent"
-    monkeypatch.setattr(tracker, "SILENT_FLAG_FILE", flag)
-    monkeypatch.delenv("ACC_SILENT", raising=False)
-    monkeypatch.setattr(tracker, "with_workspace_suffix", lambda text, workspace=None: text)
-
-    spoken = []
-
-    def fake_speak(text, voice, codex_home, play=True, ignore_silent=False):
-        """Capture toggle announcements and assert they bypass suppression."""
-        spoken.append((text, ignore_silent))
-        return True
-
-    monkeypatch.setattr(tracker, "speak_with_kokoro", fake_speak)
-
-    # Starts off -> toggle enables it.
-    assert tracker.cmd_silent(_silent_args("toggle")) == 0
-    assert tracker.acc_silent_enabled() is True
-    assert spoken[-1] == (tracker.SILENT_ENABLED_TEXT, True)
-
-    # Toggle again disables it.
-    assert tracker.cmd_silent(_silent_args("toggle")) == 0
-    assert tracker.acc_silent_enabled() is False
-    assert spoken[-1] == (tracker.SILENT_DISABLED_TEXT, True)
-
-
-def test_cmd_silent_on_off_and_status(monkeypatch, tmp_path, capsys):
-    """Explicit on/off set state and status prints it without speaking."""
-    tracker = load_tracker_module()
-    flag = tmp_path / "silent"
-    monkeypatch.setattr(tracker, "SILENT_FLAG_FILE", flag)
-    monkeypatch.delenv("ACC_SILENT", raising=False)
-    monkeypatch.setattr(tracker, "with_workspace_suffix", lambda text, workspace=None: text)
-
-    spoken = []
-    monkeypatch.setattr(
-        tracker,
-        "speak_with_kokoro",
-        lambda *a, **k: spoken.append(a) or True,
-    )
-
+    calls = _capture_agent_tts(monkeypatch, tracker)
     assert tracker.cmd_silent(_silent_args("on")) == 0
-    assert flag.read_text(encoding="utf-8").strip() == "1"
-
-    spoken.clear()
-    assert tracker.cmd_silent(_silent_args("status")) == 0
-    assert capsys.readouterr().out.strip().splitlines()[-1] == "on"
-    assert spoken == []  # status never speaks
-
-    assert tracker.cmd_silent(_silent_args("off")) == 0
-    assert flag.read_text(encoding="utf-8").strip() == "0"
+    kind, engine_args, kwargs = calls[0]
+    assert kind == "run" and engine_args[:2] == ["silent", "on"]
+    assert kwargs.get("inherit_output") is True
 
 
-# ── ACC TTS speed ------------------------------------------------------------
-
-
-def test_current_tts_speed_defaults_to_installed_env(monkeypatch, tmp_path):
-    """The installed default supplies speed until acc speed persists a value."""
+def test_cmd_speed_delegates_to_agent_tts(monkeypatch):
+    """cmd_speed forwards the value (or status) to the engine."""
     tracker = load_tracker_module()
-    monkeypatch.setattr(tracker, "TTS_SPEED_FILE", tmp_path / "tts-speed")
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_TTS_SPEED", "1.5")
-
-    assert tracker.current_tts_speed() == 1.5
-
-
-def test_current_tts_speed_uses_persisted_when_env_unset(monkeypatch, tmp_path):
-    """With no env override, the acc-speed persisted value governs."""
-    tracker = load_tracker_module()
-    speed_file = tmp_path / "tts-speed"
-    speed_file.write_text("1.25\n", encoding="utf-8")
-    monkeypatch.setattr(tracker, "TTS_SPEED_FILE", speed_file)
-    monkeypatch.delenv("AGENT_COMMAND_CENTER_TTS_SPEED", raising=False)
-
-    assert tracker.current_tts_speed() == 1.25
-
-
-def test_current_tts_speed_env_overrides_persisted_value(monkeypatch, tmp_path):
-    """An explicitly set env var wins over the acc-speed persisted value."""
-    tracker = load_tracker_module()
-    speed_file = tmp_path / "tts-speed"
-    speed_file.write_text("1.25\n", encoding="utf-8")
-    monkeypatch.setattr(tracker, "TTS_SPEED_FILE", speed_file)
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_TTS_SPEED", "2.0")
-
-    assert tracker.current_tts_speed() == 2.0
-
-
-def test_cmd_speed_sets_status_and_rejects_invalid(monkeypatch, tmp_path, capsys):
-    """acc speed reads, writes, and validates the shared TTS speed setting."""
-    tracker = load_tracker_module()
-    speed_file = tmp_path / "tts-speed"
-    monkeypatch.setattr(tracker, "TTS_SPEED_FILE", speed_file)
-    monkeypatch.delenv("AGENT_COMMAND_CENTER_TTS_SPEED", raising=False)
-
+    calls = _capture_agent_tts(monkeypatch, tracker)
     assert tracker.cmd_speed(argparse.Namespace(value=None)) == 0
-    assert capsys.readouterr().out.strip() == "1.5"
-
+    assert calls[0][1] == ["speed"]
     assert tracker.cmd_speed(argparse.Namespace(value="1.25")) == 0
-    assert speed_file.read_text(encoding="utf-8").strip() == "1.25"
-    assert capsys.readouterr().out.strip() == "1.25"
-
-    assert tracker.cmd_speed(argparse.Namespace(value="0")) == 2
-    assert speed_file.read_text(encoding="utf-8").strip() == "1.25"
+    assert calls[1][1] == ["speed", "1.25"]
 
 
-def test_speak_with_kokoro_passes_speed_and_caches_by_speed(monkeypatch, tmp_path):
-    """Kokoro generation receives --speed and speed-specific cache filenames."""
+def test_cmd_volume_delegates_to_agent_tts(monkeypatch):
+    """cmd_volume forwards the value (or status) to the engine."""
     tracker = load_tracker_module()
-    codex_home = tmp_path / "codex"
-    tts_dir = codex_home / "tts"
-    tts_dir.mkdir(parents=True)
-    (tts_dir / "kokoro-v1.0.onnx").write_text("", encoding="utf-8")
-    (tts_dir / "voices-v1.0.bin").write_text("", encoding="utf-8")
-    monkeypatch.setattr(tracker, "STATE_DIR", tmp_path / "state")
-    monkeypatch.setattr(tracker, "resolve_uvx", lambda: "/usr/bin/uvx")
-    monkeypatch.setattr(tracker, "current_tts_speed", lambda: 1.25)
-    monkeypatch.setattr(tracker, "current_tts_volume_percent", lambda: 100)
-    monkeypatch.setattr(tracker, "play_audio", lambda path, ignore_silent=False: True)
-    calls = []
-
-    def fake_run(cmd, **kwargs):
-        """Capture the Kokoro command and create the requested output file."""
-        calls.append(cmd)
-        Path(cmd[5]).write_text("wav", encoding="utf-8")
-        return argparse.Namespace(returncode=0, stderr="")
-
-    monkeypatch.setattr(tracker.subprocess, "run", fake_run)
-
-    assert tracker.speak_with_kokoro("hello", "af_sky", codex_home) is True
-    assert calls[0][-2:] == ["--speed", "1.25"]
-    audio_files = list((tmp_path / "state" / "voice-cache").glob("*.wav"))
-    assert len(audio_files) == 1
-    assert "_s1_25" in audio_files[0].name
-
-
-# ── ACC TTS volume -----------------------------------------------------------
-
-
-def test_current_tts_volume_legacy_default_env_falls_back_to_new_default(monkeypatch, tmp_path):
-    """Legacy generated 125 exports fall back to the new default without saved overrides."""
-    tracker = load_tracker_module()
-    monkeypatch.setattr(tracker, "TTS_VOLUME_FILE", tmp_path / "tts-volume")
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT", "125")
-
-    assert tracker.current_tts_volume_percent() == 1000
-
-
-def test_current_tts_volume_uses_persisted_when_env_unset(monkeypatch, tmp_path):
-    """With no env override, the acc-volume persisted value governs."""
-    tracker = load_tracker_module()
-    volume_file = tmp_path / "tts-volume"
-    volume_file.write_text("80%\n", encoding="utf-8")
-    monkeypatch.setattr(tracker, "TTS_VOLUME_FILE", volume_file)
-    monkeypatch.delenv("AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT", raising=False)
-
-    assert tracker.current_tts_volume_percent() == 80
-
-
-def test_current_tts_volume_env_overrides_persisted_value(monkeypatch, tmp_path):
-    """An explicitly set env var wins over the acc-volume persisted value."""
-    tracker = load_tracker_module()
-    volume_file = tmp_path / "tts-volume"
-    volume_file.write_text("80%\n", encoding="utf-8")
-    monkeypatch.setattr(tracker, "TTS_VOLUME_FILE", volume_file)
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT", "250")
-
-    assert tracker.current_tts_volume_percent() == 250
-
-
-def test_current_tts_volume_ignores_legacy_default_env_when_persisted(monkeypatch, tmp_path):
-    """Old generated shells exported 125; saved acc-volume should still govern."""
-    tracker = load_tracker_module()
-    volume_file = tmp_path / "tts-volume"
-    volume_file.write_text("80%\n", encoding="utf-8")
-    monkeypatch.setattr(tracker, "TTS_VOLUME_FILE", volume_file)
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT", "125")
-
-    assert tracker.current_tts_volume_percent() == 80
-
-
-def test_current_tts_volume_percent_env_remains_explicit_override(monkeypatch, tmp_path):
-    """A percent-suffixed env value can still deliberately choose 125%."""
-    tracker = load_tracker_module()
-    volume_file = tmp_path / "tts-volume"
-    volume_file.write_text("80%\n", encoding="utf-8")
-    monkeypatch.setattr(tracker, "TTS_VOLUME_FILE", volume_file)
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT", "125%")
-
-    assert tracker.current_tts_volume_percent() == 125
-
-
-def test_agent_child_env_removes_legacy_default_volume(monkeypatch, tmp_path):
-    """Launched agents should not inherit stale generated 125 volume exports."""
-    tracker = load_tracker_module()
-    volume_file = tmp_path / "tts-volume"
-    volume_file.write_text("80%\n", encoding="utf-8")
-    monkeypatch.setattr(tracker, "TTS_VOLUME_FILE", volume_file)
-    env = {"AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT": "125"}
-
-    tracker.remove_legacy_default_tts_volume_env(env)
-
-    assert "AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT" not in env
-
-
-def test_cmd_volume_sets_status_and_rejects_invalid(monkeypatch, tmp_path, capsys):
-    """acc volume reads, writes, and validates the shared TTS volume setting."""
-    tracker = load_tracker_module()
-    volume_file = tmp_path / "tts-volume"
-    monkeypatch.setattr(tracker, "TTS_VOLUME_FILE", volume_file)
-    monkeypatch.delenv("AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT", raising=False)
-
+    calls = _capture_agent_tts(monkeypatch, tracker)
     assert tracker.cmd_volume(argparse.Namespace(value=None)) == 0
-    assert capsys.readouterr().out.strip() == "1000%"
-
+    assert calls[0][1] == ["volume"]
     assert tracker.cmd_volume(argparse.Namespace(value="80%")) == 0
-    assert volume_file.read_text(encoding="utf-8").strip() == "80%"
-    assert capsys.readouterr().out.strip() == "80%"
-
-    assert tracker.cmd_volume(argparse.Namespace(value="0")) == 2
-    assert volume_file.read_text(encoding="utf-8").strip() == "80%"
-
-
-def test_tts_volume_percent_converts_to_db_gain():
-    """125% volume maps to the decibel gain used by ffmpeg."""
-    tracker = load_tracker_module()
-
-    assert tracker.format_gain_db(tracker.tts_volume_percent_to_db(100)) == "0"
-    assert tracker.format_gain_db(tracker.tts_volume_percent_to_db(125)) == "1.938"
-
-
-def test_speak_with_kokoro_applies_volume_gain_and_caches_by_volume(monkeypatch, tmp_path):
-    """Kokoro output is amplified using the configured volume percentage."""
-    tracker = load_tracker_module()
-    codex_home = tmp_path / "codex"
-    tts_dir = codex_home / "tts"
-    tts_dir.mkdir(parents=True)
-    (tts_dir / "kokoro-v1.0.onnx").write_text("", encoding="utf-8")
-    (tts_dir / "voices-v1.0.bin").write_text("", encoding="utf-8")
-    monkeypatch.setattr(tracker, "STATE_DIR", tmp_path / "state")
-    monkeypatch.setattr(tracker, "resolve_uvx", lambda: "/usr/bin/uvx")
-    monkeypatch.setattr(tracker, "current_tts_speed", lambda: 1.5)
-    monkeypatch.setattr(tracker, "current_tts_volume_percent", lambda: 125)
-    monkeypatch.setattr(tracker, "play_audio", lambda path, ignore_silent=False: True)
-    calls = []
-    gains = []
-
-    def fake_run(cmd, **kwargs):
-        """Capture the Kokoro command and create the raw output file."""
-        calls.append(cmd)
-        Path(cmd[5]).write_text("raw", encoding="utf-8")
-        return argparse.Namespace(returncode=0, stderr="")
-
-    def fake_amplify(input_path, output_path, gain_db):
-        """Capture gain and create the final output file."""
-        gains.append(gain_db)
-        output_path.write_text("wav", encoding="utf-8")
-        return True
-
-    monkeypatch.setattr(tracker.subprocess, "run", fake_run)
-    monkeypatch.setattr(tracker, "amplify_audio", fake_amplify)
-
-    assert tracker.speak_with_kokoro("hello", "af_sky", codex_home) is True
-    assert calls[0][-2:] == ["--speed", "1.5"]
-    assert tracker.format_gain_db(gains[0]) == "1.938"
-    audio_files = list((tmp_path / "state" / "voice-cache").glob("*.wav"))
-    assert len(audio_files) == 1
-    assert "_v125" in audio_files[0].name
-
-
-def test_amplify_audio_limits_only_when_boosting(monkeypatch, tmp_path):
-    """Positive gain is followed by a limiter; attenuation is left unclipped."""
-    tracker = load_tracker_module()
-    monkeypatch.setattr(tracker.shutil, "which", lambda name: "/usr/bin/ffmpeg")
-    filters = []
-
-    def fake_run(cmd, **kwargs):
-        """Capture the ffmpeg -filter:a argument."""
-        filters.append(cmd[cmd.index("-filter:a") + 1])
-        return argparse.Namespace(returncode=0, stderr="")
-
-    monkeypatch.setattr(tracker.subprocess, "run", fake_run)
-
-    src = tmp_path / "raw.wav"
-    out = tmp_path / "out.wav"
-
-    # Boosting (+6 dB ≈ 200%) must brick-wall limit to avoid hard clipping.
-    assert tracker.amplify_audio(src, out, 6.021) is True
-    assert filters[-1] == "volume=6.021dB,alimiter=limit=0.95:level=false"
-
-    # Attenuating (-6 dB ≈ 50%) cannot clip, so no limiter is added.
-    assert tracker.amplify_audio(src, out, -6.021) is True
-    assert filters[-1] == "volume=-6.021dB"
+    assert calls[1][1] == ["volume", "80%"]
 
 
 def test_announce_recently_spoken_suppresses_refired_hook(monkeypatch):
