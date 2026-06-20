@@ -65,27 +65,31 @@ def test_configure_installs_bundled_commit_skill():
 def test_standalone_installer_sources_shared_library():
     """Standalone setup should source lib/codex_agent_tracker.sh and call its setup function."""
     source = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
+    components = (ROOT_DIR / "installer" / "components.sh").read_text(encoding="utf-8")
+
     assert 'source "$SCRIPT_DIR/lib/codex_agent_tracker.sh"' in source
-    assert "configure_codex_agent_tracker" in source
+    assert "configure_codex_agent_tracker" in components
     assert "sudo bash scripts/install_standalone.sh" in (ROOT_DIR / "README.md").read_text(encoding="utf-8")
 
 
 def test_standalone_installer_sources_lmstudio_defaults_and_helper():
     """Standalone setup should reuse ACC-owned LM Studio defaults and helper functions."""
     source = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
+    components = (ROOT_DIR / "installer" / "components.sh").read_text(encoding="utf-8")
 
     assert 'source "$SCRIPT_DIR/configs/lmstudio/defaults.sh"' in source
     assert 'source "$SCRIPT_DIR/lib/lm_studio.sh"' in source
-    assert "configure_lm_studio_local_agents" in source
+    assert "configure_lm_studio_local_agents" in components
 
 
 def test_standalone_installer_defines_qwen_codex_helper_deps():
     """qwen_codex.sh depends on need_cmd/toml_string_array; the installer must define them."""
     source = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
+    components = (ROOT_DIR / "installer" / "components.sh").read_text(encoding="utf-8")
 
     assert "need_cmd()" in source
     assert "toml_string_array()" in source
-    assert "refresh_qwen_notify_hook" in source
+    assert "refresh_qwen_notify_hook" in components
 
 
 def test_codex_wrappers_export_tracker_run_id_for_notify_hooks():
@@ -121,10 +125,13 @@ def test_standalone_tts_announcements_installer_is_opt_in():
 def test_claude_loader_removes_retired_notify_hook():
     """Claude setup should keep AGENTS loading but remove the retired ACC notify hook."""
     source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
+    helper = (ROOT_DIR / "scripts" / "installer_config.py").read_text(encoding="utf-8")
 
     assert "load_project_agents.py" in source
-    assert "legacy_notify_cmd" in source
-    assert "remove_command(legacy_notify_cmd)" in source
+    assert "installer_config.py" in source
+    assert "python3 - <<'PY'" not in source
+    assert "legacy_notify_cmd" in helper
+    assert "_remove_command(hooks, legacy_notify_cmd)" in helper
     assert "CLAUDE_NOTIFY_SCRIPT" not in source
 
 

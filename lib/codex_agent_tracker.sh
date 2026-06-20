@@ -412,46 +412,8 @@ copy_openrouter_key_to_kitty_terminal_description() {
     return 0
   fi
 
-  run_as_target mkdir -p "$(dirname "$target_env")"
-  run_as_target env \
-    SOURCE_ENV="$source_env" \
-    TARGET_ENV="$target_env" \
-    python3 - <<'PY'
-import os
-from pathlib import Path
-
-source = Path(os.environ["SOURCE_ENV"])
-target = Path(os.environ["TARGET_ENV"])
-
-key_line = ""
-for raw in source.read_text(encoding="utf-8").splitlines():
-    stripped = raw.strip()
-    if not stripped or stripped.startswith("#") or "=" not in stripped:
-        continue
-    key = stripped.split("=", 1)[0].strip()
-    if key.startswith("export "):
-        key = key[len("export "):].strip()
-    if key == "OPENROUTER_API_KEY":
-        key_line = stripped
-        break
-
-if not key_line:
-    raise SystemExit(0)
-
-lines = []
-if target.exists():
-    for raw in target.read_text(encoding="utf-8").splitlines():
-        stripped = raw.strip()
-        key = stripped.split("=", 1)[0].strip() if "=" in stripped else ""
-        if key.startswith("export "):
-            key = key[len("export "):].strip()
-        if key != "OPENROUTER_API_KEY":
-            lines.append(raw)
-lines.append(key_line)
-target.parent.mkdir(parents=True, exist_ok=True)
-target.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
-target.chmod(0o600)
-PY
+  run_as_target python3 "$ACC_TRACKER_LIB_DIR/../scripts/installer_config.py" \
+    copy-openrouter-key "$source_env" "$target_env"
   msg "Transferred OpenRouter API key to linux_kitty_terminal_description env"
 }
 
@@ -553,6 +515,10 @@ configure_claude_notifications() {
   if [ ! -d "$scripts_source" ]; then
     scripts_source="$SCRIPT_DIR/scripts"
   fi
+  local installer_config="$scripts_source/installer_config.py"
+  if [ ! -f "$installer_config" ]; then
+    installer_config="$ACC_TRACKER_LIB_DIR/../scripts/installer_config.py"
+  fi
   local claude_dir="$TARGET_HOME/.claude"
   local agents_script="$claude_dir/load_project_agents.py"
   local settings_file="$claude_dir/settings.json"
@@ -560,78 +526,8 @@ configure_claude_notifications() {
   run_as_target mkdir -p "$claude_dir"
   run_as_target install -D -m 0755 "$scripts_source/load_project_agents.py" "$agents_script"
 
-  run_as_target env \
-    CLAUDE_SETTINGS_FILE="$settings_file" \
-    CLAUDE_AGENTS_SCRIPT="$agents_script" \
-    python3 - <<'PY'
-import json
-import os
-from pathlib import Path
-
-settings_file = Path(os.environ["CLAUDE_SETTINGS_FILE"])
-agents_cmd = f"python3 {os.environ['CLAUDE_AGENTS_SCRIPT']}"
-legacy_notify_cmd = f"python3 {settings_file.parent / 'notify_agent.py'}"
-
-try:
-    settings = json.loads(settings_file.read_text())
-    if not isinstance(settings, dict):
-        settings = {}
-except Exception:
-    settings = {}
-
-hooks = settings.setdefault("hooks", {})
-
-
-def remove_command(command):
-    """Remove one retired generated hook command while preserving other hooks."""
-    for event, entries in list(hooks.items()):
-        if not isinstance(entries, list):
-            continue
-        kept_entries = []
-        for entry in entries:
-            entry_hooks = entry.get("hooks", [])
-            if not isinstance(entry_hooks, list):
-                kept_entries.append(entry)
-                continue
-            entry["hooks"] = [
-                hook
-                for hook in entry_hooks
-                if hook.get("command") != command
-            ]
-            if entry["hooks"]:
-                kept_entries.append(entry)
-        hooks[event] = kept_entries
-
-
-def ensure_command(event, command, matcher=""):
-    """Ensure one ``matcher`` entry under ``event`` carries ``command`` once.
-
-    Existing entries (including user-added hooks for other commands) are kept;
-    the command is only appended if no entry already runs it, so re-running the
-    installer never duplicates a hook. ``matcher`` selects/creates the entry the
-    command is attached to (defaults to "", i.e. all events for the type).
-    """
-    entries = hooks.setdefault(event, [])
-    if not isinstance(entries, list):
-        entries = []
-        hooks[event] = entries
-    for entry in entries:
-        for hook in entry.get("hooks", []):
-            if hook.get("command") == command:
-                return
-    for entry in entries:
-        if entry.get("matcher", "") == matcher:
-            entry.setdefault("hooks", []).append({"type": "command", "command": command})
-            return
-    entries.append({"matcher": matcher, "hooks": [{"type": "command", "command": command}]})
-
-
-remove_command(legacy_notify_cmd)
-ensure_command("SessionStart", agents_cmd)
-
-settings_file.parent.mkdir(parents=True, exist_ok=True)
-settings_file.write_text(json.dumps(settings, indent=2) + "\n")
-PY
+  run_as_target python3 "$installer_config" \
+    configure-claude-notifications "$settings_file" "$agents_script"
 }
 
 # ── TTS voice pre-warming ────────────────────────────────────────────────────
