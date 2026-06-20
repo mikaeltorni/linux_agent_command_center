@@ -4,6 +4,31 @@
 
 Agent Command Center is the standalone runtime for project-aware Codex, Local/Qwen, and Claude agent sessions. It owns the tracker, tmux monitor, Local queue, prompt instruction injection, wrapper generators, and TTS notifications. The `installation_scripts` repo can still install and start it, but the implementation lives here.
 
+## Repository dependencies
+
+Agent Command Center installs and runs **standalone**; the sibling repositories
+below only enhance it and never block installation when absent.
+
+- **Build-time (soft):** the shared installer component framework
+  [`linux_installation_scripts_functions`](https://github.com/mikaeltorni/linux_installation_scripts_functions) —
+  loaded from a sibling checkout when present, otherwise downloaded on demand.
+- **Shared skills (soft):**
+  [`programming_prompts`](https://github.com/mikaeltorni/programming_prompts) —
+  wrappers resolve shared Codex skills from this checkout when present, with
+  built-in fallbacks otherwise.
+- **Optional integration:**
+  [`linux_kitty_terminal_description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) —
+  when present, ACC transfers its `OPENROUTER_API_KEY` and wires Kitty
+  prompt-title summaries.
+- **Optional component (default-off):**
+  [`linux_codex_claude_code_tts_announcements`](https://github.com/mikaeltorni/linux_codex_claude_code_tts_announcements) —
+  ACC clones and installs it only when its `tts_announcements` component is
+  enabled. That repository depends back on ACC's `codex-agent-tracker` at
+  runtime; the dependency is one-way (ACC does not need it).
+
+See the full cross-repository map in
+[installation_scripts/DEPENDENCIES.md](https://github.com/mikaeltorni/installation_scripts/blob/master/DEPENDENCIES.md).
+
 ## Technology Stack
 
 - Bash for setup, systemd user-service generation, and wrapper entrypoints.
