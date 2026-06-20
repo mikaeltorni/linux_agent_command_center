@@ -71,3 +71,83 @@ def test_configure_claude_notifications_removes_legacy_notify_and_preserves_hook
     assert f"python3 {settings_file.parent / 'notify_agent.py'}" not in commands
     assert "echo keep" in commands
     assert commands.count(f"python3 {agents_script}") == 1
+
+
+def test_configure_claude_attribution_forces_canonical_values_and_keeps_keys(tmp_path):
+    """Claude attribution should be canonical while unrelated keys survive."""
+    mod = load_module()
+    settings_file = tmp_path / ".claude" / "settings.json"
+    settings_file.parent.mkdir()
+    settings_file.write_text(
+        json.dumps(
+            {
+                "model": "claude-opus-4-8",
+                "attribution": {"commit": "Co-Authored-By: Claude <leak@example.com>"},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    mod.configure_claude_attribution(settings_file)
+    mod.configure_claude_attribution(settings_file)
+
+    settings = json.loads(settings_file.read_text(encoding="utf-8"))
+    assert settings["model"] == "claude-opus-4-8"
+    assert settings["includeCoAuthoredBy"] is True
+    assert settings["attribution"] == {
+        "commit": "Co-Authored-By: Claude <noreply@anthropic.com>",
+        "pr": "Generated with Claude Code",
+        "sessionUrl": False,
+    }
+
+
+def test_configure_claude_attribution_backs_up_invalid_file(tmp_path):
+    """An unreadable settings file is backed up before being rewritten."""
+    mod = load_module()
+    settings_file = tmp_path / ".claude" / "settings.json"
+    settings_file.parent.mkdir()
+    settings_file.write_text("{not valid json", encoding="utf-8")
+
+    mod.configure_claude_attribution(settings_file)
+
+    backup = settings_file.with_suffix(".json.invalid.bak")
+    assert backup.read_text(encoding="utf-8") == "{not valid json"
+    settings = json.loads(settings_file.read_text(encoding="utf-8"))
+    assert settings["attribution"]["commit"] == "Co-Authored-By: Claude <noreply@anthropic.com>"
+
+
+def test_configure_codex_attribution_disables_openai_attribution(tmp_path):
+    """Codex attribution edits should be idempotent and preserve other keys."""
+    mod = load_module()
+    config_file = tmp_path / ".codex" / "config.toml"
+    config_file.parent.mkdir()
+    config_file.write_text(
+        'model = "gpt-5"\n\n[features]\nother_flag = true\n',
+        encoding="utf-8",
+    )
+
+    first = mod.configure_codex_attribution(config_file)
+    second = mod.configure_codex_attribution(config_file)
+
+    assert first == second
+    text = config_file.read_text(encoding="utf-8")
+    assert 'commit_attribution = ""' in text
+    assert "codex_git_commit = false" in text
+    assert "other_flag = true" in text
+    assert 'model = "gpt-5"' in text
+    assert text.count("codex_git_commit") == 1
+    assert text.count("[features]") == 1
+
+
+def test_configure_codex_attribution_creates_features_table_when_absent(tmp_path):
+    """A missing [features] table is created with the disabling flag."""
+    mod = load_module()
+    config_file = tmp_path / ".codex" / "config.toml"
+    config_file.parent.mkdir()
+    config_file.write_text('model = "gpt-5"\n', encoding="utf-8")
+
+    mod.configure_codex_attribution(config_file)
+
+    text = config_file.read_text(encoding="utf-8")
+    assert "[features]" in text
+    assert "codex_git_commit = false" in text
