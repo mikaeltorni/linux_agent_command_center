@@ -23,6 +23,7 @@ def test_configure_installs_activation_module():
     """configure_codex_agent_tracker should install the prompt helper module."""
     source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
     assert "agent_command_center_activation.py" in source
+    assert "logging_utils.py" in source
     assert "install -D -m 0644" in source
 
 

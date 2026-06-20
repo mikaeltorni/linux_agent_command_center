@@ -13,6 +13,9 @@ Usage:
 from __future__ import annotations
 
 import os
+import shutil
+import subprocess
+import sys
 import tempfile
 from contextlib import contextmanager
 from importlib.util import module_from_spec, spec_from_file_location
@@ -66,6 +69,35 @@ def test_inject_programming_instructions_is_noop():
 
         assert enriched == "prompt", enriched
         assert "shared instructions" not in enriched, enriched
+
+
+def test_activation_module_imports_from_installed_bin_layout(tmp_path):
+    """Copied runtime modules should import from one flat installed bin dir."""
+    runtime_bin = tmp_path / "bin"
+    runtime_bin.mkdir()
+    shutil.copy2(MODULE_PATH, runtime_bin / "agent_command_center_activation.py")
+    shutil.copy2(ROOT_DIR / "scripts" / "logging_utils.py", runtime_bin / "logging_utils.py")
+
+    probe = (
+        "from pathlib import Path\n"
+        "import agent_command_center_activation as activation\n"
+        "value = activation.tracker_config_value(\n"
+        "    'ACC_TEST_MISSING', environ={}, tracker_env_file=Path('missing.env')\n"
+        ")\n"
+        "assert value == ''\n"
+    )
+    env = {**os.environ, "PYTHONPATH": str(runtime_bin)}
+    result = subprocess.run(
+        [sys.executable, "-c", probe],
+        cwd=tmp_path,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
 
 
 def test_sync_programming_plugin_updates_codex_instruction_files():
