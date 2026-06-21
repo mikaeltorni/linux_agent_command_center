@@ -53,6 +53,13 @@ TTS_ANNOUNCEMENTS_DIR="${TTS_ANNOUNCEMENTS_DIR:-$TARGET_HOME/projects/linux_code
 TTS_ANNOUNCEMENTS_REPO_URL="${TTS_ANNOUNCEMENTS_REPO_URL:-https://github.com/mikaeltorni/linux_codex_claude_code_tts_announcements.git}"
 AGENT_COMMAND_CENTER_INSTALL_TTS_ANNOUNCEMENTS="${AGENT_COMMAND_CENTER_INSTALL_TTS_ANNOUNCEMENTS:-0}"
 
+# Linked LM Studio local-agent serving repository. Owns the LM Studio app, the
+# model registry, and the serve service; ACC delegates to it like the TTS engine
+# rather than bundling its own serving implementation.
+LMSTUDIO_LOCAL_AGENTS_DIR="${LMSTUDIO_LOCAL_AGENTS_DIR:-$TARGET_HOME/projects/linux_lmstudio_local_agents}"
+LMSTUDIO_LOCAL_AGENTS_REPO_URL="${LMSTUDIO_LOCAL_AGENTS_REPO_URL:-https://github.com/mikaeltorni/linux_lmstudio_local_agents.git}"
+AGENT_COMMAND_CENTER_INSTALL_LMSTUDIO="${AGENT_COMMAND_CENTER_INSTALL_LMSTUDIO:-0}"
+
 # Print a standalone installer status message.
 msg() { printf '\n==> %s\n' "$*"; }
 
@@ -184,14 +191,38 @@ install_tts_announcements() {
   fi
 }
 
+# Optionally install the linked LM Studio local-agent serving repository, which
+# owns the LM Studio app, the model registry, and the serve service. Cloned on
+# demand and skipped gracefully when its installer is unavailable.
+install_lmstudio_local_agents() {
+  if [ "$AGENT_COMMAND_CENTER_INSTALL_LMSTUDIO" != "1" ]; then
+    msg "Skipping optional linked LM Studio local-agents installer (set AGENT_COMMAND_CENTER_INSTALL_LMSTUDIO=1 to run it)"
+    return 0
+  fi
+
+  if [ ! -d "$LMSTUDIO_LOCAL_AGENTS_DIR/.git" ]; then
+    msg "Cloning LM Studio local-agents repository..."
+    run_as_target mkdir -p "$(dirname "$LMSTUDIO_LOCAL_AGENTS_DIR")"
+    run_as_target git clone "$LMSTUDIO_LOCAL_AGENTS_REPO_URL" "$LMSTUDIO_LOCAL_AGENTS_DIR" || {
+      msg "LM Studio local-agents repository clone failed; skipping linked installer"
+      return 0
+    }
+  fi
+
+  if [ -f "$LMSTUDIO_LOCAL_AGENTS_DIR/install.sh" ]; then
+    msg "Installing LM Studio local agents..."
+    run_as_target bash "$LMSTUDIO_LOCAL_AGENTS_DIR/install.sh" || true
+  else
+    msg "LM Studio local-agents installer not found at '$LMSTUDIO_LOCAL_AGENTS_DIR/install.sh'; skipping"
+  fi
+}
+
 # Source the installer libraries that define the component functions. These were
 # previously sourced inside main(); they are pulled up so component_main can
 # resolve each component's install function for --select and --default runs.
 # codex_agent_tracker.sh defines helpers (e.g.
 # prewarm_codex_agent_tracker_start_voices) that qwen_codex.sh's
 # install_codex_notify_hook relies on, so it is sourced before that function runs.
-# shellcheck source=/dev/null
-source "$SCRIPT_DIR/lib/lm_studio.sh"
 # shellcheck source=/dev/null
 source "$SCRIPT_DIR/lib/qwen_codex.sh"
 # shellcheck source=/dev/null

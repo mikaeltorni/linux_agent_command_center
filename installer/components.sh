@@ -14,8 +14,7 @@ ISC_REPO_LABEL="Agent Command Center"
 ISC_POSTFLIGHT="acc_postflight"
 
 ISC_COMPONENTS=(
-  "lm_studio|LM Studio local agents configuration|on|configure_lm_studio_local_agents"
-  "lmstudio_assets|LM Studio config assets|on|install_lmstudio_config_assets"
+  "lm_studio|LM Studio local-agent serving (delegated to linux_lmstudio_local_agents)|on|acc_install_lmstudio"
   "codex_cli|Codex CLI|on|install_codex_cli"
   "codex_notify_hook|Codex notify hook|on|install_codex_notify_hook"
   "qwen_notify_hook|Qwen notify hook refresh|on|refresh_qwen_notify_hook"
@@ -34,6 +33,15 @@ ISC_COMPONENTS=(
 # AGENT_COMMAND_CENTER_INSTALL_TTS_ANNOUNCEMENTS=1).
 acc_install_tts() {
   AGENT_COMMAND_CENTER_INSTALL_TTS_ANNOUNCEMENTS=1 install_tts_announcements
+}
+
+# acc_install_lmstudio - install the linked LM Studio local-agent serving repo
+# (linux_lmstudio_local_agents), which owns the LM Studio app, the model
+# registry, and the serve service the local Codex/Qwen agents talk to. Enabling
+# this component opts in explicitly; it degrades gracefully when the checkout is
+# absent. The summarizer-style split keeps LM Studio serving out of ACC.
+acc_install_lmstudio() {
+  AGENT_COMMAND_CENTER_INSTALL_LMSTUDIO=1 install_lmstudio_local_agents
 }
 
 # acc_postflight - retire obsolete numbered wrappers and report skipped root

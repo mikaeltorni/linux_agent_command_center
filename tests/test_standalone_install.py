@@ -137,14 +137,22 @@ def test_standalone_installer_sources_shared_library():
     assert "sudo bash scripts/install_standalone.sh" in (ROOT_DIR / "README.md").read_text(encoding="utf-8")
 
 
-def test_standalone_installer_sources_lmstudio_defaults_and_helper():
-    """Standalone setup should reuse ACC-owned LM Studio defaults and helper functions."""
+def test_standalone_installer_sources_lmstudio_defaults():
+    """Standalone setup still sources ACC-owned LM Studio / Qwen Codex defaults."""
+    source = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
+    assert 'source "$SCRIPT_DIR/configs/lmstudio/defaults.sh"' in source
+
+
+def test_standalone_installer_delegates_lmstudio_serving():
+    """LM Studio serving is delegated to linux_lmstudio_local_agents, not bundled."""
     source = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
     components = (ROOT_DIR / "installer" / "components.sh").read_text(encoding="utf-8")
 
-    assert 'source "$SCRIPT_DIR/configs/lmstudio/defaults.sh"' in source
-    assert 'source "$SCRIPT_DIR/lib/lm_studio.sh"' in source
-    assert "configure_lm_studio_local_agents" in components
+    assert "install_lmstudio_local_agents" in source
+    assert "acc_install_lmstudio" in components
+    # ACC no longer bundles its own LM Studio serving implementation.
+    assert 'source "$SCRIPT_DIR/lib/lm_studio.sh"' not in source
+    assert "configure_lm_studio_local_agents" not in components
 
 
 def test_standalone_installer_defines_qwen_codex_helper_deps():

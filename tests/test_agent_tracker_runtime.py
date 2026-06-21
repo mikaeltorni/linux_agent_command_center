@@ -1370,7 +1370,7 @@ def _write_lmstudio_selection(home, selected):
     state_file = home / ".config" / "lm-studio" / "selected-model"
     state_file.parent.mkdir(parents=True, exist_ok=True)
     state_file.write_text(selected + "\n", encoding="utf-8")
-    catalog = home / ".config" / "agent-command-center" / "configs" / "lmstudio" / "model-profiles.json"
+    catalog = home / ".config" / "lmstudio-local-agents" / "configs" / "lmstudio" / "model-profiles.json"
     catalog.parent.mkdir(parents=True, exist_ok=True)
     catalog.write_text(
         json.dumps({

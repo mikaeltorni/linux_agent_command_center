@@ -815,13 +815,27 @@ def persisted_lmstudio_model() -> str:
     """
     home = Path.home()
     state_file = home / ".config" / "lm-studio" / "selected-model"
-    catalog = home / ".config" / "agent-command-center" / "configs" / "lmstudio" / "model-profiles.json"
+    # The model registry now lives in the standalone linux_lmstudio_local_agents
+    # repository; fall back to the legacy Agent Command Center path for machines
+    # installed before the LM Studio serving split.
+    catalogs = (
+        home / ".config" / "lmstudio-local-agents" / "configs" / "lmstudio" / "model-profiles.json",
+        home / ".config" / "agent-command-center" / "configs" / "lmstudio" / "model-profiles.json",
+    )
     try:
         selected = state_file.read_text(encoding="utf-8").strip()
-        if not selected:
-            return ""
-        profiles = json.loads(catalog.read_text(encoding="utf-8"))["profiles"]
-    except (OSError, ValueError, KeyError):
+    except OSError:
+        return ""
+    if not selected:
+        return ""
+    profiles = None
+    for catalog in catalogs:
+        try:
+            profiles = json.loads(catalog.read_text(encoding="utf-8"))["profiles"]
+            break
+        except (OSError, ValueError, KeyError):
+            continue
+    if profiles is None:
         return ""
     for profile in profiles:
         if selected in (profile.get("id"), profile.get("command"), profile.get("model_key")):
