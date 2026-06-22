@@ -106,7 +106,9 @@ def test_configure_links_standalone_kitty_title_repository():
 
     assert "install_kitty_terminal_description_integration" in source
     assert "linux_kitty_terminal_description" in source
-    assert "OPENROUTER_API_KEY" in source
+    # ACC hands its source .env to the Kitty installer, which owns extracting
+    # OPENROUTER_API_KEY into its own env file.
+    assert "KITTY_TERMINAL_DESCRIPTION_SOURCE_ENV" in source
     assert "linux_kitty_terminal_description" in readme
 
 
@@ -118,13 +120,12 @@ def test_configure_does_not_install_agents_merge_automation():
     assert "AGENT_COMMAND_CENTER_ACTIVATION_SCRIPT" not in source
 
 
-def test_configure_installs_bundled_commit_skill():
-    """configure_codex_agent_tracker should install the bundled commit skill."""
+def test_configure_does_not_install_bundled_skills():
+    """Skill installation belongs to linux_codex_claude_code_setup."""
     source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
 
-    assert "install_agent_command_center_skills" in source
-    assert "programming_prompts/skills/commit/SKILL.md" in source
-    assert "$TARGET_HOME/programming_prompts/skills/commit/SKILL.md" in source
+    assert "install_agent_command_center_skills" not in source
+    assert "$TARGET_HOME/programming_prompts/skills/commit/SKILL.md" not in source
 
 
 def test_standalone_installer_sources_shared_library():
@@ -143,6 +144,28 @@ def test_standalone_installer_sources_lmstudio_defaults():
     assert 'source "$SCRIPT_DIR/configs/lmstudio/defaults.sh"' in source
 
 
+def test_agent_installers_are_owned_by_standalone_repository():
+    """ACC should not implement global Codex, Claude, or plugin installation."""
+    codex_source = (ROOT_DIR / "lib" / "qwen_codex.sh").read_text(encoding="utf-8")
+    claude_source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(
+        encoding="utf-8"
+    )
+    installer = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(
+        encoding="utf-8"
+    )
+    assert "install_codex_cli()" not in codex_source
+    assert "install_claude_code()" not in claude_source
+    assert "install_codex_claude_setup_dependency" in installer
+    assert "linux_codex_claude_code_setup.git" in installer
+
+
+def test_acc_does_not_install_programming_prompt_skills():
+    """Programming skill installation belongs to the standalone dependency."""
+    source = (ROOT_DIR / "lib" / "qwen_codex.sh").read_text(encoding="utf-8")
+    assert "install_shared_codex_skills" not in source
+    assert "codex_shared_skill_source" not in source
+
+
 def test_standalone_installer_delegates_lmstudio_serving():
     """LM Studio serving is delegated to linux_lmstudio_local_agents, not bundled."""
     source = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
@@ -155,33 +178,45 @@ def test_standalone_installer_delegates_lmstudio_serving():
     assert "configure_lm_studio_local_agents" not in components
 
 
+def test_lmstudio_log_runner_resolves_bin_dir_from_owner():
+    """The generated log runner resolves LMSTUDIO_BIN_DIR from the owning repo's
+    defaults instead of hardcoding the ~/.lmstudio/bin layout."""
+    source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
+
+    assert "configs/lmstudio/defaults.sh" in source
+    assert "LMSTUDIO_BIN_DIR" in source
+    assert "${lmstudio_bin_dir}/lms" in source
+    # The old hardcoded CLI path inside the generated runner must be gone.
+    assert 'lms_cli="$TARGET_HOME/.lmstudio/bin/lms"' not in source
+
+
 def test_standalone_installer_defines_qwen_codex_helper_deps():
-    """qwen_codex.sh depends on need_cmd/toml_string_array; the installer must define them."""
+    """qwen_codex.sh depends on need_cmd/toml_string_array.
+
+    need_cmd is now provided by the shared framework helpers (loaded via
+    isc_load_helpers); toml_string_array remains repo-specific.
+    """
     source = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
     components = (ROOT_DIR / "installer" / "components.sh").read_text(encoding="utf-8")
 
-    assert "need_cmd()" in source
+    assert "isc_load_helpers" in source
     assert "toml_string_array()" in source
     assert "refresh_qwen_notify_hook" in components
 
 
 def test_codex_wrappers_export_tracker_run_id_for_notify_hooks():
-    """Generated Codex wrappers should pass their tracker token to compatible hooks."""
-    codex_source = (ROOT_DIR / "lib" / "codex_cli.sh").read_text(encoding="utf-8")
+    """The Local wrapper should pass its tracker token to compatible hooks."""
     qwen_source = (ROOT_DIR / "lib" / "qwen_codex.sh").read_text(encoding="utf-8")
 
-    assert 'export CODEX_AGENT_RUN_ID="\\$agent_run_id"' in codex_source
-    assert 'export CODEX_AGENT_RUN_ID="$agent_run_id"' in qwen_source
+    assert 'export CODEX_AGENT_RUN_ID="\\$agent_run_id"' in qwen_source
 
 
 def test_generated_wrappers_do_not_start_test_tts_overlay():
-    """Generated wrappers should not auto-play a test/development TTS marker."""
-    codex_source = (ROOT_DIR / "lib" / "codex_cli.sh").read_text(encoding="utf-8")
+    """The generated Local wrapper should not auto-play a test TTS marker."""
     qwen_source = (ROOT_DIR / "lib" / "qwen_codex.sh").read_text(encoding="utf-8")
 
-    for source in (codex_source, qwen_source):
-        assert "test-tts-overlay --codex-home" not in source
-        assert "Finish the current agent tracker record" not in source
+    assert "test-tts-overlay --codex-home" not in qwen_source
+    assert "Finish the current agent tracker record" not in qwen_source
 
 
 def test_standalone_tts_announcements_installer_is_opt_in():
@@ -283,12 +318,15 @@ def test_shared_installer_generates_tracker_backed_helpers():
     assert 'exec "$command_center_script" "\\$cmd" "\\$@"' in tracker_source
 
 
-def test_shared_installer_enables_kitty_prompt_tab_titles():
-    """Shared setup should allow ca/qa to set persistent Kitty tab titles."""
+def test_shared_installer_delegates_kitty_remote_control():
+    """ACC must not edit kitty.conf itself; the Kitty repo owns remote control."""
     source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
 
-    assert 'local kitty_config_file="$kitty_config_dir/kitty.conf"' in source
-    assert "allow_remote_control yes" in source
+    # The allow_remote_control / kitty.conf write moved to
+    # linux_kitty_terminal_description's installer.
+    assert "allow_remote_control" not in source
+    assert 'kitty_config_file="$kitty_config_dir/kitty.conf"' not in source
+    assert "install_kitty_terminal_description_integration" in source
 
 
 def test_standalone_installer_registers_git_identity_component():

@@ -2,7 +2,6 @@
 """Install-time config helpers for Agent Command Center.
 
 Components:
-  - copy_openrouter_key: Sync only OPENROUTER_API_KEY between env files.
   - configure_claude_notifications: Wire Claude's SessionStart AGENTS loader.
   - main: CLI subcommands used by lib/codex_agent_tracker.sh.
 """
@@ -31,47 +30,6 @@ CLAUDE_ATTRIBUTION = {
     "pr": "Generated with Claude Code",
     "sessionUrl": False,
 }
-
-
-def _env_key(line: str) -> str:
-    """Return the normalized variable name from one env-file line."""
-    stripped = line.strip()
-    key = stripped.split("=", 1)[0].strip() if "=" in stripped else ""
-    if key.startswith("export "):
-        key = key[len("export ") :].strip()
-    return key
-
-
-def copy_openrouter_key(source_env: Path, target_env: Path) -> bool:
-    """Copy only OPENROUTER_API_KEY from ``source_env`` to ``target_env``."""
-    if not source_env.is_file():
-        logger.info("OpenRouter source env file does not exist: %s", source_env)
-        return False
-
-    key_line = ""
-    for raw in source_env.read_text(encoding="utf-8").splitlines():
-        stripped = raw.strip()
-        if not stripped or stripped.startswith("#") or "=" not in stripped:
-            continue
-        if _env_key(stripped) == "OPENROUTER_API_KEY":
-            key_line = stripped
-            break
-
-    if not key_line:
-        logger.info("OPENROUTER_API_KEY was not present in %s", source_env)
-        return False
-
-    lines = []
-    if target_env.exists():
-        for raw in target_env.read_text(encoding="utf-8").splitlines():
-            if _env_key(raw.strip()) != "OPENROUTER_API_KEY":
-                lines.append(raw)
-    lines.append(key_line)
-    target_env.parent.mkdir(parents=True, exist_ok=True)
-    target_env.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
-    target_env.chmod(0o600)
-    logger.info("Copied OPENROUTER_API_KEY into %s", target_env)
-    return True
 
 
 def _read_settings(settings_file: Path) -> dict[str, Any]:
@@ -249,10 +207,6 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     subcommands = parser.add_subparsers(dest="command", required=True)
 
-    copy_key = subcommands.add_parser("copy-openrouter-key")
-    copy_key.add_argument("source_env", type=Path)
-    copy_key.add_argument("target_env", type=Path)
-
     claude = subcommands.add_parser("configure-claude-notifications")
     claude.add_argument("settings_file", type=Path)
     claude.add_argument("agents_script", type=Path)
@@ -269,9 +223,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     """Run one installer config operation."""
     args = build_parser().parse_args(argv)
-    if args.command == "copy-openrouter-key":
-        copy_openrouter_key(args.source_env, args.target_env)
-    elif args.command == "configure-claude-notifications":
+    if args.command == "configure-claude-notifications":
         configure_claude_notifications(args.settings_file, args.agents_script)
     elif args.command == "configure-claude-attribution":
         configure_claude_attribution(args.settings_file)

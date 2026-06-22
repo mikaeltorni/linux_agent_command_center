@@ -12,10 +12,10 @@ below only enhance it and never block installation when absent.
 - **Build-time (soft):** the shared installer component framework
   [`linux_installation_scripts_functions`](https://github.com/mikaeltorni/linux_installation_scripts_functions) —
   loaded from a sibling checkout when present, otherwise downloaded on demand.
-- **Shared skills (soft):**
-  [`programming_prompts`](https://github.com/mikaeltorni/programming_prompts) —
-  wrappers resolve shared Codex skills from this checkout when present, with
-  built-in fallbacks otherwise.
+- **Required setup preflight:**
+  [`linux_codex_claude_code_setup`](https://github.com/mikaeltorni/linux_codex_claude_code_setup) —
+  cloned and installed before any ACC component; it owns both CLIs and consumes
+  the content-only `programming_prompts` marketplaces.
 - **Optional integration:**
   [`linux_kitty_terminal_description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) —
   when present, ACC transfers its `OPENROUTER_API_KEY` and wires Kitty
@@ -47,8 +47,6 @@ agent_command_center/
 │   └── lmstudio/                  # LM Studio defaults, boot assets, and service docs
 ├── lib/
 │   ├── codex_agent_tracker.sh      # Shared setup helper used by standalone and installation_scripts
-│   ├── codex_cli.sh                # Codex wrapper and tracking helpers
-│   ├── desktop_installer.sh        # High-level desktop installer boundary
 │   ├── lm_studio.sh                # LM Studio AppImage install and local service setup
 │   ├── qwen_terminal.sh            # Qwen terminal restoration and follow-up input helpers
 │   └── qwen_codex.sh               # Qwen/Codex wrapper installation and model catalog helpers
@@ -92,18 +90,21 @@ sudo bash scripts/install_standalone.sh
 
 The standalone installer:
 
+- Clones and runs `linux_codex_claude_code_setup` first, installing Codex,
+  Claude Code, and the configured per-skill plugins.
 - Installs runtime packages: `tmux`, `python3`, and `ffmpeg`.
 - Copies `codex-agent-tracker`, `agent-command-center`, `agent_command_center_activation.py`, `agent_model_catalog.py`, and tracker helper modules to `~/.local/bin`. (OpenRouter summarization is no longer bundled here — it lives in `linux_kitty_terminal_description` and is reached through its CLI.)
 - Writes LM Studio local-agent defaults, `serve.env`, `lmstudio-boot.sh`, and the `lmstudio-serve.service` user service.
 - Installs the linked [`linux_kitty_terminal_description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) repository when it exists at `~/projects/linux_kitty_terminal_description`, and transfers `OPENROUTER_API_KEY` from this repo's `.env` into that tool's private env file.
 - Creates `agent-command-center-tmux.service` as a systemd user service.
 - Adds shell helpers: `ca`, `qa`, `cr`, `qr`, `fr`, and `acc`.
-- Installs the bundled `commit` skill to `~/programming_prompts/skills/commit/SKILL.md`.
 - Writes `~/.config/codex-agent-tracker/env` and appends a `.bashrc` source hook.
 - Removes retired `codex1..codex10` and `qwen1..qwen10` wrappers, and generates optional numbered API wrappers `api1..api10`.
 - Installs the linked [`linux_codex_claude_code_tts_announcements`](https://github.com/mikaeltorni/linux_codex_claude_code_tts_announcements) repository through its recommended (default-on) `tts_announcements` component, providing the `agent-tts` speech engine the tracker delegates to plus the notify hooks.
 
-The standalone installer configures the LM Studio user service, but it does not install the OpenAI Codex CLI, the LM Studio AppImage, or the base `qwen` wrapper. Install those first or use the full `installation_scripts` installer.
+The standalone installer delegates Codex and Claude Code to their standalone
+setup repository. LM Studio serving and Local/Qwen remain separate ACC
+components.
 
 Local/Qwen wrappers use Codex's profile-file layout. The shared config lives in
 `~/.codex-qwen/config.toml`, while the `qwen` profile passed by `--profile qwen`
@@ -250,16 +251,8 @@ persist a per-user override.
 
 `scripts/codex-agent-tracker` is the main CLI. It records live agent state in `~/.local/state/codex-agent-tracker/state.json`, watches Codex session logs, updates queue state, and renders the tmux monitor.
 
-`scripts/agent_command_center_activation.py` owns prompt instruction injection
-and programming-skill synchronization helpers. The tracker imports prompt
-injection from this module and passes its event logger into it. Agent launches
-do not modify project `AGENTS.md` files.
-
-The canonical plugin source lives at
-`~/projects/programming_prompts/plugins/general-programming-guidelines`.
-Synchronization refreshes its repository skill, the personal marketplace
-plugin at `~/plugins/general-programming-guidelines`, and installed Codex cache
-copies.
+`scripts/agent_command_center_activation.py` owns prompt instruction lookup.
+Agent launches do not modify project `AGENTS.md` files or plugin caches.
 
 `lib/codex_agent_tracker.sh` is the shared installation boundary. Both the standalone installer and `installation_scripts` call `configure_codex_agent_tracker()` from this file, which keeps service generation and shell-helper creation single-sourced.
 
@@ -271,17 +264,9 @@ Kitty prompt-title generation lives in the sibling [`linux_kitty_terminal_descri
 defaults, including Local/Qwen homes, Codex status-line entries, TTS URLs, LM
 Studio model settings.
 
-`lib/desktop_installer.sh` is the full desktop installer boundary consumed by
-`installation_scripts`. It sources those defaults, then bundles LM Studio setup,
-Codex CLI installation, Local/Qwen wrapper installation, Codex wrapper setup,
-shared skill linking, tracker runtime setup, and config refreshes so the desktop
-installer does not expose those detailed helper names.
-
-`lib/qwen_codex.sh` owns the Qwen/Local Codex wrapper installation, Codex wrapper setup, model catalog generation, shared Codex skill linking, and Qwen config regeneration. It sources `lib/qwen_terminal.sh` for terminal reset and follow-up input helpers. The desktop installer reaches these functions only through its local `lib/agent_command_center.sh` entrypoint after this repository has been cloned.
-The shared Codex skills are single-sourced here as `commit`,
-`programming_guidelines`, and `refactoring`; they are resolved from
-`~/projects/programming_prompts/skills` and linked into both `~/.codex/skills`
-and `~/.codex-qwen/skills`.
+`lib/qwen_codex.sh` owns only the Qwen/Local Codex wrapper installation, model
+catalog generation, and Qwen config regeneration. Global Codex/Claude CLIs and
+programming skills are outside ACC.
 The generated base `qwen` wrapper embeds the shared terminal reset helpers and
 restores terminal modes before returning to the shell, including Codex/Kitty
 keyboard protocol cleanup, so queued QA completions do not leave the console in
@@ -389,8 +374,7 @@ ps aux | grep codex-agent-tracker | grep -v grep
 
 - Runtime logs are stored under the repository-local `.log/` directory.
 - Logs: `cat ~/projects/agent_command_center/.log/events.log`
-- Plugin sync: `grep "programming plugin sync" ~/projects/agent_command_center/.log/events.log`
-- Codex plugin: `codex plugin list | grep general-programming-guidelines`
+- Global plugins: `codex plugin list` and `claude plugin list`
 - Voice logs: `cat ~/projects/agent_command_center/.log/voice.log`
 - Service status: `systemctl --user status agent-command-center-tmux.service`
 - Restart monitor: `systemctl --user restart agent-command-center-tmux.service`
@@ -442,11 +426,8 @@ or none, and **Enter** installs the selection. Components:
 |---|---|---|
 | `lm_studio` | LM Studio local agents configuration | on |
 | `lmstudio_assets` | LM Studio config assets | on |
-| `codex_cli` | Codex CLI | on |
-| `codex_notify_hook` | Codex notify hook | on |
 | `qwen_notify_hook` | Qwen notify hook refresh | on |
-| `shared_skills` | Shared Codex skills (from programming_prompts) | on |
-| `claude_code` | Claude Code CLI | on |
+| `claude_integration` | Claude Code ACC project-instruction hook | on |
 | `agent_tracker` | Codex agent tracker tmux service | on |
 | `git_identity` | Git/Claude/Codex author identity & attribution | on |
 | `tts_announcements` | Linked TTS announcements (optional) | off |

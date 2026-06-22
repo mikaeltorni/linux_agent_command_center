@@ -118,23 +118,6 @@ def test_wrapper_count_validation():
     assert count >= 1, f"Expected count >= 1, got {count}"
 
 
-def test_codex_wrapper_template():
-    """Codex wrapper template should contain all required elements."""
-    with open("./scripts/generate_codex_wrappers.py", "r") as f:
-        source = f.read()
-
-    assert "#!/usr/bin/env bash" in source
-    assert "--yolo" in source
-    assert 'exec "' in source
-
-
-def test_codex_wrapper_uses_fstring():
-    """Codex wrapper should use f-string for numbered names."""
-    with open("./scripts/generate_codex_wrappers.py", "r") as f:
-        source = f.read()
-    assert "f\"codex{i}\"" in source or "f\"codex" in source
-
-
 if __name__ == "__main__":
     tests = [t for name, t in sorted(globals().items()) if name.startswith("test_") and callable(t)]
     passed = failed = 0

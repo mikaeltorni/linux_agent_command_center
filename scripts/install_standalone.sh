@@ -37,9 +37,10 @@ AGENT_COMMAND_CENTER_COMMAND="${AGENT_COMMAND_CENTER_COMMAND:-agent-command-cent
 AGENT_COMMAND_CENTER_STATE_DIR="${AGENT_COMMAND_CENTER_STATE_DIR:-$CODEX_AGENT_TRACKER_STATE_DIR}"
 AGENT_COMMAND_CENTER_QWEN_PARALLELISM="${AGENT_COMMAND_CENTER_QWEN_PARALLELISM:-1}"
 AGENT_COMMAND_CENTER_DIR="${AGENT_COMMAND_CENTER_DIR:-$SCRIPT_DIR}"
-# The programming_prompts repo is cloned separately (installation_scripts workflow)
-# into the target user's projects folder; it is the source of truth for shared
-# agent skills (commit lives under plugins/commit-guidelines/skills/commit).
+CODEX_CLAUDE_SETUP_DIR="${CODEX_CLAUDE_SETUP_DIR:-$TARGET_HOME/projects/linux_codex_claude_code_setup}"
+CODEX_CLAUDE_SETUP_REPO_URL="${CODEX_CLAUDE_SETUP_REPO_URL:-https://github.com/mikaeltorni/linux_codex_claude_code_setup.git}"
+# Optional legacy programming.md lookup. Plugin installation is owned by the
+# standalone Codex/Claude setup dependency above.
 PROGRAMMING_PROMPTS_DIR="${PROGRAMMING_PROMPTS_DIR:-$TARGET_HOME/projects/programming_prompts}"
 export PROGRAMMING_PROMPTS_DIR
 AGENT_COMMAND_CENTER_PROGRAMMING_MD="${AGENT_COMMAND_CENTER_PROGRAMMING_MD:-$SCRIPT_DIR/AGENTS.md}"
@@ -60,31 +61,34 @@ LMSTUDIO_LOCAL_AGENTS_DIR="${LMSTUDIO_LOCAL_AGENTS_DIR:-$TARGET_HOME/projects/li
 LMSTUDIO_LOCAL_AGENTS_REPO_URL="${LMSTUDIO_LOCAL_AGENTS_REPO_URL:-https://github.com/mikaeltorni/linux_lmstudio_local_agents.git}"
 AGENT_COMMAND_CENTER_INSTALL_LMSTUDIO="${AGENT_COMMAND_CENTER_INSTALL_LMSTUDIO:-0}"
 
-# Print a standalone installer status message.
-msg() { printf '\n==> %s\n' "$*"; }
-
-# Return success if the named command is available on PATH.
-need_cmd() { command -v "$1" >/dev/null 2>&1; }
-
-# Return success when running with root privileges.
-is_root() { [ "$(id -u)" -eq 0 ]; }
-
-# Root-only steps skipped during a non-root run; reported at the end.
-SUDO_REQUIRED_STEPS=()
-
-# Record a skipped root-only step for the final report.
-note_sudo_required() {
-  SUDO_REQUIRED_STEPS+=("$1")
-  msg "SKIP (requires sudo): $1"
+# Install the standalone Codex/Claude setup dependency before any ACC component.
+install_codex_claude_setup_dependency() {
+  if [[ ! -d "$CODEX_CLAUDE_SETUP_DIR/.git" ]]; then
+    msg "Cloning standalone Codex/Claude setup repository"
+    run_as_target mkdir -p "$(dirname "$CODEX_CLAUDE_SETUP_DIR")"
+    run_as_target git clone "$CODEX_CLAUDE_SETUP_REPO_URL" "$CODEX_CLAUDE_SETUP_DIR"
+  fi
+  if [[ ! -f "$CODEX_CLAUDE_SETUP_DIR/install.sh" ]]; then
+    log "error" "Standalone Codex/Claude installer missing: $CODEX_CLAUDE_SETUP_DIR/install.sh"
+    return 1
+  fi
+  msg "Installing standalone Codex/Claude setup dependency"
+  run_as_target bash "$CODEX_CLAUDE_SETUP_DIR/install.sh" --default
 }
 
-# Print all root-only steps skipped this run, if any.
-report_sudo_required() {
-  [ "${#SUDO_REQUIRED_STEPS[@]}" -eq 0 ] && return 0
-  msg "The following steps still require root and were skipped:"
-  printf '    - %s\n' "${SUDO_REQUIRED_STEPS[@]}"
-  msg "Apply them with: sudo bash scripts/install_standalone.sh"
-}
+# Load the shared installer framework + shared install-time helpers (msg,
+# need_cmd, is_root, run_as_target, and the sudo-skip reporting) before defining
+# the repo-specific helpers below (apt_install/toml_string_array), so those
+# override the shared defaults. No vendored copy: resolve a sibling checkout or
+# download on demand.
+for __isc_d in "${ISC_FUNCTIONS_DIR:-}" \
+               "$SCRIPT_DIR/../linux_installation_scripts_functions" \
+               "$HOME/projects/linux_installation_scripts_functions"; do
+  [ -n "$__isc_d" ] && [ -f "$__isc_d/component_loader.sh" ] && { source "$__isc_d/component_loader.sh"; break; }
+done
+declare -F isc_load_helpers >/dev/null 2>&1 || \
+  source <(curl -fsSL "https://raw.githubusercontent.com/mikaeltorni/linux_installation_scripts_functions/${ISC_FUNCTIONS_REF:-master}/component_loader.sh")
+isc_load_helpers
 
 # Render a bash array (passed by name) as a TOML/JSON array string, e.g.
 # CODEX_STATUS_LINE=(a b) -> ["a","b"]. Empty/unset arrays render as [].
@@ -104,28 +108,8 @@ toml_string_array() {
   printf '[%s]' "$out"
 }
 
-# Run a command as the installation target user.
-run_as_target() {
-  if [ "$(id -un)" = "$TARGET_USER" ]; then
-    env \
-      HOME="$TARGET_HOME" \
-      USER="$TARGET_USER" \
-      LOGNAME="$TARGET_USER" \
-      XDG_RUNTIME_DIR="$RUNTIME_DIR" \
-      DBUS_SESSION_BUS_ADDRESS="$USER_BUS" \
-      DISPLAY="$DISPLAY_VAL" \
-      "$@"
-  else
-    sudo -H -u "$TARGET_USER" env \
-      HOME="$TARGET_HOME" \
-      USER="$TARGET_USER" \
-      LOGNAME="$TARGET_USER" \
-      XDG_RUNTIME_DIR="$RUNTIME_DIR" \
-      DBUS_SESSION_BUS_ADDRESS="$USER_BUS" \
-      DISPLAY="$DISPLAY_VAL" \
-      "$@"
-  fi
-}
+# run_as_target is provided by the framework's installer_helpers.sh (loaded
+# above). Only the repo-specific apt_install (APT_UPDATED batching) is kept here.
 
 # Install required apt packages (skipped with a notice when not root).
 apt_install() {
@@ -220,9 +204,6 @@ install_lmstudio_local_agents() {
 # Source the installer libraries that define the component functions. These were
 # previously sourced inside main(); they are pulled up so component_main can
 # resolve each component's install function for --select and --default runs.
-# codex_agent_tracker.sh defines helpers (e.g.
-# prewarm_codex_agent_tracker_start_voices) that qwen_codex.sh's
-# install_codex_notify_hook relies on, so it is sourced before that function runs.
 # shellcheck source=/dev/null
 source "$SCRIPT_DIR/lib/qwen_codex.sh"
 # shellcheck source=/dev/null
@@ -230,18 +211,9 @@ source "$SCRIPT_DIR/lib/codex_agent_tracker.sh"
 # shellcheck source=/dev/null
 source "$SCRIPT_DIR/lib/git_identity.sh"
 
-# Component selection runtime and this repository's component manifest.
-# shellcheck source=/dev/null
-# Load the shared installer component framework. Its single source of truth is
-# the linux_installation_scripts_functions repository (cloned as a sibling by
-# installation_scripts, or downloaded on demand) -- no per-repo vendored copy.
-for __isc_d in "${ISC_FUNCTIONS_DIR:-}" \
-               "$SCRIPT_DIR/../linux_installation_scripts_functions" \
-               "$HOME/projects/linux_installation_scripts_functions"; do
-  [ -n "$__isc_d" ] && [ -f "$__isc_d/component_loader.sh" ] && { source "$__isc_d/component_loader.sh"; break; }
-done
-declare -F isc_activate_components >/dev/null 2>&1 || \
-  source <(curl -fsSL "https://raw.githubusercontent.com/mikaeltorni/linux_installation_scripts_functions/${ISC_FUNCTIONS_REF:-master}/component_loader.sh")
+# Component selection runtime and this repository's component manifest. The
+# framework was already resolved above (for isc_load_helpers); activate the
+# component runtime from the same checkout.
 isc_activate_components
 # shellcheck source=/dev/null
 source "$SCRIPT_DIR/installer/components.sh"

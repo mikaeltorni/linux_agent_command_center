@@ -20,20 +20,6 @@ def load_module():
     return module
 
 
-def test_copy_openrouter_key_preserves_unrelated_env_values(tmp_path):
-    """Copy only OPENROUTER_API_KEY and keep unrelated target values."""
-    mod = load_module()
-    source = tmp_path / ".env"
-    target = tmp_path / "openrouter.env"
-    source.write_text("OTHER=source\nexport OPENROUTER_API_KEY=secret\n", encoding="utf-8")
-    target.write_text("KEEP=1\nOPENROUTER_API_KEY=old\n", encoding="utf-8")
-
-    assert mod.copy_openrouter_key(source, target) is True
-
-    assert target.read_text(encoding="utf-8") == "KEEP=1\nexport OPENROUTER_API_KEY=secret\n"
-    assert oct(target.stat().st_mode & 0o777) == "0o600"
-
-
 def test_configure_claude_notifications_removes_legacy_notify_and_preserves_hooks(tmp_path):
     """Claude notification wiring should remove retired hooks without duplication."""
     mod = load_module()

@@ -30,20 +30,14 @@ configure_codex_agent_tracker() {
 
   local bin_dir="$TARGET_HOME/.local/bin"
   local config_dir="$TARGET_HOME/.config/codex-agent-tracker"
-  local kitty_config_dir="$TARGET_HOME/.config/kitty"
-  local kitty_config_file="$kitty_config_dir/kitty.conf"
   local systemd_dir="$TARGET_HOME/.config/systemd/user"
   local tracker_script="$bin_dir/$CODEX_AGENT_TRACKER_COMMAND"
   local command_center_script="$bin_dir/$AGENT_COMMAND_CENTER_COMMAND"
 
-  run_as_target mkdir -p "$kitty_config_dir"
-  if [ ! -f "$kitty_config_file" ] || ! grep -Eq '^[[:space:]]*allow_remote_control[[:space:]]+yes([[:space:]]*(#.*)?)?$' "$kitty_config_file"; then
-    run_as_target tee -a "$kitty_config_file" >/dev/null <<'EOF'
-
-# Required for Agent Command Center to keep ca/qa prompt titles in Kitty tabs.
-allow_remote_control yes
-EOF
-  fi
+  # Kitty remote-control enablement is owned by linux_kitty_terminal_description
+  # and applied by its installer, which ACC runs via
+  # install_kitty_terminal_description_integration below. ACC no longer edits the
+  # Kitty config directly.
 
   # Resolve agent_command_center directory (cloned repo) or fall back to SCRIPT_DIR
   local acc_dir="${AGENT_COMMAND_CENTER_DIR:-}"
@@ -99,8 +93,17 @@ EOF
   run_as_target install -D -m 0644 "$scripts_source/tracker_project_context.py" "$bin_dir/tracker_project_context.py"
   # Drop the obsolete Local/Qwen goal-mode helper from earlier installs.
   run_as_target rm -f "$bin_dir/goal_completion.py"
-  install_agent_command_center_skills "$acc_dir"
   install_kitty_terminal_description_integration "$acc_dir"
+
+  # Resolve the LM Studio CLI directory from its owner's defaults (the single
+  # source of truth in linux_lmstudio_local_agents) rather than hardcoding the
+  # "~/.lmstudio/bin" layout here. Fall back to the conventional path when the
+  # sibling repo is absent so ACC stays standalone-installable.
+  local lmstudio_bin_dir="$TARGET_HOME/.lmstudio/bin"
+  local lmstudio_defaults="${LMSTUDIO_LOCAL_AGENTS_DIR:-$TARGET_HOME/projects/linux_lmstudio_local_agents}/configs/lmstudio/defaults.sh"
+  if [ -f "$lmstudio_defaults" ]; then
+    lmstudio_bin_dir="$(HOME="$TARGET_HOME" bash -c '. "$1" >/dev/null 2>&1; printf "%s" "${LMSTUDIO_BIN_DIR:-$HOME/.lmstudio/bin}"' _ "$lmstudio_defaults")"
+  fi
 
   # LM Studio log runner — streams model logs to the tracker
   run_as_target tee "$lmstudio_log_runner" >/dev/null <<EOF
@@ -108,7 +111,7 @@ EOF
 set -euo pipefail
 
 tracker="${tracker_script}"
-export PATH="$TARGET_HOME/.lmstudio/bin:$TARGET_HOME/.local/bin:\$PATH"
+export PATH="${lmstudio_bin_dir}:$TARGET_HOME/.local/bin:\$PATH"
 export CODEX_AGENT_TRACKER_STATE_DIR="${AGENT_COMMAND_CENTER_STATE_DIR}"
 
 if ! command -v lms >/dev/null 2>&1; then
@@ -116,7 +119,7 @@ if ! command -v lms >/dev/null 2>&1; then
   sleep infinity
 fi
 
-lms_cli="$TARGET_HOME/.lmstudio/bin/lms"
+lms_cli="${lmstudio_bin_dir}/lms"
 if [ ! -x "\$lms_cli" ]; then
   lms_cli="\$(command -v lms || true)"
 fi
@@ -358,67 +361,16 @@ EOF
   loginctl enable-linger "$TARGET_USER" || true
 }
 
-# install_agent_command_center_skills — Install bundled agent skills.
-#   Args:
-#     (none) — uses PROGRAMMING_PROMPTS_DIR for the source of truth.
-#   Returns:
-#     0 after copying available bundled skills, or when no bundled skill exists.
-install_agent_command_center_skills() {
-  local prompts_dir="${PROGRAMMING_PROMPTS_DIR:-$TARGET_HOME/projects/programming_prompts}"
-  if [ -z "$prompts_dir" ] || [ ! -d "$prompts_dir" ]; then
-    msg "programming_prompts repo not found at '$prompts_dir'; skipping skill install"
-    return 0
-  fi
-
-  # The commit skill may live at skills/commit or under a plugin
-  # (plugins/*/skills/commit). Resolve whichever exists.
-  local commit_skill_source="" candidate
-  if [ -f "$prompts_dir/skills/commit/SKILL.md" ]; then
-    commit_skill_source="$prompts_dir/skills/commit/SKILL.md"
-  else
-    for candidate in "$prompts_dir"/plugins/*/skills/commit/SKILL.md; do
-      if [ -f "$candidate" ]; then
-        commit_skill_source="$candidate"
-        break
-      fi
-    done
-  fi
-
-  if [ -z "$commit_skill_source" ]; then
-    msg "Commit skill not found under '$prompts_dir'; skipping skill install"
-    return 0
-  fi
-
-  local commit_skill_target="$TARGET_HOME/programming_prompts/skills/commit/SKILL.md"
-  run_as_target install -D -m 0644 "$commit_skill_source" "$commit_skill_target"
-}
-
-# copy_openrouter_key_to_kitty_terminal_description SOURCE_ENV TARGET_ENV —
-# copy only OPENROUTER_API_KEY from Agent Command Center's local .env into the
-# standalone Kitty title tool's private env file. Existing unrelated env values
-# in TARGET_ENV are preserved.
-copy_openrouter_key_to_kitty_terminal_description() {
-  local source_env="$1"
-  local target_env="$2"
-
-  [ -f "$source_env" ] || return 0
-  if ! grep -Eq '^[[:space:]]*(export[[:space:]]+)?OPENROUTER_API_KEY=' "$source_env"; then
-    return 0
-  fi
-
-  run_as_target python3 "$ACC_TRACKER_LIB_DIR/../scripts/installer_config.py" \
-    copy-openrouter-key "$source_env" "$target_env"
-  msg "Transferred OpenRouter API key to linux_kitty_terminal_description env"
-}
-
 # install_kitty_terminal_description_integration ACC_DIR — link Agent Command
 # Center with the standalone Kitty terminal title repository when it is checked
-# out as a sibling. Missing checkouts are tolerated so ACC remains independently
-# installable.
+# out as a sibling. The Kitty repo owns its own OpenRouter env file and Kitty
+# remote-control setup; ACC only points its installer at the source .env that
+# holds the OpenRouter key (via KITTY_TERMINAL_DESCRIPTION_SOURCE_ENV), and the
+# Kitty installer extracts only OPENROUTER_API_KEY from it. Missing checkouts are
+# tolerated so ACC remains independently installable.
 install_kitty_terminal_description_integration() {
   local acc_dir="$1"
   local repo_dir="${LINUX_KITTY_TERMINAL_DESCRIPTION_DIR:-$TARGET_HOME/projects/linux_kitty_terminal_description}"
-  local target_env="$TARGET_HOME/.config/linux-kitty-terminal-description/openrouter.env"
   local source_env=""
 
   if [ -f "$acc_dir/.env" ]; then
@@ -427,72 +379,13 @@ install_kitty_terminal_description_integration() {
     source_env="$SCRIPT_DIR/.env"
   fi
 
-  if [ -n "$source_env" ]; then
-    copy_openrouter_key_to_kitty_terminal_description "$source_env" "$target_env"
-  fi
-
   if [ -x "$repo_dir/install.sh" ]; then
     msg "Installing linked linux_kitty_terminal_description repository"
-    run_as_target bash "$repo_dir/install.sh"
+    run_as_target env KITTY_TERMINAL_DESCRIPTION_SOURCE_ENV="$source_env" \
+      bash "$repo_dir/install.sh"
   else
     msg "linux_kitty_terminal_description repo not found at '$repo_dir'; skipping linked title installer"
   fi
-}
-
-# install_claude_code — Install Claude Code and shared Claude plugins/skills.
-#   Uses Anthropic's native installer and keeps programming_prompts as the
-#   source of truth for user-wide Claude extensions.
-install_claude_code() {
-  msg "Installing Claude Code"
-
-  run_as_target bash -c '
-    set -euo pipefail
-    export PATH="$HOME/.local/bin:$PATH"
-    if ! command -v claude >/dev/null 2>&1; then
-      curl -fsSL https://claude.ai/install.sh | bash
-    fi
-    # The native installer drops claude into ~/.local/bin, which may not be on
-    # PATH in this non-interactive shell; resolve it explicitly before updating.
-    claude_bin="$(command -v claude || true)"
-    [ -x "$claude_bin" ] || claude_bin="$HOME/.local/bin/claude"
-    if [ -x "$claude_bin" ]; then
-      # Track the "latest" channel and pull updates on every installer run so
-      # this machine never lags behind upstream Claude Code. The stable
-      # channel can trail by multiple point releases.
-      "$claude_bin" install latest || true
-      "$claude_bin" update || true
-    fi
-  '
-
-  local prompts_dir="${PROGRAMMING_PROMPTS_DIR:-$TARGET_HOME/projects/programming_prompts}"
-  local claude_skills_dir="$TARGET_HOME/.claude/skills"
-  local plugin_dir skill_dir plugin_name
-
-  run_as_target mkdir -p "$claude_skills_dir"
-  if [ -d "$prompts_dir/plugins" ]; then
-    for plugin_dir in "$prompts_dir"/plugins/*; do
-      [ -f "$plugin_dir/.codex-plugin/plugin.json" ] || continue
-      plugin_name="$(basename "$plugin_dir")"
-      run_as_target mkdir -p "$claude_skills_dir/$plugin_name"
-      run_as_target cp -a "$plugin_dir/." "$claude_skills_dir/$plugin_name/"
-      if [ -f "$claude_skills_dir/$plugin_name/.codex-plugin/plugin.json" ]; then
-        run_as_target mkdir -p "$claude_skills_dir/$plugin_name/.claude-plugin"
-        run_as_target cp \
-          "$claude_skills_dir/$plugin_name/.codex-plugin/plugin.json" \
-          "$claude_skills_dir/$plugin_name/.claude-plugin/plugin.json"
-      fi
-    done
-  fi
-
-  if [ -d "$prompts_dir/skills" ]; then
-    for skill_dir in "$prompts_dir"/skills/*; do
-      [ -f "$skill_dir/SKILL.md" ] || continue
-      run_as_target mkdir -p "$claude_skills_dir/$(basename "$skill_dir")"
-      run_as_target cp -a "$skill_dir/." "$claude_skills_dir/$(basename "$skill_dir")/"
-    done
-  fi
-
-  configure_claude_notifications
 }
 
 # configure_claude_notifications — Install the Claude AGENTS.md loader and wire

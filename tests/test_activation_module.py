@@ -100,60 +100,12 @@ def test_activation_module_imports_from_installed_bin_layout(tmp_path):
     assert result.returncode == 0, result.stderr
 
 
-def test_sync_programming_plugin_updates_codex_instruction_files():
-    """Shared programming instructions should refresh the Codex plugin skill."""
-    with tempfile.TemporaryDirectory() as td:
-        root = Path(td)
-        programming_md = root / "programming.md"
-        plugin_skill = root / "plugin" / "skills" / "programming-guidelines" / "SKILL.md"
-        programming_md.write_text("# Canonical rules\n\nUse tests first.\n", encoding="utf-8")
+def test_plugin_synchronization_is_not_part_of_acc_runtime():
+    """Plugin source and cache updates belong to the standalone setup repo."""
+    module = load_activation_module()
 
-        module = load_activation_module()
-        changed = module.sync_programming_plugin(
-            programming_md,
-            plugin_skill=plugin_skill,
-        )
-
-        assert changed == [plugin_skill]
-        assert "name: programming-guidelines" in plugin_skill.read_text(encoding="utf-8")
-        assert "Use tests first." in plugin_skill.read_text(encoding="utf-8")
-
-
-def test_sync_programming_plugin_is_idempotent():
-    """Unchanged programming instructions should not rewrite synchronized files."""
-    with tempfile.TemporaryDirectory() as td:
-        root = Path(td)
-        programming_md = root / "programming.md"
-        plugin_skill = root / "plugin" / "skills" / "programming-guidelines" / "SKILL.md"
-        programming_md.write_text("# Canonical rules\n", encoding="utf-8")
-
-        module = load_activation_module()
-        module.sync_programming_plugin(
-            programming_md,
-            plugin_skill=plugin_skill,
-        )
-        changed = module.sync_programming_plugin(
-            programming_md,
-            plugin_skill=plugin_skill,
-        )
-
-        assert changed == []
-
-
-def test_sync_programming_plugin_does_not_create_repo_plugin_for_fallback_agents_file():
-    """Fallback AGENTS.md sources should not create a plugin beside themselves."""
-    with tempfile.TemporaryDirectory() as td:
-        root = Path(td)
-        fallback_agents = root / "AGENTS.md"
-        fallback_agents.write_text("# Fallback rules\n", encoding="utf-8")
-
-        module = load_activation_module()
-        module.sync_programming_plugin(
-            fallback_agents,
-            home=root / "home",
-        )
-
-        assert not (root / "plugins").exists()
+    assert not hasattr(module, "sync_programming_plugin")
+    assert not hasattr(module, "PROGRAMMING_SKILL_HEADER")
 
 
 def test_agents_merge_automation_is_removed():

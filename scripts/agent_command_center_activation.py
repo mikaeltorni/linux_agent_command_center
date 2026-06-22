@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import os
 import re
-import tempfile
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
@@ -34,19 +33,6 @@ logger = get_logger(__name__)
 
 TRACKER_ENV_FILE = Path.home() / ".config/codex-agent-tracker/env"
 LogFunction = Callable[[str], None]
-PROGRAMMING_SKILL_HEADER = """---
-name: programming-guidelines
-description: >-
-  Mandatory general engineering workflow and coding standards. Use for every
-  software task, including implementation, debugging, review, testing, and
-  refactoring.
----
-
-# General Programming Guidelines
-
-"""
-
-
 def noop_log(_message: str) -> None:
     """Ignore a log message when no tracker logger is provided.
 
@@ -124,80 +110,6 @@ def configured_existing_file(
         if path.is_file():
             return path.resolve()
     return None
-
-
-def write_text_if_changed(path: Path, content: str) -> bool:
-    """Atomically write text only when the destination content differs."""
-    try:
-        if path.read_text(encoding="utf-8") == content:
-            return False
-    except FileNotFoundError:
-        pass
-
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(
-        mode="w",
-        encoding="utf-8",
-        dir=path.parent,
-        delete=False,
-    ) as temporary_file:
-        temporary_file.write(content)
-        temporary_path = Path(temporary_file.name)
-    temporary_path.replace(path)
-    return True
-
-
-def sync_programming_plugin(
-    programming_md: Path,
-    *,
-    plugin_skill: Path | None = None,
-    home: Path | None = None,
-) -> list[Path]:
-    """Refresh generated Codex plugin instruction files."""
-    instructions = programming_md.read_text(encoding="utf-8")
-    resolved_home = home or Path.home()
-    repository_plugin_skill = (
-        programming_md.parent
-        / "plugins"
-        / "general-programming-guidelines"
-        / "skills"
-        / "programming-guidelines"
-        / "SKILL.md"
-    )
-    resolved_plugin_skills = [plugin_skill] if plugin_skill else [
-        resolved_home
-        / "plugins"
-        / "general-programming-guidelines"
-        / "skills"
-        / "programming-guidelines"
-        / "SKILL.md",
-    ]
-    if plugin_skill is None:
-        repository_plugin_manifest = (
-            programming_md.parent
-            / "plugins"
-            / "general-programming-guidelines"
-            / ".codex-plugin"
-            / "plugin.json"
-        )
-        if repository_plugin_manifest.is_file():
-            resolved_plugin_skills.insert(0, repository_plugin_skill)
-        resolved_plugin_skills.extend(
-            resolved_home.glob(
-                ".codex/plugins/cache/personal/general-programming-guidelines/"
-                "*/skills/programming-guidelines/SKILL.md"
-            )
-        )
-    generated_skill = f"{PROGRAMMING_SKILL_HEADER}{instructions.rstrip()}\n"
-
-    changed: list[Path] = []
-    synchronized_files = [(path, generated_skill) for path in resolved_plugin_skills]
-    for path, content in synchronized_files:
-        if path is None:
-            continue
-        if write_text_if_changed(path, content):
-            changed.append(path)
-    return changed
 
 
 def resolve_programming_md(

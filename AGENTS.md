@@ -39,3 +39,11 @@ complete setup.
 
 Keep installation steps idempotent and verify the clean-install path for every
 change.
+
+## Codex and Claude installation ownership
+
+Global Codex/Claude CLI installation, the tracking-aware Codex wrapper,
+generated programming-prompts marketplaces, and plugin installation belong to
+the sibling `linux_codex_claude_code_setup` repository. Agent Command Center
+owns `ca`/`cca`, tracker runtime behavior, Local/Qwen integration, and optional
+runtime hooks; do not reintroduce a global Codex wrapper installer here.
