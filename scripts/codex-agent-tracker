@@ -105,7 +105,7 @@ AGENT_TYPES = {
     "codex": {
         "display": "Codex Agent",
         "command": str(Path.home() / ".local/bin/codex"),
-        "args": [],
+        "args": ["--yolo"],
         "codex_home": str(Path.home() / ".codex"),
         "queue": False,
     },
@@ -460,16 +460,21 @@ def set_terminal_prompt_title(
                 title,
             ],
         ]
-        results = [
-            subprocess.run(
-                command,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                check=False,
-            )
-            for command in commands
-        ]
-        if all(result.returncode == 0 for result in results):
+        results = []
+        try:
+            for command in commands:
+                results.append(
+                    subprocess.run(
+                        command,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        check=False,
+                        timeout=1,
+                    )
+                )
+        except subprocess.TimeoutExpired:
+            append_log(f"kitty title command timed out window_id={target_kitty_window}")
+        if len(results) == len(commands) and all(result.returncode == 0 for result in results):
             return
     title_sequence = f"\033]2;{title}\007"
     if terminal_device:

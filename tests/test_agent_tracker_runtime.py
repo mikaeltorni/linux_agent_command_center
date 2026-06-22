@@ -332,6 +332,7 @@ def test_launch_agent_places_reasoning_override_before_resume(monkeypatch):
 
     assert launched["command"] == [
         tracker.AGENT_TYPES["codex"]["command"],
+        "--yolo",
         "-c",
         'model_reasoning_effort="xhigh"',
         "resume",
@@ -423,7 +424,32 @@ def test_terminal_prompt_title_locks_kitty_window(monkeypatch):
         "id:42",
         "fix qa and ca",
     ]
+    assert calls[0][1]["timeout"] == 1
+    assert calls[1][1]["timeout"] == 1
     assert tracker.sys.stdout.getvalue() == ""
+
+
+def test_terminal_prompt_title_falls_back_when_kitty_rpc_times_out(monkeypatch, tmp_path):
+    """A hung Kitty RPC must not block the tracker state lock indefinitely."""
+    tracker = load_tracker_module()
+    terminal = tmp_path / "terminal"
+    terminal.write_text("", encoding="utf-8")
+    monkeypatch.setattr(tracker.sys, "stdout", io.StringIO())
+    monkeypatch.setenv("TERM", "xterm-kitty")
+    monkeypatch.setattr(tracker.shutil, "which", lambda command: "/usr/bin/kitty")
+    monkeypatch.setattr(
+        tracker.subprocess,
+        "run",
+        lambda command, **kwargs: (_ for _ in ()).throw(tracker.subprocess.TimeoutExpired(command, kwargs["timeout"])),
+    )
+
+    tracker.set_terminal_prompt_title(
+        "follow up prompt",
+        kitty_window_id="73",
+        terminal_device=str(terminal),
+    )
+
+    assert terminal.read_text(encoding="utf-8") == "\033]2;follow up prompt\007"
 
 
 def test_prompt_title_with_git_context_includes_project_and_commit(monkeypatch):

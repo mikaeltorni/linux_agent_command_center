@@ -794,7 +794,7 @@ finish_agent_tracking() {
 trap finish_agent_tracking EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-"$real_codex" --yolo "$@"
+"$real_codex" "$@"
 EOF
   sed -i "s/__CODEX_TTS_VOICE__/${CODEX_TTS_VOICE//\//\\/}/g" "$bin_dir/codex"
   chmod 0755 "$bin_dir/codex"
