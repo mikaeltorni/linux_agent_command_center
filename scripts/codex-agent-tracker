@@ -97,9 +97,12 @@ COMMIT_SKILL_PREFIX = "/skill commit\n"
 # triggers on exactly this request, so a natural-language instruction activates
 # it deterministically and degrades gracefully if the skill is absent.
 CLAUDE_COMMIT_INSTRUCTION = (
-    "Use the commit skill (commit-guidelines) to inspect all staged and unstaged "
-    "git changes in the current repository and create clean, logical commits. "
-    "Plan the commits first, then stage and commit them one at a time."
+    "Invoke the commit-guidelines skill now and commit this repository's changes. "
+    "This is an executable task, not a question: do not reply with only an "
+    "acknowledgment, a description of the changes, or a request for confirmation. "
+    "Inspect every staged and unstaged change, group them into clean logical "
+    "commits, then stage and create each commit one at a time until the working "
+    "tree has no uncommitted changes left. Start now and run to completion."
 )
 AGENT_TYPES = {
     "codex": {
