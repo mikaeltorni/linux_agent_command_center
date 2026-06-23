@@ -15,8 +15,8 @@ Usage:
     
     body = generate_wrapper_body(
         index=1,
-        codex_home="/home/mk/.codex-qwen",
-        npm_prefix="/home/mk/.local/codex-qwen",
+        codex_home="~/.codex-qwen",
+        npm_prefix="~/.local/codex-qwen",
         model="nex-n2-mini",
         local_provider="lmstudio",
         voice="af_heart",
