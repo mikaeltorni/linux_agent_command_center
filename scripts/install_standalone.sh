@@ -61,6 +61,20 @@ LMSTUDIO_LOCAL_AGENTS_DIR="${LMSTUDIO_LOCAL_AGENTS_DIR:-$TARGET_HOME/projects/li
 LMSTUDIO_LOCAL_AGENTS_REPO_URL="${LMSTUDIO_LOCAL_AGENTS_REPO_URL:-https://github.com/mikaeltorni/linux_lmstudio_local_agents.git}"
 AGENT_COMMAND_CENTER_INSTALL_LMSTUDIO="${AGENT_COMMAND_CENTER_INSTALL_LMSTUDIO:-0}"
 
+# Refresh installed tracker runtime modules before delegated installers run.
+# Codex/Claude plugin setup can invoke existing notify hooks, which call the
+# installed tracker. Updating these files first makes reinstalls safe even when
+# the previous tracker import graph is stale.
+preinstall_agent_command_center_runtime() {
+  local bin_dir="$TARGET_HOME/.local/bin"
+  run_as_target mkdir -p "$bin_dir"
+  run_as_target install -D -m 0755 "$SCRIPT_DIR/scripts/codex-agent-tracker" "$bin_dir/$CODEX_AGENT_TRACKER_COMMAND"
+  run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/agent_command_center_activation.py" "$bin_dir/agent_command_center_activation.py"
+  run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/agent_model_catalog.py" "$bin_dir/agent_model_catalog.py"
+  run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/acc_logging_utils.py" "$bin_dir/acc_logging_utils.py"
+  run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/tracker_project_context.py" "$bin_dir/tracker_project_context.py"
+}
+
 # Install the standalone Codex/Claude setup dependency before any ACC component.
 install_codex_claude_setup_dependency() {
   if [[ ! -d "$CODEX_CLAUDE_SETUP_DIR/.git" ]]; then
@@ -235,6 +249,7 @@ source "$SCRIPT_DIR/installer/components.sh"
 # Run the standalone installer entry point.
 main() {
   msg "Installing Agent Command Center for $TARGET_USER"
+  preinstall_agent_command_center_runtime
   component_main "$@"
   msg "Agent Command Center installed. Restart shells or source ~/.config/codex-agent-tracker/env."
 }

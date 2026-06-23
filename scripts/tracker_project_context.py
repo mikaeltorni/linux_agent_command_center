@@ -7,7 +7,7 @@ import shlex
 import subprocess
 from pathlib import Path
 
-from logging_utils import get_logger
+from acc_logging_utils import get_logger
 
 logger = get_logger(__name__)
 

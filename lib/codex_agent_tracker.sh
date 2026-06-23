@@ -89,7 +89,7 @@ configure_codex_agent_tracker() {
   run_as_target install -D -m 0755 "$scripts_source/agent-command-center" "$command_center_script"
   run_as_target install -D -m 0644 "$scripts_source/agent_command_center_activation.py" "$bin_dir/agent_command_center_activation.py"
   run_as_target install -D -m 0644 "$scripts_source/agent_model_catalog.py" "$bin_dir/agent_model_catalog.py"
-  run_as_target install -D -m 0644 "$scripts_source/logging_utils.py" "$bin_dir/logging_utils.py"
+  run_as_target install -D -m 0644 "$scripts_source/acc_logging_utils.py" "$bin_dir/acc_logging_utils.py"
   run_as_target install -D -m 0644 "$scripts_source/tracker_project_context.py" "$bin_dir/tracker_project_context.py"
   # Drop the obsolete Local/Qwen goal-mode helper from earlier installs.
   run_as_target rm -f "$bin_dir/goal_completion.py"
@@ -113,6 +113,8 @@ set -euo pipefail
 tracker="${tracker_script}"
 export PATH="${lmstudio_bin_dir}:$TARGET_HOME/.local/bin:\$PATH"
 export CODEX_AGENT_TRACKER_STATE_DIR="${AGENT_COMMAND_CENTER_STATE_DIR}"
+log_dir="\$CODEX_AGENT_TRACKER_STATE_DIR/.log"
+mkdir -p "\$log_dir"
 
 if ! command -v lms >/dev/null 2>&1; then
   echo "lms CLI not found"
@@ -128,7 +130,7 @@ if [ -z "\$lms_cli" ]; then
   sleep infinity
 fi
 
-"\$lms_cli" log stream --source model --json --stats 2>/tmp/lms-codex-agent-tracker.log | while IFS= read -r line; do
+"\$lms_cli" log stream --source model --json --stats 2>>"\$log_dir/lms-codex-agent-tracker.log" | while IFS= read -r line; do
   printf '%s\n' "\$line" | "\$tracker" lmstudio-log || true
 done
 EOF
@@ -412,6 +414,7 @@ configure_claude_notifications() {
 
   run_as_target mkdir -p "$claude_dir"
   run_as_target install -D -m 0755 "$scripts_source/load_project_agents.py" "$agents_script"
+  run_as_target install -D -m 0644 "$scripts_source/acc_logging_utils.py" "$claude_dir/acc_logging_utils.py"
 
   run_as_target python3 "$installer_config" \
     configure-claude-notifications "$settings_file" "$agents_script"

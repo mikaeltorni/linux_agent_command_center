@@ -58,7 +58,7 @@ def test_configure_installs_activation_module():
     """configure_codex_agent_tracker should install the prompt helper module."""
     source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
     assert "agent_command_center_activation.py" in source
-    assert "logging_utils.py" in source
+    assert "acc_logging_utils.py" in source
     assert "install -D -m 0644" in source
 
 
@@ -157,6 +157,21 @@ def test_agent_installers_are_owned_by_standalone_repository():
     assert "install_claude_code()" not in claude_source
     assert "install_codex_claude_setup_dependency" in installer
     assert "linux_codex_claude_code_setup.git" in installer
+
+
+def test_standalone_installer_refreshes_tracker_before_delegated_setup():
+    """Reinstalls should update tracker imports before Codex hooks can call them."""
+    installer = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(
+        encoding="utf-8"
+    )
+    main_index = installer.index("main() {")
+    preinstall_call = installer.index("preinstall_agent_command_center_runtime", main_index)
+    component_call = installer.index('component_main "$@"', main_index)
+
+    assert preinstall_call < component_call
+    assert "$SCRIPT_DIR/scripts/codex-agent-tracker" in installer
+    assert "$SCRIPT_DIR/scripts/acc_logging_utils.py" in installer
+    assert "$bin_dir/acc_logging_utils.py" in installer
 
 
 def test_qwen_home_receives_programming_plugins_via_setup_repo():
@@ -269,6 +284,8 @@ def test_claude_loader_removes_retired_notify_hook():
     helper = (ROOT_DIR / "scripts" / "installer_config.py").read_text(encoding="utf-8")
 
     assert "load_project_agents.py" in source
+    assert "acc_logging_utils.py" in source
+    assert '"$claude_dir/acc_logging_utils.py"' in source
     assert "installer_config.py" in source
     assert "python3 - <<'PY'" not in source
     assert "legacy_notify_cmd" in helper
