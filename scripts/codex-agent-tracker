@@ -3016,6 +3016,7 @@ def cmd_queue_cancel(args) -> int:
             if item.get("id") == args.id and item.get("status") == "queued":
                 item["status"] = "cancelled"
                 item["finished_at"] = now()
+                append_log(f"queue cancel {args.id}")
                 print(f"Cancelled {args.id}.")
                 return 0
     print(f"No queued item found for {args.id}.", file=sys.stderr)
@@ -3027,10 +3028,12 @@ def cmd_queue_retry(args) -> int:
     with locked_state() as state:
         for item in state.get("qwen_queue", []):
             if item.get("id") == args.id and item.get("status") in {"failed", "cancelled", "done"}:
+                previous_status = item.get("status")
                 item["status"] = "queued"
                 item["started_at"] = None
                 item["finished_at"] = None
                 item["token"] = None
+                append_log(f"queue retry {args.id} previous_status={previous_status}")
                 print(f"Requeued {args.id}.")
                 return 0
     print(f"No retryable item found for {args.id}.", file=sys.stderr)
@@ -3046,6 +3049,7 @@ def cmd_queue_clear_done(_args) -> int:
             if item.get("status") not in {"done", "failed", "cancelled"}
         ]
         removed = before - len(state["qwen_queue"])
+        append_log(f"queue clear done removed={removed}")
     print(f"Removed {removed} completed queue item(s).")
     return 0
 
@@ -3149,6 +3153,7 @@ def mark_running_queue_done(state: dict) -> None:
                 continue
             item["status"] = "done"
             item["finished_at"] = item.get("finished_at") or now()
+            append_log(f"queue orphan done {item.get('id', '')} age={age:.0f}s")
 
 
 def cmd_queue_worker(_args) -> int:

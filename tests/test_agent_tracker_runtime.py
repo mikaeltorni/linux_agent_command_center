@@ -17,6 +17,7 @@ import io
 import json
 import sys
 from contextlib import redirect_stdout, contextmanager
+from datetime import datetime
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
 
@@ -658,6 +659,71 @@ def test_turn_complete_accepts_codex_agent_run_token(monkeypatch):
         "task_description": "fix tts",
         "model_name": "GPT-5.5",
     }
+
+
+def test_queue_commands_log_state_transitions(monkeypatch):
+    """Manual queue operations should leave observable tracker events."""
+    tracker = load_tracker_module()
+    logged = []
+    state = {
+        "agents": {},
+        "qwen_queue": [
+            {"id": "queued-1", "status": "queued"},
+            {"id": "done-1", "status": "done"},
+            {"id": "failed-1", "status": "failed"},
+        ],
+        "settings": {},
+    }
+
+    @contextmanager
+    def fake_locked_state():
+        """Provide mutable queue state for command handlers."""
+        yield state
+
+    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "append_log", logged.append)
+
+    assert tracker.cmd_queue_cancel(type("Args", (), {"id": "queued-1"})()) == 0
+    assert tracker.cmd_queue_retry(type("Args", (), {"id": "failed-1"})()) == 0
+    assert tracker.cmd_queue_clear_done(type("Args", (), {})()) == 0
+
+    assert any("queue cancel queued-1" in entry for entry in logged)
+    assert any("queue retry failed-1" in entry for entry in logged)
+    assert any("queue clear done removed=2" in entry for entry in logged)
+
+
+def test_mark_running_queue_done_logs_orphan_transition(monkeypatch):
+    """Automatic queue completion should record the orphaned running item."""
+    tracker = load_tracker_module()
+    logged = []
+    state = {
+        "agents": {},
+        "qwen_queue": [
+            {
+                "id": "running-1",
+                "status": "running",
+                "started_at": "2026-06-10T12:00:00+00:00",
+            }
+        ],
+    }
+    monkeypatch.setattr(tracker, "append_log", logged.append)
+    monkeypatch.setattr(
+        tracker,
+        "datetime",
+        type(
+            "FakeDateTime",
+            (),
+            {
+                "fromisoformat": staticmethod(datetime.fromisoformat),
+                "now": staticmethod(lambda tz=None: datetime.fromisoformat("2026-06-10T12:00:30+00:00")),
+            },
+        ),
+    )
+
+    tracker.mark_running_queue_done(state)
+
+    assert state["qwen_queue"][0]["status"] == "done"
+    assert any("queue orphan done running-1" in entry for entry in logged)
 
 
 def test_ca_passes_reasoning_separately_from_prompt(monkeypatch):
