@@ -76,6 +76,20 @@ install_codex_claude_setup_dependency() {
   run_as_target bash "$CODEX_CLAUDE_SETUP_DIR/install.sh" --default
 }
 
+# Install the programming_prompts plugins into one ACC-owned Codex home using the
+# setup repository's own installer (single source of the plugin mechanism). Used
+# for .codex-api (ca) and .codex-qwen (qa), which ACC creates after the shared
+# preflight already provisioned the default .codex and .claude. Best-effort: a
+# missing setup checkout or Codex binary must not abort ACC installation.
+install_programming_plugins_into_codex_home() {
+  local codex_home="$1"
+  local plugins_installer="$CODEX_CLAUDE_SETUP_DIR/scripts/install_programming_plugins.sh"
+  [[ -f "$plugins_installer" ]] || { msg "Setup plugins installer missing; skipping plugins for $codex_home"; return 0; }
+  msg "Installing programming_prompts plugins into $codex_home"
+  run_as_target env CODEX_HOMES="$codex_home" bash "$plugins_installer" || \
+    msg "Plugin installation into $codex_home failed (non-fatal)"
+}
+
 # Load the shared installer framework + shared install-time helpers (msg,
 # need_cmd, is_root, run_as_target, and the sudo-skip reporting) before defining
 # the repo-specific helpers below (apt_install/toml_string_array), so those

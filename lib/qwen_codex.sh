@@ -129,6 +129,12 @@ install_qwen_codex_cli() {
 
   # Generate the qwen wrapper script with full agent tracking, terminal handling, and follow-up support
   write_qwen_wrapper
+
+  # The home was just (re)created, so install the programming_prompts plugins now
+  # — after the rm -rf above — so the qa instance sees the same skills as codex.
+  if declare -F install_programming_plugins_into_codex_home >/dev/null 2>&1; then
+    install_programming_plugins_into_codex_home "$QWEN_CODEX_HOME"
+  fi
 }
 
 # write_qwen_wrapper — Generate the Local/Qwen wrapper script into ~/.local/bin.

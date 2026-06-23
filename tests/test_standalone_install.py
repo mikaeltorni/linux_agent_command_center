@@ -159,6 +159,22 @@ def test_agent_installers_are_owned_by_standalone_repository():
     assert "linux_codex_claude_code_setup.git" in installer
 
 
+def test_qwen_home_receives_programming_plugins_via_setup_repo():
+    """The qa (.codex-qwen) home must get the plugins by delegating to the setup repo."""
+    installer = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(
+        encoding="utf-8"
+    )
+    codex_source = (ROOT_DIR / "lib" / "qwen_codex.sh").read_text(encoding="utf-8")
+    # ACC delegates to the setup repo's own plugins entrypoint (single source of
+    # the mechanism) rather than reimplementing marketplace/plugin add itself.
+    assert "install_programming_plugins_into_codex_home" in installer
+    assert "scripts/install_programming_plugins.sh" in installer
+    assert 'CODEX_HOMES=' in installer
+    # The qwen home install calls it after the home is (re)created.
+    assert "install_programming_plugins_into_codex_home" in codex_source
+    assert "marketplace add" not in codex_source  # no reimplemented mechanism
+
+
 def test_acc_does_not_install_programming_prompt_skills():
     """Programming skill installation belongs to the standalone dependency."""
     source = (ROOT_DIR / "lib" / "qwen_codex.sh").read_text(encoding="utf-8")
