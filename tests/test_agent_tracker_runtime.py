@@ -333,7 +333,10 @@ def test_launch_agent_places_reasoning_override_before_resume(monkeypatch):
 
     assert launched["command"] == [
         tracker.AGENT_TYPES["codex"]["command"],
-        "--yolo",
+        "--sandbox",
+        "danger-full-access",
+        "--ask-for-approval",
+        "never",
         "-c",
         'model_reasoning_effort="xhigh"',
         "resume",

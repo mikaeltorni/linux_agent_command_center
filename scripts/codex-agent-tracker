@@ -108,7 +108,7 @@ AGENT_TYPES = {
     "codex": {
         "display": "Codex Agent",
         "command": str(Path.home() / ".local/bin/codex"),
-        "args": ["--yolo"],
+        "args": ["--sandbox", "danger-full-access", "--ask-for-approval", "never"],
         "codex_home": str(Path.home() / ".codex"),
         "queue": False,
     },
