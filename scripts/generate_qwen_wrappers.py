@@ -25,23 +25,10 @@ This script is invoked as:
 import os
 from pathlib import Path
 
-from scripts.logging_utils import get_logger, log_leveled
+from scripts.acc_logging_utils import get_logger, log_leveled
 from scripts.wrapper_template import generate_wrapper_body, validate_count
 
 logger = get_logger(__name__)
-
-
-# ── Logging helper ───────────────────────────────────────────────────────────
-
-def log(level: str, message: str) -> None:
-    """Record a leveled diagnostic message through the centralized logger.
-
-    Args:
-        level: Log level string ("info", "warn", or "error"); unknown levels
-            fall back to ``INFO``.
-        message: Message text to record under the repository ``.log/`` tree.
-    """
-    log_leveled(logger, level, message)
 
 
 # ── Write wrappers ──────────────────────────────────────────────────────────
@@ -83,7 +70,7 @@ def write_wrappers(
         p.chmod(0o755)
         written.append(p)
 
-    log("info", f"Wrote {len(written)} qwen wrappers to {bin_dir}")
+    log_leveled(logger, "info", f"Wrote {len(written)} qwen wrappers to {bin_dir}")
     return written
 
 
@@ -111,7 +98,7 @@ def main() -> int:
 
     for key in required:
         if key not in os.environ:
-            log("error", f"Required environment variable {key} is not set")
+            log_leveled(logger, "error", f"Required environment variable {key} is not set")
             return 1
 
     home = Path(os.environ["TARGET_HOME"])
@@ -127,7 +114,7 @@ def main() -> int:
     try:
         count = int(os.environ.get("QWEN_CODEX_WRAPPER_COUNT", "10"))
     except ValueError as exc:
-        log("warn", f"Invalid QWEN_CODEX_WRAPPER_COUNT ({exc}), defaulting to 10")
+        log_leveled(logger, "warn", f"Invalid QWEN_CODEX_WRAPPER_COUNT ({exc}), defaulting to 10")
         count = 10
 
     count = validate_count(count)
@@ -146,7 +133,7 @@ def main() -> int:
         )
         return 0
     except Exception as exc:
-        log("error", f"Error writing wrappers: {exc}")
+        log_leveled(logger, "error", f"Error writing wrappers: {exc}")
         return 1
 
 

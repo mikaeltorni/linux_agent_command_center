@@ -76,7 +76,7 @@ def test_activation_module_imports_from_installed_bin_layout(tmp_path):
     runtime_bin = tmp_path / "bin"
     runtime_bin.mkdir()
     shutil.copy2(MODULE_PATH, runtime_bin / "agent_command_center_activation.py")
-    shutil.copy2(ROOT_DIR / "scripts" / "logging_utils.py", runtime_bin / "logging_utils.py")
+    shutil.copy2(ROOT_DIR / "scripts" / "acc_logging_utils.py", runtime_bin / "acc_logging_utils.py")
 
     probe = (
         "from pathlib import Path\n"

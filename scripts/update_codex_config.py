@@ -26,7 +26,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from scripts.logging_utils import get_logger, log_leveled
+from scripts.acc_logging_utils import get_logger, log_leveled
 from scripts.toml_helpers import replace_table_section
 
 logger = get_logger(__name__)
@@ -65,24 +65,6 @@ PROFILES_QWEN_SECTION_RE = re.compile(
 """,
     re.VERBOSE,
 )
-
-
-# ── Logging helper (simple, no external deps) ────────────────────────────────
-
-def _log(level: str, msg: str) -> None:
-    """Emit a leveled message through the centralized logger.
-
-    Routes to the repository ``.log/`` directory (and stderr) via
-    :mod:`logging_utils`, replacing the previous bare ``print`` to stderr so
-    installer config writes are captured in the same structured log files as the
-    rest of the application.
-
-    Args:
-        level: Log level string ("info", "warn"/"warning", or "error");
-            unknown levels fall back to ``INFO``.
-        msg: Message text to record.
-    """
-    log_leveled(logger, level, msg)
 
 
 # ── Defaults loading ────────────────────────────────────────────────────────
@@ -251,7 +233,7 @@ def write_config(
         finally:
             fcntl.flock(lock_file, fcntl.LOCK_UN)
 
-    _log("info", f"{cfg_path} ({cfg_path.stat().st_size} bytes)")
+    log_leveled(logger, "info", f"{cfg_path} ({cfg_path.stat().st_size} bytes)")
     return cfg_path
 
 
@@ -279,7 +261,7 @@ def main() -> int:
 
     home_str = os.environ.get("TARGET_HOME")
     if not home_str:
-        _log("error", "TARGET_HOME environment variable is required")
+        log_leveled(logger, "error", "TARGET_HOME environment variable is required")
         return 1
 
     home = Path(home_str)
@@ -303,7 +285,7 @@ def main() -> int:
         )
         return 0
     except Exception as exc:
-        _log("error", f"Error writing config: {exc}")
+        log_leveled(logger, "error", f"Error writing config: {exc}")
         return 1
 
 

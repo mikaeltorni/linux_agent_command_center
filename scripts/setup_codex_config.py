@@ -3,7 +3,6 @@
 setup_codex_config.py — Build a per-wrapper Codex agent config object as JSON.
 
 Components:
-  - log(level, msg): Leveled logging helper routed through logging_utils.
   - _DEFAULTS: Inline dict of canonical default configuration values.
   - _get_env_or_default(key, fallback_key): Retrieve env var or default value.
   - build_config(profile, home, codex_home, model, context, auto_compact, reasoning, local_provider, provider):
@@ -22,24 +21,11 @@ import os
 from pathlib import Path
 
 try:
-    from logging_utils import get_logger, log_leveled
+    from acc_logging_utils import get_logger, log_leveled
 except ModuleNotFoundError:  # Imported as part of the ``scripts`` package.
-    from scripts.logging_utils import get_logger, log_leveled
+    from scripts.acc_logging_utils import get_logger, log_leveled
 
 logger = get_logger(__name__)
-
-
-# ── Logging helper ───────────────────────────────────────────────────────────
-
-def log(level: str, msg: str) -> None:
-    """Record a leveled log message through the centralized logger.
-
-    Args:
-        level: Log level string ("info", "warn", or "error"); unknown levels
-            fall back to ``INFO``.
-        msg: Message text to record under the repository ``.log/`` tree.
-    """
-    log_leveled(logger, level, msg)
 
 
 # ── Defaults loading ────────────────────────────────────────────────────────
@@ -132,13 +118,13 @@ def build_config(
     try:
         context_val = int(context) if str(context).isnumeric() else context
     except ValueError:
-        log("warn", f"Invalid context value '{context}', using as-is")
+        log_leveled(logger, "warn", f"Invalid context value '{context}', using as-is")
         context_val = context
 
     try:
         auto_compact_val = int(auto_compact) if str(auto_compact).isnumeric() else auto_compact
     except ValueError:
-        log("warn", f"Invalid auto_compact value '{auto_compact}', using as-is")
+        log_leveled(logger, "warn", f"Invalid auto_compact value '{auto_compact}', using as-is")
         auto_compact_val = auto_compact
 
     return {
@@ -168,7 +154,7 @@ def main() -> int:
         print(json.dumps(cfg, indent=2))
         return 0
     except Exception as exc:
-        log("error", f"Error building config: {exc}")
+        log_leveled(logger, "error", f"Error building config: {exc}")
         return 1
 
 

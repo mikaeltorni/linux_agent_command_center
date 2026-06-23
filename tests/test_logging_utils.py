@@ -1,4 +1,4 @@
-"""Tests for the centralized logging utility (scripts/logging_utils.py).
+"""Tests for the centralized logging utility (scripts/acc_logging_utils.py).
 
 Covers:
   - Resolution and creation of the repository-root ``.log/`` directory.
@@ -12,7 +12,7 @@ import importlib
 import logging
 from pathlib import Path
 
-import logging_utils
+import acc_logging_utils as logging_utils
 
 
 def test_log_dir_is_repo_root_dot_log() -> None:
@@ -80,3 +80,40 @@ def test_get_logger_records_at_debug_level(tmp_path, monkeypatch) -> None:
         handler.flush()
 
     assert "detailed trace" in (log_dir / "debug_probe.log").read_text(encoding="utf-8")
+
+
+def test_get_logger_falls_back_when_file_sink_fails(monkeypatch) -> None:
+    """A file-sink failure must not make logger creation fail."""
+
+    def raise_os_error() -> Path:
+        """Simulate an unavailable repository log directory."""
+        raise OSError("no log directory")
+
+    monkeypatch.setattr(logging_utils, "log_directory", raise_os_error)
+
+    logger = logging_utils.get_logger("fallback_probe")
+
+    assert any(isinstance(handler, logging.NullHandler) for handler in logger.handlers)
+
+
+def test_log_call_records_arguments_and_return_value(tmp_path, monkeypatch) -> None:
+    """``log_call`` emits standardized ENTER and EXIT records."""
+    log_dir = tmp_path / ".log"
+    monkeypatch.setattr(logging_utils, "log_directory", lambda: log_dir)
+
+    logger = logging_utils.get_logger("trace_probe", level=logging.DEBUG)
+
+    @logging_utils.log_call(logger)
+    def combine(prefix: str, count: int = 1) -> str:
+        """Return a repeated string for trace verification."""
+        return prefix * count
+
+    assert combine("ab", count=2) == "abab"
+    for handler in logger.handlers:
+        handler.flush()
+
+    body = (log_dir / "trace_probe.log").read_text(encoding="utf-8")
+    assert "ENTER test_logging_utils.py:test_log_call_records_arguments_and_return_value.<locals>.combine" in body
+    assert "prefix='ab'" in body
+    assert "count=2" in body
+    assert "EXIT test_logging_utils.py:test_log_call_records_arguments_and_return_value.<locals>.combine -> 'abab'" in body

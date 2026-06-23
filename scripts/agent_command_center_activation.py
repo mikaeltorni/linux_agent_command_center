@@ -22,9 +22,9 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 
 try:
-    from logging_utils import get_logger
+    from acc_logging_utils import get_logger
 except ModuleNotFoundError:  # Imported as part of the ``scripts`` package.
-    from scripts.logging_utils import get_logger
+    from scripts.acc_logging_utils import get_logger
 
 # Module logger for internal diagnostics. Callers also pass an ``append_log``
 # callback (see ``LogFunction``) for tracker-facing messages; this logger

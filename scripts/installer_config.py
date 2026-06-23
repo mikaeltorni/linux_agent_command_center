@@ -16,9 +16,9 @@ from typing import Any
 import re
 
 try:
-    from logging_utils import get_logger
+    from acc_logging_utils import get_logger
 except ModuleNotFoundError:  # Imported as part of the ``scripts`` package.
-    from scripts.logging_utils import get_logger
+    from scripts.acc_logging_utils import get_logger
 
 logger = get_logger(__name__)
 

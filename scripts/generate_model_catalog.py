@@ -20,24 +20,11 @@ import sys
 from pathlib import Path
 
 try:
-    from logging_utils import get_logger, log_leveled
+    from acc_logging_utils import get_logger, log_leveled
 except ModuleNotFoundError:  # Imported as part of the ``scripts`` package.
-    from scripts.logging_utils import get_logger, log_leveled
+    from scripts.acc_logging_utils import get_logger, log_leveled
 
 logger = get_logger(__name__)
-
-
-# ── Logging helper ───────────────────────────────────────────────────────────
-
-def _log(level: str, msg: str) -> None:
-    """Record a leveled log message through the centralized logger.
-
-    Args:
-        level: Log level string ("info", "warn", or "error"); unknown levels
-            fall back to ``INFO``.
-        msg: Message text to record under the repository ``.log/`` tree.
-    """
-    log_leveled(logger, level, msg)
 
 
 # ── Defaults loading ────────────────────────────────────────────────────────
@@ -63,9 +50,9 @@ def load_defaults(defaults_py_path: str | Path) -> dict:
             _DEFAULTS.update(parsed_defaults)
     except OSError as exc:
         if os.environ.get("CODEX_MODEL_CATALOG_WARN_MISSING_DEFAULTS") == "1":
-            _log("warn", f"Could not read defaults file {defaults_py_path}: {exc}")
+            log_leveled(logger, "warn", f"Could not read defaults file {defaults_py_path}: {exc}")
     except Exception as exc:
-        _log("error", f"Error executing defaults.py: {exc}")
+        log_leveled(logger, "error", f"Error executing defaults.py: {exc}")
 
     return _DEFAULTS
 
@@ -200,7 +187,7 @@ def write_model_catalog(
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump(catalog, f, indent=2)
 
-    _log("info", f"Catalog updated: {len(catalog['models'])} models written to {out_path}")
+    log_leveled(logger, "info", f"Catalog updated: {len(catalog['models'])} models written to {out_path}")
     return out_path
 
 
@@ -244,7 +231,7 @@ def main() -> int:
         write_model_catalog(codex_home, base_model, context_window)
         return 0
     except Exception as exc:
-        _log("error", f"Error writing model catalog: {exc}")
+        log_leveled(logger, "error", f"Error writing model catalog: {exc}")
         return 1
 
 

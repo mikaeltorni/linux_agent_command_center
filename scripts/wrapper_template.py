@@ -3,7 +3,6 @@
 wrapper_template.py — Generate qwen wrapper bash script content.
 
 Components:
-  - log(level, msg): Leveled logging helper routed through logging_utils.
   - validate_count(count): Ensure wrapper count is at least 1.
   - generate_wrapper_body(index, codex_home, npm_prefix, model, local_provider, voice, reasoning_effort):
     Create the bash script content for a single qwen wrapper.
@@ -26,24 +25,11 @@ Usage:
 """
 
 try:
-    from logging_utils import get_logger, log_leveled
+    from acc_logging_utils import get_logger, log_leveled
 except ModuleNotFoundError:  # Imported as part of the ``scripts`` package.
-    from scripts.logging_utils import get_logger, log_leveled
+    from scripts.acc_logging_utils import get_logger, log_leveled
 
 logger = get_logger(__name__)
-
-
-# ── Logging helper ───────────────────────────────────────────────────────────
-
-def log(level: str, msg: str) -> None:
-    """Record a leveled log message through the centralized logger.
-
-    Args:
-        level: Log level string ("info", "warn", or "error"); unknown levels
-            fall back to ``INFO``.
-        msg: Message text to record under the repository ``.log/`` tree.
-    """
-    log_leveled(logger, level, msg)
 
 
 # ── Validation ───────────────────────────────────────────────────────────────
@@ -58,7 +44,7 @@ def validate_count(count: int) -> int:
         The validated count (minimum 1).
     """
     if count < 1:
-        log("warn", f"Wrapper count {count} is less than 1, defaulting to 1")
+        log_leveled(logger, "warn", f"Wrapper count {count} is less than 1, defaulting to 1")
         return 1
     return count
 

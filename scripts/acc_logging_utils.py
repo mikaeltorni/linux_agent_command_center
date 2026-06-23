@@ -12,24 +12,34 @@ Components:
   - ``get_logger``: Return a process-wide, idempotently configured logger that
     writes timestamped, level-tagged, structured records to both a per-component
     file under ``.log/`` and stderr.
+  - ``log_call``: Decorate observable functions with standardized argument and
+    return-value tracing.
 
 Usage:
-    from logging_utils import get_logger
+    from acc_logging_utils import get_logger, log_call
 
     logger = get_logger(__name__)
-    logger.info("started %s", operation)
+
+    @log_call(logger)
+    def run(operation):
+        logger.info("started %s", operation)
+        return operation()
 """
 
 from __future__ import annotations
 
+import functools
+import inspect
 import logging
 import sys
 from pathlib import Path
+from typing import Any, Callable, TypeVar
 
 # Records are formatted with an ISO-like timestamp, level, logger name, and
 # message so the resulting files are greppable and machine-parseable.
 _LOG_FORMAT = "%(asctime)s %(levelname)-8s %(name)s: %(message)s"
 _DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
+F = TypeVar("F", bound=Callable[..., Any])
 
 # Maps the legacy textual log levels used by this repository's installer scripts
 # onto standard-library severities, so the historical ``_log("warn", ...)`` call
@@ -117,9 +127,14 @@ def get_logger(name: str, level: int = logging.INFO) -> logging.Logger:
 
     formatter = logging.Formatter(fmt=_LOG_FORMAT, datefmt=_DATE_FORMAT)
 
-    directory = log_directory()
-    directory.mkdir(parents=True, exist_ok=True)
-    file_handler = logging.FileHandler(directory / _component_file_name(name), encoding="utf-8")
+    try:
+        directory = log_directory()
+        directory.mkdir(parents=True, exist_ok=True)
+        file_handler: logging.Handler = logging.FileHandler(
+            directory / _component_file_name(name), encoding="utf-8"
+        )
+    except OSError:
+        file_handler = logging.NullHandler()
     file_handler.setFormatter(formatter)
     logger.addHandler(file_handler)
 
@@ -130,3 +145,40 @@ def get_logger(name: str, level: int = logging.INFO) -> logging.Logger:
     # Sentinel guards against re-adding handlers on subsequent calls.
     logger._agent_command_center_configured = True  # type: ignore[attr-defined]
     return logger
+
+
+def log_call(logger: logging.Logger, level: int = logging.DEBUG) -> Callable[[F], F]:
+    """Trace a function call with standardized enter and exit records.
+
+    Each emitted record includes the wrapped function's ``file:qualname`` and
+    logs every bound argument on entry plus the return value on exit. The
+    decorator does not log timing or intermediate state; explicit logger calls
+    remain responsible for meaningful transitions and boundary failures.
+
+    Args:
+        logger: Centralized logger obtained from :func:`get_logger`.
+        level: Logging level used for the entry and exit records.
+
+    Returns:
+        A decorator for the target callable.
+    """
+
+    def decorator(func: F) -> F:
+        """Wrap ``func`` with centralized call tracing."""
+        location = f"{Path(func.__code__.co_filename).name}:{func.__qualname__}"
+        signature = inspect.signature(func)
+
+        @functools.wraps(func)
+        def wrapper(*args: Any, **kwargs: Any) -> Any:
+            """Log the bound arguments, call ``func``, then log its result."""
+            bound = signature.bind(*args, **kwargs)
+            bound.apply_defaults()
+            rendered = ", ".join(f"{name}={value!r}" for name, value in bound.arguments.items())
+            logger.log(level, "ENTER %s(%s)", location, rendered)
+            result = func(*args, **kwargs)
+            logger.log(level, "EXIT %s -> %r", location, result)
+            return result
+
+        return wrapper  # type: ignore[return-value]
+
+    return decorator
