@@ -2239,25 +2239,34 @@ def cmd_announce(args) -> int:
         0 always; a missing engine simply produces no speech.
     """
     codex_home = Path(args.codex_home).expanduser()
-    completion_message = args.completion_message or ""
+    explicit_message = (args.completion_message or "").strip()
     model_name = getattr(args, "model_name", "") or ""
+    # De-dupe BEFORE building the (potentially OpenRouter-backed, CPU-heavy)
+    # finish summary so re-fired hooks neither resummarize nor replay the chime.
+    # Claude Code re-fires Stop whenever a blocking Stop hook (e.g. a /goal
+    # condition) keeps the turn going; each re-fire used to resummarize and speak
+    # again. The signature uses stable identity fields only — the auto-generated
+    # finish label is intentionally excluded because it can differ between
+    # re-fires (cache miss / model nondeterminism / generic fallback) and would
+    # otherwise defeat dedup, looping the voice and pinning the CPU on repeated
+    # Kokoro synthesis. An explicit completion message (e.g. commit flows) still
+    # differentiates distinct announcements.
+    signature = "\0".join([args.label or "", model_name, explicit_message])
+    if announce_recently_spoken(args.event, args.project_name or "", signature):
+        append_log(f"dedup announce event={args.event} project={args.project_name or ''}")
+        return 0
     # Finish announcements gain a feature label compressed from the prompt via
     # OpenRouter, e.g. "Project X done with <feature>". The label is cached by
     # prompt so it is the same one the terminal title used — one API source for
     # both. Any explicit completion message (e.g. commit flows) wins untouched.
-    if args.event == "finish" and not completion_message.strip():
+    completion_message = explicit_message
+    if args.event == "finish" and not completion_message:
         completion_message = summarized_completion_message(
             args.project_name or "",
             args.task_description or "",
             codex_home,
             args.project_path or "",
         )
-    # De-dupe on the logical announcement content (not the spoken text, which the
-    # engine may decorate with a workspace suffix) so re-fired hooks stay quiet.
-    signature = "\0".join([args.label or "", model_name, completion_message])
-    if announce_recently_spoken(args.event, args.project_name or "", signature):
-        append_log(f"dedup announce event={args.event} project={args.project_name or ''}")
-        return 0
     run_agent_tts(
         [
             "announce",

@@ -1563,6 +1563,55 @@ def test_cmd_clarify_delegates_to_agent_tts(monkeypatch):
     assert calls[0][1][calls[0][1].index("--project-name") + 1] == "demo"
 
 
+def test_cmd_announce_refired_finish_dedups_without_resummarizing(monkeypatch):
+    """A re-fired finish must not replay the chime nor re-run the summary.
+
+    Regression: under a blocking Stop hook (e.g. a /goal condition) Claude Code
+    re-fires Stop repeatedly. The finish summary is non-deterministic (a cache
+    miss or model variation yields slightly different wording each call), so when
+    the dedup signature was built from the summarized message the re-fires never
+    matched — the voice looped and each replay re-ran the CPU-heavy Kokoro
+    synthesis. Dedup must key on stable identity and run before the summary.
+    """
+    tracker = load_tracker_module()
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_ANNOUNCE_DEDUP_SECONDS", "300")
+    calls = _capture_agent_tts(monkeypatch, tracker)
+    state = {}
+
+    @contextmanager
+    def fake_locked_state():
+        """Provide a shared in-memory state for the dedup helper."""
+        yield state
+
+    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+
+    summary_calls = {"count": 0}
+
+    def varying_summary(project_name, task_description, codex_home, project_path):
+        """Return a different feature label on every call (model nondeterminism)."""
+        summary_calls["count"] += 1
+        return f"Project {project_name} done with feature variant {summary_calls['count']}"
+
+    monkeypatch.setattr(tracker, "summarized_completion_message", varying_summary)
+
+    def finish_args():
+        """Build a finish Namespace with no explicit completion message."""
+        return argparse.Namespace(
+            label="claude", project_name="demo", event="finish", project_path="/repo/demo",
+            task_description="ship it", completion_message="", model_name="", voice="af_sky",
+            codex_home="/tmp",
+        )
+
+    assert tracker.cmd_announce(finish_args()) == 0
+    assert tracker.cmd_announce(finish_args()) == 0
+    assert tracker.cmd_announce(finish_args()) == 0
+
+    # The chime is spoken exactly once despite the varying summary, and the
+    # expensive summary runs only for the utterance that is actually spoken.
+    assert len(calls) == 1
+    assert summary_calls["count"] == 1
+
+
 def test_cmd_announce_degrades_without_engine(monkeypatch):
     """A missing agent-tts engine must not fail the announcement command."""
     tracker = load_tracker_module()
