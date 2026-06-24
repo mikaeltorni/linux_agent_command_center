@@ -27,7 +27,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from scripts.acc_logging_utils import get_logger, log_leveled
-from scripts.toml_helpers import replace_table_section
+from scripts.toml_helpers import replace_table_section, upsert_root_key
 
 logger = get_logger(__name__)
 
@@ -220,6 +220,13 @@ def write_config(
         try:
             text = cfg_path.read_text("utf-8") if cfg_path.exists() else ""
             text = remove_legacy_generated_fragments(text)
+
+            # Default the bare `codex` command to full-auto so it no longer
+            # prompts for approval. `ca` forwards the same flags explicitly; the
+            # root-level config keys cover invocations that bypass that launcher.
+            # Security tradeoff: every `codex` run is now sandbox-bypassed.
+            text = upsert_root_key(text, "approval_policy", '"never"')
+            text = upsert_root_key(text, "sandbox_mode", '"danger-full-access"')
 
             # Upsert [tui] status_line
             text = replace_table_section(text, "tui", config["tui"])

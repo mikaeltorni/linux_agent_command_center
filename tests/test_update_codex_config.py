@@ -230,7 +230,41 @@ status_line = ["old"]
         written = cfg_path.read_text(encoding="utf-8")
         assert "CODEX NOTIFY" not in written
         assert "notify =" not in written
-        assert written.startswith('[projects."/repo"]')
+        # The legacy notify block is gone; the projects table is the first table
+        # (the full-auto root keys are upserted above all tables).
+        assert written.index('[projects."/repo"]') < written.index("[tui]")
+        assert "[tui]" in written
+
+
+def test_write_config_sets_full_auto_root_keys():
+    """write_config should default bare codex to full-auto via root-level keys."""
+    with tempfile.TemporaryDirectory() as td:
+        home = Path(td) / "home"
+        cfg_path = home / ".codex" / "config.toml"
+        cfg_path.parent.mkdir(parents=True)
+
+        mod.write_config(cfg_path=cfg_path, home=home)
+
+        written = cfg_path.read_text(encoding="utf-8")
+        assert 'approval_policy = "never"' in written
+        assert 'sandbox_mode = "danger-full-access"' in written
+        # Root keys must precede any table to stay in the document root table.
+        assert written.index("approval_policy") < written.index("[tui]")
+
+
+def test_write_config_full_auto_root_keys_are_idempotent():
+    """Re-running write_config should not duplicate the full-auto root keys."""
+    with tempfile.TemporaryDirectory() as td:
+        home = Path(td) / "home"
+        cfg_path = home / ".codex" / "config.toml"
+        cfg_path.parent.mkdir(parents=True)
+
+        mod.write_config(cfg_path=cfg_path, home=home)
+        mod.write_config(cfg_path=cfg_path, home=home)
+
+        written = cfg_path.read_text(encoding="utf-8")
+        assert written.count('approval_policy = "never"') == 1
+        assert written.count('sandbox_mode = "danger-full-access"') == 1
 
 
 def test_get_env_overrides_default():

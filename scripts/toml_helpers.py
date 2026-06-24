@@ -4,6 +4,7 @@ toml_helpers.py — Pure TOML string manipulation utilities.
 
 Components:
   - replace_table_section(source, table, body): Replace or insert a TOML section.
+  - upsert_root_key(source, key, value): Replace or insert a root-level key.
   - insert_notify_block(source, block): Insert/replace the notify hook block.
 
 These are pure functions that operate on TOML strings without file I/O.
@@ -53,6 +54,46 @@ def replace_table_section(source: str, table: str, body: str) -> str:
         return pattern.sub(replacement, source, count=1)
     logger.debug("Appending new TOML section [%s]", table)
     return source.rstrip() + "\n\n" + replacement
+
+
+def upsert_root_key(source: str, key: str, value: str) -> str:
+    """Replace or insert a root-level (pre-table) scalar key in TOML.
+
+    Root-level keys must appear before the first ``[table]`` header to remain in
+    the document's root table. Existing root occurrences are replaced in place;
+    otherwise the key is appended to the end of the root region.
+
+    Args:
+        source: The full TOML content as a string.
+        key: The bare key name (e.g. "approval_policy").
+        value: The already-formatted TOML value (e.g. '"never"').
+
+    Returns:
+        Updated TOML string with the root-level key replaced or inserted.
+
+    Example:
+        >>> upsert_root_key('[tui]\\nstatus_line = []\\n', "approval_policy", '"never"')
+        'approval_policy = "never"\\n\\n[tui]\\nstatus_line = []\\n'
+    """
+    line = f"{key} = {value}"
+    first_table = re.search(r"(?m)^\[", source)
+    if first_table:
+        root, rest = source[: first_table.start()], source[first_table.start():]
+    else:
+        root, rest = source, ""
+
+    key_pattern = re.compile(rf"(?m)^{re.escape(key)}[ \t]*=.*$")
+    if key_pattern.search(root):
+        logger.debug("Replacing existing root key %s", key)
+        root = key_pattern.sub(line, root, count=1)
+    else:
+        logger.debug("Appending root key %s", key)
+        stripped = root.strip()
+        root = f"{line}\n" if not stripped else f"{stripped}\n{line}\n"
+
+    if rest:
+        return root.rstrip() + "\n\n" + rest
+    return root.rstrip() + "\n"
 
 
 def insert_notify_block(source: str, block: str) -> str:

@@ -7,7 +7,7 @@ from pathlib import Path
 # Add project root to path so we can import scripts.*
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from scripts.toml_helpers import replace_table_section, insert_notify_block
+from scripts.toml_helpers import replace_table_section, upsert_root_key, insert_notify_block
 
 
 def test_replace_table_section_replaces_existing():
@@ -56,6 +56,39 @@ status_line = ["foo"]
     assert "[profiles.qwen]" in result
     assert 'model = "old-model"' not in result
     assert result.index("[profiles.qwen]") < result.index('model = "new-model"')
+
+
+def test_upsert_root_key_inserts_before_first_table():
+    """upsert_root_key should place a new key in the root table, above tables."""
+    source = '[tui]\nstatus_line = ["foo"]\n'
+    result = upsert_root_key(source, "approval_policy", '"never"')
+    assert 'approval_policy = "never"' in result
+    assert result.index("approval_policy") < result.index("[tui]")
+
+
+def test_upsert_root_key_replaces_existing_root_value():
+    """upsert_root_key should replace an existing root-level value in place."""
+    source = 'approval_policy = "untrusted"\n\n[tui]\nstatus_line = ["foo"]\n'
+    result = upsert_root_key(source, "approval_policy", '"never"')
+    assert 'approval_policy = "never"' in result
+    assert "untrusted" not in result
+    assert result.count("approval_policy") == 1
+
+
+def test_upsert_root_key_into_empty_source():
+    """upsert_root_key should produce a single key for empty input."""
+    result = upsert_root_key("", "sandbox_mode", '"danger-full-access"')
+    assert result == 'sandbox_mode = "danger-full-access"\n'
+
+
+def test_upsert_root_key_ignores_same_named_key_inside_table():
+    """upsert_root_key should not edit a same-named key that lives in a table."""
+    source = '[projects."/repo"]\napproval_policy = "trusted"\n'
+    result = upsert_root_key(source, "approval_policy", '"never"')
+    # The table key is untouched; a fresh root key is added above the table.
+    assert 'approval_policy = "trusted"' in result
+    assert 'approval_policy = "never"' in result
+    assert result.index('approval_policy = "never"') < result.index('[projects."/repo"]')
 
 
 def test_insert_notify_block_replaces_old():
