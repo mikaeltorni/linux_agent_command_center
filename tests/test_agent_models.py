@@ -92,14 +92,11 @@ def test_launch_agent_forwards_exact_model_flags(monkeypatch):
     tracker.launch_agent("codex", "fix", model="gpt-5.5")
     tracker.launch_agent("claude", "fix", model="claude-opus-4-8")
 
-    assert commands[0][1][1:6] == [
-        "--sandbox",
-        "danger-full-access",
-        "--ask-for-approval",
-        "never",
+    assert commands[0][1][1:3] == [
+        "--yolo",
         "-m",
     ]
-    assert commands[0][1][6] == "gpt-5.5"
+    assert commands[0][1][3] == "gpt-5.5"
     assert commands[0][1][-1] == "fix"
     assert commands[1][1][2:4] == ["--model", "claude-opus-4-8"]
     assert commands[1][1][-1] == "fix"
