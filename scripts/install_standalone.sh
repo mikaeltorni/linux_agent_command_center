@@ -95,7 +95,13 @@ install_codex_claude_setup_dependency() {
     return 1
   fi
   msg "Installing standalone Codex/Claude setup dependency"
-  run_as_target bash "$CODEX_CLAUDE_SETUP_DIR/install.sh" --default
+  # Inherit privilege (plain bash) instead of run_as_target. That installer
+  # resolves its target user/home from SUDO_USER; run_as_target's `sudo -u`
+  # resets SUDO_USER to root inside, so it would resolve root and install into
+  # /root (and re-prompt for sudo). Under the master's single sudo, plain bash
+  # keeps SUDO_USER=<desktop user> and it installs into the right home; it drops
+  # to that user internally where needed.
+  bash "$CODEX_CLAUDE_SETUP_DIR/install.sh" --default
 }
 
 # Install the programming_prompts plugins into one ACC-owned Codex home using the
@@ -108,7 +114,9 @@ install_programming_plugins_into_codex_home() {
   local plugins_installer="$CODEX_CLAUDE_SETUP_DIR/scripts/install_programming_plugins.sh"
   [[ -f "$plugins_installer" ]] || { msg "Setup plugins installer missing; skipping plugins for $codex_home"; return 0; }
   msg "Installing programming_prompts plugins into $codex_home"
-  run_as_target env CODEX_HOMES="$codex_home" bash "$plugins_installer" || \
+  # Plain bash (inherit privilege): this installer resolves its target user from
+  # SUDO_USER, which run_as_target's `sudo -u` would reset to root.
+  env CODEX_HOMES="$codex_home" bash "$plugins_installer" || \
     msg "Plugin installation into $codex_home failed (non-fatal)"
 }
 
@@ -232,10 +240,15 @@ install_lmstudio_local_agents() {
 
   if [ -f "$LMSTUDIO_LOCAL_AGENTS_DIR/install.sh" ]; then
     msg "Installing LM Studio local agents..."
-    # --default: that installer is component-aware (component_main); with no
-    # selection flag it opens its interactive submenu on the inherited TTY and
-    # blocks forever, hanging the whole master run.
-    run_as_target bash "$LMSTUDIO_LOCAL_AGENTS_DIR/install.sh" --default || true
+    # Run it inheriting ACC's privilege rather than via run_as_target (as the
+    # user): this installer needs root for apt (curl/unzip/wget) and self-resolves
+    # the target user from SUDO_USER, dropping to the user internally for its
+    # per-user serve service. Under the master's single sudo it then completes
+    # without deferring its apt step and asking the operator to sudo this repo
+    # separately. In sudo-free mode it runs as the user and defers apt as usual.
+    # --default keeps it non-interactive (component_main would otherwise open its
+    # TTY submenu and hang the run).
+    bash "$LMSTUDIO_LOCAL_AGENTS_DIR/install.sh" --default || true
   else
     msg "LM Studio local-agents installer not found at '$LMSTUDIO_LOCAL_AGENTS_DIR/install.sh'; skipping"
   fi

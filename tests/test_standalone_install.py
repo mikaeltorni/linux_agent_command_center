@@ -113,6 +113,11 @@ def test_configure_links_standalone_kitty_title_repository():
     # The Kitty installer is component-aware; delegate with --default so it never
     # drops into its interactive submenu on the inherited TTY and hangs the run.
     assert 'bash "$repo_dir/install.sh" --default' in source
+    # It resolves its target user from SUDO_USER, so it must inherit the master's
+    # sudo (plain bash). run_as_target's `sudo -u` would reset SUDO_USER to root
+    # and install into /root.
+    assert 'run_as_target env KITTY_TERMINAL_DESCRIPTION_SOURCE_ENV' not in source
+    assert 'run_as_target bash "$repo_dir/install.sh"' not in source
 
 
 def test_configure_does_not_install_agents_merge_automation():
@@ -223,6 +228,25 @@ def test_linked_installers_delegate_non_interactively():
 
     assert 'bash "$TTS_ANNOUNCEMENTS_DIR/install.sh" --default' in source
     assert 'bash "$LMSTUDIO_LOCAL_AGENTS_DIR/install.sh" --default' in source
+
+
+def test_sudo_user_based_delegations_inherit_privilege():
+    """Linked installers that resolve their target user from SUDO_USER must be
+    invoked with plain bash (inherit the master's sudo), never run_as_target.
+
+    run_as_target's `sudo -u` resets SUDO_USER to root inside, so those
+    installers would resolve root and install into /root (and re-prompt for
+    sudo). The Codex/Claude setup, programming plugins, and LM Studio installers
+    are all SUDO_USER-based; TTS is HOME-based and stays on run_as_target.
+    """
+    source = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
+
+    assert 'bash "$CODEX_CLAUDE_SETUP_DIR/install.sh" --default' in source
+    assert 'run_as_target bash "$CODEX_CLAUDE_SETUP_DIR/install.sh"' not in source
+    assert 'run_as_target bash "$LMSTUDIO_LOCAL_AGENTS_DIR/install.sh"' not in source
+    assert 'env CODEX_HOMES="$codex_home" bash "$plugins_installer"' in source
+    # TTS is HOME-based and correctly installs via run_as_target (HOME=target).
+    assert 'run_as_target bash "$TTS_ANNOUNCEMENTS_DIR/install.sh" --default' in source
 
 
 def test_lmstudio_log_runner_resolves_bin_dir_from_owner():

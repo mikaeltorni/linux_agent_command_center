@@ -387,10 +387,14 @@ install_kitty_terminal_description_integration() {
 
   if [ -x "$repo_dir/install.sh" ]; then
     msg "Installing linked linux_kitty_terminal_description repository"
-    # Pass --default: that installer is component-aware (component_main), and with
-    # no selection flag it opens its interactive submenu on the parent installer's
-    # inherited TTY and blocks forever, hanging the whole master run.
-    run_as_target env KITTY_TERMINAL_DESCRIPTION_SOURCE_ENV="$source_env" \
+    # Inherit privilege (plain bash) rather than run_as_target. That installer
+    # resolves its target user/home from SUDO_USER; run_as_target's `sudo -u`
+    # resets SUDO_USER to root inside, so it would resolve root and install into
+    # /root. Under the master's single sudo, plain bash keeps SUDO_USER=<desktop
+    # user> so it installs into the right home, dropping to the user internally.
+    # --default keeps it non-interactive (component_main would otherwise open its
+    # TTY submenu and hang the run).
+    KITTY_TERMINAL_DESCRIPTION_SOURCE_ENV="$source_env" \
       bash "$repo_dir/install.sh" --default
   else
     msg "linux_kitty_terminal_description repo not found at '$repo_dir'; skipping linked title installer"
