@@ -95,7 +95,9 @@ configure_codex_agent_tracker() {
   run_as_target install -D -m 0644 "$scripts_source/tracker_research.py" "$bin_dir/tracker_research.py"
   # Drop the obsolete Local/Qwen goal-mode helper from earlier installs.
   run_as_target rm -f "$bin_dir/goal_completion.py"
-  install_kitty_terminal_description_integration "$acc_dir"
+  # Kitty prompt-title summarization is now its own selectable component
+  # (configure_kitty_titles). The core tracker no longer installs it directly,
+  # so users can opt out while keeping raw-prompt titles.
 
   # Resolve the LM Studio CLI directory from its owner's defaults (the single
   # source of truth in linux_lmstudio_local_agents) rather than hardcoding the
@@ -390,6 +392,32 @@ install_kitty_terminal_description_integration() {
   else
     msg "linux_kitty_terminal_description repo not found at '$repo_dir'; skipping linked title installer"
   fi
+}
+
+# configure_kitty_titles — selectable component that installs the linked
+# linux_kitty_terminal_description repository, providing OpenRouter-summarized
+# Kitty prompt titles. Default-on but fully optional: when deselected the tracker
+# keeps working and simply falls back to raw-prompt titles. Clones the sibling
+# repository on demand (like the TTS and LM Studio components) so a clean home
+# can reproduce the feature, then delegates to the auto-detecting installer
+# helper. Resolves the ACC source directory the same way the core tracker does.
+configure_kitty_titles() {
+  local acc_dir="${AGENT_COMMAND_CENTER_DIR:-}"
+  if [ -z "$acc_dir" ] || [ ! -d "$acc_dir/scripts" ]; then
+    acc_dir="$SCRIPT_DIR"
+  fi
+
+  local repo_dir="${LINUX_KITTY_TERMINAL_DESCRIPTION_DIR:-$TARGET_HOME/projects/linux_kitty_terminal_description}"
+  if [ ! -d "$repo_dir/.git" ]; then
+    msg "Cloning linux_kitty_terminal_description repository..."
+    run_as_target mkdir -p "$(dirname "$repo_dir")"
+    run_as_target git clone "$KITTY_TERMINAL_DESCRIPTION_REPO_URL" "$repo_dir" || {
+      msg "linux_kitty_terminal_description clone failed; skipping linked title installer"
+      return 0
+    }
+  fi
+
+  install_kitty_terminal_description_integration "$acc_dir"
 }
 
 # configure_claude_notifications — Install the Claude AGENTS.md loader and wire

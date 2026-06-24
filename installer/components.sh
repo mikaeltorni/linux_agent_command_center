@@ -19,6 +19,7 @@ ISC_COMPONENTS=(
   "qwen_notify_hook|Qwen notify hook refresh|on|refresh_qwen_notify_hook"
   "claude_integration|Claude Code ACC project-instruction hook|on|configure_claude_notifications"
   "agent_tracker|Codex agent tracker tmux service|on|configure_codex_agent_tracker"
+  "kitty_titles|Linked Kitty prompt-title summaries (OpenRouter, optional)|on|configure_kitty_titles"
   "git_identity|Git/Claude/Codex author identity & attribution|on|configure_git_identity"
   "tts_announcements|Linked TTS announcements engine + hooks (recommended)|on|acc_install_tts"
 )

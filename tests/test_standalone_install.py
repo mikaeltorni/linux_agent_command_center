@@ -261,6 +261,36 @@ def test_standalone_tts_announcements_installer_is_opt_in():
     assert 'run_as_target mkdir -p "$(dirname "$TTS_ANNOUNCEMENTS_DIR")"' in source
 
 
+def test_kitty_titles_is_selectable_default_on_component():
+    """Kitty prompt-title summarization is its own toggleable, default-on module.
+
+    It is extracted out of the core agent_tracker component so users can opt out
+    while keeping a fully working tracker (raw-prompt titles). It clones the
+    linked repo on demand, like the TTS and LM Studio components.
+    """
+    components = (ROOT_DIR / "installer" / "components.sh").read_text(encoding="utf-8")
+    kitty_entry = next(
+        line for line in components.splitlines() if line.strip().startswith('"kitty_titles|')
+    )
+    fields = kitty_entry.strip().strip('"').split("|")
+    assert fields[0] == "kitty_titles"
+    assert fields[2] == "on"  # default-on but optional
+    assert fields[3] == "configure_kitty_titles"
+
+    source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
+    assert "configure_kitty_titles()" in source
+    # Clones the sibling repo on demand so a clean home reproduces the feature.
+    assert "KITTY_TERMINAL_DESCRIPTION_REPO_URL" in source
+    # The core tracker must no longer hardwire the Kitty installer; it is now a
+    # separate component a user can deselect. Extract the core function body
+    # (between its own definition and the next function definition) and assert
+    # the integration call is absent there.
+    core_body = source.split("configure_codex_agent_tracker() {", 1)[1].split(
+        "install_kitty_terminal_description_integration() {", 1
+    )[0]
+    assert 'install_kitty_terminal_description_integration "$acc_dir"' not in core_body
+
+
 def test_tts_announcements_component_is_recommended_default_on():
     """TTS (the agent-tts engine + hooks) is toggleable and on by default.
 

@@ -61,6 +61,13 @@ LMSTUDIO_LOCAL_AGENTS_DIR="${LMSTUDIO_LOCAL_AGENTS_DIR:-$TARGET_HOME/projects/li
 LMSTUDIO_LOCAL_AGENTS_REPO_URL="${LMSTUDIO_LOCAL_AGENTS_REPO_URL:-https://github.com/mikaeltorni/linux_lmstudio_local_agents.git}"
 AGENT_COMMAND_CENTER_INSTALL_LMSTUDIO="${AGENT_COMMAND_CENTER_INSTALL_LMSTUDIO:-0}"
 
+# Linked Kitty prompt-title repository. Owns OpenRouter-summarized terminal
+# titles; ACC's optional kitty_titles component clones it on demand and transfers
+# OPENROUTER_API_KEY into its private env file. Clone target and URL default to
+# the conventional sibling location so a clean home reproduces the feature.
+LINUX_KITTY_TERMINAL_DESCRIPTION_DIR="${LINUX_KITTY_TERMINAL_DESCRIPTION_DIR:-$TARGET_HOME/projects/linux_kitty_terminal_description}"
+KITTY_TERMINAL_DESCRIPTION_REPO_URL="${KITTY_TERMINAL_DESCRIPTION_REPO_URL:-https://github.com/mikaeltorni/linux_kitty_terminal_description.git}"
+
 # Refresh installed tracker runtime modules before delegated installers run.
 # Codex/Claude plugin setup can invoke existing notify hooks, which call the
 # installed tracker. Updating these files first makes reinstalls safe even when
