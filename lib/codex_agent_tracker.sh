@@ -387,8 +387,11 @@ install_kitty_terminal_description_integration() {
 
   if [ -x "$repo_dir/install.sh" ]; then
     msg "Installing linked linux_kitty_terminal_description repository"
+    # Pass --default: that installer is component-aware (component_main), and with
+    # no selection flag it opens its interactive submenu on the parent installer's
+    # inherited TTY and blocks forever, hanging the whole master run.
     run_as_target env KITTY_TERMINAL_DESCRIPTION_SOURCE_ENV="$source_env" \
-      bash "$repo_dir/install.sh"
+      bash "$repo_dir/install.sh" --default
   else
     msg "linux_kitty_terminal_description repo not found at '$repo_dir'; skipping linked title installer"
   fi
@@ -408,14 +411,13 @@ configure_kitty_titles() {
   fi
 
   local repo_dir="${LINUX_KITTY_TERMINAL_DESCRIPTION_DIR:-$TARGET_HOME/projects/linux_kitty_terminal_description}"
-  if [ ! -d "$repo_dir/.git" ]; then
-    msg "Cloning linux_kitty_terminal_description repository..."
-    run_as_target mkdir -p "$(dirname "$repo_dir")"
-    run_as_target git clone "$KITTY_TERMINAL_DESCRIPTION_REPO_URL" "$repo_dir" || {
-      msg "linux_kitty_terminal_description clone failed; skipping linked title installer"
+  ensure_linked_repository \
+    "linux_kitty_terminal_description" \
+    "$repo_dir" \
+    "$KITTY_TERMINAL_DESCRIPTION_REPO_URL" || {
+      msg "linux_kitty_terminal_description repository unavailable; skipping linked title installer"
       return 0
     }
-  fi
 
   install_kitty_terminal_description_integration "$acc_dir"
 }

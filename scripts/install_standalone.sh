@@ -86,11 +86,10 @@ preinstall_agent_command_center_runtime() {
 
 # Install the standalone Codex/Claude setup dependency before any ACC component.
 install_codex_claude_setup_dependency() {
-  if [[ ! -d "$CODEX_CLAUDE_SETUP_DIR/.git" ]]; then
-    msg "Cloning standalone Codex/Claude setup repository"
-    run_as_target mkdir -p "$(dirname "$CODEX_CLAUDE_SETUP_DIR")"
-    run_as_target git clone "$CODEX_CLAUDE_SETUP_REPO_URL" "$CODEX_CLAUDE_SETUP_DIR"
-  fi
+  ensure_linked_repository \
+    "standalone Codex/Claude setup" \
+    "$CODEX_CLAUDE_SETUP_DIR" \
+    "$CODEX_CLAUDE_SETUP_REPO_URL" || return 1
   if [[ ! -f "$CODEX_CLAUDE_SETUP_DIR/install.sh" ]]; then
     log "error" "Standalone Codex/Claude installer missing: $CODEX_CLAUDE_SETUP_DIR/install.sh"
     return 1
@@ -195,18 +194,20 @@ install_tts_announcements() {
     return 0
   fi
 
-  if [ ! -d "$TTS_ANNOUNCEMENTS_DIR/.git" ]; then
-    msg "Cloning TTS announcements repository..."
-    run_as_target mkdir -p "$(dirname "$TTS_ANNOUNCEMENTS_DIR")"
-    run_as_target git clone "$TTS_ANNOUNCEMENTS_REPO_URL" "$TTS_ANNOUNCEMENTS_DIR" || {
-      msg "TTS announcements repository clone failed; skipping linked installer"
+  ensure_linked_repository \
+    "TTS announcements" \
+    "$TTS_ANNOUNCEMENTS_DIR" \
+    "$TTS_ANNOUNCEMENTS_REPO_URL" || {
+      msg "TTS announcements repository unavailable; skipping linked installer"
       return 0
     }
-  fi
 
   if [ -f "$TTS_ANNOUNCEMENTS_DIR/install.sh" ]; then
     msg "Installing TTS announcement hooks..."
-    run_as_target bash "$TTS_ANNOUNCEMENTS_DIR/install.sh" || true
+    # --default: that installer is component-aware (component_main); with no
+    # selection flag it opens its interactive submenu on the inherited TTY and
+    # blocks forever, hanging the whole master run.
+    run_as_target bash "$TTS_ANNOUNCEMENTS_DIR/install.sh" --default || true
   else
     msg "TTS announcements installer not found at '$TTS_ANNOUNCEMENTS_DIR/install.sh'; skipping"
   fi
@@ -221,18 +222,20 @@ install_lmstudio_local_agents() {
     return 0
   fi
 
-  if [ ! -d "$LMSTUDIO_LOCAL_AGENTS_DIR/.git" ]; then
-    msg "Cloning LM Studio local-agents repository..."
-    run_as_target mkdir -p "$(dirname "$LMSTUDIO_LOCAL_AGENTS_DIR")"
-    run_as_target git clone "$LMSTUDIO_LOCAL_AGENTS_REPO_URL" "$LMSTUDIO_LOCAL_AGENTS_DIR" || {
-      msg "LM Studio local-agents repository clone failed; skipping linked installer"
+  ensure_linked_repository \
+    "LM Studio local-agents" \
+    "$LMSTUDIO_LOCAL_AGENTS_DIR" \
+    "$LMSTUDIO_LOCAL_AGENTS_REPO_URL" || {
+      msg "LM Studio local-agents repository unavailable; skipping linked installer"
       return 0
     }
-  fi
 
   if [ -f "$LMSTUDIO_LOCAL_AGENTS_DIR/install.sh" ]; then
     msg "Installing LM Studio local agents..."
-    run_as_target bash "$LMSTUDIO_LOCAL_AGENTS_DIR/install.sh" || true
+    # --default: that installer is component-aware (component_main); with no
+    # selection flag it opens its interactive submenu on the inherited TTY and
+    # blocks forever, hanging the whole master run.
+    run_as_target bash "$LMSTUDIO_LOCAL_AGENTS_DIR/install.sh" --default || true
   else
     msg "LM Studio local-agents installer not found at '$LMSTUDIO_LOCAL_AGENTS_DIR/install.sh'; skipping"
   fi

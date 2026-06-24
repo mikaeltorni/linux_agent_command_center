@@ -110,6 +110,9 @@ def test_configure_links_standalone_kitty_title_repository():
     # OPENROUTER_API_KEY into its own env file.
     assert "KITTY_TERMINAL_DESCRIPTION_SOURCE_ENV" in source
     assert "linux_kitty_terminal_description" in readme
+    # The Kitty installer is component-aware; delegate with --default so it never
+    # drops into its interactive submenu on the inherited TTY and hangs the run.
+    assert 'bash "$repo_dir/install.sh" --default' in source
 
 
 def test_configure_does_not_install_agents_merge_automation():
@@ -209,6 +212,19 @@ def test_standalone_installer_delegates_lmstudio_serving():
     assert "configure_lm_studio_local_agents" not in components
 
 
+def test_linked_installers_delegate_non_interactively():
+    """Component-aware linked installers must be delegated with --default.
+
+    The TTS announcements and LM Studio installers both run component_main; with
+    no selection flag they open their interactive submenu on the inherited TTY
+    and block, hanging the whole master run.
+    """
+    source = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
+
+    assert 'bash "$TTS_ANNOUNCEMENTS_DIR/install.sh" --default' in source
+    assert 'bash "$LMSTUDIO_LOCAL_AGENTS_DIR/install.sh" --default' in source
+
+
 def test_lmstudio_log_runner_resolves_bin_dir_from_owner():
     """The generated log runner resolves LMSTUDIO_BIN_DIR from the owning repo's
     defaults instead of hardcoding the ~/.lmstudio/bin layout."""
@@ -258,7 +274,8 @@ def test_standalone_tts_announcements_installer_is_opt_in():
     assert 'AGENT_COMMAND_CENTER_INSTALL_TTS_ANNOUNCEMENTS:-0' in source
     assert "https://github.com/mikaeltorni/linux_codex_claude_code_tts_announcements.git" in source
     assert "$TARGET_HOME/projects/linux_codex_claude_code_tts_announcements" in source
-    assert 'run_as_target mkdir -p "$(dirname "$TTS_ANNOUNCEMENTS_DIR")"' in source
+    assert 'ensure_linked_repository \\' in source
+    assert '"TTS announcements" \\' in source
 
 
 def test_kitty_titles_is_selectable_default_on_component():
@@ -281,6 +298,7 @@ def test_kitty_titles_is_selectable_default_on_component():
     assert "configure_kitty_titles()" in source
     # Clones the sibling repo on demand so a clean home reproduces the feature.
     assert "KITTY_TERMINAL_DESCRIPTION_REPO_URL" in source
+    assert 'ensure_linked_repository \\' in source
     # The core tracker must no longer hardwire the Kitty installer; it is now a
     # separate component a user can deselect. Extract the core function body
     # (between its own definition and the next function definition) and assert
