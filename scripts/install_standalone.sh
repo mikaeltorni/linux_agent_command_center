@@ -263,6 +263,8 @@ source "$SCRIPT_DIR/lib/qwen_codex.sh"
 source "$SCRIPT_DIR/lib/codex_agent_tracker.sh"
 # shellcheck source=/dev/null
 source "$SCRIPT_DIR/lib/git_identity.sh"
+# shellcheck source=/dev/null
+source "$SCRIPT_DIR/lib/lifecycle.sh"
 
 # Component selection runtime and this repository's component manifest. The
 # framework was already resolved above (for isc_load_helpers); activate the
@@ -282,7 +284,7 @@ main() {
 # Listing/help must print only their own output (the master installer parses
 # --list-components); bypass the surrounding messages for those.
 case "${1:-}" in
-  --list-components|--help|-h) component_main "$@"; exit $? ;;
+  --list-components|--detect|--help|-h|--uninstall|--uninstall=*) component_main "$@"; exit $? ;;
 esac
 
 main "$@"

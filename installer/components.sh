@@ -15,13 +15,13 @@ ISC_PREFLIGHT="acc_preflight"
 ISC_POSTFLIGHT="acc_postflight"
 
 ISC_COMPONENTS=(
-  "lm_studio|LM Studio local-agent serving (delegated to linux_lmstudio_local_agents)|on|acc_install_lmstudio"
-  "qwen_notify_hook|Qwen notify hook refresh|on|refresh_qwen_notify_hook"
-  "claude_integration|Claude Code ACC project-instruction hook|on|configure_claude_notifications"
-  "agent_tracker|Codex agent tracker tmux service|on|configure_codex_agent_tracker"
-  "kitty_titles|Linked Kitty prompt-title summaries (OpenRouter, optional)|on|configure_kitty_titles"
-  "git_identity|Git/Claude/Codex author identity & attribution|on|configure_git_identity"
-  "tts_announcements|Linked TTS announcements engine + hooks (recommended)|on|acc_install_tts"
+  "lm_studio|LM Studio local-agent serving (delegated to linux_lmstudio_local_agents)|on|acc_install_lmstudio|detect_lm_studio|uninstall_lm_studio"
+  "qwen_notify_hook|Qwen notify hook refresh|on|refresh_qwen_notify_hook|detect_qwen_notify_hook|uninstall_qwen_notify_hook"
+  "claude_integration|Claude Code ACC project-instruction hook|on|configure_claude_notifications|detect_claude_integration|uninstall_claude_integration"
+  "agent_tracker|Codex agent tracker tmux service|on|configure_codex_agent_tracker|detect_agent_tracker|uninstall_agent_tracker"
+  "kitty_titles|Linked Kitty prompt-title summaries (OpenRouter, optional)|on|configure_kitty_titles|detect_kitty_titles|uninstall_kitty_titles"
+  "git_identity|Git/Claude/Codex author identity & attribution|on|configure_git_identity|detect_git_identity"
+  "tts_announcements|Linked TTS announcements engine + hooks (recommended)|on|acc_install_tts|detect_tts_announcements|uninstall_tts_announcements"
 )
 
 # acc_preflight - install the standalone Codex/Claude dependency before ACC.
