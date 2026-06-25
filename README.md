@@ -94,7 +94,7 @@ The standalone installer:
   Claude Code, and the configured per-skill plugins.
 - Installs runtime packages: `tmux`, `python3`, and `ffmpeg`.
 - Copies `codex-agent-tracker`, `agent-command-center`, `agent_command_center_activation.py`, `agent_model_catalog.py`, and tracker helper modules to `~/.local/bin`. (OpenRouter summarization is no longer bundled here — it lives in `linux_kitty_terminal_description` and is reached through its CLI.)
-- Writes LM Studio local-agent defaults, `serve.env`, `lmstudio-boot.sh`, and the `lmstudio-serve.service` user service.
+- Installs Ornstein as the default Local/Qwen LM Studio model through the linked `linux_lmstudio_local_agents` repository. Nex remains available as an optional component.
 - Installs the linked [`linux_kitty_terminal_description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) repository through its recommended (default-on) `kitty_titles` component — cloning it on demand into `~/projects/linux_kitty_terminal_description` and transferring `OPENROUTER_API_KEY` from this repo's `.env` into that tool's private env file. Deselecting the component leaves the tracker fully working with raw-prompt titles.
 - Creates `agent-command-center-tmux.service` as a systemd user service.
 - Adds shell helpers: `ca`, `qa`, `cr`, `qr`, `fr`, and `acc`.
@@ -424,7 +424,9 @@ or none, and **Enter** installs the selection. Components:
 
 | Component id | Description | Default |
 |---|---|---|
-| `lm_studio` | LM Studio local-agent serving (delegated to `linux_lmstudio_local_agents`) | on |
+| `lm_studio` | LM Studio local-agent serving (optional delegated install; the master installer exposes `linux_lmstudio_local_agents` directly) | off |
+| `ornstein_model` | Ornstein LM Studio coding-agent model | on |
+| `nex_model` | Nex LM Studio model (optional) | off |
 | `qwen_notify_hook` | Qwen notify hook refresh | on |
 | `claude_integration` | Claude Code ACC project-instruction hook | on |
 | `agent_tracker` | Codex agent tracker tmux service | on |

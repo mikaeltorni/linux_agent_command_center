@@ -9,6 +9,32 @@
 # detect_lm_studio - true when the delegated LM Studio app is installed.
 detect_lm_studio() { [ -d /opt/lm-studio ]; }
 
+# detect_lmstudio_model - true when a profile is selected in the LM Studio owner
+# repo's user catalog.
+detect_lmstudio_model() {
+  local model_id="$1"
+  local catalog="$TARGET_HOME/.config/lmstudio-local-agents/configs/lmstudio/model-profiles.json"
+  [ -f "$catalog" ] || return 1
+  python3 - "$catalog" "$model_id" <<'PY'
+import json, sys
+catalog, model_id = sys.argv[1:3]
+try:
+    profiles = json.load(open(catalog, encoding="utf-8")).get("profiles", [])
+except Exception:
+    sys.exit(1)
+for profile in profiles:
+    if profile.get("id") == model_id and profile.get("default_install"):
+        sys.exit(0)
+sys.exit(1)
+PY
+}
+
+# detect_lmstudio_ornstein_model - true when Ornstein is selected for install.
+detect_lmstudio_ornstein_model() { detect_lmstudio_model "ornstein"; }
+
+# detect_lmstudio_nex_model - true when Nex is selected for install.
+detect_lmstudio_nex_model() { detect_lmstudio_model "nex-n2-mini"; }
+
 # detect_qwen_notify_hook - true when the local qwen Codex wrapper is installed.
 detect_qwen_notify_hook() { [ -x "$TARGET_HOME/.local/bin/${QWEN_CODEX_COMMAND:-qwen}" ]; }
 

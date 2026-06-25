@@ -221,15 +221,11 @@ install_tts_announcements() {
   fi
 }
 
-# Optionally install the linked LM Studio local-agent serving repository, which
-# owns the LM Studio app, the model registry, and the serve service. Cloned on
-# demand and skipped gracefully when its installer is unavailable.
-install_lmstudio_local_agents() {
-  if [ "$AGENT_COMMAND_CENTER_INSTALL_LMSTUDIO" != "1" ]; then
-    msg "Skipping optional linked LM Studio local-agents installer (set AGENT_COMMAND_CENTER_INSTALL_LMSTUDIO=1 to run it)"
-    return 0
-  fi
-
+# run_lmstudio_local_agents_installer - run the linked LM Studio owner repo with
+# explicit component args. The owner repo supports additive model requests via
+# LMSTUDIO_ADD_MODELS, so ACC can select its default models without overwriting
+# custom models added in that repo's interactive selector.
+run_lmstudio_local_agents_installer() {
   ensure_linked_repository \
     "LM Studio local-agents" \
     "$LMSTUDIO_LOCAL_AGENTS_DIR" \
@@ -246,12 +242,24 @@ install_lmstudio_local_agents() {
     # per-user serve service. Under the master's single sudo it then completes
     # without deferring its apt step and asking the operator to sudo this repo
     # separately. In sudo-free mode it runs as the user and defers apt as usual.
-    # --default keeps it non-interactive (component_main would otherwise open its
-    # TTY submenu and hang the run).
-    bash "$LMSTUDIO_LOCAL_AGENTS_DIR/install.sh" --default || true
+    bash "$LMSTUDIO_LOCAL_AGENTS_DIR/install.sh" "$@" || true
   else
     msg "LM Studio local-agents installer not found at '$LMSTUDIO_LOCAL_AGENTS_DIR/install.sh'; skipping"
   fi
+}
+
+# Optionally install the linked LM Studio local-agent serving repository, which
+# owns the LM Studio app, the model registry, and the serve service. Cloned on
+# demand and skipped gracefully when its installer is unavailable.
+install_lmstudio_local_agents() {
+  if [ "$AGENT_COMMAND_CENTER_INSTALL_LMSTUDIO" != "1" ]; then
+    msg "Skipping optional linked LM Studio local-agents installer (set AGENT_COMMAND_CENTER_INSTALL_LMSTUDIO=1 to run it)"
+    return 0
+  fi
+  # --default keeps it non-interactive (component_main would otherwise open its
+  # TTY submenu and hang the run); the owner repo's model component is default
+  # off, so this installs only core app/service defaults.
+  run_lmstudio_local_agents_installer --default
 }
 
 # Source the installer libraries that define the component functions. These were
