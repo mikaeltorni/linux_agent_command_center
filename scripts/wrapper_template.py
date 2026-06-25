@@ -148,13 +148,17 @@ def generate_wrapper_body(
         "run_qwen_codex() {\n"
         "  start_agent_tracking\n"
         "  set +e\n"
+        "  local model_arg=\"-m '" + model + "'\"\n"
+        "  if command -v lms >/dev/null 2>&1 && lms ps --json 2>/dev/null | grep -q identifier; then\n"
+        "    model_arg=\"\"\n"
+        "  fi\n"
         "  (\n"
         "    trap - INT\n"
         f'    exec "{npm_prefix}/bin/codex" \\\n'
         "      --oss \\\n"
         '      --local-provider "' + local_provider + '" \\\n'
         "      --profile qwen \\\n"
-        '      -m "' + model + '" \\\n'
+        '      $model_arg \\\n'
         f'      -c model_reasoning_effort="{reasoning_effort}" \\\n'
         "      --disable multi_agent \\\n"
         "      --disable apps \\\n"
