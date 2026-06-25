@@ -252,6 +252,57 @@ def test_base_qwen_wrapper_uses_selector_model_only_for_queued_qa():
     assert proc.returncode == 0, proc.stderr + proc.stdout
 
 
+def test_base_qwen_wrapper_syncs_codex_to_resident_lmstudio_model():
+    """Unpinned launches follow the GPU-resident model picked by nex/ornstein.
+
+    A single GPU holds only one switchable model; Codex JIT-loading a different
+    one fails with "Failed to load model". The wrapper must run the
+    lmstudio-model selector to make the persisted/default model resident and
+    point Codex at it, while leaving an explicit (queued) model pin untouched.
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp) / "home"
+        home.mkdir()
+        proc = subprocess.run(
+            [
+                "bash",
+                "-c",
+                "\n".join(
+                    [
+                        "set -euo pipefail",
+                        f"source {str(QWEN_CODEX_LIB)!r}",
+                        f"TARGET_HOME={str(home)!r}",
+                        "QWEN_CODEX_HOME=\"$TARGET_HOME/.codex-qwen\"",
+                        "QWEN_CODEX_COMMAND=qwen",
+                        "QWEN_CODEX_NPM_PREFIX=\"$TARGET_HOME/.local/codex-qwen\"",
+                        "QWEN_CODEX_TTS_VOICE=af_heart",
+                        "QWEN_CODEX_LMSTUDIO_MODEL=nex-n2-mini",
+                        "QWEN_CODEX_LOCAL_PROVIDER=lmstudio",
+                        "QWEN_CODEX_REASONING_EFFORT=high",
+                        "LMSTUDIO_USER_SERVICE_NAME=lmstudio-serve.service",
+                        "msg() { :; }",
+                        "run_as_target() { \"$@\"; }",
+                        "mkdir -p \"$TARGET_HOME/.local/bin\"",
+                        "write_qwen_wrapper",
+                        "wrapper=\"$TARGET_HOME/.local/bin/qwen\"",
+                        # The model-sync function exists, is wired into the server
+                        # bring-up, restores the persisted model, and respects the
+                        # explicit-pin guard so queued jobs keep their own model.
+                        "grep -F 'sync_active_lmstudio_model() {' \"$wrapper\"",
+                        "grep -F 'sync_active_lmstudio_model' \"$wrapper\" | grep -qv '() {'",
+                        "grep -F '\"$selector\" --restore' \"$wrapper\"",
+                        "grep -F 'CODEX_AGENT_MODEL_EXPLICIT' \"$wrapper\"",
+                    ]
+                ),
+            ],
+            cwd=ROOT_DIR,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+    assert proc.returncode == 0, proc.stderr + proc.stdout
+
+
 def test_base_qwen_wrapper_restores_terminal_modes_after_codex_exit():
     """The base qwen wrapper should clear terminal modes before returning to the shell."""
     source = QWEN_CODEX_LIB.read_text(encoding="utf-8")

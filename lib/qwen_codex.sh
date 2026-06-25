@@ -150,6 +150,15 @@ set -euo pipefail
 export CODEX_HOME="${CODEX_HOME:-$QWEN_CODEX_HOME}"
 export CODEX_AGENT_LABEL="\${CODEX_AGENT_LABEL:-Local}"
 export CODEX__TTS_VOICE="\${CODEX__TTS_VOICE:-$QWEN_CODEX_TTS_VOICE}"
+# Record whether the model was pinned by the caller (e.g. the queue worker
+# re-injecting a queued job's model) before the defaults below fill it in. An
+# explicit pin must be honored as-is; only an unpinned interactive launch should
+# follow the live nex/ornstein selection (see sync_active_lmstudio_model).
+if [ -n "\${CODEX_AGENT_LMSTUDIO_MODEL:-}" ] || [ -n "\${CODEX_AGENT_QWEN_CONSOLE_MODEL:-}" ]; then
+  export CODEX_AGENT_MODEL_EXPLICIT=1
+else
+  export CODEX_AGENT_MODEL_EXPLICIT=0
+fi
 export CODEX_AGENT_LMSTUDIO_MODEL="\${CODEX_AGENT_LMSTUDIO_MODEL:-$QWEN_CODEX_LMSTUDIO_MODEL}"
 export CODEX_AGENT_QWEN_CONSOLE_MODEL="\${CODEX_AGENT_QWEN_CONSOLE_MODEL:-$QWEN_CODEX_LMSTUDIO_MODEL}"
 tracker="\$HOME/.local/bin/codex-agent-tracker"
@@ -381,6 +390,30 @@ ensure_lmstudio_server() {
   fi
   if "\$lms_cli" server status 2>/dev/null | grep -qi 'not running'; then
     systemctl --user start "$LMSTUDIO_USER_SERVICE_NAME" >/dev/null 2>&1 || "\$lms_cli" server start >/dev/null 2>&1 || true
+  fi
+  sync_active_lmstudio_model
+}
+
+# Make Codex use the model that is actually GPU-resident, and ensure it is.
+# The nex/ornstein wrappers persist the chosen profile and evict the other
+# switchable model — a single 24 GB GPU holds only one of the big models at a
+# time. If Codex requests a *different* model, LM Studio JIT-loads it on top of
+# the resident one and fails with "Failed to load model" (out of VRAM). The
+# lmstudio-model selector reloads the persisted/default model (evicting any
+# conflict) and prints its API key, so we point Codex at that exact model. An
+# explicit CODEX_AGENT_*_MODEL pin (e.g. a queued job) is left untouched.
+sync_active_lmstudio_model() {
+  [ "\${CODEX_AGENT_MODEL_EXPLICIT:-0}" = "1" ] && return 0
+  local selector="\$HOME/.local/bin/lmstudio-model"
+  if [ ! -x "\$selector" ]; then
+    selector="\$(command -v lmstudio-model || true)"
+  fi
+  [ -n "\$selector" ] || return 0
+  local resolved
+  resolved="\$("\$selector" --restore 2>/dev/null | tail -n1)"
+  if [ -n "\$resolved" ]; then
+    export CODEX_AGENT_LMSTUDIO_MODEL="\$resolved"
+    export CODEX_AGENT_QWEN_CONSOLE_MODEL="\$resolved"
   fi
 }
 
