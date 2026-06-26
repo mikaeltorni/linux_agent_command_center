@@ -39,6 +39,7 @@ acc_preflight() {
 # AGENT_COMMAND_CENTER_INSTALL_TTS_ANNOUNCEMENTS=1).
 acc_install_tts() {
   AGENT_COMMAND_CENTER_INSTALL_TTS_ANNOUNCEMENTS=1 install_tts_announcements
+  _isc_mark_installed "tts_announcements" || true
 }
 
 # acc_install_lmstudio - install the linked LM Studio local-agent serving repo
@@ -49,6 +50,7 @@ acc_install_tts() {
 # the checkout is absent.
 acc_install_lmstudio() {
   AGENT_COMMAND_CENTER_INSTALL_LMSTUDIO=1 install_lmstudio_local_agents
+  _isc_mark_installed "lm_studio" || true
 }
 
 # acc_install_lmstudio_model - add one ACC-owned default model through the LM
@@ -62,11 +64,13 @@ acc_install_lmstudio_model() {
 # acc_install_nex_model - install the optional ACC Nex model.
 acc_install_nex_model() {
   acc_install_lmstudio_model "nex-n2-mini"
+  _isc_mark_installed "nex_model" || true
 }
 
 # acc_install_ornstein_model - install Ornstein as ACC's default local model.
 acc_install_ornstein_model() {
   LMSTUDIO_MAIN_MODEL="ornstein" acc_install_lmstudio_model "ornstein"
+  _isc_mark_installed "ornstein_model" || true
 }
 
 # acc_postflight - retire obsolete numbered wrappers and report skipped root
@@ -74,4 +78,21 @@ acc_install_ornstein_model() {
 acc_postflight() {
   retire_numbered_codex_local_wrappers || true
   report_sudo_required || true
+}
+
+
+# ensure_claude_integration - detect if Claude integration features are present
+ensure_claude_integration() {
+  local settings="$TARGET_HOME/.claude/settings.json"
+  [ -f "$settings" ] && grep -q "load_project_agents\|project_instructions" "$settings" 2>/dev/null  
+}
+
+# ensure_agent_tracker - detect if agent tracker features are present
+ensure_agent_tracker() { 
+  [ -d "$TARGET_HOME/.config/codex-agent-tracker" ] || [ -e "$TARGET_HOME/.local/bin/agent-tts" ]
+}
+
+# ensure_kitty_titles - detect if kitty terminal descriptions exist  
+ensure_kitty_titles() {
+  [ -x "$TARGET_HOME/.local/bin/kitty-terminal-description" ]
 }

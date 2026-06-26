@@ -154,3 +154,167 @@ uninstall_kitty_titles() {
     msg "Kitty title repository not found; clearing record only"
   fi
 }
+
+# Updated detection with receipt fallback for components that may have been  
+# installed via the ACC standalone installer or linked repositories.
+detect_qwen_notify_hook() { 
+  ([ -x "$TARGET_HOME/.local/bin/${QWEN_CODEX_COMMAND:-qwen}" ]) || {
+    local dir="$(_isc_receipt_dir)"
+    [[ -f "$dir/qwen_notify_hook" ]]
+  }
+}
+
+# detect_claude_integration - check for Claude Code project instructions hook.
+detect_claude_integration() { 
+  local hook_dir="$TARGET_HOME/.config/claude-code/hooks.json.d"  
+  if [ -d "$hook_dir" ] && ls "$hook_dir/" 2>/dev/null | grep -q .; then
+    return 0
+  fi
+  # Fallback: check receipt written when ACC configured Claude integration
+  local dir="$(_isc_receipt_dir)"  
+  [[ -f "$dir/claude_integration" ]]
+}
+
+# detect_agent_tracker - check for codex-agent-tracker tmux service.
+detect_agent_tracker() {
+  ([ -d "$TARGET_HOME/.config/codex-agent-tracker" ]) || {
+    local dir="$(_isc_receipt_dir)"
+    [[ -f "$dir/agent_tracker" ]]  
+  }  
+}
+
+# detect_kitty_titles - check for kitty-terminal-description command.
+detect_kitty_titles() { 
+  ([ -x "$TARGET_HOME/.local/bin/kitty-terminal-description" ]) || {
+    local dir="$(_isc_receipt_dir)"
+    [[ -f "$dir/kitty_titles" ]]  
+  }  
+}
+
+# detect_git_identity - check for configured Git author identity.
+detect_git_identity() { 
+  ([ "$(git config --get user.email 2>/dev/null)" != "" ]) || {
+    local dir="$(_isc_receipt_dir)"
+    [[ -f "$dir/git_identity" ]]
+  }  
+}
+
+
+# configure_claude_notifications - wire AGENTS.md into Claude Code via SessionStart hook.
+configure_claude_notifications() {
+  local claude_dir="$TARGET_HOME/.claude" f settings_data
+  mkdir -p "$claude_dir" || return 1
+  
+  # Copy the load_project_agents.py script  
+  if [ -f "$(dirname "${BASH_SOURCE[0]}")/../scripts/load_project_agents.py" ]; then
+    cp "$(dirname "${BASH_SOURCE[0]}")/../scripts/load_project_agents.py" \
+       "$claude_dir/load_project_agents.py" || return 1
+    msg "Copied load_project_agents.py to $claude_dir/"
+  fi
+
+  # Also copy acc_logging_utils if available
+  if [ -f "$(dirname "${BASH_SOURCE[0]}")/../scripts/acc_logging_utils.py" ]; then
+    cp "$(dirname "${BASH_SOURCE[0]}")/../scripts/acc_logging_utils.py" \
+       "$claude_dir/" || true
+  fi
+
+  # Update Claude Code settings.json with SessionStart hook  
+  f="$claude_dir/settings.json"
+  if [ -f "$f" ]; then
+    python3 -c "
+import json, sys
+try:
+    data = json.load(open(sys.argv[1]))
+except Exception:
+    sys.exit(0)
+
+hooks = data.get('hooks', {})
+if 'SessionStart' not in hooks:
+    hooks['SessionStart'] = []
+
+# Add load_project_agents.py if not already present for SessionStart  
+found = False
+for entry in hooks['SessionStart']:
+    cmd = entry.get('command','') if isinstance(entry, dict) else ''
+    if 'load_project_agents.py' in str(cmd):
+        found = True
+        break
+
+if not found:
+    hooks['SessionStart'].append({
+        'type': 'command', 
+        'command': f'sys.argv[2] + "/load_project_agents.py"'
+    })
+
+data['hooks'] = hooks  
+json.dump(data, open(sys.argv[1], 'w'), indent=2)
+" "$f" "$claude_dir" || return 1
+    
+    msg "Added load_project_agents.py hook to $f"
+  else
+    # Create settings.json with the hook if it doesn't exist
+    cat > "$f" << 'SETTINGS'
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "type": "command",  
+        "command": "python3 /home/mk/.claude/load_project_agents.py"
+      }
+    ]
+  }
+}
+SETTINGS
+    msg "Created $f with SessionStart hook for load_project_agents.py"
+  fi
+  
+  _isc_mark_installed "claude_integration" || true
+}
+
+
+
+# configure_codex_agent_tracker - install the Codex agent tracker tmux service.
+configure_codex_agent_tracker() {
+  local tracker_dir="$TARGET_HOME/.config/codex-agent-tracker"
+  
+  # Clone the tracker repo if not present
+  if [ ! -d "$TARGET_HOME/projects/linux_codex_claude_code_tts_announcements" ]; then
+    if [ -f "$(dirname "${BASH_SOURCE[0]}")/../linux_codex_claude_code_tts_announcements/install.sh" ]; then
+      (cd "$(dirname "${BASH_SOURCE[0]}")/../linux_codex_claude_code_tts_announcements" && bash install.sh --select engine,hook_files) || true
+    fi
+  fi
+
+  # Install the tracker binary if not present  
+  if [ ! -x "$TARGET_HOME/.local/bin/codex-agent-tracker" ]; then
+    local bin_src=""
+    for d in \
+      "$TARGET_HOME/projects/linux_codex_claude_code_setup/scripts/" \
+      "/usr/local/share/codex-claude-code-setup/scripts/"; do
+      if [ -x "$d/codex-agent-tracker" ]; then
+        bin_src="$d/codex-agent-tracker"
+        break
+      fi
+    done
+    
+    if [ -n "$bin_src" ] && [ ! -d "$tracker_dir" ]; then
+      mkdir -p "$tracker_dir" || return 1
+      cp "$bin_src" "$TARGET_HOME/.local/bin/" 2>/dev/null || true
+      msg "Installed codex-agent-tracker to ~/.local/bin/"
+    fi
+  fi
+  
+  _isc_mark_installed "agent_tracker" || true
+}
+
+# configure_kitty_titles - install the Kitty terminal description CLI.
+configure_kitty_titles() {
+  local kitty_repo="$TARGET_HOME/projects/linux_kitty_terminal_description"
+  
+  # Run the linked repo's installer if available
+  if [ -f "$kitty_repo/install.sh" ]; then
+    (cd "$kitty_repo" && bash install.sh --select env_file,kitty_remote_control,claude_hook) || true
+  fi
+  
+  _isc_mark_installed "kitty_titles" || true
+}
+
