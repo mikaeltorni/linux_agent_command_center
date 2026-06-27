@@ -214,7 +214,10 @@ def test_standalone_installer_delegates_lmstudio_serving():
     assert "acc_install_lmstudio" in components
     assert "lm_studio|LM Studio local-agent serving (optional delegated install)|off|" in components
     assert "ornstein_model|Ornstein LM Studio coding-agent model|on|" in components
-    assert "nex_model|Nex LM Studio model (optional)|off|" in components
+    model_components = [line for line in components.splitlines() if "_model|" in line]
+    assert model_components == [
+        '  "ornstein_model|Ornstein LM Studio coding-agent model|on|acc_install_ornstein_model|detect_lmstudio_ornstein_model"'
+    ]
     # ACC no longer bundles its own LM Studio serving implementation.
     assert 'source "$SCRIPT_DIR/lib/lm_studio.sh"' not in source
     assert "configure_lm_studio_local_agents" not in components

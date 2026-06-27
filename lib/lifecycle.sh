@@ -32,9 +32,6 @@ PY
 # detect_lmstudio_ornstein_model - true when Ornstein is selected for install.
 detect_lmstudio_ornstein_model() { detect_lmstudio_model "ornstein"; }
 
-# detect_lmstudio_nex_model - true when Nex is selected for install.
-detect_lmstudio_nex_model() { detect_lmstudio_model "nex-n2-mini"; }
-
 # detect_qwen_notify_hook - true when the local qwen Codex wrapper is installed.
 detect_qwen_notify_hook() { [ -x "$TARGET_HOME/.local/bin/${QWEN_CODEX_COMMAND:-qwen}" ]; }
 
@@ -317,4 +314,3 @@ configure_kitty_titles() {
   
   _isc_mark_installed "kitty_titles" || true
 }
-

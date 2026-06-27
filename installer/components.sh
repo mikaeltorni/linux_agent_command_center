@@ -17,7 +17,6 @@ ISC_POSTFLIGHT="acc_postflight"
 ISC_COMPONENTS=(
   "lm_studio|LM Studio local-agent serving (optional delegated install)|off|acc_install_lmstudio|detect_lm_studio|uninstall_lm_studio"
   "ornstein_model|Ornstein LM Studio coding-agent model|on|acc_install_ornstein_model|detect_lmstudio_ornstein_model"
-  "nex_model|Nex LM Studio model (optional)|off|acc_install_nex_model|detect_lmstudio_nex_model"
   "qwen_notify_hook|Qwen notify hook refresh|on|refresh_qwen_notify_hook|detect_qwen_notify_hook|uninstall_qwen_notify_hook"
   "claude_integration|Claude Code ACC project-instruction hook|on|configure_claude_notifications|detect_claude_integration|uninstall_claude_integration"
   "agent_tracker|Codex agent tracker tmux service|on|configure_codex_agent_tracker|detect_agent_tracker|uninstall_agent_tracker"
@@ -59,12 +58,6 @@ acc_install_lmstudio_model() {
   local model_id="$1"
   LMSTUDIO_ADD_MODELS="$model_id" \
     run_lmstudio_local_agents_installer --select lm_studio_app,serve,models
-}
-
-# acc_install_nex_model - install the optional ACC Nex model.
-acc_install_nex_model() {
-  acc_install_lmstudio_model "nex-n2-mini"
-  _isc_mark_installed "nex_model" || true
 }
 
 # acc_install_ornstein_model - install Ornstein as ACC's default local model.
