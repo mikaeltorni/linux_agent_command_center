@@ -688,7 +688,7 @@ def _supergoal_args(args) -> tuple[str, bool]:
 def persisted_lmstudio_model() -> str:
     """Resolve the model key last selected by the standalone `lmstudio-model` command.
 
-    The model selector (`lmstudio-model`, exposed as the `nex`/`ornstein` wrappers)
+    The model selector (`lmstudio-model`, exposed through model-specific wrappers)
     persists the chosen profile id to ``~/.config/lm-studio/selected-model`` and
     switches the GPU-resident model. When a later `qa` is launched in a fresh shell
     the wrapper's transient ``CODEX_AGENT_LMSTUDIO_MODEL`` export is gone, so without
