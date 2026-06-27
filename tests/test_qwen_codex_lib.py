@@ -131,6 +131,7 @@ def test_refresh_qwen_notify_hook_is_non_destructive():
     assert "refresh_qwen_notify_hook() {" in source
     helper = source.split("refresh_qwen_notify_hook() {", 1)[1].split("# ── Config regeneration helpers", 1)[0]
     assert 'write_qwen_config_toml "$QWEN_CODEX_HOME"' in helper
+    assert 'regenerate_qwen_model_catalog "$QWEN_CODEX_HOME" "$QWEN_CODEX_LMSTUDIO_MODEL"' in helper
     # The refresh path regenerates the full wrapper from the current template
     # (which already exports CODEX_AGENT_RUN_ID) so shell-helper changes deploy
     # without the destructive reinstall that would wipe Local sessions.
@@ -174,7 +175,7 @@ def test_base_qwen_wrapper_disables_lmstudio_incompatible_custom_tools():
 
 
 def test_base_qwen_wrapper_preserves_selector_model_env():
-    """The base qwen wrapper should keep model values set by nex/ornstein."""
+    """The base qwen wrapper should keep model values set by the selector."""
     with tempfile.TemporaryDirectory() as tmp:
         home = Path(tmp) / "home"
         home.mkdir()
@@ -191,7 +192,7 @@ def test_base_qwen_wrapper_preserves_selector_model_env():
                         "QWEN_CODEX_COMMAND=qwen",
                         "QWEN_CODEX_NPM_PREFIX=\"$TARGET_HOME/.local/codex-qwen\"",
                         "QWEN_CODEX_TTS_VOICE=af_heart",
-                        "QWEN_CODEX_LMSTUDIO_MODEL=nex-n2-mini",
+                        "QWEN_CODEX_LMSTUDIO_MODEL=ornstein3.6-35b-a3b",
                         "QWEN_CODEX_LOCAL_PROVIDER=lmstudio",
                         "QWEN_CODEX_REASONING_EFFORT=high",
                         "LMSTUDIO_USER_SERVICE_NAME=lmstudio-serve.service",
@@ -199,7 +200,7 @@ def test_base_qwen_wrapper_preserves_selector_model_env():
                         "run_as_target() { \"$@\"; }",
                         "mkdir -p \"$TARGET_HOME/.local/bin\"",
                         "write_qwen_wrapper",
-                        "grep -F 'export CODEX_AGENT_LMSTUDIO_MODEL=\"${CODEX_AGENT_LMSTUDIO_MODEL:-nex-n2-mini}\"' \"$TARGET_HOME/.local/bin/qwen\"",
+                        "grep -F 'export CODEX_AGENT_LMSTUDIO_MODEL=\"${CODEX_AGENT_LMSTUDIO_MODEL:-ornstein3.6-35b-a3b}\"' \"$TARGET_HOME/.local/bin/qwen\"",
                     ]
                 ),
             ],
@@ -229,7 +230,7 @@ def test_base_qwen_wrapper_uses_selector_model_only_for_queued_qa():
                         "QWEN_CODEX_COMMAND=qwen",
                         "QWEN_CODEX_NPM_PREFIX=\"$TARGET_HOME/.local/codex-qwen\"",
                         "QWEN_CODEX_TTS_VOICE=af_heart",
-                        "QWEN_CODEX_LMSTUDIO_MODEL=nex-n2-mini",
+                        "QWEN_CODEX_LMSTUDIO_MODEL=ornstein3.6-35b-a3b",
                         "QWEN_CODEX_LOCAL_PROVIDER=lmstudio",
                         "QWEN_CODEX_REASONING_EFFORT=high",
                         "LMSTUDIO_USER_SERVICE_NAME=lmstudio-serve.service",
@@ -238,7 +239,7 @@ def test_base_qwen_wrapper_uses_selector_model_only_for_queued_qa():
                         "mkdir -p \"$TARGET_HOME/.local/bin\"",
                         "write_qwen_wrapper",
                         "wrapper=\"$TARGET_HOME/.local/bin/qwen\"",
-                        "grep -F 'export CODEX_AGENT_QWEN_CONSOLE_MODEL=\"${CODEX_AGENT_QWEN_CONSOLE_MODEL:-nex-n2-mini}\"' \"$wrapper\"",
+                        "grep -F 'export CODEX_AGENT_QWEN_CONSOLE_MODEL=\"${CODEX_AGENT_QWEN_CONSOLE_MODEL:-ornstein3.6-35b-a3b}\"' \"$wrapper\"",
                         "grep -F 'qwen_model_arg=\"$CODEX_AGENT_QWEN_CONSOLE_MODEL\"' \"$wrapper\"",
                         "grep -F 'qwen_model_arg=\"$CODEX_AGENT_LMSTUDIO_MODEL\"' \"$wrapper\"",
                     ]
@@ -253,7 +254,7 @@ def test_base_qwen_wrapper_uses_selector_model_only_for_queued_qa():
 
 
 def test_base_qwen_wrapper_syncs_codex_to_resident_lmstudio_model():
-    """Unpinned launches follow the GPU-resident model picked by nex/ornstein.
+    """Unpinned launches follow the GPU-resident model picked by the selector.
 
     A single GPU holds only one switchable model; Codex JIT-loading a different
     one fails with "Failed to load model". The wrapper must run the
@@ -276,7 +277,7 @@ def test_base_qwen_wrapper_syncs_codex_to_resident_lmstudio_model():
                         "QWEN_CODEX_COMMAND=qwen",
                         "QWEN_CODEX_NPM_PREFIX=\"$TARGET_HOME/.local/codex-qwen\"",
                         "QWEN_CODEX_TTS_VOICE=af_heart",
-                        "QWEN_CODEX_LMSTUDIO_MODEL=nex-n2-mini",
+                        "QWEN_CODEX_LMSTUDIO_MODEL=ornstein3.6-35b-a3b",
                         "QWEN_CODEX_LOCAL_PROVIDER=lmstudio",
                         "QWEN_CODEX_REASONING_EFFORT=high",
                         "LMSTUDIO_USER_SERVICE_NAME=lmstudio-serve.service",
