@@ -1467,7 +1467,6 @@ def _write_lmstudio_selection(home, selected):
     catalog.write_text(
         json.dumps({
             "profiles": [
-                {"id": "nex-n2-mini", "command": "nex", "model_key": "nex-n2-mini"},
                 {"id": "ornstein", "command": "ornstein", "model_key": "ornstein3.6-35b-a3b"},
             ]
         }),

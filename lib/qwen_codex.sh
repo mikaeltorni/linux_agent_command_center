@@ -153,7 +153,7 @@ export CODEX__TTS_VOICE="\${CODEX__TTS_VOICE:-$QWEN_CODEX_TTS_VOICE}"
 # Record whether the model was pinned by the caller (e.g. the queue worker
 # re-injecting a queued job's model) before the defaults below fill it in. An
 # explicit pin must be honored as-is; only an unpinned interactive launch should
-# follow the live nex/ornstein selection (see sync_active_lmstudio_model).
+# follow the live LM Studio selection (see sync_active_lmstudio_model).
 if [ -n "\${CODEX_AGENT_LMSTUDIO_MODEL:-}" ] || [ -n "\${CODEX_AGENT_QWEN_CONSOLE_MODEL:-}" ]; then
   export CODEX_AGENT_MODEL_EXPLICIT=1
 else
@@ -395,10 +395,10 @@ ensure_lmstudio_server() {
 }
 
 # Make Codex use the model that is actually GPU-resident, and ensure it is.
-# The nex/ornstein wrappers persist the chosen profile and evict the other
-# switchable model — a single 24 GB GPU holds only one of the big models at a
-# time. If Codex requests a *different* model, LM Studio JIT-loads it on top of
-# the resident one and fails with "Failed to load model" (out of VRAM). The
+# The model selector persists the chosen profile and evicts any other
+# switchable model. If Codex requests a *different* model, LM Studio JIT-loads
+# it on top of the resident one and fails with "Failed to load model" (out of
+# VRAM). The
 # lmstudio-model selector reloads the persisted/default model (evicting any
 # conflict) and prints its API key, so we point Codex at that exact model. An
 # explicit CODEX_AGENT_*_MODEL pin (e.g. a queued job) is left untouched.
@@ -608,6 +608,8 @@ refresh_qwen_notify_hook() {
   fi
 
   write_qwen_config_toml "$QWEN_CODEX_HOME"
+  # Keep model-catalog.json aligned when the configured local model changes.
+  regenerate_qwen_model_catalog "$QWEN_CODEX_HOME" "$QWEN_CODEX_LMSTUDIO_MODEL"
   # Regenerate the wrapper from the current template so shell-helper changes
   # (terminal handling, follow-up) deploy without the destructive full reinstall
   # that would wipe the user's Local sessions.
