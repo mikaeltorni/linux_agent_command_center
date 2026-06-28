@@ -279,7 +279,22 @@ def test_standalone_installer_defines_qwen_codex_helper_deps():
 
     assert "isc_load_helpers" in source
     assert "toml_string_array()" in source
-    assert "refresh_qwen_notify_hook" in components
+    # The qwen component must provision the Local Codex on a clean machine, not
+    # just refresh it, so it is wired to setup_qwen_notify_hook (install-or-refresh).
+    assert "setup_qwen_notify_hook" in components
+
+
+def test_qwen_component_installs_local_codex_on_clean_machine():
+    """qwen_notify_hook converges on a clean install: setup_qwen_notify_hook
+    installs the Local Codex when ~/.codex-qwen is absent and refreshes otherwise,
+    so the default-on component no longer silently no-ops on a fresh machine."""
+    qwen_source = (ROOT_DIR / "lib" / "qwen_codex.sh").read_text(encoding="utf-8")
+
+    assert "setup_qwen_notify_hook()" in qwen_source
+    # The install path must be reachable from the component entry point.
+    setup_body = qwen_source.split("setup_qwen_notify_hook()", 1)[1].split("\n}", 1)[0]
+    assert "install_qwen_codex_cli" in setup_body
+    assert "refresh_qwen_notify_hook" in setup_body
 
 
 def test_codex_wrappers_export_tracker_run_id_for_notify_hooks():

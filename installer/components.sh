@@ -17,7 +17,7 @@ ISC_POSTFLIGHT="acc_postflight"
 ISC_COMPONENTS=(
   "lm_studio|LM Studio local-agent serving (optional delegated install)|off|acc_install_lmstudio|detect_lm_studio|uninstall_lm_studio"
   "ornstein_model|Ornstein LM Studio coding-agent model|on|acc_install_ornstein_model|detect_lmstudio_ornstein_model"
-  "qwen_notify_hook|Qwen notify hook refresh|on|refresh_qwen_notify_hook|detect_qwen_notify_hook|uninstall_qwen_notify_hook"
+  "qwen_notify_hook|Local Codex (qwen) CLI install/refresh|on|setup_qwen_notify_hook|detect_qwen_notify_hook|uninstall_qwen_notify_hook"
   "claude_integration|Claude Code ACC project-instruction hook|on|configure_claude_notifications|detect_claude_integration|uninstall_claude_integration"
   "agent_tracker|Codex agent tracker tmux service|on|configure_codex_agent_tracker|detect_agent_tracker|uninstall_agent_tracker"
   "kitty_titles|Linked Kitty prompt-title summaries (OpenRouter, optional)|on|configure_kitty_titles|detect_kitty_titles|uninstall_kitty_titles"

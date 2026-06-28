@@ -600,6 +600,20 @@ EOF
   done
 }
 
+# setup_qwen_notify_hook — Component entry point for the Local/Qwen Codex CLI.
+#   Provisions the isolated Codex runtime on a clean machine (so the default-on
+#   component converges instead of silently no-opping), then keeps it current on
+#   subsequent runs. Installs the full runtime when $QWEN_CODEX_HOME is absent and
+#   otherwise performs the lightweight, non-destructive refresh that preserves the
+#   user's existing Local sessions.
+setup_qwen_notify_hook() {
+  if [ -d "$QWEN_CODEX_HOME" ]; then
+    refresh_qwen_notify_hook
+  else
+    install_qwen_codex_cli
+  fi
+}
+
 # refresh_qwen_notify_hook — Refresh existing Local/Qwen config and wrapper files without
 #   reinstalling the isolated Codex runtime or deleting user state.
 refresh_qwen_notify_hook() {
