@@ -40,7 +40,7 @@ AGENT_COMMAND_CENTER_DIR="${AGENT_COMMAND_CENTER_DIR:-$SCRIPT_DIR}"
 CODEX_CLAUDE_SETUP_DIR="${CODEX_CLAUDE_SETUP_DIR:-$TARGET_HOME/projects/linux_codex_claude_code_setup}"
 CODEX_CLAUDE_SETUP_REPO_URL="${CODEX_CLAUDE_SETUP_REPO_URL:-https://github.com/mikaeltorni/linux_codex_claude_code_setup.git}"
 # Optional legacy programming.md lookup. Plugin installation is owned by the
-# standalone Codex/Claude setup dependency above.
+# standalone Codex/Claude/Cline setup dependency above.
 PROGRAMMING_PROMPTS_DIR="${PROGRAMMING_PROMPTS_DIR:-$TARGET_HOME/projects/programming_prompts}"
 export PROGRAMMING_PROMPTS_DIR
 AGENT_COMMAND_CENTER_PROGRAMMING_MD="${AGENT_COMMAND_CENTER_PROGRAMMING_MD:-$SCRIPT_DIR/AGENTS.md}"
@@ -84,22 +84,22 @@ preinstall_agent_command_center_runtime() {
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/tracker_research.py" "$bin_dir/tracker_research.py"
 }
 
-# Install the standalone Codex/Claude setup dependency before any ACC component.
+# Install the standalone Codex/Claude/Cline setup dependency before any ACC component.
 install_codex_claude_setup_dependency() {
   ensure_linked_repository \
-    "standalone Codex/Claude setup" \
+    "standalone Codex/Claude/Cline setup" \
     "$CODEX_CLAUDE_SETUP_DIR" \
     "$CODEX_CLAUDE_SETUP_REPO_URL" || return 1
   if [[ ! -f "$CODEX_CLAUDE_SETUP_DIR/install.sh" ]]; then
     log "error" "Standalone Codex/Claude installer missing: $CODEX_CLAUDE_SETUP_DIR/install.sh"
     return 1
   fi
-  msg "Installing standalone Codex/Claude setup dependency"
+  msg "Installing standalone Codex/Claude/Cline setup dependency"
   local selected=""
   selected="$(bash "$CODEX_CLAUDE_SETUP_DIR/install.sh" --list-components \
     | awk -F '\t' '$3 == "on" && $4 != "Models" && $1 != "ornstein_model" && $1 != "custom_coding_model" { ids = ids (ids ? "," : "") $1 } END { print ids }')"
   if [[ -z "$selected" ]]; then
-    log "error" "Codex/Claude setup exposed no non-model default components"
+    log "error" "Codex/Claude/Cline setup exposed no non-model default components"
     return 1
   fi
   # Inherit privilege (plain bash) instead of run_as_target. That installer

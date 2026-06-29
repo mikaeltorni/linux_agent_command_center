@@ -14,10 +14,10 @@ below only enhance it and never block installation when absent.
   loaded from a sibling checkout when present, otherwise downloaded on demand.
 - **Required setup preflight:**
   [`linux_codex_claude_code_setup`](https://github.com/mikaeltorni/linux_codex_claude_code_setup) —
-  cloned and installed before any ACC component; it owns both CLIs and consumes
+  cloned and installed before any ACC component; it owns all three CLIs and consumes
   the content-only `programming_prompts` marketplaces. ACC excludes that
   installer's `Models` section so it cannot override model choices made in the
-  Codex/Claude setup menu.
+  Codex/Claude/Cline setup menu.
 - **Optional integration:**
   [`linux_kitty_terminal_description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) —
   when present, ACC transfers its `OPENROUTER_API_KEY` and wires Kitty
@@ -283,7 +283,7 @@ defaults, including Local/Qwen homes, Codex status-line entries, TTS URLs, LM
 Studio model settings.
 
 `lib/qwen_codex.sh` owns only the Qwen/Local Codex wrapper installation, model
-catalog generation, and Qwen config regeneration. Global Codex/Claude CLIs and
+catalog generation, and Qwen config regeneration. Global Codex/Claude/Cline CLIs and
 programming skills are outside ACC.
 The generated base `qwen` wrapper embeds the shared terminal reset helpers and
 restores terminal modes before returning to the shell, including Codex/Kitty

@@ -435,9 +435,9 @@ configure_kitty_titles() {
 #   Claude Code shares the single source of truth Codex already reads (no
 #   per-project CLAUDE.md or symlink needed).  The settings merge is idempotent,
 #   removes the retired ACC-owned notify_agent.py hook, and preserves unrelated
-#   keys and any hooks the user added themselves.  The bottom status bar lives in
-#   the standalone claude_code_status_bar repository, configured by
-#   linux_programming_setup.
+#   keys and any hooks the user added themselves. The bottom status bar is wired
+#   by linux_codex_claude_code_setup from the standalone
+#   claude_code_status_bar rendering asset.
 configure_claude_notifications() {
   local scripts_source="${AGENT_SCRIPTS_DIR:-${AGENT_COMMAND_CENTER_DIR:-$SCRIPT_DIR}}/scripts"
   if [ ! -d "$scripts_source" ]; then

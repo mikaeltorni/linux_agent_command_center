@@ -75,17 +75,6 @@ QWEN_CODEX_STATUS_LINE=(
   "context-remaining"
 )
 
-CODEX_STATUS_LINE=(
-  "model-with-reasoning"
-  "current-dir"
-  "context-remaining"
-  "five-hour-limit"
-  "weekly-limit"
-  "used-tokens"
-  "total-input-tokens"
-  "total-output-tokens"
-)
-
 # ── Wrappers ─────────────────────────────────────────────────────────────────
 QWEN_CODEX_WAIT_FOR_FOLLOWUP="1"
 
