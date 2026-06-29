@@ -180,7 +180,8 @@ def test_qr_helper_bypasses_prompt_to_open_picker_immediately():
     source = CODEX_AGENT_TRACKER_LIB.read_text(encoding="utf-8")
 
     assert "cr|qr)" not in source
-    assert "cr|ccr|clr)" in source
+    assert "cr|ccr)" in source
+    assert "cr|ccr|clr)" not in source
     assert "qr prompt (or Enter for picker)" not in source
 
 
@@ -543,7 +544,7 @@ def test_base_qwen_wrapper_hands_resume_picker_back_to_followup_prompt():
     source = QWEN_CODEX_LIB.read_text(encoding="utf-8")
 
     assert "start_qwen_picker_handoff_watcher() {" in source
-    assert "is_qwen_resume_all_picker() {" in source
+    assert "is_qwen_resume_picker() {" in source
     assert '"\\$1" = "resume" ] && [ "\\$2" = "--all"' in source
     assert 'CODEX_AGENT_FOLLOWUP_CHAIN=1' in source
     assert 'shell_snapshots' in source

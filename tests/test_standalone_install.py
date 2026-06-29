@@ -419,7 +419,7 @@ def test_shared_installer_generates_tracker_backed_helpers():
     )
 
     assert (
-        "for command_name in ca cca cla qa cr ccr clr qr fr acc cac ccc clac qac"
+        "for command_name in ca cca cla qa cr ccr clr qr cra ccra clra qra fr acc cac ccc clac qac"
         in tracker_source
     )
     # The generated scripts must NOT freeze a default TTS speed/volume (which
@@ -445,7 +445,7 @@ def test_shared_installer_generates_tracker_backed_helpers():
     assert "codex-agents-speed() {" in tracker_source
     assert "codex-agents-volume() {" in tracker_source
     assert "ca|cca|cla|qa)" in tracker_source
-    assert "cr|ccr|clr)" in tracker_source
+    assert "cr|ccr)" in tracker_source
     assert 'exec "$command_center_script" "\\$cmd" "\\$@"' in tracker_source
 
 

@@ -2021,7 +2021,7 @@ def cmd_monitor(_args) -> int:
         print("Shutdown armed: " + ("yes" if shutdown_requested else "no"))
         print(f"Prompt starts detected this tick: {prompt_starts}")
         print("Shutdown request: codex-agents-shutdown-when-done")
-        print("Commands: ca | cca | cla | cr | ccr | clr | cac | ccc | clac | qa | qr | qac | agent-command-center queue list")
+        print("Commands: ca | cca | cla | cr | ccr | clr | cra | ccra | clra | cac | ccc | clac | qa | qr | qra | qac | agent-command-center queue list")
         sys.stdout.flush()
 
         if should_poweroff:
@@ -2518,6 +2518,7 @@ def launch_agent(
     model: str | None = None,
     session_id: str = "",
     interactive: bool = False,
+    resume_all: bool = False,
 ) -> int:
     """Launch an agent command in the current process.
 
@@ -2530,6 +2531,8 @@ def launch_agent(
         session_id: Existing Cline session id used with ``--id`` on resume.
         interactive: For Cline, open its interactive TUI seeded with the prompt
             instead of the default one-shot act mode; ignored by other runtimes.
+        resume_all: For Codex resume, append ``--all`` so the picker spans every
+            repository instead of only the current working directory.
     Returns:
         127 only if exec fails to replace the current process.
     """
@@ -2565,6 +2568,8 @@ def launch_agent(
             command.append("--continue" if prompt else "--resume")
         else:
             command.append("resume")
+            if resume_all:
+                command.append("--all")
         if prompt:
             command.append(cline_positional_prompt(prompt) if kind == "cline" else prompt)
     elif kind == "cline" and interactive:
@@ -2752,13 +2757,116 @@ def latest_cline_session_id(project_path: str) -> str:
     return ""
 
 
+def _strip_cline_prompt(text: str) -> str:
+    """Strip Cline's ``<user_input>`` wrapper from a stored first prompt."""
+    text = (text or "").strip()
+    match = re.match(r"<user_input[^>]*>(.*)</user_input>", text, re.DOTALL)
+    if match:
+        text = match.group(1).strip()
+    return " ".join(text.split())
+
+
+def cline_project_sessions(project_path: str) -> list[dict]:
+    """Return Cline history entries for one project, newest first.
+
+    ``cline history`` lists every workspace with no cwd filter, so the
+    repo-scoped ``clr`` menu filters the JSON output by ``workspaceRoot``.
+    """
+    try:
+        result = subprocess.run(
+            [AGENT_TYPES["cline"]["command"], "history", "--json", "--limit", "200"],
+            cwd=project_path,
+            env=cline_clean_env(),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        entries = json.loads(result.stdout or "[]") if result.returncode == 0 else []
+    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+        append_log(f"Cline history lookup failed: {exc}")
+        return []
+    wanted = str(Path(project_path).resolve())
+    matched = []
+    for entry in entries if isinstance(entries, list) else []:
+        if not isinstance(entry, dict) or not entry.get("sessionId"):
+            continue
+        root = entry.get("workspaceRoot") or entry.get("cwd") or ""
+        try:
+            same = str(Path(str(root)).resolve()) == wanted
+        except OSError:
+            same = str(root) == project_path
+        if same:
+            matched.append(entry)
+    matched.sort(key=lambda item: str(item.get("updatedAt") or ""), reverse=True)
+    return matched
+
+
+def pick_from_menu(title: str, rows: list[tuple[str, str]]) -> str:
+    """Print a numbered menu to stderr and return the selected key.
+
+    Args:
+        title: Heading shown above the menu.
+        rows: ``(key, label)`` pairs; the label is displayed, the key returned.
+
+    Returns:
+        The chosen key, or ``""`` when the user cancels with empty input or EOF.
+    """
+    if not rows:
+        return ""
+    print(title, file=sys.stderr)
+    for index, (_key, label) in enumerate(rows, start=1):
+        print(f"  {index}. {label}", file=sys.stderr)
+    print("Select a number (Enter to cancel): ", end="", file=sys.stderr, flush=True)
+    try:
+        choice = sys.stdin.readline().strip()
+    except (EOFError, KeyboardInterrupt):
+        return ""
+    if not choice:
+        return ""
+    try:
+        position = int(choice)
+    except ValueError:
+        return ""
+    if 1 <= position <= len(rows):
+        return rows[position - 1][0]
+    return ""
+
+
 def cmd_resume_cline(args) -> int:
-    """Resume the selected or newest project-local Cline session."""
+    """Resume a Cline session for the current repo via an instant history menu.
+
+    Cline's own ``history`` TUI cannot be scoped to a single workspace, so with
+    no prompt/``--id`` on a TTY ``clr`` shows a numbered menu of this repo's
+    sessions and resumes the chosen one with ``cline --id``. An explicit
+    ``--id`` or prompt bypasses the menu. Use ``clra`` for the all-repos picker.
+    """
     project_path = resolve_project_root()
     prompt = "" if not args.prompt and sys.stdin.isatty() else (prompt_from_args_or_stdin(args.prompt) or "")
-    session_id = args.session_id or latest_cline_session_id(project_path)
+    session_id = args.session_id
+    if not session_id and not prompt and sys.stdin.isatty():
+        sessions = cline_project_sessions(project_path)
+        if not sessions:
+            print(
+                "clr found no Cline session for this repo; pass --id <session-id> or use clra for all repos.",
+                file=sys.stderr,
+            )
+            return 2
+        rows = []
+        for entry in sessions:
+            label = _strip_cline_prompt(entry.get("prompt", "")) or "(no prompt)"
+            stamp = str(entry.get("updatedAt") or "")[:16].replace("T", " ")
+            rows.append((str(entry["sessionId"]), f"{stamp}  {label[:70]}"))
+        session_id = pick_from_menu(
+            f"Cline sessions for {human_project_name(project_path)}:", rows
+        )
+        if not session_id:
+            return 0
+    elif not session_id:
+        session_id = latest_cline_session_id(project_path)
     if not session_id:
-        print("clr found no Cline session for this project; pass --id <session-id>.", file=sys.stderr)
+        print("clr found no Cline session for this repo; pass --id <session-id>.", file=sys.stderr)
         return 2
     if prompt:
         prompt = inject_programming_instructions(prompt, project_path)
@@ -2772,6 +2880,22 @@ def cmd_resume_cline(args) -> int:
     )
 
 
+def cmd_resume_cline_all(args) -> int:
+    """Open Cline's native history menu across every repo (instant TUI).
+
+    ``cline history`` lists all workspaces and offers Enter-to-resume, which is
+    exactly the all-repos picker, so ``clra`` simply hands off to it.
+    """
+    project_path = resolve_project_root()
+    project_name = human_project_name(project_path)
+    with locked_state() as state:
+        instance = active_project_instance_number(state, project_path, "cline")
+    env = agent_metadata_env("cline", project_path, project_name, instance)
+    command = [AGENT_TYPES["cline"]["command"], "history"]
+    exec_agent_command("cline", project_path, env, command)
+    return 127
+
+
 def cmd_resume_codex(args) -> int:
     """Resume a codex session.
 
@@ -2780,6 +2904,7 @@ def cmd_resume_codex(args) -> int:
     If a prompt IS provided it's passed as-is to `codex resume <prompt>`.
     """
     project_path = resolve_project_root()
+    resume_all = getattr(args, "resume_all", False)
 
     # When no args given on a TTY, let codex show its own session picker.
     if not args.prompt and sys.stdin.isatty():
@@ -2793,7 +2918,9 @@ def cmd_resume_codex(args) -> int:
         print(research)
         return 0
     if not prompt:
-        return launch_agent("codex", "", resume=True, reasoning_effort=args.reasoning_effort)
+        return launch_agent(
+            "codex", "", resume=True, resume_all=resume_all, reasoning_effort=args.reasoning_effort
+        )
 
     if getattr(args, "goal", False) or supergoal_requested:
         prompt = f"/goal {prompt}"
@@ -2806,6 +2933,7 @@ def cmd_resume_codex(args) -> int:
         "codex",
         prompt,
         resume=True,
+        resume_all=resume_all,
         reasoning_effort=args.reasoning_effort,
     )
 
@@ -2830,6 +2958,113 @@ def cmd_resume_claude(args) -> int:
         prompt = f"{prompt}\n\nSearch results for `{target}`:\n{research}\n"
     prompt = inject_programming_instructions(prompt, project_path)
     return launch_agent("claude", prompt, resume=True, reasoning_effort=args.reasoning_effort)
+
+
+def _claude_user_text(obj: dict) -> str:
+    """Extract a plain first-prompt label from a Claude transcript ``user`` line."""
+    message = obj.get("message") or {}
+    content = message.get("content")
+    text = ""
+    if isinstance(content, str):
+        text = content
+    elif isinstance(content, list):
+        for part in content:
+            if isinstance(part, dict) and part.get("type") == "text":
+                text = part.get("text", "")
+                break
+    text = text.strip()
+    if text.startswith("<"):  # skip slash-command / caveat wrappers
+        return ""
+    return " ".join(text.split())
+
+
+def claude_all_sessions(limit: int = 40) -> list[dict]:
+    """Scan ``~/.claude/projects`` for the most recent sessions across all repos.
+
+    Claude's native ``--resume`` picker is scoped to the current project, so the
+    cross-repo ``ccra`` menu reads each transcript's ``cwd`` and a short label
+    directly from disk. Only the newest ``limit`` files (by mtime) are inspected
+    to keep the scan fast.
+    """
+    root = Path.home() / ".claude" / "projects"
+    files = []
+    for path in root.glob("*/*.jsonl"):
+        try:
+            files.append((path.stat().st_mtime, path))
+        except OSError:
+            continue
+    files.sort(reverse=True)
+    sessions = []
+    for mtime, path in files[:limit]:
+        cwd = ""
+        label = ""
+        session_id = path.stem
+        try:
+            with path.open() as handle:
+                for _ in range(80):
+                    line = handle.readline()
+                    if not line:
+                        break
+                    try:
+                        obj = json.loads(line)
+                    except ValueError:
+                        continue
+                    cwd = cwd or obj.get("cwd") or ""
+                    if obj.get("type") == "summary" and not label:
+                        label = str(obj.get("summary") or "")
+                    if obj.get("type") == "user" and not label:
+                        label = _claude_user_text(obj)
+                    if cwd and label:
+                        break
+        except OSError:
+            continue
+        sessions.append(
+            {
+                "session_id": session_id,
+                "cwd": cwd or str(Path.home()),
+                "label": label or "(no summary)",
+                "mtime": mtime,
+            }
+        )
+    return sessions
+
+
+def cmd_resume_claude_all(args) -> int:
+    """Resume a Claude Code session from any repo via a cross-project menu.
+
+    Claude's ``--resume`` picker only shows the current project, so ``ccra``
+    scans every repo's transcripts, lets the user pick, then launches
+    ``claude --resume <id>`` from that session's directory.
+    """
+    if not sys.stdin.isatty():
+        print("ccra needs an interactive terminal.", file=sys.stderr)
+        return 2
+    sessions = claude_all_sessions()
+    if not sessions:
+        print("ccra found no Claude sessions.", file=sys.stderr)
+        return 2
+    rows = []
+    for entry in sessions:
+        when = time.strftime("%Y-%m-%d %H:%M", time.localtime(entry["mtime"]))
+        project = human_project_name(entry["cwd"])
+        rows.append(
+            (
+                f"{entry['session_id']}\t{entry['cwd']}",
+                f"{when}  [{project}]  {entry['label'][:60]}",
+            )
+        )
+    selected = pick_from_menu("Claude sessions (all repos):", rows)
+    if not selected:
+        return 0
+    session_id, _, cwd = selected.partition("\t")
+    project_path = resolve_project_root(cwd)
+    project_name = human_project_name(project_path)
+    with locked_state() as state:
+        instance = active_project_instance_number(state, project_path, "claude")
+    env = agent_metadata_env("claude", project_path, project_name, instance)
+    command = [AGENT_TYPES["claude"]["command"], "--resume", session_id]
+    exec_agent_command("claude", project_path, env, command)
+    return 127
 
 
 def cmd_supergoal_search(args) -> int:
@@ -2917,11 +3152,14 @@ def cmd_queue_qwen(args) -> int:
 def cmd_resume_qwen(args) -> int:
     """Resume a qwen session.
 
-    If no prompt is provided and stdin is a TTY, qwen will show its full
-    interactive session picker (no args -> qwen resume --all).
-    Checks parallelism before launching to avoid running two qwen agents at once.
+    If no prompt is provided and stdin is a TTY, qwen shows its interactive
+    session picker. ``qr`` scopes the picker to the current repo (``qwen
+    resume``); ``qra`` sets ``resume_all`` so it spans every repo (``qwen resume
+    --all``). Checks parallelism before launching to avoid running two qwen
+    agents at once.
     """
     project_path = resolve_project_root()
+    resume_all = getattr(args, "resume_all", False)
 
     picker_requested = not args.prompt and not args.session_id and sys.stdin.isatty()
 
@@ -2960,7 +3198,7 @@ def cmd_resume_qwen(args) -> int:
         env = agent_metadata_env("qwen", project_path, project_name, instance)
         env["CODEX_AGENT_FOLLOWUP_CHAIN"] = "1"
         command = [AGENT_TYPES["qwen"]["command"], *AGENT_TYPES["qwen"].get("args", []), "resume"]
-        if picker_requested:
+        if resume_all:
             command.append("--all")
         if args.session_id:
             command.append(args.session_id)
@@ -2971,7 +3209,7 @@ def cmd_resume_qwen(args) -> int:
         return 127
     # No slot available — fall back to queue with injected instructions.
     enriched_prompt = inject_programming_instructions(prompt, project_path) if prompt else ""
-    return queue_qwen_turn(enriched_prompt, resume=True, session_id=args.session_id, resume_all=picker_requested)
+    return queue_qwen_turn(enriched_prompt, resume=True, session_id=args.session_id, resume_all=resume_all)
 
 
 def cmd_queue_list(_args) -> int:
@@ -3421,6 +3659,33 @@ def _build_parser():
     parser_ccr.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_ccr.set_defaults(func=cmd_resume_claude)
 
+    # All-repos resume pickers: cra/qra add --all to the codex/qwen picker,
+    # clra opens Cline's native all-workspace history TUI, ccra opens a
+    # cross-project Claude menu (Claude has no native all-repos resume).
+    parser_cra = sub.add_parser("cra", add_help=False)
+    parser_cra.add_argument("--help", action="help")
+    cra_goal_mode = parser_cra.add_mutually_exclusive_group()
+    cra_goal_mode.add_argument("-g", "--goal", dest="goal", action="store_true", help="prefix the prompt with /goal")
+    parser_cra.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
+    cra_reasoning = parser_cra.add_mutually_exclusive_group()
+    cra_reasoning.add_argument("-l", dest="reasoning_effort", action="store_const", const="low")
+    cra_reasoning.add_argument("-m", dest="reasoning_effort", action="store_const", const="medium")
+    cra_reasoning.add_argument("-h", dest="reasoning_effort", action="store_const", const="high")
+    cra_reasoning.add_argument("-xh", dest="reasoning_effort", action="store_const", const="xhigh")
+    parser_cra.set_defaults(reasoning_effort="low")
+    parser_cra.add_argument("prompt", nargs=argparse.REMAINDER)
+    parser_cra.set_defaults(func=cmd_resume_codex, resume_all=True)
+
+    parser_clra = sub.add_parser("clra", add_help=False)
+    parser_clra.add_argument("--help", action="help")
+    parser_clra.add_argument("prompt", nargs=argparse.REMAINDER)
+    parser_clra.set_defaults(func=cmd_resume_cline_all)
+
+    parser_ccra = sub.add_parser("ccra", add_help=False)
+    parser_ccra.add_argument("--help", action="help")
+    parser_ccra.add_argument("prompt", nargs=argparse.REMAINDER)
+    parser_ccra.set_defaults(func=cmd_resume_claude_all)
+
 
     parser_qa = sub.add_parser("qa")
     qa_goal_mode = parser_qa.add_mutually_exclusive_group()
@@ -3436,6 +3701,14 @@ def _build_parser():
     parser_qr.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
     parser_qr.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_qr.set_defaults(func=cmd_resume_qwen)
+
+    parser_qra = sub.add_parser("qra")
+    parser_qra.add_argument("--session-id", default="")
+    qra_goal_mode = parser_qra.add_mutually_exclusive_group()
+    qra_goal_mode.add_argument("-g", "--goal", dest="goal", action="store_true", help="prefix the prompt with /goal")
+    parser_qra.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
+    parser_qra.add_argument("prompt", nargs=argparse.REMAINDER)
+    parser_qra.set_defaults(func=cmd_resume_qwen, resume_all=True)
 
     # Commit-mode aliases.
     parser_commit_codex = sub.add_parser("cac", add_help=False)

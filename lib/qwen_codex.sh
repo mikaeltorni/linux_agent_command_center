@@ -225,9 +225,15 @@ should_prompt_for_followup() {
   return 0
 }
 
-# Return whether arguments request the full resume picker.
-is_qwen_resume_all_picker() {
-  [ "\$#" -eq 2 ] && [ "\$1" = "resume" ] && [ "\$2" = "--all" ]
+# Return whether arguments request a resume picker, either the cwd-scoped
+# `resume` (qr) or the all-repos `resume --all` (qra). Both hand off to the
+# interactive picker, so both need the selection watcher.
+is_qwen_resume_picker() {
+  case "\$#" in
+    1) [ "\$1" = "resume" ] ;;
+    2) [ "\$1" = "resume" ] && [ "\$2" = "--all" ] ;;
+    *) return 1 ;;
+  esac
 }
 
 # Watch for resume-picker handoff completion.
@@ -441,7 +447,7 @@ run_qwen_codex() {
   direct_followup_session_id=""
   direct_followup_complete_count=0
   qwen_model_arg="\$CODEX_AGENT_QWEN_CONSOLE_MODEL"
-  if is_qwen_resume_all_picker "\$@" && [ "\${CODEX_AGENT_FOLLOWUP_CHAIN:-}" = "1" ] && [ -t 0 ] && [ -t 2 ]; then
+  if is_qwen_resume_picker "\$@" && [ "\${CODEX_AGENT_FOLLOWUP_CHAIN:-}" = "1" ] && [ -t 0 ] && [ -t 2 ]; then
     selected_session_file="\$(mktemp "\${TMPDIR:-/tmp}/qwen-selected-session.XXXXXX" 2>/dev/null || true)"
     marker_file="\$(mktemp "\${TMPDIR:-/tmp}/qwen-picker-marker.XXXXXX" 2>/dev/null || true)"
     if [ -n "\$selected_session_file" ]; then
