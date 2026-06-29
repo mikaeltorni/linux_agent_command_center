@@ -190,6 +190,28 @@ def cline_clean_env(base: dict[str, str] | None = None) -> dict[str, str]:
     return env
 
 
+def cline_positional_prompt(prompt: str) -> str:
+    """Shape *prompt* so Cline's CLI accepts it as a single positional task.
+
+    Cline rejects a lone positional argument that contains no whitespace,
+    treating a bare token such as ``hi`` as a mistyped command and exiting with
+    ``Unknown command or unquoted prompt`` (it only accepts a one-argument
+    prompt when ``/\\s/`` matches that argument). A trailing space — which Cline
+    preserves where it strips a trailing newline — makes any single-word prompt
+    parse as prompt text without changing its meaning to the model.
+
+    Args:
+        prompt: Prompt text destined for Cline as a positional argument.
+
+    Returns:
+        The prompt unchanged when it already contains whitespace, otherwise the
+        prompt with a single trailing space appended.
+    """
+    if prompt and not any(char.isspace() for char in prompt):
+        return f"{prompt} "
+    return prompt
+
+
 def now() -> str:
     """Return the current local timestamp."""
     return datetime.now(timezone.utc).isoformat()
@@ -2495,6 +2517,7 @@ def launch_agent(
     completion_message: str = "",
     model: str | None = None,
     session_id: str = "",
+    interactive: bool = False,
 ) -> int:
     """Launch an agent command in the current process.
 
@@ -2505,6 +2528,8 @@ def launch_agent(
         reasoning_effort: Optional Codex reasoning effort override.
         model: Optional exact upstream model identifier.
         session_id: Existing Cline session id used with ``--id`` on resume.
+        interactive: For Cline, open its interactive TUI seeded with the prompt
+            instead of the default one-shot act mode; ignored by other runtimes.
     Returns:
         127 only if exec fails to replace the current process.
     """
@@ -2541,9 +2566,18 @@ def launch_agent(
         else:
             command.append("resume")
         if prompt:
+            command.append(cline_positional_prompt(prompt) if kind == "cline" else prompt)
+    elif kind == "cline" and interactive:
+        # Open Cline's interactive TUI seeded with the prompt instead of its
+        # default one-shot act mode, which answers once and exits. Cline
+        # auto-submits a non-empty initialPrompt and keeps the session open.
+        # ``-i`` also bypasses Cline's single-token prompt guard, so the raw
+        # prompt is forwarded without whitespace padding.
+        command.append("-i")
+        if prompt:
             command.append(prompt)
     elif prompt:
-        command.append(prompt)
+        command.append(cline_positional_prompt(prompt) if kind == "cline" else prompt)
     exec_agent_command(kind, project_path, env, command)
     return 127
 
@@ -2673,6 +2707,7 @@ def cmd_launch_cline(args) -> int:
         prompt,
         reasoning_effort=args.reasoning_effort,
         model=args.model or None,
+        interactive=not commit_mode,
         **kwargs,
     )
 

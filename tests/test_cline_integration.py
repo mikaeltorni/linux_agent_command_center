@@ -88,6 +88,117 @@ def test_cla_launch_forwards_native_cline_arguments(monkeypatch) -> None:
     ]
 
 
+def test_cline_positional_prompt_pads_single_word_prompts() -> None:
+    """A whitespace-less prompt gains a trailing space; others are untouched."""
+    tracker = load_tracker("acc_cline_positional_prompt_test")
+
+    assert tracker.cline_positional_prompt("hi") == "hi "
+    assert tracker.cline_positional_prompt("fix it") == "fix it"
+    assert tracker.cline_positional_prompt("line1\nline2") == "line1\nline2"
+    assert tracker.cline_positional_prompt("") == ""
+
+
+def test_cla_launch_accepts_single_word_prompt(monkeypatch) -> None:
+    """`cla hi` must reach Cline as a whitespace-padded, accepted positional.
+
+    Cline rejects a lone bare token (``Unknown command or unquoted prompt``), so
+    ACC pads single-word prompts to keep `cla <word>` working from any directory.
+    """
+    tracker = load_tracker("acc_cline_single_word_test")
+    commands = []
+
+    @contextmanager
+    def fake_locked_state():
+        """Provide empty tracker state for launch command construction."""
+        yield {"agents": {}}
+
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
+    monkeypatch.setattr(tracker, "active_project_instance_number", lambda *args: 1)
+    monkeypatch.setattr(tracker, "agent_metadata_env", lambda *args: {})
+    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(
+        tracker,
+        "exec_agent_command",
+        lambda kind, path, env, command: commands.append((kind, command)),
+    )
+
+    tracker.launch_agent("cline", "hi")
+
+    assert commands == [
+        ("cline", [tracker.AGENT_TYPES["cline"]["command"], "hi "])
+    ]
+
+
+def test_launch_agent_interactive_cline_opens_tui_unpadded(monkeypatch) -> None:
+    """Interactive Cline launches add ``-i`` and forward the raw prompt.
+
+    Cline's TUI auto-submits a non-empty initialPrompt and stays open, and
+    ``-i`` bypasses the single-token guard, so no whitespace padding is needed.
+    """
+    tracker = load_tracker("acc_cline_interactive_launch_test")
+    commands = []
+
+    @contextmanager
+    def fake_locked_state():
+        """Provide empty tracker state for launch command construction."""
+        yield {"agents": {}}
+
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
+    monkeypatch.setattr(tracker, "active_project_instance_number", lambda *args: 1)
+    monkeypatch.setattr(tracker, "agent_metadata_env", lambda *args: {})
+    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(
+        tracker,
+        "exec_agent_command",
+        lambda kind, path, env, command: commands.append((kind, command)),
+    )
+
+    tracker.launch_agent("cline", "hi", interactive=True)
+
+    assert commands == [
+        ("cline", [tracker.AGENT_TYPES["cline"]["command"], "-i", "hi"])
+    ]
+
+
+def test_cla_launch_requests_interactive_tui(monkeypatch) -> None:
+    """`cla` must open the interactive TUI seeded with the raw prompt."""
+    tracker = load_tracker("acc_cla_interactive_test")
+    launched = []
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda *a, **k: None)
+    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: prompt)
+    monkeypatch.setattr(
+        tracker,
+        "launch_agent",
+        lambda kind, prompt, **kwargs: launched.append((kind, prompt, kwargs)) or 0,
+    )
+
+    assert tracker.cmd_launch_cline(tracker.parse_args(["cla", "hi"])) == 0
+    assert launched[0][0] == "cline"
+    assert launched[0][1] == "hi"
+    assert launched[0][2]["interactive"] is True
+
+
+def test_clac_commit_stays_one_shot(monkeypatch) -> None:
+    """`clac` must NOT open the TUI so the commit task runs to completion."""
+    tracker = load_tracker("acc_clac_one_shot_test")
+    launched = []
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda *a, **k: None)
+    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: prompt)
+    monkeypatch.setattr(
+        tracker,
+        "launch_agent",
+        lambda kind, prompt, **kwargs: launched.append((kind, prompt, kwargs)) or 0,
+    )
+
+    assert tracker.cmd_launch_cline(tracker.parse_args(["clac"])) == 0
+    assert launched[0][0] == "cline"
+    assert launched[0][2]["interactive"] is False
+
+
 def test_installer_generates_cla_helper() -> None:
     """Clean installs must put launch/resume/commit Cline helpers on PATH."""
     helper = (ROOT / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
