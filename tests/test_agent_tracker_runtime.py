@@ -1611,6 +1611,49 @@ def test_cmd_announce_refired_finish_dedups_without_resummarizing(monkeypatch):
     assert summary_calls["count"] == 1
 
 
+def test_cmd_announce_distinct_claude_tasks_inside_dedup_window_both_speak(monkeypatch):
+    """Different Claude turns must not be mistaken for re-fired Stop hooks.
+
+    Claude Code commonly completes multiple prompts in the same project within
+    five minutes.  The hook deduplication window should suppress repeated Stop /
+    SubagentStop delivery for one prompt, while allowing a later prompt to
+    produce its own finish announcement.
+    """
+    tracker = load_tracker_module()
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_ANNOUNCE_DEDUP_SECONDS", "300")
+    calls = _capture_agent_tts(monkeypatch, tracker)
+    state = {}
+
+    @contextmanager
+    def fake_locked_state():
+        """Provide a shared in-memory state for the dedup helper."""
+        yield state
+
+    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(
+        tracker,
+        "summarized_completion_message",
+        lambda project, task, home, path: f"Project {project} done with {task}",
+    )
+
+    def finish_args(task_description):
+        """Build one Claude finish event for ``task_description``."""
+        return argparse.Namespace(
+            label="claude", project_name="demo", event="finish", project_path="/repo/demo",
+            task_description=task_description, completion_message="", model_name="",
+            voice="af_sky", codex_home="/tmp",
+        )
+
+    assert tracker.cmd_announce(finish_args("first task")) == 0
+    assert tracker.cmd_announce(finish_args("second task")) == 0
+
+    assert len(calls) == 2
+    assert [
+        engine_args[engine_args.index("--task-description") + 1]
+        for _, engine_args, _ in calls
+    ] == ["first task", "second task"]
+
+
 def test_cmd_announce_degrades_without_engine(monkeypatch):
     """A missing agent-tts engine must not fail the announcement command."""
     tracker = load_tracker_module()
