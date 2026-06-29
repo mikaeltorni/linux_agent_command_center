@@ -101,7 +101,17 @@ download_tts_models() {
 install_qwen_codex_cli() {
   msg "Installing isolated Local Codex CLI (${QWEN_CODEX_COMMAND})"
 
-  apt_install curl nodejs npm libportaudio2 python3
+  # Node.js 22 (with npm) is provided by linux_installations_setup's `nodejs`
+  # component and by linux_codex_claude_code_setup's ensure_nodejs_22, both of
+  # which run before this (the latter via acc_preflight). Do NOT apt-install
+  # `npm`/`nodejs` here: on Ubuntu 24.04 the apt `npm` package's dependency chain
+  # conflicts with the installed NodeSource Node.js 22 and aborts the run with
+  # "Unable to correct problems, you have held broken packages".
+  apt_install curl libportaudio2 python3
+  if ! run_as_target bash -lc 'command -v npm >/dev/null 2>&1'; then
+    log "error" "npm is unavailable; install the Node.js 22 runtime (linux_installations_setup 'nodejs' component) before the Local Codex CLI"
+    return 1
+  fi
   local model_catalog_script="$ACC_DIR/scripts/generate_model_catalog.py"
 
   run_as_target rm -rf "$QWEN_CODEX_NPM_PREFIX" "$QWEN_CODEX_HOME"

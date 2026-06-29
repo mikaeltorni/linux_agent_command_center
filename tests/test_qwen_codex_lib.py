@@ -86,6 +86,25 @@ def test_no_stale_agent_scripts_dir_fallback():
     assert 'source "$ACC_LIB_DIR/qwen_terminal.sh"' in source
 
 
+def test_local_codex_install_does_not_apt_install_npm():
+    """install_qwen_codex_cli must not apt-install nodejs/npm.
+
+    Node.js 22 (with npm) comes from NodeSource via linux_installations_setup's
+    `nodejs` component and codex's ensure_nodejs_22 (run first by acc_preflight).
+    Ubuntu 24.04's apt `npm` package conflicts with that NodeSource runtime and
+    aborts the install with "held broken packages", so this step must rely on the
+    already-present npm rather than apt-installing it."""
+    source = QWEN_CODEX_LIB.read_text(encoding="utf-8")
+    body = source.split("install_qwen_codex_cli() {", 1)[1].split("\n}", 1)[0]
+    # The apt line must not pull nodejs/npm.
+    assert "apt_install curl libportaudio2 python3" in body
+    assert "apt_install curl nodejs npm" not in body
+    for apt_line in (line for line in body.splitlines() if "apt_install" in line):
+        assert " npm" not in apt_line and " nodejs" not in apt_line
+    # It still uses npm (from NodeSource) to install the isolated Codex CLI.
+    assert "npm install -g" in body
+
+
 def test_qwen_config_uses_profile_file_layout():
     """write_qwen_config_toml should avoid legacy [profiles.qwen] in config.toml."""
     with tempfile.TemporaryDirectory() as tmp:
