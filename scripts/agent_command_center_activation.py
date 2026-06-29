@@ -156,7 +156,7 @@ def inject_programming_instructions(
     as a no-op so existing call sites keep working.
 
     Args:
-        prompt: Original prompt text supplied to ca/qa/cr/qr.
+        prompt: Original prompt text supplied to ca/cca/cla/qa or resume variants.
         project_path: Absolute path to the project repository root.
         append_log: Logger callback for diagnostics (unused).
         environ: Environment mapping (unused).

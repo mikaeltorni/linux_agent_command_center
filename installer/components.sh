@@ -16,7 +16,6 @@ ISC_POSTFLIGHT="acc_postflight"
 
 ISC_COMPONENTS=(
   "lm_studio|LM Studio local-agent serving (optional delegated install)|off|acc_install_lmstudio|detect_lm_studio|uninstall_lm_studio"
-  "ornstein_model|Ornstein LM Studio coding-agent model|on|acc_install_ornstein_model|detect_lmstudio_ornstein_model"
   "qwen_notify_hook|Local Codex (qwen) CLI install/refresh|on|setup_qwen_notify_hook|detect_qwen_notify_hook|uninstall_qwen_notify_hook"
   "claude_integration|Claude Code ACC project-instruction hook|on|configure_claude_notifications|detect_claude_integration|uninstall_claude_integration"
   "agent_tracker|Codex agent tracker tmux service|on|configure_codex_agent_tracker|detect_agent_tracker|uninstall_agent_tracker"
@@ -50,20 +49,6 @@ acc_install_tts() {
 acc_install_lmstudio() {
   AGENT_COMMAND_CENTER_INSTALL_LMSTUDIO=1 install_lmstudio_local_agents
   _isc_mark_installed "lm_studio" || true
-}
-
-# acc_install_lmstudio_model - add one ACC-owned default model through the LM
-# Studio owner repo without replacing models selected there manually.
-acc_install_lmstudio_model() {
-  local model_id="$1"
-  LMSTUDIO_ADD_MODELS="$model_id" \
-    run_lmstudio_local_agents_installer --select lm_studio_app,serve,models
-}
-
-# acc_install_ornstein_model - install Ornstein as ACC's default local model.
-acc_install_ornstein_model() {
-  LMSTUDIO_MAIN_MODEL="ornstein" acc_install_lmstudio_model "ornstein"
-  _isc_mark_installed "ornstein_model" || true
 }
 
 # acc_postflight - retire obsolete numbered wrappers and report skipped root

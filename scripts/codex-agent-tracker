@@ -156,6 +156,13 @@ AGENT_TYPES = {
         "codex_home": str(Path.home() / ".claude"),
         "queue": False,
     },
+    "cline": {
+        "display": "Cline Agent",
+        "command": shutil.which("cline") or str(Path.home() / ".local/bin/cline"),
+        "args": [],
+        "codex_home": str(Path.home() / ".cline"),
+        "queue": False,
+    },
 }
 def now() -> str:
     """Return the current local timestamp."""
@@ -373,6 +380,7 @@ def voice_label(agent_display: str = "", label: str = "", kind: str = "") -> str
         "qwen": "Local",
         "api": "API",
         "claude": "claude",
+        "cline": "cline",
     }
     if kind in canonical:
         return canonical[kind]
@@ -728,6 +736,8 @@ def persisted_lmstudio_model() -> str:
 def default_model_for_kind(kind: str) -> str:
     """Read the configured default model identifier for an agent runtime."""
     try:
+        if kind == "cline":
+            return os.environ.get("CLINE_MODEL", "")
         if kind == "claude":
             settings_path = Path(AGENT_TYPES["claude"]["codex_home"]) / "settings.json"
             settings = json.loads(settings_path.read_text(encoding="utf-8"))
@@ -779,6 +789,8 @@ def agent_metadata_env(
     elif kind == "claude":
         env["CODEX__TTS_VOICE"] = os.environ.get("CLAUDE_TTS_VOICE", "af_sky")
         env["IS_DEMO"] = "1"
+    elif kind == "cline":
+        env["CODEX__TTS_VOICE"] = os.environ.get("CLINE_TTS_VOICE", "af_nova")
     else:
         env["CODEX__TTS_VOICE"] = os.environ.get("QWEN_CODEX_TTS_VOICE", "af_heart")
     return env
@@ -837,6 +849,8 @@ def voice_for_kind(kind: str, env: dict[str, str]) -> str:
         return "af_heart"
     if kind == "claude":
         return os.environ.get("CLAUDE_TTS_VOICE", "af_sky")
+    if kind == "cline":
+        return os.environ.get("CLINE_TTS_VOICE", "af_nova")
     if kind == "api":
         return "af_bella"
     return "af_bella"
@@ -850,6 +864,8 @@ def codex_home_for_kind(kind: str, env: dict[str, str]) -> str:
         return str(Path.home() / ".codex-qwen")
     if kind == "api":
         return str(Path.home() / ".codex-api")
+    if kind == "cline":
+        return str(Path.home() / ".cline")
     return str(Path.home() / ".codex")
 
 
@@ -1949,7 +1965,7 @@ def cmd_monitor(_args) -> int:
         print("Shutdown armed: " + ("yes" if shutdown_requested else "no"))
         print(f"Prompt starts detected this tick: {prompt_starts}")
         print("Shutdown request: codex-agents-shutdown-when-done")
-        print("Commands: cac | ccc | kac | qac | ca | ka | qa | cr | qr | agent-command-center queue list")
+        print("Commands: ca | cca | cla | cr | ccr | clr | cac | ccc | clac | qa | qr | qac | agent-command-center queue list")
         sys.stdout.flush()
 
         if should_poweroff:
@@ -2444,6 +2460,7 @@ def launch_agent(
     reasoning_effort: str | None = None,
     completion_message: str = "",
     model: str | None = None,
+    session_id: str = "",
 ) -> int:
     """Launch an agent command in the current process.
 
@@ -2453,6 +2470,7 @@ def launch_agent(
         resume: Whether to append the runtime's resume subcommand.
         reasoning_effort: Optional Codex reasoning effort override.
         model: Optional exact upstream model identifier.
+        session_id: Existing Cline session id used with ``--id`` on resume.
     Returns:
         127 only if exec fails to replace the current process.
     """
@@ -2472,14 +2490,19 @@ def launch_agent(
         env["CODEX_AGENT_MODEL_NAME"] = spoken_model_name(kind, model)
     command = [AGENT_TYPES[kind]["command"], *AGENT_TYPES[kind].get("args", [])]
     if model:
-        command.extend(["--model" if kind == "claude" else "-m", model])
+        command.extend(["--model" if kind in {"claude", "cline"} else "-m", model])
     if reasoning_effort:
         if kind == "claude":
             command.extend(["--effort", reasoning_effort])
+        elif kind == "cline":
+            command.extend(["--thinking", reasoning_effort])
         else:
             command.extend(["-c", f'model_reasoning_effort="{reasoning_effort}"'])
     if resume:
-        if kind == "claude":
+        if kind == "cline":
+            if session_id:
+                command.extend(["--id", session_id])
+        elif kind == "claude":
             command.append("--continue" if prompt else "--resume")
         else:
             command.append("resume")
@@ -2588,6 +2611,94 @@ def cmd_launch_claude(args) -> int:
         prompt,
         reasoning_effort=args.reasoning_effort,
         **kwargs,
+    )
+
+
+def cmd_launch_cline(args) -> int:
+    """Launch Cline with ACC project context, title, and prompt conventions."""
+    project_path = resolve_project_root()
+    commit_mode = getattr(args, "commit_mode", False)
+    raw_prompt = prompt_from_args_or_stdin(args.prompt, allow_empty=commit_mode)
+    if not raw_prompt and not commit_mode:
+        print("cla requires a prompt.", file=sys.stderr)
+        return 2
+    if commit_mode:
+        set_terminal_prompt_title(prompt_title_with_git_context(raw_prompt, project_path))
+        prompt = apply_claude_commit_skill(raw_prompt)
+    else:
+        set_terminal_prompt_title(summarized_prompt_title(raw_prompt, project_path))
+        prompt = raw_prompt
+    prompt = inject_programming_instructions(prompt, project_path)
+    kwargs = {}
+    if commit_mode:
+        kwargs["completion_message"] = completion_message_for_project(
+            human_project_name(project_path)
+        )
+    return launch_agent(
+        "cline",
+        prompt,
+        reasoning_effort=args.reasoning_effort,
+        model=args.model or None,
+        **kwargs,
+    )
+
+
+def latest_cline_session_id(project_path: str) -> str:
+    """Return the newest Cline session id for a project from ``cline history``.
+
+    Args:
+        project_path: Resolved project root used to filter history entries.
+
+    Returns:
+        The newest matching session id, or an empty string when history cannot
+        be read or no session belongs to the project.
+    """
+    try:
+        result = subprocess.run(
+            [AGENT_TYPES["cline"]["command"], "history", "--json"],
+            cwd=project_path,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        entries = json.loads(result.stdout or "[]") if result.returncode == 0 else []
+    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+        append_log(f"Cline history lookup failed: {exc}")
+        return ""
+    wanted = str(Path(project_path).resolve())
+    for entry in entries if isinstance(entries, list) else []:
+        if not isinstance(entry, dict):
+            continue
+        root = entry.get("workspaceRoot") or entry.get("cwd") or ""
+        try:
+            matches = str(Path(str(root)).resolve()) == wanted
+        except OSError:
+            matches = str(root) == project_path
+        session_id = str(entry.get("sessionId") or "")
+        if matches and session_id:
+            return session_id
+    return ""
+
+
+def cmd_resume_cline(args) -> int:
+    """Resume the selected or newest project-local Cline session."""
+    project_path = resolve_project_root()
+    prompt = "" if not args.prompt and sys.stdin.isatty() else (prompt_from_args_or_stdin(args.prompt) or "")
+    session_id = args.session_id or latest_cline_session_id(project_path)
+    if not session_id:
+        print("clr found no Cline session for this project; pass --id <session-id>.", file=sys.stderr)
+        return 2
+    if prompt:
+        prompt = inject_programming_instructions(prompt, project_path)
+    return launch_agent(
+        "cline",
+        prompt,
+        resume=True,
+        reasoning_effort=args.reasoning_effort,
+        model=args.model or None,
+        session_id=session_id,
     )
 
 
@@ -3187,6 +3298,31 @@ def _build_parser():
     parser_cca.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_cca.set_defaults(func=cmd_launch_claude)
 
+    parser_cla = sub.add_parser("cla", add_help=False)
+    parser_cla.add_argument("--help", action="help")
+    parser_cla.add_argument("--model", default="")
+    cla_thinking = parser_cla.add_mutually_exclusive_group()
+    cla_thinking.add_argument("-l", dest="reasoning_effort", action="store_const", const="low")
+    cla_thinking.add_argument("-m", dest="reasoning_effort", action="store_const", const="medium")
+    cla_thinking.add_argument("-h", dest="reasoning_effort", action="store_const", const="high")
+    cla_thinking.add_argument("-xh", dest="reasoning_effort", action="store_const", const="xhigh")
+    parser_cla.set_defaults(reasoning_effort="medium")
+    parser_cla.add_argument("prompt", nargs=argparse.REMAINDER)
+    parser_cla.set_defaults(func=cmd_launch_cline)
+
+    parser_clr = sub.add_parser("clr", add_help=False)
+    parser_clr.add_argument("--help", action="help")
+    parser_clr.add_argument("--id", dest="session_id", default="")
+    parser_clr.add_argument("--model", default="")
+    clr_thinking = parser_clr.add_mutually_exclusive_group()
+    clr_thinking.add_argument("-l", dest="reasoning_effort", action="store_const", const="low")
+    clr_thinking.add_argument("-m", dest="reasoning_effort", action="store_const", const="medium")
+    clr_thinking.add_argument("-h", dest="reasoning_effort", action="store_const", const="high")
+    clr_thinking.add_argument("-xh", dest="reasoning_effort", action="store_const", const="xhigh")
+    parser_clr.set_defaults(reasoning_effort="medium")
+    parser_clr.add_argument("prompt", nargs=argparse.REMAINDER)
+    parser_clr.set_defaults(func=cmd_resume_cline)
+
     parser_cr = sub.add_parser("cr", add_help=False)
     parser_cr.add_argument("--help", action="help")
     goal_mode = parser_cr.add_mutually_exclusive_group()
@@ -3261,6 +3397,18 @@ def _build_parser():
     parser_commit_claude.set_defaults(reasoning_effort="low")
     parser_commit_claude.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_commit_claude.set_defaults(func=cmd_launch_claude, commit_mode=True)
+
+    parser_commit_cline = sub.add_parser("clac", add_help=False)
+    parser_commit_cline.add_argument("--help", action="help")
+    parser_commit_cline.add_argument("--model", default="")
+    clac_thinking = parser_commit_cline.add_mutually_exclusive_group()
+    clac_thinking.add_argument("-l", dest="reasoning_effort", action="store_const", const="low")
+    clac_thinking.add_argument("-m", dest="reasoning_effort", action="store_const", const="medium")
+    clac_thinking.add_argument("-h", dest="reasoning_effort", action="store_const", const="high")
+    clac_thinking.add_argument("-xh", dest="reasoning_effort", action="store_const", const="xhigh")
+    parser_commit_cline.set_defaults(reasoning_effort="medium")
+    parser_commit_cline.add_argument("prompt", nargs=argparse.REMAINDER)
+    parser_commit_cline.set_defaults(func=cmd_launch_cline, commit_mode=True)
 
     parser_qac = sub.add_parser("qac", add_help=False)
     parser_qac.add_argument("--help", action="help")

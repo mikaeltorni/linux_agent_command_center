@@ -213,11 +213,12 @@ def test_standalone_installer_delegates_lmstudio_serving():
     assert "install_lmstudio_local_agents" in source
     assert "acc_install_lmstudio" in components
     assert "lm_studio|LM Studio local-agent serving (optional delegated install)|off|" in components
-    assert "ornstein_model|Ornstein LM Studio coding-agent model|on|" in components
     model_components = [line for line in components.splitlines() if "_model|" in line]
-    assert model_components == [
-        '  "ornstein_model|Ornstein LM Studio coding-agent model|on|acc_install_ornstein_model|detect_lmstudio_ornstein_model"'
-    ]
+    assert model_components == []
+    codex_components = (
+        ROOT_DIR.parent / "linux_codex_claude_code_setup" / "installer" / "components.sh"
+    ).read_text(encoding="utf-8")
+    assert "ornstein_model|Ornstein LM Studio coding-agent model|on|" in codex_components
     # ACC no longer bundles its own LM Studio serving implementation.
     assert 'source "$SCRIPT_DIR/lib/lm_studio.sh"' not in source
     assert "configure_lm_studio_local_agents" not in components
@@ -248,7 +249,10 @@ def test_sudo_user_based_delegations_inherit_privilege():
     """
     source = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
 
-    assert 'bash "$CODEX_CLAUDE_SETUP_DIR/install.sh" --default' in source
+    assert '$4 != "Models"' in source
+    assert '$1 != "ornstein_model"' in source
+    assert '$1 != "custom_coding_model"' in source
+    assert 'bash "$CODEX_CLAUDE_SETUP_DIR/install.sh" --select "$selected"' in source
     assert 'run_as_target bash "$CODEX_CLAUDE_SETUP_DIR/install.sh"' not in source
     assert 'run_as_target bash "$LMSTUDIO_LOCAL_AGENTS_DIR/install.sh"' not in source
     assert 'env CODEX_HOMES="$codex_home" bash "$plugins_installer"' in source
@@ -415,7 +419,7 @@ def test_shared_installer_generates_tracker_backed_helpers():
     )
 
     assert (
-        "for command_name in ca cca qa cr ccr qr fr acc cac ccc qac"
+        "for command_name in ca cca cla qa cr ccr clr qr fr acc cac ccc clac qac"
         in tracker_source
     )
     # The generated scripts must NOT freeze a default TTS speed/volume (which
@@ -440,8 +444,8 @@ def test_shared_installer_generates_tracker_backed_helpers():
     assert '. "\\$ACC_RUNTIME_ENV_FILE" >/dev/null || true' in tracker_source
     assert "codex-agents-speed() {" in tracker_source
     assert "codex-agents-volume() {" in tracker_source
-    assert "ca|cca|qa)" in tracker_source
-    assert "cr|ccr)" in tracker_source
+    assert "ca|cca|cla|qa)" in tracker_source
+    assert "cr|ccr|clr)" in tracker_source
     assert 'exec "$command_center_script" "\\$cmd" "\\$@"' in tracker_source
 
 

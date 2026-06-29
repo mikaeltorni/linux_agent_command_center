@@ -95,13 +95,24 @@ install_codex_claude_setup_dependency() {
     return 1
   fi
   msg "Installing standalone Codex/Claude setup dependency"
+  local selected=""
+  selected="$(bash "$CODEX_CLAUDE_SETUP_DIR/install.sh" --list-components \
+    | awk -F '\t' '$3 == "on" && $4 != "Models" && $1 != "ornstein_model" && $1 != "custom_coding_model" { ids = ids (ids ? "," : "") $1 } END { print ids }')"
+  if [[ -z "$selected" ]]; then
+    log "error" "Codex/Claude setup exposed no non-model default components"
+    return 1
+  fi
   # Inherit privilege (plain bash) instead of run_as_target. That installer
   # resolves its target user/home from SUDO_USER; run_as_target's `sudo -u`
   # resets SUDO_USER to root inside, so it would resolve root and install into
   # /root (and re-prompt for sudo). Under the master's single sudo, plain bash
   # keeps SUDO_USER=<desktop user> and it installs into the right home; it drops
   # to that user internally where needed.
-  bash "$CODEX_CLAUDE_SETUP_DIR/install.sh" --default
+  # ACC deliberately excludes the setup repository's Models section: model
+  # selection belongs to that repository's own menu and must not be silently
+  # re-enabled by this required runtime preflight. The explicit ids preserve
+  # that boundary with an older framework that emits only three list columns.
+  bash "$CODEX_CLAUDE_SETUP_DIR/install.sh" --select "$selected"
 }
 
 # Install the programming_prompts plugins into one ACC-owned Codex home using the

@@ -20,7 +20,7 @@ ACC_TRACKER_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 #     - lmstudio-log-runner wrapper script
 #     - tmux runner script with monitor/queue-worker/lmstudio/shell windows
 #     - systemd user services for both tracker and command center
-#     - Shell helper commands: ca, cca, qa, cr, ccr, qr, fr, acc
+#     - Shell helpers: ca/cca/cla, cr/ccr/clr, cac/ccc/clac, qa/qr/qac, fr, acc
 #     - Environment file with exports and shell functions
 #     - .bashrc sourcing hook
 configure_codex_agent_tracker() {
@@ -231,9 +231,9 @@ EOF
 
   run_as_target cp "$service_file" "$command_center_service_file"
 
-  # Shell helper commands: ca, cca, qa, cr, ccr, qr, fr, acc
-  # Commit-mode aliases: cac, ccc, qac
-  for command_name in ca cca qa cr ccr qr fr acc cac ccc qac; do
+  # Shell helper commands: ca, cca, cla, qa, cr, ccr, clr, qr, fr, acc
+  # Commit-mode aliases: cac, ccc, clac, qac
+  for command_name in ca cca cla qa cr ccr clr qr fr acc cac ccc clac qac; do
     run_as_target tee "$bin_dir/$command_name" >/dev/null <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
@@ -267,7 +267,7 @@ fi
 
 if [ -n "\$cmd" ] && [ "\$#" -eq 0 ] && [ -t 0 ] && [ -t 1 ]; then
   case "\$cmd" in
-    ca|cca|qa)
+    ca|cca|cla|qa)
       printf '%s prompt> ' "\$cmd" >&2
       if prompt="\$(read_agent_command_prompt)"; then
         if [ -z "\$prompt" ]; then
@@ -276,7 +276,7 @@ if [ -n "\$cmd" ] && [ "\$#" -eq 0 ] && [ -t 0 ] && [ -t 1 ]; then
         set -- "\$prompt"
       fi
       ;;
-    cr|ccr)
+    cr|ccr|clr)
       # Resume commands: empty input triggers agent's own session picker.
       printf '%s prompt (or Enter for picker)> ' "\$cmd" >&2
       if prompt="\$(read_agent_command_prompt)"; then
