@@ -164,6 +164,32 @@ AGENT_TYPES = {
         "queue": False,
     },
 }
+# Cline-internal runtime env vars that must NOT leak into a fresh ``cla``-
+# launched session.  When ACC is invoked from inside a Cline session (e.g.
+# via Cline's own tool-use), the parent process exports
+# ``CLINE_RUN_AS_HUB_DAEMON=1`` and ``CLINE_NO_INTERACTIVE=1``.  If these
+# reach a new Cline process it tries to start a second hub daemon on the
+# same port and dies with ``EADDRINUSE``, or silently runs non-interactively.
+# Stripping them lets the new session connect to the existing hub daemon (or
+# start one when none is running).
+CLINE_HUB_ENV_VARS = ("CLINE_RUN_AS_HUB_DAEMON", "CLINE_NO_INTERACTIVE")
+
+
+def cline_clean_env(base: dict[str, str] | None = None) -> dict[str, str]:
+    """Return an env dict with Cline hub-daemon vars stripped for fresh launches.
+
+    Args:
+        base: Optional base environment to copy; defaults to ``os.environ``.
+
+    Returns:
+        A copy of *base* with :data:`CLINE_HUB_ENV_VARS` removed.
+    """
+    env = dict(base if base is not None else os.environ)
+    for var in CLINE_HUB_ENV_VARS:
+        env.pop(var, None)
+    return env
+
+
 def now() -> str:
     """Return the current local timestamp."""
     return datetime.now(timezone.utc).isoformat()
@@ -451,9 +477,17 @@ def shell_join(command: list[str]) -> str:
 
 
 def exec_agent_command(kind: str, project_path: str, env: dict[str, str], command: list[str]) -> None:
-    """Replace the current process with an agent command."""
+    """Replace the current process with an agent command.
+
+    For Cline launches, :data:`CLINE_HUB_ENV_VARS` are stripped from the
+    merged environment so a fresh session connects to the existing hub daemon
+    instead of trying to start a conflicting one (EADDRINUSE).
+    """
     merged_env = os.environ.copy()
     merged_env.update(env)
+    if kind == "cline":
+        for var in CLINE_HUB_ENV_VARS:
+            merged_env.pop(var, None)
     os.chdir(project_path)
     os.execvpe(command[0], command, merged_env)
 
@@ -2657,6 +2691,7 @@ def latest_cline_session_id(project_path: str) -> str:
         result = subprocess.run(
             [AGENT_TYPES["cline"]["command"], "history", "--json"],
             cwd=project_path,
+            env=cline_clean_env(),
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             text=True,

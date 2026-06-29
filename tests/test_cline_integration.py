@@ -142,3 +142,78 @@ def test_cline_commit_alias_applies_commit_instruction(monkeypatch) -> None:
     assert launched[0][0] == "cline"
     assert "commit-guidelines skill" in launched[0][1]
     assert launched[0][2]["completion_message"].endswith("commit complete")
+
+
+def test_cline_clean_env_strips_hub_vars(monkeypatch) -> None:
+    """cline_clean_env removes hub-daemon vars while preserving the rest."""
+    tracker = load_tracker("acc_cline_clean_env_test")
+    monkeypatch.setenv("CLINE_RUN_AS_HUB_DAEMON", "1")
+    monkeypatch.setenv("CLINE_NO_INTERACTIVE", "1")
+    monkeypatch.setenv("KEEP_ME", "yes")
+
+    env = tracker.cline_clean_env()
+
+    assert "CLINE_RUN_AS_HUB_DAEMON" not in env
+    assert "CLINE_NO_INTERACTIVE" not in env
+    assert env.get("KEEP_ME") == "yes"
+
+
+def test_exec_agent_command_strips_cline_hub_env(monkeypatch) -> None:
+    """A cline launch must not inherit CLINE_RUN_AS_HUB_DAEMON from the parent."""
+    tracker = load_tracker("acc_cline_exec_env_test")
+    captured: dict = {}
+
+    def fake_execvpe(file: str, args: list[str], env: dict[str, str]) -> None:
+        """Capture the merged environment instead of replacing the process."""
+        captured["env"] = env
+
+    monkeypatch.setattr(tracker.os, "execvpe", fake_execvpe)
+    monkeypatch.setattr(tracker.os, "chdir", lambda path: None)
+    monkeypatch.setenv("CLINE_RUN_AS_HUB_DAEMON", "1")
+    monkeypatch.setenv("CLINE_NO_INTERACTIVE", "1")
+
+    tracker.exec_agent_command("cline", "/repo", {"FOO": "bar"}, ["cline", "prompt"])
+
+    assert "CLINE_RUN_AS_HUB_DAEMON" not in captured["env"]
+    assert "CLINE_NO_INTERACTIVE" not in captured["env"]
+    assert captured["env"].get("FOO") == "bar"
+
+
+def test_exec_agent_command_preserves_env_for_non_cline(monkeypatch) -> None:
+    """Non-cline launches must keep inherited CLINE_* vars untouched."""
+    tracker = load_tracker("acc_non_cline_exec_env_test")
+    captured: dict = {}
+
+    def fake_execvpe(file: str, args: list[str], env: dict[str, str]) -> None:
+        """Capture the merged environment instead of replacing the process."""
+        captured["env"] = env
+
+    monkeypatch.setattr(tracker.os, "execvpe", fake_execvpe)
+    monkeypatch.setattr(tracker.os, "chdir", lambda path: None)
+    monkeypatch.setenv("CLINE_RUN_AS_HUB_DAEMON", "1")
+
+    tracker.exec_agent_command("codex", "/repo", {}, ["codex", "prompt"])
+
+    assert captured["env"].get("CLINE_RUN_AS_HUB_DAEMON") == "1"
+
+
+def test_latest_cline_session_id_strips_hub_env(monkeypatch) -> None:
+    """clr's history lookup must pass a hub-daemon-free environment."""
+    tracker = load_tracker("acc_cline_history_env_test")
+    captured: dict = {}
+
+    class FakeResult:
+        returncode = 0
+        stdout = "[]"
+
+    def fake_run(cmd: list[str], **kwargs: object) -> FakeResult:
+        """Capture the environment passed to the subprocess."""
+        captured["env"] = kwargs.get("env")
+        return FakeResult()
+
+    monkeypatch.setattr(tracker.subprocess, "run", fake_run)
+    monkeypatch.setenv("CLINE_RUN_AS_HUB_DAEMON", "1")
+
+    tracker.latest_cline_session_id("/repo")
+
+    assert "CLINE_RUN_AS_HUB_DAEMON" not in (captured["env"] or {})
