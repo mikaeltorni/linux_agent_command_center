@@ -42,6 +42,7 @@ def test_catalog_contains_current_exact_model_ids():
         "claude-mythos-5",
         "claude-mythos-preview",
         "claude-opus-4-8",
+        "claude-sonnet-5",
         "claude-sonnet-4-6",
         "claude-haiku-4-5-20251001",
     ]
@@ -56,6 +57,8 @@ def test_model_shortcuts_parse_to_exact_ids():
     assert tracker.parse_args(["cca", "-fable", "fix"]).model == "claude-fable-5"
     assert tracker.parse_args(["cca", "-fable5", "fix"]).model == "claude-fable-5"
     assert tracker.parse_args(["cca", "-mythos-5", "fix"]).model == "claude-mythos-5"
+    assert tracker.parse_args(["cca", "-sonnet-5", "fix"]).model == "claude-sonnet-5"
+    assert tracker.parse_args(["cca", "-sonnet5", "fix"]).model == "claude-sonnet-5"
 
 
 def test_commit_aliases_default_to_cheapest_models_and_allow_overrides():
@@ -137,6 +140,7 @@ def test_spoken_model_name_uses_catalog_labels():
     assert catalog.spoken_model_name("claude", "fable") == "Claude Fable 5"
     assert catalog.spoken_model_name("claude", "haiku") == "Claude Haiku 4 point 5"
     assert catalog.spoken_model_name("claude", "opus") == "Claude Opus 4 point 8"
+    assert catalog.spoken_model_name("claude", "claude-sonnet-5") == "Claude Sonnet 5"
     assert catalog.spoken_model_name("codex", "gpt-5.5") == "GPT 5 point 5"
 
 

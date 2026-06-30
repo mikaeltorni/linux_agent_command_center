@@ -126,6 +126,7 @@ ca ls                      # list supported Codex models
 ca -m "prompt with medium reasoning"  # -l, -m, -h, or -xh; default: -l
 ca -g "ask the repo /goal question"
 cca -opus-4.8 "run with Claude Opus 4.8"
+cca -sonnet-5 "run with Claude Sonnet 5"
 cca -fable-5 "run with Claude Fable 5"
 cca -mythos-5 "run with Claude Mythos 5"  # Project Glasswing access required
 cca ls                     # list supported Claude Code models
