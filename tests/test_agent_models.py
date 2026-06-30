@@ -61,6 +61,15 @@ def test_model_shortcuts_parse_to_exact_ids():
     assert tracker.parse_args(["cca", "-sonnet5", "fix"]).model == "claude-sonnet-5"
 
 
+def test_bare_claude_shorthands_select_current_flagships():
+    """Bare -opus/-sonnet/-haiku map to the current Opus, Sonnet, and Haiku."""
+    tracker = load_module("codex_agent_tracker_shorthands", SCRIPTS / "codex-agent-tracker")
+
+    assert tracker.parse_args(["cca", "-opus", "fix"]).model == "claude-opus-4-8"
+    assert tracker.parse_args(["cca", "-sonnet", "fix"]).model == "claude-sonnet-5"
+    assert tracker.parse_args(["cca", "-haiku", "fix"]).model == "claude-haiku-4-5-20251001"
+
+
 def test_commit_aliases_default_to_cheapest_models_and_allow_overrides():
     """Commit aliases should be economical unless an explicit model is selected."""
     tracker = load_module("codex_agent_tracker_commit_models", SCRIPTS / "codex-agent-tracker")

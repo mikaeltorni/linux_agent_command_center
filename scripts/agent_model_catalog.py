@@ -57,8 +57,8 @@ MODEL_CATALOGS: dict[str, tuple[ModelSpec, ...]] = {
             "Project Glasswing invitation only",
         ),
         ModelSpec("opus-4.8", "claude-opus-4-8", "Claude Opus 4.8", aliases=("opus", "opus4.8")),
-        ModelSpec("sonnet-5", "claude-sonnet-5", "Claude Sonnet 5", aliases=("sonnet5",)),
-        ModelSpec("sonnet-4.6", "claude-sonnet-4-6", "Claude Sonnet 4.6", aliases=("sonnet",)),
+        ModelSpec("sonnet-5", "claude-sonnet-5", "Claude Sonnet 5", aliases=("sonnet", "sonnet5")),
+        ModelSpec("sonnet-4.6", "claude-sonnet-4-6", "Claude Sonnet 4.6", aliases=("sonnet4.6",)),
         ModelSpec(
             "haiku-4.5",
             "claude-haiku-4-5-20251001",

@@ -156,7 +156,8 @@ Place shortcut flags immediately after the command name and before quoted prompt
 - `ca/cr -l`, `-m`, `-h`, and `-xh` pass Codex reasoning effort separately from the prompt.
 - `ca -<model>` and `cca -<model>` select an exact upstream model for that
   launch. Run `ca ls` or `cca ls` to print every supported flag and exact
-  model ID.
+  model ID. Bare `cca -opus`, `-sonnet`, and `-haiku` shorthands always target
+  the current flagship of each tier (Opus 4.8, Sonnet 5, and Haiku 4.5).
 - `ca/cr/qa/qr -g` prefixes a prompt with `/goal`. Use it before prompt text, for example `agent-command-center qa -g improve project direction`.
 - `cca` launches Claude Code and `ccr` resumes it. Claude effort shortcuts are
   `-l`, `-m`, `-h`, and `-xh`; `-r/--recursive` invokes Claude's bundled
