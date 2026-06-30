@@ -175,6 +175,20 @@ AGENT_TYPES = {
 CLINE_HUB_ENV_VARS = ("CLINE_RUN_AS_HUB_DAEMON", "CLINE_NO_INTERACTIVE")
 
 
+def cline_interactive_command() -> str:
+    """Return the rich Cline TUI launcher when installed, else raw Cline.
+
+    The launcher is owned by ``linux_codex_claude_code_setup`` and adds the
+    authenticated Cline Pass limit row. Keeping the fallback here preserves
+    standalone Agent Command Center installs where that optional component is
+    absent.
+    """
+    launcher = Path.home() / ".local/bin/cline-tui"
+    if launcher.is_file() and os.access(launcher, os.X_OK):
+        return str(launcher)
+    return AGENT_TYPES["cline"]["command"]
+
+
 def cline_clean_env(base: dict[str, str] | None = None) -> dict[str, str]:
     """Return an env dict with Cline hub-daemon vars stripped for fresh launches.
 
@@ -2550,7 +2564,11 @@ def launch_agent(
         env["CODEX_AGENT_COMPLETION_MESSAGE"] = completion_message
     if model:
         env["CODEX_AGENT_MODEL_NAME"] = spoken_model_name(kind, model)
-    command = [AGENT_TYPES[kind]["command"], *AGENT_TYPES[kind].get("args", [])]
+    executable = (
+        cline_interactive_command() if kind == "cline" and interactive
+        else AGENT_TYPES[kind]["command"]
+    )
+    command = [executable, *AGENT_TYPES[kind].get("args", [])]
     if model:
         command.extend(["--model" if kind in {"claude", "cline"} else "-m", model])
     if reasoning_effort:
@@ -2576,9 +2594,11 @@ def launch_agent(
         # Open Cline's interactive TUI seeded with the prompt instead of its
         # default one-shot act mode, which answers once and exits. Cline
         # auto-submits a non-empty initialPrompt and keeps the session open.
-        # ``-i`` also bypasses Cline's single-token prompt guard, so the raw
-        # prompt is forwarded without whitespace padding.
-        command.append("-i")
+        # The optional cline-tui launcher requests TUI mode and adds Cline Pass
+        # limits. Raw Cline retains ``-i`` as the standalone fallback. Both
+        # bypass the single-token prompt guard, so the prompt remains unpadded.
+        if executable == AGENT_TYPES["cline"]["command"]:
+            command.append("-i")
         if prompt:
             command.append(prompt)
     elif prompt:

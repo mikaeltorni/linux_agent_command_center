@@ -130,11 +130,11 @@ def test_cla_launch_accepts_single_word_prompt(monkeypatch) -> None:
     ]
 
 
-def test_launch_agent_interactive_cline_opens_tui_unpadded(monkeypatch) -> None:
-    """Interactive Cline launches add ``-i`` and forward the raw prompt.
+def test_launch_agent_interactive_cline_uses_status_launcher_unpadded(monkeypatch) -> None:
+    """Interactive Cline launches use ``cline-tui`` and forward the raw prompt.
 
     Cline's TUI auto-submits a non-empty initialPrompt and stays open, and
-    ``-i`` bypasses the single-token guard, so no whitespace padding is needed.
+    the launcher requests TUI mode, so no whitespace padding is needed.
     """
     tracker = load_tracker("acc_cline_interactive_launch_test")
     commands = []
@@ -148,6 +148,9 @@ def test_launch_agent_interactive_cline_opens_tui_unpadded(monkeypatch) -> None:
     monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
     monkeypatch.setattr(tracker, "active_project_instance_number", lambda *args: 1)
     monkeypatch.setattr(tracker, "agent_metadata_env", lambda *args: {})
+    monkeypatch.setattr(
+        tracker, "cline_interactive_command", lambda: "/home/test/.local/bin/cline-tui"
+    )
     monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
     monkeypatch.setattr(
         tracker,
@@ -158,7 +161,7 @@ def test_launch_agent_interactive_cline_opens_tui_unpadded(monkeypatch) -> None:
     tracker.launch_agent("cline", "hi", interactive=True)
 
     assert commands == [
-        ("cline", [tracker.AGENT_TYPES["cline"]["command"], "-i", "hi"])
+        ("cline", ["/home/test/.local/bin/cline-tui", "hi"])
     ]
 
 
