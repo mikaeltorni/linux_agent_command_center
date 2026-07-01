@@ -2039,54 +2039,94 @@ def cmd_voice(args) -> int:
     return 0
 
 
-# How long a stored per-project feature label is reused before the finish
+# How long a stored project/session feature label is reused before the finish
 # announcement falls back to summarizing the prompt itself. Long enough to
 # outlast any single agent turn (including goal-mode auto-continues), short
 # enough that a label never leaks into an unrelated task hours later.
 FEATURE_LABEL_TTL_SECONDS = 2 * 60 * 60
 
 
-def _project_feature_label_path(project_path: str) -> Path:
-    """Return the file caching the latest spoken feature label for a project."""
-    key = hashlib.sha256((project_path or "").strip().encode("utf-8")).hexdigest()
+def _project_feature_label_path(project_path: str, feature_key: str = "") -> Path:
+    """Return the feature-label cache path for a project/runtime session.
+
+    Args:
+        project_path: Project whose summarized title is cached.
+        feature_key: Optional stable runtime session id. Supplying it prevents
+            concurrent sessions in the same project from replacing each
+            other's title/finish label. An empty value preserves the legacy
+            project-wide cache used by tracked Codex and Local launches.
+    """
+    project_identity = (project_path or "").strip()
+    session_identity = (feature_key or "").strip()
+    identity = (
+        f"{project_identity}\0{session_identity}"
+        if session_identity
+        else project_identity
+    )
+    key = hashlib.sha256(identity.encode("utf-8")).hexdigest()
     return STATE_DIR / "feature-label" / f"{key}.txt"
 
 
-def store_project_feature_label(project_path: str, label: str) -> None:
-    """Persist the feature label the terminal title used for this project.
+def store_project_feature_label(project_path: str, label: str, feature_key: str = "") -> None:
+    """Persist the title label for one project/runtime-session scope.
 
     The title hook (UserPromptSubmit) summarizes the prompt once and records the
     label here so the finish announcement (Stop) speaks the *exact same* feature
-    — one OpenRouter call, shown in the Kitty title and spoken aloud. Best
-    effort: a write failure just means the announcement re-summarizes.
+    — one OpenRouter call, shown in the Kitty title and spoken aloud. A runtime
+    session key isolates concurrent Claude sessions sharing a working directory.
+    Best effort: a write failure just means the announcement re-summarizes.
+
+    Args:
+        project_path: Project whose summarized title is cached.
+        label: Summarized feature label shown and later spoken.
+        feature_key: Optional stable runtime session id; empty retains the
+            project-wide scope used by tracked Codex and Local launches.
     """
     label = (label or "").strip()
     if not label:
         return
     try:
-        path = _project_feature_label_path(project_path)
+        path = _project_feature_label_path(project_path, feature_key)
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
         tmp.write_text(label, encoding="utf-8")
         tmp.replace(path)
-    except OSError:
-        pass
+        append_log(
+            f"feature label stored project={project_path} session_scoped={bool(feature_key)}"
+        )
+    except OSError as exc:
+        append_log(f"feature label store failed project={project_path}: {exc}")
 
 
-def read_project_feature_label(project_path: str) -> str:
-    """Return the latest stored feature label for a project, or ``""``.
+def read_project_feature_label(project_path: str, feature_key: str = "") -> str:
+    """Return the stored label for a project/runtime-session scope, or ``""``.
 
     Returns empty when none is stored or the stored label is older than
     :data:`FEATURE_LABEL_TTL_SECONDS`. Never raises.
+
+    Args:
+        project_path: Project whose summarized title is requested.
+        feature_key: Optional stable runtime session id matching the title hook.
     """
     try:
-        path = _project_feature_label_path(project_path)
+        path = _project_feature_label_path(project_path, feature_key)
         if not path.is_file():
+            append_log(
+                f"feature label miss project={project_path} session_scoped={bool(feature_key)}"
+            )
             return ""
         if (time.time() - path.stat().st_mtime) > FEATURE_LABEL_TTL_SECONDS:
+            append_log(
+                f"feature label stale project={project_path} session_scoped={bool(feature_key)}"
+            )
             return ""
-        return path.read_text(encoding="utf-8").strip()
-    except OSError:
+        label = path.read_text(encoding="utf-8").strip()
+        append_log(
+            f"feature label hit project={project_path} session_scoped={bool(feature_key)}"
+        )
+        return label
+    except OSError as exc:
+        append_log(f"feature label read failed project={project_path}: {exc}")
         return ""
 
 
@@ -2147,19 +2187,20 @@ def summarized_completion_message(
     task_description: str,
     codex_home: Path,
     project_path: str = "",
+    feature_key: str = "",
 ) -> str:
     """Build a feature-aware finish message from the task prompt.
 
     Returns a message like ``"Project agent command center done with persistent
     dark mode toggle"``. The feature label is the **exact** one the terminal
-    title already computed for this turn: the title hook stores it per project,
-    and this reads it back so the Kitty title and the spoken feature are always
-    identical from a single OpenRouter call. Only when no stored label exists
-    (e.g. a runtime that never set a title, or it expired) does this summarize
-    the prompt itself as a fallback. On a billing failure the matching warning
-    sound is played and an empty string is returned so the caller falls back to
-    the generic wording; the same empty-string fallback covers a missing key,
-    network errors, and unusable responses.
+    title already computed for this turn: the title hook stores it per runtime
+    session when one is available, and this reads it back so the Kitty title and
+    spoken feature are identical from a single OpenRouter call. Only when no
+    stored label exists (e.g. a runtime that never set a title, or it expired)
+    does this summarize the prompt itself as a fallback. On a billing failure
+    the matching warning sound is played and an empty string is returned so the
+    caller falls back to the generic wording; the same empty-string fallback
+    covers a missing key, network errors, and unusable responses.
 
     Args:
         project_name: Human-readable project name spoken in the message.
@@ -2168,6 +2209,7 @@ def summarized_completion_message(
         project_path: Project path used to read the stored label and to recover a
             name when ``project_name`` is empty, so announcements never say a
             generic placeholder.
+        feature_key: Optional stable runtime session id matching the title hook.
 
     Returns:
         The spoken completion message, or an empty string to fall back.
@@ -2177,10 +2219,10 @@ def summarized_completion_message(
         or (human_project_name(project_path) if project_path.strip() else "")
         or "this project"
     )
-    # Prefer the label the title hook already computed for this project, so the
-    # spoken feature matches the Kitty title exactly and no second OpenRouter
-    # call is made.
-    stored = read_project_feature_label(project_path)
+    # Prefer the label the title hook already computed for this project/session,
+    # so the spoken feature matches the Kitty title exactly and no second
+    # OpenRouter call is made.
+    stored = read_project_feature_label(project_path, feature_key)
     if stored:
         return f"Project {project_label} done with {stored}"
     task = " ".join((task_description or "").split())
@@ -2193,14 +2235,19 @@ def summarized_completion_message(
         status = external.get("status", "")
         label = external.get("label", "")
         if status == STATUS_OK and label:
-            store_project_feature_label(project_path, label)
+            store_project_feature_label(project_path, label, feature_key)
             return f"Project {project_label} done with {label}"
         if play_summary_warning(status, codex_home):
             append_log(f"summary unavailable status={status} detail={external.get('detail', '')}")
     return ""
 
 
-def summarized_prompt_title(prompt: str, project_path: str = "", codex_home: str = "") -> str:
+def summarized_prompt_title(
+    prompt: str,
+    project_path: str = "",
+    codex_home: str = "",
+    feature_key: str = "",
+) -> str:
     """Return a Kitty title from a waited-for OpenRouter prompt summary.
 
     The prompt hook uses this synchronously so the visible terminal title is the
@@ -2213,6 +2260,8 @@ def summarized_prompt_title(prompt: str, project_path: str = "", codex_home: str
         prompt: The user's task prompt to summarize.
         project_path: Project path used to render the Git context in the title.
         codex_home: Config dir for the warning voice on a billing failure.
+        feature_key: Optional stable runtime session id used by the matching
+            finish announcement to retrieve this exact label.
 
     Returns:
         The terminal title text to set.
@@ -2227,7 +2276,7 @@ def summarized_prompt_title(prompt: str, project_path: str = "", codex_home: str
         label = external.get("label", "")
         if status == STATUS_OK and label:
             append_log(f"external kitty prompt title status=ok label={label!r}")
-            store_project_feature_label(project_path, label)
+            store_project_feature_label(project_path, label, feature_key)
             return external["title"]
         append_log(f"external kitty prompt title status={status} detail={external.get('detail', '')}")
         if codex_home and play_summary_warning(status, Path(codex_home).expanduser()):
@@ -2338,12 +2387,16 @@ def cmd_announce(args) -> int:
     # both. Any explicit completion message (e.g. commit flows) wins untouched.
     completion_message = explicit_message
     if args.event == "finish" and not completion_message:
-        completion_message = summarized_completion_message(
+        summary_args = [
             args.project_name or "",
             args.task_description or "",
             codex_home,
             args.project_path or "",
-        )
+        ]
+        feature_key = getattr(args, "feature_key", "") or ""
+        if feature_key:
+            summary_args.append(feature_key)
+        completion_message = summarized_completion_message(*summary_args)
     run_agent_tts(
         [
             "announce",
@@ -2396,7 +2449,12 @@ def cmd_title(args) -> int:
     (both read the shared summary cache). Falls back to the raw-prompt title
     when summarization is unavailable.
     """
-    title = summarized_prompt_title(args.prompt or "", args.project_path or "", args.codex_home or "")
+    title = summarized_prompt_title(
+        args.prompt or "",
+        args.project_path or "",
+        args.codex_home or "",
+        getattr(args, "feature_key", "") or "",
+    )
     set_terminal_prompt_title(
         title,
         kitty_window_id=args.kitty_window_id or None,
@@ -3529,6 +3587,7 @@ def _build_parser():
     announce.add_argument("--task-description", default="")
     announce.add_argument("--completion-message", default="")
     announce.add_argument("--model-name", default="")
+    announce.add_argument("--feature-key", default="")
     announce.set_defaults(func=cmd_announce)
 
     clarify = sub.add_parser("clarify")
@@ -3550,6 +3609,7 @@ def _build_parser():
     title.add_argument("--kitty-listen-on", default="")
     title.add_argument("--kitty-pid", default="")
     title.add_argument("--terminal-device", default="")
+    title.add_argument("--feature-key", default="")
     title.set_defaults(func=cmd_title)
 
     silent = sub.add_parser("silent", help="mute/unmute all ACC TTS announcements")

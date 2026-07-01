@@ -227,7 +227,9 @@ def test_announce_finish_once_reuses_stored_feature_label(monkeypatch):
     forwarded = {}
 
     monkeypatch.setattr(
-        tracker, "read_project_feature_label", lambda project_path: "Fix window drag crash"
+        tracker,
+        "read_project_feature_label",
+        lambda project_path, feature_key="": "Fix window drag crash",
     )
 
     def fake_async(label, voice, codex_home, project_name, current_project_path, task_description, **kwargs):
@@ -255,7 +257,11 @@ def test_announce_finish_once_explicit_message_wins_over_stored_label(monkeypatc
     tracker = load_tracker_module()
     forwarded = {}
 
-    monkeypatch.setattr(tracker, "read_project_feature_label", lambda project_path: "Some cached feature")
+    monkeypatch.setattr(
+        tracker,
+        "read_project_feature_label",
+        lambda project_path, feature_key="": "Some cached feature",
+    )
 
     def fake_async(label, voice, codex_home, project_name, current_project_path, task_description, **kwargs):
         """Capture the completion message handed to the async announcer."""
@@ -275,6 +281,50 @@ def test_announce_finish_once_explicit_message_wins_over_stored_label(monkeypatc
     )
 
     assert forwarded["completion_message"] == "Project X commit complete"
+
+
+def test_feature_labels_are_isolated_by_session_in_the_same_project(monkeypatch):
+    """A later Claude prompt must not replace another session's finish label."""
+    tracker = load_tracker_module()
+    project = "/repo/installation_scripts"
+
+    tracker.store_project_feature_label(project, "Remove dock favourite apps", "dock-session")
+    tracker.store_project_feature_label(project, "Remove EasyEffects EQ preset", "eq-session")
+
+    assert (
+        tracker.read_project_feature_label(project, "dock-session")
+        == "Remove dock favourite apps"
+    )
+    assert (
+        tracker.read_project_feature_label(project, "eq-session")
+        == "Remove EasyEffects EQ preset"
+    )
+
+
+def test_summarized_completion_uses_its_session_label_after_concurrent_prompt(monkeypatch):
+    """Finish summaries resolve the label cached for their own Claude session."""
+    tracker = load_tracker_module()
+    project = "/repo/installation_scripts"
+    external_calls = []
+    monkeypatch.setattr(
+        tracker,
+        "external_kitty_description",
+        lambda *args, **kwargs: external_calls.append((args, kwargs)) or None,
+    )
+
+    tracker.store_project_feature_label(project, "Remove dock favourite apps", "dock-session")
+    tracker.store_project_feature_label(project, "Remove EasyEffects EQ preset", "eq-session")
+
+    message = tracker.summarized_completion_message(
+        "Installation scripts",
+        "remove dock favourites",
+        Path("/tmp/.claude"),
+        project,
+        "dock-session",
+    )
+
+    assert message == "Project Installation scripts done with Remove dock favourite apps"
+    assert external_calls == []
 
 
 def test_launch_agent_passes_project_metadata_for_qa_and_ca(monkeypatch):
@@ -780,7 +830,9 @@ def test_ca_sets_terminal_title_from_prompt_summary(monkeypatch):
         lambda *a, **k: {"status": tracker.STATUS_OK, "label": "Fix tests", "title": "Fix tests · Repo", "detail": ""},
     )
     monkeypatch.setattr(
-        tracker, "store_project_feature_label", lambda project_path, label: stored.append((project_path, label))
+        tracker,
+        "store_project_feature_label",
+        lambda project_path, label, feature_key="": stored.append((project_path, label)),
     )
     monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: f"enriched: {prompt}")
     monkeypatch.setattr(tracker, "launch_agent", lambda *args, **kwargs: 127)
@@ -808,7 +860,9 @@ def test_qa_sets_terminal_title_from_prompt_summary(monkeypatch):
         lambda *a, **k: {"status": tracker.STATUS_OK, "label": "Fix tests", "title": "Fix tests · Repo", "detail": ""},
     )
     monkeypatch.setattr(
-        tracker, "store_project_feature_label", lambda project_path, label: stored.append((project_path, label))
+        tracker,
+        "store_project_feature_label",
+        lambda project_path, label, feature_key="": stored.append((project_path, label)),
     )
     monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: f"enriched: {prompt}")
     monkeypatch.setattr(
