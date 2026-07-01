@@ -16,7 +16,7 @@ ISC_POSTFLIGHT="acc_postflight"
 
 ISC_COMPONENTS=(
   "codex_wrapper|Tracking-aware Codex wrapper|on|install_tracking_codex_wrapper|detect_codex_wrapper|uninstall_codex_wrapper|Agent tools"
-  "ornstein_model|Local coding models (Ornstein default; A adds URLs/specs)|on|install_ornstein_model|detect_ornstein_model||Local model"
+  "ornstein_model|Local coding models (Ornstein default; A adds URLs/specs)|on|install_ornstein_model|detect_ornstein_model||Local model||configure_acc_models"
   "lm_studio|LM Studio local-agent serving (optional delegated install)|off|acc_install_lmstudio|detect_lm_studio|uninstall_lm_studio"
   "qwen_notify_hook|Local Codex (qwen) CLI install/refresh|on|setup_qwen_notify_hook|detect_qwen_notify_hook|uninstall_qwen_notify_hook"
   "claude_integration|Claude Code ACC project-instruction hook|on|configure_claude_notifications|detect_claude_integration|uninstall_claude_integration"

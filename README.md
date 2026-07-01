@@ -1,5 +1,13 @@
 # Agent Command Center
 
+The default `ornstein_model` component now owns the coding-model choice. In its
+standalone or master submenu, press `→` on that row to open the model configurator provided by
+`linux_lmstudio_local_agents`; Ornstein remains selected for startup, while `A`
+can add any number of Hugging Face URLs or `owner/model@quant` entries. Model
+downloads and runtime group/environment behavior remain centralized in that
+owner repository. A standalone ACC checkout clones that public owner on first
+model configuration/install when no sibling checkout exists.
+
 > Part of [installation_scripts](https://github.com/mikaeltorni/installation_scripts) — the master installer that orchestrates a productivity-focused Ubuntu 24.04 desktop setup (workspaces, hotkeys, window tiling, programming tools, and more). Tested on Ubuntu 24.04.4 LTS.
 
 Agent Command Center is the standalone runtime for project-aware Codex, Local/Qwen, Claude, and Cline agent sessions. It owns the tracker, tmux monitor, Local queue, prompt instruction injection, and wrapper generators. Spoken announcements are delegated to the standalone [`agent-tts`](https://github.com/mikaeltorni/linux_codex_claude_code_tts_announcements) speech engine — the tracker decides *when* and *what* to announce (delegating finish-label summarization to the standalone [`kitty-terminal-description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) CLI, which now owns OpenRouter summarization outright), and the engine performs all synthesis, playback, and the speed/volume/voice/silent tunables. The `installation_scripts` repo can still install and start it, but the implementation lives here.

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import ast
 import re
+import subprocess
 from pathlib import Path
 
 
@@ -228,9 +229,17 @@ def test_acc_owns_interactive_repeatable_coding_model_configuration():
     """ACC should offer interactive additions and a noninteractive Ornstein default."""
     source = (ROOT_DIR / "lib" / "codex_wrapper.sh").read_text(encoding="utf-8")
     components = (ROOT_DIR / "installer" / "components.sh").read_text(encoding="utf-8")
-    assert "LMLA_CONFIGURE_MODELS=1" in source
+    assert "configure_acc_models" in source
+    assert "--configure-component models" in source
     assert "LMSTUDIO_ADD_MODELS=ornstein" in source
+    assert "INSTALLER_AUTH=1 ensure_linked_repository" in source
     assert "A adds URLs/specs" in components
+    listing = subprocess.run(
+        ["bash", str(ROOT_DIR / "install.sh"), "--list-configurable-components"],
+        capture_output=True, text=True, check=False,
+    )
+    assert listing.returncode == 0, listing.stderr
+    assert listing.stdout.splitlines() == ["ornstein_model"]
 
 
 def test_linked_installers_delegate_non_interactively():
