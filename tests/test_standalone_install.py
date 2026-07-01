@@ -213,15 +213,24 @@ def test_standalone_installer_delegates_lmstudio_serving():
     assert "install_lmstudio_local_agents" in source
     assert "acc_install_lmstudio" in components
     assert "lm_studio|LM Studio local-agent serving (optional delegated install)|off|" in components
-    model_components = [line for line in components.splitlines() if "_model|" in line]
-    assert model_components == []
+    assert "ornstein_model|" in components
+    assert "install_ornstein_model" in components
     codex_components = (
         ROOT_DIR.parent / "linux_codex_claude_code_setup" / "installer" / "components.sh"
     ).read_text(encoding="utf-8")
-    assert "ornstein_model|Ornstein LM Studio coding-agent model|on|" in codex_components
+    assert "ornstein_model|" not in codex_components
     # ACC no longer bundles its own LM Studio serving implementation.
     assert 'source "$SCRIPT_DIR/lib/lm_studio.sh"' not in source
     assert "configure_lm_studio_local_agents" not in components
+
+
+def test_acc_owns_interactive_repeatable_coding_model_configuration():
+    """ACC should offer interactive additions and a noninteractive Ornstein default."""
+    source = (ROOT_DIR / "lib" / "codex_wrapper.sh").read_text(encoding="utf-8")
+    components = (ROOT_DIR / "installer" / "components.sh").read_text(encoding="utf-8")
+    assert "LMLA_CONFIGURE_MODELS=1" in source
+    assert "LMSTUDIO_ADD_MODELS=ornstein" in source
+    assert "A adds URLs/specs" in components
 
 
 def test_linked_installers_delegate_non_interactively():

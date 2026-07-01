@@ -14,6 +14,11 @@ detect_codex_wrapper() {
   [ -f "$TARGET_HOME/.local/bin/codex" ] && grep -q 'codex-agent-tracker' "$TARGET_HOME/.local/bin/codex"
 }
 
+# detect_ornstein_model - report whether LM Studio lists an Ornstein model.
+detect_ornstein_model() {
+  command -v lms >/dev/null 2>&1 && run_as_target lms ls 2>/dev/null | grep -qi ornstein
+}
+
 # uninstall_codex_wrapper - restore the raw CLI launcher after removing tracking.
 uninstall_codex_wrapper() {
   run_as_target rm -f "$TARGET_HOME/.local/bin/codex"

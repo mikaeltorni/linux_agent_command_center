@@ -22,3 +22,15 @@ EOF
   run_as_target chmod 0755 "$TARGET_HOME/.local/bin/codex"
 }
 
+# install_ornstein_model - configure ACC coding models through their owner.
+# Interactive runs open the repeatable model screen with Ornstein as the
+# startup default; automated runs add Ornstein without prompting.
+install_ornstein_model() {
+  msg "Configuring Agent Command Center models through linux_lmstudio_local_agents"
+  if [ -t 0 ] && [ -t 1 ]; then
+    LMLA_CONFIGURE_MODELS=1 run_lmstudio_local_agents_installer --select models
+  else
+    LMSTUDIO_ADD_MODELS=ornstein LMSTUDIO_MAIN_MODEL=ornstein \
+      run_lmstudio_local_agents_installer --select models
+  fi
+}
