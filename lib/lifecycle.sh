@@ -9,6 +9,18 @@
 # detect_lm_studio - true when the delegated LM Studio app is installed.
 detect_lm_studio() { [ -d /opt/lm-studio ]; }
 
+# detect_codex_wrapper - identify the ACC tracking launcher without executing it.
+detect_codex_wrapper() {
+  [ -f "$TARGET_HOME/.local/bin/codex" ] && grep -q 'codex-agent-tracker' "$TARGET_HOME/.local/bin/codex"
+}
+
+# uninstall_codex_wrapper - restore the raw CLI launcher after removing tracking.
+uninstall_codex_wrapper() {
+  run_as_target rm -f "$TARGET_HOME/.local/bin/codex"
+  local raw="$TARGET_HOME/.local/share/linux_codex_claude_code_setup/npm/bin/codex"
+  [ ! -x "$raw" ] || run_as_target ln -s "$raw" "$TARGET_HOME/.local/bin/codex"
+}
+
 # detect_qwen_notify_hook - true when the local qwen Codex wrapper is installed.
 detect_qwen_notify_hook() { [ -x "$TARGET_HOME/.local/bin/${QWEN_CODEX_COMMAND:-qwen}" ]; }
 

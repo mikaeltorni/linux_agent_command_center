@@ -279,6 +279,8 @@ install_lmstudio_local_agents() {
 # shellcheck source=/dev/null
 source "$SCRIPT_DIR/lib/qwen_codex.sh"
 # shellcheck source=/dev/null
+source "$SCRIPT_DIR/lib/codex_wrapper.sh"
+# shellcheck source=/dev/null
 source "$SCRIPT_DIR/lib/codex_agent_tracker.sh"
 # shellcheck source=/dev/null
 source "$SCRIPT_DIR/lib/git_identity.sh"
