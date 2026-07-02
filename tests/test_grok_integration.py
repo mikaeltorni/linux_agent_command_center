@@ -1,9 +1,25 @@
 """Contracts for Grok launchers in Agent Command Center."""
 
 from pathlib import Path
+import importlib.util
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def load_tracker():
+    """Load the extensionless tracker script as a Python module."""
+    path = ROOT / "scripts/codex-agent-tracker"
+    spec = importlib.util.spec_from_file_location("grok_goal_tracker", path)
+    if spec is None or spec.loader is None:
+        from importlib.machinery import SourceFileLoader
+
+        spec = importlib.util.spec_from_loader(
+            "grok_goal_tracker", SourceFileLoader("grok_goal_tracker", str(path))
+        )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def test_grok_agent_type_and_g_prefixed_commands_exist() -> None:
@@ -35,3 +51,31 @@ def test_acc_preflight_names_grok_and_installs_its_default_component() -> None:
     agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
     assert "Codex/Claude/Cline/Grok" in installer
     assert "Grok" in agents
+
+
+def test_grok_commands_accept_goal_shortcut() -> None:
+    """Every g-prefixed prompt command should expose -g and --goal."""
+    tracker = load_tracker()
+    for command in ("ga", "gr", "gra", "gac"):
+        args = tracker.parse_args([command, "-g", "finish", "the", "task"])
+        assert args.goal is True
+        assert args.prompt == ["finish", "the", "task"]
+
+
+def test_grok_goal_prefix_is_applied_before_launch(monkeypatch) -> None:
+    """The Grok launch handler should convert -g into a /goal prompt."""
+    tracker = load_tracker()
+    launched = []
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda title: None)
+    monkeypatch.setattr(tracker, "summarized_prompt_title", lambda prompt, path: prompt)
+    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: prompt)
+    monkeypatch.setattr(
+        tracker,
+        "launch_agent",
+        lambda kind, prompt, **kwargs: launched.append((kind, prompt, kwargs)) or 0,
+    )
+
+    args = tracker.parse_args(["ga", "-g", "finish", "the", "task"])
+    assert tracker.cmd_launch_grok(args) == 0
+    assert launched[0][0:2] == ("grok", "/goal finish the task")

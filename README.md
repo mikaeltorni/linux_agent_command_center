@@ -141,6 +141,7 @@ cca ls                     # list supported Claude Code models
 cca -r -g -h "keep working recursively with Claude"
 cla "run this task with Cline"
 ga "run this task with Grok"
+ga -g "run this task as a Grok goal"
 gr "continue the newest Grok session in this project"
 gra "continue Grok; use /sessions in the TUI to browse history"
 gac "commit the current repository with Grok"
@@ -333,7 +334,8 @@ Numbered `qwen1..qwen10` and `codex1..codex10` wrappers are retired.
 `ca` and `cr` launches announce as Codex Agent while using the Codex runtime.
 `ga`, `gr`, `gra`, and `gac` use Grok's distinct `g` prefix. `ga` seeds the
 interactive TUI with a positional prompt, `gr`/`gra` use `--continue`, and the
-automated commit command `gac` uses headless `--single` mode.
+automated commit command `gac` uses headless `--single` mode. All four accept
+`-g/--goal` to prefix the submitted prompt with `/goal`.
 `qa`/`qr` launches keep Local/Qwen queue behavior.
 Queued Local runs restore terminal modes after Codex exits, then show a
 `qwen follow-up>` prompt in the invoking terminal. Entering text resumes the

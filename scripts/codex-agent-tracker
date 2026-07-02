@@ -2809,12 +2809,12 @@ def cmd_launch_grok(args) -> int:
     if not raw_prompt and not commit_mode:
         print("ga requires a prompt.", file=sys.stderr)
         return 2
+    prompt = f"/goal {raw_prompt}" if getattr(args, "goal", False) else raw_prompt
     if commit_mode:
         set_terminal_prompt_title(prompt_title_with_git_context(raw_prompt, project_path))
-        prompt = apply_claude_commit_skill(raw_prompt)
+        prompt = apply_claude_commit_skill(prompt)
     else:
         set_terminal_prompt_title(summarized_prompt_title(raw_prompt, project_path))
-        prompt = raw_prompt
     prompt = inject_programming_instructions(prompt, project_path)
     kwargs = {}
     if commit_mode:
@@ -2833,6 +2833,8 @@ def cmd_resume_grok(args) -> int:
     project_path = resolve_project_root()
     prompt = "" if not args.prompt and sys.stdin.isatty() else (prompt_from_args_or_stdin(args.prompt) or "")
     if prompt:
+        if getattr(args, "goal", False):
+            prompt = f"/goal {prompt}"
         prompt = inject_programming_instructions(prompt, project_path)
     return launch_agent(
         "grok", prompt, resume=True, model=args.model or None, interactive=True
@@ -3757,12 +3759,14 @@ def _build_parser():
 
     parser_ga = sub.add_parser("ga", add_help=False)
     parser_ga.add_argument("--help", action="help")
+    parser_ga.add_argument("-g", "--goal", action="store_true", help="prefix the prompt with /goal")
     parser_ga.add_argument("--model", default="")
     parser_ga.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_ga.set_defaults(func=cmd_launch_grok)
 
     parser_gr = sub.add_parser("gr", add_help=False)
     parser_gr.add_argument("--help", action="help")
+    parser_gr.add_argument("-g", "--goal", action="store_true", help="prefix the prompt with /goal")
     parser_gr.add_argument("--model", default="")
     parser_gr.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_gr.set_defaults(func=cmd_resume_grok)
@@ -3772,6 +3776,7 @@ def _build_parser():
     # browse other sessions after launch.
     parser_gra = sub.add_parser("gra", add_help=False)
     parser_gra.add_argument("--help", action="help")
+    parser_gra.add_argument("-g", "--goal", action="store_true", help="prefix the prompt with /goal")
     parser_gra.add_argument("--model", default="")
     parser_gra.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_gra.set_defaults(func=cmd_resume_grok)
@@ -3900,6 +3905,7 @@ def _build_parser():
 
     parser_commit_grok = sub.add_parser("gac", add_help=False)
     parser_commit_grok.add_argument("--help", action="help")
+    parser_commit_grok.add_argument("-g", "--goal", action="store_true", help="prefix the prompt with /goal before applying the commit skill")
     parser_commit_grok.add_argument("--model", default="")
     parser_commit_grok.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_commit_grok.set_defaults(func=cmd_launch_grok, commit_mode=True)
