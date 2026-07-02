@@ -416,9 +416,11 @@ def test_grok_interactive_launch_uses_positional_prompt(monkeypatch):
 
     assert launched["command"] == [
         tracker.AGENT_TYPES["grok"]["command"],
-        "--always-approve",
+        "--permission-mode",
+        "bypassPermissions",
         "hi",
     ]
+    assert "--always-approve" not in launched["command"]
     assert "--single" not in launched["command"]
 
 

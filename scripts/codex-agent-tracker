@@ -166,7 +166,9 @@ AGENT_TYPES = {
     "grok": {
         "display": "Grok Agent",
         "command": str(Path.home() / ".local/bin/grok"),
-        "args": ["--always-approve"],
+        # Use Grok's session-wide bypass mode so delegated subagents inherit
+        # non-interactive approval instead of opening nested approval prompts.
+        "args": ["--permission-mode", "bypassPermissions"],
         "codex_home": str(Path.home() / ".grok"),
         "queue": False,
     },
