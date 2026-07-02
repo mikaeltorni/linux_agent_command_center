@@ -391,6 +391,37 @@ def test_launch_agent_places_reasoning_override_before_resume(monkeypatch):
     ]
 
 
+def test_grok_interactive_launch_uses_positional_prompt(monkeypatch):
+    """A ga launch must seed the TUI instead of selecting headless single mode."""
+    tracker = load_tracker_module()
+    launched = {}
+    state = {"agents": {}, "qwen_queue": [], "settings": {}}
+
+    @contextmanager
+    def fake_locked_state():
+        """Provide isolated tracker state for command construction."""
+        yield state
+
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
+    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "active_project_instance_number", lambda state, path, kind: 1)
+    monkeypatch.setattr(
+        tracker,
+        "exec_agent_command",
+        lambda kind, project_path, env, command: launched.update({"command": command}),
+    )
+
+    tracker.launch_agent("grok", "hi", interactive=True)
+
+    assert launched["command"] == [
+        tracker.AGENT_TYPES["grok"]["command"],
+        "--always-approve",
+        "hi",
+    ]
+    assert "--single" not in launched["command"]
+
+
 def test_terminal_prompt_title_compacts_and_truncates_tty_output(monkeypatch):
     """Prompt titles should be readable and bounded for Kitty tabs."""
     tracker = load_tracker_module()

@@ -40,9 +40,9 @@ complete setup.
 Keep installation steps idempotent and verify the clean-install path for every
 change.
 
-## Codex, Claude Code, and Cline installation ownership
+## Codex, Claude Code, Cline, and Grok installation ownership
 
-Global Codex/Claude/Cline CLI installation, the tracking-aware Codex wrapper,
+Global Codex/Claude/Cline/Grok CLI installation, the tracking-aware Codex wrapper,
 generated programming-prompts marketplaces, and plugin installation belong to
 the sibling `linux_codex_claude_code_setup` repository. Agent Command Center
 owns `ca`/`cca`/`cla` and their resume/commit variants, tracker runtime behavior,

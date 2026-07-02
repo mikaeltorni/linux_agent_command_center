@@ -140,6 +140,10 @@ cca -mythos-5 "run with Claude Mythos 5"  # Project Glasswing access required
 cca ls                     # list supported Claude Code models
 cca -r -g -h "keep working recursively with Claude"
 cla "run this task with Cline"
+ga "run this task with Grok"
+gr "continue the newest Grok session in this project"
+gra "continue Grok; use /sessions in the TUI to browse history"
+gac "commit the current repository with Grok"
 cla -h --model "provider/model" "run Cline with high thinking"
 clr "continue the newest Cline session for this project"
 clr --id SESSION_ID "continue a specific Cline session"
@@ -171,7 +175,7 @@ Place shortcut flags immediately after the command name and before quoted prompt
   `-l`, `-m`, `-h`, and `-xh`; `-r/--recursive` invokes Claude's bundled
   `/loop` skill. Both commands also support `-g` and `-sg/--supergoal`.
 - Commit-mode aliases (`cac` for Codex, `ccc` for Claude Code, `clac` for
-  Cline, and `qac` for Local Qwen) activate the commit workflow, surface the
+  Cline, `gac` for Grok, and `qac` for Local Qwen) activate the commit workflow, surface the
   project Git summary in Kitty titles when available, and announce `<project>
   commit complete` on finish. Prompt title summaries are delegated entirely to
   [`linux_kitty_terminal_description`](https://github.com/mikaeltorni/linux_kitty_terminal_description)
@@ -322,10 +326,14 @@ Common environment overrides:
 | `LMSTUDIO_LLM_RUNTIME_ALIAS` | CUDA llama.cpp runtime alias | optional LM Studio runtime selection |
 | `QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT` | `131072` | Local/Qwen token count that triggers automatic context compaction |
 | `QWEN_CODEX_PICKER_HANDOFF_TIMEOUT` | `120` | seconds `qr` waits for a resume-picker selection before leaving Qwen in control |
+| `GROK_TTS_VOICE` | `af_heart` | Grok launch metadata voice override |
 
 Numbered `qwen1..qwen10` and `codex1..codex10` wrappers are retired.
 
 `ca` and `cr` launches announce as Codex Agent while using the Codex runtime.
+`ga`, `gr`, `gra`, and `gac` use Grok's distinct `g` prefix. `ga` seeds the
+interactive TUI with a positional prompt, `gr`/`gra` use `--continue`, and the
+automated commit command `gac` uses headless `--single` mode.
 `qa`/`qr` launches keep Local/Qwen queue behavior.
 Queued Local runs restore terminal modes after Codex exits, then show a
 `qwen follow-up>` prompt in the invoking terminal. Entering text resumes the

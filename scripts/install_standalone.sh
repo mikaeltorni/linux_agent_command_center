@@ -84,17 +84,17 @@ preinstall_agent_command_center_runtime() {
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/tracker_research.py" "$bin_dir/tracker_research.py"
 }
 
-# Install the standalone Codex/Claude/Cline setup dependency before any ACC component.
+# Install the standalone Codex/Claude/Cline/Grok setup dependency before ACC.
 install_codex_claude_setup_dependency() {
   ensure_linked_repository \
-    "standalone Codex/Claude/Cline setup" \
+    "standalone Codex/Claude/Cline/Grok setup" \
     "$CODEX_CLAUDE_SETUP_DIR" \
     "$CODEX_CLAUDE_SETUP_REPO_URL" || return 1
   if [[ ! -f "$CODEX_CLAUDE_SETUP_DIR/install.sh" ]]; then
     log "error" "Standalone Codex/Claude installer missing: $CODEX_CLAUDE_SETUP_DIR/install.sh"
     return 1
   fi
-  msg "Installing standalone Codex/Claude/Cline setup dependency"
+  msg "Installing standalone Codex/Claude/Cline/Grok setup dependency"
   local selected=""
   selected="$(bash "$CODEX_CLAUDE_SETUP_DIR/install.sh" --list-components \
     | awk -F '\t' '$3 == "on" && $4 != "Models" && $1 != "ornstein_model" && $1 != "custom_coding_model" { ids = ids (ids ? "," : "") $1 } END { print ids }')"

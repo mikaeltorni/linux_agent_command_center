@@ -163,6 +163,13 @@ AGENT_TYPES = {
         "codex_home": str(Path.home() / ".cline"),
         "queue": False,
     },
+    "grok": {
+        "display": "Grok Agent",
+        "command": str(Path.home() / ".local/bin/grok"),
+        "args": ["--always-approve"],
+        "codex_home": str(Path.home() / ".grok"),
+        "queue": False,
+    },
 }
 # Cline-internal runtime env vars that must NOT leak into a fresh ``cla``-
 # launched session.  When ACC is invoked from inside a Cline session (e.g.
@@ -847,6 +854,8 @@ def agent_metadata_env(
         env["IS_DEMO"] = "1"
     elif kind == "cline":
         env["CODEX__TTS_VOICE"] = os.environ.get("CLINE_TTS_VOICE", "af_nova")
+    elif kind == "grok":
+        env["CODEX__TTS_VOICE"] = os.environ.get("GROK_TTS_VOICE", "af_heart")
     else:
         env["CODEX__TTS_VOICE"] = os.environ.get("QWEN_CODEX_TTS_VOICE", "af_heart")
     return env
@@ -907,6 +916,8 @@ def voice_for_kind(kind: str, env: dict[str, str]) -> str:
         return os.environ.get("CLAUDE_TTS_VOICE", "af_sky")
     if kind == "cline":
         return os.environ.get("CLINE_TTS_VOICE", "af_nova")
+    if kind == "grok":
+        return os.environ.get("GROK_TTS_VOICE", "af_heart")
     if kind == "api":
         return "af_bella"
     return "af_bella"
@@ -922,6 +933,8 @@ def codex_home_for_kind(kind: str, env: dict[str, str]) -> str:
         return str(Path.home() / ".codex-api")
     if kind == "cline":
         return str(Path.home() / ".cline")
+    if kind == "grok":
+        return str(Path.home() / ".grok")
     return str(Path.home() / ".codex")
 
 
@@ -2587,8 +2600,8 @@ def launch_agent(
         reasoning_effort: Optional Codex reasoning effort override.
         model: Optional exact upstream model identifier.
         session_id: Existing Cline session id used with ``--id`` on resume.
-        interactive: For Cline, open its interactive TUI seeded with the prompt
-            instead of the default one-shot act mode; ignored by other runtimes.
+        interactive: For Cline or Grok, open the interactive TUI seeded with the
+            prompt instead of the runtime's one-shot/headless mode.
         resume_all: For Codex resume, append ``--all`` so the picker spans every
             repository instead of only the current working directory.
     Returns:
@@ -2612,7 +2625,7 @@ def launch_agent(
     command = [executable, *AGENT_TYPES[kind].get("args", [])]
     if model:
         command.extend(["--model" if kind in {"claude", "cline"} else "-m", model])
-    if reasoning_effort:
+    if reasoning_effort and kind != "grok":
         if kind == "claude":
             command.extend(["--effort", reasoning_effort])
         elif kind == "cline":
@@ -2620,7 +2633,14 @@ def launch_agent(
         else:
             command.extend(["-c", f'model_reasoning_effort="{reasoning_effort}"'])
     if resume:
-        if kind == "cline":
+        if kind == "grok":
+            command.extend(["--continue"])
+            if prompt:
+                if interactive:
+                    command.append(prompt)
+                else:
+                    command.extend(["--single", prompt])
+        elif kind == "cline":
             if session_id:
                 command.extend(["--id", session_id])
         elif kind == "claude":
@@ -2631,6 +2651,11 @@ def launch_agent(
                 command.append("--all")
         if prompt:
             command.append(cline_positional_prompt(prompt) if kind == "cline" else prompt)
+    elif kind == "grok" and prompt:
+        if interactive:
+            command.append(prompt)
+        else:
+            command.extend(["--single", prompt])
     elif kind == "cline" and interactive:
         # Open Cline's interactive TUI seeded with the prompt instead of its
         # default one-shot act mode, which answers once and exits. Cline
@@ -2773,6 +2798,44 @@ def cmd_launch_cline(args) -> int:
         model=args.model or None,
         interactive=not commit_mode,
         **kwargs,
+    )
+
+
+def cmd_launch_grok(args) -> int:
+    """Launch Grok with ACC project context and g-prefixed conventions."""
+    project_path = resolve_project_root()
+    commit_mode = getattr(args, "commit_mode", False)
+    raw_prompt = prompt_from_args_or_stdin(args.prompt, allow_empty=commit_mode)
+    if not raw_prompt and not commit_mode:
+        print("ga requires a prompt.", file=sys.stderr)
+        return 2
+    if commit_mode:
+        set_terminal_prompt_title(prompt_title_with_git_context(raw_prompt, project_path))
+        prompt = apply_claude_commit_skill(raw_prompt)
+    else:
+        set_terminal_prompt_title(summarized_prompt_title(raw_prompt, project_path))
+        prompt = raw_prompt
+    prompt = inject_programming_instructions(prompt, project_path)
+    kwargs = {}
+    if commit_mode:
+        kwargs["completion_message"] = completion_message_for_project(human_project_name(project_path))
+    return launch_agent(
+        "grok",
+        prompt,
+        model=args.model or None,
+        interactive=not commit_mode,
+        **kwargs,
+    )
+
+
+def cmd_resume_grok(args) -> int:
+    """Continue the newest Grok session in the current repository."""
+    project_path = resolve_project_root()
+    prompt = "" if not args.prompt and sys.stdin.isatty() else (prompt_from_args_or_stdin(args.prompt) or "")
+    if prompt:
+        prompt = inject_programming_instructions(prompt, project_path)
+    return launch_agent(
+        "grok", prompt, resume=True, model=args.model or None, interactive=True
     )
 
 
@@ -3692,6 +3755,27 @@ def _build_parser():
     parser_clr.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_clr.set_defaults(func=cmd_resume_cline)
 
+    parser_ga = sub.add_parser("ga", add_help=False)
+    parser_ga.add_argument("--help", action="help")
+    parser_ga.add_argument("--model", default="")
+    parser_ga.add_argument("prompt", nargs=argparse.REMAINDER)
+    parser_ga.set_defaults(func=cmd_launch_grok)
+
+    parser_gr = sub.add_parser("gr", add_help=False)
+    parser_gr.add_argument("--help", action="help")
+    parser_gr.add_argument("--model", default="")
+    parser_gr.add_argument("prompt", nargs=argparse.REMAINDER)
+    parser_gr.set_defaults(func=cmd_resume_grok)
+
+    # Grok's --continue is already scoped to the current directory. Keep gra as
+    # the predictable all-history family entry; the TUI's /sessions command can
+    # browse other sessions after launch.
+    parser_gra = sub.add_parser("gra", add_help=False)
+    parser_gra.add_argument("--help", action="help")
+    parser_gra.add_argument("--model", default="")
+    parser_gra.add_argument("prompt", nargs=argparse.REMAINDER)
+    parser_gra.set_defaults(func=cmd_resume_grok)
+
     parser_cr = sub.add_parser("cr", add_help=False)
     parser_cr.add_argument("--help", action="help")
     goal_mode = parser_cr.add_mutually_exclusive_group()
@@ -3813,6 +3897,12 @@ def _build_parser():
     parser_commit_cline.set_defaults(reasoning_effort="medium")
     parser_commit_cline.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_commit_cline.set_defaults(func=cmd_launch_cline, commit_mode=True)
+
+    parser_commit_grok = sub.add_parser("gac", add_help=False)
+    parser_commit_grok.add_argument("--help", action="help")
+    parser_commit_grok.add_argument("--model", default="")
+    parser_commit_grok.add_argument("prompt", nargs=argparse.REMAINDER)
+    parser_commit_grok.set_defaults(func=cmd_launch_grok, commit_mode=True)
 
     parser_qac = sub.add_parser("qac", add_help=False)
     parser_qac.add_argument("--help", action="help")
