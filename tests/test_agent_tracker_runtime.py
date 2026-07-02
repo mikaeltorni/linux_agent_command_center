@@ -1835,6 +1835,50 @@ def test_cmd_announce_delegates_to_agent_tts(monkeypatch):
     assert engine_args[engine_args.index("--project-name") + 1] == "Example Project"
 
 
+def test_start_announcement_completes_before_launcher_continues(monkeypatch):
+    """A cold start voice must finish before the agent can begin its first turn."""
+    tracker = load_tracker_module()
+    calls = _capture_agent_tts(monkeypatch, tracker)
+    state = tracker.default_state()
+
+    @contextmanager
+    def fake_locked_state():
+        """Provide isolated tracker state for the start registration."""
+        yield state
+
+    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "append_log", lambda message: None)
+
+    tracker.cmd_start(
+        argparse.Namespace(
+            token="ordering-test",
+            label="Example Project instance 1",
+            kind="codex",
+            pid=1234,
+            cwd="/repo",
+            command="codex prompt",
+            voice="af_bella",
+            codex_home="/tmp/.codex",
+            lmstudio_model="",
+            model_name="GPT 5 point 5",
+            project_path="/repo",
+            project_name="Example Project",
+            completion_message="",
+            instance_number="1",
+            agent_display="Codex Agent",
+            queue_id="",
+            followup_chain="",
+            kitty_window_id="",
+            terminal_device="",
+            quiet=True,
+        )
+    )
+    calls.append(("launch", [], {}))
+
+    assert [kind for kind, _args, _kwargs in calls] == ["run", "launch"]
+    assert calls[0][1][0:3] == ["announce", "--event", "start"]
+
+
 def test_clarify_parser_accepts_question_from_notify_hook():
     """The clarify subcommand must accept --question the notify hook passes."""
     tracker = load_tracker_module()

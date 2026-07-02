@@ -1751,11 +1751,18 @@ def poweroff() -> None:
 
 
 
-def announce_start_async(label: str, voice: str, codex_home: str, project_name: str = "", model_name: str = "") -> None:
-    """Queue an asynchronous agent-start announcement via the agent-tts engine."""
+def announce_start(label: str, voice: str, codex_home: str, project_name: str = "", model_name: str = "") -> None:
+    """Speak an agent-start announcement before the runtime begins.
+
+    Start speech is deliberately synchronous. Cold Kokoro synthesis can take
+    longer than a short first agent turn; detaching it allowed the assistant to
+    answer before the user heard the start voice. The launcher waits here so a
+    successful return is a strict ordering boundary between announcement and
+    first prompt execution.
+    """
     if not voice:
         return
-    spawn_agent_tts(
+    status = run_agent_tts(
         [
             "announce",
             "--event",
@@ -1772,7 +1779,10 @@ def announce_start_async(label: str, voice: str, codex_home: str, project_name: 
             model_name,
         ]
     )
-    append_log(f"queued start announce label={label} project={project_name} voice={voice}")
+    append_log(
+        f"completed start announce label={label} project={project_name} "
+        f"voice={voice} status={status}"
+    )
 
 
 def announce_finish_async(
@@ -1905,7 +1915,7 @@ def cmd_start(args) -> int:
     append_log(f"start {args.kind} {args.label} pid={args.pid}")
     start_label = voice_label(args.agent_display, args.label, args.kind)
     if start_label and args.voice:
-        announce_start_async(
+        announce_start(
             start_label,
             args.voice,
             args.codex_home,
