@@ -1736,18 +1736,19 @@ def print_queue(state: dict) -> None:
 
 
 def poweroff() -> None:
-    """Request a system poweroff through available system services."""
+    """Request poweroff through the installed audible countdown guard."""
     append_log("poweroff requested")
-    print("All tracked sessions are done. Shutting down now.", flush=True)
-    for cmd in (["systemctl", "poweroff"], ["loginctl", "poweroff"]):
-        try:
-            subprocess.run(cmd, check=True)
-            return
-        except Exception as exc:
-            append_log(f"poweroff command failed command={shell_join(cmd)} error={exc}")
-            continue
-    append_log("poweroff failed: no available command succeeded")
-    print("Unable to request shutdown with systemctl or loginctl.", file=sys.stderr)
+    command = Path.home() / ".local" / "bin" / "safe-system-action"
+    if not command.is_file():
+        append_log(f"poweroff refused: countdown helper missing path={command}")
+        print(f"Unable to request shutdown: safety helper missing at {command}.", file=sys.stderr)
+        return
+    print("All tracked sessions are done. Starting the abortable shutdown countdown.", flush=True)
+    try:
+        subprocess.run([str(command), "poweroff"], check=True)
+    except Exception as exc:
+        append_log(f"guarded poweroff failed command={command} error={exc}")
+        print("Guarded shutdown was cancelled or failed.", file=sys.stderr)
 
 
 

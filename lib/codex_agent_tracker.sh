@@ -33,6 +33,7 @@ configure_codex_agent_tracker() {
   local systemd_dir="$TARGET_HOME/.config/systemd/user"
   local tracker_script="$bin_dir/$CODEX_AGENT_TRACKER_COMMAND"
   local command_center_script="$bin_dir/$AGENT_COMMAND_CENTER_COMMAND"
+  local safe_action_script="$bin_dir/safe-system-action"
 
   # Kitty remote-control enablement is owned by linux_kitty_terminal_description
   # and applied by its installer, which ACC runs via
@@ -283,10 +284,10 @@ if [ -n "\$cmd" ] && [ "\$#" -eq 0 ] && [ -t 0 ] && [ -t 1 ]; then
         set -- "\$prompt"
       fi
       ;;
-    cr|ccr|gr)
+    cr|ccr)
       # Resume commands: empty input triggers agent's own session picker.
-      # clr/cra/ccra/clra/qra are not listed here so they open their picker or
-      # history menu instantly without prompting for input first.
+      # gr and the other history commands are not listed here so they open their
+      # global list or picker instantly without prompting for input first.
       printf '%s prompt (or Enter for picker)> ' "\$cmd" >&2
       if prompt="\$(read_agent_command_prompt)"; then
         [ -n "\$prompt" ] && set -- "\$prompt"
