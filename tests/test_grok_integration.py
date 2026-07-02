@@ -62,6 +62,25 @@ def test_grok_commands_accept_goal_shortcut() -> None:
         assert args.prompt == ["finish", "the", "task"]
 
 
+def test_grok_default_voice_is_distinct_from_all_acc_runtime_defaults(monkeypatch) -> None:
+    """Grok must not reuse any other ACC launch-metadata default voice."""
+    monkeypatch.delenv("GROK_TTS_VOICE", raising=False)
+    monkeypatch.delenv("QWEN_CODEX_TTS_VOICE", raising=False)
+    monkeypatch.delenv("CLAUDE_TTS_VOICE", raising=False)
+    monkeypatch.delenv("CLINE_TTS_VOICE", raising=False)
+    monkeypatch.delenv("CODEX_TTS_VOICE", raising=False)
+    tracker = load_tracker()
+    grok_voice = tracker.agent_metadata_env("grok", "/repo", "Repo", 1)["GROK_TTS_VOICE"]
+    other_defaults = {
+        kind: tracker.agent_metadata_env(kind, "/repo", "Repo", 1)["CODEX__TTS_VOICE"]
+        for kind in ("codex", "claude", "qwen", "cline")
+    }
+    assert grok_voice == "af_kore"
+    assert grok_voice not in other_defaults.values()
+    assert other_defaults["qwen"] == "af_heart"
+    assert other_defaults["cline"] == "af_nova"
+
+
 def test_grok_default_voice_is_distinct_from_qwen(monkeypatch) -> None:
     """Grok launch metadata must not reuse Local/Qwen's af_heart default."""
     monkeypatch.delenv("GROK_TTS_VOICE", raising=False)
