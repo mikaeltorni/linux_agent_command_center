@@ -381,21 +381,10 @@ def test_kitty_titles_is_selectable_default_on_component():
     assert 'install_kitty_terminal_description_integration "$acc_dir"' not in core_body
 
 
-def test_tts_announcements_component_is_recommended_default_on():
-    """TTS (the agent-tts engine + hooks) is toggleable and on by default.
-
-    The tracker delegates all speech to the agent-tts engine shipped by the
-    linked repo, so the component is recommended (selected by default in the
-    interactive menu) while remaining individually toggleable.
-    """
+def test_tts_announcements_is_not_an_acc_component():
+    """The first-class TTS repository must own selection in the master menu."""
     components = (ROOT_DIR / "installer" / "components.sh").read_text(encoding="utf-8")
-    tts_entry = next(
-        line for line in components.splitlines() if line.strip().startswith('"tts_announcements|')
-    )
-    fields = tts_entry.strip().strip('"').split("|")
-    assert fields[0] == "tts_announcements"
-    assert fields[2] == "on"  # default-on / recommended
-    assert fields[3] == "acc_install_tts"
+    assert '"tts_announcements|' not in components
 
 
 def test_claude_loader_removes_retired_notify_hook():

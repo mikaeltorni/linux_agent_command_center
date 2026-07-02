@@ -23,23 +23,11 @@ ISC_COMPONENTS=(
   "agent_tracker|Codex agent tracker tmux service|on|configure_codex_agent_tracker|detect_agent_tracker|uninstall_agent_tracker"
   "kitty_titles|Linked Kitty prompt-title summaries (OpenRouter, optional)|on|configure_kitty_titles|detect_kitty_titles|uninstall_kitty_titles"
   "git_identity|Git/Claude/Codex author identity & attribution|on|configure_git_identity|detect_git_identity"
-  "tts_announcements|Linked TTS announcements engine + hooks (recommended)|on|acc_install_tts|detect_tts_announcements|uninstall_tts_announcements"
 )
 
 # acc_preflight - install the standalone Codex/Claude dependency before ACC.
 acc_preflight() {
   install_codex_claude_setup_dependency
-}
-
-# acc_install_tts - install the linked TTS announcements repo, which provides
-# the standalone agent-tts speech engine the tracker delegates all speech to,
-# plus the Codex/Claude notify hooks. Recommended and enabled by default;
-# disabling it leaves the tracker fully functional but silent. Enabling this
-# component opts in explicitly (the underlying installer otherwise skips unless
-# AGENT_COMMAND_CENTER_INSTALL_TTS_ANNOUNCEMENTS=1).
-acc_install_tts() {
-  AGENT_COMMAND_CENTER_INSTALL_TTS_ANNOUNCEMENTS=1 install_tts_announcements
-  _isc_mark_installed "tts_announcements" || true
 }
 
 # acc_install_lmstudio - install the linked LM Studio local-agent serving repo

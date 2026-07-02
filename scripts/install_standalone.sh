@@ -298,6 +298,9 @@ source "$SCRIPT_DIR/installer/components.sh"
 main() {
   msg "Installing Agent Command Center for $TARGET_USER"
   preinstall_agent_command_center_runtime
+  # Backward-compatible standalone opt-in. The master installer now exposes
+  # the TTS repository directly, so ACC no longer duplicates it as a component.
+  install_tts_announcements
   component_main "$@"
   msg "Agent Command Center installed. Restart shells or source ~/.config/codex-agent-tracker/env."
 }
