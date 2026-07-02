@@ -277,16 +277,27 @@ def test_exec_agent_command_strips_cline_hub_env(monkeypatch) -> None:
     tracker = load_tracker("acc_cline_exec_env_test")
     captured: dict = {}
 
-    def fake_execvpe(file: str, args: list[str], env: dict[str, str]) -> None:
-        """Capture the merged environment instead of replacing the process."""
-        captured["env"] = env
+    class Result:
+        """Successful Cline child result for the tracked launcher."""
 
-    monkeypatch.setattr(tracker.os, "execvpe", fake_execvpe)
+        returncode = 0
+
+    def fake_run(command: list[str], **kwargs) -> Result:
+        """Capture the merged environment instead of launching Cline."""
+        captured["env"] = kwargs["env"]
+        return Result()
+
+    monkeypatch.setattr(tracker.subprocess, "run", fake_run)
+    monkeypatch.setattr(tracker, "cmd_start", lambda args: 0)
+    monkeypatch.setattr(tracker, "cmd_finish", lambda args: 0)
     monkeypatch.setattr(tracker.os, "chdir", lambda path: None)
     monkeypatch.setenv("CLINE_RUN_AS_HUB_DAEMON", "1")
     monkeypatch.setenv("CLINE_NO_INTERACTIVE", "1")
 
-    tracker.exec_agent_command("cline", "/repo", {"FOO": "bar"}, ["cline", "prompt"])
+    try:
+        tracker.exec_agent_command("cline", "/repo", {"FOO": "bar"}, ["cline", "prompt"])
+    except SystemExit as exc:
+        assert exc.code == 0
 
     assert "CLINE_RUN_AS_HUB_DAEMON" not in captured["env"]
     assert "CLINE_NO_INTERACTIVE" not in captured["env"]

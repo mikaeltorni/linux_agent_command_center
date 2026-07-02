@@ -320,9 +320,13 @@ def test_qwen_component_installs_local_codex_on_clean_machine():
 
 
 def test_codex_wrappers_export_tracker_run_id_for_notify_hooks():
-    """The Local wrapper should pass its tracker token to compatible hooks."""
+    """Codex and Local wrappers should pass tracker metadata to compatible hooks."""
+    codex_source = (ROOT_DIR / "lib" / "codex_wrapper.sh").read_text(encoding="utf-8")
     qwen_source = (ROOT_DIR / "lib" / "qwen_codex.sh").read_text(encoding="utf-8")
 
+    assert 'export CODEX_AGENT_RUN_ID="\\$agent_run_id"' in codex_source
+    assert '--voice "\\$CODEX__TTS_VOICE"' in codex_source
+    assert '--project-name "\\${CODEX_AGENT_PROJECT_NAME:-}"' in codex_source
     assert 'export CODEX_AGENT_RUN_ID="\\$agent_run_id"' in qwen_source
 
 

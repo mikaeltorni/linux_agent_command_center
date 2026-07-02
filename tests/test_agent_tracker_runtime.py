@@ -75,6 +75,49 @@ def test_voice_label_uses_short_runtime_names():
 
     assert tracker.voice_label("Codex Agent", "Example Project instance 1", "codex") == "codex"
     assert tracker.voice_label("Local", "Example Project instance 1", "qwen") == "Local"
+    assert tracker.voice_label("Grok Agent", "Example Project instance 1", "grok") == "grok"
+
+
+def test_non_codex_launches_are_tracker_managed(monkeypatch):
+    """Claude, Cline, and Grok launchers must register start and finish voices."""
+    tracker = load_tracker_module()
+    calls = []
+
+    class Result:
+        """Completed child-process result returned by the subprocess double."""
+
+        returncode = 7
+
+    monkeypatch.setattr(tracker, "cmd_start", lambda args: calls.append(("start", args)) or 0)
+    monkeypatch.setattr(tracker, "cmd_finish", lambda args: calls.append(("finish", args)) or 0)
+    monkeypatch.setattr(
+        tracker.subprocess,
+        "run",
+        lambda command, **kwargs: calls.append(("run", command, kwargs)) or Result(),
+    )
+    monkeypatch.setattr(tracker.os, "chdir", lambda path: None)
+
+    for kind in ("claude", "cline", "grok"):
+        calls.clear()
+        env = tracker.agent_metadata_env(kind, "/repo", "Repo", 1)
+        try:
+            tracker.exec_agent_command(kind, "/repo", env, [f"/{kind}", "prompt"])
+        except SystemExit as exc:
+            assert exc.code == 7
+        else:
+            raise AssertionError("tracked launcher should exit with the child status")
+
+        assert [entry[0] for entry in calls] == ["start", "run", "finish"]
+        start_args = calls[0][1]
+        child_env = calls[1][2]["env"]
+        finish_args = calls[2][1]
+        assert start_args.kind == kind
+        assert start_args.voice == env["CODEX__TTS_VOICE"]
+        assert start_args.project_name == "Repo"
+        assert child_env["CODEX_AGENT_RUN_ID"] == start_args.token
+        assert child_env["ATTS_LIFECYCLE_TRACKED"] == "1"
+        assert finish_args.token == start_args.token
+        assert finish_args.status == 7
 
 
 def test_launch_agent_attaches_completion_message_to_runtime_env(monkeypatch):

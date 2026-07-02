@@ -438,6 +438,7 @@ def voice_label(agent_display: str = "", label: str = "", kind: str = "") -> str
         "api": "API",
         "claude": "claude",
         "cline": "cline",
+        "grok": "grok",
     }
     if kind in canonical:
         return canonical[kind]
@@ -508,11 +509,17 @@ def shell_join(command: list[str]) -> str:
 
 
 def exec_agent_command(kind: str, project_path: str, env: dict[str, str], command: list[str]) -> None:
-    """Replace the current process with an agent command.
+    """Run or replace the current process with an agent command.
 
-    For Cline launches, :data:`CLINE_HUB_ENV_VARS` are stripped from the
-    merged environment so a fresh session connects to the existing hub daemon
-    instead of trying to start a conflicting one (EADDRINUSE).
+    Claude, Cline, and Grok do not use ACC-owned binary wrappers, so this
+    process brackets their child process with tracker start/finish events. That
+    makes ``cca``, ``cla``, and ``ga`` lifecycle speech reliable even when an
+    upstream notify hook is absent or changes behavior. Codex/Qwen retain their
+    dedicated wrappers because those also manage native follow-up handling.
+
+    For Cline launches, :data:`CLINE_HUB_ENV_VARS` are stripped so a fresh
+    session connects to the existing hub daemon instead of starting a
+    conflicting one (EADDRINUSE).
     """
     merged_env = os.environ.copy()
     merged_env.update(env)
@@ -520,6 +527,44 @@ def exec_agent_command(kind: str, project_path: str, env: dict[str, str], comman
         for var in CLINE_HUB_ENV_VARS:
             merged_env.pop(var, None)
     os.chdir(project_path)
+    if kind in {"claude", "cline", "grok"}:
+        token = f"{kind}-{os.getpid()}-{time.time_ns()}"
+        merged_env["CODEX_AGENT_RUN_ID"] = token
+        # Native hooks still own titles and attention prompts. This marker only
+        # suppresses their lifecycle speech because the tracker brackets it.
+        merged_env["ATTS_LIFECYCLE_TRACKED"] = "1"
+        start_args = argparse.Namespace(
+            token=token,
+            label=env.get("CODEX_AGENT_LABEL", AGENT_TYPES[kind]["display"]),
+            kind=kind,
+            pid=os.getpid(),
+            cwd=project_path,
+            command=shell_join(command),
+            voice=env.get("CODEX__TTS_VOICE", ""),
+            codex_home=env.get("CODEX_HOME", AGENT_TYPES[kind]["codex_home"]),
+            lmstudio_model=env.get("CODEX_AGENT_LMSTUDIO_MODEL", ""),
+            model_name=env.get("CODEX_AGENT_MODEL_NAME", ""),
+            project_path=env.get("CODEX_AGENT_PROJECT_PATH", project_path),
+            project_name=env.get("CODEX_AGENT_PROJECT_NAME", ""),
+            completion_message=env.get("CODEX_AGENT_COMPLETION_MESSAGE", ""),
+            instance_number=env.get("CODEX_AGENT_INSTANCE", ""),
+            agent_display=env.get("CODEX_AGENT_DISPLAY", AGENT_TYPES[kind]["display"]),
+            queue_id="",
+            followup_chain="",
+            kitty_window_id=merged_env.get("KITTY_WINDOW_ID", ""),
+            terminal_device=merged_env.get("CODEX_AGENT_TERMINAL_DEVICE", ""),
+            quiet=True,
+        )
+        cmd_start(start_args)
+        status = 127
+        try:
+            result = subprocess.run(command, env=merged_env, check=False)
+            status = result.returncode if result.returncode >= 0 else 128 - result.returncode
+        except OSError as exc:
+            append_log(f"tracked child launch failed kind={kind} command={command[0]} error={exc}")
+        finally:
+            cmd_finish(argparse.Namespace(token=token, status=status, quiet=True))
+        raise SystemExit(status)
     os.execvpe(command[0], command, merged_env)
 
 
@@ -1838,7 +1883,7 @@ def cmd_start(args) -> int:
             "voice": args.voice,
             "codex_home": args.codex_home,
             "lmstudio_model": args.lmstudio_model,
-            "model_name": os.environ.get("CODEX_AGENT_MODEL_NAME", ""),
+            "model_name": getattr(args, "model_name", "") or os.environ.get("CODEX_AGENT_MODEL_NAME", ""),
             "project_path": args.project_path,
             "project_name": args.project_name,
             "completion_message": getattr(args, "completion_message", "") or "",
@@ -1863,7 +1908,7 @@ def cmd_start(args) -> int:
             args.voice,
             args.codex_home,
             args.project_name or "",
-            model_name=os.environ.get("CODEX_AGENT_MODEL_NAME", ""),
+            model_name=getattr(args, "model_name", "") or os.environ.get("CODEX_AGENT_MODEL_NAME", ""),
         )
     if not args.quiet:
         print(f"Tracking {args.label}.")
@@ -3612,6 +3657,7 @@ def _build_parser():
     start.add_argument("--voice", default="")
     start.add_argument("--codex-home", default=str(Path.home() / ".codex"))
     start.add_argument("--lmstudio-model", default="")
+    start.add_argument("--model-name", default="")
     start.add_argument("--project-path", default="")
     start.add_argument("--project-name", default="")
     start.add_argument("--completion-message", default="")
