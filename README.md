@@ -327,7 +327,7 @@ Common environment overrides:
 | `LMSTUDIO_LLM_RUNTIME_ALIAS` | CUDA llama.cpp runtime alias | optional LM Studio runtime selection |
 | `QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT` | `131072` | Local/Qwen token count that triggers automatic context compaction |
 | `QWEN_CODEX_PICKER_HANDOFF_TIMEOUT` | `120` | seconds `qr` waits for a resume-picker selection before leaving Qwen in control |
-| `GROK_TTS_VOICE` | `af_heart` | Grok launch metadata voice override |
+| `GROK_TTS_VOICE` | `af_kore` | Grok launch metadata voice override (energetic female; distinct from Local/Qwen `af_heart`) |
 
 Numbered `qwen1..qwen10` and `codex1..codex10` wrappers are retired.
 

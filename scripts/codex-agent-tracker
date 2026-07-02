@@ -902,7 +902,9 @@ def agent_metadata_env(
     elif kind == "cline":
         env["CODEX__TTS_VOICE"] = os.environ.get("CLINE_TTS_VOICE", "af_nova")
     elif kind == "grok":
-        env["CODEX__TTS_VOICE"] = os.environ.get("GROK_TTS_VOICE", "af_heart")
+        grok_voice = os.environ.get("GROK_TTS_VOICE", "af_kore")
+        env["GROK_TTS_VOICE"] = grok_voice
+        env["CODEX__TTS_VOICE"] = grok_voice
     else:
         env["CODEX__TTS_VOICE"] = os.environ.get("QWEN_CODEX_TTS_VOICE", "af_heart")
     return env
@@ -964,7 +966,7 @@ def voice_for_kind(kind: str, env: dict[str, str]) -> str:
     if kind == "cline":
         return os.environ.get("CLINE_TTS_VOICE", "af_nova")
     if kind == "grok":
-        return os.environ.get("GROK_TTS_VOICE", "af_heart")
+        return os.environ.get("GROK_TTS_VOICE", "af_kore")
     if kind == "api":
         return "af_bella"
     return "af_bella"

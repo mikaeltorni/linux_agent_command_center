@@ -62,6 +62,20 @@ def test_grok_commands_accept_goal_shortcut() -> None:
         assert args.prompt == ["finish", "the", "task"]
 
 
+def test_grok_default_voice_is_distinct_from_qwen(monkeypatch) -> None:
+    """Grok launch metadata must not reuse Local/Qwen's af_heart default."""
+    monkeypatch.delenv("GROK_TTS_VOICE", raising=False)
+    monkeypatch.delenv("QWEN_CODEX_TTS_VOICE", raising=False)
+    tracker = load_tracker()
+    grok_env = tracker.agent_metadata_env("grok", "/repo", "Repo", 1)
+    qwen_env = tracker.agent_metadata_env("qwen", "/repo", "Repo", 1)
+    assert grok_env["GROK_TTS_VOICE"] == "af_kore"
+    assert grok_env["CODEX__TTS_VOICE"] == "af_kore"
+    assert qwen_env["CODEX__TTS_VOICE"] == "af_heart"
+    assert grok_env["CODEX__TTS_VOICE"] != qwen_env["CODEX__TTS_VOICE"]
+    assert tracker.voice_for_kind("grok", {}) == "af_kore"
+
+
 def test_grok_goal_prefix_is_applied_before_launch(monkeypatch) -> None:
     """The Grok launch handler should convert -g into a /goal prompt."""
     tracker = load_tracker()
