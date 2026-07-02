@@ -45,6 +45,7 @@ acc_install_lmstudio() {
 # steps after the selected components install.
 acc_postflight() {
   retire_numbered_codex_local_wrappers || true
+  acc_reapply_status_bar_tui_configs || true
   report_sudo_required || true
 }
 

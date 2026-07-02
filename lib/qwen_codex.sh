@@ -24,7 +24,12 @@ source "$ACC_LIB_DIR/qwen_terminal.sh"
 write_qwen_config_toml() {
   local dest_dir="$1"
   local qwen_status_line
-  qwen_status_line="$(toml_string_array QWEN_CODEX_STATUS_LINE)"
+  if declare -F _acc_status_bar_selection_toml >/dev/null 2>&1 \
+    && qwen_status_line="$(_acc_status_bar_selection_toml qwen)"; then
+    :
+  else
+    qwen_status_line="$(toml_string_array QWEN_CODEX_STATUS_LINE)"
+  fi
   run_as_target tee "${dest_dir}/config.toml" >/dev/null <<EOF
 oss_provider = "${QWEN_CODEX_LOCAL_PROVIDER}"
 model = "${QWEN_CODEX_LMSTUDIO_MODEL}"

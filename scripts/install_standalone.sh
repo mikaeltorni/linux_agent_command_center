@@ -39,6 +39,7 @@ AGENT_COMMAND_CENTER_QWEN_PARALLELISM="${AGENT_COMMAND_CENTER_QWEN_PARALLELISM:-
 AGENT_COMMAND_CENTER_DIR="${AGENT_COMMAND_CENTER_DIR:-$SCRIPT_DIR}"
 CODEX_CLAUDE_SETUP_DIR="${CODEX_CLAUDE_SETUP_DIR:-$TARGET_HOME/projects/linux_codex_claude_code_setup}"
 CODEX_CLAUDE_SETUP_REPO_URL="${CODEX_CLAUDE_SETUP_REPO_URL:-https://github.com/mikaeltorni/linux_codex_claude_code_setup.git}"
+CLAUDE_CODE_STATUS_BAR_DIR="${CLAUDE_CODE_STATUS_BAR_DIR:-$TARGET_HOME/projects/claude_code_status_bar}"
 # Optional legacy programming.md lookup. Plugin installation is owned by the
 # standalone Codex/Claude/Cline setup dependency above.
 PROGRAMMING_PROMPTS_DIR="${PROGRAMMING_PROMPTS_DIR:-$TARGET_HOME/projects/programming_prompts}"
@@ -276,6 +277,8 @@ install_lmstudio_local_agents() {
 # Source the installer libraries that define the component functions. These were
 # previously sourced inside main(); they are pulled up so component_main can
 # resolve each component's install function for --select and --default runs.
+# shellcheck source=/dev/null
+source "$SCRIPT_DIR/lib/status_bar_coordination.sh"
 # shellcheck source=/dev/null
 source "$SCRIPT_DIR/lib/qwen_codex.sh"
 # shellcheck source=/dev/null
