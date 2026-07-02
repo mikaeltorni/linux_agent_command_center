@@ -205,7 +205,8 @@ def test_installer_generates_cla_helper() -> None:
     assert "for command_name in ca cca cla qa ga cr ccr clr" in helper
     assert "ca|cca|cla|qa|ga)" in helper
     # clr is no longer prompted; it opens its repo history menu instantly.
-    assert "cr|ccr|gr)" in helper
+    assert "cr|ccr)" in helper
+    assert "cr|ccr|gr)" not in helper
     assert "cr|ccr|clr)" not in helper
     assert "cra ccra clra qra" in helper
     assert "clac" in helper

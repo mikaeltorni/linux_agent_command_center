@@ -2888,9 +2888,27 @@ def cmd_launch_grok(args) -> int:
 
 
 def cmd_resume_grok(args) -> int:
-    """Continue the newest Grok session in the current repository."""
+    """Open Grok's global session picker or continue the newest session.
+
+    A bare interactive ``gr`` starts Grok's TUI with its ``/resume`` history
+    picker open and resumes the selected session inside the full interface.
+    Supplying a prompt preserves the direct ``--continue`` workflow.
+    """
     project_path = resolve_project_root()
-    prompt = "" if not args.prompt and sys.stdin.isatty() else (prompt_from_args_or_stdin(args.prompt) or "")
+    if not args.prompt and sys.stdin.isatty():
+        project_name = human_project_name(project_path)
+        with locked_state() as state:
+            instance = active_project_instance_number(state, project_path, "grok")
+        env = agent_metadata_env("grok", project_path, project_name, instance)
+        command = [
+            AGENT_TYPES["grok"]["command"],
+            *AGENT_TYPES["grok"].get("args", []),
+            "/resume",
+        ]
+        append_log("grok interactive resume picker requested")
+        exec_agent_command("grok", project_path, env, command)
+        return 127
+    prompt = prompt_from_args_or_stdin(args.prompt) or ""
     if prompt:
         if getattr(args, "goal", False):
             prompt = f"/goal {prompt}"
@@ -3831,9 +3849,8 @@ def _build_parser():
     parser_gr.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_gr.set_defaults(func=cmd_resume_grok)
 
-    # Grok's --continue is already scoped to the current directory. Keep gra as
-    # the predictable all-history family entry; the TUI's /sessions command can
-    # browse other sessions after launch.
+    # Grok history is global. Both gr and gra expose the same recent-session
+    # list when called without a prompt; gra remains a compatibility alias.
     parser_gra = sub.add_parser("gra", add_help=False)
     parser_gra.add_argument("--help", action="help")
     parser_gra.add_argument("-g", "--goal", action="store_true", help="prefix the prompt with /goal")

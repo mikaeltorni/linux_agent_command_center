@@ -86,6 +86,12 @@ configure_codex_agent_tracker() {
     scripts_source="$SCRIPT_DIR/scripts"
   fi
   run_as_target install -D -m 0755 "$scripts_source/codex-agent-tracker" "$tracker_script"
+  if [[ -f "${ISC_COMPONENT_LIB_DIR:-}/safe_system_action.sh" ]]; then
+    run_as_target install -D -m 0755 "$ISC_COMPONENT_LIB_DIR/safe_system_action.sh" "$safe_action_script"
+  else
+    msg "ERROR: refusing to install shutdown support without safe_system_action.sh"
+    return 1
+  fi
   run_as_target install -D -m 0755 "$scripts_source/agent-command-center" "$command_center_script"
   run_as_target install -D -m 0644 "$scripts_source/agent_command_center_activation.py" "$bin_dir/agent_command_center_activation.py"
   run_as_target install -D -m 0644 "$scripts_source/agent_model_catalog.py" "$bin_dir/agent_model_catalog.py"

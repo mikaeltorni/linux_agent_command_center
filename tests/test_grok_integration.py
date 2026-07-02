@@ -45,6 +45,52 @@ def test_grok_launch_uses_documented_prompt_and_resume_flags() -> None:
     assert "cmd_resume_grok" in tracker
 
 
+def test_bare_grok_resume_opens_interactive_session_picker(monkeypatch) -> None:
+    """Bare ``gr`` should open Grok's global session picker inside the TUI."""
+    tracker = load_tracker()
+    launched = {}
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker.sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(
+        tracker,
+        "exec_agent_command",
+        lambda kind, project_path, env, command: launched.update(
+            kind=kind, project_path=project_path, command=command
+        ),
+    )
+
+    result = tracker.cmd_resume_grok(tracker.parse_args(["gr"]))
+
+    assert result == 127
+    assert launched["kind"] == "grok"
+    assert launched["project_path"] == "/repo"
+    assert launched["command"] == [
+        tracker.AGENT_TYPES["grok"]["command"],
+        *tracker.AGENT_TYPES["grok"].get("args", []),
+        "/resume",
+    ]
+
+
+def test_prompted_grok_resume_still_continues_latest_session(monkeypatch) -> None:
+    """A follow-up passed to ``gr`` should preserve the existing continuation path."""
+    tracker = load_tracker()
+    launched = {}
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: prompt)
+    monkeypatch.setattr(
+        tracker,
+        "launch_agent",
+        lambda kind, prompt, **kwargs: launched.update(kind=kind, prompt=prompt, **kwargs) or 0,
+    )
+
+    result = tracker.cmd_resume_grok(tracker.parse_args(["gr", "continue", "work"]))
+
+    assert result == 0
+    assert launched["kind"] == "grok"
+    assert launched["prompt"] == "continue work"
+    assert launched["resume"] is True
+
+
 def test_acc_preflight_names_grok_and_installs_its_default_component() -> None:
     """The delegated setup remains generic and documents Grok ownership."""
     installer = (ROOT / "scripts/install_standalone.sh").read_text(encoding="utf-8")

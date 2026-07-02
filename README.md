@@ -142,8 +142,9 @@ cca -r -g -h "keep working recursively with Claude"
 cla "run this task with Cline"
 ga "run this task with Grok"
 ga -g "run this task as a Grok goal"
-gr "continue the newest Grok session in this project"
-gra "continue Grok; use /sessions in the TUI to browse history"
+gr                         # open Grok's interactive recent-session picker
+gr "continue this work"   # continue the newest Grok session in this project
+gra                        # compatibility alias for the Grok TUI session picker
 gac "commit the current repository with Grok"
 cla -h --model "provider/model" "run Cline with high thinking"
 clr "continue the newest Cline session for this project"

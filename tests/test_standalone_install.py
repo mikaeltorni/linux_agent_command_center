@@ -456,7 +456,8 @@ def test_shared_installer_generates_tracker_backed_helpers():
     assert "codex-agents-speed() {" in tracker_source
     assert "codex-agents-volume() {" in tracker_source
     assert "ca|cca|cla|qa|ga)" in tracker_source
-    assert "cr|ccr|gr)" in tracker_source
+    assert "cr|ccr)" in tracker_source
+    assert "cr|ccr|gr)" not in tracker_source
     assert 'exec "$command_center_script" "\\$cmd" "\\$@"' in tracker_source
 
 
