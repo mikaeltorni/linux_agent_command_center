@@ -1315,6 +1315,27 @@ def queue_item_status(state: dict, queue_id: str) -> str:
     return ""
 
 
+def rearm_finish_announcement(state: dict, *keys: str) -> None:
+    """Allow a new completion announcement for the given dedupe keys.
+
+    announce_finish_once() deduplicates duplicate turn-complete notifications
+    by key, but interactive sessions reuse the agent token as that key for
+    every turn, so the entry recorded for the first prompt silenced every
+    later prompt of the session (within the 1-hour expiry). Dropping the keys
+    when a new turn starts scopes the dedupe to a single turn: bursts of
+    duplicate notifications for one turn stay silent while the next prompt's
+    completion speaks again.
+
+    Args:
+        state: The current tracker state dictionary.
+        keys: Dedupe keys to drop; empty and unknown keys are ignored.
+    """
+    announcements = state.get("finish_announcements") or {}
+    for key in keys:
+        if key and announcements.pop(key, None) is not None:
+            append_log(f"finish announce rearmed key={key}")
+
+
 def mark_agent_turn_started(state: dict, agent: dict, path: Path, context: dict) -> bool:
     """Mark a tracked agent turn as active."""
     token = agent.get("token", "")
@@ -1332,6 +1353,7 @@ def mark_agent_turn_started(state: dict, agent: dict, path: Path, context: dict)
             stored["active_turn_id"] = turn_id
             stored["show_until"] = None
             state.setdefault("session_agent_tokens", {})[str(path)] = stored.get("token", "")
+            rearm_finish_announcement(state, stored.get("queue_id", ""), stored.get("token", ""))
             return True
     return False
 

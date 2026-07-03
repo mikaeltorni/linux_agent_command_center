@@ -787,6 +787,60 @@ def test_turn_complete_accepts_codex_agent_run_token(monkeypatch):
     }
 
 
+def test_turn_complete_announces_every_prompt_of_a_session(monkeypatch, tmp_path):
+    """Interactive sessions key finish dedupe on the token, so a new turn must
+    re-arm it: the 2nd and 3rd prompts of the same session announce again while
+    duplicate notify bursts for one turn stay deduplicated."""
+    tracker = load_tracker_module()
+    agent = {
+        "token": "codex-run",
+        "kind": "codex",
+        "label": "Agent Command Center instance 1",
+        "agent_display": "Codex Agent",
+        "cwd": "/home/mk/projects/agent_command_center",
+        "project_path": "/home/mk/projects/agent_command_center",
+        "project_name": "Agent Command Center",
+        "task_description": "fix tts",
+        "active_turn": True,
+        "active_turn_id": "",
+        "voice": "af_test",
+        "codex_home": str(Path.home() / ".codex"),
+        "model_name": "GPT-5.5",
+    }
+    state = {"agents": {"codex-run": agent}, "qwen_queue": [], "settings": {}}
+    played = []
+
+    @contextmanager
+    def fake_locked_state():
+        """Provide the tracker state used by cmd_turn_complete."""
+        yield state
+
+    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "announce_finish_async", lambda *a, **k: played.append(a))
+    monkeypatch.setattr(tracker, "stored_completion_message", lambda *a, **k: "")
+    monkeypatch.setattr(tracker, "append_log", lambda message: None)
+
+    args = type("Args", (), {"queue_id": "", "token": "codex-run", "status": 0})()
+    session_path = tmp_path / "rollout.jsonl"
+
+    assert tracker.cmd_turn_complete(args) == 0
+    assert len(played) == 1
+
+    # Duplicate notify burst for the same turn must stay silent.
+    assert tracker.cmd_turn_complete(args) == 0
+    assert len(played) == 1
+
+    # 2nd prompt: the session watcher marks a new turn, re-arming the dedupe.
+    assert tracker.mark_agent_turn_started(state, agent, session_path, {"turn_id": "turn-2"})
+    assert tracker.cmd_turn_complete(args) == 0
+    assert len(played) == 2
+
+    # 3rd prompt behaves the same.
+    assert tracker.mark_agent_turn_started(state, agent, session_path, {"turn_id": "turn-3"})
+    assert tracker.cmd_turn_complete(args) == 0
+    assert len(played) == 3
+
+
 def test_queue_commands_log_state_transitions(monkeypatch):
     """Manual queue operations should leave observable tracker events."""
     tracker = load_tracker_module()
