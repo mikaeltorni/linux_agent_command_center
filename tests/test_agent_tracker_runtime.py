@@ -841,6 +841,46 @@ def test_turn_complete_announces_every_prompt_of_a_session(monkeypatch, tmp_path
     assert len(played) == 3
 
 
+def test_follow_up_prompts_speak_a_start_announcement(monkeypatch, tmp_path):
+    """The launch speaks the first start announcement, so a detected prompt
+    start stays silent for the session's first turn but speaks for every
+    follow-up prompt, giving each turn a started/done announcement pair."""
+    tracker = load_tracker_module()
+    agent = {
+        "token": "codex-run",
+        "kind": "codex",
+        "label": "Agent Command Center instance 1",
+        "agent_display": "Codex Agent",
+        "cwd": str(tmp_path),
+        "project_name": "Agent Command Center",
+        "active_turn": True,
+        "active_turn_id": "",
+        "voice": "af_test",
+        "codex_home": str(Path.home() / ".codex"),
+        "model_name": "GPT-5.5",
+    }
+    state = {"agents": {"codex-run": agent}, "qwen_queue": [], "settings": {}}
+    spawned = []
+    monkeypatch.setattr(tracker, "spawn_agent_tts", lambda args: spawned.append(args))
+    monkeypatch.setattr(tracker, "append_log", lambda message: None)
+    session_path = tmp_path / "rollout.jsonl"
+
+    # First prompt: the synchronous launch announcement already covered it.
+    tracker.announce_prompt_started(state, session_path, {"cwd": str(tmp_path), "turn_id": "turn-1"})
+    assert spawned == []
+
+    # The first turn completes, then the user submits a follow-up prompt.
+    tracker.mark_agent_turn_completed(state, agent, session_path, {})
+    tracker.announce_prompt_started(state, session_path, {"cwd": str(tmp_path), "turn_id": "turn-2"})
+    assert len(spawned) == 1
+    assert spawned[0][:3] == ["announce", "--event", "start"]
+    assert "af_test" in spawned[0]
+
+    # A replayed event for the same turn stays silent.
+    tracker.announce_prompt_started(state, session_path, {"cwd": str(tmp_path), "turn_id": "turn-2", "announced_turn_id": "turn-2"})
+    assert len(spawned) == 1
+
+
 def test_queue_commands_log_state_transitions(monkeypatch):
     """Manual queue operations should leave observable tracker events."""
     tracker = load_tracker_module()

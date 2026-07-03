@@ -1498,6 +1498,42 @@ def spawn_pending_qwen_interrupt_processor(delay: float = 0.4) -> None:
         append_log(f"queue pending qwen interrupt processor failed: {exc}")
 
 
+def announce_prompt_start_async(agent: dict) -> None:
+    """Queue a spoken start announcement for a follow-up prompt.
+
+    Unlike the launch-time announce_start(), this must not block: it runs on
+    the monitor tick, so the speech is detached. Reusing the "start" event
+    keeps the wording (and the cached waveform) identical to the launch
+    announcement, so every prompt of a session gets the same started/done
+    announcement pair.
+
+    Args:
+        agent: Tracked agent record supplying voice and announcement metadata.
+    """
+    voice = agent.get("voice", "")
+    label = voice_label(agent.get("agent_display", ""), agent.get("label", ""), agent.get("kind", ""))
+    if not voice or not label:
+        return
+    spawn_agent_tts(
+        [
+            "announce",
+            "--event",
+            "start",
+            "--voice",
+            voice,
+            "--codex-home",
+            agent.get("codex_home", ""),
+            "--label",
+            label,
+            "--project-name",
+            agent.get("project_name", ""),
+            "--model-name",
+            agent.get("model_name", ""),
+        ]
+    )
+    append_log(f"queued prompt start announce label={label} project={agent.get('project_name', '')}")
+
+
 def announce_prompt_started(state: dict, path: Path, context: dict) -> None:
     """Record and announce a detected prompt start."""
     cwd = context.get("cwd")
@@ -1516,6 +1552,11 @@ def announce_prompt_started(state: dict, path: Path, context: dict) -> None:
         context["announced_turn_id"] = turn_id
     label = agent.get("label") or AGENT_TYPES.get(session_kind(path), AGENT_TYPES["codex"])["display"]
     append_log(f"prompt start {label} cwd={cwd or ''}")
+    # The session's first prompt was already announced synchronously by the
+    # launcher; only follow-up prompts (an earlier turn has completed) speak
+    # here, so each turn gets exactly one start announcement.
+    if agent.get("active_completed_at"):
+        announce_prompt_start_async(agent)
 
 
 def complete_agent_turn_from_session(state: dict, path: Path, context: dict) -> None:
