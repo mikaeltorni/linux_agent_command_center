@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Resolve, detect, and run an already-installed pxpipe-proxy Node package.
+
+set -euo pipefail
+
+PXPIPE_PACKAGE="pxpipe-proxy"
+ACC_PXPIPE_NPM_PREFIX="${ACC_PXPIPE_NPM_PREFIX:-$HOME/.local/pxpipe-proxy}"
+
+# pxpipe_package_json prints the first known package manifest without invoking
+# npx, so installer detection can never download or execute untrusted code.
+pxpipe_package_json() {
+  local package_json global_root cache_root
+  package_json="$ACC_PXPIPE_NPM_PREFIX/lib/node_modules/$PXPIPE_PACKAGE/package.json"
+  if [ -f "$package_json" ]; then
+    printf '%s\n' "$package_json"
+    return 0
+  fi
+
+  if command -v npm >/dev/null 2>&1; then
+    global_root="$(npm root -g 2>/dev/null || true)"
+    package_json="$global_root/$PXPIPE_PACKAGE/package.json"
+    if [ -n "$global_root" ] && [ -f "$package_json" ]; then
+      printf '%s\n' "$package_json"
+      return 0
+    fi
+  fi
+
+  cache_root="${npm_config_cache:-${NPM_CONFIG_CACHE:-$HOME/.npm}}/_npx"
+  if [ -d "$cache_root" ]; then
+    package_json="$(find "$cache_root" -path '*/node_modules/pxpipe-proxy/package.json' -print -quit 2>/dev/null || true)"
+    if [ -n "$package_json" ]; then
+      printf '%s\n' "$package_json"
+      return 0
+    fi
+  fi
+  return 1
+}
+
+# run_pxpipe executes the package's pxpipe CLI from an isolated prefix, a
+# manual global install, or npm's npx cache, in that order.
+run_pxpipe() {
+  local package_json package_dir command_path
+  command_path="$ACC_PXPIPE_NPM_PREFIX/bin/pxpipe"
+  if [ -x "$command_path" ]; then
+    exec "$command_path"
+  fi
+  command_path="$(command -v pxpipe 2>/dev/null || true)"
+  if [ -n "$command_path" ]; then
+    exec "$command_path"
+  fi
+  package_json="$(pxpipe_package_json)" || return 1
+  package_dir="${package_json%/package.json}"
+  command_path="$package_dir/bin/cli.js"
+  [ -f "$command_path" ] || return 1
+  exec node "$command_path"
+}
+
+case "${1:---serve}" in
+  --detect)
+    pxpipe_package_json >/dev/null
+    ;;
+  --serve)
+    run_pxpipe
+    ;;
+  *)
+    printf 'Usage: %s [--detect|--serve]\n' "${0##*/}" >&2
+    exit 2
+    ;;
+esac

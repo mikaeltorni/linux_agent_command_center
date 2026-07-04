@@ -71,6 +71,69 @@ def test_agent_metadata_env_uses_codex_agent_display(monkeypatch):
     assert "CODEX_AGENT_WORKSPACE" not in env
 
 
+def test_claude_metadata_uses_pxpipe_when_package_is_detected(monkeypatch):
+    """Every Claude handler should inherit the pxpipe base URL by backend kind."""
+    tracker = load_tracker_module()
+    monkeypatch.setattr(tracker, "pxpipe_proxy_available", lambda: True)
+
+    claude_env = tracker.agent_metadata_env("claude", "/repo", "Repo", 1)
+    codex_env = tracker.agent_metadata_env("codex", "/repo", "Repo", 1)
+
+    assert claude_env["ANTHROPIC_BASE_URL"] == "http://127.0.0.1:47821"
+    assert "ANTHROPIC_BASE_URL" not in codex_env
+
+
+def test_claude_and_codex_alias_families_route_to_their_backends():
+    """Launch, resume, all-repo, and commit aliases must keep backend routing."""
+    tracker = load_tracker_module()
+
+    for command in ("cca", "ccr", "ccra", "ccc"):
+        args = tracker.parse_args([command])
+        if command == "ccra":
+            assert args.func is tracker.cmd_resume_claude_all
+        elif command == "ccr":
+            assert args.func is tracker.cmd_resume_claude
+        else:
+            assert args.func is tracker.cmd_launch_claude
+
+    for command in ("ca", "cr", "cra", "cac"):
+        args = tracker.parse_args([command])
+        assert args.func is (tracker.cmd_resume_codex if command in {"cr", "cra"} else tracker.cmd_launch_codex)
+
+
+def test_claude_launch_falls_back_directly_when_pxpipe_cannot_start(monkeypatch):
+    """A failed local proxy must not prevent Claude Code from launching."""
+    tracker = load_tracker_module()
+    calls = []
+
+    class Result:
+        """Successful Claude child returned by the subprocess double."""
+
+        returncode = 0
+
+    monkeypatch.setattr(tracker, "ensure_pxpipe_proxy_running", lambda: False)
+    monkeypatch.setattr(tracker, "cmd_start", lambda args: 0)
+    monkeypatch.setattr(tracker, "cmd_finish", lambda args: 0)
+    monkeypatch.setattr(tracker, "append_log", lambda message: calls.append(("log", message)))
+    monkeypatch.setattr(tracker.os, "chdir", lambda path: None)
+    monkeypatch.setattr(
+        tracker.subprocess,
+        "run",
+        lambda command, **kwargs: calls.append(("run", kwargs["env"])) or Result(),
+    )
+    env = {
+        "ANTHROPIC_BASE_URL": tracker.PXPIPE_PROXY_URL,
+        "CODEX__TTS_VOICE": "af_sky",
+    }
+
+    with pytest.raises(SystemExit, match="0"):
+        tracker.exec_agent_command("claude", "/repo", env, ["claude", "prompt"])
+
+    child_env = next(value for kind, value in calls if kind == "run")
+    assert "ANTHROPIC_BASE_URL" not in child_env
+    assert any("falling back" in value for kind, value in calls if kind == "log")
+
+
 def test_voice_label_uses_short_runtime_names():
     """TTS labels should announce short runtime names without project or Agent suffixes."""
     tracker = load_tracker_module()
@@ -92,6 +155,7 @@ def test_non_codex_launches_are_tracker_managed(monkeypatch):
 
     monkeypatch.setattr(tracker, "cmd_start", lambda args: calls.append(("start", args)) or 0)
     monkeypatch.setattr(tracker, "cmd_finish", lambda args: calls.append(("finish", args)) or 0)
+    monkeypatch.setattr(tracker, "pxpipe_proxy_available", lambda: False)
     monkeypatch.setattr(
         tracker.subprocess,
         "run",

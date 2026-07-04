@@ -106,6 +106,11 @@ configure_codex_agent_tracker() {
   # (configure_kitty_titles). The core tracker no longer installs it directly,
   # so users can opt out while keeping raw-prompt titles.
 
+  # Install the pxpipe detector/service even when its optional package component
+  # is off. An existing manual `npx pxpipe-proxy` install is detected and enabled
+  # for Linux startup; Claude launchers also retain on-demand startup fallback.
+  configure_pxpipe_proxy_runtime
+
   # Resolve the LM Studio CLI directory from its owner's defaults (the single
   # source of truth in linux_lmstudio_local_agents) rather than hardcoding the
   # "~/.lmstudio/bin" layout here. Fall back to the conventional path when the

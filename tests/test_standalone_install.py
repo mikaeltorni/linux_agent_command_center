@@ -489,6 +489,50 @@ def test_standalone_installer_registers_git_identity_component():
     assert "| `git_identity` |" in readme
 
 
+def test_pxpipe_proxy_is_optional_tweaks_component_with_package_detection():
+    """pxpipe should be optional, grouped under Tweaks, and detect Node installs."""
+    installer = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(
+        encoding="utf-8"
+    )
+    components = (ROOT_DIR / "installer" / "components.sh").read_text(
+        encoding="utf-8"
+    )
+    pxpipe_lib = (ROOT_DIR / "lib" / "pxpipe_proxy.sh").read_text(encoding="utf-8")
+    helper = (ROOT_DIR / "scripts" / "acc-pxpipe-proxy").read_text(encoding="utf-8")
+    readme = (ROOT_DIR / "README.md").read_text(encoding="utf-8")
+
+    entry = next(
+        line for line in components.splitlines() if line.strip().startswith('"pxpipe_proxy|')
+    )
+    fields = entry.strip().strip('"').split("|")
+    assert fields[0] == "pxpipe_proxy"
+    assert fields[2] == "off"
+    assert fields[3] == "install_pxpipe_proxy"
+    assert fields[4] == "detect_pxpipe_proxy"
+    assert fields[6] == "Tweaks"
+    assert fields[7] == "agent_tracker"
+    assert "Fable 5" in fields[1]
+    assert 'source "$SCRIPT_DIR/lib/pxpipe_proxy.sh"' in installer
+    assert "npm install -g" in pxpipe_lib
+    assert "pxpipe-proxy" in pxpipe_lib
+    assert "--detect" in pxpipe_lib
+    assert "node_modules/pxpipe-proxy/package.json" in helper
+    assert "_npx" in helper
+    assert "Fable 5" in readme
+
+
+def test_pxpipe_runtime_is_installed_and_enabled_for_manual_package_activation():
+    """Detected manual packages should install and boot-enable the proxy service."""
+    source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
+    pxpipe_lib = (ROOT_DIR / "lib" / "pxpipe_proxy.sh").read_text(encoding="utf-8")
+
+    assert "configure_pxpipe_proxy_runtime" in source
+    assert "acc-pxpipe-proxy" in pxpipe_lib
+    assert "pxpipe-proxy.service" in pxpipe_lib
+    assert 'systemctl --user enable --now "$PXPIPE_SERVICE_NAME"' in pxpipe_lib
+    assert 'systemctl --user disable --now "$PXPIPE_SERVICE_NAME"' in pxpipe_lib
+
+
 def test_command_center_service_keeps_tmux_session_alive():
     """Command-center service should keep a live monitor session instead of exiting once."""
     source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
