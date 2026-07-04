@@ -25,8 +25,10 @@ EOF
 }
 
 # install_ornstein_model - configure ACC coding models through their owner.
-# Interactive runs open the repeatable model screen with Ornstein as the
-# startup default; automated runs add Ornstein without prompting.
+# Interactive runs open the repeatable model screen; automated runs add Ornstein
+# without prompting. Ornstein is installed and set as the named main model but is
+# NOT autostarted (default_startup:false) — it stays idle until requested or
+# turned on with LMSTUDIO_USE_ORNSTEIN=1, so it never holds VRAM by default.
 install_ornstein_model() {
   msg "Configuring Agent Command Center models through linux_lmstudio_local_agents"
   if [ ! -f "$LMSTUDIO_LOCAL_AGENTS_DIR/install.sh" ]; then

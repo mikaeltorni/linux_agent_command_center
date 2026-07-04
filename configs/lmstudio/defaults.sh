@@ -39,7 +39,11 @@ LMSTUDIO_BOOT_GPU="${LMSTUDIO_CODING_AGENT_GPU}"
 LMSTUDIO_BOOT_PARALLEL="${LMSTUDIO_CODING_AGENT_PARALLEL}"
 
 # ── LM Studio — boot / daemon behaviour ──────────────────────────────────────
-LMSTUDIO_BOOT_PRELOAD="1"            # auto-load coding-agent model on boot
+# Boot autoload is owned per-model by model-profiles.json (`default_startup`),
+# not this flag. Ornstein ships installed-but-idle (default_startup:false): it
+# stays downloaded and switchable via LMSTUDIO_USE_ORNSTEIN=1 but does not occupy
+# VRAM at boot. Kept at 0 for clarity; no code path currently reads it.
+LMSTUDIO_BOOT_PRELOAD="0"            # (inert) real control lives in default_startup
 LMSTUDIO_DOWNLOAD_MODELS="1"         # set 0 only for offline/test installation
 LMSTUDIO_DAEMON_SETTLE_SECONDS="8"   # wait after lms daemon up before loading
 LMSTUDIO_ENABLE_LOCAL_SERVICE="1"
