@@ -1929,8 +1929,8 @@ def test_cmd_announce_delegates_to_agent_tts(monkeypatch):
     assert engine_args[engine_args.index("--project-name") + 1] == "Example Project"
 
 
-def test_start_announcement_completes_before_launcher_continues(monkeypatch):
-    """A cold start voice must finish before the agent can begin its first turn."""
+def test_start_announcement_is_queued_before_launcher_continues(monkeypatch):
+    """A cold start voice must not delay the agent runtime from starting."""
     tracker = load_tracker_module()
     calls = _capture_agent_tts(monkeypatch, tracker)
     state = tracker.default_state()
@@ -1969,7 +1969,7 @@ def test_start_announcement_completes_before_launcher_continues(monkeypatch):
     )
     calls.append(("launch", [], {}))
 
-    assert [kind for kind, _args, _kwargs in calls] == ["run", "launch"]
+    assert [kind for kind, _args, _kwargs in calls] == ["spawn", "launch"]
     assert calls[0][1][0:3] == ["announce", "--event", "start"]
 
 

@@ -1501,11 +1501,10 @@ def spawn_pending_qwen_interrupt_processor(delay: float = 0.4) -> None:
 def announce_prompt_start_async(agent: dict) -> None:
     """Queue a spoken start announcement for a follow-up prompt.
 
-    Unlike the launch-time announce_start(), this must not block: it runs on
-    the monitor tick, so the speech is detached. Reusing the "start" event
-    keeps the wording (and the cached waveform) identical to the launch
-    announcement, so every prompt of a session gets the same started/done
-    announcement pair.
+    Like the launch-time announcement, this is detached so speech never blocks
+    agent work or the monitor tick. Reusing the "start" event keeps the wording
+    (and the cached waveform) identical to the launch announcement, so every
+    prompt of a session gets the same started/done announcement pair.
 
     Args:
         agent: Tracked agent record supplying voice and announcement metadata.
@@ -1815,18 +1814,22 @@ def poweroff() -> None:
 
 
 
-def announce_start(label: str, voice: str, codex_home: str, project_name: str = "", model_name: str = "") -> None:
-    """Speak an agent-start announcement before the runtime begins.
+def announce_start_async(
+    label: str,
+    voice: str,
+    codex_home: str,
+    project_name: str = "",
+    model_name: str = "",
+) -> None:
+    """Queue start speech without delaying the agent runtime.
 
-    Start speech is deliberately synchronous. Cold Kokoro synthesis can take
-    longer than a short first agent turn; detaching it allowed the assistant to
-    answer before the user heard the start voice. The launcher waits here so a
-    successful return is a strict ordering boundary between announcement and
-    first prompt execution.
+    Tracker state is registered synchronously before this call. Speech itself
+    runs detached because cold synthesis can take several seconds and must not
+    sit on the launcher's critical path.
     """
     if not voice:
         return
-    status = run_agent_tts(
+    spawn_agent_tts(
         [
             "announce",
             "--event",
@@ -1843,10 +1846,7 @@ def announce_start(label: str, voice: str, codex_home: str, project_name: str = 
             model_name,
         ]
     )
-    append_log(
-        f"completed start announce label={label} project={project_name} "
-        f"voice={voice} status={status}"
-    )
+    append_log(f"queued start announce label={label} project={project_name} voice={voice}")
 
 
 def announce_finish_async(
@@ -1979,7 +1979,7 @@ def cmd_start(args) -> int:
     append_log(f"start {args.kind} {args.label} pid={args.pid}")
     start_label = voice_label(args.agent_display, args.label, args.kind)
     if start_label and args.voice:
-        announce_start(
+        announce_start_async(
             start_label,
             args.voice,
             args.codex_home,
