@@ -373,6 +373,71 @@ def locked_state():
         fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
 
 
+# Persistent (boot-surviving) user settings. The tracker's ``state.json`` is
+# intentionally reset on each boot, so operator preferences that must outlast a
+# reboot live in this separate file instead.
+SETTINGS_FILE = STATE_DIR / "settings.json"
+
+
+def load_settings() -> dict:
+    """Load persistent user settings, tolerating a missing/corrupt file."""
+    try:
+        data = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_settings(settings: dict) -> None:
+    """Atomically persist user settings to disk."""
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = SETTINGS_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(settings, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    tmp.replace(SETTINGS_FILE)
+
+
+def goal_default_enabled() -> bool:
+    """Return whether launches auto-prefix ``/goal`` without an explicit ``-g``.
+
+    Defaults to on so the goal skill is applied by default; the operator can
+    turn it off in settings (``agent-command-center goal-default off``) or
+    suppress it for a single run with ``-ng``.
+    """
+    return bool(load_settings().get("goal_default", True))
+
+
+def set_goal_default(enabled: bool) -> None:
+    """Persist the default goal-prefixing preference, applied on the next run."""
+    settings = load_settings()
+    settings["goal_default"] = bool(enabled)
+    save_settings(settings)
+
+
+def prefix_goal(prompt: str) -> str:
+    """Prefix ``prompt`` with ``/goal`` unless it already starts with it.
+
+    With auto-``/goal`` on by default, a prompt the user already wrote as
+    ``/goal ...`` (or a resumed turn) must not be double-prefixed.
+    """
+    return prompt if prompt.lstrip().startswith("/goal") else f"/goal {prompt}"
+
+
+def should_prefix_goal(args, supergoal_requested: bool = False) -> bool:
+    """Decide whether a launch prompt should be prefixed with ``/goal``.
+
+    Precedence: an explicit ``-g``/``-sg`` forces goal on; ``-ng`` forces it off
+    for this invocation; commit-mode flows only opt in explicitly; otherwise the
+    persistent ``goal_default`` setting (on unless disabled) decides.
+    """
+    if supergoal_requested or getattr(args, "goal", False):
+        return True
+    if getattr(args, "no_goal", False):
+        return False
+    if getattr(args, "commit_mode", False):
+        return False
+    return goal_default_enabled()
+
+
 def pid_alive(pid: int) -> bool:
     """Return whether a process ID is currently alive."""
     if pid <= 0:
@@ -2812,8 +2877,8 @@ def cmd_launch_codex(args) -> int:
         return 2
 
     prompt = raw_prompt
-    if getattr(args, "goal", False) or supergoal_requested:
-        prompt = f"/goal {prompt}"
+    if should_prefix_goal(args, supergoal_requested):
+        prompt = prefix_goal(prompt)
     research = fetch_supergoal_research(supergoal_repo) if supergoal_requested else ""
     if research:
         search_target = supergoal_repo or "the default repository"
@@ -2861,8 +2926,8 @@ def cmd_launch_claude(args) -> int:
         print(f"{getattr(args, 'command', 'cca')} requires a prompt.", file=sys.stderr)
         return 2
     prompt = raw_prompt
-    if getattr(args, "goal", False) or supergoal_requested:
-        prompt = f"/goal {prompt}"
+    if should_prefix_goal(args, supergoal_requested):
+        prompt = prefix_goal(prompt)
     if getattr(args, "recursive", False):
         prompt = f"/loop {prompt}"
     research = fetch_supergoal_research(supergoal_repo) if supergoal_requested else ""
@@ -2932,7 +2997,7 @@ def cmd_launch_grok(args) -> int:
     if not raw_prompt and not commit_mode:
         print("ga requires a prompt.", file=sys.stderr)
         return 2
-    prompt = f"/goal {raw_prompt}" if getattr(args, "goal", False) else raw_prompt
+    prompt = prefix_goal(raw_prompt) if should_prefix_goal(args) else raw_prompt
     if commit_mode:
         set_terminal_prompt_title(prompt_title_with_git_context(raw_prompt, project_path))
         prompt = apply_claude_commit_skill(prompt)
@@ -2974,8 +3039,8 @@ def cmd_resume_grok(args) -> int:
         return 127
     prompt = prompt_from_args_or_stdin(args.prompt) or ""
     if prompt:
-        if getattr(args, "goal", False):
-            prompt = f"/goal {prompt}"
+        if should_prefix_goal(args):
+            prompt = prefix_goal(prompt)
         prompt = inject_programming_instructions(prompt, project_path)
     return launch_agent(
         "grok", prompt, resume=True, model=args.model or None, interactive=True
@@ -3187,8 +3252,8 @@ def cmd_resume_codex(args) -> int:
             "codex", "", resume=True, resume_all=resume_all, reasoning_effort=args.reasoning_effort
         )
 
-    if getattr(args, "goal", False) or supergoal_requested:
-        prompt = f"/goal {prompt}"
+    if should_prefix_goal(args, supergoal_requested):
+        prompt = prefix_goal(prompt)
     if research:
         search_target = supergoal_repo or "the default repository"
         prompt = f"{prompt}\n\nSearch results for `{search_target}`:\n{research}\n"
@@ -3213,8 +3278,8 @@ def cmd_resume_claude(args) -> int:
         return 0
     if not prompt:
         return launch_agent("claude", "", resume=True, reasoning_effort=args.reasoning_effort)
-    if getattr(args, "goal", False) or supergoal_requested:
-        prompt = f"/goal {prompt}"
+    if should_prefix_goal(args, supergoal_requested):
+        prompt = prefix_goal(prompt)
     if getattr(args, "recursive", False):
         prompt = f"/loop {prompt}"
     research = fetch_supergoal_research(supergoal_repo) if supergoal_requested else ""
@@ -3391,8 +3456,8 @@ def cmd_queue_qwen(args) -> int:
         return 2
     project_name = human_project_name(project_path)
     prompt = raw_prompt
-    if getattr(args, "goal", False) or supergoal_requested:
-        prompt = f"/goal {prompt}"
+    if should_prefix_goal(args, supergoal_requested):
+        prompt = prefix_goal(prompt)
     research = fetch_supergoal_research(supergoal_repo) if supergoal_requested else ""
     if research:
         search_target = supergoal_repo or "the default repository"
@@ -3441,8 +3506,8 @@ def cmd_resume_qwen(args) -> int:
     if not prompt and not args.session_id and not picker_requested:
         print("qr requires a prompt.", file=sys.stderr)
         return 2
-    if prompt and (getattr(args, "goal", False) or supergoal_requested):
-        prompt = f"/goal {prompt}"
+    if prompt and should_prefix_goal(args, supergoal_requested):
+        prompt = prefix_goal(prompt)
     research = fetch_supergoal_research(supergoal_repo) if prompt and supergoal_requested else ""
     if research:
         search_target = supergoal_repo or "the default repository"
@@ -3736,6 +3801,44 @@ def cmd_latest_session_id(args) -> int:
     return 0
 
 
+def cmd_goal_default(args) -> int:
+    """Read or update the persistent auto-``/goal`` setting.
+
+    With no action (or ``status``) it prints the current value. ``on``/``off``
+    set it, ``toggle`` flips it. The change is stored on disk and applies to the
+    very next launch, so no service restart is needed.
+    """
+    action = getattr(args, "action", "status") or "status"
+    if action == "on":
+        set_goal_default(True)
+    elif action == "off":
+        set_goal_default(False)
+    elif action == "toggle":
+        set_goal_default(not goal_default_enabled())
+    state = "on" if goal_default_enabled() else "off"
+    print(f"goal default: {state}")
+    return 0
+
+
+def _add_goal_flags(parser, *, commit: bool = False) -> None:
+    """Register the mutually exclusive ``-g``/``-ng`` goal toggle on a parser.
+
+    Auto-``/goal`` is on by default (see :func:`goal_default_enabled`); ``-g``
+    forces it on for one run and ``-ng`` forces it off. The two cannot be
+    combined.
+    """
+    suffix = " before applying the commit skill" if commit else ""
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument(
+        "-g", "--goal", dest="goal", action="store_true",
+        help=f"prefix the prompt with /goal{suffix}",
+    )
+    group.add_argument(
+        "-ng", "--no-goal", dest="no_goal", action="store_true",
+        help="do not prefix the prompt with /goal for this run",
+    )
+
+
 def _build_parser():
     """Build the command-line argument parser."""
     parser = argparse.ArgumentParser(description="Track Codex and Local sessions and optionally shut down when they finish.")
@@ -3844,10 +3947,21 @@ def _build_parser():
     sub.add_parser("lmstudio-log").set_defaults(func=cmd_lmstudio_log)
     sub.add_parser("lmstudio-status").set_defaults(func=cmd_lmstudio_status)
 
+    goal_default = sub.add_parser(
+        "goal-default",
+        help="read/toggle whether launches auto-prefix /goal (default on)",
+    )
+    goal_default.add_argument(
+        "action",
+        nargs="?",
+        choices=["on", "off", "toggle", "status"],
+        default="status",
+    )
+    goal_default.set_defaults(func=cmd_goal_default)
+
     parser_ca = sub.add_parser("ca", add_help=False)
     parser_ca.add_argument("--help", action="help")
-    goal_mode = parser_ca.add_mutually_exclusive_group()
-    goal_mode.add_argument("-g", "--goal", dest="goal", action="store_true", help="prefix the prompt with /goal")
+    _add_goal_flags(parser_ca)
     parser_ca.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
     parser_ca.add_argument("--model", default="")
     ca_reasoning = parser_ca.add_mutually_exclusive_group()
@@ -3861,7 +3975,7 @@ def _build_parser():
 
     parser_cca = sub.add_parser("cca", add_help=False)
     parser_cca.add_argument("--help", action="help")
-    parser_cca.add_argument("-g", "--goal", action="store_true", help="prefix the prompt with /goal")
+    _add_goal_flags(parser_cca)
     parser_cca.add_argument("-r", "--recursive", action="store_true", help="run the prompt through Claude's /loop skill")
     parser_cca.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
     parser_cca.add_argument("--model", default="")
@@ -3901,14 +4015,14 @@ def _build_parser():
 
     parser_ga = sub.add_parser("ga", add_help=False)
     parser_ga.add_argument("--help", action="help")
-    parser_ga.add_argument("-g", "--goal", action="store_true", help="prefix the prompt with /goal")
+    _add_goal_flags(parser_ga)
     parser_ga.add_argument("--model", default="")
     parser_ga.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_ga.set_defaults(func=cmd_launch_grok)
 
     parser_gr = sub.add_parser("gr", add_help=False)
     parser_gr.add_argument("--help", action="help")
-    parser_gr.add_argument("-g", "--goal", action="store_true", help="prefix the prompt with /goal")
+    _add_goal_flags(parser_gr)
     parser_gr.add_argument("--model", default="")
     parser_gr.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_gr.set_defaults(func=cmd_resume_grok)
@@ -3917,15 +4031,14 @@ def _build_parser():
     # list when called without a prompt; gra remains a compatibility alias.
     parser_gra = sub.add_parser("gra", add_help=False)
     parser_gra.add_argument("--help", action="help")
-    parser_gra.add_argument("-g", "--goal", action="store_true", help="prefix the prompt with /goal")
+    _add_goal_flags(parser_gra)
     parser_gra.add_argument("--model", default="")
     parser_gra.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_gra.set_defaults(func=cmd_resume_grok)
 
     parser_cr = sub.add_parser("cr", add_help=False)
     parser_cr.add_argument("--help", action="help")
-    goal_mode = parser_cr.add_mutually_exclusive_group()
-    goal_mode.add_argument("-g", "--goal", dest="goal", action="store_true", help="prefix the prompt with /goal")
+    _add_goal_flags(parser_cr)
     parser_cr.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
     cr_reasoning = parser_cr.add_mutually_exclusive_group()
     cr_reasoning.add_argument("-l", dest="reasoning_effort", action="store_const", const="low")
@@ -3938,7 +4051,7 @@ def _build_parser():
 
     parser_ccr = sub.add_parser("ccr", add_help=False)
     parser_ccr.add_argument("--help", action="help")
-    parser_ccr.add_argument("-g", "--goal", action="store_true", help="prefix the prompt with /goal")
+    _add_goal_flags(parser_ccr)
     parser_ccr.add_argument("-r", "--recursive", action="store_true", help="run the prompt through Claude's /loop skill")
     parser_ccr.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
     ccr_effort = parser_ccr.add_mutually_exclusive_group()
@@ -3955,8 +4068,7 @@ def _build_parser():
     # cross-project Claude menu (Claude has no native all-repos resume).
     parser_cra = sub.add_parser("cra", add_help=False)
     parser_cra.add_argument("--help", action="help")
-    cra_goal_mode = parser_cra.add_mutually_exclusive_group()
-    cra_goal_mode.add_argument("-g", "--goal", dest="goal", action="store_true", help="prefix the prompt with /goal")
+    _add_goal_flags(parser_cra)
     parser_cra.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
     cra_reasoning = parser_cra.add_mutually_exclusive_group()
     cra_reasoning.add_argument("-l", dest="reasoning_effort", action="store_const", const="low")
@@ -3979,24 +4091,21 @@ def _build_parser():
 
 
     parser_qa = sub.add_parser("qa")
-    qa_goal_mode = parser_qa.add_mutually_exclusive_group()
-    qa_goal_mode.add_argument("-g", "--goal", dest="goal", action="store_true", help="prefix the prompt with /goal")
+    _add_goal_flags(parser_qa)
     parser_qa.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
     parser_qa.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_qa.set_defaults(func=cmd_queue_qwen)
 
     parser_qr = sub.add_parser("qr")
     parser_qr.add_argument("--session-id", default="")
-    qr_goal_mode = parser_qr.add_mutually_exclusive_group()
-    qr_goal_mode.add_argument("-g", "--goal", dest="goal", action="store_true", help="prefix the prompt with /goal")
+    _add_goal_flags(parser_qr)
     parser_qr.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
     parser_qr.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_qr.set_defaults(func=cmd_resume_qwen)
 
     parser_qra = sub.add_parser("qra")
     parser_qra.add_argument("--session-id", default="")
-    qra_goal_mode = parser_qra.add_mutually_exclusive_group()
-    qra_goal_mode.add_argument("-g", "--goal", dest="goal", action="store_true", help="prefix the prompt with /goal")
+    _add_goal_flags(parser_qra)
     parser_qra.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
     parser_qra.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_qra.set_defaults(func=cmd_resume_qwen, resume_all=True)
@@ -4004,8 +4113,7 @@ def _build_parser():
     # Commit-mode aliases.
     parser_commit_codex = sub.add_parser("cac", add_help=False)
     parser_commit_codex.add_argument("--help", action="help")
-    commit_goal_mode = parser_commit_codex.add_mutually_exclusive_group()
-    commit_goal_mode.add_argument("-g", "--goal", dest="goal", action="store_true", help="prefix the prompt with /goal before applying the commit skill")
+    _add_goal_flags(parser_commit_codex, commit=True)
     parser_commit_codex.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
     parser_commit_codex.add_argument("--model", default=COMMIT_DEFAULT_MODELS["codex"])
     commit_reasoning = parser_commit_codex.add_mutually_exclusive_group()
@@ -4019,7 +4127,7 @@ def _build_parser():
 
     parser_commit_claude = sub.add_parser("ccc", add_help=False)
     parser_commit_claude.add_argument("--help", action="help")
-    parser_commit_claude.add_argument("-g", "--goal", dest="goal", action="store_true", help="prefix the prompt with /goal before applying the commit skill")
+    _add_goal_flags(parser_commit_claude, commit=True)
     parser_commit_claude.add_argument("-r", "--recursive", dest="recursive", action="store_true", help="run the prompt through Claude's bundled /loop skill before applying the commit skill")
     parser_commit_claude.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
     parser_commit_claude.add_argument("--model", default=COMMIT_DEFAULT_MODELS["claude"])
@@ -4046,15 +4154,14 @@ def _build_parser():
 
     parser_commit_grok = sub.add_parser("gac", add_help=False)
     parser_commit_grok.add_argument("--help", action="help")
-    parser_commit_grok.add_argument("-g", "--goal", action="store_true", help="prefix the prompt with /goal before applying the commit skill")
+    _add_goal_flags(parser_commit_grok, commit=True)
     parser_commit_grok.add_argument("--model", default="")
     parser_commit_grok.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_commit_grok.set_defaults(func=cmd_launch_grok, commit_mode=True)
 
     parser_qac = sub.add_parser("qac", add_help=False)
     parser_qac.add_argument("--help", action="help")
-    qac_goal_mode = parser_qac.add_mutually_exclusive_group()
-    qac_goal_mode.add_argument("-g", "--goal", dest="goal", action="store_true", help="prefix the prompt with /goal before applying the commit skill")
+    _add_goal_flags(parser_qac, commit=True)
     parser_qac.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
     parser_qac.set_defaults(reasoning_effort="low")
     parser_qac.add_argument("prompt", nargs=argparse.REMAINDER)

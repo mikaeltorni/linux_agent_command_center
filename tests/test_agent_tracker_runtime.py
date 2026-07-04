@@ -16,6 +16,8 @@ import importlib.util
 import io
 import json
 import sys
+
+import pytest
 from contextlib import redirect_stdout, contextmanager
 from datetime import datetime
 from importlib.machinery import SourceFileLoader
@@ -968,6 +970,7 @@ def test_ca_passes_reasoning_separately_from_prompt(monkeypatch):
         or 127,
     )
 
+    monkeypatch.setattr(tracker, "goal_default_enabled", lambda: False)
     args = type("Args", (), {"prompt": ["hello"], "reasoning_effort": "medium"})()
     result = tracker.cmd_launch_codex(args)
 
@@ -1041,6 +1044,7 @@ def test_qa_sets_terminal_title_from_prompt_summary(monkeypatch):
         lambda prompt, resume=False: queued.append(prompt) or 127,
     )
 
+    monkeypatch.setattr(tracker, "goal_default_enabled", lambda: False)
     result = tracker.cmd_queue_qwen(
         type("Args", (), {"prompt": ["fix", "tests"], "goal": False, "supergoal_repo": ""})()
     )
@@ -1133,6 +1137,66 @@ def test_tracker_parser_accepts_goal_and_supergoal_shortcuts():
     args = tracker.parse_args(["ccr", "-xh"])
     assert args.reasoning_effort == "xhigh"
     assert args.prompt == []
+
+
+def test_goal_default_on_prefixes_without_flag(monkeypatch):
+    """With goal-default on (the default), launches auto-prefix /goal."""
+    tracker = load_tracker_module()
+    monkeypatch.setattr(tracker, "goal_default_enabled", lambda: True)
+    args = tracker.parse_args(["ca", "fix", "tests"])
+    assert tracker.should_prefix_goal(args, False) is True
+
+
+def test_no_goal_flag_suppresses_default(monkeypatch):
+    """The -ng flag turns auto-/goal off for a single invocation."""
+    tracker = load_tracker_module()
+    monkeypatch.setattr(tracker, "goal_default_enabled", lambda: True)
+    for command in ("ca", "cca", "ga", "qa", "cr", "qr"):
+        args = tracker.parse_args([command, "-ng", "do", "it"])
+        assert args.no_goal is True
+        assert tracker.should_prefix_goal(args, False) is False
+
+
+def test_goal_default_off_requires_explicit_flag(monkeypatch):
+    """With goal-default off, only an explicit -g re-enables the prefix."""
+    tracker = load_tracker_module()
+    monkeypatch.setattr(tracker, "goal_default_enabled", lambda: False)
+    assert tracker.should_prefix_goal(tracker.parse_args(["ca", "hi"]), False) is False
+    assert tracker.should_prefix_goal(tracker.parse_args(["ca", "-g", "hi"]), False) is True
+
+
+def test_goal_and_no_goal_are_mutually_exclusive():
+    """-g and -ng cannot be combined."""
+    tracker = load_tracker_module()
+    with pytest.raises(SystemExit):
+        tracker.parse_args(["ca", "-g", "-ng", "hi"])
+
+
+def test_commit_mode_ignores_goal_default(monkeypatch):
+    """Commit flows only opt into /goal explicitly, never via the default."""
+    tracker = load_tracker_module()
+    monkeypatch.setattr(tracker, "goal_default_enabled", lambda: True)
+    assert tracker.should_prefix_goal(tracker.parse_args(["cac", "msg"]), False) is False
+    assert tracker.should_prefix_goal(tracker.parse_args(["cac", "-g", "msg"]), False) is True
+
+
+def test_prefix_goal_does_not_double_prefix():
+    """A prompt already starting with /goal must not be re-prefixed."""
+    tracker = load_tracker_module()
+    assert tracker.prefix_goal("do it") == "/goal do it"
+    assert tracker.prefix_goal("/goal do it") == "/goal do it"
+
+
+def test_goal_default_setting_round_trips(tmp_path, monkeypatch):
+    """goal-default on/off persists to disk and drives goal_default_enabled."""
+    tracker = load_tracker_module()
+    monkeypatch.setattr(tracker, "SETTINGS_FILE", tmp_path / "settings.json")
+    monkeypatch.setattr(tracker, "STATE_DIR", tmp_path)
+    assert tracker.goal_default_enabled() is True  # default on
+    tracker.set_goal_default(False)
+    assert tracker.goal_default_enabled() is False
+    tracker.set_goal_default(True)
+    assert tracker.goal_default_enabled() is True
 
 
 def test_commit_alias_parser_accepts_flags():
@@ -1592,6 +1656,7 @@ def test_qr_prompt_direct_launch_marks_followup_chain(monkeypatch):
         lambda kind, project_path, env, command: launched.update({"env": env, "command": command}),
     )
 
+    monkeypatch.setattr(tracker, "goal_default_enabled", lambda: False)
     result = tracker.cmd_resume_qwen(type("Args", (), {"prompt": ["continue"], "session_id": ""})())
 
     assert result == 127

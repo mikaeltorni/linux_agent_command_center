@@ -83,6 +83,7 @@ def test_prompted_grok_resume_still_continues_latest_session(monkeypatch) -> Non
         lambda kind, prompt, **kwargs: launched.update(kind=kind, prompt=prompt, **kwargs) or 0,
     )
 
+    monkeypatch.setattr(tracker, "goal_default_enabled", lambda: False)
     result = tracker.cmd_resume_grok(tracker.parse_args(["gr", "continue", "work"]))
 
     assert result == 0

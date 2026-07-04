@@ -172,7 +172,18 @@ Place shortcut flags immediately after the command name and before quoted prompt
   launch. Run `ca ls` or `cca ls` to print every supported flag and exact
   model ID. Bare `cca -opus`, `-sonnet`, and `-haiku` shorthands always target
   the current flagship of each tier (Opus 4.8, Sonnet 5, and Haiku 4.5).
-- `ca/cr/qa/qr -g` prefixes a prompt with `/goal`. Use it before prompt text, for example `agent-command-center qa -g improve project direction`.
+- Auto-`/goal` is **on by default**: `ca`, `cca`, `ga`, `qa` (and their
+  resume variants) prefix every prompt with `/goal` without needing `-g`.
+  Pass `-ng/--no-goal` to skip it for a single prompt
+  (e.g. `agent-command-center ca -ng just answer this`), or turn the default
+  off entirely with `agent-command-center goal-default off`
+  (`on`/`toggle`/`status` are also accepted). The setting persists across
+  reboots and applies to the very next launch — no restart needed. Commit-mode
+  aliases never auto-prefix; they only add `/goal` when `-g` is given.
+- `ca/cr/qa/qr -g` forces a `/goal` prefix even when the default is off, and
+  `-ng` forces it off even when the default is on (the two are mutually
+  exclusive). Use them before prompt text, for example
+  `agent-command-center qa -g improve project direction`.
 - `cca` launches Claude Code and `ccr` resumes it. Claude effort shortcuts are
   `-l`, `-m`, `-h`, and `-xh`; `-r/--recursive` invokes Claude's bundled
   `/loop` skill. Both commands also support `-g` and `-sg/--supergoal`.
@@ -335,8 +346,9 @@ Numbered `qwen1..qwen10` and `codex1..codex10` wrappers are retired.
 `ca` and `cr` launches announce as Codex Agent while using the Codex runtime.
 `ga`, `gr`, `gra`, and `gac` use Grok's distinct `g` prefix. `ga` seeds the
 interactive TUI with a positional prompt, `gr`/`gra` use `--continue`, and the
-automated commit command `gac` uses headless `--single` mode. All four accept
-`-g/--goal` to prefix the submitted prompt with `/goal`.
+automated commit command `gac` uses headless `--single` mode. `ga`, `gr`, and
+`gra` auto-prefix `/goal` by default (suppress with `-ng/--no-goal` or the
+`goal-default` setting); all four still accept `-g/--goal` to force the prefix.
 `qa`/`qr` launches keep Local/Qwen queue behavior.
 Queued Local runs restore terminal modes after Codex exits, then show a
 `qwen follow-up>` prompt in the invoking terminal. Entering text resumes the

@@ -357,6 +357,10 @@ codex-agents-speed() {
 codex-agents-volume() {
   agent-command-center volume "\$@"
 }
+
+codex-agents-goal-default() {
+  agent-command-center goal-default "\$@"
+}
 EOF
 
   # Add bashrc sourcing hook
