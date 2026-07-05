@@ -56,7 +56,13 @@ MODEL_CATALOGS: dict[str, tuple[ModelSpec, ...]] = {
             "Claude Mythos Preview",
             "Project Glasswing invitation only",
         ),
-        ModelSpec("opus-4.8", "claude-opus-4-8", "Claude Opus 4.8", aliases=("opus", "opus4.8")),
+        ModelSpec(
+            "opus-4.8",
+            "claude-opus-4-8[1m]",
+            "Claude Opus 4.8",
+            "1M context",
+            aliases=("opus", "opus4.8", "claude-opus-4-8"),
+        ),
         ModelSpec("sonnet-5", "claude-sonnet-5", "Claude Sonnet 5", aliases=("sonnet", "sonnet5")),
         ModelSpec("sonnet-4.6", "claude-sonnet-4-6", "Claude Sonnet 4.6", aliases=("sonnet4.6",)),
         ModelSpec(
@@ -99,7 +105,7 @@ def spoken_model_name(kind: str, model_id: str) -> str:
     if not normalized:
         return ""
     for spec in MODEL_CATALOGS.get(kind, ()):
-        if normalized in {spec.model, spec.flag, *spec.aliases}:
+        if normalized in {spec.model, spec.model.removesuffix("[1m]"), spec.flag, *spec.aliases}:
             return _tts_ready_label(spec.label)
     name = normalized.rsplit("/", 1)[-1].removesuffix(":free")
     words = [part for part in re.split(r"[-_]+", name) if part]
