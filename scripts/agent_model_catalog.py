@@ -43,7 +43,13 @@ MODEL_CATALOGS: dict[str, tuple[ModelSpec, ...]] = {
         ),
     ),
     "claude": (
-        ModelSpec("fable-5", "claude-fable-5", "Claude Fable 5", aliases=("fable", "fable5")),
+        ModelSpec(
+            "fable-5",
+            "fable[1m]",
+            "Claude Fable 5",
+            "1M context",
+            aliases=("fable", "fable5", "claude-fable-5"),
+        ),
         ModelSpec(
             "mythos-5",
             "claude-mythos-5",
@@ -58,13 +64,25 @@ MODEL_CATALOGS: dict[str, tuple[ModelSpec, ...]] = {
         ),
         ModelSpec(
             "opus-4.8",
-            "claude-opus-4-8[1m]",
+            "opus[1m]",
             "Claude Opus 4.8",
             "1M context",
             aliases=("opus", "opus4.8", "claude-opus-4-8"),
         ),
-        ModelSpec("sonnet-5", "claude-sonnet-5", "Claude Sonnet 5", aliases=("sonnet", "sonnet5")),
-        ModelSpec("sonnet-4.6", "claude-sonnet-4-6", "Claude Sonnet 4.6", aliases=("sonnet4.6",)),
+        ModelSpec(
+            "sonnet-5",
+            "sonnet-5[1m]",
+            "Claude Sonnet 5",
+            "1M context",
+            aliases=("sonnet", "sonnet5", "claude-sonnet-5"),
+        ),
+        ModelSpec(
+            "sonnet-4.6",
+            "sonnet-4-6[1m]",
+            "Claude Sonnet 4.6",
+            "1M context",
+            aliases=("sonnet4.6", "claude-sonnet-4-6"),
+        ),
         ModelSpec(
             "haiku-4.5",
             "claude-haiku-4-5-20251001",
@@ -104,8 +122,9 @@ def spoken_model_name(kind: str, model_id: str) -> str:
     normalized = (model_id or "").strip()
     if not normalized:
         return ""
+    bare = normalized.removesuffix("[1m]")
     for spec in MODEL_CATALOGS.get(kind, ()):
-        if normalized in {spec.model, spec.model.removesuffix("[1m]"), spec.flag, *spec.aliases}:
+        if {normalized, bare} & {spec.model, spec.model.removesuffix("[1m]"), spec.flag, *spec.aliases}:
             return _tts_ready_label(spec.label)
     name = normalized.rsplit("/", 1)[-1].removesuffix(":free")
     words = [part for part in re.split(r"[-_]+", name) if part]

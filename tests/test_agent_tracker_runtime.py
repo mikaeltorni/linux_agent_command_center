@@ -2354,6 +2354,7 @@ def test_summarized_prompt_title_reuses_stored_session_label(monkeypatch):
     )
 
     def _must_not_call(*a, **k):
+        """Fail the test if the external summarizer is invoked on reuse."""
         raise AssertionError("external_kitty_description must not be called on reuse")
 
     monkeypatch.setattr(tracker, "external_kitty_description", _must_not_call)
