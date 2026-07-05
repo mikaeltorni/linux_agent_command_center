@@ -38,12 +38,12 @@ def test_catalog_contains_current_exact_model_ids():
         "gpt-5.3-codex-spark",
     ]
     assert [spec.model for spec in catalog.MODEL_CATALOGS["claude"]] == [
-        "claude-fable-5",
+        "fable[1m]",
         "claude-mythos-5",
         "claude-mythos-preview",
-        "claude-opus-4-8",
-        "claude-sonnet-5",
-        "claude-sonnet-4-6",
+        "opus[1m]",
+        "sonnet-5[1m]",
+        "sonnet-4-6[1m]",
         "claude-haiku-4-5-20251001",
     ]
 
@@ -53,20 +53,20 @@ def test_model_shortcuts_parse_to_exact_ids():
     tracker = load_module("codex_agent_tracker_model_parse", SCRIPTS / "codex-agent-tracker")
 
     assert tracker.parse_args(["ca", "-gpt-5.5", "fix"]).model == "gpt-5.5"
-    assert tracker.parse_args(["cca", "-opus-4.8", "fix"]).model == "claude-opus-4-8"
-    assert tracker.parse_args(["cca", "-fable", "fix"]).model == "claude-fable-5"
-    assert tracker.parse_args(["cca", "-fable5", "fix"]).model == "claude-fable-5"
+    assert tracker.parse_args(["cca", "-opus-4.8", "fix"]).model == "opus[1m]"
+    assert tracker.parse_args(["cca", "-fable", "fix"]).model == "fable[1m]"
+    assert tracker.parse_args(["cca", "-fable5", "fix"]).model == "fable[1m]"
     assert tracker.parse_args(["cca", "-mythos-5", "fix"]).model == "claude-mythos-5"
-    assert tracker.parse_args(["cca", "-sonnet-5", "fix"]).model == "claude-sonnet-5"
-    assert tracker.parse_args(["cca", "-sonnet5", "fix"]).model == "claude-sonnet-5"
+    assert tracker.parse_args(["cca", "-sonnet-5", "fix"]).model == "sonnet-5[1m]"
+    assert tracker.parse_args(["cca", "-sonnet5", "fix"]).model == "sonnet-5[1m]"
 
 
 def test_bare_claude_shorthands_select_current_flagships():
     """Bare -opus/-sonnet/-haiku map to the current Opus, Sonnet, and Haiku."""
     tracker = load_module("codex_agent_tracker_shorthands", SCRIPTS / "codex-agent-tracker")
 
-    assert tracker.parse_args(["cca", "-opus", "fix"]).model == "claude-opus-4-8"
-    assert tracker.parse_args(["cca", "-sonnet", "fix"]).model == "claude-sonnet-5"
+    assert tracker.parse_args(["cca", "-opus", "fix"]).model == "opus[1m]"
+    assert tracker.parse_args(["cca", "-sonnet", "fix"]).model == "sonnet-5[1m]"
     assert tracker.parse_args(["cca", "-haiku", "fix"]).model == "claude-haiku-4-5-20251001"
 
 
@@ -77,7 +77,7 @@ def test_commit_aliases_default_to_cheapest_models_and_allow_overrides():
     assert tracker.parse_args(["cac"]).model == "gpt-5.4-mini"
     assert tracker.parse_args(["ccc"]).model == "claude-haiku-4-5-20251001"
     assert tracker.parse_args(["cac", "-gpt-5.5"]).model == "gpt-5.5"
-    assert tracker.parse_args(["ccc", "-opus-4.8"]).model == "claude-opus-4-8"
+    assert tracker.parse_args(["ccc", "-opus-4.8"]).model == "opus[1m]"
 
 
 def test_launch_agent_forwards_exact_model_flags(monkeypatch):
@@ -102,7 +102,7 @@ def test_launch_agent_forwards_exact_model_flags(monkeypatch):
     )
 
     tracker.launch_agent("codex", "fix", model="gpt-5.5")
-    tracker.launch_agent("claude", "fix", model="claude-opus-4-8")
+    tracker.launch_agent("claude", "fix", model="opus[1m]")
 
     assert commands[0][1][1:3] == [
         "--yolo",
@@ -110,7 +110,7 @@ def test_launch_agent_forwards_exact_model_flags(monkeypatch):
     ]
     assert commands[0][1][3] == "gpt-5.5"
     assert commands[0][1][-1] == "fix"
-    assert commands[1][1][2:4] == ["--model", "claude-opus-4-8"]
+    assert commands[1][1][2:4] == ["--model", "opus[1m]"]
     assert commands[1][1][-1] == "fix"
 
 

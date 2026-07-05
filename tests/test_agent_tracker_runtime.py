@@ -2338,3 +2338,54 @@ def test_summarized_prompt_title_falls_back_when_kitty_absent(monkeypatch):
     monkeypatch.setattr(tracker, "normalize_task_description", lambda prompt: prompt)
     monkeypatch.setattr(tracker, "prompt_title_with_git_context", lambda prompt, path="": f"RAW:{prompt}")
     assert tracker.summarized_prompt_title("fix the crash", "/repo") == "RAW:fix the crash"
+
+
+def test_summarized_prompt_title_reuses_stored_session_label(monkeypatch):
+    """The first prompt's label is reused for later prompts in the session."""
+    tracker = load_tracker_module()
+    monkeypatch.setattr(tracker, "normalize_task_description", lambda prompt: prompt)
+    monkeypatch.setattr(
+        tracker, "read_project_feature_label", lambda path, key: "first task label"
+    )
+    monkeypatch.setattr(
+        tracker,
+        "prompt_title_with_git_context",
+        lambda prompt, path="": f"TITLE:{prompt}",
+    )
+
+    def _must_not_call(*a, **k):
+        """Fail the test if the external summarizer is invoked on reuse."""
+        raise AssertionError("external_kitty_description must not be called on reuse")
+
+    monkeypatch.setattr(tracker, "external_kitty_description", _must_not_call)
+    title = tracker.summarized_prompt_title(
+        "totally different follow-up prompt", "/repo", feature_key="session-1"
+    )
+    assert title == "TITLE:first task label"
+
+
+def test_summarized_prompt_title_stores_label_on_first_prompt(monkeypatch):
+    """With no stored label the external label is stored for session reuse."""
+    tracker = load_tracker_module()
+    stored: dict = {}
+    monkeypatch.setattr(tracker, "normalize_task_description", lambda prompt: prompt)
+    monkeypatch.setattr(tracker, "read_project_feature_label", lambda path, key: "")
+    monkeypatch.setattr(
+        tracker,
+        "store_project_feature_label",
+        lambda path, label, key=None: stored.update({"label": label, "key": key}),
+    )
+    monkeypatch.setattr(
+        tracker,
+        "external_kitty_description",
+        lambda task, path: {
+            "title": "Kitty Title",
+            "status": tracker.STATUS_OK,
+            "label": "first task label",
+        },
+    )
+    title = tracker.summarized_prompt_title(
+        "first prompt", "/repo", feature_key="session-1"
+    )
+    assert title == "Kitty Title"
+    assert stored == {"label": "first task label", "key": "session-1"}

@@ -2534,6 +2534,16 @@ def summarized_prompt_title(
     fallback = prompt_title_with_git_context(prompt, project_path)
     if not task:
         return fallback
+    # The first prompt of a runtime session defines its title for the whole
+    # session: the task context generally stays the same within one context
+    # window (a genuinely new task warrants a new chat). Reusing the stored
+    # session label keeps the Kitty title and the spoken finish announcement
+    # stable across follow-up prompts and skips redundant OpenRouter calls.
+    if feature_key:
+        stored = read_project_feature_label(project_path, feature_key)
+        if stored:
+            append_log(f"reusing session title label label={stored!r} session_scoped=True")
+            return prompt_title_with_git_context(stored, project_path)
     external = external_kitty_description(task, project_path)
     if external and external.get("title"):
         status = external.get("status", "")
