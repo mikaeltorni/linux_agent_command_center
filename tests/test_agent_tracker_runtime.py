@@ -908,6 +908,66 @@ def test_turn_complete_announces_every_prompt_of_a_session(monkeypatch, tmp_path
     assert len(played) == 3
 
 
+def test_turn_start_rearms_claude_finish_announcements(monkeypatch):
+    """Claude sessions have no session watcher, so the notify hook forwards
+    turn-start: it must re-arm finish dedupe for the next Stop and speak a
+    start announcement for follow-up prompts (never the first one)."""
+    tracker = load_tracker_module()
+    agent = {
+        "token": "claude-run",
+        "kind": "claude",
+        "label": "Phrase automation instance 1",
+        "agent_display": "Claude Agent",
+        "cwd": "/home/mk/projects/phrase_automation",
+        "project_path": "/home/mk/projects/phrase_automation",
+        "project_name": "Phrase automation",
+        "task_description": "fix tts",
+        "active_turn": False,
+        "active_turn_id": "",
+        "voice": "af_test",
+        "codex_home": str(Path.home() / ".claude"),
+        "model_name": "Claude Fable 5",
+    }
+    state = {"agents": {"claude-run": agent}, "qwen_queue": [], "settings": {}}
+    finishes = []
+    starts = []
+
+    @contextmanager
+    def fake_locked_state():
+        """Provide the tracker state used by the turn commands."""
+        yield state
+
+    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "announce_finish_async", lambda *a, **k: finishes.append(a))
+    monkeypatch.setattr(tracker, "announce_prompt_start_async", lambda a: starts.append(a))
+    monkeypatch.setattr(tracker, "stored_completion_message", lambda *a, **k: "")
+    monkeypatch.setattr(tracker, "append_log", lambda message: None)
+
+    start_args = type("Args", (), {"token": "claude-run"})()
+    complete_args = type("Args", (), {"queue_id": "", "token": "claude-run", "status": 0})()
+
+    # 1st prompt: launch already announced the start, so turn-start is silent.
+    assert tracker.cmd_turn_start(start_args) == 0
+    assert starts == []
+    assert tracker.cmd_turn_complete(complete_args) == 0
+    assert len(finishes) == 1
+
+    # Re-fired Stop for the same turn (e.g. a blocking /goal hook) stays quiet.
+    assert tracker.cmd_turn_complete(complete_args) == 0
+    assert len(finishes) == 1
+
+    # 2nd prompt: turn-start speaks a follow-up start and re-arms the finish.
+    assert tracker.cmd_turn_start(start_args) == 0
+    assert len(starts) == 1
+    assert tracker.cmd_turn_complete(complete_args) == 0
+    assert len(finishes) == 2
+
+    # Unknown tokens are ignored without touching announcements.
+    unknown_args = type("Args", (), {"token": "missing"})()
+    assert tracker.cmd_turn_start(unknown_args) == 0
+    assert len(starts) == 1
+
+
 def test_follow_up_prompts_speak_a_start_announcement(monkeypatch, tmp_path):
     """The launch speaks the first start announcement, so a detected prompt
     start stays silent for the session's first turn but speaks for every

@@ -3870,6 +3870,38 @@ def cmd_queue_worker(_args) -> int:
         time.sleep(2)
 
 
+def cmd_turn_start(args) -> int:
+    """Handle the turn start command.
+
+    Claude/Cline/Grok sessions have no ACC wrapper or session-log watch, so
+    their notify hooks forward each user prompt here. Re-arming the finish
+    dedupe key on every new turn is what lets the matching ``turn-complete``
+    speak again for the second and later prompts of an interactive session
+    (the dedupe entry otherwise persists for an hour). Follow-up prompts also
+    speak a start announcement; the session's first prompt is skipped because
+    the launcher already announced it synchronously.
+    """
+    token = getattr(args, "token", "") or ""
+    if not token:
+        return 0
+    with locked_state() as state:
+        agent = state.get("agents", {}).get(token)
+        if not agent:
+            append_log(f"turn start ignored unknown token={token}")
+            return 0
+        was_completed = bool(agent.get("active_completed_at"))
+        agent["active_turn"] = True
+        agent["active_started_at"] = now()
+        agent["show_until"] = None
+        rearm_finish_announcement(state, agent.get("queue_id", ""), token)
+        append_log(
+            f"turn start {agent.get('kind')} {agent.get('label')} source=hook"
+        )
+        if was_completed:
+            announce_prompt_start_async(agent)
+    return 0
+
+
 def cmd_turn_complete(args) -> int:
     """Handle the turn complete command."""
     queue_id = args.queue_id
@@ -4330,6 +4362,10 @@ def _build_parser():
     process_pending = sub.add_parser("process-pending-qwen-interrupts")
     process_pending.add_argument("--delay", type=float, default=0.0)
     process_pending.set_defaults(func=cmd_process_pending_qwen_interrupts)
+
+    turn_start = sub.add_parser("turn-start")
+    turn_start.add_argument("--token", default="")
+    turn_start.set_defaults(func=cmd_turn_start)
 
     turn_complete = sub.add_parser("turn-complete")
     turn_complete.add_argument("--queue-id", default="")
