@@ -4170,6 +4170,8 @@ def _build_parser():
     cca_effort.add_argument("-m", dest="reasoning_effort", action="store_const", const="medium")
     cca_effort.add_argument("-h", dest="reasoning_effort", action="store_const", const="high")
     cca_effort.add_argument("-xh", dest="reasoning_effort", action="store_const", const="xhigh")
+    # Claude Code's --effort additionally accepts max (its highest level).
+    cca_effort.add_argument("-max", dest="reasoning_effort", action="store_const", const="max")
     parser_cca.set_defaults(reasoning_effort="low")
     parser_cca.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_cca.set_defaults(func=cmd_launch_claude)
