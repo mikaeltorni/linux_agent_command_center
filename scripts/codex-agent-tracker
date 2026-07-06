@@ -673,6 +673,7 @@ def exec_agent_command(kind: str, project_path: str, env: dict[str, str], comman
             project_path=env.get("CODEX_AGENT_PROJECT_PATH", project_path),
             project_name=env.get("CODEX_AGENT_PROJECT_NAME", ""),
             completion_message=env.get("CODEX_AGENT_COMPLETION_MESSAGE", ""),
+            feature_key=merged_env.get("CODEX_AGENT_FEATURE_KEY", ""),
             instance_number=env.get("CODEX_AGENT_INSTANCE", ""),
             agent_display=env.get("CODEX_AGENT_DISPLAY", AGENT_TYPES[kind]["display"]),
             queue_id="",
@@ -989,6 +990,35 @@ def default_model_for_kind(kind: str) -> str:
         return ""
 
 
+_LAUNCH_FEATURE_KEY = ""
+
+
+def launch_feature_key() -> str:
+    """Return this launcher process's stable feature-label session key.
+
+    Minted once per launcher process (``ca``/``cca``/``qa``/resume commands) and
+    exported as ``CODEX_AGENT_FEATURE_KEY`` so the launched agent, its wrapper's
+    ``start`` call, and its notify hooks all read back the *same* key. That key
+    scopes the stored feature label to this one session, so concurrent launches
+    in the same project can no longer overwrite each other's title/finish label
+    (a later launch used to clobber the project-wide label and the earlier
+    session's finish announcement then spoke the wrong task).
+
+    Always mints fresh instead of trusting an inherited ``CODEX_AGENT_FEATURE_KEY``:
+    an agent launching another agent (e.g. via a shell tool) must not reuse its
+    parent's key, or the child's title would replace the parent's spoken label.
+
+    Returns:
+        The process-stable feature key, also exported to ``os.environ``.
+    """
+    global _LAUNCH_FEATURE_KEY
+    if not _LAUNCH_FEATURE_KEY:
+        _LAUNCH_FEATURE_KEY = f"launch-{os.getpid()}-{time.time_ns()}"
+        os.environ["CODEX_AGENT_FEATURE_KEY"] = _LAUNCH_FEATURE_KEY
+        append_log(f"minted launch feature key {_LAUNCH_FEATURE_KEY}")
+    return _LAUNCH_FEATURE_KEY
+
+
 def agent_metadata_env(
     kind: str,
     project_path: str,
@@ -1015,6 +1045,7 @@ def agent_metadata_env(
         "CODEX_AGENT_INSTANCE": str(instance_number),
         "CODEX_AGENT_DISPLAY": AGENT_TYPES[kind]["display"],
         "CODEX_AGENT_COMPLETION_MESSAGE": completion_message,
+        "CODEX_AGENT_FEATURE_KEY": launch_feature_key(),
         "CODEX_AGENT_MODEL_NAME": spoken_model_name(kind, default_model_for_kind(kind)),
         "CODEX_HOME": AGENT_TYPES[kind].get("codex_home", str(Path.home() / ".codex")),
     }
@@ -1254,6 +1285,7 @@ def classify_process(proc: dict) -> dict | None:
         "project_name": env.get("CODEX_AGENT_PROJECT_NAME", ""),
         "instance_number": env.get("CODEX_AGENT_INSTANCE", ""),
         "agent_display": env.get("CODEX_AGENT_DISPLAY", AGENT_TYPES.get(kind, AGENT_TYPES["codex"])["display"]),
+        "feature_key": env.get("CODEX_AGENT_FEATURE_KEY", ""),
     }
 
 
@@ -1300,6 +1332,7 @@ def scan_live_agents(state: dict) -> list[str]:
             "project_name": info.get("project_name", ""),
             "instance_number": info.get("instance_number", ""),
             "agent_display": info.get("agent_display", ""),
+            "feature_key": info.get("feature_key", ""),
             "discovered": True,
         }
         added.append(info["label"])
@@ -1512,8 +1545,15 @@ def announce_finish_once(
     task_description: str = "",
     completion_message: str = "",
     model_name: str = "",
+    feature_key: str = "",
 ) -> None:
-    """Queue one completion announcement per agent turn."""
+    """Queue one completion announcement per agent turn.
+
+    Args:
+        feature_key: The agent's launch session key; scopes the spoken feature
+            label lookup to this session so a concurrent launch in the same
+            project cannot substitute its own task into this announcement.
+    """
     if not key or not label or not voice:
         return
     announcements = state.setdefault("finish_announcements", {})
@@ -1532,7 +1572,9 @@ def announce_finish_once(
         # No explicit message (normal ca/qa/ka turns): speak the feature label
         # the launch already summarized for the terminal title, so the spoken
         # finish matches the title from a single OpenRouter call.
-        stored = stored_completion_message(project_name, current_project_path)
+        stored = stored_completion_message(
+            project_name, current_project_path, feature_key
+        )
         if stored:
             kwargs["completion_message"] = stored
     if model_name.strip():
@@ -1718,6 +1760,7 @@ def complete_agent_turn_from_session(state: dict, path: Path, context: dict) -> 
             agent.get("task_description", ""),
             agent.get("completion_message", "").strip(),
             agent.get("model_name", ""),
+            agent.get("feature_key", ""),
         )
         if kind == "qwen":
             queue_qwen_interrupt(state, agent, "session-task-complete")
@@ -2091,6 +2134,13 @@ def cmd_start(args) -> int:
             "project_path": args.project_path,
             "project_name": args.project_name,
             "completion_message": getattr(args, "completion_message", "") or "",
+            # The launcher exports CODEX_AGENT_FEATURE_KEY; wrapper `start` CLI
+            # calls inherit it via the environment, in-process starts pass it
+            # explicitly. Finish announcements read the session-scoped feature
+            # label with this key so concurrent same-project sessions never
+            # speak each other's task.
+            "feature_key": getattr(args, "feature_key", "")
+            or os.environ.get("CODEX_AGENT_FEATURE_KEY", ""),
             "task_description": task_description_from_command(args.command),
             "instance_number": args.instance_number,
             "agent_display": args.agent_display or AGENT_TYPES.get(args.kind, AGENT_TYPES["codex"])["display"],
@@ -2152,6 +2202,7 @@ def cmd_finish(args) -> int:
                     agent.get("task_description", ""),
                     agent.get("completion_message", "").strip(),
                     agent.get("model_name", ""),
+                    agent.get("feature_key", ""),
                 )
     if should_poweroff:
         poweroff()
@@ -2394,7 +2445,9 @@ def read_project_feature_label(project_path: str, feature_key: str = "") -> str:
         return ""
 
 
-def stored_completion_message(project_name: str, project_path: str = "") -> str:
+def stored_completion_message(
+    project_name: str, project_path: str = "", feature_key: str = ""
+) -> str:
     """Build ``"Project X done with <feature>"`` from the stored label only.
 
     Reads the feature label the launch/title path already cached for this
@@ -2407,11 +2460,15 @@ def stored_completion_message(project_name: str, project_path: str = "") -> str:
     Args:
         project_name: Human-readable project name spoken in the message.
         project_path: Project path the label was stored under.
+        feature_key: The finishing agent's launch session key. When set, only
+            that session's own label is read — never the project-wide one,
+            which a concurrent launch in the same project may have replaced
+            (speaking a wrong label is worse than the generic fallback).
 
     Returns:
         The spoken completion message, or ``""`` to fall back.
     """
-    label = read_project_feature_label(project_path)
+    label = read_project_feature_label(project_path, feature_key)
     if not label:
         return ""
     project_label = (
@@ -2964,7 +3021,11 @@ def cmd_launch_codex(args) -> int:
     else:
         # Normal launches summarize the prompt for the title and cache the label
         # so the finish announcement speaks the same feature (one API call).
-        set_terminal_prompt_title(summarized_prompt_title(raw_prompt, project_path))
+        set_terminal_prompt_title(
+            summarized_prompt_title(
+                raw_prompt, project_path, feature_key=launch_feature_key()
+            )
+        )
     if commit_mode:
         prompt = apply_commit_skill(prompt)
     prompt = inject_programming_instructions(prompt, project_path)
@@ -3014,7 +3075,11 @@ def cmd_launch_claude(args) -> int:
     else:
         # Normal launches summarize the prompt for the title and cache the label
         # so the finish announcement speaks the same feature (one API call).
-        set_terminal_prompt_title(summarized_prompt_title(raw_prompt, project_path))
+        set_terminal_prompt_title(
+            summarized_prompt_title(
+                raw_prompt, project_path, feature_key=launch_feature_key()
+            )
+        )
     if commit_mode:
         prompt = apply_claude_commit_skill(prompt)
     prompt = inject_programming_instructions(prompt, project_path)
@@ -3044,7 +3109,11 @@ def cmd_launch_cline(args) -> int:
         set_terminal_prompt_title(prompt_title_with_git_context(raw_prompt, project_path))
         prompt = apply_claude_commit_skill(raw_prompt)
     else:
-        set_terminal_prompt_title(summarized_prompt_title(raw_prompt, project_path))
+        set_terminal_prompt_title(
+            summarized_prompt_title(
+                raw_prompt, project_path, feature_key=launch_feature_key()
+            )
+        )
         prompt = raw_prompt
     prompt = inject_programming_instructions(prompt, project_path)
     kwargs = {}
@@ -3075,7 +3144,11 @@ def cmd_launch_grok(args) -> int:
         set_terminal_prompt_title(prompt_title_with_git_context(raw_prompt, project_path))
         prompt = apply_claude_commit_skill(prompt)
     else:
-        set_terminal_prompt_title(summarized_prompt_title(raw_prompt, project_path))
+        set_terminal_prompt_title(
+            summarized_prompt_title(
+                raw_prompt, project_path, feature_key=launch_feature_key()
+            )
+        )
     prompt = inject_programming_instructions(prompt, project_path)
     kwargs = {}
     if commit_mode:
@@ -3542,7 +3615,11 @@ def cmd_queue_qwen(args) -> int:
     else:
         # Normal launches summarize the prompt for the title and cache the label
         # so the finish announcement speaks the same feature (one API call).
-        set_terminal_prompt_title(summarized_prompt_title(raw_prompt, project_path))
+        set_terminal_prompt_title(
+            summarized_prompt_title(
+                raw_prompt, project_path, feature_key=launch_feature_key()
+            )
+        )
     if commit_mode:
         prompt = apply_commit_skill(prompt)
     prompt = inject_programming_instructions(prompt, project_path)
@@ -3835,6 +3912,7 @@ def cmd_turn_complete(args) -> int:
                 completed_agent.get("task_description", ""),
                 completed_agent.get("completion_message", "").strip(),
                 completed_agent.get("model_name", ""),
+                completed_agent.get("feature_key", ""),
             )
             if completed_agent.get("kind") == "qwen":
                 queue_qwen_interrupt(state, completed_agent, "notify-turn-complete")
@@ -3931,6 +4009,9 @@ def _build_parser():
     start.add_argument("--project-path", default="")
     start.add_argument("--project-name", default="")
     start.add_argument("--completion-message", default="")
+    # Launch session key scoping the stored feature label; wrappers may omit it
+    # because cmd_start falls back to the inherited CODEX_AGENT_FEATURE_KEY.
+    start.add_argument("--feature-key", default="")
     start.add_argument("--instance-number", default="")
     start.add_argument("--agent-display", default="")
     start.add_argument("--queue-id", default="")

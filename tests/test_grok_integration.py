@@ -148,7 +148,7 @@ def test_grok_goal_prefix_is_applied_before_launch(monkeypatch) -> None:
     launched = []
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
     monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda title: None)
-    monkeypatch.setattr(tracker, "summarized_prompt_title", lambda prompt, path: prompt)
+    monkeypatch.setattr(tracker, "summarized_prompt_title", lambda prompt, path, feature_key="": prompt)
     monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: prompt)
     monkeypatch.setattr(
         tracker,
