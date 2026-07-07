@@ -350,6 +350,13 @@ refresh_openrouter_notify_hook() {
   regenerate_openrouter_model_catalog "$OPENROUTER_CODEX_HOME" "$OPENROUTER_CODEX_MODEL"
   write_openrouter_wrapper
   write_openrouter_plain_wrapper
+  # Refresh the programming_prompts plugins/skills into the existing home too, so
+  # machines installed before this instance shipped plugins (or before a plugin
+  # update) pick up the same marketplace the main codex home sees. Non-destructive:
+  # the helper installs/updates in place without wiping user sessions.
+  if declare -F install_programming_plugins_into_codex_home >/dev/null 2>&1; then
+    install_programming_plugins_into_codex_home "$OPENROUTER_CODEX_HOME"
+  fi
   openrouter_api_key_notice
 }
 
