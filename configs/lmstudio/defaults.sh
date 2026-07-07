@@ -79,8 +79,40 @@ QWEN_CODEX_STATUS_LINE=(
   "context-remaining"
 )
 
+# ── OpenRouter Codex (oa) — isolated Codex on OpenRouter ─────────────────────
+# A second isolated Codex instance, modeled on the Local/Qwen one, that talks to
+# the OpenRouter HTTP API instead of a local LM Studio server. `oa` is the
+# full tracking-aware agent (tracker, follow-up, plugins/skills); `openr` opens
+# the same OpenRouter Codex home as a plain, un-tracked launcher.
+#
+# The model is configurable at install time via OPENROUTER_CODEX_MODEL (the
+# command-center model configurator writes it here); the OpenRouter API key is
+# read at runtime from the OPENROUTER_API_KEY env var or the project repo `.env`
+# (the same OpenRouter key file the Kitty title integration consumes).
+OPENROUTER_CODEX_COMMAND="oa"
+OPENROUTER_CODEX_PLAIN_COMMAND="openr"
+OPENROUTER_CODEX_MODEL="${OPENROUTER_CODEX_MODEL:-tencent/hy3:free}"
+OPENROUTER_CODEX_PROVIDER="openrouter"
+OPENROUTER_CODEX_PROVIDER_NAME="OpenRouter"
+OPENROUTER_CODEX_BASE_URL="https://openrouter.ai/api/v1"
+OPENROUTER_CODEX_ENV_KEY="OPENROUTER_API_KEY"
+OPENROUTER_CODEX_CONTEXT_WINDOW="131072"
+OPENROUTER_CODEX_AUTO_COMPACT_TOKEN_LIMIT="114688"
+OPENROUTER_CODEX_REASONING_EFFORT="high"
+# New, previously-unused energetic female voice reserved for the OpenRouter agent
+# (the Kokoro voice registry in linux_codex_claude_code_tts_announcements maps the
+# `openrouter` kind to this default).
+OPENROUTER_CODEX_TTS_VOICE="af_jessica"
+
+OPENROUTER_CODEX_STATUS_LINE=(
+  "model-with-reasoning"
+  "current-dir"
+  "context-remaining"
+)
+
 # ── Wrappers ─────────────────────────────────────────────────────────────────
 QWEN_CODEX_WAIT_FOR_FOLLOWUP="1"
+OPENROUTER_CODEX_WAIT_FOR_FOLLOWUP="1"
 
 # ── Command-center agent tracker ─────────────────────────────────────────────
 AGENT_COMMAND_CENTER_QWEN_PARALLELISM="1"
@@ -94,6 +126,8 @@ agent_command_center_apply_target_defaults() {
   QWEN_CODEX_HOME="${QWEN_CODEX_HOME:-$TARGET_HOME/.codex-qwen}"
   QWEN_CODEX_NPM_PREFIX="${QWEN_CODEX_NPM_PREFIX:-$TARGET_HOME/.local/codex-qwen}"
   QWEN_CODEX_LMSTUDIO_MODEL="${QWEN_CODEX_LMSTUDIO_MODEL:-${LMSTUDIO_CODING_AGENT_MODEL:-ornstein3.6-35b-a3b}}"
+  OPENROUTER_CODEX_HOME="${OPENROUTER_CODEX_HOME:-$TARGET_HOME/.codex-openrouter}"
+  OPENROUTER_CODEX_NPM_PREFIX="${OPENROUTER_CODEX_NPM_PREFIX:-$TARGET_HOME/.local/codex-openrouter}"
   LMSTUDIO_USER_SERVICE_NAME="${LMSTUDIO_USER_SERVICE_NAME:-lmstudio-serve.service}"
   LMSTUDIO_SERVER_START_EXTRA="${LMSTUDIO_SERVER_START_EXTRA:-}"
 }

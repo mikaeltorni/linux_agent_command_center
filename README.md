@@ -109,6 +109,15 @@ The standalone installer:
 - Creates `agent-command-center-tmux.service` as a systemd user service.
 - Adds shell helpers: `ca`, `cca`, `cla`, `qa`, `cr`, `ccr`, `clr`, `qr`,
   `cac`, `ccc`, `clac`, `qac`, `fr`, and `acc`.
+- Installs the isolated **OpenRouter Codex** launchers `oa` (tracking-aware,
+  with the reserved energetic-female voice, follow-up, and the
+  `programming_prompts` plugins/skills) and `openr` (plain, un-tracked). Both
+  point an isolated `~/.codex-openrouter` Codex home at the OpenRouter HTTP API
+  with a configurable model (`OPENROUTER_CODEX_MODEL`, default
+  `tencent/hy3:free`) and read `OPENROUTER_API_KEY` from this repo's `.env`
+  (the same key file `kitty_titles` consumes) or the environment. The installer
+  prints a note reminding you to add `OPENROUTER_API_KEY` to that `.env` before
+  the agent can reach OpenRouter.
 - Writes `~/.config/codex-agent-tracker/env` and appends a `.bashrc` source hook.
 - Removes retired `codex1..codex10` and `qwen1..qwen10` wrappers, and generates optional numbered API wrappers `api1..api10`.
 - Installs the linked [`linux_codex_claude_code_tts_announcements`](https://github.com/mikaeltorni/linux_codex_claude_code_tts_announcements) repository through its recommended (default-on) `tts_announcements` component, providing the `agent-tts` speech engine the tracker delegates to plus the notify hooks.
@@ -478,6 +487,7 @@ or none, and **Enter** installs the selection. Components:
 |---|---|---|
 | `lm_studio` | LM Studio local-agent serving (optional delegated install; the master installer exposes `linux_lmstudio_local_agents` directly) | off |
 | `qwen_notify_hook` | Qwen notify hook refresh | on |
+| `openrouter_notify_hook` | OpenRouter Codex (`oa`/`openr`) CLI install/refresh | on |
 | `claude_integration` | Claude Code ACC project-instruction hook | on |
 | `agent_tracker` | Codex agent tracker tmux service | on |
 | `pxpipe_proxy` | pxpipe Claude proxy (significantly reduces Fable 5 usage) | off |

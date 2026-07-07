@@ -1,0 +1,370 @@
+#!/usr/bin/env bash
+# openrouter_codex.sh — OpenRouter Codex CLI (oa/openr) installation helpers.
+#
+# A second isolated Codex instance, modeled on the Local/Qwen one in
+# qwen_codex.sh, that talks to the OpenRouter HTTP API instead of a local LM
+# Studio server. It ships two launchers:
+#   - `oa`    — the full tracking-aware agent (tracker, TTS voice, follow-up,
+#               programming_prompts plugins/skills), analogous to `qa`.
+#   - `openr` — a plain, un-tracked launcher into the same OpenRouter Codex home,
+#               analogous to the plain `codex` wrapper.
+#
+# The model is configurable (OPENROUTER_CODEX_MODEL, default tencent/hy3:free);
+# the OpenRouter API key is read at runtime from the OPENROUTER_API_KEY env var
+# or the project repo `.env` (the same OpenRouter key file the Kitty title
+# integration consumes).
+#
+# Components:
+#   - write_openrouter_config_toml(): Write config.toml from shared defaults.
+#   - install_openrouter_codex_cli(): Provision the isolated OpenRouter runtime.
+#   - write_openrouter_wrapper() / write_openrouter_plain_wrapper(): launchers.
+#   - setup_openrouter_notify_hook(): component entry point (install or refresh).
+#   - refresh_openrouter_notify_hook(): non-destructive refresh.
+#   - detect_openrouter_notify_hook() / uninstall_openrouter_notify_hook().
+#
+# Sourced after installer helpers. Depends on: msg, log, run_as_target,
+# apt_install, toml_string_array, install_programming_plugins_into_codex_home.
+# Also depends on globals: OPENROUTER_CODEX_*, TARGET_HOME, ACC dirs.
+ACC_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ACC_DIR="$(cd "$ACC_LIB_DIR/.." && pwd)"
+source "$ACC_LIB_DIR/qwen_terminal.sh"
+
+# _openrouter_env_file — resolve the project-repo `.env` that holds the
+# OpenRouter API key, so it can be baked into the generated launchers. Mirrors
+# the source-env resolution used by the Kitty title integration.
+_openrouter_env_file() {
+  local acc_dir="${AGENT_COMMAND_CENTER_DIR:-$ACC_DIR}"
+  if [ -f "$acc_dir/.env" ]; then
+    printf '%s\n' "$acc_dir/.env"
+  else
+    printf '%s\n' "$ACC_DIR/.env"
+  fi
+}
+
+# write_openrouter_config_toml DEST_DIR — Write config.toml from current defaults.
+write_openrouter_config_toml() {
+  local dest_dir="$1"
+  local status_line
+  if declare -F _acc_status_bar_selection_toml >/dev/null 2>&1 \
+    && status_line="$(_acc_status_bar_selection_toml openrouter)"; then
+    :
+  else
+    status_line="$(toml_string_array OPENROUTER_CODEX_STATUS_LINE)"
+  fi
+  run_as_target tee "${dest_dir}/config.toml" >/dev/null <<EOF
+model = "${OPENROUTER_CODEX_MODEL}"
+model_provider = "${OPENROUTER_CODEX_PROVIDER}"
+model_context_window = ${OPENROUTER_CODEX_CONTEXT_WINDOW}
+model_auto_compact_token_limit = ${OPENROUTER_CODEX_AUTO_COMPACT_TOKEN_LIMIT}
+approval_policy = "never"
+sandbox_mode = "danger-full-access"
+model_reasoning_effort = "${OPENROUTER_CODEX_REASONING_EFFORT}"
+model_catalog_json = "${dest_dir}/model-catalog.json"
+
+[model_providers.${OPENROUTER_CODEX_PROVIDER}]
+name = "${OPENROUTER_CODEX_PROVIDER_NAME}"
+base_url = "${OPENROUTER_CODEX_BASE_URL}"
+env_key = "${OPENROUTER_CODEX_ENV_KEY}"
+
+[features]
+multi_agent = false
+apps = false
+enable_mcp_apps = false
+
+[history]
+persistence = "save-all"
+
+[tui]
+status_line = ${status_line}
+EOF
+}
+
+# ── OpenRouter Codex CLI installation ────────────────────────────────────────
+
+# install_openrouter_codex_cli — Install the isolated OpenRouter Codex CLI with
+# tracker support, config.toml, both launchers, and the programming_prompts
+# plugins/skills.
+install_openrouter_codex_cli() {
+  msg "Installing isolated OpenRouter Codex CLI (${OPENROUTER_CODEX_COMMAND}/${OPENROUTER_CODEX_PLAIN_COMMAND})"
+
+  # Node.js 22 (with npm) is provided by earlier components (see qwen_codex.sh).
+  apt_install curl python3
+  if ! run_as_target bash -lc 'command -v npm >/dev/null 2>&1'; then
+    log "error" "npm is unavailable; install the Node.js 22 runtime (linux_installations_setup 'nodejs' component) before the OpenRouter Codex CLI"
+    return 1
+  fi
+  local model_catalog_script="$ACC_DIR/scripts/generate_model_catalog.py"
+
+  run_as_target rm -rf "$OPENROUTER_CODEX_NPM_PREFIX" "$OPENROUTER_CODEX_HOME"
+  run_as_target mkdir -p \
+    "$OPENROUTER_CODEX_HOME" \
+    "$OPENROUTER_CODEX_NPM_PREFIX" \
+    "$TARGET_HOME/.local/bin"
+
+  run_as_target npm install -g --prefix "$OPENROUTER_CODEX_NPM_PREFIX" @openai/codex@latest
+
+  # Generate model catalog for TUI reasoning shortcuts.
+  run_as_target env \
+    INSTALLATION_SCRIPTS_DIR="${INSTALLATION_SCRIPTS_DIR:-}" \
+    TARGET_HOME="$TARGET_HOME" \
+    QWEN_CODEX_CONTEXT_WINDOW="${OPENROUTER_CODEX_CONTEXT_WINDOW:-131072}" \
+    python3 "$model_catalog_script" "$OPENROUTER_CODEX_HOME" "$OPENROUTER_CODEX_MODEL"
+
+  write_openrouter_config_toml "$OPENROUTER_CODEX_HOME"
+  write_openrouter_wrapper
+  write_openrouter_plain_wrapper
+
+  # The home was just (re)created, so install the programming_prompts plugins now
+  # — after the rm -rf above — so the oa instance sees the same skills as codex.
+  if declare -F install_programming_plugins_into_codex_home >/dev/null 2>&1; then
+    install_programming_plugins_into_codex_home "$OPENROUTER_CODEX_HOME"
+  fi
+
+  openrouter_api_key_notice
+}
+
+# openrouter_api_key_notice — remind the user to populate the OpenRouter API key
+# in the project repo `.env` before the OpenRouter Codex agent can talk to the
+# API. Surfaced through the shared installer `msg` channel so it appears in the
+# install log and the end-of-run notes.
+openrouter_api_key_notice() {
+  local env_file
+  env_file="$(_openrouter_env_file)"
+  msg "NOTE: The OpenRouter Codex agent (${OPENROUTER_CODEX_COMMAND}/${OPENROUTER_CODEX_PLAIN_COMMAND}) needs an OpenRouter API key."
+  msg "      Add a line 'OPENROUTER_API_KEY=sk-or-...' to: ${env_file}"
+  msg "      (or export OPENROUTER_API_KEY in your shell). Until then, ${OPENROUTER_CODEX_COMMAND} will refuse to reach OpenRouter."
+}
+
+# write_openrouter_wrapper — Generate the tracking-aware `oa` launcher.
+#   Idempotent and non-destructive: only (re)writes the launcher.
+write_openrouter_wrapper() {
+  local env_file
+  env_file="$(_openrouter_env_file)"
+  run_as_target tee "$TARGET_HOME/.local/bin/$OPENROUTER_CODEX_COMMAND" >/dev/null <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+
+export CODEX_HOME="${OPENROUTER_CODEX_HOME}"
+export CODEX_AGENT_LABEL="\${CODEX_AGENT_LABEL:-OpenRouter}"
+export CODEX__TTS_VOICE="\${CODEX__TTS_VOICE:-$OPENROUTER_CODEX_TTS_VOICE}"
+export CODEX_AGENT_MODEL_NAME="\${CODEX_AGENT_MODEL_NAME:-$OPENROUTER_CODEX_MODEL}"
+
+# Load the OpenRouter API key from the project repo .env when not already set.
+openrouter_env_file="\${OPENROUTER_CODEX_ENV_FILE:-$env_file}"
+if [ -z "\${OPENROUTER_API_KEY:-}" ] && [ -f "\$openrouter_env_file" ]; then
+  key_line="\$(grep -E '^[[:space:]]*OPENROUTER_API_KEY=' "\$openrouter_env_file" 2>/dev/null | tail -n1 || true)"
+  if [ -n "\$key_line" ]; then
+    key_val="\${key_line#*=}"
+    key_val="\${key_val%\$'\r'}"
+    key_val="\${key_val#[\"']}"
+    key_val="\${key_val%[\"']}"
+    export OPENROUTER_API_KEY="\$key_val"
+  fi
+fi
+if [ -z "\${OPENROUTER_API_KEY:-}" ]; then
+  printf 'oa: OPENROUTER_API_KEY is not set. Add it to %s or export it before running oa.\n' "\$openrouter_env_file" >&2
+  exit 1
+fi
+
+tracker="\$HOME/.local/bin/codex-agent-tracker"
+agent_run_id="openrouter-\$\$-\$(date +%s)-\${RANDOM:-0}"
+export CODEX_AGENT_RUN_ID="\$agent_run_id"
+tracking_active=0
+
+$(declare -f reset_qwen_terminal_modes)
+$(declare -f drain_qwen_terminal_input)
+$(declare -f restore_qwen_terminal)
+$(declare -f sanitize_qwen_followup)
+$(declare -f consume_qwen_escape_sequence)
+$(declare -f append_qwen_followup_char)
+$(declare -f read_qwen_followup)
+
+# Restore terminal modes when attached to a TTY.
+restore_terminal_if_tty() {
+  if [ -t 2 ]; then
+    restore_qwen_terminal
+  fi
+}
+
+# Register the current OpenRouter agent run with the tracker.
+start_agent_tracking() {
+  if [ -x "\$tracker" ] && [ "\${CODEX_AGENT_SKIP_TRACKER:-0}" != 1 ]; then
+    "\$tracker" start --quiet --token "\$agent_run_id" --label "\$CODEX_AGENT_LABEL" --kind openrouter --pid "\$\$" --cwd "\$PWD" --command "$OPENROUTER_CODEX_COMMAND \$*" --voice "\$CODEX__TTS_VOICE" --codex-home "\$CODEX_HOME" --model-name "\$CODEX_AGENT_MODEL_NAME" --project-path "\${CODEX_AGENT_PROJECT_PATH:-}" --project-name "\${CODEX_AGENT_PROJECT_NAME:-}" --instance-number "\${CODEX_AGENT_INSTANCE:-}" --agent-display "\${CODEX_AGENT_DISPLAY:-OpenRouter}" --queue-id "\${CODEX_AGENT_QUEUE_ID:-}" --followup-chain "\${CODEX_AGENT_FOLLOWUP_CHAIN:-}" || true
+    tracking_active=1
+  fi
+}
+
+# Close the current OpenRouter agent tracker record.
+finish_agent_tracking() {
+  local status="\${1:-\$?}"
+  trap - EXIT INT TERM
+  if [ "\$tracking_active" = "1" ] && [ -x "\$tracker" ]; then
+    "\$tracker" finish --quiet --token "\$agent_run_id" --status "\$status" || true
+    tracking_active=0
+  fi
+}
+
+# Return whether interactive follow-up prompting is allowed for these args.
+should_prompt_for_followup() {
+  local arg
+  for arg in "\$@"; do
+    case "\$arg" in
+      -h|--help|-V|--version) return 1 ;;
+    esac
+  done
+  return 0
+}
+
+# Run the interactive OpenRouter follow-up loop after a completed run.
+prompt_for_followup() {
+  local session_id followup
+  if ! should_prompt_for_followup "\$@"; then
+    return 0
+  fi
+  if [ "\${OPENROUTER_CODEX_WAIT_FOR_FOLLOWUP:-1}" != "1" ] || { [ -z "\${CODEX_AGENT_QUEUE_ID:-}" ] && [ "\${CODEX_AGENT_FOLLOWUP_CHAIN:-}" != "1" ]; } || [ ! -t 0 ] || [ ! -t 2 ] || [ ! -x "\$tracker" ]; then
+    return 0
+  fi
+  session_id="\$("\$tracker" latest-session-id --kind openrouter --cwd "\$PWD" --codex-home "\$CODEX_HOME" 2>/dev/null || true)"
+  if [ -z "\$session_id" ]; then
+    return 0
+  fi
+  restore_terminal_if_tty
+  printf '\nType a prompt to continue this OpenRouter session. Empty input exits.\n' >&2
+  printf 'oa follow-up> ' >&2
+  if followup="\$(read_qwen_followup)"; then
+    restore_terminal_if_tty
+    if [ -n "\$followup" ]; then
+      CODEX_AGENT_FOLLOWUP_CHAIN=1 CODEX_AGENT_QUEUE_ID= exec "$TARGET_HOME/.local/bin/$OPENROUTER_CODEX_COMMAND" resume "\$session_id" "\$followup"
+    fi
+  else
+    restore_terminal_if_tty
+  fi
+  return 0
+}
+
+trap 'status=\$?; finish_agent_tracking "\$status"; restore_terminal_if_tty; exit "\$status"' EXIT
+trap ':' INT
+trap 'status=143; finish_agent_tracking "\$status"; restore_terminal_if_tty; exit "\$status"' TERM
+
+# Launch the OpenRouter Codex CLI under tracking and wait for it to exit.
+# Runs codex in the foreground (a subshell that clears the INT trap and execs)
+# so the interactive TUI keeps ownership of the terminal, mirroring the Local
+# Codex wrapper's normal launch path.
+run_openrouter_codex() {
+  start_agent_tracking "\$@"
+  local status
+  set +e
+  (
+    trap - INT
+    exec "$OPENROUTER_CODEX_NPM_PREFIX/bin/codex" \\
+      -c model_provider="$OPENROUTER_CODEX_PROVIDER" \\
+      -m "$OPENROUTER_CODEX_MODEL" \\
+      -c model_reasoning_effort="$OPENROUTER_CODEX_REASONING_EFFORT" \\
+      --disable multi_agent \\
+      --disable apps \\
+      --disable enable_mcp_apps \\
+      --yolo \\
+      "\$@"
+  )
+  status=\$?
+  finish_agent_tracking "\$status"
+  return "\$status"
+}
+
+set +e
+run_openrouter_codex "\$@"
+status=\$?
+set -e
+restore_terminal_if_tty
+if [ "\$status" -eq 0 ]; then
+  prompt_for_followup "\$@"
+fi
+restore_terminal_if_tty
+exit "\$status"
+EOF
+  run_as_target chmod +x "$TARGET_HOME/.local/bin/$OPENROUTER_CODEX_COMMAND"
+}
+
+# write_openrouter_plain_wrapper — Generate the plain, un-tracked `openr`
+#   launcher into the same OpenRouter Codex home. Mirrors the plain `codex`
+#   wrapper: no tracker, no follow-up, just the OpenRouter profile.
+write_openrouter_plain_wrapper() {
+  local env_file
+  env_file="$(_openrouter_env_file)"
+  run_as_target tee "$TARGET_HOME/.local/bin/$OPENROUTER_CODEX_PLAIN_COMMAND" >/dev/null <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+
+export CODEX_HOME="${OPENROUTER_CODEX_HOME}"
+
+openrouter_env_file="\${OPENROUTER_CODEX_ENV_FILE:-$env_file}"
+if [ -z "\${OPENROUTER_API_KEY:-}" ] && [ -f "\$openrouter_env_file" ]; then
+  key_line="\$(grep -E '^[[:space:]]*OPENROUTER_API_KEY=' "\$openrouter_env_file" 2>/dev/null | tail -n1 || true)"
+  if [ -n "\$key_line" ]; then
+    key_val="\${key_line#*=}"
+    key_val="\${key_val%\$'\r'}"
+    key_val="\${key_val#[\"']}"
+    key_val="\${key_val%[\"']}"
+    export OPENROUTER_API_KEY="\$key_val"
+  fi
+fi
+if [ -z "\${OPENROUTER_API_KEY:-}" ]; then
+  printf 'openr: OPENROUTER_API_KEY is not set. Add it to %s or export it before running openr.\n' "\$openrouter_env_file" >&2
+  exit 1
+fi
+
+exec "$OPENROUTER_CODEX_NPM_PREFIX/bin/codex" \\
+  -c model_provider="$OPENROUTER_CODEX_PROVIDER" \\
+  -m "$OPENROUTER_CODEX_MODEL" \\
+  "\$@"
+EOF
+  run_as_target chmod +x "$TARGET_HOME/.local/bin/$OPENROUTER_CODEX_PLAIN_COMMAND"
+}
+
+# setup_openrouter_notify_hook — Component entry point. Full install on a clean
+#   machine; lightweight non-destructive refresh afterwards.
+setup_openrouter_notify_hook() {
+  if [ -d "$OPENROUTER_CODEX_HOME" ]; then
+    refresh_openrouter_notify_hook
+  else
+    install_openrouter_codex_cli
+  fi
+}
+
+# refresh_openrouter_notify_hook — Refresh config + launchers without wiping
+#   the user's existing OpenRouter sessions.
+refresh_openrouter_notify_hook() {
+  if [ ! -d "$OPENROUTER_CODEX_HOME" ]; then
+    return 0
+  fi
+  write_openrouter_config_toml "$OPENROUTER_CODEX_HOME"
+  regenerate_openrouter_model_catalog "$OPENROUTER_CODEX_HOME" "$OPENROUTER_CODEX_MODEL"
+  write_openrouter_wrapper
+  write_openrouter_plain_wrapper
+  openrouter_api_key_notice
+}
+
+# regenerate_openrouter_model_catalog — Rebuild the TUI reasoning-shortcut catalog.
+regenerate_openrouter_model_catalog() {
+  local codex_home="${1:-$OPENROUTER_CODEX_HOME}"
+  local model="${2:-$OPENROUTER_CODEX_MODEL}"
+  local model_catalog_script="$ACC_DIR/scripts/generate_model_catalog.py"
+  run_as_target env \
+    INSTALLATION_SCRIPTS_DIR="${INSTALLATION_SCRIPTS_DIR:-}" \
+    TARGET_HOME="$TARGET_HOME" \
+    QWEN_CODEX_CONTEXT_WINDOW="${OPENROUTER_CODEX_CONTEXT_WINDOW:-131072}" \
+    python3 "$model_catalog_script" "$codex_home" "$model"
+}
+
+# detect_openrouter_notify_hook — Report installed when the runtime home exists.
+detect_openrouter_notify_hook() {
+  [ -d "$OPENROUTER_CODEX_HOME" ] || [ -x "$TARGET_HOME/.local/bin/$OPENROUTER_CODEX_COMMAND" ]
+}
+
+# uninstall_openrouter_notify_hook — Remove the isolated runtime and launchers.
+uninstall_openrouter_notify_hook() {
+  run_as_target rm -rf "$OPENROUTER_CODEX_HOME" "$OPENROUTER_CODEX_NPM_PREFIX"
+  run_as_target rm -f \
+    "$TARGET_HOME/.local/bin/$OPENROUTER_CODEX_COMMAND" \
+    "$TARGET_HOME/.local/bin/$OPENROUTER_CODEX_PLAIN_COMMAND"
+}

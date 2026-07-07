@@ -176,6 +176,13 @@ AGENT_TYPES = {
         "codex_home": str(Path.home() / ".grok"),
         "queue": False,
     },
+    "openrouter": {
+        "display": "OpenRouter",
+        "command": str(Path.home() / ".local/bin/oa"),
+        "args": [],
+        "codex_home": str(Path.home() / ".codex-openrouter"),
+        "queue": False,
+    },
 }
 # Cline-internal runtime env vars that must NOT leak into a fresh ``cla``-
 # launched session.  When ACC is invoked from inside a Cline session (e.g.
@@ -508,6 +515,7 @@ def voice_label(agent_display: str = "", label: str = "", kind: str = "") -> str
         "claude": "claude",
         "cline": "cline",
         "grok": "grok",
+        "openrouter": "OpenRouter",
     }
     if kind in canonical:
         return canonical[kind]
@@ -1064,6 +1072,10 @@ def agent_metadata_env(
         grok_voice = os.environ.get("GROK_TTS_VOICE", "af_kore")
         env["GROK_TTS_VOICE"] = grok_voice
         env["CODEX__TTS_VOICE"] = grok_voice
+    elif kind == "openrouter":
+        openrouter_voice = os.environ.get("OPENROUTER_CODEX_TTS_VOICE", "af_jessica")
+        env["OPENROUTER_CODEX_TTS_VOICE"] = openrouter_voice
+        env["CODEX__TTS_VOICE"] = openrouter_voice
     else:
         env["CODEX__TTS_VOICE"] = os.environ.get("QWEN_CODEX_TTS_VOICE", "af_heart")
     return env
@@ -1126,6 +1138,8 @@ def voice_for_kind(kind: str, env: dict[str, str]) -> str:
         return os.environ.get("CLINE_TTS_VOICE", "af_nova")
     if kind == "grok":
         return os.environ.get("GROK_TTS_VOICE", "af_kore")
+    if kind == "openrouter":
+        return os.environ.get("OPENROUTER_CODEX_TTS_VOICE", "af_jessica")
     if kind == "api":
         return "af_bella"
     return "af_bella"
@@ -1143,6 +1157,8 @@ def codex_home_for_kind(kind: str, env: dict[str, str]) -> str:
         return str(Path.home() / ".cline")
     if kind == "grok":
         return str(Path.home() / ".grok")
+    if kind == "openrouter":
+        return str(Path.home() / ".codex-openrouter")
     return str(Path.home() / ".codex")
 
 
@@ -4381,7 +4397,7 @@ def _build_parser():
     child_pid.set_defaults(func=cmd_set_child_pid)
 
     latest = sub.add_parser("latest-session-id")
-    latest.add_argument("--kind", choices=["codex", "qwen", "api"], default="qwen")
+    latest.add_argument("--kind", choices=["codex", "qwen", "api", "openrouter"], default="qwen")
     latest.add_argument("--cwd", default="")
     latest.add_argument("--codex-home", default="")
     latest.set_defaults(func=cmd_latest_session_id)
