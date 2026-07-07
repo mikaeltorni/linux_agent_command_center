@@ -4,8 +4,13 @@
 # A second isolated Codex instance, modeled on the Local/Qwen one in
 # qwen_codex.sh, that talks to the OpenRouter HTTP API instead of a local LM
 # Studio server. It ships two launchers:
-#   - `oa`    — the full tracking-aware agent (tracker, TTS voice, follow-up,
-#               programming_prompts plugins/skills), analogous to `qa`.
+#   - the tracked launcher (OPENROUTER_CODEX_LAUNCHER_COMMAND, default
+#               `openrouter`) — the full tracking-aware agent (tracker, TTS voice,
+#               follow-up, programming_prompts plugins/skills), analogous to the
+#               `qwen` launcher. The user-facing `oa` command is the shared
+#               dispatcher front-end (codex_agent_tracker.sh) that execs it, so
+#               `oa` gets prompt joining, default `/goal`, and `-l/-m/-h` exactly
+#               like `ca`.
 #   - `openr` — a plain, un-tracked launcher into the same OpenRouter Codex home,
 #               analogous to the plain `codex` wrapper.
 #
@@ -135,12 +140,17 @@ openrouter_api_key_notice() {
   msg "      (or export OPENROUTER_API_KEY in your shell). Until then, ${OPENROUTER_CODEX_COMMAND} will refuse to reach OpenRouter."
 }
 
-# write_openrouter_wrapper — Generate the tracking-aware `oa` launcher.
-#   Idempotent and non-destructive: only (re)writes the launcher.
+# write_openrouter_wrapper — Generate the isolated tracked OpenRouter launcher.
+#   Installed under OPENROUTER_CODEX_LAUNCHER_COMMAND (not `oa`): the user-facing
+#   `oa` command is the shared dispatcher front-end (generated in
+#   codex_agent_tracker.sh), which execs this launcher for the `openrouter` kind.
+#   That mirrors the `qa` -> `qwen` split so prompt joining, default `/goal`, and
+#   `-l/-m/-h` reasoning selection are handled once by the dispatcher rather than
+#   duplicated here. Idempotent and non-destructive: only (re)writes the launcher.
 write_openrouter_wrapper() {
   local env_file
   env_file="$(_openrouter_env_file)"
-  run_as_target tee "$TARGET_HOME/.local/bin/$OPENROUTER_CODEX_COMMAND" >/dev/null <<EOF
+  run_as_target tee "$TARGET_HOME/.local/bin/$OPENROUTER_CODEX_LAUNCHER_COMMAND" >/dev/null <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
 
@@ -234,7 +244,7 @@ prompt_for_followup() {
   if followup="\$(read_qwen_followup)"; then
     restore_terminal_if_tty
     if [ -n "\$followup" ]; then
-      CODEX_AGENT_FOLLOWUP_CHAIN=1 CODEX_AGENT_QUEUE_ID= exec "$TARGET_HOME/.local/bin/$OPENROUTER_CODEX_COMMAND" resume "\$session_id" "\$followup"
+      CODEX_AGENT_FOLLOWUP_CHAIN=1 CODEX_AGENT_QUEUE_ID= exec "$TARGET_HOME/.local/bin/$OPENROUTER_CODEX_LAUNCHER_COMMAND" resume "\$session_id" "\$followup"
     fi
   else
     restore_terminal_if_tty
@@ -259,7 +269,6 @@ run_openrouter_codex() {
     exec "$OPENROUTER_CODEX_NPM_PREFIX/bin/codex" \\
       -c model_provider="$OPENROUTER_CODEX_PROVIDER" \\
       -m "$OPENROUTER_CODEX_MODEL" \\
-      -c model_reasoning_effort="$OPENROUTER_CODEX_REASONING_EFFORT" \\
       --disable multi_agent \\
       --disable apps \\
       --disable enable_mcp_apps \\
@@ -282,7 +291,7 @@ fi
 restore_terminal_if_tty
 exit "\$status"
 EOF
-  run_as_target chmod +x "$TARGET_HOME/.local/bin/$OPENROUTER_CODEX_COMMAND"
+  run_as_target chmod +x "$TARGET_HOME/.local/bin/$OPENROUTER_CODEX_LAUNCHER_COMMAND"
 }
 
 # write_openrouter_plain_wrapper — Generate the plain, un-tracked `openr`
@@ -358,13 +367,15 @@ regenerate_openrouter_model_catalog() {
 
 # detect_openrouter_notify_hook — Report installed when the runtime home exists.
 detect_openrouter_notify_hook() {
-  [ -d "$OPENROUTER_CODEX_HOME" ] || [ -x "$TARGET_HOME/.local/bin/$OPENROUTER_CODEX_COMMAND" ]
+  [ -d "$OPENROUTER_CODEX_HOME" ] || [ -x "$TARGET_HOME/.local/bin/$OPENROUTER_CODEX_LAUNCHER_COMMAND" ]
 }
 
 # uninstall_openrouter_notify_hook — Remove the isolated runtime and launchers.
+#   The `oa` front-end itself is owned by the shared dispatcher command loop
+#   (codex_agent_tracker.sh); here we only remove the OpenRouter-owned launchers.
 uninstall_openrouter_notify_hook() {
   run_as_target rm -rf "$OPENROUTER_CODEX_HOME" "$OPENROUTER_CODEX_NPM_PREFIX"
   run_as_target rm -f \
-    "$TARGET_HOME/.local/bin/$OPENROUTER_CODEX_COMMAND" \
+    "$TARGET_HOME/.local/bin/$OPENROUTER_CODEX_LAUNCHER_COMMAND" \
     "$TARGET_HOME/.local/bin/$OPENROUTER_CODEX_PLAIN_COMMAND"
 }

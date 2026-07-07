@@ -94,8 +94,12 @@ MODEL_CATALOGS: dict[str, tuple[ModelSpec, ...]] = {
 
 
 def model_specs(kind: str) -> tuple[ModelSpec, ...]:
-    """Return model specifications for one agent runtime."""
-    return MODEL_CATALOGS[kind]
+    """Return model specifications for one agent runtime.
+
+    Single-model runtimes (e.g. ``openrouter``) have no flag catalog, so an
+    unknown kind yields an empty tuple instead of raising ``KeyError``.
+    """
+    return MODEL_CATALOGS.get(kind, ())
 
 
 def resolve_model_flag(kind: str, value: str) -> str | None:

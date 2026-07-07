@@ -246,7 +246,7 @@ EOF
   # Shell helper commands include Grok's distinct g-prefixed family.
   # All-repos resume pickers: cra, ccra, clra, qra, gra
   # Commit-mode aliases: cac, ccc, clac, qac, gac
-  for command_name in ca cca cla qa ga cr ccr clr qr gr cra ccra clra qra gra fr acc cac ccc clac qac gac; do
+  for command_name in ca cca cla qa ga oa cr ccr clr qr gr cra ccra clra qra gra fr acc cac ccc clac qac gac; do
     run_as_target tee "$bin_dir/$command_name" >/dev/null <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
@@ -280,7 +280,7 @@ fi
 
 if [ -n "\$cmd" ] && [ "\$#" -eq 0 ] && [ -t 0 ] && [ -t 1 ]; then
   case "\$cmd" in
-    ca|cca|cla|qa|ga)
+    ca|cca|cla|qa|ga|oa)
       printf '%s prompt> ' "\$cmd" >&2
       if prompt="\$(read_agent_command_prompt)"; then
         if [ -z "\$prompt" ]; then

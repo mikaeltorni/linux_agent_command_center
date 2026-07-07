@@ -91,14 +91,25 @@ QWEN_CODEX_STATUS_LINE=(
 # ── OpenRouter Codex (oa) — isolated Codex on OpenRouter ─────────────────────
 # A second isolated Codex instance, modeled on the Local/Qwen one, that talks to
 # the OpenRouter HTTP API instead of a local LM Studio server. `oa` is the
-# full tracking-aware agent (tracker, follow-up, plugins/skills); `openr` opens
-# the same OpenRouter Codex home as a plain, un-tracked launcher.
+# user-facing tracking-aware agent; `openr` opens the same OpenRouter Codex home
+# as a plain, un-tracked launcher.
+#
+# `oa` is standardized on `ca`/`qa`: it is a thin front-end that routes through
+# the agent-command-center dispatcher (prompt joining, default `/goal`, `-l/-m/-h`
+# reasoning selection), which then execs the isolated tracked launcher installed
+# under OPENROUTER_CODEX_LAUNCHER_COMMAND. Keeping the front-end/launcher split
+# means the multi-word/goal/effort logic lives in one place instead of being
+# duplicated in this wrapper.
 #
 # The model is configurable at install time via OPENROUTER_CODEX_MODEL (the
 # command-center model configurator writes it here); the OpenRouter API key is
 # read at runtime from the OPENROUTER_API_KEY env var or the project repo `.env`
 # (the same OpenRouter key file the Kitty title integration consumes).
 OPENROUTER_CODEX_COMMAND="oa"
+# Isolated tracked launcher the dispatcher execs for the `openrouter` kind. Kept
+# distinct from the `oa` front-end so the front-end can route through the
+# dispatcher without recursing back into itself.
+OPENROUTER_CODEX_LAUNCHER_COMMAND="openrouter"
 OPENROUTER_CODEX_PLAIN_COMMAND="openr"
 OPENROUTER_CODEX_MODEL="${OPENROUTER_CODEX_MODEL:-tencent/hy3:free}"
 OPENROUTER_CODEX_PROVIDER="openrouter"
