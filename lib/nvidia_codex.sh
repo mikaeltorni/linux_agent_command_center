@@ -62,6 +62,12 @@ model_context_window = ${NVIDIA_CODEX_CONTEXT_WINDOW}
 model_auto_compact_token_limit = ${NVIDIA_CODEX_AUTO_COMPACT_TOKEN_LIMIT}
 approval_policy = "never"
 sandbox_mode = "danger-full-access"
+# Show reasoning traces in the TUI (mirrors the qa/Qwen instance). Without these
+# Codex reports "reasoning summaries: none" and hides the model's thinking; the
+# proxy already forwards each model's reasoning_content as Responses reasoning
+# summary events, so these make Codex render them.
+model_supports_reasoning_summaries = true
+model_reasoning_summary = "detailed"
 model_reasoning_effort = "${NVIDIA_CODEX_REASONING_EFFORT}"
 model_catalog_json = "${dest_dir}/model-catalog.json"
 

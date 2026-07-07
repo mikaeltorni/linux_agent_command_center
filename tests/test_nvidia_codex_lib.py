@@ -87,6 +87,9 @@ def test_nvidia_config_toml_targets_nvidia_provider():
         # (127.0.0.1) with wire_api="responses"; the proxy forwards to NVIDIA.
         assert 'base_url = "http://127.0.0.1:11435/v1"' in out
         assert 'wire_api = "responses"' in out
+        # Reasoning traces must be shown (like qa), not hidden.
+        assert "model_supports_reasoning_summaries = true" in out
+        assert 'model_reasoning_summary = "detailed"' in out
         # base_url must be the local proxy, never the raw NVIDIA endpoint.
         assert 'base_url = "https://integrate.api.nvidia.com/v1"' not in out
 
