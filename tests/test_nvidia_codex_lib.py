@@ -78,7 +78,7 @@ def test_nvidia_config_toml_targets_nvidia_provider():
         )
         assert proc.returncode == 0, proc.stderr
         out = proc.stdout
-        assert 'model = "nvidia/nemotron-3-ultra-550b-a55b"' in out
+        assert 'model = "deepseek-ai/deepseek-v4-pro"' in out
         assert 'model_provider = "nvidia"' in out
         assert "[model_providers.nvidia]" in out
         assert 'env_key = "NVIDIA_API_KEY"' in out

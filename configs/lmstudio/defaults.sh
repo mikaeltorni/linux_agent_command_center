@@ -155,10 +155,9 @@ NVIDIA_CODEX_COMMAND="na"
 # dispatcher without recursing back into itself.
 NVIDIA_CODEX_LAUNCHER_COMMAND="nvidia"
 NVIDIA_CODEX_PLAIN_COMMAND="nvi"
-# Default to nemotron-3-ultra (a healthy NVIDIA-hosted reasoning model). z-ai/glm-5.2
-# was DEGRADED upstream at setup time; switch back any time via NVIDIA_CODEX_MODEL
-# or the TUI `/model` picker.
-NVIDIA_CODEX_MODEL="${NVIDIA_CODEX_MODEL:-nvidia/nemotron-3-ultra-550b-a55b}"
+# Default to deepseek-v4-pro (a healthy NVIDIA-hosted model). Switch any time via
+# NVIDIA_CODEX_MODEL or the TUI `/model` picker.
+NVIDIA_CODEX_MODEL="${NVIDIA_CODEX_MODEL:-deepseek-ai/deepseek-v4-pro}"
 NVIDIA_CODEX_PROVIDER="nvidia"
 NVIDIA_CODEX_PROVIDER_NAME="NVIDIA"
 # Upstream NVIDIA build endpoint (Chat-Completions-only). Codex >=0.116 dropped

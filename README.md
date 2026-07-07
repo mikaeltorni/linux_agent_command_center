@@ -124,7 +124,7 @@ The standalone installer:
   through — analogous to `codex`), and `nvi` (plain, un-tracked). All point an
   isolated `~/.codex-nvidia` Codex home at the NVIDIA build HTTP API
   (`https://integrate.api.nvidia.com/v1`, OpenAI-compatible) with a configurable
-  model (`NVIDIA_CODEX_MODEL`, default `nvidia/nemotron-3-ultra-550b-a55b`) and read `NVIDIA_API_KEY`
+  model (`NVIDIA_CODEX_MODEL`, default `deepseek-ai/deepseek-v4-pro`) and read `NVIDIA_API_KEY`
   from this repo's `.env` or the environment. The installer prints a note
   reminding you to add `NVIDIA_API_KEY` to that `.env` before the agent can reach
   NVIDIA.
@@ -369,7 +369,7 @@ Common environment overrides:
 | `QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT` | `131072` | Local/Qwen token count that triggers automatic context compaction |
 | `QWEN_CODEX_PICKER_HANDOFF_TIMEOUT` | `120` | seconds `qr` waits for a resume-picker selection before leaving Qwen in control |
 | `GROK_TTS_VOICE` | `af_kore` | Grok launch metadata voice override (energetic female; distinct from Local/Qwen `af_heart`) |
-| `NVIDIA_CODEX_MODEL` | `nvidia/nemotron-3-ultra-550b-a55b` | NVIDIA Codex (`na`/`nvi`) model on the NVIDIA build API |
+| `NVIDIA_CODEX_MODEL` | `deepseek-ai/deepseek-v4-pro` | NVIDIA Codex (`na`/`nvi`) model on the NVIDIA build API |
 | `NVIDIA_API_KEY` | — | NVIDIA build API key (from this repo's `.env` or the environment) |
 | `NVIDIA_CODEX_TTS_VOICE` | `af_nicole` | NVIDIA agent launch metadata voice override |
 

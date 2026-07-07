@@ -15,7 +15,7 @@
 #   - `nvi` — a plain, un-tracked launcher into the same NVIDIA Codex home,
 #               analogous to the plain `codex` wrapper.
 #
-# The model is configurable (NVIDIA_CODEX_MODEL, default z-ai/glm-5.2);
+# The model is configurable (NVIDIA_CODEX_MODEL, default deepseek-ai/deepseek-v4-pro);
 # the NVIDIA API key is read at runtime from the NVIDIA_API_KEY env var
 # or the project repo `.env`.
 #
