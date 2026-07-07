@@ -284,6 +284,8 @@ source "$SCRIPT_DIR/lib/qwen_codex.sh"
 # shellcheck source=/dev/null
 source "$SCRIPT_DIR/lib/openrouter_codex.sh"
 # shellcheck source=/dev/null
+source "$SCRIPT_DIR/lib/nvidia_codex.sh"
+# shellcheck source=/dev/null
 source "$SCRIPT_DIR/lib/codex_wrapper.sh"
 # shellcheck source=/dev/null
 source "$SCRIPT_DIR/lib/pxpipe_proxy.sh"

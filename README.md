@@ -107,8 +107,8 @@ The standalone installer:
 - Copies `codex-agent-tracker`, `agent-command-center`, `agent_command_center_activation.py`, `agent_model_catalog.py`, and tracker helper modules to `~/.local/bin`. (OpenRouter summarization is no longer bundled here — it lives in `linux_kitty_terminal_description` and is reached through its CLI.)
 - Installs the linked [`linux_kitty_terminal_description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) repository through its recommended (default-on) `kitty_titles` component — cloning it on demand into `~/projects/linux_kitty_terminal_description` and transferring `OPENROUTER_API_KEY` from this repo's `.env` into that tool's private env file. Deselecting the component leaves the tracker fully working with raw-prompt titles.
 - Creates `agent-command-center-tmux.service` as a systemd user service.
-- Adds shell helpers: `ca`, `cca`, `cla`, `qa`, `cr`, `ccr`, `clr`, `qr`,
-  `cac`, `ccc`, `clac`, `qac`, `fr`, and `acc`.
+- Adds shell helpers: `ca`, `cca`, `cla`, `qa`, `oa`, `na`, `cr`, `ccr`, `clr`,
+  `qr`, `nr`, `cac`, `ccc`, `clac`, `qac`, `fr`, and `acc`.
 - Installs the isolated **OpenRouter Codex** launchers `oa` (tracking-aware,
   with the reserved energetic-female voice, follow-up, and the
   `programming_prompts` plugins/skills) and `openr` (plain, un-tracked). Both
@@ -118,6 +118,25 @@ The standalone installer:
   (the same key file `kitty_titles` consumes) or the environment. The installer
   prints a note reminding you to add `OPENROUTER_API_KEY` to that `.env` before
   the agent can reach OpenRouter.
+- Installs the isolated **NVIDIA Codex** launchers, modeled exactly on the
+  OpenRouter ones: `na` (tracking-aware front-end, start), `nr` (resume the most
+  recent NVIDIA session), `nvidia` (the primary tracked launcher `na`/`nr` route
+  through — analogous to `codex`), and `nvi` (plain, un-tracked). All point an
+  isolated `~/.codex-nvidia` Codex home at the NVIDIA build HTTP API
+  (`https://integrate.api.nvidia.com/v1`, OpenAI-compatible) with a configurable
+  model (`NVIDIA_CODEX_MODEL`, default `nvidia/nemotron-3-ultra-550b-a55b`) and read `NVIDIA_API_KEY`
+  from this repo's `.env` or the environment. The installer prints a note
+  reminding you to add `NVIDIA_API_KEY` to that `.env` before the agent can reach
+  NVIDIA.
+  - **Responses→Chat proxy**: recent Codex (>= 0.116) dropped `wire_api = "chat"`
+    and speaks only the OpenAI *Responses* API, while the NVIDIA build endpoint
+    speaks only *Chat Completions* (`/v1/responses` returns 404). So the NVIDIA
+    config points at a small local translating proxy
+    (`scripts/nvidia_responses_proxy.py`, run as the `nvidia-responses-proxy`
+    systemd **user** service on `127.0.0.1:11435`, dependency-free stdlib) with
+    `wire_api = "responses"`; the proxy converts each request to Chat Completions
+    against the real NVIDIA endpoint and streams the responses back. The `na`/`nvi`
+    launchers start the service on demand if it is not already running.
 - Writes `~/.config/codex-agent-tracker/env` and appends a `.bashrc` source hook.
 - Removes retired `codex1..codex10` and `qwen1..qwen10` wrappers, and generates optional numbered API wrappers `api1..api10`.
 - Installs the linked [`linux_codex_claude_code_tts_announcements`](https://github.com/mikaeltorni/linux_codex_claude_code_tts_announcements) repository through its recommended (default-on) `tts_announcements` component, providing the `agent-tts` speech engine the tracker delegates to plus the notify hooks.
@@ -350,6 +369,9 @@ Common environment overrides:
 | `QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT` | `131072` | Local/Qwen token count that triggers automatic context compaction |
 | `QWEN_CODEX_PICKER_HANDOFF_TIMEOUT` | `120` | seconds `qr` waits for a resume-picker selection before leaving Qwen in control |
 | `GROK_TTS_VOICE` | `af_kore` | Grok launch metadata voice override (energetic female; distinct from Local/Qwen `af_heart`) |
+| `NVIDIA_CODEX_MODEL` | `nvidia/nemotron-3-ultra-550b-a55b` | NVIDIA Codex (`na`/`nvi`) model on the NVIDIA build API |
+| `NVIDIA_API_KEY` | — | NVIDIA build API key (from this repo's `.env` or the environment) |
+| `NVIDIA_CODEX_TTS_VOICE` | `af_nicole` | NVIDIA agent launch metadata voice override |
 
 Numbered `qwen1..qwen10` and `codex1..codex10` wrappers are retired.
 

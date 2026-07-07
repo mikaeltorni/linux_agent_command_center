@@ -136,9 +136,69 @@ OPENROUTER_CODEX_STATUS_LINE=(
   "total-output-tokens"
 )
 
+# ── NVIDIA Codex (na) — isolated Codex on the NVIDIA build API ────────────────
+# A third isolated Codex instance, modeled exactly on the OpenRouter one, that
+# talks to the NVIDIA build HTTP API (integrate.api.nvidia.com, OpenAI-compatible)
+# instead of OpenRouter. `na` is the user-facing tracking-aware agent; `nvi`
+# opens the same NVIDIA Codex home as a plain, un-tracked launcher.
+#
+# Like `oa`, `na` is a thin front-end that routes through the agent-command-center
+# dispatcher (prompt joining, default `/goal`, `-l/-m/-h` reasoning selection),
+# which then execs the isolated tracked launcher installed under
+# NVIDIA_CODEX_LAUNCHER_COMMAND. `nr` resumes the most recent NVIDIA session.
+#
+# The model is configurable via NVIDIA_CODEX_MODEL; the NVIDIA API key is read at
+# runtime from the NVIDIA_API_KEY env var or the project repo `.env`.
+NVIDIA_CODEX_COMMAND="na"
+# Isolated tracked launcher the dispatcher execs for the `nvidia` kind. Kept
+# distinct from the `na` front-end so the front-end can route through the
+# dispatcher without recursing back into itself.
+NVIDIA_CODEX_LAUNCHER_COMMAND="nvidia"
+NVIDIA_CODEX_PLAIN_COMMAND="nvi"
+# Default to nemotron-3-ultra (a healthy NVIDIA-hosted reasoning model). z-ai/glm-5.2
+# was DEGRADED upstream at setup time; switch back any time via NVIDIA_CODEX_MODEL
+# or the TUI `/model` picker.
+NVIDIA_CODEX_MODEL="${NVIDIA_CODEX_MODEL:-nvidia/nemotron-3-ultra-550b-a55b}"
+NVIDIA_CODEX_PROVIDER="nvidia"
+NVIDIA_CODEX_PROVIDER_NAME="NVIDIA"
+# Upstream NVIDIA build endpoint (Chat-Completions-only). Codex >=0.116 dropped
+# `wire_api = "chat"` and speaks ONLY the Responses API, which NVIDIA 404s. So a
+# local Responses->Chat proxy (scripts/nvidia_responses_proxy.py, run as a user
+# service) sits in front: Codex points at the proxy with wire_api="responses",
+# and the proxy forwards to this upstream as Chat Completions.
+NVIDIA_CODEX_BASE_URL="https://integrate.api.nvidia.com/v1"
+NVIDIA_CODEX_ENV_KEY="NVIDIA_API_KEY"
+NVIDIA_CODEX_WIRE_API="responses"
+# Local Responses->Chat proxy the Codex config actually targets.
+NVIDIA_CODEX_PROXY_HOST="127.0.0.1"
+NVIDIA_CODEX_PROXY_PORT="11435"
+NVIDIA_CODEX_PROXY_SERVICE="nvidia-responses-proxy.service"
+NVIDIA_CODEX_PROVIDER_BASE_URL="http://${NVIDIA_CODEX_PROXY_HOST}:${NVIDIA_CODEX_PROXY_PORT}/v1"
+# Full model context window (not the 16k max-output cap from the API snippet).
+NVIDIA_CODEX_CONTEXT_WINDOW="131072"
+NVIDIA_CODEX_AUTO_COMPACT_TOKEN_LIMIT="114688"
+NVIDIA_CODEX_REASONING_EFFORT="high"
+# New, previously-unused voice reserved for the NVIDIA agent (the Kokoro voice
+# registry in linux_codex_claude_code_tts_announcements maps the `nvidia` kind to
+# this default).
+NVIDIA_CODEX_TTS_VOICE="af_nicole"
+
+# Matches the Codex/Qwen rich default status line (see QWEN_CODEX_STATUS_LINE).
+NVIDIA_CODEX_STATUS_LINE=(
+  "model-with-reasoning"
+  "current-dir"
+  "git-branch"
+  "context-remaining"
+  "branch-changes"
+  "used-tokens"
+  "total-input-tokens"
+  "total-output-tokens"
+)
+
 # ── Wrappers ─────────────────────────────────────────────────────────────────
 QWEN_CODEX_WAIT_FOR_FOLLOWUP="1"
 OPENROUTER_CODEX_WAIT_FOR_FOLLOWUP="1"
+NVIDIA_CODEX_WAIT_FOR_FOLLOWUP="1"
 
 # ── Command-center agent tracker ─────────────────────────────────────────────
 AGENT_COMMAND_CENTER_QWEN_PARALLELISM="1"
@@ -154,6 +214,8 @@ agent_command_center_apply_target_defaults() {
   QWEN_CODEX_LMSTUDIO_MODEL="${QWEN_CODEX_LMSTUDIO_MODEL:-${LMSTUDIO_CODING_AGENT_MODEL:-ornstein3.6-35b-a3b}}"
   OPENROUTER_CODEX_HOME="${OPENROUTER_CODEX_HOME:-$TARGET_HOME/.codex-openrouter}"
   OPENROUTER_CODEX_NPM_PREFIX="${OPENROUTER_CODEX_NPM_PREFIX:-$TARGET_HOME/.local/codex-openrouter}"
+  NVIDIA_CODEX_HOME="${NVIDIA_CODEX_HOME:-$TARGET_HOME/.codex-nvidia}"
+  NVIDIA_CODEX_NPM_PREFIX="${NVIDIA_CODEX_NPM_PREFIX:-$TARGET_HOME/.local/codex-nvidia}"
   LMSTUDIO_USER_SERVICE_NAME="${LMSTUDIO_USER_SERVICE_NAME:-lmstudio-serve.service}"
   LMSTUDIO_SERVER_START_EXTRA="${LMSTUDIO_SERVER_START_EXTRA:-}"
 }

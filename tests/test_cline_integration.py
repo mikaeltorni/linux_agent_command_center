@@ -202,10 +202,10 @@ def test_clac_commit_stays_one_shot(monkeypatch) -> None:
 def test_installer_generates_cla_helper() -> None:
     """Clean installs must put launch/resume/commit Cline helpers on PATH."""
     helper = (ROOT / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
-    assert "for command_name in ca cca cla qa ga oa cr ccr clr" in helper
-    assert "ca|cca|cla|qa|ga|oa)" in helper
+    assert "for command_name in ca cca cla qa ga oa na cr ccr clr" in helper
+    assert "ca|cca|cla|qa|ga|oa|na)" in helper
     # clr is no longer prompted; it opens its repo history menu instantly.
-    assert "cr|ccr)" in helper
+    assert "cr|ccr|nr)" in helper
     assert "cr|ccr|gr)" not in helper
     assert "cr|ccr|clr)" not in helper
     assert "cra ccra clra qra" in helper

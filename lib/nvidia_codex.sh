@@ -1,0 +1,457 @@
+#!/usr/bin/env bash
+# nvidia_codex.sh — NVIDIA Codex CLI (na/nvi) installation helpers.
+#
+# A third isolated Codex instance, modeled on the OpenRouter one in
+# openrouter_codex.sh, that talks to the NVIDIA build HTTP API
+# (integrate.api.nvidia.com, OpenAI-compatible) instead of OpenRouter or a local
+# LM Studio server. It ships two launchers:
+#   - the tracked launcher (NVIDIA_CODEX_LAUNCHER_COMMAND, default
+#               `nvidia`) — the full tracking-aware agent (tracker, TTS voice,
+#               follow-up, programming_prompts plugins/skills), analogous to the
+#               `qwen` launcher. The user-facing `na` command is the shared
+#               dispatcher front-end (codex_agent_tracker.sh) that execs it, so
+#               `na` gets prompt joining, default `/goal`, and `-l/-m/-h` exactly
+#               like `ca`.
+#   - `nvi` — a plain, un-tracked launcher into the same NVIDIA Codex home,
+#               analogous to the plain `codex` wrapper.
+#
+# The model is configurable (NVIDIA_CODEX_MODEL, default z-ai/glm-5.2);
+# the NVIDIA API key is read at runtime from the NVIDIA_API_KEY env var
+# or the project repo `.env`.
+#
+# Components:
+#   - write_nvidia_config_toml(): Write config.toml from shared defaults.
+#   - install_nvidia_codex_cli(): Provision the isolated NVIDIA runtime.
+#   - write_nvidia_wrapper() / write_nvidia_plain_wrapper(): launchers.
+#   - setup_nvidia_notify_hook(): component entry point (install or refresh).
+#   - refresh_nvidia_notify_hook(): non-destructive refresh.
+#   - detect_nvidia_notify_hook() / uninstall_nvidia_notify_hook().
+#
+# Sourced after installer helpers. Depends on: msg, log, run_as_target,
+# apt_install, toml_string_array, install_programming_plugins_into_codex_home.
+# Also depends on globals: NVIDIA_CODEX_*, TARGET_HOME, ACC dirs.
+ACC_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ACC_DIR="$(cd "$ACC_LIB_DIR/.." && pwd)"
+source "$ACC_LIB_DIR/qwen_terminal.sh"
+
+# _nvidia_env_file — resolve the project-repo `.env` that holds the
+# NVIDIA API key, so it can be baked into the generated launchers.
+_nvidia_env_file() {
+  local acc_dir="${AGENT_COMMAND_CENTER_DIR:-$ACC_DIR}"
+  if [ -f "$acc_dir/.env" ]; then
+    printf '%s\n' "$acc_dir/.env"
+  else
+    printf '%s\n' "$ACC_DIR/.env"
+  fi
+}
+
+# write_nvidia_config_toml DEST_DIR — Write config.toml from current defaults.
+write_nvidia_config_toml() {
+  local dest_dir="$1"
+  local status_line
+  if declare -F _acc_status_bar_selection_toml >/dev/null 2>&1 \
+    && status_line="$(_acc_status_bar_selection_toml nvidia)"; then
+    :
+  else
+    status_line="$(toml_string_array NVIDIA_CODEX_STATUS_LINE)"
+  fi
+  run_as_target tee "${dest_dir}/config.toml" >/dev/null <<EOF
+model = "${NVIDIA_CODEX_MODEL}"
+model_provider = "${NVIDIA_CODEX_PROVIDER}"
+model_context_window = ${NVIDIA_CODEX_CONTEXT_WINDOW}
+model_auto_compact_token_limit = ${NVIDIA_CODEX_AUTO_COMPACT_TOKEN_LIMIT}
+approval_policy = "never"
+sandbox_mode = "danger-full-access"
+model_reasoning_effort = "${NVIDIA_CODEX_REASONING_EFFORT}"
+model_catalog_json = "${dest_dir}/model-catalog.json"
+
+[model_providers.${NVIDIA_CODEX_PROVIDER}]
+name = "${NVIDIA_CODEX_PROVIDER_NAME}"
+# Point at the local Responses->Chat proxy, not the raw NVIDIA endpoint: Codex
+# speaks only the Responses API and NVIDIA speaks only Chat Completions. The
+# proxy (nvidia-responses-proxy user service) forwards to ${NVIDIA_CODEX_BASE_URL}.
+base_url = "${NVIDIA_CODEX_PROVIDER_BASE_URL}"
+env_key = "${NVIDIA_CODEX_ENV_KEY}"
+wire_api = "${NVIDIA_CODEX_WIRE_API}"
+
+[features]
+multi_agent = false
+apps = false
+enable_mcp_apps = false
+
+[history]
+persistence = "save-all"
+
+[tui]
+status_line = ${status_line}
+EOF
+}
+
+# ── NVIDIA Codex CLI installation ────────────────────────────────────────
+
+# install_nvidia_codex_cli — Install the isolated NVIDIA Codex CLI with
+# tracker support, config.toml, both launchers, and the programming_prompts
+# plugins/skills.
+install_nvidia_codex_cli() {
+  msg "Installing isolated NVIDIA Codex CLI (${NVIDIA_CODEX_COMMAND}/${NVIDIA_CODEX_PLAIN_COMMAND})"
+
+  # Node.js 22 (with npm) is provided by earlier components (see qwen_codex.sh).
+  apt_install curl python3
+  if ! run_as_target bash -lc 'command -v npm >/dev/null 2>&1'; then
+    log "error" "npm is unavailable; install the Node.js 22 runtime (linux_installations_setup 'nodejs' component) before the NVIDIA Codex CLI"
+    return 1
+  fi
+  local model_catalog_script="$ACC_DIR/scripts/generate_model_catalog.py"
+
+  run_as_target rm -rf "$NVIDIA_CODEX_NPM_PREFIX" "$NVIDIA_CODEX_HOME"
+  run_as_target mkdir -p \
+    "$NVIDIA_CODEX_HOME" \
+    "$NVIDIA_CODEX_NPM_PREFIX" \
+    "$TARGET_HOME/.local/bin"
+
+  run_as_target npm install -g --prefix "$NVIDIA_CODEX_NPM_PREFIX" @openai/codex@latest
+
+  # Generate model catalog for TUI reasoning shortcuts.
+  run_as_target env \
+    INSTALLATION_SCRIPTS_DIR="${INSTALLATION_SCRIPTS_DIR:-}" \
+    TARGET_HOME="$TARGET_HOME" \
+    QWEN_CODEX_CONTEXT_WINDOW="${NVIDIA_CODEX_CONTEXT_WINDOW:-131072}" \
+    python3 "$model_catalog_script" "$NVIDIA_CODEX_HOME" "$NVIDIA_CODEX_MODEL"
+
+  write_nvidia_config_toml "$NVIDIA_CODEX_HOME"
+  write_nvidia_wrapper
+  write_nvidia_plain_wrapper
+
+  # The home was just (re)created, so install the programming_prompts plugins now
+  # — after the rm -rf above — so the na instance sees the same skills as codex.
+  if declare -F install_programming_plugins_into_codex_home >/dev/null 2>&1; then
+    install_programming_plugins_into_codex_home "$NVIDIA_CODEX_HOME"
+  fi
+
+  install_nvidia_responses_proxy
+  nvidia_api_key_notice
+}
+
+# install_nvidia_responses_proxy — Install the Responses->Chat bridge script and
+# its user service, then enable it. Codex (>=0.116) speaks only the Responses API
+# and NVIDIA's build endpoint speaks only Chat Completions, so this local proxy
+# translates between them; the NVIDIA Codex config targets it instead of the raw
+# endpoint. Idempotent and root-optional (systemd --user).
+install_nvidia_responses_proxy() {
+  local share_dir="$TARGET_HOME/.local/share/agent_command_center"
+  local proxy_script="$share_dir/nvidia_responses_proxy.py"
+  local systemd_dir="$TARGET_HOME/.config/systemd/user"
+  local service_file="$systemd_dir/$NVIDIA_CODEX_PROXY_SERVICE"
+
+  msg "Installing NVIDIA Responses->Chat proxy service (${NVIDIA_CODEX_PROXY_SERVICE} on ${NVIDIA_CODEX_PROVIDER_BASE_URL})"
+  run_as_target mkdir -p "$share_dir" "$systemd_dir"
+  run_as_target install -D -m 0755 "$ACC_DIR/scripts/nvidia_responses_proxy.py" "$proxy_script"
+
+  run_as_target tee "$service_file" >/dev/null <<EOF
+[Unit]
+Description=NVIDIA Codex Responses->Chat translating proxy (na/nvi)
+After=network-online.target
+
+[Service]
+Type=simple
+Environment=NVIDIA_PROXY_UPSTREAM=${NVIDIA_CODEX_BASE_URL}
+Environment=NVIDIA_PROXY_HOST=${NVIDIA_CODEX_PROXY_HOST}
+Environment=NVIDIA_PROXY_PORT=${NVIDIA_CODEX_PROXY_PORT}
+ExecStart=/usr/bin/env python3 ${proxy_script}
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=default.target
+EOF
+
+  if declare -F reload_systemd_daemon >/dev/null 2>&1; then
+    reload_systemd_daemon
+  else
+    run_as_target systemctl --user daemon-reload 2>/dev/null || true
+  fi
+  run_as_target systemctl --user enable --now "$NVIDIA_CODEX_PROXY_SERVICE" 2>/dev/null \
+    || msg "Could not enable $NVIDIA_CODEX_PROXY_SERVICE now; it starts on next login (or the na launcher starts it on demand)"
+}
+
+# nvidia_api_key_notice — remind the user to populate the NVIDIA API key
+# in the project repo `.env` before the NVIDIA Codex agent can talk to the
+# API. Surfaced through the shared installer `msg` channel so it appears in the
+# install log and the end-of-run notes.
+nvidia_api_key_notice() {
+  local env_file
+  env_file="$(_nvidia_env_file)"
+  msg "NOTE: The NVIDIA Codex agent (${NVIDIA_CODEX_COMMAND}/${NVIDIA_CODEX_PLAIN_COMMAND}) needs an NVIDIA API key."
+  msg "      Add a line 'NVIDIA_API_KEY=nvapi-...' to: ${env_file}"
+  msg "      (or export NVIDIA_API_KEY in your shell). Until then, ${NVIDIA_CODEX_COMMAND} will refuse to reach NVIDIA."
+}
+
+# write_nvidia_wrapper — Generate the isolated tracked NVIDIA launcher.
+#   Installed under NVIDIA_CODEX_LAUNCHER_COMMAND (not `na`): the user-facing
+#   `na` command is the shared dispatcher front-end (generated in
+#   codex_agent_tracker.sh), which execs this launcher for the `nvidia` kind.
+#   That mirrors the `qa` -> `qwen` split so prompt joining, default `/goal`, and
+#   `-l/-m/-h` reasoning selection are handled once by the dispatcher rather than
+#   duplicated here. Idempotent and non-destructive: only (re)writes the launcher.
+write_nvidia_wrapper() {
+  local env_file
+  env_file="$(_nvidia_env_file)"
+  run_as_target tee "$TARGET_HOME/.local/bin/$NVIDIA_CODEX_LAUNCHER_COMMAND" >/dev/null <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+
+export CODEX_HOME="${NVIDIA_CODEX_HOME}"
+export CODEX_AGENT_LABEL="\${CODEX_AGENT_LABEL:-NVIDIA}"
+export CODEX__TTS_VOICE="\${CODEX__TTS_VOICE:-$NVIDIA_CODEX_TTS_VOICE}"
+export CODEX_AGENT_MODEL_NAME="\${CODEX_AGENT_MODEL_NAME:-$NVIDIA_CODEX_MODEL}"
+
+# Ensure the Responses->Chat proxy is up (Codex speaks the Responses API; the
+# NVIDIA build endpoint speaks only Chat Completions). Starting an already-active
+# unit is a harmless no-op; the check avoids the systemctl call on the hot path.
+if ! (exec 3<>/dev/tcp/$NVIDIA_CODEX_PROXY_HOST/$NVIDIA_CODEX_PROXY_PORT) 2>/dev/null; then
+  systemctl --user start "$NVIDIA_CODEX_PROXY_SERVICE" 2>/dev/null || true
+fi
+
+# Load the NVIDIA API key from the project repo .env when not already set.
+nvidia_env_file="\${NVIDIA_CODEX_ENV_FILE:-$env_file}"
+if [ -z "\${NVIDIA_API_KEY:-}" ] && [ -f "\$nvidia_env_file" ]; then
+  key_line="\$(grep -E '^[[:space:]]*NVIDIA_API_KEY=' "\$nvidia_env_file" 2>/dev/null | tail -n1 || true)"
+  if [ -n "\$key_line" ]; then
+    key_val="\${key_line#*=}"
+    key_val="\${key_val%\$'\r'}"
+    key_val="\${key_val#[\"']}"
+    key_val="\${key_val%[\"']}"
+    export NVIDIA_API_KEY="\$key_val"
+  fi
+fi
+if [ -z "\${NVIDIA_API_KEY:-}" ]; then
+  printf 'na: NVIDIA_API_KEY is not set. Add it to %s or export it before running na.\n' "\$nvidia_env_file" >&2
+  exit 1
+fi
+
+tracker="\$HOME/.local/bin/codex-agent-tracker"
+agent_run_id="nvidia-\$\$-\$(date +%s)-\${RANDOM:-0}"
+export CODEX_AGENT_RUN_ID="\$agent_run_id"
+tracking_active=0
+
+$(declare -f reset_qwen_terminal_modes)
+$(declare -f drain_qwen_terminal_input)
+$(declare -f restore_qwen_terminal)
+$(declare -f sanitize_qwen_followup)
+$(declare -f consume_qwen_escape_sequence)
+$(declare -f append_qwen_followup_char)
+$(declare -f read_qwen_followup)
+
+# Restore terminal modes when attached to a TTY.
+restore_terminal_if_tty() {
+  if [ -t 2 ]; then
+    restore_qwen_terminal
+  fi
+}
+
+# Register the current NVIDIA agent run with the tracker.
+start_agent_tracking() {
+  if [ -x "\$tracker" ] && [ "\${CODEX_AGENT_SKIP_TRACKER:-0}" != 1 ]; then
+    "\$tracker" start --quiet --token "\$agent_run_id" --label "\$CODEX_AGENT_LABEL" --kind nvidia --pid "\$\$" --cwd "\$PWD" --command "$NVIDIA_CODEX_COMMAND \$*" --voice "\$CODEX__TTS_VOICE" --codex-home "\$CODEX_HOME" --model-name "\$CODEX_AGENT_MODEL_NAME" --project-path "\${CODEX_AGENT_PROJECT_PATH:-}" --project-name "\${CODEX_AGENT_PROJECT_NAME:-}" --instance-number "\${CODEX_AGENT_INSTANCE:-}" --agent-display "\${CODEX_AGENT_DISPLAY:-NVIDIA}" --queue-id "\${CODEX_AGENT_QUEUE_ID:-}" --followup-chain "\${CODEX_AGENT_FOLLOWUP_CHAIN:-}" || true
+    tracking_active=1
+  fi
+}
+
+# Close the current NVIDIA agent tracker record.
+finish_agent_tracking() {
+  local status="\${1:-\$?}"
+  trap - EXIT INT TERM
+  if [ "\$tracking_active" = "1" ] && [ -x "\$tracker" ]; then
+    "\$tracker" finish --quiet --token "\$agent_run_id" --status "\$status" || true
+    tracking_active=0
+  fi
+}
+
+# Return whether interactive follow-up prompting is allowed for these args.
+should_prompt_for_followup() {
+  local arg
+  for arg in "\$@"; do
+    case "\$arg" in
+      -h|--help|-V|--version) return 1 ;;
+    esac
+  done
+  return 0
+}
+
+# Run the interactive NVIDIA follow-up loop after a completed run.
+prompt_for_followup() {
+  local session_id followup
+  if ! should_prompt_for_followup "\$@"; then
+    return 0
+  fi
+  if [ "\${NVIDIA_CODEX_WAIT_FOR_FOLLOWUP:-1}" != "1" ] || { [ -z "\${CODEX_AGENT_QUEUE_ID:-}" ] && [ "\${CODEX_AGENT_FOLLOWUP_CHAIN:-}" != "1" ]; } || [ ! -t 0 ] || [ ! -t 2 ] || [ ! -x "\$tracker" ]; then
+    return 0
+  fi
+  session_id="\$("\$tracker" latest-session-id --kind nvidia --cwd "\$PWD" --codex-home "\$CODEX_HOME" 2>/dev/null || true)"
+  if [ -z "\$session_id" ]; then
+    return 0
+  fi
+  restore_terminal_if_tty
+  printf '\nType a prompt to continue this NVIDIA session. Empty input exits.\n' >&2
+  printf 'na follow-up> ' >&2
+  if followup="\$(read_qwen_followup)"; then
+    restore_terminal_if_tty
+    if [ -n "\$followup" ]; then
+      CODEX_AGENT_FOLLOWUP_CHAIN=1 CODEX_AGENT_QUEUE_ID= exec "$TARGET_HOME/.local/bin/$NVIDIA_CODEX_LAUNCHER_COMMAND" resume "\$session_id" "\$followup"
+    fi
+  else
+    restore_terminal_if_tty
+  fi
+  return 0
+}
+
+trap 'status=\$?; finish_agent_tracking "\$status"; restore_terminal_if_tty; exit "\$status"' EXIT
+trap ':' INT
+trap 'status=143; finish_agent_tracking "\$status"; restore_terminal_if_tty; exit "\$status"' TERM
+
+# Launch the NVIDIA Codex CLI under tracking and wait for it to exit.
+# Runs codex in the foreground (a subshell that clears the INT trap and execs)
+# so the interactive TUI keeps ownership of the terminal, mirroring the Local
+# Codex wrapper's normal launch path.
+run_nvidia_codex() {
+  start_agent_tracking "\$@"
+  local status
+  set +e
+  (
+    trap - INT
+    exec "$NVIDIA_CODEX_NPM_PREFIX/bin/codex" \\
+      -c model_provider="$NVIDIA_CODEX_PROVIDER" \\
+      -m "$NVIDIA_CODEX_MODEL" \\
+      --disable multi_agent \\
+      --disable apps \\
+      --disable enable_mcp_apps \\
+      --yolo \\
+      "\$@"
+  )
+  status=\$?
+  finish_agent_tracking "\$status"
+  return "\$status"
+}
+
+set +e
+run_nvidia_codex "\$@"
+status=\$?
+set -e
+restore_terminal_if_tty
+if [ "\$status" -eq 0 ]; then
+  prompt_for_followup "\$@"
+fi
+restore_terminal_if_tty
+exit "\$status"
+EOF
+  run_as_target chmod +x "$TARGET_HOME/.local/bin/$NVIDIA_CODEX_LAUNCHER_COMMAND"
+}
+
+# write_nvidia_plain_wrapper — Generate the plain, un-tracked `nvi`
+#   launcher into the same NVIDIA Codex home. Mirrors the plain `codex`
+#   wrapper: no tracker, no follow-up, just the NVIDIA profile.
+write_nvidia_plain_wrapper() {
+  local env_file
+  env_file="$(_nvidia_env_file)"
+  run_as_target tee "$TARGET_HOME/.local/bin/$NVIDIA_CODEX_PLAIN_COMMAND" >/dev/null <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+
+export CODEX_HOME="${NVIDIA_CODEX_HOME}"
+
+# Ensure the Responses->Chat proxy is up before launching (see the tracked
+# launcher for why). Starting an already-active unit is a harmless no-op.
+if ! (exec 3<>/dev/tcp/$NVIDIA_CODEX_PROXY_HOST/$NVIDIA_CODEX_PROXY_PORT) 2>/dev/null; then
+  systemctl --user start "$NVIDIA_CODEX_PROXY_SERVICE" 2>/dev/null || true
+fi
+
+nvidia_env_file="\${NVIDIA_CODEX_ENV_FILE:-$env_file}"
+if [ -z "\${NVIDIA_API_KEY:-}" ] && [ -f "\$nvidia_env_file" ]; then
+  key_line="\$(grep -E '^[[:space:]]*NVIDIA_API_KEY=' "\$nvidia_env_file" 2>/dev/null | tail -n1 || true)"
+  if [ -n "\$key_line" ]; then
+    key_val="\${key_line#*=}"
+    key_val="\${key_val%\$'\r'}"
+    key_val="\${key_val#[\"']}"
+    key_val="\${key_val%[\"']}"
+    export NVIDIA_API_KEY="\$key_val"
+  fi
+fi
+if [ -z "\${NVIDIA_API_KEY:-}" ]; then
+  printf 'nvi: NVIDIA_API_KEY is not set. Add it to %s or export it before running nvi.\n' "\$nvidia_env_file" >&2
+  exit 1
+fi
+
+exec "$NVIDIA_CODEX_NPM_PREFIX/bin/codex" \\
+  -c model_provider="$NVIDIA_CODEX_PROVIDER" \\
+  -m "$NVIDIA_CODEX_MODEL" \\
+  "\$@"
+EOF
+  run_as_target chmod +x "$TARGET_HOME/.local/bin/$NVIDIA_CODEX_PLAIN_COMMAND"
+}
+
+# setup_nvidia_notify_hook — Component entry point. Full install on a clean
+#   machine; lightweight non-destructive refresh afterwards.
+setup_nvidia_notify_hook() {
+  if [ -d "$NVIDIA_CODEX_HOME" ]; then
+    refresh_nvidia_notify_hook
+  else
+    install_nvidia_codex_cli
+  fi
+}
+
+# refresh_nvidia_notify_hook — Refresh config + launchers without wiping
+#   the user's existing NVIDIA sessions.
+refresh_nvidia_notify_hook() {
+  if [ ! -d "$NVIDIA_CODEX_HOME" ]; then
+    return 0
+  fi
+  write_nvidia_config_toml "$NVIDIA_CODEX_HOME"
+  regenerate_nvidia_model_catalog "$NVIDIA_CODEX_HOME" "$NVIDIA_CODEX_MODEL"
+  write_nvidia_wrapper
+  write_nvidia_plain_wrapper
+  # Refresh the programming_prompts plugins/skills into the existing home too, so
+  # machines installed before this instance shipped plugins (or before a plugin
+  # update) pick up the same marketplace the main codex home sees. Non-destructive:
+  # the helper installs/updates in place without wiping user sessions.
+  if declare -F install_programming_plugins_into_codex_home >/dev/null 2>&1; then
+    install_programming_plugins_into_codex_home "$NVIDIA_CODEX_HOME"
+  fi
+  install_nvidia_responses_proxy
+  nvidia_api_key_notice
+}
+
+# regenerate_nvidia_model_catalog — Rebuild the TUI reasoning-shortcut catalog.
+regenerate_nvidia_model_catalog() {
+  local codex_home="${1:-$NVIDIA_CODEX_HOME}"
+  local model="${2:-$NVIDIA_CODEX_MODEL}"
+  local model_catalog_script="$ACC_DIR/scripts/generate_model_catalog.py"
+  run_as_target env \
+    INSTALLATION_SCRIPTS_DIR="${INSTALLATION_SCRIPTS_DIR:-}" \
+    TARGET_HOME="$TARGET_HOME" \
+    QWEN_CODEX_CONTEXT_WINDOW="${NVIDIA_CODEX_CONTEXT_WINDOW:-131072}" \
+    python3 "$model_catalog_script" "$codex_home" "$model"
+}
+
+# detect_nvidia_notify_hook — Report installed when the runtime home exists.
+detect_nvidia_notify_hook() {
+  [ -d "$NVIDIA_CODEX_HOME" ] || [ -x "$TARGET_HOME/.local/bin/$NVIDIA_CODEX_LAUNCHER_COMMAND" ]
+}
+
+# uninstall_nvidia_notify_hook — Remove the isolated runtime and launchers.
+#   The `na` front-end itself is owned by the shared dispatcher command loop
+#   (codex_agent_tracker.sh); here we only remove the NVIDIA-owned launchers.
+uninstall_nvidia_notify_hook() {
+  run_as_target systemctl --user disable --now "$NVIDIA_CODEX_PROXY_SERVICE" 2>/dev/null || true
+  run_as_target rm -f \
+    "$TARGET_HOME/.config/systemd/user/$NVIDIA_CODEX_PROXY_SERVICE" \
+    "$TARGET_HOME/.local/share/agent_command_center/nvidia_responses_proxy.py"
+  if declare -F reload_systemd_daemon >/dev/null 2>&1; then
+    reload_systemd_daemon
+  else
+    run_as_target systemctl --user daemon-reload 2>/dev/null || true
+  fi
+  run_as_target rm -rf "$NVIDIA_CODEX_HOME" "$NVIDIA_CODEX_NPM_PREFIX"
+  run_as_target rm -f \
+    "$TARGET_HOME/.local/bin/$NVIDIA_CODEX_LAUNCHER_COMMAND" \
+    "$TARGET_HOME/.local/bin/$NVIDIA_CODEX_PLAIN_COMMAND"
+}

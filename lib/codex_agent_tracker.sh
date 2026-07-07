@@ -246,7 +246,7 @@ EOF
   # Shell helper commands include Grok's distinct g-prefixed family.
   # All-repos resume pickers: cra, ccra, clra, qra, gra
   # Commit-mode aliases: cac, ccc, clac, qac, gac
-  for command_name in ca cca cla qa ga oa cr ccr clr qr gr cra ccra clra qra gra fr acc cac ccc clac qac gac; do
+  for command_name in ca cca cla qa ga oa na cr ccr clr qr gr nr cra ccra clra qra gra fr acc cac ccc clac qac gac; do
     run_as_target tee "$bin_dir/$command_name" >/dev/null <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
@@ -280,7 +280,7 @@ fi
 
 if [ -n "\$cmd" ] && [ "\$#" -eq 0 ] && [ -t 0 ] && [ -t 1 ]; then
   case "\$cmd" in
-    ca|cca|cla|qa|ga|oa)
+    ca|cca|cla|qa|ga|oa|na)
       printf '%s prompt> ' "\$cmd" >&2
       if prompt="\$(read_agent_command_prompt)"; then
         if [ -z "\$prompt" ]; then
@@ -289,7 +289,7 @@ if [ -n "\$cmd" ] && [ "\$#" -eq 0 ] && [ -t 0 ] && [ -t 1 ]; then
         set -- "\$prompt"
       fi
       ;;
-    cr|ccr)
+    cr|ccr|nr)
       # Resume commands: empty input triggers agent's own session picker.
       # gr and the other history commands are not listed here so they open their
       # global list or picker instantly without prompting for input first.

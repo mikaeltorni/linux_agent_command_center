@@ -188,6 +188,17 @@ AGENT_TYPES = {
         "codex_home": str(Path.home() / ".codex-openrouter"),
         "queue": False,
     },
+    "nvidia": {
+        "display": "NVIDIA",
+        # The user-facing ``na`` command is the shared dispatcher front-end; it
+        # routes here, which execs the isolated tracked launcher. Keep this
+        # pointed at that launcher (not ``na``) so a launch does not recurse back
+        # into the front-end.
+        "command": str(Path.home() / ".local/bin/nvidia"),
+        "args": [],
+        "codex_home": str(Path.home() / ".codex-nvidia"),
+        "queue": False,
+    },
 }
 # Cline-internal runtime env vars that must NOT leak into a fresh ``cla``-
 # launched session.  When ACC is invoked from inside a Cline session (e.g.
@@ -521,6 +532,7 @@ def voice_label(agent_display: str = "", label: str = "", kind: str = "") -> str
         "cline": "cline",
         "grok": "grok",
         "openrouter": "OpenRouter",
+        "nvidia": "NVIDIA",
     }
     if kind in canonical:
         return canonical[kind]
@@ -880,7 +892,7 @@ def prompt_from_args_or_stdin(parts: list[str], allow_empty: bool = False) -> st
 
 def _normalize_goal_argv(argv: list[str]) -> list[str]:
     """Normalize goal shortcut arguments before parsing."""
-    if not argv or argv[0] not in {"ca", "cr", "ka", "qa", "qr", "oa"}:
+    if not argv or argv[0] not in {"ca", "cr", "ka", "qa", "qr", "oa", "na", "nr"}:
         return argv
 
     normalized: list[str] = []
@@ -1081,6 +1093,10 @@ def agent_metadata_env(
         openrouter_voice = os.environ.get("OPENROUTER_CODEX_TTS_VOICE", "af_jessica")
         env["OPENROUTER_CODEX_TTS_VOICE"] = openrouter_voice
         env["CODEX__TTS_VOICE"] = openrouter_voice
+    elif kind == "nvidia":
+        nvidia_voice = os.environ.get("NVIDIA_CODEX_TTS_VOICE", "af_nicole")
+        env["NVIDIA_CODEX_TTS_VOICE"] = nvidia_voice
+        env["CODEX__TTS_VOICE"] = nvidia_voice
     else:
         env["CODEX__TTS_VOICE"] = os.environ.get("QWEN_CODEX_TTS_VOICE", "af_heart")
     return env
@@ -1145,6 +1161,8 @@ def voice_for_kind(kind: str, env: dict[str, str]) -> str:
         return os.environ.get("GROK_TTS_VOICE", "af_kore")
     if kind == "openrouter":
         return os.environ.get("OPENROUTER_CODEX_TTS_VOICE", "af_jessica")
+    if kind == "nvidia":
+        return os.environ.get("NVIDIA_CODEX_TTS_VOICE", "af_nicole")
     if kind == "api":
         return "af_bella"
     return "af_bella"
@@ -1164,6 +1182,8 @@ def codex_home_for_kind(kind: str, env: dict[str, str]) -> str:
         return str(Path.home() / ".grok")
     if kind == "openrouter":
         return str(Path.home() / ".codex-openrouter")
+    if kind == "nvidia":
+        return str(Path.home() / ".codex-nvidia")
     return str(Path.home() / ".codex")
 
 
@@ -3409,7 +3429,12 @@ def cmd_resume_codex(args) -> int:
     If no prompt is provided and stdin is a TTY, codex will show its own
     interactive session picker (no args → codex resume).
     If a prompt IS provided it's passed as-is to `codex resume <prompt>`.
+
+    The runtime ``kind`` is carried on ``args`` (``set_defaults(kind=...)``) so
+    the NVIDIA ``nr`` front-end reuses the exact same picker/prompt/``/goal``
+    handling as ``cr`` against the isolated ``nvidia`` launcher.
     """
+    kind = getattr(args, "kind", "codex")
     project_path = resolve_project_root()
     resume_all = getattr(args, "resume_all", False)
 
@@ -3426,7 +3451,7 @@ def cmd_resume_codex(args) -> int:
         return 0
     if not prompt:
         return launch_agent(
-            "codex", "", resume=True, resume_all=resume_all, reasoning_effort=args.reasoning_effort
+            kind, "", resume=True, resume_all=resume_all, reasoning_effort=args.reasoning_effort
         )
 
     if should_prefix_goal(args, supergoal_requested):
@@ -3437,7 +3462,7 @@ def cmd_resume_codex(args) -> int:
 
     prompt = inject_programming_instructions(prompt, project_path)
     return launch_agent(
-        "codex",
+        kind,
         prompt,
         resume=True,
         resume_all=resume_all,
@@ -4209,6 +4234,41 @@ def _build_parser():
     parser_oa.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_oa.set_defaults(func=cmd_launch_codex, kind="openrouter")
 
+    # ``na`` — NVIDIA Codex, standardized on ``oa``: same goal flags, model
+    # override, and ``-l/-m/-h/-xh`` reasoning selection. It reuses
+    # ``cmd_launch_codex`` with ``kind="nvidia"`` so multi-word prompts, default
+    # ``/goal`` and reasoning effort behave exactly like ``ca``/``oa`` instead of a
+    # duplicated launcher. Reasoning defaults to the NVIDIA config effort.
+    parser_na = sub.add_parser("na", add_help=False)
+    parser_na.add_argument("--help", action="help")
+    _add_goal_flags(parser_na)
+    parser_na.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
+    parser_na.add_argument("--model", default="")
+    na_reasoning = parser_na.add_mutually_exclusive_group()
+    na_reasoning.add_argument("-l", dest="reasoning_effort", action="store_const", const="low")
+    na_reasoning.add_argument("-m", dest="reasoning_effort", action="store_const", const="medium")
+    na_reasoning.add_argument("-h", dest="reasoning_effort", action="store_const", const="high")
+    na_reasoning.add_argument("-xh", dest="reasoning_effort", action="store_const", const="xhigh")
+    parser_na.set_defaults(reasoning_effort="high")
+    parser_na.add_argument("prompt", nargs=argparse.REMAINDER)
+    parser_na.set_defaults(func=cmd_launch_codex, kind="nvidia")
+
+    # ``nr`` — resume the most recent NVIDIA Codex session. Mirrors ``cr`` but
+    # carries ``kind="nvidia"`` so the shared ``cmd_resume_codex`` targets the
+    # isolated ``nvidia`` launcher and its ``.codex-nvidia`` home.
+    parser_nr = sub.add_parser("nr", add_help=False)
+    parser_nr.add_argument("--help", action="help")
+    _add_goal_flags(parser_nr)
+    parser_nr.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
+    nr_reasoning = parser_nr.add_mutually_exclusive_group()
+    nr_reasoning.add_argument("-l", dest="reasoning_effort", action="store_const", const="low")
+    nr_reasoning.add_argument("-m", dest="reasoning_effort", action="store_const", const="medium")
+    nr_reasoning.add_argument("-h", dest="reasoning_effort", action="store_const", const="high")
+    nr_reasoning.add_argument("-xh", dest="reasoning_effort", action="store_const", const="xhigh")
+    parser_nr.set_defaults(reasoning_effort="high")
+    parser_nr.add_argument("prompt", nargs=argparse.REMAINDER)
+    parser_nr.set_defaults(func=cmd_resume_codex, kind="nvidia")
+
     parser_cca = sub.add_parser("cca", add_help=False)
     parser_cca.add_argument("--help", action="help")
     _add_goal_flags(parser_cca)
@@ -4431,7 +4491,7 @@ def _build_parser():
     child_pid.set_defaults(func=cmd_set_child_pid)
 
     latest = sub.add_parser("latest-session-id")
-    latest.add_argument("--kind", choices=["codex", "qwen", "api", "openrouter"], default="qwen")
+    latest.add_argument("--kind", choices=["codex", "qwen", "api", "openrouter", "nvidia"], default="qwen")
     latest.add_argument("--cwd", default="")
     latest.add_argument("--codex-home", default="")
     latest.set_defaults(func=cmd_latest_session_id)

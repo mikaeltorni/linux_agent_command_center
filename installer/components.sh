@@ -20,6 +20,7 @@ ISC_COMPONENTS=(
   "lm_studio|LM Studio local-agent serving (optional delegated install)|off|acc_install_lmstudio|detect_lm_studio|uninstall_lm_studio"
   "qwen_notify_hook|Local Codex (qwen) CLI install/refresh|on|setup_qwen_notify_hook|detect_qwen_notify_hook|uninstall_qwen_notify_hook"
   "openrouter_notify_hook|OpenRouter Codex (oa/openr) CLI install/refresh|on|setup_openrouter_notify_hook|detect_openrouter_notify_hook|uninstall_openrouter_notify_hook"
+  "nvidia_notify_hook|NVIDIA Codex (na/nvi) CLI install/refresh|on|setup_nvidia_notify_hook|detect_nvidia_notify_hook|uninstall_nvidia_notify_hook"
   "claude_integration|Claude Code ACC project-instruction hook|on|configure_claude_notifications|detect_claude_integration|uninstall_claude_integration"
   "agent_tracker|Codex agent tracker tmux service|on|configure_codex_agent_tracker|detect_agent_tracker|uninstall_agent_tracker"
   "pxpipe_proxy|pxpipe Claude proxy (significantly reduces Fable 5 usage)|off|install_pxpipe_proxy|detect_pxpipe_proxy|uninstall_pxpipe_proxy|Tweaks|agent_tracker"
