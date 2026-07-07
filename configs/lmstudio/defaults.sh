@@ -73,10 +73,19 @@ QWEN_CODEX_TTS_VOICES_URL="https://github.com/thewh1teagle/kokoro-onnx/releases/
 CODEX_TTS_MODEL_URL="${QWEN_CODEX_TTS_MODEL_URL}"
 CODEX_TTS_VOICES_URL="${QWEN_CODEX_TTS_VOICES_URL}"
 
+# The Local/Qwen (qa) status line matches Codex's rich native default (tokens
+# used, input/output totals, git branch, branch changes, ...), excluding only
+# the 5-hour/weekly rate limits which the dedicated taskbar bar owns. Used as the
+# fallback when the claude_code_status_bar field-selection file is unavailable.
 QWEN_CODEX_STATUS_LINE=(
   "model-with-reasoning"
   "current-dir"
+  "git-branch"
   "context-remaining"
+  "branch-changes"
+  "used-tokens"
+  "total-input-tokens"
+  "total-output-tokens"
 )
 
 # ── OpenRouter Codex (oa) — isolated Codex on OpenRouter ─────────────────────
@@ -104,10 +113,16 @@ OPENROUTER_CODEX_REASONING_EFFORT="high"
 # `openrouter` kind to this default).
 OPENROUTER_CODEX_TTS_VOICE="af_jessica"
 
+# Matches the Codex/Qwen rich default status line (see QWEN_CODEX_STATUS_LINE).
 OPENROUTER_CODEX_STATUS_LINE=(
   "model-with-reasoning"
   "current-dir"
+  "git-branch"
   "context-remaining"
+  "branch-changes"
+  "used-tokens"
+  "total-input-tokens"
+  "total-output-tokens"
 )
 
 # ── Wrappers ─────────────────────────────────────────────────────────────────
