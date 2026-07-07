@@ -177,10 +177,10 @@ NVIDIA_CODEX_PROVIDER_BASE_URL="http://${NVIDIA_CODEX_PROXY_HOST}:${NVIDIA_CODEX
 NVIDIA_CODEX_CONTEXT_WINDOW="131072"
 NVIDIA_CODEX_AUTO_COMPACT_TOKEN_LIMIT="114688"
 NVIDIA_CODEX_REASONING_EFFORT="high"
-# New, previously-unused voice reserved for the NVIDIA agent (the Kokoro voice
-# registry in linux_codex_claude_code_tts_announcements maps the `nvidia` kind to
-# this default).
-NVIDIA_CODEX_TTS_VOICE="af_nicole"
+# Energetic, previously-unused female voice reserved for the NVIDIA agent (the
+# Kokoro voice registry in linux_codex_claude_code_tts_announcements maps the
+# `nvidia` kind to this default).
+NVIDIA_CODEX_TTS_VOICE="af_sarah"
 
 # Matches the Codex/Qwen rich default status line (see QWEN_CODEX_STATUS_LINE).
 NVIDIA_CODEX_STATUS_LINE=(

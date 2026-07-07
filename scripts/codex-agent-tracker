@@ -1094,7 +1094,7 @@ def agent_metadata_env(
         env["OPENROUTER_CODEX_TTS_VOICE"] = openrouter_voice
         env["CODEX__TTS_VOICE"] = openrouter_voice
     elif kind == "nvidia":
-        nvidia_voice = os.environ.get("NVIDIA_CODEX_TTS_VOICE", "af_nicole")
+        nvidia_voice = os.environ.get("NVIDIA_CODEX_TTS_VOICE", "af_sarah")
         env["NVIDIA_CODEX_TTS_VOICE"] = nvidia_voice
         env["CODEX__TTS_VOICE"] = nvidia_voice
     else:
@@ -1162,7 +1162,7 @@ def voice_for_kind(kind: str, env: dict[str, str]) -> str:
     if kind == "openrouter":
         return os.environ.get("OPENROUTER_CODEX_TTS_VOICE", "af_jessica")
     if kind == "nvidia":
-        return os.environ.get("NVIDIA_CODEX_TTS_VOICE", "af_nicole")
+        return os.environ.get("NVIDIA_CODEX_TTS_VOICE", "af_sarah")
     if kind == "api":
         return "af_bella"
     return "af_bella"

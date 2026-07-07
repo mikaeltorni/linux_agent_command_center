@@ -371,7 +371,7 @@ Common environment overrides:
 | `GROK_TTS_VOICE` | `af_kore` | Grok launch metadata voice override (energetic female; distinct from Local/Qwen `af_heart`) |
 | `NVIDIA_CODEX_MODEL` | `deepseek-ai/deepseek-v4-pro` | NVIDIA Codex (`na`/`nvi`) model on the NVIDIA build API |
 | `NVIDIA_API_KEY` | — | NVIDIA build API key (from this repo's `.env` or the environment) |
-| `NVIDIA_CODEX_TTS_VOICE` | `af_nicole` | NVIDIA agent launch metadata voice override |
+| `NVIDIA_CODEX_TTS_VOICE` | `af_sarah` | NVIDIA agent launch metadata voice override |
 
 Numbered `qwen1..qwen10` and `codex1..codex10` wrappers are retired.
 
