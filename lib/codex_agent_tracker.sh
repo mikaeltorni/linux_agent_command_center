@@ -60,6 +60,16 @@ configure_codex_agent_tracker() {
   local tmux_runner="$bin_dir/codex-agent-tracker-tmux-runner"
   local lmstudio_log_runner="$bin_dir/codex-agent-tracker-lmstudio-log-runner"
   local env_file="$config_dir/env"
+  # opencode (sst) launcher family: oca launches, ocr resumes the last session,
+  # ocac runs commit-mode. opencode is not a Codex instance, so these bypass the
+  # Codex tracker routing and drive the opencode binary directly, sharing only
+  # the ACC env file (default model + reasoning variant). They always pass --auto
+  # (opencode's yolo mode: auto-approve permissions not explicitly denied).
+  # Provider auth is left to `opencode auth login`; no API key is managed here.
+  local opencode_command="${OPENCODE_COMMAND:-opencode}"
+  local opencode_model="${OPENCODE_MODEL:-opencode-go/glm-5.2}"
+  # glm-5.2 exposes exactly these reasoning variants: default, high, max.
+  local opencode_variant="${OPENCODE_VARIANT:-high}"
   local service_file="$systemd_dir/$CODEX_AGENT_TRACKER_SERVICE_NAME"
   local command_center_service_file="$systemd_dir/$AGENT_COMMAND_CENTER_SERVICE_NAME"
 
@@ -309,6 +319,82 @@ EOF
     run_as_target chmod +x "$bin_dir/$command_name"
   done
 
+  # opencode launcher family (oca / ocr / ocac). Unlike the Codex aliases above
+  # these drive the opencode binary directly: oca launches a fresh session, ocr
+  # resumes the most recent one (opencode --continue), and ocac is commit-mode
+  # (auto-commit prompt hint via ACC_COMMIT_MODE, mirroring cac/qac). Each sources
+  # the shared ACC env file so the default model and reasoning variant apply, and
+  # always passes --auto (opencode yolo mode). Provider auth is left to
+  # `opencode auth login`; no API key is managed here. Prompt routing: a bare
+  # 'opencode [project]' treats the first positional as a project directory, so
+  # 'oca hi' tried to cd into ./hi and failed. To make oca prompt-friendly like
+  # the ca/qa/oa family, any non-directory positional opens the full graphical TUI
+  # via 'opencode --prompt "<message>"' (the prompt is sent automatically and the
+  # session stays interactive for follow-ups). The TUI does not accept --variant,
+  # so reasoning shortcuts (-h high, -xh/-max/--max max) override reasoningEffort
+  # per-invocation via OPENCODE_CONFIG_CONTENT (merged as local-scope config).
+  # glm-5.2 exposes only the default/high/max variants. A leading existing-
+  # directory positional still opens the TUI in that project.
+  for command_name in oca ocr ocac; do
+    run_as_target tee "$bin_dir/$command_name" >/dev/null <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+ACC_RUNTIME_ENV_FILE="${config_dir}/env"
+if [ -f "\$ACC_RUNTIME_ENV_FILE" ]; then
+  . "\$ACC_RUNTIME_ENV_FILE" >/dev/null || true
+fi
+export OPENCODE_MODEL="\${OPENCODE_MODEL:-${opencode_model}}"
+export OPENCODE_VARIANT="\${OPENCODE_VARIANT:-${opencode_variant}}"
+opencode_bin="\$(command -v ${opencode_command} || printf '%s' "\$HOME/.local/bin/${opencode_command}")"
+cmd="\$(basename "\$0")"
+
+# Reasoning-variant shortcuts for glm-5.2 (default/high/max only):
+#   -h (high), -xh / -max / --max (max). The TUI has no --variant flag, so the
+# selected variant is injected per-invocation via OPENCODE_CONFIG_CONTENT
+# (merged as local-scope config, overriding the global reasoningEffort). Use
+# '--' to pass a literal flag-looking word as part of the prompt.
+variant="\$OPENCODE_VARIANT"
+[ "\$variant" = "default" ] && variant=""
+prompt=""
+args=()
+first_positional=""
+while [ \$# -gt 0 ]; do
+  case "\$1" in
+    -h) variant="high"; shift;;
+    -xh|-max|--max) variant="max"; shift;;
+    --) shift; while [ \$# -gt 0 ]; do args+=("\$1"); [ -z "\$first_positional" ] && first_positional="\$1"; shift; done;;
+    -*) args+=("\$1"); shift;;
+    *) args+=("\$1"); [ -z "\$first_positional" ] && first_positional="\$1"; shift;;
+  esac
+done
+set -- \${args[@]+"\${args[@]}"}
+
+resume_args=()
+case "\$cmd" in
+  ocr) resume_args=(--continue);;
+  ocac) export ACC_COMMIT_MODE=1;;
+esac
+
+# Build a per-invocation config override when a variant is selected, so the
+# full TUI picks up the desired reasoningEffort without needing --variant
+# (which only 'opencode run' accepts).
+if [ -n "\$variant" ]; then
+  export OPENCODE_CONFIG_CONTENT="{\\\"provider\\\":{\\\"${opencode_model%%/*}\\\":{\\\"models\\\":{\\\"${opencode_model#*/}\\\":{\\\"options\\\":{\\\"reasoningEffort\\\":\\\"\$variant\\\"}}}}}}"
+fi
+
+# A prompt (any non-directory positional) opens the full graphical TUI with the
+# message sent via --prompt; all positionals are joined into a single prompt
+# string. Otherwise fall back to the bare TUI ('opencode [project]'), preserving
+# the project-directory launch path. --auto (yolo mode) is always passed.
+if [ -n "\$first_positional" ] && [ ! -d "\$first_positional" ]; then
+  prompt="\$*"
+  exec "\$opencode_bin" --auto \${resume_args[@]+"\${resume_args[@]}"} --model "\$OPENCODE_MODEL" --prompt "\$prompt"
+fi
+exec "\$opencode_bin" --auto \${resume_args[@]+"\${resume_args[@]}"} --model "\$OPENCODE_MODEL" "\$@"
+EOF
+    run_as_target chmod +x "$bin_dir/$command_name"
+  done
+
   # Environment file with exports and shell functions
   run_as_target tee "$env_file" >/dev/null <<EOF
 export CODEX_AGENT_TRACKER_TMUX_SESSION="${CODEX_AGENT_TRACKER_TMUX_SESSION}"
@@ -326,6 +412,12 @@ ${tts_speed_export}
 ${tts_volume_export}
 export AGENT_COMMAND_CENTER_MONITOR_COMMAND="tmux attach -t ${AGENT_COMMAND_CENTER_TMUX_SESSION}"
 export AGENT_COMMAND_CENTER_PROGRAMMING_MD="${programming_md}"
+# opencode (oca/ocr/ocac) defaults. Provider auth is handled by opencode itself
+# via its own auth-login flow; no API key is managed here. (No backticks here:
+# this heredoc is unquoted, so a backtick would run as command substitution.)
+export OPENCODE_COMMAND="${opencode_command}"
+export OPENCODE_MODEL="${opencode_model}"
+export OPENCODE_VARIANT="${opencode_variant}"
 
 agent-command-center-monitor() {
   tmux attach -t "${AGENT_COMMAND_CENTER_TMUX_SESSION}"
