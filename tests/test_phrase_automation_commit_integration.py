@@ -48,6 +48,30 @@ def tracker():
     return load_tracker_module()
 
 
+def _recording_maybe_mark(phrase_mod, calls: list[list[str]]):
+    """Wrap the real maybe_mark helper with a runner that records invocations."""
+
+    def recording_maybe(agent, message, *, runner=None, log=None):
+        def recording_runner(argv):
+            calls.append(list(argv))
+            return subprocess.CompletedProcess(argv, 0, "", "")
+
+        return phrase_mod.maybe_mark_phrase_automation_note_done(
+            agent,
+            message,
+            runner=recording_runner,
+            log=log,
+        )
+
+    return recording_maybe
+
+
+@pytest.fixture
+def recording_mark(phrase_mod):
+    calls: list[list[str]] = []
+    return calls, _recording_maybe_mark(phrase_mod, calls)
+
+
 def test_is_exact_commit_message_matrix(phrase_mod):
     assert phrase_mod.is_exact_commit_message("commit")
     assert phrase_mod.is_exact_commit_message("  commit  ")
@@ -142,19 +166,7 @@ def test_cmd_start_persists_phrase_automation_linkage(monkeypatch, tracker):
     assert stored["phrase_automation_notes_file"] == "/tmp/notes.json"
 
 
-def test_user_message_commit_marks_linked_note(monkeypatch, tracker, tmp_path):
-    calls: list[tuple[str, str]] = []
-
-    def fake_mark(agent, message, *, runner=None, log=None):
-        note_id = (agent.get("phrase_automation_note_id") or "").strip()
-        if note_id and (message or "").strip() == "commit":
-            calls.append((note_id, message))
-            return True
-        return False
-
-    monkeypatch.setattr(tracker, "maybe_mark_phrase_automation_note_done", fake_mark)
-    monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda *args, **kwargs: None)
-
+def _codex_user_message_state(tmp_path, agent_fields: dict) -> tuple[dict, Path]:
     path = tmp_path / "rollout.jsonl"
     state = {
         "agents": {
@@ -162,56 +174,87 @@ def test_user_message_commit_marks_linked_note(monkeypatch, tracker, tmp_path):
                 "token": "codex-run",
                 "kind": "codex",
                 "cwd": "/project",
-                "phrase_automation_note_id": "note-1",
-                "phrase_automation_notes_file": str(tmp_path / "notes.json"),
+                **agent_fields,
             }
         },
         "session_context": {str(path): {"cwd": "/project"}},
     }
-    line = json.dumps(
-        {
-            "timestamp": "2026-06-10T12:00:00Z",
-            "type": "event_msg",
-            "payload": {"type": "user_message", "message": "commit"},
-        }
-    )
-    tracker.process_session_line(state, path, line)
-    assert calls == [("note-1", "commit")]
+    return state, path
 
-    calls.clear()
-    line_comit = json.dumps(
+
+def _user_message_line(message: str, timestamp: str) -> str:
+    return json.dumps(
         {
-            "timestamp": "2026-06-10T12:00:01Z",
+            "timestamp": timestamp,
             "type": "event_msg",
-            "payload": {"type": "user_message", "message": "comit"},
+            "payload": {"type": "user_message", "message": message},
         }
     )
-    tracker.process_session_line(state, path, line_comit)
+
+
+def test_user_message_linked_commit_triggers_one_mark_done(
+    monkeypatch, tracker, tmp_path, recording_mark
+):
+    calls, recording_maybe = recording_mark
+    monkeypatch.setattr(tracker, "maybe_mark_phrase_automation_note_done", recording_maybe)
+    monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda *args, **kwargs: None)
+
+    state, path = _codex_user_message_state(
+        tmp_path,
+        {
+            "phrase_automation_note_id": "note-1",
+            "phrase_automation_notes_file": str(tmp_path / "notes.json"),
+        },
+    )
+    tracker.process_session_line(state, path, _user_message_line("commit", "2026-06-10T12:00:00Z"))
+    assert len(calls) == 1
+    assert calls[0][-4:] == ["--id", "note-1", "--notes-file", str(tmp_path / "notes.json")]
+
+
+def test_user_message_linked_comit_triggers_no_mark_done(
+    monkeypatch, tracker, tmp_path, recording_mark
+):
+    calls, recording_maybe = recording_mark
+    monkeypatch.setattr(tracker, "maybe_mark_phrase_automation_note_done", recording_maybe)
+    monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda *args, **kwargs: None)
+
+    state, path = _codex_user_message_state(
+        tmp_path,
+        {
+            "phrase_automation_note_id": "note-1",
+            "phrase_automation_notes_file": str(tmp_path / "notes.json"),
+        },
+    )
+    tracker.process_session_line(state, path, _user_message_line("comit", "2026-06-10T12:00:00Z"))
     assert calls == []
 
 
-def test_turn_start_commit_marks_linked_note(monkeypatch, tracker):
-    calls: list[tuple[str, str]] = []
+def test_user_message_unlinked_commit_triggers_no_mark_done(
+    monkeypatch, tracker, tmp_path, recording_mark
+):
+    calls, recording_maybe = recording_mark
+    monkeypatch.setattr(tracker, "maybe_mark_phrase_automation_note_done", recording_maybe)
+    monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda *args, **kwargs: None)
 
-    def fake_mark(agent, message, *, runner=None, log=None):
-        if message == "commit" and agent.get("phrase_automation_note_id"):
-            calls.append((agent["phrase_automation_note_id"], message))
-            return True
-        return False
+    state, path = _codex_user_message_state(tmp_path, {})
+    tracker.process_session_line(state, path, _user_message_line("commit", "2026-06-10T12:00:00Z"))
+    assert calls == []
 
-    monkeypatch.setattr(tracker, "maybe_mark_phrase_automation_note_done", fake_mark)
-    state = {
+
+def _turn_start_state(agent_fields: dict) -> dict:
+    return {
         "agents": {
             "claude-run": {
                 "token": "claude-run",
                 "kind": "claude",
                 "label": "Claude",
-                "phrase_automation_note_id": "note-2",
-                "phrase_automation_notes_file": "/tmp/notes.json",
+                **agent_fields,
             }
         }
     }
 
+
+def _patch_turn_start(monkeypatch, tracker, state):
     @contextmanager
     def fake_locked_state():
         yield state
@@ -219,9 +262,49 @@ def test_turn_start_commit_marks_linked_note(monkeypatch, tracker):
     monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
     monkeypatch.setattr(tracker, "announce_prompt_start_async", lambda *args, **kwargs: None)
 
-    tracker.cmd_turn_start(argparse.Namespace(token="claude-run", prompt="commit"))
-    assert calls == [("note-2", "commit")]
 
-    calls.clear()
+def test_turn_start_linked_commit_triggers_one_mark_done(
+    monkeypatch, tracker, recording_mark
+):
+    calls, recording_maybe = recording_mark
+    monkeypatch.setattr(tracker, "maybe_mark_phrase_automation_note_done", recording_maybe)
+    state = _turn_start_state(
+        {
+            "phrase_automation_note_id": "note-2",
+            "phrase_automation_notes_file": "/tmp/notes.json",
+        }
+    )
+    _patch_turn_start(monkeypatch, tracker, state)
+
+    tracker.cmd_turn_start(argparse.Namespace(token="claude-run", prompt="commit"))
+    assert len(calls) == 1
+    assert calls[0][-4:] == ["--id", "note-2", "--notes-file", "/tmp/notes.json"]
+
+
+def test_turn_start_linked_comit_triggers_no_mark_done(
+    monkeypatch, tracker, recording_mark
+):
+    calls, recording_maybe = recording_mark
+    monkeypatch.setattr(tracker, "maybe_mark_phrase_automation_note_done", recording_maybe)
+    state = _turn_start_state(
+        {
+            "phrase_automation_note_id": "note-2",
+            "phrase_automation_notes_file": "/tmp/notes.json",
+        }
+    )
+    _patch_turn_start(monkeypatch, tracker, state)
+
     tracker.cmd_turn_start(argparse.Namespace(token="claude-run", prompt="comit"))
+    assert calls == []
+
+
+def test_turn_start_unlinked_commit_triggers_no_mark_done(
+    monkeypatch, tracker, recording_mark
+):
+    calls, recording_maybe = recording_mark
+    monkeypatch.setattr(tracker, "maybe_mark_phrase_automation_note_done", recording_maybe)
+    state = _turn_start_state({})
+    _patch_turn_start(monkeypatch, tracker, state)
+
+    tracker.cmd_turn_start(argparse.Namespace(token="claude-run", prompt="commit"))
     assert calls == []
