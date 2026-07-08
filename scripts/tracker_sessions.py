@@ -224,7 +224,24 @@ def create_tmux_agent_session(
     shell_cmd = build_persistent_shell_command(inner_argv)
     try:
         result = subprocess.run(
-            ["tmux", "new-session", "-d", "-s", tmux_name, "-c", project_path, "bash", "-lc", shell_cmd],
+            [
+                "tmux",
+                "new-session",
+                "-d",
+                "-s",
+                tmux_name,
+                "-c",
+                project_path,
+                "bash",
+                "-lc",
+                shell_cmd,
+                ";",
+                "set-option",
+                "-t",
+                tmux_name,
+                "remain-on-exit",
+                "on",
+            ],
             check=False,
         )
     except OSError as exc:
@@ -232,15 +249,6 @@ def create_tmux_agent_session(
         return 1
     if result.returncode != 0:
         return result.returncode
-    try:
-        subprocess.run(
-            ["tmux", "set-option", "-t", tmux_name, "remain-on-exit", "on"],
-            check=False,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-    except OSError:
-        pass
     return 0
 
 
@@ -258,6 +266,34 @@ def session_status(entry: dict[str, Any]) -> str:
     if session_has_launch_metadata(entry):
         return "reopen"
     return "gone"
+
+
+@log_call(logger)
+def live_wrapped_sessions(
+    root: Path | None = None,
+    *,
+    exclude_tmux_name: str | None = None,
+) -> list[dict[str, Any]]:
+    """Return registry entries whose tmux panes are currently live."""
+    live: list[dict[str, Any]] = []
+    for entry in list_sessions(root=root):
+        tmux_name = str(entry.get("tmux_name") or "")
+        if exclude_tmux_name and tmux_name == exclude_tmux_name:
+            continue
+        if session_status(entry) == "live":
+            live.append(entry)
+    return live
+
+
+def should_attach_in_new_terminal(
+    *,
+    root: Path | None = None,
+    exclude_tmux_name: str | None = None,
+) -> bool:
+    """Return whether post-wrap attach should spawn a new terminal emulator."""
+    if os.environ.get("TMUX"):
+        return True
+    return bool(live_wrapped_sessions(root=root, exclude_tmux_name=exclude_tmux_name))
 
 
 @log_call(logger)
@@ -805,5 +841,29 @@ def wrap_launch_in_tmux(
         return rc
     touch_last_opened(session_id, root=root)
     set_tmux_window_title(tmux_name, summary)
+    if not tmux_has_session(tmux_name):
+        print(f"tmux session '{tmux_name}' no longer exists.", file=sys.stderr)
+        return 1
+    if should_attach_in_new_terminal(root=root, exclude_tmux_name=tmux_name):
+        logger.info(
+            "routing attach to new terminal session=%s concurrent=%s nested_tmux=%s",
+            session_id,
+            len(live_wrapped_sessions(root=root, exclude_tmux_name=tmux_name)),
+            bool(os.environ.get("TMUX")),
+        )
+        print(
+            f"Opening agent session '{tmux_name}' in a new terminal. "
+            "Prior sessions stay running.",
+            file=sys.stderr,
+        )
+        rc = attach_session_in_new_terminal(session_id, root=root)
+        if rc != 0:
+            print(
+                f"Agent session '{tmux_name}' is running detached. "
+                f"Attach with: tmux attach -t {shlex.quote(tmux_name)}",
+                file=sys.stderr,
+            )
+            return 0
+        return rc
     print(f"Attached to agent session '{tmux_name}'. Detach with Ctrl-b d.", file=sys.stderr)
     return attach_tmux_session(tmux_name, window_title=summary)

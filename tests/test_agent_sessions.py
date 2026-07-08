@@ -18,7 +18,7 @@ import tracker_sessions
 
 ROOT = Path(__file__).resolve().parent.parent
 TRACKER_PATH = ROOT / "scripts" / "codex-agent-tracker"
-SCRATCH = Path("/tmp/grok-goal-d248fb58ca02/implementer")
+SCRATCH = Path("/tmp/grok-goal-2ddbe1bff012/implementer")
 
 
 def load_tracker_module():
@@ -97,17 +97,21 @@ def test_format_plain_row_contains_required_fields():
 
 def test_wrap_launch_in_tmux_creates_session_and_attaches(monkeypatch, tmp_path):
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.delenv("TMUX", raising=False)
     calls: list[list[str]] = []
+    live_sessions: set[str] = set()
 
     def fake_run(argv, check=False, **_kwargs):
         calls.append(list(argv))
+        if argv[:3] == ["tmux", "new-session", "-d"]:
+            live_sessions.add(argv[4])
         class Result:
             returncode = 0
 
         return Result()
 
     monkeypatch.setattr(tracker_sessions.shutil, "which", lambda _name: "/usr/bin/tmux")
-    monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda _name: False)
+    monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda name: name in live_sessions)
     monkeypatch.setattr(tracker_sessions.subprocess, "run", fake_run)
 
     def fake_attach(_name, window_title=""):
@@ -145,6 +149,7 @@ def test_exec_agent_command_wraps_covered_kinds(monkeypatch, tmp_path, kind):
     tracker = load_tracker_module()
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("AGENT_COMMAND_CENTER_SESSIONS", "1")
+    monkeypatch.delenv("AGENT_COMMAND_CENTER_SESSION_RUN", raising=False)
     wrapped: list[dict] = []
 
     def fake_wrap(**kwargs):
@@ -436,6 +441,219 @@ def test_browse_empty_sessions_shows_zenity_info(monkeypatch, tmp_path):
 
     assert tracker_sessions.browse_sessions_interactive([]) == 0
     assert called and "No agent sessions recorded yet" in called[0]
+
+
+def test_create_tmux_agent_session_chains_remain_on_exit(monkeypatch):
+    calls: list[list[str]] = []
+
+    def fake_run(argv, check=False, **_kwargs):
+        calls.append(list(argv))
+        class Result:
+            returncode = 0
+
+        return Result()
+
+    monkeypatch.setattr(tracker_sessions.subprocess, "run", fake_run)
+    assert tracker_sessions.create_tmux_agent_session(
+        "acc-codex-deadbeef",
+        "/repo",
+        ["/bin/agent-command-center", "session-exec", "--kind", "codex"],
+    ) == 0
+    assert calls
+    argv = calls[0]
+    assert argv[:4] == ["tmux", "new-session", "-d", "-s"]
+    assert "remain-on-exit" in argv
+    assert "on" in argv
+    semi = argv.index(";")
+    assert argv[semi + 1 : semi + 5] == ["set-option", "-t", "acc-codex-deadbeef", "remain-on-exit"]
+
+
+def test_two_sequential_wraps_keep_first_session_live(monkeypatch, tmp_path):
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.delenv("TMUX", raising=False)
+    created: list[str] = []
+    live_sessions: set[str] = set()
+
+    def fake_run(argv, check=False, **_kwargs):
+        if argv[:3] == ["tmux", "new-session", "-d"]:
+            created.append(argv[4])
+            live_sessions.add(argv[4])
+        class Result:
+            returncode = 0
+
+        return Result()
+
+    def fake_has_session(name: str) -> bool:
+        return name in live_sessions
+
+    monkeypatch.setattr(tracker_sessions.shutil, "which", lambda _name: "/usr/bin/tmux")
+    monkeypatch.setattr(tracker_sessions.subprocess, "run", fake_run)
+    monkeypatch.setattr(tracker_sessions, "tmux_has_session", fake_has_session)
+    monkeypatch.setattr(
+        tracker_sessions,
+        "attach_tmux_session",
+        lambda _name, window_title="": 0,
+    )
+    monkeypatch.setattr(
+        tracker_sessions,
+        "attach_session_in_new_terminal",
+        lambda _session_id, root=None: 0,
+    )
+
+    common = {
+        "project_path": "/repo",
+        "project_name": "repo",
+        "env": {},
+        "command": ["codex", "work"],
+        "tracker_executable": "/bin/agent-command-center",
+        "root": tmp_path,
+    }
+    assert tracker_sessions.wrap_launch_in_tmux(kind="codex", summary="first", **common) == 0
+    first_name = created[0]
+    assert tracker_sessions.wrap_launch_in_tmux(kind="codex", summary="second", **common) == 0
+    assert len(created) == 2
+    assert created[0] != created[1]
+    assert first_name in live_sessions
+    rows = tracker_sessions.list_sessions(root=tmp_path)
+    assert len(rows) == 2
+    assert tracker_sessions.session_status(rows[0]) == "live"
+    assert tracker_sessions.session_status(rows[1]) == "live"
+
+
+def test_wrap_spawn_new_terminal_when_other_live_sessions(monkeypatch, tmp_path):
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    tracker_sessions.record_session(
+        kind="codex",
+        project_path="/repo",
+        project_name="repo",
+        summary="Existing",
+        tmux_name="acc-codex-existing01",
+        session_id="existing01",
+        launch_command=["codex"],
+        tracker_executable="/bin/agent-command-center",
+        root=tmp_path,
+    )
+
+    live_sessions = {"acc-codex-existing01"}
+
+    def fake_run(argv, check=False, **_kwargs):
+        if argv[:3] == ["tmux", "new-session", "-d"]:
+            live_sessions.add(argv[4])
+        class Result:
+            returncode = 0
+
+        return Result()
+
+    routed: list[str] = []
+    monkeypatch.setattr(tracker_sessions.shutil, "which", lambda _name: "/usr/bin/tmux")
+    monkeypatch.setattr(tracker_sessions.subprocess, "run", fake_run)
+    monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda name: name in live_sessions)
+    monkeypatch.setattr(
+        tracker_sessions,
+        "attach_tmux_session",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("in-place attach")),
+    )
+    monkeypatch.setattr(
+        tracker_sessions,
+        "attach_session_in_new_terminal",
+        lambda session_id, root=None: routed.append(session_id) or 0,
+    )
+
+    assert tracker_sessions.wrap_launch_in_tmux(
+        kind="codex",
+        project_path="/repo",
+        project_name="repo",
+        env={},
+        command=["codex", "new task"],
+        summary="New task",
+        tracker_executable="/bin/agent-command-center",
+        root=tmp_path,
+    ) == 0
+    assert len(routed) == 1
+    assert routed[0] != "existing01"
+
+
+def test_wrap_spawn_new_terminal_when_inside_tmux(monkeypatch, tmp_path):
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("TMUX", "/tmp/tmux-0/default,123,0")
+    live_sessions: set[str] = set()
+
+    def fake_run(argv, check=False, **_kwargs):
+        if argv[:3] == ["tmux", "new-session", "-d"]:
+            live_sessions.add(argv[4])
+        class Result:
+            returncode = 0
+
+        return Result()
+
+    routed: list[str] = []
+    monkeypatch.setattr(tracker_sessions.shutil, "which", lambda _name: "/usr/bin/tmux")
+    monkeypatch.setattr(tracker_sessions.subprocess, "run", fake_run)
+    monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda name: name in live_sessions)
+    monkeypatch.setattr(
+        tracker_sessions,
+        "attach_tmux_session",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("in-place attach")),
+    )
+    monkeypatch.setattr(
+        tracker_sessions,
+        "attach_session_in_new_terminal",
+        lambda session_id, root=None: routed.append(session_id) or 0,
+    )
+
+    assert tracker_sessions.wrap_launch_in_tmux(
+        kind="codex",
+        project_path="/repo",
+        project_name="repo",
+        env={},
+        command=["codex", "nested"],
+        summary="Nested",
+        tracker_executable="/bin/agent-command-center",
+        root=tmp_path,
+    ) == 0
+    assert len(routed) == 1
+
+
+def test_wrap_in_place_attach_for_first_session(monkeypatch, tmp_path):
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.delenv("TMUX", raising=False)
+    live_sessions: set[str] = set()
+
+    def fake_run(argv, check=False, **_kwargs):
+        if argv[:3] == ["tmux", "new-session", "-d"]:
+            live_sessions.add(argv[4])
+        class Result:
+            returncode = 0
+
+        return Result()
+
+    attached: list[str] = []
+    monkeypatch.setattr(tracker_sessions.shutil, "which", lambda _name: "/usr/bin/tmux")
+    monkeypatch.setattr(tracker_sessions.subprocess, "run", fake_run)
+    monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda name: name in live_sessions)
+
+    def fake_attach(name, window_title=""):
+        attached.append(name)
+        return 0
+
+    monkeypatch.setattr(tracker_sessions, "attach_tmux_session", fake_attach)
+    monkeypatch.setattr(
+        tracker_sessions,
+        "attach_session_in_new_terminal",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("new terminal attach")),
+    )
+
+    assert tracker_sessions.wrap_launch_in_tmux(
+        kind="codex",
+        project_path="/repo",
+        project_name="repo",
+        env={},
+        command=["codex", "solo"],
+        summary="Solo",
+        tracker_executable="/bin/agent-command-center",
+        root=tmp_path,
+    ) == 0
+    assert len(attached) == 1
 
 
 def test_session_exec_strips_double_dash_before_agent_command(monkeypatch):
