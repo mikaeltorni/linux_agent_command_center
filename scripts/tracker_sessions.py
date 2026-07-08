@@ -182,6 +182,84 @@ def tmux_has_session(name: str) -> bool:
     return result.returncode == 0
 
 
+def session_exec_argv(
+    tracker_executable: str,
+    kind: str,
+    project_path: str,
+    env: dict[str, str],
+    command: list[str],
+) -> list[str]:
+    """Build argv for ``session-exec`` inside a persistent tmux pane."""
+    return [
+        tracker_executable,
+        "session-exec",
+        "--kind",
+        kind,
+        "--project",
+        project_path,
+        "--env-json",
+        json.dumps(env, sort_keys=True),
+        *command,
+    ]
+
+
+def build_persistent_shell_command(inner_argv: list[str]) -> str:
+    """Wrap an agent launch so Ctrl+C keeps the tmux pane open."""
+    inner = " ".join(shlex.quote(part) for part in inner_argv)
+    return (
+        f"{inner}; "
+        "acc_status=$?; "
+        "printf '\\n[acc] Agent exited (%s). Session kept open — pick it again in Super+S or press Ctrl-d to close.\\n' \"$acc_status\"; "
+        "exec bash -l"
+    )
+
+
+@log_call(logger)
+def create_tmux_agent_session(
+    tmux_name: str,
+    project_path: str,
+    inner_argv: list[str],
+) -> int:
+    """Create a detached tmux session that survives agent exit and Ctrl+C."""
+    shell_cmd = build_persistent_shell_command(inner_argv)
+    try:
+        result = subprocess.run(
+            ["tmux", "new-session", "-d", "-s", tmux_name, "-c", project_path, "bash", "-lc", shell_cmd],
+            check=False,
+        )
+    except OSError as exc:
+        logger.warning("tmux new-session failed name=%s: %s", tmux_name, exc)
+        return 1
+    if result.returncode != 0:
+        return result.returncode
+    try:
+        subprocess.run(
+            ["tmux", "set-option", "-t", tmux_name, "remain-on-exit", "on"],
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except OSError:
+        pass
+    return 0
+
+
+def session_has_launch_metadata(entry: dict[str, Any]) -> bool:
+    """Return whether a registry row carries enough data to recreate its tmux pane."""
+    command = entry.get("launch_command")
+    return isinstance(command, list) and bool(command)
+
+
+def session_status(entry: dict[str, Any]) -> str:
+    """Return ``live``, ``reopen``, or ``gone`` for one registry row."""
+    tmux_name = str(entry.get("tmux_name") or "")
+    if tmux_has_session(tmux_name):
+        return "live"
+    if session_has_launch_metadata(entry):
+        return "reopen"
+    return "gone"
+
+
 @log_call(logger)
 def record_session(
     *,
@@ -191,6 +269,9 @@ def record_session(
     summary: str,
     tmux_name: str,
     session_id: str | None = None,
+    launch_env: dict[str, str] | None = None,
+    launch_command: list[str] | None = None,
+    tracker_executable: str = "",
     root: Path | None = None,
 ) -> dict[str, Any]:
     """Create or replace a registry entry for a wrapped launch."""
@@ -205,6 +286,9 @@ def record_session(
         "tmux_name": tmux_name,
         "created_at": stamp,
         "last_opened_at": stamp,
+        "launch_env": dict(launch_env or {}),
+        "launch_command": list(launch_command or []),
+        "tracker_executable": tracker_executable,
     }
     with locked_registry(root) as data:
         data["sessions"][session_id] = entry
@@ -275,12 +359,60 @@ def format_display_row(entry: dict[str, Any]) -> str:
     project = str(entry.get("project_name") or entry.get("project_path") or "")
     opened = format_last_opened(str(entry.get("last_opened_at") or ""))
     kind = str(entry.get("kind") or "")
-    alive = "live" if tmux_has_session(str(entry.get("tmux_name") or "")) else "gone"
-    return f"{opened}  [{kind}/{alive}]  {project}  —  {summary}"
+    status = session_status(entry)
+    return f"{opened}  [{kind}/{status}]  {project}  —  {summary}"
+
+
+def session_window_title(entry: dict[str, Any], *, max_length: int = 120) -> str:
+    """Build a concise terminal/tmux title from a session registry row."""
+    summary = " ".join(str(entry.get("summary") or "(no summary)").split())
+    project = " ".join(str(entry.get("project_name") or entry.get("project_path") or "").split())
+    kind = str(entry.get("kind") or "").strip()
+    title = summary
+    if project:
+        title = f"{summary} — {project}"
+    if kind:
+        title = f"{title} [{kind}]"
+    title = "".join(char for char in title if char.isprintable() and char not in "\r\n")
+    if len(title) > max_length:
+        title = f"{title[: max_length - 3].rstrip()}..."
+    return title
+
+
+def _sanitize_window_title(title: str, *, max_length: int = 120) -> str:
+    """Normalize a title string for tmux and terminal emulators."""
+    clean = " ".join((title or "").split())
+    clean = "".join(char for char in clean if char.isprintable() and char not in "\r\n")
+    if len(clean) > max_length:
+        clean = f"{clean[: max_length - 3].rstrip()}..."
+    return clean
 
 
 @log_call(logger)
-def attach_tmux_session(tmux_name: str) -> int:
+def set_tmux_window_title(tmux_name: str, title: str) -> None:
+    """Rename the target tmux window and disable automatic renames."""
+    clean = _sanitize_window_title(title)
+    if not clean or not shutil.which("tmux"):
+        return
+    try:
+        subprocess.run(
+            ["tmux", "set-option", "-t", tmux_name, "automatic-rename", "off"],
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        subprocess.run(
+            ["tmux", "rename-window", "-t", tmux_name, clean],
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except OSError as exc:
+        logger.warning("tmux rename-window failed session=%s: %s", tmux_name, exc)
+
+
+@log_call(logger)
+def attach_tmux_session(tmux_name: str, window_title: str = "") -> int:
     """Replace the current process with ``tmux attach``."""
     if not shutil.which("tmux"):
         print("tmux is not installed.", file=sys.stderr)
@@ -288,6 +420,8 @@ def attach_tmux_session(tmux_name: str) -> int:
     if not tmux_has_session(tmux_name):
         print(f"tmux session '{tmux_name}' no longer exists.", file=sys.stderr)
         return 1
+    if window_title:
+        set_tmux_window_title(tmux_name, window_title)
     logger.info("attaching tmux session=%s", tmux_name)
     os.execvp("tmux", ["tmux", "attach", "-t", tmux_name])
     return 127
@@ -394,7 +528,7 @@ def pick_session_zenity(rows: list[dict[str, Any]]) -> str:
     ]
     for entry in rows:
         tmux_name = str(entry.get("tmux_name") or "")
-        status = "live" if tmux_has_session(tmux_name) else "gone"
+        status = session_status(entry)
         argv.extend(
             [
                 str(entry.get("id") or ""),
@@ -416,19 +550,20 @@ def pick_session_zenity(rows: list[dict[str, Any]]) -> str:
 
 
 @log_call(logger)
-def spawn_terminal_with_command(shell_command: str) -> int:
+def spawn_terminal_with_command(shell_command: str, *, title: str = "ACC Agent Session") -> int:
     """Open a terminal emulator running ``shell_command``."""
     ensure_gui_session_env()
+    window_title = _sanitize_window_title(title, max_length=200) if title else "ACC Agent Session"
     script = f"export PATH=\"$HOME/.local/bin:/usr/bin:/bin\"; {shell_command}"
     launchers: list[list[str]] = []
     if shutil.which("kitty"):
-        launchers.append(["kitty", "--title", "ACC Agent Session", "bash", "-lc", script])
+        launchers.append(["kitty", "--title", window_title, "bash", "-lc", script])
     if shutil.which("gnome-terminal"):
-        launchers.append(["gnome-terminal", "--title=ACC Agent Session", "--", "bash", "-lc", script])
+        launchers.append(["gnome-terminal", f"--title={window_title}", "--", "bash", "-lc", script])
     if shutil.which("konsole"):
-        launchers.append(["konsole", "-p", "tabtitle=ACC Agent Session", "-e", "bash", "-lc", script])
+        launchers.append(["konsole", "-p", f"tabtitle={window_title}", "-e", "bash", "-lc", script])
     if shutil.which("xterm"):
-        launchers.append(["xterm", "-title", "ACC Agent Session", "-e", "bash", "-lc", script])
+        launchers.append(["xterm", "-title", window_title, "-e", "bash", "-lc", script])
     for command in launchers:
         try:
             subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
@@ -440,30 +575,95 @@ def spawn_terminal_with_command(shell_command: str) -> int:
 
 
 @log_call(logger)
-def attach_session(session_id: str, root: Path | None = None) -> int:
-    """Attach to a recorded session in the current terminal."""
+def restore_session(session_id: str, root: Path | None = None) -> bool:
+    """Recreate a missing tmux pane from stored launch metadata."""
     entry = get_session(session_id, root=root)
     if not entry:
-        print(f"Unknown session id: {session_id}", file=sys.stderr)
+        return False
+    tmux_name = str(entry.get("tmux_name") or "")
+    if tmux_has_session(tmux_name):
+        return True
+    if not session_has_launch_metadata(entry):
+        logger.warning("session restore missing launch metadata id=%s", session_id)
+        return False
+    tracker_executable = str(entry.get("tracker_executable") or "").strip() or "agent-command-center"
+    inner = session_exec_argv(
+        tracker_executable,
+        str(entry.get("kind") or ""),
+        str(entry.get("project_path") or ""),
+        dict(entry.get("launch_env") or {}),
+        list(entry.get("launch_command") or []),
+    )
+    rc = create_tmux_agent_session(tmux_name, str(entry.get("project_path") or ""), inner)
+    if rc == 0:
+        logger.info("session restored id=%s tmux=%s", session_id, tmux_name)
+    return rc == 0
+
+
+@log_call(logger)
+def restore_all_sessions(root: Path | None = None) -> int:
+    """Recreate every registry session whose tmux pane is currently missing."""
+    restored = 0
+    for entry in list_sessions(root=root):
+        session_id = str(entry.get("id") or "")
+        if not session_id or session_status(entry) == "live":
+            continue
+        if restore_session(session_id, root=root):
+            restored += 1
+    logger.info("session restore complete count=%s", restored)
+    return restored
+
+
+def restore_on_boot_enabled() -> bool:
+    """Return whether login should auto-recreate missing agent tmux sessions."""
+    raw = os.environ.get("AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT", "1").strip().lower()
+    return raw in TRUTHY
+
+
+@log_call(logger)
+def ensure_session_live(session_id: str, root: Path | None = None) -> dict[str, Any] | None:
+    """Return the registry row, recreating its tmux pane first when possible."""
+    entry = get_session(session_id, root=root)
+    if not entry:
+        return None
+    if session_status(entry) != "live":
+        if not restore_session(session_id, root=root):
+            return None
+        entry = get_session(session_id, root=root)
+    return entry
+
+
+@log_call(logger)
+def attach_session(session_id: str, root: Path | None = None) -> int:
+    """Attach to a recorded session in the current terminal."""
+    entry = ensure_session_live(session_id, root=root)
+    if not entry:
+        print(f"Could not restore session: {session_id}", file=sys.stderr)
         return 1
     touch_last_opened(session_id, root=root)
-    return attach_tmux_session(str(entry.get("tmux_name") or ""))
+    return attach_tmux_session(
+        str(entry.get("tmux_name") or ""),
+        window_title=session_window_title(entry),
+    )
 
 
 @log_call(logger)
 def attach_session_in_new_terminal(session_id: str, root: Path | None = None) -> int:
     """Attach to a recorded session by spawning a fresh terminal emulator."""
-    entry = get_session(session_id, root=root)
+    entry = ensure_session_live(session_id, root=root)
     if not entry:
-        zenity_error(f"Unknown session id: {session_id}")
+        zenity_error(f"Could not restore session '{session_id}'.")
         return 1
     touch_last_opened(session_id, root=root)
     tmux_name = str(entry.get("tmux_name") or "")
-    if not tmux_has_session(tmux_name):
-        zenity_error(f"Tmux session '{tmux_name}' no longer exists.")
-        return 1
-    logger.info("spawning terminal attach session=%s tmux=%s", session_id, tmux_name)
-    return spawn_terminal_with_command(f"exec tmux attach -t {shlex.quote(tmux_name)}")
+    title = session_window_title(entry)
+    logger.info("spawning terminal attach session=%s tmux=%s title=%s", session_id, tmux_name, title)
+    attach_cmd = (
+        f"tmux set-option -t {shlex.quote(tmux_name)} automatic-rename off 2>/dev/null || true; "
+        f"tmux rename-window -t {shlex.quote(tmux_name)} {shlex.quote(title)} 2>/dev/null || true; "
+        f"exec tmux attach -t {shlex.quote(tmux_name)}"
+    )
+    return spawn_terminal_with_command(attach_cmd, title=title)
 
 
 def _read_key() -> str:
@@ -578,6 +778,7 @@ def wrap_launch_in_tmux(
     while tmux_has_session(tmux_name):
         session_id = uuid.uuid4().hex
         tmux_name = build_tmux_session_name(kind, session_id)
+    inner = session_exec_argv(tracker_executable, kind, project_path, env, command)
     record_session(
         kind=kind,
         project_path=project_path,
@@ -585,36 +786,24 @@ def wrap_launch_in_tmux(
         summary=summary,
         tmux_name=tmux_name,
         session_id=session_id,
+        launch_env=env,
+        launch_command=command,
+        tracker_executable=tracker_executable,
         root=root,
     )
-    inner = [
-        tracker_executable,
-        "session-exec",
-        "--kind",
-        kind,
-        "--project",
-        project_path,
-        "--env-json",
-        json.dumps(env, sort_keys=True),
-        *command,
-    ]
-    _log(f"tmux new-session -d -s {tmux_name} -c {project_path} {' '.join(shlex.quote(p) for p in inner)}")
-    try:
-        result = subprocess.run(
-            ["tmux", "new-session", "-d", "-s", tmux_name, "-c", project_path, *inner],
-            check=False,
-        )
-    except OSError as exc:
-        _log(f"tmux new-session failed: {exc}")
-        print(f"Failed to create tmux session: {exc}", file=sys.stderr)
-        return 1
-    if result.returncode != 0:
-        _log(f"tmux new-session failed rc={result.returncode}")
+    _log(
+        f"tmux new-session -d -s {tmux_name} -c {project_path} "
+        f"bash -lc {shlex.quote(build_persistent_shell_command(inner))}"
+    )
+    rc = create_tmux_agent_session(tmux_name, project_path, inner)
+    if rc != 0:
+        _log(f"tmux new-session failed rc={rc}")
         print(
-            f"Failed to create tmux session '{tmux_name}' (exit {result.returncode}).",
+            f"Failed to create tmux session '{tmux_name}' (exit {rc}).",
             file=sys.stderr,
         )
-        return result.returncode
+        return rc
     touch_last_opened(session_id, root=root)
+    set_tmux_window_title(tmux_name, summary)
     print(f"Attached to agent session '{tmux_name}'. Detach with Ctrl-b d.", file=sys.stderr)
-    return attach_tmux_session(tmux_name)
+    return attach_tmux_session(tmux_name, window_title=summary)

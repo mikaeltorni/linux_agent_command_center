@@ -49,6 +49,10 @@ exec "${HOME}/.local/bin/agent-command-center" sessions browse
 EOF
   run_as_target chmod +x "$bin_dir/acc-agent-sessions"
 
+  local systemd_dir="$TARGET_HOME/.config/systemd/user"
+  local restore_service="$systemd_dir/acc-agent-sessions-restore.service"
+  run_as_target mkdir -p "$systemd_dir"
+
   if [ -f "$env_file" ]; then
     if ! run_as_target grep -q '^export AGENT_COMMAND_CENTER_SESSIONS=' "$env_file" 2>/dev/null; then
       run_as_target tee -a "$env_file" >/dev/null <<'EOF'
@@ -57,11 +61,36 @@ EOF
     else
       run_as_target sed -i 's/^export AGENT_COMMAND_CENTER_SESSIONS=.*/export AGENT_COMMAND_CENTER_SESSIONS=1/' "$env_file"
     fi
+    if ! run_as_target grep -q '^export AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=' "$env_file" 2>/dev/null; then
+      run_as_target tee -a "$env_file" >/dev/null <<'EOF'
+export AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=1
+EOF
+    else
+      run_as_target sed -i 's/^export AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=.*/export AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=1/' "$env_file"
+    fi
   else
     run_as_target tee "$env_file" >/dev/null <<'EOF'
 export AGENT_COMMAND_CENTER_SESSIONS=1
+export AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=1
 EOF
   fi
+
+  run_as_target tee "$restore_service" >/dev/null <<EOF
+[Unit]
+Description=Restore ACC agent tmux sessions after graphical login
+After=graphical-session.target
+
+[Service]
+Type=oneshot
+Environment=HOME=${TARGET_HOME}
+ExecStart=/bin/bash -lc 'if [ -f "${config_dir}/env" ]; then . "${config_dir}/env"; fi; exec "${bin_dir}/agent-command-center" sessions restore'
+RemainAfterExit=yes
+
+[Install]
+WantedBy=graphical-session.target
+EOF
+  reload_systemd_daemon
+  enable_systemd_service "acc-agent-sessions-restore.service"
 
   if command -v gsettings >/dev/null 2>&1; then
     local existing custom merged found=""
@@ -93,7 +122,8 @@ EOF
 # detect_agent_sessions — true when session wrapping and the list helper exist.
 detect_agent_sessions() {
   [ -x "$TARGET_HOME/.local/bin/acc-agent-sessions" ] \
-    && grep -q '^export AGENT_COMMAND_CENTER_SESSIONS=1' "$TARGET_HOME/.config/codex-agent-tracker/env" 2>/dev/null
+    && grep -q '^export AGENT_COMMAND_CENTER_SESSIONS=1' "$TARGET_HOME/.config/codex-agent-tracker/env" 2>/dev/null \
+    && [ -f "$TARGET_HOME/.config/systemd/user/acc-agent-sessions-restore.service" ]
 }
 
 # uninstall_agent_sessions — remove the hotkey slot and disable session wrapping.
@@ -102,8 +132,12 @@ uninstall_agent_sessions() {
   local env_file="$TARGET_HOME/.config/codex-agent-tracker/env"
   msg "Removing agent session list hotkey and disabling session wrapping"
   run_as_target rm -f "$bin_dir/acc-agent-sessions"
+  run_as_target systemctl --user disable --now acc-agent-sessions-restore.service 2>/dev/null || true
+  run_as_target rm -f "$TARGET_HOME/.config/systemd/user/acc-agent-sessions-restore.service"
+  run_as_target systemctl --user daemon-reload 2>/dev/null || true
   if [ -f "$env_file" ]; then
     run_as_target sed -i '/^export AGENT_COMMAND_CENTER_SESSIONS=/d' "$env_file"
+    run_as_target sed -i '/^export AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=/d' "$env_file"
   fi
   if command -v gsettings >/dev/null 2>&1; then
     local existing custom merged=""

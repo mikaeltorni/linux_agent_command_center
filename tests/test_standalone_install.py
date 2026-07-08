@@ -362,6 +362,8 @@ def test_agent_sessions_is_default_on_component():
     assert "configure_agent_sessions()" in source
     assert "<Super>s" in source
     assert "tracker_sessions.py" in source
+    assert "acc-agent-sessions-restore.service" in source
+    assert "AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT" in source
 
 
 def test_kitty_titles_is_selectable_default_on_component():

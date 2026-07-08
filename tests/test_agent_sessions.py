@@ -99,7 +99,7 @@ def test_wrap_launch_in_tmux_creates_session_and_attaches(monkeypatch, tmp_path)
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     calls: list[list[str]] = []
 
-    def fake_run(argv, check=False):
+    def fake_run(argv, check=False, **_kwargs):
         calls.append(list(argv))
         class Result:
             returncode = 0
@@ -110,7 +110,7 @@ def test_wrap_launch_in_tmux_creates_session_and_attaches(monkeypatch, tmp_path)
     monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda _name: False)
     monkeypatch.setattr(tracker_sessions.subprocess, "run", fake_run)
 
-    def fake_attach(_name):
+    def fake_attach(_name, window_title=""):
         raise SystemExit(0)
 
     monkeypatch.setattr(tracker_sessions, "attach_tmux_session", fake_attach)
@@ -129,11 +129,12 @@ def test_wrap_launch_in_tmux_creates_session_and_attaches(monkeypatch, tmp_path)
     assert exc.value.code == 0
     assert calls
     assert calls[0][:4] == ["tmux", "new-session", "-d", "-s"]
-    assert calls[0][5:7] == ["-c", "/repo"]
-    assert calls[0][7] == "/bin/agent-command-center"
-    assert calls[0][8] == "session-exec"
-    assert "--" not in calls[0]
-    assert calls[0][-3:] == ["openrouter", "fix", "tests"]
+    assert calls[0][5:9] == ["-c", "/repo", "bash", "-lc"]
+    shell_cmd = calls[0][9]
+    assert "/bin/agent-command-center" in shell_cmd
+    assert "session-exec" in shell_cmd
+    assert "openrouter" in shell_cmd
+    assert "exec bash -l" in shell_cmd
     rows = tracker_sessions.list_sessions(root=tmp_path)
     assert rows[0]["summary"] == "Fix tests"
     assert rows[0]["project_path"] == "/repo"
@@ -259,6 +260,171 @@ def test_browse_uses_zenity_overlay_without_tty(monkeypatch, tmp_path):
 
     assert tracker_sessions.browse_sessions_interactive(rows) == 0
     assert attached == ["sess1"]
+
+
+def test_record_session_stores_launch_metadata(tmp_path, monkeypatch):
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    entry = tracker_sessions.record_session(
+        kind="codex",
+        project_path="/repo",
+        project_name="repo",
+        summary="Task",
+        tmux_name="acc-codex-abc",
+        session_id="abc",
+        launch_env={"CODEX_AGENT_FEATURE_KEY": "k1"},
+        launch_command=["codex", "fix"],
+        tracker_executable="/bin/agent-command-center",
+        root=tmp_path,
+    )
+    assert entry["launch_command"] == ["codex", "fix"]
+    assert entry["tracker_executable"] == "/bin/agent-command-center"
+    stored = tracker_sessions.get_session("abc", root=tmp_path)
+    assert stored is not None
+    assert stored["launch_env"]["CODEX_AGENT_FEATURE_KEY"] == "k1"
+
+
+def test_restore_session_recreates_missing_tmux(monkeypatch, tmp_path):
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    tracker_sessions.record_session(
+        kind="grok",
+        project_path="/repo",
+        project_name="repo",
+        summary="Restore me",
+        tmux_name="acc-grok-restore01",
+        session_id="restore01",
+        launch_env={},
+        launch_command=["grok", "hi"],
+        tracker_executable="/bin/agent-command-center",
+        root=tmp_path,
+    )
+    calls: list[list[str]] = []
+
+    def fake_create(tmux_name, project_path, inner_argv):
+        calls.append([tmux_name, project_path, inner_argv])
+        return 0
+
+    monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda _name: False)
+    monkeypatch.setattr(tracker_sessions, "create_tmux_agent_session", fake_create)
+
+    assert tracker_sessions.restore_session("restore01", root=tmp_path) is True
+    assert calls[0][0] == "acc-grok-restore01"
+    assert calls[0][2][0] == "/bin/agent-command-center"
+
+
+def test_attach_restores_gone_session_before_tmux_attach(monkeypatch, tmp_path):
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    tracker_sessions.record_session(
+        kind="codex",
+        project_path="/repo",
+        project_name="repo",
+        summary="Gone session",
+        tmux_name="acc-codex-gone01",
+        session_id="gone01",
+        launch_env={},
+        launch_command=["codex", "hi"],
+        tracker_executable="/bin/agent-command-center",
+        root=tmp_path,
+    )
+    monkeypatch.setattr(tracker_sessions, "restore_session", lambda session_id, root=None: True)
+    monkeypatch.setattr(
+        tracker_sessions,
+        "get_session",
+        lambda session_id, root=None: {
+            "id": session_id,
+            "tmux_name": "acc-codex-gone01",
+            "launch_command": ["codex", "hi"],
+        },
+    )
+    monkeypatch.setattr(tracker_sessions, "attach_tmux_session", lambda _name, window_title="": 0)
+
+    assert tracker_sessions.attach_session("gone01", root=tmp_path) == 0
+
+
+def test_restore_all_sessions_only_restores_missing(monkeypatch, tmp_path):
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    tracker_sessions.record_session(
+        kind="codex",
+        project_path="/a",
+        project_name="a",
+        summary="live",
+        tmux_name="acc-codex-live01",
+        session_id="live01",
+        launch_command=["codex"],
+        tracker_executable="/bin/agent-command-center",
+        root=tmp_path,
+    )
+    tracker_sessions.record_session(
+        kind="codex",
+        project_path="/b",
+        project_name="b",
+        summary="missing",
+        tmux_name="acc-codex-miss01",
+        session_id="miss01",
+        launch_command=["codex"],
+        tracker_executable="/bin/agent-command-center",
+        root=tmp_path,
+    )
+
+    def fake_status(entry):
+        return "live" if entry["id"] == "live01" else "reopen"
+
+    restored: list[str] = []
+    monkeypatch.setattr(tracker_sessions, "session_status", fake_status)
+    monkeypatch.setattr(
+        tracker_sessions,
+        "restore_session",
+        lambda session_id, root=None: restored.append(session_id) or True,
+    )
+
+    assert tracker_sessions.restore_all_sessions(root=tmp_path) == 1
+    assert restored == ["miss01"]
+
+
+def test_session_window_title_uses_summary_project_and_kind():
+    title = tracker_sessions.session_window_title(
+        {
+            "summary": "Fix login bug",
+            "project_name": "agent_command_center",
+            "kind": "codex",
+        }
+    )
+    assert "Fix login bug" in title
+    assert "agent_command_center" in title
+    assert "[codex]" in title
+
+
+def test_attach_in_new_terminal_uses_summary_title(monkeypatch, tmp_path):
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    tracker_sessions.record_session(
+        kind="grok",
+        project_path="/repo",
+        project_name="repo",
+        summary="Title summary",
+        tmux_name="acc-grok-title01",
+        session_id="title01",
+        launch_command=["grok"],
+        tracker_executable="/bin/agent-command-center",
+        root=tmp_path,
+    )
+    captured: dict[str, str] = {}
+
+    monkeypatch.setattr(
+        tracker_sessions,
+        "ensure_session_live",
+        lambda session_id, root=None: tracker_sessions.get_session(session_id, root=root),
+    )
+    monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda _name: True)
+
+    def fake_spawn(shell_command, *, title=""):
+        captured["command"] = shell_command
+        captured["title"] = title
+        return 0
+
+    monkeypatch.setattr(tracker_sessions, "spawn_terminal_with_command", fake_spawn)
+
+    assert tracker_sessions.attach_session_in_new_terminal("title01", root=tmp_path) == 0
+    assert "Title summary" in captured["title"]
+    assert "rename-window" in captured["command"]
 
 
 def test_browse_empty_sessions_shows_zenity_info(monkeypatch, tmp_path):

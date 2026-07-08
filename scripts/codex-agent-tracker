@@ -70,6 +70,8 @@ from tracker_sessions import (
     format_plain_row,
     list_sessions,
     resolve_summary_label,
+    restore_all_sessions,
+    restore_on_boot_enabled,
     session_run_active,
     sessions_enabled,
     wrap_launch_in_tmux,
@@ -851,6 +853,16 @@ def cmd_sessions_browse(_args) -> int:
 def cmd_sessions_attach(args) -> int:
     """Attach to one recorded agent session by id."""
     return attach_session(args.session_id)
+
+
+def cmd_sessions_restore(_args) -> int:
+    """Recreate missing tmux panes for every recorded agent session."""
+    if not restore_on_boot_enabled():
+        print("Session restore on boot is disabled (AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=0).")
+        return 0
+    restored = restore_all_sessions()
+    print(f"Restored {restored} agent session(s).")
+    return 0
 
 
 def set_terminal_prompt_title(
@@ -4359,6 +4371,10 @@ def _build_parser():
     sessions_attach = sessions_sub.add_parser("attach", help="attach to one session by id")
     sessions_attach.add_argument("session_id")
     sessions_attach.set_defaults(func=cmd_sessions_attach)
+    sessions_sub.add_parser(
+        "restore",
+        help="recreate missing tmux panes for recorded sessions (also runs on login)",
+    ).set_defaults(func=cmd_sessions_restore)
 
     parser_ca = sub.add_parser("ca", add_help=False)
     parser_ca.add_argument("--help", action="help")
