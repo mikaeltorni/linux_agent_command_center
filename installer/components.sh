@@ -23,6 +23,7 @@ ISC_COMPONENTS=(
   "nvidia_notify_hook|NVIDIA Codex (na/nvi) CLI install/refresh|on|setup_nvidia_notify_hook|detect_nvidia_notify_hook|uninstall_nvidia_notify_hook"
   "claude_integration|Claude Code ACC project-instruction hook|on|configure_claude_notifications|detect_claude_integration|uninstall_claude_integration"
   "agent_tracker|Codex agent tracker tmux service|on|configure_codex_agent_tracker|detect_agent_tracker|uninstall_agent_tracker"
+  "agent_sessions|Agent tmux session list (Super+S)|on|configure_agent_sessions|detect_agent_sessions|uninstall_agent_sessions|Core|agent_tracker"
   "pxpipe_proxy|pxpipe Claude proxy (significantly reduces Fable 5 usage)|off|install_pxpipe_proxy|detect_pxpipe_proxy|uninstall_pxpipe_proxy|Tweaks|agent_tracker"
   "kitty_titles|Linked Kitty prompt-title summaries (OpenRouter, optional)|on|configure_kitty_titles|detect_kitty_titles|uninstall_kitty_titles"
   "git_identity|Git/Claude/Codex author identity & attribution|on|configure_git_identity|detect_git_identity"

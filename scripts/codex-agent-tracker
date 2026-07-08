@@ -63,6 +63,17 @@ from tracker_research import (
     normalize_github_slug,
     resolve_repo_slug,
 )
+from tracker_sessions import (
+    SESSION_KINDS,
+    attach_session,
+    browse_sessions_interactive,
+    format_plain_row,
+    list_sessions,
+    resolve_summary_label,
+    session_run_active,
+    sessions_enabled,
+    wrap_launch_in_tmux,
+)
 
 # Prompt-to-label summarization lives entirely in the standalone
 # linux_kitty_terminal_description repository; the tracker consumes it through
@@ -655,19 +666,48 @@ def ensure_pxpipe_proxy_running() -> bool:
     return False
 
 
-def exec_agent_command(kind: str, project_path: str, env: dict[str, str], command: list[str]) -> None:
-    """Run or replace the current process with an agent command.
+def _prompt_from_agent_command(command: list[str]) -> str:
+    """Best-effort extraction of the user prompt from a launch command argv."""
+    skip = {
+        "resume",
+        "continue",
+        "--continue",
+        "--resume",
+        "--single",
+        "-i",
+        "--id",
+        "--all",
+        "--yolo",
+        "--permission-mode",
+        "bypassPermissions",
+    }
+    for index in range(len(command) - 1, -1, -1):
+        part = command[index]
+        if not part or part.startswith("-") or part in skip:
+            continue
+        if index > 0 and command[index - 1] in {"--model", "-m", "--effort", "--thinking", "-c", "--id"}:
+            continue
+        return part
+    return ""
 
-    Claude, Cline, and Grok do not use ACC-owned binary wrappers, so this
-    process brackets their child process with tracker start/finish events. That
-    makes ``cca``, ``cla``, and ``ga`` lifecycle speech reliable even when an
-    upstream notify hook is absent or changes behavior. Codex/Qwen retain their
-    dedicated wrappers because those also manage native follow-up handling.
 
-    For Cline launches, :data:`CLINE_HUB_ENV_VARS` are stripped so a fresh
-    session connects to the existing hub daemon instead of starting a
-    conflicting one (EADDRINUSE).
-    """
+def _tracker_executable_path() -> str:
+    """Return the tracker executable path for in-tmux relaunch."""
+    if sys.argv and sys.argv[0]:
+        candidate = Path(sys.argv[0])
+        if candidate.exists():
+            return str(candidate)
+    resolved = shutil.which("codex-agent-tracker") or shutil.which("agent-command-center")
+    return resolved or "codex-agent-tracker"
+
+
+def _exec_agent_command_impl(
+    kind: str,
+    project_path: str,
+    env: dict[str, str],
+    command: list[str],
+) -> None:
+    """Run or replace the current process with an agent command."""
     merged_env = os.environ.copy()
     merged_env.update(env)
     if kind == "claude" and merged_env.get("ANTHROPIC_BASE_URL") == PXPIPE_PROXY_URL:
@@ -718,6 +758,90 @@ def exec_agent_command(kind: str, project_path: str, env: dict[str, str], comman
             cmd_finish(argparse.Namespace(token=token, status=status, quiet=True))
         raise SystemExit(status)
     os.execvpe(command[0], command, merged_env)
+
+
+def exec_agent_command(kind: str, project_path: str, env: dict[str, str], command: list[str]) -> None:
+    """Run or replace the current process with an agent command.
+
+    When agent sessions are enabled, fresh launches for covered kinds are
+    spawned in a dedicated detached tmux session and the launcher attaches to
+    it. Resume-only flows and in-session ``session-exec`` children skip the wrap.
+
+    Claude, Cline, and Grok do not use ACC-owned binary wrappers, so the direct
+    path brackets their child process with tracker start/finish events. That
+    makes ``cca``, ``cla``, and ``ga`` lifecycle speech reliable even when an
+    upstream notify hook is absent or changes behavior. Codex/Qwen retain their
+    dedicated wrappers because those also manage native follow-up handling.
+
+    For Cline launches, :data:`CLINE_HUB_ENV_VARS` are stripped so a fresh
+    session connects to the existing hub daemon instead of starting a
+    conflicting one (EADDRINUSE).
+    """
+    if sessions_enabled() and not session_run_active() and kind in SESSION_KINDS:
+        summary = resolve_summary_label(
+            project_path,
+            kind,
+            feature_key=env.get("CODEX_AGENT_FEATURE_KEY", ""),
+            raw_prompt=_prompt_from_agent_command(command),
+        )
+        status = wrap_launch_in_tmux(
+            kind=kind,
+            project_path=project_path,
+            project_name=env.get("CODEX_AGENT_PROJECT_NAME", ""),
+            env=env,
+            command=command,
+            summary=summary,
+            tracker_executable=_tracker_executable_path(),
+            log_fn=append_log,
+        )
+        if status != 2:
+            raise SystemExit(status)
+        append_log("session tmux wrap unavailable; falling back to direct exec")
+    _exec_agent_command_impl(kind, project_path, env, command)
+
+
+def cmd_session_exec(args) -> int:
+    """Execute an agent launch inside an already-created tmux session."""
+    os.environ["AGENT_COMMAND_CENTER_SESSION_RUN"] = "1"
+    try:
+        env = json.loads(args.env_json or "{}")
+    except ValueError:
+        print("Invalid --env-json payload.", file=sys.stderr)
+        return 2
+    if not isinstance(env, dict):
+        print("Invalid --env-json payload.", file=sys.stderr)
+        return 2
+    command = list(args.command or [])
+    if not command:
+        print("session-exec requires a command after --.", file=sys.stderr)
+        return 2
+    _exec_agent_command_impl(args.kind, args.project, env, command)
+    return 127
+
+
+def cmd_sessions_list(args) -> int:
+    """Print recorded agent sessions."""
+    rows = list_sessions()
+    if args.plain:
+        for entry in rows:
+            print(format_plain_row(entry))
+        return 0
+    if not rows:
+        print("No agent sessions recorded yet.")
+        return 0
+    for entry in rows:
+        print(format_plain_row(entry))
+    return 0
+
+
+def cmd_sessions_browse(_args) -> int:
+    """Interactively browse and attach to recorded agent sessions."""
+    return browse_sessions_interactive(list_sessions(), attach_fn=attach_session)
+
+
+def cmd_sessions_attach(args) -> int:
+    """Attach to one recorded agent session by id."""
+    return attach_session(args.session_id)
 
 
 def set_terminal_prompt_title(
@@ -4207,6 +4331,25 @@ def _build_parser():
         default="status",
     )
     goal_default.set_defaults(func=cmd_goal_default)
+
+    session_exec = sub.add_parser("session-exec", add_help=False)
+    session_exec.add_argument("--kind", required=True)
+    session_exec.add_argument("--project", required=True)
+    session_exec.add_argument("--env-json", required=True)
+    session_exec.add_argument("command", nargs=argparse.REMAINDER)
+    session_exec.set_defaults(func=cmd_session_exec)
+
+    sessions = sub.add_parser("sessions", help="list and attach wrapped agent tmux sessions")
+    sessions_sub = sessions.add_subparsers(dest="sessions_command", required=True)
+    sessions_list = sessions_sub.add_parser("list", help="list recorded sessions")
+    sessions_list.add_argument("--plain", action="store_true", help="machine-readable TSV rows")
+    sessions_list.set_defaults(func=cmd_sessions_list)
+    sessions_sub.add_parser("browse", help="arrow-key browser; Enter attaches").set_defaults(
+        func=cmd_sessions_browse
+    )
+    sessions_attach = sessions_sub.add_parser("attach", help="attach to one session by id")
+    sessions_attach.add_argument("session_id")
+    sessions_attach.set_defaults(func=cmd_sessions_attach)
 
     parser_ca = sub.add_parser("ca", add_help=False)
     parser_ca.add_argument("--help", action="help")

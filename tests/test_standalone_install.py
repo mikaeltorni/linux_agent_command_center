@@ -347,6 +347,23 @@ def test_standalone_tts_announcements_installer_is_opt_in():
     assert '"TTS announcements" \\' in source
 
 
+def test_agent_sessions_is_default_on_component():
+    """Agent tmux sessions are a default-on, toggleable installer component."""
+    components = (ROOT_DIR / "installer" / "components.sh").read_text(encoding="utf-8")
+    entry = next(
+        line for line in components.splitlines() if line.strip().startswith('"agent_sessions|')
+    )
+    fields = entry.strip().strip('"').split("|")
+    assert fields[0] == "agent_sessions"
+    assert fields[2] == "on"
+    assert fields[3] == "configure_agent_sessions"
+
+    source = (ROOT_DIR / "lib" / "agent_sessions.sh").read_text(encoding="utf-8")
+    assert "configure_agent_sessions()" in source
+    assert "<Super>s" in source
+    assert "tracker_sessions.py" in source
+
+
 def test_kitty_titles_is_selectable_default_on_component():
     """Kitty prompt-title summarization is its own toggleable, default-on module.
 

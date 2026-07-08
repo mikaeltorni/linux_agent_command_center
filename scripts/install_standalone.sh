@@ -83,6 +83,7 @@ preinstall_agent_command_center_runtime() {
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/tracker_project_context.py" "$bin_dir/tracker_project_context.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/tracker_formatting.py" "$bin_dir/tracker_formatting.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/tracker_research.py" "$bin_dir/tracker_research.py"
+  run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/tracker_sessions.py" "$bin_dir/tracker_sessions.py"
 }
 
 # Install the standalone Codex/Claude/Cline/Grok setup dependency before ACC.
@@ -291,6 +292,8 @@ source "$SCRIPT_DIR/lib/codex_wrapper.sh"
 source "$SCRIPT_DIR/lib/pxpipe_proxy.sh"
 # shellcheck source=/dev/null
 source "$SCRIPT_DIR/lib/codex_agent_tracker.sh"
+# shellcheck source=/dev/null
+source "$SCRIPT_DIR/lib/agent_sessions.sh"
 # shellcheck source=/dev/null
 source "$SCRIPT_DIR/lib/git_identity.sh"
 # shellcheck source=/dev/null
