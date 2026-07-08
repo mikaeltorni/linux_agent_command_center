@@ -75,6 +75,7 @@ from tracker_sessions import (
     get_session_by_tmux_name,
     list_sessions,
     persist_runtime_session_id_for_entry,
+    prune_greeting_harness_sessions,
     prune_sessions,
     resolve_summary_label,
     restore_all_sessions,
@@ -904,6 +905,16 @@ def cmd_sessions_restore(_args) -> int:
         runtime_id_validator=runtime_session_id_exists,
     )
     print(f"Restored {restored} agent session(s).")
+    return 0
+
+
+def cmd_sessions_prune_greeting(_args) -> int:
+    """Kill and unregister greeting-harness rows under installation_scripts."""
+    pruned = prune_greeting_harness_sessions()
+    if pruned:
+        print(f"Pruned {len(pruned)} greeting harness session(s).")
+        return 0
+    print("No greeting harness sessions to prune.")
     return 0
 
 
@@ -4880,8 +4891,12 @@ def _build_parser():
     sessions_attach.set_defaults(func=cmd_sessions_attach)
     sessions_sub.add_parser(
         "restore",
-        help="recreate missing tmux panes for recorded sessions (also runs on login)",
+        help="recreate missing tmux panes when AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=1",
     ).set_defaults(func=cmd_sessions_restore)
+    sessions_sub.add_parser(
+        "prune-greeting",
+        help="kill and unregister installation_scripts greeting harness rows",
+    ).set_defaults(func=cmd_sessions_prune_greeting)
     sessions_sub.add_parser(
         "prune",
         help="kill and unregister every wrapped session except the current tmux session",

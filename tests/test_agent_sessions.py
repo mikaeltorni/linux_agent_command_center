@@ -38,6 +38,35 @@ def test_sessions_enabled_respects_env(monkeypatch):
     assert tracker_sessions.sessions_enabled() is True
 
 
+def test_restore_on_boot_disabled_by_default(monkeypatch):
+    monkeypatch.delenv("AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT", raising=False)
+    assert tracker_sessions.restore_on_boot_enabled() is False
+
+
+def test_restore_on_boot_honors_explicit_enable(monkeypatch):
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT", "1")
+    assert tracker_sessions.restore_on_boot_enabled() is True
+
+
+def test_should_attach_in_new_terminal_only_when_nested_in_tmux(monkeypatch, tmp_path):
+    monkeypatch.delenv("TMUX", raising=False)
+    tracker_sessions.record_session(
+        kind="codex",
+        project_path="/repo",
+        project_name="repo",
+        summary="Live",
+        tmux_name="acc-codex-live0001",
+        session_id="live0001",
+        launch_command=["codex"],
+        tracker_executable="/bin/agent-command-center",
+        root=tmp_path,
+    )
+    monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda _name: True)
+    assert tracker_sessions.should_attach_in_new_terminal(root=tmp_path) is False
+    monkeypatch.setenv("TMUX", "/tmp/tmux-0/default,123,0")
+    assert tracker_sessions.should_attach_in_new_terminal(root=tmp_path) is True
+
+
 def test_record_list_and_touch_round_trip(tmp_path, monkeypatch):
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     entry = tracker_sessions.record_session(
@@ -706,8 +735,9 @@ def test_two_sequential_wraps_keep_first_session_live(monkeypatch, tmp_path):
     assert tracker_sessions.session_status(rows[1]) == "live"
 
 
-def test_wrap_spawn_new_terminal_when_other_live_sessions(monkeypatch, tmp_path):
+def test_wrap_in_place_attach_when_other_live_sessions(monkeypatch, tmp_path, capsys):
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.delenv("TMUX", raising=False)
     tracker_sessions.record_session(
         kind="codex",
         project_path="/repo",
@@ -730,19 +760,20 @@ def test_wrap_spawn_new_terminal_when_other_live_sessions(monkeypatch, tmp_path)
 
         return Result()
 
-    routed: list[str] = []
+    attached: list[str] = []
     monkeypatch.setattr(tracker_sessions.shutil, "which", lambda _name: "/usr/bin/tmux")
     monkeypatch.setattr(tracker_sessions.subprocess, "run", fake_run)
     monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda name: name in live_sessions)
-    monkeypatch.setattr(
-        tracker_sessions,
-        "attach_tmux_session",
-        lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("in-place attach")),
-    )
+
+    def fake_attach(name, window_title=""):
+        attached.append(name)
+        return 0
+
+    monkeypatch.setattr(tracker_sessions, "attach_tmux_session", fake_attach)
     monkeypatch.setattr(
         tracker_sessions,
         "attach_session_in_new_terminal",
-        lambda session_id, root=None: routed.append(session_id) or 0,
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("new terminal attach")),
     )
 
     assert tracker_sessions.wrap_launch_in_tmux(
@@ -755,8 +786,42 @@ def test_wrap_spawn_new_terminal_when_other_live_sessions(monkeypatch, tmp_path)
         tracker_executable="/bin/agent-command-center",
         root=tmp_path,
     ) == 0
-    assert len(routed) == 1
-    assert routed[0] != "existing01"
+    assert len(attached) == 1
+    assert "new terminal" not in capsys.readouterr().err
+
+
+def test_prune_greeting_harness_sessions_removes_matching_rows(monkeypatch, tmp_path):
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    tracker_sessions.record_session(
+        kind="codex",
+        project_path="/home/mk/projects/installation_scripts",
+        project_name="Installation scripts",
+        summary="Greeting user",
+        tmux_name="acc-codex-greet001",
+        session_id="greet001",
+        launch_command=["codex"],
+        tracker_executable="/bin/agent-command-center",
+        root=tmp_path,
+    )
+    tracker_sessions.record_session(
+        kind="grok",
+        project_path="/home/mk/projects/agent_command_center",
+        project_name="Agent command center",
+        summary="Persistent tmux session recovery",
+        tmux_name="acc-grok-goal0001",
+        session_id="goal0001",
+        launch_command=["grok"],
+        tracker_executable="/bin/agent-command-center",
+        root=tmp_path,
+    )
+    killed: list[str] = []
+    monkeypatch.setattr(tracker_sessions, "kill_tmux_session", lambda name: killed.append(name))
+    pruned = tracker_sessions.prune_greeting_harness_sessions(root=tmp_path)
+    assert pruned == ["greet001"]
+    assert killed == ["acc-codex-greet001"]
+    rows = tracker_sessions.list_sessions(root=tmp_path)
+    assert len(rows) == 1
+    assert rows[0]["summary"] == "Persistent tmux session recovery"
 
 
 def test_wrap_spawn_new_terminal_when_inside_tmux(monkeypatch, tmp_path):
@@ -800,7 +865,7 @@ def test_wrap_spawn_new_terminal_when_inside_tmux(monkeypatch, tmp_path):
     assert len(routed) == 1
 
 
-def test_wrap_in_place_attach_for_first_session(monkeypatch, tmp_path):
+def test_wrap_in_place_attach_for_first_session(monkeypatch, tmp_path, capsys):
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.delenv("TMUX", raising=False)
     live_sessions: set[str] = set()
@@ -840,6 +905,7 @@ def test_wrap_in_place_attach_for_first_session(monkeypatch, tmp_path):
         root=tmp_path,
     ) == 0
     assert len(attached) == 1
+    assert "new terminal" not in capsys.readouterr().err
 
 
 def test_restore_session_rejects_resolver_pre_launch_runtime_id(monkeypatch, tmp_path):
@@ -1116,3 +1182,25 @@ def test_session_exec_strips_double_dash_before_agent_command(monkeypatch):
     with pytest.raises(SystemExit):
         tracker.cmd_session_exec(args)
     assert captured["command"] == ["codex", "fix", "bug"]
+
+
+def test_cmd_sessions_restore_noop_when_boot_restore_disabled(monkeypatch, tmp_path, capsys):
+    tracker = load_tracker_module()
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT", "0")
+    tracker_sessions.record_session(
+        kind="codex",
+        project_path="/repo",
+        project_name="repo",
+        summary="Inactive",
+        tmux_name="acc-codex-inactive1",
+        session_id="inactive1",
+        launch_command=["codex"],
+        tracker_executable="/bin/agent-command-center",
+        root=tmp_path,
+    )
+    restored: list[int] = []
+    monkeypatch.setattr(tracker, "restore_all_sessions", lambda **_kwargs: restored.append(1) or 1)
+    assert tracker.cmd_sessions_restore(tracker.parse_args(["sessions", "restore"])) == 0
+    assert restored == []
+    assert "disabled" in capsys.readouterr().out

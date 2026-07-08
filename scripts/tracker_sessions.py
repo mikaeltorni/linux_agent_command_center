@@ -391,10 +391,14 @@ def should_attach_in_new_terminal(
     root: Path | None = None,
     exclude_tmux_name: str | None = None,
 ) -> bool:
-    """Return whether post-wrap attach should spawn a new terminal emulator."""
-    if os.environ.get("TMUX"):
-        return True
-    return bool(live_wrapped_sessions(root=root, exclude_tmux_name=exclude_tmux_name))
+    """Return whether post-wrap attach should spawn a new terminal emulator.
+
+    Plain consoles attach in-place in the launching window. Only callers already
+    inside tmux (for example the ACC monitor pane) spawn a separate terminal so
+    the current pane is not replaced.
+    """
+    _ = (root, exclude_tmux_name)
+    return bool(os.environ.get("TMUX"))
 
 
 @log_call(logger)
@@ -618,6 +622,37 @@ def prune_sessions(
         "sessions pruned count=%s kept=%s",
         len(pruned),
         keep_id or keep_tmux,
+    )
+    return pruned
+
+
+@log_call(logger)
+def prune_greeting_harness_sessions(
+    *,
+    project_path: str = "/home/mk/projects/installation_scripts",
+    summary: str = "Greeting user",
+    root: Path | None = None,
+) -> list[str]:
+    """Kill and unregister greeting-harness rows for one project path."""
+    wanted = _normalize_project_path(project_path)
+    label = str(summary or "").strip()
+    pruned: list[str] = []
+    with locked_registry(root) as data:
+        for acc_id, entry in list(data.get("sessions", {}).items()):
+            if str(entry.get("summary") or "").strip() != label:
+                continue
+            if _normalize_project_path(str(entry.get("project_path") or "")) != wanted:
+                continue
+            tmux_name = str(entry.get("tmux_name") or "")
+            if tmux_name:
+                kill_tmux_session(tmux_name)
+            del data["sessions"][acc_id]
+            pruned.append(acc_id)
+    logger.info(
+        "pruned greeting harness sessions count=%s project=%s summary=%s",
+        len(pruned),
+        wanted,
+        label,
     )
     return pruned
 
@@ -1071,8 +1106,12 @@ def spawn_detached_runtime_session_id_capture(
 
 
 def restore_on_boot_enabled() -> bool:
-    """Return whether login should auto-recreate missing agent tmux sessions."""
-    raw = os.environ.get("AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT", "1").strip().lower()
+    """Return whether login should auto-recreate missing agent tmux sessions.
+
+    Defaults to disabled so registry rows survive reboot as inactive bookmarks
+    until the user picks one from ``sessions browse`` / Super+S.
+    """
+    raw = os.environ.get("AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT", "0").strip().lower()
     return raw in TRUTHY
 
 
@@ -1308,24 +1347,18 @@ def wrap_launch_in_tmux(
         return 1
     if should_attach_in_new_terminal(root=root, exclude_tmux_name=tmux_name):
         logger.info(
-            "routing attach to new terminal session=%s concurrent=%s nested_tmux=%s",
+            "routing attach to new terminal session=%s nested_tmux=%s",
             session_id,
-            len(live_wrapped_sessions(root=root, exclude_tmux_name=tmux_name)),
             bool(os.environ.get("TMUX")),
-        )
-        print(
-            f"Opening agent session '{tmux_name}' in a new terminal. "
-            "Prior sessions stay running.",
-            file=sys.stderr,
         )
         rc = attach_session_in_new_terminal(session_id, root=root)
         if rc != 0:
-            print(
-                f"Agent session '{tmux_name}' is running detached. "
-                f"Attach with: tmux attach -t {shlex.quote(tmux_name)}",
-                file=sys.stderr,
+            logger.warning(
+                "new-terminal attach failed session=%s tmux=%s; leaving detached",
+                session_id,
+                tmux_name,
             )
             return 0
         return rc
-    print(f"Attached to agent session '{tmux_name}'. Detach with Ctrl-b d.", file=sys.stderr)
+    logger.info("routing in-place attach session=%s tmux=%s", session_id, tmux_name)
     return attach_tmux_session(tmux_name, window_title=summary)
