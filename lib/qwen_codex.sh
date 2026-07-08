@@ -158,7 +158,7 @@ install_qwen_codex_cli() {
 #   refresh path can deploy wrapper changes without touching user state.
 #   Depends on the QWEN_CODEX_* config variables being set by the caller.
 write_qwen_wrapper() {
-  run_as_target tee "$TARGET_HOME/.local/bin/$QWEN_CODEX_COMMAND" >/dev/null <<EOF
+  run_as_target tee "$TARGET_HOME/.local/bin/$QWEN_CODEX_LAUNCHER_COMMAND" >/dev/null <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
 
@@ -202,7 +202,7 @@ restore_qwen_terminal_if_tty() {
 # Register the current agent run with the tracker.
 start_agent_tracking() {
   if [ -x "\$tracker" ]; then
-    "\$tracker" start --quiet --token "\$agent_run_id" --label "\$CODEX_AGENT_LABEL" --kind qwen --pid "\$\$" --cwd "\$PWD" --command "$QWEN_CODEX_COMMAND \$*" --voice "\$CODEX__TTS_VOICE" --codex-home "\$CODEX_HOME" --lmstudio-model "\$CODEX_AGENT_LMSTUDIO_MODEL" --project-path "\${CODEX_AGENT_PROJECT_PATH:-}" --project-name "\${CODEX_AGENT_PROJECT_NAME:-}" --instance-number "\${CODEX_AGENT_INSTANCE:-}" --agent-display "\${CODEX_AGENT_DISPLAY:-Local}" --queue-id "\${CODEX_AGENT_QUEUE_ID:-}" --followup-chain "\${CODEX_AGENT_FOLLOWUP_CHAIN:-}" || true
+    "\$tracker" start --quiet --token "\$agent_run_id" --label "\$CODEX_AGENT_LABEL" --kind qwen --pid "\$\$" --cwd "\$PWD" --command "$QWEN_CODEX_LAUNCHER_COMMAND \$*" --voice "\$CODEX__TTS_VOICE" --codex-home "\$CODEX_HOME" --lmstudio-model "\$CODEX_AGENT_LMSTUDIO_MODEL" --project-path "\${CODEX_AGENT_PROJECT_PATH:-}" --project-name "\${CODEX_AGENT_PROJECT_NAME:-}" --instance-number "\${CODEX_AGENT_INSTANCE:-}" --agent-display "\${CODEX_AGENT_DISPLAY:-Local}" --queue-id "\${CODEX_AGENT_QUEUE_ID:-}" --followup-chain "\${CODEX_AGENT_FOLLOWUP_CHAIN:-}" || true
     tracking_active=1
   fi
 }
@@ -613,7 +613,7 @@ fi
 restore_qwen_terminal_if_tty
 exit "\$status"
 EOF
-  run_as_target chmod +x "$TARGET_HOME/.local/bin/$QWEN_CODEX_COMMAND"
+  run_as_target chmod +x "$TARGET_HOME/.local/bin/$QWEN_CODEX_LAUNCHER_COMMAND"
 
   local qwen_i
   for qwen_i in {1..10}; do
@@ -621,18 +621,16 @@ EOF
   done
 }
 
-# setup_qwen_notify_hook — Component entry point for the Local/Qwen Codex CLI.
-#   Provisions the isolated Codex runtime on a clean machine (so the default-on
-#   component converges instead of silently no-opping), then keeps it current on
-#   subsequent runs. Installs the full runtime when $QWEN_CODEX_HOME is absent and
-#   otherwise performs the lightweight, non-destructive refresh that preserves the
-#   user's existing Local sessions.
+# setup_qwen_notify_hook — Component entry point for the Local/Qwen tracking layer.
+#   Runtime provisioning (npm prefix, ~/.codex-qwen, plain `qwen`) is owned by
+#   linux_codex_claude_code_setup. ACC only refreshes config and the tracked
+#   launcher when the CLI-provisioned home already exists.
 setup_qwen_notify_hook() {
-  if [ -d "$QWEN_CODEX_HOME" ]; then
-    refresh_qwen_notify_hook
-  else
-    install_qwen_codex_cli
+  if [ ! -d "$QWEN_CODEX_HOME" ]; then
+    msg "Skipping Local Codex tracking refresh: $QWEN_CODEX_HOME is absent (install qwen_cli from linux_codex_claude_code_setup first)"
+    return 0
   fi
+  refresh_qwen_notify_hook
 }
 
 # refresh_qwen_notify_hook — Refresh existing Local/Qwen config and wrapper files without

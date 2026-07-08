@@ -46,6 +46,26 @@ _openrouter_env_file() {
   fi
 }
 
+# ensure_openrouter_cwd_trusted — Mark the current working directory as trusted in the
+# OpenRouter Codex config so Codex skips the interactive "Do you trust the
+# contents of this directory?" gate and auto-pursues the prompt (matching how the
+# main ca/Codex instance behaves). Codex 0.143.0 matches trust by the EXACT cwd
+# — parent [projects] entries do not cascade to subdirectories — so the launcher
+# ensures the launch directory is present on every run. Idempotent: it only ever
+# appends to the [projects] trust table and never touches the rest of the config.
+ensure_openrouter_cwd_trusted() {
+  local cfg="${CODEX_HOME:-$OPENROUTER_CODEX_HOME}/config.toml" key
+  [ -f "$cfg" ] || return 0
+  key="$PWD"
+  # Already trusted? Fast exit (avoid rewriting the config on every launch).
+  grep -qxF "[projects.\"$key\"]" "$cfg" && return 0
+  if ! grep -qF 'trust_level' "$cfg"; then
+    printf '\n[projects."%s"]\ntrust_level = "trusted"\n' "$key" >>"$cfg"
+    return 0
+  fi
+  printf '\n[projects."%s"]\ntrust_level = "trusted"\n' "$key" >>"$cfg"
+}
+
 # write_openrouter_config_toml DEST_DIR — Write config.toml from current defaults.
 write_openrouter_config_toml() {
   local dest_dir="$1"
@@ -106,7 +126,7 @@ install_openrouter_codex_cli() {
     "$OPENROUTER_CODEX_NPM_PREFIX" \
     "$TARGET_HOME/.local/bin"
 
-  run_as_target npm install -g --prefix "$OPENROUTER_CODEX_NPM_PREFIX" @openai/codex@latest
+  run_as_target npm install -g --prefix "$OPENROUTER_CODEX_NPM_PREFIX" "@openai/codex@${CODEX_CLI_VERSION}"
 
   # Generate model catalog for TUI reasoning shortcuts.
   run_as_target env \
@@ -155,6 +175,7 @@ write_openrouter_wrapper() {
 set -euo pipefail
 
 export CODEX_HOME="${OPENROUTER_CODEX_HOME}"
+$(declare -f ensure_openrouter_cwd_trusted)
 export CODEX_AGENT_LABEL="\${CODEX_AGENT_LABEL:-OpenRouter}"
 export CODEX__TTS_VOICE="\${CODEX__TTS_VOICE:-$OPENROUTER_CODEX_TTS_VOICE}"
 export CODEX_AGENT_MODEL_NAME="\${CODEX_AGENT_MODEL_NAME:-$OPENROUTER_CODEX_MODEL}"
@@ -182,6 +203,7 @@ export CODEX_AGENT_RUN_ID="\$agent_run_id"
 tracking_active=0
 
 $(declare -f reset_qwen_terminal_modes)
+$(declare -f ensure_openrouter_cwd_trusted)
 $(declare -f drain_qwen_terminal_input)
 $(declare -f restore_qwen_terminal)
 $(declare -f sanitize_qwen_followup)
@@ -262,6 +284,7 @@ trap 'status=143; finish_agent_tracking "\$status"; restore_terminal_if_tty; exi
 # Codex wrapper's normal launch path.
 run_openrouter_codex() {
   start_agent_tracking "\$@"
+  ensure_openrouter_cwd_trusted
   local status
   set +e
   (
@@ -322,6 +345,7 @@ if [ -z "\${OPENROUTER_API_KEY:-}" ]; then
   exit 1
 fi
 
+ensure_openrouter_cwd_trusted
 exec "$OPENROUTER_CODEX_NPM_PREFIX/bin/codex" \\
   -c model_provider="$OPENROUTER_CODEX_PROVIDER" \\
   -m "$OPENROUTER_CODEX_MODEL" \
@@ -331,14 +355,16 @@ EOF
   run_as_target chmod +x "$TARGET_HOME/.local/bin/$OPENROUTER_CODEX_PLAIN_COMMAND"
 }
 
-# setup_openrouter_notify_hook — Component entry point. Full install on a clean
-#   machine; lightweight non-destructive refresh afterwards.
+# setup_openrouter_notify_hook — Component entry point for the OpenRouter tracking layer.
+#   Runtime provisioning (npm prefix, ~/.codex-openrouter, plain `openr`) is owned
+#   by linux_codex_claude_code_setup. ACC only refreshes config and the tracked
+#   launcher when the CLI-provisioned home already exists.
 setup_openrouter_notify_hook() {
-  if [ -d "$OPENROUTER_CODEX_HOME" ]; then
-    refresh_openrouter_notify_hook
-  else
-    install_openrouter_codex_cli
+  if [ ! -d "$OPENROUTER_CODEX_HOME" ]; then
+    msg "Skipping OpenRouter tracking refresh: $OPENROUTER_CODEX_HOME is absent (install openrouter_cli from linux_codex_claude_code_setup first)"
+    return 0
   fi
+  refresh_openrouter_notify_hook
 }
 
 # refresh_openrouter_notify_hook — Refresh config + launchers without wiping
@@ -350,7 +376,6 @@ refresh_openrouter_notify_hook() {
   write_openrouter_config_toml "$OPENROUTER_CODEX_HOME"
   regenerate_openrouter_model_catalog "$OPENROUTER_CODEX_HOME" "$OPENROUTER_CODEX_MODEL"
   write_openrouter_wrapper
-  write_openrouter_plain_wrapper
   # Refresh the programming_prompts plugins/skills into the existing home too, so
   # machines installed before this instance shipped plugins (or before a plugin
   # update) pick up the same marketplace the main codex home sees. Non-destructive:
@@ -382,8 +407,5 @@ detect_openrouter_notify_hook() {
 #   The `oa` front-end itself is owned by the shared dispatcher command loop
 #   (codex_agent_tracker.sh); here we only remove the OpenRouter-owned launchers.
 uninstall_openrouter_notify_hook() {
-  run_as_target rm -rf "$OPENROUTER_CODEX_HOME" "$OPENROUTER_CODEX_NPM_PREFIX"
-  run_as_target rm -f \
-    "$TARGET_HOME/.local/bin/$OPENROUTER_CODEX_LAUNCHER_COMMAND" \
-    "$TARGET_HOME/.local/bin/$OPENROUTER_CODEX_PLAIN_COMMAND"
+  run_as_target rm -f "$TARGET_HOME/.local/bin/$OPENROUTER_CODEX_LAUNCHER_COMMAND"
 }

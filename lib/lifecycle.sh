@@ -26,8 +26,8 @@ uninstall_codex_wrapper() {
   [ ! -x "$raw" ] || run_as_target ln -s "$raw" "$TARGET_HOME/.local/bin/codex"
 }
 
-# detect_qwen_notify_hook - true when the local qwen Codex wrapper is installed.
-detect_qwen_notify_hook() { [ -x "$TARGET_HOME/.local/bin/${QWEN_CODEX_COMMAND:-qwen}" ]; }
+# detect_qwen_notify_hook - true when the tracked Local Codex launcher is installed.
+detect_qwen_notify_hook() { [ -x "$TARGET_HOME/.local/bin/${QWEN_CODEX_LAUNCHER_COMMAND:-qwen-local}" ]; }
 
 # detect_claude_integration - true when the ACC AGENTS.md loader is wired in.
 detect_claude_integration() {
@@ -51,10 +51,10 @@ detect_git_identity() {
 # detect_tts_announcements - true when the linked agent-tts engine is installed.
 detect_tts_announcements() { [ -e "$TARGET_HOME/.local/bin/agent-tts" ]; }
 
-# uninstall_qwen_notify_hook - remove the local qwen Codex wrapper(s).
+# uninstall_qwen_notify_hook - remove the tracked Local Codex launcher only.
 uninstall_qwen_notify_hook() {
-  msg "Removing local qwen Codex wrapper(s)"
-  run_as_target rm -f "$TARGET_HOME/.local/bin/${QWEN_CODEX_COMMAND:-qwen}"
+  msg "Removing tracked Local Codex launcher"
+  run_as_target rm -f "$TARGET_HOME/.local/bin/${QWEN_CODEX_LAUNCHER_COMMAND:-qwen-local}"
   local i
   for i in 1 2 3 4 5 6 7 8 9; do
     run_as_target rm -f "$TARGET_HOME/.local/bin/qwen${i}"

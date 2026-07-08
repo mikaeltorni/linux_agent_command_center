@@ -256,7 +256,7 @@ EOF
   # Shell helper commands include Grok's distinct g-prefixed family.
   # All-repos resume pickers: cra, ccra, clra, qra, gra
   # Commit-mode aliases: cac, ccc, clac, qac, gac
-  for command_name in ca cca cla qa ga oa na cr ccr clr qr gr nr cra ccra clra qra gra fr acc cac ccc clac qac gac; do
+  for command_name in ca cca cla qa ga oa na cr ccr clr qr gr nr cra ccra clra qra gra ora nra fr acc cac ccc clac qac gac oac nac; do
     run_as_target tee "$bin_dir/$command_name" >/dev/null <<EOF
 #!/usr/bin/env bash
 set -euo pipefail

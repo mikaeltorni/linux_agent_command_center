@@ -33,11 +33,76 @@ import os
 import sys
 import urllib.request
 import urllib.error
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 UPSTREAM = os.environ.get("NVIDIA_PROXY_UPSTREAM", "https://integrate.api.nvidia.com/v1").rstrip("/")
 HOST = os.environ.get("NVIDIA_PROXY_HOST", "127.0.0.1")
 PORT = int(os.environ.get("NVIDIA_PROXY_PORT", "11435"))
+
+# ── Daily request counter (monitoring data source) ─────────────────────────
+#
+# Every Codex turn reaches NVIDIA through exactly one POST /v1/responses here,
+# so this proxy is the single, authoritative choke point for the daily request
+# count the agentic-cli-status poller surfaces (NVIDIA's build API exposes no
+# usage/rate-limit endpoint). The count is persisted to a small JSON file under
+# XDG_STATE_HOME, pruned to the last week, and written atomically under a lock
+# (the server is multi-threaded). The poller reads the same file headlessly.
+
+import threading as _threading
+import datetime as _dt
+from pathlib import Path as _Path
+
+NVIDIA_REQUESTS_STATE_DIR = "nvidia-responses-proxy"
+NVIDIA_REQUESTS_STATE_FILE = "requests.json"
+NVIDIA_REQUESTS_KEEP_DAYS = 7
+
+
+def nvidia_requests_state_path() -> _Path:
+    """Return the daily-request counter path under XDG_STATE_HOME."""
+    base = os.environ.get("XDG_STATE_HOME")
+    root = _Path(base) if base else _Path.home() / ".local" / "state"
+    return root / NVIDIA_REQUESTS_STATE_DIR / NVIDIA_REQUESTS_STATE_FILE
+
+
+class _NvidiaDailyRequestLog:
+    """Thread-safe per-day request counter persisted as JSON under XDG_STATE_HOME."""
+
+    def __init__(self) -> None:
+        self._lock = _threading.Lock()
+
+    def _read(self) -> dict:
+        try:
+            import json as _json
+            return _json.loads(nvidia_requests_state_path().read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    def record(self, now: float | None = None) -> None:
+        """Increment today's request count, pruning entries older than a week."""
+        try:
+            import json as _json
+            now = now if now is not None else time.time()
+            date = _dt.datetime.fromtimestamp(now, tz=_dt.timezone.utc).strftime("%Y-%m-%d")
+            with self._lock:
+                data = self._read()
+                if not isinstance(data, dict):
+                    data = {}
+                data[date] = int(data.get(date, 0)) + 1
+                cutoff = (_dt.datetime.fromtimestamp(now, tz=_dt.timezone.utc)
+                          - _dt.timedelta(days=NVIDIA_REQUESTS_KEEP_DAYS))
+                cutoff_str = cutoff.strftime("%Y-%m-%d")
+                data = {d: c for d, c in data.items() if d >= cutoff_str}
+                path = nvidia_requests_state_path()
+                path.parent.mkdir(parents=True, exist_ok=True)
+                tmp = path.with_suffix(".tmp")
+                tmp.write_text(_json.dumps(data, indent=2) + "\n", encoding="utf-8")
+                os.replace(tmp, path)
+        except Exception:  # noqa: BLE001 - counting must never break a request
+            pass
+
+
+_nvidia_request_log = _NvidiaDailyRequestLog()
 
 
 # ── Request translation: Responses -> Chat Completions ───────────────────────
@@ -362,6 +427,7 @@ class Handler(BaseHTTPRequestHandler):
         if os.environ.get("NVIDIA_PROXY_DEBUG") == "1":
             print(f"[proxy] POST {self.path} len={len(body)}", file=sys.stderr, flush=True)
         if self.path.rstrip("/").endswith("/responses"):
+            _nvidia_request_log.record()
             self._bridge_responses(body)
         else:
             self._passthrough_post(body)

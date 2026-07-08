@@ -45,6 +45,25 @@ _nvidia_env_file() {
   fi
 }
 
+# ensure_nvidia_cwd_trusted — Mark the current working directory as trusted in the
+# NVIDIA Codex config so Codex skips the interactive "Do you trust the contents
+# of this directory?" gate and auto-pursues the prompt (matching how the main
+# ca/Codex instance behaves). Codex 0.143.0 matches trust by the EXACT cwd —
+# parent [projects] entries do not cascade to subdirectories — so the launcher
+# ensures the launch directory is present on every run. Idempotent: it only ever
+# appends to the [projects] trust table and never touches the rest of the config.
+ensure_nvidia_cwd_trusted() {
+  local cfg="${CODEX_HOME:-$NVIDIA_CODEX_HOME}/config.toml" key
+  [ -f "$cfg" ] || return 0
+  key="$PWD"
+  grep -qxF "[projects.\"$key\"]" "$cfg" && return 0
+  if ! grep -qF 'trust_level' "$cfg"; then
+    printf '\n[projects."%s"]\ntrust_level = "trusted"\n' "$key" >>"$cfg"
+    return 0
+  fi
+  printf '\n[projects."%s"]\ntrust_level = "trusted"\n' "$key" >>"$cfg"
+}
+
 # write_nvidia_config_toml DEST_DIR — Write config.toml from current defaults.
 write_nvidia_config_toml() {
   local dest_dir="$1"
@@ -115,7 +134,7 @@ install_nvidia_codex_cli() {
     "$NVIDIA_CODEX_NPM_PREFIX" \
     "$TARGET_HOME/.local/bin"
 
-  run_as_target npm install -g --prefix "$NVIDIA_CODEX_NPM_PREFIX" @openai/codex@latest
+  run_as_target npm install -g --prefix "$NVIDIA_CODEX_NPM_PREFIX" "@openai/codex@${CODEX_CLI_VERSION}"
 
   # Generate model catalog for TUI reasoning shortcuts.
   run_as_target env \
@@ -207,6 +226,7 @@ write_nvidia_wrapper() {
 set -euo pipefail
 
 export CODEX_HOME="${NVIDIA_CODEX_HOME}"
+$(declare -f ensure_nvidia_cwd_trusted)
 export CODEX_AGENT_LABEL="\${CODEX_AGENT_LABEL:-NVIDIA}"
 export CODEX__TTS_VOICE="\${CODEX__TTS_VOICE:-$NVIDIA_CODEX_TTS_VOICE}"
 export CODEX_AGENT_MODEL_NAME="\${CODEX_AGENT_MODEL_NAME:-$NVIDIA_CODEX_MODEL}"
@@ -241,6 +261,7 @@ export CODEX_AGENT_RUN_ID="\$agent_run_id"
 tracking_active=0
 
 $(declare -f reset_qwen_terminal_modes)
+$(declare -f ensure_nvidia_cwd_trusted)
 $(declare -f drain_qwen_terminal_input)
 $(declare -f restore_qwen_terminal)
 $(declare -f sanitize_qwen_followup)
@@ -321,6 +342,7 @@ trap 'status=143; finish_agent_tracking "\$status"; restore_terminal_if_tty; exi
 # Codex wrapper's normal launch path.
 run_nvidia_codex() {
   start_agent_tracking "\$@"
+  ensure_nvidia_cwd_trusted
   local status
   set +e
   (
@@ -387,6 +409,7 @@ if [ -z "\${NVIDIA_API_KEY:-}" ]; then
   exit 1
 fi
 
+ensure_nvidia_cwd_trusted
 exec "$NVIDIA_CODEX_NPM_PREFIX/bin/codex" \\
   -c model_provider="$NVIDIA_CODEX_PROVIDER" \\
   -m "$NVIDIA_CODEX_MODEL" \\

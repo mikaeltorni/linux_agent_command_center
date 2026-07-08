@@ -141,7 +141,7 @@ AGENT_TYPES = {
     },
     "qwen": {
         "display": "Local",
-        "command": str(Path.home() / ".local/bin/qwen"),
+        "command": str(Path.home() / ".local/bin/qwen-local"),
         "args": [],
         "codex_home": str(Path.home() / ".codex-qwen"),
         "queue": True,

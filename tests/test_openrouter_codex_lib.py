@@ -54,6 +54,19 @@ def test_openrouter_codex_lib_exists_with_expected_functions():
     assert proc.returncode == 0, proc.stderr
 
 
+def test_openrouter_hook_refreshes_tracking_without_plain_openr_provisioning():
+    """openrouter_notify_hook should not provision plain openr at refresh time."""
+    source = OPENROUTER_LIB.read_text(encoding="utf-8")
+    setup_body = source.split("setup_openrouter_notify_hook()", 1)[1].split("\n}", 1)[0]
+    refresh_body = source.split("refresh_openrouter_notify_hook() {", 1)[1].split(
+        "# regenerate_openrouter_model_catalog", 1
+    )[0]
+    assert "install_openrouter_codex_cli" not in setup_body
+    assert "refresh_openrouter_notify_hook" in setup_body
+    assert "write_openrouter_plain_wrapper" not in refresh_body
+    assert "write_openrouter_wrapper" in refresh_body
+
+
 def test_openrouter_config_toml_targets_openrouter_provider():
     """The generated config.toml wires the OpenRouter HTTP provider + model."""
     with tempfile.TemporaryDirectory() as tmp:

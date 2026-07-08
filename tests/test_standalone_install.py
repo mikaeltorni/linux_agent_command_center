@@ -301,22 +301,19 @@ def test_standalone_installer_defines_qwen_codex_helper_deps():
 
     assert "isc_load_helpers" in source
     assert "toml_string_array()" in source
-    # The qwen component must provision the Local Codex on a clean machine, not
-    # just refresh it, so it is wired to setup_qwen_notify_hook (install-or-refresh).
+    # The qwen hook refreshes tracking wrappers only; runtime provisioning is CLI-owned.
     assert "setup_qwen_notify_hook" in components
 
 
-def test_qwen_component_installs_local_codex_on_clean_machine():
-    """qwen_notify_hook converges on a clean install: setup_qwen_notify_hook
-    installs the Local Codex when ~/.codex-qwen is absent and refreshes otherwise,
-    so the default-on component no longer silently no-ops on a fresh machine."""
+def test_qwen_component_refreshes_tracking_without_runtime_provisioning():
+    """qwen_notify_hook should refresh tracking wrappers only when the CLI home exists."""
     qwen_source = (ROOT_DIR / "lib" / "qwen_codex.sh").read_text(encoding="utf-8")
 
     assert "setup_qwen_notify_hook()" in qwen_source
-    # The install path must be reachable from the component entry point.
     setup_body = qwen_source.split("setup_qwen_notify_hook()", 1)[1].split("\n}", 1)[0]
-    assert "install_qwen_codex_cli" in setup_body
+    assert "install_qwen_codex_cli" not in setup_body
     assert "refresh_qwen_notify_hook" in setup_body
+    assert "linux_codex_claude_code_setup" in setup_body
 
 
 def test_codex_wrappers_export_tracker_run_id_for_notify_hooks():
@@ -430,7 +427,7 @@ def test_shared_installer_generates_tracker_backed_helpers():
     )
 
     assert (
-        "for command_name in ca cca cla qa ga oa na cr ccr clr qr gr nr cra ccra clra qra gra fr acc cac ccc clac qac gac"
+        "for command_name in ca cca cla qa ga oa na cr ccr clr qr gr nr cra ccra clra qra gra ora nra fr acc cac ccc clac qac gac oac nac"
         in tracker_source
     )
     # The generated scripts must NOT freeze a default TTS speed/volume (which

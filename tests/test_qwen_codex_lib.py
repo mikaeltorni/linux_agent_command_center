@@ -211,6 +211,7 @@ def test_base_qwen_wrapper_preserves_selector_model_env():
                         f"TARGET_HOME={str(home)!r}",
                         "QWEN_CODEX_HOME=\"$TARGET_HOME/.codex-qwen\"",
                         "QWEN_CODEX_COMMAND=qwen",
+                        "QWEN_CODEX_LAUNCHER_COMMAND=qwen-local",
                         "QWEN_CODEX_NPM_PREFIX=\"$TARGET_HOME/.local/codex-qwen\"",
                         "QWEN_CODEX_TTS_VOICE=af_heart",
                         "QWEN_CODEX_LMSTUDIO_MODEL=ornstein3.6-35b-a3b",
@@ -221,7 +222,7 @@ def test_base_qwen_wrapper_preserves_selector_model_env():
                         "run_as_target() { \"$@\"; }",
                         "mkdir -p \"$TARGET_HOME/.local/bin\"",
                         "write_qwen_wrapper",
-                        "grep -F 'export CODEX_AGENT_LMSTUDIO_MODEL=\"${CODEX_AGENT_LMSTUDIO_MODEL:-ornstein3.6-35b-a3b}\"' \"$TARGET_HOME/.local/bin/qwen\"",
+                        "grep -F 'export CODEX_AGENT_LMSTUDIO_MODEL=\"${CODEX_AGENT_LMSTUDIO_MODEL:-ornstein3.6-35b-a3b}\"' \"$TARGET_HOME/.local/bin/qwen-local\"",
                     ]
                 ),
             ],
@@ -249,6 +250,7 @@ def test_base_qwen_wrapper_uses_selector_model_only_for_queued_qa():
                         f"TARGET_HOME={str(home)!r}",
                         "QWEN_CODEX_HOME=\"$TARGET_HOME/.codex-qwen\"",
                         "QWEN_CODEX_COMMAND=qwen",
+                        "QWEN_CODEX_LAUNCHER_COMMAND=qwen-local",
                         "QWEN_CODEX_NPM_PREFIX=\"$TARGET_HOME/.local/codex-qwen\"",
                         "QWEN_CODEX_TTS_VOICE=af_heart",
                         "QWEN_CODEX_LMSTUDIO_MODEL=ornstein3.6-35b-a3b",
@@ -259,7 +261,7 @@ def test_base_qwen_wrapper_uses_selector_model_only_for_queued_qa():
                         "run_as_target() { \"$@\"; }",
                         "mkdir -p \"$TARGET_HOME/.local/bin\"",
                         "write_qwen_wrapper",
-                        "wrapper=\"$TARGET_HOME/.local/bin/qwen\"",
+                        "wrapper=\"$TARGET_HOME/.local/bin/qwen-local\"",
                         "grep -F 'export CODEX_AGENT_QWEN_CONSOLE_MODEL=\"${CODEX_AGENT_QWEN_CONSOLE_MODEL:-ornstein3.6-35b-a3b}\"' \"$wrapper\"",
                         "grep -F 'qwen_model_arg=\"$CODEX_AGENT_QWEN_CONSOLE_MODEL\"' \"$wrapper\"",
                         "grep -F 'qwen_model_arg=\"$CODEX_AGENT_LMSTUDIO_MODEL\"' \"$wrapper\"",
@@ -296,6 +298,7 @@ def test_base_qwen_wrapper_syncs_codex_to_resident_lmstudio_model():
                         f"TARGET_HOME={str(home)!r}",
                         "QWEN_CODEX_HOME=\"$TARGET_HOME/.codex-qwen\"",
                         "QWEN_CODEX_COMMAND=qwen",
+                        "QWEN_CODEX_LAUNCHER_COMMAND=qwen-local",
                         "QWEN_CODEX_NPM_PREFIX=\"$TARGET_HOME/.local/codex-qwen\"",
                         "QWEN_CODEX_TTS_VOICE=af_heart",
                         "QWEN_CODEX_LMSTUDIO_MODEL=ornstein3.6-35b-a3b",
@@ -306,7 +309,7 @@ def test_base_qwen_wrapper_syncs_codex_to_resident_lmstudio_model():
                         "run_as_target() { \"$@\"; }",
                         "mkdir -p \"$TARGET_HOME/.local/bin\"",
                         "write_qwen_wrapper",
-                        "wrapper=\"$TARGET_HOME/.local/bin/qwen\"",
+                        "wrapper=\"$TARGET_HOME/.local/bin/qwen-local\"",
                         # The model-sync function exists, is wired into the server
                         # bring-up, restores the persisted model, and respects the
                         # explicit-pin guard so queued jobs keep their own model.
