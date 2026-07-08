@@ -228,9 +228,48 @@ def test_installer_wires_super_s_hotkey():
     assert "custom-keybindings" in source
     assert "acc-agent-sessions" in source
     assert "AGENT_COMMAND_CENTER_SESSIONS=1" in source
-    assert "kitty" in source
-    assert "gnome-terminal" in source
-    assert "--inside-terminal" in source
+    assert "/bin/bash" in source
+    assert "acc_sessions_ensure_gui_env" in source
+
+
+def test_browse_uses_zenity_overlay_without_tty(monkeypatch, tmp_path):
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("DISPLAY", ":0")
+    rows = [
+        {
+            "id": "sess1",
+            "summary": "Overlay task",
+            "project_path": "/proj",
+            "project_name": "proj",
+            "last_opened_at": "2026-07-08T12:00:00+00:00",
+            "kind": "codex",
+            "tmux_name": "acc-codex-sess1",
+        }
+    ]
+    monkeypatch.setattr(tracker_sessions.shutil, "which", lambda name: "/usr/bin/zenity" if name == "zenity" else None)
+    monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda _name: True)
+    monkeypatch.setattr(tracker_sessions, "pick_session_zenity", lambda _rows: "sess1")
+    attached: list[str] = []
+    monkeypatch.setattr(
+        tracker_sessions,
+        "attach_session_in_new_terminal",
+        lambda session_id, root=None: attached.append(session_id) or 0,
+    )
+    monkeypatch.setattr(tracker_sessions.sys.stdin, "isatty", lambda: False)
+
+    assert tracker_sessions.browse_sessions_interactive(rows) == 0
+    assert attached == ["sess1"]
+
+
+def test_browse_empty_sessions_shows_zenity_info(monkeypatch, tmp_path):
+    monkeypatch.setenv("DISPLAY", ":0")
+    called: list[str] = []
+    monkeypatch.setattr(tracker_sessions.shutil, "which", lambda name: "/usr/bin/zenity" if name == "zenity" else None)
+    monkeypatch.setattr(tracker_sessions, "zenity_info", lambda message: called.append(message))
+    monkeypatch.setattr(tracker_sessions.sys.stdin, "isatty", lambda: False)
+
+    assert tracker_sessions.browse_sessions_interactive([]) == 0
+    assert called and "No agent sessions recorded yet" in called[0]
 
 
 def test_session_exec_strips_double_dash_before_agent_command(monkeypatch):

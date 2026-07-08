@@ -30,42 +30,22 @@ configure_agent_sessions() {
   run_as_target tee "$bin_dir/acc-agent-sessions" >/dev/null <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
+
+acc_sessions_ensure_gui_env() {
+  export PATH="${HOME}/.local/bin:/usr/local/bin:/usr/bin:/bin:${PATH:-}"
+  export DISPLAY="${DISPLAY:-:0}"
+  export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+  if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && [ -S "${XDG_RUNTIME_DIR}/bus" ]; then
+    export DBUS_SESSION_BUS_ADDRESS="unix:path=${XDG_RUNTIME_DIR}/bus"
+  fi
+}
+
+acc_sessions_ensure_gui_env
 if [ -f "$HOME/.config/codex-agent-tracker/env" ]; then
   # shellcheck disable=SC1091
   . "$HOME/.config/codex-agent-tracker/env"
 fi
-
-acc_sessions_run_browser() {
-  exec agent-command-center sessions browse
-}
-
-if [[ "${1:-}" == "--inside-terminal" ]]; then
-  shift
-  acc_sessions_run_browser
-fi
-
-if [ -t 0 ] && [ -t 1 ]; then
-  acc_sessions_run_browser
-fi
-
-self_path="$(readlink -f "$0" 2>/dev/null || printf '%s' "$0")"
-browser_cmd="$(printf '%q' "$self_path") --inside-terminal"
-
-if command -v kitty >/dev/null 2>&1; then
-  exec kitty --title "ACC Agent Sessions" bash -lc "exec ${browser_cmd}"
-fi
-if command -v gnome-terminal >/dev/null 2>&1; then
-  exec gnome-terminal --title="ACC Agent Sessions" -- bash -lc "exec ${browser_cmd}"
-fi
-if command -v konsole >/dev/null 2>&1; then
-  exec konsole -p tabtitle="ACC Agent Sessions" -e bash -lc "exec ${browser_cmd}"
-fi
-if command -v xterm >/dev/null 2>&1; then
-  exec xterm -title "ACC Agent Sessions" -e bash -lc "exec ${browser_cmd}"
-fi
-
-echo "No supported terminal emulator found (tried kitty, gnome-terminal, konsole, xterm)." >&2
-exit 1
+exec "${HOME}/.local/bin/agent-command-center" sessions browse
 EOF
   run_as_target chmod +x "$bin_dir/acc-agent-sessions"
 
@@ -103,7 +83,7 @@ EOF
     fi
     run_as_target gsettings set "${ACC_SESSIONS_GSETTINGS_SCHEMA}.custom-keybinding:${ACC_SESSIONS_KEY_PATH}" name 'ACC Agent Sessions'
     run_as_target gsettings set "${ACC_SESSIONS_GSETTINGS_SCHEMA}.custom-keybinding:${ACC_SESSIONS_KEY_PATH}" binding '<Super>s'
-    run_as_target gsettings set "${ACC_SESSIONS_GSETTINGS_SCHEMA}.custom-keybinding:${ACC_SESSIONS_KEY_PATH}" command "$bin_dir/acc-agent-sessions"
+    run_as_target gsettings set "${ACC_SESSIONS_GSETTINGS_SCHEMA}.custom-keybinding:${ACC_SESSIONS_KEY_PATH}" command "/bin/bash ${bin_dir}/acc-agent-sessions"
     msg "Registered Super+S to open the agent session list"
   else
     msg "gsettings not available; skipped Super+S registration (use acc-agent-sessions manually)"

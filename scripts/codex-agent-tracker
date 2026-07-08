@@ -838,7 +838,14 @@ def cmd_sessions_list(args) -> int:
 
 def cmd_sessions_browse(_args) -> int:
     """Interactively browse and attach to recorded agent sessions."""
-    return browse_sessions_interactive(list_sessions(), attach_fn=attach_session)
+    from tracker_sessions import attach_session_in_new_terminal, ensure_gui_session_env
+
+    ensure_gui_session_env()
+    return browse_sessions_interactive(
+        list_sessions(),
+        attach_fn=attach_session,
+        overlay_attach_fn=attach_session_in_new_terminal,
+    )
 
 
 def cmd_sessions_attach(args) -> int:

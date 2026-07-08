@@ -293,15 +293,177 @@ def attach_tmux_session(tmux_name: str) -> int:
     return 127
 
 
+def gui_overlay_available() -> bool:
+    """Return whether a graphical session picker (zenity) can run."""
+    display = (os.environ.get("DISPLAY") or "").strip()
+    return bool(display) and shutil.which("zenity") is not None
+
+
+def _runtime_user_id() -> str:
+    """Return the numeric uid for the current desktop user."""
+    return str(os.getuid())
+
+
+def ensure_gui_session_env() -> None:
+    """Populate DISPLAY/DBUS/PATH so hotkey-launched pickers can open."""
+    home = Path.home()
+    local_bin = home / ".local" / "bin"
+    path_parts = [str(local_bin), "/usr/local/bin", "/usr/bin", "/bin"]
+    existing = os.environ.get("PATH", "")
+    for part in path_parts:
+        if part not in existing.split(":"):
+            existing = f"{part}:{existing}" if existing else part
+    os.environ["PATH"] = existing
+    os.environ.setdefault("DISPLAY", ":0")
+    runtime = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{_runtime_user_id()}"
+    os.environ["XDG_RUNTIME_DIR"] = runtime
+    if not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
+        bus = Path(runtime) / "bus"
+        if bus.exists():
+            os.environ["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={bus}"
+
+
+@log_call(logger)
+def notify_message(message: str, *, error: bool = False) -> None:
+    """Best-effort desktop notification when zenity/overlay feedback is unavailable."""
+    if not shutil.which("notify-send"):
+        return
+    ensure_gui_session_env()
+    level = "critical" if error else "info"
+    try:
+        subprocess.run(
+            ["notify-send", f"--urgency={level}", "ACC Agent Sessions", message],
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except OSError:
+        pass
+
+
+@log_call(logger)
+def zenity_info(message: str) -> None:
+    """Show a zenity info dialog (hotkey-friendly feedback)."""
+    ensure_gui_session_env()
+    try:
+        subprocess.run(
+            ["zenity", "--info", "--title=ACC Agent Sessions", f"--text={message}", "--width=420"],
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except OSError as exc:
+        logger.warning("zenity info failed: %s", exc)
+        notify_message(message, error=False)
+
+
+@log_call(logger)
+def zenity_error(message: str) -> None:
+    """Show a zenity error dialog."""
+    ensure_gui_session_env()
+    try:
+        subprocess.run(
+            ["zenity", "--error", "--title=ACC Agent Sessions", f"--text={message}", "--width=420"],
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except OSError as exc:
+        logger.warning("zenity error failed: %s", exc)
+        notify_message(message, error=True)
+
+
+@log_call(logger)
+def pick_session_zenity(rows: list[dict[str, Any]]) -> str:
+    """Return the selected session id from a zenity list dialog, or ``""``."""
+    ensure_gui_session_env()
+    argv = [
+        "zenity",
+        "--list",
+        "--title=ACC Agent Sessions",
+        "--text=Select a session to re-open",
+        "--width=900",
+        "--height=420",
+        "--column=id",
+        "--hide-column=1",
+        "--column=Last opened",
+        "--column=Kind",
+        "--column=Project",
+        "--column=Summary",
+        "--column=Status",
+    ]
+    for entry in rows:
+        tmux_name = str(entry.get("tmux_name") or "")
+        status = "live" if tmux_has_session(tmux_name) else "gone"
+        argv.extend(
+            [
+                str(entry.get("id") or ""),
+                format_last_opened(str(entry.get("last_opened_at") or "")),
+                str(entry.get("kind") or ""),
+                str(entry.get("project_name") or entry.get("project_path") or ""),
+                str(entry.get("summary") or ""),
+                status,
+            ]
+        )
+    try:
+        result = subprocess.run(argv, check=False, capture_output=True, text=True)
+    except OSError as exc:
+        logger.warning("zenity list failed: %s", exc)
+        return ""
+    if result.returncode != 0:
+        return ""
+    return (result.stdout or "").strip().splitlines()[0].strip()
+
+
+@log_call(logger)
+def spawn_terminal_with_command(shell_command: str) -> int:
+    """Open a terminal emulator running ``shell_command``."""
+    ensure_gui_session_env()
+    script = f"export PATH=\"$HOME/.local/bin:/usr/bin:/bin\"; {shell_command}"
+    launchers: list[list[str]] = []
+    if shutil.which("kitty"):
+        launchers.append(["kitty", "--title", "ACC Agent Session", "bash", "-lc", script])
+    if shutil.which("gnome-terminal"):
+        launchers.append(["gnome-terminal", "--title=ACC Agent Session", "--", "bash", "-lc", script])
+    if shutil.which("konsole"):
+        launchers.append(["konsole", "-p", "tabtitle=ACC Agent Session", "-e", "bash", "-lc", script])
+    if shutil.which("xterm"):
+        launchers.append(["xterm", "-title", "ACC Agent Session", "-e", "bash", "-lc", script])
+    for command in launchers:
+        try:
+            subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            return 0
+        except OSError as exc:
+            logger.warning("terminal launch failed cmd=%s error=%s", command[0], exc)
+    zenity_error("No terminal emulator found to attach the selected session.")
+    return 1
+
+
 @log_call(logger)
 def attach_session(session_id: str, root: Path | None = None) -> int:
-    """Attach to a recorded session, updating ``last_opened_at`` first."""
+    """Attach to a recorded session in the current terminal."""
     entry = get_session(session_id, root=root)
     if not entry:
         print(f"Unknown session id: {session_id}", file=sys.stderr)
         return 1
     touch_last_opened(session_id, root=root)
     return attach_tmux_session(str(entry.get("tmux_name") or ""))
+
+
+@log_call(logger)
+def attach_session_in_new_terminal(session_id: str, root: Path | None = None) -> int:
+    """Attach to a recorded session by spawning a fresh terminal emulator."""
+    entry = get_session(session_id, root=root)
+    if not entry:
+        zenity_error(f"Unknown session id: {session_id}")
+        return 1
+    touch_last_opened(session_id, root=root)
+    tmux_name = str(entry.get("tmux_name") or "")
+    if not tmux_has_session(tmux_name):
+        zenity_error(f"Tmux session '{tmux_name}' no longer exists.")
+        return 1
+    logger.info("spawning terminal attach session=%s tmux=%s", session_id, tmux_name)
+    return spawn_terminal_with_command(f"exec tmux attach -t {shlex.quote(tmux_name)}")
 
 
 def _read_key() -> str:
@@ -337,12 +499,27 @@ def _read_key() -> str:
 def browse_sessions_interactive(
     rows: list[dict[str, Any]],
     attach_fn: Callable[[str], int] | None = None,
+    overlay_attach_fn: Callable[[str], int] | None = None,
 ) -> int:
-    """Arrow-key browser for recorded sessions; Enter attaches, q cancels."""
+    """Browse recorded sessions and attach to the selected tmux session.
+
+    Uses a zenity overlay when launched without a TTY (Super+S hotkey path),
+    and falls back to an in-terminal arrow-key browser on interactive shells.
+    """
+    ensure_gui_session_env()
     if not rows:
-        print("No agent sessions recorded yet.")
+        if gui_overlay_available():
+            zenity_info("No agent sessions recorded yet.\n\nLaunch an agent with ca/cca/qa/ga/oa/na first.")
+        else:
+            print("No agent sessions recorded yet.")
         return 0
     if not sys.stdin.isatty():
+        if gui_overlay_available():
+            session_id = pick_session_zenity(rows)
+            if not session_id:
+                return 0
+            attach = overlay_attach_fn or attach_session_in_new_terminal
+            return attach(session_id)
         for entry in rows:
             print(format_plain_row(entry))
         return 0
