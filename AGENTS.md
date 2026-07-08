@@ -66,6 +66,30 @@ complete setup.
 Keep installation steps idempotent and verify the clean-install path for every
 change.
 
+## Wrapped agent tmux sessions (boot-inactive, menu-activated)
+
+When the `agent_sessions` installer component is enabled, fresh launches from
+`ca`/`ga`/`oca`/etc. are wrapped in dedicated `acc-*` tmux panes and recorded in
+`$CODEX_AGENT_TRACKER_STATE_DIR/sessions/registry.json`.
+
+**Boot behavior (default):** `AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=0`.
+After login the `acc-agent-sessions-restore.service` unit runs
+`agent-command-center sessions restore`, which exits immediately without
+recreating panes. Registry rows persist as inactive bookmarks.
+
+**Activate a session:** open the picker with Super+S (`acc-agent-sessions`) or
+`agent-command-center sessions browse`, select a row, and ACC resumes that
+conversation in tmux. Use `agent-command-center sessions attach <id>` from a
+shell when you already know the registry id.
+
+**Opt-in auto-restore:** set `AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=1` in
+`~/.config/codex-agent-tracker/env` and re-run the installer (or restart the
+restore service) to recreate missing `acc-*` panes on every graphical login.
+
+**Console attach:** launching `ca`/`ga`/`oca` from a normal terminal (not already
+inside tmux) attaches in that same window. Nested launches from the ACC monitor
+tmux pane still spawn a separate terminal so the monitor stays visible.
+
 ## Codex, Claude Code, Cline, and Grok installation ownership
 
 Global Codex/Claude/Cline/Grok CLI installation, the tracking-aware Codex wrapper,

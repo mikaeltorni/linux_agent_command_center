@@ -63,21 +63,21 @@ EOF
     fi
     if ! run_as_target grep -q '^export AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=' "$env_file" 2>/dev/null; then
       run_as_target tee -a "$env_file" >/dev/null <<'EOF'
-export AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=1
+export AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=0
 EOF
     else
-      run_as_target sed -i 's/^export AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=.*/export AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=1/' "$env_file"
+      run_as_target sed -i 's/^export AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=.*/export AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=0/' "$env_file"
     fi
   else
     run_as_target tee "$env_file" >/dev/null <<'EOF'
 export AGENT_COMMAND_CENTER_SESSIONS=1
-export AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=1
+export AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=0
 EOF
   fi
 
   run_as_target tee "$restore_service" >/dev/null <<EOF
 [Unit]
-Description=Restore ACC agent tmux sessions after graphical login
+Description=ACC session registry check after login (restore only when RESTORE_ON_BOOT=1)
 After=graphical-session.target
 
 [Service]

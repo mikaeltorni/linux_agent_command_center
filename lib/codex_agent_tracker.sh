@@ -324,6 +324,18 @@ EOF
   # OpenCode (oca/ocr/ocac) routes through the shared dispatcher like ca/ga/oa.
   # Default model and reasoning variant still come from the env file below.
 
+  # Preserve session-wrap toggles across tracker reinstalls when the env file
+  # already exists; otherwise default to wrap-on, restore-off at boot.
+  local sessions_enabled_export='export AGENT_COMMAND_CENTER_SESSIONS=1'
+  local sessions_restore_export='export AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=0'
+  if [ -f "$env_file" ]; then
+    local existing_sessions existing_restore
+    existing_sessions="$(run_as_target grep '^export AGENT_COMMAND_CENTER_SESSIONS=' "$env_file" 2>/dev/null | tail -n1 || true)"
+    existing_restore="$(run_as_target grep '^export AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=' "$env_file" 2>/dev/null | tail -n1 || true)"
+    [ -n "$existing_sessions" ] && sessions_enabled_export="$existing_sessions"
+    [ -n "$existing_restore" ] && sessions_restore_export="$existing_restore"
+  fi
+
   # Environment file with exports and shell functions
   run_as_target tee "$env_file" >/dev/null <<EOF
 export CODEX_AGENT_TRACKER_TMUX_SESSION="${CODEX_AGENT_TRACKER_TMUX_SESSION}"
@@ -347,6 +359,8 @@ export AGENT_COMMAND_CENTER_PROGRAMMING_MD="${programming_md}"
 export OPENCODE_COMMAND="${opencode_command}"
 export OPENCODE_MODEL="${opencode_model}"
 export OPENCODE_VARIANT="${opencode_variant}"
+${sessions_enabled_export}
+${sessions_restore_export}
 
 agent-command-center-monitor() {
   tmux attach -t "${AGENT_COMMAND_CENTER_TMUX_SESSION}"
