@@ -258,7 +258,7 @@ EOF
   # Shell helper commands include Grok's distinct g-prefixed family.
   # All-repos resume pickers: cra, ccra, clra, qra, gra
   # Commit-mode aliases: cac, ccc, clac, qac, gac
-  for command_name in ca cca cla qa ga oa na cr ccr clr qr gr nr cra ccra clra qra gra ora nra fr acc cac ccc clac qac gac oac nac; do
+  for command_name in ca cca cla qa ga oa na oca cr ccr clr qr gr nr ocr cra ccra clra qra gra ora nra fr acc cac ccc clac qac gac ocac oac nac; do
     run_as_target tee "$bin_dir/$command_name" >/dev/null <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
@@ -292,7 +292,7 @@ fi
 
 if [ -n "\$cmd" ] && [ "\$#" -eq 0 ] && [ -t 0 ] && [ -t 1 ]; then
   case "\$cmd" in
-    ca|cca|cla|qa|ga|oa|na)
+    ca|cca|cla|qa|ga|oa|na|oca)
       printf '%s prompt> ' "\$cmd" >&2
       if prompt="\$(read_agent_command_prompt)"; then
         if [ -z "\$prompt" ]; then
@@ -301,7 +301,7 @@ if [ -n "\$cmd" ] && [ "\$#" -eq 0 ] && [ -t 0 ] && [ -t 1 ]; then
         set -- "\$prompt"
       fi
       ;;
-    cr|ccr|nr)
+    cr|ccr|nr|ocr)
       # Resume commands: empty input triggers agent's own session picker.
       # gr and the other history commands are not listed here so they open their
       # global list or picker instantly without prompting for input first.
@@ -321,85 +321,8 @@ EOF
     run_as_target chmod +x "$bin_dir/$command_name"
   done
 
-  # opencode launcher family (oca / ocr / ocac). Unlike the Codex aliases above
-  # these drive the opencode binary directly: oca launches a fresh session, ocr
-  # resumes the most recent one (opencode --continue), and ocac is commit-mode
-  # (auto-commit prompt hint via ACC_COMMIT_MODE, mirroring cac/qac). Each sources
-  # the shared ACC env file so the default model and reasoning variant apply, and
-  # always passes --auto (opencode yolo mode). Provider auth is left to
-  # `opencode auth login`; no API key is managed here. Prompt routing: a bare
-  # 'opencode [project]' treats the first positional as a project directory, so
-  # 'oca hi' tried to cd into ./hi and failed. To make oca prompt-friendly like
-  # the ca/qa/oa family, any non-directory positional opens the full graphical TUI
-  # via 'opencode --prompt "<message>"' (the prompt is sent automatically and the
-  # session stays interactive for follow-ups). The TUI does not accept --variant,
-  # so when a non-default reasoning variant is requested (-xh/-max/--max for max)
-  # the wrapper falls back to 'opencode run -i --variant <level>' (the only mode
-  # that honors --variant). glm-5.2 exposes only the default/high/max variants.
-  # A leading existing-directory positional still opens the TUI in that project.
-  for command_name in oca ocr ocac; do
-    run_as_target tee "$bin_dir/$command_name" >/dev/null <<EOF
-#!/usr/bin/env bash
-set -euo pipefail
-ACC_RUNTIME_ENV_FILE="${config_dir}/env"
-if [ -f "\$ACC_RUNTIME_ENV_FILE" ]; then
-  . "\$ACC_RUNTIME_ENV_FILE" >/dev/null || true
-fi
-export OPENCODE_MODEL="\${OPENCODE_MODEL:-${opencode_model}}"
-export OPENCODE_VARIANT="\${OPENCODE_VARIANT:-${opencode_variant}}"
-opencode_bin="\$(command -v ${opencode_command} || printf '%s' "\$HOME/.local/bin/${opencode_command}")"
-cmd="\$(basename "\$0")"
-
-# Reasoning-variant shortcuts for glm-5.2 (default/high/max only):
-#   -h (high), -xh / -max / --max (max). The TUI has no --variant flag, so when
-# a non-default variant is selected the wrapper falls back to 'run -i' (the
-# only mode that honors --variant). When the variant matches the default
-# (or no flag is given), the full graphical TUI is used with --prompt.
-# Use '--' to pass a literal flag-looking word as part of the prompt.
-default_variant="\$OPENCODE_VARIANT"
-variant="\$default_variant"
-[ "\$variant" = "default" ] && variant=""
-args=()
-first_positional=""
-while [ \$# -gt 0 ]; do
-  case "\$1" in
-    -h) variant="high"; shift;;
-    -xh|-max|--max) variant="max"; shift;;
-    --) shift; while [ \$# -gt 0 ]; do args+=("\$1"); [ -z "\$first_positional" ] && first_positional="\$1"; shift; done;;
-    -*) args+=("\$1"); shift;;
-    *) args+=("\$1"); [ -z "\$first_positional" ] && first_positional="\$1"; shift;;
-  esac
-done
-set -- \${args[@]+"\${args[@]}"}
-
-resume_args=()
-case "\$cmd" in
-  ocr) resume_args=(--continue);;
-  ocac) export ACC_COMMIT_MODE=1;;
-esac
-
-# A prompt (any non-directory positional) is sent to opencode. The full
-# graphical TUI is used via --prompt when the variant matches the default; when
-# a non-default variant is selected, fall back to 'run -i --variant <level>'
-# (the only mode that accepts --variant). Otherwise fall back to the bare TUI
-# ('opencode [project]'), preserving the project-directory launch path. --auto
-# (yolo mode) is always passed so the family never stalls on permission prompts.
-variant_changed=false
-[ "\$variant" != "\$default_variant" ] && variant_changed=true
-
-if [ -n "\$first_positional" ] && [ ! -d "\$first_positional" ]; then
-  prompt="\$*"
-  if [ "\$variant_changed" = true ]; then
-    # Non-default variant: use run -i (the only mode that accepts --variant).
-    exec "\$opencode_bin" run -i --auto --model "\$OPENCODE_MODEL" --variant "\$variant" \${resume_args[@]+"\${resume_args[@]}"} "\$prompt"
-  fi
-  # Default variant: full graphical TUI with the prompt sent via --prompt.
-  exec "\$opencode_bin" --auto \${resume_args[@]+"\${resume_args[@]}"} --model "\$OPENCODE_MODEL" --prompt "\$prompt"
-fi
-exec "\$opencode_bin" --auto \${resume_args[@]+"\${resume_args[@]}"} --model "\$OPENCODE_MODEL" "\$@"
-EOF
-    run_as_target chmod +x "$bin_dir/$command_name"
-  done
+  # OpenCode (oca/ocr/ocac) routes through the shared dispatcher like ca/ga/oa.
+  # Default model and reasoning variant still come from the env file below.
 
   # Environment file with exports and shell functions
   run_as_target tee "$env_file" >/dev/null <<EOF

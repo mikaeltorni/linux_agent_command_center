@@ -69,6 +69,7 @@ from tracker_sessions import (
     PruneNoCurrentSession,
     attach_session,
     browse_sessions_interactive,
+    claimed_runtime_session_ids,
     current_tmux_session_name,
     format_plain_row,
     get_session_by_tmux_name,
@@ -216,6 +217,17 @@ AGENT_TYPES = {
         "command": str(Path.home() / ".local/bin/nvidia"),
         "args": [],
         "codex_home": str(Path.home() / ".codex-nvidia"),
+        "queue": False,
+    },
+    "opencode": {
+        "display": "OpenCode",
+        # The user-facing ``oca`` command is the shared dispatcher front-end; it
+        # routes here, which execs the opencode binary directly. Keep this
+        # pointed at the binary (not ``oca``) so a launch does not recurse back
+        # into the front-end.
+        "command": shutil.which("opencode") or str(Path.home() / ".local/bin/opencode"),
+        "args": ["--auto"],
+        "codex_home": str(Path.home() / ".local/share/opencode"),
         "queue": False,
     },
 }
@@ -726,7 +738,7 @@ def _exec_agent_command_impl(
         for var in CLINE_HUB_ENV_VARS:
             merged_env.pop(var, None)
     os.chdir(project_path)
-    if kind in {"claude", "cline", "grok"}:
+    if kind in {"claude", "cline", "grok", "opencode"}:
         token = f"{kind}-{os.getpid()}-{time.time_ns()}"
         merged_env["CODEX_AGENT_RUN_ID"] = token
         # Native hooks still own titles and attention prompts. This marker only
@@ -934,6 +946,7 @@ def cmd_capture_runtime_session_id(args) -> int:
             str(entry.get("kind") or args.kind or ""),
             str(entry.get("project_path") or args.project or ""),
             dict(entry.get("launch_env") or {}),
+            entry=entry,
         )
         if persist_runtime_session_id_for_entry(
             entry,
@@ -1232,6 +1245,8 @@ def default_model_for_kind(kind: str) -> str:
     try:
         if kind == "cline":
             return os.environ.get("CLINE_MODEL", "")
+        if kind == "opencode":
+            return os.environ.get("OPENCODE_MODEL", "opencode-go/glm-5.2")
         if kind == "claude":
             settings_path = Path(AGENT_TYPES["claude"]["codex_home"]) / "settings.json"
             settings = json.loads(settings_path.read_text(encoding="utf-8"))
@@ -1329,6 +1344,10 @@ def agent_metadata_env(
         nvidia_voice = os.environ.get("NVIDIA_CODEX_TTS_VOICE", "af_sarah")
         env["NVIDIA_CODEX_TTS_VOICE"] = nvidia_voice
         env["CODEX__TTS_VOICE"] = nvidia_voice
+    elif kind == "opencode":
+        opencode_voice = os.environ.get("OPENCODE_TTS_VOICE", "af_heart")
+        env["OPENCODE_TTS_VOICE"] = opencode_voice
+        env["CODEX__TTS_VOICE"] = opencode_voice
     else:
         env["CODEX__TTS_VOICE"] = os.environ.get("QWEN_CODEX_TTS_VOICE", "af_heart")
     return env
@@ -1656,8 +1675,14 @@ def list_session_files() -> list[Path]:
     return files
 
 
-def latest_grok_session_id(project_path: str, codex_home: str | None = None) -> str:
-    """Return the newest Grok session id for one project directory."""
+def latest_grok_session_id(
+    project_path: str,
+    codex_home: str | None = None,
+    *,
+    since_epoch: float | None = None,
+    exclude_ids: set[str] | None = None,
+) -> str:
+    """Return the newest unclaimed Grok session id for one project directory."""
     from urllib.parse import quote
 
     root = Path(codex_home or AGENT_TYPES["grok"]["codex_home"]) / "sessions"
@@ -1668,6 +1693,7 @@ def latest_grok_session_id(project_path: str, codex_home: str | None = None) -> 
     project_dir = root / encoded
     if not project_dir.is_dir():
         return ""
+    blocked = {str(item or "").strip() for item in (exclude_ids or set()) if str(item or "").strip()}
     try:
         candidates = sorted(
             (path for path in project_dir.iterdir() if path.is_dir()),
@@ -1677,7 +1703,61 @@ def latest_grok_session_id(project_path: str, codex_home: str | None = None) -> 
     except OSError as exc:
         append_log(f"grok session lookup failed project={project_path} error={exc}")
         return ""
-    return candidates[0].name if candidates else ""
+    for path in candidates:
+        session_id = path.name
+        if session_id in blocked:
+            continue
+        if since_epoch is not None:
+            try:
+                if path.stat().st_mtime < since_epoch - 2.0:
+                    continue
+            except OSError:
+                continue
+        return session_id
+    return ""
+
+
+def latest_opencode_session_id(
+    project_path: str,
+    *,
+    since_epoch: float | None = None,
+    exclude_ids: set[str] | None = None,
+) -> str:
+    """Return the newest OpenCode session id for one project directory."""
+    import sqlite3
+
+    db_path = Path.home() / ".local/share/opencode" / "opencode.db"
+    if not db_path.is_file():
+        return ""
+    wanted = ""
+    try:
+        wanted = str(Path(project_path).resolve())
+    except OSError:
+        wanted = str(project_path or "").strip()
+    blocked = {str(item or "").strip() for item in (exclude_ids or set()) if str(item or "").strip()}
+    since_ms = int(since_epoch * 1000) if since_epoch is not None else None
+    try:
+        with sqlite3.connect(db_path) as connection:
+            rows = connection.execute(
+                """
+                SELECT id, time_created
+                FROM session
+                WHERE directory = ?
+                ORDER BY time_updated DESC, time_created DESC
+                """,
+                (wanted,),
+            ).fetchall()
+    except sqlite3.Error as exc:
+        append_log(f"opencode session lookup failed project={project_path} error={exc}")
+        return ""
+    for session_id, created_ms in rows:
+        runtime_id = str(session_id or "").strip()
+        if not runtime_id or runtime_id in blocked:
+            continue
+        if since_ms is not None and int(created_ms or 0) < since_ms - 2000:
+            continue
+        return runtime_id
+    return ""
 
 
 def latest_claude_session_id(project_path: str) -> str:
@@ -1698,12 +1778,42 @@ def latest_claude_session_id(project_path: str) -> str:
     return ""
 
 
-def lookup_runtime_session_id(kind: str, project_path: str, env: dict | None = None) -> str:
+def lookup_runtime_session_id(
+    kind: str,
+    project_path: str,
+    env: dict | None = None,
+    *,
+    entry: dict | None = None,
+) -> str:
     """Return the newest upstream runtime session id for one project/kind."""
     launch_env = dict(env or {})
     codex_home = launch_env.get("CODEX_HOME") or AGENT_TYPES.get(kind, {}).get("codex_home", "")
+    since_epoch = _entry_created_at_epoch(entry) if entry else None
+    exclude_ids: set[str] = set()
+    if entry:
+        pre_launch = str(entry.get("pre_launch_runtime_session_id") or "").strip()
+        if pre_launch:
+            exclude_ids.add(pre_launch)
+        exclude_ids.update(
+            claimed_runtime_session_ids(
+                project_path,
+                kind,
+                exclude_session_id=str(entry.get("id") or ""),
+            )
+        )
     if kind == "grok":
-        return latest_grok_session_id(project_path, codex_home)
+        return latest_grok_session_id(
+            project_path,
+            codex_home,
+            since_epoch=since_epoch,
+            exclude_ids=exclude_ids,
+        )
+    if kind == "opencode":
+        return latest_opencode_session_id(
+            project_path,
+            since_epoch=since_epoch,
+            exclude_ids=exclude_ids,
+        )
     if kind == "cline":
         return latest_cline_session_id(project_path)
     if kind == "claude":
@@ -1779,6 +1889,33 @@ def runtime_session_id_exists(entry: dict, session_id: str) -> bool:
         except (OSError, ValueError, subprocess.TimeoutExpired):
             return False
         return any(str(item.get("sessionId") or "") == runtime_id for item in entries if isinstance(item, dict))
+    if kind == "opencode":
+        import sqlite3
+
+        wanted = ""
+        try:
+            wanted = str(Path(project_path).resolve())
+        except OSError:
+            wanted = project_path
+        db_path = Path.home() / ".local/share/opencode" / "opencode.db"
+        if not db_path.is_file():
+            return False
+        try:
+            with sqlite3.connect(db_path) as connection:
+                row = connection.execute(
+                    "SELECT time_created FROM session WHERE id = ? AND directory = ?",
+                    (runtime_id, wanted),
+                ).fetchone()
+        except sqlite3.Error:
+            return False
+        if not row:
+            return False
+        if created_at is None:
+            return True
+        try:
+            return (int(row[0]) / 1000.0) >= created_at - 2.0
+        except (TypeError, ValueError, OSError):
+            return False
     if kind in {"codex", "qwen", "openrouter", "nvidia", "api"}:
         root = session_root_for_kind(kind, codex_home)
         if not root.is_dir():
@@ -1799,11 +1936,15 @@ def runtime_session_id_exists(entry: dict, session_id: str) -> bool:
 
 
 def resolve_runtime_session_id_for_restore(entry: dict) -> str:
-    """Resolve a runtime session id for restore, preferring a fresh upstream lookup."""
+    """Resolve a runtime session id for restore, preferring a validated stored id."""
+    stored_id = str(entry.get("runtime_session_id") or "").strip()
+    if stored_id and runtime_session_id_exists(entry, stored_id):
+        return stored_id
     return lookup_runtime_session_id(
         str(entry.get("kind") or ""),
         str(entry.get("project_path") or ""),
         dict(entry.get("launch_env") or {}),
+        entry=entry,
     )
 
 
@@ -1817,7 +1958,7 @@ def maybe_capture_wrapped_runtime_session_id(kind: str, project_path: str, env: 
     entry = get_session_by_tmux_name(tmux_name)
     if not entry:
         return
-    candidate = lookup_runtime_session_id(kind, project_path, env)
+    candidate = lookup_runtime_session_id(kind, project_path, env, entry=entry)
     persist_runtime_session_id_for_entry(
         entry,
         candidate,
@@ -3593,6 +3734,99 @@ def cmd_launch_cline(args) -> int:
     )
 
 
+def default_opencode_variant() -> str:
+    """Return the configured default OpenCode reasoning variant."""
+    return os.environ.get("OPENCODE_VARIANT", "high")
+
+
+def build_opencode_launch_command(
+    *,
+    prompt: str = "",
+    resume: bool = False,
+    variant_override: str | None = None,
+    model: str | None = None,
+) -> list[str]:
+    """Build an OpenCode argv that mirrors the historical ``oca`` wrapper behavior."""
+    executable = AGENT_TYPES["opencode"]["command"]
+    default_variant = default_opencode_variant()
+    selected_variant = variant_override if variant_override is not None else default_variant
+    model_id = model or default_model_for_kind("opencode")
+    variant_changed = (
+        selected_variant != default_variant
+        and selected_variant not in {"", "default"}
+    )
+    if prompt.strip() and variant_changed:
+        command = [
+            executable,
+            "run",
+            "-i",
+            "--auto",
+            "--model",
+            model_id,
+            "--variant",
+            selected_variant,
+        ]
+        if resume:
+            command.append("--continue")
+        command.append(prompt)
+        return command
+    command = [executable, *AGENT_TYPES["opencode"].get("args", [])]
+    if resume:
+        command.append("--continue")
+    command.extend(["--model", model_id])
+    if prompt.strip():
+        command.extend(["--prompt", prompt])
+    return command
+
+
+def _launch_opencode_from_args(args, *, resume: bool = False) -> int:
+    """Shared OpenCode launch/resume path for ``oca``/``ocr``/``ocac``."""
+    project_path = resolve_project_root()
+    commit_mode = getattr(args, "commit_mode", False)
+    raw_prompt = prompt_from_args_or_stdin(args.prompt, allow_empty=commit_mode)
+    if not raw_prompt and not commit_mode and not resume:
+        print("oca requires a prompt.", file=sys.stderr)
+        return 2
+    prompt = prefix_goal(raw_prompt) if should_prefix_goal(args) else raw_prompt
+    if commit_mode:
+        set_terminal_prompt_title(prompt_title_with_git_context(raw_prompt, project_path))
+        prompt = apply_commit_skill(prompt)
+    elif raw_prompt:
+        set_terminal_prompt_title(
+            summarized_prompt_title(
+                raw_prompt, project_path, feature_key=launch_feature_key()
+            )
+        )
+    prompt = inject_programming_instructions(prompt, project_path)
+    project_name = human_project_name(project_path)
+    with locked_state() as state:
+        instance = active_project_instance_number(state, project_path, "opencode")
+    env = agent_metadata_env("opencode", project_path, project_name, instance)
+    if commit_mode:
+        env["CODEX_AGENT_COMPLETION_MESSAGE"] = completion_message_for_project(project_name)
+    model = getattr(args, "model", None) or None
+    if model:
+        env["CODEX_AGENT_MODEL_NAME"] = spoken_model_name("opencode", model)
+    command = build_opencode_launch_command(
+        prompt=prompt,
+        resume=resume,
+        variant_override=getattr(args, "opencode_variant", None),
+        model=model,
+    )
+    exec_agent_command("opencode", project_path, env, command)
+    return 127
+
+
+def cmd_launch_opencode(args) -> int:
+    """Launch OpenCode through the shared dispatcher and tmux session wrap."""
+    return _launch_opencode_from_args(args, resume=False)
+
+
+def cmd_resume_opencode(args) -> int:
+    """Resume the latest OpenCode session with an optional follow-up prompt."""
+    return _launch_opencode_from_args(args, resume=True)
+
+
 def cmd_launch_grok(args) -> int:
     """Launch Grok with ACC project context and g-prefixed conventions."""
     if args.prompt == ["ls"] and model_specs("grok"):
@@ -4908,6 +5142,42 @@ def _build_parser():
     parser_commit_grok.add_argument("--model", default="")
     parser_commit_grok.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_commit_grok.set_defaults(func=cmd_launch_grok, commit_mode=True)
+
+    parser_oca = sub.add_parser("oca", add_help=False)
+    parser_oca.add_argument("--help", action="help")
+    _add_goal_flags(parser_oca)
+    parser_oca.add_argument("--model", default="")
+    oca_variant = parser_oca.add_mutually_exclusive_group()
+    oca_variant.add_argument("-h", dest="opencode_variant", action="store_const", const="high")
+    oca_variant.add_argument("-xh", dest="opencode_variant", action="store_const", const="max")
+    oca_variant.add_argument("-max", "--max", dest="opencode_variant", action="store_const", const="max")
+    parser_oca.set_defaults(opencode_variant=None)
+    parser_oca.add_argument("prompt", nargs=argparse.REMAINDER)
+    parser_oca.set_defaults(func=cmd_launch_opencode)
+
+    parser_ocr = sub.add_parser("ocr", add_help=False)
+    parser_ocr.add_argument("--help", action="help")
+    _add_goal_flags(parser_ocr)
+    parser_ocr.add_argument("--model", default="")
+    ocr_variant = parser_ocr.add_mutually_exclusive_group()
+    ocr_variant.add_argument("-h", dest="opencode_variant", action="store_const", const="high")
+    ocr_variant.add_argument("-xh", dest="opencode_variant", action="store_const", const="max")
+    ocr_variant.add_argument("-max", "--max", dest="opencode_variant", action="store_const", const="max")
+    parser_ocr.set_defaults(opencode_variant=None)
+    parser_ocr.add_argument("prompt", nargs=argparse.REMAINDER)
+    parser_ocr.set_defaults(func=cmd_resume_opencode)
+
+    parser_ocac = sub.add_parser("ocac", add_help=False)
+    parser_ocac.add_argument("--help", action="help")
+    _add_goal_flags(parser_ocac, commit=True)
+    parser_ocac.add_argument("--model", default="")
+    ocac_variant = parser_ocac.add_mutually_exclusive_group()
+    ocac_variant.add_argument("-h", dest="opencode_variant", action="store_const", const="high")
+    ocac_variant.add_argument("-xh", dest="opencode_variant", action="store_const", const="max")
+    ocac_variant.add_argument("-max", "--max", dest="opencode_variant", action="store_const", const="max")
+    parser_ocac.set_defaults(opencode_variant=None)
+    parser_ocac.add_argument("prompt", nargs=argparse.REMAINDER)
+    parser_ocac.set_defaults(func=cmd_launch_opencode, commit_mode=True)
 
     parser_qac = sub.add_parser("qac", add_help=False)
     parser_qac.add_argument("--help", action="help")

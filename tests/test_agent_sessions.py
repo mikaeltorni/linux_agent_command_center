@@ -144,7 +144,10 @@ def test_wrap_launch_in_tmux_creates_session_and_attaches(monkeypatch, tmp_path)
     assert rows[0]["project_path"] == "/repo"
 
 
-@pytest.mark.parametrize("kind", ["codex", "claude", "qwen", "grok", "openrouter", "nvidia"])
+@pytest.mark.parametrize(
+    "kind",
+    ["codex", "claude", "qwen", "grok", "openrouter", "nvidia", "opencode"],
+)
 def test_exec_agent_command_wraps_covered_kinds(monkeypatch, tmp_path, kind):
     tracker = load_tracker_module()
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
@@ -306,6 +309,69 @@ def test_build_restore_command_uses_resume_not_initial_prompt():
     assert command == ["/bin/grok", "--permission-mode", "bypassPermissions", "--resume", "019f43ba-b518-76e1-8e18-42818648729e"]
     assert "Fix the original bug now" not in command
     assert "/goal" not in command
+
+
+def test_build_restore_command_opencode_uses_session_id():
+    entry = {
+        "kind": "opencode",
+        "launch_command": [
+            "/bin/opencode",
+            "--auto",
+            "--model",
+            "opencode-go/glm-5.2",
+            "--prompt",
+            "/goal hello",
+        ],
+        "runtime_session_id": "ses_0bc28e602ffe74NFmTrvalD9xd",
+    }
+    command = tracker_sessions.build_restore_command(
+        entry,
+        runtime_session_id=entry["runtime_session_id"],
+    )
+    assert command == [
+        "/bin/opencode",
+        "--auto",
+        "--model",
+        "opencode-go/glm-5.2",
+        "--session",
+        "ses_0bc28e602ffe74NFmTrvalD9xd",
+    ]
+    assert "/goal hello" not in command
+
+
+def test_should_accept_runtime_session_id_rejects_claimed_and_existing_ids(tmp_path, monkeypatch):
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    tracker_sessions.record_session(
+        kind="grok",
+        project_path="/repo",
+        project_name="repo",
+        summary="First grok",
+        tmux_name="acc-grok-first0001",
+        session_id="first0001",
+        launch_command=["grok"],
+        runtime_session_id="runtime-a",
+        tracker_executable="/bin/agent-command-center",
+        root=tmp_path,
+    )
+    second = {
+        "kind": "grok",
+        "id": "second0001",
+        "project_path": "/repo",
+        "pre_launch_runtime_session_id": "runtime-old",
+        "runtime_session_id": "runtime-b",
+    }
+    assert tracker_sessions.should_accept_runtime_session_id(second, "runtime-old", root=tmp_path) is False
+    assert tracker_sessions.should_accept_runtime_session_id(second, "runtime-a", root=tmp_path) is False
+    assert tracker_sessions.should_accept_runtime_session_id(second, "runtime-b", root=tmp_path) is True
+    assert tracker_sessions.should_accept_runtime_session_id(second, "runtime-c", root=tmp_path) is False
+    fresh = {
+        "kind": "grok",
+        "id": "third0001",
+        "project_path": "/repo",
+        "pre_launch_runtime_session_id": "runtime-old",
+        "runtime_session_id": "",
+    }
+    assert tracker_sessions.should_accept_runtime_session_id(fresh, "runtime-c", root=tmp_path) is True
 
 
 def test_build_restore_command_codex_style_resume():

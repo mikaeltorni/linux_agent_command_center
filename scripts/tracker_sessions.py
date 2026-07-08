@@ -36,7 +36,9 @@ from acc_logging_utils import get_logger, log_call
 
 logger = get_logger(__name__)
 
-SESSION_KINDS = frozenset({"codex", "claude", "cline", "qwen", "grok", "openrouter", "nvidia"})
+SESSION_KINDS = frozenset(
+    {"codex", "claude", "cline", "qwen", "grok", "openrouter", "nvidia", "opencode"}
+)
 CODEX_STYLE_RESUME_KINDS = frozenset({"codex", "qwen", "openrouter", "nvidia", "api"})
 FEATURE_LABEL_TTL_SECONDS = 2 * 60 * 60
 REGISTRY_NAME = "sessions/registry.json"
@@ -59,6 +61,10 @@ _LAUNCH_ARG_SKIP = frozenset(
         "--yolo",
         "--permission-mode",
         "bypassPermissions",
+        "--auto",
+        "--prompt",
+        "--variant",
+        "--session",
     }
 )
 
@@ -278,6 +284,8 @@ def _prompt_index_in_launch_command(command: list[str]) -> int:
         part = command[index]
         if not part or part.startswith("-") or part in _LAUNCH_ARG_SKIP:
             continue
+        if index > 0 and command[index - 1] == "--prompt":
+            return index - 1
         if index > 0 and command[index - 1] in {
             "--model",
             "-m",
@@ -286,6 +294,8 @@ def _prompt_index_in_launch_command(command: list[str]) -> int:
             "-c",
             "--id",
             "--permission-mode",
+            "--variant",
+            "--session",
         }:
             continue
         return index
@@ -328,6 +338,11 @@ def build_restore_command(
             command.extend(["--resume", runtime_id])
         else:
             command.append("--resume")
+    elif kind == "opencode":
+        if runtime_id:
+            command.extend(["--session", runtime_id])
+        else:
+            command.append("--continue")
     elif kind in CODEX_STYLE_RESUME_KINDS:
         command.append("resume")
         if runtime_id:
@@ -940,13 +955,64 @@ def restore_all_sessions(
     return restored
 
 
-def should_accept_runtime_session_id(entry: dict[str, Any], candidate_id: str) -> bool:
+def _normalize_project_path(project_path: str) -> str:
+    """Return a resolved project path string for registry comparisons."""
+    try:
+        return str(Path(project_path).resolve())
+    except OSError:
+        return str(project_path or "").strip()
+
+
+@log_call(logger)
+def claimed_runtime_session_ids(
+    project_path: str,
+    kind: str,
+    *,
+    exclude_session_id: str = "",
+    root: Path | None = None,
+) -> set[str]:
+    """Return runtime session ids already bound to other registry rows in one project."""
+    wanted = _normalize_project_path(project_path)
+    claimed: set[str] = set()
+    for row in list_sessions(root=root):
+        if str(row.get("kind") or "") != kind:
+            continue
+        if str(row.get("id") or "") == str(exclude_session_id or "").strip():
+            continue
+        if _normalize_project_path(str(row.get("project_path") or "")) != wanted:
+            continue
+        runtime_id = str(row.get("runtime_session_id") or "").strip()
+        if runtime_id:
+            claimed.add(runtime_id)
+    return claimed
+
+
+def should_accept_runtime_session_id(
+    entry: dict[str, Any],
+    candidate_id: str,
+    *,
+    root: Path | None = None,
+) -> bool:
     """Return whether ``candidate_id`` is a new upstream session, not a pre-launch snapshot."""
     runtime_id = str(candidate_id or "").strip()
     if not runtime_id:
         return False
     pre_launch = str(entry.get("pre_launch_runtime_session_id") or "").strip()
-    return runtime_id != pre_launch
+    if runtime_id == pre_launch:
+        return False
+    existing = str(entry.get("runtime_session_id") or "").strip()
+    if existing and existing != runtime_id:
+        return False
+    kind = str(entry.get("kind") or "")
+    project_path = str(entry.get("project_path") or "")
+    if runtime_id in claimed_runtime_session_ids(
+        project_path,
+        kind,
+        exclude_session_id=str(entry.get("id") or ""),
+        root=root,
+    ):
+        return False
+    return True
 
 
 @log_call(logger)
@@ -959,7 +1025,7 @@ def persist_runtime_session_id_for_entry(
 ) -> dict[str, Any] | None:
     """Persist a runtime session id when it is new and optionally validated on disk."""
     runtime_id = str(candidate_id or "").strip()
-    if not should_accept_runtime_session_id(entry, runtime_id):
+    if not should_accept_runtime_session_id(entry, runtime_id, root=root):
         return None
     if validator and not validator(entry, runtime_id):
         return None
