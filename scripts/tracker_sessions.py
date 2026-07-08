@@ -419,7 +419,6 @@ def wrap_launch_in_tmux(
         project_path,
         "--env-json",
         json.dumps(env, sort_keys=True),
-        "--",
         *command,
     ]
     _log(f"tmux new-session -d -s {tmux_name} -c {project_path} {' '.join(shlex.quote(p) for p in inner)}")

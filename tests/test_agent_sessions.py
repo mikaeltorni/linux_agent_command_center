@@ -132,6 +132,8 @@ def test_wrap_launch_in_tmux_creates_session_and_attaches(monkeypatch, tmp_path)
     assert calls[0][5:7] == ["-c", "/repo"]
     assert calls[0][7] == "/bin/agent-command-center"
     assert calls[0][8] == "session-exec"
+    assert "--" not in calls[0]
+    assert calls[0][-3:] == ["openrouter", "fix", "tests"]
     rows = tracker_sessions.list_sessions(root=tmp_path)
     assert rows[0]["summary"] == "Fix tests"
     assert rows[0]["project_path"] == "/repo"
@@ -226,3 +228,35 @@ def test_installer_wires_super_s_hotkey():
     assert "custom-keybindings" in source
     assert "acc-agent-sessions" in source
     assert "AGENT_COMMAND_CENTER_SESSIONS=1" in source
+    assert "kitty" in source
+    assert "gnome-terminal" in source
+    assert "--inside-terminal" in source
+
+
+def test_session_exec_strips_double_dash_before_agent_command(monkeypatch):
+    tracker = load_tracker_module()
+    captured: dict[str, list[str]] = {}
+
+    def fake_impl(kind, project_path, env, command):
+        captured["command"] = command
+        raise SystemExit(0)
+
+    monkeypatch.setattr(tracker, "_exec_agent_command_impl", fake_impl)
+    args = tracker.parse_args(
+        [
+            "session-exec",
+            "--kind",
+            "codex",
+            "--project",
+            "/repo",
+            "--env-json",
+            "{}",
+            "--",
+            "codex",
+            "fix",
+            "bug",
+        ]
+    )
+    with pytest.raises(SystemExit):
+        tracker.cmd_session_exec(args)
+    assert captured["command"] == ["codex", "fix", "bug"]

@@ -34,7 +34,38 @@ if [ -f "$HOME/.config/codex-agent-tracker/env" ]; then
   # shellcheck disable=SC1091
   . "$HOME/.config/codex-agent-tracker/env"
 fi
-exec agent-command-center sessions browse
+
+acc_sessions_run_browser() {
+  exec agent-command-center sessions browse
+}
+
+if [[ "${1:-}" == "--inside-terminal" ]]; then
+  shift
+  acc_sessions_run_browser
+fi
+
+if [ -t 0 ] && [ -t 1 ]; then
+  acc_sessions_run_browser
+fi
+
+self_path="$(readlink -f "$0" 2>/dev/null || printf '%s' "$0")"
+browser_cmd="$(printf '%q' "$self_path") --inside-terminal"
+
+if command -v kitty >/dev/null 2>&1; then
+  exec kitty --title "ACC Agent Sessions" bash -lc "exec ${browser_cmd}"
+fi
+if command -v gnome-terminal >/dev/null 2>&1; then
+  exec gnome-terminal --title="ACC Agent Sessions" -- bash -lc "exec ${browser_cmd}"
+fi
+if command -v konsole >/dev/null 2>&1; then
+  exec konsole -p tabtitle="ACC Agent Sessions" -e bash -lc "exec ${browser_cmd}"
+fi
+if command -v xterm >/dev/null 2>&1; then
+  exec xterm -title "ACC Agent Sessions" -e bash -lc "exec ${browser_cmd}"
+fi
+
+echo "No supported terminal emulator found (tried kitty, gnome-terminal, konsole, xterm)." >&2
+exit 1
 EOF
   run_as_target chmod +x "$bin_dir/acc-agent-sessions"
 

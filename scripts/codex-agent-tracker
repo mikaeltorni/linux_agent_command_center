@@ -812,8 +812,10 @@ def cmd_session_exec(args) -> int:
         print("Invalid --env-json payload.", file=sys.stderr)
         return 2
     command = list(args.command or [])
+    while command and command[0] == "--":
+        command.pop(0)
     if not command:
-        print("session-exec requires a command after --.", file=sys.stderr)
+        print("session-exec requires an agent command.", file=sys.stderr)
         return 2
     _exec_agent_command_impl(args.kind, args.project, env, command)
     return 127
