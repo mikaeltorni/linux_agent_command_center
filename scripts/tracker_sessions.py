@@ -24,6 +24,7 @@ import shutil
 import subprocess
 import sys
 import termios
+import threading
 import time
 import tty
 import uuid
@@ -37,10 +38,26 @@ from acc_logging_utils import get_logger, log_call
 logger = get_logger(__name__)
 
 SESSION_KINDS = frozenset({"codex", "claude", "cline", "qwen", "grok", "openrouter", "nvidia"})
+CODEX_STYLE_RESUME_KINDS = frozenset({"codex", "qwen", "openrouter", "nvidia", "api"})
 FEATURE_LABEL_TTL_SECONDS = 2 * 60 * 60
 REGISTRY_NAME = "sessions/registry.json"
 REGISTRY_LOCK_NAME = "sessions/registry.lock"
 TRUTHY = frozenset({"1", "true", "yes", "y", "on"})
+_LAUNCH_ARG_SKIP = frozenset(
+    {
+        "resume",
+        "continue",
+        "--continue",
+        "--resume",
+        "--single",
+        "-i",
+        "--id",
+        "--all",
+        "--yolo",
+        "--permission-mode",
+        "bypassPermissions",
+    }
+)
 
 
 def state_dir() -> Path:
@@ -252,10 +269,76 @@ def create_tmux_agent_session(
     return 0
 
 
+def _prompt_index_in_launch_command(command: list[str]) -> int:
+    """Return the index of the user prompt in a fresh-launch argv, or -1."""
+    for index in range(len(command) - 1, -1, -1):
+        part = command[index]
+        if not part or part.startswith("-") or part in _LAUNCH_ARG_SKIP:
+            continue
+        if index > 0 and command[index - 1] in {
+            "--model",
+            "-m",
+            "--effort",
+            "--thinking",
+            "-c",
+            "--id",
+            "--permission-mode",
+        }:
+            continue
+        return index
+    return -1
+
+
+def launch_command_prefix(launch_command: list[str]) -> list[str]:
+    """Return executable and static flags from a fresh launch argv (no prompt)."""
+    if not launch_command:
+        return []
+    prompt_index = _prompt_index_in_launch_command(launch_command)
+    if prompt_index >= 0:
+        return list(launch_command[:prompt_index])
+    return list(launch_command)
+
+
+@log_call(logger)
+def build_restore_command(
+    entry: dict[str, Any],
+    *,
+    runtime_session_id: str = "",
+) -> list[str]:
+    """Build agent argv that resumes/continues instead of replaying a fresh launch."""
+    kind = str(entry.get("kind") or "")
+    prefix = launch_command_prefix(list(entry.get("launch_command") or []))
+    if not prefix:
+        return []
+    runtime_id = (runtime_session_id or str(entry.get("runtime_session_id") or "")).strip()
+    command = list(prefix)
+    if kind == "grok":
+        if runtime_id:
+            command.extend(["--resume", runtime_id])
+        else:
+            command.append("--continue")
+    elif kind == "cline":
+        if runtime_id:
+            command.extend(["--id", runtime_id])
+    elif kind == "claude":
+        if runtime_id:
+            command.extend(["--resume", runtime_id])
+        else:
+            command.append("--resume")
+    elif kind in CODEX_STYLE_RESUME_KINDS:
+        command.append("resume")
+        if runtime_id:
+            command.append(runtime_id)
+    else:
+        command.append("resume")
+        if runtime_id:
+            command.append(runtime_id)
+    return command
+
+
 def session_has_launch_metadata(entry: dict[str, Any]) -> bool:
     """Return whether a registry row carries enough data to recreate its tmux pane."""
-    command = entry.get("launch_command")
-    return isinstance(command, list) and bool(command)
+    return bool(build_restore_command(entry))
 
 
 def session_status(entry: dict[str, Any]) -> str:
@@ -308,6 +391,7 @@ def record_session(
     launch_env: dict[str, str] | None = None,
     launch_command: list[str] | None = None,
     tracker_executable: str = "",
+    runtime_session_id: str = "",
     root: Path | None = None,
 ) -> dict[str, Any]:
     """Create or replace a registry entry for a wrapped launch."""
@@ -325,6 +409,7 @@ def record_session(
         "launch_env": dict(launch_env or {}),
         "launch_command": list(launch_command or []),
         "tracker_executable": tracker_executable,
+        "runtime_session_id": str(runtime_session_id or "").strip(),
     }
     with locked_registry(root) as data:
         data["sessions"][session_id] = entry
@@ -365,6 +450,145 @@ def get_session(session_id: str, root: Path | None = None) -> dict[str, Any] | N
     with locked_registry(root) as data:
         entry = data.get("sessions", {}).get(session_id)
         return dict(entry) if entry else None
+
+
+@log_call(logger)
+def get_session_by_tmux_name(tmux_name: str, root: Path | None = None) -> dict[str, Any] | None:
+    """Return the registry entry whose tmux session name matches."""
+    wanted = (tmux_name or "").strip()
+    if not wanted:
+        return None
+    for entry in list_sessions(root=root):
+        if str(entry.get("tmux_name") or "") == wanted:
+            return entry
+    return None
+
+
+@log_call(logger)
+def update_runtime_session_id(
+    acc_session_id: str,
+    runtime_session_id: str,
+    root: Path | None = None,
+) -> dict[str, Any] | None:
+    """Persist the upstream agent runtime session id for one registry row."""
+    runtime_id = str(runtime_session_id or "").strip()
+    if not runtime_id:
+        return None
+    with locked_registry(root) as data:
+        entry = data.get("sessions", {}).get(acc_session_id)
+        if not entry:
+            return None
+        if str(entry.get("runtime_session_id") or "").strip() == runtime_id:
+            return dict(entry)
+        entry["runtime_session_id"] = runtime_id
+        data["sessions"][acc_session_id] = entry
+        logger.info(
+            "runtime session id recorded acc=%s runtime=%s",
+            acc_session_id,
+            runtime_id,
+        )
+        return dict(entry)
+
+
+@log_call(logger)
+def update_runtime_session_id_by_tmux(
+    tmux_name: str,
+    runtime_session_id: str,
+    root: Path | None = None,
+) -> dict[str, Any] | None:
+    """Persist the upstream runtime session id keyed by tmux session name."""
+    entry = get_session_by_tmux_name(tmux_name, root=root)
+    if not entry:
+        return None
+    return update_runtime_session_id(str(entry.get("id") or ""), runtime_session_id, root=root)
+
+
+@log_call(logger)
+def current_tmux_session_name() -> str:
+    """Return the active tmux session name when running inside tmux."""
+    if not os.environ.get("TMUX") or not shutil.which("tmux"):
+        return ""
+    try:
+        result = subprocess.run(
+            ["tmux", "display-message", "-p", "#{session_name}"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError as exc:
+        logger.warning("tmux display-message failed: %s", exc)
+        return ""
+    if result.returncode != 0:
+        return ""
+    return (result.stdout or "").strip()
+
+
+@log_call(logger)
+def resolve_current_session_entry(root: Path | None = None) -> dict[str, Any] | None:
+    """Return the registry row for the caller's current tmux session, if any."""
+    tmux_name = current_tmux_session_name()
+    if not tmux_name:
+        return None
+    return get_session_by_tmux_name(tmux_name, root=root)
+
+
+@log_call(logger)
+def kill_tmux_session(name: str) -> None:
+    """Kill one tmux session by name."""
+    if not name or not shutil.which("tmux"):
+        return
+    try:
+        subprocess.run(
+            ["tmux", "kill-session", "-t", name],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+    except OSError as exc:
+        logger.warning("tmux kill-session failed name=%s: %s", name, exc)
+
+
+@log_call(logger)
+def delete_session(session_id: str, root: Path | None = None) -> bool:
+    """Remove one registry row without touching its tmux pane."""
+    with locked_registry(root) as data:
+        if session_id not in data.get("sessions", {}):
+            return False
+        del data["sessions"][session_id]
+        return True
+
+
+@log_call(logger)
+def prune_sessions(
+    *,
+    keep_tmux_name: str | None = None,
+    keep_acc_id: str | None = None,
+    root: Path | None = None,
+) -> list[str]:
+    """Kill and unregister every wrapped session except the kept one."""
+    keep_id = (keep_acc_id or "").strip()
+    keep_tmux = (keep_tmux_name or "").strip()
+    if not keep_id and not keep_tmux:
+        current = resolve_current_session_entry(root=root)
+        if current:
+            keep_id = str(current.get("id") or "")
+            keep_tmux = str(current.get("tmux_name") or "")
+    pruned: list[str] = []
+    with locked_registry(root) as data:
+        for acc_id, entry in list(data.get("sessions", {}).items()):
+            tmux_name = str(entry.get("tmux_name") or "")
+            if acc_id == keep_id or (keep_tmux and tmux_name == keep_tmux):
+                continue
+            if tmux_name:
+                kill_tmux_session(tmux_name)
+            del data["sessions"][acc_id]
+            pruned.append(acc_id)
+    logger.info(
+        "sessions pruned count=%s kept=%s",
+        len(pruned),
+        keep_id or keep_tmux or "(none)",
+    )
+    return pruned
 
 
 def format_last_opened(value: str) -> str:
@@ -611,8 +835,14 @@ def spawn_terminal_with_command(shell_command: str, *, title: str = "ACC Agent S
 
 
 @log_call(logger)
-def restore_session(session_id: str, root: Path | None = None) -> bool:
-    """Recreate a missing tmux pane from stored launch metadata."""
+def restore_session(
+    session_id: str,
+    root: Path | None = None,
+    *,
+    runtime_session_id: str = "",
+    runtime_id_resolver: Callable[[dict[str, Any]], str] | None = None,
+) -> bool:
+    """Recreate a missing tmux pane by resuming the agent conversation."""
     entry = get_session(session_id, root=root)
     if not entry:
         return False
@@ -622,32 +852,84 @@ def restore_session(session_id: str, root: Path | None = None) -> bool:
     if not session_has_launch_metadata(entry):
         logger.warning("session restore missing launch metadata id=%s", session_id)
         return False
+    runtime_id = (runtime_session_id or str(entry.get("runtime_session_id") or "")).strip()
+    if not runtime_id and runtime_id_resolver:
+        runtime_id = str(runtime_id_resolver(entry) or "").strip()
+        if runtime_id:
+            update_runtime_session_id(session_id, runtime_id, root=root)
+    restore_command = build_restore_command(entry, runtime_session_id=runtime_id)
+    if not restore_command:
+        logger.warning("session restore could not build resume command id=%s", session_id)
+        return False
     tracker_executable = str(entry.get("tracker_executable") or "").strip() or "agent-command-center"
     inner = session_exec_argv(
         tracker_executable,
         str(entry.get("kind") or ""),
         str(entry.get("project_path") or ""),
         dict(entry.get("launch_env") or {}),
-        list(entry.get("launch_command") or []),
+        restore_command,
     )
     rc = create_tmux_agent_session(tmux_name, str(entry.get("project_path") or ""), inner)
     if rc == 0:
-        logger.info("session restored id=%s tmux=%s", session_id, tmux_name)
+        logger.info(
+            "session restored id=%s tmux=%s runtime=%s",
+            session_id,
+            tmux_name,
+            runtime_id or "(latest)",
+        )
     return rc == 0
 
 
 @log_call(logger)
-def restore_all_sessions(root: Path | None = None) -> int:
+def restore_all_sessions(
+    root: Path | None = None,
+    *,
+    runtime_id_resolver: Callable[[dict[str, Any]], str] | None = None,
+) -> int:
     """Recreate every registry session whose tmux pane is currently missing."""
     restored = 0
     for entry in list_sessions(root=root):
         session_id = str(entry.get("id") or "")
         if not session_id or session_status(entry) == "live":
             continue
-        if restore_session(session_id, root=root):
+        if restore_session(session_id, root=root, runtime_id_resolver=runtime_id_resolver):
             restored += 1
     logger.info("session restore complete count=%s", restored)
     return restored
+
+
+_RUNTIME_CAPTURE_STOP = threading.Event()
+
+
+def schedule_runtime_session_id_capture(
+    *,
+    kind: str,
+    project_path: str,
+    capture_fn: Callable[[], str],
+    root: Path | None = None,
+    attempts: int = 10,
+    interval_seconds: float = 3.0,
+) -> None:
+    """Poll for a runtime session id after launch and persist it to the registry."""
+
+    def worker() -> None:
+        tmux_name = current_tmux_session_name()
+        if not tmux_name:
+            return
+        for _ in range(attempts):
+            if _RUNTIME_CAPTURE_STOP.is_set():
+                return
+            runtime_id = str(capture_fn() or "").strip()
+            if runtime_id:
+                update_runtime_session_id_by_tmux(tmux_name, runtime_id, root=root)
+                return
+            time.sleep(interval_seconds)
+
+    threading.Thread(
+        target=worker,
+        name=f"acc-runtime-id-{kind}",
+        daemon=True,
+    ).start()
 
 
 def restore_on_boot_enabled() -> bool:

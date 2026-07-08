@@ -18,7 +18,7 @@ import tracker_sessions
 
 ROOT = Path(__file__).resolve().parent.parent
 TRACKER_PATH = ROOT / "scripts" / "codex-agent-tracker"
-SCRATCH = Path("/tmp/grok-goal-2ddbe1bff012/implementer")
+SCRATCH = Path("/tmp/grok-goal-692d68001551/implementer")
 
 
 def load_tracker_module():
@@ -288,6 +288,53 @@ def test_record_session_stores_launch_metadata(tmp_path, monkeypatch):
     assert stored["launch_env"]["CODEX_AGENT_FEATURE_KEY"] == "k1"
 
 
+def test_build_restore_command_uses_resume_not_initial_prompt():
+    entry = {
+        "kind": "grok",
+        "launch_command": [
+            "/bin/grok",
+            "--permission-mode",
+            "bypassPermissions",
+            "/goal Fix the original bug now",
+        ],
+        "runtime_session_id": "019f43ba-b518-76e1-8e18-42818648729e",
+    }
+    command = tracker_sessions.build_restore_command(entry)
+    assert command == ["/bin/grok", "--permission-mode", "bypassPermissions", "--resume", "019f43ba-b518-76e1-8e18-42818648729e"]
+    assert "Fix the original bug now" not in command
+    assert "/goal" not in command
+
+
+def test_build_restore_command_codex_style_resume():
+    entry = {
+        "kind": "codex",
+        "launch_command": ["/bin/codex", "--yolo", "/goal hello world"],
+        "runtime_session_id": "sess-uuid-123",
+    }
+    command = tracker_sessions.build_restore_command(entry)
+    assert command == ["/bin/codex", "--yolo", "resume", "sess-uuid-123"]
+
+
+def test_update_runtime_session_id_persists_to_registry(tmp_path, monkeypatch):
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    tracker_sessions.record_session(
+        kind="codex",
+        project_path="/repo",
+        project_name="repo",
+        summary="Task",
+        tmux_name="acc-codex-abc",
+        session_id="abc",
+        launch_command=["codex", "fix"],
+        tracker_executable="/bin/agent-command-center",
+        root=tmp_path,
+    )
+    updated = tracker_sessions.update_runtime_session_id("abc", "runtime-99", root=tmp_path)
+    assert updated is not None
+    stored = tracker_sessions.get_session("abc", root=tmp_path)
+    assert stored is not None
+    assert stored["runtime_session_id"] == "runtime-99"
+
+
 def test_restore_session_recreates_missing_tmux(monkeypatch, tmp_path):
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     tracker_sessions.record_session(
@@ -298,7 +345,13 @@ def test_restore_session_recreates_missing_tmux(monkeypatch, tmp_path):
         tmux_name="acc-grok-restore01",
         session_id="restore01",
         launch_env={},
-        launch_command=["grok", "hi"],
+        launch_command=[
+            "/bin/grok",
+            "--permission-mode",
+            "bypassPermissions",
+            "/goal Fix the original bug now",
+        ],
+        runtime_session_id="019f43ba-b518-76e1-8e18-42818648729e",
         tracker_executable="/bin/agent-command-center",
         root=tmp_path,
     )
@@ -314,6 +367,48 @@ def test_restore_session_recreates_missing_tmux(monkeypatch, tmp_path):
     assert tracker_sessions.restore_session("restore01", root=tmp_path) is True
     assert calls[0][0] == "acc-grok-restore01"
     assert calls[0][2][0] == "/bin/agent-command-center"
+    inner = calls[0][2]
+    assert "--resume" in inner
+    assert "019f43ba-b518-76e1-8e18-42818648729e" in inner
+    assert "Fix the original bug now" not in inner
+    assert "/goal" not in inner
+
+
+def test_prune_sessions_keeps_current_tmux_session(monkeypatch, tmp_path):
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    tracker_sessions.record_session(
+        kind="grok",
+        project_path="/keep",
+        project_name="keep",
+        summary="Keep me",
+        tmux_name="acc-grok-keep0001",
+        session_id="keep0001",
+        launch_command=["grok"],
+        tracker_executable="/bin/agent-command-center",
+        root=tmp_path,
+    )
+    tracker_sessions.record_session(
+        kind="grok",
+        project_path="/drop",
+        project_name="drop",
+        summary="Drop me",
+        tmux_name="acc-grok-drop0001",
+        session_id="drop0001",
+        launch_command=["grok"],
+        tracker_executable="/bin/agent-command-center",
+        root=tmp_path,
+    )
+    killed: list[str] = []
+    monkeypatch.setattr(tracker_sessions, "current_tmux_session_name", lambda: "acc-grok-keep0001")
+    monkeypatch.setattr(tracker_sessions, "kill_tmux_session", lambda name: killed.append(name))
+
+    pruned = tracker_sessions.prune_sessions(root=tmp_path)
+    assert pruned == ["drop0001"]
+    assert killed == ["acc-grok-drop0001"]
+    rows = tracker_sessions.list_sessions(root=tmp_path)
+    assert len(rows) == 1
+    assert rows[0]["id"] == "keep0001"
+    assert rows[0]["tmux_name"] == "acc-grok-keep0001"
 
 
 def test_attach_restores_gone_session_before_tmux_attach(monkeypatch, tmp_path):
@@ -378,7 +473,7 @@ def test_restore_all_sessions_only_restores_missing(monkeypatch, tmp_path):
     monkeypatch.setattr(
         tracker_sessions,
         "restore_session",
-        lambda session_id, root=None: restored.append(session_id) or True,
+        lambda session_id, root=None, **kwargs: restored.append(session_id) or True,
     )
 
     assert tracker_sessions.restore_all_sessions(root=tmp_path) == 1
