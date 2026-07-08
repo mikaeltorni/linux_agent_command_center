@@ -331,10 +331,10 @@ EOF
   # the ca/qa/oa family, any non-directory positional opens the full graphical TUI
   # via 'opencode --prompt "<message>"' (the prompt is sent automatically and the
   # session stays interactive for follow-ups). The TUI does not accept --variant,
-  # so reasoning shortcuts (-h high, -xh/-max/--max max) override reasoningEffort
-  # per-invocation via OPENCODE_CONFIG_CONTENT (merged as local-scope config).
-  # glm-5.2 exposes only the default/high/max variants. A leading existing-
-  # directory positional still opens the TUI in that project.
+  # so when a non-default reasoning variant is requested (-xh/-max/--max for max)
+  # the wrapper falls back to 'opencode run -i --variant <level>' (the only mode
+  # that honors --variant). glm-5.2 exposes only the default/high/max variants.
+  # A leading existing-directory positional still opens the TUI in that project.
   for command_name in oca ocr ocac; do
     run_as_target tee "$bin_dir/$command_name" >/dev/null <<EOF
 #!/usr/bin/env bash
@@ -349,13 +349,14 @@ opencode_bin="\$(command -v ${opencode_command} || printf '%s' "\$HOME/.local/bi
 cmd="\$(basename "\$0")"
 
 # Reasoning-variant shortcuts for glm-5.2 (default/high/max only):
-#   -h (high), -xh / -max / --max (max). The TUI has no --variant flag, so the
-# selected variant is injected per-invocation via OPENCODE_CONFIG_CONTENT
-# (merged as local-scope config, overriding the global reasoningEffort). Use
-# '--' to pass a literal flag-looking word as part of the prompt.
-variant="\$OPENCODE_VARIANT"
+#   -h (high), -xh / -max / --max (max). The TUI has no --variant flag, so when
+# a non-default variant is selected the wrapper falls back to 'run -i' (the
+# only mode that honors --variant). When the variant matches the default
+# (or no flag is given), the full graphical TUI is used with --prompt.
+# Use '--' to pass a literal flag-looking word as part of the prompt.
+default_variant="\$OPENCODE_VARIANT"
+variant="\$default_variant"
 [ "\$variant" = "default" ] && variant=""
-prompt=""
 args=()
 first_positional=""
 while [ \$# -gt 0 ]; do
@@ -375,19 +376,22 @@ case "\$cmd" in
   ocac) export ACC_COMMIT_MODE=1;;
 esac
 
-# Build a per-invocation config override when a variant is selected, so the
-# full TUI picks up the desired reasoningEffort without needing --variant
-# (which only 'opencode run' accepts).
-if [ -n "\$variant" ]; then
-  export OPENCODE_CONFIG_CONTENT="{\\\"provider\\\":{\\\"${opencode_model%%/*}\\\":{\\\"models\\\":{\\\"${opencode_model#*/}\\\":{\\\"options\\\":{\\\"reasoningEffort\\\":\\\"\$variant\\\"}}}}}}"
-fi
+# A prompt (any non-directory positional) is sent to opencode. The full
+# graphical TUI is used via --prompt when the variant matches the default; when
+# a non-default variant is selected, fall back to 'run -i --variant <level>'
+# (the only mode that accepts --variant). Otherwise fall back to the bare TUI
+# ('opencode [project]'), preserving the project-directory launch path. --auto
+# (yolo mode) is always passed so the family never stalls on permission prompts.
+variant_changed=false
+[ "\$variant" != "\$default_variant" ] && variant_changed=true
 
-# A prompt (any non-directory positional) opens the full graphical TUI with the
-# message sent via --prompt; all positionals are joined into a single prompt
-# string. Otherwise fall back to the bare TUI ('opencode [project]'), preserving
-# the project-directory launch path. --auto (yolo mode) is always passed.
 if [ -n "\$first_positional" ] && [ ! -d "\$first_positional" ]; then
   prompt="\$*"
+  if [ "\$variant_changed" = true ]; then
+    # Non-default variant: use run -i (the only mode that accepts --variant).
+    exec "\$opencode_bin" run -i --auto --model "\$OPENCODE_MODEL" --variant "\$variant" \${resume_args[@]+"\${resume_args[@]}"} "\$prompt"
+  fi
+  # Default variant: full graphical TUI with the prompt sent via --prompt.
   exec "\$opencode_bin" --auto \${resume_args[@]+"\${resume_args[@]}"} --model "\$OPENCODE_MODEL" --prompt "\$prompt"
 fi
 exec "\$opencode_bin" --auto \${resume_args[@]+"\${resume_args[@]}"} --model "\$OPENCODE_MODEL" "\$@"
