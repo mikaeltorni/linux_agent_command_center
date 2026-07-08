@@ -90,6 +90,20 @@ MODEL_CATALOGS: dict[str, tuple[ModelSpec, ...]] = {
             aliases=("haiku",),
         ),
     ),
+    "grok": (
+        ModelSpec(
+            "comp",
+            "grok-composer-2.5-fast",
+            "Grok Composer 2.5",
+            "Grok Build Composer",
+        ),
+        ModelSpec(
+            "grok",
+            "grok-build",
+            "Grok 4.5",
+            "Grok Build default coding model",
+        ),
+    ),
 }
 
 

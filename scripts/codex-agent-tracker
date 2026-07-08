@@ -929,6 +929,10 @@ def _normalize_model_argv(argv: list[str]) -> list[str]:
         "cac": "codex",
         "cca": "claude",
         "ccc": "claude",
+        "ga": "grok",
+        "gr": "grok",
+        "gra": "grok",
+        "gac": "grok",
     }
     kind = command_kinds.get(argv[0])
     if not kind:
@@ -3184,6 +3188,9 @@ def cmd_launch_cline(args) -> int:
 
 def cmd_launch_grok(args) -> int:
     """Launch Grok with ACC project context and g-prefixed conventions."""
+    if args.prompt == ["ls"] and model_specs("grok"):
+        print(format_model_list("grok", getattr(args, "command", "ga")))
+        return 0
     project_path = resolve_project_root()
     commit_mode = getattr(args, "commit_mode", False)
     raw_prompt = prompt_from_args_or_stdin(args.prompt, allow_empty=commit_mode)

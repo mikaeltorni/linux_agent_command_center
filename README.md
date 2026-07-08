@@ -170,6 +170,9 @@ cca ls                     # list supported Claude Code models
 cca -r -g -h "keep working recursively with Claude"
 cla "run this task with Cline"
 ga "run this task with Grok"
+ga -comp "run with Grok Composer 2.5"
+ga -grok "run with Grok 4.5 (grok-build)"
+ga ls                      # list supported Grok models
 ga -g "run this task as a Grok goal"
 gr                         # open Grok's interactive recent-session picker
 gr "continue this work"   # continue the newest Grok session in this project
@@ -201,6 +204,9 @@ Place shortcut flags immediately after the command name and before quoted prompt
   launch. Run `ca ls` or `cca ls` to print every supported flag and exact
   model ID. Bare `cca -opus`, `-sonnet`, and `-haiku` shorthands always target
   the current flagship of each tier (Opus 4.8, Sonnet 5, and Haiku 4.5).
+- `ga -comp` and `ga -grok` select Grok Composer 2.5 (`grok-composer-2.5-fast`)
+  or Grok 4.5 (`grok-build`). The same flags work on `gr`, `gra`, and `gac`.
+  Run `ga ls` to print every supported flag and exact model ID.
 - Auto-`/goal` is **on by default**: `ca`, `cca`, `ga`, `qa` (and their
   resume variants) prefix every prompt with `/goal` without needing `-g`.
   Pass `-ng/--no-goal` to skip it for a single prompt

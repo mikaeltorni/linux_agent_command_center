@@ -116,6 +116,7 @@ def test_grok_default_voice_is_distinct_from_all_acc_runtime_defaults(monkeypatc
     monkeypatch.delenv("CLAUDE_TTS_VOICE", raising=False)
     monkeypatch.delenv("CLINE_TTS_VOICE", raising=False)
     monkeypatch.delenv("CODEX_TTS_VOICE", raising=False)
+    monkeypatch.delenv("CODEX__TTS_VOICE", raising=False)
     tracker = load_tracker()
     grok_voice = tracker.agent_metadata_env("grok", "/repo", "Repo", 1)["GROK_TTS_VOICE"]
     other_defaults = {
@@ -140,6 +141,15 @@ def test_grok_default_voice_is_distinct_from_qwen(monkeypatch) -> None:
     assert qwen_env["CODEX__TTS_VOICE"] == "af_heart"
     assert grok_env["CODEX__TTS_VOICE"] != qwen_env["CODEX__TTS_VOICE"]
     assert tracker.voice_for_kind("grok", {}) == "af_kore"
+
+
+
+def test_grok_model_shortcuts_parse_to_exact_ids() -> None:
+    """Grok launchers should resolve -comp and -grok to exact CLI model IDs."""
+    tracker = load_tracker()
+    assert tracker.parse_args(["ga", "-comp", "task"]).model == "grok-composer-2.5-fast"
+    assert tracker.parse_args(["ga", "-grok", "task"]).model == "grok-build"
+    assert tracker.parse_args(["gac", "-grok", "commit"]).model == "grok-build"
 
 
 def test_grok_goal_prefix_is_applied_before_launch(monkeypatch) -> None:
