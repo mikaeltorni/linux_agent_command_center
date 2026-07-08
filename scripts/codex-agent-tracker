@@ -66,19 +66,20 @@ from tracker_research import (
 from tracker_phrase_automation import maybe_mark_phrase_automation_note_done
 from tracker_sessions import (
     SESSION_KINDS,
+    PruneNoCurrentSession,
     attach_session,
     browse_sessions_interactive,
     current_tmux_session_name,
     format_plain_row,
+    get_session_by_tmux_name,
     list_sessions,
+    persist_runtime_session_id_for_entry,
     prune_sessions,
     resolve_summary_label,
     restore_all_sessions,
     restore_on_boot_enabled,
-    schedule_runtime_session_id_capture,
     session_run_active,
     sessions_enabled,
-    update_runtime_session_id_by_tmux,
     wrap_launch_in_tmux,
 )
 
@@ -799,6 +800,7 @@ def exec_agent_command(kind: str, project_path: str, env: dict[str, str], comman
             command=command,
             summary=summary,
             tracker_executable=_tracker_executable_path(),
+            pre_launch_runtime_session_id=lookup_runtime_session_id(kind, project_path, env),
             log_fn=append_log,
         )
         if status != 2:
@@ -843,21 +845,41 @@ def cmd_sessions_list(args) -> int:
     return 0
 
 
+def _attach_session_with_restore(session_id: str) -> int:
+    """Attach to one session, restoring with validated runtime ids when needed."""
+    return attach_session(
+        session_id,
+        runtime_id_resolver=resolve_runtime_session_id_for_restore,
+        runtime_id_validator=runtime_session_id_exists,
+    )
+
+
+def _attach_session_in_new_terminal_with_restore(session_id: str) -> int:
+    """Spawn a terminal attach, restoring with validated runtime ids when needed."""
+    from tracker_sessions import attach_session_in_new_terminal
+
+    return attach_session_in_new_terminal(
+        session_id,
+        runtime_id_resolver=resolve_runtime_session_id_for_restore,
+        runtime_id_validator=runtime_session_id_exists,
+    )
+
+
 def cmd_sessions_browse(_args) -> int:
     """Interactively browse and attach to recorded agent sessions."""
-    from tracker_sessions import attach_session_in_new_terminal, ensure_gui_session_env
+    from tracker_sessions import ensure_gui_session_env
 
     ensure_gui_session_env()
     return browse_sessions_interactive(
         list_sessions(),
-        attach_fn=attach_session,
-        overlay_attach_fn=attach_session_in_new_terminal,
+        attach_fn=_attach_session_with_restore,
+        overlay_attach_fn=_attach_session_in_new_terminal_with_restore,
     )
 
 
 def cmd_sessions_attach(args) -> int:
     """Attach to one recorded agent session by id."""
-    return attach_session(args.session_id)
+    return _attach_session_with_restore(args.session_id)
 
 
 def cmd_sessions_restore(_args) -> int:
@@ -865,26 +887,64 @@ def cmd_sessions_restore(_args) -> int:
     if not restore_on_boot_enabled():
         print("Session restore on boot is disabled (AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=0).")
         return 0
-    restored = restore_all_sessions(runtime_id_resolver=runtime_session_id_for_entry)
+    restored = restore_all_sessions(
+        runtime_id_resolver=resolve_runtime_session_id_for_restore,
+        runtime_id_validator=runtime_session_id_exists,
+    )
     print(f"Restored {restored} agent session(s).")
     return 0
 
 
 def cmd_sessions_prune(_args) -> int:
     """Kill and unregister every wrapped session except the caller's current one."""
-    kept = prune_sessions()
+    try:
+        pruned = prune_sessions()
+    except PruneNoCurrentSession as exc:
+        print(f"Cannot prune: {exc}", file=sys.stderr)
+        return 1
     remaining = list_sessions()
-    if kept:
-        print(f"Pruned {len(kept)} agent session(s).")
-        if remaining:
-            entry = remaining[0]
-            print(
-                "Kept session "
-                f"{entry.get('summary') or entry.get('id')} "
-                f"({entry.get('tmux_name')})."
-            )
+    if not remaining:
+        print("Cannot prune: no session would remain.", file=sys.stderr)
+        return 1
+    if pruned:
+        entry = remaining[0]
+        print(f"Pruned {len(pruned)} agent session(s).")
+        print(
+            "Kept session "
+            f"{entry.get('summary') or entry.get('id')} "
+            f"({entry.get('tmux_name')})."
+        )
         return 0
-    print("No sessions pruned (no current acc tmux session identified).")
+    print("Nothing to prune.")
+    return 0
+
+
+def cmd_capture_runtime_session_id(args) -> int:
+    """Poll for a new upstream runtime session id and persist it to the registry."""
+    tmux_name = str(args.tmux_name or current_tmux_session_name() or "").strip()
+    if not tmux_name:
+        return 1
+    entry = get_session_by_tmux_name(tmux_name)
+    if not entry:
+        return 1
+    attempts = max(1, int(args.attempts))
+    interval = max(0.5, float(args.interval))
+    for _ in range(attempts):
+        candidate = lookup_runtime_session_id(
+            str(entry.get("kind") or args.kind or ""),
+            str(entry.get("project_path") or args.project or ""),
+            dict(entry.get("launch_env") or {}),
+        )
+        if persist_runtime_session_id_for_entry(
+            entry,
+            candidate,
+            validator=runtime_session_id_exists,
+        ):
+            return 0
+        time.sleep(interval)
+        refreshed = get_session_by_tmux_name(tmux_name)
+        if refreshed:
+            entry = refreshed
     return 1
 
 
@@ -1638,14 +1698,9 @@ def latest_claude_session_id(project_path: str) -> str:
     return ""
 
 
-def runtime_session_id_for_entry(entry: dict) -> str:
-    """Resolve the upstream runtime session id for one registry row."""
-    stored = str(entry.get("runtime_session_id") or "").strip()
-    if stored:
-        return stored
-    kind = str(entry.get("kind") or "")
-    project_path = str(entry.get("project_path") or "")
-    launch_env = dict(entry.get("launch_env") or {})
+def lookup_runtime_session_id(kind: str, project_path: str, env: dict | None = None) -> str:
+    """Return the newest upstream runtime session id for one project/kind."""
+    launch_env = dict(env or {})
     codex_home = launch_env.get("CODEX_HOME") or AGENT_TYPES.get(kind, {}).get("codex_home", "")
     if kind == "grok":
         return latest_grok_session_id(project_path, codex_home)
@@ -1658,30 +1713,116 @@ def runtime_session_id_for_entry(entry: dict) -> str:
     return ""
 
 
+def _entry_created_at_epoch(entry: dict) -> float | None:
+    """Parse a registry row ``created_at`` timestamp to epoch seconds."""
+    raw = str(entry.get("created_at") or "").strip()
+    if not raw:
+        return None
+    try:
+        return datetime.fromisoformat(raw.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def runtime_session_id_exists(entry: dict, session_id: str) -> bool:
+    """Return whether ``session_id`` exists on disk and is not the pre-launch snapshot."""
+    runtime_id = str(session_id or "").strip()
+    if not runtime_id:
+        return False
+    if runtime_id == str(entry.get("pre_launch_runtime_session_id") or "").strip():
+        return False
+    kind = str(entry.get("kind") or "")
+    project_path = str(entry.get("project_path") or "")
+    launch_env = dict(entry.get("launch_env") or {})
+    codex_home = launch_env.get("CODEX_HOME") or AGENT_TYPES.get(kind, {}).get("codex_home", "")
+    created_at = _entry_created_at_epoch(entry)
+    if kind == "grok":
+        from urllib.parse import quote
+
+        try:
+            encoded = quote(str(Path(project_path).resolve()), safe="")
+        except OSError:
+            encoded = quote(project_path, safe="")
+        session_dir = Path(codex_home) / "sessions" / encoded / runtime_id
+        if not session_dir.is_dir():
+            return False
+        if created_at is not None:
+            try:
+                return session_dir.stat().st_mtime >= created_at - 2.0
+            except OSError:
+                return False
+        return True
+    if kind == "claude":
+        root = Path.home() / ".claude" / "projects"
+        matches = list(root.glob(f"*/{runtime_id}.jsonl"))
+        if not matches:
+            return False
+        if created_at is None:
+            return True
+        try:
+            return max(path.stat().st_mtime for path in matches) >= created_at - 2.0
+        except OSError:
+            return False
+    if kind == "cline":
+        try:
+            result = subprocess.run(
+                [AGENT_TYPES["cline"]["command"], "history", "--json"],
+                cwd=project_path,
+                env=cline_clean_env(),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+            entries = json.loads(result.stdout or "[]") if result.returncode == 0 else []
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            return False
+        return any(str(item.get("sessionId") or "") == runtime_id for item in entries if isinstance(item, dict))
+    if kind in {"codex", "qwen", "openrouter", "nvidia", "api"}:
+        root = session_root_for_kind(kind, codex_home)
+        if not root.is_dir():
+            return False
+        try:
+            matches = [path for path in root.rglob(f"*{runtime_id}*.jsonl") if path.is_file()]
+        except OSError:
+            return False
+        if not matches:
+            return False
+        if created_at is None:
+            return True
+        try:
+            return max(path.stat().st_mtime for path in matches) >= created_at - 2.0
+        except OSError:
+            return False
+    return False
+
+
+def resolve_runtime_session_id_for_restore(entry: dict) -> str:
+    """Resolve a runtime session id for restore, preferring a fresh upstream lookup."""
+    return lookup_runtime_session_id(
+        str(entry.get("kind") or ""),
+        str(entry.get("project_path") or ""),
+        dict(entry.get("launch_env") or {}),
+    )
+
+
 def maybe_capture_wrapped_runtime_session_id(kind: str, project_path: str, env: dict | None = None) -> None:
-    """Persist the upstream runtime session id for the active wrapped tmux session."""
+    """Persist a validated upstream runtime session id for the active wrapped tmux session."""
     if not session_run_active():
         return
     tmux_name = current_tmux_session_name()
     if not tmux_name or not tmux_name.startswith("acc-"):
         return
-    launch_env = dict(env or {})
-    codex_home = launch_env.get("CODEX_HOME") or AGENT_TYPES.get(kind, {}).get("codex_home", "")
-
-    def capture() -> str:
-        if kind == "grok":
-            return latest_grok_session_id(project_path, codex_home)
-        if kind == "cline":
-            return latest_cline_session_id(project_path)
-        if kind == "claude":
-            return latest_claude_session_id(project_path)
-        if kind in {"codex", "qwen", "openrouter", "nvidia", "api"}:
-            return latest_session_id(kind, project_path, codex_home)
-        return ""
-
-    runtime_id = capture()
-    if runtime_id:
-        update_runtime_session_id_by_tmux(tmux_name, runtime_id)
+    entry = get_session_by_tmux_name(tmux_name)
+    if not entry:
+        return
+    candidate = lookup_runtime_session_id(kind, project_path, env)
+    persist_runtime_session_id_for_entry(
+        entry,
+        candidate,
+        validator=runtime_session_id_exists,
+    )
 
 
 def latest_session_id(kind: str, cwd: str | None = None, codex_home: str | None = None) -> str:
@@ -2469,30 +2610,6 @@ def cmd_start(args) -> int:
             args.codex_home,
             args.project_name or "",
             model_name=getattr(args, "model_name", "") or os.environ.get("CODEX_AGENT_MODEL_NAME", ""),
-        )
-    if session_run_active():
-        maybe_capture_wrapped_runtime_session_id(
-            args.kind,
-            args.project_path or args.cwd,
-            {
-                "CODEX_HOME": args.codex_home,
-                **{
-                    key: value
-                    for key, value in os.environ.items()
-                    if key.startswith("CODEX_") or key in {"GROK_TTS_VOICE"}
-                },
-            },
-        )
-        schedule_runtime_session_id_capture(
-            kind=args.kind,
-            project_path=args.project_path or args.cwd,
-            capture_fn=lambda: runtime_session_id_for_entry(
-                {
-                    "kind": args.kind,
-                    "project_path": args.project_path or args.cwd,
-                    "launch_env": {"CODEX_HOME": args.codex_home},
-                }
-            ),
         )
     if not args.quiet:
         print(f"Tracking {args.label}.")
@@ -4507,6 +4624,14 @@ def _build_parser():
     session_exec.add_argument("--env-json", required=True)
     session_exec.add_argument("command", nargs=argparse.REMAINDER)
     session_exec.set_defaults(func=cmd_session_exec)
+
+    capture_runtime = sub.add_parser("capture-runtime-session-id")
+    capture_runtime.add_argument("--kind", default="")
+    capture_runtime.add_argument("--project", default="")
+    capture_runtime.add_argument("--tmux-name", default="")
+    capture_runtime.add_argument("--attempts", type=int, default=12)
+    capture_runtime.add_argument("--interval", type=float, default=5.0)
+    capture_runtime.set_defaults(func=cmd_capture_runtime_session_id)
 
     sessions = sub.add_parser("sessions", help="list and attach wrapped agent tmux sessions")
     sessions_sub = sessions.add_subparsers(dest="sessions_command", required=True)

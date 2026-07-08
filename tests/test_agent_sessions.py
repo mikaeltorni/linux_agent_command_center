@@ -374,6 +374,25 @@ def test_restore_session_recreates_missing_tmux(monkeypatch, tmp_path):
     assert "/goal" not in inner
 
 
+def test_prune_sessions_aborts_when_no_keep_target(monkeypatch, tmp_path):
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    tracker_sessions.record_session(
+        kind="grok",
+        project_path="/only",
+        project_name="only",
+        summary="Only session",
+        tmux_name="acc-grok-only0001",
+        session_id="only0001",
+        launch_command=["grok"],
+        tracker_executable="/bin/agent-command-center",
+        root=tmp_path,
+    )
+    monkeypatch.setattr(tracker_sessions, "current_tmux_session_name", lambda: "")
+    with pytest.raises(tracker_sessions.PruneNoCurrentSession):
+        tracker_sessions.prune_sessions(root=tmp_path)
+    assert len(tracker_sessions.list_sessions(root=tmp_path)) == 1
+
+
 def test_prune_sessions_keeps_current_tmux_session(monkeypatch, tmp_path):
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     tracker_sessions.record_session(
@@ -425,7 +444,7 @@ def test_attach_restores_gone_session_before_tmux_attach(monkeypatch, tmp_path):
         tracker_executable="/bin/agent-command-center",
         root=tmp_path,
     )
-    monkeypatch.setattr(tracker_sessions, "restore_session", lambda session_id, root=None: True)
+    monkeypatch.setattr(tracker_sessions, "restore_session", lambda session_id, root=None, **kwargs: True)
     monkeypatch.setattr(
         tracker_sessions,
         "get_session",
@@ -511,7 +530,7 @@ def test_attach_in_new_terminal_uses_summary_title(monkeypatch, tmp_path):
     monkeypatch.setattr(
         tracker_sessions,
         "ensure_session_live",
-        lambda session_id, root=None: tracker_sessions.get_session(session_id, root=root),
+        lambda session_id, root=None, **kwargs: tracker_sessions.get_session(session_id, root=root),
     )
     monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda _name: True)
 
@@ -749,6 +768,129 @@ def test_wrap_in_place_attach_for_first_session(monkeypatch, tmp_path):
         root=tmp_path,
     ) == 0
     assert len(attached) == 1
+
+
+def test_restore_session_rejects_stale_runtime_id_and_falls_back(monkeypatch, tmp_path):
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    tracker_sessions.record_session(
+        kind="codex",
+        project_path="/repo",
+        project_name="repo",
+        summary="Stale id restore",
+        tmux_name="acc-codex-stale01",
+        session_id="stale01",
+        launch_command=["/bin/codex", "--yolo", "/goal original prompt"],
+        runtime_session_id="old-runtime-id",
+        pre_launch_runtime_session_id="old-runtime-id",
+        tracker_executable="/bin/agent-command-center",
+        root=tmp_path,
+    )
+    calls: list[list[str]] = []
+
+    def fake_create(tmux_name, project_path, inner_argv):
+        calls.append(inner_argv)
+        return 0
+
+    monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda _name: False)
+    monkeypatch.setattr(tracker_sessions, "create_tmux_agent_session", fake_create)
+
+    assert tracker_sessions.restore_session(
+        "stale01",
+        root=tmp_path,
+        runtime_id_resolver=lambda _entry: "fresh-runtime-id",
+        runtime_id_validator=lambda _entry, runtime_id: runtime_id == "fresh-runtime-id",
+    ) is True
+    inner = calls[0]
+    assert "fresh-runtime-id" in inner
+    assert "old-runtime-id" not in inner
+    assert "original prompt" not in inner
+    stored = tracker_sessions.get_session("stale01", root=tmp_path)
+    assert stored is not None
+    assert stored["runtime_session_id"] == "fresh-runtime-id"
+
+
+def test_codex_wrapper_start_does_not_persist_pre_launch_runtime_id(monkeypatch, tmp_path):
+    """Codex ``tracker start`` must not write the pre-launch latest session id."""
+    tracker = load_tracker_module()
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_SESSION_RUN", "1")
+    monkeypatch.setenv("TMUX", "/tmp/tmux-0/default,123,0")
+    tracker_sessions.record_session(
+        kind="codex",
+        project_path="/repo",
+        project_name="repo",
+        summary="Codex wrap",
+        tmux_name="acc-codex-wrap001",
+        session_id="wrap001",
+        launch_command=["/bin/codex", "--yolo", "/goal build feature"],
+        pre_launch_runtime_session_id="old-runtime-id",
+        tracker_executable="/bin/agent-command-center",
+        root=tmp_path,
+    )
+    monkeypatch.setattr(tracker, "current_tmux_session_name", lambda: "acc-codex-wrap001")
+    monkeypatch.setattr(tracker, "lookup_runtime_session_id", lambda *_args, **_kwargs: "old-runtime-id")
+    monkeypatch.setattr(
+        tracker,
+        "runtime_session_id_exists",
+        lambda _entry, runtime_id: runtime_id == "new-runtime-id",
+    )
+
+    start_args = tracker.parse_args(
+        [
+            "start",
+            "--quiet",
+            "--token",
+            "codex-1",
+            "--label",
+            "Codex Agent",
+            "--kind",
+            "codex",
+            "--pid",
+            "999",
+            "--cwd",
+            "/repo",
+            "--command",
+            "codex build feature",
+            "--voice",
+            "af_bella",
+            "--codex-home",
+            "/home/user/.codex",
+            "--project-path",
+            "/repo",
+            "--project-name",
+            "repo",
+        ]
+    )
+    assert tracker.cmd_start(start_args) == 0
+    stored = tracker_sessions.get_session("wrap001", root=tmp_path)
+    assert stored is not None
+    assert stored.get("runtime_session_id", "") == ""
+
+    monkeypatch.setattr(tracker, "lookup_runtime_session_id", lambda *_args, **_kwargs: "new-runtime-id")
+    tracker.maybe_capture_wrapped_runtime_session_id("codex", "/repo", {"CODEX_HOME": "/home/user/.codex"})
+    stored = tracker_sessions.get_session("wrap001", root=tmp_path)
+    assert stored is not None
+    assert stored["runtime_session_id"] == "new-runtime-id"
+
+
+def test_cmd_sessions_prune_fails_when_no_current_session(monkeypatch, tmp_path):
+    tracker = load_tracker_module()
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    tracker_sessions.record_session(
+        kind="grok",
+        project_path="/only",
+        project_name="only",
+        summary="Only session",
+        tmux_name="acc-grok-only0001",
+        session_id="only0001",
+        launch_command=["grok"],
+        tracker_executable="/bin/agent-command-center",
+        root=tmp_path,
+    )
+    monkeypatch.setattr(tracker_sessions, "current_tmux_session_name", lambda: "")
+    result = tracker.cmd_sessions_prune(tracker.parse_args(["sessions", "prune"]))
+    assert result == 1
+    assert len(tracker_sessions.list_sessions(root=tmp_path)) == 1
 
 
 def test_session_exec_strips_double_dash_before_agent_command(monkeypatch):

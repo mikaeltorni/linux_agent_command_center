@@ -24,7 +24,6 @@ import shutil
 import subprocess
 import sys
 import termios
-import threading
 import time
 import tty
 import uuid
@@ -43,6 +42,10 @@ FEATURE_LABEL_TTL_SECONDS = 2 * 60 * 60
 REGISTRY_NAME = "sessions/registry.json"
 REGISTRY_LOCK_NAME = "sessions/registry.lock"
 TRUTHY = frozenset({"1", "true", "yes", "y", "on"})
+
+
+class PruneNoCurrentSession(RuntimeError):
+    """Raised when prune cannot identify which wrapped session to keep."""
 _LAUNCH_ARG_SKIP = frozenset(
     {
         "resume",
@@ -392,6 +395,7 @@ def record_session(
     launch_command: list[str] | None = None,
     tracker_executable: str = "",
     runtime_session_id: str = "",
+    pre_launch_runtime_session_id: str = "",
     root: Path | None = None,
 ) -> dict[str, Any]:
     """Create or replace a registry entry for a wrapped launch."""
@@ -410,6 +414,7 @@ def record_session(
         "launch_command": list(launch_command or []),
         "tracker_executable": tracker_executable,
         "runtime_session_id": str(runtime_session_id or "").strip(),
+        "pre_launch_runtime_session_id": str(pre_launch_runtime_session_id or "").strip(),
     }
     with locked_registry(root) as data:
         data["sessions"][session_id] = entry
@@ -573,6 +578,17 @@ def prune_sessions(
         if current:
             keep_id = str(current.get("id") or "")
             keep_tmux = str(current.get("tmux_name") or "")
+    if not keep_id and not keep_tmux:
+        logger.warning("prune aborted: no current wrapped acc tmux session identified")
+        raise PruneNoCurrentSession("no current wrapped acc tmux session to keep")
+    with locked_registry(root) as data:
+        keep_found = any(
+            acc_id == keep_id or str(entry.get("tmux_name") or "") == keep_tmux
+            for acc_id, entry in data.get("sessions", {}).items()
+        )
+    if not keep_found:
+        logger.warning("prune aborted: keep target missing from registry keep=%s", keep_id or keep_tmux)
+        raise PruneNoCurrentSession("keep target not found in session registry")
     pruned: list[str] = []
     with locked_registry(root) as data:
         for acc_id, entry in list(data.get("sessions", {}).items()):
@@ -586,7 +602,7 @@ def prune_sessions(
     logger.info(
         "sessions pruned count=%s kept=%s",
         len(pruned),
-        keep_id or keep_tmux or "(none)",
+        keep_id or keep_tmux,
     )
     return pruned
 
@@ -841,6 +857,7 @@ def restore_session(
     *,
     runtime_session_id: str = "",
     runtime_id_resolver: Callable[[dict[str, Any]], str] | None = None,
+    runtime_id_validator: Callable[[dict[str, Any], str], bool] | None = None,
 ) -> bool:
     """Recreate a missing tmux pane by resuming the agent conversation."""
     entry = get_session(session_id, root=root)
@@ -852,7 +869,18 @@ def restore_session(
     if not session_has_launch_metadata(entry):
         logger.warning("session restore missing launch metadata id=%s", session_id)
         return False
-    runtime_id = (runtime_session_id or str(entry.get("runtime_session_id") or "")).strip()
+    stored_id = str(entry.get("runtime_session_id") or "").strip()
+    override_id = str(runtime_session_id or "").strip()
+    runtime_id = override_id
+    if not runtime_id and stored_id:
+        if runtime_id_validator is None or runtime_id_validator(entry, stored_id):
+            runtime_id = stored_id
+        else:
+            logger.info(
+                "session restore ignoring stale runtime id=%s acc=%s",
+                stored_id,
+                session_id,
+            )
     if not runtime_id and runtime_id_resolver:
         runtime_id = str(runtime_id_resolver(entry) or "").strip()
         if runtime_id:
@@ -885,6 +913,7 @@ def restore_all_sessions(
     root: Path | None = None,
     *,
     runtime_id_resolver: Callable[[dict[str, Any]], str] | None = None,
+    runtime_id_validator: Callable[[dict[str, Any], str], bool] | None = None,
 ) -> int:
     """Recreate every registry session whose tmux pane is currently missing."""
     restored = 0
@@ -892,44 +921,79 @@ def restore_all_sessions(
         session_id = str(entry.get("id") or "")
         if not session_id or session_status(entry) == "live":
             continue
-        if restore_session(session_id, root=root, runtime_id_resolver=runtime_id_resolver):
+        if restore_session(
+            session_id,
+            root=root,
+            runtime_id_resolver=runtime_id_resolver,
+            runtime_id_validator=runtime_id_validator,
+        ):
             restored += 1
     logger.info("session restore complete count=%s", restored)
     return restored
 
 
-_RUNTIME_CAPTURE_STOP = threading.Event()
+def should_accept_runtime_session_id(entry: dict[str, Any], candidate_id: str) -> bool:
+    """Return whether ``candidate_id`` is a new upstream session, not a pre-launch snapshot."""
+    runtime_id = str(candidate_id or "").strip()
+    if not runtime_id:
+        return False
+    pre_launch = str(entry.get("pre_launch_runtime_session_id") or "").strip()
+    return runtime_id != pre_launch
 
 
-def schedule_runtime_session_id_capture(
+@log_call(logger)
+def persist_runtime_session_id_for_entry(
+    entry: dict[str, Any],
+    candidate_id: str,
     *,
+    validator: Callable[[dict[str, Any], str], bool] | None = None,
+    root: Path | None = None,
+) -> dict[str, Any] | None:
+    """Persist a runtime session id when it is new and optionally validated on disk."""
+    runtime_id = str(candidate_id or "").strip()
+    if not should_accept_runtime_session_id(entry, runtime_id):
+        return None
+    if validator and not validator(entry, runtime_id):
+        return None
+    return update_runtime_session_id(str(entry.get("id") or ""), runtime_id, root=root)
+
+
+def spawn_detached_runtime_session_id_capture(
+    *,
+    tracker_executable: str,
     kind: str,
     project_path: str,
-    capture_fn: Callable[[], str],
-    root: Path | None = None,
-    attempts: int = 10,
-    interval_seconds: float = 3.0,
+    tmux_name: str,
+    attempts: int = 12,
+    interval_seconds: float = 5.0,
 ) -> None:
-    """Poll for a runtime session id after launch and persist it to the registry."""
-
-    def worker() -> None:
-        tmux_name = current_tmux_session_name()
-        if not tmux_name:
-            return
-        for _ in range(attempts):
-            if _RUNTIME_CAPTURE_STOP.is_set():
-                return
-            runtime_id = str(capture_fn() or "").strip()
-            if runtime_id:
-                update_runtime_session_id_by_tmux(tmux_name, runtime_id, root=root)
-                return
-            time.sleep(interval_seconds)
-
-    threading.Thread(
-        target=worker,
-        name=f"acc-runtime-id-{kind}",
-        daemon=True,
-    ).start()
+    """Spawn a detached tracker poll loop that survives short ``start`` subprocesses."""
+    if not tracker_executable or not tmux_name:
+        return
+    argv = [
+        tracker_executable,
+        "capture-runtime-session-id",
+        "--kind",
+        kind,
+        "--project",
+        project_path,
+        "--tmux-name",
+        tmux_name,
+        "--attempts",
+        str(attempts),
+        "--interval",
+        str(interval_seconds),
+    ]
+    try:
+        subprocess.Popen(
+            argv,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except OSError as exc:
+        logger.warning("detached runtime id capture spawn failed: %s", exc)
 
 
 def restore_on_boot_enabled() -> bool:
@@ -939,22 +1003,44 @@ def restore_on_boot_enabled() -> bool:
 
 
 @log_call(logger)
-def ensure_session_live(session_id: str, root: Path | None = None) -> dict[str, Any] | None:
+def ensure_session_live(
+    session_id: str,
+    root: Path | None = None,
+    *,
+    runtime_id_resolver: Callable[[dict[str, Any]], str] | None = None,
+    runtime_id_validator: Callable[[dict[str, Any], str], bool] | None = None,
+) -> dict[str, Any] | None:
     """Return the registry row, recreating its tmux pane first when possible."""
     entry = get_session(session_id, root=root)
     if not entry:
         return None
     if session_status(entry) != "live":
-        if not restore_session(session_id, root=root):
+        if not restore_session(
+            session_id,
+            root=root,
+            runtime_id_resolver=runtime_id_resolver,
+            runtime_id_validator=runtime_id_validator,
+        ):
             return None
         entry = get_session(session_id, root=root)
     return entry
 
 
 @log_call(logger)
-def attach_session(session_id: str, root: Path | None = None) -> int:
+def attach_session(
+    session_id: str,
+    root: Path | None = None,
+    *,
+    runtime_id_resolver: Callable[[dict[str, Any]], str] | None = None,
+    runtime_id_validator: Callable[[dict[str, Any], str], bool] | None = None,
+) -> int:
     """Attach to a recorded session in the current terminal."""
-    entry = ensure_session_live(session_id, root=root)
+    entry = ensure_session_live(
+        session_id,
+        root=root,
+        runtime_id_resolver=runtime_id_resolver,
+        runtime_id_validator=runtime_id_validator,
+    )
     if not entry:
         print(f"Could not restore session: {session_id}", file=sys.stderr)
         return 1
@@ -966,9 +1052,20 @@ def attach_session(session_id: str, root: Path | None = None) -> int:
 
 
 @log_call(logger)
-def attach_session_in_new_terminal(session_id: str, root: Path | None = None) -> int:
+def attach_session_in_new_terminal(
+    session_id: str,
+    root: Path | None = None,
+    *,
+    runtime_id_resolver: Callable[[dict[str, Any]], str] | None = None,
+    runtime_id_validator: Callable[[dict[str, Any], str], bool] | None = None,
+) -> int:
     """Attach to a recorded session by spawning a fresh terminal emulator."""
-    entry = ensure_session_live(session_id, root=root)
+    entry = ensure_session_live(
+        session_id,
+        root=root,
+        runtime_id_resolver=runtime_id_resolver,
+        runtime_id_validator=runtime_id_validator,
+    )
     if not entry:
         zenity_error(f"Could not restore session '{session_id}'.")
         return 1
@@ -1078,6 +1175,7 @@ def wrap_launch_in_tmux(
     command: list[str],
     summary: str,
     tracker_executable: str,
+    pre_launch_runtime_session_id: str = "",
     log_fn: Callable[[str], None] | None = None,
     root: Path | None = None,
 ) -> int:
@@ -1107,6 +1205,7 @@ def wrap_launch_in_tmux(
         launch_env=env,
         launch_command=command,
         tracker_executable=tracker_executable,
+        pre_launch_runtime_session_id=pre_launch_runtime_session_id,
         root=root,
     )
     _log(
@@ -1114,6 +1213,13 @@ def wrap_launch_in_tmux(
         f"bash -lc {shlex.quote(build_persistent_shell_command(inner))}"
     )
     rc = create_tmux_agent_session(tmux_name, project_path, inner)
+    if rc == 0:
+        spawn_detached_runtime_session_id_capture(
+            tracker_executable=tracker_executable,
+            kind=kind,
+            project_path=project_path,
+            tmux_name=tmux_name,
+        )
     if rc != 0:
         _log(f"tmux new-session failed rc={rc}")
         print(
