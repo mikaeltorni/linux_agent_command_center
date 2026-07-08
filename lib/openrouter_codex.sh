@@ -324,7 +324,8 @@ fi
 
 exec "$OPENROUTER_CODEX_NPM_PREFIX/bin/codex" \\
   -c model_provider="$OPENROUTER_CODEX_PROVIDER" \\
-  -m "$OPENROUTER_CODEX_MODEL" \\
+  -m "$OPENROUTER_CODEX_MODEL" \
+  --yolo \
   "\$@"
 EOF
   run_as_target chmod +x "$TARGET_HOME/.local/bin/$OPENROUTER_CODEX_PLAIN_COMMAND"
