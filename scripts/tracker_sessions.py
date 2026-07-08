@@ -313,7 +313,7 @@ def build_restore_command(
     prefix = launch_command_prefix(list(entry.get("launch_command") or []))
     if not prefix:
         return []
-    runtime_id = (runtime_session_id or str(entry.get("runtime_session_id") or "")).strip()
+    runtime_id = str(runtime_session_id or "").strip()
     command = list(prefix)
     if kind == "grok":
         if runtime_id:
@@ -882,9 +882,17 @@ def restore_session(
                 session_id,
             )
     if not runtime_id and runtime_id_resolver:
-        runtime_id = str(runtime_id_resolver(entry) or "").strip()
-        if runtime_id:
-            update_runtime_session_id(session_id, runtime_id, root=root)
+        candidate = str(runtime_id_resolver(entry) or "").strip()
+        if candidate:
+            if runtime_id_validator is None or runtime_id_validator(entry, candidate):
+                runtime_id = candidate
+                update_runtime_session_id(session_id, runtime_id, root=root)
+            else:
+                logger.info(
+                    "session restore ignoring resolver runtime id=%s acc=%s",
+                    candidate,
+                    session_id,
+                )
     restore_command = build_restore_command(entry, runtime_session_id=runtime_id)
     if not restore_command:
         logger.warning("session restore could not build resume command id=%s", session_id)

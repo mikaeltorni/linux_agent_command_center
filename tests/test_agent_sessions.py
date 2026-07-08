@@ -299,7 +299,10 @@ def test_build_restore_command_uses_resume_not_initial_prompt():
         ],
         "runtime_session_id": "019f43ba-b518-76e1-8e18-42818648729e",
     }
-    command = tracker_sessions.build_restore_command(entry)
+    command = tracker_sessions.build_restore_command(
+        entry,
+        runtime_session_id=entry["runtime_session_id"],
+    )
     assert command == ["/bin/grok", "--permission-mode", "bypassPermissions", "--resume", "019f43ba-b518-76e1-8e18-42818648729e"]
     assert "Fix the original bug now" not in command
     assert "/goal" not in command
@@ -311,7 +314,10 @@ def test_build_restore_command_codex_style_resume():
         "launch_command": ["/bin/codex", "--yolo", "/goal hello world"],
         "runtime_session_id": "sess-uuid-123",
     }
-    command = tracker_sessions.build_restore_command(entry)
+    command = tracker_sessions.build_restore_command(
+        entry,
+        runtime_session_id=entry["runtime_session_id"],
+    )
     assert command == ["/bin/codex", "--yolo", "resume", "sess-uuid-123"]
 
 
@@ -770,6 +776,44 @@ def test_wrap_in_place_attach_for_first_session(monkeypatch, tmp_path):
     assert len(attached) == 1
 
 
+def test_restore_session_rejects_resolver_pre_launch_runtime_id(monkeypatch, tmp_path):
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    tracker_sessions.record_session(
+        kind="codex",
+        project_path="/repo",
+        project_name="repo",
+        summary="Resolver stale",
+        tmux_name="acc-codex-resstale1",
+        session_id="resstale1",
+        launch_command=["/bin/codex", "--yolo", "/goal original prompt"],
+        runtime_session_id="old-runtime-id",
+        pre_launch_runtime_session_id="old-runtime-id",
+        tracker_executable="/bin/agent-command-center",
+        root=tmp_path,
+    )
+    calls: list[list[str]] = []
+
+    def fake_create(tmux_name, project_path, inner_argv):
+        calls.append(inner_argv)
+        return 0
+
+    monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda _name: False)
+    monkeypatch.setattr(tracker_sessions, "create_tmux_agent_session", fake_create)
+
+    assert tracker_sessions.restore_session(
+        "resstale1",
+        root=tmp_path,
+        runtime_id_resolver=lambda _entry: "old-runtime-id",
+        runtime_id_validator=lambda _entry, runtime_id: False,
+    ) is True
+    inner = calls[0]
+    assert inner[-1] == "resume"
+    assert "old-runtime-id" not in inner
+    stored = tracker_sessions.get_session("resstale1", root=tmp_path)
+    assert stored is not None
+    assert stored["runtime_session_id"] == "old-runtime-id"
+
+
 def test_restore_session_rejects_stale_runtime_id_and_falls_back(monkeypatch, tmp_path):
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     tracker_sessions.record_session(
@@ -869,6 +913,92 @@ def test_codex_wrapper_start_does_not_persist_pre_launch_runtime_id(monkeypatch,
     monkeypatch.setattr(tracker, "lookup_runtime_session_id", lambda *_args, **_kwargs: "new-runtime-id")
     tracker.maybe_capture_wrapped_runtime_session_id("codex", "/repo", {"CODEX_HOME": "/home/user/.codex"})
     stored = tracker_sessions.get_session("wrap001", root=tmp_path)
+    assert stored is not None
+    assert stored["runtime_session_id"] == "new-runtime-id"
+
+
+def test_wrap_launch_spawns_detached_runtime_session_capture(monkeypatch, tmp_path):
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.delenv("TMUX", raising=False)
+    spawned: list[dict[str, str]] = []
+    live_sessions: set[str] = set()
+
+    def fake_run(argv, check=False, **_kwargs):
+        if argv[:3] == ["tmux", "new-session", "-d"]:
+            live_sessions.add(argv[4])
+        class Result:
+            returncode = 0
+
+        return Result()
+
+    def fake_spawn(**kwargs):
+        spawned.append(kwargs)
+
+    monkeypatch.setattr(tracker_sessions.shutil, "which", lambda _name: "/usr/bin/tmux")
+    monkeypatch.setattr(tracker_sessions.subprocess, "run", fake_run)
+    monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda name: name in live_sessions)
+    monkeypatch.setattr(tracker_sessions, "attach_tmux_session", lambda *_args, **_kwargs: 0)
+    monkeypatch.setattr(tracker_sessions, "spawn_detached_runtime_session_id_capture", fake_spawn)
+
+    assert tracker_sessions.wrap_launch_in_tmux(
+        kind="codex",
+        project_path="/repo",
+        project_name="repo",
+        env={},
+        command=["codex", "work"],
+        summary="Detached capture",
+        tracker_executable="/bin/agent-command-center",
+        root=tmp_path,
+    ) == 0
+    assert len(spawned) == 1
+    assert spawned[0]["tracker_executable"] == "/bin/agent-command-center"
+    assert spawned[0]["kind"] == "codex"
+    assert spawned[0]["project_path"] == "/repo"
+    assert spawned[0]["tmux_name"].startswith("acc-codex-")
+
+
+def test_cmd_capture_runtime_session_id_persists_new_upstream_id(monkeypatch, tmp_path):
+    tracker = load_tracker_module()
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    tracker_sessions.record_session(
+        kind="codex",
+        project_path="/repo",
+        project_name="repo",
+        summary="Capture me",
+        tmux_name="acc-codex-cap0001",
+        session_id="cap0001",
+        launch_command=["/bin/codex", "--yolo", "/goal build"],
+        pre_launch_runtime_session_id="old-runtime-id",
+        tracker_executable=sys.executable,
+        root=tmp_path,
+    )
+    lookups = iter(["old-runtime-id", "new-runtime-id"])
+
+    monkeypatch.setattr(tracker, "lookup_runtime_session_id", lambda *_args, **_kwargs: next(lookups))
+    monkeypatch.setattr(
+        tracker,
+        "runtime_session_id_exists",
+        lambda _entry, runtime_id: runtime_id == "new-runtime-id",
+    )
+    monkeypatch.setattr(tracker.time, "sleep", lambda _seconds: None)
+
+    args = tracker.parse_args(
+        [
+            "capture-runtime-session-id",
+            "--kind",
+            "codex",
+            "--project",
+            "/repo",
+            "--tmux-name",
+            "acc-codex-cap0001",
+            "--attempts",
+            "2",
+            "--interval",
+            "0.1",
+        ]
+    )
+    assert tracker.cmd_capture_runtime_session_id(args) == 0
+    stored = tracker_sessions.get_session("cap0001", root=tmp_path)
     assert stored is not None
     assert stored["runtime_session_id"] == "new-runtime-id"
 
