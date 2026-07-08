@@ -63,6 +63,7 @@ from tracker_research import (
     normalize_github_slug,
     resolve_repo_slug,
 )
+from tracker_phrase_automation import maybe_mark_phrase_automation_note_done
 from tracker_sessions import (
     SESSION_KINDS,
     attach_session,
@@ -2019,6 +2020,7 @@ def process_session_line(state: dict, path: Path, line: str) -> bool:
         context["last_user_message_timestamp"] = timestamp
         message = payload.get("message") or ""
         agent = best_agent_for_session(state, path, context.get("cwd"))
+        maybe_mark_phrase_automation_note_done(agent, message, log=append_log)
         agent["task_description"] = normalize_task_description(message)
         kitty_window_id = agent.get("kitty_window_id", "")
         terminal_device = agent.get("terminal_device", "")
@@ -2331,6 +2333,10 @@ def cmd_start(args) -> int:
             # speak each other's task.
             "feature_key": getattr(args, "feature_key", "")
             or os.environ.get("CODEX_AGENT_FEATURE_KEY", ""),
+            "phrase_automation_note_id": getattr(args, "phrase_automation_note_id", "")
+            or os.environ.get("PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID", ""),
+            "phrase_automation_notes_file": getattr(args, "phrase_automation_notes_file", "")
+            or os.environ.get("PHRASE_AUTOMATION_NOTES_FILE", ""),
             "task_description": task_description_from_command(args.command),
             "instance_number": args.instance_number,
             "agent_display": args.agent_display or AGENT_TYPES.get(args.kind, AGENT_TYPES["codex"])["display"],
@@ -4090,6 +4096,7 @@ def cmd_turn_start(args) -> int:
     the launcher already announced it synchronously.
     """
     token = getattr(args, "token", "") or ""
+    prompt = getattr(args, "prompt", "") or ""
     if not token:
         return 0
     with locked_state() as state:
@@ -4097,6 +4104,8 @@ def cmd_turn_start(args) -> int:
         if not agent:
             append_log(f"turn start ignored unknown token={token}")
             return 0
+        if prompt:
+            maybe_mark_phrase_automation_note_done(agent, prompt, log=append_log)
         was_completed = bool(agent.get("active_completed_at"))
         agent["active_turn"] = True
         agent["active_started_at"] = now()
@@ -4652,6 +4661,7 @@ def _build_parser():
 
     turn_start = sub.add_parser("turn-start")
     turn_start.add_argument("--token", default="")
+    turn_start.add_argument("--prompt", default="")
     turn_start.set_defaults(func=cmd_turn_start)
 
     turn_complete = sub.add_parser("turn-complete")
