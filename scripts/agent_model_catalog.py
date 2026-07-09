@@ -14,7 +14,7 @@ except ModuleNotFoundError:  # Imported as part of the ``scripts`` package.
 logger = get_logger(__name__)
 
 COMMIT_DEFAULT_MODELS = {
-    "codex": "gpt-5.4-mini",
+    "codex": "gpt-5.6-luna",
     "claude": "claude-haiku-4-5-20251001",
 }
 

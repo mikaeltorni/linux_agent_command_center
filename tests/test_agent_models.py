@@ -83,10 +83,11 @@ def test_bare_claude_shorthands_select_current_flagships():
 
 
 def test_commit_aliases_default_to_cheapest_models_and_allow_overrides():
-    """Commit aliases should be economical unless an explicit model is selected."""
+    """Commit aliases should use the configured defaults unless overridden."""
     tracker = load_module("codex_agent_tracker_commit_models", SCRIPTS / "codex-agent-tracker")
 
-    assert tracker.parse_args(["cac"]).model == "gpt-5.4-mini"
+    assert tracker.parse_args(["cac"]).model == "gpt-5.6-luna"
+    assert tracker.parse_args(["cac"]).reasoning_effort == "low"
     assert tracker.parse_args(["ccc"]).model == "claude-haiku-4-5-20251001"
     assert tracker.parse_args(["cac", "-gpt-5.5"]).model == "gpt-5.5"
     assert tracker.parse_args(["ccc", "-opus-4.8"]).model == "opus[1m]"
