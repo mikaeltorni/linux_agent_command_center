@@ -245,6 +245,10 @@ Type=simple
 ExecStart=${tmux_runner}
 Restart=always
 RestartSec=5
+# tmux uses one default server per user. This service may be the first process
+# to create it, so killing the whole service cgroup on restart can terminate
+# unrelated attached tmux sessions.
+KillMode=process
 # The runner owns tmux session reconciliation. Do not kill the session during
 # service restarts; doing so can race with the new runner and leave the unit
 # active without a monitor session.
