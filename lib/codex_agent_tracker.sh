@@ -191,6 +191,14 @@ if ! flock -n 9; then
   echo "Another Agent Command Center tmux runner is already active." >&2
   exit 0
 fi
+sleep_pid=""
+stop_agent_command_center_runner() {
+  if [ -n "\${sleep_pid:-}" ]; then
+    kill "\$sleep_pid" 2>/dev/null || true
+  fi
+  exit 0
+}
+trap stop_agent_command_center_runner TERM INT
 
 # Start the persistent command-center tmux session.
 agent_command_center_session_exists() {
@@ -229,7 +237,10 @@ start_agent_command_center_session() {
 
 while true; do
   start_agent_command_center_session
-  sleep "\${AGENT_COMMAND_CENTER_TMUX_KEEPALIVE_SECONDS:-10}" 9>&-
+  sleep "\${AGENT_COMMAND_CENTER_TMUX_KEEPALIVE_SECONDS:-10}" 9>&- &
+  sleep_pid="\$!"
+  wait "\$sleep_pid" || true
+  sleep_pid=""
 done
 EOF
   run_as_target chmod +x "$tmux_runner"
