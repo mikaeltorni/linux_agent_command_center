@@ -158,6 +158,9 @@ short commands do not get stuck on underpowered reasoning defaults.
 
 ```bash
 ca "prompt for OpenAI Codex"
+ca -gpt-5.6-sol "run with GPT-5.6 Sol (only tier with max reasoning + ultra)"
+ca -gpt-5.6-terra "run with GPT-5.6 Terra"
+ca -gpt-5.6-luna "run with GPT-5.6 Luna"
 ca -gpt-5.5 "run with GPT-5.5"
 ca ls                      # list supported Codex models
 ca -m "prompt with medium reasoning"  # -l, -m, -h, or -xh; default: -l

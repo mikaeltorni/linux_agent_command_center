@@ -32,6 +32,9 @@ class ModelSpec:
 
 MODEL_CATALOGS: dict[str, tuple[ModelSpec, ...]] = {
     "codex": (
+        ModelSpec("gpt-5.6-sol", "gpt-5.6-sol", "GPT-5.6 Sol", "only tier with max reasoning + ultra"),
+        ModelSpec("gpt-5.6-terra", "gpt-5.6-terra", "GPT-5.6 Terra"),
+        ModelSpec("gpt-5.6-luna", "gpt-5.6-luna", "GPT-5.6 Luna"),
         ModelSpec("gpt-5.5", "gpt-5.5", "GPT-5.5", "recommended"),
         ModelSpec("gpt-5.4", "gpt-5.4", "GPT-5.4"),
         ModelSpec("gpt-5.4-mini", "gpt-5.4-mini", "GPT-5.4 Mini"),

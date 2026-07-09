@@ -167,6 +167,8 @@ AGENT_TYPES = {
         "codex_home": str(Path.home() / ".codex-qwen"),
         "queue": True,
         "lmstudio_model_env": "QWEN_CODEX_LMSTUDIO_MODEL",
+        "model_env": "QWEN_CODEX_LMSTUDIO_MODEL",
+        "api_key_env": "QWEN_CODEX_API_KEY",
     },
     "api": {
         "display": "API",
@@ -174,6 +176,8 @@ AGENT_TYPES = {
         "args": [],
         "codex_home": str(Path.home() / ".codex-api"),
         "queue": False,
+        "model_env": "API_CODEX_MODEL",
+        "api_key_env": "OPENAI_API_KEY",
     },
     "claude": {
         "display": "Claude Agent",
@@ -181,6 +185,8 @@ AGENT_TYPES = {
         "args": ["--dangerously-skip-permissions"],
         "codex_home": str(Path.home() / ".claude"),
         "queue": False,
+        "model_env": "CLAUDE_MODEL",
+        "api_key_env": "ANTHROPIC_API_KEY",
     },
     "cline": {
         "display": "Cline Agent",
@@ -188,6 +194,8 @@ AGENT_TYPES = {
         "args": [],
         "codex_home": str(Path.home() / ".cline"),
         "queue": False,
+        "model_env": "CLINE_MODEL",
+        "api_key_env": "CLINE_API_KEY",
     },
     "grok": {
         "display": "Grok Agent",
@@ -197,6 +205,8 @@ AGENT_TYPES = {
         "args": ["--permission-mode", "bypassPermissions"],
         "codex_home": str(Path.home() / ".grok"),
         "queue": False,
+        "model_env": "GROK_CODEX_MODEL",
+        "api_key_env": "GROK_API_KEY",
     },
     "openrouter": {
         "display": "OpenRouter",
@@ -208,6 +218,8 @@ AGENT_TYPES = {
         "args": [],
         "codex_home": str(Path.home() / ".codex-openrouter"),
         "queue": False,
+        "model_env": "OPENROUTER_CODEX_MODEL",
+        "api_key_env": "OPENROUTER_API_KEY",
     },
     "nvidia": {
         "display": "NVIDIA",
@@ -219,6 +231,8 @@ AGENT_TYPES = {
         "args": [],
         "codex_home": str(Path.home() / ".codex-nvidia"),
         "queue": False,
+        "model_env": "NVIDIA_CODEX_MODEL",
+        "api_key_env": "NVIDIA_API_KEY",
     },
     "opencode": {
         "display": "OpenCode",
@@ -230,6 +244,8 @@ AGENT_TYPES = {
         "args": ["--auto"],
         "codex_home": str(Path.home() / ".local/share/opencode"),
         "queue": False,
+        "model_env": "OPENCODE_MODEL",
+        "api_key_env": "OPENCODE_API_KEY",
     },
 }
 # Cline-internal runtime env vars that must NOT leak into a fresh ``cla``-
@@ -1179,6 +1195,8 @@ def _normalize_model_argv(argv: list[str]) -> list[str]:
     command_kinds = {
         "ca": "codex",
         "cac": "codex",
+        "oa": "codex",
+        "na": "codex",
         "cca": "claude",
         "ccc": "claude",
         "ga": "grok",
@@ -1252,21 +1270,28 @@ def persisted_lmstudio_model() -> str:
 
 
 def default_model_for_kind(kind: str) -> str:
-    """Read the configured default model identifier for an agent runtime."""
+    """Read the configured default model identifier for an agent runtime.
+
+    Each provider declares its model env var in :data:`AGENT_TYPES` via the
+    ``model_env`` key (``qwen`` uses ``lmstudio_model_env`` for historical
+    reasons), so a single lookup covers Codex, OpenRouter (``oa``), NVIDIA
+    (``na``), Local/Qwen, API, Claude, Cline, Grok, and OpenCode. Claude Code
+    keeps a dedicated ``settings.json`` read because its model lives in that
+    file rather than an env var, and OpenCode falls back to its documented
+    default when the env var is unset.
+    """
     try:
-        if kind == "cline":
-            return os.environ.get("CLINE_MODEL", "")
-        if kind == "opencode":
-            return os.environ.get("OPENCODE_MODEL", "opencode-go/glm-5.2")
         if kind == "claude":
             settings_path = Path(AGENT_TYPES["claude"]["codex_home"]) / "settings.json"
             settings = json.loads(settings_path.read_text(encoding="utf-8"))
             return str(settings.get("model") or "")
-        if kind == "qwen":
-            lmstudio_model = os.environ.get(AGENT_TYPES["qwen"]["lmstudio_model_env"], "")
-            if lmstudio_model:
-                return lmstudio_model
-        config_path = Path(AGENT_TYPES[kind]["codex_home"]) / "config.toml"
+        if kind == "opencode":
+            return os.environ.get(AGENT_TYPES["opencode"]["model_env"], "opencode-go/glm-5.2")
+        entry = AGENT_TYPES.get(kind, {})
+        model_env = entry.get("model_env") or entry.get("lmstudio_model_env")
+        if model_env:
+            return os.environ.get(model_env, "")
+        config_path = Path(entry.get("codex_home", str(Path.home() / ".codex"))) / "config.toml"
         match = re.search(r'^\s*model\s*=\s*"([^"]+)"', config_path.read_text(encoding="utf-8"), re.MULTILINE)
         return match.group(1) if match else ""
     except Exception:

@@ -32,6 +32,9 @@ def test_catalog_contains_current_exact_model_ids():
     catalog = load_module("agent_model_catalog_test", SCRIPTS / "agent_model_catalog.py")
 
     assert [spec.model for spec in catalog.MODEL_CATALOGS["codex"]] == [
+        "gpt-5.6-sol",
+        "gpt-5.6-terra",
+        "gpt-5.6-luna",
         "gpt-5.5",
         "gpt-5.4",
         "gpt-5.4-mini",
