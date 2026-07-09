@@ -566,7 +566,7 @@ def test_command_center_service_keeps_tmux_session_alive():
     assert 'runner_lock="\\${CODEX_AGENT_TRACKER_STATE_DIR}/tmux-runner.lock"' in source
     assert "flock -n 9" in source
     assert "while true; do" in source
-    assert 'sleep "\\${AGENT_COMMAND_CENTER_TMUX_KEEPALIVE_SECONDS:-10}"' in source
+    assert 'sleep "\\${AGENT_COMMAND_CENTER_TMUX_KEEPALIVE_SECONDS:-10}" 9>&-' in source
     assert "Type=simple" in source
     assert "Restart=always" in source
     assert "KillMode=process" in source

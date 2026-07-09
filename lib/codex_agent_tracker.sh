@@ -229,7 +229,7 @@ start_agent_command_center_session() {
 
 while true; do
   start_agent_command_center_session
-  sleep "\${AGENT_COMMAND_CENTER_TMUX_KEEPALIVE_SECONDS:-10}"
+  sleep "\${AGENT_COMMAND_CENTER_TMUX_KEEPALIVE_SECONDS:-10}" 9>&-
 done
 EOF
   run_as_target chmod +x "$tmux_runner"
