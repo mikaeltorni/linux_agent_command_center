@@ -72,6 +72,21 @@ def test_model_shortcuts_parse_to_exact_ids():
     assert tracker.parse_args(["gra", "-grok", "task"]).model == "grok-build"
     assert tracker.parse_args(["gac", "-comp", "task"]).model == "grok-composer-2.5-fast"
 
+def test_gpt56_short_aliases_parse_to_exact_ids():
+    """Short -sol/-terra/-luna aliases should map to the GPT-5.6 tiers."""
+    tracker = load_module("codex_agent_tracker_gpt56_short", SCRIPTS / "codex-agent-tracker")
+
+    assert tracker.parse_args(["ca", "-sol", "fix"]).model == "gpt-5.6-sol"
+    assert tracker.parse_args(["ca", "-terra", "fix"]).model == "gpt-5.6-terra"
+    assert tracker.parse_args(["ca", "-luna", "fix"]).model == "gpt-5.6-luna"
+    # The OpenRouter alias (oa) shares the codex catalog.
+    assert tracker.parse_args(["oa", "-terra", "fix"]).model == "gpt-5.6-terra"
+    assert tracker.parse_args(["na", "-sol", "fix"]).model == "gpt-5.6-sol"
+    # Long forms still work alongside the short aliases.
+    assert tracker.parse_args(["ca", "-gpt-5.6-sol", "fix"]).model == "gpt-5.6-sol"
+    assert tracker.parse_args(["ca", "-gpt-5.6-terra", "fix"]).model == "gpt-5.6-terra"
+    assert tracker.parse_args(["ca", "-gpt-5.6-luna", "fix"]).model == "gpt-5.6-luna"
+
 
 def test_bare_claude_shorthands_select_current_flagships():
     """Bare -opus/-sonnet/-haiku map to the current Opus, Sonnet, and Haiku."""
