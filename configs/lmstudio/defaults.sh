@@ -120,10 +120,10 @@ OPENROUTER_CODEX_PROVIDER="openrouter"
 # Pin every isolated Codex runtime (openrouter/na and the main `ca`) to the SAME
 # CLI version so their prompt/auto-submit behavior is identical. Newer Codex
 # changed the positional [PROMPT] from auto-submit to prefill-and-wait-for-Enter;
-# 0.143.0 (what `ca` uses) auto-pursues, while 0.142.5 prefills and stalls. Pinning
+# 0.144.0 (what `ca` uses) auto-pursues, while 0.142.5 prefills and stalls. Pinning
 # here keeps `oa`/`na` behaving exactly like `ca` instead of diverging by @latest.
-# 0.143.0 still supports the OpenRouter/NVIDIA provider configs (wire_api=responses).
-CODEX_CLI_VERSION="${CODEX_CLI_VERSION:-0.143.0}"
+# 0.144.0 still supports the OpenRouter/NVIDIA provider configs (wire_api=responses).
+CODEX_CLI_VERSION="${CODEX_CLI_VERSION:-0.144.0}"
 OPENROUTER_CODEX_PROVIDER_NAME="OpenRouter"
 OPENROUTER_CODEX_BASE_URL="https://openrouter.ai/api/v1"
 OPENROUTER_CODEX_ENV_KEY="OPENROUTER_API_KEY"
