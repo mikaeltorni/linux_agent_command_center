@@ -77,6 +77,7 @@ from tracker_sessions import (
     persist_runtime_session_id_for_entry,
     prune_greeting_harness_sessions,
     prune_sessions,
+    record_observed_model,
     resolve_summary_label,
     restore_all_sessions,
     restore_on_boot_enabled,
@@ -941,6 +942,12 @@ def cmd_sessions_browse(_args) -> int:
 def cmd_sessions_attach(args) -> int:
     """Attach to one recorded agent session by id."""
     return _attach_session_with_restore(args.session_id)
+
+
+def cmd_sessions_record_model(args) -> int:
+    """Record a model observed in one live ACC tmux pane."""
+    updated = record_observed_model(args.tmux_name, args.model)
+    return 0 if updated is not None else 1
 
 
 def cmd_sessions_restore(_args) -> int:
@@ -4968,6 +4975,13 @@ def _build_parser():
     sessions_attach = sessions_sub.add_parser("attach", help="attach to one session by id")
     sessions_attach.add_argument("session_id")
     sessions_attach.set_defaults(func=cmd_sessions_attach)
+    sessions_record_model = sessions_sub.add_parser(
+        "record-model",
+        help="persist a Claude/Codex model observed in a live tmux pane",
+    )
+    sessions_record_model.add_argument("tmux_name")
+    sessions_record_model.add_argument("--model", required=True)
+    sessions_record_model.set_defaults(func=cmd_sessions_record_model)
     sessions_sub.add_parser(
         "restore",
         help="recreate missing tmux panes when AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=1",
