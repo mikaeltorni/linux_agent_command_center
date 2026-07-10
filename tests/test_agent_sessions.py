@@ -704,6 +704,29 @@ def test_attach_restores_gone_session_before_tmux_attach(monkeypatch, tmp_path):
     assert tracker_sessions.attach_session("gone01", root=tmp_path) == 0
 
 
+def test_attach_tmux_session_updates_outer_terminal_title(monkeypatch):
+    """The direct attach path forwards the restored title to Kitty."""
+    titles: list[str] = []
+    monkeypatch.setattr(
+        tracker_sessions.shutil,
+        "which",
+        lambda name: "/usr/bin/tmux" if name == "tmux" else None,
+    )
+    monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda _name: True)
+    monkeypatch.setattr(tracker_sessions, "set_tmux_window_title", lambda *_args: None)
+    monkeypatch.setattr(tracker_sessions.os, "execvp", lambda *_args: None)
+
+    assert (
+        tracker_sessions.attach_tmux_session(
+            "acc-codex-title01",
+            window_title="Fix login · Agent command center · fix/restore-title",
+            terminal_title_setter=titles.append,
+        )
+        == 127
+    )
+    assert titles == ["Fix login · Agent command center · fix/restore-title"]
+
+
 def test_restore_all_sessions_only_restores_missing(monkeypatch, tmp_path):
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     tracker_sessions.record_session(
@@ -744,17 +767,27 @@ def test_restore_all_sessions_only_restores_missing(monkeypatch, tmp_path):
     assert restored == ["miss01"]
 
 
-def test_session_window_title_uses_summary_project_and_kind():
+def test_session_window_title_reuses_kitty_description_and_git_context(monkeypatch):
+    """Restored sessions keep the same description and branch as fresh launches."""
+    calls: list[tuple[str, str]] = []
+
+    def fake_title(prompt: str, project_path: str) -> str:
+        calls.append((prompt, project_path))
+        return f"{prompt} · Agent command center · fix/restore-title"
+
+    monkeypatch.setattr(tracker_sessions, "prompt_title_with_git_context", fake_title)
+
     title = tracker_sessions.session_window_title(
         {
             "summary": "Fix login bug",
             "project_name": "agent_command_center",
+            "project_path": "/repo/agent_command_center",
             "kind": "codex",
         }
     )
-    assert "Fix login bug" in title
-    assert "agent_command_center" in title
-    assert "[codex]" in title
+
+    assert calls == [("Fix login bug", "/repo/agent_command_center")]
+    assert title == "Fix login bug · Agent command center · fix/restore-title"
 
 
 def test_attach_in_new_terminal_uses_summary_title(monkeypatch, tmp_path):

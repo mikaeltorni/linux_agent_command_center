@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from acc_logging_utils import get_logger, log_call
+from tracker_project_context import prompt_title_with_git_context
 
 logger = get_logger(__name__)
 
@@ -760,20 +761,28 @@ def format_display_row(entry: dict[str, Any]) -> str:
     return f"{opened}  [{kind}/{status}]  {project}  —  {summary}"
 
 
-def session_window_title(entry: dict[str, Any], *, max_length: int = 120) -> str:
-    """Build a concise terminal/tmux title from a session registry row."""
+def session_window_title(entry: dict[str, Any], *, max_length: int = 255) -> str:
+    """Build the restored terminal title using the fresh-launch Kitty format.
+
+    The registry keeps the generated description in ``summary`` and the
+    launch repository in ``project_path``. Reusing the shared project-context
+    formatter restores the live branch segment as well as the description;
+    this keeps an Enter/reopen title consistent with the first launch.
+
+    Args:
+        entry: Persisted Agent Command Center session row.
+        max_length: Maximum terminal-title length after shared formatting.
+
+    Returns:
+        A sanitized Kitty/tmux title containing the session description and
+        current project/Git context.
+    """
     summary = " ".join(str(entry.get("summary") or "(no summary)").split())
-    project = " ".join(str(entry.get("project_name") or entry.get("project_path") or "").split())
-    kind = str(entry.get("kind") or "").strip()
-    title = summary
-    if project:
-        title = f"{summary} — {project}"
-    if kind:
-        title = f"{title} [{kind}]"
-    title = "".join(char for char in title if char.isprintable() and char not in "\r\n")
-    if len(title) > max_length:
-        title = f"{title[: max_length - 3].rstrip()}..."
-    return title
+    project_path = str(entry.get("project_path") or "").strip()
+    if not project_path:
+        project_path = str(entry.get("project_name") or "").strip()
+    title = prompt_title_with_git_context(summary, project_path)
+    return _sanitize_window_title(title, max_length=max_length)
 
 
 def _sanitize_window_title(title: str, *, max_length: int = 120) -> str:
@@ -809,8 +818,19 @@ def set_tmux_window_title(tmux_name: str, title: str) -> None:
 
 
 @log_call(logger)
-def attach_tmux_session(tmux_name: str, window_title: str = "") -> int:
-    """Replace the current process with ``tmux attach``."""
+def attach_tmux_session(
+    tmux_name: str,
+    window_title: str = "",
+    terminal_title_setter: Callable[[str], None] | None = None,
+) -> int:
+    """Replace the current process with ``tmux attach``.
+
+    Args:
+        tmux_name: Existing ACC tmux session to attach.
+        window_title: Restored description/Git title for the tmux window.
+        terminal_title_setter: Optional outer-terminal title callback used by
+            CLI callers that opened a fresh Kitty window for this attach.
+    """
     if not shutil.which("tmux"):
         print("tmux is not installed.", file=sys.stderr)
         return 1
@@ -819,6 +839,15 @@ def attach_tmux_session(tmux_name: str, window_title: str = "") -> int:
         return 1
     if window_title:
         set_tmux_window_title(tmux_name, window_title)
+        if terminal_title_setter is not None:
+            try:
+                terminal_title_setter(window_title)
+            except Exception as error:  # pragma: no cover - defensive CLI boundary
+                logger.warning(
+                    "terminal title restore failed session=%s error=%s",
+                    tmux_name,
+                    error,
+                )
     logger.info("attaching tmux session=%s", tmux_name)
     os.execvp("tmux", ["tmux", "attach", "-t", tmux_name])
     return 127
@@ -1217,8 +1246,18 @@ def attach_session(
     *,
     runtime_id_resolver: Callable[[dict[str, Any]], str] | None = None,
     runtime_id_validator: Callable[[dict[str, Any], str], bool] | None = None,
+    terminal_title_setter: Callable[[str], None] | None = None,
 ) -> int:
-    """Attach to a recorded session in the current terminal."""
+    """Attach to a recorded session in the current terminal.
+
+    Args:
+        session_id: Persisted Agent Command Center session id.
+        root: Optional registry root used by tests or alternate state stores.
+        runtime_id_resolver: Optional validated runtime-session lookup.
+        runtime_id_validator: Optional runtime-session validation callback.
+        terminal_title_setter: Optional callback that updates the outer
+            terminal title after the restore title is computed.
+    """
     entry = ensure_session_live(
         session_id,
         root=root,
@@ -1229,9 +1268,14 @@ def attach_session(
         print(f"Could not restore session: {session_id}", file=sys.stderr)
         return 1
     touch_last_opened(session_id, root=root)
+    tmux_name = str(entry.get("tmux_name") or "")
+    window_title = session_window_title(entry)
+    if terminal_title_setter is None:
+        return attach_tmux_session(tmux_name, window_title=window_title)
     return attach_tmux_session(
-        str(entry.get("tmux_name") or ""),
-        window_title=session_window_title(entry),
+        tmux_name,
+        window_title=window_title,
+        terminal_title_setter=terminal_title_setter,
     )
 
 

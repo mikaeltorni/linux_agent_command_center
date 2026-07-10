@@ -661,6 +661,23 @@ def test_prompt_title_with_git_context_includes_project_and_commit(monkeypatch):
     )
 
 
+def test_session_attach_passes_restored_title_to_terminal_setter(monkeypatch):
+    """Enter/reopen attaches must retitle the outer Kitty window as well."""
+    tracker = load_tracker_module()
+    captured = {}
+
+    def fake_attach(session_id, **kwargs):
+        captured["session_id"] = session_id
+        captured.update(kwargs)
+        return 0
+
+    monkeypatch.setattr(tracker, "attach_session", fake_attach)
+
+    assert tracker._attach_session_with_restore("session-1") == 0
+    assert captured["session_id"] == "session-1"
+    assert captured["terminal_title_setter"] is tracker.set_terminal_prompt_title
+
+
 def test_terminal_prompt_title_targets_kitty_without_tty(monkeypatch):
     """The background watcher should update a captured Kitty window."""
     tracker = load_tracker_module()
