@@ -1366,7 +1366,7 @@ def agent_metadata_env(
     instance_number: int,
     completion_message: str = "",
 ) -> dict[str, str]:
-    """Build wrapper environment metadata for an agent launch.
+    """Build wrapper and persistent-session metadata for an agent launch.
 
     Args:
         kind: Agent runtime kind, such as codex, qwen, or api.
@@ -1389,6 +1389,20 @@ def agent_metadata_env(
         "CODEX_AGENT_MODEL_NAME": spoken_model_name(kind, default_model_for_kind(kind)),
         "CODEX_HOME": AGENT_TYPES[kind].get("codex_home", str(Path.home() / ".codex")),
     }
+    phrase_link_fields: list[str] = []
+    for name in (
+        "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID",
+        "PHRASE_AUTOMATION_NOTES_FILE",
+    ):
+        value = os.environ.get(name, "").strip()
+        if value:
+            env[name] = value
+            phrase_link_fields.append(name)
+    if phrase_link_fields:
+        append_log(
+            "included phrase-automation link in persistent session metadata "
+            f"fields={','.join(phrase_link_fields)}"
+        )
     if kind == "codex":
         env["CODEX__TTS_VOICE"] = os.environ.get("CODEX_TTS_VOICE", os.environ.get("CODEX__TTS_VOICE", "af_bella"))
     elif kind == "api":

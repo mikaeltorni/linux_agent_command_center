@@ -385,6 +385,11 @@ Common environment overrides:
 | `NVIDIA_API_KEY` | — | NVIDIA build API key (from this repo's `.env` or the environment) |
 | `NVIDIA_CODEX_TTS_VOICE` | `af_sarah` | NVIDIA agent launch metadata voice override |
 
+Wrapped launches handed off from Phrase Automation persist its in-progress
+note id and notes-file identity in the ACC session registry. Recreated tmux
+sessions therefore retain the same interface link across tracker restarts and
+reboots.
+
 Numbered `qwen1..qwen10` and `codex1..codex10` wrappers are retired.
 
 `ca` and `cr` launches announce as Codex Agent while using the Codex runtime.
