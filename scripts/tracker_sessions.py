@@ -315,6 +315,70 @@ def launch_command_prefix(launch_command: list[str]) -> list[str]:
     return list(launch_command)
 
 
+def _command_with_model(
+    kind: str, launch_command: list[str], model: str
+) -> list[str]:
+    """Return a fresh launch argv with the observed model explicitly selected."""
+    if kind not in {"codex", "claude"} or not model:
+        return list(launch_command)
+    flags = {"--model", "-m"}
+    model_flag = "--model" if kind == "claude" else "-m"
+    updated = list(launch_command)
+    for index, value in enumerate(updated[:-1]):
+        if value in flags:
+            updated[index + 1] = model
+            return updated
+    prompt_index = _prompt_index_in_launch_command(updated)
+    insertion = prompt_index if prompt_index >= 0 else len(updated)
+    updated[insertion:insertion] = [model_flag, model]
+    return updated
+
+
+@log_call(logger)
+def record_observed_model(
+    tmux_name: str,
+    model: str,
+    root: Path | None = None,
+) -> dict[str, Any] | None:
+    """Persist a live Claude/Codex model and repair its future restore argv.
+
+    The monitor observes the provider's bottom status row because launch-time
+    metadata can be stale after a user selects another model in the TUI. The
+    model is stored in the registry and inserted/replaced in ``launch_command``
+    under the same lock used by all other registry writes.
+    """
+    wanted_tmux = str(tmux_name or "").strip()
+    observed_model = str(model or "").strip()
+    if not wanted_tmux or not observed_model:
+        return None
+    with locked_registry(root) as data:
+        for session_id, raw_entry in data["sessions"].items():
+            if str(raw_entry.get("tmux_name") or "").strip() != wanted_tmux:
+                continue
+            kind = str(raw_entry.get("kind") or "").strip()
+            if kind not in {"codex", "claude"}:
+                return None
+            updated_command = _command_with_model(
+                kind,
+                list(raw_entry.get("launch_command") or []),
+                observed_model,
+            )
+            updated_entry = {
+                **raw_entry,
+                "observed_model": observed_model,
+                "launch_command": updated_command,
+            }
+            data["sessions"][session_id] = updated_entry
+            logger.info(
+                "observed model recorded tmux=%s kind=%s model=%s",
+                wanted_tmux,
+                kind,
+                observed_model,
+            )
+            return dict(updated_entry)
+    return None
+
+
 @log_call(logger)
 def build_restore_command(
     entry: dict[str, Any],
@@ -323,7 +387,11 @@ def build_restore_command(
 ) -> list[str]:
     """Build agent argv that resumes/continues instead of replaying a fresh launch."""
     kind = str(entry.get("kind") or "")
-    prefix = launch_command_prefix(list(entry.get("launch_command") or []))
+    launch_command = list(entry.get("launch_command") or [])
+    observed_model = str(entry.get("observed_model") or "").strip()
+    if observed_model:
+        launch_command = _command_with_model(kind, launch_command, observed_model)
+    prefix = launch_command_prefix(launch_command)
     if not prefix:
         return []
     runtime_id = str(runtime_session_id or "").strip()

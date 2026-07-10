@@ -478,6 +478,88 @@ def test_build_restore_command_codex_style_resume():
     assert command == ["/bin/codex", "--yolo", "resume", "sess-uuid-123"]
 
 
+def test_record_observed_model_repairs_codex_restore_command_without_model_flag(
+    tmp_path, monkeypatch
+):
+    """A pane-observed GPT-5.6 model becomes part of future session restores."""
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    tracker_sessions.record_session(
+        kind="codex",
+        project_path="/repo",
+        project_name="repo",
+        summary="Model restore",
+        tmux_name="acc-codex-model01",
+        session_id="model01",
+        launch_command=[
+            "/bin/codex",
+            "--yolo",
+            '-c',
+            'model_reasoning_effort="high"',
+            "/goal original prompt",
+        ],
+        tracker_executable="/bin/agent-command-center",
+        root=tmp_path,
+    )
+
+    updated = tracker_sessions.record_observed_model(
+        "acc-codex-model01", "gpt-5.6-terra", root=tmp_path
+    )
+
+    assert updated is not None
+    assert updated["observed_model"] == "gpt-5.6-terra"
+    assert updated["launch_command"] == [
+        "/bin/codex",
+        "--yolo",
+        "-c",
+        'model_reasoning_effort="high"',
+        "-m",
+        "gpt-5.6-terra",
+        "/goal original prompt",
+    ]
+    assert tracker_sessions.build_restore_command(
+        updated, runtime_session_id="runtime-1"
+    ) == [
+        "/bin/codex",
+        "--yolo",
+        "-c",
+        'model_reasoning_effort="high"',
+        "-m",
+        "gpt-5.6-terra",
+        "resume",
+        "runtime-1",
+    ]
+
+
+def test_record_observed_model_replaces_stale_claude_model_flag(tmp_path, monkeypatch):
+    """A user model switch is reflected in Claude's next restore command."""
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    tracker_sessions.record_session(
+        kind="claude",
+        project_path="/repo",
+        project_name="repo",
+        summary="Claude model restore",
+        tmux_name="acc-claude-model01",
+        session_id="claude-model01",
+        launch_command=[
+            "/bin/claude",
+            "--model",
+            "fable[1m]",
+            "--effort",
+            "low",
+            "/goal original prompt",
+        ],
+        tracker_executable="/bin/agent-command-center",
+        root=tmp_path,
+    )
+
+    updated = tracker_sessions.record_observed_model(
+        "acc-claude-model01", "opus[1m]", root=tmp_path
+    )
+
+    assert updated is not None
+    assert updated["launch_command"][1:4] == ["--model", "opus[1m]", "--effort"]
+
+
 def test_update_runtime_session_id_persists_to_registry(tmp_path, monkeypatch):
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     tracker_sessions.record_session(
