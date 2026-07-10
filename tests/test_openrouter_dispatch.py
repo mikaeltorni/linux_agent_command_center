@@ -131,7 +131,7 @@ def test_oa_front_end_is_a_dispatcher_command() -> None:
     # Registered in the shared thin-wrapper command loop...
     assert " oa " in installer
     # ...and prompts for input when run bare, exactly like ca/qa.
-    assert "ca|cca|cla|qa|ga|oa|na)" in installer
+    assert "ca|cca|cla|qa|ga|oa|na|oca)" in installer
 
 
 def test_launcher_is_installed_under_launcher_command() -> None:

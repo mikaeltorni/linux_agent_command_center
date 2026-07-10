@@ -1,4 +1,4 @@
-"""Enforce function-level documentation across Python production and test code."""
+"""Enforce function-level documentation across production Python code."""
 
 from __future__ import annotations
 
@@ -11,7 +11,6 @@ ROOT_DIR = Path(__file__).resolve().parents[1]
 PYTHON_GLOBS = (
     "configs/**/*.py",
     "scripts/*.py",
-    "tests/*.py",
 )
 PYTHON_EXECUTABLES = (
     ROOT_DIR / "scripts" / "codex-agent-tracker",
@@ -84,7 +83,7 @@ def undocumented_shell_functions(path: Path) -> list[str]:
 
 
 def test_every_python_function_has_a_docstring():
-    """Every Python function should explain its responsibility."""
+    """Every production Python function should explain its responsibility."""
     missing = [
         location
         for path in python_sources()

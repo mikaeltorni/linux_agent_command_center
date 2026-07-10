@@ -31,6 +31,7 @@ configure_agent_sessions() {
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Ensure the GUI environment (PATH, DISPLAY, D-Bus) for spawned session processes.
 acc_sessions_ensure_gui_env() {
   export PATH="${HOME}/.local/bin:/usr/local/bin:/usr/bin:/bin:${PATH:-}"
   export DISPLAY="${DISPLAY:-:0}"

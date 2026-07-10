@@ -101,10 +101,12 @@ def registry_lock_path(root: Path | None = None) -> Path:
 
 
 def _iso_now() -> str:
+    """Return the current UTC time as an ISO-8601 timestamp."""
     return datetime.now(timezone.utc).isoformat()
 
 
 def _feature_label_path(root: Path, project_path: str, feature_key: str = "") -> Path:
+    """Map a project/session scope to its cached feature-label file path."""
     project_identity = (project_path or "").strip()
     session_identity = (feature_key or "").strip()
     identity = (
@@ -154,6 +156,7 @@ def resolve_summary_label(
 
 
 def _empty_registry() -> dict[str, Any]:
+    """Return a fresh, empty session registry document."""
     return {"sessions": {}}
 
 

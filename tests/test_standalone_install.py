@@ -455,7 +455,7 @@ def test_shared_installer_generates_tracker_backed_helpers():
     )
 
     assert (
-        "for command_name in ca cca cla qa ga oa na cr ccr clr qr gr nr cra ccra clra qra gra ora nra fr acc cac ccc clac qac gac oac nac"
+        "for command_name in ca cca cla qa ga oa na oca cr ccr clr qr gr nr ocr cra ccra clra qra gra ora nra fr acc cac ccc clac qac gac ocac oac nac"
         in tracker_source
     )
     # The generated scripts must NOT freeze a default TTS speed/volume (which
@@ -480,8 +480,8 @@ def test_shared_installer_generates_tracker_backed_helpers():
     assert '. "\\$ACC_RUNTIME_ENV_FILE" >/dev/null || true' in tracker_source
     assert "codex-agents-speed() {" in tracker_source
     assert "codex-agents-volume() {" in tracker_source
-    assert "ca|cca|cla|qa|ga|oa|na)" in tracker_source
-    assert "cr|ccr|nr)" in tracker_source
+    assert "ca|cca|cla|qa|ga|oa|na|oca)" in tracker_source
+    assert "cr|ccr|nr|ocr)" in tracker_source
     assert "cr|ccr|gr)" not in tracker_source
     assert 'exec "$command_center_script" "\\$cmd" "\\$@"' in tracker_source
 

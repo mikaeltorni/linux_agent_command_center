@@ -180,7 +180,7 @@ def test_qr_helper_bypasses_prompt_to_open_picker_immediately():
     source = CODEX_AGENT_TRACKER_LIB.read_text(encoding="utf-8")
 
     assert "cr|qr)" not in source
-    assert "cr|ccr|nr)" in source
+    assert "cr|ccr|nr|ocr)" in source
     assert "cr|ccr|gr)" not in source
     assert "cr|ccr|clr)" not in source
     assert "qr prompt (or Enter for picker)" not in source

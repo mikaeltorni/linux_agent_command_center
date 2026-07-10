@@ -69,9 +69,11 @@ class _NvidiaDailyRequestLog:
     """Thread-safe per-day request counter persisted as JSON under XDG_STATE_HOME."""
 
     def __init__(self) -> None:
+        """Create an unlocked per-day request counter."""
         self._lock = _threading.Lock()
 
     def _read(self) -> dict:
+        """Load the persisted daily request counts, returning {} on missing/corrupt data."""
         try:
             import json as _json
             return _json.loads(nvidia_requests_state_path().read_text(encoding="utf-8"))

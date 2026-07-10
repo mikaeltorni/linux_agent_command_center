@@ -192,7 +192,8 @@ if ! flock -n 9; then
   exit 0
 fi
 sleep_pid=""
-stop_agent_command_center_runner() {
+# Stop the Agent Command Center tmux runner, killing its sleep loop and exiting.
+  stop_agent_command_center_runner() {
   if [ -n "\${sleep_pid:-}" ]; then
     kill "\$sleep_pid" 2>/dev/null || true
   fi
