@@ -162,6 +162,14 @@ write_qwen_wrapper() {
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Direct qwen-local use joins ACC's persistent tmux-session path.  The
+# marker is set by raw-launch so the wrapper that runs inside tmux does not
+# dispatch back into the launcher.
+acc_dispatcher="\$HOME/.local/bin/agent-command-center"
+if [ "\${AGENT_COMMAND_CENTER_SESSION_RUN:-0}" != 1 ] && [ "\${AGENT_COMMAND_CENTER_RAW_LAUNCH:-0}" != 1 ] && [ -x "\$acc_dispatcher" ]; then
+  exec "\$acc_dispatcher" raw-launch --kind qwen -- "\$0" "\$@"
+fi
+
 export CODEX_HOME="${CODEX_HOME:-$QWEN_CODEX_HOME}"
 export CODEX_AGENT_LABEL="\${CODEX_AGENT_LABEL:-Local}"
 export CODEX__TTS_VOICE="\${CODEX__TTS_VOICE:-$QWEN_CODEX_TTS_VOICE}"
@@ -231,7 +239,7 @@ should_prompt_for_followup() {
 }
 
 # Return whether arguments request a resume picker, either the cwd-scoped
-# `resume` (qr) or the all-repos `resume --all` (qra). Both hand off to the
+# resume (qr) or the all-repos resume --all (qra). Both hand off to the
 # interactive picker, so both need the selection watcher.
 is_qwen_resume_picker() {
   case "\$#" in

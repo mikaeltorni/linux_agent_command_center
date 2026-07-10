@@ -37,7 +37,7 @@ from acc_logging_utils import get_logger, log_call
 logger = get_logger(__name__)
 
 SESSION_KINDS = frozenset(
-    {"codex", "claude", "cline", "qwen", "grok", "openrouter", "nvidia", "opencode"}
+    {"codex", "claude", "cline", "qwen", "api", "grok", "openrouter", "nvidia", "opencode"}
 )
 CODEX_STYLE_RESUME_KINDS = frozenset({"codex", "qwen", "openrouter", "nvidia", "api"})
 FEATURE_LABEL_TTL_SECONDS = 2 * 60 * 60

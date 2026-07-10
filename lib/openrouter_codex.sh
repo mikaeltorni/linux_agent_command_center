@@ -174,6 +174,13 @@ write_openrouter_wrapper() {
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Direct openrouter use joins ACC's persistent tmux-session path.  The
+# marker is set by raw-launch so the wrapper recreated inside tmux runs native.
+acc_dispatcher="\$HOME/.local/bin/agent-command-center"
+if [ "\${AGENT_COMMAND_CENTER_SESSION_RUN:-0}" != 1 ] && [ "\${AGENT_COMMAND_CENTER_RAW_LAUNCH:-0}" != 1 ] && [ -x "\$acc_dispatcher" ]; then
+  exec "\$acc_dispatcher" raw-launch --kind openrouter -- "\$0" "\$@"
+fi
+
 export CODEX_HOME="${OPENROUTER_CODEX_HOME}"
 $(declare -f ensure_openrouter_cwd_trusted)
 export CODEX_AGENT_LABEL="\${CODEX_AGENT_LABEL:-OpenRouter}"
@@ -317,15 +324,20 @@ EOF
   run_as_target chmod +x "$TARGET_HOME/.local/bin/$OPENROUTER_CODEX_LAUNCHER_COMMAND"
 }
 
-# write_openrouter_plain_wrapper — Generate the plain, un-tracked `openr`
-#   launcher into the same OpenRouter Codex home. Mirrors the plain `codex`
-#   wrapper: no tracker, no follow-up, just the OpenRouter profile.
+# write_openrouter_plain_wrapper — Generate the plain `openr` launcher into
+#   the OpenRouter Codex home.  When ACC is installed it joins the shared tmux
+#   session path, then preserves its raw, un-tracked runtime behavior.
 write_openrouter_plain_wrapper() {
   local env_file
   env_file="$(_openrouter_env_file)"
   run_as_target tee "$TARGET_HOME/.local/bin/$OPENROUTER_CODEX_PLAIN_COMMAND" >/dev/null <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
+
+acc_dispatcher="\$HOME/.local/bin/agent-command-center"
+if [ "\${AGENT_COMMAND_CENTER_SESSION_RUN:-0}" != 1 ] && [ "\${AGENT_COMMAND_CENTER_RAW_LAUNCH:-0}" != 1 ] && [ -x "\$acc_dispatcher" ]; then
+  exec "\$acc_dispatcher" raw-launch --kind openrouter -- "\$0" "\$@"
+fi
 
 export CODEX_HOME="${OPENROUTER_CODEX_HOME}"
 

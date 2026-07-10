@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import argparse
 import importlib.util
 import json
 import os
@@ -175,7 +176,7 @@ def test_wrap_launch_in_tmux_creates_session_and_attaches(monkeypatch, tmp_path)
 
 @pytest.mark.parametrize(
     "kind",
-    ["codex", "claude", "qwen", "grok", "openrouter", "nvidia", "opencode"],
+    ["codex", "claude", "qwen", "api", "grok", "openrouter", "nvidia", "opencode"],
 )
 def test_exec_agent_command_wraps_covered_kinds(monkeypatch, tmp_path, kind):
     tracker = load_tracker_module()
@@ -201,6 +202,67 @@ def test_exec_agent_command_wraps_covered_kinds(monkeypatch, tmp_path, kind):
     assert exc.value.code == 0
     assert wrapped[0]["kind"] == kind
     assert wrapped[0]["project_path"] == "/repo"
+
+
+@pytest.mark.parametrize(
+    "kind",
+    ["codex", "qwen", "api", "claude", "cline", "grok", "openrouter", "nvidia", "opencode"],
+)
+def test_raw_launch_routes_a_native_wrapper_through_tmux(monkeypatch, tmp_path, kind):
+    """Raw provider commands use the same tmux path as ACC front-ends."""
+    tracker = load_tracker_module()
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_SESSIONS", "1")
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda _path=None: "/repo")
+    monkeypatch.setattr(tracker, "human_project_name", lambda _path: "repo")
+    monkeypatch.setattr(tracker, "active_project_instance_number", lambda *_args: 1)
+    captured: dict[str, object] = {}
+
+    def fake_exec(kind, project_path, env, command):
+        captured.update(kind=kind, project_path=project_path, env=env, command=command)
+        raise SystemExit(0)
+
+    monkeypatch.setattr(tracker, "exec_agent_command", fake_exec)
+
+    with pytest.raises(SystemExit) as exc:
+        tracker.cmd_raw_launch(
+            argparse.Namespace(
+                kind=kind,
+                command=["--", f"/home/test/.local/bin/{kind}", "--model", "selected"],
+            )
+        )
+
+    assert exc.value.code == 0
+    assert captured["kind"] == kind
+    assert captured["project_path"] == "/repo"
+    assert captured["command"] == [f"/home/test/.local/bin/{kind}", "--model", "selected"]
+    env = captured["env"]
+    assert isinstance(env, dict)
+    assert env["AGENT_COMMAND_CENTER_RAW_LAUNCH"] == "1"
+    assert env["CODEX_AGENT_PROJECT_PATH"] == "/repo"
+
+
+def test_direct_provider_wrappers_delegate_to_raw_launch():
+    """Every ACC-owned direct provider wrapper uses the shared tmux dispatcher."""
+    wrappers = {
+        "lib/codex_wrapper.sh": "codex",
+        "lib/qwen_codex.sh": "qwen",
+        "lib/openrouter_codex.sh": "openrouter",
+        "lib/nvidia_codex.sh": "nvidia",
+    }
+    for relative_path, kind in wrappers.items():
+        source = (ROOT / relative_path).read_text(encoding="utf-8")
+        assert f"raw-launch --kind {kind}" in source
+        assert "AGENT_COMMAND_CENTER_SESSION_RUN" in source
+        assert "AGENT_COMMAND_CENTER_RAW_LAUNCH" in source
+
+
+def test_raw_launch_rejects_an_empty_native_command(capsys):
+    """Raw-launch reports a useful error instead of attempting an empty exec."""
+    tracker = load_tracker_module()
+
+    assert tracker.cmd_raw_launch(argparse.Namespace(kind="codex", command=["--"])) == 2
+    assert "raw-launch requires an agent command" in capsys.readouterr().err
 
 
 def test_exec_agent_command_skips_wrap_when_session_run_active(monkeypatch, tmp_path):

@@ -838,6 +838,38 @@ def exec_agent_command(kind: str, project_path: str, env: dict[str, str], comman
     _exec_agent_command_impl(kind, project_path, env, command)
 
 
+def cmd_raw_launch(args) -> int:
+    """Route a native provider wrapper through ACC's normal tmux launch path.
+
+    Raw commands such as ``codex``, ``qwen``, ``openr``, and ``nvi`` retain
+    their exact native argv.  Their generated wrappers call this command only
+    before the first execution; the marker prevents a direct fallback or the
+    command recreated inside tmux from dispatching recursively.
+    """
+    kind = str(args.kind or "").strip()
+    command = list(args.command or [])
+    while command and command[0] == "--":
+        command.pop(0)
+    if not command:
+        print("raw-launch requires an agent command.", file=sys.stderr)
+        return 2
+    if kind not in AGENT_TYPES:
+        print(f"raw-launch does not support agent kind '{kind}'.", file=sys.stderr)
+        return 2
+    project_path = resolve_project_root(os.getcwd())
+    project_name = human_project_name(project_path)
+    with locked_state() as state:
+        instance = active_project_instance_number(state, project_path, kind)
+    env = agent_metadata_env(kind, project_path, project_name, instance)
+    # This is inherited by the native wrapper after session-exec and also makes
+    # the direct no-tmux fallback safe: it must execute its runtime, not invoke
+    # raw-launch again.
+    env["AGENT_COMMAND_CENTER_RAW_LAUNCH"] = "1"
+    append_log(f"raw-launch kind={kind} command={shell_join(command)}")
+    exec_agent_command(kind, project_path, env, command)
+    return 127
+
+
 def cmd_session_exec(args) -> int:
     """Execute an agent launch inside an already-created tmux session."""
     os.environ["AGENT_COMMAND_CENTER_SESSION_RUN"] = "1"
@@ -4894,6 +4926,14 @@ def _build_parser():
     session_exec.add_argument("--env-json", required=True)
     session_exec.add_argument("command", nargs=argparse.REMAINDER)
     session_exec.set_defaults(func=cmd_session_exec)
+
+    raw_launch = sub.add_parser(
+        "raw-launch",
+        help="run a native agent wrapper through ACC tmux session handling",
+    )
+    raw_launch.add_argument("--kind", required=True, choices=sorted(AGENT_TYPES))
+    raw_launch.add_argument("command", nargs=argparse.REMAINDER)
+    raw_launch.set_defaults(func=cmd_raw_launch)
 
     capture_runtime = sub.add_parser("capture-runtime-session-id")
     capture_runtime.add_argument("--kind", default="")

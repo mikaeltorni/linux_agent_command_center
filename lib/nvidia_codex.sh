@@ -225,6 +225,13 @@ write_nvidia_wrapper() {
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Direct nvidia use joins ACC's persistent tmux-session path.  The marker
+# is set by raw-launch so the wrapper recreated inside tmux runs native.
+acc_dispatcher="\$HOME/.local/bin/agent-command-center"
+if [ "\${AGENT_COMMAND_CENTER_SESSION_RUN:-0}" != 1 ] && [ "\${AGENT_COMMAND_CENTER_RAW_LAUNCH:-0}" != 1 ] && [ -x "\$acc_dispatcher" ]; then
+  exec "\$acc_dispatcher" raw-launch --kind nvidia -- "\$0" "\$@"
+fi
+
 export CODEX_HOME="${NVIDIA_CODEX_HOME}"
 $(declare -f ensure_nvidia_cwd_trusted)
 export CODEX_AGENT_LABEL="\${CODEX_AGENT_LABEL:-NVIDIA}"
@@ -384,6 +391,11 @@ write_nvidia_plain_wrapper() {
   run_as_target tee "$TARGET_HOME/.local/bin/$NVIDIA_CODEX_PLAIN_COMMAND" >/dev/null <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
+
+acc_dispatcher="\$HOME/.local/bin/agent-command-center"
+if [ "\${AGENT_COMMAND_CENTER_SESSION_RUN:-0}" != 1 ] && [ "\${AGENT_COMMAND_CENTER_RAW_LAUNCH:-0}" != 1 ] && [ -x "\$acc_dispatcher" ]; then
+  exec "\$acc_dispatcher" raw-launch --kind nvidia -- "\$0" "\$@"
+fi
 
 export CODEX_HOME="${NVIDIA_CODEX_HOME}"
 

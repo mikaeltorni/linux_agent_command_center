@@ -9,6 +9,12 @@ install_tracking_codex_wrapper() {
   run_as_target tee "$TARGET_HOME/.local/bin/codex" >/dev/null <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
+# Direct codex use joins ACC's persistent tmux-session path.  The marker
+# is set by raw-launch so the wrapper recreated inside tmux runs native.
+acc_dispatcher="\$HOME/.local/bin/agent-command-center"
+if [ "\${AGENT_COMMAND_CENTER_SESSION_RUN:-0}" != 1 ] && [ "\${AGENT_COMMAND_CENTER_RAW_LAUNCH:-0}" != 1 ] && [ -x "\$acc_dispatcher" ]; then
+  exec "\$acc_dispatcher" raw-launch --kind codex -- "\$0" "\$@"
+fi
 tracker="\$HOME/.local/bin/codex-agent-tracker"
 agent_run_id="codex-\$\$-\$(date +%s)-\${RANDOM:-0}"
 export CODEX_AGENT_RUN_ID="\$agent_run_id"
