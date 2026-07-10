@@ -82,7 +82,14 @@ def test_oa_reasoning_effort_flags(monkeypatch) -> None:
     """``-l/-m/-h/-xh`` select the reasoning effort forwarded to the launcher."""
     tracker = load_tracker()
     monkeypatch.setattr(tracker, "goal_default_enabled", lambda: False)
-    for flag, effort in (("-l", "low"), ("-m", "medium"), ("-h", "high"), ("-xh", "xhigh")):
+    for flag, effort in (
+        ("-l", "low"),
+        ("-m", "medium"),
+        ("-h", "high"),
+        ("-xh", "xhigh"),
+        ("-max", "max"),
+        ("-ultra", "ultra"),
+    ):
         captured = {}
         _stub_launch(tracker, monkeypatch, captured)
         tracker.cmd_launch_codex(tracker.parse_args(["na", flag, "do", "it"]))
