@@ -912,6 +912,7 @@ def _attach_session_with_restore(session_id: str) -> int:
         session_id,
         runtime_id_resolver=resolve_runtime_session_id_for_restore,
         runtime_id_validator=runtime_session_id_exists,
+        terminal_title_setter=set_terminal_prompt_title,
     )
 
 
