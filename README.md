@@ -390,6 +390,11 @@ note id and notes-file identity in the ACC session registry. Recreated tmux
 sessions therefore retain the same interface link across tracker restarts and
 reboots.
 
+Phrase Automation's live monitor can also record a model selected after launch
+from any ACC runtime status row (Codex, Claude, OpenRouter, NVIDIA, Local/Qwen,
+Cline, Grok, or OpenCode). ACC stores that observed id in the registry and
+reuses the runtime's native model flag when recreating the tmux session.
+
 Numbered `qwen1..qwen10` and `codex1..codex10` wrappers are retired.
 
 `ca` and `cr` launches announce as Codex Agent while using the Codex runtime.
