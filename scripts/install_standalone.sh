@@ -130,8 +130,17 @@ install_programming_plugins_into_codex_home() {
   msg "Installing programming_prompts plugins into $codex_home"
   # Plain bash (inherit privilege): this installer resolves its target user from
   # SUDO_USER, which run_as_target's `sudo -u` would reset to root.
-  env CODEX_HOMES="$codex_home" bash "$plugins_installer" || \
-    msg "Plugin installation into $codex_home failed (non-fatal)"
+  if ! env CODEX_HOMES="$codex_home" bash "$plugins_installer"; then
+    msg "Plugin installation into $codex_home failed"
+    return 1
+  fi
+  # Run the explicit verifier as the ACC boundary. The setup script also
+  # verifies after a normal install, but this second call proves the isolated
+  # home still satisfies the contract after ACC's surrounding provisioning.
+  if ! env CODEX_HOMES="$codex_home" bash "$plugins_installer" verify; then
+    msg "Plugin instruction verification failed for $codex_home"
+    return 1
+  fi
 }
 
 # Load the shared installer framework + shared install-time helpers (msg,

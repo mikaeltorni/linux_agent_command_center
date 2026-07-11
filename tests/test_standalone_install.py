@@ -208,6 +208,30 @@ def test_qwen_home_receives_programming_plugins_via_setup_repo():
     assert "marketplace add" not in codex_source  # no reimplemented mechanism
 
 
+def test_acc_verifies_each_codex_home_after_programming_skill_install():
+    """ACC must fail visibly when the shared full-skill delivery is incomplete."""
+    installer = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(
+        encoding="utf-8"
+    )
+    assert 'bash "$plugins_installer" verify' in installer
+    assert "Plugin instruction verification failed" in installer
+    # OpenRouter and NVIDIA use the same helper after creating their isolated
+    # homes, so their runtime paths cannot silently bypass verification.
+    for name in ("openrouter_codex.sh", "nvidia_codex.sh"):
+        source = (ROOT_DIR / "lib" / name).read_text(encoding="utf-8")
+        assert "install_programming_plugins_into_codex_home" in source
+
+
+def test_qwen_refresh_reinstalls_and_verifies_programming_skill():
+    """Qwen refreshes must receive prompt updates without deleting sessions."""
+    source = (ROOT_DIR / "lib" / "qwen_codex.sh").read_text(encoding="utf-8")
+    body = source.split("\nrefresh_qwen_notify_hook() {", 1)[1].split(
+        "\n}", 1
+    )[0]
+    assert "install_programming_plugins_into_codex_home" in body
+    assert "QWEN_CODEX_HOME" in body
+
+
 def test_acc_does_not_install_programming_prompt_skills():
     """Programming skill installation belongs to the standalone dependency."""
     source = (ROOT_DIR / "lib" / "qwen_codex.sh").read_text(encoding="utf-8")

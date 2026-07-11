@@ -655,6 +655,12 @@ refresh_qwen_notify_hook() {
   # (terminal handling, follow-up) deploy without the destructive full reinstall
   # that would wipe the user's Local sessions.
   write_qwen_wrapper
+  # Refresh the shared programming skill in place as well. This mirrors the
+  # OpenRouter/NVIDIA refresh paths and verifies the isolated home without
+  # deleting its existing Local/Qwen sessions.
+  if declare -F install_programming_plugins_into_codex_home >/dev/null 2>&1; then
+    install_programming_plugins_into_codex_home "$QWEN_CODEX_HOME"
+  fi
 }
 
 # ── Config regeneration helpers ──────────────────────────────────────────────

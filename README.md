@@ -103,6 +103,10 @@ The standalone installer:
 
 - Clones and runs `linux_codex_claude_code_setup` first, installing Codex,
   Claude Code, and the configured per-skill plugins.
+- Verifies the complete `general-programming-guidelines` skill payload and
+  native skill copy after provisioning each isolated Codex home (`.codex-api`,
+  `.codex-qwen`, `.codex-openrouter`, and `.codex-nvidia`). A failed verification
+  fails the ACC install instead of leaving a tag-only instruction file behind.
 - Installs runtime packages: `tmux`, `python3`, and `ffmpeg`.
 - Copies `codex-agent-tracker`, `agent-command-center`, `agent_command_center_activation.py`, `agent_model_catalog.py`, and tracker helper modules to `~/.local/bin`. (OpenRouter summarization is no longer bundled here — it lives in `linux_kitty_terminal_description` and is reached through its CLI.)
 - Installs the linked [`linux_kitty_terminal_description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) repository through its recommended (default-on) `kitty_titles` component — cloning it on demand into `~/projects/linux_kitty_terminal_description` and transferring `OPENROUTER_API_KEY` from this repo's `.env` into that tool's private env file. Deselecting the component leaves the tracker fully working with raw-prompt titles.
