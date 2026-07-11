@@ -222,6 +222,14 @@ def test_acc_verifies_each_codex_home_after_programming_skill_install():
         assert "install_programming_plugins_into_codex_home" in source
 
 
+def test_acc_refreshes_the_ca_codex_home_during_preflight():
+    """The ca home must receive the same versioned instructions as every provider."""
+    components = (ROOT_DIR / "installer" / "components.sh").read_text(encoding="utf-8")
+
+    assert 'install_programming_plugins_into_codex_home "$TARGET_HOME/.codex-api"' in components
+    assert "install_codex_claude_setup_dependency" in components
+
+
 def test_qwen_refresh_reinstalls_and_verifies_programming_skill():
     """Qwen refreshes must receive prompt updates without deleting sessions."""
     source = (ROOT_DIR / "lib" / "qwen_codex.sh").read_text(encoding="utf-8")
