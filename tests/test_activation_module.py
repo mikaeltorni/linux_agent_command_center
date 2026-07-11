@@ -53,8 +53,8 @@ def load_activation_module():
     return module
 
 
-def test_inject_programming_instructions_includes_canonical_guidelines():
-    """Every dispatcher prompt carries the mandatory guidelines explicitly."""
+def test_inject_programming_instructions_adds_short_skill_reference_after_prompt():
+    """The user task stays first and the explicit skill marker stays short."""
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
         project = root / "project"
@@ -64,8 +64,9 @@ def test_inject_programming_instructions_includes_canonical_guidelines():
         skill.parent.mkdir(parents=True)
         skill.write_text(
             "---\nname: general-programming-guidelines\n"
-            "description: v1.6.1 — Mandatory engineering workflow\n---\n"
-            "## Work Loop\nCreate the isolated worktree first.\n",
+            "description: v1.7 — Mandatory engineering workflow\n---\n"
+            "## Work Loop\nCreate the isolated worktree first.\n"
+            + ("long skill body detail\n" * 2000),
             encoding="utf-8",
         )
         module = load_activation_module()
@@ -75,11 +76,20 @@ def test_inject_programming_instructions_includes_canonical_guidelines():
                 "prompt", str(project), append_log=messages.append
             )
 
-        assert enriched.startswith("[MANDATORY GUIDELINES v1.6.1]")
-        assert "v1.6.1 — Mandatory engineering workflow" in enriched
-        assert "Create the isolated worktree first." in enriched
-        assert enriched.endswith("\n\n[USER TASK]\nprompt")
-        assert any("v1.6.1" in message for message in messages)
+        expected = (
+            "prompt\n\nRead the instructions: $general-programming-guidelines "
+            "v1.7 — they are mandatory for this task."
+        )
+        assert enriched == expected
+        assert len(enriched) < 256
+        assert "long skill body detail" not in enriched
+        assert any("v1.7" in message for message in messages)
+
+        with temporary_env(PROGRAMMING_PROMPTS_DIR=str(shared)):
+            repeated = module.inject_programming_instructions(
+                enriched, str(project), append_log=messages.append
+            )
+        assert repeated == enriched
 
 
 def test_activation_module_imports_from_installed_bin_layout(tmp_path):

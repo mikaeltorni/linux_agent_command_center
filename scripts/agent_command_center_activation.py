@@ -6,8 +6,8 @@ Components:
     the installed tracker env file.
   - resolve_programming_md(): Locates project-local or shared programming
     instructions.
-  - inject_programming_instructions(): Prepends the mandatory programming
-    guidelines to every dispatcher prompt.
+  - inject_programming_instructions(): Appends a short explicit skill reference
+    to every dispatcher prompt.
 
 Usage:
   from agent_command_center_activation import inject_programming_instructions
@@ -33,7 +33,8 @@ logger = get_logger(__name__)
 
 TRACKER_ENV_FILE = Path.home() / ".config/codex-agent-tracker/env"
 GENERAL_PROGRAMMING_SKILL = Path("skills") / "general-programming-guidelines" / "SKILL.md"
-VERSION_PATTERN = re.compile(r"\bv(\d+\.\d+\.\d+)\s+—\s+Mandatory\b")
+GENERAL_PROGRAMMING_SKILL_TAG = "$general-programming-guidelines"
+VERSION_PATTERN = re.compile(r"\bv(\d+\.\d+(?:\.\d+)?)\s+—\s+Mandatory\b")
 LogFunction = Callable[[str], None]
 def noop_log(_message: str) -> None:
     """Ignore a log message when no tracker logger is provided.
@@ -180,12 +181,12 @@ def inject_programming_instructions(
     environ: Mapping[str, str] | None = None,
     tracker_env_file: Path = TRACKER_ENV_FILE,
 ) -> str:
-    """Prepend the complete mandatory guidelines to the agent prompt.
+    """Append a short explicit skill reference to the original agent prompt.
 
     Native Codex instruction discovery remains installed for normal Codex
-    sessions, but alternate providers do not guarantee skill invocation or
-    AGENTS.md loading. The dispatcher therefore carries the complete canonical
-    skill body in the actual user prompt as a provider-neutral safety net.
+    sessions, while alternate providers can still read the plain-language
+    directive. Keeping the complete skill out of the prompt also preserves
+    short command lines for tmux and every other launcher.
 
     Args:
         prompt: Original prompt text supplied to ca/cca/cla/qa or resume variants.
@@ -195,7 +196,7 @@ def inject_programming_instructions(
         tracker_env_file: Installed tracker env file used for configuration.
 
     Returns:
-        The mandatory guidelines followed by the original user task.
+        The original user task followed by the versioned skill directive.
     """
     source = resolve_programming_md(
         project_path,
@@ -225,17 +226,14 @@ def inject_programming_instructions(
         append_log(message)
         raise RuntimeError(message)
 
-    marker = f"[MANDATORY GUIDELINES v{version}]"
-    if prompt.lstrip().startswith(marker):
+    directive = (
+        f"Read the instructions: {GENERAL_PROGRAMMING_SKILL_TAG} v{version} — "
+        "they are mandatory for this task."
+    )
+    if prompt.rstrip().endswith(directive):
         append_log(f"mandatory programming guidelines already present version=v{version}")
         return prompt
 
-    enriched = (
-        f"{marker}\n"
-        f"Apply these instructions before acting; they are mandatory for this task.\n\n"
-        f"{instructions}\n"
-        f"[END MANDATORY GUIDELINES v{version}]\n\n"
-        f"[USER TASK]\n{prompt}"
-    )
+    enriched = f"{prompt}\n\n{directive}"
     append_log(f"mandatory programming guidelines injected version=v{version} source={source}")
     return enriched
