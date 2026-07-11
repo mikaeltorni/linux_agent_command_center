@@ -46,9 +46,12 @@ configure_codex_agent_tracker() {
     acc_dir="$SCRIPT_DIR"
   fi
 
-  # Resolve programming.md: try cloned repos first, then SCRIPT_DIR
+  # Resolve the canonical mandatory skill first, then legacy/shared guidance.
   local programming_md=""
-  if [ -n "${PROGRAMMING_PROMPTS_DIR:-}" ] && [ -f "$PROGRAMMING_PROMPTS_DIR/programming.md" ]; then
+  if [ -n "${PROGRAMMING_PROMPTS_DIR:-}" ] &&
+     [ -f "$PROGRAMMING_PROMPTS_DIR/skills/general-programming-guidelines/SKILL.md" ]; then
+    programming_md="$PROGRAMMING_PROMPTS_DIR/skills/general-programming-guidelines/SKILL.md"
+  elif [ -n "${PROGRAMMING_PROMPTS_DIR:-}" ] && [ -f "$PROGRAMMING_PROMPTS_DIR/programming.md" ]; then
     programming_md="$PROGRAMMING_PROMPTS_DIR/programming.md"
   elif [ -n "${AGENT_COMMAND_CENTER_PROGRAMMING_MD:-}" ] && [ -f "$AGENT_COMMAND_CENTER_PROGRAMMING_MD" ]; then
     programming_md="$AGENT_COMMAND_CENTER_PROGRAMMING_MD"

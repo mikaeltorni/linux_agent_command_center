@@ -53,22 +53,33 @@ def load_activation_module():
     return module
 
 
-def test_inject_programming_instructions_is_noop():
-    """Prompts are returned unchanged; agents read AGENTS.md automatically."""
+def test_inject_programming_instructions_includes_canonical_guidelines():
+    """Every dispatcher prompt carries the mandatory guidelines explicitly."""
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
         project = root / "project"
-        shared = root / "shared"
+        shared = root / "programming_prompts"
         project.mkdir()
-        shared.mkdir()
-        programming_md = shared / "programming.md"
-        programming_md.write_text("## THE MAIN AGENTIC WORK LOOP\nshared instructions\n", encoding="utf-8")
+        skill = shared / "skills" / "general-programming-guidelines" / "SKILL.md"
+        skill.parent.mkdir(parents=True)
+        skill.write_text(
+            "---\nname: general-programming-guidelines\n"
+            "description: v1.6.1 — Mandatory engineering workflow\n---\n"
+            "## Work Loop\nCreate the isolated worktree first.\n",
+            encoding="utf-8",
+        )
         module = load_activation_module()
-        with temporary_env(AGENT_COMMAND_CENTER_PROGRAMMING_MD=str(programming_md)):
-            enriched = module.inject_programming_instructions("prompt", str(project), append_log=lambda _msg: None)
+        messages = []
+        with temporary_env(PROGRAMMING_PROMPTS_DIR=str(shared)):
+            enriched = module.inject_programming_instructions(
+                "prompt", str(project), append_log=messages.append
+            )
 
-        assert enriched == "prompt", enriched
-        assert "shared instructions" not in enriched, enriched
+        assert enriched.startswith("[MANDATORY GUIDELINES v1.6.1]")
+        assert "v1.6.1 — Mandatory engineering workflow" in enriched
+        assert "Create the isolated worktree first." in enriched
+        assert enriched.endswith("\n\n[USER TASK]\nprompt")
+        assert any("v1.6.1" in message for message in messages)
 
 
 def test_activation_module_imports_from_installed_bin_layout(tmp_path):

@@ -6,8 +6,8 @@ Components:
     the installed tracker env file.
   - resolve_programming_md(): Locates project-local or shared programming
     instructions.
-  - inject_programming_instructions(): Appends programming instructions to an
-    agent prompt.
+  - inject_programming_instructions(): Prepends the mandatory programming
+    guidelines to every dispatcher prompt.
 
 Usage:
   from agent_command_center_activation import inject_programming_instructions
@@ -32,6 +32,8 @@ except ModuleNotFoundError:  # Imported as part of the ``scripts`` package.
 logger = get_logger(__name__)
 
 TRACKER_ENV_FILE = Path.home() / ".config/codex-agent-tracker/env"
+GENERAL_PROGRAMMING_SKILL = Path("skills") / "general-programming-guidelines" / "SKILL.md"
+VERSION_PATTERN = re.compile(r"\bv(\d+\.\d+\.\d+)\s+—\s+Mandatory\b")
 LogFunction = Callable[[str], None]
 def noop_log(_message: str) -> None:
     """Ignore a log message when no tracker logger is provided.
@@ -112,13 +114,25 @@ def configured_existing_file(
     return None
 
 
+def versioned_guidelines_file(path: Path | None) -> Path | None:
+    """Return a readable guidelines file only when it exposes its version."""
+    if path is None or not path.is_file():
+        return None
+    try:
+        content = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        logger.debug("Could not read candidate guidelines file %s: %s", path, exc)
+        return None
+    return path if VERSION_PATTERN.search(content) else None
+
+
 def resolve_programming_md(
     project_path: str,
     *,
     environ: Mapping[str, str] | None = None,
     tracker_env_file: Path = TRACKER_ENV_FILE,
 ) -> Path | None:
-    """Find programming.md for prompt injection and skill synchronization.
+    """Find the canonical mandatory skill used for prompt injection.
 
     Args:
         project_path: Absolute path to the target project root.
@@ -126,18 +140,36 @@ def resolve_programming_md(
         tracker_env_file: Installed tracker env file to inspect.
 
     Returns:
-        The project-local programming.md path when present, otherwise the
-        configured shared programming.md path, or None when neither exists.
+        The canonical shared skill path, otherwise the configured shared
+        instructions path, or None when neither exists.
     """
-    project_programming_md = Path(project_path) / "programming.md"
-    if project_programming_md.is_file():
-        return project_programming_md
-    return configured_existing_file(
+    prompts_dir = tracker_config_value(
+        "PROGRAMMING_PROMPTS_DIR",
+        environ=environ,
+        tracker_env_file=tracker_env_file,
+    )
+    if prompts_dir:
+        canonical_skill = Path(prompts_dir).expanduser() / GENERAL_PROGRAMMING_SKILL
+        if canonical_skill.is_file():
+            return canonical_skill.resolve()
+
+    configured = versioned_guidelines_file(configured_existing_file(
         "AGENT_COMMAND_CENTER_PROGRAMMING_MD",
         "CODEX_AGENT_TRACKER_PROGRAMMING_MD",
         environ=environ,
         tracker_env_file=tracker_env_file,
-    )
+    ))
+    if configured:
+        return configured
+
+    default_skill = Path.home() / "projects" / "programming_prompts" / GENERAL_PROGRAMMING_SKILL
+    if default_skill.is_file():
+        return default_skill.resolve()
+
+    project_programming_md = versioned_guidelines_file(Path(project_path) / "programming.md")
+    if project_programming_md:
+        return project_programming_md.resolve()
+    return None
 
 
 def inject_programming_instructions(
@@ -148,22 +180,62 @@ def inject_programming_instructions(
     environ: Mapping[str, str] | None = None,
     tracker_env_file: Path = TRACKER_ENV_FILE,
 ) -> str:
-    """Return the prompt unchanged.
+    """Prepend the complete mandatory guidelines to the agent prompt.
 
-    Programming instructions (AGENTS.md / programming.md) are read automatically
-    by the agent runtimes via their `instructions` configuration, so there is no
-    need to append the contents to the prompt itself. This function is retained
-    as a no-op so existing call sites keep working.
+    Native Codex instruction discovery remains installed for normal Codex
+    sessions, but alternate providers do not guarantee skill invocation or
+    AGENTS.md loading. The dispatcher therefore carries the complete canonical
+    skill body in the actual user prompt as a provider-neutral safety net.
 
     Args:
         prompt: Original prompt text supplied to ca/cca/cla/qa or resume variants.
         project_path: Absolute path to the project repository root.
-        append_log: Logger callback for diagnostics (unused).
-        environ: Environment mapping (unused).
-        tracker_env_file: Installed tracker env file (unused).
+        append_log: Logger callback for injection diagnostics.
+        environ: Environment mapping used for testable configuration lookup.
+        tracker_env_file: Installed tracker env file used for configuration.
 
     Returns:
-        The original prompt, unmodified.
+        The mandatory guidelines followed by the original user task.
     """
-    del project_path, append_log, environ, tracker_env_file
-    return prompt
+    source = resolve_programming_md(
+        project_path,
+        environ=environ,
+        tracker_env_file=tracker_env_file,
+    )
+    if source is None:
+        message = "mandatory programming guidelines unavailable; refusing unverified agent launch"
+        append_log(message)
+        raise RuntimeError(message)
+
+    try:
+        instructions = source.read_text(encoding="utf-8").strip()
+    except OSError as exc:
+        message = f"mandatory programming guidelines unreadable source={source}: {exc}"
+        append_log(message)
+        raise RuntimeError(message) from exc
+    if not instructions:
+        message = f"mandatory programming guidelines empty source={source}"
+        append_log(message)
+        raise RuntimeError(message)
+
+    version_match = VERSION_PATTERN.search(instructions)
+    version = version_match.group(1) if version_match else "unknown"
+    if version == "unknown":
+        message = f"mandatory programming guidelines have no version source={source}"
+        append_log(message)
+        raise RuntimeError(message)
+
+    marker = f"[MANDATORY GUIDELINES v{version}]"
+    if prompt.lstrip().startswith(marker):
+        append_log(f"mandatory programming guidelines already present version=v{version}")
+        return prompt
+
+    enriched = (
+        f"{marker}\n"
+        f"Apply these instructions before acting; they are mandatory for this task.\n\n"
+        f"{instructions}\n"
+        f"[END MANDATORY GUIDELINES v{version}]\n\n"
+        f"[USER TASK]\n{prompt}"
+    )
+    append_log(f"mandatory programming guidelines injected version=v{version} source={source}")
+    return enriched
