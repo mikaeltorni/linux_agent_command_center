@@ -72,6 +72,7 @@ from tracker_sessions import (
     claimed_runtime_session_ids,
     current_tmux_session_name,
     format_plain_row,
+    get_session,
     get_session_by_tmux_name,
     list_sessions,
     persist_runtime_session_id_for_entry,
@@ -79,9 +80,12 @@ from tracker_sessions import (
     prune_sessions,
     record_observed_model,
     resolve_summary_label,
+    reload_session,
     restore_all_sessions,
     restore_on_boot_enabled,
     session_run_active,
+    session_window_title,
+    set_tmux_window_title,
     sessions_enabled,
     wrap_launch_in_tmux,
 )
@@ -943,6 +947,22 @@ def cmd_sessions_browse(_args) -> int:
 def cmd_sessions_attach(args) -> int:
     """Attach to one recorded agent session by id."""
     return _attach_session_with_restore(args.session_id)
+
+
+def cmd_sessions_reload(args) -> int:
+    """Reload one recorded session in its latest linked worktree."""
+    reloaded = reload_session(
+        args.session_id,
+        runtime_id_resolver=resolve_runtime_session_id_for_restore,
+        runtime_id_validator=runtime_session_id_exists,
+    )
+    if not reloaded:
+        print(f"Could not reload session: {args.session_id}", file=sys.stderr)
+        return 1
+    entry = get_session(args.session_id)
+    if entry:
+        set_tmux_window_title(str(entry.get("tmux_name") or ""), session_window_title(entry))
+    return 0
 
 
 def cmd_sessions_record_model(args) -> int:
@@ -4976,6 +4996,12 @@ def _build_parser():
     sessions_attach = sessions_sub.add_parser("attach", help="attach to one session by id")
     sessions_attach.add_argument("session_id")
     sessions_attach.set_defaults(func=cmd_sessions_attach)
+    sessions_reload = sessions_sub.add_parser(
+        "reload",
+        help="reload one session in its latest linked worktree",
+    )
+    sessions_reload.add_argument("session_id")
+    sessions_reload.set_defaults(func=cmd_sessions_reload)
     sessions_record_model = sessions_sub.add_parser(
         "record-model",
         help="persist a Claude/Codex model observed in a live tmux pane",

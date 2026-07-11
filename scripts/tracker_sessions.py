@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from acc_logging_utils import get_logger, log_call
+from session_worktree import latest_worktree_for_session
 from tracker_project_context import prompt_title_with_git_context
 
 logger = get_logger(__name__)
@@ -385,8 +386,15 @@ def build_restore_command(
     entry: dict[str, Any],
     *,
     runtime_session_id: str = "",
+    worktree_path: str = "",
 ) -> list[str]:
-    """Build agent argv that resumes/continues instead of replaying a fresh launch."""
+    """Build agent argv that resumes in the session's active worktree.
+
+    Args:
+        entry: Persisted ACC session metadata.
+        runtime_session_id: Native provider session identifier to resume.
+        worktree_path: Optional linked worktree to pass to Codex-style CLIs.
+    """
     kind = str(entry.get("kind") or "")
     launch_command = list(entry.get("launch_command") or [])
     observed_model = str(entry.get("observed_model") or "").strip()
@@ -416,6 +424,8 @@ def build_restore_command(
         else:
             command.append("--continue")
     elif kind in CODEX_STYLE_RESUME_KINDS:
+        if worktree_path:
+            command.extend(["--cd", worktree_path])
         command.append("resume")
         if runtime_id:
             command.append(runtime_id)
@@ -424,6 +434,43 @@ def build_restore_command(
         if runtime_id:
             command.append(runtime_id)
     return command
+
+
+def session_restore_context(
+    entry: dict[str, Any],
+    runtime_session_id: str = "",
+) -> tuple[str, dict[str, str]]:
+    """Return the restore directory and metadata env for a recorded session.
+
+    Codex-style sessions keep their original repository path in the ACC
+    registry, but their later tool calls may use a linked worktree. The native
+    TUI reads its project name from the process launched directory, so resume
+    must use the latest valid transcript worktree and update the child metadata
+    to match it.
+    """
+    project_path = str(entry.get("project_path") or "").strip()
+    launch_env = {
+        str(key): str(value)
+        for key, value in dict(entry.get("launch_env") or {}).items()
+    }
+    kind = str(entry.get("kind") or "").strip()
+    runtime_id = str(runtime_session_id or entry.get("runtime_session_id") or "").strip()
+    restore_path = project_path
+    if kind in CODEX_STYLE_RESUME_KINDS and runtime_id and project_path:
+        restore_path = latest_worktree_for_session(
+            runtime_id,
+            project_path,
+            launch_env.get("CODEX_HOME", ""),
+        )
+    if restore_path and restore_path != project_path:
+        launch_env["CODEX_AGENT_PROJECT_PATH"] = restore_path
+        launch_env["CODEX_AGENT_PROJECT_NAME"] = Path(restore_path).name
+        logger.info(
+            "session restore selecting worktree session=%s path=%s",
+            runtime_id,
+            restore_path,
+        )
+    return restore_path, launch_env
 
 
 def session_has_launch_metadata(entry: dict[str, Any]) -> bool:
@@ -1043,7 +1090,12 @@ def restore_session(
                     candidate,
                     session_id,
                 )
-    restore_command = build_restore_command(entry, runtime_session_id=runtime_id)
+    restore_path, restore_env = session_restore_context(entry, runtime_id)
+    restore_command = build_restore_command(
+        entry,
+        runtime_session_id=runtime_id,
+        worktree_path=restore_path if restore_path != str(entry.get("project_path") or "") else "",
+    )
     if not restore_command:
         logger.warning("session restore could not build resume command id=%s", session_id)
         return False
@@ -1051,11 +1103,11 @@ def restore_session(
     inner = session_exec_argv(
         tracker_executable,
         str(entry.get("kind") or ""),
-        str(entry.get("project_path") or ""),
-        dict(entry.get("launch_env") or {}),
+        restore_path,
+        restore_env,
         restore_command,
     )
-    rc = create_tmux_agent_session(tmux_name, str(entry.get("project_path") or ""), inner)
+    rc = create_tmux_agent_session(tmux_name, restore_path, inner)
     if rc == 0:
         logger.info(
             "session restored id=%s tmux=%s runtime=%s",
@@ -1064,6 +1116,48 @@ def restore_session(
             runtime_id or "(latest)",
         )
     return rc == 0
+
+
+@log_call(logger)
+def reload_session(
+    session_id: str,
+    root: Path | None = None,
+    *,
+    runtime_session_id: str = "",
+    runtime_id_resolver: Callable[[dict[str, Any]], str] | None = None,
+    runtime_id_validator: Callable[[dict[str, Any], str], bool] | None = None,
+) -> bool:
+    """Recreate a session pane in its latest valid linked worktree.
+
+    This is an explicit user-requested interruption of the existing pane. It
+    preserves the registry row and resumes the native conversation with
+    Codex's ``--cd`` option so the TUI's project-name field is the worktree.
+    """
+    entry = get_session(session_id, root=root)
+    if not entry:
+        return False
+    tmux_name = str(entry.get("tmux_name") or "").strip()
+    if tmux_has_session(tmux_name):
+        try:
+            result = subprocess.run(
+                ["tmux", "kill-session", "-t", tmux_name],
+                check=False,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except OSError as exc:
+            logger.warning("session reload kill failed id=%s: %s", session_id, exc)
+            return False
+        if result.returncode != 0 or tmux_has_session(tmux_name):
+            logger.warning("session reload could not clear tmux pane id=%s", session_id)
+            return False
+    return restore_session(
+        session_id,
+        root=root,
+        runtime_session_id=runtime_session_id,
+        runtime_id_resolver=runtime_id_resolver,
+        runtime_id_validator=runtime_id_validator,
+    )
 
 
 @log_call(logger)
