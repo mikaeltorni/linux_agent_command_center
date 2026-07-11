@@ -560,6 +560,58 @@ def test_record_observed_model_replaces_stale_claude_model_flag(tmp_path, monkey
     assert updated["launch_command"][1:4] == ["--model", "opus[1m]", "--effort"]
 
 
+def test_record_observed_model_supports_openrouter_nvidia_and_opencode(tmp_path, monkeypatch):
+    """Every ACC runtime keeps a model selected inside its TUI on restore."""
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    cases = (
+        (
+            "openrouter",
+            "acc-openrouter-model01",
+            ["/bin/openrouter", "-c", 'model_reasoning_effort="high"', "/goal prompt"],
+            "tencent/hy3:free",
+            "-m",
+        ),
+        (
+            "nvidia",
+            "acc-nvidia-model01",
+            ["/bin/nvidia", "-c", 'model_reasoning_effort="high"', "/goal prompt"],
+            "deepseek-ai/deepseek-v4-pro",
+            "-m",
+        ),
+        (
+            "opencode",
+            "acc-opencode-model01",
+            ["/bin/opencode", "--auto", "--prompt", "/goal prompt"],
+            "opencode-go/glm-5.2",
+            "--model",
+        ),
+    )
+
+    for kind, tmux_name, launch_command, model, model_flag in cases:
+        tracker_sessions.record_session(
+            kind=kind,
+            project_path="/repo",
+            project_name="repo",
+            summary=f"{kind} model restore",
+            tmux_name=tmux_name,
+            session_id=f"{kind}-model01",
+            launch_command=launch_command,
+            tracker_executable="/bin/agent-command-center",
+            root=tmp_path,
+        )
+        updated = tracker_sessions.record_observed_model(
+            tmux_name, model, root=tmp_path
+        )
+
+        assert updated is not None
+        assert updated["observed_model"] == model
+        assert model_flag in updated["launch_command"]
+        assert updated["launch_command"][updated["launch_command"].index(model_flag) + 1] == model
+        assert model in tracker_sessions.build_restore_command(
+            updated, runtime_session_id=f"{kind}-runtime"
+        )
+
+
 def test_update_runtime_session_id_persists_to_registry(tmp_path, monkeypatch):
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     tracker_sessions.record_session(

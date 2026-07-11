@@ -320,10 +320,10 @@ def _command_with_model(
     kind: str, launch_command: list[str], model: str
 ) -> list[str]:
     """Return a fresh launch argv with the observed model explicitly selected."""
-    if kind not in {"codex", "claude"} or not model:
+    if kind not in SESSION_KINDS or not model:
         return list(launch_command)
     flags = {"--model", "-m"}
-    model_flag = "--model" if kind == "claude" else "-m"
+    model_flag = "--model" if kind in {"claude", "cline", "opencode"} else "-m"
     updated = list(launch_command)
     for index, value in enumerate(updated[:-1]):
         if value in flags:
@@ -341,7 +341,7 @@ def record_observed_model(
     model: str,
     root: Path | None = None,
 ) -> dict[str, Any] | None:
-    """Persist a live Claude/Codex model and repair its future restore argv.
+    """Persist a live agent model and repair its future restore argv.
 
     The monitor observes the provider's bottom status row because launch-time
     metadata can be stale after a user selects another model in the TUI. The
@@ -357,7 +357,7 @@ def record_observed_model(
             if str(raw_entry.get("tmux_name") or "").strip() != wanted_tmux:
                 continue
             kind = str(raw_entry.get("kind") or "").strip()
-            if kind not in {"codex", "claude"}:
+            if kind not in SESSION_KINDS:
                 return None
             updated_command = _command_with_model(
                 kind,
