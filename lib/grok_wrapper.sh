@@ -29,17 +29,40 @@ agent_run_id="grok-\$\$-\$(date +%s)-\${RANDOM:-0}"
 export CODEX_AGENT_RUN_ID="\$agent_run_id"
 export GROK_TTS_VOICE="\${GROK_TTS_VOICE:-\${CODEX__TTS_VOICE:-af_kore}}"
 export CODEX__TTS_VOICE="\$GROK_TTS_VOICE"
-if [ -x "\$tracker" ] && [ "\${CODEX_AGENT_SKIP_TRACKER:-0}" != 1 ]; then
+track_lifecycle=0
+if [ -x "\$tracker" ] && [ "\${CODEX_AGENT_SKIP_TRACKER:-0}" != 1 ] \
+  && [ "\${AGENT_COMMAND_CENTER_SESSION_RUN:-0}" != 1 ] \
+  && [ "\${AGENT_COMMAND_CENTER_RAW_LAUNCH:-0}" != 1 ]; then
+  track_lifecycle=1
   "\$tracker" start --quiet --token "\$agent_run_id" --label "\${CODEX_AGENT_LABEL:-Grok Agent}" --kind grok --pid "\$\$" --cwd "\$PWD" --command "grok \$*" --voice "\$GROK_TTS_VOICE" --codex-home "\${CODEX_HOME:-\$HOME/.grok}" --model-name "\${CODEX_AGENT_MODEL_NAME:-}" --project-path "\${CODEX_AGENT_PROJECT_PATH:-}" --project-name "\${CODEX_AGENT_PROJECT_NAME:-}" --completion-message "\${CODEX_AGENT_COMPLETION_MESSAGE:-}" --instance-number "\${CODEX_AGENT_INSTANCE:-}" --agent-display "\${CODEX_AGENT_DISPLAY:-Grok Agent}" --kitty-window-id "\${KITTY_WINDOW_ID:-}" --terminal-device "\${CODEX_AGENT_TERMINAL_DEVICE:-}" || true
 fi
 # finish - report the raw Grok process exit status without masking it.
-finish() { status=\$?; trap - EXIT; [ ! -x "\$tracker" ] || "\$tracker" finish --quiet --token "\$agent_run_id" --status "\$status" || true; exit "\$status"; }
+finish() {
+  status=\$?
+  trap - EXIT
+  if [ "\$track_lifecycle" = 1 ] && [ -x "\$tracker" ]; then
+    "\$tracker" finish --quiet --token "\$agent_run_id" --status "\$status" || true
+  fi
+  exit "\$status"
+}
 trap finish EXIT
+# ACC owns lifecycle tracking for launches carrying either marker above; the
+# wrapper only tracks a genuinely standalone fallback so tmux launches do not
+# create duplicate start/finish records.
+grok_model_arg=""
+for _grok_arg in "\$@"; do
+  case "\$_grok_arg" in
+    -m|--model|--model=*) grok_model_arg="set"; break ;;
+  esac
+done
+if [ "\$grok_model_arg" != "set" ] && [ -n "\${GROK_CODEX_MODEL:-}" ]; then
+  set -- --model "\$GROK_CODEX_MODEL" "\$@"
+fi
 # --permission-mode bypassPermissions mirrors AGENT_TYPES["grok"]["args"] so
 # delegated subagents inherit non-interactive approval instead of nested prompts.
 # It is added idempotently: ACC front-ends (ga/gr) already inject it via
 # AGENT_TYPES, so skip it there to avoid a duplicate-argument error; bare
-# `grok` invocations (which never pass through launch_agent) still get it.
+# Bare grok invocations (which never pass through launch_agent) still get it.
 grok_extra_args=""
 for _grok_arg in "\$@"; do
   [ "\$_grok_arg" = "--permission-mode" ] && grok_extra_args="set"
@@ -51,4 +74,3 @@ fi
 EOF
   run_as_target chmod 0755 "$TARGET_HOME/.local/bin/grok"
 }
-

@@ -176,7 +176,7 @@ def test_wrap_launch_in_tmux_creates_session_and_attaches(monkeypatch, tmp_path)
 
 @pytest.mark.parametrize(
     "kind",
-    ["codex", "claude", "qwen", "api", "openrouter", "nvidia", "opencode"],
+    ["codex", "claude", "qwen", "api", "grok", "openrouter", "nvidia", "opencode"],
 )
 def test_exec_agent_command_wraps_covered_kinds(monkeypatch, tmp_path, kind):
     tracker = load_tracker_module()
@@ -203,8 +203,8 @@ def test_exec_agent_command_wraps_covered_kinds(monkeypatch, tmp_path, kind):
     assert wrapped[0]["kind"] == kind
     assert wrapped[0]["project_path"] == "/repo"
 
-def test_exec_agent_command_runs_grok_directly_without_tmux_wrap(monkeypatch, tmp_path):
-    """Grok (``ga``) launches as a plain interactive instance, not a wrapped tmux session."""
+def test_exec_agent_command_wraps_grok_in_tmux_with_worktree(monkeypatch, tmp_path):
+    """Grok (``ga``) enters the shared tmux/worktree launch path."""
     tracker = load_tracker_module()
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("AGENT_COMMAND_CENTER_SESSIONS", "1")
@@ -216,27 +216,25 @@ def test_exec_agent_command_runs_grok_directly_without_tmux_wrap(monkeypatch, tm
         wrapped.append(kwargs)
         return 0
 
-    direct: dict = {}
-
-    def fake_direct(kind, project_path, env, command):
-        direct.update(kind=kind, project_path=project_path, env=env, command=command)
+    log_messages: list[str] = []
 
     monkeypatch.setattr(tracker, "wrap_launch_in_tmux", fake_wrap)
-    monkeypatch.setattr(tracker, "_exec_agent_command_impl", fake_direct)
+    monkeypatch.setattr(tracker, "append_log", log_messages.append)
 
-    tracker.exec_agent_command(
-        "grok",
-        "/repo",
-        {"CODEX_AGENT_PROJECT_NAME": "repo", "CODEX_AGENT_FEATURE_KEY": "k"},
-        [tracker.AGENT_TYPES["grok"]["command"], "do", "work"],
+    with pytest.raises(SystemExit) as exc:
+        tracker.exec_agent_command(
+            "grok",
+            "/repo",
+            {"CODEX_AGENT_PROJECT_NAME": "repo", "CODEX_AGENT_FEATURE_KEY": "k"},
+            [tracker.AGENT_TYPES["grok"]["command"], "do", "work"],
+        )
+    assert exc.value.code == 0
+    assert wrapped[0]["kind"] == "grok"
+    assert wrapped[0]["project_path"] == "/repo"
+    assert any(
+        "grok launch wrapped in tmux" in message
+        for message in log_messages
     )
-    assert wrapped == [], "grok must not be wrapped in a tmux session at launch"
-    assert direct.get("kind") == "grok"
-    assert direct.get("project_path") == "/repo"
-    assert direct.get("command")[:2] == [
-        tracker.AGENT_TYPES["grok"]["command"],
-        "do",
-    ]
 
 
 @pytest.mark.parametrize(
@@ -284,6 +282,7 @@ def test_direct_provider_wrappers_delegate_to_raw_launch():
         "lib/qwen_codex.sh": "qwen",
         "lib/openrouter_codex.sh": "openrouter",
         "lib/nvidia_codex.sh": "nvidia",
+        "lib/grok_wrapper.sh": "grok",
     }
     for relative_path, kind in wrappers.items():
         source = (ROOT / relative_path).read_text(encoding="utf-8")

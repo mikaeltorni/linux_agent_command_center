@@ -42,11 +42,9 @@ SESSION_KINDS = frozenset(
     {"codex", "claude", "cline", "qwen", "api", "grok", "openrouter", "nvidia", "opencode"}
 )
 # Kinds wrapped in a dedicated detached ``acc-*`` tmux session at launch time.
-# Grok is intentionally excluded: its launcher runs as a plain interactive
-# instance in the current terminal so its TUI stays the foreground instance the
-# user is driving. Grok stays in SESSION_KINDS so sessions recorded by other
-# flows (resume, handoff, restore, model binding, prune) keep working.
-TMUX_WRAP_KINDS = frozenset(SESSION_KINDS - {"grok"})
+# Keep this aligned with SESSION_KINDS so front-ends and native wrappers share
+# one worktree-preserving launch path, including Grok's interactive TUI.
+TMUX_WRAP_KINDS = SESSION_KINDS
 CODEX_STYLE_RESUME_KINDS = frozenset({"codex", "qwen", "openrouter", "nvidia", "api"})
 FEATURE_LABEL_TTL_SECONDS = 2 * 60 * 60
 REGISTRY_NAME = "sessions/registry.json"
