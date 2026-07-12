@@ -107,6 +107,166 @@ def prompt_title_with_git_context(prompt: str, project_path: str | None = "") ->
     )
     return f"{shortened_prompt} · {context}"
 
+def git_branch_for_path(path: str | None = "") -> str | None:
+    """Return the current Git branch for ``path`` ("git rev-parse --abbrev-ref HEAD").
+
+    Args:
+        path: A directory inside the worktree whose branch should be resolved.
+            Defaults to the current working directory when empty.
+
+    Returns:
+        The branch name (e.g. ``master``/``title-proj-worktree``), or ``None``
+        when ``path`` is not a Git checkout or the lookup fails.
+    """
+    target = (path or "").strip() or str(Path.cwd().resolve())
+    cwd = str(Path(target).expanduser().resolve())
+    try:
+        result = subprocess.run(
+            ["git", "-C", cwd, "rev-parse", "--abbrev-ref", "HEAD"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=2,
+            check=False,
+        )
+    except Exception as exc:
+        logger.debug("git branch lookup failed for %s: %s", cwd, exc)
+        return None
+    if result.returncode != 0:
+        return None
+    branch = (result.stdout or "").strip()
+    return branch or None
+
+
+def git_repo_root_name(path: str | None = "") -> str | None:
+    """Return the repository-root basename for ``path`` (no location, no spaces).
+
+    Uses ``git rev-parse --git-common-dir`` from ``path``; the common dir always
+    lives directly inside the actual repository root, so its parent's basename is
+    the literal project name even from inside a linked worktree.
+
+    Args:
+        path: A directory inside the project. Defaults to the current working
+            directory when empty.
+
+    Returns:
+        The repository-root basename (e.g. ``agent_command_center``), or
+        ``None`` when ``path`` is not a Git checkout or the lookup fails.
+    """
+    target = (path or "").strip() or str(Path.cwd().resolve())
+    cwd = str(Path(target).expanduser().resolve())
+    try:
+        result = subprocess.run(
+            ["git", "-C", cwd, "rev-parse", "--git-common-dir"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=2,
+            check=False,
+        )
+    except Exception as exc:
+        logger.debug("git common-dir lookup failed for %s: %s", cwd, exc)
+        return None
+    if result.returncode != 0:
+        return None
+    common = (result.stdout or "").strip()
+    if not common:
+        return None
+    # ``--git-common-dir`` is absolute for linked worktrees but relative
+    # (e.g. ``.git``) for the primary checkout; resolve it against the target
+    # directory, not the current process working directory.
+    root = (Path(cwd) / common).resolve().parent
+    return root.name or None
+
+
+def git_worktree_root_name(path: str | None = "") -> str | None:
+    """Return the worktree-root basename for ``path``.
+
+    Uses ``git rev-parse --show-toplevel`` which, for a linked worktree, returns
+    the linked worktree directory (not the shared repository root).
+
+    Args:
+        path: A directory inside the worktree. Defaults to the current working
+            directory when empty.
+
+    Returns:
+        The worktree-root basename, or ``None`` when ``path`` is not a Git
+        checkout or the lookup fails.
+    """
+    target = (path or "").strip() or str(Path.cwd().resolve())
+    cwd = str(Path(target).expanduser().resolve())
+    try:
+        result = subprocess.run(
+            ["git", "-C", cwd, "rev-parse", "--show-toplevel"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=2,
+            check=False,
+        )
+    except Exception as exc:
+        logger.debug("git worktree lookup failed for %s: %s", cwd, exc)
+        return None
+    if result.returncode != 0:
+        return None
+    top = (result.stdout or "").strip()
+    if not top:
+        return None
+    return Path(top).resolve().name or None
+
+
+def build_window_title(
+    prompt: str,
+    project_path: str | None = "",
+    worktree_path: str | None = None,
+) -> str:
+    """Build a Kitty window title: ``AI description - project - worktree - branch``.
+
+    This replaces the previous ``prompt · Project · branch`` title. The identity
+    removed from the agent TUI status lines (project, worktree, branch) now lives
+    in the Kitty window title so a running session stays identifiable.
+
+    Parts:
+        - AI description: the trimmed user prompt (<=120 chars).
+        - project: the literal repository-root basename (see
+          :func:`git_repo_root_name`), e.g. ``agent_command_center`` -- no path,
+          no spaces.
+        - worktree: the worktree-root basename (see :func:`git_worktree_root_name`),
+          e.g. ``agent_command_center-wt-title-proj-worktree``.
+        - branch: the current Git branch of ``worktree_path`` (see
+          :func:`git_branch_for_path`).
+
+    Args:
+        prompt: The user's task prompt (the "AI description").
+        project_path: Project path used only as a fallback for the project label.
+        worktree_path: Directory used for the worktree label and branch lookup.
+            Defaults to the current working directory.
+
+    Returns:
+        A ``" - "``-delimited terminal title string.
+    """
+    ai = normalize_task_description(prompt).strip() or (prompt or "").strip()
+    if not ai:
+        ai = "Agent"
+    elif len(ai) > 120:
+        ai = ai[:120].rstrip() + "..."
+    # Prefer the supplied worktree/project path (a real directory inside the
+    # worktree) for the Git lookups; fall back to the current directory only
+    # when nothing was provided.
+    wt = worktree_path or project_path or str(Path.cwd().resolve())
+    worktree = git_worktree_root_name(wt) or Path(wt).expanduser().resolve().name or "main"
+    project = git_repo_root_name(wt) or (project_folder_name(project_path) if project_path else worktree)
+    branch = git_branch_for_path(wt) or "master"
+    title = f"{ai} - {project} - {worktree} - {branch}"
+    logger.debug(
+        "built window title ai=%r project=%r worktree=%r branch=%r",
+        ai,
+        project,
+        worktree,
+        branch,
+    )
+    return title
+
 
 def completion_message_for_project(project_name: str) -> str:
     """Build a spoken completion message for code-commit launches."""
