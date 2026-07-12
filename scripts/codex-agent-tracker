@@ -36,7 +36,7 @@ from tracker_project_context import (
     normalize_task_description,
     project_folder_name,
     project_git_context,
-    prompt_title_with_git_context,
+    build_window_title,
     task_description_from_command,
     test_run_message_for_project,
 )
@@ -2529,7 +2529,7 @@ def process_session_line(state: dict, path: Path, line: str) -> bool:
         if session_kind(path) == "codex" and message and (kitty_window_id or terminal_device):
             project_path = agent.get("project_path") or agent.get("cwd", "")
             set_terminal_prompt_title(
-                prompt_title_with_git_context(message, project_path),
+                build_window_title(message, project_path),
                 kitty_window_id=kitty_window_id,
                 terminal_device=terminal_device,
             )
@@ -3291,7 +3291,7 @@ def summarized_prompt_title(
         The terminal title text to set.
     """
     task = normalize_task_description(prompt)
-    fallback = prompt_title_with_git_context(prompt, project_path)
+    fallback = build_window_title(prompt, project_path)
     if not task:
         return fallback
     # The first prompt of a runtime session defines its title for the whole
@@ -3303,7 +3303,7 @@ def summarized_prompt_title(
         stored = read_project_feature_label(project_path, feature_key)
         if stored:
             append_log(f"reusing session title label label={stored!r} session_scoped=True")
-            return prompt_title_with_git_context(stored, project_path)
+            return build_window_title(stored, project_path)
     external = external_kitty_description(task, project_path)
     if external and external.get("title"):
         status = external.get("status", "")
@@ -3730,7 +3730,7 @@ def cmd_launch_codex(args) -> int:
     if commit_mode:
         # Commit flows speak an explicit "commit complete" message, so keep the
         # raw prompt as the title rather than spending an OpenRouter call.
-        set_terminal_prompt_title(prompt_title_with_git_context(raw_prompt, project_path))
+        set_terminal_prompt_title(build_window_title(raw_prompt, project_path))
     else:
         # Normal launches summarize the prompt for the title and cache the label
         # so the finish announcement speaks the same feature (one API call).
@@ -3784,7 +3784,7 @@ def cmd_launch_claude(args) -> int:
     if commit_mode:
         # Commit flows speak an explicit "commit complete" message, so keep the
         # raw prompt as the title rather than spending an OpenRouter call.
-        set_terminal_prompt_title(prompt_title_with_git_context(raw_prompt, project_path))
+        set_terminal_prompt_title(build_window_title(raw_prompt, project_path))
     else:
         # Normal launches summarize the prompt for the title and cache the label
         # so the finish announcement speaks the same feature (one API call).
@@ -3819,7 +3819,7 @@ def cmd_launch_cline(args) -> int:
         print("cla requires a prompt.", file=sys.stderr)
         return 2
     if commit_mode:
-        set_terminal_prompt_title(prompt_title_with_git_context(raw_prompt, project_path))
+        set_terminal_prompt_title(build_window_title(raw_prompt, project_path))
         prompt = apply_claude_commit_skill(raw_prompt)
     else:
         set_terminal_prompt_title(
@@ -3899,7 +3899,7 @@ def _launch_opencode_from_args(args, *, resume: bool = False) -> int:
         return 2
     prompt = prefix_goal(raw_prompt) if should_prefix_goal(args) else raw_prompt
     if commit_mode:
-        set_terminal_prompt_title(prompt_title_with_git_context(raw_prompt, project_path))
+        set_terminal_prompt_title(build_window_title(raw_prompt, project_path))
         prompt = apply_commit_skill(prompt)
     elif raw_prompt:
         set_terminal_prompt_title(
@@ -3950,7 +3950,7 @@ def cmd_launch_grok(args) -> int:
         return 2
     prompt = prefix_goal(raw_prompt) if should_prefix_goal(args) else raw_prompt
     if commit_mode:
-        set_terminal_prompt_title(prompt_title_with_git_context(raw_prompt, project_path))
+        set_terminal_prompt_title(build_window_title(raw_prompt, project_path))
         prompt = apply_claude_commit_skill(prompt)
     else:
         set_terminal_prompt_title(
@@ -4425,7 +4425,7 @@ def cmd_queue_qwen(args) -> int:
     if commit_mode:
         # Commit flows speak an explicit "commit complete" message, so keep the
         # raw prompt as the title rather than spending an OpenRouter call.
-        set_terminal_prompt_title(prompt_title_with_git_context(raw_prompt, project_path))
+        set_terminal_prompt_title(build_window_title(raw_prompt, project_path))
     else:
         # Normal launches summarize the prompt for the title and cache the label
         # so the finish announcement speaks the same feature (one API call).
