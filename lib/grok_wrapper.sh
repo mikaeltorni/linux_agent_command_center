@@ -37,7 +37,17 @@ finish() { status=\$?; trap - EXIT; [ ! -x "\$tracker" ] || "\$tracker" finish -
 trap finish EXIT
 # --permission-mode bypassPermissions mirrors AGENT_TYPES["grok"]["args"] so
 # delegated subagents inherit non-interactive approval instead of nested prompts.
-"$raw_grok" --permission-mode bypassPermissions "\$@"
+# It is added idempotently: ACC front-ends (ga/gr) already inject it via
+# AGENT_TYPES, so skip it there to avoid a duplicate-argument error; bare
+# `grok` invocations (which never pass through launch_agent) still get it.
+grok_extra_args=""
+for _grok_arg in "\$@"; do
+  [ "\$_grok_arg" = "--permission-mode" ] && grok_extra_args="set"
+done
+if [ "\$grok_extra_args" != "set" ]; then
+  set -- --permission-mode bypassPermissions "\$@"
+fi
+"$raw_grok" "\$@"
 EOF
   run_as_target chmod 0755 "$TARGET_HOME/.local/bin/grok"
 }
