@@ -176,7 +176,7 @@ def test_wrap_launch_in_tmux_creates_session_and_attaches(monkeypatch, tmp_path)
 
 @pytest.mark.parametrize(
     "kind",
-    ["codex", "claude", "qwen", "api", "grok", "openrouter", "nvidia", "opencode"],
+    ["codex", "claude", "qwen", "api", "openrouter", "nvidia", "opencode"],
 )
 def test_exec_agent_command_wraps_covered_kinds(monkeypatch, tmp_path, kind):
     tracker = load_tracker_module()
@@ -202,6 +202,41 @@ def test_exec_agent_command_wraps_covered_kinds(monkeypatch, tmp_path, kind):
     assert exc.value.code == 0
     assert wrapped[0]["kind"] == kind
     assert wrapped[0]["project_path"] == "/repo"
+
+def test_exec_agent_command_runs_grok_directly_without_tmux_wrap(monkeypatch, tmp_path):
+    """Grok (``ga``) launches as a plain interactive instance, not a wrapped tmux session."""
+    tracker = load_tracker_module()
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_SESSIONS", "1")
+    monkeypatch.delenv("AGENT_COMMAND_CENTER_SESSION_RUN", raising=False)
+
+    wrapped: list[dict] = []
+
+    def fake_wrap(**kwargs):
+        wrapped.append(kwargs)
+        return 0
+
+    direct: dict = {}
+
+    def fake_direct(kind, project_path, env, command):
+        direct.update(kind=kind, project_path=project_path, env=env, command=command)
+
+    monkeypatch.setattr(tracker, "wrap_launch_in_tmux", fake_wrap)
+    monkeypatch.setattr(tracker, "_exec_agent_command_impl", fake_direct)
+
+    tracker.exec_agent_command(
+        "grok",
+        "/repo",
+        {"CODEX_AGENT_PROJECT_NAME": "repo", "CODEX_AGENT_FEATURE_KEY": "k"},
+        [tracker.AGENT_TYPES["grok"]["command"], "do", "work"],
+    )
+    assert wrapped == [], "grok must not be wrapped in a tmux session at launch"
+    assert direct.get("kind") == "grok"
+    assert direct.get("project_path") == "/repo"
+    assert direct.get("command")[:2] == [
+        tracker.AGENT_TYPES["grok"]["command"],
+        "do",
+    ]
 
 
 @pytest.mark.parametrize(

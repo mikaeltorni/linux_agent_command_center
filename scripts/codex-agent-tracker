@@ -66,6 +66,7 @@ from tracker_research import (
 from tracker_phrase_automation import maybe_mark_phrase_automation_note_done
 from tracker_sessions import (
     SESSION_KINDS,
+    TMUX_WRAP_KINDS,
     PruneNoCurrentSession,
     attach_session,
     browse_sessions_interactive,
@@ -808,6 +809,9 @@ def exec_agent_command(kind: str, project_path: str, env: dict[str, str], comman
     When agent sessions are enabled, fresh launches for covered kinds are
     spawned in a dedicated detached tmux session and the launcher attaches to
     it. Resume-only flows and in-session ``session-exec`` children skip the wrap.
+    Grok is excluded from the launch wrap (see :data:`TMUX_WRAP_KINDS`) so ``ga``
+    stays a plain interactive instance in the current terminal rather than a
+    wrapped ``acc-grok-*`` session.
 
     Claude, Cline, and Grok do not use ACC-owned binary wrappers, so the direct
     path brackets their child process with tracker start/finish events. That
@@ -819,7 +823,7 @@ def exec_agent_command(kind: str, project_path: str, env: dict[str, str], comman
     session connects to the existing hub daemon instead of starting a
     conflicting one (EADDRINUSE).
     """
-    if sessions_enabled() and not session_run_active() and kind in SESSION_KINDS:
+    if sessions_enabled() and not session_run_active() and kind in TMUX_WRAP_KINDS:
         summary = resolve_summary_label(
             project_path,
             kind,
