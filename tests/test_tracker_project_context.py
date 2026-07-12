@@ -32,7 +32,7 @@ def test_prompt_title_preserves_context_and_maximum_length(monkeypatch):
     monkeypatch.setattr(tracker_project_context, "human_project_name", lambda path: "Project X")
     monkeypatch.setattr(tracker_project_context, "git_summary_for_project", lambda path="": "main")
 
-    title = tracker.prompt_title_with_git_context("x" * 300, "/repo/example")
+    title = tracker_project_context.prompt_title_with_git_context("x" * 300, "/repo/example")
 
     assert title.endswith(" · Project X · main")
     assert len(title) == 257
@@ -51,3 +51,32 @@ def test_test_run_message_is_project_aware():
 
     assert tracker.test_run_message_for_project("Agent command center") == "Agent command center test"
     assert tracker.test_run_message_for_project("") == "Agent Command Center test"
+
+
+def test_build_window_title_composes_ai_project_worktree_branch(monkeypatch):
+    """Kitty titles must read ``AI - project - worktree - branch``."""
+    monkeypatch.setattr(tracker_project_context, "git_repo_root_name", lambda path: "agent_command_center")
+    monkeypatch.setattr(
+        tracker_project_context,
+        "git_worktree_root_name",
+        lambda path: "agent_command_center-wt-title-proj-worktree",
+    )
+    monkeypatch.setattr(tracker_project_context, "git_branch_for_path", lambda path="": "title-proj-worktree")
+
+    title = tracker_project_context.build_window_title(
+        "fix the login bug", "/repo/agent_command_center-wt-title-proj-worktree"
+    )
+    assert title == (
+        "fix the login bug - agent_command_center - "
+        "agent_command_center-wt-title-proj-worktree - title-proj-worktree"
+    )
+
+
+def test_build_window_title_handles_empty_prompt_and_fallbacks(monkeypatch):
+    """An empty prompt falls back to a generic AI label; missing Git uses defaults."""
+    monkeypatch.setattr(tracker_project_context, "git_repo_root_name", lambda path: None)
+    monkeypatch.setattr(tracker_project_context, "git_worktree_root_name", lambda path: None)
+    monkeypatch.setattr(tracker_project_context, "git_branch_for_path", lambda path="": None)
+
+    title = tracker_project_context.build_window_title("", "/repo/some-dir")
+    assert title == "Agent - some-dir - some-dir - master"
