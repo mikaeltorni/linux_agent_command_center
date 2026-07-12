@@ -730,6 +730,10 @@ def _prompt_from_agent_command(command: list[str]) -> str:
             continue
         if index > 0 and command[index - 1] in {"--model", "-m", "--effort", "--thinking", "-c", "--id"}:
             continue
+        # Index 0 is the executable, not a user prompt; skip it so a bare launch
+        # (['/path/codex']) reports no prompt rather than the binary path.
+        if index == 0:
+            continue
         return part
     return ""
 

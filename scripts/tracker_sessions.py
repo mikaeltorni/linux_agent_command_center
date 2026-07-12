@@ -48,6 +48,13 @@ SESSION_KINDS = frozenset(
 # flows (resume, handoff, restore, model binding, prune) keep working.
 TMUX_WRAP_KINDS = frozenset(SESSION_KINDS - {"grok"})
 CODEX_STYLE_RESUME_KINDS = frozenset({"codex", "qwen", "openrouter", "nvidia", "api"})
+# Codex-style kinds whose native launcher wrapper already injects its own
+# ``-m <model>`` (and provider/config flags) on every invocation. Re-adding the
+# model to their resume argv makes the underlying ``codex`` CLI see ``--model``
+# twice and abort with "the argument '--model <MODEL>' cannot be used multiple
+# times". Plain ``codex`` is intentionally excluded: its wrapper execs the raw
+# CLI with no injected model, so its resume argv must still carry ``-m``.
+LAUNCHER_MODEL_KINDS = frozenset({"qwen", "openrouter", "nvidia", "api"})
 FEATURE_LABEL_TTL_SECONDS = 2 * 60 * 60
 REGISTRY_NAME = "sessions/registry.json"
 REGISTRY_LOCK_NAME = "sessions/registry.lock"
@@ -309,6 +316,12 @@ def _prompt_index_in_launch_command(command: list[str]) -> int:
             "--session",
         }:
             continue
+        # Index 0 is always the executable, never the user prompt. Returning it
+        # would let callers insert flags before argv[0] or strip the executable
+        # off a bare launch (['/path/codex']) when treating the prefix as the
+        # command minus its prompt.
+        if index == 0:
+            continue
         return index
     return -1
 
@@ -328,6 +341,10 @@ def _command_with_model(
 ) -> list[str]:
     """Return a fresh launch argv with the observed model explicitly selected."""
     if kind not in SESSION_KINDS or not model:
+        return list(launch_command)
+    # Launcher-managed kinds inject their own ``-m`` in the wrapper; adding it to
+    # the stored argv would duplicate the flag on resume (see LAUNCHER_MODEL_KINDS).
+    if kind in LAUNCHER_MODEL_KINDS:
         return list(launch_command)
     flags = {"--model", "-m"}
     model_flag = "--model" if kind in {"claude", "cline", "opencode"} else "-m"
@@ -387,6 +404,63 @@ def record_observed_model(
     return None
 
 
+_MODEL_VALUE_FLAGS = frozenset(
+    {
+        "--model",
+        "-m",
+        "--effort",
+        "--thinking",
+        "-c",
+        "--id",
+        "--prompt",
+        "--permission-mode",
+        "--variant",
+        "--session",
+    }
+)
+
+
+def _repair_launch_command_order(command: list[str]) -> list[str]:
+    """Move a misplaced executable back to the front of a stored launch argv.
+
+    A historical bug (fixed in :func:`_prompt_index_in_launch_command`) inserted
+    the observed model *before* argv[0] for bare launches, leaving corrupt rows
+    like ``['-m', 'gpt-5', '/home/mk/.local/bin/codex']`` in the registry. Those
+    sessions can no longer be reopened because the executable gets stripped as if
+    it were the prompt. Detect a leading flag and rotate the first standalone
+    (non-flag, non-flag-value) token — the executable — back to the front so the
+    resume argv is rebuilt correctly without rewriting the registry on disk.
+    """
+    if len(command) < 2 or not command[0].startswith("-"):
+        return list(command)
+    for index, value in enumerate(command):
+        if value.startswith("-"):
+            continue
+        if index > 0 and command[index - 1] in _MODEL_VALUE_FLAGS:
+            continue
+        return [command[index], *command[:index], *command[index + 1:]]
+    return list(command)
+
+
+def _strip_model_flags(command: list[str]) -> list[str]:
+    """Drop every ``-m``/``--model <value>`` pair from an argv.
+
+    Used for LAUNCHER_MODEL_KINDS on resume: their wrapper re-injects the model,
+    so any model flag carried over from the stored launch argv would duplicate it.
+    """
+    result: list[str] = []
+    skip_next = False
+    for value in command:
+        if skip_next:
+            skip_next = False
+            continue
+        if value in {"--model", "-m"}:
+            skip_next = True
+            continue
+        result.append(value)
+    return result
+
+
 @log_call(logger)
 def build_restore_command(
     entry: dict[str, Any],
@@ -402,11 +476,22 @@ def build_restore_command(
         worktree_path: Optional linked worktree to pass to Codex-style CLIs.
     """
     kind = str(entry.get("kind") or "")
-    launch_command = list(entry.get("launch_command") or [])
+    raw_launch_command = list(entry.get("launch_command") or [])
+    launch_command = _repair_launch_command_order(raw_launch_command)
+    if launch_command != raw_launch_command:
+        logger.info(
+            "session restore repaired corrupt launch argv id=%s kind=%s",
+            entry.get("id"),
+            kind,
+        )
     observed_model = str(entry.get("observed_model") or "").strip()
     if observed_model:
         launch_command = _command_with_model(kind, launch_command, observed_model)
     prefix = launch_command_prefix(launch_command)
+    # Launcher-managed kinds inject their own ``-m`` inside the wrapper, so a
+    # model flag surviving in the resume argv would make ``codex`` see it twice.
+    if kind in LAUNCHER_MODEL_KINDS:
+        prefix = _strip_model_flags(prefix)
     if not prefix:
         return []
     runtime_id = str(runtime_session_id or "").strip()

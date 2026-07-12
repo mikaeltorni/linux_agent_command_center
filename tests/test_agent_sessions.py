@@ -595,56 +595,137 @@ def test_record_observed_model_replaces_stale_claude_model_flag(tmp_path, monkey
     assert updated["launch_command"][1:4] == ["--model", "opus[1m]", "--effort"]
 
 
-def test_record_observed_model_supports_openrouter_nvidia_and_opencode(tmp_path, monkeypatch):
-    """Every ACC runtime keeps a model selected inside its TUI on restore."""
+def test_record_observed_model_keeps_model_flag_for_opencode(tmp_path, monkeypatch):
+    """opencode is a non-codex CLI whose wrapper does not inject a model itself."""
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
-    cases = (
-        (
-            "openrouter",
-            "acc-openrouter-model01",
-            ["/bin/openrouter", "-c", 'model_reasoning_effort="high"', "/goal prompt"],
-            "tencent/hy3:free",
-            "-m",
-        ),
-        (
-            "nvidia",
-            "acc-nvidia-model01",
-            ["/bin/nvidia", "-c", 'model_reasoning_effort="high"', "/goal prompt"],
-            "deepseek-ai/deepseek-v4-pro",
-            "-m",
-        ),
-        (
-            "opencode",
-            "acc-opencode-model01",
-            ["/bin/opencode", "--auto", "--prompt", "/goal prompt"],
-            "opencode-go/glm-5.2",
-            "--model",
-        ),
+    tracker_sessions.record_session(
+        kind="opencode",
+        project_path="/repo",
+        project_name="repo",
+        summary="opencode model restore",
+        tmux_name="acc-opencode-model01",
+        session_id="opencode-model01",
+        launch_command=["/bin/opencode", "--auto", "--prompt", "/goal prompt"],
+        tracker_executable="/bin/agent-command-center",
+        root=tmp_path,
+    )
+    updated = tracker_sessions.record_observed_model(
+        "acc-opencode-model01", "opencode-go/glm-5.2", root=tmp_path
     )
 
-    for kind, tmux_name, launch_command, model, model_flag in cases:
-        tracker_sessions.record_session(
-            kind=kind,
-            project_path="/repo",
-            project_name="repo",
-            summary=f"{kind} model restore",
-            tmux_name=tmux_name,
-            session_id=f"{kind}-model01",
-            launch_command=launch_command,
-            tracker_executable="/bin/agent-command-center",
-            root=tmp_path,
-        )
-        updated = tracker_sessions.record_observed_model(
-            tmux_name, model, root=tmp_path
-        )
+    assert updated is not None
+    assert updated["observed_model"] == "opencode-go/glm-5.2"
+    assert "--model" in updated["launch_command"]
+    command = tracker_sessions.build_restore_command(
+        updated, runtime_session_id="opencode-runtime"
+    )
+    assert "--model" in command
+    assert "opencode-go/glm-5.2" in command
 
-        assert updated is not None
-        assert updated["observed_model"] == model
-        assert model_flag in updated["launch_command"]
-        assert updated["launch_command"][updated["launch_command"].index(model_flag) + 1] == model
-        assert model in tracker_sessions.build_restore_command(
-            updated, runtime_session_id=f"{kind}-runtime"
-        )
+
+@pytest.mark.parametrize(
+    "kind,launcher,model",
+    [
+        ("openrouter", "/bin/openrouter", "tencent/hy3:free"),
+        ("nvidia", "/bin/nvidia", "deepseek-ai/deepseek-v4-pro"),
+        ("qwen", "/bin/qwen", "qwen3-coder"),
+        ("api", "/bin/api", "gpt-5.6-luna"),
+    ],
+)
+def test_launcher_managed_kinds_do_not_duplicate_model_on_restore(
+    tmp_path, monkeypatch, kind, launcher, model
+):
+    """openrouter/nvidia/qwen/api wrappers inject ``-m`` themselves.
+
+    Their resume argv must never carry a model flag, or the underlying ``codex``
+    CLI sees ``--model`` twice and aborts with exit code 2. The observed model is
+    still recorded on the entry (so the UI can show it) but not baked into argv.
+    """
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    tracker_sessions.record_session(
+        kind=kind,
+        project_path="/repo",
+        project_name="repo",
+        summary=f"{kind} model restore",
+        tmux_name=f"acc-{kind}-model01",
+        session_id=f"{kind}-model01",
+        launch_command=[launcher, "-c", 'model_reasoning_effort="high"', "/goal prompt"],
+        tracker_executable="/bin/agent-command-center",
+        root=tmp_path,
+    )
+    updated = tracker_sessions.record_observed_model(
+        f"acc-{kind}-model01", model, root=tmp_path
+    )
+
+    assert updated is not None
+    assert updated["observed_model"] == model
+    # The launch argv is left untouched: no model flag is inserted.
+    assert "-m" not in updated["launch_command"]
+    assert "--model" not in updated["launch_command"]
+    command = tracker_sessions.build_restore_command(
+        updated, runtime_session_id=f"{kind}-runtime"
+    )
+    assert "-m" not in command
+    assert "--model" not in command
+    assert command[0] == launcher
+    assert command[-2:] == ["resume", f"{kind}-runtime"]
+
+
+def test_launcher_managed_kind_strips_pre_existing_model_flag(tmp_path):
+    """Legacy registry rows already carry a baked-in ``-m`` from the old bug.
+
+    build_restore_command must strip it at read time so those sessions reopen
+    without a duplicated ``--model`` — no destructive registry rewrite required.
+    """
+    entry = {
+        "kind": "openrouter",
+        "launch_command": [
+            "/bin/openrouter",
+            "-c",
+            'model_reasoning_effort="high"',
+            "-m",
+            "tencent/hy3:free",
+            "/goal prompt",
+        ],
+        "observed_model": "tencent/hy3:free",
+    }
+    command = tracker_sessions.build_restore_command(
+        entry, runtime_session_id="or-runtime"
+    )
+    assert "-m" not in command
+    assert "--model" not in command
+    assert command == [
+        "/bin/openrouter",
+        "-c",
+        'model_reasoning_effort="high"',
+        "resume",
+        "or-runtime",
+    ]
+
+
+def test_bare_codex_launch_does_not_corrupt_executable_position():
+    """A bare ['/bin/codex'] launch must keep the executable first when a model
+    is observed, and rebuild a valid resume argv."""
+    assert tracker_sessions._prompt_index_in_launch_command(["/bin/codex"]) == -1
+    with_model = tracker_sessions._command_with_model(
+        "codex", ["/bin/codex"], "gpt-5.6-luna"
+    )
+    assert with_model == ["/bin/codex", "-m", "gpt-5.6-luna"]
+
+
+def test_build_restore_command_repairs_misplaced_executable():
+    """Registry rows corrupted by the old insert-before-argv0 bug still reopen."""
+    entry = {
+        "kind": "codex",
+        "launch_command": ["-m", "gpt-5.6-luna", "/bin/codex"],
+        "observed_model": "gpt-5.6-luna",
+    }
+    command = tracker_sessions.build_restore_command(
+        entry, runtime_session_id="codex-runtime"
+    )
+    assert command[0] == "/bin/codex"
+    assert command.count("-m") == 1
+    assert command == ["/bin/codex", "-m", "gpt-5.6-luna", "resume", "codex-runtime"]
 
 
 def test_update_runtime_session_id_persists_to_registry(tmp_path, monkeypatch):
