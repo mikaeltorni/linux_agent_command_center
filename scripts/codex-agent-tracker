@@ -813,9 +813,9 @@ def exec_agent_command(kind: str, project_path: str, env: dict[str, str], comman
     When agent sessions are enabled, fresh launches for covered kinds are
     spawned in a dedicated detached tmux session and the launcher attaches to
     it. Resume-only flows and in-session ``session-exec`` children skip the wrap.
-    Grok is excluded from the launch wrap (see :data:`TMUX_WRAP_KINDS`) so ``ga``
-    stays a plain interactive instance in the current terminal rather than a
-    wrapped ``acc-grok-*`` session.
+    Grok participates in the launch wrap (see :data:`TMUX_WRAP_KINDS`) so both
+    ``ga`` and bare ``grok`` run in a tracked ``acc-grok-*`` session rooted at
+    the selected project worktree.
 
     Claude, Cline, Grok, and OpenCode run through ACC-owned binary wrappers
     (``~/.local/bin/{claude,cline,grok,opencode}``), so the direct (non-tmux)
@@ -830,7 +830,12 @@ def exec_agent_command(kind: str, project_path: str, env: dict[str, str], comman
     For Cline launches, :data:`CLINE_HUB_ENV_VARS` are stripped so a fresh
     session connects to the existing hub daemon instead of starting a
     conflicting one (EADDRINUSE).
+
+    Grok's tmux decision is logged when session wrapping is enabled so a runtime
+    log can distinguish the intended tracked session from a direct fallback.
     """
+    if sessions_enabled() and not session_run_active() and kind == "grok":
+        append_log("grok launch wrapped in tmux")
     if sessions_enabled() and not session_run_active() and kind in TMUX_WRAP_KINDS:
         summary = resolve_summary_label(
             project_path,
@@ -1466,6 +1471,9 @@ def agent_metadata_env(
         grok_voice = os.environ.get("GROK_TTS_VOICE", "af_kore")
         env["GROK_TTS_VOICE"] = grok_voice
         env["CODEX__TTS_VOICE"] = grok_voice
+        grok_model = default_model_for_kind("grok")
+        if grok_model:
+            env["GROK_CODEX_MODEL"] = grok_model
     elif kind == "openrouter":
         openrouter_voice = os.environ.get("OPENROUTER_CODEX_TTS_VOICE", "af_jessica")
         env["OPENROUTER_CODEX_TTS_VOICE"] = openrouter_voice
@@ -3982,10 +3990,13 @@ def cmd_launch_grok(args) -> int:
     kwargs = {}
     if commit_mode:
         kwargs["completion_message"] = completion_message_for_project(human_project_name(project_path))
+    model = args.model or default_model_for_kind("grok") or None
+    if model and not args.model:
+        append_log(f"grok model selected from GROK_CODEX_MODEL model={model}")
     return launch_agent(
         "grok",
         prompt,
-        model=args.model or None,
+        model=model,
         interactive=not commit_mode,
         **kwargs,
     )
@@ -4009,6 +4020,11 @@ def cmd_resume_grok(args) -> int:
             *AGENT_TYPES["grok"].get("args", []),
             "/resume",
         ]
+        model = args.model or default_model_for_kind("grok") or None
+        if model:
+            command[1:1] = ["-m", model]
+            if not args.model:
+                append_log(f"grok model selected from GROK_CODEX_MODEL model={model}")
         append_log("grok interactive resume picker requested")
         exec_agent_command("grok", project_path, env, command)
         return 127
@@ -4017,9 +4033,10 @@ def cmd_resume_grok(args) -> int:
         if should_prefix_goal(args):
             prompt = prefix_goal(prompt)
         prompt = inject_programming_instructions(prompt, project_path)
-    return launch_agent(
-        "grok", prompt, resume=True, model=args.model or None, interactive=True
-    )
+    model = args.model or default_model_for_kind("grok") or None
+    if model and not args.model:
+        append_log(f"grok model selected from GROK_CODEX_MODEL model={model}")
+    return launch_agent("grok", prompt, resume=True, model=model, interactive=True)
 
 
 def latest_cline_session_id(project_path: str) -> str:

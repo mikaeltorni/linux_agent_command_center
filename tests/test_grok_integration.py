@@ -3,6 +3,8 @@
 from pathlib import Path
 import importlib.util
 
+import pytest
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -143,6 +145,16 @@ def test_grok_default_voice_is_distinct_from_qwen(monkeypatch) -> None:
     assert tracker.voice_for_kind("grok", {}) == "af_kore"
 
 
+def test_grok_metadata_preserves_configured_model_env(monkeypatch) -> None:
+    """Tmux session metadata must carry the configured Grok model variable."""
+    monkeypatch.setenv("GROK_CODEX_MODEL", "grok-build")
+    tracker = load_tracker()
+
+    env = tracker.agent_metadata_env("grok", "/repo", "Repo", 1)
+
+    assert env["GROK_CODEX_MODEL"] == "grok-build"
+
+
 
 def test_grok_model_shortcuts_parse_to_exact_ids() -> None:
     """Grok launchers should resolve -comp and -grok to exact CLI model IDs."""
@@ -171,12 +183,48 @@ def test_grok_goal_prefix_is_applied_before_launch(monkeypatch) -> None:
     assert launched[0][0:2] == ("grok", "/goal finish the task")
 
 
+def test_grok_launch_uses_configured_model_env(monkeypatch) -> None:
+    """``ga`` must forward GROK_CODEX_MODEL to the native Grok CLI."""
+    tracker = load_tracker()
+    launched: dict = {}
+    monkeypatch.setenv("GROK_CODEX_MODEL", "grok-build")
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda title: None)
+    monkeypatch.setattr(tracker, "summarized_prompt_title", lambda prompt, path, feature_key="": prompt)
+    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: prompt)
+    monkeypatch.setattr(
+        tracker,
+        "launch_agent",
+        lambda kind, prompt, **kwargs: launched.update(kind=kind, prompt=prompt, **kwargs) or 0,
+    )
+
+    assert tracker.cmd_launch_grok(tracker.parse_args(["ga", "-ng", "use", "the", "env"])) == 0
+    assert launched["model"] == "grok-build"
+
+
+def test_grok_resume_uses_configured_model_env(monkeypatch) -> None:
+    """Grok resume aliases must use GROK_CODEX_MODEL when no flag overrides it."""
+    tracker = load_tracker()
+    launched: dict = {}
+    monkeypatch.setenv("GROK_CODEX_MODEL", "grok-composer-2.5-fast")
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: prompt)
+    monkeypatch.setattr(
+        tracker,
+        "launch_agent",
+        lambda kind, prompt, **kwargs: launched.update(kind=kind, prompt=prompt, **kwargs) or 0,
+    )
+
+    assert tracker.cmd_resume_grok(tracker.parse_args(["gr", "-ng", "continue"])) == 0
+    assert launched["model"] == "grok-composer-2.5-fast"
+
+
 def test_grok_wrapper_routes_through_acc_raw_launch() -> None:
     """Bare ``grok`` must exec ACC's tracked launch, not the raw binary.
 
     Mirrors the codex wrapper: when not already inside an ACC launch, ``grok``
     dispatches into ``agent-command-center raw-launch --kind grok`` so it is
-    tracked and runs as a plain (non-tmux) instance.
+    tracked and enters the same tmux/worktree path as ``ga``.
     """
     wrapper = (ROOT / "lib" / "grok_wrapper.sh").read_text(encoding="utf-8")
     assert 'install_tracking_grok_wrapper()' in wrapper
@@ -197,6 +245,27 @@ def test_grok_wrapper_carries_grok_specific_defaults() -> None:
     assert "af_kore" in wrapper
     assert "--permission-mode bypassPermissions" in wrapper
     assert "--kind grok" in wrapper
+    assert "GROK_CODEX_MODEL" in wrapper
+    assert 'set -- --model "\\$GROK_CODEX_MODEL"' in wrapper
+
+
+def test_grok_wrapper_does_not_duplicate_acc_lifecycle_tracking() -> None:
+    """ACC-owned launches must not create a second wrapper tracker record."""
+    wrapper = (ROOT / "lib" / "grok_wrapper.sh").read_text(encoding="utf-8")
+    tracking_guard = wrapper.split('if [ -x "\\$tracker" ]', 1)[1].split(
+        "then", 1
+    )[0]
+    assert "AGENT_COMMAND_CENTER_SESSION_RUN" in tracking_guard
+    assert "AGENT_COMMAND_CENTER_RAW_LAUNCH" in tracking_guard
+    assert "track_lifecycle=0" in wrapper
+    assert 'if [ "\\$track_lifecycle" = 1 ] && [ -x "\\$tracker" ]; then' in wrapper
+
+
+def test_grok_wrapper_heredoc_contains_no_command_substitution() -> None:
+    """The generated wrapper's unquoted heredoc must not execute comment text."""
+    wrapper = (ROOT / "lib" / "grok_wrapper.sh").read_text(encoding="utf-8")
+    generated_body = wrapper.split("<<EOF", 1)[1].split("\nEOF", 1)[0]
+    assert "`" not in generated_body
 
 
 def test_installer_registers_grok_wrapper_component() -> None:
@@ -213,16 +282,11 @@ def test_installer_registers_grok_wrapper_component() -> None:
     assert 'source "$SCRIPT_DIR/lib/grok_wrapper.sh"' in standalone
 
 
-def test_direct_grok_launch_sets_raw_launch_guard(monkeypatch) -> None:
-    """A direct (non-tmux) grok launch must flag RAW_LAUNCH so an ACC-owned
-    ``~/.local/bin/grok`` wrapper runs the binary instead of re-dispatching."""
+def test_grok_launch_wraps_in_tmux_and_preserves_worktree(monkeypatch) -> None:
+    """A Grok launch uses the shared tmux wrapper with the project path."""
     tracker = load_tracker()
-    captured: dict = {}
+    wrapped: dict = {}
 
-    def fake_impl(kind, project_path, env, command):
-        captured.update(kind=kind, env=dict(env), command=command)
-
-    monkeypatch.setattr(tracker, "_exec_agent_command_impl", fake_impl)
     monkeypatch.setattr(
         tracker, "sessions_enabled", lambda: True
     )
@@ -230,18 +294,20 @@ def test_direct_grok_launch_sets_raw_launch_guard(monkeypatch) -> None:
     monkeypatch.setattr(
         tracker,
         "wrap_launch_in_tmux",
-        lambda **kwargs: (_ for _ in ()).throw(AssertionError("grok must not wrap tmux")),
+        lambda **kwargs: wrapped.update(kwargs) or 0,
     )
 
-    tracker.exec_agent_command(
-        "grok",
-        "/repo",
-        {"CODEX_AGENT_PROJECT_NAME": "repo"},
-        [tracker.AGENT_TYPES["grok"]["command"], "do", "work"],
-    )
-    assert captured.get("kind") == "grok"
-    assert captured["env"].get("AGENT_COMMAND_CENTER_RAW_LAUNCH") == "1"
-    assert captured["command"][0] == tracker.AGENT_TYPES["grok"]["command"]
+    with pytest.raises(SystemExit) as exc:
+        tracker.exec_agent_command(
+            "grok",
+            "/repo",
+            {"CODEX_AGENT_PROJECT_NAME": "repo"},
+            [tracker.AGENT_TYPES["grok"]["command"], "--single", "do work"],
+        )
+    assert exc.value.code == 0
+    assert wrapped["kind"] == "grok"
+    assert wrapped["project_path"] == "/repo"
+    assert wrapped["command"][-2:] == ["--single", "do work"]
 
 
 def test_grok_wrapper_matches_codex_wrapper_contract() -> None:
@@ -270,7 +336,7 @@ def test_grok_raw_launch_then_direct_exec_does_not_recurse(monkeypatch) -> None:
     worked but bare ``grok`` bypassed ACC entirely and could recurse.
     """
     tracker = load_tracker()
-    monkeypatch.setattr(tracker, "sessions_enabled", lambda: True)
+    monkeypatch.setattr(tracker, "sessions_enabled", lambda: False)
     monkeypatch.setattr(tracker, "session_run_active", lambda: False)
     monkeypatch.setattr(
         tracker, "resolve_summary_label", lambda *a, **k: "task"

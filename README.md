@@ -385,6 +385,7 @@ Common environment overrides:
 | `QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT` | `131072` | Local/Qwen token count that triggers automatic context compaction |
 | `QWEN_CODEX_PICKER_HANDOFF_TIMEOUT` | `120` | seconds `qr` waits for a resume-picker selection before leaving Qwen in control |
 | `GROK_TTS_VOICE` | `af_kore` | Grok launch metadata voice override (energetic female; distinct from Local/Qwen `af_heart`) |
+| `GROK_CODEX_MODEL` | unset (uses Grok's native default) | Exact Grok model forwarded by `ga`, resume aliases, and bare `grok` when no model flag overrides it |
 | `NVIDIA_CODEX_MODEL` | `deepseek-ai/deepseek-v4-pro` | NVIDIA Codex (`na`/`nvi`) model on the NVIDIA build API |
 | `NVIDIA_API_KEY` | — | NVIDIA build API key (from this repo's `.env` or the environment) |
 | `NVIDIA_CODEX_TTS_VOICE` | `af_sarah` | NVIDIA agent launch metadata voice override |
