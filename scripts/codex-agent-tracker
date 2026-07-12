@@ -813,11 +813,15 @@ def exec_agent_command(kind: str, project_path: str, env: dict[str, str], comman
     stays a plain interactive instance in the current terminal rather than a
     wrapped ``acc-grok-*`` session.
 
-    Claude, Cline, and Grok do not use ACC-owned binary wrappers, so the direct
-    path brackets their child process with tracker start/finish events. That
-    makes ``cca``, ``cla``, and ``ga`` lifecycle speech reliable even when an
-    upstream notify hook is absent or changes behavior. Codex/Qwen retain their
-    dedicated wrappers because those also manage native follow-up handling.
+    Claude, Cline, Grok, and OpenCode run through ACC-owned binary wrappers
+    (``~/.local/bin/{claude,cline,grok,opencode}``), so the direct (non-tmux)
+    path sets ``AGENT_COMMAND_CENTER_RAW_LAUNCH`` before launching the child.
+    That makes the wrapper run its underlying binary instead of re-dispatching
+    through ``raw-launch`` (which would recurse) while still bracketing the child
+    process with tracker start/finish events. It makes ``cca``, ``cla``, and
+    ``ga`` lifecycle speech reliable even when an upstream notify hook is absent
+    or changes behavior. Codex/Qwen retain their dedicated wrappers because those
+    also manage native follow-up handling.
 
     For Cline launches, :data:`CLINE_HUB_ENV_VARS` are stripped so a fresh
     session connects to the existing hub daemon instead of starting a
@@ -844,6 +848,14 @@ def exec_agent_command(kind: str, project_path: str, env: dict[str, str], comman
         if status != 2:
             raise SystemExit(status)
         append_log("session tmux wrap unavailable; falling back to direct exec")
+    # Mark the child as already inside an ACC launch so an ACC-owned wrapper
+    # around the native binary (e.g. ~/.local/bin/grok) runs its underlying
+    # executable instead of re-dispatching through raw-launch (which would
+    # recurse). tmux-wrapped kinds reach session-exec with SESSION_RUN set and
+    # never hit this direct branch.
+    if kind in {"claude", "cline", "grok", "opencode"}:
+        env = dict(env)
+        env["AGENT_COMMAND_CENTER_RAW_LAUNCH"] = "1"
     _exec_agent_command_impl(kind, project_path, env, command)
 
 

@@ -169,3 +169,132 @@ def test_grok_goal_prefix_is_applied_before_launch(monkeypatch) -> None:
     args = tracker.parse_args(["ga", "-g", "finish", "the", "task"])
     assert tracker.cmd_launch_grok(args) == 0
     assert launched[0][0:2] == ("grok", "/goal finish the task")
+
+
+def test_grok_wrapper_routes_through_acc_raw_launch() -> None:
+    """Bare ``grok`` must exec ACC's tracked launch, not the raw binary.
+
+    Mirrors the codex wrapper: when not already inside an ACC launch, ``grok``
+    dispatches into ``agent-command-center raw-launch --kind grok`` so it is
+    tracked and runs as a plain (non-tmux) instance.
+    """
+    wrapper = (ROOT / "lib" / "grok_wrapper.sh").read_text(encoding="utf-8")
+    assert 'install_tracking_grok_wrapper()' in wrapper
+    # The unquoted heredoc escapes $ as \$ in the template; the installed
+    # launcher keeps the live variable expansion.
+    assert r'exec "\$acc_dispatcher" raw-launch --kind grok -- "\$0" "\$@"' in wrapper
+    # The guard prevents the wrapper from re-dispatching once raw-launch runs it.
+    assert 'AGENT_COMMAND_CENTER_SESSION_RUN' in wrapper
+    assert 'AGENT_COMMAND_CENTER_RAW_LAUNCH' in wrapper
+    # The raw binary is invoked directly inside the wrapper (recursion guard set).
+    assert "/.grok/bin/grok" in wrapper
+
+
+def test_grok_wrapper_carries_grok_specific_defaults() -> None:
+    """The generated grok launcher keeps the Grok voice and bypass-permissions."""
+    wrapper = (ROOT / "lib" / "grok_wrapper.sh").read_text(encoding="utf-8")
+    assert "GROK_TTS_VOICE" in wrapper
+    assert "af_kore" in wrapper
+    assert "--permission-mode bypassPermissions" in wrapper
+    assert "--kind grok" in wrapper
+
+
+def test_installer_registers_grok_wrapper_component() -> None:
+    """The standalone installer exposes a grok_wrapper component entry."""
+    components = (ROOT / "installer" / "components.sh").read_text(encoding="utf-8")
+    assert "install_tracking_grok_wrapper" in components
+    assert "detect_grok_wrapper" in components
+    assert "uninstall_grok_wrapper" in components
+    assert 'grok_wrapper|' in components
+    lifecycle = (ROOT / "lib" / "lifecycle.sh").read_text(encoding="utf-8")
+    assert "detect_grok_wrapper()" in lifecycle
+    assert "uninstall_grok_wrapper()" in lifecycle
+    standalone = (ROOT / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
+    assert 'source "$SCRIPT_DIR/lib/grok_wrapper.sh"' in standalone
+
+
+def test_direct_grok_launch_sets_raw_launch_guard(monkeypatch) -> None:
+    """A direct (non-tmux) grok launch must flag RAW_LAUNCH so an ACC-owned
+    ``~/.local/bin/grok`` wrapper runs the binary instead of re-dispatching."""
+    tracker = load_tracker()
+    captured: dict = {}
+
+    def fake_impl(kind, project_path, env, command):
+        captured.update(kind=kind, env=dict(env), command=command)
+
+    monkeypatch.setattr(tracker, "_exec_agent_command_impl", fake_impl)
+    monkeypatch.setattr(
+        tracker, "sessions_enabled", lambda: True
+    )
+    monkeypatch.setattr(tracker, "session_run_active", lambda: False)
+    monkeypatch.setattr(
+        tracker,
+        "wrap_launch_in_tmux",
+        lambda **kwargs: (_ for _ in ()).throw(AssertionError("grok must not wrap tmux")),
+    )
+
+    tracker.exec_agent_command(
+        "grok",
+        "/repo",
+        {"CODEX_AGENT_PROJECT_NAME": "repo"},
+        [tracker.AGENT_TYPES["grok"]["command"], "do", "work"],
+    )
+    assert captured.get("kind") == "grok"
+    assert captured["env"].get("AGENT_COMMAND_CENTER_RAW_LAUNCH") == "1"
+    assert captured["command"][0] == tracker.AGENT_TYPES["grok"]["command"]
+
+
+def test_grok_wrapper_matches_codex_wrapper_contract() -> None:
+    """Both native wrappers share the same ACC dispatch/recursion contract."""
+    grok = (ROOT / "lib" / "grok_wrapper.sh").read_text(encoding="utf-8")
+    codex = (ROOT / "lib" / "codex_wrapper.sh").read_text(encoding="utf-8")
+    for marker in (
+        'AGENT_COMMAND_CENTER_SESSION_RUN',
+        'AGENT_COMMAND_CENTER_RAW_LAUNCH',
+        'raw-launch',
+        'agent-command-center',
+    ):
+        assert marker in grok, f"grok wrapper missing {marker}"
+        assert marker in codex, f"codex wrapper missing {marker}"
+
+
+def test_grok_raw_launch_then_direct_exec_does_not_recurse(monkeypatch) -> None:
+    """End-to-end guard: a bare ``grok`` wrapper dispatch ends at the binary.
+
+    When the user runs ``grok`` (the ACC wrapper), it execs
+    ``raw-launch --kind grok``. That sets ``RAW_LAUNCH`` and calls
+    ``exec_agent_command``, which runs the binary directly. A second guard in
+    ``exec_agent_command`` keeps ``RAW_LAUNCH`` set so the wrapped binary
+    (now ``~/.local/bin/grok`` again) runs native instead of looping back into
+    ``raw-launch``. This is the regression for the original bug where ``ga``
+    worked but bare ``grok`` bypassed ACC entirely and could recurse.
+    """
+    tracker = load_tracker()
+    monkeypatch.setattr(tracker, "sessions_enabled", lambda: True)
+    monkeypatch.setattr(tracker, "session_run_active", lambda: False)
+    monkeypatch.setattr(
+        tracker, "resolve_summary_label", lambda *a, **k: "task"
+    )
+    monkeypatch.setattr(
+        tracker, "wrap_launch_in_tmux",
+        lambda **k: (_ for _ in ()).throw(AssertionError("grok must not wrap tmux")),
+    )
+
+    # raw-launch -> exec_agent_command path
+    raw_dispatches: list[list] = []
+    monkeypatch.setattr(
+        tracker, "_exec_agent_command_impl",
+        lambda kind, project_path, env, command: raw_dispatches.append((kind, dict(env), list(command))),
+    )
+
+    class _Args:
+        kind = "grok"
+        command = [tracker.AGENT_TYPES["grok"]["command"], "do", "work"]
+
+    tracker.cmd_raw_launch(_Args())
+    assert raw_dispatches, "raw-launch must reach exec_agent_command"
+    kind, env, command = raw_dispatches[0]
+    assert kind == "grok"
+    # RAW_LAUNCH set by raw-launch AND preserved by exec_agent_command
+    assert env.get("AGENT_COMMAND_CENTER_RAW_LAUNCH") == "1"
+    assert command[0] == tracker.AGENT_TYPES["grok"]["command"]

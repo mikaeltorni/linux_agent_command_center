@@ -26,6 +26,18 @@ uninstall_codex_wrapper() {
   [ ! -x "$raw" ] || run_as_target ln -s "$raw" "$TARGET_HOME/.local/bin/codex"
 }
 
+# detect_grok_wrapper - identify the ACC tracking launcher without executing it.
+detect_grok_wrapper() {
+  [ -f "$TARGET_HOME/.local/bin/grok" ] && grep -q 'codex-agent-tracker' "$TARGET_HOME/.local/bin/grok"
+}
+
+# uninstall_grok_wrapper - restore the raw Grok binary symlink.
+uninstall_grok_wrapper() {
+  run_as_target rm -f "$TARGET_HOME/.local/bin/grok"
+  local raw="$TARGET_HOME/.grok/bin/grok"
+  [ ! -e "$raw" ] || run_as_target ln -s "$raw" "$TARGET_HOME/.local/bin/grok"
+}
+
 # detect_qwen_notify_hook - true when the tracked Local Codex launcher is installed.
 detect_qwen_notify_hook() { [ -x "$TARGET_HOME/.local/bin/${QWEN_CODEX_LAUNCHER_COMMAND:-qwen-local}" ]; }
 

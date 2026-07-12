@@ -299,6 +299,8 @@ source "$SCRIPT_DIR/lib/nvidia_codex.sh"
 # shellcheck source=/dev/null
 source "$SCRIPT_DIR/lib/codex_wrapper.sh"
 # shellcheck source=/dev/null
+source "$SCRIPT_DIR/lib/grok_wrapper.sh"
+# shellcheck source=/dev/null
 source "$SCRIPT_DIR/lib/pxpipe_proxy.sh"
 # shellcheck source=/dev/null
 source "$SCRIPT_DIR/lib/codex_agent_tracker.sh"
