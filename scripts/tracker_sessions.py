@@ -34,7 +34,7 @@ from typing import Any, Callable
 
 from acc_logging_utils import get_logger, log_call
 from session_worktree import latest_worktree_for_session
-from tracker_project_context import prompt_title_with_git_context
+from tracker_project_context import build_window_title, prompt_title_with_git_context
 
 logger = get_logger(__name__)
 
@@ -901,9 +901,14 @@ def session_window_title(entry: dict[str, Any], *, max_length: int = 255) -> str
     """Build the restored terminal title using the fresh-launch Kitty format.
 
     The registry keeps the generated description in ``summary`` and the
-    launch repository in ``project_path``. Reusing the shared project-context
-    formatter restores the live branch segment as well as the description;
-    this keeps an Enter/reopen title consistent with the first launch.
+    launch repository in ``project_path``. Reusing the shared
+    :func:`build_window_title` formatter restores the worktree segment as well
+    as the description; this keeps an Enter/reopen (session-picker) title
+    consistent with the first launch: ``AI description - project - worktree``.
+
+    Codex-style sessions may have moved into a linked worktree after launch,
+    so the worktree label is resolved from the session transcript exactly like
+    session restore does, falling back to the recorded launch repository.
 
     Args:
         entry: Persisted Agent Command Center session row.
@@ -911,14 +916,38 @@ def session_window_title(entry: dict[str, Any], *, max_length: int = 255) -> str
 
     Returns:
         A sanitized Kitty/tmux title containing the session description and
-        current project/Git context.
+        current project/worktree context.
     """
     summary = " ".join(str(entry.get("summary") or "(no summary)").split())
     project_path = str(entry.get("project_path") or "").strip()
     if not project_path:
         project_path = str(entry.get("project_name") or "").strip()
-    title = prompt_title_with_git_context(summary, project_path)
+    title = build_window_title(
+        summary, project_path, worktree_path=_session_worktree_path(entry)
+    )
     return _sanitize_window_title(title, max_length=max_length)
+
+
+def _session_worktree_path(entry: dict[str, Any]) -> str:
+    """Return the directory used for a session title's worktree label.
+
+    Mirrors the restore-path selection: Codex-style sessions with a recorded
+    runtime id resolve their latest valid linked worktree from the transcript;
+    every other session keeps its launch repository.
+    """
+    project_path = str(entry.get("project_path") or "").strip()
+    kind = str(entry.get("kind") or "").strip()
+    runtime_id = str(entry.get("runtime_session_id") or "").strip()
+    if not (project_path and runtime_id and kind in CODEX_STYLE_RESUME_KINDS):
+        return project_path
+    launch_env = dict(entry.get("launch_env") or {})
+    try:
+        return latest_worktree_for_session(
+            runtime_id, project_path, str(launch_env.get("CODEX_HOME") or "")
+        )
+    except Exception as exc:  # pragma: no cover - defensive title fallback
+        logger.debug("worktree title lookup failed for %s: %s", runtime_id, exc)
+        return project_path
 
 
 def _sanitize_window_title(title: str, *, max_length: int = 120) -> str:

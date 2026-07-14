@@ -934,15 +934,20 @@ def test_restore_all_sessions_only_restores_missing(monkeypatch, tmp_path):
     assert restored == ["miss01"]
 
 
-def test_session_window_title_reuses_kitty_description_and_git_context(monkeypatch):
-    """Restored sessions keep the same description and branch as fresh launches."""
-    calls: list[tuple[str, str]] = []
+def test_session_window_title_reuses_kitty_description_and_worktree(monkeypatch):
+    """Restored sessions keep the fresh-launch ``AI - project - worktree`` format."""
+    calls: list[tuple[str, str, str | None]] = []
 
-    def fake_title(prompt: str, project_path: str) -> str:
-        calls.append((prompt, project_path))
-        return f"{prompt} · Agent command center · fix/restore-title"
+    def fake_title(prompt: str, project_path: str = "", worktree_path: str | None = None) -> str:
+        calls.append((prompt, project_path, worktree_path))
+        return "Fix login bug - agent_command_center - agent_command_center-wt-title"
 
-    monkeypatch.setattr(tracker_sessions, "prompt_title_with_git_context", fake_title)
+    monkeypatch.setattr(tracker_sessions, "build_window_title", fake_title)
+    monkeypatch.setattr(
+        tracker_sessions,
+        "latest_worktree_for_session",
+        lambda session_id, project_path, codex_home: "/repo/agent_command_center-wt-title",
+    )
 
     title = tracker_sessions.session_window_title(
         {
@@ -950,11 +955,35 @@ def test_session_window_title_reuses_kitty_description_and_git_context(monkeypat
             "project_name": "agent_command_center",
             "project_path": "/repo/agent_command_center",
             "kind": "codex",
+            "runtime_session_id": "runtime-uuid",
         }
     )
 
-    assert calls == [("Fix login bug", "/repo/agent_command_center")]
-    assert title == "Fix login bug · Agent command center · fix/restore-title"
+    assert calls == [
+        ("Fix login bug", "/repo/agent_command_center", "/repo/agent_command_center-wt-title")
+    ]
+    assert title == "Fix login bug - agent_command_center - agent_command_center-wt-title"
+
+
+def test_session_window_title_falls_back_to_launch_repo(monkeypatch):
+    """Non-Codex kinds and rows without a runtime id keep the launch repository."""
+    calls: list[tuple[str, str, str | None]] = []
+
+    def fake_title(prompt: str, project_path: str = "", worktree_path: str | None = None) -> str:
+        calls.append((prompt, project_path, worktree_path))
+        return "Fix login bug - repo - repo"
+
+    monkeypatch.setattr(tracker_sessions, "build_window_title", fake_title)
+
+    tracker_sessions.session_window_title(
+        {
+            "summary": "Fix login bug",
+            "project_path": "/repo/agent_command_center",
+            "kind": "claude",
+        }
+    )
+
+    assert calls == [("Fix login bug", "/repo/agent_command_center", "/repo/agent_command_center")]
 
 
 def test_attach_in_new_terminal_uses_summary_title(monkeypatch, tmp_path):
