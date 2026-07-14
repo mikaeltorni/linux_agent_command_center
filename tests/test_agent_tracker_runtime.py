@@ -748,12 +748,12 @@ def test_codex_followup_user_message_updates_captured_kitty_title(monkeypatch, t
     tracker.process_session_line(state, path, line)
     tracker.process_session_line(state, path, line)
 
-    # Retitling now shows the "AI description - project - worktree - branch"
+    # Retitling now shows the "AI description - project - worktree"
     # identity the TUI bars no longer carry. "/project" is not a real Git
     # checkout in the test, so the project/worktree fall back to its basename.
     assert titled == [
         (
-            "fix the follow up - project - project - master",
+            "fix the follow up - project - project",
             {"kitty_window_id": "91", "terminal_device": ""},
         )
     ]
@@ -1400,11 +1400,6 @@ def test_commit_alias_launches_apply_skill_and_project_titles(monkeypatch):
         "git_worktree_root_name",
         lambda path: "example-wt",
     )
-    monkeypatch.setattr(
-        tracker_project_context,
-        "git_branch_for_path",
-        lambda path="": "main abc1234",
-    )
     monkeypatch.setattr(tracker, "read_pending_tty_paste", lambda: "")
     monkeypatch.setattr(tracker, "set_terminal_prompt_title", titled.append)
     monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: f"enriched:{prompt}")
@@ -1440,7 +1435,7 @@ def test_commit_alias_launches_apply_skill_and_project_titles(monkeypatch):
     result = tracker.cmd_queue_qwen(args)
     assert result == 127
 
-    expected_title = "fix tests - example - example-wt - main abc1234"
+    expected_title = "fix tests - example - example-wt"
     expected_prompt = "enriched:/skill commit\nfix tests"
     claude_prompt = (
         f"enriched:{tracker.CLAUDE_COMMIT_INSTRUCTION}\n\nAdditional context: fix tests"
@@ -2462,10 +2457,9 @@ def test_summarized_prompt_title_falls_back_when_kitty_absent(monkeypatch):
         "git_worktree_root_name",
         lambda path: "agent_command_center-wt-title-proj-worktree",
     )
-    monkeypatch.setattr(tracker_project_context, "git_branch_for_path", lambda path="": "title-proj-worktree")
     assert tracker.summarized_prompt_title("fix the crash", "/repo") == (
         "fix the crash - agent_command_center - "
-        "agent_command_center-wt-title-proj-worktree - title-proj-worktree"
+        "agent_command_center-wt-title-proj-worktree"
     )
 
 
@@ -2486,8 +2480,6 @@ def test_summarized_prompt_title_reuses_stored_session_label(monkeypatch):
         "git_worktree_root_name",
         lambda path: "agent_command_center-wt-title-proj-worktree",
     )
-    monkeypatch.setattr(tracker_project_context, "git_branch_for_path", lambda path="": "title-proj-worktree")
-
     def _must_not_call(*a, **k):
         """Fail the test if the external summarizer is invoked on reuse."""
         raise AssertionError("external_kitty_description must not be called on reuse")
@@ -2498,7 +2490,7 @@ def test_summarized_prompt_title_reuses_stored_session_label(monkeypatch):
     )
     assert title == (
         "first task label - agent_command_center - "
-        "agent_command_center-wt-title-proj-worktree - title-proj-worktree"
+        "agent_command_center-wt-title-proj-worktree"
     )
 
 

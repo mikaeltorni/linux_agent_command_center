@@ -53,30 +53,41 @@ def test_test_run_message_is_project_aware():
     assert tracker.test_run_message_for_project("") == "Agent Command Center test"
 
 
-def test_build_window_title_composes_ai_project_worktree_branch(monkeypatch):
-    """Kitty titles must read ``AI - project - worktree - branch``."""
+def test_build_window_title_composes_ai_project_worktree(monkeypatch):
+    """Kitty titles must read ``AI - project - worktree`` (worktree replaces branch)."""
     monkeypatch.setattr(tracker_project_context, "git_repo_root_name", lambda path: "agent_command_center")
     monkeypatch.setattr(
         tracker_project_context,
         "git_worktree_root_name",
         lambda path: "agent_command_center-wt-title-proj-worktree",
     )
-    monkeypatch.setattr(tracker_project_context, "git_branch_for_path", lambda path="": "title-proj-worktree")
 
     title = tracker_project_context.build_window_title(
         "fix the login bug", "/repo/agent_command_center-wt-title-proj-worktree"
     )
     assert title == (
         "fix the login bug - agent_command_center - "
-        "agent_command_center-wt-title-proj-worktree - title-proj-worktree"
+        "agent_command_center-wt-title-proj-worktree"
     )
+
+
+def test_build_window_title_omits_branch_even_when_branch_lookup_works(monkeypatch):
+    """The branch segment is gone: the worktree name replaces it entirely."""
+    monkeypatch.setattr(tracker_project_context, "git_repo_root_name", lambda path: "repo")
+    monkeypatch.setattr(tracker_project_context, "git_worktree_root_name", lambda path: "repo-wt-task")
+    monkeypatch.setattr(
+        tracker_project_context, "git_branch_for_path", lambda path="": "task-branch"
+    )
+
+    title = tracker_project_context.build_window_title("do a thing", "/repo/repo-wt-task")
+    assert "task-branch" not in title
+    assert title == "do a thing - repo - repo-wt-task"
 
 
 def test_build_window_title_handles_empty_prompt_and_fallbacks(monkeypatch):
     """An empty prompt falls back to a generic AI label; missing Git uses defaults."""
     monkeypatch.setattr(tracker_project_context, "git_repo_root_name", lambda path: None)
     monkeypatch.setattr(tracker_project_context, "git_worktree_root_name", lambda path: None)
-    monkeypatch.setattr(tracker_project_context, "git_branch_for_path", lambda path="": None)
 
     title = tracker_project_context.build_window_title("", "/repo/some-dir")
-    assert title == "Agent - some-dir - some-dir - master"
+    assert title == "Agent - some-dir - some-dir"

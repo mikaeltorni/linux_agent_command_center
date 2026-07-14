@@ -220,11 +220,14 @@ def build_window_title(
     project_path: str | None = "",
     worktree_path: str | None = None,
 ) -> str:
-    """Build a Kitty window title: ``AI description - project - worktree - branch``.
+    """Build a Kitty window title: ``AI description - project - worktree``.
 
     This replaces the previous ``prompt · Project · branch`` title. The identity
-    removed from the agent TUI status lines (project, worktree, branch) now lives
-    in the Kitty window title so a running session stays identifiable.
+    removed from the agent TUI status lines (project, worktree) now lives in the
+    Kitty window title so a running session stays identifiable. The worktree
+    name deliberately *replaces* the branch segment: worktree directories are
+    named after their branch here, so a separate branch segment only duplicated
+    the worktree label.
 
     Parts:
         - AI description: the trimmed user prompt (<=120 chars).
@@ -233,14 +236,12 @@ def build_window_title(
           no spaces.
         - worktree: the worktree-root basename (see :func:`git_worktree_root_name`),
           e.g. ``agent_command_center-wt-title-proj-worktree``.
-        - branch: the current Git branch of ``worktree_path`` (see
-          :func:`git_branch_for_path`).
 
     Args:
         prompt: The user's task prompt (the "AI description").
         project_path: Project path used only as a fallback for the project label.
-        worktree_path: Directory used for the worktree label and branch lookup.
-            Defaults to the current working directory.
+        worktree_path: Directory used for the worktree label lookup. Defaults to
+            the current working directory.
 
     Returns:
         A ``" - "``-delimited terminal title string.
@@ -256,14 +257,12 @@ def build_window_title(
     wt = worktree_path or project_path or str(Path.cwd().resolve())
     worktree = git_worktree_root_name(wt) or Path(wt).expanduser().resolve().name or "main"
     project = git_repo_root_name(wt) or (project_folder_name(project_path) if project_path else worktree)
-    branch = git_branch_for_path(wt) or "master"
-    title = f"{ai} - {project} - {worktree} - {branch}"
+    title = f"{ai} - {project} - {worktree}"
     logger.debug(
-        "built window title ai=%r project=%r worktree=%r branch=%r",
+        "built window title ai=%r project=%r worktree=%r",
         ai,
         project,
         worktree,
-        branch,
     )
     return title
 
