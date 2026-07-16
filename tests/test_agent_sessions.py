@@ -416,6 +416,55 @@ def test_record_session_stores_launch_metadata(tmp_path, monkeypatch):
     assert stored["launch_env"]["CODEX_AGENT_FEATURE_KEY"] == "k1"
 
 
+def test_record_session_reassigns_phrase_automation_note_link(tmp_path, monkeypatch):
+    """A replacement launch owns the direct note link exclusively."""
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    tracker_sessions.record_session(
+        kind="codex",
+        project_path="/repo/old",
+        project_name="old",
+        summary="Old task",
+        tmux_name="acc-codex-old",
+        session_id="old",
+        launch_env={
+            "CODEX_AGENT_FEATURE_KEY": "feature-old",
+            "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "note-shared",
+            "PHRASE_AUTOMATION_NOTES_FILE": "/notes/shared.json",
+            "PRESERVE_UNKNOWN": "yes",
+        },
+        root=tmp_path,
+    )
+
+    tracker_sessions.record_session(
+        kind="codex",
+        project_path="/repo/new",
+        project_name="new",
+        summary="New task",
+        tmux_name="acc-codex-new",
+        session_id="new",
+        launch_env={
+            "CODEX_AGENT_FEATURE_KEY": "feature-new",
+            "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "note-shared",
+            "PHRASE_AUTOMATION_NOTES_FILE": "/notes/shared.json",
+        },
+        root=tmp_path,
+    )
+
+    old = tracker_sessions.get_session("old", root=tmp_path)
+    new = tracker_sessions.get_session("new", root=tmp_path)
+
+    assert old is not None
+    assert old["launch_env"] == {
+        "CODEX_AGENT_FEATURE_KEY": "feature-old",
+        "PRESERVE_UNKNOWN": "yes",
+    }
+    assert new is not None
+    assert (
+        new["launch_env"]["PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID"]
+        == "note-shared"
+    )
+
+
 def test_build_restore_command_uses_resume_not_initial_prompt():
     entry = {
         "kind": "grok",

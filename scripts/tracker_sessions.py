@@ -57,6 +57,10 @@ FEATURE_LABEL_TTL_SECONDS = 2 * 60 * 60
 REGISTRY_NAME = "sessions/registry.json"
 REGISTRY_LOCK_NAME = "sessions/registry.lock"
 TRUTHY = frozenset({"1", "true", "yes", "y", "on"})
+PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID_ENV = (
+    "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID"
+)
+PHRASE_AUTOMATION_NOTES_FILE_ENV = "PHRASE_AUTOMATION_NOTES_FILE"
 
 
 class PruneNoCurrentSession(RuntimeError):
@@ -625,7 +629,14 @@ def record_session(
     pre_launch_runtime_session_id: str = "",
     root: Path | None = None,
 ) -> dict[str, Any]:
-    """Create or replace a registry entry for a wrapped launch."""
+    """Create or replace a registry entry for a wrapped launch.
+
+    A Phrase Automation note is a single direct session identity. When a new
+    wrapped launch claims that note id, older registry rows remain available as
+    normal ACC history but lose the two Phrase Automation link variables. This
+    prevents reboot recovery and title synchronization from targeting multiple
+    tmux instances for one note.
+    """
     session_id = session_id or uuid.uuid4().hex
     stamp = _iso_now()
     entry = {
@@ -643,8 +654,42 @@ def record_session(
         "runtime_session_id": str(runtime_session_id or "").strip(),
         "pre_launch_runtime_session_id": str(pre_launch_runtime_session_id or "").strip(),
     }
+    displaced_session_ids: list[str] = []
+    note_id = str(
+        entry["launch_env"].get(PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID_ENV) or ""
+    ).strip()
     with locked_registry(root) as data:
+        if note_id:
+            for existing_id, existing in data["sessions"].items():
+                if existing_id == session_id or not isinstance(existing, dict):
+                    continue
+                existing_env = existing.get("launch_env") or {}
+                if not isinstance(existing_env, dict):
+                    continue
+                if (
+                    str(
+                        existing_env.get(
+                            PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID_ENV
+                        )
+                        or ""
+                    ).strip()
+                    != note_id
+                ):
+                    continue
+                updated_env = dict(existing_env)
+                updated_env.pop(PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID_ENV, None)
+                updated_env.pop(PHRASE_AUTOMATION_NOTES_FILE_ENV, None)
+                existing["launch_env"] = updated_env
+                data["sessions"][existing_id] = existing
+                displaced_session_ids.append(existing_id)
         data["sessions"][session_id] = entry
+    if displaced_session_ids:
+        logger.info(
+            "phrase automation note link reassigned note_id=%s new_session=%s old_sessions=%s",
+            note_id,
+            session_id,
+            ",".join(sorted(displaced_session_ids)),
+        )
     logger.info(
         "session recorded id=%s kind=%s tmux=%s project=%s",
         session_id,
