@@ -1,4 +1,4 @@
-"""Detect blocked agent panes, publish STOPPED run_phase, and announce via agent-tts."""
+"""Detect blocked agent panes, publish run_phase, and announce STOPPED via agent-tts."""
 
 from __future__ import annotations
 
@@ -18,8 +18,13 @@ _STOPPED_PANE_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"selected model is at capacity", re.IGNORECASE),
     re.compile(r"stop and wait for limit to reset", re.IGNORECASE),
 )
+_INTERRUPTED_PANE_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"conversation interrupted", re.IGNORECASE),
+)
 
 STOPPED_RUN_PHASE = "STOPPED"
+INTERRUPTED_RUN_PHASE = "INTERRUPTED"
+_BLOCKED_RUN_PHASES = frozenset({STOPPED_RUN_PHASE, INTERRUPTED_RUN_PHASE})
 _STOPPED_DEDUP_SECONDS = 3600.0
 # Ignore long scrollback/prompt lines that merely quote these phrases in a task.
 _STOPPED_PANE_MAX_LINE_CHARS = 160
@@ -31,7 +36,7 @@ _META_NARRATION_RE = re.compile(
 )
 
 
-def _line_looks_like_stale_status(line: str) -> bool:
+def _line_looks_like_status_ui(line: str) -> bool:
     """Return whether one pane line can be a real blocked-state UI message."""
     stripped = line.strip()
     if not stripped or len(stripped) > _STOPPED_PANE_MAX_LINE_CHARS:
@@ -53,16 +58,40 @@ def _line_looks_like_stale_status(line: str) -> bool:
     return True
 
 
+def _first_matching_line(
+    pane_text: str,
+    patterns: tuple[re.Pattern[str], ...],
+) -> str | None:
+    for line in (pane_text or "").splitlines():
+        stripped = line.strip()
+        if not _line_looks_like_status_ui(stripped):
+            continue
+        for pattern in patterns:
+            if pattern.search(stripped):
+                return stripped
+    return None
+
+
+@log_call(logger)
+def interrupted_pane_message(pane_text: str) -> str | None:
+    """Return the first matched conversation-interrupted snippet, if any."""
+    return _first_matching_line(pane_text, _INTERRUPTED_PANE_PATTERNS)
+
+
 @log_call(logger)
 def stale_pane_message(pane_text: str) -> str | None:
     """Return the first matched stale-pane snippet, or ``None`` when the pane is clear."""
-    for line in (pane_text or "").splitlines():
-        stripped = line.strip()
-        if not _line_looks_like_stale_status(stripped):
-            continue
-        for pattern in _STOPPED_PANE_PATTERNS:
-            if pattern.search(stripped):
-                return stripped
+    return _first_matching_line(pane_text, _STOPPED_PANE_PATTERNS)
+
+
+def pane_run_phase(pane_text: str) -> tuple[str, str] | None:
+    """Return ``(run_phase, reason)`` for INTERRUPTED/STOPPED pane UI, if any."""
+    interrupted = interrupted_pane_message(pane_text)
+    if interrupted:
+        return INTERRUPTED_RUN_PHASE, interrupted
+    stopped = stale_pane_message(pane_text)
+    if stopped:
+        return STOPPED_RUN_PHASE, stopped
     return None
 
 
@@ -183,20 +212,21 @@ def _record_stopped_announcement(
     _stopped_announcements(state)[key] = now.isoformat()
 
 
-def _clear_stopped_fields(agent: dict[str, Any]) -> None:
+def _clear_blocked_fields(agent: dict[str, Any]) -> None:
     agent.pop("run_phase", None)
     agent.pop("stopped_reason", None)
     agent.pop("stopped_at", None)
     agent.pop("stopped_tts_at", None)
 
 
-def _mark_agent_stopped(
+def _mark_agent_run_phase(
     agent: dict[str, Any],
     *,
+    phase: str,
     reason: str,
     now: datetime,
 ) -> None:
-    agent["run_phase"] = STOPPED_RUN_PHASE
+    agent["run_phase"] = phase
     agent["stopped_reason"] = reason
     agent["stopped_at"] = now.isoformat()
 
@@ -213,7 +243,7 @@ def update_stopped_agents_from_panes(
     agent_tts_available: Callable[[], bool] | None = None,
     append_log: Callable[[str], None] | None = None,
 ) -> int:
-    """Observe live panes, publish STOPPED on blocked text, and announce once.
+    """Observe live panes, publish INTERRUPTED/STOPPED phases, and announce STOPPED once.
 
     Args:
         state: Mutable tracker ``state.json`` payload (``agents`` dict required).
@@ -247,9 +277,10 @@ def update_stopped_agents_from_panes(
         pane_text = capture(tmux_name)
         if pane_text is None:
             continue
-        reason = stale_pane_message(pane_text)
-        if not reason:
+        phase_match = pane_run_phase(pane_text)
+        if not phase_match:
             continue
+        phase, reason = phase_match
         agent: dict[str, Any] | None = None
         for entry in registry_rows:
             if str(entry.get("tmux_name") or "").strip() != tmux_name:
@@ -264,12 +295,14 @@ def update_stopped_agents_from_panes(
         if not token:
             continue
         matched_tokens.add(token)
-        newly_stopped = str(agent.get("run_phase") or "").strip().upper() != STOPPED_RUN_PHASE
-        _mark_agent_stopped(agent, reason=reason, now=reference)
-        if newly_stopped and append_log is not None:
+        previous_phase = str(agent.get("run_phase") or "").strip().upper()
+        _mark_agent_run_phase(agent, phase=phase, reason=reason, now=reference)
+        if previous_phase != phase and append_log is not None:
             append_log(
-                f"stopped agent token={token} tmux={tmux_name} reason={reason!r}"
+                f"{phase.lower()} agent token={token} tmux={tmux_name} reason={reason!r}"
             )
+        if phase != STOPPED_RUN_PHASE:
+            continue
         if _stopped_already_announced(
             state, token=token, reason=reason, now=reference
         ):
@@ -313,9 +346,9 @@ def update_stopped_agents_from_panes(
             continue
         if token in matched_tokens:
             continue
-        if str(agent.get("run_phase") or "").strip().upper() != STOPPED_RUN_PHASE:
+        if str(agent.get("run_phase") or "").strip().upper() not in _BLOCKED_RUN_PHASES:
             continue
-        _clear_stopped_fields(agent)
+        _clear_blocked_fields(agent)
         if append_log is not None:
-            append_log(f"stopped cleared token={token}")
+            append_log(f"blocked phase cleared token={token}")
     return announced

@@ -5,12 +5,23 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from stale_pane_monitor import (
+    INTERRUPTED_RUN_PHASE,
     STOPPED_RUN_PHASE,
+    interrupted_pane_message,
     stale_pane_message,
     update_stopped_agents_from_panes,
 )
 
 NOW = datetime(2026, 7, 10, 12, 0, 0, tzinfo=timezone.utc)
+
+
+def test_interrupted_pane_message_matches_conversation_interrupted_banner():
+    text = (
+        "Conversation interrupted - tell the model what to do differently. "
+        "Something went wrong? Hit `/feedback` to report the issue."
+    )
+    assert interrupted_pane_message(text) == text
+    assert stale_pane_message(text) is None
 
 
 def test_stale_pane_message_matches_capacity_and_limit_reset():
@@ -103,6 +114,43 @@ def test_update_stopped_agents_publishes_phase_and_delegates_tts_once():
     )
     assert announced_again == 0
     assert len(tts_calls) == 1
+
+
+def test_update_stopped_agents_publishes_interrupted_without_tts():
+    state = {
+        "agents": {
+            "tok-int": {
+                "token": "tok-int",
+                "feature_key": "feat-int",
+                "voice": "af_kore",
+                "project_name": "Demo",
+            }
+        },
+        "stopped_announcements": {},
+    }
+    registry = [
+        {
+            "tmux_name": "acc-grok-int01",
+            "launch_env": {"CODEX_AGENT_FEATURE_KEY": "feat-int"},
+        }
+    ]
+    tts_calls: list[list[str]] = []
+
+    announced = update_stopped_agents_from_panes(
+        state,
+        registry,
+        now=NOW,
+        capture_pane=lambda _n: (
+            "Conversation interrupted - tell the model what to do differently."
+        ),
+        tmux_has_session=lambda name: name == "acc-grok-int01",
+        run_agent_tts=lambda args: tts_calls.append(list(args)) or 0,
+        agent_tts_available=lambda: True,
+    )
+    agent = state["agents"]["tok-int"]
+    assert agent["run_phase"] == INTERRUPTED_RUN_PHASE
+    assert announced == 0
+    assert tts_calls == []
 
 
 def test_update_stopped_agents_retries_tts_after_failure_without_recording_dedupe():
