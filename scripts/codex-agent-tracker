@@ -64,6 +64,7 @@ from tracker_research import (
     resolve_repo_slug,
 )
 from tracker_phrase_automation import maybe_mark_phrase_automation_note_done
+from stale_pane_monitor import update_stopped_agents_from_panes
 from tracker_sessions import (
     SESSION_KINDS,
     TMUX_WRAP_KINDS,
@@ -3031,7 +3032,16 @@ def cmd_watch_sessions_once(_args) -> int:
         scan_live_agents(state)
         count = watch_session_logs_once(state)
         process_pending_qwen_interrupts(state)
+        stopped = update_stopped_agents_from_panes(
+            state,
+            list_sessions(),
+            run_agent_tts=run_agent_tts,
+            agent_tts_available=agent_tts_available,
+            append_log=append_log,
+        )
     print(f"Detected {count} prompt start(s).")
+    if stopped:
+        print(f"Announced {stopped} stopped agent(s).")
     return 0
 
 
@@ -3048,6 +3058,13 @@ def cmd_monitor(_args) -> int:
             update_lmstudio_process_state(state)
             prompt_starts = watch_session_logs_once(state)
             process_pending_qwen_interrupts(state)
+            stopped_announced = update_stopped_agents_from_panes(
+                state,
+                list_sessions(),
+                run_agent_tts=run_agent_tts,
+                agent_tts_available=agent_tts_available,
+                append_log=append_log,
+            )
             agents = active_agents(state)
             counts = queue_counts(state)
             shutdown_requested = bool(state.get("shutdown_requested"))
@@ -3066,6 +3083,7 @@ def cmd_monitor(_args) -> int:
         print(f"Local queue: queued {counts.get('queued', 0)}, running {counts.get('running', 0)}, done {counts.get('done', 0)}, failed {counts.get('failed', 0)}, cancelled {counts.get('cancelled', 0)}")
         print("Shutdown armed: " + ("yes" if shutdown_requested else "no"))
         print(f"Prompt starts detected this tick: {prompt_starts}")
+        print(f"Stopped announcements this tick: {stopped_announced}")
         print("Shutdown request: codex-agents-shutdown-when-done")
         print("Commands: ca | cca | cla | cr | ccr | clr | cra | ccra | clra | cac | ccc | clac | qa | qr | qra | qac | agent-command-center queue list")
         sys.stdout.flush()

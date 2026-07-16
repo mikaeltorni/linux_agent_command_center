@@ -116,6 +116,7 @@ configure_codex_agent_tracker() {
   run_as_target install -D -m 0644 "$scripts_source/session_worktree.py" "$bin_dir/session_worktree.py"
   run_as_target install -D -m 0644 "$scripts_source/tracker_sessions.py" "$bin_dir/tracker_sessions.py"
   run_as_target install -D -m 0644 "$scripts_source/tracker_phrase_automation.py" "$bin_dir/tracker_phrase_automation.py"
+  run_as_target install -D -m 0644 "$scripts_source/stale_pane_monitor.py" "$bin_dir/stale_pane_monitor.py"
   # Drop the obsolete Local/Qwen goal-mode helper from earlier installs.
   run_as_target rm -f "$bin_dir/goal_completion.py"
   # Kitty prompt-title summarization is now its own selectable component
