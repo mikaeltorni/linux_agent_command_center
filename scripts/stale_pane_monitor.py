@@ -23,6 +23,12 @@ STOPPED_RUN_PHASE = "STOPPED"
 _STOPPED_DEDUP_SECONDS = 3600.0
 # Ignore long scrollback/prompt lines that merely quote these phrases in a task.
 _STOPPED_PANE_MAX_LINE_CHARS = 160
+_CHAT_BULLET_PREFIX_RE = re.compile(r"^[•◆◇◈▪\-\*]\s")
+_META_NARRATION_RE = re.compile(
+    r"(?:Reason:|Evidence:|verifier|false positive|should have heard|"
+    r"Re-ran|Fixed the|Audible verification)",
+    re.IGNORECASE,
+)
 
 
 def _line_looks_like_stale_status(line: str) -> bool:
@@ -33,7 +39,16 @@ def _line_looks_like_stale_status(line: str) -> bool:
     # Ignore pytest/log/source excerpts (numbered lines quoting the phrase).
     if re.match(r"^\d+\s+\S", stripped):
         return False
+    # Ignore assistant/chat scrollback bullets and verifier narrative lines.
+    if _CHAT_BULLET_PREFIX_RE.match(stripped):
+        return False
+    if _META_NARRATION_RE.search(stripped):
+        return False
     if "we should make it STOPPED" in stripped:
+        return False
+    if re.search(r'stale like ["\']', stripped, re.IGNORECASE):
+        return False
+    if stripped.count('"') >= 2:
         return False
     return True
 

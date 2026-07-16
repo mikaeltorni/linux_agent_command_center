@@ -21,6 +21,17 @@ def test_stale_pane_message_matches_capacity_and_limit_reset():
     assert stale_pane_message("Working on your task") is None
 
 
+def test_stale_pane_message_ignores_chat_bullet_reason_lines():
+    assert stale_pane_message("• Reason: ❯ 1. Stop and wait for limit to reset") is None
+    assert stale_pane_message("• Dedupe is written only after run_agent_tts returns 0") is None
+
+
+def test_stale_pane_message_accepts_cli_menu_line_without_bullet_prefix():
+    assert stale_pane_message("❯ 1. Stop and wait for limit to reset") == (
+        "❯ 1. Stop and wait for limit to reset"
+    )
+
+
 def test_stale_pane_message_ignores_numbered_test_excerpt_lines():
     assert stale_pane_message('19          "Please stop and wait for limit to reset now"') is None
     assert stale_pane_message(
