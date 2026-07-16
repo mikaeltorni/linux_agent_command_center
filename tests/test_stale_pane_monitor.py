@@ -21,6 +21,19 @@ def test_stale_pane_message_matches_capacity_and_limit_reset():
     assert stale_pane_message("Working on your task") is None
 
 
+def test_stale_pane_message_ignores_numbered_test_excerpt_lines():
+    assert stale_pane_message('19          "Please stop and wait for limit to reset now"') is None
+
+
+def test_stale_pane_message_ignores_long_prompt_lines_that_quote_phrases():
+    long_prompt = (
+        "Fix stale like \"Selected model is at capacity\", or "
+        "\"stop and wait for limit to reset\". we should make it STOPPED "
+        + ("x" * 200)
+    )
+    assert stale_pane_message(long_prompt) is None
+
+
 def test_update_stopped_agents_publishes_phase_and_delegates_tts_once():
     state = {
         "agents": {
@@ -76,6 +89,85 @@ def test_update_stopped_agents_publishes_phase_and_delegates_tts_once():
     )
     assert announced_again == 0
     assert len(tts_calls) == 1
+
+
+def test_update_stopped_agents_retries_tts_after_failure_without_recording_dedupe():
+    state = {
+        "agents": {
+            "tok-fail": {
+                "token": "tok-fail",
+                "feature_key": "feat-fail",
+                "voice": "af_kore",
+                "project_name": "Demo",
+            }
+        },
+        "stopped_announcements": {},
+    }
+    registry = [
+        {
+            "tmux_name": "acc-grok-fail01",
+            "launch_env": {"CODEX_AGENT_FEATURE_KEY": "feat-fail"},
+        }
+    ]
+    calls = 0
+
+    def failing_tts(_args):
+        nonlocal calls
+        calls += 1
+        return 1
+
+    capture = lambda _n: "Selected model is at capacity"
+    has_session = lambda name: name == "acc-grok-fail01"
+    kwargs = dict(
+        capture_pane=capture,
+        tmux_has_session=has_session,
+        run_agent_tts=failing_tts,
+        agent_tts_available=lambda: True,
+    )
+
+    assert update_stopped_agents_from_panes(state, registry, now=NOW, **kwargs) == 0
+    assert state["stopped_announcements"] == {}
+    assert calls == 1
+
+    assert update_stopped_agents_from_panes(state, registry, now=NOW, **kwargs) == 0
+    assert calls == 2
+
+
+def test_update_stopped_agents_reannounces_when_already_stopped_but_never_spoken():
+    state = {
+        "agents": {
+            "tok-retry": {
+                "token": "tok-retry",
+                "feature_key": "feat-retry",
+                "voice": "af_kore",
+                "project_name": "Demo",
+                "run_phase": STOPPED_RUN_PHASE,
+                "stopped_reason": "Selected model is at capacity",
+                "stopped_at": NOW.isoformat(),
+            }
+        },
+        "stopped_announcements": {},
+    }
+    registry = [
+        {
+            "tmux_name": "acc-grok-retry1",
+            "launch_env": {"CODEX_AGENT_FEATURE_KEY": "feat-retry"},
+        }
+    ]
+    tts_calls: list[list[str]] = []
+
+    announced = update_stopped_agents_from_panes(
+        state,
+        registry,
+        now=NOW,
+        capture_pane=lambda _n: "Selected model is at capacity",
+        tmux_has_session=lambda name: name == "acc-grok-retry1",
+        run_agent_tts=lambda args: tts_calls.append(list(args)) or 0,
+        agent_tts_available=lambda: True,
+    )
+    assert announced == 1
+    assert state["agents"]["tok-retry"]["stopped_tts_at"] == NOW.isoformat()
+    assert len(state["stopped_announcements"]) == 1
 
 
 def test_update_stopped_agents_clears_phase_when_pane_recovers():

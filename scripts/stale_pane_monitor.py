@@ -21,6 +21,19 @@ _STOPPED_PANE_PATTERNS: tuple[re.Pattern[str], ...] = (
 
 STOPPED_RUN_PHASE = "STOPPED"
 _STOPPED_DEDUP_SECONDS = 3600.0
+# Ignore long scrollback/prompt lines that merely quote these phrases in a task.
+_STOPPED_PANE_MAX_LINE_CHARS = 160
+
+
+def _line_looks_like_stale_status(line: str) -> bool:
+    """Return whether one pane line can be a real blocked-state UI message."""
+    stripped = line.strip()
+    if not stripped or len(stripped) > _STOPPED_PANE_MAX_LINE_CHARS:
+        return False
+    # Ignore pytest/log excerpts that quote the phrase inside a numbered string.
+    if re.match(r"^\d+\s+[\"']", stripped):
+        return False
+    return True
 
 
 @log_call(logger)
@@ -28,15 +41,11 @@ def stale_pane_message(pane_text: str) -> str | None:
     """Return the first matched stale-pane snippet, or ``None`` when the pane is clear."""
     for line in (pane_text or "").splitlines():
         stripped = line.strip()
-        if not stripped:
+        if not _line_looks_like_stale_status(stripped):
             continue
         for pattern in _STOPPED_PANE_PATTERNS:
             if pattern.search(stripped):
                 return stripped
-    for pattern in _STOPPED_PANE_PATTERNS:
-        match = pattern.search(pane_text or "")
-        if match:
-            return match.group(0)
     return None
 
 
@@ -124,29 +133,44 @@ def _parse_iso(value: object) -> datetime | None:
     return parsed.astimezone(timezone.utc)
 
 
-def _recently_announced_stopped(
+def _stopped_announcements(state: dict[str, Any]) -> dict[str, str]:
+    seen = state.setdefault("stopped_announcements", {})
+    if not isinstance(seen, dict):
+        seen = {}
+        state["stopped_announcements"] = seen
+    return seen
+
+
+def _stopped_already_announced(
     state: dict[str, Any],
     *,
     token: str,
     reason: str,
     now: datetime,
 ) -> bool:
+    """Return whether a successful STOPPED announcement was recorded recently."""
     key = _stopped_announcement_key(token, reason)
-    seen = state.setdefault("stopped_announcements", {})
-    if not isinstance(seen, dict):
-        seen = {}
-        state["stopped_announcements"] = seen
-    parsed = _parse_iso(seen.get(key))
-    if parsed and (now - parsed).total_seconds() <= _STOPPED_DEDUP_SECONDS:
-        return True
-    seen[key] = now.isoformat()
-    return False
+    parsed = _parse_iso(_stopped_announcements(state).get(key))
+    return bool(parsed and (now - parsed).total_seconds() <= _STOPPED_DEDUP_SECONDS)
+
+
+def _record_stopped_announcement(
+    state: dict[str, Any],
+    *,
+    token: str,
+    reason: str,
+    now: datetime,
+) -> None:
+    """Persist a successful STOPPED announcement for dedupe."""
+    key = _stopped_announcement_key(token, reason)
+    _stopped_announcements(state)[key] = now.isoformat()
 
 
 def _clear_stopped_fields(agent: dict[str, Any]) -> None:
     agent.pop("run_phase", None)
     agent.pop("stopped_reason", None)
     agent.pop("stopped_at", None)
+    agent.pop("stopped_tts_at", None)
 
 
 def _mark_agent_stopped(
@@ -223,15 +247,13 @@ def update_stopped_agents_from_panes(
         if not token:
             continue
         matched_tokens.add(token)
-        was_stopped = str(agent.get("run_phase") or "").strip().upper() == STOPPED_RUN_PHASE
+        newly_stopped = str(agent.get("run_phase") or "").strip().upper() != STOPPED_RUN_PHASE
         _mark_agent_stopped(agent, reason=reason, now=reference)
-        if was_stopped:
-            continue
-        if append_log is not None:
+        if newly_stopped and append_log is not None:
             append_log(
                 f"stopped agent token={token} tmux={tmux_name} reason={reason!r}"
             )
-        if _recently_announced_stopped(
+        if _stopped_already_announced(
             state, token=token, reason=reason, now=reference
         ):
             continue
@@ -239,20 +261,35 @@ def update_stopped_agents_from_panes(
         codex_home = str(agent.get("codex_home") or "").strip()
         project_name = str(agent.get("project_name") or agent.get("label") or "Agent").strip()
         speech = f"{project_name} stopped. {reason}"
-        if run_agent_tts is not None and (
-            agent_tts_available is None or agent_tts_available()
-        ):
-            engine_args = [
-                "voice",
-                "--text",
-                speech,
-                "--voice",
-                voice,
-            ]
-            if codex_home:
-                engine_args.extend(["--codex-home", codex_home])
-            run_agent_tts(engine_args)
-            announced += 1
+        if run_agent_tts is None:
+            continue
+        if agent_tts_available is not None and not agent_tts_available():
+            if append_log is not None:
+                append_log(
+                    f"stopped tts skipped token={token} reason=agent-tts unavailable"
+                )
+            continue
+        engine_args = [
+            "voice",
+            "--text",
+            speech,
+            "--voice",
+            voice,
+        ]
+        if codex_home:
+            engine_args.extend(["--codex-home", codex_home])
+        result = run_agent_tts(engine_args)
+        if result != 0:
+            if append_log is not None:
+                append_log(
+                    f"stopped tts failed token={token} exit={result} reason={reason!r}"
+                )
+            continue
+        _record_stopped_announcement(
+            state, token=token, reason=reason, now=reference
+        )
+        agent["stopped_tts_at"] = reference.isoformat()
+        announced += 1
 
     for token, agent in list(agents.items()):
         if not isinstance(agent, dict):
