@@ -621,9 +621,16 @@ def resolve_project_root(cwd: str | None = None) -> str:
     return str(base.resolve())
 
 
-def inject_programming_instructions(prompt: str, project_path: str) -> str:
-    """Append programming instructions using tracker logging."""
-    return _inject_programming_instructions(prompt, project_path, append_log=append_log)
+def inject_programming_instructions(
+    prompt: str, project_path: str, *, kind: str = "codex"
+) -> str:
+    """Add kind-native programming-skill instructions with tracker logging."""
+    return _inject_programming_instructions(
+        prompt,
+        project_path,
+        kind=kind,
+        append_log=append_log,
+    )
 
 
 def active_project_instance_number(state: dict, project_path: str, kind: str) -> int:
@@ -3761,7 +3768,7 @@ def cmd_launch_codex(args) -> int:
         )
     if commit_mode:
         prompt = apply_commit_skill(prompt)
-    prompt = inject_programming_instructions(prompt, project_path)
+    prompt = inject_programming_instructions(prompt, project_path, kind=kind)
     kwargs = {}
     if commit_mode:
         kwargs["completion_message"] = completion_message_for_project(human_project_name(project_path))
@@ -3815,7 +3822,7 @@ def cmd_launch_claude(args) -> int:
         )
     if commit_mode:
         prompt = apply_claude_commit_skill(prompt)
-    prompt = inject_programming_instructions(prompt, project_path)
+    prompt = inject_programming_instructions(prompt, project_path, kind="claude")
     kwargs = {}
     if commit_mode:
         kwargs["completion_message"] = completion_message_for_project(human_project_name(project_path))
@@ -3848,7 +3855,7 @@ def cmd_launch_cline(args) -> int:
             )
         )
         prompt = raw_prompt
-    prompt = inject_programming_instructions(prompt, project_path)
+    prompt = inject_programming_instructions(prompt, project_path, kind="cline")
     kwargs = {}
     if commit_mode:
         kwargs["completion_message"] = completion_message_for_project(
@@ -3927,7 +3934,7 @@ def _launch_opencode_from_args(args, *, resume: bool = False) -> int:
                 raw_prompt, project_path, feature_key=launch_feature_key()
             )
         )
-    prompt = inject_programming_instructions(prompt, project_path)
+    prompt = inject_programming_instructions(prompt, project_path, kind="opencode")
     project_name = human_project_name(project_path)
     with locked_state() as state:
         instance = active_project_instance_number(state, project_path, "opencode")
@@ -3978,7 +3985,7 @@ def cmd_launch_grok(args) -> int:
                 raw_prompt, project_path, feature_key=launch_feature_key()
             )
         )
-    prompt = inject_programming_instructions(prompt, project_path)
+    prompt = inject_programming_instructions(prompt, project_path, kind="grok")
     kwargs = {}
     if commit_mode:
         kwargs["completion_message"] = completion_message_for_project(human_project_name(project_path))
@@ -4016,7 +4023,7 @@ def cmd_resume_grok(args) -> int:
     if prompt:
         if should_prefix_goal(args):
             prompt = prefix_goal(prompt)
-        prompt = inject_programming_instructions(prompt, project_path)
+        prompt = inject_programming_instructions(prompt, project_path, kind="grok")
     return launch_agent(
         "grok", prompt, resume=True, model=args.model or None, interactive=True
     )
@@ -4174,7 +4181,7 @@ def cmd_resume_cline(args) -> int:
         print("clr found no Cline session for this repo; pass --id <session-id>.", file=sys.stderr)
         return 2
     if prompt:
-        prompt = inject_programming_instructions(prompt, project_path)
+        prompt = inject_programming_instructions(prompt, project_path, kind="cline")
     return launch_agent(
         "cline",
         prompt,
@@ -4238,7 +4245,7 @@ def cmd_resume_codex(args) -> int:
         search_target = supergoal_repo or "the default repository"
         prompt = f"{prompt}\n\nSearch results for `{search_target}`:\n{research}\n"
 
-    prompt = inject_programming_instructions(prompt, project_path)
+    prompt = inject_programming_instructions(prompt, project_path, kind=kind)
     return launch_agent(
         kind,
         prompt,
@@ -4266,7 +4273,7 @@ def cmd_resume_claude(args) -> int:
     if research:
         target = supergoal_repo or "the default repository"
         prompt = f"{prompt}\n\nSearch results for `{target}`:\n{research}\n"
-    prompt = inject_programming_instructions(prompt, project_path)
+    prompt = inject_programming_instructions(prompt, project_path, kind="claude")
     return launch_agent("claude", prompt, resume=True, reasoning_effort=args.reasoning_effort)
 
 
@@ -4456,7 +4463,7 @@ def cmd_queue_qwen(args) -> int:
         )
     if commit_mode:
         prompt = apply_commit_skill(prompt)
-    prompt = inject_programming_instructions(prompt, project_path)
+    prompt = inject_programming_instructions(prompt, project_path, kind="qwen")
     kwargs = {}
     if commit_mode:
         kwargs["completion_message"] = completion_message_for_project(project_name)
@@ -4517,12 +4524,18 @@ def cmd_resume_qwen(args) -> int:
         if args.session_id:
             command.append(args.session_id)
         if prompt:
-            enriched_prompt = inject_programming_instructions(prompt, project_path)
+            enriched_prompt = inject_programming_instructions(
+                prompt, project_path, kind="qwen"
+            )
             command.append(enriched_prompt)
         exec_agent_command("qwen", project_path, env, command)
         return 127
     # No slot available — fall back to queue with injected instructions.
-    enriched_prompt = inject_programming_instructions(prompt, project_path) if prompt else ""
+    enriched_prompt = (
+        inject_programming_instructions(prompt, project_path, kind="qwen")
+        if prompt
+        else ""
+    )
     return queue_qwen_turn(enriched_prompt, resume=True, session_id=args.session_id, resume_all=resume_all)
 
 

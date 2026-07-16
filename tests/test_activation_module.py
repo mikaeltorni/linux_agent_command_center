@@ -53,6 +53,18 @@ def load_activation_module():
     return module
 
 
+def _write_test_skill(shared: Path, version: str = "1.8.3") -> None:
+    skill = shared / "skills" / "general-programming-guidelines" / "SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text(
+        "---\nname: general-programming-guidelines\n"
+        f"description: v{version} — Mandatory engineering workflow\n---\n"
+        "## Work Loop\nCreate the isolated worktree first.\n"
+        + ("long skill body detail\n" * 2000),
+        encoding="utf-8",
+    )
+
+
 def test_inject_programming_instructions_adds_short_skill_reference_after_prompt():
     """The user task stays first and the explicit skill marker stays short."""
     with tempfile.TemporaryDirectory() as td:
@@ -60,15 +72,7 @@ def test_inject_programming_instructions_adds_short_skill_reference_after_prompt
         project = root / "project"
         shared = root / "programming_prompts"
         project.mkdir()
-        skill = shared / "skills" / "general-programming-guidelines" / "SKILL.md"
-        skill.parent.mkdir(parents=True)
-        skill.write_text(
-            "---\nname: general-programming-guidelines\n"
-            "description: v1.7 — Mandatory engineering workflow\n---\n"
-            "## Work Loop\nCreate the isolated worktree first.\n"
-            + ("long skill body detail\n" * 2000),
-            encoding="utf-8",
-        )
+        _write_test_skill(shared, version="1.7")
         module = load_activation_module()
         messages = []
         with temporary_env(PROGRAMMING_PROMPTS_DIR=str(shared)):
@@ -90,6 +94,21 @@ def test_inject_programming_instructions_adds_short_skill_reference_after_prompt
                 enriched, str(project), append_log=messages.append
             )
         assert repeated == enriched
+
+
+def test_inject_programming_instructions_rejects_unknown_kind(tmp_path):
+    """Unknown kinds fail closed instead of receiving invalid syntax."""
+    shared = tmp_path / "programming_prompts"
+    _write_test_skill(shared, version="1.8.1")
+    module = load_activation_module()
+
+    with temporary_env(PROGRAMMING_PROMPTS_DIR=str(shared)):
+        try:
+            module.inject_programming_instructions("prompt", str(tmp_path), kind="other")
+        except ValueError as exc:
+            assert "unsupported skill invocation kind" in str(exc)
+        else:
+            raise AssertionError("unknown kind should fail closed")
 
 
 def test_activation_module_imports_from_installed_bin_layout(tmp_path):

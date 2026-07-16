@@ -36,7 +36,7 @@ def _stub_launch(tracker, monkeypatch, captured):
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
     monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda *a, **k: None)
     monkeypatch.setattr(tracker, "summarized_prompt_title", lambda *a, **k: "title")
-    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: prompt)
+    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path, **kwargs: prompt)
     monkeypatch.setattr(
         tracker,
         "launch_agent",

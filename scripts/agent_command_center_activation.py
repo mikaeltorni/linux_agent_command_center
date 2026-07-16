@@ -6,7 +6,7 @@ Components:
     the installed tracker env file.
   - resolve_programming_md(): Locates project-local or shared programming
     instructions.
-  - inject_programming_instructions(): Appends a short explicit skill reference
+  - inject_programming_instructions(): Appends a harness-native skill reference
     to every dispatcher prompt.
 
 Usage:
@@ -33,9 +33,19 @@ logger = get_logger(__name__)
 
 TRACKER_ENV_FILE = Path.home() / ".config/codex-agent-tracker/env"
 GENERAL_PROGRAMMING_SKILL = Path("skills") / "general-programming-guidelines" / "SKILL.md"
-GENERAL_PROGRAMMING_SKILL_TAG = "$general-programming-guidelines"
+GENERAL_PROGRAMMING_SKILL_NAME = "general-programming-guidelines"
 VERSION_PATTERN = re.compile(r"\bv(\d+\.\d+(?:\.\d+)?)\s+—\s+Mandatory\b")
+
+# Single source of truth: ACC runtime kind -> harness-native skill invocation token.
+# Codex-family runtimes recognize ``$skill-name``; slash-command hosts expose
+# installed skills as ``/skill-name``; opencode uses the native ``skill`` tool.
+CODEX_FAMILY_KINDS = frozenset({"codex", "api", "qwen", "openrouter", "nvidia"})
+SLASH_COMMAND_KINDS = frozenset({"claude", "cline", "grok"})
+PROGRAMMING_SKILL_KINDS = CODEX_FAMILY_KINDS | SLASH_COMMAND_KINDS | frozenset({"opencode"})
+
 LogFunction = Callable[[str], None]
+
+
 def noop_log(_message: str) -> None:
     """Ignore a log message when no tracker logger is provided.
 
@@ -46,6 +56,52 @@ def noop_log(_message: str) -> None:
         None.
     """
     return None
+
+
+def programming_skill_invocation_tag(kind: str) -> str:
+    """Return the harness-native invocation token embedded in the directive.
+
+    Args:
+        kind: ACC agent runtime kind (``codex``, ``claude``, ``opencode``, …).
+
+    Returns:
+        The documented invocation token for that harness.
+
+    Raises:
+        ValueError: When ``kind`` has no supported invocation form.
+    """
+    if kind in CODEX_FAMILY_KINDS:
+        return f"${GENERAL_PROGRAMMING_SKILL_NAME}"
+    if kind in SLASH_COMMAND_KINDS:
+        return f"/{GENERAL_PROGRAMMING_SKILL_NAME}"
+    if kind == "opencode":
+        return GENERAL_PROGRAMMING_SKILL_NAME
+    raise ValueError(f"unsupported skill invocation kind={kind}")
+
+
+def programming_skill_directive(kind: str, version: str) -> str:
+    """Build the short mandatory-guidelines directive for one runtime kind.
+
+    Args:
+        kind: ACC agent runtime kind.
+        version: Parsed guidelines version string (without a leading ``v``).
+
+    Returns:
+        A one-line directive that tells the agent how to load the skill.
+
+    Raises:
+        ValueError: When ``kind`` has no supported invocation form.
+    """
+    if kind == "opencode":
+        return (
+            f"Read the instructions: load {GENERAL_PROGRAMMING_SKILL_NAME} v{version} "
+            "with the skill tool — they are mandatory for this task."
+        )
+    tag = programming_skill_invocation_tag(kind)
+    return (
+        f"Read the instructions: {tag} v{version} — "
+        "they are mandatory for this task."
+    )
 
 
 def tracker_config_value(
@@ -177,20 +233,22 @@ def inject_programming_instructions(
     prompt: str,
     project_path: str,
     *,
+    kind: str = "codex",
     append_log: LogFunction = noop_log,
     environ: Mapping[str, str] | None = None,
     tracker_env_file: Path = TRACKER_ENV_FILE,
 ) -> str:
-    """Append a short explicit skill reference to the original agent prompt.
+    """Append a harness-native skill reference to the original agent prompt.
 
-    Native Codex instruction discovery remains installed for normal Codex
-    sessions, while alternate providers can still read the plain-language
-    directive. Keeping the complete skill out of the prompt also preserves
-    short command lines for tmux and every other launcher.
+    Codex-family runtimes recognize ``$skill-name``. Claude Code, Cline, and
+    Grok expose installed skills as slash commands. OpenCode loads skills via
+    its native ``skill`` tool. Keeping the complete skill out of the prompt
+    preserves short command lines for tmux and every launcher.
 
     Args:
         prompt: Original prompt text supplied to ca/cca/cla/qa or resume variants.
         project_path: Absolute path to the project repository root.
+        kind: ACC agent runtime kind whose invocation form should be used.
         append_log: Logger callback for injection diagnostics.
         environ: Environment mapping used for testable configuration lookup.
         tracker_env_file: Installed tracker env file used for configuration.
@@ -198,6 +256,12 @@ def inject_programming_instructions(
     Returns:
         The original user task followed by the versioned skill directive.
     """
+    resolved_kind = (kind or "codex").strip()
+    if resolved_kind not in PROGRAMMING_SKILL_KINDS:
+        message = f"unsupported skill invocation kind={kind}"
+        append_log(message)
+        raise ValueError(message)
+
     source = resolve_programming_md(
         project_path,
         environ=environ,
@@ -226,14 +290,17 @@ def inject_programming_instructions(
         append_log(message)
         raise RuntimeError(message)
 
-    directive = (
-        f"Read the instructions: {GENERAL_PROGRAMMING_SKILL_TAG} v{version} — "
-        "they are mandatory for this task."
-    )
+    directive = programming_skill_directive(resolved_kind, version)
     if prompt.rstrip().endswith(directive):
-        append_log(f"mandatory programming guidelines already present version=v{version}")
+        append_log(
+            "mandatory programming guidelines already present "
+            f"kind={resolved_kind} version=v{version}"
+        )
         return prompt
 
     enriched = f"{prompt}\n\n{directive}"
-    append_log(f"mandatory programming guidelines injected version=v{version} source={source}")
+    append_log(
+        "mandatory programming guidelines injected "
+        f"kind={resolved_kind} version=v{version} source={source}"
+    )
     return enriched
