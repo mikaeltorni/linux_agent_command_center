@@ -1098,7 +1098,7 @@ def test_ca_passes_reasoning_separately_from_prompt(monkeypatch):
 
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
     monkeypatch.setattr(tracker, "read_pending_tty_paste", lambda: "")
-    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: prompt)
+    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path, **kwargs: prompt)
     monkeypatch.setattr(
         tracker,
         "launch_agent",
@@ -1150,7 +1150,7 @@ def test_ca_sets_terminal_title_from_prompt_summary(monkeypatch):
         "store_project_feature_label",
         lambda project_path, label, feature_key="": stored.append((project_path, label)),
     )
-    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: f"enriched: {prompt}")
+    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path, **kwargs: f"enriched: {prompt}")
     monkeypatch.setattr(tracker, "launch_agent", lambda *args, **kwargs: 127)
 
     result = tracker.cmd_launch_codex(tracker.parse_args(["ca", "fix", "tests"]))
@@ -1180,7 +1180,7 @@ def test_qa_sets_terminal_title_from_prompt_summary(monkeypatch):
         "store_project_feature_label",
         lambda project_path, label, feature_key="": stored.append((project_path, label)),
     )
-    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: f"enriched: {prompt}")
+    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path, **kwargs: f"enriched: {prompt}")
     monkeypatch.setattr(
         tracker,
         "queue_qwen_turn",
@@ -1206,7 +1206,7 @@ def test_qa_goal_preserves_goal_prefix_for_local_activation(monkeypatch):
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
     monkeypatch.setattr(tracker, "read_pending_tty_paste", lambda: "")
     monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda prompt: None)
-    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: prompt)
+    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path, **kwargs: prompt)
     monkeypatch.setattr(
         tracker,
         "queue_qwen_turn",
@@ -1227,7 +1227,7 @@ def test_qa_literal_goal_prompt_is_preserved(monkeypatch):
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
     monkeypatch.setattr(tracker, "read_pending_tty_paste", lambda: "")
     monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda prompt: None)
-    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: prompt)
+    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path, **kwargs: prompt)
     monkeypatch.setattr(
         tracker,
         "queue_qwen_turn",
@@ -1402,7 +1402,7 @@ def test_commit_alias_launches_apply_skill_and_project_titles(monkeypatch):
     )
     monkeypatch.setattr(tracker, "read_pending_tty_paste", lambda: "")
     monkeypatch.setattr(tracker, "set_terminal_prompt_title", titled.append)
-    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: f"enriched:{prompt}")
+    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path, **kwargs: f"enriched:{prompt}")
 
     def fake_launch_agent(kind, prompt, resume=False, reasoning_effort=None, **kwargs):
         """Capture launch kwargs without actually launching."""
@@ -1478,7 +1478,7 @@ def test_bare_commit_alias_runs_commit_skill_without_prompt(monkeypatch):
     monkeypatch.setattr(tracker, "git_summary_for_project", lambda project_path="": "main abc1234")
     monkeypatch.setattr(tracker, "read_pending_tty_paste", lambda: "")
     monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda *a, **k: None)
-    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: prompt)
+    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path, **kwargs: prompt)
 
     def fake_launch_agent(kind, prompt, resume=False, reasoning_effort=None, **kwargs):
         """Record the launch invocation and return a sentinel exit code."""
@@ -1558,7 +1558,7 @@ def test_ca_goal_supergoal_prefixes_and_researches(monkeypatch):
 
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
     monkeypatch.setattr(tracker, "read_pending_tty_paste", lambda: "")
-    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: prompt)
+    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path, **kwargs: prompt)
     monkeypatch.setattr(
         tracker,
         "fetch_supergoal_research",
@@ -1607,7 +1607,7 @@ def test_ca_supergoal_also_uses_goal_prefix(monkeypatch):
 
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
     monkeypatch.setattr(tracker, "read_pending_tty_paste", lambda: "")
-    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: prompt)
+    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path, **kwargs: prompt)
     monkeypatch.setattr(
         tracker,
         "fetch_supergoal_research",
@@ -1811,7 +1811,7 @@ def test_qr_prompt_direct_launch_marks_followup_chain(monkeypatch):
     monkeypatch.setattr(tracker, "mark_running_queue_done", lambda state: None)
     monkeypatch.setattr(tracker, "running_qwen_count", lambda state: 0)
     monkeypatch.setattr(tracker, "active_project_instance_number", lambda state, path, kind: 2)
-    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: f"enriched: {prompt}")
+    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path, **kwargs: f"enriched: {prompt}")
     monkeypatch.setattr(
         tracker,
         "exec_agent_command",

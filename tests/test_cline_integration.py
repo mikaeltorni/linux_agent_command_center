@@ -168,7 +168,7 @@ def test_cla_launch_requests_interactive_tui(monkeypatch) -> None:
     launched = []
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
     monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda *a, **k: None)
-    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: prompt)
+    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path, **kwargs: prompt)
     monkeypatch.setattr(
         tracker,
         "launch_agent",
@@ -187,7 +187,7 @@ def test_clac_commit_stays_one_shot(monkeypatch) -> None:
     launched = []
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
     monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda *a, **k: None)
-    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: prompt)
+    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path, **kwargs: prompt)
     monkeypatch.setattr(
         tracker,
         "launch_agent",
@@ -229,7 +229,7 @@ def test_cline_resume_uses_latest_project_session(monkeypatch) -> None:
     assert launched == [
         (
             "cline",
-            tracker.inject_programming_instructions("continue", "/repo"),
+                tracker.inject_programming_instructions("continue", "/repo", kind="cline"),
             {
                 "resume": True,
                 "reasoning_effort": "medium",
@@ -246,7 +246,7 @@ def test_cline_commit_alias_applies_commit_instruction(monkeypatch) -> None:
     launched = []
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
     monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda *args, **kwargs: None)
-    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: prompt)
+    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path, **kwargs: prompt)
     monkeypatch.setattr(
         tracker,
         "launch_agent",

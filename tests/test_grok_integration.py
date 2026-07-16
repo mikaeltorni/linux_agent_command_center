@@ -78,7 +78,7 @@ def test_prompted_grok_resume_still_continues_latest_session(monkeypatch) -> Non
     tracker = load_tracker()
     launched = {}
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
-    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: prompt)
+    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path, **kwargs: prompt)
     monkeypatch.setattr(
         tracker,
         "launch_agent",
@@ -171,7 +171,7 @@ def test_grok_goal_prefix_is_applied_before_launch(monkeypatch) -> None:
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
     monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda title: None)
     monkeypatch.setattr(tracker, "summarized_prompt_title", lambda prompt, path, feature_key="": prompt)
-    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: prompt)
+    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path, **kwargs: prompt)
     monkeypatch.setattr(
         tracker,
         "launch_agent",

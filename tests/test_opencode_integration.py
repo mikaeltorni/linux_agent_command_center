@@ -58,7 +58,7 @@ def test_cmd_launch_opencode_wraps_through_exec_agent_command(monkeypatch) -> No
     monkeypatch.setattr(module, "resolve_project_root", lambda cwd=None: "/repo")
     monkeypatch.setattr(module, "prompt_from_args_or_stdin", lambda _prompt, allow_empty=False: "hi")
     monkeypatch.setattr(module, "should_prefix_goal", lambda _args: False)
-    monkeypatch.setattr(module, "inject_programming_instructions", lambda prompt, _path: prompt)
+    monkeypatch.setattr(module, "inject_programming_instructions", lambda prompt, _path, **kwargs: prompt)
     monkeypatch.setattr(module, "summarized_prompt_title", lambda *_args, **_kwargs: "title")
     monkeypatch.setattr(module, "set_terminal_prompt_title", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(module, "launch_feature_key", lambda: "feature")
