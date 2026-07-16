@@ -30,8 +30,10 @@ def _line_looks_like_stale_status(line: str) -> bool:
     stripped = line.strip()
     if not stripped or len(stripped) > _STOPPED_PANE_MAX_LINE_CHARS:
         return False
-    # Ignore pytest/log excerpts that quote the phrase inside a numbered string.
-    if re.match(r"^\d+\s+[\"']", stripped):
+    # Ignore pytest/log/source excerpts (numbered lines quoting the phrase).
+    if re.match(r"^\d+\s+\S", stripped):
+        return False
+    if "we should make it STOPPED" in stripped:
         return False
     return True
 

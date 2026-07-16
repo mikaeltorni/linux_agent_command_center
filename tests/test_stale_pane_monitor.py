@@ -23,6 +23,9 @@ def test_stale_pane_message_matches_capacity_and_limit_reset():
 
 def test_stale_pane_message_ignores_numbered_test_excerpt_lines():
     assert stale_pane_message('19          "Please stop and wait for limit to reset now"') is None
+    assert stale_pane_message(
+        '27          "\\"stop and wait for limit to reset\\". we should make it STOPPED "'
+    ) is None
 
 
 def test_stale_pane_message_ignores_long_prompt_lines_that_quote_phrases():
