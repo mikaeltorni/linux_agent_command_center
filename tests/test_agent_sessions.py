@@ -137,6 +137,7 @@ def test_wrap_launch_in_tmux_creates_session_and_attaches(monkeypatch, tmp_path)
             live_sessions.add(argv[4])
         class Result:
             returncode = 0
+            stdout = ""
 
         return Result()
 
@@ -1087,6 +1088,7 @@ def test_create_tmux_agent_session_chains_remain_on_exit(monkeypatch):
         calls.append(list(argv))
         class Result:
             returncode = 0
+            stdout = ""
 
         return Result()
 
@@ -1117,6 +1119,7 @@ def test_two_sequential_wraps_keep_first_session_live(monkeypatch, tmp_path):
             live_sessions.add(argv[4])
         class Result:
             returncode = 0
+            stdout = ""
 
         return Result()
 
@@ -1179,6 +1182,7 @@ def test_wrap_in_place_attach_when_other_live_sessions(monkeypatch, tmp_path, ca
             live_sessions.add(argv[4])
         class Result:
             returncode = 0
+            stdout = ""
 
         return Result()
 
@@ -1256,6 +1260,7 @@ def test_wrap_spawn_new_terminal_when_inside_tmux(monkeypatch, tmp_path):
             live_sessions.add(argv[4])
         class Result:
             returncode = 0
+            stdout = ""
 
         return Result()
 
@@ -1297,6 +1302,7 @@ def test_wrap_in_place_attach_for_first_session(monkeypatch, tmp_path, capsys):
             live_sessions.add(argv[4])
         class Result:
             returncode = 0
+            stdout = ""
 
         return Result()
 
@@ -1482,6 +1488,7 @@ def test_wrap_launch_spawns_detached_runtime_session_capture(monkeypatch, tmp_pa
             live_sessions.add(argv[4])
         class Result:
             returncode = 0
+            stdout = ""
 
         return Result()
 

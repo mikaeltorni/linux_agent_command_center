@@ -1713,7 +1713,10 @@ def wrap_launch_in_tmux(
         )
         return rc
     touch_last_opened(session_id, root=root)
-    set_tmux_window_title(tmux_name, summary)
+    # Match the reopen path (session_window_title): the tmux window carries the
+    # full "AI description - project - worktree" title, not the bare summary.
+    launch_title = build_window_title(summary, project_path)
+    set_tmux_window_title(tmux_name, launch_title)
     if not tmux_has_session(tmux_name):
         print(f"tmux session '{tmux_name}' no longer exists.", file=sys.stderr)
         return 1
@@ -1733,4 +1736,4 @@ def wrap_launch_in_tmux(
             return 0
         return rc
     logger.info("routing in-place attach session=%s tmux=%s", session_id, tmux_name)
-    return attach_tmux_session(tmux_name, window_title=summary)
+    return attach_tmux_session(tmux_name, window_title=launch_title)
