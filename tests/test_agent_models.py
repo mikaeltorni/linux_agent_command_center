@@ -51,7 +51,7 @@ def test_catalog_contains_current_exact_model_ids():
     ]
     assert [spec.model for spec in catalog.MODEL_CATALOGS["grok"]] == [
         "grok-composer-2.5-fast",
-        "grok-build",
+        "grok-4.5",
     ]
 
 
@@ -67,10 +67,11 @@ def test_model_shortcuts_parse_to_exact_ids():
     assert tracker.parse_args(["cca", "-sonnet-5", "fix"]).model == "sonnet-5[1m]"
     assert tracker.parse_args(["cca", "-sonnet5", "fix"]).model == "sonnet-5[1m]"
     assert tracker.parse_args(["ga", "-comp", "task"]).model == "grok-composer-2.5-fast"
-    assert tracker.parse_args(["ga", "-grok", "task"]).model == "grok-build"
+    assert tracker.parse_args(["ga", "-grok-4.5", "task"]).model == "grok-4.5"
     assert tracker.parse_args(["gr", "-comp", "task"]).model == "grok-composer-2.5-fast"
-    assert tracker.parse_args(["gra", "-grok", "task"]).model == "grok-build"
+    assert tracker.parse_args(["gra", "-grok-4.5", "task"]).model == "grok-4.5"
     assert tracker.parse_args(["gac", "-comp", "task"]).model == "grok-composer-2.5-fast"
+    assert tracker.parse_args(["gac", "-grok-4.5", "task"]).model == "grok-4.5"
 
 def test_gpt56_short_aliases_parse_to_exact_ids():
     """Short -sol/-terra/-luna aliases should map to the GPT-5.6 tiers."""
@@ -132,7 +133,7 @@ def test_launch_agent_forwards_exact_model_flags(monkeypatch):
     tracker.launch_agent("codex", "fix", model="gpt-5.5")
     tracker.launch_agent("claude", "fix", model="opus[1m]")
     tracker.launch_agent("grok", "probe", model="grok-composer-2.5-fast")
-    tracker.launch_agent("grok", "probe", model="grok-build")
+    tracker.launch_agent("grok", "probe", model="grok-4.5")
 
     assert commands[0][1][1:3] == [
         "--yolo",
@@ -144,7 +145,7 @@ def test_launch_agent_forwards_exact_model_flags(monkeypatch):
     assert commands[1][1][-1] == "fix"
     assert commands[2][1][3:5] == ["-m", "grok-composer-2.5-fast"]
     assert commands[2][1][-1] == "probe"
-    assert commands[3][1][3:5] == ["-m", "grok-build"]
+    assert commands[3][1][3:5] == ["-m", "grok-4.5"]
     assert commands[3][1][-1] == "probe"
 
 
@@ -187,7 +188,7 @@ def test_spoken_model_name_uses_catalog_labels():
     assert catalog.spoken_model_name("claude", "claude-sonnet-5") == "Claude Sonnet 5"
     assert catalog.spoken_model_name("codex", "gpt-5.5") == "GPT 5 point 5"
     assert catalog.spoken_model_name("grok", "grok-composer-2.5-fast") == "Grok Composer 2 point 5"
-    assert catalog.spoken_model_name("grok", "grok-build") == "Grok 4 point 5"
+    assert catalog.spoken_model_name("grok", "grok-4.5") == "Grok 4 point 5"
 
 
 def test_spoken_model_name_humanizes_unknown_ids():

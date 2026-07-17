@@ -114,13 +114,13 @@ MODEL_CATALOGS: dict[str, tuple[ModelSpec, ...]] = {
             "comp",
             "grok-composer-2.5-fast",
             "Grok Composer 2.5",
-            "Grok Build Composer",
+            "Fast coding model",
         ),
         ModelSpec(
-            "grok",
-            "grok-build",
+            "grok-4.5",
+            "grok-4.5",
             "Grok 4.5",
-            "Grok Build default coding model",
+            "xAI API coding model",
         ),
     ),
 }

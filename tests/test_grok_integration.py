@@ -147,21 +147,21 @@ def test_grok_default_voice_is_distinct_from_qwen(monkeypatch) -> None:
 
 def test_grok_metadata_preserves_configured_model_env(monkeypatch) -> None:
     """Tmux session metadata must carry the configured Grok model variable."""
-    monkeypatch.setenv("GROK_CODEX_MODEL", "grok-build")
+    monkeypatch.setenv("GROK_CODEX_MODEL", "grok-4.5")
     tracker = load_tracker()
 
     env = tracker.agent_metadata_env("grok", "/repo", "Repo", 1)
 
-    assert env["GROK_CODEX_MODEL"] == "grok-build"
+    assert env["GROK_CODEX_MODEL"] == "grok-4.5"
 
 
 
 def test_grok_model_shortcuts_parse_to_exact_ids() -> None:
-    """Grok launchers should resolve -comp and -grok to exact CLI model IDs."""
+    """Grok launchers resolve every supported shortcut to an exact model ID."""
     tracker = load_tracker()
     assert tracker.parse_args(["ga", "-comp", "task"]).model == "grok-composer-2.5-fast"
-    assert tracker.parse_args(["ga", "-grok", "task"]).model == "grok-build"
-    assert tracker.parse_args(["gac", "-grok", "commit"]).model == "grok-build"
+    assert tracker.parse_args(["ga", "-grok-4.5", "task"]).model == "grok-4.5"
+    assert tracker.parse_args(["gac", "-grok-4.5", "commit"]).model == "grok-4.5"
 
 
 def test_grok_goal_prefix_is_applied_before_launch(monkeypatch) -> None:
@@ -187,11 +187,15 @@ def test_grok_launch_uses_configured_model_env(monkeypatch) -> None:
     """``ga`` must forward GROK_CODEX_MODEL to the native Grok CLI."""
     tracker = load_tracker()
     launched: dict = {}
-    monkeypatch.setenv("GROK_CODEX_MODEL", "grok-build")
+    monkeypatch.setenv("GROK_CODEX_MODEL", "grok-4.5")
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
     monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda title: None)
     monkeypatch.setattr(tracker, "summarized_prompt_title", lambda prompt, path, feature_key="": prompt)
-    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: prompt)
+    monkeypatch.setattr(
+        tracker,
+        "inject_programming_instructions",
+        lambda prompt, path, **_kwargs: prompt,
+    )
     monkeypatch.setattr(
         tracker,
         "launch_agent",
@@ -199,7 +203,7 @@ def test_grok_launch_uses_configured_model_env(monkeypatch) -> None:
     )
 
     assert tracker.cmd_launch_grok(tracker.parse_args(["ga", "-ng", "use", "the", "env"])) == 0
-    assert launched["model"] == "grok-build"
+    assert launched["model"] == "grok-4.5"
 
 
 def test_grok_resume_uses_configured_model_env(monkeypatch) -> None:
@@ -208,7 +212,11 @@ def test_grok_resume_uses_configured_model_env(monkeypatch) -> None:
     launched: dict = {}
     monkeypatch.setenv("GROK_CODEX_MODEL", "grok-composer-2.5-fast")
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
-    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path: prompt)
+    monkeypatch.setattr(
+        tracker,
+        "inject_programming_instructions",
+        lambda prompt, path, **_kwargs: prompt,
+    )
     monkeypatch.setattr(
         tracker,
         "launch_agent",

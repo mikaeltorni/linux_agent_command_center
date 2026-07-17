@@ -2062,10 +2062,10 @@ def test_default_model_for_kind_reads_openrouter_and_nvidia_env(monkeypatch, tmp
     tracker = load_tracker_module()
     monkeypatch.setenv("OPENROUTER_CODEX_MODEL", "openai/gpt-5.6-sol")
     monkeypatch.setenv("NVIDIA_CODEX_MODEL", "deepseek-ai/deepseek-v4-pro")
-    monkeypatch.setenv("GROK_CODEX_MODEL", "grok-build")
+    monkeypatch.setenv("GROK_CODEX_MODEL", "grok-4.5")
     assert tracker.default_model_for_kind("openrouter") == "openai/gpt-5.6-sol"
     assert tracker.default_model_for_kind("nvidia") == "deepseek-ai/deepseek-v4-pro"
-    assert tracker.default_model_for_kind("grok") == "grok-build"
+    assert tracker.default_model_for_kind("grok") == "grok-4.5"
     # Clearing the vars falls back to empty rather than crashing.
     monkeypatch.delenv("OPENROUTER_CODEX_MODEL", raising=False)
     monkeypatch.delenv("NVIDIA_CODEX_MODEL", raising=False)
