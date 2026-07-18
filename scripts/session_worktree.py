@@ -166,7 +166,11 @@ def latest_worktree_for_session(
     linked = _linked_worktree_roots(fallback)
     if not linked:
         return str(fallback)
-    selected = fallback if fallback in linked else None
+    # Prefer the latest *non-main* linked worktree. Main is always linked to
+    # itself; counting every later main-repo path as "latest" made Grok/Codex
+    # titles flap back from a real ``…-wt-…`` worktree to the launch checkout.
+    selected_other: Path | None = None
+    saw_main = fallback in linked
     for raw_workdir in _rollout_workdirs(_session_files(session_id, codex_home)):
         candidate = Path(raw_workdir).expanduser()
         if not candidate.is_absolute():
@@ -175,11 +179,17 @@ def latest_worktree_for_session(
             candidate_root = _git_root(candidate)
         except OSError:
             candidate_root = None
-        if candidate_root in linked:
-            selected = candidate_root
-    if selected is None:
+        if candidate_root not in linked:
+            continue
+        if candidate_root == fallback:
+            saw_main = True
+            continue
+        selected_other = candidate_root
+    if selected_other is not None:
+        return str(selected_other)
+    if saw_main or fallback in linked:
         return str(fallback)
-    return str(selected)
+    return str(fallback)
 
 
 def _tail_lines(path: Path, max_bytes: int = _TAIL_BYTES) -> list[str]:
@@ -310,11 +320,20 @@ def latest_worktree_for_kind(
     linked = _linked_worktree_roots(fallback)
     if not linked:
         return str(fallback)
-    selected = fallback if fallback in linked else None
+    # Same non-main preference as Codex rollouts: incidental main-repo path
+    # mentions in Claude/Grok transcripts must not demote a real task worktree.
+    selected_other: Path | None = None
+    saw_main = fallback in linked
     for raw in candidates:
         root = _worktree_root_containing(Path(raw), linked)
-        if root is not None:
-            selected = root
-    if selected is None:
+        if root is None:
+            continue
+        if root == fallback:
+            saw_main = True
+            continue
+        selected_other = root
+    if selected_other is not None:
+        return str(selected_other)
+    if saw_main or fallback in linked:
         return str(fallback)
-    return str(selected)
+    return str(fallback)

@@ -2533,7 +2533,7 @@ def test_summarized_prompt_title_stores_label_on_first_prompt(monkeypatch):
         "first prompt", "/repo", feature_key="session-1"
     )
     assert title == (
-        "first task label - installation_scripts - installation_scripts"
+        "first task label - installation_scripts - no worktree"
     )
     assert "·" not in title
     assert stored == {"label": "first task label", "key": "session-1"}

@@ -90,4 +90,26 @@ def test_build_window_title_handles_empty_prompt_and_fallbacks(monkeypatch):
     monkeypatch.setattr(tracker_project_context, "git_worktree_root_name", lambda path: None)
 
     title = tracker_project_context.build_window_title("", "/repo/some-dir")
-    assert title == "Agent - some-dir - some-dir"
+    # Same basename for project and worktree → explicit "no worktree" placeholder.
+    assert title == "Agent - some-dir - no worktree"
+
+
+def test_build_window_title_uses_no_worktree_on_main_checkout(monkeypatch):
+    """Main-checkout sessions must not show ``project - project`` as a fake WT."""
+    monkeypatch.setattr(
+        tracker_project_context, "git_repo_root_name", lambda path: "phrase_automation"
+    )
+    monkeypatch.setattr(
+        tracker_project_context,
+        "git_worktree_root_name",
+        lambda path: "phrase_automation",
+    )
+
+    title = tracker_project_context.build_window_title(
+        "Show unpushed git commits",
+        "/home/mk/projects/phrase_automation",
+        worktree_path="/home/mk/projects/phrase_automation",
+    )
+    assert title == (
+        "Show unpushed git commits - phrase_automation - no worktree"
+    )

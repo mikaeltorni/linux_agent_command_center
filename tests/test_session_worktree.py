@@ -204,3 +204,66 @@ def test_latest_worktree_for_kind_ignores_unrelated_path_mentions(tmp_path, monk
     assert session_worktree.latest_worktree_for_kind(
         "grok", session_id, str(repo)
     ) == str(repo.resolve())
+
+
+def test_latest_worktree_prefers_non_main_over_later_main_paths(tmp_path, monkeypatch):
+    """A later main-repo path must not demote an earlier linked worktree (Grok flap)."""
+    repo, worktree = _repo_with_worktree(tmp_path)
+    codex_home = tmp_path / "codex"
+    session_file = codex_home / "sessions" / "2026" / "07" / "18" / "rollout-session.jsonl"
+    session_file.parent.mkdir(parents=True)
+    session_file.write_text(
+        "\n".join(
+            [
+                json.dumps(
+                    {
+                        "type": "response_item",
+                        "payload": {
+                            "type": "custom_tool_call",
+                            "input": f'workdir: "{worktree}"',
+                        },
+                    }
+                ),
+                # Later chatter under the main checkout must not win.
+                json.dumps(
+                    {
+                        "type": "response_item",
+                        "payload": {
+                            "type": "custom_tool_call",
+                            "input": f'workdir: "{repo}/src/main.py"',
+                        },
+                    }
+                ),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    assert session_worktree.latest_worktree_for_session(
+        "session", str(repo), str(codex_home)
+    ) == str(worktree.resolve())
+
+
+def test_latest_worktree_for_kind_grok_prefers_non_main(tmp_path, monkeypatch):
+    """Grok history may list many paths; keep the latest non-main linked WT."""
+    repo, worktree = _repo_with_worktree(tmp_path)
+    grok_home = tmp_path / "grok"
+    session_id = "grok-sticky"
+    session_dir = grok_home / "sessions" / "launch-dir" / session_id
+    session_dir.mkdir(parents=True)
+    (session_dir / "chat_history.jsonl").write_text(
+        "\n".join(
+            [
+                json.dumps({"content": f"in {worktree}/file.py"}),
+                json.dumps({"content": f"also saw {repo}/README.md later"}),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("GROK_HOME", str(grok_home))
+
+    assert session_worktree.latest_worktree_for_kind(
+        "grok", session_id, str(repo)
+    ) == str(worktree.resolve())

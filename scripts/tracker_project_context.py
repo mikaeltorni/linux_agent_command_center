@@ -235,7 +235,10 @@ def build_window_title(
           :func:`git_repo_root_name`), e.g. ``agent_command_center`` -- no path,
           no spaces.
         - worktree: the worktree-root basename (see :func:`git_worktree_root_name`),
-          e.g. ``agent_command_center-wt-title-proj-worktree``.
+          e.g. ``agent_command_center-wt-title-proj-worktree``. When the session
+          is on the main checkout (worktree name equals project name) or no
+          distinct worktree has been detected yet, the segment is the literal
+          ``no worktree`` so titles never look like a false task worktree.
 
     Args:
         prompt: The user's task prompt (the "AI description").
@@ -257,6 +260,11 @@ def build_window_title(
     wt = worktree_path or project_path or str(Path.cwd().resolve())
     worktree = git_worktree_root_name(wt) or Path(wt).expanduser().resolve().name or "main"
     project = git_repo_root_name(wt) or (project_folder_name(project_path) if project_path else worktree)
+    # Main-checkout sessions resolve worktree_root_name == repo name. Showing
+    # that twice (``proj - proj``) is read as a false worktree identity; use an
+    # explicit placeholder until a distinct linked worktree is known.
+    if worktree == project:
+        worktree = "no worktree"
     title = f"{ai} - {project} - {worktree}"
     logger.debug(
         "built window title ai=%r project=%r worktree=%r",
