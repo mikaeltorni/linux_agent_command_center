@@ -3429,13 +3429,17 @@ def summarized_prompt_title(
             append_log(f"reusing session title label label={stored!r} session_scoped=True")
             return build_window_title(stored, project_path)
     external = external_kitty_description(task, project_path)
-    if external and external.get("title"):
+    if external and (external.get("title") or external.get("label")):
         status = external.get("status", "")
         label = external.get("label", "")
         if status == STATUS_OK and label:
+            # Always recompose through build_window_title. The external helper
+            # still returns the legacy "AI · Project" title string; using it
+            # verbatim leaves Kitty on the wrong format while tmux already has
+            # the three-segment "AI - project - worktree" form.
             append_log(f"external kitty prompt title status=ok label={label!r}")
             store_project_feature_label(project_path, label, feature_key)
-            return external["title"]
+            return build_window_title(label, project_path)
         append_log(f"external kitty prompt title status={status} detail={external.get('detail', '')}")
         if codex_home and play_summary_warning(status, Path(codex_home).expanduser()):
             append_log(f"external prompt title summary unavailable status={status} detail={external.get('detail', '')}")

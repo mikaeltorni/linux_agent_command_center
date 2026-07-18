@@ -2510,10 +2510,21 @@ def test_summarized_prompt_title_stores_label_on_first_prompt(monkeypatch):
         lambda path, label, key=None: stored.update({"label": label, "key": key}),
     )
     monkeypatch.setattr(
+        tracker_project_context,
+        "git_repo_root_name",
+        lambda path: "installation_scripts",
+    )
+    monkeypatch.setattr(
+        tracker_project_context,
+        "git_worktree_root_name",
+        lambda path: "installation_scripts",
+    )
+    monkeypatch.setattr(
         tracker,
         "external_kitty_description",
         lambda task, path: {
-            "title": "Kitty Title",
+            # Legacy external title format must NOT be used verbatim.
+            "title": "first task label · Installation scripts",
             "status": tracker.STATUS_OK,
             "label": "first task label",
         },
@@ -2521,7 +2532,10 @@ def test_summarized_prompt_title_stores_label_on_first_prompt(monkeypatch):
     title = tracker.summarized_prompt_title(
         "first prompt", "/repo", feature_key="session-1"
     )
-    assert title == "Kitty Title"
+    assert title == (
+        "first task label - installation_scripts - installation_scripts"
+    )
+    assert "·" not in title
     assert stored == {"label": "first task label", "key": "session-1"}
 
 

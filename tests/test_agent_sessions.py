@@ -1112,11 +1112,13 @@ def test_rescan_live_session_titles_rewrites_bare_ai_only_summary():
     )
 
     assert updated == 1
-    assert writes and writes[0][0] == "acc-grok-bare"
-    desired = writes[0][1]
+    bare_writes = [title for name, title in writes if name == "acc-grok-bare"]
+    assert bare_writes
+    desired = bare_writes[0]
     assert desired.startswith("Fix Add worktree title opening - ")
     assert desired.count(" - ") >= 2
-    # Second pass is stable (no thrash).
+    # Second pass: still re-asserts write path, but counts no "change".
+    writes.clear()
     assert (
         tracker_sessions.rescan_live_session_titles(
             list_entries=lambda: entries,
@@ -1126,6 +1128,8 @@ def test_rescan_live_session_titles_rewrites_bare_ai_only_summary():
         )
         == 0
     )
+    # Outer surface must still be reasserted even when tmux already matches.
+    assert any(name == "acc-grok-bare" for name, _title in writes)
 
 
 def test_rescan_live_session_titles_updates_when_worktree_moves(monkeypatch):
@@ -1166,6 +1170,85 @@ def test_rescan_live_session_titles_updates_when_worktree_moves(monkeypatch):
     assert updated == 1
     assert writes[-1].endswith("phrase_automation-wt-feat-ratelimit-autoschedule")
     assert "Auto schedule rate limited instances" in writes[-1]
+
+
+def test_rescan_default_write_path_is_apply_session_window_title(monkeypatch):
+    """Shipped rescan must use apply_session_window_title (tmux + outer Kitty)."""
+    calls: list[tuple[str, str]] = []
+    entry = {
+        "id": "sess-outer",
+        "kind": "grok",
+        "tmux_name": "acc-grok-outer",
+        "summary": "Fix right arrow hold bug",
+        "project_path": "/home/mk/projects/phrase_automation",
+    }
+    monkeypatch.setattr(
+        tracker_sessions,
+        "apply_session_window_title",
+        lambda name, title: calls.append((name, title)),
+    )
+    monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda name: True)
+    monkeypatch.setattr(
+        tracker_sessions,
+        "current_tmux_window_name",
+        lambda name: "Fix right arrow hold bug",
+    )
+
+    updated = tracker_sessions.rescan_live_session_titles(
+        list_entries=lambda: [entry],
+    )
+
+    assert updated == 1
+    assert calls and calls[0][0] == "acc-grok-outer"
+    assert calls[0][1].count(" - ") >= 2
+    assert "·" not in calls[0][1]
+
+
+def test_apply_session_window_title_updates_outer_kitty(monkeypatch):
+    """Outer Kitty remote-control must receive the three-segment title."""
+    kitty_cmds: list[list[str]] = []
+    monkeypatch.setattr(tracker_sessions, "set_tmux_window_title", lambda *_a, **_k: None)
+    monkeypatch.setattr(
+        tracker_sessions,
+        "_tmux_clients_for_session",
+        lambda _name: [(4242, "/dev/pts/9")],
+    )
+    monkeypatch.setattr(
+        tracker_sessions,
+        "_environ_from_pid",
+        lambda _pid: {
+            "KITTY_WINDOW_ID": "7",
+            "KITTY_LISTEN_ON": "unix:@acc-test-kitty",
+        },
+    )
+    monkeypatch.setattr(tracker_sessions.shutil, "which", lambda name: "/usr/bin/kitty")
+
+    class _Result:
+        returncode = 0
+
+    def fake_run(command, **_kwargs):
+        kitty_cmds.append(list(command))
+        return _Result()
+
+    ok = tracker_sessions._set_kitty_title_for_client(
+        4242,
+        "/dev/pts/9",
+        "Fix window hotkeys - installation_scripts - installation_scripts",
+        run_kitty=fake_run,
+    )
+    assert ok is True
+    assert kitty_cmds
+    joined = " ".join(kitty_cmds[0])
+    assert "set-tab-title" in joined or "set-window-title" in " ".join(
+        " ".join(cmd) for cmd in kitty_cmds
+    )
+    assert any(
+        "Fix window hotkeys - installation_scripts - installation_scripts" in cmd
+        for cmd in kitty_cmds
+        for cmd in [cmd]
+    )
+    assert any("--to" in cmd and "unix:@acc-test-kitty" in cmd for cmd in kitty_cmds)
+    assert all("·" not in " ".join(cmd) for cmd in kitty_cmds)
 
 
 def test_attach_in_new_terminal_uses_summary_title(monkeypatch, tmp_path):

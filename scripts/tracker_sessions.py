@@ -1056,6 +1056,170 @@ def current_tmux_window_name(tmux_name: str) -> str:
     return " ".join((result.stdout or "").split())
 
 
+def _tmux_clients_for_session(tmux_name: str) -> list[tuple[int, str]]:
+    """Return ``(client_pid, client_tty)`` pairs attached to ``tmux_name``."""
+    name = (tmux_name or "").strip()
+    if not name or not shutil.which("tmux"):
+        return []
+    try:
+        result = subprocess.run(
+            [
+                "tmux",
+                "list-clients",
+                "-F",
+                "#{client_session}\t#{client_pid}\t#{client_tty}",
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+    except OSError as exc:
+        logger.debug("tmux list-clients failed: %s", exc)
+        return []
+    if result.returncode != 0:
+        return []
+    clients: list[tuple[int, str]] = []
+    for line in (result.stdout or "").splitlines():
+        session, _sep, rest = line.partition("\t")
+        if session.strip() != name or not rest:
+            continue
+        pid_text, _sep2, tty = rest.partition("\t")
+        try:
+            pid = int(pid_text.strip())
+        except ValueError:
+            continue
+        clients.append((pid, tty.strip()))
+    return clients
+
+
+def _environ_from_pid(pid: int) -> dict[str, str]:
+    """Read ``/proc/<pid>/environ`` as a string map (best effort)."""
+    try:
+        raw = Path(f"/proc/{pid}/environ").read_bytes()
+    except OSError:
+        return {}
+    env: dict[str, str] = {}
+    for item in raw.split(b"\0"):
+        if not item or b"=" not in item:
+            continue
+        key, _sep, value = item.partition(b"=")
+        try:
+            env[key.decode("utf-8", "replace")] = value.decode("utf-8", "replace")
+        except Exception:  # pragma: no cover - defensive decode
+            continue
+    return env
+
+
+def _set_kitty_title_for_client(
+    pid: int,
+    tty: str,
+    title: str,
+    *,
+    run_kitty: Callable[..., Any] | None = None,
+) -> bool:
+    """Push ``title`` to the outer Kitty window that owns tmux client ``pid``.
+
+    Kitty does not pick up bare tmux window renames when ``set-titles`` is off
+    (the desktop default). Attached clients expose ``KITTY_WINDOW_ID`` and
+    ``KITTY_LISTEN_ON`` in their environment; remote-control those to update the
+    user-visible Mutter/taskbar title. Falls back to an OSC-2 write on the
+    client tty when remote control is unavailable.
+
+    Args:
+        pid: tmux client process id.
+        tty: Client tty path (``/dev/pts/N``).
+        title: Already-sanitized window title.
+        run_kitty: Injectable subprocess runner (tests).
+
+    Returns:
+        ``True`` when at least one outer-title path reported success.
+    """
+    clean = " ".join((title or "").split())
+    if not clean:
+        return False
+    runner = run_kitty or subprocess.run
+    env = _environ_from_pid(pid)
+    window_id = (env.get("KITTY_WINDOW_ID") or "").strip()
+    listen_on = (env.get("KITTY_LISTEN_ON") or "").strip()
+    if window_id and shutil.which("kitty"):
+        base = ["kitty"]
+        if listen_on:
+            base.extend(["@", "--to", listen_on])
+        else:
+            base.append("@")
+        commands = [
+            base
+            + [
+                "set-tab-title",
+                "--match",
+                f"window_id:{window_id}",
+                clean,
+            ],
+            base
+            + [
+                "set-window-title",
+                "--match",
+                f"id:{window_id}",
+                clean,
+            ],
+        ]
+        ok = False
+        for command in commands:
+            try:
+                result = runner(
+                    command,
+                    check=False,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=1,
+                )
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                logger.debug("kitty title command failed pid=%s: %s", pid, exc)
+                continue
+            if getattr(result, "returncode", 1) == 0:
+                ok = True
+        if ok:
+            return True
+    if tty:
+        try:
+            with Path(tty).open("w", encoding="utf-8") as stream:
+                stream.write(f"\033]2;{clean}\007")
+                stream.flush()
+            return True
+        except OSError as exc:
+            logger.debug("client tty title write failed tty=%s: %s", tty, exc)
+    return False
+
+
+@log_call(logger)
+def apply_session_window_title(tmux_name: str, title: str) -> None:
+    """Set the tmux window name and every attached outer Kitty/desktop title.
+
+    Tmux ``rename-window`` alone is not enough: with ``set-titles`` off the
+    Kitty/Mutter title stays on whatever ``summarized_prompt_title`` or the
+    agent TUI last painted (often the legacy ``AI · Project`` form). This is
+    the single write path continuous rescan and Super+S reopen share.
+    """
+    clean = _sanitize_window_title(title)
+    if not clean:
+        return
+    set_tmux_window_title(tmux_name, clean)
+    clients = _tmux_clients_for_session(tmux_name)
+    outer_ok = 0
+    for pid, tty in clients:
+        if _set_kitty_title_for_client(pid, tty, clean):
+            outer_ok += 1
+    if clients:
+        # Debug by default: continuous rescan re-asserts every few seconds.
+        logger.debug(
+            "outer title apply session=%s clients=%s updated=%s title=%r",
+            tmux_name,
+            len(clients),
+            outer_ok,
+            clean,
+        )
+
+
 @log_call(logger)
 def rescan_live_session_titles(
     root: Path | None = None,
@@ -1075,15 +1239,19 @@ def rescan_live_session_titles(
     converges on :func:`session_window_title` without requiring a manual
     reopen.
 
-    Titles are only rewritten when the composed value differs from the current
-    tmux window name, so a steady session produces no thrash and no log spam.
+    When the composed title differs from the tmux window name, both the tmux
+    name and the outer Kitty/desktop title are rewritten via
+    :func:`apply_session_window_title`. Unchanged titles are skipped so a
+    steady session produces no thrash and no log spam.
 
     Args:
         root: Optional registry root (tests / alternate state dirs).
         list_entries: Injectable session list (defaults to :func:`list_sessions`).
         is_live: Predicate for a live tmux session name.
         read_title: Read current window name for a tmux session.
-        write_title: Apply a new window title (``tmux_name``, ``title``).
+        write_title: Apply a new window title (``tmux_name``, ``title``). Defaults
+            to :func:`apply_session_window_title` so the outer Kitty surface is
+            updated, not only the tmux window name.
         compose_title: Build the desired title for one registry entry.
 
     Returns:
@@ -1092,7 +1260,7 @@ def rescan_live_session_titles(
     entries = list_entries() if list_entries is not None else list_sessions(root=root)
     live_check = is_live or tmux_has_session
     read = read_title or current_tmux_window_name
-    write = write_title or set_tmux_window_title
+    write = write_title or apply_session_window_title
     compose = compose_title or session_window_title
     updated = 0
     for entry in entries:
@@ -1105,9 +1273,13 @@ def rescan_live_session_titles(
         if not desired:
             continue
         current = read(tmux_name)
+        # Always re-assert the full write path (tmux + outer Kitty). After the
+        # first tmux-only fix, window names can already match while Mutter still
+        # shows the legacy "AI · Project" title from launch; skipping would leave
+        # the desktop stuck forever.
+        write(tmux_name, desired)
         if current == desired:
             continue
-        write(tmux_name, desired)
         updated += 1
         logger.info(
             "title rescan updated session=%s kind=%s from=%r to=%r",
