@@ -1047,6 +1047,7 @@ def test_session_window_title_resolves_grok_worktree(monkeypatch):
         return "Fix right arrow hold bug - phrase_automation - phrase_automation-wt-fix"
 
     monkeypatch.setattr(tracker_sessions, "build_window_title", fake_title)
+    monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda _n: False)
     monkeypatch.setattr(
         tracker_sessions,
         "latest_worktree_for_kind",
@@ -1063,6 +1064,7 @@ def test_session_window_title_resolves_grok_worktree(monkeypatch):
             "project_path": "/repo/phrase_automation",
             "kind": "grok",
             "runtime_session_id": "grok-runtime",
+            "tmux_name": "acc-grok-dead",
         }
     )
 
@@ -1074,6 +1076,45 @@ def test_session_window_title_resolves_grok_worktree(monkeypatch):
         )
     ]
     assert "phrase_automation-wt-fix" in title
+
+
+def test_session_worktree_prefers_live_pane_cwd_over_transcript(monkeypatch):
+    """Live pane cwd beats Grok chat path noise for the title worktree segment."""
+    monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda _n: True)
+    monkeypatch.setattr(
+        tracker_sessions,
+        "tmux_pane_cwd",
+        lambda _n: "/home/mk/projects/phrase_automation",
+    )
+    called = {"transcript": False}
+
+    def _must_not(*_a, **_k):
+        called["transcript"] = True
+        return "/home/mk/projects/.worktrees/phrase_automation-wt-false"
+
+    monkeypatch.setattr(tracker_sessions, "latest_worktree_for_kind", _must_not)
+
+    path = tracker_sessions._session_worktree_path(
+        {
+            "tmux_name": "acc-grok-live",
+            "project_path": "/home/mk/projects/phrase_automation",
+            "kind": "grok",
+            "runtime_session_id": "runtime",
+        }
+    )
+    assert path == "/home/mk/projects/phrase_automation"
+    assert called["transcript"] is False
+
+    title = tracker_sessions.session_window_title(
+        {
+            "summary": "Show unpushed git commits",
+            "project_path": "/home/mk/projects/phrase_automation",
+            "kind": "grok",
+            "runtime_session_id": "runtime",
+            "tmux_name": "acc-grok-live",
+        }
+    )
+    assert title.endswith(" - no worktree") or " - no worktree" in title
 
 
 def test_rescan_live_session_titles_rewrites_bare_ai_only_summary():

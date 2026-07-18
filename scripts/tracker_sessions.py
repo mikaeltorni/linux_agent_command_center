@@ -235,6 +235,31 @@ def tmux_has_session(name: str) -> bool:
     return result.returncode == 0
 
 
+def tmux_pane_cwd(tmux_name: str) -> str:
+    """Return the live pane cwd for ``tmux_name``, or empty when unavailable.
+
+    This is the ground truth for "where is the agent shell" — stronger than
+    Grok chat path mentions or stale transcript cwds after the pane returned
+    to the main checkout.
+    """
+    name = (tmux_name or "").strip()
+    if not name or not shutil.which("tmux"):
+        return ""
+    try:
+        result = subprocess.run(
+            ["tmux", "display-message", "-p", "-t", name, "#{pane_current_path}"],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+    except OSError as exc:
+        logger.debug("tmux pane cwd probe failed session=%s: %s", name, exc)
+        return ""
+    if result.returncode != 0:
+        return ""
+    return " ".join((result.stdout or "").split())
+
+
 def session_exec_argv(
     tracker_executable: str,
     kind: str,
@@ -983,12 +1008,29 @@ def session_window_title(entry: dict[str, Any], *, max_length: int = 255) -> str
 def _session_worktree_path(entry: dict[str, Any]) -> str:
     """Return the directory used for a session title's worktree label.
 
-    Mirrors the restore-path selection: sessions with a recorded runtime id
-    resolve their latest valid linked worktree from their own transcript
-    (Codex rollouts, Claude Code per-record ``cwd``, Grok history payloads);
-    sessions without one keep their launch repository.
+    Priority:
+    1. **Live pane cwd** when the ``acc-*`` tmux session exists — this matches
+       where the agent shell actually is (main vs linked worktree) and stops
+       Grok chat path-noise from inventing foreign ``…-wt-…`` titles.
+    2. Transcript resolution (Codex rollouts, Claude per-record ``cwd``, Grok
+       frequency of validated paths) for inactive bookmarks / missing pane.
+    3. Launch ``project_path`` fallback.
     """
     project_path = str(entry.get("project_path") or "").strip()
+    tmux_name = str(entry.get("tmux_name") or "").strip()
+    if tmux_name and tmux_has_session(tmux_name):
+        pane_cwd = tmux_pane_cwd(tmux_name)
+        if pane_cwd:
+            try:
+                resolved = str(Path(pane_cwd).expanduser().resolve())
+            except OSError:
+                resolved = pane_cwd
+            logger.debug(
+                "title worktree from live pane session=%s cwd=%s",
+                tmux_name,
+                resolved,
+            )
+            return resolved
     kind = str(entry.get("kind") or "").strip()
     runtime_id = str(entry.get("runtime_session_id") or "").strip()
     supported = kind in CODEX_STYLE_RESUME_KINDS or kind in TRANSCRIPT_WORKTREE_KINDS
