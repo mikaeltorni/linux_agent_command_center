@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from acc_logging_utils import get_logger, log_call
-from session_worktree import latest_worktree_for_session
+from session_worktree import latest_worktree_for_kind, latest_worktree_for_session
 from tracker_project_context import build_window_title, prompt_title_with_git_context
 
 logger = get_logger(__name__)
@@ -46,6 +46,9 @@ SESSION_KINDS = frozenset(
 # one worktree-preserving launch path, including Grok's interactive TUI.
 TMUX_WRAP_KINDS = SESSION_KINDS
 CODEX_STYLE_RESUME_KINDS = frozenset({"codex", "qwen", "openrouter", "nvidia", "api"})
+# Agent kinds whose transcripts expose a live cwd/worktree outside Codex
+# rollouts (Claude Code per-record ``cwd``, Grok history absolute paths).
+TRANSCRIPT_WORKTREE_KINDS = frozenset({"claude", "grok"})
 # Codex-style kinds whose native launcher wrapper already injects its own
 # ``-m <model>`` (and provider/config flags) on every invocation. Re-adding the
 # model to their resume argv makes the underlying ``codex`` CLI see ``--model``
@@ -54,6 +57,10 @@ CODEX_STYLE_RESUME_KINDS = frozenset({"codex", "qwen", "openrouter", "nvidia", "
 # CLI with no injected model, so its resume argv must still carry ``-m``.
 LAUNCHER_MODEL_KINDS = frozenset({"qwen", "openrouter", "nvidia", "api"})
 FEATURE_LABEL_TTL_SECONDS = 2 * 60 * 60
+# How often the monitor re-asserts full Kitty/tmux titles on live sessions.
+# Frequent enough to catch worktree moves; cheap when the composed title is
+# unchanged (compare-then-skip).
+TITLE_RESCAN_INTERVAL_SECONDS = 5.0
 REGISTRY_NAME = "sessions/registry.json"
 REGISTRY_LOCK_NAME = "sessions/registry.lock"
 TRUTHY = frozenset({"1", "true", "yes", "y", "on"})
@@ -976,19 +983,21 @@ def session_window_title(entry: dict[str, Any], *, max_length: int = 255) -> str
 def _session_worktree_path(entry: dict[str, Any]) -> str:
     """Return the directory used for a session title's worktree label.
 
-    Mirrors the restore-path selection: Codex-style sessions with a recorded
-    runtime id resolve their latest valid linked worktree from the transcript;
-    every other session keeps its launch repository.
+    Mirrors the restore-path selection: sessions with a recorded runtime id
+    resolve their latest valid linked worktree from their own transcript
+    (Codex rollouts, Claude Code per-record ``cwd``, Grok history payloads);
+    sessions without one keep their launch repository.
     """
     project_path = str(entry.get("project_path") or "").strip()
     kind = str(entry.get("kind") or "").strip()
     runtime_id = str(entry.get("runtime_session_id") or "").strip()
-    if not (project_path and runtime_id and kind in CODEX_STYLE_RESUME_KINDS):
+    supported = kind in CODEX_STYLE_RESUME_KINDS or kind in TRANSCRIPT_WORKTREE_KINDS
+    if not (project_path and runtime_id and supported):
         return project_path
     launch_env = dict(entry.get("launch_env") or {})
     try:
-        return latest_worktree_for_session(
-            runtime_id, project_path, str(launch_env.get("CODEX_HOME") or "")
+        return latest_worktree_for_kind(
+            kind, runtime_id, project_path, str(launch_env.get("CODEX_HOME") or "")
         )
     except Exception as exc:  # pragma: no cover - defensive title fallback
         logger.debug("worktree title lookup failed for %s: %s", runtime_id, exc)
@@ -1025,6 +1034,91 @@ def set_tmux_window_title(tmux_name: str, title: str) -> None:
         )
     except OSError as exc:
         logger.warning("tmux rename-window failed session=%s: %s", tmux_name, exc)
+
+
+def current_tmux_window_name(tmux_name: str) -> str:
+    """Return the current tmux window name for ``tmux_name``, or empty."""
+    name = (tmux_name or "").strip()
+    if not name or not shutil.which("tmux"):
+        return ""
+    try:
+        result = subprocess.run(
+            ["tmux", "display-message", "-p", "-t", name, "#{window_name}"],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+    except OSError as exc:
+        logger.debug("tmux window name probe failed session=%s: %s", name, exc)
+        return ""
+    if result.returncode != 0:
+        return ""
+    return " ".join((result.stdout or "").split())
+
+
+@log_call(logger)
+def rescan_live_session_titles(
+    root: Path | None = None,
+    *,
+    list_entries: Callable[[], list[dict[str, Any]]] | None = None,
+    is_live: Callable[[str], bool] | None = None,
+    read_title: Callable[[str], str] | None = None,
+    write_title: Callable[[str, str], None] | None = None,
+    compose_title: Callable[[dict[str, Any]], str] | None = None,
+) -> int:
+    """Re-assert full ``AI - project - worktree`` titles on live ACC sessions.
+
+    Event-driven Codex ``turn_context`` refresh is necessary but not sufficient:
+    Grok/Claude never emit those events, and any session left with a bare
+    summary (or a project-only auto-rename) stays wrong until Super+S reopens
+    it. The monitor calls this continuously so every live ``acc-*`` window
+    converges on :func:`session_window_title` without requiring a manual
+    reopen.
+
+    Titles are only rewritten when the composed value differs from the current
+    tmux window name, so a steady session produces no thrash and no log spam.
+
+    Args:
+        root: Optional registry root (tests / alternate state dirs).
+        list_entries: Injectable session list (defaults to :func:`list_sessions`).
+        is_live: Predicate for a live tmux session name.
+        read_title: Read current window name for a tmux session.
+        write_title: Apply a new window title (``tmux_name``, ``title``).
+        compose_title: Build the desired title for one registry entry.
+
+    Returns:
+        Count of sessions whose title was rewritten this pass.
+    """
+    entries = list_entries() if list_entries is not None else list_sessions(root=root)
+    live_check = is_live or tmux_has_session
+    read = read_title or current_tmux_window_name
+    write = write_title or set_tmux_window_title
+    compose = compose_title or session_window_title
+    updated = 0
+    for entry in entries:
+        tmux_name = str(entry.get("tmux_name") or "").strip()
+        if not tmux_name or not live_check(tmux_name):
+            continue
+        # Match set_tmux_window_title sanitization so a long title is not
+        # rewritten every tick solely because compose uses a higher max length.
+        desired = _sanitize_window_title(compose(entry))
+        if not desired:
+            continue
+        current = read(tmux_name)
+        if current == desired:
+            continue
+        write(tmux_name, desired)
+        updated += 1
+        logger.info(
+            "title rescan updated session=%s kind=%s from=%r to=%r",
+            entry.get("id"),
+            entry.get("kind"),
+            current,
+            desired,
+        )
+    if updated:
+        logger.info("title rescan complete updated=%s live_checked=%s", updated, len(entries))
+    return updated
 
 
 @log_call(logger)

@@ -67,6 +67,7 @@ from tracker_phrase_automation import maybe_mark_phrase_automation_note_done
 from stale_pane_monitor import update_stopped_agents_from_panes
 from tracker_sessions import (
     SESSION_KINDS,
+    TITLE_RESCAN_INTERVAL_SECONDS,
     TMUX_WRAP_KINDS,
     PruneNoCurrentSession,
     attach_session,
@@ -81,6 +82,7 @@ from tracker_sessions import (
     prune_greeting_harness_sessions,
     prune_sessions,
     record_observed_model,
+    rescan_live_session_titles,
     resolve_summary_label,
     reload_session,
     restore_all_sessions,
@@ -3069,6 +3071,30 @@ def cmd_reset(_args) -> int:
     return 0
 
 
+def _maybe_rescan_live_titles(state: dict) -> int:
+    """Throttle full-title rescan so the monitor loop stays light.
+
+    Args:
+        state: Locked tracker state; stores ``last_title_rescan_at``.
+
+    Returns:
+        Number of session titles rewritten this call (0 when throttled).
+    """
+    now_mono = time.monotonic()
+    last = float(state.get("last_title_rescan_at") or 0.0)
+    if last and (now_mono - last) < TITLE_RESCAN_INTERVAL_SECONDS:
+        return 0
+    state["last_title_rescan_at"] = now_mono
+    try:
+        updated = rescan_live_session_titles()
+    except Exception as exc:  # pragma: no cover - defensive monitor boundary
+        append_log(f"title rescan failed error={exc}")
+        return 0
+    if updated:
+        append_log(f"title rescan updated={updated}")
+    return updated
+
+
 def cmd_watch_sessions_once(_args) -> int:
     """Handle the watch sessions once command."""
     with locked_state() as state:
@@ -3083,9 +3109,15 @@ def cmd_watch_sessions_once(_args) -> int:
             agent_tts_available=agent_tts_available,
             append_log=append_log,
         )
+        # Always rescan on the one-shot path so timers/cron recover bare titles
+        # without waiting for a Codex turn_context event.
+        state["last_title_rescan_at"] = 0.0
+        titles_fixed = _maybe_rescan_live_titles(state)
     print(f"Detected {count} prompt start(s).")
     if stopped:
         print(f"Announced {stopped} stopped agent(s).")
+    if titles_fixed:
+        print(f"Updated {titles_fixed} session title(s).")
     return 0
 
 
@@ -3109,6 +3141,7 @@ def cmd_monitor(_args) -> int:
                 agent_tts_available=agent_tts_available,
                 append_log=append_log,
             )
+            titles_fixed = _maybe_rescan_live_titles(state)
             agents = active_agents(state)
             counts = queue_counts(state)
             shutdown_requested = bool(state.get("shutdown_requested"))
@@ -3128,6 +3161,7 @@ def cmd_monitor(_args) -> int:
         print("Shutdown armed: " + ("yes" if shutdown_requested else "no"))
         print(f"Prompt starts detected this tick: {prompt_starts}")
         print(f"Stopped announcements this tick: {stopped_announced}")
+        print(f"Titles rewritten this tick: {titles_fixed}")
         print("Shutdown request: codex-agents-shutdown-when-done")
         print("Commands: ca | cca | cla | cr | ccr | clr | cra | ccra | clra | cac | ccc | clac | qa | qr | qra | qac | agent-command-center queue list")
         sys.stdout.flush()

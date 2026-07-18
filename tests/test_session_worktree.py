@@ -129,3 +129,78 @@ def test_session_restore_context_updates_codex_metadata_to_worktree(tmp_path):
     assert restore_path == str(worktree.resolve())
     assert restore_env["CODEX_AGENT_PROJECT_PATH"] == str(worktree.resolve())
     assert restore_env["CODEX_AGENT_PROJECT_NAME"] == "actual_worktree"
+
+
+def test_latest_worktree_for_kind_claude_uses_transcript_cwd(tmp_path, monkeypatch):
+    """Claude Code per-record cwd must select a linked worktree for titles."""
+    repo, worktree = _repo_with_worktree(tmp_path)
+    claude_home = tmp_path / "claude"
+    session_id = "claude-session-1"
+    slug_dir = claude_home / "projects" / "-home-mk-projects-installation_scripts"
+    slug_dir.mkdir(parents=True)
+    transcript = slug_dir / f"{session_id}.jsonl"
+    transcript.write_text(
+        "\n".join(
+            [
+                json.dumps({"type": "user", "cwd": str(repo), "message": "start"}),
+                json.dumps({"type": "assistant", "cwd": str(worktree), "message": "moved"}),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(claude_home))
+
+    assert session_worktree.latest_worktree_for_kind(
+        "claude", session_id, str(repo)
+    ) == str(worktree.resolve())
+
+
+def test_latest_worktree_for_kind_grok_uses_validated_history_paths(tmp_path, monkeypatch):
+    """Grok history absolute paths count only when they are linked worktrees."""
+    repo, worktree = _repo_with_worktree(tmp_path)
+    grok_home = tmp_path / "grok"
+    session_id = "grok-session-1"
+    # Launch-dir key is URL-encoded in real stores; any single path segment works.
+    session_dir = grok_home / "sessions" / "launch-dir" / session_id
+    session_dir.mkdir(parents=True)
+    (session_dir / "chat_history.jsonl").write_text(
+        "\n".join(
+            [
+                json.dumps({"role": "user", "content": f"see /tmp/not-a-worktree/file.py"}),
+                json.dumps(
+                    {
+                        "role": "assistant",
+                        "content": f"editing {worktree}/src/main.py now",
+                    }
+                ),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("GROK_HOME", str(grok_home))
+
+    assert session_worktree.latest_worktree_for_kind(
+        "grok", session_id, str(repo)
+    ) == str(worktree.resolve())
+
+
+def test_latest_worktree_for_kind_ignores_unrelated_path_mentions(tmp_path, monkeypatch):
+    """Incidental absolute paths outside linked worktrees must not hijack titles."""
+    repo, worktree = _repo_with_worktree(tmp_path)
+    del worktree  # only need the main repo linked set
+    grok_home = tmp_path / "grok"
+    session_id = "grok-noise"
+    session_dir = grok_home / "sessions" / "launch-dir" / session_id
+    session_dir.mkdir(parents=True)
+    (session_dir / "updates.jsonl").write_text(
+        json.dumps({"text": "read /etc/passwd and /home/other/project/file"})
+        + "\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("GROK_HOME", str(grok_home))
+
+    assert session_worktree.latest_worktree_for_kind(
+        "grok", session_id, str(repo)
+    ) == str(repo.resolve())

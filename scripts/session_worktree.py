@@ -10,6 +10,7 @@ directory that resolves to one of the repository's registered Git worktrees.
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -21,6 +22,13 @@ logger = get_logger(__name__)
 
 _WORKDIR_JSON_RE = re.compile(r'"workdir"\s*:\s*"((?:\\.|[^"\\])*)"')
 _WORKDIR_SOURCE_RE = re.compile(r"\bworkdir\s*:\s*['\"]([^'\"]+)['\"]")
+_CWD_JSON_RE = re.compile(r'"cwd"\s*:\s*"((?:\\.|[^"\\])*)"')
+_ABS_PATH_RE = re.compile(r"/[\w.][\w.@%+/-]*")
+
+# Tail window per transcript file for the periodic claude/grok scans. The live
+# cwd repeats on nearly every record, so a bounded read finds it cheaply even
+# in multi-megabyte transcripts.
+_TAIL_BYTES = 262_144
 
 
 def _session_files(session_id: str, codex_home: str) -> list[Path]:
@@ -169,6 +177,144 @@ def latest_worktree_for_session(
             candidate_root = None
         if candidate_root in linked:
             selected = candidate_root
+    if selected is None:
+        return str(fallback)
+    return str(selected)
+
+
+def _tail_lines(path: Path, max_bytes: int = _TAIL_BYTES) -> list[str]:
+    """Return the trailing lines of ``path`` bounded to ``max_bytes``."""
+    try:
+        size = path.stat().st_size
+        with path.open("rb") as stream:
+            if size > max_bytes:
+                stream.seek(size - max_bytes)
+                stream.readline()  # drop the partial first line
+            data = stream.read(max_bytes)
+    except OSError as exc:
+        logger.warning("transcript tail read failed path=%s: %s", path, exc)
+        return []
+    return data.decode("utf-8", errors="replace").splitlines()
+
+
+def _claude_session_files(session_id: str, claude_home: str = "") -> list[Path]:
+    """Return Claude Code transcript files for ``session_id``, oldest first.
+
+    Claude Code stores one JSONL transcript per session under
+    ``~/.claude/projects/<cwd-slug>/<session-id>.jsonl`` (``CLAUDE_CONFIG_DIR``
+    overrides the home). Every record carries the session's live ``cwd``.
+    """
+    if not session_id:
+        return []
+    home = Path(
+        claude_home or os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude"
+    ).expanduser()
+    root = home / "projects"
+    if not root.is_dir():
+        return []
+    try:
+        files = list(root.glob(f"*/{session_id}.jsonl"))
+        return sorted(files, key=lambda path: path.stat().st_mtime)
+    except OSError as exc:
+        logger.warning("claude transcript scan failed id=%s: %s", session_id, exc)
+        return []
+
+
+def _grok_session_files(session_id: str, grok_home: str = "") -> list[Path]:
+    """Return Grok session history files for ``session_id``, oldest first.
+
+    Grok keeps per-session stores under
+    ``~/.grok/sessions/<urlencoded-launch-dir>/<session-id>/``. Worktree paths
+    appear inside tool-call payload text (``chat_history.jsonl`` and
+    ``updates.jsonl``) rather than in a dedicated cwd field.
+    """
+    if not session_id:
+        return []
+    home = Path(grok_home or os.environ.get("GROK_HOME") or Path.home() / ".grok").expanduser()
+    root = home / "sessions"
+    if not root.is_dir():
+        return []
+    files: list[Path] = []
+    try:
+        for session_dir in root.glob(f"*/{session_id}"):
+            for name in ("chat_history.jsonl", "updates.jsonl"):
+                candidate = session_dir / name
+                if candidate.is_file():
+                    files.append(candidate)
+        return sorted(files, key=lambda path: path.stat().st_mtime)
+    except OSError as exc:
+        logger.warning("grok session scan failed id=%s: %s", session_id, exc)
+        return []
+
+
+def _transcript_candidates(files: Iterable[Path], pattern: re.Pattern[str]) -> Iterable[str]:
+    """Yield decoded path candidates from transcript tails in record order."""
+    for path in files:
+        for line in _tail_lines(path):
+            for match in pattern.finditer(line):
+                yield _decode_json_string(match.group(1) if pattern.groups else match.group(0))
+
+
+def _worktree_root_containing(candidate: Path, linked: set[Path]) -> Path | None:
+    """Return the linked worktree root containing ``candidate``, if any."""
+    try:
+        resolved = candidate.expanduser().resolve()
+    except OSError:
+        return None
+    for root in (resolved, *resolved.parents):
+        if root in linked:
+            return root
+    return None
+
+
+@log_call(logger)
+def latest_worktree_for_kind(
+    kind: str,
+    session_id: str,
+    project_path: str,
+    codex_home: str = "",
+) -> str:
+    """Return the latest valid linked worktree for any tracked agent kind.
+
+    Codex-style agents resolve through their rollout files, Claude sessions
+    through the per-record ``cwd`` of their Claude Code transcript, and Grok
+    sessions through validated absolute paths inside their history payloads.
+    Candidates count only when they resolve into a registered linked worktree
+    of the launch repository, so incidental path mentions cannot hijack the
+    title.
+
+    Args:
+        kind: ACC agent kind (``codex``, ``claude``, ``grok``, ...).
+        session_id: Runtime session id recorded for the ACC launch.
+        project_path: Original repository root recorded for the ACC launch.
+        codex_home: Codex home for codex-style kinds; unused otherwise.
+
+    Returns:
+        An absolute worktree path, falling back to ``project_path`` when no
+        valid worktree is found in the session's records.
+    """
+    normalized = (kind or "").strip().lower()
+    if normalized == "claude":
+        files = _claude_session_files(session_id)
+        candidates = _transcript_candidates(files, _CWD_JSON_RE)
+    elif normalized == "grok":
+        files = _grok_session_files(session_id)
+        candidates = _transcript_candidates(files, _ABS_PATH_RE)
+    else:
+        return latest_worktree_for_session(session_id, project_path, codex_home)
+    fallback = Path(project_path).expanduser()
+    try:
+        fallback = fallback.resolve()
+    except OSError:
+        pass
+    linked = _linked_worktree_roots(fallback)
+    if not linked:
+        return str(fallback)
+    selected = fallback if fallback in linked else None
+    for raw in candidates:
+        root = _worktree_root_containing(Path(raw), linked)
+        if root is not None:
+            selected = root
     if selected is None:
         return str(fallback)
     return str(selected)

@@ -995,8 +995,10 @@ def test_session_window_title_reuses_kitty_description_and_worktree(monkeypatch)
     monkeypatch.setattr(tracker_sessions, "build_window_title", fake_title)
     monkeypatch.setattr(
         tracker_sessions,
-        "latest_worktree_for_session",
-        lambda session_id, project_path, codex_home: "/repo/agent_command_center-wt-title",
+        "latest_worktree_for_kind",
+        lambda kind, session_id, project_path, codex_home="": (
+            "/repo/agent_command_center-wt-title"
+        ),
     )
 
     title = tracker_sessions.session_window_title(
@@ -1016,7 +1018,7 @@ def test_session_window_title_reuses_kitty_description_and_worktree(monkeypatch)
 
 
 def test_session_window_title_falls_back_to_launch_repo(monkeypatch):
-    """Non-Codex kinds and rows without a runtime id keep the launch repository."""
+    """Rows without a runtime id keep the launch repository (any kind)."""
     calls: list[tuple[str, str, str | None]] = []
 
     def fake_title(prompt: str, project_path: str = "", worktree_path: str | None = None) -> str:
@@ -1034,6 +1036,136 @@ def test_session_window_title_falls_back_to_launch_repo(monkeypatch):
     )
 
     assert calls == [("Fix login bug", "/repo/agent_command_center", "/repo/agent_command_center")]
+
+
+def test_session_window_title_resolves_grok_worktree(monkeypatch):
+    """Grok sessions with a runtime id use transcript worktree resolution."""
+    calls: list[tuple[str, str, str | None]] = []
+
+    def fake_title(prompt: str, project_path: str = "", worktree_path: str | None = None) -> str:
+        calls.append((prompt, project_path, worktree_path))
+        return "Fix right arrow hold bug - phrase_automation - phrase_automation-wt-fix"
+
+    monkeypatch.setattr(tracker_sessions, "build_window_title", fake_title)
+    monkeypatch.setattr(
+        tracker_sessions,
+        "latest_worktree_for_kind",
+        lambda kind, session_id, project_path, codex_home="": (
+            "/repo/phrase_automation-wt-fix"
+            if kind == "grok"
+            else project_path
+        ),
+    )
+
+    title = tracker_sessions.session_window_title(
+        {
+            "summary": "Fix right arrow hold bug",
+            "project_path": "/repo/phrase_automation",
+            "kind": "grok",
+            "runtime_session_id": "grok-runtime",
+        }
+    )
+
+    assert calls == [
+        (
+            "Fix right arrow hold bug",
+            "/repo/phrase_automation",
+            "/repo/phrase_automation-wt-fix",
+        )
+    ]
+    assert "phrase_automation-wt-fix" in title
+
+
+def test_rescan_live_session_titles_rewrites_bare_ai_only_summary():
+    """Image1/5 style AI-only titles are rewritten to the full three segments."""
+    writes: list[tuple[str, str]] = []
+    entries = [
+        {
+            "id": "sess-bare",
+            "kind": "grok",
+            "tmux_name": "acc-grok-bare",
+            "summary": "Fix Add worktree title opening",
+            "project_path": "/home/mk/projects/phrase_automation",
+            "runtime_session_id": "",
+        },
+        {
+            "id": "sess-ok",
+            "kind": "codex",
+            "tmux_name": "acc-codex-ok",
+            "summary": "Project Note Generator",
+            "project_path": "/home/mk/projects/phrase_automation",
+            "runtime_session_id": "",
+        },
+    ]
+    # Bare AI-only title on the failing session; full title already on the good one.
+    current = {
+        "acc-grok-bare": "Fix Add worktree title opening",
+        "acc-codex-ok": tracker_sessions.session_window_title(entries[1]),
+    }
+
+    updated = tracker_sessions.rescan_live_session_titles(
+        list_entries=lambda: entries,
+        is_live=lambda name: name in current,
+        read_title=lambda name: current.get(name, ""),
+        write_title=lambda name, title: writes.append((name, title))
+        or current.__setitem__(name, title),
+    )
+
+    assert updated == 1
+    assert writes and writes[0][0] == "acc-grok-bare"
+    desired = writes[0][1]
+    assert desired.startswith("Fix Add worktree title opening - ")
+    assert desired.count(" - ") >= 2
+    # Second pass is stable (no thrash).
+    assert (
+        tracker_sessions.rescan_live_session_titles(
+            list_entries=lambda: entries,
+            is_live=lambda name: name in current,
+            read_title=lambda name: current.get(name, ""),
+            write_title=lambda name, title: writes.append((name, title)),
+        )
+        == 0
+    )
+
+
+def test_rescan_live_session_titles_updates_when_worktree_moves(monkeypatch):
+    """After a worktree appears, rescan must add the worktree basename (Image3/4)."""
+    writes: list[str] = []
+    entry = {
+        "id": "sess-wt",
+        "kind": "codex",
+        "tmux_name": "acc-codex-wt",
+        "summary": "Auto schedule rate limited instances",
+        "project_path": "/home/mk/projects/phrase_automation",
+        "runtime_session_id": "runtime-1",
+    }
+    worktree = {
+        "path": "/home/mk/projects/phrase_automation",
+    }
+
+    def fake_kind(kind, session_id, project_path, codex_home=""):
+        return worktree["path"]
+
+    monkeypatch.setattr(tracker_sessions, "latest_worktree_for_kind", fake_kind)
+    current = {
+        "acc-codex-wt": tracker_sessions.session_window_title(entry),
+    }
+    # Simulate the agent entering a linked worktree mid-task.
+    worktree["path"] = (
+        "/home/mk/projects/phrase_automation-wt-feat-ratelimit-autoschedule"
+    )
+
+    updated = tracker_sessions.rescan_live_session_titles(
+        list_entries=lambda: [entry],
+        is_live=lambda name: True,
+        read_title=lambda name: current["acc-codex-wt"],
+        write_title=lambda name, title: writes.append(title)
+        or current.__setitem__(name, title),
+    )
+
+    assert updated == 1
+    assert writes[-1].endswith("phrase_automation-wt-feat-ratelimit-autoschedule")
+    assert "Auto schedule rate limited instances" in writes[-1]
 
 
 def test_attach_in_new_terminal_uses_summary_title(monkeypatch, tmp_path):
