@@ -1889,3 +1889,69 @@ def test_cmd_sessions_restore_noop_when_boot_restore_disabled(monkeypatch, tmp_p
     assert tracker.cmd_sessions_restore(tracker.parse_args(["sessions", "restore"])) == 0
     assert restored == []
     assert "disabled" in capsys.readouterr().out
+
+
+def test_attach_new_terminal_schedules_title_reassert(monkeypatch, tmp_path):
+    """New Kitty attach must schedule deferred title reassert (agent overwrites)."""
+    scheduled: list[str] = []
+    entry = {
+        "id": "new-sess",
+        "tmux_name": "acc-grok-new",
+        "summary": "Brand new task",
+        "project_path": "/home/mk/projects/phrase_automation",
+        "kind": "grok",
+        "runtime_session_id": "",
+    }
+    monkeypatch.setattr(
+        tracker_sessions,
+        "ensure_session_live",
+        lambda session_id, root=None, **kwargs: entry,
+    )
+    monkeypatch.setattr(tracker_sessions, "touch_last_opened", lambda *a, **k: None)
+    monkeypatch.setattr(
+        tracker_sessions,
+        "session_window_title",
+        lambda e: "Brand new task - phrase_automation - no worktree",
+    )
+    monkeypatch.setattr(
+        tracker_sessions,
+        "spawn_terminal_with_command",
+        lambda cmd, title="": 0,
+    )
+    monkeypatch.setattr(
+        tracker_sessions,
+        "spawn_detached_title_reassert",
+        lambda sid, **k: scheduled.append(sid),
+    )
+
+    rc = tracker_sessions.attach_session_in_new_terminal("new-sess", root=tmp_path)
+    assert rc == 0
+    assert scheduled == ["new-sess"]
+
+
+def test_reassert_session_title_applies_full_title(monkeypatch):
+    """CLI reassert path must call apply_session_window_title with composed title."""
+    applied: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        tracker_sessions,
+        "get_session",
+        lambda sid, root=None: {
+            "id": sid,
+            "tmux_name": "acc-grok-x",
+            "summary": "Task",
+            "project_path": "/home/mk/projects/phrase_automation",
+        },
+    )
+    monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda n: True)
+    monkeypatch.setattr(
+        tracker_sessions,
+        "session_window_title",
+        lambda e: "Task - phrase_automation - no worktree",
+    )
+    monkeypatch.setattr(
+        tracker_sessions,
+        "apply_session_window_title",
+        lambda name, title: applied.append((name, title)),
+    )
+    assert tracker_sessions.reassert_session_title("sid-1") == 0
+    assert applied == [("acc-grok-x", "Task - phrase_automation - no worktree")]

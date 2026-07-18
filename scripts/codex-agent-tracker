@@ -82,6 +82,7 @@ from tracker_sessions import (
     prune_greeting_harness_sessions,
     prune_sessions,
     record_observed_model,
+    reassert_session_title,
     rescan_live_session_titles,
     resolve_summary_label,
     reload_session,
@@ -982,6 +983,11 @@ def cmd_sessions_browse(_args) -> int:
 def cmd_sessions_attach(args) -> int:
     """Attach to one recorded agent session by id."""
     return _attach_session_with_restore(args.session_id)
+
+
+def cmd_reassert_session_title(args) -> int:
+    """Re-apply the full Kitty/tmux title for one ACC session (post-launch)."""
+    return reassert_session_title(str(getattr(args, "session_id", "") or ""))
 
 
 def cmd_sessions_reload(args) -> int:
@@ -5127,6 +5133,13 @@ def _build_parser():
     capture_runtime.add_argument("--attempts", type=int, default=12)
     capture_runtime.add_argument("--interval", type=float, default=5.0)
     capture_runtime.set_defaults(func=cmd_capture_runtime_session_id)
+
+    reassert_title = sub.add_parser(
+        "reassert-session-title",
+        help="re-apply full AI-project-worktree title for one live session",
+    )
+    reassert_title.add_argument("session_id")
+    reassert_title.set_defaults(func=cmd_reassert_session_title)
 
     sessions = sub.add_parser("sessions", help="list and attach wrapped agent tmux sessions")
     sessions_sub = sessions.add_subparsers(dest="sessions_command", required=True)

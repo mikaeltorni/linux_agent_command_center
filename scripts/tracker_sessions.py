@@ -1844,6 +1844,86 @@ def attach_session(
     )
 
 
+def spawn_detached_title_reassert(
+    session_id: str,
+    *,
+    delays_seconds: tuple[float, ...] = (0.4, 1.5, 4.0),
+    tracker_executable: str | None = None,
+) -> None:
+    """Re-apply the full title after a new Kitty window attaches.
+
+    Fresh launches paint ``kitty --title`` correctly, then the agent TUI often
+    overwrites the OS window title within the first second. Reopen/reboot work
+    because Super+S / monitor rescan reassert later; brand-new windows need an
+    early reassert once the tmux client (and KITTY_WINDOW_ID) exist.
+    """
+    sid = str(session_id or "").strip()
+    if not sid:
+        return
+    exe = (
+        (tracker_executable or "").strip()
+        or shutil.which("agent-command-center")
+        or shutil.which("codex-agent-tracker")
+        or ""
+    )
+    if not exe:
+        return
+    # One detached process sleeps then reasserts so the launching process can
+    # exit immediately after spawning Kitty.
+    delay_args = " ".join(str(d) for d in delays_seconds)
+    script = (
+        "import time, subprocess, sys\n"
+        f"exe={exe!r}; sid={sid!r}; delays=[{', '.join(repr(float(d)) for d in delays_seconds)}]\n"
+        "for delay in delays:\n"
+        "    time.sleep(delay)\n"
+        "    subprocess.run([exe, 'reassert-session-title', sid], check=False,\n"
+        "                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+    )
+    try:
+        subprocess.Popen(
+            [sys.executable, "-c", script],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        logger.info(
+            "spawned detached title reassert session=%s delays=%s",
+            sid,
+            delay_args,
+        )
+    except OSError as exc:
+        logger.warning("detached title reassert spawn failed session=%s: %s", sid, exc)
+
+
+@log_call(logger)
+def reassert_session_title(session_id: str, root: Path | None = None) -> int:
+    """Re-apply tmux + outer Kitty title for one registry session.
+
+    Args:
+        session_id: ACC registry session id.
+        root: Optional registry root.
+
+    Returns:
+        0 when the session was found and titled; 1 when missing.
+    """
+    entry = get_session(session_id, root=root)
+    if not entry:
+        return 1
+    tmux_name = str(entry.get("tmux_name") or "").strip()
+    if not tmux_name or not tmux_has_session(tmux_name):
+        return 1
+    title = session_window_title(entry)
+    apply_session_window_title(tmux_name, title)
+    logger.info(
+        "reasserted session title id=%s tmux=%s title=%r",
+        session_id,
+        tmux_name,
+        title,
+    )
+    return 0
+
+
 @log_call(logger)
 def attach_session_in_new_terminal(
     session_id: str,
@@ -1866,12 +1946,18 @@ def attach_session_in_new_terminal(
     tmux_name = str(entry.get("tmux_name") or "")
     title = session_window_title(entry)
     logger.info("spawning terminal attach session=%s tmux=%s title=%s", session_id, tmux_name, title)
+    # OSC-2 in the new Kitty *before* attach so the OS title matches even if
+    # tmux set-titles is off; rename keeps the tmux window name in sync.
     attach_cmd = (
         f"tmux set-option -t {shlex.quote(tmux_name)} automatic-rename off 2>/dev/null || true; "
         f"tmux rename-window -t {shlex.quote(tmux_name)} {shlex.quote(title)} 2>/dev/null || true; "
+        f"printf '\\033]2;%s\\007' {shlex.quote(title)}; "
         f"exec tmux attach -t {shlex.quote(tmux_name)}"
     )
-    return spawn_terminal_with_command(attach_cmd, title=title)
+    rc = spawn_terminal_with_command(attach_cmd, title=title)
+    if rc == 0:
+        spawn_detached_title_reassert(str(entry.get("id") or session_id))
+    return rc
 
 
 def _read_key() -> str:
@@ -2021,10 +2107,18 @@ def wrap_launch_in_tmux(
         )
         return rc
     touch_last_opened(session_id, root=root)
-    # Match the reopen path (session_window_title): the tmux window carries the
-    # full "AI description - project - worktree" title, not the bare summary.
-    launch_title = build_window_title(summary, project_path)
-    set_tmux_window_title(tmux_name, launch_title)
+    # Same composer as Super+S reopen (pane cwd when live → no worktree on main).
+    entry = get_session(session_id, root=root) or {
+        "id": session_id,
+        "tmux_name": tmux_name,
+        "summary": summary,
+        "project_path": project_path,
+        "kind": kind,
+        "runtime_session_id": pre_launch_runtime_session_id,
+        "launch_env": env,
+    }
+    launch_title = session_window_title(entry)
+    apply_session_window_title(tmux_name, launch_title)
     if not tmux_has_session(tmux_name):
         print(f"tmux session '{tmux_name}' no longer exists.", file=sys.stderr)
         return 1
@@ -2044,4 +2138,6 @@ def wrap_launch_in_tmux(
             return 0
         return rc
     logger.info("routing in-place attach session=%s tmux=%s", session_id, tmux_name)
+    # attach_tmux_session execs; reassert must be scheduled before replace.
+    spawn_detached_title_reassert(session_id, tracker_executable=tracker_executable)
     return attach_tmux_session(tmux_name, window_title=launch_title)
