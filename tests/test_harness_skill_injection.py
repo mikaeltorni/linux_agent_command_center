@@ -85,13 +85,8 @@ def test_inject_programming_instructions_uses_kind_native_invocation(kind, invoc
                 kind=kind,
             )
 
-        directive = (
-            f"Read the instructions: {invocation_token} v{GUIDELINES_VERSION} — "
-            "they are mandatory for this task."
-        )
-        assert enriched == f"user task\n\n{directive}"
-        assert invocation_token in enriched
-        assert f"v{GUIDELINES_VERSION}" in enriched
+        assert enriched == f"{invocation_token}\n\nuser task"
+        assert f"v{GUIDELINES_VERSION}" not in enriched
 
 
 def test_inject_programming_instructions_opencode_uses_skill_tool_directive():
@@ -112,10 +107,11 @@ def test_inject_programming_instructions_opencode_uses_skill_tool_directive():
             )
 
         directive = (
-            f"Read the instructions: load general-programming-guidelines "
-            f"v{GUIDELINES_VERSION} with the skill tool — they are mandatory for this task."
+            "Load and follow the general-programming-guidelines skill with the "
+            "skill tool before starting this task."
         )
-        assert enriched == f"user task\n\n{directive}"
+        assert enriched == f"{directive}\n\nuser task"
+        assert f"v{GUIDELINES_VERSION}" not in enriched
         assert "$general-programming-guidelines" not in enriched
         assert "/general-programming-guidelines" not in enriched
 
@@ -136,9 +132,9 @@ def test_programming_skill_directive_map_covers_all_programming_skill_kinds():
         "opencode",
     }
     for kind in sorted(module.PROGRAMMING_SKILL_KINDS):
-        directive = module.programming_skill_directive(kind, GUIDELINES_VERSION)
+        directive = module.programming_skill_directive(kind)
         assert "general-programming-guidelines" in directive
-        assert f"v{GUIDELINES_VERSION}" in directive
+        assert f"v{GUIDELINES_VERSION}" not in directive
 
 
 def _load_tracker_module():
@@ -239,5 +235,5 @@ def test_launch_commands_inject_kind_native_guidelines(
 
     assert exit_code == 0
     assert captured["kind"] == kind
-    assert invocation_token in captured["prompt"]
-    assert f"v{GUIDELINES_VERSION}" in captured["prompt"]
+    assert captured["prompt"].startswith(invocation_token)
+    assert f"v{GUIDELINES_VERSION}" not in captured["prompt"]
