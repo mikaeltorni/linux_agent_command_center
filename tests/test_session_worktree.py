@@ -168,10 +168,17 @@ def test_latest_worktree_for_kind_grok_uses_validated_history_paths(tmp_path, mo
         "\n".join(
             [
                 json.dumps({"role": "user", "content": f"see /tmp/not-a-worktree/file.py"}),
+                # Two hits under the linked worktree so Grok frequency pick fires.
                 json.dumps(
                     {
                         "role": "assistant",
                         "content": f"editing {worktree}/src/main.py now",
+                    }
+                ),
+                json.dumps(
+                    {
+                        "role": "assistant",
+                        "content": f"also {worktree}/src/util.py",
                     }
                 ),
             ]
@@ -245,8 +252,8 @@ def test_latest_worktree_prefers_non_main_over_later_main_paths(tmp_path, monkey
     ) == str(worktree.resolve())
 
 
-def test_latest_worktree_for_kind_grok_prefers_non_main(tmp_path, monkeypatch):
-    """Grok history may list many paths; keep the latest non-main linked WT."""
+def test_latest_worktree_for_kind_grok_prefers_frequent_non_main(tmp_path, monkeypatch):
+    """Grok needs repeated non-main hits; a single worktree-list path is noise."""
     repo, worktree = _repo_with_worktree(tmp_path)
     grok_home = tmp_path / "grok"
     session_id = "grok-sticky"
@@ -255,15 +262,35 @@ def test_latest_worktree_for_kind_grok_prefers_non_main(tmp_path, monkeypatch):
     (session_dir / "chat_history.jsonl").write_text(
         "\n".join(
             [
-                json.dumps({"content": f"in {worktree}/file.py"}),
-                json.dumps({"content": f"also saw {repo}/README.md later"}),
+                # One-off mention of the worktree (like ``git worktree list``).
+                json.dumps({"content": f"listed {worktree}"}),
+                # Lots of real activity under main → stay on main.
+                json.dumps({"content": f"edit {repo}/a.py"}),
+                json.dumps({"content": f"edit {repo}/b.py"}),
+                json.dumps({"content": f"edit {repo}/c.py"}),
             ]
         )
         + "\n",
         encoding="utf-8",
     )
     monkeypatch.setenv("GROK_HOME", str(grok_home))
+    assert session_worktree.latest_worktree_for_kind(
+        "grok", session_id, str(repo)
+    ) == str(repo.resolve())
 
+    # Repeated worktree paths win over main noise.
+    (session_dir / "updates.jsonl").write_text(
+        "\n".join(
+            [
+                json.dumps({"content": f"{worktree}/src/a.py"}),
+                json.dumps({"content": f"{worktree}/src/b.py"}),
+                json.dumps({"content": f"{worktree}/src/c.py"}),
+                json.dumps({"content": f"{repo}/README.md"}),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
     assert session_worktree.latest_worktree_for_kind(
         "grok", session_id, str(repo)
     ) == str(worktree.resolve())

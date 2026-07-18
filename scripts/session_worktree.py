@@ -13,6 +13,7 @@ import json
 import os
 import re
 import subprocess
+from collections import Counter
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -320,20 +321,36 @@ def latest_worktree_for_kind(
     linked = _linked_worktree_roots(fallback)
     if not linked:
         return str(fallback)
-    # Same non-main preference as Codex rollouts: incidental main-repo path
-    # mentions in Claude/Grok transcripts must not demote a real task worktree.
-    selected_other: Path | None = None
-    saw_main = fallback in linked
+    # Claude cwd records are sequential and accurate (last non-main wins).
+    # Grok only has free-form absolute paths in chat/tool payloads, so a single
+    # mention of another worktree (e.g. from ``git worktree list``) must not
+    # stick: require the most frequent non-main root with enough hits.
+    other_counts: Counter[Path] = Counter()
+    main_hits = 0
+    last_other: Path | None = None
     for raw in candidates:
         root = _worktree_root_containing(Path(raw), linked)
         if root is None:
             continue
         if root == fallback:
-            saw_main = True
+            main_hits += 1
             continue
-        selected_other = root
-    if selected_other is not None:
-        return str(selected_other)
-    if saw_main or fallback in linked:
+        other_counts[root] += 1
+        last_other = root
+    if normalized == "grok":
+        if other_counts:
+            best_root, best_hits = other_counts.most_common(1)[0]
+            # At least two hits, and not dominated by main-repo path noise.
+            if best_hits >= 2 and best_hits >= max(2, main_hits // 20):
+                logger.info(
+                    "grok worktree pick id=%s root=%s hits=%s main_hits=%s",
+                    session_id,
+                    best_root,
+                    best_hits,
+                    main_hits,
+                )
+                return str(best_root)
         return str(fallback)
+    if last_other is not None:
+        return str(last_other)
     return str(fallback)
