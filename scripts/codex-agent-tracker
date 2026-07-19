@@ -275,6 +275,14 @@ AGENT_HARNESS_FOR_KIND = {
     "qwen": "qa",
     "opencode": "oca",
 }
+# Codex-derived runtimes expose the native repeatable ``--image`` input. The
+# remaining interactive harnesses receive the same absolute paths in their
+# prompt so their built-in file/image readers can inspect the cached files.
+NATIVE_IMAGE_INPUT_KINDS = frozenset({"codex", "qwen", "openrouter", "nvidia"})
+IMAGE_CONTEXT_HEADER = (
+    "The user-provided image attachments below are part of this task. Before solving it, "
+    "inspect every path below with your image or file-reading tool:"
+)
 # Cline-internal runtime env vars that must NOT leak into a fresh ``cla``-
 # launched session.  When ACC is invoked from inside a Cline session (e.g.
 # via Cline's own tool-use), the parent process exports
@@ -3822,6 +3830,7 @@ def launch_agent(
     interactive: bool = False,
     resume_all: bool = False,
     note_text: str | None = None,
+    image_paths: list[str] | None = None,
 ) -> int:
     """Launch an agent command in the current process.
 
@@ -3837,6 +3846,7 @@ def launch_agent(
         resume_all: For Codex resume, append ``--all`` so the picker spans every
             repository instead of only the current working directory.
         note_text: Original terminal prompt to store before enrichment.
+        image_paths: Validated absolute image paths supplied by the launcher.
     Returns:
         127 only if exec fails to replace the current process.
     """
@@ -3874,6 +3884,7 @@ def launch_agent(
             command.extend(["--thinking", reasoning_effort])
         else:
             command.extend(["-c", f'model_reasoning_effort="{reasoning_effort}"'])
+    command, prompt = apply_image_inputs(kind, command, prompt, image_paths or [])
     if resume:
         if kind == "grok":
             command.extend(["--continue"])
@@ -3975,6 +3986,7 @@ def cmd_launch_codex(args) -> int:
         resume=False,
         reasoning_effort=args.reasoning_effort,
         note_text=None if commit_mode else raw_prompt,
+        image_paths=getattr(args, "images", []),
         **kwargs,
     )
 
@@ -4029,6 +4041,7 @@ def cmd_launch_claude(args) -> int:
         prompt,
         reasoning_effort=args.reasoning_effort,
         note_text=None if commit_mode else raw_prompt,
+        image_paths=getattr(args, "images", []),
         **kwargs,
     )
 
@@ -4064,6 +4077,7 @@ def cmd_launch_cline(args) -> int:
         model=args.model or None,
         interactive=not commit_mode,
         note_text=None if commit_mode else raw_prompt,
+        image_paths=getattr(args, "images", []),
         **kwargs,
     )
 
@@ -4079,9 +4093,24 @@ def build_opencode_launch_command(
     resume: bool = False,
     variant_override: str | None = None,
     model: str | None = None,
+    image_paths: list[str] | None = None,
 ) -> list[str]:
-    """Build an OpenCode argv that mirrors the historical ``oca`` wrapper behavior."""
+    """Build an OpenCode argv, including tool-readable cached image context.
+
+    Args:
+        prompt: Enriched task prompt.
+        resume: Whether to continue the most recent OpenCode session.
+        variant_override: Optional reasoning variant selected by the front-end.
+        model: Optional explicit OpenCode model identifier.
+        image_paths: Validated absolute image paths supplied by ``--image``.
+
+    Returns:
+        Complete OpenCode command argument vector.
+    """
     executable = AGENT_TYPES["opencode"]["command"]
+    _unused_command, prompt = apply_image_inputs(
+        "opencode", [], prompt, image_paths or []
+    )
     default_variant = default_opencode_variant()
     selected_variant = variant_override if variant_override is not None else default_variant
     model_id = model or default_model_for_kind("opencode")
@@ -4161,6 +4190,7 @@ def _launch_opencode_from_args(args, *, resume: bool = False) -> int:
         resume=resume,
         variant_override=variant_override,
         model=model,
+        image_paths=getattr(args, "images", []),
     )
     exec_agent_command("opencode", project_path, env, command)
     return 127
@@ -4210,6 +4240,7 @@ def cmd_launch_grok(args) -> int:
         model=model,
         interactive=not commit_mode,
         note_text=None if commit_mode else raw_prompt,
+        image_paths=getattr(args, "images", []),
         **kwargs,
     )
 
@@ -4620,6 +4651,7 @@ def queue_qwen_turn(
     completion_message: str = "",
     reasoning_effort: str | None = None,
     note_text: str | None = None,
+    image_paths: list[str] | None = None,
 ) -> int:
     """Queue a Qwen turn and carry fresh-note linkage through slot waiting.
 
@@ -4631,6 +4663,7 @@ def queue_qwen_turn(
         completion_message: Optional spoken completion message.
         reasoning_effort: Effective effort stored on a fresh note.
         note_text: Original terminal prompt stored on a fresh note.
+        image_paths: Validated absolute image paths retained with the queue item.
     """
     if not prompt and not resume:
         print("qa requires a prompt.", file=sys.stderr)
@@ -4659,6 +4692,7 @@ def queue_qwen_turn(
             "project_path": project_path,
             "project_name": project_name,
             "prompt": prompt,
+            "image_paths": list(image_paths or []),
             "completion_message": completion_message or "",
             "resume": resume,
             "session_id": session_id,
@@ -4721,6 +4755,7 @@ def cmd_queue_qwen(args) -> int:
         prompt,
         resume=False,
         note_text=None if commit_mode else raw_prompt,
+        image_paths=getattr(args, "images", []),
         reasoning_effort=(
             getattr(args, "reasoning_effort", None)
             or os.environ.get("QWEN_CODEX_REASONING_EFFORT", "high")
@@ -4914,14 +4949,20 @@ def wait_for_qwen_slot_and_exec(item_id: str) -> int:
                     if item.get(field):
                         env[env_name] = item[field]
                 command = [AGENT_TYPES["qwen"]["command"], *AGENT_TYPES["qwen"].get("args", [])]
+                command, queued_prompt = apply_image_inputs(
+                    "qwen",
+                    command,
+                    item.get("prompt", ""),
+                    item.get("image_paths", []),
+                )
                 if item.get("resume"):
                     command.append("resume")
                     if item.get("resume_all"):
                         command.append("--all")
                     if item.get("session_id"):
                         command.append(item["session_id"])
-                if item.get("prompt"):
-                    command.append(item["prompt"])
+                if queued_prompt:
+                    command.append(queued_prompt)
                 append_log(f"queue exec qwen {item_id}")
                 exec_payload = (item["project_path"], env, command)
         if exec_payload:
@@ -5122,6 +5163,80 @@ def cmd_goal_default(args) -> int:
     state = "on" if goal_default_enabled() else "off"
     print(f"goal default: {state}")
     return 0
+
+
+def existing_image_path(value: str) -> str:
+    """Validate and canonicalize one ``--image`` argument.
+
+    Args:
+        value: User-supplied local image path.
+
+    Returns:
+        Absolute, symlink-resolved path to a regular file.
+
+    Raises:
+        argparse.ArgumentTypeError: If the path is missing or is not a file.
+    """
+    candidate = Path(value).expanduser()
+    try:
+        resolved = candidate.resolve(strict=True)
+    except (OSError, RuntimeError):
+        append_log("image input rejected reason=missing")
+        raise argparse.ArgumentTypeError(
+            f"image file does not exist: {value}"
+        ) from None
+    if not resolved.is_file():
+        append_log("image input rejected reason=not_file")
+        raise argparse.ArgumentTypeError(f"image path is not a file: {value}")
+    return str(resolved)
+
+
+def apply_image_inputs(
+    kind: str,
+    command: list[str],
+    prompt: str,
+    image_paths: list[str],
+) -> tuple[list[str], str]:
+    """Apply cached images to a runtime command without forking launch paths.
+
+    Codex-derived runtimes receive their native repeatable ``--image`` option.
+    Other harnesses receive an explicit prompt appendix directing their built-in
+    file/image reader to each absolute cache path.
+
+    Args:
+        kind: ACC runtime kind.
+        command: Command prefix before the prompt or resume subcommand.
+        prompt: Enriched agent prompt.
+        image_paths: Validated absolute image paths in user-selected order.
+
+    Returns:
+        A new ``(command, prompt)`` pair containing the image inputs.
+    """
+    updated_command = list(command)
+    if not image_paths:
+        return updated_command, prompt
+    if kind in NATIVE_IMAGE_INPUT_KINDS:
+        for image_path in image_paths:
+            updated_command.extend(["--image", image_path])
+        append_log(f"image inputs attached kind={kind} count={len(image_paths)} mode=native")
+        return updated_command, prompt
+    rendered_paths = "\n".join(f"- {json.dumps(path)}" for path in image_paths)
+    updated_prompt = f"{prompt}\n\n{IMAGE_CONTEXT_HEADER}\n{rendered_paths}"
+    append_log(f"image inputs attached kind={kind} count={len(image_paths)} mode=prompt")
+    return updated_command, updated_prompt
+
+
+def _add_image_flags(parser) -> None:
+    """Register the shared repeatable cached-image option on a launcher parser."""
+    parser.add_argument(
+        "--image",
+        dest="images",
+        action="append",
+        type=existing_image_path,
+        default=[],
+        metavar="FILE",
+        help="attach a local image (repeatable)",
+    )
 
 
 def _add_goal_flags(parser, *, commit: bool = False) -> None:
@@ -5335,6 +5450,7 @@ def _build_parser():
 
     parser_ca = sub.add_parser("ca", add_help=False)
     parser_ca.add_argument("--help", action="help")
+    _add_image_flags(parser_ca)
     _add_goal_flags(parser_ca)
     parser_ca.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
     parser_ca.add_argument("--model", default="")
@@ -5356,6 +5472,7 @@ def _build_parser():
     # a duplicated launcher. Reasoning defaults to the OpenRouter config effort.
     parser_oa = sub.add_parser("oa", add_help=False)
     parser_oa.add_argument("--help", action="help")
+    _add_image_flags(parser_oa)
     _add_goal_flags(parser_oa)
     parser_oa.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
     parser_oa.add_argument("--model", default="")
@@ -5375,6 +5492,7 @@ def _build_parser():
     # duplicated launcher. Reasoning defaults to the NVIDIA config effort.
     parser_na = sub.add_parser("na", add_help=False)
     parser_na.add_argument("--help", action="help")
+    _add_image_flags(parser_na)
     _add_goal_flags(parser_na)
     parser_na.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
     parser_na.add_argument("--model", default="")
@@ -5409,6 +5527,7 @@ def _build_parser():
 
     parser_cca = sub.add_parser("cca", add_help=False)
     parser_cca.add_argument("--help", action="help")
+    _add_image_flags(parser_cca)
     _add_goal_flags(parser_cca)
     parser_cca.add_argument("-r", "--recursive", action="store_true", help="run the prompt through Claude's /loop skill")
     parser_cca.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
@@ -5426,6 +5545,7 @@ def _build_parser():
 
     parser_cla = sub.add_parser("cla", add_help=False)
     parser_cla.add_argument("--help", action="help")
+    _add_image_flags(parser_cla)
     parser_cla.add_argument("--model", default="")
     cla_thinking = parser_cla.add_mutually_exclusive_group()
     cla_thinking.add_argument("-l", dest="reasoning_effort", action="store_const", const="low")
@@ -5451,6 +5571,7 @@ def _build_parser():
 
     parser_ga = sub.add_parser("ga", add_help=False)
     parser_ga.add_argument("--help", action="help")
+    _add_image_flags(parser_ga)
     _add_goal_flags(parser_ga)
     parser_ga.add_argument("--model", default="")
     parser_ga.add_argument("prompt", nargs=argparse.REMAINDER)
@@ -5529,6 +5650,7 @@ def _build_parser():
 
 
     parser_qa = sub.add_parser("qa")
+    _add_image_flags(parser_qa)
     _add_goal_flags(parser_qa)
     parser_qa.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
     parser_qa.add_argument("prompt", nargs=argparse.REMAINDER)
@@ -5599,6 +5721,7 @@ def _build_parser():
 
     parser_oca = sub.add_parser("oca", add_help=False)
     parser_oca.add_argument("--help", action="help")
+    _add_image_flags(parser_oca)
     _add_goal_flags(parser_oca)
     parser_oca.add_argument("--model", default="")
     oca_variant = parser_oca.add_mutually_exclusive_group()

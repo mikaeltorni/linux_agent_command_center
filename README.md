@@ -172,6 +172,7 @@ ca -gpt-5.5 "run with GPT-5.5"
 ca ls                      # list supported Codex models
 ca -m "prompt with medium reasoning"  # -l, -m, -h, or -xh; default: -l
 ca -g "ask the repo /goal question"
+ga --image /tmp/screenshot.png "inspect this screenshot before fixing the issue"
 cca -opus-4.8 "run with Claude Opus 4.8"
 cca -sonnet-5 "run with Claude Sonnet 5"
 cca -fable-5 "run with Claude Fable 5"
@@ -210,6 +211,11 @@ Shortcuts:
 Place shortcut flags immediately after the command name and before quoted prompts because the remaining words are treated as the AI prompt. Use `--` if a literal prompt must start with an option-looking word.
 
 - `ca/cr -l`, `-m`, `-h`, and `-xh` pass Codex reasoning effort separately from the prompt.
+- Fresh `ca`, `oa`, `na`, `cca`, `cla`, `ga`, `qa`, and `oca` launches accept
+  repeatable `--image FILE` options before the prompt. Codex-derived runtimes
+  receive native image attachments; the other harnesses receive the validated
+  absolute paths with an instruction to inspect them through their built-in
+  image/file reader. Missing paths fail before any agent starts.
 - `ca -<model>` and `cca -<model>` select an exact upstream model for that
   launch. Run `ca ls` or `cca ls` to print every supported flag and exact
   model ID. Bare `cca -opus`, `-sonnet`, and `-haiku` shorthands always target
