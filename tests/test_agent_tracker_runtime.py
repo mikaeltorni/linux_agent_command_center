@@ -496,9 +496,45 @@ def test_launch_agent_places_reasoning_override_before_resume(monkeypatch):
         "--yolo",
         "-c",
         'model_reasoning_effort="xhigh"',
+        "--cd",
+        "/repo",
         "resume",
         "continue",
     ]
+
+
+@pytest.mark.parametrize("kind", ["codex", "openrouter", "nvidia", "api"])
+def test_codex_style_resumes_pin_default_project(monkeypatch, kind):
+    """Every hosted Codex runtime must override a transcript's saved cwd."""
+    tracker = load_tracker_module()
+    launched = {}
+    state = {"agents": {}, "qwen_queue": [], "settings": {}}
+
+    @contextmanager
+    def fake_locked_state():
+        """Provide isolated tracker state for command construction."""
+        yield state
+
+    monkeypatch.setattr(tracker, "resolve_resume_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
+    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(
+        tracker, "active_project_instance_number", lambda state, path, runtime: 1
+    )
+    monkeypatch.setattr(
+        tracker,
+        "exec_agent_command",
+        lambda runtime, project_path, env, command: launched.update(
+            {"project_path": project_path, "command": command}
+        ),
+    )
+
+    tracker.launch_agent(kind, "continue work", resume=True)
+
+    assert launched["project_path"] == "/repo"
+    resume_index = launched["command"].index("resume")
+    assert launched["command"][resume_index - 2 : resume_index] == ["--cd", "/repo"]
+    assert launched["command"][resume_index + 1 :] == ["continue work"]
 
 
 def test_grok_interactive_launch_uses_positional_prompt(monkeypatch):
@@ -1770,7 +1806,12 @@ def test_qr_without_prompt_launches_cwd_resume_picker(monkeypatch):
 
     assert result == 127
     assert launched["kind"] == "qwen"
-    assert launched["command"] == [tracker.AGENT_TYPES["qwen"]["command"], "resume"]
+    assert launched["command"] == [
+        tracker.AGENT_TYPES["qwen"]["command"],
+        "--cd",
+        "/repo",
+        "resume",
+    ]
     assert launched["env"]["CODEX_AGENT_FOLLOWUP_CHAIN"] == "1"
 
 
@@ -1786,7 +1827,11 @@ def test_qra_without_prompt_launches_resume_all_picker(monkeypatch):
     )
 
     assert result == 127
-    assert launched["command"] == [tracker.AGENT_TYPES["qwen"]["command"], "resume", "--all"]
+    assert launched["command"] == [
+        tracker.AGENT_TYPES["qwen"]["command"],
+        "resume",
+        "--all",
+    ]
     assert launched["env"]["CODEX_AGENT_FOLLOWUP_CHAIN"] == "1"
 
 
@@ -1822,7 +1867,13 @@ def test_qr_prompt_direct_launch_marks_followup_chain(monkeypatch):
     result = tracker.cmd_resume_qwen(type("Args", (), {"prompt": ["continue"], "session_id": ""})())
 
     assert result == 127
-    assert launched["command"] == [tracker.AGENT_TYPES["qwen"]["command"], "resume", "enriched: continue"]
+    assert launched["command"] == [
+        tracker.AGENT_TYPES["qwen"]["command"],
+        "--cd",
+        "/repo",
+        "resume",
+        "enriched: continue",
+    ]
     assert launched["env"]["CODEX_AGENT_FOLLOWUP_CHAIN"] == "1"
 
 
@@ -2037,6 +2088,55 @@ def test_queued_qwen_turn_preserves_selector_model_env(monkeypatch):
     assert launched
     assert launched[0][2]["CODEX_AGENT_LMSTUDIO_MODEL"] == "ornstein3.6-35b-a3b"
     assert launched[0][2]["CODEX_AGENT_QUEUE_ID"].startswith("qa-")
+
+
+def test_queued_qwen_resume_pins_default_project(monkeypatch):
+    """A busy Qwen resume must keep the same explicit cwd as a direct qr."""
+    tracker = load_tracker_module()
+    state = {"agents": {}, "qwen_queue": [], "settings": {"qwen_parallelism": 1}}
+    launched = []
+
+    @contextmanager
+    def fake_locked_state():
+        """Provide shared queue state for enqueue and handoff."""
+        yield state
+
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_QWEN_HANDOFF_DELAY", "0")
+    monkeypatch.setattr(tracker, "resolve_resume_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
+    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "clean_stale_agents", lambda state: None)
+    monkeypatch.setattr(tracker, "scan_live_agents", lambda state: None)
+    monkeypatch.setattr(tracker, "process_pending_qwen_interrupts", lambda state: None)
+    monkeypatch.setattr(tracker, "clean_stale_queue_items", lambda state: None)
+    monkeypatch.setattr(tracker, "mark_running_queue_done", lambda state: None)
+    monkeypatch.setattr(tracker, "running_qwen_count", lambda state: 0)
+    monkeypatch.setattr(
+        tracker, "active_project_instance_number", lambda state, path, kind: 1
+    )
+    monkeypatch.setattr(
+        tracker,
+        "exec_agent_command",
+        lambda kind, project_path, env, command: launched.append(
+            (project_path, command)
+        ),
+    )
+
+    result = tracker.queue_qwen_turn("continue work", resume=True)
+
+    assert result == 127
+    assert launched == [
+        (
+            "/repo",
+            [
+                tracker.AGENT_TYPES["qwen"]["command"],
+                "--cd",
+                "/repo",
+                "resume",
+                "continue work",
+            ],
+        )
+    ]
 
 
 def test_default_model_for_kind_reads_runtime_configs(monkeypatch, tmp_path):

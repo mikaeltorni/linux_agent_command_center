@@ -2,9 +2,38 @@
 
 from __future__ import annotations
 
+import subprocess
+
 import tracker_project_context
 
 from test_agent_tracker_runtime import load_tracker_module
+
+
+def _git(cwd, *args: str) -> None:
+    """Run one isolated Git setup command for project-root tests."""
+    subprocess.run(
+        ["git", *args], cwd=cwd, check=True, capture_output=True, text=True
+    )
+
+
+def test_default_project_root_maps_linked_worktree_to_primary_checkout(tmp_path):
+    """Resume launches must leave old task worktrees for the primary checkout."""
+    project = tmp_path / "example_project"
+    worktree = tmp_path / ".worktrees" / "example_project-wt-old-task"
+    project.mkdir()
+    _git(project, "init", "--quiet")
+    _git(project, "config", "user.email", "tests@example.invalid")
+    _git(project, "config", "user.name", "Tests")
+    (project / "README.md").write_text("seed\n", encoding="utf-8")
+    _git(project, "add", "README.md")
+    _git(project, "commit", "--quiet", "-m", "seed")
+    worktree.parent.mkdir()
+    _git(project, "worktree", "add", "--quiet", "-b", "old-task", str(worktree))
+    (worktree / "src").mkdir()
+
+    assert tracker_project_context.default_project_root(str(worktree / "src")) == str(
+        project.resolve()
+    )
 
 
 def test_project_name_helpers_handle_paths_and_empty_values():

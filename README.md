@@ -205,6 +205,14 @@ qr -g "resume Local/Qwen with a /goal follow-up"
 acc
 ```
 
+Codex-family resumes scoped to the current repository (`cr`, `qr`, and the
+OpenRouter/NVIDIA equivalents) explicitly use that repository's primary
+checkout. A saved session cwd from an older linked worktree is ignored, so the
+native session/current-directory chooser does not reopen and restored ACC tmux
+sessions do not become pinned to an old task branch. Cross-repository `--all`
+pickers remain interactive because the selected session may belong to another
+project.
+
 Shortcuts:
 
 Place shortcut flags immediately after the command name and before quoted prompts because the remaining words are treated as the AI prompt. Use `--` if a literal prompt must start with an option-looking word.

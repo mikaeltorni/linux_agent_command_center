@@ -35,10 +35,13 @@ from typing import Any, Callable
 from acc_logging_utils import get_logger, log_call
 from session_worktree import (
     latest_worktree_for_kind,
-    latest_worktree_for_session,
     linked_worktree_root,
 )
-from tracker_project_context import build_window_title, prompt_title_with_git_context
+from tracker_project_context import (
+    build_window_title,
+    default_project_root,
+    prompt_title_with_git_context,
+)
 
 logger = get_logger(__name__)
 
@@ -580,14 +583,15 @@ def build_restore_command(
     entry: dict[str, Any],
     *,
     runtime_session_id: str = "",
-    worktree_path: str = "",
+    resume_path: str = "",
 ) -> list[str]:
-    """Build agent argv that resumes in the session's active worktree.
+    """Build agent argv that resumes in the session's default project.
 
     Args:
         entry: Persisted ACC session metadata.
         runtime_session_id: Native provider session identifier to resume.
-        worktree_path: Optional linked worktree to pass to Codex-style CLIs.
+        resume_path: Primary checkout to pass explicitly to Codex-style CLIs.
+            The explicit option suppresses Codex's session/current cwd chooser.
     """
     kind = str(entry.get("kind") or "")
     raw_launch_command = list(entry.get("launch_command") or [])
@@ -633,8 +637,8 @@ def build_restore_command(
         else:
             command.append("--continue")
     elif kind in CODEX_STYLE_RESUME_KINDS:
-        if worktree_path:
-            command.extend(["--cd", worktree_path])
+        if resume_path:
+            command.extend(["--cd", resume_path])
         command.append("resume")
         if runtime_id:
             command.append(runtime_id)
@@ -649,13 +653,16 @@ def session_restore_context(
     entry: dict[str, Any],
     runtime_session_id: str = "",
 ) -> tuple[str, dict[str, str]]:
-    """Return the restore directory and metadata env for a recorded session.
+    """Return the default-project restore directory and child metadata.
 
-    Codex-style sessions keep their original repository path in the ACC
-    registry, but their later tool calls may use a linked worktree. The native
-    TUI reads its project name from the process launched directory, so resume
-    must use the latest valid transcript worktree and update the child metadata
-    to match it.
+    Codex-style transcripts can record a task worktree as their latest cwd.
+    Resuming from the primary checkout and passing it explicitly keeps an old
+    task branch from becoming the next session's working root.
+
+    Args:
+        entry: Persisted ACC session metadata.
+        runtime_session_id: Native session id retained for API compatibility
+            and diagnostic logging; it does not select a worktree.
     """
     project_path = str(entry.get("project_path") or "").strip()
     launch_env = {
@@ -664,19 +671,17 @@ def session_restore_context(
     }
     kind = str(entry.get("kind") or "").strip()
     runtime_id = str(runtime_session_id or entry.get("runtime_session_id") or "").strip()
-    restore_path = project_path
-    if kind in CODEX_STYLE_RESUME_KINDS and runtime_id and project_path:
-        restore_path = latest_worktree_for_session(
-            runtime_id,
-            project_path,
-            launch_env.get("CODEX_HOME", ""),
-        )
-    if restore_path and restore_path != project_path:
+    restore_path = (
+        default_project_root(project_path)
+        if kind in CODEX_STYLE_RESUME_KINDS and project_path
+        else project_path
+    )
+    if restore_path and kind in CODEX_STYLE_RESUME_KINDS:
         launch_env["CODEX_AGENT_PROJECT_PATH"] = restore_path
         launch_env["CODEX_AGENT_PROJECT_NAME"] = Path(restore_path).name
         logger.info(
-            "session restore selecting worktree session=%s path=%s",
-            runtime_id,
+            "session restore pinned to default project session=%s project=%s",
+            runtime_id or "(latest)",
             restore_path,
         )
     return restore_path, launch_env
@@ -1684,7 +1689,11 @@ def restore_session(
     restore_command = build_restore_command(
         entry,
         runtime_session_id=runtime_id,
-        worktree_path=restore_path if restore_path != str(entry.get("project_path") or "") else "",
+        resume_path=(
+            restore_path
+            if str(entry.get("kind") or "") in CODEX_STYLE_RESUME_KINDS
+            else ""
+        ),
     )
     if not restore_command:
         logger.warning("session restore could not build resume command id=%s", session_id)
@@ -1717,11 +1726,12 @@ def reload_session(
     runtime_id_resolver: Callable[[dict[str, Any]], str] | None = None,
     runtime_id_validator: Callable[[dict[str, Any], str], bool] | None = None,
 ) -> bool:
-    """Recreate a session pane in its latest valid linked worktree.
+    """Recreate a session pane in its default project checkout.
 
     This is an explicit user-requested interruption of the existing pane. It
-    preserves the registry row and resumes the native conversation with
-    Codex's ``--cd`` option so the TUI's project-name field is the worktree.
+    preserves the registry row and resumes Codex-style conversations with an
+    explicit ``--cd`` option so saved task-worktree cwd data cannot reopen the
+    chooser or repin the pane.
     """
     entry = get_session(session_id, root=root)
     if not entry:
