@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -148,3 +149,87 @@ def maybe_mark_phrase_automation_note_done(
         runner=runner,
         log=log,
     )
+
+
+def add_phrase_automation_in_progress_note(
+    text: str,
+    *,
+    harness: str | None = None,
+    project_path: str | None = None,
+    model: str | None = None,
+    effort: str | None = None,
+    runner: Callable[[list[str]], subprocess.CompletedProcess[str]] | None = None,
+    log: Callable[[str], None] | None = None,
+) -> tuple[str, str]:
+    """Register a fresh terminal prompt in phrase_automation.
+
+    Args:
+        text: Original user prompt before ACC-specific enrichment.
+        harness: Phrase Automation launcher name such as ``ca`` or ``cca``.
+        project_path: Resolved agent working directory.
+        model: Effective model id.
+        effort: Effective reasoning effort.
+        runner: Injectable subprocess runner for tests.
+        log: Optional tracker logger for bridge diagnostics.
+
+    Returns:
+        ``(note_id, notes_file)`` on success, otherwise two empty strings.
+    """
+    normalized_text = (text or "").strip()
+    if not normalized_text:
+        if log is not None:
+            log("phrase_automation add-in-progress skipped: blank prompt")
+        return "", ""
+    command = [*resolve_pa_command(), "add-in-progress", "--text", normalized_text]
+    for flag, value in (
+        ("--harness", harness),
+        ("--project-path", project_path),
+        ("--model", model),
+        ("--effort", effort),
+    ):
+        if value:
+            command.extend([flag, value])
+    run = runner or (
+        lambda argv: subprocess.run(
+            argv,
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+    )
+    try:
+        result = run(command)
+    except OSError as exc:
+        if log is not None:
+            log(f"phrase_automation add-in-progress failed error={exc}")
+        return "", ""
+    if result.returncode != 0:
+        if log is not None:
+            log(
+                "phrase_automation add-in-progress command failed "
+                f"status={result.returncode} "
+                f"stderr={(getattr(result, 'stderr', '') or '').strip()}"
+            )
+        return "", ""
+    try:
+        payload = json.loads((getattr(result, "stdout", "") or "").strip())
+    except (TypeError, ValueError) as exc:
+        if log is not None:
+            log(f"phrase_automation add-in-progress returned invalid JSON error={exc}")
+        return "", ""
+    if not isinstance(payload, dict):
+        if log is not None:
+            log("phrase_automation add-in-progress returned a non-object payload")
+        return "", ""
+    note_id = str(payload.get("note_id") or "").strip()
+    notes_file = str(payload.get("notes_file") or "").strip()
+    if not note_id or not notes_file:
+        if log is not None:
+            log("phrase_automation add-in-progress returned incomplete linkage")
+        return "", ""
+    if log is not None:
+        log(
+            "phrase_automation add-in-progress ok "
+            f"note_id={note_id} notes_file={notes_file}"
+        )
+    return note_id, notes_file

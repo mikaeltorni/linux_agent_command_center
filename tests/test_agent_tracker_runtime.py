@@ -1102,7 +1102,7 @@ def test_ca_passes_reasoning_separately_from_prompt(monkeypatch):
     monkeypatch.setattr(
         tracker,
         "launch_agent",
-        lambda kind, prompt, resume=False, reasoning_effort=None: launched.update(
+        lambda kind, prompt, resume=False, reasoning_effort=None, **kwargs: launched.update(
             {
                 "kind": kind,
                 "prompt": prompt,
@@ -1184,7 +1184,7 @@ def test_qa_sets_terminal_title_from_prompt_summary(monkeypatch):
     monkeypatch.setattr(
         tracker,
         "queue_qwen_turn",
-        lambda prompt, resume=False: queued.append(prompt) or 127,
+        lambda prompt, resume=False, **kwargs: queued.append(prompt) or 127,
     )
 
     monkeypatch.setattr(tracker, "goal_default_enabled", lambda: False)
@@ -1210,7 +1210,7 @@ def test_qa_goal_preserves_goal_prefix_for_local_activation(monkeypatch):
     monkeypatch.setattr(
         tracker,
         "queue_qwen_turn",
-        lambda prompt, resume=False: queued.append(prompt) or 127,
+        lambda prompt, resume=False, **kwargs: queued.append(prompt) or 127,
     )
 
     result = tracker.cmd_queue_qwen(tracker.parse_args(["qa", "-g", "fix", "tests"]))
@@ -1231,7 +1231,7 @@ def test_qa_literal_goal_prompt_is_preserved(monkeypatch):
     monkeypatch.setattr(
         tracker,
         "queue_qwen_turn",
-        lambda prompt, resume=False: queued.append(prompt) or 127,
+        lambda prompt, resume=False, **kwargs: queued.append(prompt) or 127,
     )
 
     result = tracker.cmd_queue_qwen(tracker.parse_args(["qa", "/goal", "fix", "tests"]))
@@ -1567,7 +1567,7 @@ def test_ca_goal_supergoal_prefixes_and_researches(monkeypatch):
     monkeypatch.setattr(
         tracker,
         "launch_agent",
-        lambda kind, prompt, resume=False, reasoning_effort=None: launched.update(
+        lambda kind, prompt, resume=False, reasoning_effort=None, **kwargs: launched.update(
             {
                 "kind": kind,
                 "prompt": prompt,
@@ -1616,7 +1616,7 @@ def test_ca_supergoal_also_uses_goal_prefix(monkeypatch):
     monkeypatch.setattr(
         tracker,
         "launch_agent",
-        lambda kind, prompt, resume=False, reasoning_effort=None: launched.update(
+        lambda kind, prompt, resume=False, reasoning_effort=None, **kwargs: launched.update(
             {"kind": kind, "prompt": prompt, "resume": resume, "reasoning_effort": reasoning_effort}
         )
         or 127,

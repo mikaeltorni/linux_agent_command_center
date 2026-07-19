@@ -124,6 +124,48 @@ def test_maybe_mark_skips_comit_and_unlinked(phrase_mod):
     assert calls == []
 
 
+def test_add_in_progress_note_preserves_terminal_prompt_and_metadata(phrase_mod):
+    """The tracker bridge passes the raw multi-word prompt and launch metadata."""
+    calls: list[list[str]] = []
+
+    def runner(argv):
+        calls.append(list(argv))
+        return subprocess.CompletedProcess(
+            argv,
+            0,
+            json.dumps({"note_id": "note-abc", "notes_file": "/tmp/notes.json"}),
+            "",
+        )
+
+    note_id, notes_file = phrase_mod.add_phrase_automation_in_progress_note(
+        "quick idea with spaces",
+        harness="cca",
+        project_path="/repo/project",
+        model="opus-test",
+        effort="high",
+        runner=runner,
+    )
+
+    assert (note_id, notes_file) == ("note-abc", "/tmp/notes.json")
+    command = calls[0]
+    assert command[command.index("--text") + 1] == "quick idea with spaces"
+    assert command[command.index("--harness") + 1] == "cca"
+    assert command[command.index("--project-path") + 1] == "/repo/project"
+    assert command[command.index("--model") + 1] == "opus-test"
+    assert command[command.index("--effort") + 1] == "high"
+
+
+def test_add_in_progress_note_failures_do_not_block_agent_launch(phrase_mod):
+    """A missing phrase_automation bridge degrades to an unlinked launch."""
+    result = phrase_mod.add_phrase_automation_in_progress_note(
+        "idea",
+        runner=lambda argv: subprocess.CompletedProcess(argv, 1, "", "bridge failed"),
+        log=lambda _message: None,
+    )
+
+    assert result == ("", "")
+
+
 def test_cmd_start_persists_phrase_automation_linkage(monkeypatch, tracker):
     monkeypatch.setenv("PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID", "linked-note")
     monkeypatch.setenv("PHRASE_AUTOMATION_NOTES_FILE", "/tmp/notes.json")
@@ -164,6 +206,202 @@ def test_cmd_start_persists_phrase_automation_linkage(monkeypatch, tracker):
     stored = state["agents"]["tok-1"]
     assert stored["phrase_automation_note_id"] == "linked-note"
     assert stored["phrase_automation_notes_file"] == "/tmp/notes.json"
+
+
+def test_launch_agent_registers_raw_note_linkage_and_skips_resume(monkeypatch, tracker):
+    """Fresh launches link once; resume launches do not duplicate the note."""
+    state = {"agents": {}}
+    launches: list[dict[str, str]] = []
+    additions: list[dict[str, object]] = []
+
+    @contextmanager
+    def fake_locked_state():
+        yield state
+
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
+    monkeypatch.setattr(tracker, "active_project_instance_number", lambda *args: 1)
+    monkeypatch.setattr(tracker, "agent_metadata_env", lambda *args: {})
+    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(
+        tracker,
+        "exec_agent_command",
+        lambda kind, project_path, env, command: launches.append(env.copy()),
+    )
+
+    def fake_add(text, **kwargs):
+        additions.append({"text": text, **kwargs})
+        return ("note-xyz", "/tmp/notes.json")
+
+    monkeypatch.setattr(tracker, "add_phrase_automation_in_progress_note", fake_add)
+
+    tracker.launch_agent(
+        "codex",
+        "enriched prompt that must not be stored",
+        note_text="the user's original idea",
+        model="gpt-test",
+        reasoning_effort="low",
+    )
+    tracker.launch_agent("codex", "resume text", resume=True, note_text="duplicate")
+
+    assert len(additions) == 1
+    assert additions[0]["text"] == "the user's original idea"
+    assert additions[0]["harness"] == "ca"
+    assert additions[0]["model"] == "gpt-test"
+    assert additions[0]["effort"] == "low"
+    assert launches[0]["PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID"] == "note-xyz"
+    assert "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID" not in launches[1]
+
+
+def test_all_supported_terminal_harnesses_have_a_note_mapping(tracker):
+    """Every requested terminal front-end maps to Phrase Automation metadata."""
+    assert tracker.AGENT_HARNESS_FOR_KIND == {
+        "codex": "ca",
+        "openrouter": "oa",
+        "nvidia": "na",
+        "claude": "cca",
+        "cline": "cla",
+        "grok": "ga",
+        "qwen": "qa",
+        "opencode": "oca",
+    }
+
+
+def test_codex_front_end_passes_raw_prompt_to_shared_note_registration(
+    monkeypatch, tracker
+):
+    """Prompt enrichment must not change the text stored in notes."""
+    captured: dict[str, object] = {}
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(
+        tracker,
+        "prompt_from_args_or_stdin",
+        lambda parts, allow_empty=False: "raw idea words",
+    )
+    monkeypatch.setattr(tracker, "should_prefix_goal", lambda *args: False)
+    monkeypatch.setattr(
+        tracker,
+        "inject_programming_instructions",
+        lambda prompt, path, kind="codex": "enriched by shared context",
+    )
+    monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda *args, **kwargs: None)
+    monkeypatch.setattr(
+        tracker,
+        "launch_agent",
+        lambda kind, prompt, **kwargs: captured.update(
+            {"kind": kind, "prompt": prompt, **kwargs}
+        )
+        or 127,
+    )
+
+    result = tracker.cmd_launch_codex(
+        argparse.Namespace(
+            prompt=["raw", "idea"],
+            reasoning_effort="low",
+            model="",
+            supergoal_repo="",
+            command="ca",
+            goal=False,
+            no_goal=False,
+            kind="codex",
+        )
+    )
+
+    assert result == 127
+    assert captured["prompt"] == "enriched by shared context"
+    assert captured["note_text"] == "raw idea words"
+    assert captured["resume"] is False
+
+
+def test_qwen_front_end_carries_raw_prompt_through_the_queue(monkeypatch, tracker):
+    """Queued ``qa`` launches persist the raw prompt before waiting for a slot."""
+    captured: dict[str, object] = {}
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
+    monkeypatch.setattr(
+        tracker,
+        "prompt_from_args_or_stdin",
+        lambda parts, allow_empty=False: "raw qa idea",
+    )
+    monkeypatch.setattr(tracker, "should_prefix_goal", lambda *args: False)
+    monkeypatch.setattr(
+        tracker,
+        "inject_programming_instructions",
+        lambda prompt, path, kind="qwen": "enriched qa prompt",
+    )
+    monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda *args: None)
+    monkeypatch.setattr(
+        tracker,
+        "queue_qwen_turn",
+        lambda prompt, **kwargs: captured.update({"prompt": prompt, **kwargs}) or 127,
+    )
+
+    result = tracker.cmd_queue_qwen(
+        argparse.Namespace(
+            prompt=["raw", "qa", "idea"],
+            goal=False,
+            no_goal=True,
+            supergoal_repo="",
+            command="qa",
+            commit_mode=False,
+            reasoning_effort="high",
+        )
+    )
+
+    assert result == 127
+    assert captured["prompt"] == "enriched qa prompt"
+    assert captured["note_text"] == "raw qa idea"
+    assert captured["reasoning_effort"] == "high"
+
+
+def test_opencode_front_end_uses_raw_prompt_for_note_registration(
+    monkeypatch, tracker
+):
+    """The ``oca`` path records the raw prompt before OpenCode enrichment."""
+    state = {"agents": {}}
+    captured: dict[str, object] = {}
+
+    @contextmanager
+    def fake_locked_state():
+        yield state
+
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
+    monkeypatch.setattr(tracker, "active_project_instance_number", lambda *args: 1)
+    monkeypatch.setattr(tracker, "agent_metadata_env", lambda *args: {})
+    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(
+        tracker,
+        "prompt_from_args_or_stdin",
+        lambda parts, allow_empty=False: "raw open code",
+    )
+    monkeypatch.setattr(
+        tracker,
+        "inject_programming_instructions",
+        lambda prompt, path, kind="opencode": "enriched",
+    )
+    monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda *args: None)
+    monkeypatch.setattr(tracker, "exec_agent_command", lambda *args: None)
+    monkeypatch.setattr(
+        tracker,
+        "attach_phrase_automation_linkage",
+        lambda *args, **kwargs: captured.update(kwargs),
+    )
+
+    result = tracker.cmd_launch_opencode(
+        argparse.Namespace(
+            prompt=["raw", "open", "code"],
+            goal=False,
+            no_goal=True,
+            model="",
+            opencode_variant=None,
+            commit_mode=False,
+        )
+    )
+
+    assert result == 127
+    assert captured["note_text"] == "raw open code"
+    assert captured["resume"] is False
 
 
 def _codex_user_message_state(tmp_path, agent_fields: dict) -> tuple[dict, Path]:

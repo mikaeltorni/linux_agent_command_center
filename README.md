@@ -242,6 +242,12 @@ Place shortcut flags immediately after the command name and before quoted prompt
   Cline keeps its configured provider/model unless `clac --model ...` overrides
   it.
 - `ca/cr/qa/qr -sg/--supergoal "prompt"` searches the current Git remote (or this repo's default) for its supergoal, prefixes the prompt with `/goal`, and includes that research in the launch prompt. Use `<owner/repo>` or a GitHub URL before the prompt when you want another repository, for example `agent-command-center qa -sg mikaeltorni/agent_command_center improve project direction`. For a print-only lookup, use `agent-command-center sg <repo>`.
+- Fresh `ca`, `oa`, `na`, `cca`, `cla`, `ga`, `qa`, and `oca` terminal
+  launches register the original prompt in Phrase Automation's in-progress
+  notes with project, harness, model, and effort metadata. Resume and
+  commit-only variants do not create duplicates. If Phrase Automation is
+  unavailable, the agent still launches and the tracker logs an unlinked
+  fallback.
 
 If no repository is supplied, these options default to the current Git remote; outside a git checkout they use `mikaeltorni/agent_command_center`.
 

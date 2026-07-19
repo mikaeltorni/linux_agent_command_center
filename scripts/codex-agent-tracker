@@ -63,7 +63,12 @@ from tracker_research import (
     normalize_github_slug,
     resolve_repo_slug,
 )
-from tracker_phrase_automation import maybe_mark_phrase_automation_note_done
+from tracker_phrase_automation import (
+    PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID_ENV,
+    PHRASE_AUTOMATION_NOTES_FILE_ENV,
+    add_phrase_automation_in_progress_note,
+    maybe_mark_phrase_automation_note_done,
+)
 from stale_pane_monitor import update_stopped_agents_from_panes
 from tracker_sessions import (
     SESSION_KINDS,
@@ -257,6 +262,18 @@ AGENT_TYPES = {
         "model_env": "OPENCODE_MODEL",
         "api_key_env": "OPENCODE_API_KEY",
     },
+}
+
+# Front-end labels persisted on notes created by fresh terminal launches.
+AGENT_HARNESS_FOR_KIND = {
+    "codex": "ca",
+    "openrouter": "oa",
+    "nvidia": "na",
+    "claude": "cca",
+    "cline": "cla",
+    "grok": "ga",
+    "qwen": "qa",
+    "opencode": "oca",
 }
 # Cline-internal runtime env vars that must NOT leak into a fresh ``cla``-
 # launched session.  When ACC is invoked from inside a Cline session (e.g.
@@ -3735,6 +3752,51 @@ def cmd_lmstudio_status(_args) -> int:
     return 0
 
 
+def attach_phrase_automation_linkage(
+    kind: str,
+    project_path: str,
+    env: dict[str, str],
+    *,
+    note_text: str | None,
+    model: str | None,
+    reasoning_effort: str | None,
+    resume: bool,
+) -> None:
+    """Attach a fresh terminal launch to its new in-progress note.
+
+    Args:
+        kind: ACC runtime kind used to select the stored harness.
+        project_path: Agent working directory used for project matching.
+        env: Launch environment mutated with successful linkage fields.
+        note_text: Original prompt before ACC enrichment.
+        model: Explicit or already-resolved model id.
+        reasoning_effort: Effective launch effort.
+        resume: Whether the launch continues an existing conversation.
+    """
+    if resume or not (note_text or "").strip():
+        return
+    harness = AGENT_HARNESS_FOR_KIND.get(kind)
+    if harness is None:
+        append_log(f"phrase-automation linkage skipped: unsupported kind={kind}")
+        return
+    selected_model = model or default_model_for_kind(kind) or None
+    note_id, notes_file = add_phrase_automation_in_progress_note(
+        note_text or "",
+        harness=harness,
+        project_path=project_path,
+        model=selected_model,
+        effort=reasoning_effort,
+        log=append_log,
+    )
+    if not note_id or not notes_file:
+        return
+    env[PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID_ENV] = note_id
+    env[PHRASE_AUTOMATION_NOTES_FILE_ENV] = notes_file
+    append_log(
+        f"phrase-automation in-progress note linked kind={kind} note_id={note_id}"
+    )
+
+
 def launch_agent(
     kind: str,
     prompt: str,
@@ -3745,6 +3807,7 @@ def launch_agent(
     session_id: str = "",
     interactive: bool = False,
     resume_all: bool = False,
+    note_text: str | None = None,
 ) -> int:
     """Launch an agent command in the current process.
 
@@ -3759,6 +3822,7 @@ def launch_agent(
             prompt instead of the runtime's one-shot/headless mode.
         resume_all: For Codex resume, append ``--all`` so the picker spans every
             repository instead of only the current working directory.
+        note_text: Original terminal prompt to store before enrichment.
     Returns:
         127 only if exec fails to replace the current process.
     """
@@ -3771,6 +3835,15 @@ def launch_agent(
         project_path,
         project_name,
         instance,
+    )
+    attach_phrase_automation_linkage(
+        kind,
+        project_path,
+        env,
+        note_text=note_text,
+        model=model,
+        reasoning_effort=reasoning_effort,
+        resume=resume,
     )
     if completion_message.strip():
         env["CODEX_AGENT_COMPLETION_MESSAGE"] = completion_message
@@ -3887,6 +3960,7 @@ def cmd_launch_codex(args) -> int:
         prompt,
         resume=False,
         reasoning_effort=args.reasoning_effort,
+        note_text=None if commit_mode else raw_prompt,
         **kwargs,
     )
 
@@ -3940,6 +4014,7 @@ def cmd_launch_claude(args) -> int:
         "claude",
         prompt,
         reasoning_effort=args.reasoning_effort,
+        note_text=None if commit_mode else raw_prompt,
         **kwargs,
     )
 
@@ -3974,6 +4049,7 @@ def cmd_launch_cline(args) -> int:
         reasoning_effort=args.reasoning_effort,
         model=args.model or None,
         interactive=not commit_mode,
+        note_text=None if commit_mode else raw_prompt,
         **kwargs,
     )
 
@@ -4051,10 +4127,25 @@ def _launch_opencode_from_args(args, *, resume: bool = False) -> int:
     model = getattr(args, "model", None) or None
     if model:
         env["CODEX_AGENT_MODEL_NAME"] = spoken_model_name("opencode", model)
+    variant_override = getattr(args, "opencode_variant", None)
+    effective_variant = (
+        default_opencode_variant()
+        if variant_override in {None, "", "default"}
+        else variant_override
+    )
+    attach_phrase_automation_linkage(
+        "opencode",
+        project_path,
+        env,
+        note_text=None if commit_mode or resume else raw_prompt,
+        model=model,
+        reasoning_effort=effective_variant,
+        resume=resume,
+    )
     command = build_opencode_launch_command(
         prompt=prompt,
         resume=resume,
-        variant_override=getattr(args, "opencode_variant", None),
+        variant_override=variant_override,
         model=model,
     )
     exec_agent_command("opencode", project_path, env, command)
@@ -4104,6 +4195,7 @@ def cmd_launch_grok(args) -> int:
         prompt,
         model=model,
         interactive=not commit_mode,
+        note_text=None if commit_mode else raw_prompt,
         **kwargs,
     )
 
@@ -4512,8 +4604,20 @@ def queue_qwen_turn(
     session_id: str = "",
     resume_all: bool = False,
     completion_message: str = "",
+    reasoning_effort: str | None = None,
+    note_text: str | None = None,
 ) -> int:
-    """Queue qwen turn."""
+    """Queue a Qwen turn and carry fresh-note linkage through slot waiting.
+
+    Args:
+        prompt: Enriched prompt passed to the local runtime.
+        resume: Whether the queue item continues an existing session.
+        session_id: Optional runtime session id.
+        resume_all: Whether the resume picker spans every repository.
+        completion_message: Optional spoken completion message.
+        reasoning_effort: Effective effort stored on a fresh note.
+        note_text: Original terminal prompt stored on a fresh note.
+    """
     if not prompt and not resume:
         print("qa requires a prompt.", file=sys.stderr)
         return 2
@@ -4524,6 +4628,16 @@ def queue_qwen_turn(
     lmstudio_model = os.environ.get("CODEX_AGENT_LMSTUDIO_MODEL", "").strip()
     if not lmstudio_model:
         lmstudio_model = persisted_lmstudio_model()
+    phrase_link_env: dict[str, str] = {}
+    attach_phrase_automation_linkage(
+        "qwen",
+        project_path,
+        phrase_link_env,
+        note_text=note_text,
+        model=lmstudio_model or None,
+        reasoning_effort=reasoning_effort,
+        resume=resume,
+    )
     with locked_state() as state:
         state.setdefault("qwen_queue", []).append({
             "id": item_id,
@@ -4539,6 +4653,12 @@ def queue_qwen_turn(
             "created_at": now(),
             "status": "queued",
             "owner_pid": os.getpid(),
+            "phrase_automation_note_id": phrase_link_env.get(
+                PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID_ENV, ""
+            ),
+            "phrase_automation_notes_file": phrase_link_env.get(
+                PHRASE_AUTOMATION_NOTES_FILE_ENV, ""
+            ),
         })
     append_log(f"queue qwen {'resume ' if resume else ''}{item_id} {project_path}")
     print(f"Queued Local {item_id} for {project_name}. Waiting for local GPU slot.", flush=True)
@@ -4583,7 +4703,16 @@ def cmd_queue_qwen(args) -> int:
     kwargs = {}
     if commit_mode:
         kwargs["completion_message"] = completion_message_for_project(project_name)
-    return queue_qwen_turn(prompt, resume=False, **kwargs)
+    return queue_qwen_turn(
+        prompt,
+        resume=False,
+        note_text=None if commit_mode else raw_prompt,
+        reasoning_effort=(
+            getattr(args, "reasoning_effort", None)
+            or os.environ.get("QWEN_CODEX_REASONING_EFFORT", "high")
+        ),
+        **kwargs,
+    )
 
 
 def cmd_resume_qwen(args) -> int:
@@ -4758,6 +4887,18 @@ def wait_for_qwen_slot_and_exec(item_id: str) -> int:
                 if item.get("lmstudio_model"):
                     env["CODEX_AGENT_LMSTUDIO_MODEL"] = item["lmstudio_model"]
                     env["CODEX_AGENT_MODEL_NAME"] = spoken_model_name("qwen", item["lmstudio_model"])
+                for field, env_name in (
+                    (
+                        "phrase_automation_note_id",
+                        PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID_ENV,
+                    ),
+                    (
+                        "phrase_automation_notes_file",
+                        PHRASE_AUTOMATION_NOTES_FILE_ENV,
+                    ),
+                ):
+                    if item.get(field):
+                        env[env_name] = item[field]
                 command = [AGENT_TYPES["qwen"]["command"], *AGENT_TYPES["qwen"].get("args", [])]
                 if item.get("resume"):
                     command.append("resume")
