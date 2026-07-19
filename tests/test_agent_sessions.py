@@ -11,6 +11,7 @@ import subprocess
 import sys
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 
@@ -173,6 +174,146 @@ def test_wrap_launch_in_tmux_creates_session_and_attaches(monkeypatch, tmp_path)
     rows = tracker_sessions.list_sessions(root=tmp_path)
     assert rows[0]["summary"] == "Fix tests"
     assert rows[0]["project_path"] == "/repo"
+
+
+def test_concurrent_claude_wraps_claim_distinct_runtime_ids_before_launch(
+    monkeypatch, tmp_path
+):
+    """Same-project Claude launches must never race for the newest transcript."""
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.delenv("TMUX", raising=False)
+    generated = iter(
+        [
+            UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
+            UUID("11111111-1111-4111-8111-111111111111"),
+            UUID("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"),
+            UUID("22222222-2222-4222-8222-222222222222"),
+        ]
+    )
+    live_sessions: set[str] = set()
+    launched: list[list[str]] = []
+    captures: list[str] = []
+
+    monkeypatch.setattr(tracker_sessions.uuid, "uuid4", lambda: next(generated))
+    monkeypatch.setattr(tracker_sessions.shutil, "which", lambda _name: "/usr/bin/tmux")
+    monkeypatch.setattr(
+        tracker_sessions,
+        "tmux_has_session",
+        lambda name: name in live_sessions,
+    )
+
+    def fake_create(tmux_name, _project_path, inner_argv):
+        live_sessions.add(tmux_name)
+        launched.append(inner_argv)
+        return 0
+
+    monkeypatch.setattr(tracker_sessions, "create_tmux_agent_session", fake_create)
+    monkeypatch.setattr(tracker_sessions, "attach_tmux_session", lambda *_a, **_k: 0)
+    monkeypatch.setattr(
+        tracker_sessions,
+        "spawn_detached_runtime_session_id_capture",
+        lambda **kwargs: captures.append(kwargs["tmux_name"]),
+    )
+
+    common = {
+        "kind": "claude",
+        "project_path": "/repo",
+        "project_name": "repo",
+        "env": {},
+        "tracker_executable": "/bin/agent-command-center",
+        "root": tmp_path,
+    }
+    assert tracker_sessions.wrap_launch_in_tmux(
+        command=["claude", "--model", "fable", "/goal first task"],
+        summary="First task",
+        **common,
+    ) == 0
+    assert tracker_sessions.wrap_launch_in_tmux(
+        command=["claude", "--model", "fable", "/goal second task"],
+        summary="Second task",
+        **common,
+    ) == 0
+
+    rows = {row["summary"]: row for row in tracker_sessions.list_sessions(root=tmp_path)}
+    assert rows["First task"]["runtime_session_id"] == (
+        "11111111-1111-4111-8111-111111111111"
+    )
+    assert rows["Second task"]["runtime_session_id"] == (
+        "22222222-2222-4222-8222-222222222222"
+    )
+    cases = (
+        ("First task", "/goal first task"),
+        ("Second task", "/goal second task"),
+    )
+    for summary, prompt in cases:
+        command = rows[summary]["launch_command"]
+        session_id_index = command.index("--session-id")
+        assert command[session_id_index + 1] == rows[summary]["runtime_session_id"]
+        assert session_id_index < command.index(prompt)
+    assert len(launched) == 2
+    assert captures == []
+
+
+def test_claude_restore_drops_creation_session_id_before_resume():
+    """A deterministic fresh-session UUID must not conflict with ``--resume``."""
+    runtime_id = "11111111-1111-4111-8111-111111111111"
+    command = tracker_sessions.build_restore_command(
+        {
+            "kind": "claude",
+            "launch_command": [
+                "claude",
+                "--model",
+                "fable",
+                "--session-id",
+                runtime_id,
+                "/goal first task",
+            ],
+        },
+        runtime_session_id=runtime_id,
+    )
+
+    assert command == ["claude", "--model", "fable", "--resume", runtime_id]
+
+
+def test_restore_keeps_assigned_claude_id_when_transcript_probe_lags(
+    monkeypatch, tmp_path
+):
+    """A missing transcript must not redirect a deterministic row to a neighbor."""
+    assigned = "11111111-1111-4111-8111-111111111111"
+    tracker_sessions.record_session(
+        kind="claude",
+        project_path="/repo",
+        project_name="repo",
+        summary="First task",
+        tmux_name="acc-claude-first",
+        session_id="first",
+        launch_command=[
+            "claude",
+            "--session-id",
+            assigned,
+            "/goal first task",
+        ],
+        runtime_session_id=assigned,
+        tracker_executable="/bin/agent-command-center",
+        root=tmp_path,
+    )
+    launched: list[list[str]] = []
+    monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda _name: False)
+    monkeypatch.setattr(
+        tracker_sessions,
+        "create_tmux_agent_session",
+        lambda _name, _path, argv: launched.append(argv) or 0,
+    )
+
+    assert tracker_sessions.restore_session(
+        "first",
+        root=tmp_path,
+        runtime_id_resolver=lambda _entry: "22222222-2222-4222-8222-222222222222",
+        runtime_id_validator=lambda _entry, _runtime_id: False,
+    ) is True
+    assert launched
+    assert assigned in launched[0]
+    assert "22222222-2222-4222-8222-222222222222" not in launched[0]
 
 
 @pytest.mark.parametrize(

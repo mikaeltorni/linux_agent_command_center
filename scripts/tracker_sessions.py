@@ -87,9 +87,13 @@ _LAUNCH_ARG_SKIP = frozenset(
         "bypassPermissions",
         "--auto",
         "--prompt",
+        "--session-id",
         "--variant",
         "--session",
     }
+)
+_CLAUDE_RESUME_FLAGS = frozenset(
+    {"--continue", "-c", "--resume", "-r", "--fork-session"}
 )
 
 
@@ -346,6 +350,7 @@ def _prompt_index_in_launch_command(command: list[str]) -> int:
             "-c",
             "--id",
             "--permission-mode",
+            "--session-id",
             "--variant",
             "--session",
         }:
@@ -368,6 +373,61 @@ def launch_command_prefix(launch_command: list[str]) -> list[str]:
     if prompt_index >= 0:
         return list(launch_command[:prompt_index])
     return list(launch_command)
+
+
+def prepare_wrapped_launch_command(
+    kind: str,
+    launch_command: list[str],
+) -> tuple[list[str], str]:
+    """Return a race-free wrapped launch argv and its known runtime id.
+
+    Claude Code supports assigning a UUID before a new conversation starts.
+    ACC uses that native identity instead of polling for the newest same-project
+    transcript, which can cross-assign concurrent Phrase Automation launches.
+    Resume/continue commands retain their provider-selected identity and use the
+    legacy post-launch capture path.
+
+    Args:
+        kind: Agent runtime kind for the wrapped launch.
+        launch_command: Native provider argv, including any initial prompt.
+
+    Returns:
+        A pair of ``(argv, runtime_session_id)``. The id is non-empty for fresh
+        Claude launches and commands that already supplied ``--session-id``.
+    """
+    command = list(launch_command)
+    if kind != "claude":
+        return command, ""
+    for index, value in enumerate(command):
+        if value == "--session-id" and index + 1 < len(command):
+            return command, str(command[index + 1]).strip()
+    if any(value in _CLAUDE_RESUME_FLAGS for value in command):
+        return command, ""
+    runtime_id = str(uuid.uuid4())
+    prompt_index = _prompt_index_in_launch_command(command)
+    insertion = prompt_index if prompt_index >= 0 else len(command)
+    command[insertion:insertion] = ["--session-id", runtime_id]
+    logger.info("assigned deterministic Claude runtime session id=%s", runtime_id)
+    return command, runtime_id
+
+
+def assigned_runtime_session_id(entry: dict[str, Any]) -> str:
+    """Return the provider UUID explicitly assigned by a stored Claude launch.
+
+    Args:
+        entry: Persisted ACC session metadata containing ``kind`` and
+            ``launch_command``.
+
+    Returns:
+        The value following ``--session-id`` for Claude, otherwise ``""``.
+    """
+    if str(entry.get("kind") or "") != "claude":
+        return ""
+    command = list(entry.get("launch_command") or [])
+    for index, value in enumerate(command[:-1]):
+        if value == "--session-id":
+            return str(command[index + 1]).strip()
+    return ""
 
 
 def _command_with_model(
@@ -448,6 +508,7 @@ _MODEL_VALUE_FLAGS = frozenset(
         "--id",
         "--prompt",
         "--permission-mode",
+        "--session-id",
         "--variant",
         "--session",
     }
@@ -495,6 +556,21 @@ def _strip_model_flags(command: list[str]) -> list[str]:
     return result
 
 
+def _strip_flag_values(command: list[str], flags: frozenset[str]) -> list[str]:
+    """Drop each named option and its following value from ``command``."""
+    result: list[str] = []
+    skip_next = False
+    for value in command:
+        if skip_next:
+            skip_next = False
+            continue
+        if value in flags:
+            skip_next = True
+            continue
+        result.append(value)
+    return result
+
+
 @log_call(logger)
 def build_restore_command(
     entry: dict[str, Any],
@@ -526,6 +602,10 @@ def build_restore_command(
     # model flag surviving in the resume argv would make ``codex`` see it twice.
     if kind in LAUNCHER_MODEL_KINDS:
         prefix = _strip_model_flags(prefix)
+    if kind == "claude":
+        # ``--session-id`` creates a fresh conversation and conflicts with the
+        # identity selected by ``--resume`` below.
+        prefix = _strip_flag_values(prefix, frozenset({"--session-id"}))
     if not prefix:
         return []
     runtime_id = str(runtime_session_id or "").strip()
@@ -1541,7 +1621,18 @@ def restore_session(
     override_id = str(runtime_session_id or "").strip()
     runtime_id = override_id
     if not runtime_id and stored_id:
-        if runtime_id_validator is None or runtime_id_validator(entry, stored_id):
+        assigned_id = assigned_runtime_session_id(entry)
+        if assigned_id == stored_id:
+            runtime_id = stored_id
+            if runtime_id_validator is not None and not runtime_id_validator(
+                entry, stored_id
+            ):
+                logger.info(
+                    "session restore retaining assigned runtime id=%s acc=%s",
+                    stored_id,
+                    session_id,
+                )
+        elif runtime_id_validator is None or runtime_id_validator(entry, stored_id):
             runtime_id = stored_id
         else:
             logger.info(
@@ -2073,7 +2164,10 @@ def wrap_launch_in_tmux(
     while tmux_has_session(tmux_name):
         session_id = uuid.uuid4().hex
         tmux_name = build_tmux_session_name(kind, session_id)
-    inner = session_exec_argv(tracker_executable, kind, project_path, env, command)
+    wrapped_command, runtime_session_id = prepare_wrapped_launch_command(kind, command)
+    inner = session_exec_argv(
+        tracker_executable, kind, project_path, env, wrapped_command
+    )
     record_session(
         kind=kind,
         project_path=project_path,
@@ -2082,8 +2176,9 @@ def wrap_launch_in_tmux(
         tmux_name=tmux_name,
         session_id=session_id,
         launch_env=env,
-        launch_command=command,
+        launch_command=wrapped_command,
         tracker_executable=tracker_executable,
+        runtime_session_id=runtime_session_id,
         pre_launch_runtime_session_id=pre_launch_runtime_session_id,
         root=root,
     )
@@ -2092,7 +2187,7 @@ def wrap_launch_in_tmux(
         f"bash -lc {shlex.quote(build_persistent_shell_command(inner))}"
     )
     rc = create_tmux_agent_session(tmux_name, project_path, inner)
-    if rc == 0:
+    if rc == 0 and not runtime_session_id:
         spawn_detached_runtime_session_id_capture(
             tracker_executable=tracker_executable,
             kind=kind,

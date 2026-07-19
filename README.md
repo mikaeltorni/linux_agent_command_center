@@ -393,7 +393,10 @@ Common environment overrides:
 Wrapped launches handed off from Phrase Automation persist its in-progress
 note id and notes-file identity in the ACC session registry. Recreated tmux
 sessions therefore retain the same interface link across tracker restarts and
-reboots.
+reboots. Fresh wrapped Claude launches also receive a provider-native
+`--session-id` before the process starts; this keeps concurrent same-project
+conversations bound to their own registry rows instead of racing for Claude's
+newest transcript during later reopens.
 
 Phrase Automation's live monitor can also record a model selected after launch
 from any ACC runtime status row (Codex, Claude, OpenRouter, NVIDIA, Local/Qwen,
