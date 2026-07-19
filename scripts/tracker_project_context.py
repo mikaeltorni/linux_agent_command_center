@@ -15,6 +15,49 @@ COMMIT_TTS_MESSAGE_TEMPLATE = "{project_name} commit complete"
 TEST_TTS_MESSAGE_TEMPLATE = "{project_name} test"
 
 
+def default_project_root(path: str | None = "") -> str:
+    """Return the primary checkout that owns ``path``.
+
+    Git's common directory lives at ``<primary-checkout>/.git`` for both the
+    primary checkout and every linked worktree. Resume launchers use that
+    stable owner path so an old task worktree recorded in a transcript cannot
+    become the next session's working root.
+
+    Args:
+        path: Existing directory inside a Git checkout. Defaults to the current
+            directory and falls back to that resolved path outside Git.
+
+    Returns:
+        Absolute primary-checkout path, or the resolved input outside Git.
+    """
+    target = Path((path or "").strip() or Path.cwd()).expanduser().resolve()
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(target), "rev-parse", "--git-common-dir"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=2,
+            check=False,
+        )
+    except Exception as exc:
+        logger.debug("default project lookup failed for %s: %s", target, exc)
+        return str(target)
+    common_text = (result.stdout or "").strip() if result.returncode == 0 else ""
+    if not common_text:
+        return str(target)
+    common_dir = Path(common_text)
+    if not common_dir.is_absolute():
+        common_dir = target / common_dir
+    common_dir = common_dir.resolve()
+    if common_dir.name != ".git":
+        logger.debug("default project lookup rejected non-checkout common dir=%s", common_dir)
+        return str(target)
+    project = common_dir.parent
+    logger.debug("default project resolved input=%s project=%s", target, project)
+    return str(project)
+
+
 def human_project_name(path: str) -> str:
     """Convert a project path into a display name."""
     name = Path(path).name or path

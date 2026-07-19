@@ -31,6 +31,7 @@ from agent_model_catalog import (
 )
 from tracker_project_context import (
     completion_message_for_project,
+    default_project_root,
     git_summary_for_project,
     human_project_name,
     normalize_task_description,
@@ -108,6 +109,7 @@ from tracker_sessions import (
 STATUS_OK = "ok"
 STATUS_RATE_LIMITED = "rate_limited"
 STATUS_OUT_OF_CREDITS = "out_of_credits"
+CODEX_STYLE_KINDS = frozenset({"codex", "qwen", "openrouter", "nvidia", "api"})
 
 DEFAULT_WARNING_VOICE = "af_nova"
 WARNING_MESSAGES = {
@@ -650,6 +652,27 @@ def resolve_project_root(cwd: str | None = None) -> str:
     return str(base.resolve())
 
 
+def resolve_resume_project_root(cwd: str | None = None) -> str:
+    """Resolve a Codex-style resume to the repository's primary checkout.
+
+    Args:
+        cwd: Directory used to identify the repository. Defaults to the current
+            process directory.
+
+    Returns:
+        The primary checkout for a Git worktree, or the normal project root
+        outside linked-worktree repositories.
+    """
+    project_path = resolve_project_root(cwd)
+    resume_path = default_project_root(project_path)
+    if resume_path != project_path:
+        append_log(
+            "resume project normalized from linked worktree "
+            f"project={human_project_name(resume_path)}"
+        )
+    return resume_path
+
+
 def inject_programming_instructions(
     prompt: str, project_path: str, *, kind: str = "codex"
 ) -> str:
@@ -1016,7 +1039,7 @@ def cmd_reassert_session_title(args) -> int:
 
 
 def cmd_sessions_reload(args) -> int:
-    """Reload one recorded session in its latest linked worktree."""
+    """Reload one recorded session in its default project checkout."""
     reloaded = reload_session(
         args.session_id,
         runtime_id_resolver=resolve_runtime_session_id_for_restore,
@@ -3850,7 +3873,12 @@ def launch_agent(
     Returns:
         127 only if exec fails to replace the current process.
     """
-    project_path = resolve_project_root(os.getcwd())
+    pin_resume_cwd = resume and kind in CODEX_STYLE_KINDS and not resume_all
+    project_path = (
+        resolve_resume_project_root(os.getcwd())
+        if pin_resume_cwd
+        else resolve_project_root(os.getcwd())
+    )
     project_name = human_project_name(project_path)
     with locked_state() as state:
         instance = active_project_instance_number(state, project_path, kind)
@@ -3899,6 +3927,8 @@ def launch_agent(
         elif kind == "claude":
             command.append("--continue" if prompt else "--resume")
         else:
+            if pin_resume_cwd:
+                command.extend(["--cd", project_path])
             command.append("resume")
             if resume_all:
                 command.append("--all")
@@ -4473,8 +4503,10 @@ def cmd_resume_codex(args) -> int:
     handling as ``cr`` against the isolated ``nvidia`` launcher.
     """
     kind = getattr(args, "kind", "codex")
-    project_path = resolve_project_root()
     resume_all = getattr(args, "resume_all", False)
+    project_path = (
+        resolve_project_root() if resume_all else resolve_resume_project_root()
+    )
 
     # When no args given on a TTY, let codex show its own session picker.
     if not args.prompt and sys.stdin.isatty():
@@ -4668,7 +4700,11 @@ def queue_qwen_turn(
     if not prompt and not resume:
         print("qa requires a prompt.", file=sys.stderr)
         return 2
-    project_path = resolve_project_root(os.getcwd())
+    project_path = (
+        resolve_resume_project_root(os.getcwd())
+        if resume and not resume_all
+        else resolve_project_root(os.getcwd())
+    )
     project_name = human_project_name(project_path)
     prefix = "qr" if resume else "qa"
     item_id = f"{prefix}-{int(time.time())}-{os.getpid()}"
@@ -4773,8 +4809,10 @@ def cmd_resume_qwen(args) -> int:
     --all``). Checks parallelism before launching to avoid running two qwen
     agents at once.
     """
-    project_path = resolve_project_root()
     resume_all = getattr(args, "resume_all", False)
+    project_path = (
+        resolve_project_root() if resume_all else resolve_resume_project_root()
+    )
 
     picker_requested = not args.prompt and not args.session_id and sys.stdin.isatty()
 
@@ -4812,7 +4850,10 @@ def cmd_resume_qwen(args) -> int:
             instance = active_project_instance_number(state, project_path, "qwen")
         env = agent_metadata_env("qwen", project_path, project_name, instance)
         env["CODEX_AGENT_FOLLOWUP_CHAIN"] = "1"
-        command = [AGENT_TYPES["qwen"]["command"], *AGENT_TYPES["qwen"].get("args", []), "resume"]
+        command = [AGENT_TYPES["qwen"]["command"], *AGENT_TYPES["qwen"].get("args", [])]
+        if not resume_all:
+            command.extend(["--cd", project_path])
+        command.append("resume")
         if resume_all:
             command.append("--all")
         if args.session_id:
@@ -4956,6 +4997,8 @@ def wait_for_qwen_slot_and_exec(item_id: str) -> int:
                     item.get("image_paths", []),
                 )
                 if item.get("resume"):
+                    if not item.get("resume_all"):
+                        command.extend(["--cd", item["project_path"]])
                     command.append("resume")
                     if item.get("resume_all"):
                         command.append("--all")
@@ -5424,7 +5467,7 @@ def _build_parser():
     sessions_attach.set_defaults(func=cmd_sessions_attach)
     sessions_reload = sessions_sub.add_parser(
         "reload",
-        help="reload one session in its latest linked worktree",
+        help="reload one session in its default project checkout",
     )
     sessions_reload.add_argument("session_id")
     sessions_reload.set_defaults(func=cmd_sessions_reload)

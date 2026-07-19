@@ -129,7 +129,7 @@ def test_first_real_codex_log_gets_full_scan_after_early_empty_lookup(tmp_path):
     ) == str(worktree.resolve())
 
 
-def test_codex_restore_command_selects_worktree_explicitly():
+def test_codex_restore_command_selects_default_project_explicitly():
     entry = {
         "kind": "codex",
         "launch_command": ["/bin/codex", "--yolo", "/goal hello"],
@@ -137,18 +137,18 @@ def test_codex_restore_command_selects_worktree_explicitly():
     assert tracker_sessions.build_restore_command(
         entry,
         runtime_session_id="session-123",
-        worktree_path="/repo/actual_worktree",
+        resume_path="/repo/default_project",
     ) == [
         "/bin/codex",
         "--yolo",
         "--cd",
-        "/repo/actual_worktree",
+        "/repo/default_project",
         "resume",
         "session-123",
     ]
 
 
-def test_session_restore_context_updates_codex_metadata_to_worktree(tmp_path):
+def test_session_restore_context_ignores_stale_codex_worktree(tmp_path):
     repo, worktree = _repo_with_worktree(tmp_path)
     codex_home = tmp_path / "codex"
     session_file = codex_home / "sessions" / "2026" / "07" / "11" / "rollout-session.jsonl"
@@ -171,9 +171,9 @@ def test_session_restore_context_updates_codex_metadata_to_worktree(tmp_path):
 
     restore_path, restore_env = tracker_sessions.session_restore_context(entry, "session")
 
-    assert restore_path == str(worktree.resolve())
-    assert restore_env["CODEX_AGENT_PROJECT_PATH"] == str(worktree.resolve())
-    assert restore_env["CODEX_AGENT_PROJECT_NAME"] == "actual_worktree"
+    assert restore_path == str(repo.resolve())
+    assert restore_env["CODEX_AGENT_PROJECT_PATH"] == str(repo.resolve())
+    assert restore_env["CODEX_AGENT_PROJECT_NAME"] == "installation_scripts"
 
 
 def test_latest_worktree_for_kind_claude_uses_transcript_cwd(tmp_path, monkeypatch):
