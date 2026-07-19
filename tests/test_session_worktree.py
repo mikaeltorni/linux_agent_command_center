@@ -18,7 +18,7 @@ def _git(cwd: Path, *args: str) -> None:
 def _repo_with_worktree(tmp_path: Path) -> tuple[Path, Path]:
     repo = tmp_path / "installation_scripts"
     worktree = repo.parent / "actual_worktree"
-    repo.mkdir()
+    repo.mkdir(parents=True)
     _git(repo, "init", "--quiet")
     _git(repo, "config", "user.email", "tests@example.invalid")
     _git(repo, "config", "user.name", "Tests")
@@ -27,6 +27,13 @@ def _repo_with_worktree(tmp_path: Path) -> tuple[Path, Path]:
     _git(repo, "commit", "--quiet", "-m", "seed")
     _git(repo, "worktree", "add", "--quiet", "-b", "actual_worktree", str(worktree), "HEAD")
     return repo, worktree
+
+
+def _add_worktree(repo: Path, name: str) -> Path:
+    """Add and return another linked worktree for ``repo`` named ``name``."""
+    worktree = repo.parent / name
+    _git(repo, "worktree", "add", "--quiet", "-b", name, str(worktree), "HEAD")
+    return worktree
 
 
 def test_latest_worktree_uses_latest_tool_call_directory(tmp_path):
@@ -82,6 +89,44 @@ def test_latest_worktree_falls_back_to_project_when_no_linked_worktree(tmp_path)
     assert session_worktree.latest_worktree_for_session(
         "session", str(repo), str(codex_home)
     ) == str(repo.resolve())
+
+
+def test_first_real_codex_log_gets_full_scan_after_early_empty_lookup(tmp_path):
+    """A pre-transcript lookup must not consume the session's one cold full scan."""
+    repo, worktree = _repo_with_worktree(tmp_path)
+    codex_home = tmp_path / "codex"
+    session_id = "late-log-session"
+
+    assert session_worktree.latest_worktree_for_session(
+        session_id, str(repo), str(codex_home)
+    ) == str(repo.resolve())
+
+    session_file = (
+        codex_home / "sessions" / "2026" / "07" / "19" / "rollout-late-log-session.jsonl"
+    )
+    session_file.parent.mkdir(parents=True)
+    session_file.write_text(
+        "\n".join(
+            [
+                json.dumps(
+                    {
+                        "type": "response_item",
+                        "payload": {
+                            "type": "custom_tool_call",
+                            "input": f'workdir: "{worktree}"',
+                        },
+                    }
+                ),
+                json.dumps({"type": "progress", "content": "x" * 300_000}),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    assert session_worktree.latest_worktree_for_session(
+        session_id, str(repo), str(codex_home)
+    ) == str(worktree.resolve())
 
 
 def test_codex_restore_command_selects_worktree_explicitly():
@@ -156,8 +201,157 @@ def test_latest_worktree_for_kind_claude_uses_transcript_cwd(tmp_path, monkeypat
     ) == str(worktree.resolve())
 
 
+def test_claude_tool_target_selects_worktree_when_record_cwd_stays_main(
+    tmp_path, monkeypatch
+):
+    """Executed Claude tool paths beat the TUI's unchanged launch-directory cwd."""
+    repo, worktree = _repo_with_worktree(tmp_path)
+    claude_home = tmp_path / "claude"
+    session_id = "claude-tool-target"
+    slug_dir = claude_home / "projects" / "-home-mk-projects-installation_scripts"
+    slug_dir.mkdir(parents=True)
+    transcript = slug_dir / f"{session_id}.jsonl"
+    transcript.write_text(
+        json.dumps(
+            {
+                "type": "assistant",
+                "cwd": str(repo),
+                "message": {
+                    "role": "assistant",
+                    "content": [
+                        {
+                            "type": "tool_use",
+                            "name": "Bash",
+                            "input": {
+                                "command": f"cd {worktree} && git status --short"
+                            },
+                        },
+                        {
+                            "type": "tool_use",
+                            "name": "Read",
+                            "input": {"file_path": f"{worktree}/README.md"},
+                        },
+                    ],
+                },
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(claude_home))
+
+    assert session_worktree.latest_worktree_for_kind(
+        "claude", session_id, str(repo)
+    ) == str(worktree.resolve())
+
+
+def test_claude_cold_scan_reads_worktree_evidence_before_tail_window(
+    tmp_path, monkeypatch
+):
+    """A tracker restart scans the full transcript, not only its final 256 KiB."""
+    repo, worktree = _repo_with_worktree(tmp_path)
+    claude_home = tmp_path / "claude"
+    session_id = "claude-long-transcript"
+    slug_dir = claude_home / "projects" / "-home-mk-projects-installation_scripts"
+    slug_dir.mkdir(parents=True)
+    transcript = slug_dir / f"{session_id}.jsonl"
+    records = [
+        {
+            "type": "assistant",
+            "cwd": str(repo),
+            "message": {
+                "role": "assistant",
+                "content": [
+                    {
+                        "type": "tool_use",
+                        "name": "Edit",
+                        "input": {"file_path": f"{worktree}/README.md"},
+                    }
+                ],
+            },
+        },
+        {"type": "progress", "cwd": str(repo), "content": "x" * 300_000},
+        {"type": "assistant", "cwd": str(repo), "message": "done"},
+    ]
+    transcript.write_text(
+        "\n".join(json.dumps(record) for record in records) + "\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(claude_home))
+
+    assert session_worktree.latest_worktree_for_kind(
+        "claude", session_id, str(repo)
+    ) == str(worktree.resolve())
+
+
+def test_claude_cold_scan_prefers_latest_linked_tool_target(tmp_path, monkeypatch):
+    """A deliberate move to a second worktree must beat older frequent activity."""
+    repo, first_worktree = _repo_with_worktree(tmp_path)
+    latest_worktree = _add_worktree(repo, "latest_worktree")
+    claude_home = tmp_path / "claude"
+    session_id = "claude-moved-worktree"
+    slug_dir = claude_home / "projects" / "-home-mk-projects-installation_scripts"
+    slug_dir.mkdir(parents=True)
+    records = []
+    for index in range(5):
+        records.append(
+            {
+                "type": "assistant",
+                "cwd": str(repo),
+                "message": {
+                    "role": "assistant",
+                    "content": [
+                        {
+                            "type": "tool_use",
+                            "name": "Read",
+                            "input": {
+                                "file_path": f"{first_worktree}/src/old-{index}.py"
+                            },
+                        }
+                    ],
+                },
+            }
+        )
+    records.append(
+        {
+            "type": "assistant",
+            "cwd": str(repo),
+            "message": {
+                "role": "assistant",
+                "content": [
+                    {
+                        "type": "tool_use",
+                        "name": "Read",
+                        "input": {"file_path": f"{latest_worktree}/src/current.py"},
+                    }
+                ],
+            },
+        }
+    )
+    (slug_dir / f"{session_id}.jsonl").write_text(
+        "\n".join(json.dumps(record) for record in records) + "\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(claude_home))
+
+    assert session_worktree.latest_worktree_for_kind(
+        "claude", session_id, str(repo)
+    ) == str(latest_worktree.resolve())
+
+
+def test_linked_worktree_root_rejects_non_worktree_git_file(tmp_path):
+    """A submodule-style ``.git`` file must not masquerade as a worktree root."""
+    candidate = tmp_path / "nested-repository"
+    gitdir = tmp_path / "main" / ".git" / "modules" / "nested-repository"
+    candidate.mkdir()
+    gitdir.mkdir(parents=True)
+    (candidate / ".git").write_text(f"gitdir: {gitdir}\n", encoding="utf-8")
+
+    assert session_worktree.linked_worktree_root(candidate) == ""
+
+
 def test_latest_worktree_for_kind_grok_uses_validated_history_paths(tmp_path, monkeypatch):
-    """Grok history absolute paths count only when they are linked worktrees."""
+    """Grok tool-input paths count only when they are linked worktrees."""
     repo, worktree = _repo_with_worktree(tmp_path)
     grok_home = tmp_path / "grok"
     session_id = "grok-session-1"
@@ -168,17 +362,30 @@ def test_latest_worktree_for_kind_grok_uses_validated_history_paths(tmp_path, mo
         "\n".join(
             [
                 json.dumps({"role": "user", "content": f"see /tmp/not-a-worktree/file.py"}),
-                # Two hits under the linked worktree so Grok frequency pick fires.
                 json.dumps(
                     {
                         "role": "assistant",
-                        "content": f"editing {worktree}/src/main.py now",
+                        "tool_calls": [
+                            {
+                                "name": "read_file",
+                                "arguments": json.dumps(
+                                    {"target_file": f"{worktree}/src/main.py"}
+                                ),
+                            }
+                        ],
                     }
                 ),
                 json.dumps(
                     {
                         "role": "assistant",
-                        "content": f"also {worktree}/src/util.py",
+                        "tool_calls": [
+                            {
+                                "name": "run_terminal_command",
+                                "arguments": json.dumps(
+                                    {"command": f"cd {worktree} && git status"}
+                                ),
+                            }
+                        ],
                     }
                 ),
             ]
@@ -253,7 +460,7 @@ def test_latest_worktree_prefers_non_main_over_later_main_paths(tmp_path, monkey
 
 
 def test_latest_worktree_for_kind_grok_prefers_frequent_non_main(tmp_path, monkeypatch):
-    """Grok needs repeated non-main hits; a single worktree-list path is noise."""
+    """Grok needs repeated tool targets; passive worktree-list output is noise."""
     repo, worktree = _repo_with_worktree(tmp_path)
     grok_home = tmp_path / "grok"
     session_id = "grok-sticky"
@@ -262,9 +469,7 @@ def test_latest_worktree_for_kind_grok_prefers_frequent_non_main(tmp_path, monke
     (session_dir / "chat_history.jsonl").write_text(
         "\n".join(
             [
-                # One-off mention of the worktree (like ``git worktree list``).
                 json.dumps({"content": f"listed {worktree}"}),
-                # Lots of real activity under main → stay on main.
                 json.dumps({"content": f"edit {repo}/a.py"}),
                 json.dumps({"content": f"edit {repo}/b.py"}),
                 json.dumps({"content": f"edit {repo}/c.py"}),
@@ -282,10 +487,30 @@ def test_latest_worktree_for_kind_grok_prefers_frequent_non_main(tmp_path, monke
     (session_dir / "updates.jsonl").write_text(
         "\n".join(
             [
-                json.dumps({"content": f"{worktree}/src/a.py"}),
-                json.dumps({"content": f"{worktree}/src/b.py"}),
-                json.dumps({"content": f"{worktree}/src/c.py"}),
-                json.dumps({"content": f"{repo}/README.md"}),
+                json.dumps(
+                    {
+                        "method": "session/update",
+                        "params": {
+                            "sessionId": session_id,
+                            "update": {
+                                "sessionUpdate": "tool_call",
+                                "rawInput": {"path": f"{worktree}/src/a.py"},
+                            },
+                        }
+                    }
+                ),
+                json.dumps(
+                    {
+                        "method": "session/update",
+                        "params": {
+                            "sessionId": session_id,
+                            "update": {
+                                "sessionUpdate": "tool_call",
+                                "rawInput": {"path": f"{worktree}/src/b.py"},
+                            },
+                        }
+                    }
+                ),
             ]
         )
         + "\n",
@@ -294,3 +519,81 @@ def test_latest_worktree_for_kind_grok_prefers_frequent_non_main(tmp_path, monke
     assert session_worktree.latest_worktree_for_kind(
         "grok", session_id, str(repo)
     ) == str(worktree.resolve())
+
+
+def test_grok_ignores_worktree_paths_in_tool_output(tmp_path, monkeypatch):
+    """Printed worktree listings cannot outweigh the worktree a tool targeted."""
+    repo, worktree = _repo_with_worktree(tmp_path)
+    noise_worktree = _add_worktree(repo, "listed_worktree")
+    grok_home = tmp_path / "grok"
+    session_id = "grok-structured-input"
+    session_dir = grok_home / "sessions" / "launch-dir" / session_id
+    session_dir.mkdir(parents=True)
+    records = [
+        {
+            "method": "session/update",
+            "params": {
+                "sessionId": session_id,
+                "update": {
+                    "sessionUpdate": "tool_call",
+                    "rawInput": {"command": f"cd {worktree} && git status"},
+                },
+            }
+        },
+        {
+            "method": "session/update",
+            "params": {
+                "sessionId": session_id,
+                "update": {
+                    "sessionUpdate": "tool_call",
+                    "rawInput": {"target_file": f"{worktree}/README.md"},
+                },
+            }
+        },
+        {
+            "method": "session/update",
+            "params": {
+                "sessionId": session_id,
+                "update": {
+                    "sessionUpdate": "tool_call_update",
+                    "content": " ".join([str(noise_worktree)] * 50),
+                },
+            }
+        },
+    ]
+    (session_dir / "updates.jsonl").write_text(
+        "\n".join(json.dumps(record) for record in records) + "\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("GROK_HOME", str(grok_home))
+
+    assert session_worktree.latest_worktree_for_kind(
+        "grok", session_id, str(repo)
+    ) == str(worktree.resolve())
+
+
+def test_codex_workdir_can_select_sibling_repository_worktree(tmp_path):
+    """Owner routing may move a launched task into another repository's worktree."""
+    launch_repo, _launch_worktree = _repo_with_worktree(tmp_path / "launch")
+    owner_repo, owner_worktree = _repo_with_worktree(tmp_path / "owner")
+    codex_home = tmp_path / "codex"
+    session_file = codex_home / "sessions" / "2026" / "07" / "19" / "rollout-session.jsonl"
+    session_file.parent.mkdir(parents=True)
+    session_file.write_text(
+        json.dumps(
+            {
+                "type": "response_item",
+                "payload": {
+                    "type": "custom_tool_call",
+                    "input": f'workdir: "{owner_worktree}"',
+                },
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    assert owner_repo != launch_repo
+    assert session_worktree.latest_worktree_for_session(
+        "session", str(launch_repo), str(codex_home)
+    ) == str(owner_worktree.resolve())

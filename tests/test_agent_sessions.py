@@ -1219,21 +1219,27 @@ def test_session_window_title_resolves_grok_worktree(monkeypatch):
     assert "phrase_automation-wt-fix" in title
 
 
-def test_session_worktree_prefers_live_pane_cwd_over_transcript(monkeypatch):
-    """Live pane cwd beats Grok chat path noise for the title worktree segment."""
+def test_session_worktree_uses_transcript_when_live_pane_stays_at_main(monkeypatch):
+    """A harness pinned to its launch cwd must not mask real tool worktree use."""
+    transcript_worktree = (
+        "/home/mk/projects/.worktrees/phrase_automation-wt-feat-real"
+    )
     monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda _n: True)
     monkeypatch.setattr(
         tracker_sessions,
         "tmux_pane_cwd",
         lambda _n: "/home/mk/projects/phrase_automation",
     )
-    called = {"transcript": False}
-
-    def _must_not(*_a, **_k):
-        called["transcript"] = True
-        return "/home/mk/projects/.worktrees/phrase_automation-wt-false"
-
-    monkeypatch.setattr(tracker_sessions, "latest_worktree_for_kind", _must_not)
+    monkeypatch.setattr(
+        tracker_sessions,
+        "latest_worktree_for_kind",
+        lambda *_a, **_k: transcript_worktree,
+    )
+    monkeypatch.setattr(
+        tracker_sessions,
+        "linked_worktree_root",
+        lambda path: transcript_worktree if path == transcript_worktree else "",
+    )
 
     path = tracker_sessions._session_worktree_path(
         {
@@ -1243,8 +1249,7 @@ def test_session_worktree_prefers_live_pane_cwd_over_transcript(monkeypatch):
             "runtime_session_id": "runtime",
         }
     )
-    assert path == "/home/mk/projects/phrase_automation"
-    assert called["transcript"] is False
+    assert path == transcript_worktree
 
     title = tracker_sessions.session_window_title(
         {
@@ -1255,7 +1260,34 @@ def test_session_worktree_prefers_live_pane_cwd_over_transcript(monkeypatch):
             "tmux_name": "acc-grok-live",
         }
     )
-    assert title.endswith(" - no worktree") or " - no worktree" in title
+    assert "phrase_automation-wt-feat-real" in title
+
+
+def test_session_worktree_prefers_live_linked_pane_over_transcript(monkeypatch):
+    """A pane launched in a linked worktree remains stronger than old transcript data."""
+    live_worktree = "/repo/.worktrees/repo-wt-live"
+    monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda _n: True)
+    monkeypatch.setattr(tracker_sessions, "tmux_pane_cwd", lambda _n: live_worktree)
+    monkeypatch.setattr(
+        tracker_sessions,
+        "linked_worktree_root",
+        lambda path: live_worktree if path == live_worktree else "",
+        raising=False,
+    )
+    monkeypatch.setattr(
+        tracker_sessions,
+        "latest_worktree_for_kind",
+        lambda *_a, **_k: "/repo/.worktrees/repo-wt-old",
+    )
+
+    assert tracker_sessions._session_worktree_path(
+        {
+            "tmux_name": "acc-codex-live",
+            "project_path": "/repo/main",
+            "kind": "codex",
+            "runtime_session_id": "runtime",
+        }
+    ) == live_worktree
 
 
 def test_rescan_live_session_titles_rewrites_bare_ai_only_summary():

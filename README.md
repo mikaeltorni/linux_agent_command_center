@@ -345,6 +345,12 @@ Agent launches do not modify project `AGENTS.md` files or plugin caches.
 
 Kitty prompt-title generation lives in the sibling [`linux_kitty_terminal_description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) repository. ACC installs and uses it when available, copies `OPENROUTER_API_KEY` from this repository's `.env` to `~/.config/linux-kitty-terminal-description/openrouter.env`, and falls back to the raw-prompt title if the standalone command is absent (the summarizer now lives only in that repository). Claude title labels are cached per runtime session, preventing concurrent sessions in the same project from crossing their finish announcements.
 
+The worktree segment of a live title prefers a pane already rooted in a linked
+worktree, then validated structured tool activity from that provider's session
+log. This lets an agent launched from a main checkout show the linked worktree
+where its tools actually operate, including a worktree in a routed sibling
+repository, without treating pasted paths or tool output as worktree evidence.
+
 `linux_lmstudio_local_agents` owns the LM Studio AppImage, model registry,
 downloads, boot script, and serving service. ACC retains only an optional
 delegated `lm_studio` component for standalone fallback and does not expose or

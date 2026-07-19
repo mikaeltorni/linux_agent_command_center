@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Resolve the latest linked Git worktree used by a recorded agent session.
+"""Resolve linked Git worktrees from recorded agent tool activity.
 
-Codex records each tool call's working directory in its rollout JSONL, while
-the native TUI keeps the launch directory for its built-in status fields. This
-module bridges those two sources when ACC reopens a session: it accepts only a
-directory that resolves to one of the repository's registered Git worktrees.
+Codex, Claude, and Grok expose different transcript shapes while their native
+TUIs often keep the launch directory in status fields. This module scans each
+provider's structured tool records, validates standard linked-worktree roots
+across routed owner repositories, and retains the latest reliable selection
+for Agent Command Center titles and session restores.
 """
 
 from __future__ import annotations
@@ -12,7 +13,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import subprocess
 from collections import Counter
 from pathlib import Path
 from typing import Any, Iterable
@@ -23,13 +23,18 @@ logger = get_logger(__name__)
 
 _WORKDIR_JSON_RE = re.compile(r'"workdir"\s*:\s*"((?:\\.|[^"\\])*)"')
 _WORKDIR_SOURCE_RE = re.compile(r"\bworkdir\s*:\s*['\"]([^'\"]+)['\"]")
-_CWD_JSON_RE = re.compile(r'"cwd"\s*:\s*"((?:\\.|[^"\\])*)"')
 _ABS_PATH_RE = re.compile(r"/[\w.][\w.@%+/-]*")
 
-# Tail window per transcript file for the periodic claude/grok scans. The live
-# cwd repeats on nearly every record, so a bounded read finds it cheaply even
-# in multi-megabyte transcripts.
+# Tail window per transcript file after the cold full scan. Active worktree
+# targets repeat across tool records, so bounded refreshes stay cheap even for
+# multi-megabyte transcripts.
 _TAIL_BYTES = 262_144
+
+# A tracker process performs one complete line-by-line scan per native session,
+# then only inspects appended transcript tails. The selected linked worktree is
+# sticky until another validated tool target appears or that worktree vanishes.
+_SCANNED_SESSIONS: set[tuple[str, str, str, str]] = set()
+_SESSION_WORKTREES: dict[tuple[str, str, str, str], str] = {}
 
 
 def _session_files(session_id: str, codex_home: str) -> list[Path]:
@@ -82,64 +87,130 @@ def _workdirs_from_value(value: Any) -> Iterable[str]:
         yield match.group(1)
 
 
-def _rollout_workdirs(session_files: Iterable[Path]) -> Iterable[str]:
-    """Yield tool-call workdirs in transcript order."""
+def _rollout_workdirs(
+    session_files: Iterable[Path], *, tail_only: bool = False
+) -> Iterable[str]:
+    """Yield Codex tool-call workdirs in transcript order.
+
+    Args:
+        session_files: Rollout JSONL paths, newest first.
+        tail_only: Read only each file's bounded tail after the cold full scan.
+    """
     for path in reversed(list(session_files)):
         try:
-            with path.open(encoding="utf-8") as stream:
-                for line in stream:
+            lines: Iterable[str]
+            if tail_only:
+                lines = _tail_lines(path)
+            else:
+                lines = path.open(encoding="utf-8")
+            try:
+                for line in lines:
                     try:
                         record = json.loads(line)
                     except (TypeError, ValueError):
                         continue
                     yield from _workdirs_from_value(record)
+            finally:
+                close = getattr(lines, "close", None)
+                if close is not None:
+                    close()
         except OSError as exc:
             logger.warning("session rollout read failed path=%s: %s", path, exc)
 
 
-def _git_root(path: Path) -> Path | None:
-    """Return the Git worktree root containing ``path`` when available."""
-    try:
-        result = subprocess.run(
-            ["git", "-C", str(path), "rev-parse", "--show-toplevel"],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=2,
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        logger.warning("git root lookup failed path=%s: %s", path, exc)
-        return None
-    if result.returncode != 0 or not result.stdout.strip():
-        return None
-    try:
-        return Path(result.stdout.strip()).resolve()
-    except OSError:
-        return None
+def linked_worktree_root(path: str | Path) -> str:
+    """Return the linked Git worktree root containing ``path``, or ``""``.
 
+    Unlike launch-repository-only validation, this deliberately accepts a
+    linked worktree owned by a sibling repository. Setup-family routing often
+    starts an agent from one project and moves implementation into the actual
+    owner repository. Primary checkouts are rejected: standard Git linked
+    worktrees have a ``.git`` file pointing into the common repository.
 
-def _linked_worktree_roots(project_path: Path) -> set[Path]:
-    """Return registered worktree roots for the repository at ``project_path``."""
-    try:
-        result = subprocess.run(
-            ["git", "-C", str(project_path), "worktree", "list", "--porcelain"],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=2,
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        logger.warning("git worktree list failed project=%s: %s", project_path, exc)
-        return set()
-    roots: set[Path] = set()
-    for line in result.stdout.splitlines():
-        if not line.startswith("worktree "):
+    Args:
+        path: Absolute candidate directory or a file/directory beneath it.
+
+    Returns:
+        The resolved linked-worktree root, or an empty string for main
+        checkouts, missing paths, and non-Git paths.
+    """
+    candidate = Path(path).expanduser()
+    if not candidate.is_absolute():
+        return ""
+    # Tool inputs often name a file that does not exist yet. Walk to the first
+    # existing directory, then locate the nearest Git marker without spawning
+    # one ``git`` process per repeated transcript path.
+    while not candidate.is_dir() and candidate != candidate.parent:
+        candidate = candidate.parent
+    for root in (candidate, *candidate.parents):
+        marker = root / ".git"
+        if marker.is_dir():
+            return ""
+        if not marker.is_file():
             continue
         try:
-            roots.add(Path(line.removeprefix("worktree ")).resolve())
+            marker_text = marker.read_text(encoding="utf-8").strip()
+            if not marker_text.startswith("gitdir:"):
+                return ""
+            gitdir_text = marker_text.removeprefix("gitdir:").strip()
+            gitdir = Path(gitdir_text)
+            if not gitdir.is_absolute():
+                gitdir = marker.parent / gitdir
+            # A linked worktree points directly to ``.git/worktrees/<name>``.
+            # Submodules also use .git files, but point below ``modules`` and
+            # must not become the session's outer worktree title.
+            if gitdir.parent.name != "worktrees" or not gitdir.is_dir():
+                return ""
+            return str(root.resolve())
         except OSError:
-            continue
-    return roots
+            return ""
+    return ""
+
+
+def _session_cache_key(
+    kind: str, session_id: str, project_path: str, provider_home: str
+) -> tuple[str, str, str, str]:
+    """Return the in-process cache key for one provider transcript."""
+    return (
+        (kind or "").strip().lower(),
+        (session_id or "").strip(),
+        str(Path(project_path).expanduser()),
+        str(Path(provider_home).expanduser()) if provider_home else "",
+    )
+
+
+def _cached_worktree(key: tuple[str, str, str, str]) -> str:
+    """Return a still-valid cached linked worktree for ``key``."""
+    cached = _SESSION_WORKTREES.get(key, "")
+    if cached and linked_worktree_root(cached):
+        return cached
+    _SESSION_WORKTREES.pop(key, None)
+    return ""
+
+
+def _remember_worktree(
+    key: tuple[str, str, str, str], root: str, *, source: str
+) -> str:
+    """Cache ``root`` and log only genuine worktree-selection transitions."""
+    previous = _SESSION_WORKTREES.get(key, "")
+    _SESSION_WORKTREES[key] = root
+    if previous != root:
+        logger.info(
+            "session worktree selected kind=%s id=%s source=%s root=%s",
+            key[0],
+            key[1],
+            source,
+            root,
+        )
+    return root
+
+
+def _scan_tail_only(key: tuple[str, str, str, str]) -> bool:
+    """Mark ``key`` scanned and report whether only appended tails are needed."""
+    if key in _SCANNED_SESSIONS:
+        return True
+    _SCANNED_SESSIONS.add(key)
+    return False
 
 
 @log_call(logger)
@@ -164,32 +235,24 @@ def latest_worktree_for_session(
         fallback = fallback.resolve()
     except OSError:
         pass
-    linked = _linked_worktree_roots(fallback)
-    if not linked:
-        return str(fallback)
-    # Prefer the latest *non-main* linked worktree. Main is always linked to
-    # itself; counting every later main-repo path as "latest" made Grok/Codex
-    # titles flap back from a real ``…-wt-…`` worktree to the launch checkout.
-    selected_other: Path | None = None
-    saw_main = fallback in linked
-    for raw_workdir in _rollout_workdirs(_session_files(session_id, codex_home)):
+    key = _session_cache_key("codex", session_id, str(fallback), codex_home)
+    selected_other = ""
+    session_files = _session_files(session_id, codex_home)
+    # Runtime ids can reach the registry before their transcript file appears.
+    # Preserve the cold full scan for the first lookup that has actual input.
+    tail_only = _scan_tail_only(key) if session_files else False
+    for raw_workdir in _rollout_workdirs(session_files, tail_only=tail_only):
         candidate = Path(raw_workdir).expanduser()
         if not candidate.is_absolute():
             candidate = fallback / candidate
-        try:
-            candidate_root = _git_root(candidate)
-        except OSError:
-            candidate_root = None
-        if candidate_root not in linked:
-            continue
-        if candidate_root == fallback:
-            saw_main = True
-            continue
-        selected_other = candidate_root
-    if selected_other is not None:
-        return str(selected_other)
-    if saw_main or fallback in linked:
-        return str(fallback)
+        candidate_root = linked_worktree_root(candidate)
+        if candidate_root:
+            selected_other = candidate_root
+    if selected_other:
+        return _remember_worktree(key, selected_other, source="codex-tool-workdir")
+    cached = _cached_worktree(key)
+    if cached:
+        return cached
     return str(fallback)
 
 
@@ -232,12 +295,14 @@ def _claude_session_files(session_id: str, claude_home: str = "") -> list[Path]:
 
 
 def _grok_session_files(session_id: str, grok_home: str = "") -> list[Path]:
-    """Return Grok session history files for ``session_id``, oldest first.
+    """Return one structured Grok history file per matching session directory.
 
     Grok keeps per-session stores under
     ``~/.grok/sessions/<urlencoded-launch-dir>/<session-id>/``. Worktree paths
-    appear inside tool-call payload text (``chat_history.jsonl`` and
-    ``updates.jsonl``) rather than in a dedicated cwd field.
+    appear inside tool-call payload text rather than in a dedicated cwd field.
+    ``updates.jsonl`` is preferred because it distinguishes tool input from
+    output; older sessions fall back to ``chat_history.jsonl``. Reading both
+    would double-count every modern tool call.
     """
     if not session_id:
         return []
@@ -248,34 +313,145 @@ def _grok_session_files(session_id: str, grok_home: str = "") -> list[Path]:
     files: list[Path] = []
     try:
         for session_dir in root.glob(f"*/{session_id}"):
-            for name in ("chat_history.jsonl", "updates.jsonl"):
-                candidate = session_dir / name
-                if candidate.is_file():
-                    files.append(candidate)
+            updates = session_dir / "updates.jsonl"
+            chat_history = session_dir / "chat_history.jsonl"
+            if updates.is_file():
+                files.append(updates)
+            elif chat_history.is_file():
+                files.append(chat_history)
         return sorted(files, key=lambda path: path.stat().st_mtime)
     except OSError as exc:
         logger.warning("grok session scan failed id=%s: %s", session_id, exc)
         return []
 
 
-def _transcript_candidates(files: Iterable[Path], pattern: re.Pattern[str]) -> Iterable[str]:
-    """Yield decoded path candidates from transcript tails in record order."""
+def _jsonl_records(files: Iterable[Path], *, tail_only: bool) -> Iterable[dict[str, Any]]:
+    """Yield JSON-object records from ``files`` in provider order.
+
+    Args:
+        files: Provider transcript paths ordered oldest first.
+        tail_only: Read bounded file tails after the process's cold full scan.
+    """
     for path in files:
-        for line in _tail_lines(path):
-            for match in pattern.finditer(line):
-                yield _decode_json_string(match.group(1) if pattern.groups else match.group(0))
+        try:
+            lines: Iterable[str]
+            if tail_only:
+                lines = _tail_lines(path)
+            else:
+                lines = path.open(encoding="utf-8")
+            try:
+                for line in lines:
+                    try:
+                        record = json.loads(line)
+                    except (TypeError, ValueError):
+                        continue
+                    if isinstance(record, dict):
+                        yield record
+            finally:
+                close = getattr(lines, "close", None)
+                if close is not None:
+                    close()
+        except OSError as exc:
+            logger.warning("provider transcript read failed path=%s: %s", path, exc)
 
 
-def _worktree_root_containing(candidate: Path, linked: set[Path]) -> Path | None:
-    """Return the linked worktree root containing ``candidate``, if any."""
+def _absolute_paths_from_value(value: Any) -> Iterable[str]:
+    """Yield absolute paths embedded in a structured tool-input value."""
+    if isinstance(value, dict):
+        for child in value.values():
+            yield from _absolute_paths_from_value(child)
+        return
+    if isinstance(value, list):
+        for child in value:
+            yield from _absolute_paths_from_value(child)
+        return
+    if not isinstance(value, str):
+        return
     try:
-        resolved = candidate.expanduser().resolve()
-    except OSError:
-        return None
-    for root in (resolved, *resolved.parents):
-        if root in linked:
-            return root
-    return None
+        parsed = json.loads(value)
+    except (TypeError, ValueError):
+        parsed = None
+    if parsed is not None and parsed != value:
+        yield from _absolute_paths_from_value(parsed)
+    for match in _ABS_PATH_RE.finditer(value):
+        yield match.group(0)
+
+
+def _claude_tool_inputs(record: dict[str, Any]) -> Iterable[Any]:
+    """Yield only executed Claude tool inputs, excluding messages and outputs."""
+    message = record.get("message")
+    if not isinstance(message, dict) or message.get("role") != "assistant":
+        return
+    content = message.get("content")
+    if not isinstance(content, list):
+        return
+    for item in content:
+        if isinstance(item, dict) and item.get("type") == "tool_use":
+            yield item.get("input")
+
+
+def _grok_tool_inputs(record: dict[str, Any]) -> Iterable[Any]:
+    """Yield Grok tool-call inputs while excluding streamed results/output."""
+    tool_calls = record.get("tool_calls")
+    if isinstance(tool_calls, list):
+        for call in tool_calls:
+            if isinstance(call, dict):
+                yield call.get("arguments")
+
+    params = record.get("params")
+    update = params.get("update") if isinstance(params, dict) else record.get("update")
+    if isinstance(update, dict) and update.get("sessionUpdate") == "tool_call":
+        yield update.get("rawInput")
+
+
+def _record_linked_roots(values: Iterable[Any]) -> set[str]:
+    """Return linked worktree roots referenced by one tool-action record."""
+    roots: set[str] = set()
+    for value in values:
+        for raw_path in _absolute_paths_from_value(value):
+            root = linked_worktree_root(raw_path)
+            if root:
+                roots.add(root)
+    return roots
+
+
+def _provider_worktree_evidence(
+    kind: str,
+    files: Iterable[Path],
+    *,
+    tail_only: bool,
+) -> tuple[Counter[str], dict[str, int]]:
+    """Count provider tool records per linked root and retain recency order."""
+    counts: Counter[str] = Counter()
+    last_seen: dict[str, int] = {}
+    sequence = 0
+    for record in _jsonl_records(files, tail_only=tail_only):
+        sequence += 1
+        if kind == "claude":
+            values: list[Any] = list(_claude_tool_inputs(record))
+            cwd = record.get("cwd")
+            if isinstance(cwd, str):
+                values.append(cwd)
+        else:
+            values = list(_grok_tool_inputs(record))
+        for root in _record_linked_roots(values):
+            counts[root] += 1
+            last_seen[root] = sequence
+    return counts, last_seen
+
+
+def _dominant_root(counts: Counter[str], last_seen: dict[str, int]) -> str:
+    """Return the most frequent linked root, resolving ties by latest record."""
+    if not counts:
+        return ""
+    return max(counts, key=lambda root: (counts[root], last_seen.get(root, -1)))
+
+
+def _latest_root(last_seen: dict[str, int]) -> str:
+    """Return the linked root from the newest matching provider record."""
+    if not last_seen:
+        return ""
+    return max(last_seen, key=last_seen.__getitem__)
 
 
 @log_call(logger)
@@ -287,12 +463,16 @@ def latest_worktree_for_kind(
 ) -> str:
     """Return the latest valid linked worktree for any tracked agent kind.
 
-    Codex-style agents resolve through their rollout files, Claude sessions
-    through the per-record ``cwd`` of their Claude Code transcript, and Grok
-    sessions through validated absolute paths inside their history payloads.
-    Candidates count only when they resolve into a registered linked worktree
-    of the launch repository, so incidental path mentions cannot hijack the
-    title.
+    Codex-style agents resolve through explicit rollout ``workdir`` values.
+    Claude uses both per-record ``cwd`` and structured Bash/Read/Edit tool
+    inputs because its TUI cwd may remain pinned to the launch checkout. Grok
+    uses only structured tool-call inputs, never pasted chat text or command
+    output. Every candidate must resolve to a live linked Git worktree, but it
+    may belong to a sibling owner repository after setup-family routing.
+
+    The first lookup scans every transcript line. Later calls in the same
+    tracker process read bounded tails and retain the last selected worktree,
+    avoiding repeated multi-megabyte scans without losing older evidence.
 
     Args:
         kind: ACC agent kind (``codex``, ``claude``, ``grok``, ...).
@@ -305,52 +485,49 @@ def latest_worktree_for_kind(
         valid worktree is found in the session's records.
     """
     normalized = (kind or "").strip().lower()
-    if normalized == "claude":
-        files = _claude_session_files(session_id)
-        candidates = _transcript_candidates(files, _CWD_JSON_RE)
-    elif normalized == "grok":
-        files = _grok_session_files(session_id)
-        candidates = _transcript_candidates(files, _ABS_PATH_RE)
-    else:
+    if normalized not in {"claude", "grok"}:
         return latest_worktree_for_session(session_id, project_path, codex_home)
     fallback = Path(project_path).expanduser()
     try:
         fallback = fallback.resolve()
     except OSError:
         pass
-    linked = _linked_worktree_roots(fallback)
-    if not linked:
-        return str(fallback)
-    # Claude cwd records are sequential and accurate (last non-main wins).
-    # Grok only has free-form absolute paths in chat/tool payloads, so a single
-    # mention of another worktree (e.g. from ``git worktree list``) must not
-    # stick: require the most frequent non-main root with enough hits.
-    other_counts: Counter[Path] = Counter()
-    main_hits = 0
-    last_other: Path | None = None
-    for raw in candidates:
-        root = _worktree_root_containing(Path(raw), linked)
-        if root is None:
-            continue
-        if root == fallback:
-            main_hits += 1
-            continue
-        other_counts[root] += 1
-        last_other = root
-    if normalized == "grok":
-        if other_counts:
-            best_root, best_hits = other_counts.most_common(1)[0]
-            # At least two hits, and not dominated by main-repo path noise.
-            if best_hits >= 2 and best_hits >= max(2, main_hits // 20):
-                logger.info(
-                    "grok worktree pick id=%s root=%s hits=%s main_hits=%s",
-                    session_id,
-                    best_root,
-                    best_hits,
-                    main_hits,
-                )
-                return str(best_root)
-        return str(fallback)
-    if last_other is not None:
-        return str(last_other)
+    provider_home = ""
+    if normalized == "claude":
+        provider_home = str(
+            Path(
+                os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude"
+            ).expanduser()
+        )
+        files = _claude_session_files(session_id, provider_home)
+    else:
+        provider_home = str(
+            Path(os.environ.get("GROK_HOME") or Path.home() / ".grok").expanduser()
+        )
+        files = _grok_session_files(session_id, provider_home)
+    key = _session_cache_key(normalized, session_id, str(fallback), provider_home)
+    # Do not consume the cold full scan while a newly registered provider id
+    # has no transcript file yet.
+    tail_only = _scan_tail_only(key) if files else False
+    counts, last_seen = _provider_worktree_evidence(
+        normalized, files, tail_only=tail_only
+    )
+    # Claude tool records are sequenced and provider-owned, so the newest
+    # linked target represents a deliberate move. Grok streams noisier tool
+    # updates and retains the repeated/dominant-root requirement.
+    selected = (
+        _latest_root(last_seen)
+        if normalized == "claude"
+        else _dominant_root(counts, last_seen)
+    )
+    minimum_hits = 2 if normalized == "grok" else 1
+    if selected and counts[selected] >= minimum_hits:
+        return _remember_worktree(
+            key,
+            selected,
+            source=f"{normalized}-structured-tool-log",
+        )
+    cached = _cached_worktree(key)
+    if cached:
+        return cached
     return str(fallback)

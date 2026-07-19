@@ -33,7 +33,11 @@ from pathlib import Path
 from typing import Any, Callable
 
 from acc_logging_utils import get_logger, log_call
-from session_worktree import latest_worktree_for_kind, latest_worktree_for_session
+from session_worktree import (
+    latest_worktree_for_kind,
+    latest_worktree_for_session,
+    linked_worktree_root,
+)
 from tracker_project_context import build_window_title, prompt_title_with_git_context
 
 logger = get_logger(__name__)
@@ -1089,15 +1093,17 @@ def _session_worktree_path(entry: dict[str, Any]) -> str:
     """Return the directory used for a session title's worktree label.
 
     Priority:
-    1. **Live pane cwd** when the ``acc-*`` tmux session exists — this matches
-       where the agent shell actually is (main vs linked worktree) and stops
-       Grok chat path-noise from inventing foreign ``…-wt-…`` titles.
-    2. Transcript resolution (Codex rollouts, Claude per-record ``cwd``, Grok
-       frequency of validated paths) for inactive bookmarks / missing pane.
-    3. Launch ``project_path`` fallback.
+    1. A live pane that is itself rooted in a linked worktree. This is the
+       strongest signal for agents launched directly inside their worktree.
+    2. Structured transcript evidence (Codex tool ``workdir``; Claude/Grok
+       tool targets). ACC harness processes normally remain at their launch
+       checkout while tools work elsewhere, so a live *main-checkout* pane
+       must not mask this evidence.
+    3. Live pane cwd or launch ``project_path`` fallback.
     """
     project_path = str(entry.get("project_path") or "").strip()
     tmux_name = str(entry.get("tmux_name") or "").strip()
+    pane_cwd = ""
     if tmux_name and tmux_has_session(tmux_name):
         pane_cwd = tmux_pane_cwd(tmux_name)
         if pane_cwd:
@@ -1105,25 +1111,47 @@ def _session_worktree_path(entry: dict[str, Any]) -> str:
                 resolved = str(Path(pane_cwd).expanduser().resolve())
             except OSError:
                 resolved = pane_cwd
-            logger.debug(
-                "title worktree from live pane session=%s cwd=%s",
-                tmux_name,
-                resolved,
-            )
-            return resolved
+            pane_cwd = resolved
+            pane_worktree = linked_worktree_root(pane_cwd)
+            if pane_worktree:
+                logger.debug(
+                    "title worktree from linked live pane session=%s cwd=%s root=%s",
+                    tmux_name,
+                    pane_cwd,
+                    pane_worktree,
+                )
+                return pane_worktree
     kind = str(entry.get("kind") or "").strip()
     runtime_id = str(entry.get("runtime_session_id") or "").strip()
     supported = kind in CODEX_STYLE_RESUME_KINDS or kind in TRANSCRIPT_WORKTREE_KINDS
-    if not (project_path and runtime_id and supported):
-        return project_path
-    launch_env = dict(entry.get("launch_env") or {})
-    try:
-        return latest_worktree_for_kind(
-            kind, runtime_id, project_path, str(launch_env.get("CODEX_HOME") or "")
-        )
-    except Exception as exc:  # pragma: no cover - defensive title fallback
-        logger.debug("worktree title lookup failed for %s: %s", runtime_id, exc)
-        return project_path
+    if project_path and runtime_id and supported:
+        launch_env = dict(entry.get("launch_env") or {})
+        try:
+            transcript_path = latest_worktree_for_kind(
+                kind,
+                runtime_id,
+                project_path,
+                str(launch_env.get("CODEX_HOME") or ""),
+            )
+            try:
+                transcript_resolved = str(Path(transcript_path).expanduser().resolve())
+                project_resolved = str(Path(project_path).expanduser().resolve())
+            except OSError:
+                transcript_resolved = transcript_path
+                project_resolved = project_path
+            # The provider resolver already admits only linked worktrees. Its
+            # project-path fallback means equality is the explicit "none"
+            # signal and needs no second Git subprocess here.
+            if transcript_resolved and transcript_resolved != project_resolved:
+                logger.debug(
+                    "title worktree from structured transcript session=%s root=%s",
+                    tmux_name or runtime_id,
+                    transcript_resolved,
+                )
+                return transcript_resolved
+        except Exception as exc:  # pragma: no cover - defensive title fallback
+            logger.debug("worktree title lookup failed for %s: %s", runtime_id, exc)
+    return pane_cwd or project_path
 
 
 def _sanitize_window_title(title: str, *, max_length: int = 120) -> str:
