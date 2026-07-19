@@ -3764,6 +3764,12 @@ def attach_phrase_automation_linkage(
 ) -> None:
     """Attach a fresh terminal launch to its new in-progress note.
 
+    Notes-menu launches already set ``PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID`` /
+    ``PHRASE_AUTOMATION_NOTES_FILE`` in the child env (copied into ``env`` by
+    :func:`agent_metadata_env`). Those must not create a second note or replace
+    the caller's linkage — only bare terminal launches without prior linkage
+    register a new in-progress row.
+
     Args:
         kind: ACC runtime kind used to select the stored harness.
         project_path: Agent working directory used for project matching.
@@ -3774,6 +3780,14 @@ def attach_phrase_automation_linkage(
         resume: Whether the launch continues an existing conversation.
     """
     if resume or not (note_text or "").strip():
+        return
+    existing_note_id = (env.get(PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID_ENV) or "").strip()
+    existing_notes_file = (env.get(PHRASE_AUTOMATION_NOTES_FILE_ENV) or "").strip()
+    if existing_note_id and existing_notes_file:
+        append_log(
+            "phrase-automation linkage skipped: already linked "
+            f"note_id={existing_note_id}"
+        )
         return
     harness = AGENT_HARNESS_FOR_KIND.get(kind)
     if harness is None:

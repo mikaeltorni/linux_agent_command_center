@@ -253,6 +253,51 @@ def test_launch_agent_registers_raw_note_linkage_and_skips_resume(monkeypatch, t
     assert "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID" not in launches[1]
 
 
+def test_launch_agent_preserves_notes_menu_linkage_without_duplicate(monkeypatch, tracker):
+    """When phrase-automation already linked the launch, do not create another note."""
+    state = {"agents": {}}
+    launches: list[dict[str, str]] = []
+    additions: list[dict[str, object]] = []
+
+    @contextmanager
+    def fake_locked_state():
+        yield state
+
+    def prelinked_env(*_args, **_kwargs):
+        return {
+            "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "note-from-menu",
+            "PHRASE_AUTOMATION_NOTES_FILE": "/tmp/session-notes.json",
+        }
+
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
+    monkeypatch.setattr(tracker, "active_project_instance_number", lambda *args: 1)
+    monkeypatch.setattr(tracker, "agent_metadata_env", prelinked_env)
+    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(
+        tracker,
+        "exec_agent_command",
+        lambda kind, project_path, env, command: launches.append(env.copy()),
+    )
+    monkeypatch.setattr(
+        tracker,
+        "add_phrase_automation_in_progress_note",
+        lambda text, **kwargs: additions.append({"text": text, **kwargs}) or ("bad", "/tmp/x"),
+    )
+
+    tracker.launch_agent(
+        "codex",
+        "enriched prompt",
+        note_text="same task text from notes menu",
+        model="gpt-test",
+        reasoning_effort="medium",
+    )
+
+    assert additions == []
+    assert launches[0]["PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID"] == "note-from-menu"
+    assert launches[0]["PHRASE_AUTOMATION_NOTES_FILE"] == "/tmp/session-notes.json"
+
+
 def test_all_supported_terminal_harnesses_have_a_note_mapping(tracker):
     """Every requested terminal front-end maps to Phrase Automation metadata."""
     assert tracker.AGENT_HARNESS_FOR_KIND == {
