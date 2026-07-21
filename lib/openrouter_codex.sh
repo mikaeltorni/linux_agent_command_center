@@ -33,17 +33,14 @@
 ACC_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ACC_DIR="$(cd "$ACC_LIB_DIR/.." && pwd)"
 source "$ACC_LIB_DIR/qwen_terminal.sh"
+source "$ACC_LIB_DIR/repo_paths.sh"
 
-# _openrouter_env_file — resolve the project-repo `.env` that holds the
-# OpenRouter API key, so it can be baked into the generated launchers. Mirrors
-# the source-env resolution used by the Kitty title integration.
+# _openrouter_env_file — resolve the primary project checkout's `.env` that
+# holds the OpenRouter API key, so generated launchers remain valid after the
+# installer worktree is removed. OPENROUTER_CODEX_ENV_FILE remains the explicit
+# runtime override in each generated launcher.
 _openrouter_env_file() {
-  local acc_dir="${AGENT_COMMAND_CENTER_DIR:-$ACC_DIR}"
-  if [ -f "$acc_dir/.env" ]; then
-    printf '%s\n' "$acc_dir/.env"
-  else
-    printf '%s\n' "$ACC_DIR/.env"
-  fi
+  acc_project_env_file "${AGENT_COMMAND_CENTER_DIR:-$ACC_DIR}"
 }
 
 # ensure_openrouter_cwd_trusted — Mark the current working directory as trusted in the
@@ -170,6 +167,9 @@ openrouter_api_key_notice() {
 write_openrouter_wrapper() {
   local env_file
   env_file="$(_openrouter_env_file)"
+  if declare -F log >/dev/null 2>&1; then
+    log "info" "Generating tracked OpenRouter launcher with credential file $env_file"
+  fi
   run_as_target tee "$TARGET_HOME/.local/bin/$OPENROUTER_CODEX_LAUNCHER_COMMAND" >/dev/null <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
@@ -330,6 +330,9 @@ EOF
 write_openrouter_plain_wrapper() {
   local env_file
   env_file="$(_openrouter_env_file)"
+  if declare -F log >/dev/null 2>&1; then
+    log "info" "Generating plain OpenRouter launcher with credential file $env_file"
+  fi
   run_as_target tee "$TARGET_HOME/.local/bin/$OPENROUTER_CODEX_PLAIN_COMMAND" >/dev/null <<EOF
 #!/usr/bin/env bash
 set -euo pipefail

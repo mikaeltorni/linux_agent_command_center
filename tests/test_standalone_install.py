@@ -128,6 +128,31 @@ def test_configure_links_standalone_kitty_title_repository():
     # and install into /root.
     assert 'run_as_target env KITTY_TERMINAL_DESCRIPTION_SOURCE_ENV' not in source
     assert 'run_as_target bash "$repo_dir/install.sh"' not in source
+    # The key file is resolved through the primary checkout so an installer run
+    # from a task worktree never hands over a path that disappears with it.
+    assert "acc_project_env_file" in source
+
+
+def test_installer_sources_repo_paths_before_launcher_libraries():
+    """repo_paths.sh must load first so every launcher lib shares one resolver."""
+    source = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(
+        encoding="utf-8"
+    )
+
+    assert 'source "$SCRIPT_DIR/lib/repo_paths.sh"' in source
+    assert source.index('source "$SCRIPT_DIR/lib/repo_paths.sh"') < source.index(
+        'source "$SCRIPT_DIR/lib/openrouter_codex.sh"'
+    )
+
+
+def test_launcher_libraries_share_the_repo_paths_resolver():
+    """openrouter/nvidia libs must delegate, not re-implement, path resolution."""
+    for name in ("openrouter_codex.sh", "nvidia_codex.sh"):
+        lib = (ROOT_DIR / "lib" / name).read_text(encoding="utf-8")
+        assert 'source "$ACC_LIB_DIR/repo_paths.sh"' in lib, name
+        assert "acc_project_env_file" in lib, name
+        # The old fallback baked whichever checkout ran the installer.
+        assert 'printf \'%s\\n\' "$ACC_DIR/.env"' not in lib, name
 
 
 def test_configure_does_not_install_agents_merge_automation():

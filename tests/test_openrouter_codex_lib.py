@@ -8,6 +8,11 @@ Components:
   - test_openrouter_config_toml_targets_openrouter_provider(): the generated
     config.toml points an isolated Codex home at the OpenRouter HTTP provider
     with the configured model and the OPENROUTER_API_KEY env_key.
+  - test_env_file_resolves_primary_checkout_from_linked_worktree(): installing
+    from a linked task worktree still bakes the primary checkout's `.env` into
+    the generated OpenRouter and NVIDIA launchers.
+  - test_generated_openrouter_wrapper_never_bakes_a_worktree_path(): the baked
+    credential path never points inside the shared `.worktrees/` store.
   - test_openrouter_component_registered(): the component manifest registers the
     openrouter_notify_hook row with its install/detect/uninstall functions.
 
@@ -17,15 +22,25 @@ Usage:
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
+
+import pytest
 
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 OPENROUTER_LIB = ROOT_DIR / "lib" / "openrouter_codex.sh"
 DEFAULTS = ROOT_DIR / "configs" / "lmstudio" / "defaults.sh"
 COMPONENTS = ROOT_DIR / "installer" / "components.sh"
+
+
+def _git(cwd: Path, *args: str) -> None:
+    """Run a Git command while building an isolated worktree fixture."""
+    subprocess.run(
+        ["git", *args], cwd=cwd, check=True, capture_output=True, text=True
+    )
 
 
 def test_openrouter_codex_lib_exists_with_expected_functions():
@@ -42,7 +57,9 @@ def test_openrouter_codex_lib_exists_with_expected_functions():
                     "declare -F install_openrouter_codex_cli refresh_openrouter_notify_hook "
                     "setup_openrouter_notify_hook detect_openrouter_notify_hook "
                     "uninstall_openrouter_notify_hook write_openrouter_config_toml "
-                    "write_openrouter_wrapper write_openrouter_plain_wrapper >/dev/null",
+                    "write_openrouter_wrapper write_openrouter_plain_wrapper "
+                    "_openrouter_env_file acc_project_env_file "
+                    "acc_primary_checkout >/dev/null",
                 ]
             ),
         ],
@@ -96,6 +113,92 @@ def test_openrouter_config_toml_targets_openrouter_provider():
         assert "[model_providers.openrouter]" in out
         assert 'base_url = "https://openrouter.ai/api/v1"' in out
         assert 'env_key = "OPENROUTER_API_KEY"' in out
+
+
+def _worktree_fixture(tmp_path):
+    """Build a primary checkout plus a linked task worktree holding the libs.
+
+    Returns (project, worktree). The project's `.env` is seeded so callers can
+    assert the resolver points back at the long-lived checkout.
+    """
+    project = tmp_path / "agent_command_center"
+    worktree = tmp_path / ".worktrees" / "agent_command_center-wt-fix-example"
+    (project / "lib").mkdir(parents=True)
+    for name in (
+        "openrouter_codex.sh",
+        "nvidia_codex.sh",
+        "qwen_terminal.sh",
+        "repo_paths.sh",
+    ):
+        shutil.copy2(ROOT_DIR / "lib" / name, project / "lib" / name)
+    _git(project, "init", "--quiet")
+    _git(project, "config", "user.email", "tests@example.invalid")
+    _git(project, "config", "user.name", "Tests")
+    _git(project, "add", "lib")
+    _git(project, "commit", "--quiet", "-m", "seed")
+    worktree.parent.mkdir()
+    _git(project, "worktree", "add", "--quiet", "-b", "fix/example", str(worktree))
+    (project / ".env").write_text(
+        "OPENROUTER_API_KEY=test-placeholder\n", encoding="utf-8"
+    )
+    return project, worktree
+
+
+def _resolve_env_file(worktree, lib_name, function_name):
+    """Source LIB_NAME from the worktree and print FUNCTION_NAME's resolution."""
+    script = "\n".join(
+        [
+            "set -euo pipefail",
+            f"export AGENT_COMMAND_CENTER_DIR={str(worktree)!r}",
+            f"source {str(worktree / 'lib' / lib_name)!r}",
+            function_name,
+        ]
+    )
+    proc = subprocess.run(
+        ["bash", "-c", script],
+        cwd=worktree,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    return proc.stdout.strip()
+
+
+@pytest.mark.parametrize(
+    ("lib_name", "function_name"),
+    [
+        ("openrouter_codex.sh", "_openrouter_env_file"),
+        ("nvidia_codex.sh", "_nvidia_env_file"),
+    ],
+)
+def test_env_file_resolves_primary_checkout_from_linked_worktree(
+    tmp_path, lib_name, function_name
+):
+    """Installing from a task worktree must retain the primary checkout key path.
+
+    Regression: launchers generated from a disposable worktree baked that
+    worktree's `.env`, so `oa`/`na` failed with "API key is not set" as soon as
+    the worktree was pruned.
+    """
+    project, worktree = _worktree_fixture(tmp_path)
+
+    resolved = _resolve_env_file(worktree, lib_name, function_name)
+
+    assert resolved == str(project / ".env")
+    assert str(worktree) not in resolved
+
+
+def test_generated_openrouter_wrapper_never_bakes_a_worktree_path(tmp_path):
+    """The baked default credential path must point outside `.worktrees/`."""
+    project, worktree = _worktree_fixture(tmp_path)
+
+    resolved = _resolve_env_file(
+        worktree, "openrouter_codex.sh", "_openrouter_env_file"
+    )
+
+    assert "/.worktrees/" not in resolved
+    assert Path(resolved).is_file()
 
 
 def test_openrouter_component_registered():

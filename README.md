@@ -118,10 +118,16 @@ The standalone installer:
   `programming_prompts` plugins/skills) and `openr` (plain, un-tracked). Both
   point an isolated `~/.codex-openrouter` Codex home at the OpenRouter HTTP API
   with a configurable model (`OPENROUTER_CODEX_MODEL`, default
-  `tencent/hy3:free`) and read `OPENROUTER_API_KEY` from this repo's `.env`
-  (the same key file `kitty_titles` consumes) or the environment. The installer
-  prints a note reminding you to add `OPENROUTER_API_KEY` to that `.env` before
-  the agent can reach OpenRouter.
+  `tencent/hy3:free`) and read `OPENROUTER_API_KEY` from the primary checkout's
+  `.env` (the same key file `kitty_titles` consumes) or the environment. The
+  installer prints a note reminding you to add `OPENROUTER_API_KEY` to that
+  `.env` before the agent can reach OpenRouter.
+
+  Credential paths baked into generated launchers always resolve to the
+  **primary checkout** via `lib/repo_paths.sh`, even when `install.sh` runs from
+  a linked task worktree. Without that, removing the worktree left `oa`/`na`
+  failing with `OPENROUTER_API_KEY is not set`. Override per run with
+  `OPENROUTER_CODEX_ENV_FILE` / `NVIDIA_CODEX_ENV_FILE`.
 - Installs the isolated **NVIDIA Codex** launchers, modeled exactly on the
   OpenRouter ones: `na` (tracking-aware front-end, start), `nr` (resume the most
   recent NVIDIA session), `nvidia` (the primary tracked launcher `na`/`nr` route

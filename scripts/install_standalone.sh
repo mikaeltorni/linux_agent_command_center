@@ -290,6 +290,8 @@ install_lmstudio_local_agents() {
 # previously sourced inside main(); they are pulled up so component_main can
 # resolve each component's install function for --select and --default runs.
 # shellcheck source=/dev/null
+source "$SCRIPT_DIR/lib/repo_paths.sh"
+# shellcheck source=/dev/null
 source "$SCRIPT_DIR/lib/status_bar_coordination.sh"
 # shellcheck source=/dev/null
 source "$SCRIPT_DIR/lib/qwen_codex.sh"

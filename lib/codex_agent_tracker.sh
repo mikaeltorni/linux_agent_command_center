@@ -454,11 +454,21 @@ install_kitty_terminal_description_integration() {
   local repo_dir="${LINUX_KITTY_TERMINAL_DESCRIPTION_DIR:-$TARGET_HOME/projects/linux_kitty_terminal_description}"
   local source_env=""
 
-  if [ -f "$acc_dir/.env" ]; then
-    source_env="$acc_dir/.env"
-  elif [ -f "$SCRIPT_DIR/.env" ]; then
-    source_env="$SCRIPT_DIR/.env"
-  fi
+  # Resolve through the primary checkout so an installer run from a task
+  # worktree still hands the Kitty installer the long-lived key file.
+  local candidate
+  for candidate in "$acc_dir" "$SCRIPT_DIR"; do
+    [ -n "$candidate" ] || continue
+    if declare -F acc_project_env_file >/dev/null 2>&1; then
+      candidate="$(acc_project_env_file "$candidate")"
+    else
+      candidate="$candidate/.env"
+    fi
+    if [ -f "$candidate" ]; then
+      source_env="$candidate"
+      break
+    fi
+  done
 
   if [ -x "$repo_dir/install.sh" ]; then
     msg "Installing linked linux_kitty_terminal_description repository"
