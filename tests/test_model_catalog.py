@@ -50,6 +50,16 @@ def test_build_model_catalog_display_name():
     assert "Qwen" in entry["display_name"]
 
 
+def test_openrouter_free_ultra_catalog_label():
+    """Free Ultra default gets a short TUI/status label, not the raw slug title-case."""
+    entry = mod.build_model_catalog("nvidia/nemotron-3-ultra-550b-a55b:free", 131072)
+    assert entry["slug"] == "nvidia/nemotron-3-ultra-550b-a55b:free"
+    assert entry["display_name"] == "Nemotron 3 Ultra (free)"
+    assert mod.catalog_display_name("nvidia/nemotron-3-ultra-550b-a55b:free") == (
+        "Nemotron 3 Ultra (free)"
+    )
+
+
 def test_write_model_catalog_creates_file():
     """write_model_catalog should create a valid JSON file."""
     with tempfile.TemporaryDirectory() as td:

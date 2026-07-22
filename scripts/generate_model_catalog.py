@@ -100,6 +100,36 @@ def _get(key: str, fallback: str = "", defaults: dict | None = None) -> str:
 
 # ── Model catalog building ──────────────────────────────────────────────────
 
+# Short TUI labels for known free OpenRouter agent defaults (slug stays canonical).
+_KNOWN_DISPLAY_NAMES: dict[str, str] = {
+    "nvidia/nemotron-3-ultra-550b-a55b:free": "Nemotron 3 Ultra (free)",
+    "nvidia/nemotron-3-super-120b-a12b:free": "Nemotron 3 Super (free)",
+}
+
+
+def catalog_display_name(base_model: str) -> str:
+    """Return a short human label for the Codex model catalog / status bar.
+
+    Args:
+        base_model: Canonical model id (e.g. ``nvidia/nemotron-3-ultra-550b-a55b:free``).
+
+    Returns:
+        A compact display name. Known free agent defaults use a fixed short
+        label; other ids keep a title-cased form of the slug.
+    """
+    known = _KNOWN_DISPLAY_NAMES.get(base_model)
+    if known:
+        return known
+    free = base_model.endswith(":free")
+    core = base_model[: -len(":free")] if free else base_model
+    if "/" in core:
+        core = core.split("/", 1)[1]
+    label = core.replace("-", " ").replace("_", " ").title()
+    if free:
+        label = f"{label} (free)"
+    return label
+
+
 def build_model_catalog(
     base_model: str,
     context_window: int = 131072,
@@ -119,12 +149,12 @@ def build_model_catalog(
         >>> "slug" in entry and entry["context_window"] == 131072
         True
     """
-    display_name = base_model.replace("-", " ").title()
+    display_name = catalog_display_name(base_model)
 
     return {
         "slug": base_model,
         "display_name": display_name,
-        "description": "Local model via LM Studio",
+        "description": "Model catalog entry for the Codex TUI",
         "default_reasoning_level": "high",
         "supported_reasoning_levels": [
             {"effort": "low", "description": "Fast responses with lighter reasoning"},
