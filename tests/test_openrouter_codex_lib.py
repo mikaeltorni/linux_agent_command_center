@@ -85,11 +85,16 @@ def test_openrouter_hook_refreshes_tracking_without_plain_openr_provisioning():
 
 
 def test_openrouter_config_toml_targets_openrouter_provider():
-    """The generated config.toml wires the OpenRouter HTTP provider + model."""
+    """The generated config.toml wires the OpenRouter HTTP provider + model.
+
+    With OPENROUTER_CODEX_MODEL unset, the default from defaults.sh must be a
+    free OpenRouter id (:free) and must land in config.toml as model = "...".
+    """
     with tempfile.TemporaryDirectory() as tmp:
         script = "\n".join(
             [
                 "set -euo pipefail",
+                "unset OPENROUTER_CODEX_MODEL || true",
                 f'export TARGET_HOME={tmp!r}',
                 "run_as_target() { \"$@\"; }",
                 "msg() { :; }",
@@ -100,15 +105,39 @@ def test_openrouter_config_toml_targets_openrouter_provider():
                 f"source {str(OPENROUTER_LIB)!r}",
                 f'mkdir -p {tmp!r}/.codex-openrouter',
                 f'write_openrouter_config_toml {tmp!r}/.codex-openrouter',
+                # Emit resolved default then the config so the test asserts the
+                # real OPENROUTER_CODEX_MODEL value, not a reimplemented id.
+                'printf "RESOLVED_MODEL=%s\\n" "$OPENROUTER_CODEX_MODEL"',
                 f'cat {tmp!r}/.codex-openrouter/config.toml',
             ]
         )
         proc = subprocess.run(
-            ["bash", "-c", script], cwd=ROOT_DIR, text=True, capture_output=True, check=False
+            ["bash", "-c", script],
+            cwd=ROOT_DIR,
+            text=True,
+            capture_output=True,
+            check=False,
+            env={
+                **{
+                    k: v
+                    for k, v in __import__("os").environ.items()
+                    if k != "OPENROUTER_CODEX_MODEL"
+                }
+            },
         )
         assert proc.returncode == 0, proc.stderr
         out = proc.stdout
-        assert 'model = "tencent/hy3:free"' in out
+        resolved_line = next(
+            (line for line in out.splitlines() if line.startswith("RESOLVED_MODEL=")),
+            "",
+        )
+        assert resolved_line, f"missing RESOLVED_MODEL in output:\n{out}"
+        resolved = resolved_line.split("=", 1)[1]
+        assert resolved.endswith(":free"), f"default must be free OpenRouter id, got {resolved!r}"
+        assert "hy3" not in resolved.lower(), f"old hy3 default still present: {resolved!r}"
+        assert f'model = "{resolved}"' in out
+        # Pinned free agent default (tools + reasoning_effort on OpenRouter free tier).
+        assert resolved == "nvidia/nemotron-3-ultra-550b-a55b:free"
         assert 'model_provider = "openrouter"' in out
         assert "[model_providers.openrouter]" in out
         assert 'base_url = "https://openrouter.ai/api/v1"' in out

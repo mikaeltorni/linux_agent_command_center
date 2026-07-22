@@ -14,7 +14,8 @@
 #   - `openr` — a plain, un-tracked launcher into the same OpenRouter Codex home,
 #               analogous to the plain `codex` wrapper.
 #
-# The model is configurable (OPENROUTER_CODEX_MODEL, default tencent/hy3:free);
+# The model is configurable (OPENROUTER_CODEX_MODEL, default
+# nvidia/nemotron-3-ultra-550b-a55b:free);
 # the OpenRouter API key is read at runtime from the OPENROUTER_API_KEY env var
 # or the project repo `.env` (the same OpenRouter key file the Kitty title
 # integration consumes).
