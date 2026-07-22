@@ -24,6 +24,101 @@ def test_interrupted_pane_message_matches_conversation_interrupted_banner():
     assert stale_pane_message(text) is None
 
 
+def test_interrupted_pane_message_matches_banner_immediately_before_text_box():
+    banner = (
+        "■ Conversation interrupted - tell the model what to do differently. "
+        "Something went wrong? Hit `/feedback` to report the issue."
+    )
+    pane = f"{banner}\n\n\n› \n\n  gpt-5.6-sol high · Context 43% left"
+    assert interrupted_pane_message(pane) == banner
+    assert stale_pane_message(pane) is None
+
+
+def test_interrupted_pane_message_ignores_historical_banner_above_newer_content():
+    pane = (
+        "■ Conversation interrupted - tell the model what to do differently. "
+        "Something went wrong? Hit `/feedback` to report the issue.\n"
+        "\n"
+        "› continue\n"
+        "\n"
+        "• Continuing the Git verification now.\n"
+        "\n"
+        "• You have 2 usage limit resets available. Run /usage to use one.\n"
+        "\n"
+        "› Implement {feature}\n"
+        "\n"
+        "  gpt-5.6-sol high · Context 43% left\n"
+    )
+    assert interrupted_pane_message(pane) is None
+
+
+def test_interrupted_pane_message_ignores_banner_once_assistant_resumes_after_continue():
+    pane = (
+        "■ Conversation interrupted - tell the model what to do differently.\n"
+        "\n"
+        "› continue\n"
+        "\n"
+        "• Continuing the Git verification now. No commit had started.\n"
+    )
+    assert interrupted_pane_message(pane) is None
+
+
+def test_interrupted_pane_message_skips_usage_notice_between_banner_and_prompt():
+    banner = (
+        "■ Conversation interrupted - tell the model what to do differently. "
+        "Something went wrong? Hit `/feedback` to report the issue."
+    )
+    pane = (
+        f"{banner}\n"
+        "\n"
+        "• You have 2 usage limit resets available. Run /usage to use one.\n"
+        "\n"
+        "› \n"
+    )
+    assert interrupted_pane_message(pane) == banner
+
+
+def test_update_stopped_agents_clears_interrupted_when_banner_leaves_pre_prompt():
+    state = {
+        "agents": {
+            "tok-hist": {
+                "token": "tok-hist",
+                "feature_key": "feat-hist",
+                "run_phase": INTERRUPTED_RUN_PHASE,
+                "stopped_reason": "Conversation interrupted",
+                "stopped_at": NOW.isoformat(),
+            }
+        }
+    }
+    registry = [
+        {
+            "tmux_name": "acc-codex-hist01",
+            "launch_env": {"CODEX_AGENT_FEATURE_KEY": "feat-hist"},
+        }
+    ]
+    recovered_pane = (
+        "■ Conversation interrupted - tell the model what to do differently.\n"
+        "\n"
+        "› continue\n"
+        "\n"
+        "• Continuing the work now.\n"
+        "\n"
+        "› \n"
+    )
+    update_stopped_agents_from_panes(
+        state,
+        registry,
+        now=NOW,
+        capture_pane=lambda _name: recovered_pane,
+        tmux_has_session=lambda name: name == "acc-codex-hist01",
+        run_agent_tts=lambda _args: 0,
+        agent_tts_available=lambda: True,
+    )
+    agent = state["agents"]["tok-hist"]
+    assert "run_phase" not in agent
+    assert "stopped_reason" not in agent
+
+
 def test_stale_pane_message_matches_capacity_and_limit_reset():
     assert stale_pane_message("Selected model is at capacity") == "Selected model is at capacity"
     assert stale_pane_message("Please stop and wait for limit to reset now") == (

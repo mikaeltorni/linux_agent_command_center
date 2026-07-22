@@ -21,6 +21,28 @@ _STOPPED_PANE_PATTERNS: tuple[re.Pattern[str], ...] = (
 _INTERRUPTED_PANE_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"conversation interrupted", re.IGNORECASE),
 )
+# Agent input prompt / text-box markers (Grok Build, Codex, Claude TUIs).
+_TEXT_BOX_LINE_RE = re.compile(r"^[›❯>]\s*")
+# Footer / chrome lines that may sit below (or just above) the text box.
+_TRAILING_STATUS_CHROME_RE = re.compile(
+    r"(?:"
+    r"Context\s+\d+%\s+left|"
+    r"Weekly limit left:|"
+    r"Goal achieved\s*\(|"
+    r"bypass permissions|"
+    r"Shift\+Tab:mode|"
+    r"Ctrl\+x:shortcuts|"
+    r"for agents|"
+    r"^\s*─{8,}\s*$|"
+    r"^\s*━{8,}\s*$"
+    r")",
+    re.IGNORECASE,
+)
+# Non-content notices that can sit between the interrupt banner and the prompt.
+_PRE_PROMPT_STATUS_RE = re.compile(
+    r"^\s*•\s+You have \d+ usage limit resets? available\.",
+    re.IGNORECASE,
+)
 
 STOPPED_RUN_PHASE = "STOPPED"
 INTERRUPTED_RUN_PHASE = "INTERRUPTED"
@@ -72,10 +94,79 @@ def _first_matching_line(
     return None
 
 
+def _is_trailing_status_chrome(line: str) -> bool:
+    """Return whether *line* is footer chrome that can sit under the text box."""
+    stripped = line.strip()
+    if not stripped:
+        return True
+    if _TRAILING_STATUS_CHROME_RE.search(stripped):
+        return True
+    # Model/stats footers: "gpt-… · Context … · … used"
+    if stripped.count("·") >= 2 and re.search(
+        r"(?:Context|tokens|used|always-approve|\bhigh\b|\bmedium\b|\blow\b)",
+        stripped,
+        re.IGNORECASE,
+    ):
+        return True
+    return False
+
+
+def _last_line_before_text_box(pane_text: str) -> str | None:
+    """Return the last non-empty content line above the agent input text box.
+
+    Walks upward from the pane bottom, skipping footer chrome, the newest text
+    box prompt (``›`` / ``❯`` / ``>``), and pre-prompt status notices. The first
+    remaining content line is the only candidate for a live interrupt banner —
+    historical banners buried under newer assistant output are ignored.
+
+    Args:
+        pane_text: Raw tmux pane capture, typically including the bottom prompt.
+
+    Returns:
+        The stripped pre-prompt content line, or ``None`` when the pane has no
+        usable content above the text box.
+    """
+    lines = [ln.rstrip() for ln in (pane_text or "").splitlines()]
+    skipped_text_box = False
+    for index in range(len(lines) - 1, -1, -1):
+        stripped = lines[index].strip()
+        if not stripped:
+            continue
+        if _is_trailing_status_chrome(stripped):
+            continue
+        if _TEXT_BOX_LINE_RE.match(stripped):
+            if skipped_text_box:
+                # Older user prompts are content history, not the live text box.
+                return stripped
+            skipped_text_box = True
+            continue
+        if _PRE_PROMPT_STATUS_RE.match(stripped):
+            continue
+        return stripped
+    return None
+
+
 @log_call(logger)
 def interrupted_pane_message(pane_text: str) -> str | None:
-    """Return the first matched conversation-interrupted snippet, if any."""
-    return _first_matching_line(pane_text, _INTERRUPTED_PANE_PATTERNS)
+    """Return the conversation-interrupted banner only when it is pre-prompt.
+
+    Historical interrupt banners remain in scrollback after the user continues.
+    Only the last non-empty line before the text box may mark INTERRUPTED.
+
+    Args:
+        pane_text: Raw tmux pane capture used for blocked-phase detection.
+
+    Returns:
+        The matched interrupt line, or ``None`` when the banner is absent or
+        buried above newer content.
+    """
+    candidate = _last_line_before_text_box(pane_text)
+    if candidate is None or not _line_looks_like_status_ui(candidate):
+        return None
+    for pattern in _INTERRUPTED_PANE_PATTERNS:
+        if pattern.search(candidate):
+            return candidate
+    return None
 
 
 @log_call(logger)
