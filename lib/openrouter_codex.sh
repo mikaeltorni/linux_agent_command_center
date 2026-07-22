@@ -15,7 +15,7 @@
 #               analogous to the plain `codex` wrapper.
 #
 # The model is configurable (OPENROUTER_CODEX_MODEL, default
-# nvidia/nemotron-3-super-120b-a12b:free);
+# nvidia/nemotron-3-ultra-550b-a55b:free);
 # the OpenRouter API key is read at runtime from the OPENROUTER_API_KEY env var
 # or the project repo `.env` (the same OpenRouter key file the Kitty title
 # integration consumes).

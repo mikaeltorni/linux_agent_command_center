@@ -137,7 +137,7 @@ def test_openrouter_config_toml_targets_openrouter_provider():
         assert "hy3" not in resolved.lower(), f"old hy3 default still present: {resolved!r}"
         assert f'model = "{resolved}"' in out
         # Pinned free agent default (tools + reasoning_effort on OpenRouter free tier).
-        assert resolved == "nvidia/nemotron-3-super-120b-a12b:free"
+        assert resolved == "nvidia/nemotron-3-ultra-550b-a55b:free"
         assert 'model_provider = "openrouter"' in out
         assert "[model_providers.openrouter]" in out
         assert 'base_url = "https://openrouter.ai/api/v1"' in out

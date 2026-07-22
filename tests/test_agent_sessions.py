@@ -816,7 +816,7 @@ def test_record_observed_model_keeps_model_flag_for_opencode(tmp_path, monkeypat
 @pytest.mark.parametrize(
     "kind,launcher,model",
     [
-        ("openrouter", "/bin/openrouter", "nvidia/nemotron-3-super-120b-a12b:free"),
+        ("openrouter", "/bin/openrouter", "nvidia/nemotron-3-ultra-550b-a55b:free"),
         ("nvidia", "/bin/nvidia", "deepseek-ai/deepseek-v4-pro"),
         ("qwen", "/bin/qwen", "qwen3-coder"),
         ("api", "/bin/api", "gpt-5.6-luna"),
@@ -874,10 +874,10 @@ def test_launcher_managed_kind_strips_pre_existing_model_flag(tmp_path):
             "-c",
             'model_reasoning_effort="high"',
             "-m",
-            "nvidia/nemotron-3-super-120b-a12b:free",
+            "nvidia/nemotron-3-ultra-550b-a55b:free",
             "/goal prompt",
         ],
-        "observed_model": "nvidia/nemotron-3-super-120b-a12b:free",
+        "observed_model": "nvidia/nemotron-3-ultra-550b-a55b:free",
     }
     command = tracker_sessions.build_restore_command(
         entry, runtime_session_id="or-runtime"
