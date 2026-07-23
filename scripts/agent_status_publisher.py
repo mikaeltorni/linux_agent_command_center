@@ -1,0 +1,594 @@
+"""Publish ACC-owned agent lifecycle status snapshots and drive Kitty outlines.
+
+The long-lived tracker monitor calls :func:`publish_agent_status_tick` each
+loop. Consumers (phrase_automation badges, other tools) read the on-disk
+snapshot under ``CODEX_AGENT_TRACKER_STATE_DIR`` and never own outline I/O.
+
+Snapshot shape (additive/forward-compatible)::
+
+    {
+      "updated_at": "<iso>",
+      "entries": [ {key, phase, last_activity_at, run_token, kind,
+                    tmux_name, note_id, active_turn}, ... ],
+      "by_note_id": { "<note_id>": {phase, last_activity_at, ...} },
+      "by_tmux": { "<tmux_name>": { ... } }
+    }
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+from acc_logging_utils import get_logger, log_call
+from agent_phase_resolve import (
+    DEFAULT_IDLE_DONE_THRESHOLD_SECONDS,
+    DEFAULT_INACTIVE_DONE_SECONDS,
+    resolve_last_activity_at,
+    resolve_lifecycle_phase,
+)
+from kitty_outline import (
+    KittyOutlineSync,
+    OutlineNoteInput,
+    outline_notes_from_status_entries,
+)
+from stale_pane_monitor import capture_pane_tail, list_live_acc_tmux_names
+
+logger = get_logger(__name__)
+
+SNAPSHOT_FILENAME = "agent_status_snapshot.json"
+ATTENTION_PULSES_FILENAME = "attention_pulses.json"
+DEFAULT_ATTENTION_TTL_SECONDS = 120.0
+
+_STATUS_LINE_RE = re.compile(
+    r"("
+    r"bypass permissions|"
+    r"for agents|"
+    r"^\s*⏵|"
+    r"^[─━\-=]{8,}|"
+    r"\d+\.\d*k/\d+\.\d*k|"
+    r"\$\d+\.\d+\s*$|"
+    r"^\s*✻\s+\w+\s+for\s+\d+[smhd]|"
+    r"^\s*◎\s*/goal\s+active\s+\(|"
+    r"^\s*•\s+You have \d+ usage limit reset available\.|"
+    r"^\s*•\s+(?:Working|Waiting)\s+\("
+    r")",
+    re.MULTILINE | re.IGNORECASE,
+)
+
+# Module-level outline sync so the helper process survives across monitor ticks.
+_outline_sync: KittyOutlineSync | None = None
+_pane_activity: dict[str, dict[str, Any]] = {}
+
+
+def default_state_dir() -> Path:
+    """Return the tracker state directory."""
+    return Path(
+        os.environ.get(
+            "CODEX_AGENT_TRACKER_STATE_DIR",
+            Path.home() / ".local/state/codex-agent-tracker",
+        )
+    )
+
+
+def snapshot_path(state_dir: Path | None = None) -> Path:
+    """Return the on-disk agent status snapshot path."""
+    return (state_dir or default_state_dir()) / SNAPSHOT_FILENAME
+
+
+def _feature_key_for_registry_entry(entry: dict[str, Any]) -> str:
+    launch_env = entry.get("launch_env") or {}
+    if not isinstance(launch_env, dict):
+        return ""
+    return str(launch_env.get("CODEX_AGENT_FEATURE_KEY") or "").strip()
+
+
+def _note_id_from_registry(entry: dict[str, Any]) -> str:
+    launch_env = entry.get("launch_env") or {}
+    if not isinstance(launch_env, dict):
+        return ""
+    return str(
+        launch_env.get("PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID") or ""
+    ).strip()
+
+
+def _agents_by_feature_key(agents: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    indexed: dict[str, dict[str, Any]] = {}
+    for agent in agents.values():
+        if not isinstance(agent, dict):
+            continue
+        feature_key = str(agent.get("feature_key") or "").strip()
+        if feature_key:
+            indexed[feature_key] = agent
+    return indexed
+
+
+def _parse_iso(value: object) -> datetime | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _meaningful_pane_lines(text: str) -> list[str]:
+    lines: list[str] = []
+    for raw in text.splitlines():
+        line = raw.rstrip()
+        if not line.strip():
+            continue
+        if _STATUS_LINE_RE.search(line):
+            continue
+        lines.append(line)
+    return lines
+
+
+def pane_write_fingerprint(pane_text: str) -> str:
+    """Hash meaningful pane content for activity detection."""
+    meaningful = "\n".join(_meaningful_pane_lines(pane_text or ""))
+    return hashlib.sha256(meaningful.encode("utf-8")).hexdigest()
+
+
+def update_pane_activity(
+    session: str,
+    pane_text: str,
+    *,
+    now: datetime,
+    state: dict[str, dict[str, Any]] | None = None,
+) -> datetime | None:
+    """Update per-session activity state; return last write instant when known.
+
+    Args:
+        session: Live ``acc-*`` tmux session name.
+        pane_text: Latest pane capture.
+        now: Reference clock.
+        state: Mutable activity map (defaults to module-level store).
+
+    Returns:
+        Last observed write instant for the session, or ``None``.
+    """
+    store = _pane_activity if state is None else state
+    name = (session or "").strip()
+    if not name:
+        return None
+    fingerprint = pane_write_fingerprint(pane_text)
+    previous = store.get(name) or {}
+    last_fp = str(previous.get("fingerprint") or "")
+    last_at = _parse_iso(previous.get("last_write_at"))
+    if not last_fp:
+        # First observation seeds the fingerprint only — never invent activity.
+        store[name] = {
+            "fingerprint": fingerprint,
+            "last_write_at": previous.get("last_write_at"),
+        }
+        return last_at
+    if fingerprint != last_fp:
+        last_at = now.astimezone(timezone.utc)
+        store[name] = {
+            "fingerprint": fingerprint,
+            "last_write_at": last_at.isoformat(),
+        }
+    return last_at
+
+
+def load_attention_pulse_at(
+    *,
+    state_dir: Path | None = None,
+    now: datetime | None = None,
+    ttl_seconds: float = DEFAULT_ATTENTION_TTL_SECONDS,
+) -> dict[str, datetime]:
+    """Return note_id → newest in-TTL attention pulse instant."""
+    reference = now or datetime.now(timezone.utc)
+    if reference.tzinfo is None:
+        reference = reference.replace(tzinfo=timezone.utc)
+    path = (state_dir or default_state_dir()) / ATTENTION_PULSES_FILENAME
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, json.JSONDecodeError):
+        return {}
+    pulses = raw.get("pulses") if isinstance(raw, dict) else None
+    if not isinstance(pulses, list):
+        return {}
+    ttl = max(float(ttl_seconds), 1.0)
+    latest: dict[str, datetime] = {}
+    for entry in pulses:
+        if not isinstance(entry, dict):
+            continue
+        note_id = str(entry.get("note_id") or "").strip()
+        at = _parse_iso(entry.get("at"))
+        if not note_id or at is None:
+            continue
+        if (reference - at).total_seconds() > ttl:
+            continue
+        previous = latest.get(note_id)
+        if previous is None or at > previous:
+            latest[note_id] = at
+    return latest
+
+
+@dataclass
+class AgentStatusEntry:
+    """One published lifecycle status row for an ACC agent terminal."""
+
+    key: str
+    phase: str
+    last_activity_at: datetime
+    run_token: str = ""
+    kind: str = ""
+    tmux_name: str = ""
+    note_id: str = ""
+    active_turn: bool = False
+    project_color: tuple[int, int, int] | None = None
+
+    def as_dict(self) -> dict[str, Any]:
+        """JSON-friendly snapshot row."""
+        payload: dict[str, Any] = {
+            "key": self.key,
+            "phase": self.phase,
+            "last_activity_at": self.last_activity_at.astimezone(timezone.utc).isoformat(),
+            "run_token": self.run_token,
+            "kind": self.kind,
+            "tmux_name": self.tmux_name,
+            "note_id": self.note_id,
+            "active_turn": bool(self.active_turn),
+        }
+        if self.project_color is not None:
+            payload["project_color"] = list(self.project_color)
+        return payload
+
+
+def build_agent_status_entries(
+    state: dict[str, Any],
+    registry_rows: list[dict[str, Any]],
+    *,
+    now: datetime | None = None,
+    capture_pane: Callable[[str], str | None] | None = None,
+    tmux_has_session: Callable[[str], bool] | None = None,
+    attention_pulse_at: dict[str, datetime] | None = None,
+    activity_state: dict[str, dict[str, Any]] | None = None,
+    idle_done_threshold_seconds: float = DEFAULT_IDLE_DONE_THRESHOLD_SECONDS,
+    inactive_done_seconds: float | None = DEFAULT_INACTIVE_DONE_SECONDS,
+) -> list[AgentStatusEntry]:
+    """Derive lifecycle status for live ACC agent terminals.
+
+    Args:
+        state: Tracker ``state.json`` payload (``agents`` dict).
+        registry_rows: ACC session registry rows.
+        now: Reference clock.
+        capture_pane: Injectable pane capture.
+        tmux_has_session: Injectable live-session probe.
+        attention_pulse_at: Optional note_id → pulse instant map.
+        activity_state: Mutable pane activity store (tests).
+        idle_done_threshold_seconds: Short idle threshold for RUNNING→DONE/DRAFT.
+        inactive_done_seconds: Inactive-shell grace interval.
+
+    Returns:
+        Status rows for live sessions (and linked non-live DONE when still tracked).
+    """
+    from tracker_sessions import tmux_has_session as default_tmux_has_session
+
+    reference = now or datetime.now(timezone.utc)
+    if reference.tzinfo is None:
+        reference = reference.replace(tzinfo=timezone.utc)
+    has_session = tmux_has_session or default_tmux_has_session
+    capture = capture_pane or capture_pane_tail
+    agents = state.get("agents") or {}
+    if not isinstance(agents, dict):
+        agents = {}
+    by_feature = _agents_by_feature_key(agents)
+    live_names = list_live_acc_tmux_names(registry_rows, tmux_has_session=has_session)
+    live_set = set(live_names)
+    pulses = dict(attention_pulse_at or {})
+    entries: list[AgentStatusEntry] = []
+    seen_keys: set[str] = set()
+
+    # Index registry by tmux for live terminals.
+    registry_by_tmux: dict[str, dict[str, Any]] = {}
+    for entry in registry_rows:
+        tmux_name = str(entry.get("tmux_name") or "").strip()
+        if tmux_name:
+            registry_by_tmux[tmux_name] = entry
+
+    for tmux_name in live_names:
+        reg = registry_by_tmux.get(tmux_name) or {}
+        feature_key = _feature_key_for_registry_entry(reg)
+        agent = by_feature.get(feature_key) if feature_key else None
+        if agent is None:
+            # Fall back: match agent by guessed tmux slug from token.
+            for candidate in agents.values():
+                if not isinstance(candidate, dict):
+                    continue
+                kind = str(candidate.get("kind") or "").strip()
+                token = str(candidate.get("token") or "").strip()
+                if not token or not kind:
+                    continue
+                slug = "".join(ch for ch in token if ch.isalnum())[:12] or "session"
+                if tmux_name == f"acc-{kind}-{slug}":
+                    agent = candidate
+                    break
+        note_id = ""
+        if agent is not None:
+            note_id = str(agent.get("phrase_automation_note_id") or "").strip()
+        if not note_id:
+            note_id = _note_id_from_registry(reg)
+        pane_text = capture(tmux_name) or ""
+        pane_write_at = update_pane_activity(
+            tmux_name,
+            pane_text,
+            now=reference,
+            state=activity_state,
+        )
+        record = agent if isinstance(agent, dict) else reg
+        last_activity = resolve_last_activity_at(
+            record if isinstance(record, dict) else {},
+            now=reference,
+            tmux_last_write_at=pane_write_at,
+        )
+        active_turn = bool(agent.get("active_turn")) if isinstance(agent, dict) else False
+        pulse_at = pulses.get(note_id) if note_id else None
+        phase = resolve_lifecycle_phase(
+            alive=True,
+            active_turn=active_turn,
+            agent=agent if isinstance(agent, dict) else None,
+            pane_text=pane_text,
+            last_activity_at=last_activity,
+            pane_write_at=pane_write_at,
+            now=reference,
+            attention=pulse_at is not None,
+            attention_pulse_at=pulse_at,
+            idle_done_threshold_seconds=idle_done_threshold_seconds,
+            inactive_done_seconds=inactive_done_seconds,
+        )
+        run_token = ""
+        kind = str(reg.get("kind") or "").strip()
+        if isinstance(agent, dict):
+            run_token = str(agent.get("token") or agent.get("queue_id") or "").strip()
+            kind = str(agent.get("kind") or kind).strip()
+        if not run_token:
+            run_token = str(reg.get("id") or tmux_name).strip()
+        key = run_token or tmux_name
+        seen_keys.add(key)
+        entries.append(
+            AgentStatusEntry(
+                key=key,
+                phase=phase,
+                last_activity_at=last_activity,
+                run_token=run_token,
+                kind=kind,
+                tmux_name=tmux_name,
+                note_id=note_id,
+                active_turn=active_turn,
+            )
+        )
+
+    # Linked agents whose tmux is gone still publish DONE so badges survive restarts.
+    for agent in agents.values():
+        if not isinstance(agent, dict):
+            continue
+        token = str(agent.get("token") or agent.get("queue_id") or "").strip()
+        if not token or token in seen_keys:
+            continue
+        note_id = str(agent.get("phrase_automation_note_id") or "").strip()
+        if not note_id and not bool(agent.get("active_turn")):
+            # Unlinked finished agents without note id are not consumer-facing.
+            continue
+        last_activity = resolve_last_activity_at(agent, now=reference)
+        phase = resolve_lifecycle_phase(
+            alive=False,
+            active_turn=False,
+            agent=agent,
+            last_activity_at=last_activity,
+            now=reference,
+        )
+        entries.append(
+            AgentStatusEntry(
+                key=token,
+                phase=phase,
+                last_activity_at=last_activity,
+                run_token=token,
+                kind=str(agent.get("kind") or "").strip(),
+                tmux_name="",
+                note_id=note_id,
+                active_turn=False,
+            )
+        )
+        seen_keys.add(token)
+
+    return entries
+
+
+def build_status_snapshot(
+    entries: list[AgentStatusEntry],
+    *,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Assemble the published snapshot document from status entries.
+
+    Args:
+        entries: Derived status rows.
+        now: Snapshot timestamp.
+
+    Returns:
+        Additive JSON document with ``entries``, ``by_note_id``, ``by_tmux``.
+    """
+    reference = now or datetime.now(timezone.utc)
+    if reference.tzinfo is None:
+        reference = reference.replace(tzinfo=timezone.utc)
+    rows = [entry.as_dict() for entry in entries]
+    by_note: dict[str, dict[str, Any]] = {}
+    by_tmux: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        note_id = str(row.get("note_id") or "").strip()
+        tmux_name = str(row.get("tmux_name") or "").strip()
+        if note_id:
+            by_note[note_id] = row
+        if tmux_name:
+            by_tmux[tmux_name] = row
+    return {
+        "updated_at": reference.astimezone(timezone.utc).isoformat(),
+        "entries": rows,
+        "by_note_id": by_note,
+        "by_tmux": by_tmux,
+    }
+
+
+@log_call(logger)
+def write_status_snapshot(
+    snapshot: dict[str, Any],
+    *,
+    path: Path | None = None,
+) -> Path:
+    """Atomically write the status snapshot for consumers.
+
+    Args:
+        snapshot: Document from :func:`build_status_snapshot`.
+        path: Destination path; defaults to tracker state dir.
+
+    Returns:
+        Path written.
+    """
+    target = path or snapshot_path()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    payload = json.dumps(snapshot, indent=2, sort_keys=True) + "\n"
+    tmp = target.with_suffix(target.suffix + ".tmp")
+    tmp.write_text(payload, encoding="utf-8")
+    os.replace(tmp, target)
+    # Debug only: the monitor tick writes every second; avoid log spam.
+    logger.debug(
+        "agent_status_publisher: snapshot written path=%s entries=%s",
+        target,
+        len(snapshot.get("entries") or []),
+    )
+    return target
+
+
+def read_status_snapshot(path: Path | None = None) -> dict[str, Any]:
+    """Load a published status snapshot; empty document when missing."""
+    target = path or snapshot_path()
+    try:
+        raw = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, ValueError, json.JSONDecodeError):
+        return {"entries": [], "by_note_id": {}, "by_tmux": {}}
+    if not isinstance(raw, dict):
+        return {"entries": [], "by_note_id": {}, "by_tmux": {}}
+    raw.setdefault("entries", [])
+    raw.setdefault("by_note_id", {})
+    raw.setdefault("by_tmux", {})
+    return raw
+
+
+def _get_outline_sync() -> KittyOutlineSync:
+    global _outline_sync
+    if _outline_sync is None:
+        _outline_sync = KittyOutlineSync(logger=_OutlineLoggerAdapter())
+    return _outline_sync
+
+
+class _OutlineLoggerAdapter:
+    """Adapt stdlib logger to the ``info/warn/error(source, **params)`` facade."""
+
+    def info(self, source: str, **params: Any) -> None:
+        logger.info("%s %s", source, params)
+
+    def warn(self, source: str, **params: Any) -> None:
+        logger.warning("%s %s", source, params)
+
+    def error(self, source: str, **params: Any) -> None:
+        logger.error("%s %s", source, params)
+
+
+@log_call(logger)
+def apply_outlines_from_entries(
+    entries: list[AgentStatusEntry],
+    *,
+    outline_sync: KittyOutlineSync | None = None,
+) -> dict[str, str]:
+    """Apply Kitty edge outlines for published status entries.
+
+    Args:
+        entries: Latest status rows (live ones with tmux names get outlines).
+        outline_sync: Injectable syncer for tests.
+
+    Returns:
+        Applied fingerprint map from the outline syncer.
+    """
+    syncer = outline_sync or _get_outline_sync()
+    live = [e for e in entries if (e.tmux_name or "").strip()]
+    notes = outline_notes_from_status_entries([e.as_dict() for e in live])
+    phases: dict[str, str] = {}
+    note_tmux: dict[str, str] = {}
+    for entry in live:
+        outline_id = (entry.note_id or entry.tmux_name or entry.key).strip()
+        if not outline_id:
+            continue
+        phases[outline_id] = entry.phase
+        if entry.tmux_name:
+            note_tmux[outline_id] = entry.tmux_name
+    try:
+        return syncer.sync(notes=notes, phases=phases, note_tmux=note_tmux)
+    except Exception as exc:  # pragma: no cover - defensive boundary
+        logger.warning("outline apply failed: %s", exc)
+        return {}
+
+
+@log_call(logger)
+def publish_agent_status_tick(
+    state: dict[str, Any],
+    registry_rows: list[dict[str, Any]],
+    *,
+    now: datetime | None = None,
+    capture_pane: Callable[[str], str | None] | None = None,
+    tmux_has_session: Callable[[str], bool] | None = None,
+    state_dir: Path | None = None,
+    apply_outlines: bool = True,
+    outline_sync: KittyOutlineSync | None = None,
+    activity_state: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Derive, publish, and optionally outline agent lifecycle status.
+
+    Args:
+        state: Mutable tracker state (``agents``).
+        registry_rows: ACC session registry rows.
+        now: Reference clock.
+        capture_pane: Injectable pane capture.
+        tmux_has_session: Injectable live probe.
+        state_dir: Tracker state directory for snapshot + attention pulses.
+        apply_outlines: When True, drive ACC-owned Kitty outlines.
+        outline_sync: Injectable outline syncer for tests.
+        activity_state: Injectable activity store for tests.
+
+    Returns:
+        The snapshot document that was written.
+    """
+    base = state_dir or default_state_dir()
+    reference = now or datetime.now(timezone.utc)
+    if reference.tzinfo is None:
+        reference = reference.replace(tzinfo=timezone.utc)
+    pulses = load_attention_pulse_at(state_dir=base, now=reference)
+    entries = build_agent_status_entries(
+        state,
+        registry_rows,
+        now=reference,
+        capture_pane=capture_pane,
+        tmux_has_session=tmux_has_session,
+        attention_pulse_at=pulses,
+        activity_state=activity_state,
+    )
+    snapshot = build_status_snapshot(entries, now=reference)
+    write_status_snapshot(snapshot, path=snapshot_path(base))
+    if apply_outlines:
+        apply_outlines_from_entries(entries, outline_sync=outline_sync)
+    return snapshot

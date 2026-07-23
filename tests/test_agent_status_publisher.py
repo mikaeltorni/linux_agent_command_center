@@ -1,0 +1,217 @@
+"""Tests for ACC-owned lifecycle status derivation and publication."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from agent_phase_resolve import (
+    PHASE_ATTN,
+    PHASE_DONE,
+    PHASE_DRAFT,
+    PHASE_INTERRUPTED,
+    PHASE_RUNNING,
+    PHASE_STOPPED,
+    resolve_lifecycle_phase,
+)
+from agent_status_publisher import (
+    build_agent_status_entries,
+    build_status_snapshot,
+    publish_agent_status_tick,
+    read_status_snapshot,
+    snapshot_path,
+    write_status_snapshot,
+)
+from stale_pane_monitor import INTERRUPTED_RUN_PHASE, STOPPED_RUN_PHASE
+
+
+def _now() -> datetime:
+    return datetime(2026, 7, 23, 12, 0, 0, tzinfo=timezone.utc)
+
+
+def test_resolve_lifecycle_phase_running_done_stopped_draft_attn():
+    now = _now()
+    recent = now - timedelta(seconds=0.1)
+    idle = now - timedelta(seconds=5.0)
+
+    assert (
+        resolve_lifecycle_phase(
+            alive=True,
+            active_turn=True,
+            last_activity_at=recent,
+            pane_write_at=recent,
+            now=now,
+            pane_text="working…\n",
+        )
+        == PHASE_RUNNING
+    )
+    assert (
+        resolve_lifecycle_phase(
+            alive=False,
+            last_activity_at=idle,
+            now=now,
+        )
+        == PHASE_DONE
+    )
+    assert (
+        resolve_lifecycle_phase(
+            alive=True,
+            agent={"run_phase": STOPPED_RUN_PHASE},
+            last_activity_at=recent,
+            now=now,
+        )
+        == PHASE_STOPPED
+    )
+    assert (
+        resolve_lifecycle_phase(
+            alive=True,
+            agent={"run_phase": INTERRUPTED_RUN_PHASE},
+            pane_text="Conversation interrupted\n› \n",
+            last_activity_at=idle,
+            now=now,
+        )
+        == PHASE_INTERRUPTED
+    )
+    assert (
+        resolve_lifecycle_phase(
+            alive=True,
+            active_turn=False,
+            pane_text="› draft text here\n",
+            last_activity_at=idle,
+            now=now,
+        )
+        == PHASE_DRAFT
+    )
+    assert (
+        resolve_lifecycle_phase(
+            alive=True,
+            attention=True,
+            attention_pulse_at=now - timedelta(seconds=1),
+            last_activity_at=idle,
+            now=now,
+        )
+        == PHASE_ATTN
+    )
+
+
+def test_build_and_write_snapshot_publishes_phases_for_live_and_done(
+    tmp_path: Path, monkeypatch
+):
+    now = _now()
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    state = {
+        "agents": {
+            "tok-live": {
+                "token": "tok-live",
+                "kind": "codex",
+                "feature_key": "fk-live",
+                "active_turn": True,
+                "active_started_at": (now - timedelta(seconds=0.1)).isoformat(),
+                "phrase_automation_note_id": "note-live",
+            },
+            "tok-done": {
+                "token": "tok-done",
+                "kind": "claude",
+                "feature_key": "fk-done",
+                "active_turn": False,
+                "ended_at": (now - timedelta(minutes=5)).isoformat(),
+                "phrase_automation_note_id": "note-done",
+            },
+            "tok-stopped": {
+                "token": "tok-stopped",
+                "kind": "grok",
+                "feature_key": "fk-stopped",
+                "active_turn": True,
+                "run_phase": STOPPED_RUN_PHASE,
+                "active_started_at": now.isoformat(),
+                "phrase_automation_note_id": "note-stopped",
+            },
+        }
+    }
+    registry = [
+        {
+            "id": "sess-live",
+            "kind": "codex",
+            "tmux_name": "acc-codex-live",
+            "launch_env": {
+                "CODEX_AGENT_FEATURE_KEY": "fk-live",
+                "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "note-live",
+            },
+        },
+        {
+            "id": "sess-stopped",
+            "kind": "grok",
+            "tmux_name": "acc-grok-stopped",
+            "launch_env": {
+                "CODEX_AGENT_FEATURE_KEY": "fk-stopped",
+                "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "note-stopped",
+            },
+        },
+    ]
+    panes = {
+        "acc-codex-live": "• Working…\n",
+        "acc-grok-stopped": "Selected model is at capacity\n› \n",
+    }
+    activity: dict = {}
+
+    entries = build_agent_status_entries(
+        state,
+        registry,
+        now=now,
+        capture_pane=lambda name: panes.get(name, ""),
+        tmux_has_session=lambda name: name in panes,
+        activity_state=activity,
+    )
+    by_note = {e.note_id: e for e in entries}
+    assert by_note["note-live"].phase == PHASE_RUNNING
+    assert by_note["note-stopped"].phase == PHASE_STOPPED
+    assert by_note["note-done"].phase == PHASE_DONE
+    assert by_note["note-live"].last_activity_at is not None
+
+    snapshot = build_status_snapshot(entries, now=now)
+    path = write_status_snapshot(snapshot, path=snapshot_path(tmp_path))
+    loaded = read_status_snapshot(path)
+    assert loaded["by_note_id"]["note-live"]["phase"] == PHASE_RUNNING
+    assert loaded["by_note_id"]["note-stopped"]["phase"] == PHASE_STOPPED
+    assert loaded["by_note_id"]["note-done"]["phase"] == PHASE_DONE
+    assert "last_activity_at" in loaded["by_note_id"]["note-live"]
+
+
+def test_publish_tick_writes_snapshot_without_outlines(tmp_path: Path, monkeypatch):
+    now = _now()
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    state = {
+        "agents": {
+            "tok": {
+                "token": "tok",
+                "kind": "codex",
+                "feature_key": "fk",
+                "active_turn": False,
+                "started_at": (now - timedelta(seconds=30)).isoformat(),
+                "phrase_automation_note_id": "n1",
+            }
+        }
+    }
+    registry = [
+        {
+            "id": "s1",
+            "kind": "codex",
+            "tmux_name": "acc-codex-s1",
+            "launch_env": {
+                "CODEX_AGENT_FEATURE_KEY": "fk",
+                "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "n1",
+            },
+        }
+    ]
+    snap = publish_agent_status_tick(
+        state,
+        registry,
+        now=now,
+        capture_pane=lambda _n: "› \n",
+        tmux_has_session=lambda n: n == "acc-codex-s1",
+        state_dir=tmp_path,
+        apply_outlines=False,
+        activity_state={},
+    )
+    assert snap["by_note_id"]["n1"]["phase"] == PHASE_DONE
+    assert snapshot_path(tmp_path).is_file()

@@ -1,0 +1,318 @@
+"""Pure agent lifecycle phase resolution for ACC-owned status publication.
+
+Derives RUNNING / ATTN / DONE / DRAFT / STOPPED / INTERRUPTED from tracker
+metadata, live tmux pane activity, and optional attention pulses. Shared by the
+publisher (writes the consumer snapshot) and unit tests — no I/O.
+
+Blocked STOPPED/INTERRUPTED detection reuses :mod:`stale_pane_monitor` so ACC
+keeps a single blocked-phase state machine.
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import datetime, timezone
+from typing import Any
+
+from acc_logging_utils import get_logger, log_call
+from stale_pane_monitor import (
+    INTERRUPTED_RUN_PHASE,
+    STOPPED_RUN_PHASE,
+    pane_run_phase,
+)
+
+logger = get_logger(__name__)
+
+PHASE_RUNNING = "RUNNING"
+PHASE_ATTN = "ATTN"
+PHASE_DONE = "DONE"
+PHASE_DRAFT = "DRAFT"
+PHASE_STOPPED = STOPPED_RUN_PHASE
+PHASE_INTERRUPTED = INTERRUPTED_RUN_PHASE
+
+DEFAULT_IDLE_DONE_THRESHOLD_SECONDS = 0.75
+DEFAULT_INACTIVE_DONE_SECONDS = 120.0
+
+_TEXT_BOX_LINE_RE = re.compile(r"^(?:[│┃]\s*)?([›❯>])\s*")
+_TRAILING_STATUS_CHROME_RE = re.compile(
+    r"(?:"
+    r"Context\s+\d+%\s+left|"
+    r"Weekly limit left:|"
+    r"Goal achieved\s*\(|"
+    r"bypass permissions|"
+    r"Shift\+Tab:mode|"
+    r"Ctrl\+x:shortcuts|"
+    r"for agents|"
+    r"^\s*─{8,}\s*$|"
+    r"^\s*━{8,}\s*$|"
+    r"^\s*[╭╮╯╰┌┐┘└][─━═\-╭╮╯╰┌┐┘└\s]*$|"
+    r"^→:expand\b"
+    r")",
+    re.IGNORECASE,
+)
+_PRE_PROMPT_STATUS_RE = re.compile(
+    r"^\s*•\s+You have \d+ usage limit resets? available\.",
+    re.IGNORECASE,
+)
+_CHAT_BULLET_PREFIX_RE = re.compile(r"^[•◆◇◈▪\-\*]\s")
+
+
+def _is_trailing_status_chrome(line: str) -> bool:
+    stripped = line.strip()
+    if not stripped:
+        return True
+    if _TRAILING_STATUS_CHROME_RE.search(stripped):
+        return True
+    if re.fullmatch(r"[─━═\-─]{8,}", stripped):
+        return True
+    if stripped.count("·") >= 2 and re.search(
+        r"(?:Context|tokens|used|always-approve|\bhigh\b|\bmedium\b|\blow\b)",
+        stripped,
+        re.IGNORECASE,
+    ):
+        return True
+    if stripped.count("|") >= 2 and re.search(
+        r"(?:/\$?\d|/1\.0M|context|\$\d|\bmedium\b|\bhigh\b|\blow\b|\+\d)",
+        stripped,
+        re.IGNORECASE,
+    ):
+        return True
+    if "Ctrl+" in stripped and "│" in stripped:
+        return True
+    return False
+
+
+def _looks_like_agent_output_line(line: str) -> bool:
+    stripped = line.strip()
+    if not stripped:
+        return False
+    if _CHAT_BULLET_PREFIX_RE.match(stripped):
+        return True
+    if _PRE_PROMPT_STATUS_RE.match(stripped):
+        return True
+    if re.match(r"^\s*✻\s", stripped) or re.match(r"^\s*◎\s", stripped):
+        return True
+    if re.match(r"^\s*•\s+(?:Working|Waiting|Continuing)\b", stripped, re.IGNORECASE):
+        return True
+    if re.match(r"^\s*■\s", stripped):
+        return True
+    return False
+
+
+def _live_text_box_line_indices(lines: list[str]) -> tuple[int, int] | None:
+    bottom = len(lines) - 1
+    while bottom >= 0:
+        stripped = lines[bottom].strip()
+        if not stripped or _is_trailing_status_chrome(stripped):
+            bottom -= 1
+            continue
+        break
+    if bottom < 0:
+        return None
+
+    prompt_index: int | None = None
+    for index in range(bottom, -1, -1):
+        stripped = lines[index].strip()
+        if not stripped:
+            if index < bottom:
+                break
+            continue
+        if _TEXT_BOX_LINE_RE.match(stripped):
+            prompt_index = index
+            break
+        if _looks_like_agent_output_line(stripped):
+            return None
+        continue
+    if prompt_index is None:
+        return None
+
+    for index in range(prompt_index + 1, bottom + 1):
+        if _looks_like_agent_output_line(lines[index]):
+            return None
+    return prompt_index, bottom
+
+
+def live_text_box_draft_text(pane_text: str) -> str:
+    """Return the live input text-box draft body without the prompt glyph."""
+    lines = [ln.rstrip() for ln in (pane_text or "").splitlines()]
+    region = _live_text_box_line_indices(lines)
+    if region is None:
+        return ""
+    start, end = region
+    parts: list[str] = []
+    for index in range(start, end + 1):
+        stripped = lines[index].strip()
+        if not stripped or _is_trailing_status_chrome(stripped):
+            continue
+        match = _TEXT_BOX_LINE_RE.match(stripped)
+        if match:
+            body = stripped[match.end() :]
+        else:
+            body = stripped
+        body = re.sub(r"\s*│\s*$", "", body).rstrip()
+        if body:
+            parts.append(body)
+    return "\n".join(parts).strip()
+
+
+def live_text_box_has_draft(pane_text: str) -> bool:
+    """Return whether the live input text box holds non-whitespace draft text."""
+    return bool(live_text_box_draft_text(pane_text))
+
+
+def live_text_box_present(pane_text: str) -> bool:
+    """Return whether a live input prompt box is visible in the pane capture."""
+    lines = [ln.rstrip() for ln in (pane_text or "").splitlines()]
+    return _live_text_box_line_indices(lines) is not None
+
+
+def parse_iso_timestamp(value: object) -> datetime | None:
+    """Parse ISO timestamps into timezone-aware UTC datetimes."""
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def resolve_last_activity_at(
+    record: dict[str, Any],
+    *,
+    now: datetime,
+    tmux_last_write_at: datetime | None = None,
+) -> datetime:
+    """Pick the newest activity timestamp for elapsed-time rendering."""
+    candidates: list[datetime] = []
+    if tmux_last_write_at is not None:
+        candidates.append(tmux_last_write_at.astimezone(timezone.utc))
+    candidates.extend(
+        value
+        for value in (
+            parse_iso_timestamp(record.get("active_started_at")),
+            parse_iso_timestamp(record.get("ended_at")),
+            parse_iso_timestamp(record.get("started_at")),
+            parse_iso_timestamp(record.get("last_opened_at")),
+        )
+        if value is not None
+    )
+    if candidates:
+        return max(candidates)
+    return now.astimezone(timezone.utc)
+
+
+def resolve_blocked_phase(
+    agent: dict[str, Any] | None,
+    *,
+    pane_text: str = "",
+) -> str | None:
+    """Return STOPPED/INTERRUPTED when published or pane UI reports a block.
+
+    Args:
+        agent: Tracker agent record that may carry ``run_phase``.
+        pane_text: Optional live pane capture for fallback and interrupt verify.
+
+    Returns:
+        Blocked phase string, or ``None`` when the run is not blocked.
+    """
+    record = agent or {}
+    published = str(record.get("run_phase") or "").strip().upper()
+    live = pane_run_phase(pane_text) if pane_text else None
+    live_phase = live[0] if live else None
+
+    if published == PHASE_INTERRUPTED:
+        if pane_text:
+            if live_phase == PHASE_INTERRUPTED:
+                return PHASE_INTERRUPTED
+        else:
+            return PHASE_INTERRUPTED
+    if published == PHASE_STOPPED:
+        # Published STOPPED holds while ACC has not cleared it; pane may lag.
+        if not pane_text or live_phase in (None, PHASE_STOPPED):
+            return PHASE_STOPPED
+    if live_phase in (PHASE_INTERRUPTED, PHASE_STOPPED):
+        return live_phase
+    return None
+
+
+@log_call(logger)
+def resolve_lifecycle_phase(
+    *,
+    alive: bool,
+    active_turn: bool = False,
+    agent: dict[str, Any] | None = None,
+    pane_text: str = "",
+    last_activity_at: datetime | None = None,
+    pane_write_at: datetime | None = None,
+    now: datetime | None = None,
+    attention: bool = False,
+    attention_pulse_at: datetime | None = None,
+    idle_done_threshold_seconds: float = DEFAULT_IDLE_DONE_THRESHOLD_SECONDS,
+    inactive_done_seconds: float | None = DEFAULT_INACTIVE_DONE_SECONDS,
+) -> str:
+    """Resolve one agent terminal's lifecycle phase.
+
+    Precedence: dead → DONE; blocked INTERRUPTED/STOPPED; unanswered ATTN;
+    fresh activity → RUNNING; idle draft → DRAFT; empty live prompt → DONE;
+    quiet active turn → RUNNING; otherwise DONE after inactive grace.
+
+    Args:
+        alive: Whether the run still has a live turn or backing tmux session.
+        active_turn: Tracker ``active_turn`` flag.
+        agent: Tracker agent dict (for published ``run_phase``).
+        pane_text: Live pane capture for blocked/draft/prompt detection.
+        last_activity_at: Newest tracker or pane activity instant.
+        pane_write_at: Last observed tmux pane write, if any.
+        now: Reference clock; defaults to UTC now.
+        attention: Whether an in-TTL attention pulse is active.
+        attention_pulse_at: Newest pulse instant when known.
+        idle_done_threshold_seconds: Seconds without activity before short idle.
+        inactive_done_seconds: Inactive-shell grace, or ``None`` to disable.
+
+    Returns:
+        One of RUNNING/ATTN/DONE/DRAFT/STOPPED/INTERRUPTED.
+    """
+    reference = now or datetime.now(timezone.utc)
+    if reference.tzinfo is None:
+        reference = reference.replace(tzinfo=timezone.utc)
+    if not alive:
+        return PHASE_DONE
+    blocked = resolve_blocked_phase(agent, pane_text=pane_text)
+    if blocked is not None:
+        return blocked
+    if attention:
+        if (
+            attention_pulse_at is not None
+            and pane_write_at is not None
+            and pane_write_at > attention_pulse_at
+        ):
+            pass
+        else:
+            return PHASE_ATTN
+    activity = last_activity_at or reference
+    idle_seconds = max(
+        (reference - activity.astimezone(timezone.utc)).total_seconds(),
+        0.0,
+    )
+    has_draft = live_text_box_has_draft(pane_text)
+    box_present = live_text_box_present(pane_text)
+    if idle_seconds <= max(float(idle_done_threshold_seconds), 0.0):
+        return PHASE_RUNNING
+    if has_draft:
+        return PHASE_DRAFT
+    if box_present:
+        return PHASE_DONE
+    if not active_turn:
+        if (
+            inactive_done_seconds is not None
+            and max(float(inactive_done_seconds), 0.0) <= idle_seconds
+        ):
+            return PHASE_DONE
+        return PHASE_RUNNING
+    if pane_write_at is None:
+        return PHASE_DONE
+    return PHASE_RUNNING
