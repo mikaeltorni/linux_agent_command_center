@@ -121,3 +121,69 @@ configure_pxpipe_proxy_runtime
     assert calls.read_text(encoding="utf-8").splitlines() == [
         "systemctl --user enable --now pxpipe-proxy.service"
     ]
+
+
+def test_install_pxpipe_proxy_uses_fork_or_local_source() -> None:
+    """Installer must install from the mikaeltorni fork / local checkout, not npm registry alone."""
+    source = (ROOT / "lib" / "pxpipe_proxy.sh").read_text(encoding="utf-8")
+    assert "mikaeltorni/pxpipe" in source or "projects/pxpipe" in source
+    # Must not install the bare public registry package name alone as the only source.
+    assert "npm install -g --prefix" in source
+    # The install path must reference a local path or git URL, not only `pxpipe-proxy`.
+    assert "PXPIPE_SOURCE" in source or "projects/pxpipe" in source
+    assert "github.com/mikaeltorni/pxpipe" in source
+
+
+def test_install_pxpipe_proxy_prefers_local_checkout(tmp_path: Path) -> None:
+    """install_pxpipe_proxy should npm-install from a local built fork checkout."""
+    home = tmp_path / "home"
+    source = tmp_path / "pxpipe-src"
+    dist_marker = source / "dist" / "core" / "index.js"
+    dist_marker.parent.mkdir(parents=True)
+    dist_marker.write_text("export {};\n", encoding="utf-8")
+    (source / "package.json").write_text(
+        '{"name":"pxpipe-proxy","version":"0.0.0-test"}\n', encoding="utf-8"
+    )
+    calls = tmp_path / "npm-calls"
+    script = r'''
+set -euo pipefail
+TARGET_HOME="$1"
+SCRIPT_DIR="$2"
+PXPIPE_SOURCE="$3"
+CALLS="$4"
+PXPIPE_NPM_PREFIX="$TARGET_HOME/.local/pxpipe-proxy"
+need_cmd() { :; }
+msg() { printf '%s\n' "$*" >&2; }
+run_as_target() {
+  if [ "$1" = timeout ]; then
+    # timeout N npm install -g --prefix PREFIX --install-links SPEC
+    shift 2
+    printf '%s\n' "$*" >>"$CALLS"
+    mkdir -p "$PXPIPE_NPM_PREFIX/lib/node_modules/pxpipe-proxy"
+    printf '%s\n' '{"name":"pxpipe-proxy"}' >"$PXPIPE_NPM_PREFIX/lib/node_modules/pxpipe-proxy/package.json"
+    return 0
+  fi
+  if [ "$1" = systemctl ]; then
+    return 0
+  fi
+  "$@"
+}
+reload_systemd_daemon() { :; }
+source "$SCRIPT_DIR/lib/pxpipe_proxy.sh"
+install_pxpipe_proxy
+'''
+
+    result = subprocess.run(
+        ["bash", "-c", script, "_", str(home), str(ROOT), str(source), str(calls)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    npm_lines = calls.read_text(encoding="utf-8").splitlines()
+    assert npm_lines, "expected npm install to be invoked"
+    # Install target must be the local source path (not bare registry name)
+    joined = "\n".join(npm_lines)
+    assert str(source) in joined
+    assert not any(line.rstrip().endswith(" pxpipe-proxy") for line in npm_lines)

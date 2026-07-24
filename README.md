@@ -579,15 +579,18 @@ or none, and **Enter** installs the selection. Components:
 | `git_identity` | Git/Claude/Codex author identity & attribution | on |
 | `tts_announcements` | Linked TTS announcements engine + hooks (recommended) | on |
 
-The default-off `pxpipe_proxy` tweak installs the `pxpipe-proxy` Node package
-and runs its loopback service on `127.0.0.1:47821`. When the package is
-detected, the installer enables the user service so it starts with Linux; Claude
-commands also start it on demand as a fallback. An existing global install or package previously fetched with
-`npx pxpipe-proxy` is detected as installed without downloading anything during
-detection. When detected, the Claude family (`cca`, `ccr`, `ccra`, and `ccc`)
-receives `ANTHROPIC_BASE_URL=http://127.0.0.1:47821`; the Codex family (`ca`,
-`cr`, `cra`, and `cac`) continues through Codex unchanged. This significantly
-reduces Fable 5 usage.
+The default-off `pxpipe_proxy` tweak installs the [`mikaeltorni/pxpipe`](https://github.com/mikaeltorni/pxpipe)
+fork (preferring a local `~/projects/pxpipe` checkout, cloning the fork when
+missing, and building `dist/` when needed) into an isolated npm prefix and runs
+its loopback service on `127.0.0.1:47821`. When the package is detected, the
+installer enables the user service so it starts with Linux; Claude commands also
+start it on demand as a fallback. An existing global install or package
+previously fetched with `npx pxpipe-proxy` is still detected as installed without
+downloading anything during detection. When detected, the Claude family (`cca`,
+`ccr`, `ccra`, and `ccc`) receives `ANTHROPIC_BASE_URL=http://127.0.0.1:47821`;
+the Codex family (`ca`, `cr`, `cra`, and `cac`) continues through Codex unchanged.
+This significantly reduces Fable 5 / Opus usage when those models are enabled in
+the proxy dashboard.
 
 The `git_identity` component re-applies your existing public Git author
 identity (read only from `git config --global user.name`/`user.email` — never
