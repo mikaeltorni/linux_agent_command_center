@@ -174,6 +174,39 @@ def live_text_box_draft_text(pane_text: str) -> str:
     return "\n".join(parts).strip()
 
 
+def strip_live_text_box_draft(pane_text: str) -> str:
+    """Return pane text with the live text-box draft normalized to a bare prompt.
+
+    Empty and non-empty drafts collapse to the same residual content, so typing
+    into the input box does not change an activity fingerprint taken over the
+    pane. Without this, every keystroke looked like the agent writing: the run
+    read as freshly active (RUNNING/yellow) while the user typed and only
+    settled to DRAFT once typing paused. History above the live box is kept so
+    real agent output still changes the fingerprint.
+
+    Args:
+        pane_text: Raw tmux pane capture.
+
+    Returns:
+        Pane text with the live draft body removed, keeping the prompt glyph.
+    """
+    lines = [ln.rstrip() for ln in (pane_text or "").splitlines()]
+    region = _live_text_box_line_indices(lines)
+    if region is None:
+        return pane_text or ""
+    start, end = region
+    prompt_glyph = ">"
+    for index in range(start, end + 1):
+        stripped = lines[index].strip()
+        match = _TEXT_BOX_LINE_RE.match(stripped)
+        if match:
+            prompt_glyph = match.group(1)
+            break
+    # Keep a single empty prompt line so residual structure stays stable.
+    new_lines = lines[:start] + [prompt_glyph] + lines[end + 1 :]
+    return "\n".join(new_lines)
+
+
 def live_text_box_has_draft(pane_text: str) -> bool:
     """Return whether the live input text box holds non-whitespace draft text."""
     return bool(live_text_box_draft_text(pane_text))
