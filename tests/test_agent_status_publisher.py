@@ -17,9 +17,11 @@ from agent_phase_resolve import (
 from agent_status_publisher import (
     build_agent_status_entries,
     build_status_snapshot,
+    pane_write_fingerprint,
     publish_agent_status_tick,
     read_status_snapshot,
     snapshot_path,
+    update_pane_activity,
     write_status_snapshot,
 )
 from stale_pane_monitor import INTERRUPTED_RUN_PHASE, STOPPED_RUN_PHASE
@@ -256,3 +258,49 @@ def test_sustained_quiet_still_settles_to_done():
         now=now,
     )
     assert phase == "DONE"
+
+
+def test_typing_a_draft_does_not_count_as_agent_pane_activity():
+    """Keystrokes in the input box must not look like the agent writing.
+
+    Regression: pane_write_fingerprint hashed the raw capture, so every
+    keystroke changed it and refreshed last_write_at. The run then read as
+    freshly active (RUNNING/yellow) while the user typed, and only settled to
+    DRAFT once typing paused long enough for the idle threshold to elapse.
+    """
+    empty_box = "some earlier output\n│ > \n"
+    typing = "some earlier output\n│ > hello wor\n"
+    typing_more = "some earlier output\n│ > hello world now\n"
+    assert pane_write_fingerprint(empty_box) == pane_write_fingerprint(typing)
+    assert pane_write_fingerprint(typing) == pane_write_fingerprint(typing_more)
+
+
+def test_real_agent_output_still_changes_the_fingerprint():
+    """Stripping the draft must not blind the fingerprint to real output."""
+    before = "line one\n│ > draft\n"
+    after = "line one\nline two from the agent\n│ > draft\n"
+    assert pane_write_fingerprint(before) != pane_write_fingerprint(after)
+
+
+def test_draft_typing_reports_draft_not_running():
+    """A pane whose only change is draft text resolves to DRAFT, not RUNNING."""
+    now = datetime(2026, 7, 24, 12, 0, 0, tzinfo=timezone.utc)
+    state: dict = {}
+    # First sample seeds the fingerprint.
+    update_pane_activity("acc-x", "out\n│ > \n", now=now, state=state)
+    # User types; the only pane change is the draft body.
+    typed_at = now + timedelta(seconds=1)
+    last_write = update_pane_activity(
+        "acc-x", "out\n│ > hello\n", now=typed_at, state=state
+    )
+    # Typing produced no agent write, so there is still no activity instant.
+    assert last_write is None
+    phase = resolve_lifecycle_phase(
+        alive=True,
+        active_turn=False,
+        pane_text="out\n│ > hello\n",
+        last_activity_at=now - timedelta(seconds=30),
+        pane_write_at=None,
+        now=typed_at,
+    )
+    assert phase == "DRAFT"

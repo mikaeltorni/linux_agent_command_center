@@ -34,6 +34,7 @@ from agent_phase_resolve import (
     DEFAULT_INACTIVE_DONE_SECONDS,
     resolve_last_activity_at,
     resolve_lifecycle_phase,
+    strip_live_text_box_draft,
 )
 from kitty_outline import (
     KittyOutlineSync,
@@ -137,8 +138,15 @@ def _meaningful_pane_lines(text: str) -> list[str]:
 
 
 def pane_write_fingerprint(pane_text: str) -> str:
-    """Hash meaningful pane content for activity detection."""
-    meaningful = "\n".join(_meaningful_pane_lines(pane_text or ""))
+    """Hash meaningful pane content for activity detection.
+
+    Live text-box draft edits are stripped before hashing so typing into the
+    agent input box does not look like the agent actively writing — otherwise
+    each keystroke refreshed the last-write instant and held the run on
+    RUNNING (yellow) until typing paused, instead of showing DRAFT.
+    """
+    without_draft = strip_live_text_box_draft(pane_text or "")
+    meaningful = "\n".join(_meaningful_pane_lines(without_draft))
     return hashlib.sha256(meaningful.encode("utf-8")).hexdigest()
 
 
