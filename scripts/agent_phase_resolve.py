@@ -31,6 +31,25 @@ PHASE_STOPPED = STOPPED_RUN_PHASE
 PHASE_INTERRUPTED = INTERRUPTED_RUN_PHASE
 
 DEFAULT_IDLE_DONE_THRESHOLD_SECONDS = 0.75
+
+# How long an idle run with a visible empty prompt must stay quiet before it is
+# reported DONE.
+#
+# The agent CLIs keep their prompt box on screen *while they work*, so
+# "empty box + no write since the last sample" is not by itself the end of a
+# run. Pane activity is only observable once per monitor tick, and a tick that
+# captures a dozen-plus live sessions over tmux takes several seconds, so ticks
+# land ~6s apart under load. Declaring DONE off a single quiet sample therefore
+# aliased: a busy agent that produced no *meaningful* pane change during one
+# tick (a long tool call, quiet thinking, or output filtered as status chrome)
+# read DONE on that tick and RUNNING again on the next. Because every session is
+# sampled in the same tick, whole batches flipped together — repainting every
+# Kitty outline and re-firing phrase_automation's ready cue each tick.
+#
+# 10s spans roughly two ticks, so one quiet sample no longer ends a run while a
+# genuinely finished agent still settles to DONE promptly. Draft typing is still
+# detected immediately: it is a positive signal checked before this grace.
+DEFAULT_EMPTY_PROMPT_DONE_GRACE_SECONDS = 10.0
 DEFAULT_INACTIVE_DONE_SECONDS = 120.0
 
 _TEXT_BOX_LINE_RE = re.compile(r"^(?:[│┃]\s*)?([›❯>])\s*")
@@ -253,6 +272,9 @@ def resolve_lifecycle_phase(
     attention_pulse_at: datetime | None = None,
     idle_done_threshold_seconds: float = DEFAULT_IDLE_DONE_THRESHOLD_SECONDS,
     inactive_done_seconds: float | None = DEFAULT_INACTIVE_DONE_SECONDS,
+    empty_prompt_done_grace_seconds: float = (
+        DEFAULT_EMPTY_PROMPT_DONE_GRACE_SECONDS
+    ),
 ) -> str:
     """Resolve one agent terminal's lifecycle phase.
 
@@ -272,6 +294,9 @@ def resolve_lifecycle_phase(
         attention_pulse_at: Newest pulse instant when known.
         idle_done_threshold_seconds: Seconds without activity before short idle.
         inactive_done_seconds: Inactive-shell grace, or ``None`` to disable.
+        empty_prompt_done_grace_seconds: Sustained quiet required before an idle
+            run showing an empty prompt is reported DONE. Must span more than
+            one monitor tick or busy runs flap DONE/RUNNING every tick.
 
     Returns:
         One of RUNNING/ATTN/DONE/DRAFT/STOPPED/INTERRUPTED.
@@ -305,6 +330,12 @@ def resolve_lifecycle_phase(
     if has_draft:
         return PHASE_DRAFT
     if box_present:
+        # The prompt box is on screen while the agent works too, so a single
+        # quiet sample is not the end of a run. Require sustained quiet before
+        # calling it DONE (see the grace constant for why this must span more
+        # than one monitor tick).
+        if idle_seconds <= max(float(empty_prompt_done_grace_seconds), 0.0):
+            return PHASE_RUNNING
         return PHASE_DONE
     if not active_turn:
         if (

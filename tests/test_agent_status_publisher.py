@@ -215,3 +215,44 @@ def test_publish_tick_writes_snapshot_without_outlines(tmp_path: Path, monkeypat
     )
     assert snap["by_note_id"]["n1"]["phase"] == PHASE_DONE
     assert snapshot_path(tmp_path).is_file()
+
+
+def test_quiet_sample_between_ticks_does_not_end_a_running_run():
+    """A busy run that goes quiet for one monitor tick must stay RUNNING.
+
+    Regression for the phase-flap: pane activity is only observable once per
+    tick and ticks land several seconds apart under load, so a RUNNING window
+    narrower than the sampling period made a working agent alternate
+    DONE/RUNNING on every tick. Because all sessions share a tick, whole batches
+    flipped together — repainting every Kitty outline and re-firing the
+    phrase_automation ready cue.
+    """
+    now = datetime(2026, 7, 24, 12, 0, 0, tzinfo=timezone.utc)
+    # Last observed pane write was one ~6s monitor tick ago: still working.
+    one_tick_ago = now - timedelta(seconds=6.5)
+    # The agent CLIs keep an empty prompt box on screen *while working*, which
+    # is exactly the branch that used to call this DONE after one quiet sample.
+    phase = resolve_lifecycle_phase(
+        alive=True,
+        active_turn=True,
+        pane_text="│ > ",
+        last_activity_at=one_tick_ago,
+        pane_write_at=one_tick_ago,
+        now=now,
+    )
+    assert phase == "RUNNING"
+
+
+def test_sustained_quiet_still_settles_to_done():
+    """Quiet well past the window still reports DONE at an empty prompt."""
+    now = datetime(2026, 7, 24, 12, 0, 0, tzinfo=timezone.utc)
+    long_ago = now - timedelta(seconds=60)
+    phase = resolve_lifecycle_phase(
+        alive=True,
+        active_turn=False,
+        pane_text="│ > ",
+        last_activity_at=long_ago,
+        pane_write_at=long_ago,
+        now=now,
+    )
+    assert phase == "DONE"
