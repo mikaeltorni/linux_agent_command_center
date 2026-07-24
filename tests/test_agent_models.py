@@ -60,7 +60,7 @@ def test_model_shortcuts_parse_to_exact_ids():
     tracker = load_module("codex_agent_tracker_model_parse", SCRIPTS / "codex-agent-tracker")
 
     assert tracker.parse_args(["ca", "-gpt-5.5", "fix"]).model == "gpt-5.5"
-    assert tracker.parse_args(["cca", "-opus-4.8", "fix"]).model == "opus[1m]"
+    assert tracker.parse_args(["cca", "-opus-5", "fix"]).model == "opus[1m]"
     assert tracker.parse_args(["cca", "-fable", "fix"]).model == "fable[1m]"
     assert tracker.parse_args(["cca", "-fable5", "fix"]).model == "fable[1m]"
     assert tracker.parse_args(["cca", "-mythos-5", "fix"]).model == "claude-mythos-5"
@@ -106,7 +106,7 @@ def test_commit_aliases_default_to_cheapest_models_and_allow_overrides():
     assert tracker.parse_args(["cac"]).reasoning_effort == "low"
     assert tracker.parse_args(["ccc"]).model == "claude-haiku-4-5-20251001"
     assert tracker.parse_args(["cac", "-gpt-5.5"]).model == "gpt-5.5"
-    assert tracker.parse_args(["ccc", "-opus-4.8"]).model == "opus[1m]"
+    assert tracker.parse_args(["ccc", "-opus-5"]).model == "opus[1m]"
 
 
 def test_launch_agent_forwards_exact_model_flags(monkeypatch):
@@ -184,7 +184,7 @@ def test_spoken_model_name_uses_catalog_labels():
     assert catalog.spoken_model_name("claude", "claude-fable-5") == "Claude Fable 5"
     assert catalog.spoken_model_name("claude", "fable") == "Claude Fable 5"
     assert catalog.spoken_model_name("claude", "haiku") == "Claude Haiku 4 point 5"
-    assert catalog.spoken_model_name("claude", "opus") == "Claude Opus 4 point 8"
+    assert catalog.spoken_model_name("claude", "opus") == "Claude Opus 5"
     assert catalog.spoken_model_name("claude", "claude-sonnet-5") == "Claude Sonnet 5"
     assert catalog.spoken_model_name("codex", "gpt-5.5") == "GPT 5 point 5"
     assert catalog.spoken_model_name("grok", "grok-composer-2.5-fast") == "Grok Composer 2 point 5"

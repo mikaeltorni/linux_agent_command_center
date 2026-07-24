@@ -179,7 +179,7 @@ ca ls                      # list supported Codex models
 ca -m "prompt with medium reasoning"  # -l, -m, -h, or -xh; default: -l
 ca -g "ask the repo /goal question"
 ga --image /tmp/screenshot.png "inspect this screenshot before fixing the issue"
-cca -opus-4.8 "run with Claude Opus 4.8"
+cca -opus-5 "run with Claude Opus 5"
 cca -sonnet-5 "run with Claude Sonnet 5"
 cca -fable-5 "run with Claude Fable 5"
 cca -mythos-5 "run with Claude Mythos 5"  # Project Glasswing access required
@@ -233,7 +233,7 @@ Place shortcut flags immediately after the command name and before quoted prompt
 - `ca -<model>` and `cca -<model>` select an exact upstream model for that
   launch. Run `ca ls` or `cca ls` to print every supported flag and exact
   model ID. Bare `cca -opus`, `-sonnet`, and `-haiku` shorthands always target
-  the current flagship of each tier (Opus 4.8, Sonnet 5, and Haiku 4.5).
+  the current flagship of each tier (Opus 5, Sonnet 5, and Haiku 4.5).
 - `ga -comp` and `ga -grok-4.5` select Grok Composer 2.5 (`grok-composer-2.5-fast`)
   or Grok 4.5 (`grok-4.5`). The same flags work on `gr`, `gra`, and `gac`.
   Run `ga ls` to print every supported flag and exact model ID.

@@ -67,7 +67,7 @@ def test_configure_claude_attribution_forces_canonical_values_and_keeps_keys(tmp
     settings_file.write_text(
         json.dumps(
             {
-                "model": "claude-opus-4-8",
+                "model": "claude-opus-5",
                 "attribution": {"commit": "Co-Authored-By: Claude <leak@example.com>"},
             }
         ),
@@ -78,7 +78,7 @@ def test_configure_claude_attribution_forces_canonical_values_and_keeps_keys(tmp
     mod.configure_claude_attribution(settings_file)
 
     settings = json.loads(settings_file.read_text(encoding="utf-8"))
-    assert settings["model"] == "claude-opus-4-8"
+    assert settings["model"] == "claude-opus-5"
     assert settings["includeCoAuthoredBy"] is True
     assert settings["attribution"] == {
         "commit": "Co-Authored-By: Claude <noreply@anthropic.com>",
