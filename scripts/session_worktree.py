@@ -294,8 +294,95 @@ def _claude_session_files(session_id: str, claude_home: str = "") -> list[Path]:
         return []
 
 
+def _grok_sessions_root(grok_home: str = "") -> Path:
+    """Return the Grok ``sessions`` directory under ``GROK_HOME``."""
+    home = Path(grok_home or os.environ.get("GROK_HOME") or Path.home() / ".grok").expanduser()
+    return home / "sessions"
+
+
+def _grok_parent_session_ids(session_id: str, grok_home: str = "") -> list[str]:
+    """Return parent Grok session ids that list ``session_id`` as a subagent.
+
+    Goal launches store plan-writer and other workers under
+    ``<parent>/subagents/<child>/`` with ``meta.json`` naming
+    ``parent_session_id``. ACC often binds the child id as
+    ``runtime_session_id`` while implementer tool activity lives on the parent.
+
+    Args:
+        session_id: Candidate Grok runtime/session id (often a subagent).
+        grok_home: Optional Grok home override (tests / alternate installs).
+
+    Returns:
+        Deduplicated parent session ids, oldest parent directory first when
+        multiple parents are found (should be rare).
+    """
+    if not session_id:
+        return []
+    root = _grok_sessions_root(grok_home)
+    if not root.is_dir():
+        return []
+    parents: list[str] = []
+    seen: set[str] = set()
+    try:
+        # Layout: sessions/<urlencoded-cwd>/<parent>/subagents/<child>/meta.json
+        for meta_path in root.glob(f"**/subagents/{session_id}/meta.json"):
+            parent_id = ""
+            try:
+                payload = json.loads(meta_path.read_text(encoding="utf-8"))
+            except (OSError, TypeError, ValueError) as exc:
+                logger.debug(
+                    "grok subagent meta read failed path=%s: %s", meta_path, exc
+                )
+                payload = None
+            if isinstance(payload, dict):
+                parent_id = str(payload.get("parent_session_id") or "").strip()
+            if not parent_id:
+                # ``.../<parent>/subagents/<child>/meta.json``
+                parent_id = meta_path.parent.parent.parent.name
+            if parent_id and parent_id != session_id and parent_id not in seen:
+                seen.add(parent_id)
+                parents.append(parent_id)
+    except OSError as exc:
+        logger.warning(
+            "grok parent session scan failed id=%s: %s", session_id, exc
+        )
+    return parents
+
+
+def _grok_related_session_ids(session_id: str, grok_home: str = "") -> list[str]:
+    """Return ``session_id`` plus parent goal sessions that spawned it.
+
+    Args:
+        session_id: Bound ACC runtime session id for a Grok launch.
+        grok_home: Optional Grok home override.
+
+    Returns:
+        Session ids to scan for structured tool worktree evidence, with the
+        bound id first and each discovered parent afterward.
+    """
+    sid = (session_id or "").strip()
+    if not sid:
+        return []
+    related = [sid]
+    for parent_id in _grok_parent_session_ids(sid, grok_home):
+        if parent_id not in related:
+            related.append(parent_id)
+    return related
+
+
+def _grok_history_file(session_dir: Path) -> Path | None:
+    """Return the preferred structured history file under ``session_dir``."""
+    updates = session_dir / "updates.jsonl"
+    if updates.is_file():
+        return updates
+    chat_history = session_dir / "chat_history.jsonl"
+    if chat_history.is_file():
+        return chat_history
+    return None
+
+
 def _grok_session_files(session_id: str, grok_home: str = "") -> list[Path]:
-    """Return one structured Grok history file per matching session directory.
+    """Return structured Grok history files for a session and its parents.
 
     Grok keeps per-session stores under
     ``~/.grok/sessions/<urlencoded-launch-dir>/<session-id>/``. Worktree paths
@@ -303,22 +390,42 @@ def _grok_session_files(session_id: str, grok_home: str = "") -> list[Path]:
     ``updates.jsonl`` is preferred because it distinguishes tool input from
     output; older sessions fall back to ``chat_history.jsonl``. Reading both
     would double-count every modern tool call.
+
+    When ``session_id`` is a subagent (ACC often captures plan-writer ids),
+    parent implementer transcripts are included so linked-worktree tool
+    activity still drives title assignment.
+
+    Args:
+        session_id: Grok runtime session id recorded by ACC.
+        grok_home: Optional Grok home override (tests / alternate installs).
+
+    Returns:
+        History files ordered by mtime ascending (oldest first).
     """
     if not session_id:
         return []
-    home = Path(grok_home or os.environ.get("GROK_HOME") or Path.home() / ".grok").expanduser()
-    root = home / "sessions"
+    root = _grok_sessions_root(grok_home)
     if not root.is_dir():
         return []
     files: list[Path] = []
+    seen: set[Path] = set()
     try:
-        for session_dir in root.glob(f"*/{session_id}"):
-            updates = session_dir / "updates.jsonl"
-            chat_history = session_dir / "chat_history.jsonl"
-            if updates.is_file():
-                files.append(updates)
-            elif chat_history.is_file():
-                files.append(chat_history)
+        for related_id in _grok_related_session_ids(session_id, grok_home):
+            # Top-level only: ``sessions/<encoded-launch-dir>/<id>/``.
+            # Nested ``.../subagents/<id>/`` holds metadata, not history.
+            for session_dir in root.glob(f"*/{related_id}"):
+                history = _grok_history_file(session_dir)
+                if history is None or history in seen:
+                    continue
+                seen.add(history)
+                files.append(history)
+                if related_id != session_id:
+                    logger.debug(
+                        "grok worktree scan includes parent session id=%s parent=%s file=%s",
+                        session_id,
+                        related_id,
+                        history,
+                    )
         return sorted(files, key=lambda path: path.stat().st_mtime)
     except OSError as exc:
         logger.warning("grok session scan failed id=%s: %s", session_id, exc)
@@ -467,8 +574,11 @@ def latest_worktree_for_kind(
     Claude uses both per-record ``cwd`` and structured Bash/Read/Edit tool
     inputs because its TUI cwd may remain pinned to the launch checkout. Grok
     uses only structured tool-call inputs, never pasted chat text or command
-    output. Every candidate must resolve to a live linked Git worktree, but it
-    may belong to a sibling owner repository after setup-family routing.
+    output. When ACC binds a Grok subagent id (plan-writer, etc.), parent
+    implementer transcripts are scanned as well so goal sessions still publish
+    linked worktrees. Every candidate must resolve to a live linked Git
+    worktree, but it may belong to a sibling owner repository after
+    setup-family routing.
 
     The first lookup scans every transcript line. Later calls in the same
     tracker process read bounded tails and retain the last selected worktree,
@@ -522,10 +632,15 @@ def latest_worktree_for_kind(
     )
     minimum_hits = 2 if normalized == "grok" else 1
     if selected and counts[selected] >= minimum_hits:
+        source = f"{normalized}-structured-tool-log"
+        if normalized == "grok":
+            parents = _grok_parent_session_ids(session_id, provider_home)
+            if parents:
+                source = "grok-parent-structured-tool-log"
         return _remember_worktree(
             key,
             selected,
-            source=f"{normalized}-structured-tool-log",
+            source=source,
         )
     cached = _cached_worktree(key)
     if cached:

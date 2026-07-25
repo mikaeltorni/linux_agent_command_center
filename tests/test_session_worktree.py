@@ -597,3 +597,219 @@ def test_codex_workdir_can_select_sibling_repository_worktree(tmp_path):
     assert session_worktree.latest_worktree_for_session(
         "session", str(launch_repo), str(codex_home)
     ) == str(owner_worktree.resolve())
+
+
+def _grok_tool_call(session_id: str, raw_input: dict) -> dict:
+    """Build one Grok updates.jsonl tool_call record for tests."""
+    return {
+        "method": "session/update",
+        "params": {
+            "sessionId": session_id,
+            "update": {
+                "sessionUpdate": "tool_call",
+                "rawInput": raw_input,
+            },
+        },
+    }
+
+
+def test_grok_subagent_runtime_id_climbs_to_parent_worktree(tmp_path, monkeypatch):
+    """ACC often binds a plan-writer subagent id; parent goal holds real worktree tools.
+
+    Live Grok /goal launches bind ``runtime_session_id`` to a short-lived
+    subagent while the implementer parent session owns linked-worktree tool
+    activity. Resolution must climb to that parent so titles show the worktree
+    basename instead of ``no worktree``.
+    """
+    repo, worktree = _repo_with_worktree(tmp_path)
+    grok_home = tmp_path / "grok"
+    parent_id = "parent-goal-session"
+    subagent_id = "plan-writer-subagent"
+    launch = grok_home / "sessions" / "launch-dir"
+    parent_dir = launch / parent_id
+    sub_dir = launch / subagent_id
+    parent_dir.mkdir(parents=True)
+    sub_dir.mkdir(parents=True)
+    # Grok stores subagent metadata under the parent session.
+    meta_dir = parent_dir / "subagents" / subagent_id
+    meta_dir.mkdir(parents=True)
+    (meta_dir / "meta.json").write_text(
+        json.dumps(
+            {
+                "subagent_id": subagent_id,
+                "parent_session_id": parent_id,
+                "child_session_id": subagent_id,
+                "subagent_type": "general-purpose",
+                "description": "goal plan writer",
+            }
+        ),
+        encoding="utf-8",
+    )
+    # Subagent has no linked-worktree tool targets (or only noise).
+    (sub_dir / "updates.jsonl").write_text(
+        json.dumps(_grok_tool_call(subagent_id, {"command": f"ls {repo}"})) + "\n",
+        encoding="utf-8",
+    )
+    # Parent implementer repeatedly targets the linked worktree.
+    parent_records = [
+        _grok_tool_call(parent_id, {"target_file": f"{worktree}/src/a.py"}),
+        _grok_tool_call(parent_id, {"command": f"cd {worktree} && git status"}),
+        _grok_tool_call(parent_id, {"target_file": f"{worktree}/src/b.py"}),
+    ]
+    (parent_dir / "updates.jsonl").write_text(
+        "\n".join(json.dumps(record) for record in parent_records) + "\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("GROK_HOME", str(grok_home))
+
+    assert session_worktree.latest_worktree_for_kind(
+        "grok", subagent_id, str(repo)
+    ) == str(worktree.resolve())
+
+
+def test_grok_subagent_title_uses_parent_worktree_basename(tmp_path, monkeypatch):
+    """Title composition must surface the parent worktree for a subagent runtime id."""
+    repo, worktree = _repo_with_worktree(tmp_path)
+    grok_home = tmp_path / "grok"
+    parent_id = "title-parent-goal"
+    subagent_id = "title-subagent-runtime"
+    launch = grok_home / "sessions" / "launch-dir"
+    parent_dir = launch / parent_id
+    sub_dir = launch / subagent_id
+    parent_dir.mkdir(parents=True)
+    sub_dir.mkdir(parents=True)
+    meta_dir = parent_dir / "subagents" / subagent_id
+    meta_dir.mkdir(parents=True)
+    (meta_dir / "meta.json").write_text(
+        json.dumps({"parent_session_id": parent_id, "child_session_id": subagent_id}),
+        encoding="utf-8",
+    )
+    (sub_dir / "updates.jsonl").write_text("{}\n", encoding="utf-8")
+    (parent_dir / "updates.jsonl").write_text(
+        "\n".join(
+            json.dumps(_grok_tool_call(parent_id, {"path": f"{worktree}/x.py"}))
+            for _ in range(2)
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("GROK_HOME", str(grok_home))
+    monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda _name: False)
+
+    entry = {
+        "kind": "grok",
+        "summary": "Assign worktree to grok instances",
+        "project_path": str(repo),
+        "project_name": repo.name,
+        "runtime_session_id": subagent_id,
+        "tmux_name": "acc-grok-title-test",
+        "launch_env": {},
+    }
+    title = tracker_sessions.session_window_title(entry)
+    assert worktree.name in title
+    assert "no worktree" not in title
+
+
+def test_grok_main_checkout_only_stays_no_worktree(tmp_path, monkeypatch):
+    """Tool activity confined to the main checkout must not invent a worktree label."""
+    repo, worktree = _repo_with_worktree(tmp_path)
+    del worktree
+    grok_home = tmp_path / "grok"
+    session_id = "grok-main-only"
+    session_dir = grok_home / "sessions" / "launch-dir" / session_id
+    session_dir.mkdir(parents=True)
+    records = [
+        _grok_tool_call(session_id, {"target_file": f"{repo}/README.md"}),
+        _grok_tool_call(session_id, {"command": f"cd {repo} && git status"}),
+        _grok_tool_call(session_id, {"target_file": f"{repo}/src/main.py"}),
+    ]
+    (session_dir / "updates.jsonl").write_text(
+        "\n".join(json.dumps(record) for record in records) + "\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("GROK_HOME", str(grok_home))
+    monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda _name: False)
+
+    assert session_worktree.latest_worktree_for_kind(
+        "grok", session_id, str(repo)
+    ) == str(repo.resolve())
+    title = tracker_sessions.session_window_title(
+        {
+            "kind": "grok",
+            "summary": "Stay on main",
+            "project_path": str(repo),
+            "runtime_session_id": session_id,
+            "tmux_name": "acc-grok-main-only",
+            "launch_env": {},
+        }
+    )
+    assert "no worktree" in title
+
+
+def test_claude_linked_worktree_title_unaffected_by_grok_parent_climb(
+    tmp_path, monkeypatch
+):
+    """Claude linked-worktree titles must keep working (no regression)."""
+    repo, worktree = _repo_with_worktree(tmp_path)
+    claude_home = tmp_path / "claude"
+    session_id = "claude-regression-session"
+    slug_dir = claude_home / "projects" / "-home-test-installation_scripts"
+    slug_dir.mkdir(parents=True)
+    (slug_dir / f"{session_id}.jsonl").write_text(
+        "\n".join(
+            [
+                json.dumps(
+                    {
+                        "type": "assistant",
+                        "cwd": str(worktree),
+                        "message": {
+                            "role": "assistant",
+                            "content": [
+                                {
+                                    "type": "tool_use",
+                                    "name": "Read",
+                                    "input": {"file_path": f"{worktree}/README.md"},
+                                }
+                            ],
+                        },
+                    }
+                ),
+                json.dumps(
+                    {
+                        "type": "assistant",
+                        "cwd": str(worktree),
+                        "message": {
+                            "role": "assistant",
+                            "content": [
+                                {
+                                    "type": "tool_use",
+                                    "name": "Edit",
+                                    "input": {"file_path": f"{worktree}/src/a.py"},
+                                }
+                            ],
+                        },
+                    }
+                ),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(claude_home))
+    monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda _name: False)
+
+    assert session_worktree.latest_worktree_for_kind(
+        "claude", session_id, str(repo)
+    ) == str(worktree.resolve())
+    title = tracker_sessions.session_window_title(
+        {
+            "kind": "claude",
+            "summary": "Claude keeps worktree",
+            "project_path": str(repo),
+            "runtime_session_id": session_id,
+            "tmux_name": "acc-claude-regression",
+            "launch_env": {},
+        }
+    )
+    assert worktree.name in title
+    assert "no worktree" not in title

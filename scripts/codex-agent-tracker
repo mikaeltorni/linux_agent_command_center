@@ -1878,6 +1878,26 @@ def list_session_files() -> list[Path]:
     return files
 
 
+def _grok_session_is_subagent(project_dir: Path, session_id: str) -> bool:
+    """Return whether ``session_id`` is nested under another session's subagents/.
+
+    Goal plan-writers and other workers are short-lived children. Preferring
+    them as ACC ``runtime_session_id`` leaves titles and restore pointed at a
+    transcript that never holds implementer worktree tool activity.
+    """
+    if not session_id:
+        return False
+    try:
+        for sibling in project_dir.iterdir():
+            if not sibling.is_dir() or sibling.name == session_id:
+                continue
+            if (sibling / "subagents" / session_id).is_dir():
+                return True
+    except OSError:
+        return False
+    return False
+
+
 def latest_grok_session_id(
     project_path: str,
     codex_home: str | None = None,
@@ -1885,7 +1905,12 @@ def latest_grok_session_id(
     since_epoch: float | None = None,
     exclude_ids: set[str] | None = None,
 ) -> str:
-    """Return the newest unclaimed Grok session id for one project directory."""
+    """Return the newest unclaimed Grok session id for one project directory.
+
+    Prefers root/implementer sessions over subagents (plan-writer, etc.) so
+    ACC binds the transcript that receives linked-worktree tool activity.
+    Falls back to a subagent only when no non-subagent candidate qualifies.
+    """
     from urllib.parse import quote
 
     root = Path(codex_home or AGENT_TYPES["grok"]["codex_home"]) / "sessions"
@@ -1906,6 +1931,8 @@ def latest_grok_session_id(
     except OSError as exc:
         append_log(f"grok session lookup failed project={project_path} error={exc}")
         return ""
+    primary: list[Path] = []
+    fallback: list[Path] = []
     for path in candidates:
         session_id = path.name
         if session_id in blocked:
@@ -1916,7 +1943,12 @@ def latest_grok_session_id(
                     continue
             except OSError:
                 continue
-        return session_id
+        if _grok_session_is_subagent(project_dir, session_id):
+            fallback.append(path)
+        else:
+            primary.append(path)
+    for path in primary + fallback:
+        return path.name
     return ""
 
 
