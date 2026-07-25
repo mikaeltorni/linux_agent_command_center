@@ -188,7 +188,8 @@ cca -r -g -h "keep working recursively with Claude"
 cla "run this task with Cline"
 ga "run this task with Grok"
 ga -comp "run with Grok Composer 2.5"
-ga -grok-4.5 "run with Grok 4.5"
+ga -grok "run with Grok 4.5 (default)"
+ga -grok-4.5 "run with Grok 4.5 (alias)"
 ga ls                      # list supported Grok models
 ga -g "run this task as a Grok goal"
 gr                         # open Grok's interactive recent-session picker
@@ -234,9 +235,11 @@ Place shortcut flags immediately after the command name and before quoted prompt
   launch. Run `ca ls` or `cca ls` to print every supported flag and exact
   model ID. Bare `cca -opus`, `-sonnet`, and `-haiku` shorthands always target
   the current flagship of each tier (Opus 5, Sonnet 5, and Haiku 4.5).
-- `ga -comp` and `ga -grok-4.5` select Grok Composer 2.5 (`grok-composer-2.5-fast`)
-  or Grok 4.5 (`grok-4.5`). The same flags work on `gr`, `gra`, and `gac`.
-  Run `ga ls` to print every supported flag and exact model ID.
+- `ga -comp` selects Grok Composer 2.5 (`grok-composer-2.5-fast`). `ga -grok`
+  (primary) and `ga -grok-4.5` (alias) select Grok 4.5 (`grok-4.5`), which is
+  also the no-flag default when `GROK_CODEX_MODEL` is unset. The same flags
+  work on `gr`, `gra`, and `gac`. Run `ga ls` to print every supported flag
+  and exact model ID.
 - Auto-`/goal` is **on by default**: `ca`, `cca`, `ga`, `qa` (and their
   resume variants) prefix every prompt with `/goal` without needing `-g`.
   Pass `-ng/--no-goal` to skip it for a single prompt
@@ -417,7 +420,7 @@ Common environment overrides:
 | `QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT` | `131072` | Local/Qwen token count that triggers automatic context compaction |
 | `QWEN_CODEX_PICKER_HANDOFF_TIMEOUT` | `120` | seconds `qr` waits for a resume-picker selection before leaving Qwen in control |
 | `GROK_TTS_VOICE` | `af_kore` | Grok launch metadata voice override (energetic female; distinct from Local/Qwen `af_heart`) |
-| `GROK_CODEX_MODEL` | unset (uses Grok's native default) | Exact Grok model forwarded by `ga`, resume aliases, and bare `grok` when no model flag overrides it |
+| `GROK_CODEX_MODEL` | `grok-4.5` (when unset) | Exact Grok model forwarded by `ga`, resume aliases, and bare `grok` when no model flag overrides it |
 | `NVIDIA_CODEX_MODEL` | `deepseek-ai/deepseek-v4-pro` | NVIDIA Codex (`na`/`nvi`) model on the NVIDIA build API |
 | `NVIDIA_API_KEY` | — | NVIDIA build API key (from this repo's `.env` or the environment) |
 | `NVIDIA_CODEX_TTS_VOICE` | `af_sarah` | NVIDIA agent launch metadata voice override |

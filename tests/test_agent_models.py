@@ -67,11 +67,26 @@ def test_model_shortcuts_parse_to_exact_ids():
     assert tracker.parse_args(["cca", "-sonnet-5", "fix"]).model == "sonnet-5[1m]"
     assert tracker.parse_args(["cca", "-sonnet5", "fix"]).model == "sonnet-5[1m]"
     assert tracker.parse_args(["ga", "-comp", "task"]).model == "grok-composer-2.5-fast"
+    assert tracker.parse_args(["ga", "-grok", "task"]).model == "grok-4.5"
     assert tracker.parse_args(["ga", "-grok-4.5", "task"]).model == "grok-4.5"
     assert tracker.parse_args(["gr", "-comp", "task"]).model == "grok-composer-2.5-fast"
+    assert tracker.parse_args(["gr", "-grok", "fix", "the", "bug"]).model == "grok-4.5"
+    assert tracker.parse_args(["gr", "-grok", "fix", "the", "bug"]).prompt == [
+        "fix",
+        "the",
+        "bug",
+    ]
+    assert tracker.parse_args(["gra", "-grok", "task"]).model == "grok-4.5"
     assert tracker.parse_args(["gra", "-grok-4.5", "task"]).model == "grok-4.5"
     assert tracker.parse_args(["gac", "-comp", "task"]).model == "grok-composer-2.5-fast"
+    assert tracker.parse_args(["gac", "-grok", "commit"]).model == "grok-4.5"
     assert tracker.parse_args(["gac", "-grok-4.5", "task"]).model == "grok-4.5"
+    # Multi-word prompts after -comp stay prompt text, not model fragments.
+    assert tracker.parse_args(["ga", "-comp", "fix", "the", "bug"]).prompt == [
+        "fix",
+        "the",
+        "bug",
+    ]
 
 def test_gpt56_short_aliases_parse_to_exact_ids():
     """Short -sol/-terra/-luna aliases should map to the GPT-5.6 tiers."""
@@ -170,6 +185,30 @@ def test_launcher_ls_prints_models_without_launching(monkeypatch):
         assert output.getvalue() == expected
 
 
+def test_grok_no_flag_default_is_grok_45(monkeypatch):
+    """Unset GROK_CODEX_MODEL must still resolve the shipped Grok 4.5 default."""
+    tracker = load_module("codex_agent_tracker_grok_default", SCRIPTS / "codex-agent-tracker")
+    monkeypatch.delenv("GROK_CODEX_MODEL", raising=False)
+
+    assert tracker.default_model_for_kind("grok") == "grok-4.5"
+    # Explicit env still wins over the catalog default.
+    monkeypatch.setenv("GROK_CODEX_MODEL", "grok-composer-2.5-fast")
+    assert tracker.default_model_for_kind("grok") == "grok-composer-2.5-fast"
+
+
+def test_catalog_resolve_grok_short_flags():
+    """Catalog flag resolution is the source of truth for -comp and -grok."""
+    catalog = load_module("agent_model_catalog_resolve_test", SCRIPTS / "agent_model_catalog.py")
+
+    assert catalog.resolve_model_flag("grok", "-comp") == "grok-composer-2.5-fast"
+    assert catalog.resolve_model_flag("grok", "comp") == "grok-composer-2.5-fast"
+    assert catalog.resolve_model_flag("grok", "-grok") == "grok-4.5"
+    assert catalog.resolve_model_flag("grok", "grok") == "grok-4.5"
+    assert catalog.resolve_model_flag("grok", "-grok-4.5") == "grok-4.5"
+    assert catalog.resolve_model_flag("grok", "grok-4.5") == "grok-4.5"
+    assert catalog.DEFAULT_MODELS.get("grok") == "grok-4.5"
+
+
 def test_installer_copies_model_catalog_module():
     """Clean installs should place the catalog beside the tracker executable."""
     source = (ROOT / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
@@ -189,6 +228,8 @@ def test_spoken_model_name_uses_catalog_labels():
     assert catalog.spoken_model_name("codex", "gpt-5.5") == "GPT 5 point 5"
     assert catalog.spoken_model_name("grok", "grok-composer-2.5-fast") == "Grok Composer 2 point 5"
     assert catalog.spoken_model_name("grok", "grok-4.5") == "Grok 4 point 5"
+    assert catalog.spoken_model_name("grok", "grok") == "Grok 4 point 5"
+    assert catalog.spoken_model_name("grok", "comp") == "Grok Composer 2 point 5"
 
 
 def test_spoken_model_name_humanizes_unknown_ids():
