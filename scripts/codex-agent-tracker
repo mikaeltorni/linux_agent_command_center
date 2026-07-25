@@ -24,6 +24,7 @@ from pathlib import Path
 from agent_command_center_activation import inject_programming_instructions as _inject_programming_instructions
 from agent_model_catalog import (
     COMMIT_DEFAULT_MODELS,
+    DEFAULT_MODELS,
     format_model_list,
     model_specs,
     resolve_model_flag,
@@ -1440,7 +1441,9 @@ def default_model_for_kind(kind: str) -> str:
         entry = AGENT_TYPES.get(kind, {})
         model_env = entry.get("model_env") or entry.get("lmstudio_model_env")
         if model_env:
-            return os.environ.get(model_env, "")
+            # Prefer the env override; fall back to catalog DEFAULT_MODELS when
+            # the kind ships a no-flag default (e.g. Grok → grok-4.5).
+            return os.environ.get(model_env, DEFAULT_MODELS.get(kind, ""))
         config_path = Path(entry.get("codex_home", str(Path.home() / ".codex"))) / "config.toml"
         match = re.search(r'^\s*model\s*=\s*"([^"]+)"', config_path.read_text(encoding="utf-8"), re.MULTILINE)
         return match.group(1) if match else ""

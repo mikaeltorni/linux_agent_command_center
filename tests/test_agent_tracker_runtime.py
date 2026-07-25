@@ -2166,13 +2166,13 @@ def test_default_model_for_kind_reads_openrouter_and_nvidia_env(monkeypatch, tmp
     assert tracker.default_model_for_kind("openrouter") == "openai/gpt-5.6-sol"
     assert tracker.default_model_for_kind("nvidia") == "deepseek-ai/deepseek-v4-pro"
     assert tracker.default_model_for_kind("grok") == "grok-4.5"
-    # Clearing the vars falls back to empty rather than crashing.
+    # Clearing OpenRouter/NVIDIA falls back to empty; Grok keeps its shipped default.
     monkeypatch.delenv("OPENROUTER_CODEX_MODEL", raising=False)
     monkeypatch.delenv("NVIDIA_CODEX_MODEL", raising=False)
     monkeypatch.delenv("GROK_CODEX_MODEL", raising=False)
     assert tracker.default_model_for_kind("openrouter") == ""
     assert tracker.default_model_for_kind("nvidia") == ""
-    assert tracker.default_model_for_kind("grok") == ""
+    assert tracker.default_model_for_kind("grok") == "grok-4.5"
 
 
 def test_agent_metadata_env_includes_spoken_model_name(monkeypatch, tmp_path):
