@@ -142,3 +142,106 @@ def test_build_window_title_uses_no_worktree_on_main_checkout(monkeypatch):
     assert title == (
         "Show unpushed git commits - phrase_automation - no worktree"
     )
+
+
+def _seed_repo(root) -> None:
+    """Create a one-commit repo on ``master`` for merge-count tests."""
+    root.mkdir(parents=True, exist_ok=True)
+    _git(root, "init", "--quiet", "--initial-branch", "master")
+    _git(root, "config", "user.email", "tests@example.invalid")
+    _git(root, "config", "user.name", "Tests")
+    (root / "base.txt").write_text("base\n", encoding="utf-8")
+    _git(root, "add", "base.txt")
+    _git(root, "commit", "--quiet", "-m", "base")
+
+
+def _commit(root, name: str) -> None:
+    """Add one file commit so branches diverge by a countable amount."""
+    (root / name).write_text(name, encoding="utf-8")
+    _git(root, "add", name)
+    _git(root, "commit", "--quiet", "-m", name)
+
+
+def test_worktree_merge_counts_counts_unmerged_commits(tmp_path):
+    """Commits with no equivalent on the primary branch are the UM number."""
+    repo = tmp_path / "repo"
+    _seed_repo(repo)
+    _git(repo, "checkout", "--quiet", "-b", "feat/x")
+    _commit(repo, "one.txt")
+    _commit(repo, "two.txt")
+
+    assert tracker_project_context.worktree_merge_counts(str(repo)) == (2, 0)
+
+
+def test_worktree_merge_counts_is_zero_on_the_primary_branch(tmp_path):
+    """A session sitting on the primary branch has nothing outstanding."""
+    repo = tmp_path / "repo"
+    _seed_repo(repo)
+
+    assert tracker_project_context.worktree_merge_counts(str(repo)) == (0, 0)
+
+
+def test_worktree_merge_counts_returns_none_outside_a_checkout(tmp_path):
+    """Non-repository paths must degrade to "no segment", never raise."""
+    plain = tmp_path / "not_a_repo"
+    plain.mkdir()
+
+    assert tracker_project_context.worktree_merge_counts(str(plain)) is None
+
+
+def test_worktree_merge_counts_cannot_see_work_landed_by_a_merge_commit(tmp_path):
+    """Regression guard for a documented blind spot, not an aspiration.
+
+    After a normal merge commit the branch's commits become *ancestors* of the
+    primary branch, so ``git cherry`` emits nothing and both counters read 0 --
+    the merged work is invisible here. Answering "what landed?" needs a
+    persisted pre-merge baseline, so this asserts the honest 0 rather than
+    pretending the counter can attribute it.
+    """
+    repo = tmp_path / "repo"
+    _seed_repo(repo)
+    _git(repo, "checkout", "--quiet", "-b", "feat/z")
+    _commit(repo, "one.txt")
+    _git(repo, "checkout", "--quiet", "master")
+    _git(repo, "merge", "--quiet", "--no-ff", "feat/z", "-m", "Merge feat/z")
+    _git(repo, "checkout", "--quiet", "feat/z")
+
+    assert tracker_project_context.worktree_merge_counts(str(repo)) == (0, 0)
+
+
+def test_format_merge_counts_omits_zero_counters():
+    """Zero counters are dropped so a clean worktree adds no title noise."""
+    assert tracker_project_context.format_merge_counts((0, 0)) == ""
+    assert tracker_project_context.format_merge_counts(None) == ""
+    assert tracker_project_context.format_merge_counts((2, 0)) == " [UM 2]"
+    assert tracker_project_context.format_merge_counts((0, 3)) == " [M 3]"
+    assert tracker_project_context.format_merge_counts((2, 3)) == " [UM 2 M 3]"
+
+
+def test_build_window_title_does_no_git_work_for_merge_counts_by_default(monkeypatch):
+    """Title building must stay pure: no implicit Git call, no segment."""
+    monkeypatch.setattr(tracker_project_context, "git_repo_root_name", lambda path: "repo")
+    monkeypatch.setattr(
+        tracker_project_context, "git_worktree_root_name", lambda path: "repo-wt-task"
+    )
+
+    def _explode(*args, **kwargs):
+        raise AssertionError("build_window_title must not shell out to Git by default")
+
+    monkeypatch.setattr(tracker_project_context, "worktree_merge_counts", _explode)
+
+    title = tracker_project_context.build_window_title("do a thing", "/repo/repo-wt-task")
+    assert title == "do a thing - repo - repo-wt-task"
+
+
+def test_build_window_title_appends_explicit_merge_counts(monkeypatch):
+    """Callers that already resolved the counts get them rendered verbatim."""
+    monkeypatch.setattr(tracker_project_context, "git_repo_root_name", lambda path: "repo")
+    monkeypatch.setattr(
+        tracker_project_context, "git_worktree_root_name", lambda path: "repo-wt-task"
+    )
+
+    title = tracker_project_context.build_window_title(
+        "do a thing", "/repo/repo-wt-task", merge_counts=(2, 1)
+    )
+    assert title == "do a thing - repo - repo-wt-task [UM 2 M 1]"
