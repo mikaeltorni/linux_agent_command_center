@@ -41,6 +41,7 @@ from tracker_project_context import (
     build_window_title,
     default_project_root,
     prompt_title_with_git_context,
+    worktree_merge_counts,
 )
 
 logger = get_logger(__name__)
@@ -1088,8 +1089,12 @@ def session_window_title(entry: dict[str, Any], *, max_length: int = 255) -> str
     project_path = str(entry.get("project_path") or "").strip()
     if not project_path:
         project_path = str(entry.get("project_name") or "").strip()
+    worktree_path = _session_worktree_path(entry)
     title = build_window_title(
-        summary, project_path, worktree_path=_session_worktree_path(entry)
+        summary,
+        project_path,
+        worktree_path=worktree_path,
+        merge_counts=worktree_merge_counts(worktree_path or project_path),
     )
     return _sanitize_window_title(title, max_length=max_length)
 

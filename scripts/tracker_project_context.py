@@ -258,10 +258,140 @@ def git_worktree_root_name(path: str | None = "") -> str | None:
     return Path(top).resolve().name or None
 
 
+def _git_primary_branch(cwd: str, *, timeout: int = 2) -> str | None:
+    """Return the repository's primary branch name, or ``None``.
+
+    Checks ``main`` then ``master`` with ``rev-parse --verify``, which resolves
+    against the local object store only -- no network, no remote lookup, so this
+    stays usable on a detached or offline checkout.
+
+    Args:
+        cwd: Directory inside the Git checkout.
+        timeout: Per-command timeout in seconds.
+
+    Returns:
+        The primary branch name, or ``None`` when neither candidate exists.
+    """
+    for candidate in ("main", "master"):
+        try:
+            result = subprocess.run(
+                ["git", "-C", cwd, "rev-parse", "--verify", "--quiet", candidate],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                timeout=timeout,
+                check=False,
+            )
+        except Exception as exc:
+            logger.debug("primary-branch lookup failed for %s: %s", cwd, exc)
+            return None
+        if result.returncode == 0 and (result.stdout or "").strip():
+            return candidate
+    return None
+
+
+def worktree_merge_counts(
+    path: str | None = "",
+    *,
+    timeout: int = 2,
+) -> tuple[int, int] | None:
+    """Return ``(unmerged, merged)`` commit counts for the worktree at ``path``.
+
+    Counts this worktree's own commits relative to the repository's primary
+    branch using ``git cherry``:
+
+    - ``+`` lines: commits with no equivalent on primary -- unmerged (UM).
+    - ``-`` lines: commits patch-equivalent to one already on primary -- merged
+      (M).
+
+    UM is the load-bearing number. **M is only a partial signal, by
+    construction**, and is 0 far more often than "nothing was merged" suggests:
+
+    - After a normal merge commit, the branch's commits become *ancestors* of
+      primary, so ``git cherry`` lists nothing at all and M reads 0. This repo
+      merges with merge commits, so that is the common case.
+    - A squash merge folds N commits into one combined patch whose patch-ID
+      matches none of the originals, so those commits still read as ``+``.
+
+    M therefore only fires for 1:1 patch-preserving flows. It is reported when
+    present and silently omitted when 0 (see :func:`format_merge_counts`), so it
+    can never state something false -- but do not read ``M`` absent as "nothing
+    landed". Answering that properly needs a persisted per-session baseline
+    captured *before* the merge, not a point-in-time Git query.
+
+    A session sitting on the primary branch itself yields ``(0, 0)``.
+
+    Args:
+        path: A directory inside the worktree. Defaults to the current
+            directory when empty.
+        timeout: Per-command timeout in seconds.
+
+    Returns:
+        ``(unmerged, merged)``, or ``None`` when the counts cannot be
+        determined (not a checkout, no primary branch, or Git failed). Callers
+        must treat ``None`` as "show nothing" -- a title must never break
+        because a Git lookup was slow or unavailable.
+    """
+    target = (path or "").strip() or str(Path.cwd().resolve())
+    cwd = str(Path(target).expanduser().resolve())
+    primary = _git_primary_branch(cwd, timeout=timeout)
+    if not primary:
+        return None
+    try:
+        result = subprocess.run(
+            ["git", "-C", cwd, "cherry", primary, "HEAD"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+    except Exception as exc:
+        logger.debug("merge-count lookup failed for %s: %s", cwd, exc)
+        return None
+    if result.returncode != 0:
+        return None
+    unmerged = 0
+    merged = 0
+    for line in (result.stdout or "").splitlines():
+        token = line.strip()[:1]
+        if token == "+":
+            unmerged += 1
+        elif token == "-":
+            merged += 1
+    return unmerged, merged
+
+
+def format_merge_counts(counts: tuple[int, int] | None) -> str:
+    """Render ``(unmerged, merged)`` as a compact title segment.
+
+    Args:
+        counts: Result of :func:`worktree_merge_counts`.
+
+    Returns:
+        ``" [UM 3 M 1]"`` style suffix, or ``""`` when there is nothing worth
+        showing. An all-zero result is deliberately blank: a clean main-checkout
+        title should stay quiet rather than carry ``[UM 0 M 0]`` noise.
+    """
+    if not counts:
+        return ""
+    unmerged, merged = counts
+    parts = []
+    if unmerged > 0:
+        parts.append(f"UM {unmerged}")
+    if merged > 0:
+        parts.append(f"M {merged}")
+    if not parts:
+        return ""
+    return " [" + " ".join(parts) + "]"
+
+
 def build_window_title(
     prompt: str,
     project_path: str | None = "",
     worktree_path: str | None = None,
+    *,
+    merge_counts: tuple[int, int] | None | bool = None,
 ) -> str:
     """Build a Kitty window title: ``AI description - project - worktree``.
 
@@ -288,9 +418,18 @@ def build_window_title(
         project_path: Project path used only as a fallback for the project label.
         worktree_path: Directory used for the worktree label lookup. Defaults to
             the current working directory.
+        merge_counts: Controls the trailing ``[UM n M n]`` segment. Defaults to
+            ``None`` (omit), which keeps this function pure -- it must stay free
+            of implicit Git I/O so titles are cheap to build and tests stay
+            deterministic rather than depending on whatever repository the test
+            process happens to be standing in. Pass an explicit
+            ``(unmerged, merged)`` tuple, or ``True`` to opt into computing it
+            here via :func:`worktree_merge_counts`. Live callers should resolve
+            the counts once and pass the tuple.
 
     Returns:
-        A ``" - "``-delimited terminal title string.
+        A ``" - "``-delimited terminal title string, optionally suffixed with
+        the bracketed unmerged/merged commit counts.
     """
     ai = normalize_task_description(prompt).strip() or (prompt or "").strip()
     if not ai:
@@ -308,12 +447,19 @@ def build_window_title(
     # explicit placeholder until a distinct linked worktree is known.
     if worktree == project:
         worktree = "no worktree"
-    title = f"{ai} - {project} - {worktree}"
+    if merge_counts is True:
+        counts = worktree_merge_counts(wt)
+    elif merge_counts is False:
+        counts = None
+    else:
+        counts = merge_counts
+    title = f"{ai} - {project} - {worktree}{format_merge_counts(counts)}"
     logger.debug(
-        "built window title ai=%r project=%r worktree=%r",
+        "built window title ai=%r project=%r worktree=%r counts=%r",
         ai,
         project,
         worktree,
+        counts,
     )
     return title
 
