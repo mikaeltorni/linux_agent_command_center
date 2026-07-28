@@ -654,6 +654,58 @@ def resolve_project_root(cwd: str | None = None) -> str:
     return str(base.resolve())
 
 
+def is_git_project_root(project_path: str) -> bool:
+    """Report whether ``project_path`` sits inside a git working tree.
+
+    Args:
+        project_path: Absolute path the agent would be launched from.
+
+    Returns:
+        True when git resolves a working tree for that path.
+    """
+    base = Path(project_path).expanduser()
+    if not base.is_dir():
+        return False
+    try:
+        result = subprocess.run(
+            ["git", "rev-parse", "--is-inside-work-tree"],
+            cwd=base,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=2,
+            check=False,
+        )
+    except Exception:
+        return False
+    return result.returncode == 0 and result.stdout.strip() == "true"
+
+
+def require_git_project_root(project_path: str) -> None:
+    """Refuse to launch an agent outside a git repository.
+
+    Harnesses such as Claude Code only enable project features (slash commands,
+    skills, trusted-workspace prompts) inside a trusted repository directory.
+    Launching from ``$HOME`` silently degrades the session, so fail loudly with
+    the remedy instead of starting a crippled agent.
+
+    Args:
+        project_path: Resolved project root for this launch.
+
+    Raises:
+        SystemExit: When the path is not inside a git working tree.
+    """
+    if is_git_project_root(project_path):
+        return
+    message = (
+        f"refusing to launch outside a git repository path={project_path}; "
+        "cd into the project checkout or worktree first"
+    )
+    append_log(message)
+    print(f"agent-command-center: {message}", file=sys.stderr)
+    raise SystemExit(2)
+
+
 def resolve_resume_project_root(cwd: str | None = None) -> str:
     """Resolve a Codex-style resume to the repository's primary checkout.
 
@@ -825,6 +877,7 @@ def _exec_agent_command_impl(
     if kind == "cline":
         for var in CLINE_HUB_ENV_VARS:
             merged_env.pop(var, None)
+    require_git_project_root(project_path)
     os.chdir(project_path)
     if kind in {"claude", "cline", "grok", "opencode"}:
         token = f"{kind}-{os.getpid()}-{time.time_ns()}"
