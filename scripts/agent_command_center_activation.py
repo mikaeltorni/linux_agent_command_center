@@ -6,8 +6,8 @@ Components:
     the installed tracker env file.
   - resolve_programming_md(): Locates project-local or shared programming
     instructions.
-  - inject_programming_instructions(): Prepends a harness-native skill invocation
-    to every dispatcher prompt.
+  - inject_programming_instructions(): Appends a harness-native skill invocation
+    to the end of every dispatcher prompt.
 
 Usage:
   from agent_command_center_activation import inject_programming_instructions
@@ -232,7 +232,7 @@ def inject_programming_instructions(
     environ: Mapping[str, str] | None = None,
     tracker_env_file: Path = TRACKER_ENV_FILE,
 ) -> str:
-    """Prepend a harness-native skill invocation to the original agent prompt.
+    """Append a harness-native skill invocation to the original agent prompt.
 
     Codex-family runtimes recognize ``$skill-name``. Claude Code, Cline, and
     Grok expose installed skills as slash commands. OpenCode loads skills via
@@ -248,7 +248,7 @@ def inject_programming_instructions(
         tracker_env_file: Installed tracker env file used for configuration.
 
     Returns:
-        The minimal skill invocation followed by the original user task.
+        The original user task followed by the minimal skill invocation.
     """
     resolved_kind = (kind or "codex").strip()
     if resolved_kind not in PROGRAMMING_SKILL_KINDS:
@@ -285,14 +285,14 @@ def inject_programming_instructions(
         raise RuntimeError(message)
 
     directive = programming_skill_directive(resolved_kind)
-    if prompt.startswith(directive):
+    if prompt.endswith(directive):
         append_log(
             "mandatory programming guidelines already present "
             f"kind={resolved_kind} version=v{version}"
         )
         return prompt
 
-    enriched = f"{directive}\n\n{prompt}"
+    enriched = f"{prompt}\n\n{directive}"
     append_log(
         "mandatory programming guidelines injected "
         f"kind={resolved_kind} version=v{version} source={source}"

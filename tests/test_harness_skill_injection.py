@@ -85,7 +85,7 @@ def test_inject_programming_instructions_uses_kind_native_invocation(kind, invoc
                 kind=kind,
             )
 
-        assert enriched == f"{invocation_token}\n\nuser task"
+        assert enriched == f"user task\n\n{invocation_token}"
         assert f"v{GUIDELINES_VERSION}" not in enriched
 
 
@@ -110,7 +110,7 @@ def test_inject_programming_instructions_opencode_uses_skill_tool_directive():
             "Load and follow the general-programming-guidelines skill with the "
             "skill tool before starting this task."
         )
-        assert enriched == f"{directive}\n\nuser task"
+        assert enriched == f"user task\n\n{directive}"
         assert f"v{GUIDELINES_VERSION}" not in enriched
         assert "$general-programming-guidelines" not in enriched
         assert "/general-programming-guidelines" not in enriched
@@ -235,5 +235,5 @@ def test_launch_commands_inject_kind_native_guidelines(
 
     assert exit_code == 0
     assert captured["kind"] == kind
-    assert captured["prompt"].startswith(invocation_token)
+    assert captured["prompt"].endswith(invocation_token)
     assert f"v{GUIDELINES_VERSION}" not in captured["prompt"]

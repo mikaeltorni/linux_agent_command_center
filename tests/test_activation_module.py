@@ -80,7 +80,7 @@ def test_inject_programming_instructions_adds_short_skill_reference_after_prompt
                 "prompt", str(project), append_log=messages.append
             )
 
-        expected = "$general-programming-guidelines\n\nprompt"
+        expected = "prompt\n\n$general-programming-guidelines"
         assert enriched == expected
         assert len(enriched) < 256
         assert "long skill body detail" not in enriched

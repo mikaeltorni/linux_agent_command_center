@@ -168,9 +168,9 @@ harness-native invocation for the runtime in use:
 - Claude Code, Cline, Grok: `/general-programming-guidelines`
 - OpenCode: load `general-programming-guidelines` with the skill tool
 
-Agent Command Center prepends this bare invocation to every dispatched prompt, so the
-harness activates the skill before reading the task. When you start a task by hand, invoke it
-yourself first. Then follow its Work Loop — dedicated worktree branch before
+Agent Command Center appends this bare invocation to the end of every dispatched
+prompt, so the harness activates the skill right after reading the task. When you
+start a task by hand, invoke it yourself first. Then follow its Work Loop — dedicated worktree branch before
 the first edit, tests, logging, documentation — and do not report the task done
 until its Definition of Done checklist passes.
 Always finish the delivery: commit in the worktree, merge into the default
