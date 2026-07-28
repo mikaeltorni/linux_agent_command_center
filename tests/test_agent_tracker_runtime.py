@@ -113,6 +113,7 @@ def test_claude_launch_falls_back_directly_when_pxpipe_cannot_start(monkeypatch)
         returncode = 0
 
     monkeypatch.setattr(tracker, "ensure_pxpipe_proxy_running", lambda: False)
+    monkeypatch.setattr(tracker, "require_git_project_root", lambda path: None)
     monkeypatch.setattr(tracker, "cmd_start", lambda args: 0)
     monkeypatch.setattr(tracker, "cmd_finish", lambda args: 0)
     monkeypatch.setattr(tracker, "append_log", lambda message: calls.append(("log", message)))
@@ -157,6 +158,7 @@ def test_non_codex_launches_are_tracker_managed(monkeypatch):
     monkeypatch.setattr(tracker, "cmd_start", lambda args: calls.append(("start", args)) or 0)
     monkeypatch.setattr(tracker, "cmd_finish", lambda args: calls.append(("finish", args)) or 0)
     monkeypatch.setattr(tracker, "pxpipe_proxy_available", lambda: False)
+    monkeypatch.setattr(tracker, "require_git_project_root", lambda path: None)
     monkeypatch.setattr(
         tracker.subprocess,
         "run",
