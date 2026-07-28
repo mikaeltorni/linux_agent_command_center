@@ -591,3 +591,97 @@ def test_turn_start_unlinked_commit_triggers_no_mark_done(
 
     tracker.cmd_turn_start(argparse.Namespace(token="claude-run", prompt="commit"))
     assert calls == []
+
+
+def _codex_namespace(**overrides):
+    """Build a ``ca`` launcher namespace with the shared launch defaults."""
+    namespace = dict(
+        prompt=["raw", "idea"],
+        reasoning_effort="low",
+        model="",
+        supergoal_repo="",
+        command="ca",
+        goal=False,
+        no_goal=False,
+        no_note=False,
+        kind="codex",
+    )
+    namespace.update(overrides)
+    return argparse.Namespace(**namespace)
+
+
+def test_launch_note_text_matrix(tracker):
+    """``-nn``, commit flows, and resumes each suppress note registration."""
+    assert tracker.launch_note_text(_codex_namespace(), "raw idea") == "raw idea"
+    assert tracker.launch_note_text(_codex_namespace(no_note=True), "raw idea") is None
+    assert (
+        tracker.launch_note_text(_codex_namespace(), "raw idea", commit_mode=True)
+        is None
+    )
+    assert tracker.launch_note_text(_codex_namespace(), "raw idea", resume=True) is None
+    # Namespaces from older callers without the flag keep registering notes.
+    assert tracker.launch_note_text(argparse.Namespace(), "raw idea") == "raw idea"
+
+
+def test_no_note_flag_stops_codex_front_end_note_registration(monkeypatch, tracker):
+    """``ca -nn`` launches the agent without a phrase automation note."""
+    captured: dict[str, object] = {}
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(
+        tracker,
+        "prompt_from_args_or_stdin",
+        lambda parts, allow_empty=False: "raw idea words",
+    )
+    monkeypatch.setattr(tracker, "should_prefix_goal", lambda *args: False)
+    monkeypatch.setattr(
+        tracker,
+        "inject_programming_instructions",
+        lambda prompt, path, kind="codex": "enriched by shared context",
+    )
+    monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda *a, **k: None)
+    monkeypatch.setattr(
+        tracker,
+        "launch_agent",
+        lambda kind, prompt, **kwargs: captured.update({"prompt": prompt, **kwargs})
+        or 127,
+    )
+
+    assert tracker.cmd_launch_codex(_codex_namespace(no_note=True)) == 127
+    assert captured["prompt"] == "enriched by shared context"
+    assert captured["note_text"] is None
+
+
+def test_attach_linkage_is_skipped_for_suppressed_note_text(monkeypatch, tracker):
+    """A ``None`` note text never reaches the phrase automation CLI bridge."""
+    calls: list[str] = []
+    monkeypatch.setattr(
+        tracker,
+        "add_phrase_automation_in_progress_note",
+        lambda text, **kwargs: calls.append(text) or ("id", "notes.json"),
+    )
+    env: dict[str, str] = {}
+    tracker.attach_phrase_automation_linkage(
+        "codex",
+        "/repo",
+        env,
+        note_text=None,
+        model=None,
+        reasoning_effort="low",
+        resume=False,
+    )
+    assert calls == []
+    assert env == {}
+
+
+def test_every_launcher_parser_accepts_the_no_note_flag(tracker):
+    """All ACC launcher front-ends expose ``-nn`` with a ``False`` default."""
+    parser = tracker._build_parser()
+    commands = [
+        "ca", "oa", "na", "nr", "cca", "ga", "gr", "gra", "cr", "ccr", "cra",
+        "qa", "qr", "qra", "oca", "ocr",
+    ]
+    for command in commands:
+        assert parser.parse_args([command, "-nn", "multi", "word", "prompt"]).no_note
+        assert parser.parse_args([command, "multi", "word", "prompt"]).no_note is False
+        with pytest.raises(SystemExit):
+            parser.parse_args([command, "--no-note", "multi", "word"])
