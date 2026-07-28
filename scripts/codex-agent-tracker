@@ -4115,7 +4115,7 @@ def cmd_launch_codex(args) -> int:
         prompt,
         resume=False,
         reasoning_effort=args.reasoning_effort,
-        note_text=None if commit_mode else raw_prompt,
+        note_text=launch_note_text(args, raw_prompt, commit_mode=commit_mode),
         image_paths=getattr(args, "images", []),
         **kwargs,
     )
@@ -4170,7 +4170,7 @@ def cmd_launch_claude(args) -> int:
         "claude",
         prompt,
         reasoning_effort=args.reasoning_effort,
-        note_text=None if commit_mode else raw_prompt,
+        note_text=launch_note_text(args, raw_prompt, commit_mode=commit_mode),
         image_paths=getattr(args, "images", []),
         **kwargs,
     )
@@ -4206,7 +4206,7 @@ def cmd_launch_cline(args) -> int:
         reasoning_effort=args.reasoning_effort,
         model=args.model or None,
         interactive=not commit_mode,
-        note_text=None if commit_mode else raw_prompt,
+        note_text=launch_note_text(args, raw_prompt, commit_mode=commit_mode),
         image_paths=getattr(args, "images", []),
         **kwargs,
     )
@@ -4310,7 +4310,7 @@ def _launch_opencode_from_args(args, *, resume: bool = False) -> int:
         "opencode",
         project_path,
         env,
-        note_text=None if commit_mode or resume else raw_prompt,
+        note_text=launch_note_text(args, raw_prompt, commit_mode=commit_mode, resume=resume),
         model=model,
         reasoning_effort=effective_variant,
         resume=resume,
@@ -4369,7 +4369,7 @@ def cmd_launch_grok(args) -> int:
         prompt,
         model=model,
         interactive=not commit_mode,
-        note_text=None if commit_mode else raw_prompt,
+        note_text=launch_note_text(args, raw_prompt, commit_mode=commit_mode),
         image_paths=getattr(args, "images", []),
         **kwargs,
     )
@@ -4890,7 +4890,7 @@ def cmd_queue_qwen(args) -> int:
     return queue_qwen_turn(
         prompt,
         resume=False,
-        note_text=None if commit_mode else raw_prompt,
+        note_text=launch_note_text(args, raw_prompt, commit_mode=commit_mode),
         image_paths=getattr(args, "images", []),
         reasoning_effort=(
             getattr(args, "reasoning_effort", None)
@@ -5401,6 +5401,52 @@ def _add_goal_flags(parser, *, commit: bool = False) -> None:
     )
 
 
+def _add_note_flags(parser) -> None:
+    """Register the shared ``-nn`` Phrase Automation opt-out.
+
+    Terminal launches normally register the raw prompt as a Phrase Automation
+    in-progress note (see :func:`attach_phrase_automation_linkage`). Passing
+    ``-nn`` suppresses that registration for a single command-line run, so the
+    agent starts without ever appearing in the notes system.
+
+    Args:
+        parser: Launcher subparser receiving the flag.
+    """
+    parser.add_argument(
+        "-nn", dest="no_note", action="store_true",
+        help="do not add this run to the phrase automation notes system",
+    )
+
+
+def launch_note_text(
+    args,
+    raw_prompt: str,
+    *,
+    commit_mode: bool = False,
+    resume: bool = False,
+) -> str | None:
+    """Return the prompt to register as a Phrase Automation note, or ``None``.
+
+    Commit flows, resumes, and runs launched with ``-nn`` must not
+    create a note; every other terminal launch registers its raw prompt.
+
+    Args:
+        args: Parsed launcher namespace carrying the ``no_note`` toggle.
+        raw_prompt: Original user prompt before ACC enrichment.
+        commit_mode: Whether this launch is a commit-skill flow.
+        resume: Whether this launch continues an existing conversation.
+
+    Returns:
+        The raw prompt when a note should be created, otherwise ``None``.
+    """
+    if commit_mode or resume:
+        return None
+    if getattr(args, "no_note", False):
+        append_log("phrase-automation linkage skipped: -nn requested")
+        return None
+    return raw_prompt
+
+
 def _build_parser():
     """Build the command-line argument parser."""
     parser = argparse.ArgumentParser(description="Track Codex and Local sessions and optionally shut down when they finish.")
@@ -5595,6 +5641,7 @@ def _build_parser():
     parser_ca.add_argument("--help", action="help")
     _add_image_flags(parser_ca)
     _add_goal_flags(parser_ca)
+    _add_note_flags(parser_ca)
     parser_ca.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
     parser_ca.add_argument("--model", default="")
     ca_reasoning = parser_ca.add_mutually_exclusive_group()
@@ -5617,6 +5664,7 @@ def _build_parser():
     parser_oa.add_argument("--help", action="help")
     _add_image_flags(parser_oa)
     _add_goal_flags(parser_oa)
+    _add_note_flags(parser_oa)
     parser_oa.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
     parser_oa.add_argument("--model", default="")
     oa_reasoning = parser_oa.add_mutually_exclusive_group()
@@ -5637,6 +5685,7 @@ def _build_parser():
     parser_na.add_argument("--help", action="help")
     _add_image_flags(parser_na)
     _add_goal_flags(parser_na)
+    _add_note_flags(parser_na)
     parser_na.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
     parser_na.add_argument("--model", default="")
     na_reasoning = parser_na.add_mutually_exclusive_group()
@@ -5656,6 +5705,7 @@ def _build_parser():
     parser_nr = sub.add_parser("nr", add_help=False)
     parser_nr.add_argument("--help", action="help")
     _add_goal_flags(parser_nr)
+    _add_note_flags(parser_nr)
     parser_nr.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
     nr_reasoning = parser_nr.add_mutually_exclusive_group()
     nr_reasoning.add_argument("-l", dest="reasoning_effort", action="store_const", const="low")
@@ -5672,6 +5722,7 @@ def _build_parser():
     parser_cca.add_argument("--help", action="help")
     _add_image_flags(parser_cca)
     _add_goal_flags(parser_cca)
+    _add_note_flags(parser_cca)
     parser_cca.add_argument("-r", "--recursive", action="store_true", help="run the prompt through Claude's /loop skill")
     parser_cca.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
     parser_cca.add_argument("--model", default="")
@@ -5716,6 +5767,7 @@ def _build_parser():
     parser_ga.add_argument("--help", action="help")
     _add_image_flags(parser_ga)
     _add_goal_flags(parser_ga)
+    _add_note_flags(parser_ga)
     parser_ga.add_argument("--model", default="")
     parser_ga.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_ga.set_defaults(func=cmd_launch_grok)
@@ -5723,6 +5775,7 @@ def _build_parser():
     parser_gr = sub.add_parser("gr", add_help=False)
     parser_gr.add_argument("--help", action="help")
     _add_goal_flags(parser_gr)
+    _add_note_flags(parser_gr)
     parser_gr.add_argument("--model", default="")
     parser_gr.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_gr.set_defaults(func=cmd_resume_grok)
@@ -5732,6 +5785,7 @@ def _build_parser():
     parser_gra = sub.add_parser("gra", add_help=False)
     parser_gra.add_argument("--help", action="help")
     _add_goal_flags(parser_gra)
+    _add_note_flags(parser_gra)
     parser_gra.add_argument("--model", default="")
     parser_gra.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_gra.set_defaults(func=cmd_resume_grok)
@@ -5739,6 +5793,7 @@ def _build_parser():
     parser_cr = sub.add_parser("cr", add_help=False)
     parser_cr.add_argument("--help", action="help")
     _add_goal_flags(parser_cr)
+    _add_note_flags(parser_cr)
     parser_cr.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
     cr_reasoning = parser_cr.add_mutually_exclusive_group()
     cr_reasoning.add_argument("-l", dest="reasoning_effort", action="store_const", const="low")
@@ -5754,6 +5809,7 @@ def _build_parser():
     parser_ccr = sub.add_parser("ccr", add_help=False)
     parser_ccr.add_argument("--help", action="help")
     _add_goal_flags(parser_ccr)
+    _add_note_flags(parser_ccr)
     parser_ccr.add_argument("-r", "--recursive", action="store_true", help="run the prompt through Claude's /loop skill")
     parser_ccr.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
     ccr_effort = parser_ccr.add_mutually_exclusive_group()
@@ -5771,6 +5827,7 @@ def _build_parser():
     parser_cra = sub.add_parser("cra", add_help=False)
     parser_cra.add_argument("--help", action="help")
     _add_goal_flags(parser_cra)
+    _add_note_flags(parser_cra)
     parser_cra.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
     cra_reasoning = parser_cra.add_mutually_exclusive_group()
     cra_reasoning.add_argument("-l", dest="reasoning_effort", action="store_const", const="low")
@@ -5795,6 +5852,7 @@ def _build_parser():
     parser_qa = sub.add_parser("qa")
     _add_image_flags(parser_qa)
     _add_goal_flags(parser_qa)
+    _add_note_flags(parser_qa)
     parser_qa.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
     parser_qa.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_qa.set_defaults(func=cmd_queue_qwen)
@@ -5802,6 +5860,7 @@ def _build_parser():
     parser_qr = sub.add_parser("qr")
     parser_qr.add_argument("--session-id", default="")
     _add_goal_flags(parser_qr)
+    _add_note_flags(parser_qr)
     parser_qr.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
     parser_qr.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_qr.set_defaults(func=cmd_resume_qwen)
@@ -5809,6 +5868,7 @@ def _build_parser():
     parser_qra = sub.add_parser("qra")
     parser_qra.add_argument("--session-id", default="")
     _add_goal_flags(parser_qra)
+    _add_note_flags(parser_qra)
     parser_qra.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
     parser_qra.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_qra.set_defaults(func=cmd_resume_qwen, resume_all=True)
@@ -5817,6 +5877,7 @@ def _build_parser():
     parser_commit_codex = sub.add_parser("cac", add_help=False)
     parser_commit_codex.add_argument("--help", action="help")
     _add_goal_flags(parser_commit_codex, commit=True)
+    _add_note_flags(parser_commit_codex)
     parser_commit_codex.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
     parser_commit_codex.add_argument("--model", default=COMMIT_DEFAULT_MODELS["codex"])
     commit_reasoning = parser_commit_codex.add_mutually_exclusive_group()
@@ -5831,6 +5892,7 @@ def _build_parser():
     parser_commit_claude = sub.add_parser("ccc", add_help=False)
     parser_commit_claude.add_argument("--help", action="help")
     _add_goal_flags(parser_commit_claude, commit=True)
+    _add_note_flags(parser_commit_claude)
     parser_commit_claude.add_argument("-r", "--recursive", dest="recursive", action="store_true", help="run the prompt through Claude's bundled /loop skill before applying the commit skill")
     parser_commit_claude.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
     parser_commit_claude.add_argument("--model", default=COMMIT_DEFAULT_MODELS["claude"])
@@ -5858,6 +5920,7 @@ def _build_parser():
     parser_commit_grok = sub.add_parser("gac", add_help=False)
     parser_commit_grok.add_argument("--help", action="help")
     _add_goal_flags(parser_commit_grok, commit=True)
+    _add_note_flags(parser_commit_grok)
     parser_commit_grok.add_argument("--model", default="")
     parser_commit_grok.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_commit_grok.set_defaults(func=cmd_launch_grok, commit_mode=True)
@@ -5866,6 +5929,7 @@ def _build_parser():
     parser_oca.add_argument("--help", action="help")
     _add_image_flags(parser_oca)
     _add_goal_flags(parser_oca)
+    _add_note_flags(parser_oca)
     parser_oca.add_argument("--model", default="")
     oca_variant = parser_oca.add_mutually_exclusive_group()
     oca_variant.add_argument("-h", dest="opencode_variant", action="store_const", const="high")
@@ -5878,6 +5942,7 @@ def _build_parser():
     parser_ocr = sub.add_parser("ocr", add_help=False)
     parser_ocr.add_argument("--help", action="help")
     _add_goal_flags(parser_ocr)
+    _add_note_flags(parser_ocr)
     parser_ocr.add_argument("--model", default="")
     ocr_variant = parser_ocr.add_mutually_exclusive_group()
     ocr_variant.add_argument("-h", dest="opencode_variant", action="store_const", const="high")
@@ -5890,6 +5955,7 @@ def _build_parser():
     parser_ocac = sub.add_parser("ocac", add_help=False)
     parser_ocac.add_argument("--help", action="help")
     _add_goal_flags(parser_ocac, commit=True)
+    _add_note_flags(parser_ocac)
     parser_ocac.add_argument("--model", default="")
     ocac_variant = parser_ocac.add_mutually_exclusive_group()
     ocac_variant.add_argument("-h", dest="opencode_variant", action="store_const", const="high")
@@ -5902,6 +5968,7 @@ def _build_parser():
     parser_qac = sub.add_parser("qac", add_help=False)
     parser_qac.add_argument("--help", action="help")
     _add_goal_flags(parser_qac, commit=True)
+    _add_note_flags(parser_qac)
     parser_qac.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
     parser_qac.set_defaults(reasoning_effort="low")
     parser_qac.add_argument("prompt", nargs=argparse.REMAINDER)
