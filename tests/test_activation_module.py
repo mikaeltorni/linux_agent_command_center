@@ -80,14 +80,11 @@ def test_inject_programming_instructions_adds_short_skill_reference_after_prompt
                 "prompt", str(project), append_log=messages.append
             )
 
-        expected = (
-            "prompt\n\nRead the instructions: $general-programming-guidelines "
-            "v1.7 — they are mandatory for this task."
-        )
+        expected = "$general-programming-guidelines\n\nprompt"
         assert enriched == expected
         assert len(enriched) < 256
         assert "long skill body detail" not in enriched
-        assert any("v1.7" in message for message in messages)
+        assert any("kind=codex" in message for message in messages)
 
         with temporary_env(PROGRAMMING_PROMPTS_DIR=str(shared)):
             repeated = module.inject_programming_instructions(

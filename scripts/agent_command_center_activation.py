@@ -6,7 +6,7 @@ Components:
     the installed tracker env file.
   - resolve_programming_md(): Locates project-local or shared programming
     instructions.
-  - inject_programming_instructions(): Appends a harness-native skill reference
+  - inject_programming_instructions(): Prepends a harness-native skill invocation
     to every dispatcher prompt.
 
 Usage:
@@ -79,29 +79,23 @@ def programming_skill_invocation_tag(kind: str) -> str:
     raise ValueError(f"unsupported skill invocation kind={kind}")
 
 
-def programming_skill_directive(kind: str, version: str) -> str:
-    """Build the short mandatory-guidelines directive for one runtime kind.
+def programming_skill_directive(kind: str) -> str:
+    """Build the minimal skill invocation for one runtime kind.
 
     Args:
         kind: ACC agent runtime kind.
-        version: Parsed guidelines version string (without a leading ``v``).
-
     Returns:
-        A one-line directive that tells the agent how to load the skill.
+        The harness-native invocation line that loads the skill.
 
     Raises:
         ValueError: When ``kind`` has no supported invocation form.
     """
     if kind == "opencode":
         return (
-            f"Read the instructions: load {GENERAL_PROGRAMMING_SKILL_NAME} v{version} "
-            "with the skill tool — they are mandatory for this task."
+            f"Load and follow the {GENERAL_PROGRAMMING_SKILL_NAME} skill with the "
+            "skill tool before starting this task."
         )
-    tag = programming_skill_invocation_tag(kind)
-    return (
-        f"Read the instructions: {tag} v{version} — "
-        "they are mandatory for this task."
-    )
+    return programming_skill_invocation_tag(kind)
 
 
 def tracker_config_value(
@@ -238,7 +232,7 @@ def inject_programming_instructions(
     environ: Mapping[str, str] | None = None,
     tracker_env_file: Path = TRACKER_ENV_FILE,
 ) -> str:
-    """Append a harness-native skill reference to the original agent prompt.
+    """Prepend a harness-native skill invocation to the original agent prompt.
 
     Codex-family runtimes recognize ``$skill-name``. Claude Code, Cline, and
     Grok expose installed skills as slash commands. OpenCode loads skills via
@@ -254,7 +248,7 @@ def inject_programming_instructions(
         tracker_env_file: Installed tracker env file used for configuration.
 
     Returns:
-        The original user task followed by the versioned skill directive.
+        The minimal skill invocation followed by the original user task.
     """
     resolved_kind = (kind or "codex").strip()
     if resolved_kind not in PROGRAMMING_SKILL_KINDS:
@@ -290,15 +284,15 @@ def inject_programming_instructions(
         append_log(message)
         raise RuntimeError(message)
 
-    directive = programming_skill_directive(resolved_kind, version)
-    if prompt.rstrip().endswith(directive):
+    directive = programming_skill_directive(resolved_kind)
+    if prompt.startswith(directive):
         append_log(
             "mandatory programming guidelines already present "
             f"kind={resolved_kind} version=v{version}"
         )
         return prompt
 
-    enriched = f"{prompt}\n\n{directive}"
+    enriched = f"{directive}\n\n{prompt}"
     append_log(
         "mandatory programming guidelines injected "
         f"kind={resolved_kind} version=v{version} source={source}"
