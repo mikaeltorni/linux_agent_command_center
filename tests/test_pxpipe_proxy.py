@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Focused tests for side-effect-free pxpipe Node-package detection."""
+"""Focused tests for pxpipe-proxy install, detection, and runtime provisioning."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 HELPER = ROOT / "scripts" / "acc-pxpipe-proxy"
+PXPIPE_LIB = ROOT / "lib" / "pxpipe_proxy.sh"
 
 
 def _detect(home: Path, prefix: Path) -> subprocess.CompletedProcess[str]:
@@ -64,6 +65,7 @@ def test_runtime_service_install_is_clean_home_idempotent(tmp_path: Path) -> Non
 set -euo pipefail
 TARGET_HOME="$1"
 SCRIPT_DIR="$2"
+msg() { printf '%s\n' "$*" >&2; }
 run_as_target() { "$@"; }
 reload_systemd_daemon() { :; }
 source "$SCRIPT_DIR/lib/pxpipe_proxy.sh"
@@ -98,6 +100,7 @@ set -euo pipefail
 TARGET_HOME="$1"
 SCRIPT_DIR="$2"
 CALLS="$3"
+msg() { printf '%s\n' "$*" >&2; }
 run_as_target() {
   if [ "$1" = systemctl ]; then
     printf '%s\n' "$*" >>"$CALLS"
@@ -123,40 +126,37 @@ configure_pxpipe_proxy_runtime
     ]
 
 
-def test_install_pxpipe_proxy_uses_fork_or_local_source() -> None:
-    """Installer must install from the mikaeltorni fork / local checkout, not npm registry alone."""
-    source = (ROOT / "lib" / "pxpipe_proxy.sh").read_text(encoding="utf-8")
-    assert "mikaeltorni/pxpipe" in source or "projects/pxpipe" in source
-    # Must not install the bare public registry package name alone as the only source.
+def test_install_source_is_public_registry_only() -> None:
+    """Installer must install the public npm package, not a personal fork checkout."""
+    source = PXPIPE_LIB.read_text(encoding="utf-8")
+    assert "mikaeltorni/pxpipe" not in source
+    assert "PXPIPE_GIT_URL" not in source
+    assert "PXPIPE_SOURCE" not in source
+    assert "projects/pxpipe" not in source
     assert "npm install -g --prefix" in source
-    # The install path must reference a local path or git URL, not only `pxpipe-proxy`.
-    assert "PXPIPE_SOURCE" in source or "projects/pxpipe" in source
-    assert "github.com/mikaeltorni/pxpipe" in source
+    # Registry package name appears as the install target (not only in comments).
+    assert "pxpipe-proxy" in source
+    # No clone/build helpers for a git/local tree.
+    assert "_pxpipe_prepare_source" not in source
+    assert "_pxpipe_ensure_built" not in source
+    assert "git clone" not in source
 
 
-def test_install_pxpipe_proxy_prefers_local_checkout(tmp_path: Path) -> None:
-    """install_pxpipe_proxy should npm-install from a local built fork checkout."""
+def test_install_pxpipe_proxy_invokes_public_npm_package(tmp_path: Path) -> None:
+    """install_pxpipe_proxy must npm-install the public registry package name."""
     home = tmp_path / "home"
-    source = tmp_path / "pxpipe-src"
-    dist_marker = source / "dist" / "core" / "index.js"
-    dist_marker.parent.mkdir(parents=True)
-    dist_marker.write_text("export {};\n", encoding="utf-8")
-    (source / "package.json").write_text(
-        '{"name":"pxpipe-proxy","version":"0.0.0-test"}\n', encoding="utf-8"
-    )
     calls = tmp_path / "npm-calls"
     script = r'''
 set -euo pipefail
 TARGET_HOME="$1"
 SCRIPT_DIR="$2"
-PXPIPE_SOURCE="$3"
-CALLS="$4"
+CALLS="$3"
 PXPIPE_NPM_PREFIX="$TARGET_HOME/.local/pxpipe-proxy"
 need_cmd() { :; }
 msg() { printf '%s\n' "$*" >&2; }
 run_as_target() {
   if [ "$1" = timeout ]; then
-    # timeout N npm install -g --prefix PREFIX --install-links SPEC
+    # timeout N npm install -g --prefix PREFIX SPEC...
     shift 2
     printf '%s\n' "$*" >>"$CALLS"
     mkdir -p "$PXPIPE_NPM_PREFIX/lib/node_modules/pxpipe-proxy"
@@ -174,7 +174,7 @@ install_pxpipe_proxy
 '''
 
     result = subprocess.run(
-        ["bash", "-c", script, "_", str(home), str(ROOT), str(source), str(calls)],
+        ["bash", "-c", script, "_", str(home), str(ROOT), str(calls)],
         capture_output=True,
         text=True,
         check=False,
@@ -183,7 +183,65 @@ install_pxpipe_proxy
     assert result.returncode == 0, result.stderr + result.stdout
     npm_lines = calls.read_text(encoding="utf-8").splitlines()
     assert npm_lines, "expected npm install to be invoked"
-    # Install target must be the local source path (not bare registry name)
     joined = "\n".join(npm_lines)
-    assert str(source) in joined
-    assert not any(line.rstrip().endswith(" pxpipe-proxy") for line in npm_lines)
+    # Must install the public package name via registry, not a local path or GitHub URL.
+    assert "npm install -g --prefix" in joined
+    assert any(line.rstrip().endswith(" pxpipe-proxy") for line in npm_lines), (
+        f"expected trailing package name pxpipe-proxy in npm lines, got: {npm_lines!r}"
+    )
+    assert "mikaeltorni" not in joined
+    assert "github.com" not in joined
+    assert "--install-links" not in joined
+    # Install target (final npm arg) must be the package name, not a path/URL.
+    for line in npm_lines:
+        if "npm install" in line:
+            tokens = line.split()
+            assert tokens[-1] == "pxpipe-proxy"
+            assert not tokens[-1].startswith("/")
+            assert "://" not in tokens[-1]
+
+
+def test_uninstall_only_clears_acc_prefix(tmp_path: Path) -> None:
+    """uninstall_pxpipe_proxy should npm-uninstall only under the ACC prefix."""
+    home = tmp_path / "home"
+    prefix = home / ".local" / "pxpipe-proxy"
+    package = prefix / "lib/node_modules/pxpipe-proxy/package.json"
+    package.parent.mkdir(parents=True)
+    package.write_text('{"name":"pxpipe-proxy"}\n', encoding="utf-8")
+    calls = tmp_path / "npm-calls"
+    script = r'''
+set -euo pipefail
+TARGET_HOME="$1"
+SCRIPT_DIR="$2"
+CALLS="$3"
+PXPIPE_NPM_PREFIX="$TARGET_HOME/.local/pxpipe-proxy"
+_isc_clear_receipt() { :; }
+msg() { printf '%s\n' "$*" >&2; }
+run_as_target() {
+  if [ "$1" = npm ]; then
+    printf '%s\n' "$*" >>"$CALLS"
+    return 0
+  fi
+  if [ "$1" = systemctl ]; then
+    return 0
+  fi
+  "$@"
+}
+source "$SCRIPT_DIR/lib/pxpipe_proxy.sh"
+uninstall_pxpipe_proxy
+'''
+
+    result = subprocess.run(
+        ["bash", "-c", script, "_", str(home), str(ROOT), str(calls)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr + result.stdout
+    npm_lines = calls.read_text(encoding="utf-8").splitlines()
+    assert npm_lines
+    joined = "\n".join(npm_lines)
+    assert "npm uninstall -g --prefix" in joined
+    assert str(prefix) in joined
+    assert joined.rstrip().endswith("pxpipe-proxy")
