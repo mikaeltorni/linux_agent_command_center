@@ -66,6 +66,7 @@ agent_command_center/
 │   ├── agent-command-center        # Thin command wrapper for codex-agent-tracker
 │   ├── agent_command_center_activation.py
 │   ├── agent_model_catalog.py      # Codex and Claude model flags
+│   ├── acc_help.py                 # `acc help` complete parameter reference
 │   ├── install_standalone.sh       # Standalone installer entrypoint
 │   ├── generate_model_catalog.py
 │   └── wrapper_template.py
@@ -108,7 +109,7 @@ The standalone installer:
   `.codex-qwen`, `.codex-openrouter`, and `.codex-nvidia`). A failed verification
   fails the ACC install instead of leaving a tag-only instruction file behind.
 - Installs runtime packages: `tmux`, `python3`, and `ffmpeg`.
-- Copies `codex-agent-tracker`, `agent-command-center`, `agent_command_center_activation.py`, `agent_model_catalog.py`, and tracker helper modules to `~/.local/bin`. (OpenRouter summarization is no longer bundled here — it lives in `linux_kitty_terminal_description` and is reached through its CLI.)
+- Copies `codex-agent-tracker`, `agent-command-center`, `agent_command_center_activation.py`, `agent_model_catalog.py`, `acc_help.py`, and tracker helper modules to `~/.local/bin`. (OpenRouter summarization is no longer bundled here — it lives in `linux_kitty_terminal_description` and is reached through its CLI.)
 - Installs the linked [`linux_kitty_terminal_description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) repository through its recommended (default-on) `kitty_titles` component — cloning it on demand into `~/projects/linux_kitty_terminal_description` and transferring `OPENROUTER_API_KEY` from this repo's `.env` into that tool's private env file. Deselecting the component leaves the tracker fully working with raw-prompt titles.
 - Creates `agent-command-center-tmux.service` as a systemd user service.
 - Adds shell helpers: `ca`, `cca`, `cla`, `qa`, `oa`, `na`, `cr`, `ccr`, `clr`,
@@ -165,6 +166,15 @@ The installer uses `high` reasoning effort for this local Qwen profile so
 short commands do not get stuck on underpowered reasoning defaults.
 
 ## Usage
+
+Every flag, harness, model, runtime, management command, and environment
+variable is printed by the built-in reference:
+
+```bash
+acc help              # complete parameter reference
+acc help ca           # narrow it to one command
+acc help claude       # narrow it to one runtime
+```
 
 ```bash
 ca "prompt for OpenAI Codex"

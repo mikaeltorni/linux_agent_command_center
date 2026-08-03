@@ -79,6 +79,7 @@ preinstall_agent_command_center_runtime() {
   run_as_target install -D -m 0755 "$SCRIPT_DIR/scripts/codex-agent-tracker" "$bin_dir/$CODEX_AGENT_TRACKER_COMMAND"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/agent_command_center_activation.py" "$bin_dir/agent_command_center_activation.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/agent_model_catalog.py" "$bin_dir/agent_model_catalog.py"
+  run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/acc_help.py" "$bin_dir/acc_help.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/acc_logging_utils.py" "$bin_dir/acc_logging_utils.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/tracker_project_context.py" "$bin_dir/tracker_project_context.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/tracker_formatting.py" "$bin_dir/tracker_formatting.py"

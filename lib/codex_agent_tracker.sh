@@ -109,6 +109,7 @@ configure_codex_agent_tracker() {
   run_as_target install -D -m 0755 "$scripts_source/agent-command-center" "$command_center_script"
   run_as_target install -D -m 0644 "$scripts_source/agent_command_center_activation.py" "$bin_dir/agent_command_center_activation.py"
   run_as_target install -D -m 0644 "$scripts_source/agent_model_catalog.py" "$bin_dir/agent_model_catalog.py"
+  run_as_target install -D -m 0644 "$scripts_source/acc_help.py" "$bin_dir/acc_help.py"
   run_as_target install -D -m 0644 "$scripts_source/acc_logging_utils.py" "$bin_dir/acc_logging_utils.py"
   run_as_target install -D -m 0644 "$scripts_source/tracker_project_context.py" "$bin_dir/tracker_project_context.py"
   run_as_target install -D -m 0644 "$scripts_source/tracker_formatting.py" "$bin_dir/tracker_formatting.py"

@@ -134,6 +134,23 @@ MODEL_CATALOGS: dict[str, tuple[ModelSpec, ...]] = {
 }
 
 
+# Which model catalog a launcher front-end accepts single-dash flags from. This
+# is the single source of truth shared by the dispatcher's argv normalization and
+# the ``acc help`` reference, so both always agree.
+MODEL_FLAG_COMMAND_KINDS: dict[str, str] = {
+    "ca": "codex",
+    "cac": "codex",
+    "oa": "codex",
+    "na": "codex",
+    "cca": "claude",
+    "ccc": "claude",
+    "ga": "grok",
+    "gr": "grok",
+    "gra": "grok",
+    "gac": "grok",
+}
+
+
 def model_specs(kind: str) -> tuple[ModelSpec, ...]:
     """Return model specifications for one agent runtime.
 

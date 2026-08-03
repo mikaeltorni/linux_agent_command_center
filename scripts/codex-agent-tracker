@@ -25,6 +25,7 @@ from agent_command_center_activation import inject_programming_instructions as _
 from agent_model_catalog import (
     COMMIT_DEFAULT_MODELS,
     DEFAULT_MODELS,
+    MODEL_FLAG_COMMAND_KINDS,
     format_model_list,
     model_specs,
     resolve_model_flag,
@@ -1396,19 +1397,7 @@ def _normalize_model_argv(argv: list[str]) -> list[str]:
     """Translate launcher model shortcuts into the shared --model option."""
     if not argv:
         return argv
-    command_kinds = {
-        "ca": "codex",
-        "cac": "codex",
-        "oa": "codex",
-        "na": "codex",
-        "cca": "claude",
-        "ccc": "claude",
-        "ga": "grok",
-        "gr": "grok",
-        "gra": "grok",
-        "gac": "grok",
-    }
-    kind = command_kinds.get(argv[0])
+    kind = MODEL_FLAG_COMMAND_KINDS.get(argv[0])
     if not kind:
         return argv
 
@@ -1423,6 +1412,24 @@ def _normalize_model_argv(argv: list[str]) -> list[str]:
             normalized[index:index + 1] = ["--model", model]
             break
     return normalized
+
+
+def cmd_help(args) -> int:
+    """Print the full parameter/model reference for every ACC command.
+
+    Args:
+        args: Parsed namespace; ``args.topic`` optionally narrows the output to
+            one command, runtime kind, ``models``, or ``env``.
+
+    Returns:
+        0 always — the reference is informational and never fails the caller.
+    """
+    from acc_help import render_reference
+
+    topic = getattr(args, "topic", None)
+    append_log(f"acc help reference requested (topic={topic or 'all'})")
+    print(render_reference(_build_parser(), AGENT_TYPES, topic=topic))
+    return 0
 
 
 def _supergoal_args(args) -> tuple[str, bool]:
@@ -5450,7 +5457,10 @@ def launch_note_text(
 def _build_parser():
     """Build the command-line argument parser."""
     parser = argparse.ArgumentParser(description="Track Codex and Local sessions and optionally shut down when they finish.")
-    sub = parser.add_subparsers(dest="command", required=True)
+    # Not required: a bare `agent-command-center` prints the full reference
+    # instead of an argparse usage error (see the ``help`` subcommand below).
+    sub = parser.add_subparsers(dest="command", required=False)
+    parser.set_defaults(func=cmd_help, topic=None)
 
     start = sub.add_parser("start")
     start.add_argument("--token", required=True)
@@ -5973,6 +5983,16 @@ def _build_parser():
     parser_qac.set_defaults(reasoning_effort="low")
     parser_qac.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_qac.set_defaults(func=cmd_queue_qwen, commit_mode=True)
+
+    parser_help = sub.add_parser(
+        "help", help="print the full parameter, model, and runtime reference"
+    )
+    parser_help.add_argument(
+        "topic",
+        nargs="?",
+        help="narrow to one command (cca), runtime (grok), 'models', or 'env'",
+    )
+    parser_help.set_defaults(func=cmd_help)
 
     sg = sub.add_parser("sg", help="search the web for a repository supergoal")
     sg.add_argument("repo", nargs="?")
