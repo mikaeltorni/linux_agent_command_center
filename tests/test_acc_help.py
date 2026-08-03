@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import importlib.util
 import io
+import logging
 import re
 import sys
 from contextlib import redirect_stdout
@@ -191,3 +192,11 @@ def test_model_flag_command_kinds_are_shared_with_the_dispatcher() -> None:
             "--model",
             spec.model,
         ]
+
+
+def test_rendering_the_reference_logs_no_warnings(caplog) -> None:
+    # Leaf subparsers legitimately have no nested subcommands; probing them must
+    # stay silent so `acc help` never prints warning noise to the terminal.
+    with caplog.at_level(logging.WARNING, logger=acc_help.logger.name):
+        acc_help.render_reference(tracker._build_parser(), tracker.AGENT_TYPES)
+    assert [record.message for record in caplog.records] == []
