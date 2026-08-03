@@ -270,12 +270,25 @@ def _family_for_command(name: str) -> HarnessFamily | None:
     return None
 
 
-def _subparsers(parser: argparse.ArgumentParser) -> dict[str, argparse.ArgumentParser]:
-    """Return the dispatcher's subcommand name to subparser mapping."""
+def _subparsers(
+    parser: argparse.ArgumentParser, *, warn_when_empty: bool = False
+) -> dict[str, argparse.ArgumentParser]:
+    """Return a parser's subcommand name to subparser mapping.
+
+    Args:
+        parser: Parser to inspect.
+        warn_when_empty: Log a warning when the parser has no subcommands at
+            all. Only the top-level dispatcher is expected to have them, so
+            probing leaf subparsers for nested commands stays silent.
+
+    Returns:
+        Mapping of subcommand name to its parser; empty when there are none.
+    """
     for action in parser._actions:
         if isinstance(action, argparse._SubParsersAction):
             return dict(action.choices)
-    logger.warning("dispatcher parser exposes no subcommands")
+    if warn_when_empty:
+        logger.warning("dispatcher parser exposes no subcommands")
     return {}
 
 
@@ -563,7 +576,7 @@ def render_reference(
     Returns:
         The rendered reference text (no trailing newline).
     """
-    subparsers = _subparsers(parser)
+    subparsers = _subparsers(parser, warn_when_empty=True)
     logger.debug("rendering acc help reference (topic=%r)", topic)
 
     if topic:
