@@ -1,0 +1,593 @@
+#!/usr/bin/env python3
+"""Full ``acc help`` reference for every Agent Command Center parameter.
+
+This module renders the complete operator reference printed by ``acc help``:
+every harness front-end command, every flag those commands accept, every
+reasoning/effort level, every selectable model (flag, alias, exact upstream id),
+the runtime binaries and environment variables behind each harness, and the
+management subcommands of the dispatcher.
+
+Components:
+  - ``HARNESS_FAMILIES``: Ordered per-runtime grouping of the user-facing
+    launch/resume/commit commands and what each one does.
+  - ``MANAGEMENT_COMMANDS``: Descriptions for the non-harness dispatcher
+    subcommands (tracker lifecycle, TTS, sessions, queue, internal hooks).
+  - ``INACTIVE_WRAPPERS``: Shell wrappers that the installer creates but the
+    dispatcher does not implement, reported so the reference never implies they
+    work.
+  - ``GLOBAL_ENVIRONMENT``: Cross-cutting environment variables that change
+    dispatcher behavior.
+  - ``render_reference``: Build the whole document (or one topic) by
+    introspecting the live dispatcher parser, ``AGENT_TYPES``, and the shared
+    model catalogs, so the text cannot drift from the code.
+
+Usage:
+    from acc_help import render_reference
+
+    print(render_reference(_build_parser(), AGENT_TYPES, topic="cca"))
+"""
+
+from __future__ import annotations
+
+import argparse
+import textwrap
+from dataclasses import dataclass, field
+
+try:
+    from acc_logging_utils import get_logger
+    from agent_model_catalog import MODEL_CATALOGS, MODEL_FLAG_COMMAND_KINDS, model_specs
+except ModuleNotFoundError:  # Imported as part of the ``scripts`` package.
+    from scripts.acc_logging_utils import get_logger
+    from scripts.agent_model_catalog import (
+        MODEL_CATALOGS,
+        MODEL_FLAG_COMMAND_KINDS,
+        model_specs,
+    )
+
+logger = get_logger(__name__)
+
+# Rendered width for wrapped flag/description lines.
+_WIDTH = 100
+
+
+@dataclass(frozen=True)
+class HarnessCommand:
+    """One user-facing front-end command and the action it performs."""
+
+    name: str
+    role: str
+
+
+@dataclass(frozen=True)
+class HarnessFamily:
+    """One runtime family: its front-end commands and model-flag catalog."""
+
+    kind: str
+    title: str
+    summary: str
+    commands: tuple[HarnessCommand, ...]
+    model_catalog: str = ""
+    aliases: tuple[str, ...] = field(default=())
+
+
+HARNESS_FAMILIES: tuple[HarnessFamily, ...] = (
+    HarnessFamily(
+        kind="codex",
+        title="Codex",
+        summary="Native Codex CLI through the tracked codex wrapper (--yolo).",
+        model_catalog="codex",
+        commands=(
+            HarnessCommand("ca", "launch a fresh Codex agent in this repo"),
+            HarnessCommand("cr", "resume a Codex session for this repo"),
+            HarnessCommand("cra", "resume-picker across every tracked repo"),
+            HarnessCommand("cac", "commit-mode Codex run (stage, sanitize, commit)"),
+        ),
+    ),
+    HarnessFamily(
+        kind="claude",
+        title="Claude Code",
+        summary="Claude Code with --dangerously-skip-permissions.",
+        model_catalog="claude",
+        commands=(
+            HarnessCommand("cca", "launch a fresh Claude Code agent"),
+            HarnessCommand("ccr", "resume a Claude session for this repo"),
+            HarnessCommand("ccra", "resume-picker across every tracked repo"),
+            HarnessCommand("ccc", "commit-mode Claude run"),
+        ),
+    ),
+    HarnessFamily(
+        kind="cline",
+        title="Cline",
+        summary="Cline CLI harness.",
+        commands=(
+            HarnessCommand("cla", "launch a fresh Cline agent"),
+            HarnessCommand("clr", "resume a Cline session for this repo"),
+            HarnessCommand("clra", "resume-picker across every tracked repo"),
+            HarnessCommand("clac", "commit-mode Cline run"),
+        ),
+    ),
+    HarnessFamily(
+        kind="grok",
+        title="Grok",
+        summary="xAI Grok CLI; bypassPermissions so subagents inherit approval.",
+        model_catalog="grok",
+        commands=(
+            HarnessCommand("ga", "launch a fresh Grok agent"),
+            HarnessCommand("gr", "resume a Grok session for this repo"),
+            HarnessCommand("gra", "resume-picker across every tracked repo"),
+            HarnessCommand("gac", "commit-mode Grok run"),
+        ),
+    ),
+    HarnessFamily(
+        kind="openrouter",
+        title="OpenRouter",
+        summary="Codex runtime pointed at OpenRouter via the tracked openrouter launcher.",
+        model_catalog="codex",
+        commands=(HarnessCommand("oa", "launch a fresh OpenRouter agent"),),
+    ),
+    HarnessFamily(
+        kind="nvidia",
+        title="NVIDIA",
+        summary="Codex runtime pointed at NVIDIA via the tracked nvidia launcher.",
+        model_catalog="codex",
+        commands=(
+            HarnessCommand("na", "launch a fresh NVIDIA agent"),
+            HarnessCommand("nr", "resume an NVIDIA session for this repo"),
+        ),
+    ),
+    HarnessFamily(
+        kind="qwen",
+        title="Local (LM Studio / Qwen)",
+        summary="Queued local runtime; launches are serialized by the ACC queue worker.",
+        commands=(
+            HarnessCommand("qa", "queue a fresh Local agent run"),
+            HarnessCommand("qr", "resume a Local session for this repo"),
+            HarnessCommand("qra", "resume-picker across every tracked repo"),
+            HarnessCommand("qac", "commit-mode Local run"),
+        ),
+    ),
+    HarnessFamily(
+        kind="opencode",
+        title="OpenCode",
+        summary="OpenCode CLI (--auto); effort flags pick the OpenCode variant, not an effort.",
+        commands=(
+            HarnessCommand("oca", "launch a fresh OpenCode agent"),
+            HarnessCommand("ocr", "resume an OpenCode session for this repo"),
+            HarnessCommand("ocac", "commit-mode OpenCode run"),
+        ),
+    ),
+)
+
+
+# Non-harness dispatcher subcommands. Everything reachable as
+# ``agent-command-center <name>`` that is not a launcher belongs here.
+MANAGEMENT_COMMANDS: dict[str, str] = {
+    "help": "print this reference; pass a command or runtime to narrow it",
+    "status": "print the tracked agent table",
+    "monitor": "run the live monitor UI (the ACC tmux pane)",
+    "reset": "clear all tracked notes and queue state",
+    "sessions": "list, browse, attach, and reload wrapped agent tmux sessions",
+    "queue": "inspect the Local/Qwen launch queue (list, cancel, retry, clear-done)",
+    "sg": "search tracked repos for a supergoal target",
+    "goal-default": "read or set whether prompts get the default /goal prefix",
+    "voice": "read or set the announcement voice",
+    "announce": "speak one announcement through the ACC TTS engine",
+    "clarify": "speak the clarify prompt for a pending AskUserQuestion",
+    "title": "summarize a prompt and set the terminal title",
+    "silent": "mute or unmute all ACC TTS announcements",
+    "speed": "read or update the ACC TTS speed multiplier",
+    "volume": "read or update the ACC TTS volume percentage",
+    "lmstudio-log": "tail the LM Studio server log",
+    "lmstudio-status": "report LM Studio server health",
+    "request-shutdown": "arm shutdown once every tracked agent finishes",
+    "cancel-shutdown": "disarm a pending shutdown request",
+    "watch-sessions-once": "run one session-watch pass and exit",
+    "start": "internal: register a launched agent (called by wrappers)",
+    "finish": "internal: mark a registered agent finished",
+    "session-exec": "internal: run an agent inside its wrapped tmux pane",
+    "raw-launch": "internal: launch a runtime without front-end parsing",
+    "capture-runtime-session-id": "internal: record the runtime session id of a pane",
+    "reassert-session-title": "internal: restore a pane title after the runtime clears it",
+    "queue-worker": "internal: drain the Local/Qwen launch queue",
+    "process-pending-qwen-interrupts": "internal: deliver queued Local interrupts",
+    "turn-start": "internal: mark the start of a queued turn",
+    "turn-complete": "internal: mark a queued turn finished",
+    "set-child-pid": "internal: attach the runtime PID to a tracked note",
+    "latest-session-id": "internal: resolve the newest runtime session id",
+}
+
+
+# Wrappers generated by lib/codex_agent_tracker.sh that the dispatcher does not
+# implement. Running them fails with an argparse usage error, so the reference
+# reports them instead of pretending they are usable commands.
+INACTIVE_WRAPPERS: dict[str, str] = {
+    "ora": "no dispatcher subcommand (OpenRouter has no all-repos resume)",
+    "nra": "no dispatcher subcommand (NVIDIA has no all-repos resume)",
+    "oac": "no dispatcher subcommand (OpenRouter has no commit mode)",
+    "nac": "no dispatcher subcommand (NVIDIA has no commit mode)",
+    "fr": "no dispatcher subcommand (legacy wrapper)",
+}
+
+
+# Cross-cutting environment variables read by the dispatcher and its wrappers.
+GLOBAL_ENVIRONMENT: dict[str, str] = {
+    "CODEX_AGENT_TRACKER_STATE_DIR": "state root for notes, queue, and the session registry",
+    "AGENT_COMMAND_CENTER_TMUX_SESSION": "tmux session name that hosts the monitor and agent panes",
+    "AGENT_COMMAND_CENTER_QWEN_PARALLELISM": "how many Local/Qwen runs the queue worker may run at once",
+    "AGENT_COMMAND_CENTER_QWEN_HANDOFF_DELAY": "seconds to wait before handing a queued Local run to the runtime",
+    "AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT": "1 recreates wrapped panes at login; 0 keeps registry rows inactive",
+    "AGENT_COMMAND_CENTER_PASTE_CONTINUE_TIMEOUT": "seconds the prompt reader waits for additional pasted lines",
+    "AGENT_COMMAND_CENTER_PROGRAMMING_MD": "path to the general-programming-guidelines skill appended to prompts",
+    "AGENT_COMMAND_CENTER_ANNOUNCE_DEDUP_SECONDS": "window that suppresses repeated TTS announcements",
+    "AGENT_COMMAND_CENTER_LOG_DIR": "override for the repository .log directory",
+    "AGENT_COMMAND_CENTER_USE_EXTERNAL_KITTY_DESCRIPTION": "use the external kitty window-title helper",
+    "AGENT_COMMAND_CENTER_RAW_LAUNCH": "set inside raw-launch runs so wrappers skip front-end parsing",
+    "AGENT_COMMAND_CENTER_SESSION_RUN": "set inside a wrapped tmux pane run",
+    "ATTS_NO_AUDIO": "generate TTS clips without playing them (used by tests)",
+    "ATTS_LIFECYCLE_TRACKED": "marks a runtime as lifecycle-tracked for announcements",
+}
+
+
+# Human descriptions for the shared front-end flags. Keyed by the primary option
+# string as registered on the dispatcher subparsers.
+FLAG_DOCS: dict[str, str] = {
+    "--image": "attach an image file to the prompt (repeatable)",
+    "-g": "force the default /goal prefix on",
+    "-ng": "force the default /goal prefix off",
+    "-nn": "do not create a Phrase Automation note for this launch",
+    "-sg": "run as a supergoal across repos; optional REPO argument",
+    "--model": "exact upstream model id passed to the runtime",
+    "-r": "recurse into sibling repositories",
+    "--session-id": "resume one specific runtime session id",
+    "--id": "registry id of the session to act on",
+}
+
+# Descriptions for the effort/variant constants selected by -l/-m/-h/-xh/...
+EFFORT_DOCS: dict[str, str] = {
+    "low": "fastest, least reasoning",
+    "medium": "balanced",
+    "high": "deeper reasoning",
+    "xhigh": "very deep reasoning",
+    "max": "maximum reasoning tier",
+    "ultra": "ultra tier (Codex GPT-5.6 Sol only)",
+}
+
+_EFFORT_DESTS = frozenset({"reasoning_effort", "opencode_variant"})
+
+
+def harness_command_names() -> tuple[str, ...]:
+    """Return every documented harness front-end command name, in order."""
+    return tuple(
+        command.name for family in HARNESS_FAMILIES for command in family.commands
+    )
+
+
+def _family_for_command(name: str) -> HarnessFamily | None:
+    """Return the runtime family that owns one front-end command."""
+    for family in HARNESS_FAMILIES:
+        if any(command.name == name for command in family.commands):
+            return family
+    return None
+
+
+def _subparsers(parser: argparse.ArgumentParser) -> dict[str, argparse.ArgumentParser]:
+    """Return the dispatcher's subcommand name to subparser mapping."""
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            return dict(action.choices)
+    logger.warning("dispatcher parser exposes no subcommands")
+    return {}
+
+
+def _is_help_action(action: argparse.Action) -> bool:
+    """Return whether an action is argparse's own ``--help`` switch."""
+    return action.dest == "help"
+
+
+def _option_label(action: argparse.Action) -> str:
+    """Render one option as ``-x/--long VALUE`` with its metavar."""
+    joined = "/".join(action.option_strings)
+    if action.nargs == 0 or isinstance(
+        action, (argparse._StoreConstAction, argparse._StoreTrueAction)
+    ):
+        return joined
+    metavar = action.metavar or action.dest.upper()
+    if action.nargs == "?":
+        return f"{joined} [{metavar}]"
+    return f"{joined} {metavar}"
+
+
+def _wrap(label: str, values: list[str], indent: int = 6) -> list[str]:
+    """Wrap a ``label: value, value`` line to the reference width."""
+    if not values:
+        return []
+    prefix = f"{' ' * indent}{label:<9}"
+    return textwrap.wrap(
+        ", ".join(values),
+        width=_WIDTH,
+        initial_indent=prefix,
+        subsequent_indent=" " * (indent + 9),
+    )
+
+
+def _render_command(name: str, role: str, subparser: argparse.ArgumentParser) -> list[str]:
+    """Render one harness command: its role, options, efforts, and models."""
+    lines = [f"  {name}  {role}"]
+
+    positional = [
+        action for action in subparser._actions if not action.option_strings
+    ]
+    if positional:
+        lines.extend(
+            _wrap("prompt:", ["PROMPT... (multi-word; joined and forwarded verbatim)"])
+        )
+
+    options: list[str] = []
+    efforts: list[str] = []
+    for action in subparser._actions:
+        if not action.option_strings or _is_help_action(action):
+            continue
+        if action.dest in _EFFORT_DESTS:
+            default = subparser.get_default(action.dest)
+            const = getattr(action, "const", None)
+            marker = " (default)" if const is not None and const == default else ""
+            note = EFFORT_DOCS.get(str(const), "")
+            joined = "/".join(action.option_strings)
+            efforts.append(f"{joined} = {const}{marker}" + (f" [{note}]" if note else ""))
+            continue
+        doc = FLAG_DOCS.get(action.option_strings[0], "")
+        label = _option_label(action)
+        options.append(f"{label} ({doc})" if doc else label)
+
+    lines.extend(_wrap("options:", options))
+    lines.extend(_wrap("effort:", efforts))
+
+    catalog_kind = MODEL_FLAG_COMMAND_KINDS.get(name, "")
+    if catalog_kind:
+        flags = [f"-{spec.flag}" for spec in model_specs(catalog_kind)]
+        lines.extend(_wrap("models:", flags))
+        lines.append(
+            f"               (aliases and exact ids: MODELS / {catalog_kind}; `{name} ls` prints them)"
+        )
+    elif any(action.dest == "model" for action in subparser._actions):
+        lines.extend(_wrap("models:", ["--model ID only (no shortcut flags)"]))
+    lines.append("")
+    return lines
+
+
+def _render_harness_section(
+    subparsers: dict[str, argparse.ArgumentParser],
+    families: tuple[HarnessFamily, ...],
+    agent_types: dict,
+) -> list[str]:
+    """Render the per-runtime harness command section."""
+    lines = ["HARNESS COMMANDS", ""]
+    for family in families:
+        config = agent_types.get(family.kind, {})
+        lines.append(f"{family.title} — kind '{family.kind}' — {family.summary}")
+        env_bits = []
+        if config.get("model_env"):
+            env_bits.append(f"model env {config['model_env']}")
+        if config.get("api_key_env"):
+            env_bits.append(f"key env {config['api_key_env']}")
+        if config.get("queue"):
+            env_bits.append("queued runtime")
+        if env_bits:
+            lines.append(f"  ({'; '.join(env_bits)})")
+        lines.append("")
+        for command in family.commands:
+            subparser = subparsers.get(command.name)
+            if subparser is None:
+                logger.warning("documented command %s has no subparser", command.name)
+                continue
+            lines.extend(_render_command(command.name, command.role, subparser))
+    return lines
+
+
+def _render_models_section(catalogs: tuple[str, ...]) -> list[str]:
+    """Render every selectable model flag, alias, and exact upstream id."""
+    lines = ["MODELS", ""]
+    for kind in catalogs:
+        specs = MODEL_CATALOGS.get(kind, ())
+        commands = [
+            command for command, mapped in MODEL_FLAG_COMMAND_KINDS.items() if mapped == kind
+        ]
+        lines.append(f"{kind} catalog — accepted by: {', '.join(commands) or 'none'}")
+        for spec in specs:
+            alias_text = (
+                "  aliases: " + ", ".join(f"-{alias}" for alias in spec.aliases)
+                if spec.aliases
+                else ""
+            )
+            note = f"  [{spec.note}]" if spec.note else ""
+            lines.append(f"  -{spec.flag:<22} {spec.model:<32} {spec.label}{note}")
+            if alias_text:
+                lines.append(f"   {alias_text}")
+        lines.append("")
+    lines.append("  'ls' as the prompt (e.g. `ca ls`) prints the same list for one command.")
+    lines.append("")
+    return lines
+
+
+def _render_runtime_section(agent_types: dict) -> list[str]:
+    """Render the runtime binary, args, home dir, and env var of each kind."""
+    lines = ["RUNTIMES", ""]
+    for kind, config in agent_types.items():
+        lines.append(f"  {kind} — {config.get('display', kind)}")
+        lines.append(f"      binary:   {config.get('command', '')}")
+        if config.get("args"):
+            lines.append(f"      args:     {' '.join(config['args'])}")
+        lines.append(f"      home:     {config.get('codex_home', '')}")
+        lines.append(f"      queued:   {'yes' if config.get('queue') else 'no'}")
+        if config.get("model_env"):
+            lines.append(f"      model:    ${config['model_env']}")
+        if config.get("api_key_env"):
+            lines.append(f"      api key:  ${config['api_key_env']}")
+        lines.append("")
+    return lines
+
+
+def _render_management_section(
+    subparsers: dict[str, argparse.ArgumentParser],
+) -> list[str]:
+    """Render every non-harness dispatcher subcommand and its options."""
+    lines = ["MANAGEMENT AND INTERNAL COMMANDS", ""]
+    for name, description in MANAGEMENT_COMMANDS.items():
+        lines.append(f"  {name} — {description}")
+        subparser = subparsers.get(name)
+        if subparser is None:
+            continue
+        nested = _subparsers(subparser)
+        if nested:
+            lines.extend(_wrap("subcmds:", sorted(nested)))
+        options = [
+            _option_label(action)
+            for action in subparser._actions
+            if action.option_strings and not _is_help_action(action)
+        ]
+        lines.extend(_wrap("options:", options))
+    lines.append("")
+    return lines
+
+
+def _render_environment_section() -> list[str]:
+    """Render the cross-cutting environment variables."""
+    lines = ["ENVIRONMENT", ""]
+    for name, description in GLOBAL_ENVIRONMENT.items():
+        lines.append(f"  {name}")
+        lines.append(f"      {description}")
+    lines.append("")
+    return lines
+
+
+def _render_wrapper_section() -> list[str]:
+    """Render installed wrappers that have no dispatcher subcommand."""
+    lines = ["INSTALLED WRAPPERS WITHOUT A SUBCOMMAND", ""]
+    for name, reason in INACTIVE_WRAPPERS.items():
+        lines.append(f"  {name} — {reason}")
+    lines.append("")
+    return lines
+
+
+def _render_overview() -> list[str]:
+    """Render the header and shared launch semantics."""
+    return [
+        "Agent Command Center — complete parameter reference",
+        "",
+        "USAGE",
+        "",
+        "  acc help [TOPIC]        this reference; TOPIC = a command (cca) or runtime (grok)",
+        "  <command> [FLAGS] PROMPT...",
+        "  <command>               with no arguments on a TTY, prompts for the text",
+        "",
+        "  Every front-end is a thin wrapper that execs `agent-command-center <command>`.",
+        "  The dispatcher joins multi-word prompts, applies the default /goal prefix,",
+        "  appends the general-programming-guidelines invocation, resolves model flags to",
+        "  --model, and forwards the reasoning effort to the runtime's own flag",
+        "  (--effort, --thinking, or model_reasoning_effort).",
+        "",
+    ]
+
+
+def _topic_lines(
+    topic: str,
+    subparsers: dict[str, argparse.ArgumentParser],
+    agent_types: dict,
+) -> list[str] | None:
+    """Render the reference narrowed to one command, runtime, or section."""
+    normalized = topic.strip().lower()
+    family = _family_for_command(normalized)
+    if family is not None:
+        command = next(c for c in family.commands if c.name == normalized)
+        lines = ["HARNESS COMMANDS", "", f"{family.title} — {family.summary}", ""]
+        lines.extend(_render_command(command.name, command.role, subparsers[normalized]))
+        if family.model_catalog:
+            lines.extend(_render_models_section((family.model_catalog,)))
+        lines.extend(
+            _render_runtime_section({family.kind: agent_types.get(family.kind, {})})
+        )
+        return lines
+
+    for candidate in HARNESS_FAMILIES:
+        if normalized in {candidate.kind, candidate.title.lower(), *candidate.aliases}:
+            lines = _render_harness_section(subparsers, (candidate,), agent_types)
+            if candidate.model_catalog:
+                lines.extend(_render_models_section((candidate.model_catalog,)))
+            lines.extend(
+                _render_runtime_section(
+                    {candidate.kind: agent_types.get(candidate.kind, {})}
+                )
+            )
+            return lines
+
+    if normalized in {"models", "model"}:
+        return _render_models_section(tuple(MODEL_CATALOGS))
+    if normalized in {"env", "environment"}:
+        return _render_environment_section()
+    if normalized in MANAGEMENT_COMMANDS:
+        lines = ["MANAGEMENT AND INTERNAL COMMANDS", ""]
+        lines.append(f"  {normalized} — {MANAGEMENT_COMMANDS[normalized]}")
+        subparser = subparsers.get(normalized)
+        if subparser is not None:
+            nested = _subparsers(subparser)
+            if nested:
+                lines.extend(_wrap("subcmds:", sorted(nested)))
+            lines.extend(
+                _wrap(
+                    "options:",
+                    [
+                        _option_label(action)
+                        for action in subparser._actions
+                        if action.option_strings and not _is_help_action(action)
+                    ],
+                )
+            )
+        return lines
+    return None
+
+
+def render_reference(
+    parser: argparse.ArgumentParser,
+    agent_types: dict,
+    topic: str | None = None,
+) -> str:
+    """Render the complete ``acc help`` reference.
+
+    Args:
+        parser: The live dispatcher parser, introspected for every subcommand
+            and flag so the reference cannot drift from the implementation.
+        agent_types: The dispatcher's ``AGENT_TYPES`` runtime table.
+        topic: Optional command name, runtime kind, ``models``, ``env``, or a
+            management command to narrow the output to.
+
+    Returns:
+        The rendered reference text (no trailing newline).
+    """
+    subparsers = _subparsers(parser)
+    logger.debug("rendering acc help reference (topic=%r)", topic)
+
+    if topic:
+        narrowed = _topic_lines(topic, subparsers, agent_types)
+        if narrowed is None:
+            logger.info("unknown acc help topic %r", topic)
+            valid = ", ".join(
+                [*harness_command_names(), *(f.kind for f in HARNESS_FAMILIES), "models", "env"]
+            )
+            return "\n".join(
+                [
+                    f"Unknown help topic: {topic}",
+                    "",
+                    *textwrap.wrap(f"Valid topics: {valid}", width=_WIDTH, subsequent_indent="  "),
+                ]
+            )
+        return "\n".join(narrowed).rstrip()
+
+    lines: list[str] = []
+    lines.extend(_render_overview())
+    lines.extend(_render_harness_section(subparsers, HARNESS_FAMILIES, agent_types))
+    lines.extend(_render_models_section(tuple(MODEL_CATALOGS)))
+    lines.extend(_render_runtime_section(agent_types))
+    lines.extend(_render_management_section(subparsers))
+    lines.extend(_render_environment_section())
+    lines.extend(_render_wrapper_section())
+    return "\n".join(lines).rstrip()
