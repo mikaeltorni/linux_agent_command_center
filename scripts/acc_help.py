@@ -323,6 +323,95 @@ def _wrap(label: str, values: list[str], indent: int = 6) -> list[str]:
     )
 
 
+# Column where a flag row's description starts, relative to the row indent.
+_LABEL_COLUMN = 24
+
+
+def _render_rows(
+    heading: str,
+    rows: list[tuple[str, str]],
+    indent: int = 6,
+) -> list[str]:
+    """Render ``label -> description`` pairs one per line under a heading.
+
+    Flags are the part of the reference operators scan for, so each one gets its
+    own aligned row instead of being folded into a wrapped prose paragraph where
+    short switches such as ``-ng`` and ``-nn`` disappear.
+
+    Args:
+        heading: Section heading printed above the rows (e.g. ``options:``).
+        rows: ``(label, description)`` pairs; an empty description prints the
+            label alone.
+        indent: Indentation of the heading; rows are indented two further.
+
+    Returns:
+        The rendered lines, or an empty list when there are no rows.
+    """
+    if not rows:
+        return []
+    lines = [f"{' ' * indent}{heading}"]
+    row_indent = " " * (indent + 2)
+    description_indent = " " * (indent + 2 + _LABEL_COLUMN)
+    for label, description in rows:
+        if not description:
+            lines.append(f"{row_indent}{label}")
+            continue
+        if len(label) >= _LABEL_COLUMN:
+            lines.append(f"{row_indent}{label}")
+            lines.extend(
+                textwrap.wrap(
+                    description,
+                    width=_WIDTH,
+                    initial_indent=description_indent,
+                    subsequent_indent=description_indent,
+                )
+            )
+            continue
+        first = f"{row_indent}{label:<{_LABEL_COLUMN}}"
+        wrapped = textwrap.wrap(
+            description,
+            width=_WIDTH,
+            initial_indent=first,
+            subsequent_indent=description_indent,
+        )
+        lines.extend(wrapped)
+    return lines
+
+
+def _flag_rows(
+    subparser: argparse.ArgumentParser,
+) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
+    """Split one command's options into ordinary flags and effort selectors.
+
+    Args:
+        subparser: The live subparser for a harness command.
+
+    Returns:
+        ``(option_rows, effort_rows)``, each a list of ``(label, description)``
+        pairs ready for :func:`_render_rows`. Effort switches (``-l``/``-m``/
+        ``-h``/``-xh``/``-max``/``-ultra`` and the OpenCode variants) are
+        separated because they are mutually exclusive tiers rather than
+        independent toggles, and the default tier is marked.
+    """
+    options: list[tuple[str, str]] = []
+    efforts: list[tuple[str, str]] = []
+    for action in subparser._actions:
+        if not action.option_strings or _is_help_action(action):
+            continue
+        joined = "/".join(action.option_strings)
+        if action.dest in _EFFORT_DESTS:
+            default = subparser.get_default(action.dest)
+            const = getattr(action, "const", None)
+            marker = " (default)" if const is not None and const == default else ""
+            note = EFFORT_DOCS.get(str(const), "")
+            description = f"{const}{marker}" + (f" — {note}" if note else "")
+            efforts.append((joined, description))
+            continue
+        doc = FLAG_DOCS.get(action.option_strings[0], "") or (action.help or "")
+        options.append((_option_label(action), doc))
+    return options, efforts
+
+
 def _render_command(name: str, role: str, subparser: argparse.ArgumentParser) -> list[str]:
     """Render one harness command: its role, options, efforts, and models."""
     lines = [f"  {name}  {role}"]
@@ -335,35 +424,24 @@ def _render_command(name: str, role: str, subparser: argparse.ArgumentParser) ->
             _wrap("prompt:", ["PROMPT... (multi-word; joined and forwarded verbatim)"])
         )
 
-    options: list[str] = []
-    efforts: list[str] = []
-    for action in subparser._actions:
-        if not action.option_strings or _is_help_action(action):
-            continue
-        if action.dest in _EFFORT_DESTS:
-            default = subparser.get_default(action.dest)
-            const = getattr(action, "const", None)
-            marker = " (default)" if const is not None and const == default else ""
-            note = EFFORT_DOCS.get(str(const), "")
-            joined = "/".join(action.option_strings)
-            efforts.append(f"{joined} = {const}{marker}" + (f" [{note}]" if note else ""))
-            continue
-        doc = FLAG_DOCS.get(action.option_strings[0], "")
-        label = _option_label(action)
-        options.append(f"{label} ({doc})" if doc else label)
-
-    lines.extend(_wrap("options:", options))
-    lines.extend(_wrap("effort:", efforts))
+    options, efforts = _flag_rows(subparser)
+    lines.extend(_render_rows("options:", options))
+    lines.extend(_render_rows("effort:", efforts))
 
     catalog_kind = MODEL_FLAG_COMMAND_KINDS.get(name, "")
     if catalog_kind:
-        flags = [f"-{spec.flag}" for spec in model_specs(catalog_kind)]
-        lines.extend(_wrap("models:", flags))
+        rows = [
+            (f"-{spec.flag}", f"{spec.label} ({spec.model})".strip())
+            for spec in model_specs(catalog_kind)
+        ]
+        lines.extend(_render_rows("models:", rows))
         lines.append(
-            f"               (aliases and exact ids: MODELS / {catalog_kind}; `{name} ls` prints them)"
+            f"        (aliases and exact ids: MODELS / {catalog_kind}; `{name} ls` prints them)"
         )
     elif any(action.dest == "model" for action in subparser._actions):
-        lines.extend(_wrap("models:", ["--model ID only (no shortcut flags)"]))
+        lines.extend(
+            _render_rows("models:", [("--model ID", "no shortcut flags for this runtime")])
+        )
     lines.append("")
     return lines
 
@@ -502,6 +580,61 @@ def _render_overview() -> list[str]:
     ]
 
 
+def _render_common_flags(subparsers: dict[str, argparse.ArgumentParser]) -> list[str]:
+    """Render the table of flags shared by the harness launch commands.
+
+    Every launcher registers the same toggles through the shared
+    ``_add_goal_flags`` / ``_add_note_flags`` / ``_add_image_flags`` helpers, so
+    they are collected once here — with the commands that accept them — instead
+    of forcing the operator to read all twenty-plus command blocks to notice
+    that ``-ng`` or ``-nn`` exist.
+
+    Args:
+        subparsers: Mapping of dispatcher subcommand name to its parser.
+
+    Returns:
+        The rendered section lines.
+    """
+    commands = [name for name in harness_command_names() if name in subparsers]
+    total = len(commands)
+    seen: dict[str, tuple[str, int]] = {}
+    for name in commands:
+        options, _ = _flag_rows(subparsers[name])
+        for label, doc in options:
+            previous = seen.get(label)
+            seen[label] = (doc or (previous[0] if previous else ""), (previous[1] if previous else 0) + 1)
+
+    rows: list[tuple[str, str]] = []
+    for label, (doc, count) in seen.items():
+        scope = "" if count == total else f" [{count}/{total} commands]"
+        rows.append((label, f"{doc}{scope}" if doc else scope.strip()))
+    logger.debug("common launch flags rendered count=%d", len(rows))
+
+    lines = ["COMMON LAUNCH FLAGS", ""]
+    lines.append(
+        "  Accepted by the harness commands below; the per-command blocks repeat"
+    )
+    lines.append("  exactly which ones that command takes.")
+    lines.append("")
+    lines.extend(_render_rows("flags:", rows, indent=2))
+    lines.append("")
+    lines.append("  Reasoning effort is a separate mutually exclusive tier:")
+    effort_rows = [
+        (flag, f"{value} — {EFFORT_DOCS[value]}")
+        for flag, value in (
+            ("-l", "low"),
+            ("-m", "medium"),
+            ("-h", "high"),
+            ("-xh", "xhigh"),
+            ("-max", "max"),
+            ("-ultra", "ultra"),
+        )
+    ]
+    lines.extend(_render_rows("effort:", effort_rows, indent=2))
+    lines.append("")
+    return lines
+
+
 def _topic_lines(
     topic: str,
     subparsers: dict[str, argparse.ArgumentParser],
@@ -533,6 +666,8 @@ def _topic_lines(
             )
             return lines
 
+    if normalized in {"flags", "flag", "options"}:
+        return _render_common_flags(subparsers)
     if normalized in {"models", "model"}:
         return _render_models_section(tuple(MODEL_CATALOGS))
     if normalized in {"env", "environment"}:
@@ -597,6 +732,7 @@ def render_reference(
 
     lines: list[str] = []
     lines.extend(_render_overview())
+    lines.extend(_render_common_flags(subparsers))
     lines.extend(_render_harness_section(subparsers, HARNESS_FAMILIES, agent_types))
     lines.extend(_render_models_section(tuple(MODEL_CATALOGS)))
     lines.extend(_render_runtime_section(agent_types))

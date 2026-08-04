@@ -200,3 +200,70 @@ def test_rendering_the_reference_logs_no_warnings(caplog) -> None:
     with caplog.at_level(logging.WARNING, logger=acc_help.logger.name):
         acc_help.render_reference(tracker._build_parser(), tracker.AGENT_TYPES)
     assert [record.message for record in caplog.records] == []
+
+
+def _command_lines(text: str, command: str) -> list[str]:
+    """Return one harness command's rendered block split into lines.
+
+    Thin wrapper over :func:`_command_block` for the tests that need to inspect
+    each line's first token instead of searching the block as a whole.
+    """
+    return _command_block(text, command).splitlines()
+
+
+def test_every_shared_flag_is_listed_on_its_own_line_per_command() -> None:
+    # Flags must be scannable: buried inside a wrapped prose paragraph the
+    # operator cannot see that -ng or -nn exist at all.
+    text = acc_help.render_reference(tracker._build_parser(), tracker.AGENT_TYPES)
+    block = _command_lines(text, "ca")
+    labels = [line.split()[0] for line in block if line.strip().startswith("-")]
+    for flag in ("-g/--goal", "-ng/--no-goal", "-nn", "-sg/--supergoal", "--image"):
+        assert flag in labels, f"{flag} is not listed on its own line for `ca`"
+
+
+def test_every_launcher_command_lists_the_note_and_goal_opt_outs() -> None:
+    # -ng and -nn are registered by the shared launcher helpers; every command
+    # that accepts them must show them.
+    parser = tracker._build_parser()
+    text = acc_help.render_reference(parser, tracker.AGENT_TYPES)
+    subparsers = acc_help._subparsers(parser)
+    for command in acc_help.harness_command_names():
+        accepted = {
+            option
+            for action in subparsers[command]._actions
+            for option in action.option_strings
+        }
+        block = _command_lines(text, command)
+        labels = [line.split()[0] for line in block if line.strip().startswith("-")]
+        for flag, label in (("-ng", "-ng/--no-goal"), ("-nn", "-nn")):
+            if flag in accepted:
+                assert label in labels, f"{command} accepts {flag} but does not list it"
+
+
+def test_common_flags_section_lists_the_shared_launcher_flags() -> None:
+    # A single up-front table so the operator never has to read every command
+    # block to discover the shared toggles.
+    text = acc_help.render_reference(tracker._build_parser(), tracker.AGENT_TYPES)
+    assert "COMMON LAUNCH FLAGS" in text
+    section = text.split("COMMON LAUNCH FLAGS", 1)[1].split("HARNESS COMMANDS", 1)[0]
+    labels = [line.split()[0] for line in section.splitlines() if line.strip().startswith("-")]
+    for flag in ("-g/--goal", "-ng/--no-goal", "-nn", "-sg/--supergoal", "--image", "--model"):
+        assert flag in labels
+    assert "phrase automation" in section.lower()
+
+
+def test_flags_topic_renders_the_common_flag_table() -> None:
+    text = acc_help.render_reference(
+        tracker._build_parser(), tracker.AGENT_TYPES, topic="flags"
+    )
+    assert "COMMON LAUNCH FLAGS" in text
+    assert "-nn" in text
+    assert "HARNESS COMMANDS" not in text
+
+
+def test_every_effort_flag_is_listed_on_its_own_line() -> None:
+    text = acc_help.render_reference(tracker._build_parser(), tracker.AGENT_TYPES)
+    block = _command_lines(text, "ca")
+    labels = [line.split()[0] for line in block if line.strip().startswith("-")]
+    for flag in ("-l", "-m", "-h", "-xh", "-max", "-ultra"):
+        assert flag in labels, f"effort flag {flag} is not on its own line"
