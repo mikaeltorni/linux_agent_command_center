@@ -107,7 +107,38 @@ def test_resolve_summary_label_uses_feature_cache(tmp_path, monkeypatch):
         feature_key="",
         raw_prompt="raw prompt text",
         root=tmp_path,
-    ) == "RAW:raw prompt text"
+    ) == "raw prompt text"
+
+
+def test_resolve_summary_label_strips_goal_prefix_and_never_uses_raw_marker(
+    tmp_path, monkeypatch
+):
+    """Empty feature-label cache must not put RAW: or /goal into the AI summary."""
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    assert tracker_sessions.resolve_summary_label(
+        "/repo",
+        "codex",
+        feature_key="",
+        raw_prompt="/goal fix console title",
+        root=tmp_path,
+    ) == "fix console title"
+    plain = tracker_sessions.resolve_summary_label(
+        "/repo",
+        "grok",
+        feature_key="",
+        raw_prompt="plain task without goal",
+        root=tmp_path,
+    )
+    assert plain == "plain task without goal"
+    assert not plain.startswith("RAW:")
+    assert not plain.startswith("/goal")
+    assert tracker_sessions.resolve_summary_label(
+        "/repo",
+        "codex",
+        feature_key="",
+        raw_prompt="",
+        root=tmp_path,
+    ) == "(codex)"
 
 
 def test_format_plain_row_contains_required_fields():

@@ -79,9 +79,39 @@ def project_folder_name(project_path: str = "") -> str:
     return name or human_project_name(project_path)
 
 
+def clean_title_prompt(prompt: str | None) -> str:
+    """Normalize prompt text for user-visible titles and summary fallbacks.
+
+    Collapses whitespace, strips a leading ``RAW:`` marker (legacy session
+    list fallbacks), and strips one leading harness ``/goal`` token. Launch
+    prompts must keep ``/goal`` for the agent; only titles, session summaries,
+    and similar display surfaces should call this.
+
+    Args:
+        prompt: Raw task text, possibly ``None``.
+
+    Returns:
+        Cleaned prompt text, or an empty string for non-strings / empty input.
+    """
+    if not isinstance(prompt, str):
+        return ""
+    text = " ".join(prompt.split())
+    if text.startswith("RAW:"):
+        text = text[4:].lstrip()
+        logger.debug("clean_title_prompt stripped RAW: marker")
+    if text == "/goal" or text.startswith("/goal "):
+        text = text[5:].lstrip()
+        logger.debug("clean_title_prompt stripped leading /goal")
+    return text
+
+
 def normalize_task_description(task_description: str | None) -> str:
-    """Normalize task text for spoken completion announcements."""
-    return " ".join((task_description or "").split()) if isinstance(task_description, str) else ""
+    """Normalize task text for titles and spoken completion announcements.
+
+    Applies :func:`clean_title_prompt` so auto-``/goal`` launches never put a
+    leading ``/goal`` or ``RAW:`` into Kitty/tmux AI description segments.
+    """
+    return clean_title_prompt(task_description)
 
 
 def task_description_from_command(command: str) -> str:
