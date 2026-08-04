@@ -144,6 +144,64 @@ def test_prepare_transfer_plan_compact_success(tmp_path: Path):
     assert Path(plan.transcript_path).read_text(encoding="utf-8").find("finish tests") >= 0
 
 
+def test_prepare_transfer_plan_compacts_even_with_free_text(tmp_path: Path):
+    """--compact must still run OpenRouter compact when free-text is present."""
+    seen: list[str] = []
+
+    def compact(text: str) -> str:
+        seen.append(text)
+        return "## Compacted\n- step A"
+
+    plan, reason = prepare_transfer_plan(
+        worktree=str(tmp_path),
+        prompt="keep going",
+        session_id="acc-1",
+        compact=True,
+        capturer=lambda _sid: "full long transcript body",
+        compactor=compact,
+        dry_run=True,
+    )
+    assert reason == ""
+    assert plan is not None
+    assert seen == ["full long transcript body"]
+    assert "Compacted chat-history" in plan.prompt
+    assert "keep going" in plan.prompt
+    body = Path(plan.transcript_path).read_text(encoding="utf-8")
+    assert "step A" in body
+    assert "full long transcript body" not in body
+
+
+def test_prepare_transfer_plan_uses_default_compactor_hook(tmp_path: Path, monkeypatch):
+    """Production path: omit injectable compactor → default OpenRouter hook runs."""
+    from worktree_transfer import compact_transcript_via_openrouter
+
+    called: list[str] = []
+
+    def fake_default(transcript: str, *, model: str | None = None) -> str | None:
+        called.append(transcript)
+        return "## From default\n- continue"
+
+    monkeypatch.setattr(
+        "worktree_transfer.compact_transcript_via_openrouter",
+        fake_default,
+    )
+    # Ensure the production default is the symbol we patched.
+    assert compact_transcript_via_openrouter is not None
+    plan, reason = prepare_transfer_plan(
+        worktree=str(tmp_path),
+        prompt="",
+        session_id="acc-1",
+        compact=True,
+        capturer=lambda _sid: "source chat",
+        # compactor deliberately omitted so default is used
+        dry_run=True,
+    )
+    assert reason == ""
+    assert plan is not None
+    assert called == ["source chat"]
+    assert "From default" in Path(plan.transcript_path).read_text(encoding="utf-8")
+
+
 def test_write_transfer_transcript(tmp_path: Path):
     path = write_transfer_transcript(str(tmp_path), "body text", compact=False)
     assert path is not None

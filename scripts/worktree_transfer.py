@@ -16,12 +16,16 @@ Components:
 
 from __future__ import annotations
 
+import json
+import os
 import shutil
 import subprocess
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from urllib import error as url_error
+from urllib import request as url_request
 
 try:
     from acc_logging_utils import get_logger
@@ -29,6 +33,32 @@ except ModuleNotFoundError:  # Imported as part of the ``scripts`` package.
     from scripts.acc_logging_utils import get_logger
 
 logger = get_logger(__name__)
+
+# Same Qwen Flash default used by phrase_automation project_export compact.
+DEFAULT_COMPACT_MODEL = "qwen/qwen3.7-flash"
+OPENROUTER_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions"
+COMPACT_MAX_TOKENS = 8_192
+COMPACT_TEMPERATURE = 0.0
+
+COMPACT_SYSTEM_PROMPT = """
+You compress a coding-agent chat transcript into short, actionable instructions
+for a *new* model context window that will continue the same task in an
+existing git worktree.
+
+Rules:
+- Preserve the task goal, decisions already made, files touched, remaining
+  work, blockers, and any explicit user constraints.
+- Drop greetings, tool noise, repeated file dumps, and dead ends that were
+  superseded.
+- Do not invent progress that the transcript does not support.
+- Return only Markdown instructions the receiving agent can follow; no code
+  fences around the whole document, no hidden reasoning, no preamble.
+""".strip()
+
+COMPACT_USER_PROMPT_TEMPLATE = (
+    "Compress the following agent chat transcript into instructions for a "
+    "new context window that will continue the work:\n\n{transcript}"
+)
 
 TRANSFER_WORKTREE_INSTRUCTION_TEMPLATE = (
     "You MUST continue this task inside the existing git worktree at {path}. "
@@ -233,6 +263,110 @@ def harness_kind(harness: str | None) -> str:
     return HARNESS_TO_KIND.get(key, key or "codex")
 
 
+def _openrouter_api_key() -> str:
+    """Return OPENROUTER_API_KEY from the environment or repo ``.env`` files."""
+    key = (os.environ.get("OPENROUTER_API_KEY") or "").strip()
+    if key:
+        return key
+    candidates = [
+        Path.home() / "projects" / "agent_command_center" / ".env",
+        Path.home() / "projects" / "phrase_automation" / ".env",
+    ]
+    for path in candidates:
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        for line in text.splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#") or "=" not in stripped:
+                continue
+            name, _, value = stripped.partition("=")
+            if name.strip() == "OPENROUTER_API_KEY":
+                value = value.strip().strip("'").strip('"')
+                if value:
+                    return value
+    return ""
+
+
+def compact_transcript_via_openrouter(
+    transcript: str,
+    *,
+    model: str | None = None,
+) -> str | None:
+    """Compress a chat transcript with the shared OpenRouter Qwen Flash model.
+
+    This is the production default for ``transfer --compact``. Injectable
+    compactors in tests replace it entirely.
+
+    Args:
+        transcript: Full source pane transcript.
+        model: Optional upstream model id; defaults to
+            :data:`DEFAULT_COMPACT_MODEL` or ``OPENROUTER_TRANSFER_COMPACT_MODEL``.
+
+    Returns:
+        Compacted Markdown body, or ``None`` when the key is missing, the
+        request fails, or the model returns empty text.
+    """
+    text = (transcript or "").strip()
+    if not text:
+        return None
+    api_key = _openrouter_api_key()
+    if not api_key:
+        logger.warning("transfer compact skipped: no OPENROUTER_API_KEY")
+        return None
+    chosen = (
+        (model or "").strip()
+        or (os.environ.get("OPENROUTER_TRANSFER_COMPACT_MODEL") or "").strip()
+        or DEFAULT_COMPACT_MODEL
+    )
+    payload = {
+        "model": chosen,
+        "temperature": COMPACT_TEMPERATURE,
+        "max_tokens": COMPACT_MAX_TOKENS,
+        "messages": [
+            {"role": "system", "content": COMPACT_SYSTEM_PROMPT},
+            {
+                "role": "user",
+                "content": COMPACT_USER_PROMPT_TEMPLATE.format(transcript=text),
+            },
+        ],
+    }
+    data = json.dumps(payload).encode("utf-8")
+    req = url_request.Request(OPENROUTER_ENDPOINT, data=data, method="POST")
+    req.add_header("Authorization", f"Bearer {api_key}")
+    req.add_header("Content-Type", "application/json")
+    req.add_header("HTTP-Referer", "https://github.com/mikaeltorni/agent_command_center")
+    req.add_header("X-Title", "ACC worktree transfer compact")
+    try:
+        with url_request.urlopen(req, timeout=120) as response:
+            body = response.read().decode("utf-8")
+    except (url_error.URLError, url_error.HTTPError, TimeoutError, OSError) as exc:
+        logger.warning("transfer compact openrouter failed: %s", exc)
+        return None
+    try:
+        parsed = json.loads(body)
+        content = (
+            parsed["choices"][0]["message"]["content"]
+            if parsed.get("choices")
+            else ""
+        )
+    except (KeyError, IndexError, TypeError, ValueError) as exc:
+        logger.warning("transfer compact bad response: %s", exc)
+        return None
+    result = (content or "").strip()
+    if not result:
+        logger.warning("transfer compact empty model response")
+        return None
+    logger.info(
+        "transfer compact ok model=%s chars_in=%s chars_out=%s",
+        chosen,
+        len(text),
+        len(result),
+    )
+    return result
+
+
 @dataclass(frozen=True)
 class TransferPlan:
     """Resolved transfer launch plan after validation.
@@ -306,10 +440,12 @@ def prepare_transfer_plan(
     if session_id:
         capture = capturer or capture_session_transcript
         transcript = capture(session_id)
+        # Always run compaction when requested and a transcript exists —
+        # including when free-text is non-empty (user still wants compact
+        # history packaged for the new context window).
         if compact and transcript:
-            if compactor is not None:
-                compact_body = compactor(transcript)
-            # Without a compactor, compact mode requires free-text or fails.
+            run_compact = compactor or compact_transcript_via_openrouter
+            compact_body = run_compact(transcript)
     allowed, reason = transfer_launch_allowed(
         user_prompt=prompt,
         compact=compact,
@@ -320,9 +456,13 @@ def prepare_transfer_plan(
         return None, reason
     transcript_path: str | None = None
     if transcript:
-        body = compact_body if (compact and compact_body) else transcript
+        # Prefer compacted body when compact mode produced one; otherwise write
+        # the full transcript (compact off, or compact failed but free-text
+        # allowed launch via transfer_launch_allowed).
+        use_compact = bool(compact and compact_body)
+        body = compact_body if use_compact else transcript
         transcript_path = write_transfer_transcript(
-            wt, body, compact=bool(compact and compact_body)
+            wt, body, compact=use_compact
         )
         if transcript_path is None:
             return None, "transcript_write_failed"
@@ -357,6 +497,9 @@ def prepare_transfer_plan(
 
 
 __all__ = [
+    "COMPACT_SYSTEM_PROMPT",
+    "COMPACT_USER_PROMPT_TEMPLATE",
+    "DEFAULT_COMPACT_MODEL",
     "GOAL_READ_INSTRUCTION",
     "TRANSFER_READ_HISTORY_INSTRUCTION",
     "TRANSFER_USER_INSTRUCTION_HEADER",
@@ -364,6 +507,7 @@ __all__ = [
     "TransferPlan",
     "build_transfer_prompt",
     "capture_session_transcript",
+    "compact_transcript_via_openrouter",
     "harness_kind",
     "prepare_transfer_plan",
     "transfer_launch_allowed",
