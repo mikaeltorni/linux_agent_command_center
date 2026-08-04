@@ -167,6 +167,10 @@ MANAGEMENT_COMMANDS: dict[str, str] = {
     "monitor": "run the live monitor UI (the ACC tmux pane)",
     "reset": "clear all tracked notes and queue state",
     "sessions": "list, browse, attach, and reload wrapped agent tmux sessions",
+    "transfer": (
+        "continue a task inside an existing git worktree with optional "
+        "session transcript and free-text prompt"
+    ),
     "queue": "inspect the Local/Qwen launch queue (list, cancel, retry, clear-done)",
     "sg": "search tracked repos for a supergoal target",
     "goal-default": "read or set whether prompts get the default /goal prefix",

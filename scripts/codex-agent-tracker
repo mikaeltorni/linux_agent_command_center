@@ -103,6 +103,7 @@ from tracker_sessions import (
     sessions_enabled,
     wrap_launch_in_tmux,
 )
+from worktree_transfer import prepare_transfer_plan
 
 # Prompt-to-label summarization lives entirely in the standalone
 # linux_kitty_terminal_description repository; the tracker consumes it through
@@ -1161,6 +1162,101 @@ def cmd_sessions_prune(_args) -> int:
         return 0
     print("Nothing to prune.")
     return 0
+
+
+# Short effort flags used by notes-side launchers → ACC reasoning_effort names.
+_TRANSFER_EFFORT_MAP = {
+    "-l": "low",
+    "-m": "medium",
+    "-h": "high",
+    "-xh": "xhigh",
+    "-max": "max",
+    "low": "low",
+    "medium": "medium",
+    "high": "high",
+    "xhigh": "xhigh",
+    "max": "max",
+}
+
+
+def _normalize_transfer_effort(raw: str | None) -> str | None:
+    """Map a notes effort flag or name to a launch_agent reasoning_effort value."""
+    key = (raw or "").strip()
+    if not key:
+        return None
+    return _TRANSFER_EFFORT_MAP.get(key, key)
+
+
+def cmd_transfer(args) -> int:
+    """Continue a task inside an existing git worktree (standalone transfer CLI).
+
+    Captures an optional source ACC tmux session transcript, optionally
+    packages it as temporary markdown under the worktree, composes continue
+    instructions (worktree mandate + free-text or read-history), and launches
+    the chosen harness from that worktree. ``--dry-run`` prints the composed
+    prompt and exits without launching.
+
+    Args:
+        args: Parsed namespace with worktree, prompt, session_id, compact,
+            harness, model, effort, note_id, notes_file, note_text, dry_run.
+
+    Returns:
+        0 on success / dry-run, 2 on validation failure, other codes from
+        the underlying launch path.
+    """
+    plan, reason = prepare_transfer_plan(
+        worktree=getattr(args, "worktree", "") or "",
+        prompt=getattr(args, "prompt", "") or "",
+        session_id=(getattr(args, "session_id", None) or None),
+        compact=bool(getattr(args, "compact", False)),
+        harness=(getattr(args, "harness", None) or None),
+        model=(getattr(args, "model", None) or None),
+        effort=(getattr(args, "effort", None) or None),
+        note_id=(getattr(args, "note_id", None) or None),
+        notes_file=(getattr(args, "notes_file", None) or None),
+        note_text=getattr(args, "note_text", "") or "",
+        dry_run=bool(getattr(args, "dry_run", False)),
+    )
+    if plan is None:
+        print(f"transfer refused: {reason}", file=sys.stderr)
+        append_log(f"transfer refused reason={reason}")
+        return 2
+    if plan.dry_run:
+        print(plan.prompt)
+        if plan.transcript_path:
+            print(f"# transcript_path={plan.transcript_path}", file=sys.stderr)
+        append_log(
+            f"transfer dry-run worktree={plan.worktree} harness={plan.harness}"
+        )
+        return 0
+    # Launch from the chosen worktree so the agent inherits that cwd.
+    os.chdir(plan.worktree)
+    if plan.note_id:
+        os.environ[PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID_ENV] = plan.note_id
+    if plan.notes_file:
+        os.environ[PHRASE_AUTOMATION_NOTES_FILE_ENV] = plan.notes_file
+    prompt = inject_programming_instructions(
+        plan.prompt, plan.worktree, kind=plan.kind
+    )
+    set_terminal_prompt_title(
+        summarized_prompt_title(
+            plan.prompt, plan.worktree, feature_key=launch_feature_key()
+        )
+    )
+    effort = _normalize_transfer_effort(plan.effort)
+    append_log(
+        f"transfer launch worktree={plan.worktree} kind={plan.kind} "
+        f"harness={plan.harness} note_id={plan.note_id or ''}"
+    )
+    note_text = (getattr(args, "note_text", "") or "").strip() or None
+    return launch_agent(
+        plan.kind,
+        prompt,
+        resume=False,
+        reasoning_effort=effort,
+        model=plan.model,
+        note_text=note_text,
+    )
 
 
 def cmd_capture_runtime_session_id(args) -> int:
@@ -5648,6 +5744,71 @@ def _build_parser():
         "prune",
         help="kill and unregister every wrapped session except the current tmux session",
     ).set_defaults(func=cmd_sessions_prune)
+
+    transfer = sub.add_parser(
+        "transfer",
+        help=(
+            "continue a task inside an existing git worktree; optional source "
+            "session transcript + free-text prompt (used by phrase_automation "
+            "Shift+Enter transfer mode)"
+        ),
+    )
+    transfer.add_argument(
+        "--worktree",
+        required=True,
+        help="absolute path of the existing worktree to launch in",
+    )
+    transfer.add_argument(
+        "--prompt",
+        default="",
+        help="free-text continue instructions (empty → read chat history)",
+    )
+    transfer.add_argument(
+        "--session-id",
+        default="",
+        help="optional source ACC tmux session to capture as transcript",
+    )
+    transfer.add_argument(
+        "--compact",
+        action="store_true",
+        help="compact the captured transcript into instructions before launch",
+    )
+    transfer.add_argument(
+        "--harness",
+        default="ca",
+        help="launcher executable (ca, cca, ga, oa, …); default ca",
+    )
+    transfer.add_argument(
+        "--model",
+        default="",
+        help="optional upstream model id or catalog flag",
+    )
+    transfer.add_argument(
+        "--effort",
+        default="",
+        help="optional reasoning effort (-l/-m/-h/-xh/-max or low/medium/…)",
+    )
+    transfer.add_argument(
+        "--note-id",
+        default="",
+        help="phrase_automation in-progress note id for linkage",
+    )
+    transfer.add_argument(
+        "--notes-file",
+        default="",
+        help="phrase_automation notes document path for linkage",
+    )
+    transfer.add_argument(
+        "--note-text",
+        default="",
+        help="original task note text embedded in the composed prompt",
+    )
+    transfer.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="print the composed prompt and exit without launching",
+    )
+    transfer.set_defaults(func=cmd_transfer)
 
     parser_ca = sub.add_parser("ca", add_help=False)
     parser_ca.add_argument("--help", action="help")

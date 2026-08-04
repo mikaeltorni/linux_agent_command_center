@@ -1,0 +1,191 @@
+"""Tests for ACC worktree-transfer pure builders and prepare_transfer_plan."""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+from worktree_transfer import (
+    TRANSFER_READ_HISTORY_INSTRUCTION,
+    TRANSFER_USER_INSTRUCTION_HEADER,
+    TRANSFER_WORKTREE_INSTRUCTION_TEMPLATE,
+    build_transfer_prompt,
+    harness_kind,
+    prepare_transfer_plan,
+    transfer_launch_allowed,
+    write_transfer_transcript,
+)
+
+
+def test_build_transfer_prompt_worktree_and_user_text():
+    prompt = build_transfer_prompt(
+        worktree_path="/projects/.worktrees/demo",
+        user_prompt="finish auth",
+        note_text="OAuth task",
+    )
+    assert "/projects/.worktrees/demo" in prompt
+    assert TRANSFER_USER_INSTRUCTION_HEADER in prompt
+    assert "finish auth" in prompt
+    assert "Original task note: OAuth task" in prompt
+    assert TRANSFER_READ_HISTORY_INSTRUCTION not in prompt
+
+
+def test_build_transfer_prompt_empty_free_text_reads_history():
+    prompt = build_transfer_prompt(
+        worktree_path="/wt",
+        user_prompt="",
+        transcript_path="/wt/tmp/t.md",
+    )
+    assert TRANSFER_READ_HISTORY_INSTRUCTION in prompt
+    assert "Chat transcript file: /wt/tmp/t.md" in prompt
+
+
+def test_transfer_launch_allowed_rules():
+    assert transfer_launch_allowed(
+        user_prompt="go", compact=False, transcript_available=False
+    ) == (True, "")
+    assert transfer_launch_allowed(
+        user_prompt="", compact=False, transcript_available=True
+    ) == (True, "")
+    ok, reason = transfer_launch_allowed(
+        user_prompt="", compact=True, transcript_available=True, compact_text=None
+    )
+    assert ok is False
+    assert reason == "compact_unavailable_without_prompt"
+    ok, reason = transfer_launch_allowed(
+        user_prompt="", compact=False, transcript_available=False
+    )
+    assert ok is False
+    assert reason == "empty_prompt_without_transcript"
+
+
+def test_prepare_transfer_plan_dry_run_with_prompt(tmp_path: Path):
+    plan, reason = prepare_transfer_plan(
+        worktree=str(tmp_path),
+        prompt="continue from here",
+        dry_run=True,
+        harness="cca",
+        model="opus-5",
+    )
+    assert reason == ""
+    assert plan is not None
+    assert plan.dry_run is True
+    assert plan.worktree == str(tmp_path.resolve())
+    assert plan.harness == "cca"
+    assert plan.kind == "claude"
+    assert plan.model == "opus-5"
+    assert TRANSFER_WORKTREE_INSTRUCTION_TEMPLATE.format(
+        path=str(tmp_path.resolve())
+    ) in plan.prompt
+    assert "continue from here" in plan.prompt
+
+
+def test_prepare_transfer_plan_fails_missing_worktree(tmp_path: Path):
+    plan, reason = prepare_transfer_plan(
+        worktree=str(tmp_path / "missing"),
+        prompt="hi",
+    )
+    assert plan is None
+    assert reason == "worktree_missing"
+
+
+def test_prepare_transfer_plan_fails_empty_prompt_without_transcript(tmp_path: Path):
+    plan, reason = prepare_transfer_plan(
+        worktree=str(tmp_path),
+        prompt="",
+        session_id=None,
+    )
+    assert plan is None
+    assert reason == "empty_prompt_without_transcript"
+
+
+def test_prepare_transfer_plan_packages_transcript(tmp_path: Path):
+    plan, reason = prepare_transfer_plan(
+        worktree=str(tmp_path),
+        prompt="",
+        session_id="acc-1",
+        capturer=lambda _sid: "user: hi\nagent: working",
+        dry_run=True,
+    )
+    assert reason == ""
+    assert plan is not None
+    assert plan.transcript_path is not None
+    body = Path(plan.transcript_path).read_text(encoding="utf-8")
+    assert "user: hi" in body
+    assert TRANSFER_READ_HISTORY_INSTRUCTION in plan.prompt
+
+
+def test_prepare_transfer_plan_compact_requires_body(tmp_path: Path):
+    plan, reason = prepare_transfer_plan(
+        worktree=str(tmp_path),
+        prompt="",
+        session_id="acc-1",
+        compact=True,
+        capturer=lambda _sid: "long chat",
+        compactor=lambda _t: None,
+    )
+    assert plan is None
+    assert reason == "compact_unavailable_without_prompt"
+
+
+def test_prepare_transfer_plan_compact_success(tmp_path: Path):
+    plan, reason = prepare_transfer_plan(
+        worktree=str(tmp_path),
+        prompt="",
+        session_id="acc-1",
+        compact=True,
+        capturer=lambda _sid: "long chat",
+        compactor=lambda _t: "## Next\n- finish tests",
+        dry_run=True,
+    )
+    assert reason == ""
+    assert plan is not None
+    assert "Compacted chat-history" in plan.prompt
+    assert Path(plan.transcript_path).read_text(encoding="utf-8").find("finish tests") >= 0
+
+
+def test_write_transfer_transcript(tmp_path: Path):
+    path = write_transfer_transcript(str(tmp_path), "body text", compact=False)
+    assert path is not None
+    assert Path(path).is_file()
+    assert "body text" in Path(path).read_text(encoding="utf-8")
+
+
+def test_harness_kind_mapping():
+    assert harness_kind("ca") == "codex"
+    assert harness_kind("cca") == "claude"
+    assert harness_kind("ga") == "grok"
+    assert harness_kind("oa") == "openrouter"
+
+
+def test_cli_parser_accepts_transfer_dry_run(tmp_path: Path):
+    """Drive the shipped codex-agent-tracker entry for transfer --dry-run."""
+    import os
+    import sys
+
+    scripts = Path(__file__).resolve().parents[1] / "scripts"
+    tracker = scripts / "codex-agent-tracker"
+    env = {**os.environ, "PYTHONPATH": str(scripts)}
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(tracker),
+            "transfer",
+            "--worktree",
+            str(tmp_path),
+            "--prompt",
+            "keep going on the worktree",
+            "--harness",
+            "ca",
+            "--dry-run",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=str(scripts),
+        env=env,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "keep going on the worktree" in result.stdout
+    assert "existing git worktree" in result.stdout
+    assert str(tmp_path.resolve()) in result.stdout
