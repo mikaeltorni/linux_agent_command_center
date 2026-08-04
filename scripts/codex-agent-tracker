@@ -3604,9 +3604,11 @@ def summarized_prompt_title(
         append_log(f"external kitty prompt title status={status} detail={external.get('detail', '')}")
         if codex_home and play_summary_warning(status, Path(codex_home).expanduser()):
             append_log(f"external prompt title summary unavailable status={status} detail={external.get('detail', '')}")
-        return external["title"]
+        # Recompose through build_window_title (via fallback) so harness /goal
+        # and any RAW: markers never appear in the AI description segment.
+        return fallback
     # The kitty CLI owns prompt summarization; when it is unavailable (sibling
-    # repo not installed) fall back to the raw-prompt title.
+    # repo not installed) fall back to the cleaned raw-prompt title.
     return fallback
 
 

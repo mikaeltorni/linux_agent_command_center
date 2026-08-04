@@ -39,6 +39,7 @@ from session_worktree import (
 )
 from tracker_project_context import (
     build_window_title,
+    clean_title_prompt,
     default_project_root,
     prompt_title_with_git_context,
     worktree_merge_counts,
@@ -181,13 +182,23 @@ def resolve_summary_label(
     raw_prompt: str = "",
     root: Path | None = None,
 ) -> str:
-    """Resolve the human-facing summary label for a session list row."""
+    """Resolve the human-facing summary label for a session list row.
+
+    Prefers the cached OpenRouter feature label when present. On empty cache,
+    falls back to a cleaned user prompt (no ``RAW:`` marker, no leading
+    harness ``/goal``) so console window titles stay readable when
+    summarization is unavailable.
+    """
     label = read_feature_label(project_path, feature_key, root=root)
     if label:
         return label
-    prompt = " ".join((raw_prompt or "").split())
+    prompt = clean_title_prompt(raw_prompt)
     if prompt:
-        return f"RAW:{prompt[:120]}"
+        logger.debug(
+            "resolve_summary_label empty cache; using cleaned prompt fallback kind=%s",
+            kind,
+        )
+        return prompt[:120]
     return f"({kind})"
 
 

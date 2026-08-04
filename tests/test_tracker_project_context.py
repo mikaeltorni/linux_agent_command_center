@@ -55,6 +55,40 @@ def test_task_description_helpers_normalize_supported_commands():
     assert tracker.task_description_from_command("codex 'unterminated") == "codex 'unterminated"
 
 
+def test_clean_title_prompt_strips_raw_and_goal_markers():
+    """Title helpers must drop harness /goal and legacy RAW: without touching /goalie."""
+    assert tracker_project_context.clean_title_prompt("  /goal fix console title  ") == (
+        "fix console title"
+    )
+    assert tracker_project_context.clean_title_prompt("RAW:/goal fix console title") == (
+        "fix console title"
+    )
+    assert tracker_project_context.clean_title_prompt("RAW:plain prompt") == "plain prompt"
+    assert tracker_project_context.clean_title_prompt("/goal") == ""
+    assert tracker_project_context.clean_title_prompt("/goalie rename") == "/goalie rename"
+    assert tracker_project_context.clean_title_prompt(None) == ""
+    assert tracker_project_context.normalize_task_description("/goal do the thing") == (
+        "do the thing"
+    )
+
+
+def test_build_window_title_strips_goal_prefix_from_ai_segment(monkeypatch):
+    """Console auto-/goal prompts must not put /goal into the Kitty AI segment."""
+    monkeypatch.setattr(tracker_project_context, "git_repo_root_name", lambda path: "phrase_automation")
+    monkeypatch.setattr(
+        tracker_project_context,
+        "git_worktree_root_name",
+        lambda path: "phrase_automation",
+    )
+    title = tracker_project_context.build_window_title(
+        "/goal fix console title",
+        "/home/mk/projects/phrase_automation",
+    )
+    assert title == "fix console title - phrase_automation - no worktree"
+    assert not title.startswith("RAW:")
+    assert not title.startswith("/goal")
+
+
 def test_prompt_title_preserves_context_and_maximum_length(monkeypatch):
     """Prompt titles should retain project context while staying within 255 characters."""
     tracker = load_tracker_module()
