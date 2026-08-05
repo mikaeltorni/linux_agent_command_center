@@ -633,6 +633,41 @@ def test_command_center_service_keeps_tmux_session_alive():
     assert "RemainAfterExit=yes" not in source
 
 
+def test_graphify_component_is_registered_and_wired_for_every_cli():
+    """graphify should be a default-on component installed for every detected CLI."""
+    components = (ROOT_DIR / "installer" / "components.sh").read_text(encoding="utf-8")
+    installer = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
+    lib = (ROOT_DIR / "lib" / "graphify.sh").read_text(encoding="utf-8")
+    readme = (ROOT_DIR / "README.md").read_text(encoding="utf-8")
+
+    line = next(
+        line for line in components.splitlines() if line.strip().startswith('"graphify|')
+    )
+    fields = line.strip().strip('"').split("|")
+    assert fields[0] == "graphify"
+    assert fields[2] == "on", "graphify must install by default on every run"
+    assert fields[3] == "install_graphify"
+    assert fields[4] == "detect_graphify"
+    assert fields[5] == "uninstall_graphify"
+
+    assert 'source "$SCRIPT_DIR/lib/graphify.sh"' in installer
+    assert "install_graphify()" in lib
+    assert "detect_graphify()" in lib
+    assert "uninstall_graphify()" in lib
+    # CLI install goes through uv, matching the repo's Python supply-chain policy.
+    assert "uv tool install --upgrade" in lib
+    # Claude Code and Codex are always wired; other CLIs only when detected.
+    assert '"claude|always"' in lib
+    assert '"codex|always"' in lib
+    for platform in ("gemini", "cursor", "opencode", "aider", "copilot", "kimi", "amp"):
+        assert f'"{platform}|' in lib, f"missing graphify platform: {platform}"
+    # Always-on confirmation surface: the global Claude PreToolUse hook-guard.
+    assert "hook-guard search" in lib
+    assert "hook-guard read" in lib
+    assert "| `graphify` |" in readme
+    assert "graphify hook-guard" in readme, "README must document how to confirm it is on"
+
+
 if __name__ == "__main__":
     tests = [t for name, t in sorted(globals().items()) if name.startswith("test_") and callable(t)]
     failed = 0

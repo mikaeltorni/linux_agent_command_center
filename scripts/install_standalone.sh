@@ -318,6 +318,8 @@ source "$SCRIPT_DIR/lib/agent_sessions.sh"
 # shellcheck source=/dev/null
 source "$SCRIPT_DIR/lib/git_identity.sh"
 # shellcheck source=/dev/null
+source "$SCRIPT_DIR/lib/graphify.sh"
+# shellcheck source=/dev/null
 source "$SCRIPT_DIR/lib/lifecycle.sh"
 
 # Component selection runtime and this repository's component manifest. The
