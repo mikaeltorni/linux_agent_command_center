@@ -624,6 +624,35 @@ def _grok_pane(draft: str = "", *, placeholder: bool = False) -> str:
     )
 
 
+def test_grok_empty_box_placeholder_is_not_draft_text():
+    """Grok's grey ``Build anything`` hint is chrome, not a typed draft."""
+    pane = _grok_pane(placeholder=True)
+    assert live_text_box_present(pane) is True
+    assert live_text_box_draft_text(pane) == ""
+    assert live_text_box_has_draft(pane) is False
+
+
+def test_grok_placeholder_box_reports_done_not_draft():
+    """An idle Grok box showing only its placeholder settles to DONE."""
+    now = datetime(2026, 8, 5, 12, 0, 0, tzinfo=timezone.utc)
+    phase = resolve_lifecycle_phase(
+        alive=True,
+        active_turn=True,
+        pane_text=_grok_pane(placeholder=True),
+        last_activity_at=now - timedelta(hours=3),
+        pane_write_at=now - timedelta(hours=3),
+        now=now,
+    )
+    assert phase == PHASE_DONE
+
+
+def test_placeholder_text_typed_with_more_words_still_counts_as_draft():
+    """A placeholder used as a prefix of real typing stays a genuine draft."""
+    pane = _grok_pane("Build anything that ships today")
+    assert live_text_box_draft_text(pane) == "Build anything that ships today"
+    assert live_text_box_has_draft(pane) is True
+
+
 def test_grok_labelled_box_border_is_not_draft_text():
     """Grok's status-labelled bottom border must not read as a typed draft."""
     pane = _grok_pane()
