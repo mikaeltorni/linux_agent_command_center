@@ -12,6 +12,9 @@ from agent_phase_resolve import (
     PHASE_INTERRUPTED,
     PHASE_RUNNING,
     PHASE_STOPPED,
+    live_text_box_draft_text,
+    live_text_box_has_draft,
+    live_text_box_present,
     resolve_lifecycle_phase,
 )
 from agent_status_publisher import (
@@ -592,3 +595,68 @@ def test_agent_append_after_scroll_roundtrip_still_counts():
         "acc-after", with_new, now=wrote_at, state=state
     )
     assert last_write == wrote_at
+
+
+def _grok_pane(draft: str = "", *, placeholder: bool = False) -> str:
+    """Build a realistic Grok pane capture around its live input box.
+
+    Grok closes the input box with a *labelled* bottom border that carries the
+    model/approval status inline (``╰─── Grok 4.5 (high) · always-approve ─╯``)
+    rather than a bare rule, which is the shape that regressed draft detection.
+
+    Args:
+        draft: Body to place after the prompt glyph; empty means an idle box.
+        placeholder: Render Grok's empty-box placeholder instead of a draft.
+
+    Returns:
+        Pane text with history, the input box, and the trailing hint bar.
+    """
+    body = "Build anything" if placeholder else draft
+    return (
+        "     ◆ session_start  [hooks: 2]\n"
+        "     ◆ stop  [hooks: 1]\n"
+        "\n"
+        "  ╭────────────────────────────────────────────────────────╮\n"
+        f"  │ ❯ {body}".rstrip() + "                                  │\n"
+        "  ╰──────────────────────── Grok 4.5 (high) · always-approve ─╯\n"
+        "\n"
+        "  Shift+Tab:mode  │  Ctrl+x:shortcuts\n"
+    )
+
+
+def test_grok_labelled_box_border_is_not_draft_text():
+    """Grok's status-labelled bottom border must not read as a typed draft."""
+    pane = _grok_pane()
+    assert live_text_box_present(pane) is True
+    assert live_text_box_draft_text(pane) == ""
+    assert live_text_box_has_draft(pane) is False
+
+
+def test_grok_idle_empty_box_reports_done_not_draft():
+    """An idle Grok run with an empty box settles to DONE, not sticky DRAFT."""
+    now = datetime(2026, 8, 5, 12, 0, 0, tzinfo=timezone.utc)
+    phase = resolve_lifecycle_phase(
+        alive=True,
+        active_turn=True,
+        pane_text=_grok_pane(),
+        last_activity_at=now - timedelta(hours=3),
+        pane_write_at=now - timedelta(hours=3),
+        now=now,
+    )
+    assert phase == PHASE_DONE
+
+
+def test_grok_real_draft_still_reports_draft():
+    """The border fix must not blind detection to genuinely typed text."""
+    pane = _grok_pane("ship the release notes")
+    assert live_text_box_draft_text(pane) == "ship the release notes"
+    now = datetime(2026, 8, 5, 12, 0, 0, tzinfo=timezone.utc)
+    phase = resolve_lifecycle_phase(
+        alive=True,
+        active_turn=True,
+        pane_text=pane,
+        last_activity_at=now - timedelta(hours=3),
+        pane_write_at=now - timedelta(hours=3),
+        now=now,
+    )
+    assert phase == PHASE_DRAFT

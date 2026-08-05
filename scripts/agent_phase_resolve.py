@@ -75,12 +75,52 @@ _PRE_PROMPT_STATUS_RE = re.compile(
 )
 _CHAT_BULLET_PREFIX_RE = re.compile(r"^[•◆◇◈▪\-\*]\s")
 
+# Corner/junction glyphs that open and close a drawn box border.
+_BOX_CORNER_CHARS = "╭╮╯╰┌┐┘└├┤╞╡"
+# Horizontal rule glyphs used to draw the border between those corners.
+_BOX_RULE_CHARS = "─━═╌╍╴╶"
+_BOX_RULE_RUN_RE = re.compile(rf"[{_BOX_RULE_CHARS}]{{8,}}")
+
+
+def _is_box_border_line(line: str) -> bool:
+    """Return whether a line is a drawn box border, label included.
+
+    The bare-rule patterns in ``_TRAILING_STATUS_CHROME_RE`` only match borders
+    made purely of corners and rules. Grok closes its live input box with the
+    model and approval mode written *into* the bottom border, e.g.::
+
+        ╰──────────────── Grok 4.5 (high) · always-approve ─╯
+
+    That embedded label defeats a pure-border match, so the border survived
+    chrome filtering, was pulled inside the input-box region, and was returned
+    as draft body — leaving every Grok run permanently reported as DRAFT even
+    with an empty prompt. Anchoring on "opens with a corner, closes with a
+    corner or rule, and carries a long rule run" recognizes the decorated form
+    while never matching typed prose.
+
+    Args:
+        line: Single pane line, leading/trailing whitespace tolerated.
+
+    Returns:
+        ``True`` when the line is box chrome rather than user-entered text.
+    """
+    stripped = line.strip()
+    if len(stripped) < 2:
+        return False
+    if stripped[0] not in _BOX_CORNER_CHARS:
+        return False
+    if stripped[-1] not in _BOX_CORNER_CHARS + _BOX_RULE_CHARS:
+        return False
+    return bool(_BOX_RULE_RUN_RE.search(stripped))
+
 
 def _is_trailing_status_chrome(line: str) -> bool:
     stripped = line.strip()
     if not stripped:
         return True
     if _TRAILING_STATUS_CHROME_RE.search(stripped):
+        return True
+    if _is_box_border_line(stripped):
         return True
     if re.fullmatch(r"[─━═\-─]{8,}", stripped):
         return True
