@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import pytest
+
 from agent_phase_resolve import (
     PHASE_ATTN,
     PHASE_DONE,
@@ -689,3 +691,93 @@ def test_grok_real_draft_still_reports_draft():
         now=now,
     )
     assert phase == PHASE_DRAFT
+
+
+def _claude_pane(body: str = "") -> str:
+    """Build a realistic Claude Code pane capture around its live input box.
+
+    Args:
+        body: Text rendered after the prompt glyph — either a typed draft or
+            one of Claude's grey empty-box hints.
+
+    Returns:
+        Pane text with history, the input box, and the trailing shortcut bar.
+    """
+    rule = "─" * 141
+    return (
+        "  ⎿  Tip: Use Plan Mode to prepare for a complex request before making"
+        " changes. Press shift+tab twice to enable.\n"
+        "\n"
+        f"{rule}\n"
+        f"❯ {body}".rstrip() + "\n"
+        f"{rule}\n"
+        "  Opus 5 (1M context) · high | 68.2k/1.0M (7%) | +181/-14 | $8.53\n"
+        "  ⏵⏵ bypass permissions on (shift+tab to cycle) · ← for agents\n"
+    )
+
+
+@pytest.mark.parametrize(
+    "hint",
+    [
+        'Try "fix lint errors"',
+        'Try "fix typecheck errors"',
+        'Try "how do I log an error?"',
+        'Try "create a util logging.py that..."',
+        'Try "how does scripts/agent_phase_resolve.py work?"',
+        'Try "refactor scripts/agent_phase_resolve.py"',
+        'Try "edit scripts/agent_phase_resolve.py to..."',
+        'Try "write a test for scripts/agent_phase_resolve.py"',
+        'Try "edit <filepath> to..."',
+        "Press up to edit queued messages",
+        "Message @reviewer…",
+    ],
+)
+def test_claude_empty_box_hints_are_not_draft_text(hint):
+    """Every Claude empty-box hint is chrome; it never survives a keystroke."""
+    pane = _claude_pane(hint)
+    assert live_text_box_present(pane) is True
+    assert live_text_box_draft_text(pane) == ""
+    assert live_text_box_has_draft(pane) is False
+
+
+def test_claude_prompt_suggestion_reports_done_not_draft():
+    """An idle Claude box showing only its suggestion settles to DONE."""
+    now = datetime(2026, 8, 5, 12, 0, 0, tzinfo=timezone.utc)
+    phase = resolve_lifecycle_phase(
+        alive=True,
+        active_turn=True,
+        pane_text=_claude_pane('Try "fix lint errors"'),
+        last_activity_at=now - timedelta(hours=3),
+        pane_write_at=now - timedelta(hours=3),
+        now=now,
+    )
+    assert phase == PHASE_DONE
+
+
+def test_wrapped_prompt_suggestion_is_still_chrome():
+    """A suggestion that wrapped across two box rows is still not a draft."""
+    pane = (
+        "╭──────────────────────────────────────────╮\n"
+        '│ > Try "write a test for                  │\n'
+        '│ scripts/agent_phase_resolve.py"          │\n'
+        "╰──────────────────────────────────────────╯\n"
+    )
+    assert live_text_box_draft_text(pane) == ""
+
+
+@pytest.mark.parametrize(
+    "typed",
+    [
+        'Try "fix lint errors" please',
+        'Try "fix lint errors',
+        "Try fix lint errors",
+        "refactor scripts/agent_phase_resolve.py",
+        "Message @reviewer to look at this",
+        "Press up to edit queued messages now",
+    ],
+)
+def test_text_resembling_a_hint_still_counts_as_draft(typed):
+    """Near-miss bodies are real typing and must keep reporting DRAFT."""
+    pane = _claude_pane(typed)
+    assert live_text_box_draft_text(pane) == typed
+    assert live_text_box_has_draft(pane) is True
