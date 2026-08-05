@@ -62,6 +62,7 @@ _TRAILING_STATUS_CHROME_RE = re.compile(
     r"Shift\+Tab:mode|"
     r"Ctrl\+x:shortcuts|"
     r"for agents|"
+    r"^\?\s+for shortcuts$|"
     r"^\s*─{8,}\s*$|"
     r"^\s*━{8,}\s*$|"
     r"^\s*[╭╮╯╰┌┐┘└][─━═\-╭╮╯╰┌┐┘└\s]*$|"
@@ -201,18 +202,47 @@ _EMPTY_BOX_PLACEHOLDERS = frozenset(
         "how can i help you today?",
         "ask anything",
         "send a message",
-        "try \"edit <filepath> to ...\"",
+        # Claude Code, when queued messages are waiting on an empty box.
+        "press up to edit queued messages",
     }
 )
+
+# Claude Code renders a *randomized* prompt suggestion inside its empty input
+# box, built from a fixed seed list where the file-path seeds are filled with
+# real paths sampled from the repository (falling back to a literal
+# ``<filepath>``). The suggestion is only drawn while the input is empty, so a
+# body of this shape is always chrome — it vanishes on the first keystroke.
+# The alternatives below mirror that seed list one-for-one; the ``.+`` groups
+# are the interpolated file paths.
+_PROMPT_SUGGESTION_RE = re.compile(
+    r"^try \"(?:"
+    r"fix lint errors"
+    r"|fix typecheck errors"
+    r"|how do i log an error\?"
+    r"|create a util logging\.py that\.\.\."
+    r"|how does .+ work\?"
+    r"|refactor .+"
+    r"|edit .+ to\.\.\."
+    r"|write a test for .+"
+    r")\"$"
+)
+
+# Claude Code's hint for an empty box that is addressed at a named subagent:
+# ``Message @reviewer…`` (the name is truncated to 20 characters with U+2026).
+_AGENT_MESSAGE_PLACEHOLDER_RE = re.compile(r"^message @\S.*…$")
+
+_PLACEHOLDER_PATTERNS = (_PROMPT_SUGGESTION_RE, _AGENT_MESSAGE_PLACEHOLDER_RE)
 
 
 def _is_empty_box_placeholder(body: str) -> bool:
     """Return whether a draft body is only a CLI's empty-box hint text.
 
-    Matching is exact (case-insensitive) rather than prefix-based on purpose:
-    the placeholder disappears the moment a real character is typed, so
+    Matching is whole-body (case-insensitive) rather than prefix-based on
+    purpose: every hint disappears the moment a real character is typed, so
     ``"Build anything that ships today"`` is genuine typing and must still
-    register as a draft. Only the untouched hint is ignored.
+    register as a draft. Only the untouched hint is ignored. Interior
+    whitespace is collapsed first so a hint that wrapped across box lines still
+    matches.
 
     Args:
         body: Draft body already stripped of prompt glyph and box chrome.
@@ -220,7 +250,12 @@ def _is_empty_box_placeholder(body: str) -> bool:
     Returns:
         ``True`` when the body is placeholder chrome rather than user text.
     """
-    return body.strip().casefold() in _EMPTY_BOX_PLACEHOLDERS
+    normalized = " ".join(body.split()).casefold()
+    if not normalized:
+        return False
+    if normalized in _EMPTY_BOX_PLACEHOLDERS:
+        return True
+    return any(pattern.match(normalized) for pattern in _PLACEHOLDER_PATTERNS)
 
 
 def live_text_box_draft_text(pane_text: str) -> str:
