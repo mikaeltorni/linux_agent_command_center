@@ -191,8 +191,51 @@ def _live_text_box_line_indices(lines: list[str]) -> tuple[int, int] | None:
     return prompt_index, bottom
 
 
+# Grey hint text CLIs render inside an *empty* input box. A pane capture keeps
+# the characters but drops the dim styling, so the hint is indistinguishable
+# from typing unless matched by value.
+_EMPTY_BOX_PLACEHOLDERS = frozenset(
+    {
+        "build anything",
+        "how can i help?",
+        "how can i help you today?",
+        "ask anything",
+        "send a message",
+        "try \"edit <filepath> to ...\"",
+    }
+)
+
+
+def _is_empty_box_placeholder(body: str) -> bool:
+    """Return whether a draft body is only a CLI's empty-box hint text.
+
+    Matching is exact (case-insensitive) rather than prefix-based on purpose:
+    the placeholder disappears the moment a real character is typed, so
+    ``"Build anything that ships today"`` is genuine typing and must still
+    register as a draft. Only the untouched hint is ignored.
+
+    Args:
+        body: Draft body already stripped of prompt glyph and box chrome.
+
+    Returns:
+        ``True`` when the body is placeholder chrome rather than user text.
+    """
+    return body.strip().casefold() in _EMPTY_BOX_PLACEHOLDERS
+
+
 def live_text_box_draft_text(pane_text: str) -> str:
-    """Return the live input text-box draft body without the prompt glyph."""
+    """Return the live input text-box draft body without the prompt glyph.
+
+    Box chrome, trailing status bars, and untouched empty-box placeholder hints
+    are all excluded, so the result is non-empty only when the user has really
+    typed something into the live input box.
+
+    Args:
+        pane_text: Raw tmux pane capture.
+
+    Returns:
+        The typed draft body, or ``""`` when the input box is effectively empty.
+    """
     lines = [ln.rstrip() for ln in (pane_text or "").splitlines()]
     region = _live_text_box_line_indices(lines)
     if region is None:
@@ -211,7 +254,10 @@ def live_text_box_draft_text(pane_text: str) -> str:
         body = re.sub(r"\s*│\s*$", "", body).rstrip()
         if body:
             parts.append(body)
-    return "\n".join(parts).strip()
+    draft = "\n".join(parts).strip()
+    if _is_empty_box_placeholder(draft):
+        return ""
+    return draft
 
 
 def strip_live_text_box_draft(pane_text: str) -> str:
