@@ -39,9 +39,11 @@ if _SCRIPT_DIR not in sys.path:
 from kitty_outline import (  # type: ignore
     OUTLINE_OPACITY,
     OUTLINE_THICKNESS,
+    OutlinePlaceKey,
     edge_strip_rects,
     frame_geometry_from_client_and_extents,
     geometry_delta_large,
+    outline_place_needed,
     outline_poll_seconds,
     outline_select_timeout,
     outline_visible_on_workspace,
@@ -483,12 +485,28 @@ class OutlineFrameHost:
             name: display.create_strip(spec.rgb, spec.opacity) for name in self.EDGES
         }
         self.last_frame: tuple[int, int, int, int] | None = None
+        # Full last-applied appearance (geometry + color + parent). Used to
+        # skip X11 re-clear/raise on stable poll ticks (green DONE flash).
+        self.last_place_key: OutlinePlaceKey | None = None
         self._warned_no_sibling = False
 
     def update_spec(self, spec: FrameSpec) -> None:
         self.spec = spec
 
     def place(self, x: int, y: int, width: int, height: int) -> None:
+        """Size and show the four edge strips for this frame.
+
+        Skips X11 reparent/MoveResize/Clear/Map/Raise when the desired
+        geometry, color, opacity, thickness, and parent match
+        ``last_place_key`` (see :func:`outline_place_needed`). Re-places on
+        first show, hide recovery, phase color change, or real geometry move.
+
+        Args:
+            x: Terminal frame left edge in root coordinates.
+            y: Terminal frame top edge in root coordinates.
+            width: Terminal frame width in pixels.
+            height: Terminal frame height in pixels.
+        """
         # Inside the frame: Super+T packs windows edge-to-edge; outside strips
         # spill into neighbors and look like a broken double border.
         rects = edge_strip_rects(
@@ -496,7 +514,6 @@ class OutlineFrameHost:
         )
         if not rects:
             self.hide()
-            self.last_frame = None
             return
         # Adopt every strip into the terminal's frame window. Children move,
         # clip and stack with their parent, so windows/UI covering the
@@ -506,6 +523,18 @@ class OutlineFrameHost:
         offset = (
             self.display.window_geometry(parent) if parent is not None else None
         )
+        place_parent = parent if offset is not None else None
+        desired = OutlinePlaceKey(
+            frame=(int(x), int(y), int(width), int(height)),
+            rgb=tuple(self.spec.rgb),  # type: ignore[arg-type]
+            opacity=float(self.spec.opacity),
+            thickness=int(self.spec.thickness),
+            parent=int(place_parent) if place_parent is not None else None,
+        )
+        if not outline_place_needed(self.last_place_key, desired):
+            # Stable DONE (etc.) poll tick: leave strips alone so the bottom
+            # edge does not flash against the tmux status bar.
+            return
         if parent is None and not self._warned_no_sibling:
             self._warned_no_sibling = True
             LOGGER.warning(
@@ -514,6 +543,13 @@ class OutlineFrameHost:
                 self.spec.note_id,
                 self.spec.x11_id,
             )
+        LOGGER.debug(
+            "outline place note=%s frame=%s rgb=%s parent=%s",
+            self.spec.note_id,
+            desired.frame,
+            desired.rgb,
+            desired.parent,
+        )
         for name, (sx, sy, sw, sh) in rects.items():
             if parent is not None and offset is not None:
                 sx, sy = sx - offset[0], sy - offset[1]
@@ -525,21 +561,24 @@ class OutlineFrameHost:
                 sh,
                 self.spec.rgb,
                 self.spec.opacity,
-                parent=parent if offset is not None else None,
+                parent=place_parent,
             )
-        self.last_frame = (int(x), int(y), int(width), int(height))
+        self.last_frame = desired.frame
+        self.last_place_key = desired
 
     def hide(self) -> None:
         for win in self.wins.values():
             _X11.XUnmapWindow(self.display.dpy, win)
         _X11.XFlush(self.display.dpy)
         self.last_frame = None
+        self.last_place_key = None
 
     def destroy(self) -> None:
         for win in self.wins.values():
             self.display.destroy(win)
         self.wins.clear()
         self.last_frame = None
+        self.last_place_key = None
 
 
 def read_window_geometry(x11_id: int) -> tuple[int, int, int, int] | None:
