@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+from unittest.mock import MagicMock
+
 from kitty_outline import (
     AGENT_PHASE_BADGE_COLORS,
+    OutlinePlaceKey,
     build_outline_commands,
     build_outline_spec,
     outline_notes_from_status_entries,
+    outline_place_needed,
     plan_outline_sync,
     resolve_outline_color,
 )
+from kitty_outline_helper import FrameSpec, OutlineFrameHost
 
 
 def test_resolve_outline_color_phase_beats_project():
@@ -76,3 +81,126 @@ def test_outline_notes_from_status_entries_prefers_note_id():
     )
     assert [n.note_id for n in notes] == ["n1", "acc-grok-y"]
     assert notes[0].project_color == (1, 2, 3)
+
+
+def _done_place_key(
+    frame: tuple[int, int, int, int] = (10, 20, 800, 600),
+    *,
+    parent: int | None = 0x100,
+) -> OutlinePlaceKey:
+    """Build a DONE-green place key matching the live phase palette."""
+    done = resolve_outline_color(None, "DONE")
+    return OutlinePlaceKey(
+        frame=frame,
+        rgb=done.rgb,
+        opacity=done.opacity,
+        thickness=4,
+        parent=parent,
+    )
+
+
+def test_outline_place_needed_skips_identical_successive_frame_and_color():
+    """Stable DONE geometry must not request another X11 place/clear/raise."""
+    key = _done_place_key()
+    assert outline_place_needed(key, key) is False
+    # Second tick with equal values (poll loop case).
+    again = _done_place_key()
+    assert outline_place_needed(key, again) is False
+
+
+def test_outline_place_needed_applies_first_show():
+    """First show (no prior place) always redraws."""
+    assert outline_place_needed(None, _done_place_key()) is True
+
+
+def test_outline_place_needed_applies_on_color_change():
+    """Phase transition (e.g. RUNNING → DONE) must re-place strips."""
+    last = _done_place_key()
+    running = resolve_outline_color(None, "RUNNING")
+    desired = OutlinePlaceKey(
+        frame=last.frame,
+        rgb=running.rgb,
+        opacity=running.opacity,
+        thickness=last.thickness,
+        parent=last.parent,
+    )
+    assert outline_place_needed(last, desired) is True
+
+
+def test_outline_place_needed_applies_on_geometry_change():
+    """Super+T retile / resize must re-place even when color is stable."""
+    last = _done_place_key((10, 20, 800, 600))
+    desired = _done_place_key((10, 20, 1200, 900))
+    assert outline_place_needed(last, desired) is True
+
+
+def test_outline_place_needed_applies_on_parent_or_thickness_change():
+    """Reparent or thickness changes still force a place."""
+    last = _done_place_key(parent=0x100)
+    assert outline_place_needed(last, _done_place_key(parent=0x200)) is True
+    thicker = OutlinePlaceKey(
+        frame=last.frame,
+        rgb=last.rgb,
+        opacity=last.opacity,
+        thickness=8,
+        parent=last.parent,
+    )
+    assert outline_place_needed(last, thicker) is True
+
+
+def _host_with_mock_display(
+    *,
+    rgb: tuple[int, int, int] = (0x22, 0xC5, 0x5E),
+    opacity: float = 0.78,
+    thickness: int = 4,
+    x11_id: int = 0x42,
+) -> tuple[OutlineFrameHost, MagicMock]:
+    """Build an OutlineFrameHost without opening a real X display."""
+    display = MagicMock()
+    display.toplevel_ancestor.return_value = 0x100
+    display.window_geometry.return_value = (10, 20, 800, 600)
+    host = object.__new__(OutlineFrameHost)
+    host.display = display
+    host.spec = FrameSpec(
+        note_id="n1",
+        x11_id=x11_id,
+        rgb=rgb,
+        opacity=opacity,
+        thickness=thickness,
+    )
+    host.wins = {name: i + 1 for i, name in enumerate(OutlineFrameHost.EDGES)}
+    host.last_frame = None
+    host.last_place_key = None
+    host._warned_no_sibling = False
+    return host, display
+
+
+def test_outline_frame_host_place_skips_x11_when_unchanged():
+    """Shipped place() must not call display.place when the place key matches."""
+    host, display = _host_with_mock_display()
+    host.place(10, 20, 800, 600)
+    assert display.place.call_count == 4  # one per edge on first show
+    display.place.reset_mock()
+    host.place(10, 20, 800, 600)
+    assert display.place.call_count == 0
+    assert host.last_frame == (10, 20, 800, 600)
+
+
+def test_outline_frame_host_place_redraws_when_color_or_geometry_changes():
+    """Color or geometry change still drives display.place on the real path."""
+    host, display = _host_with_mock_display()
+    host.place(10, 20, 800, 600)
+    display.place.reset_mock()
+    host.spec = FrameSpec(
+        note_id="n1",
+        x11_id=0x42,
+        rgb=(0xE6, 0xC2, 0x00),  # RUNNING yellow
+        opacity=0.78,
+        thickness=4,
+    )
+    host.place(10, 20, 800, 600)
+    assert display.place.call_count == 4
+    display.place.reset_mock()
+    host.place(50, 60, 900, 700)
+    assert display.place.call_count == 4
+    assert host.last_frame == (50, 60, 900, 700)
