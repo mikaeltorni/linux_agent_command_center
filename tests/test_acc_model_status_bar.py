@@ -203,8 +203,18 @@ def test_publisher_tick_survives_payload_failure(tmp_path, monkeypatch, caplog):
 def _notes_document() -> dict[str, object]:
     return {
         "projects": [
-            {"name": "ACC", "path": "/tmp/acc-projects/agent_command_center", "workspace": 5},
-            {"name": "PhraseAutomation", "path": "/tmp/acc-projects/phrase_automation", "workspace": 4},
+            {
+                "name": "ACC",
+                "label": "ACC",
+                "path": "/tmp/acc-projects/agent_command_center",
+                "workspace": 5,
+            },
+            {
+                "name": "PhraseAutomation",
+                "label": "PHA",
+                "path": "/tmp/acc-projects/phrase_automation",
+                "workspace": 4,
+            },
             {"name": "NoWorkspace", "path": "/tmp/acc-projects/other"},
         ]
     }
@@ -249,7 +259,7 @@ def test_resolve_workspace_matches_ancestors_and_worktrees():
     assert resolve_workspace("/tmp/acc-projects/unknown", mapping) is None
 
 
-def test_payload_tags_agents_with_notes_workspace(tmp_path, monkeypatch):
+def test_payload_tags_agents_with_notes_project_metadata(tmp_path, monkeypatch):
     from acc_model_status_bar import build_model_status_payload as build
 
     monkeypatch.delenv("PHRASE_AUTOMATION_NOTES_FILE", raising=False)
@@ -263,10 +273,16 @@ def test_payload_tags_agents_with_notes_workspace(tmp_path, monkeypatch):
         for agent in provider["agents"]
     }
     assert by_tmux["acc-claude-1"]["workspace"] == 5
+    assert by_tmux["acc-claude-1"]["project_tag"] == "ACC"
     assert by_tmux["acc-codex-1"]["workspace"] == 4
+    assert by_tmux["acc-codex-1"]["project_tag"] == "PHA"
     # Agents without a registry entry stay untagged rather than guessing.
     assert by_tmux["acc-claude-2"]["workspace"] == 0
-    assert "W5 " in render_plain(payload)
+    assert by_tmux["acc-claude-2"]["project_tag"] == ""
+    plain = render_plain(payload)
+    assert "ACC RUNNING" in plain
+    assert "PHA DONE" in plain
+    assert "W5 " not in plain
 
 
 def test_workspace_map_is_cached_until_the_notes_file_changes(tmp_path, monkeypatch):
