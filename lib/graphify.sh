@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# graphify.sh - Install the graphify knowledge-graph CLI and wire it into every
-# AI coding CLI present on the target machine.
+# graphify.sh - Install the graphify knowledge-graph CLI and wire it into
+# Claude Code plus supported non-Codex AI coding CLIs on the target machine.
 #
 # graphify (PyPI distribution name `graphifyy`) turns a repository into a
 # persistent knowledge graph and exposes `graphify query/path/explain`, which
 # agents use instead of blind grep/read sweeps. This component:
 #   1. installs the CLI as an isolated uv tool (user-owned, no sudo),
-#   2. registers the graphify skill/plugin/rule for each detected agent CLI,
+#   2. registers the graphify skill/plugin/rule for each detected non-Codex
+#      agent CLI (Claude Code is always included),
 #   3. registers the user-level Claude Code PreToolUse hook-guard so the graph
 #      is consulted in every project, not only in ones that opted in.
 #
@@ -22,7 +23,6 @@ GRAPHIFY_BIN_NAME="${GRAPHIFY_BIN_NAME:-graphify}"
 # unconditionally. Format: "platform|marker-relative-to-TARGET_HOME".
 GRAPHIFY_PLATFORM_MARKERS=(
   "claude|always"
-  "codex|always"
   "gemini|.gemini"
   "cursor|.cursor"
   "opencode|.config/opencode"
@@ -65,12 +65,36 @@ install_graphify_cli() {
   run_as_target env HOME="$TARGET_HOME" uv tool install --upgrade "$GRAPHIFY_PACKAGE" </dev/null 1>&2
 }
 
+# remove_graphify_codex_registration - remove the legacy Codex skill folder.
+#
+# Older versions registered graphify under ``~/.codex/skills``. The shared CLI
+# is still required by Claude Code, so the CLI and Claude registration remain;
+# this migration removes only the Codex registration and preserves all sibling
+# skill directories. It is safe to run repeatedly and also handles a symlink
+# left by an older installer.
+#
+# Parameters: none (uses TARGET_HOME).
+remove_graphify_codex_registration() {
+  local codex_skill_dir="$TARGET_HOME/.codex/skills/graphify"
+  if [ ! -e "$codex_skill_dir" ] && [ ! -L "$codex_skill_dir" ]; then
+    return 0
+  fi
+
+  msg "Removing obsolete graphify Codex registration"
+  if ! run_as_target find "$codex_skill_dir" -depth -delete; then
+    msg "Failed to remove graphify Codex registration"
+    return 1
+  fi
+  msg "graphify Codex registration removed"
+}
+
 # register_graphify_platforms - register the graphify skill/plugin/rule for each
-# agent CLI detected under TARGET_HOME.
+# supported non-Codex agent CLI detected under TARGET_HOME.
 #
 # Only platforms whose config directory already exists are touched, so the
 # installer never creates dotfile clutter for CLIs the user does not run.
-# Claude Code and Codex are always registered because ACC owns both.
+# Claude Code is always registered because ACC owns it; Codex is intentionally
+# excluded and cleaned up by remove_graphify_codex_registration.
 #
 # Parameters: none (uses TARGET_HOME, GRAPHIFY_PLATFORM_MARKERS).
 register_graphify_platforms() {
@@ -145,6 +169,7 @@ PY
 #
 # Parameters: none.
 install_graphify() {
+  remove_graphify_codex_registration || return 1
   install_graphify_cli || return 1
   register_graphify_platforms || true
   register_graphify_claude_hooks || true
