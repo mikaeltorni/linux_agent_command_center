@@ -56,6 +56,7 @@ try:
 except ImportError:  # pragma: no cover - keep helper best-effort
 
     def get_logger(*_args: Any, **_kwargs: Any) -> Any:
+        """Return a null-handler stdlib logger when the shared logging module is absent."""
         import logging
 
         logger = logging.getLogger("kitty_outline_helper")
@@ -231,6 +232,7 @@ XA_ATOM = 4
 
 
 def _noop_error_handler(_display, _event):
+    """Swallow X11 protocol errors so a dead window never kills the helper."""
     return 0
 
 
@@ -254,6 +256,7 @@ class X11Display:
     """Thin owner for the X connection + color cache."""
 
     def __init__(self) -> None:
+        """Open the X11 display and cache the screen, root, colormap, and atoms."""
         self.dpy = _X11.XOpenDisplay(None)
         if not self.dpy:
             raise RuntimeError("XOpenDisplay failed")
@@ -406,6 +409,7 @@ class X11Display:
         )
 
     def _set_opacity(self, win: int, opacity: float) -> None:
+        """Set ``_NET_WM_WINDOW_OPACITY`` on a strip window, clamped to 0.2-1.0."""
         alpha = max(0.2, min(1.0, float(opacity)))
         value = ctypes.c_ulong(int(round(alpha * 0xFFFFFFFF)))
         _X11.XChangeProperty(
@@ -466,10 +470,12 @@ class X11Display:
         _X11.XFlush(self.dpy)
 
     def destroy(self, win: int) -> None:
+        """Destroy one strip window and flush the X11 connection."""
         _X11.XDestroyWindow(self.dpy, win)
         _X11.XFlush(self.dpy)
 
     def close(self) -> None:
+        """Close the X11 display connection."""
         _X11.XCloseDisplay(self.dpy)
 
 
@@ -479,6 +485,12 @@ class OutlineFrameHost:
     EDGES = ("top", "bottom", "left", "right")
 
     def __init__(self, display: X11Display, spec: FrameSpec) -> None:
+        """Create the four edge strip windows for one note's frame.
+
+        Args:
+            display: Shared X11 display wrapper.
+            spec: Initial color, opacity, and thickness for the frame.
+        """
         self.display = display
         self.spec = spec
         self.wins: dict[str, int] = {
@@ -491,6 +503,7 @@ class OutlineFrameHost:
         self._warned_no_sibling = False
 
     def update_spec(self, spec: FrameSpec) -> None:
+        """Replace the frame's appearance spec; applied on the next ``place`` call."""
         self.spec = spec
 
     def place(self, x: int, y: int, width: int, height: int) -> None:
@@ -567,6 +580,7 @@ class OutlineFrameHost:
         self.last_place_key = desired
 
     def hide(self) -> None:
+        """Unmap all four strips and forget the last placement state."""
         for win in self.wins.values():
             _X11.XUnmapWindow(self.display.dpy, win)
         _X11.XFlush(self.display.dpy)
@@ -574,6 +588,7 @@ class OutlineFrameHost:
         self.last_place_key = None
 
     def destroy(self) -> None:
+        """Destroy all four strips and clear cached placement state."""
         for win in self.wins.values():
             self.display.destroy(win)
         self.wins.clear()
@@ -704,6 +719,7 @@ def _geometry_from_client_and_frame_extents(
 def _geometry_from_xdotool_and_extents(
     x11_id: int,
 ) -> tuple[int, int, int, int] | None:
+    """Return ``(x, y, w, h)`` from xdotool plus frame extents, or None on failure."""
     xdotool = shutil.which("xdotool")
     if not xdotool:
         return None
@@ -798,6 +814,7 @@ class OutlineHelperApp:
     """Stdin protocol loop (no GTK)."""
 
     def __init__(self) -> None:
+        """Open the X11 display and start with no frames and no cached desktop."""
         self.display = X11Display()
         self.frames: dict[str, OutlineFrameHost] = {}
         self._current_desktop_cache: int | None = None
@@ -903,6 +920,7 @@ class OutlineHelperApp:
         return jumped
 
     def _poll_geometries(self) -> None:
+        """Re-sample every frame's window geometry and re-place strips that moved."""
         # Refresh current desktop each poll so workspace switches hide strips.
         self._current_desktop_cache = read_current_desktop()
         jumped = False
@@ -916,6 +934,7 @@ class OutlineHelperApp:
                 self._place_host(host)
 
     def _shutdown(self) -> None:
+        """Destroy every frame and close the X11 display before exit."""
         for host in list(self.frames.values()):
             host.destroy()
         self.frames.clear()
