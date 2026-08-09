@@ -57,12 +57,13 @@ _graphify_cli() {
 #
 # Parameters: none (uses TARGET_HOME, GRAPHIFY_PACKAGE).
 install_graphify_cli() {
-  if ! run_as_target command -v uv >/dev/null 2>&1; then
+  local target_path="$TARGET_HOME/.local/bin:${PATH:-}"
+  if ! run_as_target env HOME="$TARGET_HOME" PATH="$target_path" uv --version >/dev/null 2>&1; then
     msg "uv not found; skipping graphify CLI install (install uv, then re-run)"
     return 1
   fi
   msg "Installing/upgrading $GRAPHIFY_PACKAGE as a uv tool for $TARGET_USER"
-  run_as_target env HOME="$TARGET_HOME" uv tool install --upgrade "$GRAPHIFY_PACKAGE" </dev/null 1>&2
+  run_as_target env HOME="$TARGET_HOME" PATH="$target_path" uv tool install --upgrade "$GRAPHIFY_PACKAGE" </dev/null 1>&2
 }
 
 # remove_graphify_codex_registration - remove the legacy Codex skill folder.
@@ -191,9 +192,10 @@ detect_graphify() {
 # Parameters: none (uses TARGET_HOME, GRAPHIFY_PACKAGE).
 uninstall_graphify() {
   local settings="$TARGET_HOME/.claude/settings.json"
+  local target_path="$TARGET_HOME/.local/bin:${PATH:-}"
   msg "Uninstalling graphify for $TARGET_USER"
-  if run_as_target command -v uv >/dev/null 2>&1; then
-    run_as_target env HOME="$TARGET_HOME" uv tool uninstall "$GRAPHIFY_PACKAGE" >/dev/null 2>&1 || true
+  if run_as_target env HOME="$TARGET_HOME" PATH="$target_path" uv --version >/dev/null 2>&1; then
+    run_as_target env HOME="$TARGET_HOME" PATH="$target_path" uv tool uninstall "$GRAPHIFY_PACKAGE" >/dev/null 2>&1 || true
   fi
   if [ -f "$settings" ]; then
     run_as_target env HOME="$TARGET_HOME" python3 - "$settings" <<'PY' 1>&2 || true
