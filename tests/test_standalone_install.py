@@ -658,6 +658,8 @@ def test_graphify_component_keeps_claude_and_removes_codex_registration(tmp_path
     assert "uninstall_graphify()" in lib
     # CLI install goes through uv, matching the repo's Python supply-chain policy.
     assert "uv tool install --upgrade" in lib
+    assert "uv --version" in lib
+    assert "run_as_target command -v uv" not in lib
     # Claude Code remains always wired; Codex must not be registered anymore.
     assert '"claude|always"' in lib
     assert '"codex|' not in lib
