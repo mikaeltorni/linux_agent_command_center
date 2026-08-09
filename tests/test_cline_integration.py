@@ -292,6 +292,9 @@ def test_exec_agent_command_strips_cline_hub_env(monkeypatch) -> None:
     monkeypatch.setattr(tracker, "cmd_start", lambda args: 0)
     monkeypatch.setattr(tracker, "cmd_finish", lambda args: 0)
     monkeypatch.setattr(tracker.os, "chdir", lambda path: None)
+    # The launcher refuses to start outside a git checkout; this test covers the
+    # environment merge, so accept the synthetic project path as a repo root.
+    monkeypatch.setattr(tracker, "is_git_project_root", lambda path: True)
     monkeypatch.setenv("CLINE_RUN_AS_HUB_DAEMON", "1")
     monkeypatch.setenv("CLINE_NO_INTERACTIVE", "1")
 
@@ -316,6 +319,8 @@ def test_exec_agent_command_preserves_env_for_non_cline(monkeypatch) -> None:
 
     monkeypatch.setattr(tracker.os, "execvpe", fake_execvpe)
     monkeypatch.setattr(tracker.os, "chdir", lambda path: None)
+    # See above: the git-root guard is not what this test exercises.
+    monkeypatch.setattr(tracker, "is_git_project_root", lambda path: True)
     monkeypatch.setenv("CLINE_RUN_AS_HUB_DAEMON", "1")
 
     tracker.exec_agent_command("codex", "/repo", {}, ["codex", "prompt"])

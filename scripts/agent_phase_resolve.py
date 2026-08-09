@@ -116,6 +116,14 @@ def _is_box_border_line(line: str) -> bool:
 
 
 def _is_trailing_status_chrome(line: str) -> bool:
+    """Return True when a line is footer chrome rather than agent output.
+
+    Args:
+        line: One raw terminal line captured from a pane.
+
+    Returns:
+        True for blank lines, box borders, rules, and status/context footers.
+    """
     stripped = line.strip()
     if not stripped:
         return True
@@ -143,6 +151,14 @@ def _is_trailing_status_chrome(line: str) -> bool:
 
 
 def _looks_like_agent_output_line(line: str) -> bool:
+    """Return True when a line looks like agent chat output, not user chrome.
+
+    Args:
+        line: One raw terminal line captured from a pane.
+
+    Returns:
+        True when the line matches a known agent bullet or status prefix.
+    """
     stripped = line.strip()
     if not stripped:
         return False
@@ -160,6 +176,15 @@ def _looks_like_agent_output_line(line: str) -> bool:
 
 
 def _live_text_box_line_indices(lines: list[str]) -> tuple[int, int] | None:
+    """Locate the live input box within a captured pane.
+
+    Args:
+        lines: Captured pane lines, top to bottom.
+
+    Returns:
+        ``(start, end)`` line indices of the input box, or None when no box is
+        present in the capture.
+    """
     bottom = len(lines) - 1
     while bottom >= 0:
         stripped = lines[bottom].strip()

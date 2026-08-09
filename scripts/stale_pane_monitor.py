@@ -84,6 +84,7 @@ def _first_matching_line(
     pane_text: str,
     patterns: tuple[re.Pattern[str], ...],
 ) -> str | None:
+    """Return the first status-UI pane line matching any pattern, else None."""
     for line in (pane_text or "").splitlines():
         stripped = line.strip()
         if not _line_looks_like_status_ui(stripped):
@@ -235,6 +236,7 @@ def list_live_acc_tmux_names(
 
 
 def _feature_key_for_registry_entry(entry: dict[str, Any]) -> str:
+    """Return the launch-time feature key recorded for a registry entry, or ''."""
     launch_env = entry.get("launch_env") or {}
     if not isinstance(launch_env, dict):
         return ""
@@ -242,6 +244,7 @@ def _feature_key_for_registry_entry(entry: dict[str, Any]) -> str:
 
 
 def _agents_by_feature_key(agents: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Index tracker agents by their feature key, skipping malformed entries."""
     indexed: dict[str, dict[str, Any]] = {}
     for agent in agents.values():
         if not isinstance(agent, dict):
@@ -253,11 +256,13 @@ def _agents_by_feature_key(agents: dict[str, Any]) -> dict[str, dict[str, Any]]:
 
 
 def _stopped_announcement_key(token: str, reason: str) -> str:
+    """Return a stable digest identifying one stop announcement (token + reason)."""
     material = f"{token}\0{reason}".encode("utf-8")
     return hashlib.sha256(material).hexdigest()
 
 
 def _parse_iso(value: object) -> datetime | None:
+    """Parse an ISO-8601 timestamp into a UTC datetime, or None when unparsable."""
     text = str(value or "").strip()
     if not text:
         return None
@@ -271,6 +276,7 @@ def _parse_iso(value: object) -> datetime | None:
 
 
 def _stopped_announcements(state: dict[str, Any]) -> dict[str, str]:
+    """Return the mutable stop-announcement map from state, repairing bad types."""
     seen = state.setdefault("stopped_announcements", {})
     if not isinstance(seen, dict):
         seen = {}
@@ -304,6 +310,7 @@ def _record_stopped_announcement(
 
 
 def _clear_blocked_fields(agent: dict[str, Any]) -> None:
+    """Drop the stop/run-phase bookkeeping fields from a tracker agent record."""
     agent.pop("run_phase", None)
     agent.pop("stopped_reason", None)
     agent.pop("stopped_at", None)
@@ -317,6 +324,7 @@ def _mark_agent_run_phase(
     reason: str,
     now: datetime,
 ) -> None:
+    """Record a stopped/blocked run phase with its reason and timestamp on an agent."""
     agent["run_phase"] = phase
     agent["stopped_reason"] = reason
     agent["stopped_at"] = now.isoformat()

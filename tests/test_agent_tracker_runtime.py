@@ -825,10 +825,11 @@ def test_codex_followup_user_message_updates_captured_kitty_title(monkeypatch, t
 
     # Retitling now shows the "AI description - project - worktree"
     # identity the TUI bars no longer carry. "/project" is not a real Git
-    # checkout in the test, so the project/worktree fall back to its basename.
+    # checkout in the test, so both labels fall back to its basename — and the
+    # composer replaces the duplicated worktree segment with "no worktree".
     assert titled == [
         (
-            "fix the follow up - project - project",
+            "fix the follow up - project - no worktree",
             {"kitty_window_id": "91", "terminal_device": ""},
         )
     ]
@@ -1225,13 +1226,15 @@ def test_ca_sets_terminal_title_from_prompt_summary(monkeypatch):
         "store_project_feature_label",
         lambda project_path, label, feature_key="": stored.append((project_path, label)),
     )
-    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path, **kwargs: f"enriched: {prompt}")
     monkeypatch.setattr(tracker, "launch_agent", lambda *args, **kwargs: 127)
 
     result = tracker.cmd_launch_codex(tracker.parse_args(["ca", "fix", "tests"]))
 
     assert result == 127
-    assert titled == ["Fix tests · Repo"]
+    # The launch title is composed as "AI description - project - worktree";
+    # "/repo" is not a real checkout, so project and worktree collapse to the
+    # basename and the duplicate worktree segment becomes "no worktree".
+    assert titled == ["Fix tests - repo - no worktree"]
     assert stored == [("/repo", "Fix tests")]
 
 
@@ -1255,7 +1258,6 @@ def test_qa_sets_terminal_title_from_prompt_summary(monkeypatch):
         "store_project_feature_label",
         lambda project_path, label, feature_key="": stored.append((project_path, label)),
     )
-    monkeypatch.setattr(tracker, "inject_programming_instructions", lambda prompt, path, **kwargs: f"enriched: {prompt}")
     monkeypatch.setattr(
         tracker,
         "queue_qwen_turn",
@@ -1268,9 +1270,14 @@ def test_qa_sets_terminal_title_from_prompt_summary(monkeypatch):
     )
 
     assert result == 127
-    assert titled == ["Fix tests · Repo"]
+    # The launch title is composed as "AI description - project - worktree";
+    # "/repo" is not a real checkout, so project and worktree collapse to the
+    # basename and the duplicate worktree segment becomes "no worktree".
+    assert titled == ["Fix tests - repo - no worktree"]
     assert stored == [("/repo", "Fix tests")]
-    assert queued == ["enriched: fix tests"]
+    # Launch-time programming-prompt injection was retired (the helper is now a
+    # pass-through compatibility surface), so the raw prompt is queued as typed.
+    assert queued == ["fix tests"]
 
 
 def test_qa_goal_preserves_goal_prefix_for_local_activation(monkeypatch):

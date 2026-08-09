@@ -87,6 +87,7 @@ def snapshot_path(state_dir: Path | None = None) -> Path:
 
 
 def _feature_key_for_registry_entry(entry: dict[str, Any]) -> str:
+    """Return the launch-time feature key recorded for a registry entry, or ''."""
     launch_env = entry.get("launch_env") or {}
     if not isinstance(launch_env, dict):
         return ""
@@ -94,6 +95,7 @@ def _feature_key_for_registry_entry(entry: dict[str, Any]) -> str:
 
 
 def _note_id_from_registry(entry: dict[str, Any]) -> str:
+    """Return the in-progress note id recorded in a registry entry's launch env."""
     launch_env = entry.get("launch_env") or {}
     if not isinstance(launch_env, dict):
         return ""
@@ -103,6 +105,7 @@ def _note_id_from_registry(entry: dict[str, Any]) -> str:
 
 
 def _agents_by_feature_key(agents: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Index tracker agents by their feature key, skipping malformed entries."""
     indexed: dict[str, dict[str, Any]] = {}
     for agent in agents.values():
         if not isinstance(agent, dict):
@@ -114,6 +117,7 @@ def _agents_by_feature_key(agents: dict[str, Any]) -> dict[str, dict[str, Any]]:
 
 
 def _parse_iso(value: object) -> datetime | None:
+    """Parse an ISO-8601 timestamp into a UTC datetime, or None when unparsable."""
     text = str(value or "").strip()
     if not text:
         return None
@@ -365,6 +369,7 @@ def update_pane_activity(
     seen_body.update(_body_lines_without_bare_prompt(prev_lines))
 
     def _persist(*, last_write_value: object) -> None:
+        """Store the merged pane observation for this agent under the current fingerprint."""
         merged_seen = sorted(seen_body | set(body))
         store[name] = {
             "fingerprint": fingerprint,
@@ -706,6 +711,7 @@ def read_status_snapshot(path: Path | None = None) -> dict[str, Any]:
 
 
 def _get_outline_sync() -> KittyOutlineSync:
+    """Return the process-wide Kitty outline sync, creating it on first use."""
     global _outline_sync
     if _outline_sync is None:
         _outline_sync = KittyOutlineSync(logger=_OutlineLoggerAdapter())
@@ -716,12 +722,15 @@ class _OutlineLoggerAdapter:
     """Adapt stdlib logger to the ``info/warn/error(source, **params)`` facade."""
 
     def info(self, source: str, **params: Any) -> None:
+        """Forward an informational outline event to the module logger."""
         logger.info("%s %s", source, params)
 
     def warn(self, source: str, **params: Any) -> None:
+        """Forward an outline warning to the module logger."""
         logger.warning("%s %s", source, params)
 
     def error(self, source: str, **params: Any) -> None:
+        """Forward an outline error to the module logger."""
         logger.error("%s %s", source, params)
 
 

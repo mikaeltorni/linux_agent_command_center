@@ -196,6 +196,7 @@ def capture_session_transcript(
         Trimmed transcript text, or ``None`` when unavailable.
     """
     def _run(argv: Sequence[str]) -> subprocess.CompletedProcess | None:
+        """Run a command, returning None when the binary is missing or exec fails."""
         if not shutil.which(argv[0]):
             return None
         try:

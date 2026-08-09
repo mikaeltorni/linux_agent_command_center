@@ -1409,6 +1409,7 @@ class OutlineFrameController:
         spawn: Callable[[], subprocess.Popen[Any]] | None = None,
         logger: Any = None,
     ) -> None:
+        """Store the spawn factory and logger; the helper starts lazily on first write."""
         self._logger = logger
         self._spawn = spawn or self._default_spawn
         self._process: subprocess.Popen[Any] | None = None
@@ -1416,6 +1417,7 @@ class OutlineFrameController:
         self._active: set[str] = set()
 
     def _default_spawn(self) -> subprocess.Popen[Any]:
+        """Spawn the X11 outline helper process with a pipe-connected stdin."""
         interpreter = _find_outline_helper_interpreter()
         if interpreter is None:
             raise RuntimeError("No Python with libX11 (ctypes) found for outline helper")
@@ -1454,6 +1456,7 @@ class OutlineFrameController:
         )
 
     def _ensure(self) -> TextIO | None:
+        """Return the helper's stdin, restarting the helper when it is not running."""
         with self._lock:
             if self._process is None or self._process.poll() is not None:
                 try:
@@ -1518,6 +1521,7 @@ class OutlineFrameController:
             self.remove(note_id)
 
     def _write(self, line: str) -> bool:
+        """Write one helper command line, returning False when the pipe is unusable."""
         stdin = self._ensure()
         if stdin is None:
             return False
@@ -1720,6 +1724,7 @@ class KittyOutlineSync:
         environ_for: Callable[[int], dict[str, str]] | None = None,
         frame_controller: OutlineFrameController | None = None,
     ) -> None:
+        """Store injected collaborators; see the class docstring for each argument."""
         self._run = run
         self._which = which
         self._listen_on = listen_on
