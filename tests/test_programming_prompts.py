@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from importlib.machinery import SourceFileLoader
 import importlib.util
@@ -100,6 +101,39 @@ def test_enable_installs_managed_payload_without_prompt_invocation(tmp_path: Pat
     assert skill.is_symlink()
     assert skill.resolve() == source.parent
     assert "$general-programming-guidelines" not in agents
+
+
+def test_disabled_codex_harness_returns_runtime_skill_filter(tmp_path: Path):
+    """A disabled Codex harness filters globally discovered programming skills."""
+    settings = tmp_path / "settings.json"
+    settings.write_text(
+        json.dumps({"programming_prompts": {"ca": False}}),
+        encoding="utf-8",
+    )
+
+    override = pp.codex_skill_config_override("ca", settings_path=settings)
+
+    assert override is not None
+    assert override.startswith("skills.config=")
+    assert 'name="general-programming-guidelines",enabled=false' in override
+    assert 'name="programming-guidelines",enabled=false' in override
+    assert 'name="init-project:init-project",enabled=false' in override
+    assert 'name="python-logging:python-logging",enabled=false' in override
+    assert 'name="refactoring:refactoring",enabled=false' in override
+    assert 'name="setup-repository-guidelines:setup-repository-guidelines",enabled=false' in override
+
+
+def test_enabled_or_unconfigured_codex_harness_has_no_runtime_filter(tmp_path: Path):
+    """Only an explicit per-harness disable adds the Codex skill override."""
+    settings = tmp_path / "settings.json"
+    settings.write_text(
+        json.dumps({"programming_prompts": {"ca": True, "oa": False}}),
+        encoding="utf-8",
+    )
+
+    assert pp.codex_skill_config_override("ca", settings_path=settings) is None
+    assert pp.codex_skill_config_override("oa", settings_path=settings) is not None
+    assert pp.codex_skill_config_override("cca", settings_path=settings) is None
 
 
 def test_unknown_harness_is_rejected(tmp_path: Path):

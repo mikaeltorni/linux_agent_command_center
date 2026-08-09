@@ -26,6 +26,7 @@ from programming_prompts import (
     HARNESS_NAMES,
     ProgrammingPromptError,
     apply_action as apply_programming_prompt_action,
+    codex_skill_config_override,
 )
 from agent_model_catalog import (
     COMMIT_DEFAULT_MODELS,
@@ -286,6 +287,34 @@ AGENT_HARNESS_FOR_KIND = {
     "qwen": "qa",
     "opencode": "oca",
 }
+# Codex-derived runtimes share the skill configuration format.  ``api`` is a
+# legacy Codex launch surface and follows the same CA programming-prompt state.
+CODEX_PROGRAMMING_PROMPT_HARNESS_FOR_KIND = {
+    "codex": "ca",
+    "api": "ca",
+    "qwen": "qa",
+    "openrouter": "oa",
+    "nvidia": "na",
+}
+
+
+def programming_prompt_launch_args(kind: str) -> list[str]:
+    """Build per-harness Codex skill filtering arguments for one launch.
+
+    The filter is intentionally added only for an explicit disabled state, so
+    an unconfigured or enabled harness keeps the runtime's normal skill
+    catalog and other harnesses remain unaffected.
+    """
+    harness_name = CODEX_PROGRAMMING_PROMPT_HARNESS_FOR_KIND.get(kind)
+    if harness_name is None:
+        return []
+    override = codex_skill_config_override(harness_name, settings_path=SETTINGS_FILE)
+    if override is None:
+        return []
+    append_log(
+        f"programming prompt skill filter applied harness={harness_name} kind={kind}"
+    )
+    return ["-c", override]
 # Codex-derived runtimes expose the native repeatable ``--image`` input. The
 # remaining interactive harnesses receive the same absolute paths in their
 # prompt so their built-in file/image readers can inspect the cached files.
@@ -4122,6 +4151,7 @@ def launch_agent(
         env["CODEX_AGENT_MODEL_NAME"] = spoken_model_name(kind, model)
     executable = AGENT_TYPES[kind]["command"]
     command = [executable, *AGENT_TYPES[kind].get("args", [])]
+    command.extend(programming_prompt_launch_args(kind))
     if model:
         command.extend(["--model" if kind in {"claude", "cline"} else "-m", model])
     if reasoning_effort and kind != "grok":
