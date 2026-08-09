@@ -56,6 +56,7 @@ class HarnessSpec:
     instruction_files: tuple[str, ...]
     skill_relative: str
     copy_skill: bool = False
+    extra_skill_relatives: tuple[str, ...] = ()
 
     def home_path(self, home: Path) -> Path:
         """Return this harness's configuration home below ``home``."""
@@ -64,6 +65,10 @@ class HarnessSpec:
     def skill_path(self, home: Path) -> Path:
         """Return the native skill directory managed for this harness."""
         return self.home_path(home) / self.skill_relative
+
+    def skill_paths(self, home: Path) -> tuple[Path, ...]:
+        """Return primary and legacy native skill paths for this harness."""
+        return (self.skill_path(home),) + tuple(home / relative for relative in self.extra_skill_relatives)
 
     def instruction_paths(self, home: Path) -> tuple[Path, ...]:
         """Return all native global-instruction files for this harness."""
@@ -74,7 +79,14 @@ class HarnessSpec:
 # A runtime may have several command aliases, but one catalog row owns the
 # programming-prompt files for that runtime.
 HARNESS_SPECS: tuple[HarnessSpec, ...] = (
-    HarnessSpec("ca", "Codex", ".codex", (".codex/AGENTS.md",), "skills/" + SKILL_NAME),
+    HarnessSpec(
+        "ca",
+        "Codex",
+        ".codex",
+        (".codex/AGENTS.md", ".codex-api/AGENTS.md"),
+        "skills/" + SKILL_NAME,
+        extra_skill_relatives=(".codex-api/skills/" + SKILL_NAME,),
+    ),
     HarnessSpec("cca", "Claude Code", ".claude", (".claude/CLAUDE.md",), "skills/" + SKILL_NAME, True),
     HarnessSpec(
         "cla",
@@ -264,33 +276,37 @@ def _skill_matches(path: Path, source: Path | None) -> bool:
         return False
 
 
-def _install_skill(spec: HarnessSpec, home: Path, source: Path) -> bool:
-    """Install a native symlink or copied skill without overwriting user files."""
-    target = spec.skill_path(home)
-    if target.is_symlink() and target.resolve() == source.parent:
-        return False
-    if target.exists() or target.is_symlink():
+def _install_skills(spec: HarnessSpec, home: Path, source: Path) -> bool:
+    """Install all native skill paths without overwriting user files."""
+    changed = False
+    for target in spec.skill_paths(home):
+        if target.is_symlink() and target.resolve() == source.parent:
+            continue
+        if target.exists() or target.is_symlink():
+            if not _skill_matches(target, source):
+                raise ProgrammingPromptError(f"refusing to overwrite unmanaged skill {target}")
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if spec.copy_skill:
+            shutil.copytree(source.parent, target)
+        else:
+            target.symlink_to(source.parent, target_is_directory=True)
+        changed = True
+    return changed
+
+
+def _remove_skills(spec: HarnessSpec, home: Path, source: Path | None) -> bool:
+    """Remove only matching managed skill paths for one harness."""
+    changed = False
+    for target in spec.skill_paths(home):
         if not _skill_matches(target, source):
-            raise ProgrammingPromptError(f"refusing to overwrite unmanaged skill {target}")
-        return False
-    target.parent.mkdir(parents=True, exist_ok=True)
-    if spec.copy_skill:
-        shutil.copytree(source.parent, target)
-    else:
-        target.symlink_to(source.parent, target_is_directory=True)
-    return True
-
-
-def _remove_skill(spec: HarnessSpec, home: Path, source: Path | None) -> bool:
-    """Remove only a matching managed skill path for one harness."""
-    target = spec.skill_path(home)
-    if not _skill_matches(target, source):
-        return False
-    if target.is_symlink() or target.is_file():
-        target.unlink()
-    else:
-        shutil.rmtree(target)
-    return True
+            continue
+        if target.is_symlink() or target.is_file():
+            target.unlink()
+        else:
+            shutil.rmtree(target)
+        changed = True
+    return changed
 
 
 def _env_controls(environ: Mapping[str, str]) -> tuple[dict[str, str | None], tuple[str, ...]]:
@@ -341,7 +357,7 @@ def _has_managed_content(spec: HarnessSpec, home: Path) -> bool:
                 return True
         except OSError:
             continue
-    return spec.skill_path(home).exists() or spec.skill_path(home).is_symlink()
+    return any(path.exists() or path.is_symlink() for path in spec.skill_paths(home))
 
 
 def _statuses(
@@ -426,13 +442,13 @@ def apply_action(
         if effective_action == "enable":
             for instruction in spec.instruction_paths(target_home):
                 _merge_instruction(instruction, body)
-            _install_skill(spec, target_home, resolved_source)  # type: ignore[arg-type]
+            _install_skills(spec, target_home, resolved_source)  # type: ignore[arg-type]
             configured[spec.name] = True
             message = f"programming prompts enabled harness={spec.name}"
         else:
             for instruction in spec.instruction_paths(target_home):
                 _remove_instruction(instruction)
-            _remove_skill(spec, target_home, resolved_source)
+            _remove_skills(spec, target_home, resolved_source)
             configured[spec.name] = False
             message = f"programming prompts disabled harness={spec.name}"
         logger.info(message)

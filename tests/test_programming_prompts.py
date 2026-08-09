@@ -47,11 +47,15 @@ def test_disable_removes_only_selected_harnesses(tmp_path: Path):
     home = tmp_path / "home"
 
     _apply("enable", home, source, selectors=["ca", "cca"])
+    assert (home / ".codex-api" / "AGENTS.md").exists()
+    assert (home / ".codex-api" / "skills" / pp.SKILL_NAME).is_symlink()
     result = _apply("disable", home, source, selectors=["ca"])
 
     assert result.changed == ("ca",)
     assert not (home / ".codex" / "AGENTS.md").exists()
     assert not (home / ".codex" / "skills" / pp.SKILL_NAME).exists()
+    assert not (home / ".codex-api" / "AGENTS.md").exists()
+    assert not (home / ".codex-api" / "skills" / pp.SKILL_NAME).exists()
     assert (home / ".claude" / "CLAUDE.md").exists()
     assert (home / ".claude" / "skills" / pp.SKILL_NAME).exists()
     assert result.statuses["ca"] is False
