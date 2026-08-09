@@ -260,17 +260,24 @@ Place shortcut flags immediately after the command name and before quoted prompt
   aliases never auto-prefix; they only add `/goal` when `-g` is given.
 - Programming prompts are **off by default** and are never appended to launch
   text. Use `acc pp status` to inspect all harnesses, `acc pp enable` or
-  `acc pp disable` to update all harnesses, and selectors such as
-  `acc pp disable -ca -cca` to update only Codex and Claude. The equivalent
-  per-harness environment controls are `ACC_PP_CA`, `ACC_PP_CCA`, `ACC_PP_CLA`,
-  `ACC_PP_QA`, `ACC_PP_OA`, `ACC_PP_NA`, `ACC_PP_OCA`, and `ACC_PP_GA`; values
-  can be `enable`/`disable` or boolean `1`/`0`. Each operation prints every
-  harness's enabled/disabled status and lists environment overrides used. For
-  Codex-derived harnesses, an explicit disabled state also filters globally
-  discovered programming skills at launch, so plugin files outside the
-  harness home cannot re-enable the prompt.
-  The equivalent `AGENT_COMMAND_CENTER_PP_<HARNESS>` names are accepted as
-  compatibility aliases.
+  `acc pp disable` to update the ORIGINAL prompt, and add `-v2` to target the
+  newest prompt from the rewrite branch: `acc pp enable -v2`. ORIGINAL and V2
+  are independent, so both can be enabled together; every enable/disable
+  operation prints both versions' status for every harness. Selectors such as
+  `acc pp disable -ca -cca` still limit the operation to Codex and Claude.
+  `acc pp configure` opens an arrow-key menu: use ↑/↓ to select a harness, `1`
+  to toggle ORIGINAL, `2` to toggle V2, and `q` to exit. If the selected source
+  is missing, ACC prints a warning containing the expected path and the exact
+  uppercase `PROGRAMMING_PROMPTS_DIR` override; it does not change files.
+  The per-harness environment controls are `ACC_PP_CA`, `ACC_PP_CCA`,
+  `ACC_PP_CLA`, `ACC_PP_QA`, `ACC_PP_OA`, `ACC_PP_NA`, `ACC_PP_OCA`, and
+  `ACC_PP_GA` for ORIGINAL, plus `ACC_PP_V2_<HARNESS>` for V2. Values can be
+  `enable`/`disable` or boolean `1`/`0`. The equivalent
+  `AGENT_COMMAND_CENTER_PP_<HARNESS>` and `AGENT_COMMAND_CENTER_PP_V2_<HARNESS>`
+  names are accepted as compatibility aliases. For Codex-derived harnesses,
+  an explicit disabled state also filters globally discovered programming
+  skills at launch, so plugin files outside the harness home cannot re-enable
+  the prompt.
 - `ca/cr/qa/qr -g` forces a `/goal` prefix even when the default is off, and
   `-ng` forces it off even when the default is on (the two are mutually
   exclusive). Use them before prompt text, for example
@@ -438,8 +445,9 @@ Common environment overrides:
 | `AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT` | `1000` | default Kokoro voice volume before `acc volume` persists a value |
 | `CODEX_AGENT_TRACKER_STATE_DIR` | `~/.local/state/codex-agent-tracker` | tracker state/log directory |
 | `AGENT_COMMAND_CENTER_USE_EXTERNAL_KITTY_DESCRIPTION` | `1` | use `kitty-terminal-description` for prompt title summaries when installed |
-| `PROGRAMMING_PROMPTS_DIR` | `~/projects/programming_prompts` | source tree used by `acc pp enable` |
-| `ACC_PP_<HARNESS>` | unset | per-harness prompt action override; use `CA`, `CCA`, `CLA`, `QA`, `OA`, `NA`, `OCA`, or `GA` |
+| `PROGRAMMING_PROMPTS_DIR` | `~/projects/programming_prompts` | source tree used by `acc pp enable`; V2 expects `programming_prompt_rewritten_with_evals/prompts/programming-skill/SKILL.md` below it |
+| `ACC_PP_<HARNESS>` | unset | ORIGINAL per-harness prompt action override; use `CA`, `CCA`, `CLA`, `QA`, `OA`, `NA`, `OCA`, or `GA` |
+| `ACC_PP_V2_<HARNESS>` | unset | V2 per-harness prompt action override using the same harness suffixes |
 | `LMSTUDIO_CODING_AGENT_MODEL` | `ornstein3.6-35b-a3b` | Local/Qwen coding model key |
 | `LMSTUDIO_DOWNLOAD_MODELS` | `1` | download all cataloged coding models during installation |
 | `LMSTUDIO_DAEMON_SETTLE_SECONDS` | `8` | wait after `lms daemon up` before loading models |
