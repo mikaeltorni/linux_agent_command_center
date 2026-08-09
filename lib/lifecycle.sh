@@ -109,20 +109,35 @@ if changed:
 PY
 }
 
-# uninstall_agent_tracker - stop/disable the user services and remove the tracker
-# runtime, config, and wrapper scripts.
+# uninstall_agent_tracker - stop/disable the tmux user services this component
+# owns and drop the env file it generates.
+#
+# Scope is deliberately limited to component-owned artifacts:
+#
+#   * The `codex-agent-tracker` binary is NOT removed. It is installed by
+#     preinstall_agent_command_center_runtime (the always-on core), and the
+#     codex_wrapper, grok_wrapper, qwen/openrouter/nvidia notify-hook wrappers
+#     all invoke it at runtime. Those components can remain installed after the
+#     tracker service is removed, and because each wrapper guards the call with
+#     `[ -x "$tracker" ]`, deleting it silently disabled agent tracking, TTS,
+#     and status reporting instead of failing loudly. The framework has no
+#     core-uninstall hook, so core assets are retained by design; re-running the
+#     installer restores them.
+#   * The shared config directory is emptied of this component's `env` file and
+#     then removed only when nothing else is left in it, so sibling state does
+#     not disappear with the service.
 uninstall_agent_tracker() {
   local config_dir="$TARGET_HOME/.config/codex-agent-tracker"
   local svc1="${CODEX_AGENT_TRACKER_SERVICE_NAME:-codex-agent-tracker-tmux.service}"
   local svc2="${AGENT_COMMAND_CENTER_SERVICE_NAME:-agent-command-center-tmux.service}"
-  msg "Removing Codex agent tracker services and runtime"
+  msg "Removing Codex agent tracker services"
   run_as_target systemctl --user disable --now "$svc1" 2>/dev/null || true
   run_as_target systemctl --user disable --now "$svc2" 2>/dev/null || true
   run_as_target rm -f "$TARGET_HOME/.config/systemd/user/$svc1" \
                       "$TARGET_HOME/.config/systemd/user/$svc2"
   run_as_target systemctl --user daemon-reload 2>/dev/null || true
-  run_as_target rm -f "$TARGET_HOME/.local/bin/codex-agent-tracker"
-  run_as_target rm -rf "$config_dir"
+  run_as_target rm -f "$config_dir/env"
+  run_as_target rmdir "$config_dir" 2>/dev/null || true
 }
 
 # uninstall_lm_studio - delegate removal to the linked LM Studio repository.
