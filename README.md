@@ -608,17 +608,20 @@ or none, and **Enter** installs the selection. Components:
 | `kitty_titles` | Linked Kitty prompt-title summaries (OpenRouter, optional) | on |
 | `git_identity` | Git/Claude/Codex author identity & attribution | on |
 | `tts_announcements` | Linked TTS announcements engine + hooks (recommended) | on |
-| `graphify` | graphify knowledge-graph CLI for every agent CLI | on |
+| `graphify` | graphify knowledge-graph CLI for Claude and supported agents | on |
 
 The `graphify` component installs the [`graphifyy`](https://pypi.org/project/graphifyy/)
 CLI as an isolated `uv` tool (`~/.local/bin/graphify`) and registers the graphify
-skill/plugin/rule with every AI coding CLI it finds under the target home —
-Claude Code and Codex always, plus Gemini CLI, Cursor, OpenCode, Kilo, Aider,
-Copilot, Droid, Trae, Hermes, Kiro, Kimi, Amp, Antigravity, Codebuddy, Devin and
-friends when their config directories exist. It also registers the user-level
-Claude Code `PreToolUse` hook-guard, so every project consults the knowledge
-graph before raw search/read sweeps. The guard is a silent no-op in
-repositories that have no `graphify-out/` graph.
+skill/plugin/rule with Claude Code and supported non-Codex AI coding CLIs under
+the target home. Claude Code is always registered; Gemini CLI, Cursor, OpenCode,
+Kilo, Aider, Copilot, Droid, Trae, Hermes, Kiro, Kimi, Amp, Antigravity,
+Codebuddy, Devin and friends are registered when their config directories exist.
+Codex instances are intentionally excluded. Re-running the installer removes
+the legacy `~/.codex/skills/graphify` folder while preserving the shared CLI and
+Claude registration. It also registers the user-level Claude Code `PreToolUse`
+hook-guard, so every project consults the knowledge graph before raw search/read
+sweeps. The guard is a silent no-op in repositories that have no `graphify-out/`
+graph.
 
 Confirm it is active with:
 

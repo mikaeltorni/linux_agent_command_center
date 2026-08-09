@@ -635,8 +635,8 @@ def test_command_center_service_keeps_tmux_session_alive():
     assert "RemainAfterExit=yes" not in source
 
 
-def test_graphify_component_is_registered_and_wired_for_every_cli():
-    """graphify should be a default-on component installed for every detected CLI."""
+def test_graphify_component_keeps_claude_and_removes_codex_registration(tmp_path):
+    """Graphify remains available to Claude while stale Codex registration is removed."""
     components = (ROOT_DIR / "installer" / "components.sh").read_text(encoding="utf-8")
     installer = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
     lib = (ROOT_DIR / "lib" / "graphify.sh").read_text(encoding="utf-8")
@@ -658,9 +658,10 @@ def test_graphify_component_is_registered_and_wired_for_every_cli():
     assert "uninstall_graphify()" in lib
     # CLI install goes through uv, matching the repo's Python supply-chain policy.
     assert "uv tool install --upgrade" in lib
-    # Claude Code and Codex are always wired; other CLIs only when detected.
+    # Claude Code remains always wired; Codex must not be registered anymore.
     assert '"claude|always"' in lib
-    assert '"codex|always"' in lib
+    assert '"codex|' not in lib
+    assert "remove_graphify_codex_registration()" in lib
     for platform in ("gemini", "cursor", "opencode", "aider", "copilot", "kimi", "amp"):
         assert f'"{platform}|' in lib, f"missing graphify platform: {platform}"
     # Always-on confirmation surface: the global Claude PreToolUse hook-guard.
@@ -668,6 +669,27 @@ def test_graphify_component_is_registered_and_wired_for_every_cli():
     assert "hook-guard read" in lib
     assert "| `graphify` |" in readme
     assert "graphify hook-guard" in readme, "README must document how to confirm it is on"
+
+    codex_skill = tmp_path / ".codex" / "skills" / "graphify"
+    claude_skill = tmp_path / ".claude" / "skills" / "graphify"
+    codex_skill.mkdir(parents=True)
+    claude_skill.mkdir(parents=True)
+    (codex_skill / "SKILL.md").write_text("legacy Codex registration\n", encoding="utf-8")
+    (claude_skill / "SKILL.md").write_text("keep Claude registration\n", encoding="utf-8")
+
+    shell = f"""
+set -euo pipefail
+TARGET_HOME={str(tmp_path)!r}
+TARGET_USER=test-user
+run_as_target() {{ "$@"; }}
+msg() {{ :; }}
+_isc_clear_receipt() {{ :; }}
+source {str(ROOT_DIR / 'lib' / 'graphify.sh')!r}
+remove_graphify_codex_registration
+"""
+    subprocess.run(["bash", "-c", shell], check=True, capture_output=True, text=True)
+    assert not codex_skill.exists()
+    assert (claude_skill / "SKILL.md").read_text(encoding="utf-8") == "keep Claude registration\n"
 
 
 if __name__ == "__main__":
