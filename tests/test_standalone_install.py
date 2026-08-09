@@ -838,3 +838,93 @@ def test_manifest_uses_the_core_hook_not_the_preflight():
 
     assert 'ISC_CORE="acc_core"' in manifest
     assert "ISC_PREFLIGHT=" not in manifest
+
+
+# Executes the real uninstall_agent_tracker body against a throwaway HOME with
+# run_as_target/msg/systemctl stubbed out to plain local operations.
+_TRACKER_UNINSTALL_PROBE = r"""
+set -euo pipefail
+HOME="$1"; TARGET_HOME="$1"
+msg() { :; }
+log() { :; }
+run_as_target() { "$@"; }
+systemctl() { :; }
+source "$2/lib/lifecycle.sh"
+uninstall_agent_tracker
+"""
+
+
+def test_tracker_uninstall_keeps_the_core_tracker_binary(tmp_path):
+    """The optional tracker service must not delete core-owned runtime.
+
+    ~/.local/bin/codex-agent-tracker is installed by the always-on core
+    (preinstall_agent_command_center_runtime) and is invoked at runtime by the
+    codex/grok/qwen/openrouter/nvidia wrappers, which stay installed when only
+    the tracker service is removed.
+    """
+    home = tmp_path
+    (home / ".local/bin").mkdir(parents=True)
+    (home / ".config/systemd/user").mkdir(parents=True)
+    tracker = home / ".local/bin/codex-agent-tracker"
+    tracker.write_text("#!/bin/sh\n")
+
+    subprocess.run(
+        ["bash", "-c", _TRACKER_UNINSTALL_PROBE, "probe", str(home), str(ROOT_DIR)],
+        text=True, capture_output=True, check=True,
+    )
+
+    assert tracker.exists(), "core tracker binary must survive component uninstall"
+
+
+def test_tracker_uninstall_preserves_unrelated_shared_config(tmp_path):
+    """Sibling state in the shared config dir must outlive the tracker."""
+    home = tmp_path
+    (home / ".local/bin").mkdir(parents=True)
+    (home / ".config/systemd/user").mkdir(parents=True)
+    config_dir = home / ".config/codex-agent-tracker"
+    config_dir.mkdir(parents=True)
+    (config_dir / "env").write_text("export CODEX_AGENT_TRACKER_TMUX_SESSION=x\n")
+    sibling = config_dir / "sibling-state.json"
+    sibling.write_text("{}")
+
+    subprocess.run(
+        ["bash", "-c", _TRACKER_UNINSTALL_PROBE, "probe", str(home), str(ROOT_DIR)],
+        text=True, capture_output=True, check=True,
+    )
+
+    assert not (config_dir / "env").exists(), "tracker-owned env should be removed"
+    assert sibling.exists(), "unrelated shared state must not be wiped"
+
+
+def test_tracker_uninstall_removes_its_own_services(tmp_path):
+    """The component still fully reverses the units it installed."""
+    home = tmp_path
+    (home / ".local/bin").mkdir(parents=True)
+    units = home / ".config/systemd/user"
+    units.mkdir(parents=True)
+    for unit in ("codex-agent-tracker-tmux.service", "agent-command-center-tmux.service"):
+        (units / unit).write_text("[Unit]\n")
+
+    subprocess.run(
+        ["bash", "-c", _TRACKER_UNINSTALL_PROBE, "probe", str(home), str(ROOT_DIR)],
+        text=True, capture_output=True, check=True,
+    )
+
+    assert list(units.iterdir()) == [], "both tmux units should be removed"
+
+
+def test_tracker_uninstall_cleans_up_an_otherwise_empty_config_dir(tmp_path):
+    """With nothing else left, the shared dir should not linger."""
+    home = tmp_path
+    (home / ".local/bin").mkdir(parents=True)
+    (home / ".config/systemd/user").mkdir(parents=True)
+    config_dir = home / ".config/codex-agent-tracker"
+    config_dir.mkdir(parents=True)
+    (config_dir / "env").write_text("export X=1\n")
+
+    subprocess.run(
+        ["bash", "-c", _TRACKER_UNINSTALL_PROBE, "probe", str(home), str(ROOT_DIR)],
+        text=True, capture_output=True, check=True,
+    )
+
+    assert not config_dir.exists()
