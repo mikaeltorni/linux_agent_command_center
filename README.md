@@ -265,7 +265,10 @@ Place shortcut flags immediately after the command name and before quoted prompt
   per-harness environment controls are `ACC_PP_CA`, `ACC_PP_CCA`, `ACC_PP_CLA`,
   `ACC_PP_QA`, `ACC_PP_OA`, `ACC_PP_NA`, `ACC_PP_OCA`, and `ACC_PP_GA`; values
   can be `enable`/`disable` or boolean `1`/`0`. Each operation prints every
-  harness's enabled/disabled status and lists environment overrides used.
+  harness's enabled/disabled status and lists environment overrides used. For
+  Codex-derived harnesses, an explicit disabled state also filters globally
+  discovered programming skills at launch, so plugin files outside the
+  harness home cannot re-enable the prompt.
   The equivalent `AGENT_COMMAND_CENTER_PP_<HARNESS>` names are accepted as
   compatibility aliases.
 - `ca/cr/qa/qr -g` forces a `/goal` prefix even when the default is off, and

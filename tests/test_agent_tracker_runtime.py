@@ -505,6 +505,43 @@ def test_launch_agent_places_reasoning_override_before_resume(monkeypatch):
     ]
 
 
+def test_launch_agent_filters_global_programming_skills_when_ca_is_disabled(monkeypatch, tmp_path):
+    """CA's disabled state must reach Codex even when skills are global."""
+    tracker = load_tracker_module()
+    launched = {}
+    settings = tmp_path / "settings.json"
+    settings.write_text(
+        json.dumps({"programming_prompts": {"ca": False}}),
+        encoding="utf-8",
+    )
+    state = {"agents": {}, "qwen_queue": [], "settings": {}}
+
+    @contextmanager
+    def fake_locked_state():
+        """Provide isolated tracker state for command construction."""
+        yield state
+
+    monkeypatch.setattr(tracker, "SETTINGS_FILE", settings)
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
+    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "active_project_instance_number", lambda state, path, kind: 1)
+    monkeypatch.setattr(
+        tracker,
+        "exec_agent_command",
+        lambda kind, project_path, env, command: launched.update({"command": command}),
+    )
+
+    tracker.launch_agent("codex", "probe")
+
+    command = launched["command"]
+    assert command[:2] == [tracker.AGENT_TYPES["codex"]["command"], "--yolo"]
+    assert command[2] == "-c"
+    assert command[3].startswith("skills.config=")
+    assert "general-programming-guidelines" in command[3]
+    assert command[-1] == "probe"
+
+
 @pytest.mark.parametrize("kind", ["codex", "openrouter", "nvidia", "api"])
 def test_codex_style_resumes_pin_default_project(monkeypatch, kind):
     """Every hosted Codex runtime must override a transcript's saved cwd."""

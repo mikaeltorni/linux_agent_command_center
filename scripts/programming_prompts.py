@@ -8,8 +8,9 @@ The module owns two deliberately separate concerns:
 * ``OperationResult`` renders the final per-harness state so an operator can
   confirm what an environment override changed.
 
-It never adds a skill command to a user prompt.  The native harness files are
-the only programming-prompt surface managed here.
+It never adds a skill command to a user prompt.  Native harness files are one
+programming-prompt surface, while Codex-family launches also receive a
+session-scoped skill filter when their persisted harness state is disabled.
 """
 
 from __future__ import annotations
@@ -104,6 +105,23 @@ HARNESS_SPECS: tuple[HarnessSpec, ...] = (
 HARNESS_BY_NAME = {spec.name: spec for spec in HARNESS_SPECS}
 HARNESS_NAMES = tuple(spec.name for spec in HARNESS_SPECS)
 
+# Codex discovers these skills from global agent/plugin roots, so removing a
+# harness-local ``AGENTS.md`` or ``skills/`` directory alone cannot disable
+# them.  Keep both current plugin-qualified names and compatibility aliases in
+# the session override sent to Codex-family runtimes.
+PROGRAMMING_SKILL_CONFIG_NAMES = (
+    "general-programming-guidelines",
+    "programming-guidelines",
+    "init-project",
+    "init-project:init-project",
+    "python-logging",
+    "python-logging:python-logging",
+    "refactoring",
+    "refactoring:refactoring",
+    "setup-repository-guidelines",
+    "setup-repository-guidelines:setup-repository-guidelines",
+)
+
 
 @dataclass(frozen=True)
 class OperationResult:
@@ -153,6 +171,40 @@ def _read_settings(path: Path) -> dict:
     except (OSError, json.JSONDecodeError):
         return {}
     return value if isinstance(value, dict) else {}
+
+
+def codex_skill_config_override(
+    harness_name: str,
+    *,
+    settings_path: Path | None = None,
+) -> str | None:
+    """Return a Codex ``-c`` override when one harness is explicitly disabled.
+
+    Codex's skill catalog is assembled from global roots and installed plugins,
+    including locations outside the ACC harness home.  This override disables
+    the programming-prompt catalog for the selected harness at session start
+    without changing the shared installation used by other harnesses.
+
+    Args:
+        harness_name: ACC harness family, such as ``ca`` or ``oa``.
+        settings_path: Persistent ACC settings file; defaults to the user's
+            standard tracker settings path.
+
+    Returns:
+        A complete ``skills.config=...`` value for Codex's ``-c`` option, or
+        ``None`` when the harness is enabled, unconfigured, or unsupported.
+    """
+    normalized_name = (harness_name or "").strip().lower()
+    if normalized_name not in HARNESS_BY_NAME:
+        return None
+    configured = _read_settings(settings_path or default_settings_path()).get(SETTINGS_KEY, {})
+    if not isinstance(configured, dict) or configured.get(normalized_name) is not False:
+        return None
+    entries = ",".join(
+        f'{{name="{name}",enabled=false}}'
+        for name in PROGRAMMING_SKILL_CONFIG_NAMES
+    )
+    return f"skills.config=[{entries}]"
 
 
 def _write_settings(path: Path, settings: dict) -> None:
