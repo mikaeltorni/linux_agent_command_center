@@ -61,6 +61,19 @@ _UNKNOWN_ICON = "acc-provider-generic-symbolic"
 
 MAX_TITLE_CHARS = 140
 
+# phrase_automation launch environment key naming the notes document that owns
+# the project catalog (project → GNOME workspace placement).
+NOTES_FILE_ENV = "PHRASE_AUTOMATION_NOTES_FILE"
+# Shared worktree store directory name and the branch-type separator used in
+# worktree directory names (``<repo>-wt-<type-feature>``); both are needed to
+# map a linked worktree back to the canonical checkout the catalog knows.
+WORKTREE_STORE_DIR = ".worktrees"
+WORKTREE_NAME_SEPARATOR = "-wt-"
+
+# notes_file path → (mtime, project path → workspace). Keeps the monitor tick
+# free of repeated JSON reads of a document that changes rarely.
+_WORKSPACE_CACHE: dict[str, tuple[float, dict[str, int]]] = {}
+
 
 def provider_meta(kind: str) -> dict[str, str]:
     """Return icon/label metadata for an agent kind.
@@ -122,6 +135,142 @@ def git_branch(worktree: str) -> str:
     if head.startswith("ref:"):
         return head.split("/", 2)[-1].strip()
     return head[:10]
+
+
+def _workspace_map(notes_file: str) -> dict[str, int]:
+    """Return ``project path → workspace number`` from a notes document.
+
+    The phrase_automation notes document owns the project catalog, including
+    the GNOME workspace each project's terminals are placed on. The map is
+    cached per file and invalidated by mtime so the monitor tick re-reads the
+    document only after the user edits a project.
+
+    Args:
+        notes_file: Absolute path of a phrase_automation ``notes.json``.
+
+    Returns:
+        Mapping of absolute project path to workspace number. Empty when the
+        file is missing, unreadable, or carries no placed projects.
+    """
+    path = (notes_file or "").strip()
+    if not path:
+        return {}
+    try:
+        mtime = os.stat(path).st_mtime
+    except OSError as exc:
+        logger.debug("notes document unavailable path=%s: %s", path, exc)
+        return {}
+    cached = _WORKSPACE_CACHE.get(path)
+    if cached is not None and cached[0] == mtime:
+        return cached[1]
+    try:
+        document = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        logger.debug("notes document unreadable path=%s: %s", path, exc)
+        return {}
+    mapping: dict[str, int] = {}
+    projects = document.get("projects") if isinstance(document, dict) else None
+    for project in projects or []:
+        if not isinstance(project, dict):
+            continue
+        workspace = project.get("workspace")
+        project_path = str(project.get("path") or "").strip().rstrip("/")
+        if not project_path or not isinstance(workspace, int) or isinstance(workspace, bool):
+            continue
+        mapping[project_path] = workspace
+    _WORKSPACE_CACHE[path] = (mtime, mapping)
+    logger.debug("workspace map loaded path=%s projects=%s", path, len(mapping))
+    return mapping
+
+
+def canonical_repo_path(path: str) -> str:
+    """Map a linked worktree path back to its canonical repository checkout.
+
+    ``/home/mk/projects/.worktrees/<repo>-wt-<task>`` belongs to the project
+    checked out at ``/home/mk/projects/<repo>``, which is the path the notes
+    catalog knows. Paths outside a ``.worktrees`` store are returned unchanged.
+
+    Args:
+        path: Absolute worktree or repository path.
+
+    Returns:
+        The canonical repository path, or ``path`` when it is not a worktree.
+    """
+    cleaned = (path or "").strip().rstrip("/")
+    if not cleaned:
+        return ""
+    parts = Path(cleaned).parts
+    if WORKTREE_STORE_DIR not in parts:
+        return cleaned
+    index = parts.index(WORKTREE_STORE_DIR)
+    if index + 1 >= len(parts):
+        return cleaned
+    repo = parts[index + 1].split(WORKTREE_NAME_SEPARATOR, 1)[0]
+    if not repo:
+        return cleaned
+    return str(Path(*parts[:index], repo))
+
+
+def resolve_workspace(path: str, mapping: dict[str, int]) -> int | None:
+    """Return the workspace number owning a repository or worktree path.
+
+    Args:
+        path: Agent worktree or project path.
+        mapping: ``project path → workspace`` map from :func:`_workspace_map`.
+
+    Returns:
+        The workspace number, or ``None`` when no project claims the path.
+    """
+    cleaned = (path or "").strip().rstrip("/")
+    if not cleaned or not mapping:
+        return None
+    for candidate in (cleaned, canonical_repo_path(cleaned)):
+        if not candidate:
+            continue
+        current = Path(candidate)
+        for ancestor in (current, *current.parents):
+            workspace = mapping.get(str(ancestor))
+            if workspace is not None:
+                return workspace
+    return None
+
+
+def workspace_map_for_registry(registry_rows: Iterable[dict[str, Any]]) -> dict[str, int]:
+    """Merge the project→workspace maps of every notes document in use.
+
+    Agents launched from phrase_automation carry the notes document they belong
+    to in ``PHRASE_AUTOMATION_NOTES_FILE``; raw launches carry nothing. Merging
+    every distinct document referenced by the registry (plus the ambient
+    environment) lets raw-launched agents still resolve a workspace.
+
+    Args:
+        registry_rows: ACC session registry rows.
+
+    Returns:
+        Combined ``project path → workspace`` mapping (first document wins).
+    """
+    merged: dict[str, int] = {}
+    seen: set[str] = set()
+    candidates: list[str] = []
+    ambient = (os.environ.get(NOTES_FILE_ENV) or "").strip()
+    if ambient:
+        candidates.append(ambient)
+    for row in registry_rows or []:
+        if not isinstance(row, dict):
+            continue
+        env = row.get("launch_env")
+        if not isinstance(env, dict):
+            continue
+        notes_file = str(env.get(NOTES_FILE_ENV) or "").strip()
+        if notes_file:
+            candidates.append(notes_file)
+    for notes_file in candidates:
+        if notes_file in seen:
+            continue
+        seen.add(notes_file)
+        for project_path, workspace in _workspace_map(notes_file).items():
+            merged.setdefault(project_path, workspace)
+    return merged
 
 
 def _row_as_dict(entry: Any) -> dict[str, Any]:
@@ -186,8 +335,17 @@ def _agent_row(
     registry_entry: dict[str, Any],
     *,
     worktree_for: Callable[[str], str] | None,
+    workspaces: dict[str, int] | None = None,
 ) -> dict[str, Any]:
-    """Build one published agent row from a status row plus its registry entry."""
+    """Build one published agent row from a status row plus its registry entry.
+
+    Args:
+        row: Published lifecycle status row for one agent terminal.
+        registry_entry: Matching ACC session registry row (may be empty).
+        worktree_for: Optional tmux-name → live pane cwd probe.
+        workspaces: ``project path → workspace`` map used to tag the row with
+            the GNOME workspace its project lives on (``0`` when unknown).
+    """
     kind = str(row.get("kind") or registry_entry.get("kind") or "").strip().lower()
     tmux_name = str(row.get("tmux_name") or "").strip()
     env = registry_entry.get("launch_env") if isinstance(registry_entry.get("launch_env"), dict) else {}
@@ -209,6 +367,7 @@ def _agent_row(
         "instance": str(env.get("CODEX_AGENT_INSTANCE") or "").strip(),
         "tmux_name": tmux_name,
         "session_id": str(registry_entry.get("id") or ""),
+        "workspace": resolve_workspace(worktree, workspaces or {}) or 0,
         "last_activity_at": str(row.get("last_activity_at") or ""),
     }
 
@@ -237,7 +396,9 @@ def build_model_status_payload(
     reference = now or datetime.now(timezone.utc)
     if reference.tzinfo is None:
         reference = reference.replace(tzinfo=timezone.utc)
-    registry = _registry_by_tmux(registry_rows)
+    registry_list = list(registry_rows or [])
+    registry = _registry_by_tmux(registry_list)
+    workspaces = workspace_map_for_registry(registry_list)
     grouped: dict[str, list[dict[str, Any]]] = {}
     for entry in entries or []:
         row = _row_as_dict(entry)
@@ -245,7 +406,7 @@ def build_model_status_payload(
             continue
         tmux_name = str(row.get("tmux_name") or "").strip()
         registry_entry = registry.get(tmux_name, {})
-        agent = _agent_row(row, registry_entry, worktree_for=worktree_for)
+        agent = _agent_row(row, registry_entry, worktree_for=worktree_for, workspaces=workspaces)
         if not agent["kind"]:
             continue
         grouped.setdefault(agent["kind"], []).append(agent)
@@ -396,7 +557,9 @@ def render_plain(payload: dict[str, Any]) -> str:
             branch = agent.get("branch") or ""
             where = agent.get("worktree") or ""
             suffix = f" [{branch}]" if branch else ""
-            lines.append(f"  {agent.get('phase', '?'):<12} {agent.get('title', '')}")
+            workspace = agent.get("workspace") or 0
+            tag = f"W{workspace} " if workspace else ""
+            lines.append(f"  {tag}{agent.get('phase', '?'):<12} {agent.get('title', '')}")
             if where:
                 lines.append(f"               {where}{suffix}")
     return "\n".join(lines)
