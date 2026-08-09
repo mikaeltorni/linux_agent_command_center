@@ -305,6 +305,8 @@ Useful status commands:
 
 ```bash
 agent-command-center status
+agent-command-center model-status        # per-provider running/live agents
+agent-command-center model-status --json # payload the dock indicator renders
 agent-command-center queue list
 agent-command-center lmstudio-status
 codex-agents-shutdown-when-done

@@ -3259,6 +3259,29 @@ def cmd_status(_args) -> int:
     return 0
 
 
+def cmd_model_status(args) -> int:
+    """Print the provider-grouped model status bar payload.
+
+    Reads the document published by the monitor tick (the same file the
+    optional dock indicator extension renders), so the CLI and the desktop
+    indicator can never disagree.
+
+    Args:
+        args: Parsed CLI namespace; ``--json`` selects raw JSON output.
+
+    Returns:
+        Process exit code (always 0).
+    """
+    from acc_model_status_bar import read_model_status_payload, render_plain
+
+    payload = read_model_status_payload()
+    if getattr(args, "json", False):
+        print(json.dumps(payload, indent=2, sort_keys=True))
+    else:
+        print(render_plain(payload))
+    return 0
+
+
 def cmd_request_shutdown(_args) -> int:
     """Handle the request shutdown command."""
     with locked_state() as state:
@@ -5598,6 +5621,10 @@ def _build_parser():
     sub.add_parser("reset").set_defaults(func=cmd_reset)
     sub.add_parser("watch-sessions-once").set_defaults(func=cmd_watch_sessions_once)
     sub.add_parser("monitor").set_defaults(func=cmd_monitor)
+
+    model_status = sub.add_parser("model-status")
+    model_status.add_argument("--json", action="store_true")
+    model_status.set_defaults(func=cmd_model_status)
 
     voice = sub.add_parser("voice")
     voice.add_argument("--text", required=True)

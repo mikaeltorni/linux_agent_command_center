@@ -89,6 +89,7 @@ preinstall_agent_command_center_runtime() {
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/stale_pane_monitor.py" "$bin_dir/stale_pane_monitor.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/agent_phase_resolve.py" "$bin_dir/agent_phase_resolve.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/agent_status_publisher.py" "$bin_dir/agent_status_publisher.py"
+  run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/acc_model_status_bar.py" "$bin_dir/acc_model_status_bar.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/kitty_outline.py" "$bin_dir/kitty_outline.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/kitty_outline_helper.py" "$bin_dir/kitty_outline_helper.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/worktree_transfer.py" "$bin_dir/worktree_transfer.py"

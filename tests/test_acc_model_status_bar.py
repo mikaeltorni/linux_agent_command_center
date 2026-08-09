@@ -1,0 +1,200 @@
+"""Tests for the provider-grouped model status bar payload."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+
+from acc_model_status_bar import (  # noqa: E402
+    PAYLOAD_FILENAME,
+    build_model_status_payload,
+    empty_payload,
+    git_branch,
+    payload_path,
+    provider_meta,
+    publish_model_status,
+    read_model_status_payload,
+    render_plain,
+    write_model_status_payload,
+)
+
+NOW = datetime(2026, 8, 9, 12, 0, tzinfo=timezone.utc)
+
+
+def _status_rows() -> list[dict[str, object]]:
+    return [
+        {"key": "1", "kind": "claude", "phase": "RUNNING", "tmux_name": "acc-claude-1", "active_turn": True},
+        {"key": "2", "kind": "claude", "phase": "WAITING", "tmux_name": "acc-claude-2"},
+        {"key": "3", "kind": "codex", "phase": "DONE", "tmux_name": "acc-codex-1"},
+    ]
+
+
+def _registry_rows() -> list[dict[str, object]]:
+    return [
+        {
+            "id": "s1",
+            "tmux_name": "acc-claude-1",
+            "summary": "Add model status bar",
+            "project_name": "agent_command_center",
+            "project_path": "/tmp/does-not-exist",
+            "launch_env": {"CODEX_AGENT_MODEL_NAME": "Claude Opus 5", "CODEX_AGENT_INSTANCE": "2"},
+        },
+        {"id": "s3", "tmux_name": "acc-codex-1", "summary": "", "project_name": "phrase_automation"},
+    ]
+
+
+def test_payload_groups_by_provider_and_counts_running():
+    payload = build_model_status_payload(_status_rows(), _registry_rows(), now=NOW)
+
+    assert payload["total_live"] == 3
+    assert payload["total_running"] == 1
+    kinds = [provider["kind"] for provider in payload["providers"]]
+    assert kinds == ["claude", "codex"]
+    claude = payload["providers"][0]
+    assert (claude["live"], claude["running"], claude["attention"]) == (2, 1, 1)
+    assert claude["icon"] == "acc-provider-claude-symbolic"
+    assert claude["agents"][0]["phase"] == "RUNNING"
+    assert claude["agents"][0]["title"] == "Add model status bar"
+    assert claude["agents"][0]["model"] == "Claude Opus 5"
+    assert claude["agents"][0]["instance"] == "2"
+
+
+def test_agent_row_falls_back_to_project_name_and_registry_path():
+    payload = build_model_status_payload(_status_rows(), _registry_rows(), now=NOW)
+
+    codex_agent = payload["providers"][1]["agents"][0]
+    assert codex_agent["title"] == "phrase_automation"
+    assert codex_agent["worktree"] == ""
+    assert codex_agent["session_id"] == "s3"
+
+
+def test_worktree_probe_overrides_registry_path():
+    payload = build_model_status_payload(
+        _status_rows(),
+        _registry_rows(),
+        now=NOW,
+        worktree_for=lambda name: "/live/pane/cwd" if name == "acc-claude-1" else "",
+    )
+
+    assert payload["providers"][0]["agents"][0]["worktree"] == "/live/pane/cwd"
+
+
+def test_entries_expose_as_dict_are_normalized():
+    class Entry:
+        def as_dict(self):
+            return {"key": "9", "kind": "grok", "phase": "RUNNING", "tmux_name": "acc-grok-1"}
+
+    payload = build_model_status_payload([Entry()], [], now=NOW)
+
+    assert payload["providers"][0]["kind"] == "grok"
+    assert payload["total_running"] == 1
+
+
+def test_rows_without_kind_are_skipped():
+    payload = build_model_status_payload([{"key": "x", "phase": "RUNNING"}], [], now=NOW)
+
+    assert payload["providers"] == []
+    assert payload["total_live"] == 0
+
+
+def test_unknown_provider_gets_generic_icon():
+    meta = provider_meta("brandnew")
+
+    assert meta["icon"] == "acc-provider-generic-symbolic"
+    assert meta["label"] == "Brandnew"
+
+
+def test_git_branch_reads_worktree_pointer(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", "-b", "feat/x", str(repo)], check=True)
+
+    assert git_branch(str(repo)) == "feat/x"
+    assert git_branch(str(tmp_path / "missing")) == ""
+    assert git_branch("") == ""
+
+
+def test_publish_and_read_round_trip(tmp_path):
+    payload = publish_model_status(_status_rows(), _registry_rows(), now=NOW, state_dir=tmp_path)
+    written = tmp_path / PAYLOAD_FILENAME
+
+    assert written.exists()
+    assert json.loads(written.read_text(encoding="utf-8")) == payload
+    assert read_model_status_payload(written)["total_running"] == 1
+    assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_read_missing_or_corrupt_payload_returns_empty(tmp_path):
+    missing = read_model_status_payload(tmp_path / "nope.json")
+    corrupt_path = tmp_path / "bad.json"
+    corrupt_path.write_text("{not json", encoding="utf-8")
+
+    assert missing["providers"] == []
+    assert read_model_status_payload(corrupt_path)["total_live"] == 0
+    assert empty_payload(NOW)["updated_at"] == "2026-08-09T12:00:00+00:00"
+
+
+def test_payload_path_defaults_to_state_dir(tmp_path):
+    assert payload_path(tmp_path) == tmp_path / PAYLOAD_FILENAME
+
+
+def test_render_plain_lists_providers_and_agents():
+    payload = build_model_status_payload(_status_rows(), _registry_rows(), now=NOW)
+
+    text = render_plain(payload)
+
+    assert "Claude: 1 running / 2 live" in text
+    assert "Add model status bar" in text
+    assert render_plain(empty_payload(NOW)) == "No agent terminals are running."
+
+
+def test_write_payload_is_atomic_and_stable(tmp_path):
+    target = tmp_path / "nested" / PAYLOAD_FILENAME
+    payload = build_model_status_payload(_status_rows(), _registry_rows(), now=NOW)
+
+    write_model_status_payload(payload, path=target)
+    first = target.read_text(encoding="utf-8")
+    write_model_status_payload(payload, path=target)
+
+    assert first == target.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("kind", ["claude", "codex", "grok", "qwen", "openrouter"])
+def test_known_providers_have_distinct_icons(kind):
+    icons = {provider_meta(name)["icon"] for name in ("claude", "codex", "grok", "qwen", "openrouter")}
+
+    assert provider_meta(kind)["icon"] in icons
+    assert len(icons) == 5
+
+
+def test_publisher_tick_writes_payload(tmp_path, monkeypatch):
+    import agent_status_publisher as publisher
+
+    state = {"agents": {}}
+    monkeypatch.setattr(publisher, "build_agent_status_entries", lambda *a, **k: [])
+    monkeypatch.setattr(publisher, "apply_outlines_from_entries", lambda *a, **k: None)
+
+    publisher.publish_agent_status_tick(state, [], now=NOW, state_dir=tmp_path, apply_outlines=False)
+
+    assert json.loads((tmp_path / PAYLOAD_FILENAME).read_text(encoding="utf-8"))["providers"] == []
+
+
+def test_publisher_tick_survives_payload_failure(tmp_path, monkeypatch, caplog):
+    import acc_model_status_bar
+    import agent_status_publisher as publisher
+
+    def boom(*_args, **_kwargs):
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(acc_model_status_bar, "publish_model_status", boom)
+
+    publisher.publish_model_status_bar([], [], now=NOW, state_dir=tmp_path)
+
+    assert not (tmp_path / PAYLOAD_FILENAME).exists()
