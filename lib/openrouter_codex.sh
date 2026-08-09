@@ -6,7 +6,7 @@
 # Studio server. It ships two launchers:
 #   - the tracked launcher (OPENROUTER_CODEX_LAUNCHER_COMMAND, default
 #               `openrouter`) — the full tracking-aware agent (tracker, TTS voice,
-#               follow-up, programming_prompts plugins/skills), analogous to the
+#               and follow-up), analogous to the
 #               `qwen` launcher. The user-facing `oa` command is the shared
 #               dispatcher front-end (codex_agent_tracker.sh) that execs it, so
 #               `oa` gets prompt joining, default `/goal`, and `-l/-m/-h` exactly
@@ -29,7 +29,7 @@
 #   - detect_openrouter_notify_hook() / uninstall_openrouter_notify_hook().
 #
 # Sourced after installer helpers. Depends on: msg, log, run_as_target,
-# apt_install, toml_string_array, install_programming_plugins_into_codex_home.
+# apt_install, and toml_string_array.
 # Also depends on globals: OPENROUTER_CODEX_*, TARGET_HOME, ACC dirs.
 ACC_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ACC_DIR="$(cd "$ACC_LIB_DIR/.." && pwd)"
@@ -105,8 +105,7 @@ EOF
 # ── OpenRouter Codex CLI installation ────────────────────────────────────────
 
 # install_openrouter_codex_cli — Install the isolated OpenRouter Codex CLI with
-# tracker support, config.toml, both launchers, and the programming_prompts
-# plugins/skills.
+# tracker support, config.toml, and both launchers.
 install_openrouter_codex_cli() {
   msg "Installing isolated OpenRouter Codex CLI (${OPENROUTER_CODEX_COMMAND}/${OPENROUTER_CODEX_PLAIN_COMMAND})"
 
@@ -136,12 +135,6 @@ install_openrouter_codex_cli() {
   write_openrouter_config_toml "$OPENROUTER_CODEX_HOME"
   write_openrouter_wrapper
   write_openrouter_plain_wrapper
-
-  # The home was just (re)created, so install the programming_prompts plugins now
-  # — after the rm -rf above — so the oa instance sees the same skills as codex.
-  if declare -F install_programming_plugins_into_codex_home >/dev/null 2>&1; then
-    install_programming_plugins_into_codex_home "$OPENROUTER_CODEX_HOME"
-  fi
 
   openrouter_api_key_notice
 }
@@ -392,13 +385,6 @@ refresh_openrouter_notify_hook() {
   write_openrouter_config_toml "$OPENROUTER_CODEX_HOME"
   regenerate_openrouter_model_catalog "$OPENROUTER_CODEX_HOME" "$OPENROUTER_CODEX_MODEL"
   write_openrouter_wrapper
-  # Refresh the programming_prompts plugins/skills into the existing home too, so
-  # machines installed before this instance shipped plugins (or before a plugin
-  # update) pick up the same marketplace the main codex home sees. Non-destructive:
-  # the helper installs/updates in place without wiping user sessions.
-  if declare -F install_programming_plugins_into_codex_home >/dev/null 2>&1; then
-    install_programming_plugins_into_codex_home "$OPENROUTER_CODEX_HOME"
-  fi
   openrouter_api_key_notice
 }
 

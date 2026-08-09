@@ -34,9 +34,6 @@ ISC_COMPONENTS=(
 # acc_preflight - install the standalone Codex/Claude dependency before ACC.
 acc_preflight() {
   install_codex_claude_setup_dependency || return 1
-  # ca uses a separate Codex home from the default codex CLI. Refresh it here
-  # before any ACC component launches so its global instructions cannot lag.
-  install_programming_plugins_into_codex_home "$TARGET_HOME/.codex-api"
 }
 
 # acc_install_lmstudio - install the linked LM Studio local-agent serving repo

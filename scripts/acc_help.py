@@ -174,6 +174,7 @@ MANAGEMENT_COMMANDS: dict[str, str] = {
     "queue": "inspect the Local/Qwen launch queue (list, cancel, retry, clear-done)",
     "sg": "search tracked repos for a supergoal target",
     "goal-default": "read or set whether prompts get the default /goal prefix",
+    "pp": "enable, disable, or report native programming prompts per harness",
     "voice": "read or set the announcement voice",
     "announce": "speak one announcement through the ACC TTS engine",
     "clarify": "speak the clarify prompt for a pending AskUserQuestion",
@@ -181,6 +182,7 @@ MANAGEMENT_COMMANDS: dict[str, str] = {
     "silent": "mute or unmute all ACC TTS announcements",
     "speed": "read or update the ACC TTS speed multiplier",
     "volume": "read or update the ACC TTS volume percentage",
+    "model-status": "print the current model-status payload",
     "lmstudio-log": "tail the LM Studio server log",
     "lmstudio-status": "report LM Studio server health",
     "request-shutdown": "arm shutdown once every tracked agent finishes",
@@ -221,7 +223,6 @@ GLOBAL_ENVIRONMENT: dict[str, str] = {
     "AGENT_COMMAND_CENTER_QWEN_HANDOFF_DELAY": "seconds to wait before handing a queued Local run to the runtime",
     "AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT": "1 recreates wrapped panes at login; 0 keeps registry rows inactive",
     "AGENT_COMMAND_CENTER_PASTE_CONTINUE_TIMEOUT": "seconds the prompt reader waits for additional pasted lines",
-    "AGENT_COMMAND_CENTER_PROGRAMMING_MD": "path to the general-programming-guidelines skill appended to prompts",
     "AGENT_COMMAND_CENTER_ANNOUNCE_DEDUP_SECONDS": "window that suppresses repeated TTS announcements",
     "AGENT_COMMAND_CENTER_LOG_DIR": "override for the repository .log directory",
     "AGENT_COMMAND_CENTER_USE_EXTERNAL_KITTY_DESCRIPTION": "use the external kitty window-title helper",
@@ -230,6 +231,12 @@ GLOBAL_ENVIRONMENT: dict[str, str] = {
     "ATTS_NO_AUDIO": "generate TTS clips without playing them (used by tests)",
     "ATTS_LIFECYCLE_TRACKED": "marks a runtime as lifecycle-tracked for announcements",
 }
+
+for _pp_harness in ("CA", "CCA", "CLA", "QA", "OA", "NA", "OCA", "GA"):
+    GLOBAL_ENVIRONMENT[f"ACC_PP_{_pp_harness}"] = (
+        f"programming-prompt action for {_pp_harness.lower()} "
+        "(enable, disable, or status override)"
+    )
 
 
 # Human descriptions for the shared front-end flags. Keyed by the primary option
@@ -577,8 +584,8 @@ def _render_overview() -> list[str]:
         "",
         "  Every front-end is a thin wrapper that execs `agent-command-center <command>`.",
         "  The dispatcher joins multi-word prompts, applies the default /goal prefix,",
-        "  appends the general-programming-guidelines invocation, resolves model flags to",
-        "  --model, and forwards the reasoning effort to the runtime's own flag",
+        "  leaves prompt text unchanged, resolves model flags to --model, and forwards",
+        "  the reasoning effort to the runtime's own flag",
         "  (--effort, --thinking, or model_reasoning_effort).",
         "",
     ]

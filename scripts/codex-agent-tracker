@@ -21,7 +21,12 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-from agent_command_center_activation import inject_programming_instructions as _inject_programming_instructions
+from programming_prompts import (
+    HARNESS_BY_NAME,
+    HARNESS_NAMES,
+    ProgrammingPromptError,
+    apply_action as apply_programming_prompt_action,
+)
 from agent_model_catalog import (
     COMMIT_DEFAULT_MODELS,
     DEFAULT_MODELS,
@@ -729,18 +734,6 @@ def resolve_resume_project_root(cwd: str | None = None) -> str:
     return resume_path
 
 
-def inject_programming_instructions(
-    prompt: str, project_path: str, *, kind: str = "codex"
-) -> str:
-    """Add kind-native programming-skill instructions with tracker logging."""
-    return _inject_programming_instructions(
-        prompt,
-        project_path,
-        kind=kind,
-        append_log=append_log,
-    )
-
-
 def active_project_instance_number(state: dict, project_path: str, kind: str) -> int:
     """Return the next visible instance number for a project."""
     used = {
@@ -1235,9 +1228,7 @@ def cmd_transfer(args) -> int:
         os.environ[PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID_ENV] = plan.note_id
     if plan.notes_file:
         os.environ[PHRASE_AUTOMATION_NOTES_FILE_ENV] = plan.notes_file
-    prompt = inject_programming_instructions(
-        plan.prompt, plan.worktree, kind=plan.kind
-    )
+    prompt = plan.prompt
     set_terminal_prompt_title(
         summarized_prompt_title(
             plan.prompt, plan.worktree, feature_key=launch_feature_key()
@@ -4033,7 +4024,7 @@ def attach_phrase_automation_linkage(
         kind: ACC runtime kind used to select the stored harness.
         project_path: Agent working directory used for project matching.
         env: Launch environment mutated with successful linkage fields.
-        note_text: Original prompt before ACC enrichment.
+        note_text: Original prompt stored for Phrase Automation linkage.
         model: Explicit or already-resolved model id.
         reasoning_effort: Effective launch effort.
         resume: Whether the launch continues an existing conversation.
@@ -4096,7 +4087,7 @@ def launch_agent(
             prompt instead of the runtime's one-shot/headless mode.
         resume_all: For Codex resume, append ``--all`` so the picker spans every
             repository instead of only the current working directory.
-        note_text: Original terminal prompt to store before enrichment.
+        note_text: Original terminal prompt to store for Phrase Automation linkage.
         image_paths: Validated absolute image paths supplied by the launcher.
     Returns:
         127 only if exec fails to replace the current process.
@@ -4231,7 +4222,6 @@ def cmd_launch_codex(args) -> int:
         )
     if commit_mode:
         prompt = apply_commit_skill(prompt)
-    prompt = inject_programming_instructions(prompt, project_path, kind=kind)
     kwargs = {}
     if commit_mode:
         kwargs["completion_message"] = completion_message_for_project(human_project_name(project_path))
@@ -4287,7 +4277,6 @@ def cmd_launch_claude(args) -> int:
         )
     if commit_mode:
         prompt = apply_claude_commit_skill(prompt)
-    prompt = inject_programming_instructions(prompt, project_path, kind="claude")
     kwargs = {}
     if commit_mode:
         kwargs["completion_message"] = completion_message_for_project(human_project_name(project_path))
@@ -4322,7 +4311,6 @@ def cmd_launch_cline(args) -> int:
             )
         )
         prompt = raw_prompt
-    prompt = inject_programming_instructions(prompt, project_path, kind="cline")
     kwargs = {}
     if commit_mode:
         kwargs["completion_message"] = completion_message_for_project(
@@ -4418,7 +4406,6 @@ def _launch_opencode_from_args(args, *, resume: bool = False) -> int:
                 raw_prompt, project_path, feature_key=launch_feature_key()
             )
         )
-    prompt = inject_programming_instructions(prompt, project_path, kind="opencode")
     project_name = human_project_name(project_path)
     with locked_state() as state:
         instance = active_project_instance_number(state, project_path, "opencode")
@@ -4485,7 +4472,6 @@ def cmd_launch_grok(args) -> int:
                 raw_prompt, project_path, feature_key=launch_feature_key()
             )
         )
-    prompt = inject_programming_instructions(prompt, project_path, kind="grok")
     kwargs = {}
     if commit_mode:
         kwargs["completion_message"] = completion_message_for_project(human_project_name(project_path))
@@ -4533,7 +4519,6 @@ def cmd_resume_grok(args) -> int:
     if prompt:
         if should_prefix_goal(args):
             prompt = prefix_goal(prompt)
-        prompt = inject_programming_instructions(prompt, project_path, kind="grok")
     model = args.model or default_model_for_kind("grok") or None
     if model and not args.model:
         append_log(f"grok model selected from GROK_CODEX_MODEL model={model}")
@@ -4691,8 +4676,6 @@ def cmd_resume_cline(args) -> int:
     if not session_id:
         print("clr found no Cline session for this repo; pass --id <session-id>.", file=sys.stderr)
         return 2
-    if prompt:
-        prompt = inject_programming_instructions(prompt, project_path, kind="cline")
     return launch_agent(
         "cline",
         prompt,
@@ -4758,7 +4741,6 @@ def cmd_resume_codex(args) -> int:
         search_target = supergoal_repo or "the default repository"
         prompt = f"{prompt}\n\nSearch results for `{search_target}`:\n{research}\n"
 
-    prompt = inject_programming_instructions(prompt, project_path, kind=kind)
     return launch_agent(
         kind,
         prompt,
@@ -4786,7 +4768,6 @@ def cmd_resume_claude(args) -> int:
     if research:
         target = supergoal_repo or "the default repository"
         prompt = f"{prompt}\n\nSearch results for `{target}`:\n{research}\n"
-    prompt = inject_programming_instructions(prompt, project_path, kind="claude")
     return launch_agent("claude", prompt, resume=True, reasoning_effort=args.reasoning_effort)
 
 
@@ -5011,7 +4992,6 @@ def cmd_queue_qwen(args) -> int:
         )
     if commit_mode:
         prompt = apply_commit_skill(prompt)
-    prompt = inject_programming_instructions(prompt, project_path, kind="qwen")
     kwargs = {}
     if commit_mode:
         kwargs["completion_message"] = completion_message_for_project(project_name)
@@ -5087,19 +5067,11 @@ def cmd_resume_qwen(args) -> int:
         if args.session_id:
             command.append(args.session_id)
         if prompt:
-            enriched_prompt = inject_programming_instructions(
-                prompt, project_path, kind="qwen"
-            )
-            command.append(enriched_prompt)
+            command.append(prompt)
         exec_agent_command("qwen", project_path, env, command)
         return 127
-    # No slot available — fall back to queue with injected instructions.
-    enriched_prompt = (
-        inject_programming_instructions(prompt, project_path, kind="qwen")
-        if prompt
-        else ""
-    )
-    return queue_qwen_turn(enriched_prompt, resume=True, session_id=args.session_id, resume_all=resume_all)
+    # No slot available — fall back to the same queue path without prompt mutation.
+    return queue_qwen_turn(prompt, resume=True, session_id=args.session_id, resume_all=resume_all)
 
 
 def cmd_queue_list(_args) -> int:
@@ -5436,6 +5408,50 @@ def cmd_goal_default(args) -> int:
     return 0
 
 
+def cmd_programming_prompts(args) -> int:
+    """Enable, disable, or report native programming prompts per harness.
+
+    ``acc pp enable -ca -cca`` changes only the selected harnesses. When no
+    selector flags are supplied, ``ACC_PP_CA``-style environment variables
+    select the operation; ``AGENT_COMMAND_CENTER_PP_*`` is also accepted. With
+    no environment selectors, every user-facing harness is updated. The
+    lifecycle helper never mutates the launch prompt.
+    """
+    action = getattr(args, "action", "status") or "status"
+    selectors = getattr(args, "harnesses", []) or []
+    try:
+        result = apply_programming_prompt_action(
+            action,
+            selectors=selectors,
+            settings_path=SETTINGS_FILE,
+            append_log=append_log,
+        )
+    except ProgrammingPromptError as exc:
+        append_log(f"programming prompt operation failed action={action} error={exc}")
+        print(f"agent-command-center pp: {exc}", file=sys.stderr)
+        return 2
+    print(result.render())
+    return 0
+
+
+def inject_programming_instructions(
+    prompt: str,
+    project_path: str,
+    kind: str = "codex",
+    append_log=None,
+) -> str:
+    """Retain the old helper signature while forwarding prompts unchanged.
+
+    Older integrations and tests may still import this compatibility surface.
+    Programming-prompt lifecycle changes are handled by :func:`cmd_programming_prompts`;
+    launch paths must never append a harness command here.
+    """
+    del project_path, kind
+    if append_log is not None:
+        append_log("programming prompt launch injection disabled")
+    return prompt
+
+
 def existing_image_path(value: str) -> str:
     """Validate and canonicalize one ``--image`` argument.
 
@@ -5560,7 +5576,7 @@ def launch_note_text(
 
     Args:
         args: Parsed launcher namespace carrying the ``no_note`` toggle.
-        raw_prompt: Original user prompt before ACC enrichment.
+        raw_prompt: Original user prompt used for note registration.
         commit_mode: Whether this launch is a commit-skill flow.
         resume: Whether this launch continues an existing conversation.
 
@@ -5704,6 +5720,30 @@ def _build_parser():
         default="status",
     )
     goal_default.set_defaults(func=cmd_goal_default)
+
+    programming_prompts = sub.add_parser(
+        "pp",
+        help="enable, disable, or report native programming prompts",
+    )
+    programming_prompt_actions = programming_prompts.add_subparsers(
+        dest="pp_action", required=False
+    )
+    for pp_action in ("enable", "disable", "status"):
+        pp_parser = programming_prompt_actions.add_parser(
+            pp_action,
+            help=f"{pp_action} programming prompts for selected harnesses",
+        )
+        for harness_name in HARNESS_NAMES:
+            pp_parser.add_argument(
+                f"-{harness_name}",
+                f"--{harness_name}",
+                dest="harnesses",
+                action="append_const",
+                const=harness_name,
+                help=f"limit the operation to {HARNESS_BY_NAME[harness_name].title}",
+            )
+        pp_parser.set_defaults(func=cmd_programming_prompts, action=pp_action)
+    programming_prompts.set_defaults(func=cmd_programming_prompts, action="status")
 
     session_exec = sub.add_parser("session-exec", add_help=False)
     session_exec.add_argument("--kind", required=True)

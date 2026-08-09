@@ -46,20 +46,6 @@ configure_codex_agent_tracker() {
     acc_dir="$SCRIPT_DIR"
   fi
 
-  # Resolve the canonical mandatory skill first, then legacy/shared guidance.
-  local programming_md=""
-  if [ -n "${PROGRAMMING_PROMPTS_DIR:-}" ] &&
-     [ -f "$PROGRAMMING_PROMPTS_DIR/skills/general-programming-guidelines/SKILL.md" ]; then
-    programming_md="$PROGRAMMING_PROMPTS_DIR/skills/general-programming-guidelines/SKILL.md"
-  elif [ -n "${PROGRAMMING_PROMPTS_DIR:-}" ] && [ -f "$PROGRAMMING_PROMPTS_DIR/programming.md" ]; then
-    programming_md="$PROGRAMMING_PROMPTS_DIR/programming.md"
-  elif [ -n "${AGENT_COMMAND_CENTER_PROGRAMMING_MD:-}" ] && [ -f "$AGENT_COMMAND_CENTER_PROGRAMMING_MD" ]; then
-    programming_md="$AGENT_COMMAND_CENTER_PROGRAMMING_MD"
-  elif [ -f "$acc_dir/AGENTS.md" ]; then
-    # Use AGENTS.md from acc as fallback (it contains the merged programming guidelines)
-    programming_md="$acc_dir/AGENTS.md"
-  fi
-
   local tmux_runner="$bin_dir/codex-agent-tracker-tmux-runner"
   local lmstudio_log_runner="$bin_dir/codex-agent-tracker-lmstudio-log-runner"
   local env_file="$config_dir/env"
@@ -75,6 +61,7 @@ configure_codex_agent_tracker() {
   local opencode_variant="${OPENCODE_VARIANT:-high}"
   local service_file="$systemd_dir/$CODEX_AGENT_TRACKER_SERVICE_NAME"
   local command_center_service_file="$systemd_dir/$AGENT_COMMAND_CENTER_SERVICE_NAME"
+  local programming_prompts_dir="${PROGRAMMING_PROMPTS_DIR:-$TARGET_HOME/projects/programming_prompts}"
 
   run_as_target mkdir -p "$bin_dir" "$config_dir" "$systemd_dir" "$AGENT_COMMAND_CENTER_STATE_DIR"
 
@@ -107,7 +94,10 @@ configure_codex_agent_tracker() {
     return 1
   fi
   run_as_target install -D -m 0755 "$scripts_source/agent-command-center" "$command_center_script"
-  run_as_target install -D -m 0644 "$scripts_source/agent_command_center_activation.py" "$bin_dir/agent_command_center_activation.py"
+  run_as_target install -D -m 0644 "$scripts_source/programming_prompts.py" "$bin_dir/programming_prompts.py"
+  # Retire the old prompt-injection helper; no harness should receive a skill
+  # command from an installed ACC runtime.
+  run_as_target rm -f "$bin_dir/agent_command_center_activation.py"
   run_as_target install -D -m 0644 "$scripts_source/agent_model_catalog.py" "$bin_dir/agent_model_catalog.py"
   run_as_target install -D -m 0644 "$scripts_source/acc_help.py" "$bin_dir/acc_help.py"
   run_as_target install -D -m 0644 "$scripts_source/acc_logging_utils.py" "$bin_dir/acc_logging_utils.py"
@@ -194,7 +184,7 @@ export AGENT_COMMAND_CENTER_QWEN_PARALLELISM="${AGENT_COMMAND_CENTER_QWEN_PARALL
 # default). Only an explicit operator override is baked here.
 ${tts_speed_export}
 ${tts_volume_export}
-export AGENT_COMMAND_CENTER_PROGRAMMING_MD="${programming_md}"
+export PROGRAMMING_PROMPTS_DIR="${programming_prompts_dir}"
 runner_lock="\${CODEX_AGENT_TRACKER_STATE_DIR}/tmux-runner.lock"
 
 mkdir -p "\$CODEX_AGENT_TRACKER_STATE_DIR"
@@ -301,7 +291,7 @@ export AGENT_COMMAND_CENTER_QWEN_PARALLELISM="${AGENT_COMMAND_CENTER_QWEN_PARALL
 # default). Only an explicit operator override is baked here.
 ${tts_speed_export}
 ${tts_volume_export}
-export AGENT_COMMAND_CENTER_PROGRAMMING_MD="${programming_md}"
+export PROGRAMMING_PROMPTS_DIR="${programming_prompts_dir}"
 # Read an agent prompt from arguments or the terminal.
 read_agent_command_prompt() {
   local line prompt
@@ -380,7 +370,7 @@ export AGENT_COMMAND_CENTER_QWEN_PARALLELISM="${AGENT_COMMAND_CENTER_QWEN_PARALL
 ${tts_speed_export}
 ${tts_volume_export}
 export AGENT_COMMAND_CENTER_MONITOR_COMMAND="tmux attach -t ${AGENT_COMMAND_CENTER_TMUX_SESSION}"
-export AGENT_COMMAND_CENTER_PROGRAMMING_MD="${programming_md}"
+export PROGRAMMING_PROMPTS_DIR="${programming_prompts_dir}"
 # opencode (oca/ocr/ocac) defaults. Provider auth is handled by opencode itself
 # via its own auth-login flow; no API key is managed here. (No backticks here:
 # this heredoc is unquoted, so a backtick would run as command substitution.)

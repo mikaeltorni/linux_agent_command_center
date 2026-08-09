@@ -40,11 +40,10 @@ AGENT_COMMAND_CENTER_DIR="${AGENT_COMMAND_CENTER_DIR:-$SCRIPT_DIR}"
 CODEX_CLAUDE_SETUP_DIR="${CODEX_CLAUDE_SETUP_DIR:-$TARGET_HOME/projects/linux_codex_claude_code_setup}"
 CODEX_CLAUDE_SETUP_REPO_URL="${CODEX_CLAUDE_SETUP_REPO_URL:-https://github.com/mikaeltorni/linux_codex_claude_code_setup.git}"
 CLAUDE_CODE_STATUS_BAR_DIR="${CLAUDE_CODE_STATUS_BAR_DIR:-$TARGET_HOME/projects/claude_code_status_bar}"
-# Optional legacy programming.md lookup. Plugin installation is owned by the
-# standalone Codex/Claude/Cline setup dependency above.
+# Optional source checkout used by the explicit `acc pp enable` lifecycle
+# command. Programming prompts are not installed during the ACC preflight.
 PROGRAMMING_PROMPTS_DIR="${PROGRAMMING_PROMPTS_DIR:-$TARGET_HOME/projects/programming_prompts}"
 export PROGRAMMING_PROMPTS_DIR
-AGENT_COMMAND_CENTER_PROGRAMMING_MD="${AGENT_COMMAND_CENTER_PROGRAMMING_MD:-$SCRIPT_DIR/AGENTS.md}"
 LM_STUDIO_VERSION="${LM_STUDIO_VERSION:-0.4.16-2}"
 agent_command_center_apply_target_defaults
 
@@ -77,7 +76,8 @@ preinstall_agent_command_center_runtime() {
   local bin_dir="$TARGET_HOME/.local/bin"
   run_as_target mkdir -p "$bin_dir"
   run_as_target install -D -m 0755 "$SCRIPT_DIR/scripts/codex-agent-tracker" "$bin_dir/$CODEX_AGENT_TRACKER_COMMAND"
-  run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/agent_command_center_activation.py" "$bin_dir/agent_command_center_activation.py"
+  run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/programming_prompts.py" "$bin_dir/programming_prompts.py"
+  run_as_target rm -f "$bin_dir/agent_command_center_activation.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/agent_model_catalog.py" "$bin_dir/agent_model_catalog.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/acc_help.py" "$bin_dir/acc_help.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/acc_logging_utils.py" "$bin_dir/acc_logging_utils.py"
@@ -108,7 +108,7 @@ install_codex_claude_setup_dependency() {
   msg "Installing standalone Codex/Claude/Cline/Grok setup dependency"
   local selected=""
   selected="$(bash "$CODEX_CLAUDE_SETUP_DIR/install.sh" --list-components \
-    | awk -F '\t' '$3 == "on" && $4 != "Models" && $1 != "ornstein_model" && $1 != "custom_coding_model" { ids = ids (ids ? "," : "") $1 } END { print ids }')"
+    | awk -F '\t' '$3 == "on" && $4 != "Models" && $1 != "ornstein_model" && $1 != "custom_coding_model" && $1 != "skill-general-programming-guidelines" { ids = ids (ids ? "," : "") $1 } END { print ids }')"
   if [[ -z "$selected" ]]; then
     log "error" "Codex/Claude/Cline setup exposed no non-model default components"
     return 1
@@ -124,31 +124,6 @@ install_codex_claude_setup_dependency() {
   # re-enabled by this required runtime preflight. The explicit ids preserve
   # that boundary with an older framework that emits only three list columns.
   bash "$CODEX_CLAUDE_SETUP_DIR/install.sh" --select "$selected"
-}
-
-# Install the programming_prompts plugins into one ACC-owned Codex home using the
-# setup repository's own installer (single source of the plugin mechanism). Used
-# for .codex-api (ca) and .codex-qwen (qa), which ACC creates after the shared
-# preflight already provisioned the default .codex and .claude. Best-effort: a
-# missing setup checkout or Codex binary must not abort ACC installation.
-install_programming_plugins_into_codex_home() {
-  local codex_home="$1"
-  local plugins_installer="$CODEX_CLAUDE_SETUP_DIR/scripts/install_programming_plugins.sh"
-  [[ -f "$plugins_installer" ]] || { msg "Setup plugins installer missing; skipping plugins for $codex_home"; return 0; }
-  msg "Installing programming_prompts plugins into $codex_home"
-  # Plain bash (inherit privilege): this installer resolves its target user from
-  # SUDO_USER, which run_as_target's `sudo -u` would reset to root.
-  if ! env CODEX_HOMES="$codex_home" bash "$plugins_installer"; then
-    msg "Plugin installation into $codex_home failed"
-    return 1
-  fi
-  # Run the explicit verifier as the ACC boundary. The setup script also
-  # verifies after a normal install, but this second call proves the isolated
-  # home still satisfies the contract after ACC's surrounding provisioning.
-  if ! env CODEX_HOMES="$codex_home" bash "$plugins_installer" verify; then
-    msg "Plugin instruction verification failed for $codex_home"
-    return 1
-  fi
 }
 
 # Load the shared installer framework + shared install-time helpers (msg,

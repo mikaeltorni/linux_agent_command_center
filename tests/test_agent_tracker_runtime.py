@@ -1167,7 +1167,7 @@ def test_ca_passes_reasoning_separately_from_prompt(monkeypatch):
 def test_ca_sets_terminal_title_from_prompt_summary(monkeypatch):
     """Codex launches title the terminal with the summarized feature label.
 
-    The label is summarized from the raw prompt (not the enriched text) and
+    The label is summarized from the raw prompt and
     cached for the project so the finish announcement speaks the same feature;
     the title still carries the project context appended after " · ".
     """
@@ -1418,7 +1418,7 @@ def test_commit_alias_parser_accepts_flags():
     assert args.prompt == ["keep", "working"]
 
 
-def test_commit_alias_launches_apply_skill_and_project_titles(monkeypatch):
+def test_commit_aliases_apply_workflow_and_project_titles(monkeypatch):
     """Commit aliases should prefix prompts, use project/git titles, and carry completion messages."""
     tracker = load_tracker_module()
     launched = []
@@ -1474,10 +1474,8 @@ def test_commit_alias_launches_apply_skill_and_project_titles(monkeypatch):
     assert result == 127
 
     expected_title = "fix tests - example - example-wt"
-    expected_prompt = "enriched:/skill commit\nfix tests"
-    claude_prompt = (
-        f"enriched:{tracker.CLAUDE_COMMIT_INSTRUCTION}\n\nAdditional context: fix tests"
-    )
+    expected_prompt = "/skill commit\nfix tests"
+    claude_prompt = f"{tracker.CLAUDE_COMMIT_INSTRUCTION}\n\nAdditional context: fix tests"
     completion_message = "Project X commit complete"
     assert titled == [expected_title] * 3
 
@@ -1874,7 +1872,7 @@ def test_qr_prompt_direct_launch_marks_followup_chain(monkeypatch):
         "--cd",
         "/repo",
         "resume",
-        "enriched: continue",
+            "continue",
     ]
     assert launched["env"]["CODEX_AGENT_FOLLOWUP_CHAIN"] == "1"
 
