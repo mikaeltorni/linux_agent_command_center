@@ -5480,12 +5480,8 @@ def cmd_programming_prompts(args) -> int:
 
 
 def _pp_status_badge(enabled: bool) -> str:
-    """Return a compact, colorized prompt state for the interactive menu."""
-    label = f"{'ON' if enabled else 'OFF':<3}"
-    if os.environ.get("NO_COLOR"):
-        return label
-    color = "\033[32m" if enabled else "\033[90m"
-    return f"{color}{label}\033[0m"
+    """Return a plain prompt state for the interactive menu."""
+    return "ON" if enabled else "OFF"
 
 
 def _render_programming_prompt_menu(result, selected: int, notice: str = "") -> str:
@@ -5493,29 +5489,30 @@ def _render_programming_prompt_menu(result, selected: int, notice: str = "") -> 
     lines = [
         "\033[2J\033[H",
         "PROGRAMMING PROMPTS",
-        "===================",
         "",
-        "UP/DOWN select   1 toggle ORIGINAL   2 toggle V2   Q quit",
+        "UP/DOWN select | 1 toggle V1 | 2 toggle V2 | Q quit",
         "",
-        "  HARNESS                  ORIGINAL       V2",
-        "  ---------------------------------------------",
+        "HARNESS NAME        | V1 (ORIGINAL) | V2",
+        "--------------------+---------------+----",
     ]
     for index, spec in enumerate(HARNESS_SPECS):
         marker = ">" if index == selected else " "
         original = _pp_status_badge(result.statuses.get(spec.name, False))
         v2 = _pp_status_badge(result.v2_statuses.get(spec.name, False))
         lines.append(
-            f"  {marker} {spec.name:<4} {spec.title:<16} ORIGINAL={original}  V2={v2}"
+            f"{marker} {spec.name:<4} {spec.title:<15} | {original:<3}           | {v2:<3}"
         )
     lines.extend(
         [
             "",
-            "1/2 toggles the selected harness. Both versions may be ON together.",
+            "1/2 toggles the selected harness; both versions may be ON together.",
         ]
     )
     if notice:
         lines.extend(["", "Message: " + notice.replace("\n", "\n        ")])
-    return "\n".join(lines) + "\n"
+    # The menu runs with the input TTY in raw mode.  A bare LF advances the
+    # cursor without returning it to column zero, so use CRLF for every row.
+    return "\r\n".join(lines) + "\r\n"
 
 
 def _read_programming_prompt_menu_key() -> str:
