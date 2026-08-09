@@ -47,11 +47,28 @@ acc_install_lmstudio() {
   _isc_mark_installed "lm_studio" || true
 }
 
+# acc_disable_programming_prompts - remove any prompt files installed indirectly
+# by the delegated provider setup. The explicit ``acc pp enable`` command is
+# the only supported way to opt a harness back in after installation.
+acc_disable_programming_prompts() {
+  local command_path="$TARGET_HOME/.local/bin/$AGENT_COMMAND_CENTER_COMMAND"
+  if [[ ! -x "$command_path" ]]; then
+    log "error" "Programming-prompt cleanup command missing: $command_path"
+    return 1
+  fi
+  msg "Disabling programming prompts after provider setup"
+  run_as_target env \
+    HOME="$TARGET_HOME" \
+    PROGRAMMING_PROMPTS_DIR="${PROGRAMMING_PROMPTS_DIR:-$TARGET_HOME/projects/programming_prompts}" \
+    "$command_path" pp disable
+}
+
 # acc_postflight - retire obsolete numbered wrappers and report skipped root
 # steps after the selected components install.
 acc_postflight() {
   retire_numbered_codex_local_wrappers || true
   acc_reapply_status_bar_tui_configs || true
+  acc_disable_programming_prompts || return 1
   report_sudo_required || true
 }
 

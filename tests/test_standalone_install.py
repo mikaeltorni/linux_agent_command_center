@@ -230,6 +230,15 @@ def test_programming_prompts_are_not_installed_during_standalone_preflight():
     assert "install_programming_plugins_into_codex_home" not in codex_source
 
 
+def test_installer_postflight_removes_indirect_programming_prompt_installs():
+    """Delegated provider refreshes cannot leave prompts enabled after install."""
+    components = (ROOT_DIR / "installer" / "components.sh").read_text(encoding="utf-8")
+
+    assert "acc_disable_programming_prompts" in components
+    assert '"$command_path" pp disable' in components
+    assert "acc_disable_programming_prompts || return 1" in components
+
+
 def test_all_isolated_harnesses_leave_prompt_lifecycle_to_acc_pp():
     """Provider refreshes must not silently re-enable programming prompts."""
     for name in ("openrouter_codex.sh", "nvidia_codex.sh"):
