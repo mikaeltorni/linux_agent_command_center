@@ -11,7 +11,12 @@
 ISC_REPO_NAME="agent_command_center"
 ISC_REPO_LABEL="Agent Command Center"
 
-ISC_PREFLIGHT="acc_preflight"
+# The standalone Codex/Claude/Cline/Grok setup is a required dependency, not a
+# per-run environment tweak, so it belongs on ISC_CORE (always runs, first) and
+# not on ISC_PREFLIGHT (fires only in front of the first component that actually
+# runs, so `--select ''` skipped it and left the wrappers with no CLIs to wrap).
+# See the framework README, "Core vs. optional components".
+ISC_CORE="acc_core"
 ISC_POSTFLIGHT="acc_postflight"
 
 ISC_COMPONENTS=(
@@ -31,9 +36,29 @@ ISC_COMPONENTS=(
   "graphify|graphify knowledge-graph CLI for Claude and supported agents|on|install_graphify|detect_graphify|uninstall_graphify|Agent tools"
 )
 
-# acc_preflight - install the standalone Codex/Claude dependency before ACC.
-acc_preflight() {
-  install_codex_claude_setup_dependency || return 1
+# acc_core - ISC_CORE entry: install the standalone Codex/Claude/Cline/Grok
+# setup dependency that ACC's tracking wrappers wrap.
+#
+# Runs first and unconditionally, so an install that selects no components (or
+# whose rows the user deselected in the master menu) still provides the CLIs the
+# rest of the repository is built on.
+#
+# Idempotent: ensure_linked_repository reuses an existing checkout and the
+# delegated installer re-runs its own default component set in place.
+#
+# A failure is reported and swallowed rather than returned: components such as
+# graphify, git_identity, and agent_sessions do not need the Codex CLIs, and
+# returning non-zero here would abort the whole repository (component_main
+# returns 2 and installs nothing). This preserves the tolerant behavior the
+# preflight had while fixing the case where it never ran at all.
+#
+# Returns: 0 always.
+acc_core() {
+  install_codex_claude_setup_dependency || {
+    log "warn" "Codex/Claude setup dependency failed; continuing with ACC components"
+    msg "WARN: Codex/Claude setup dependency failed - Codex-based wrappers may not work"
+  }
+  return 0
 }
 
 # acc_install_lmstudio - install the linked LM Studio local-agent serving repo
