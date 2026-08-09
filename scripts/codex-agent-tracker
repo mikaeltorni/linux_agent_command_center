@@ -24,6 +24,7 @@ from pathlib import Path
 from programming_prompts import (
     HARNESS_BY_NAME,
     HARNESS_NAMES,
+    HARNESS_SPECS,
     ProgrammingPromptError,
     apply_action as apply_programming_prompt_action,
     codex_skill_config_override,
@@ -5444,23 +5445,155 @@ def cmd_programming_prompts(args) -> int:
     ``acc pp enable -ca -cca`` changes only the selected harnesses. When no
     selector flags are supplied, ``ACC_PP_CA``-style environment variables
     select the operation; ``AGENT_COMMAND_CENTER_PP_*`` is also accepted. With
-    no environment selectors, every user-facing harness is updated. The
-    lifecycle helper never mutates the launch prompt.
+    no environment selectors, every user-facing harness is updated. Add
+    ``-v2`` to target the newest prompt while leaving ORIGINAL independent.
+    The lifecycle helper never mutates the launch prompt.
     """
     action = getattr(args, "action", "status") or "status"
     selectors = getattr(args, "harnesses", []) or []
+    version = "v2" if getattr(args, "version2", False) else "original"
     try:
         result = apply_programming_prompt_action(
             action,
             selectors=selectors,
+            version=version,
             settings_path=SETTINGS_FILE,
             append_log=append_log,
         )
     except ProgrammingPromptError as exc:
         append_log(f"programming prompt operation failed action={action} error={exc}")
+        if action in {"enable", "disable"}:
+            try:
+                status = apply_programming_prompt_action(
+                    "status",
+                    version=version,
+                    settings_path=SETTINGS_FILE,
+                    append_log=append_log,
+                )
+                print(status.render())
+            except ProgrammingPromptError:
+                pass
         print(f"agent-command-center pp: {exc}", file=sys.stderr)
         return 2
     print(result.render())
+    return 0
+
+
+def _pp_status_badge(enabled: bool) -> str:
+    """Return a compact, colorized prompt state for the interactive menu."""
+    label = f"{'ON' if enabled else 'OFF':<4}"
+    if os.environ.get("NO_COLOR"):
+        return label
+    color = "\033[32m" if enabled else "\033[90m"
+    return f"{color}{label}\033[0m"
+
+
+def _render_programming_prompt_menu(result, selected: int, notice: str = "") -> str:
+    """Render the arrow-key programming-prompt configuration screen."""
+    lines = [
+        "\033[2J\033[H",
+        "╭────────────────────────────────────────────────────────────────────╮",
+        "│                 PROGRAMMING PROMPT CONFIGURATION                   │",
+        "╰────────────────────────────────────────────────────────────────────╯",
+        "",
+        "  ↑/↓  Select harness     1  Toggle ORIGINAL     2  Toggle V2     q  Quit",
+        "",
+        "  SELECTED HARNESS                 ORIGINAL       V2",
+        "  ─────────────────────────────────────────────────────",
+    ]
+    for index, spec in enumerate(HARNESS_SPECS):
+        marker = "❯" if index == selected else " "
+        original = _pp_status_badge(result.statuses.get(spec.name, False))
+        v2 = _pp_status_badge(result.v2_statuses.get(spec.name, False))
+        lines.append(f"  {marker} {spec.name:<5} {spec.title:<27} {original}{' ' * 16}{v2}")
+    lines.extend(
+        [
+            "",
+            "  Toggle a prompt version for the selected harness. Both versions",
+            "  may be ON at the same time; the table always shows both states.",
+        ]
+    )
+    if notice:
+        lines.extend(["", "  " + notice.replace("\n", "\n  ")])
+    return "\n".join(lines) + "\n"
+
+
+def _read_programming_prompt_menu_key() -> str:
+    """Read one raw terminal key, including common arrow-key sequences."""
+    first = os.read(sys.stdin.fileno(), 1)
+    if not first:
+        return "quit"
+    if first in {b"1", b"2", b"q", b"Q", b"\x03", b"\x1b"}:
+        if first != b"\x1b":
+            return {b"1": "original", b"2": "v2", b"\x03": "quit"}.get(first, "quit")
+        sequence = os.read(sys.stdin.fileno(), 2)
+        return {b"[A": "up", b"[B": "down", b"OA": "up", b"OB": "down"}.get(sequence, "")
+    if first in {b"\r", b"\n"}:
+        return ""
+    return ""
+
+
+def cmd_programming_prompts_configure(_args) -> int:
+    """Run the arrow-key menu for independently toggling both prompt versions."""
+    if not sys.stdin.isatty() or not sys.stdout.isatty():
+        print(
+            "agent-command-center pp configure: an interactive TTY is required "
+            "(use `acc pp enable|disable [-v2]` for non-interactive changes).",
+            file=sys.stderr,
+        )
+        return 2
+
+    selected = 0
+    notice = ""
+    file_descriptor = sys.stdin.fileno()
+    previous_terminal = termios.tcgetattr(file_descriptor)
+    try:
+        tty.setraw(file_descriptor)
+        while True:
+            result = apply_programming_prompt_action(
+                "status",
+                settings_path=SETTINGS_FILE,
+                append_log=append_log,
+            )
+            sys.stdout.write(_render_programming_prompt_menu(result, selected, notice))
+            sys.stdout.flush()
+            key = _read_programming_prompt_menu_key()
+            if key == "quit":
+                break
+            if key == "up":
+                selected = (selected - 1) % len(HARNESS_SPECS)
+                notice = ""
+                continue
+            if key == "down":
+                selected = (selected + 1) % len(HARNESS_SPECS)
+                notice = ""
+                continue
+            if key not in {"original", "v2"}:
+                continue
+
+            harness_name = HARNESS_NAMES[selected]
+            enabled = (
+                result.statuses.get(harness_name, False)
+                if key == "original"
+                else result.v2_statuses.get(harness_name, False)
+            )
+            try:
+                apply_programming_prompt_action(
+                    "disable" if enabled else "enable",
+                    selectors=[harness_name],
+                    version=key,
+                    settings_path=SETTINGS_FILE,
+                    append_log=append_log,
+                )
+                notice = f"{key.upper()} {'disabled' if enabled else 'enabled'} for {harness_name}."
+            except ProgrammingPromptError as exc:
+                notice = str(exc)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        termios.tcsetattr(file_descriptor, termios.TCSADRAIN, previous_terminal)
+        sys.stdout.write("\033[0m\nProgramming prompt configuration closed.\n")
+        sys.stdout.flush()
     return 0
 
 
@@ -5763,6 +5896,13 @@ def _build_parser():
             pp_action,
             help=f"{pp_action} programming prompts for selected harnesses",
         )
+        pp_parser.add_argument(
+            "-v2",
+            "--v2",
+            dest="version2",
+            action="store_true",
+            help="target the newest V2 prompt instead of the ORIGINAL prompt",
+        )
         for harness_name in HARNESS_NAMES:
             pp_parser.add_argument(
                 f"-{harness_name}",
@@ -5774,6 +5914,13 @@ def _build_parser():
             )
         pp_parser.set_defaults(func=cmd_programming_prompts, action=pp_action)
     programming_prompts.set_defaults(func=cmd_programming_prompts, action="status")
+
+    configure_prompts = programming_prompt_actions.add_parser(
+        "configure",
+        aliases=["config"],
+        help="open the arrow-key menu for both prompt versions",
+    )
+    configure_prompts.set_defaults(func=cmd_programming_prompts_configure, action="configure")
 
     session_exec = sub.add_parser("session-exec", add_help=False)
     session_exec.add_argument("--kind", required=True)

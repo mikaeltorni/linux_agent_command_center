@@ -174,7 +174,7 @@ MANAGEMENT_COMMANDS: dict[str, str] = {
     "queue": "inspect the Local/Qwen launch queue (list, cancel, retry, clear-done)",
     "sg": "search tracked repos for a supergoal target",
     "goal-default": "read or set whether prompts get the default /goal prefix",
-    "pp": "enable, disable, or report native programming prompts per harness",
+    "pp": "enable, disable, or configure ORIGINAL/V2 programming prompts per harness",
     "voice": "read or set the announcement voice",
     "announce": "speak one announcement through the ACC TTS engine",
     "clarify": "speak the clarify prompt for a pending AskUserQuestion",

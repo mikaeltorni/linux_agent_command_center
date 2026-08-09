@@ -236,6 +236,9 @@ def test_installer_postflight_removes_indirect_programming_prompt_installs():
 
     assert "acc_disable_programming_prompts" in components
     assert '"$command_path" pp disable' in components
+    assert '"$command_path" pp disable -v2' in components
+    assert "ORIGINAL programming prompt source not detected" in components
+    assert "V2 programming prompt source not detected" in components
     assert "acc_disable_programming_prompts || return 1" in components
 
 

@@ -57,10 +57,25 @@ acc_disable_programming_prompts() {
     return 1
   fi
   msg "Disabling programming prompts after provider setup"
-  run_as_target env \
-    HOME="$TARGET_HOME" \
-    PROGRAMMING_PROMPTS_DIR="${PROGRAMMING_PROMPTS_DIR:-$TARGET_HOME/projects/programming_prompts}" \
-    "$command_path" pp disable
+  local prompts_dir="${PROGRAMMING_PROMPTS_DIR:-$TARGET_HOME/projects/programming_prompts}"
+  local original_source="$prompts_dir/skills/general-programming-guidelines/SKILL.md"
+  local v2_source="$prompts_dir/programming_prompt_rewritten_with_evals/prompts/programming-skill/SKILL.md"
+  if [[ -f "$original_source" ]]; then
+    run_as_target env \
+      HOME="$TARGET_HOME" \
+      PROGRAMMING_PROMPTS_DIR="$prompts_dir" \
+      "$command_path" pp disable
+  else
+    msg "WARNING: ORIGINAL programming prompt source not detected at $original_source; skipping cleanup"
+  fi
+  if [[ -f "$v2_source" ]]; then
+    run_as_target env \
+      HOME="$TARGET_HOME" \
+      PROGRAMMING_PROMPTS_DIR="$prompts_dir" \
+      "$command_path" pp disable -v2
+  else
+    msg "WARNING: V2 programming prompt source not detected at $v2_source; skipping cleanup"
+  fi
 }
 
 # acc_postflight - retire obsolete numbered wrappers and report skipped root
