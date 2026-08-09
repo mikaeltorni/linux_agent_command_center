@@ -681,3 +681,66 @@ if __name__ == "__main__":
             failed += 1
             print(f"  FAIL: {test_fn.__doc__} - {exc}")
     raise SystemExit(failed)
+
+
+def _extract_bash_function(source: str, name: str) -> str:
+    """Return the text of a top-level bash function definition.
+
+    Arguments:
+        source: full script text.
+        name: function name, defined as ``name() {`` at column 0.
+    Returns:
+        The function definition, including its closing brace.
+    """
+    start = source.index(f"{name}() {{")
+    end = source.index("\n}\n", start) + len("\n}\n")
+    return source[start:end]
+
+
+def test_dispatcher_is_installed_for_every_selection(tmp_path):
+    """Wrappers exec ~/.local/bin/agent-command-center, so it must be core.
+
+    Deselecting the optional ``agent_tracker`` component previously skipped the
+    only install of the dispatcher while the provider wrappers still pointed at
+    it, leaving broken commands behind.
+    """
+    installer = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(
+        encoding="utf-8"
+    )
+    func = _extract_bash_function(
+        installer, "preinstall_agent_command_center_runtime"
+    )
+    script = f"""
+set -euo pipefail
+TARGET_HOME="{tmp_path}"
+SCRIPT_DIR="{ROOT_DIR}"
+CODEX_AGENT_TRACKER_COMMAND="codex-agent-tracker"
+run_as_target() {{ "$@"; }}
+{func}
+preinstall_agent_command_center_runtime
+"""
+    proc = subprocess.run(
+        ["bash", "-c", script], capture_output=True, text=True, check=False
+    )
+    assert proc.returncode == 0, proc.stderr
+    dispatcher = tmp_path / ".local/bin/agent-command-center"
+    assert dispatcher.exists(), "dispatcher missing from the unconditional preinstall"
+    assert dispatcher.stat().st_mode & 0o111, "dispatcher must be executable"
+
+
+def test_wrapper_dispatcher_dependency_is_not_component_gated():
+    """Every wrapper reference to the dispatcher is satisfied unconditionally."""
+    referencing = [
+        path.name
+        for path in sorted((ROOT_DIR / "lib").glob("*.sh"))
+        if "/.local/bin/agent-command-center" in path.read_text(encoding="utf-8")
+        or "${HOME}/.local/bin/agent-command-center" in path.read_text(encoding="utf-8")
+    ]
+    assert referencing, "expected wrappers that exec the dispatcher"
+    installer = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(
+        encoding="utf-8"
+    )
+    func = _extract_bash_function(
+        installer, "preinstall_agent_command_center_runtime"
+    )
+    assert '"$bin_dir/agent-command-center"' in func

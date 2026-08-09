@@ -72,9 +72,16 @@ KITTY_TERMINAL_DESCRIPTION_REPO_URL="${KITTY_TERMINAL_DESCRIPTION_REPO_URL:-http
 # Codex/Claude plugin setup can invoke existing notify hooks, which call the
 # installed tracker. Updating these files first makes reinstalls safe even when
 # the previous tracker import graph is stale.
+#
+# This also installs the `agent-command-center` dispatcher itself: every
+# provider wrapper (codex/qwen/grok/openrouter/nvidia) and the session service
+# exec `~/.local/bin/agent-command-center`, so it is core, not part of the
+# optional `agent_tracker` component. Installing it here keeps any selection
+# that omits agent_tracker from shipping wrappers that point at a missing file.
 preinstall_agent_command_center_runtime() {
   local bin_dir="$TARGET_HOME/.local/bin"
   run_as_target mkdir -p "$bin_dir"
+  run_as_target install -D -m 0755 "$SCRIPT_DIR/scripts/agent-command-center" "$bin_dir/agent-command-center"
   run_as_target install -D -m 0755 "$SCRIPT_DIR/scripts/codex-agent-tracker" "$bin_dir/$CODEX_AGENT_TRACKER_COMMAND"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/programming_prompts.py" "$bin_dir/programming_prompts.py"
   run_as_target rm -f "$bin_dir/agent_command_center_activation.py"
