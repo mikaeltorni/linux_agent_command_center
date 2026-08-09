@@ -760,6 +760,33 @@ def apply_outlines_from_entries(
 
 
 @log_call(logger)
+def publish_model_status_bar(
+    entries: list[AgentStatusEntry],
+    registry_rows: list[dict[str, Any]],
+    *,
+    now: datetime | None = None,
+    state_dir: Path | None = None,
+) -> None:
+    """Publish the provider-grouped dock indicator payload (best effort).
+
+    The optional model status bar extension reads this document; a failure here
+    must never break lifecycle publishing or outlines, so every error is logged
+    and swallowed.
+
+    Args:
+        entries: Status rows for this tick.
+        registry_rows: ACC session registry rows.
+        now: Reference clock.
+        state_dir: Tracker state directory owning the payload file.
+    """
+    try:
+        from acc_model_status_bar import publish_model_status
+
+        publish_model_status(entries, registry_rows, now=now, state_dir=state_dir)
+    except Exception as exc:  # noqa: BLE001 - indicator payload is best effort
+        logger.warning("model status bar publish failed: %s", exc)
+
+
 def publish_agent_status_tick(
     state: dict[str, Any],
     registry_rows: list[dict[str, Any]],
@@ -804,6 +831,7 @@ def publish_agent_status_tick(
     )
     snapshot = build_status_snapshot(entries, now=reference)
     write_status_snapshot(snapshot, path=snapshot_path(base))
+    publish_model_status_bar(entries, registry_rows, now=reference, state_dir=base)
     if apply_outlines:
         apply_outlines_from_entries(entries, outline_sync=outline_sync)
     return snapshot
