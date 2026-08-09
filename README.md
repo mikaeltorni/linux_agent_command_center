@@ -10,7 +10,7 @@ model configuration/install when no sibling checkout exists.
 
 > Part of [installation_scripts](https://github.com/mikaeltorni/installation_scripts) — the master installer that orchestrates a productivity-focused Ubuntu 24.04 desktop setup (workspaces, hotkeys, window tiling, programming tools, and more). Tested on Ubuntu 24.04.4 LTS.
 
-Agent Command Center is the standalone runtime for project-aware Codex, Local/Qwen, Claude, and Cline agent sessions. It owns the tracker, tmux monitor, Local queue, prompt instruction injection, and wrapper generators. Spoken announcements are delegated to the standalone [`agent-tts`](https://github.com/mikaeltorni/linux_codex_claude_code_tts_announcements) speech engine — the tracker decides *when* and *what* to announce (delegating finish-label summarization to the standalone [`kitty-terminal-description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) CLI, which now owns OpenRouter summarization outright), and the engine performs all synthesis, playback, and the speed/volume/voice/silent tunables. The `installation_scripts` repo can still install and start it, but the implementation lives here.
+Agent Command Center is the standalone runtime for project-aware Codex, Local/Qwen, Claude, and Cline agent sessions. It owns the tracker, tmux monitor, Local queue, per-harness programming-prompt lifecycle, and wrapper generators. Prompt text is forwarded unchanged; native programming-prompt files are opt-in through `acc pp`. Spoken announcements are delegated to the standalone [`agent-tts`](https://github.com/mikaeltorni/linux_codex_claude_code_tts_announcements) speech engine — the tracker decides *when* and *what* to announce (delegating finish-label summarization to the standalone [`kitty-terminal-description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) CLI, which now owns OpenRouter summarization outright), and the engine performs all synthesis, playback, and the speed/volume/voice/silent tunables. The `installation_scripts` repo can still install and start it, but the implementation lives here.
 
 ## Repository dependencies
 
@@ -64,7 +64,7 @@ agent_command_center/
 ├── scripts/
 │   ├── codex-agent-tracker         # Main tracker CLI
 │   ├── agent-command-center        # Thin command wrapper for codex-agent-tracker
-│   ├── agent_command_center_activation.py
+│   ├── programming_prompts.py    # per-harness native prompt lifecycle
 │   ├── agent_model_catalog.py      # Codex and Claude model flags
 │   ├── acc_help.py                 # `acc help` complete parameter reference
 │   ├── install_standalone.sh       # Standalone installer entrypoint
@@ -103,20 +103,20 @@ sudo bash scripts/install_standalone.sh
 The standalone installer:
 
 - Clones and runs `linux_codex_claude_code_setup` first, installing Codex,
-  Claude Code, and the configured per-skill plugins.
-- Verifies the complete `general-programming-guidelines` skill payload and
-  native skill copy after provisioning each isolated Codex home (`.codex-api`,
-  `.codex-qwen`, `.codex-openrouter`, and `.codex-nvidia`). A failed verification
-  fails the ACC install instead of leaving a tag-only instruction file behind.
+  Claude Code, and its other configured components. The general programming
+  prompt is excluded from this automatic preflight.
 - Installs runtime packages: `tmux`, `python3`, and `ffmpeg`.
-- Copies `codex-agent-tracker`, `agent-command-center`, `agent_command_center_activation.py`, `agent_model_catalog.py`, `acc_help.py`, and tracker helper modules to `~/.local/bin`. (OpenRouter summarization is no longer bundled here — it lives in `linux_kitty_terminal_description` and is reached through its CLI.)
+- Copies `codex-agent-tracker`, `agent-command-center`, `programming_prompts.py`,
+  `agent_model_catalog.py`, `acc_help.py`, and tracker helper modules to
+  `~/.local/bin`. (OpenRouter summarization is no longer bundled here — it lives
+  in `linux_kitty_terminal_description` and is reached through its CLI.)
 - Installs the linked [`linux_kitty_terminal_description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) repository through its recommended (default-on) `kitty_titles` component — cloning it on demand into `~/projects/linux_kitty_terminal_description` and transferring `OPENROUTER_API_KEY` from this repo's `.env` into that tool's private env file. Deselecting the component leaves the tracker fully working with raw-prompt titles.
 - Creates `agent-command-center-tmux.service` as a systemd user service.
 - Adds shell helpers: `ca`, `cca`, `cla`, `qa`, `oa`, `na`, `cr`, `ccr`, `clr`,
   `qr`, `nr`, `cac`, `ccc`, `clac`, `qac`, `fr`, and `acc`.
 - Installs the isolated **OpenRouter Codex** launchers `oa` (tracking-aware,
-  with the reserved energetic-female voice, follow-up, and the
-  `programming_prompts` plugins/skills) and `openr` (plain, un-tracked). Both
+  with the reserved energetic-female voice and follow-up) and `openr` (plain,
+  un-tracked). Both
   point an isolated `~/.codex-openrouter` Codex home at the OpenRouter HTTP API
   with a configurable model (`OPENROUTER_CODEX_MODEL`, default
   `nvidia/nemotron-3-ultra-550b-a55b:free`) and read `OPENROUTER_API_KEY` from the primary checkout's
@@ -258,6 +258,16 @@ Place shortcut flags immediately after the command name and before quoted prompt
   (`on`/`toggle`/`status` are also accepted). The setting persists across
   reboots and applies to the very next launch — no restart needed. Commit-mode
   aliases never auto-prefix; they only add `/goal` when `-g` is given.
+- Programming prompts are **off by default** and are never appended to launch
+  text. Use `acc pp status` to inspect all harnesses, `acc pp enable` or
+  `acc pp disable` to update all harnesses, and selectors such as
+  `acc pp disable -ca -cca` to update only Codex and Claude. The equivalent
+  per-harness environment controls are `ACC_PP_CA`, `ACC_PP_CCA`, `ACC_PP_CLA`,
+  `ACC_PP_QA`, `ACC_PP_OA`, `ACC_PP_NA`, `ACC_PP_OCA`, and `ACC_PP_GA`; values
+  can be `enable`/`disable` or boolean `1`/`0`. Each operation prints every
+  harness's enabled/disabled status and lists environment overrides used.
+  The equivalent `AGENT_COMMAND_CENTER_PP_<HARNESS>` names are accepted as
+  compatibility aliases.
 - `ca/cr/qa/qr -g` forces a `/goal` prefix even when the default is off, and
   `-ng` forces it off even when the default is on (the two are mutually
   exclusive). Use them before prompt text, for example
@@ -403,7 +413,8 @@ Studio model settings.
 
 `lib/qwen_codex.sh` owns only the Qwen/Local Codex wrapper installation, model
 catalog generation, and Qwen config regeneration. Global Codex/Claude/Cline CLIs and
-programming skills are outside ACC.
+programming-skill source installation remains outside ACC; `acc pp` owns the
+explicit native prompt lifecycle for ACC harness homes.
 The generated base `qwen` wrapper embeds the shared terminal reset helpers and
 restores terminal modes before returning to the shell, including Codex/Kitty
 keyboard protocol cleanup, so queued QA completions do not leave the console in
@@ -424,7 +435,8 @@ Common environment overrides:
 | `AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT` | `1000` | default Kokoro voice volume before `acc volume` persists a value |
 | `CODEX_AGENT_TRACKER_STATE_DIR` | `~/.local/state/codex-agent-tracker` | tracker state/log directory |
 | `AGENT_COMMAND_CENTER_USE_EXTERNAL_KITTY_DESCRIPTION` | `1` | use `kitty-terminal-description` for prompt title summaries when installed |
-| `AGENT_COMMAND_CENTER_PROGRAMMING_MD` | repo `AGENTS.md` for standalone | shared fallback instructions |
+| `PROGRAMMING_PROMPTS_DIR` | `~/projects/programming_prompts` | source tree used by `acc pp enable` |
+| `ACC_PP_<HARNESS>` | unset | per-harness prompt action override; use `CA`, `CCA`, `CLA`, `QA`, `OA`, `NA`, `OCA`, or `GA` |
 | `LMSTUDIO_CODING_AGENT_MODEL` | `ornstein3.6-35b-a3b` | Local/Qwen coding model key |
 | `LMSTUDIO_DOWNLOAD_MODELS` | `1` | download all cataloged coding models during installation |
 | `LMSTUDIO_DAEMON_SETTLE_SECONDS` | `8` | wait after `lms daemon up` before loading models |

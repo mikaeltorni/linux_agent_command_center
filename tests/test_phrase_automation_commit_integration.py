@@ -315,7 +315,7 @@ def test_all_supported_terminal_harnesses_have_a_note_mapping(tracker):
 def test_codex_front_end_passes_raw_prompt_to_shared_note_registration(
     monkeypatch, tracker
 ):
-    """Prompt enrichment must not change the text stored in notes."""
+    """Prompt forwarding must not change the text stored in notes."""
     captured: dict[str, object] = {}
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
     monkeypatch.setattr(
@@ -353,7 +353,7 @@ def test_codex_front_end_passes_raw_prompt_to_shared_note_registration(
     )
 
     assert result == 127
-    assert captured["prompt"] == "enriched by shared context"
+    assert captured["prompt"] == "raw idea words"
     assert captured["note_text"] == "raw idea words"
     assert captured["resume"] is False
 
@@ -394,7 +394,7 @@ def test_qwen_front_end_carries_raw_prompt_through_the_queue(monkeypatch, tracke
     )
 
     assert result == 127
-    assert captured["prompt"] == "enriched qa prompt"
+    assert captured["prompt"] == "raw qa idea"
     assert captured["note_text"] == "raw qa idea"
     assert captured["reasoning_effort"] == "high"
 
@@ -402,7 +402,7 @@ def test_qwen_front_end_carries_raw_prompt_through_the_queue(monkeypatch, tracke
 def test_opencode_front_end_uses_raw_prompt_for_note_registration(
     monkeypatch, tracker
 ):
-    """The ``oca`` path records the raw prompt before OpenCode enrichment."""
+    """The ``oca`` path records and forwards the raw prompt."""
     state = {"agents": {}}
     captured: dict[str, object] = {}
 
@@ -647,7 +647,7 @@ def test_no_note_flag_stops_codex_front_end_note_registration(monkeypatch, track
     )
 
     assert tracker.cmd_launch_codex(_codex_namespace(no_note=True)) == 127
-    assert captured["prompt"] == "enriched by shared context"
+    assert captured["prompt"] == "raw idea words"
     assert captured["note_text"] is None
 
 

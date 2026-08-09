@@ -7,7 +7,7 @@
 # LM Studio server. It ships two launchers:
 #   - the tracked launcher (NVIDIA_CODEX_LAUNCHER_COMMAND, default
 #               `nvidia`) — the full tracking-aware agent (tracker, TTS voice,
-#               follow-up, programming_prompts plugins/skills), analogous to the
+#               follow-up), analogous to the
 #               `qwen` launcher. The user-facing `na` command is the shared
 #               dispatcher front-end (codex_agent_tracker.sh) that execs it, so
 #               `na` gets prompt joining, default `/goal`, and `-l/-m/-h` exactly
@@ -28,7 +28,7 @@
 #   - detect_nvidia_notify_hook() / uninstall_nvidia_notify_hook().
 #
 # Sourced after installer helpers. Depends on: msg, log, run_as_target,
-# apt_install, toml_string_array, install_programming_plugins_into_codex_home.
+# apt_install, and toml_string_array.
 # Also depends on globals: NVIDIA_CODEX_*, TARGET_HOME, ACC dirs.
 ACC_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ACC_DIR="$(cd "$ACC_LIB_DIR/.." && pwd)"
@@ -113,8 +113,7 @@ EOF
 # ── NVIDIA Codex CLI installation ────────────────────────────────────────
 
 # install_nvidia_codex_cli — Install the isolated NVIDIA Codex CLI with
-# tracker support, config.toml, both launchers, and the programming_prompts
-# plugins/skills.
+# tracker support, config.toml, and both launchers.
 install_nvidia_codex_cli() {
   msg "Installing isolated NVIDIA Codex CLI (${NVIDIA_CODEX_COMMAND}/${NVIDIA_CODEX_PLAIN_COMMAND})"
 
@@ -144,12 +143,6 @@ install_nvidia_codex_cli() {
   write_nvidia_config_toml "$NVIDIA_CODEX_HOME"
   write_nvidia_wrapper
   write_nvidia_plain_wrapper
-
-  # The home was just (re)created, so install the programming_prompts plugins now
-  # — after the rm -rf above — so the na instance sees the same skills as codex.
-  if declare -F install_programming_plugins_into_codex_home >/dev/null 2>&1; then
-    install_programming_plugins_into_codex_home "$NVIDIA_CODEX_HOME"
-  fi
 
   install_nvidia_responses_proxy
   nvidia_api_key_notice
@@ -448,13 +441,6 @@ refresh_nvidia_notify_hook() {
   regenerate_nvidia_model_catalog "$NVIDIA_CODEX_HOME" "$NVIDIA_CODEX_MODEL"
   write_nvidia_wrapper
   write_nvidia_plain_wrapper
-  # Refresh the programming_prompts plugins/skills into the existing home too, so
-  # machines installed before this instance shipped plugins (or before a plugin
-  # update) pick up the same marketplace the main codex home sees. Non-destructive:
-  # the helper installs/updates in place without wiping user sessions.
-  if declare -F install_programming_plugins_into_codex_home >/dev/null 2>&1; then
-    install_programming_plugins_into_codex_home "$NVIDIA_CODEX_HOME"
-  fi
   install_nvidia_responses_proxy
   nvidia_api_key_notice
 }

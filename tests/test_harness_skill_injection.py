@@ -1,150 +1,24 @@
-"""Harness-native general-programming-guidelines injection contract tests."""
+"""Cross-harness tests proving ACC no longer injects programming skill commands."""
 
 from __future__ import annotations
 
 import argparse
-import os
-import tempfile
-from contextlib import contextmanager
-from importlib.util import module_from_spec, spec_from_file_location
+import importlib.util
+import sys
+from importlib.machinery import SourceFileLoader
 from pathlib import Path
-from uuid import uuid4
 
 import pytest
 
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
-MODULE_PATH = ROOT_DIR / "scripts" / "agent_command_center_activation.py"
-GUIDELINES_VERSION = "1.8.3"
-
-
-@contextmanager
-def temporary_env(**updates: str):
-    """Temporarily set environment variables for one test."""
-    previous = {name: os.environ.get(name) for name in updates}
-    try:
-        for name, value in updates.items():
-            os.environ[name] = value
-        yield
-    finally:
-        for name, value in previous.items():
-            if value is None:
-                os.environ.pop(name, None)
-            else:
-                os.environ[name] = value
-
-
-def load_activation_module():
-    """Import the activation helper module under a unique test name."""
-    spec = spec_from_file_location(f"harness_injection_{uuid4().hex}", MODULE_PATH)
-    if spec is None or spec.loader is None:
-        raise RuntimeError("Unable to create import spec for activation module")
-    module = module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def _write_canonical_skill(shared: Path) -> None:
-    skill = shared / "skills" / "general-programming-guidelines" / "SKILL.md"
-    skill.parent.mkdir(parents=True)
-    skill.write_text(
-        "---\nname: general-programming-guidelines\n"
-        f"description: v{GUIDELINES_VERSION} — Mandatory engineering workflow\n---\n"
-        "## Work Loop\nCreate the isolated worktree first.\n",
-        encoding="utf-8",
-    )
-
-
-@pytest.mark.parametrize(
-    ("kind", "invocation_token"),
-    [
-        ("codex", "$general-programming-guidelines"),
-        ("api", "$general-programming-guidelines"),
-        ("qwen", "$general-programming-guidelines"),
-        ("openrouter", "$general-programming-guidelines"),
-        ("nvidia", "$general-programming-guidelines"),
-        ("claude", "/general-programming-guidelines"),
-        ("cline", "/general-programming-guidelines"),
-        ("grok", "/general-programming-guidelines"),
-    ],
-)
-def test_inject_programming_instructions_uses_kind_native_invocation(kind, invocation_token):
-    """Each ACC runtime kind receives its documented skill invocation form."""
-    with tempfile.TemporaryDirectory() as td:
-        root = Path(td)
-        project = root / "project"
-        shared = root / "programming_prompts"
-        project.mkdir()
-        _write_canonical_skill(shared)
-        module = load_activation_module()
-
-        with temporary_env(PROGRAMMING_PROMPTS_DIR=str(shared)):
-            enriched = module.inject_programming_instructions(
-                "user task",
-                str(project),
-                kind=kind,
-            )
-
-        assert enriched == f"user task\n\n{invocation_token}"
-        assert f"v{GUIDELINES_VERSION}" not in enriched
-
-
-def test_inject_programming_instructions_opencode_uses_skill_tool_directive():
-    """OpenCode prompts name the skill and tell the agent to load it via the skill tool."""
-    with tempfile.TemporaryDirectory() as td:
-        root = Path(td)
-        project = root / "project"
-        shared = root / "programming_prompts"
-        project.mkdir()
-        _write_canonical_skill(shared)
-        module = load_activation_module()
-
-        with temporary_env(PROGRAMMING_PROMPTS_DIR=str(shared)):
-            enriched = module.inject_programming_instructions(
-                "user task",
-                str(project),
-                kind="opencode",
-            )
-
-        directive = (
-            "Load and follow the general-programming-guidelines skill with the "
-            "skill tool before starting this task."
-        )
-        assert enriched == f"user task\n\n{directive}"
-        assert f"v{GUIDELINES_VERSION}" not in enriched
-        assert "$general-programming-guidelines" not in enriched
-        assert "/general-programming-guidelines" not in enriched
-
-
-def test_programming_skill_directive_map_covers_all_programming_skill_kinds():
-    """The kind map must cover every runtime that receives injection."""
-    module = load_activation_module()
-
-    assert module.PROGRAMMING_SKILL_KINDS == {
-        "codex",
-        "api",
-        "qwen",
-        "openrouter",
-        "nvidia",
-        "claude",
-        "cline",
-        "grok",
-        "opencode",
-    }
-    for kind in sorted(module.PROGRAMMING_SKILL_KINDS):
-        directive = module.programming_skill_directive(kind)
-        assert "general-programming-guidelines" in directive
-        assert f"v{GUIDELINES_VERSION}" not in directive
+TRACKER_PATH = ROOT_DIR / "scripts" / "codex-agent-tracker"
 
 
 def _load_tracker_module():
-    import importlib.util
-    import sys
-    from importlib.machinery import SourceFileLoader
-
-    tracker_path = ROOT_DIR / "scripts" / "codex-agent-tracker"
+    """Load the executable tracker as a test module."""
     sys.path.insert(0, str(ROOT_DIR / "scripts"))
-    loader = SourceFileLoader("codex_agent_tracker_harness_test", str(tracker_path))
+    loader = SourceFileLoader("codex_agent_tracker_harness_test", str(TRACKER_PATH))
     spec = importlib.util.spec_from_loader("codex_agent_tracker_harness_test", loader)
     assert spec is not None and spec.loader is not None
     tracker = importlib.util.module_from_spec(spec)
@@ -152,48 +26,24 @@ def _load_tracker_module():
     return tracker
 
 
-def test_tracker_inject_programming_instructions_forwards_kind(monkeypatch, tmp_path):
-    """The tracker wrapper must pass the launch kind into the activation helper."""
-    tracker = _load_tracker_module()
-    captured: list[str] = []
+@pytest.mark.parametrize("kind", ["codex", "qwen", "openrouter", "nvidia", "claude", "cline", "grok", "opencode"])
+def test_legacy_activation_helper_is_noop(kind, tmp_path):
+    """The compatibility helper never emits a harness-native skill command."""
+    from agent_command_center_activation import inject_programming_instructions
 
-    def _capture(prompt, project_path, *, kind="codex", append_log=None, **kwargs):
-        captured.append(kind)
-        return f"{prompt}\n\nkind={kind}"
+    prompt = inject_programming_instructions("user task", str(tmp_path), kind=kind)
 
-    monkeypatch.setattr(tracker, "_inject_programming_instructions", _capture)
-
-    assert tracker.inject_programming_instructions("task", str(tmp_path), kind="claude").endswith(
-        "kind=claude"
-    )
-    assert tracker.inject_programming_instructions("task", str(tmp_path), kind="grok").endswith(
-        "kind=grok"
-    )
-    assert captured == ["claude", "grok"]
+    assert prompt == "user task"
+    assert "general-programming-guidelines" not in prompt
 
 
 @pytest.mark.parametrize(
-    ("command", "kind", "invocation_token"),
-    [
-        ("cca", "claude", "/general-programming-guidelines"),
-        ("cla", "cline", "/general-programming-guidelines"),
-        ("ga", "grok", "/general-programming-guidelines"),
-        ("ca", "codex", "$general-programming-guidelines"),
-        ("oa", "openrouter", "$general-programming-guidelines"),
-    ],
+    ("command", "kind"),
+    [("cca", "claude"), ("cla", "cline"), ("ga", "grok"), ("ca", "codex"), ("oa", "openrouter")],
 )
-def test_launch_commands_inject_kind_native_guidelines(
-    monkeypatch,
-    tmp_path,
-    command,
-    kind,
-    invocation_token,
-):
-    """Launch handlers must pass harness-correct guidelines into launch_agent."""
+def test_launch_commands_forward_only_user_prompt(monkeypatch, tmp_path, command, kind):
+    """Every shared launch path sends no automatic programming-skill directive."""
     tracker = _load_tracker_module()
-    shared = tmp_path / "programming_prompts"
-    _write_canonical_skill(shared)
-    monkeypatch.setenv("PROGRAMMING_PROMPTS_DIR", str(shared))
     monkeypatch.chdir(tmp_path)
 
     captured: dict[str, str] = {}
@@ -205,11 +55,7 @@ def test_launch_commands_inject_kind_native_guidelines(
 
     monkeypatch.setattr(tracker, "launch_agent", _launch_agent)
     monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda *_args, **_kwargs: None)
-    monkeypatch.setattr(
-        tracker,
-        "summarized_prompt_title",
-        lambda *_args, **_kwargs: "title",
-    )
+    monkeypatch.setattr(tracker, "summarized_prompt_title", lambda *_args, **_kwargs: "title")
     monkeypatch.setattr(tracker, "resolve_project_root", lambda *_args, **_kwargs: str(tmp_path))
     monkeypatch.setattr(tracker, "should_prefix_goal", lambda *_args, **_kwargs: False)
 
@@ -235,5 +81,5 @@ def test_launch_commands_inject_kind_native_guidelines(
 
     assert exit_code == 0
     assert captured["kind"] == kind
-    assert captured["prompt"].endswith(invocation_token)
-    assert f"v{GUIDELINES_VERSION}" not in captured["prompt"]
+    assert captured["prompt"] == "fix tests"
+    assert "general-programming-guidelines" not in captured["prompt"]

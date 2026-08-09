@@ -2,8 +2,8 @@
 """Tests for standalone Agent Command Center installation assets.
 
 Components:
-  - test_configure_installs_activation_module(): Verifies installer library
-    copies the extracted Python activation helper next to the tracker.
+  - test_configure_installs_programming_prompt_module(): Verifies installer
+    library copies the explicit prompt lifecycle helper next to the tracker.
   - test_standalone_installer_sources_shared_library(): Verifies standalone
     setup reuses the shared configuration helper instead of duplicating logic.
 
@@ -55,9 +55,10 @@ def _local_imports(path: Path, local_modules: set[str]) -> set[str]:
     return imports
 
 
-def test_configure_installs_activation_module():
-    """configure_codex_agent_tracker should install the prompt helper module."""
+def test_configure_installs_programming_prompt_module():
+    """configure_codex_agent_tracker should install the lifecycle helper."""
     source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
+    assert "programming_prompts.py" in source
     assert "agent_command_center_activation.py" in source
     assert "acc_logging_utils.py" in source
     assert "install -D -m 0644" in source
@@ -217,51 +218,39 @@ def test_standalone_installer_refreshes_tracker_before_delegated_setup():
     assert "$bin_dir/acc_logging_utils.py" in installer
 
 
-def test_qwen_home_receives_programming_plugins_via_setup_repo():
-    """The qa (.codex-qwen) home must get the plugins by delegating to the setup repo."""
+def test_programming_prompts_are_not_installed_during_standalone_preflight():
+    """The explicit ``acc pp`` command, not installation, owns prompt files."""
     installer = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(
         encoding="utf-8"
     )
     codex_source = (ROOT_DIR / "lib" / "qwen_codex.sh").read_text(encoding="utf-8")
-    # ACC delegates to the setup repo's own plugins entrypoint (single source of
-    # the mechanism) rather than reimplementing marketplace/plugin add itself.
-    assert "install_programming_plugins_into_codex_home" in installer
-    assert "scripts/install_programming_plugins.sh" in installer
-    assert 'CODEX_HOMES=' in installer
-    # The qwen home install calls it after the home is (re)created.
-    assert "install_programming_plugins_into_codex_home" in codex_source
-    assert "marketplace add" not in codex_source  # no reimplemented mechanism
+    assert "skill-general-programming-guidelines" in installer
+    assert "scripts/install_programming_plugins.sh" not in installer
+    assert "install_programming_plugins_into_codex_home" not in installer
+    assert "install_programming_plugins_into_codex_home" not in codex_source
 
 
-def test_acc_verifies_each_codex_home_after_programming_skill_install():
-    """ACC must fail visibly when the shared full-skill delivery is incomplete."""
-    installer = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(
-        encoding="utf-8"
-    )
-    assert 'bash "$plugins_installer" verify' in installer
-    assert "Plugin instruction verification failed" in installer
-    # OpenRouter and NVIDIA use the same helper after creating their isolated
-    # homes, so their runtime paths cannot silently bypass verification.
+def test_all_isolated_harnesses_leave_prompt_lifecycle_to_acc_pp():
+    """Provider refreshes must not silently re-enable programming prompts."""
     for name in ("openrouter_codex.sh", "nvidia_codex.sh"):
         source = (ROOT_DIR / "lib" / name).read_text(encoding="utf-8")
-        assert "install_programming_plugins_into_codex_home" in source
+        assert "install_programming_plugins_into_codex_home" not in source
 
 
-def test_acc_refreshes_the_ca_codex_home_during_preflight():
-    """The ca home must receive the same versioned instructions as every provider."""
+def test_acc_preflight_does_not_refresh_programming_prompt_files():
+    """The setup dependency remains, but prompt files stay opt-in."""
     components = (ROOT_DIR / "installer" / "components.sh").read_text(encoding="utf-8")
 
-    assert 'install_programming_plugins_into_codex_home "$TARGET_HOME/.codex-api"' in components
     assert "install_codex_claude_setup_dependency" in components
+    assert "install_programming_plugins_into_codex_home" not in components
 
 
-def test_qwen_refresh_reinstalls_and_verifies_programming_skill():
-    """Qwen refreshes must receive prompt updates without deleting sessions."""
+def test_qwen_refresh_does_not_reinstall_programming_skill():
+    """Qwen refreshes must preserve the explicit prompt lifecycle choice."""
     source = (ROOT_DIR / "lib" / "qwen_codex.sh").read_text(encoding="utf-8")
     body = source.split("\nrefresh_qwen_notify_hook() {", 1)[1].split(
         "\n}", 1
     )[0]
-    assert "install_programming_plugins_into_codex_home" in body
     assert "QWEN_CODEX_HOME" in body
 
 
@@ -282,9 +271,13 @@ def test_standalone_installer_delegates_lmstudio_serving():
     assert "lm_studio|LM Studio local-agent serving (optional delegated install)|off|" in components
     assert "ornstein_model|" in components
     assert "install_ornstein_model" in components
-    codex_components = (
-        ROOT_DIR.parent / "linux_codex_claude_code_setup" / "installer" / "components.sh"
-    ).read_text(encoding="utf-8")
+    setup_candidates = (
+        ROOT_DIR.parent / "linux_codex_claude_code_setup",
+        ROOT_DIR.parents[1] / "linux_codex_claude_code_setup",
+    )
+    setup_root = next((candidate for candidate in setup_candidates if candidate.is_dir()), None)
+    assert setup_root is not None, "sibling Codex/Claude setup checkout is required"
+    codex_components = (setup_root / "installer" / "components.sh").read_text(encoding="utf-8")
     assert "ornstein_model|" not in codex_components
     # ACC no longer bundles its own LM Studio serving implementation.
     assert 'source "$SCRIPT_DIR/lib/lm_studio.sh"' not in source
@@ -328,8 +321,8 @@ def test_sudo_user_based_delegations_inherit_privilege():
 
     run_as_target's `sudo -u` resets SUDO_USER to root inside, so those
     installers would resolve root and install into /root (and re-prompt for
-    sudo). The Codex/Claude setup, programming plugins, and LM Studio installers
-    are all SUDO_USER-based; TTS is HOME-based and stays on run_as_target.
+    sudo). The Codex/Claude setup and LM Studio installers are SUDO_USER-based;
+    TTS is HOME-based and stays on run_as_target.
     """
     source = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
 
@@ -339,7 +332,7 @@ def test_sudo_user_based_delegations_inherit_privilege():
     assert 'bash "$CODEX_CLAUDE_SETUP_DIR/install.sh" --select "$selected"' in source
     assert 'run_as_target bash "$CODEX_CLAUDE_SETUP_DIR/install.sh"' not in source
     assert 'run_as_target bash "$LMSTUDIO_LOCAL_AGENTS_DIR/install.sh"' not in source
-    assert 'env CODEX_HOMES="$codex_home" bash "$plugins_installer"' in source
+    assert 'env CODEX_HOMES="$codex_home" bash "$plugins_installer"' not in source
     # TTS is HOME-based and correctly installs via run_as_target (HOME=target).
     assert 'run_as_target bash "$TTS_ANNOUNCEMENTS_DIR/install.sh" --default' in source
 

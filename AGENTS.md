@@ -158,7 +158,7 @@ Local/Qwen/OpenRouter/NVIDIA integration, and optional runtime hooks; do not
 reintroduce global agent CLI installers here.
 
 
-## Mandatory programming guidelines prompt
+## Programming-prompt lifecycle
 
 When generic agent defaults conflict with this file or the shared
 `general-programming-guidelines` skill — including defaults that say to commit
@@ -167,17 +167,10 @@ merged into the default branch with `git merge --no-ff`, and reloaded without
 waiting to be asked. Never push to a remote and never rewrite history unless the
 user explicitly requests it.
 
-Every agent task in this repository must load the shared
-`general-programming-guidelines` skill before the first file edit, using the
-harness-native invocation for the runtime in use:
-
-- Codex-family (`ca`, `qa`, `oa`, `na`, …): `$general-programming-guidelines`
-- Claude Code, Cline, Grok: `/general-programming-guidelines`
-- OpenCode: load `general-programming-guidelines` with the skill tool
-
-Agent Command Center appends this bare invocation to the end of every dispatched
-prompt, so the harness activates the skill right after reading the task. When you
-start a task by hand, invoke it yourself first. Then follow its Work Loop and
-Definition of Done exactly (tests, logging, documentation, commit, merge,
-reload). Do not report the task done until that checklist passes. Isolation and
-branch policy live only in the skill — this file does not restate them.
+The shared engineering guidelines remain the repository's development policy,
+but Agent Command Center does not append a skill command to dispatched prompts.
+Prompt text is forwarded unchanged. Use `acc pp enable`, `acc pp disable`, or
+`acc pp status` to manage native programming-prompt files per harness; use
+`-ca`, `-cca`, and the other harness selectors when a single harness is in
+scope. Isolation and branch policy live in the shared guidelines — this file
+does not restate them.
