@@ -268,7 +268,7 @@ def test_dispatcher_accepts_multi_harness_pp_selectors():
         ),
         selected=0,
     )
-    assert "PROGRAMMING PROMPT CONFIGURATION" in menu
-    assert "1  Toggle ORIGINAL" in menu
-    assert "2  Toggle V2" in menu
-    assert "❯ ca" in menu
+    assert "PROGRAMMING PROMPTS" in menu
+    assert "1 toggle ORIGINAL" in menu
+    assert "2 toggle V2" in menu
+    assert "> ca" in menu
