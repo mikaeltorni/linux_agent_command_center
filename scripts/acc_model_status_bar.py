@@ -10,8 +10,9 @@ and publishes a small, provider-grouped document
 
 * one row per provider (Codex, Claude, Grok, Qwen, …) with the number of live
   and currently running agents plus the symbolic icon name to render, and
-* one nested row per agent with its phase, summarized title, worktree path,
-  git branch, model name, and tmux session name for the click-through menu.
+* one nested row per agent with its phase, summarized title, Phrase Automation
+  project tag, worktree path, git branch, model name, and tmux session name for
+  the click-through menu.
 
 Consumers:
     agent-command-center model-status [--json|--plain]
@@ -70,9 +71,10 @@ NOTES_FILE_ENV = "PHRASE_AUTOMATION_NOTES_FILE"
 WORKTREE_STORE_DIR = ".worktrees"
 WORKTREE_NAME_SEPARATOR = "-wt-"
 
-# notes_file path → (mtime, project path → workspace). Keeps the monitor tick
-# free of repeated JSON reads of a document that changes rarely.
-_WORKSPACE_CACHE: dict[str, tuple[float, dict[str, int]]] = {}
+# notes_file path → (mtime, project path → workspace, project path → label).
+# Keeps the monitor tick free of repeated JSON reads of a document that changes
+# rarely while sharing one parse between workspace and tag lookups.
+_PROJECT_CACHE: dict[str, tuple[float, dict[str, int], dict[str, str]]] = {}
 
 
 def provider_meta(kind: str) -> dict[str, str]:
@@ -137,50 +139,66 @@ def git_branch(worktree: str) -> str:
     return head[:10]
 
 
-def _workspace_map(notes_file: str) -> dict[str, int]:
-    """Return ``project path → workspace number`` from a notes document.
+def _project_maps(notes_file: str) -> tuple[dict[str, int], dict[str, str]]:
+    """Return workspace and project-tag maps from a notes document.
 
     The phrase_automation notes document owns the project catalog, including
-    the GNOME workspace each project's terminals are placed on. The map is
-    cached per file and invalidated by mtime so the monitor tick re-reads the
-    document only after the user edits a project.
+    the GNOME workspace and compact ``label`` assigned to each project. Both
+    maps are cached per file and invalidated by mtime so the monitor tick
+    re-reads the document only after the user edits a project.
 
     Args:
         notes_file: Absolute path of a phrase_automation ``notes.json``.
 
     Returns:
-        Mapping of absolute project path to workspace number. Empty when the
-        file is missing, unreadable, or carries no placed projects.
+        A ``(workspaces, tags)`` pair keyed by absolute project path. Either
+        map may be empty when its metadata is absent; both are empty when the
+        document is missing or unreadable.
     """
     path = (notes_file or "").strip()
     if not path:
-        return {}
+        return {}, {}
     try:
         mtime = os.stat(path).st_mtime
     except OSError as exc:
         logger.debug("notes document unavailable path=%s: %s", path, exc)
-        return {}
-    cached = _WORKSPACE_CACHE.get(path)
+        return {}, {}
+    cached = _PROJECT_CACHE.get(path)
     if cached is not None and cached[0] == mtime:
-        return cached[1]
+        return cached[1], cached[2]
     try:
         document = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         logger.debug("notes document unreadable path=%s: %s", path, exc)
-        return {}
-    mapping: dict[str, int] = {}
+        return {}, {}
+    workspaces: dict[str, int] = {}
+    tags: dict[str, str] = {}
     projects = document.get("projects") if isinstance(document, dict) else None
     for project in projects or []:
         if not isinstance(project, dict):
             continue
         workspace = project.get("workspace")
+        tag = str(project.get("label") or "").strip()
         project_path = str(project.get("path") or "").strip().rstrip("/")
-        if not project_path or not isinstance(workspace, int) or isinstance(workspace, bool):
+        if not project_path:
             continue
-        mapping[project_path] = workspace
-    _WORKSPACE_CACHE[path] = (mtime, mapping)
-    logger.debug("workspace map loaded path=%s projects=%s", path, len(mapping))
-    return mapping
+        if isinstance(workspace, int) and not isinstance(workspace, bool):
+            workspaces[project_path] = workspace
+        if tag:
+            tags[project_path] = tag
+    _PROJECT_CACHE[path] = (mtime, workspaces, tags)
+    logger.debug(
+        "project maps loaded path=%s workspaces=%s tags=%s",
+        path,
+        len(workspaces),
+        len(tags),
+    )
+    return workspaces, tags
+
+
+def _workspace_map(notes_file: str) -> dict[str, int]:
+    """Return the cached ``project path → workspace`` compatibility view."""
+    return _project_maps(notes_file)[0]
 
 
 def canonical_repo_path(path: str) -> str:
@@ -235,8 +253,35 @@ def resolve_workspace(path: str, mapping: dict[str, int]) -> int | None:
     return None
 
 
-def workspace_map_for_registry(registry_rows: Iterable[dict[str, Any]]) -> dict[str, int]:
-    """Merge the project→workspace maps of every notes document in use.
+def resolve_project_tag(path: str, mapping: dict[str, str]) -> str:
+    """Return the Phrase Automation label owning a repo or worktree path.
+
+    Args:
+        path: Agent worktree or project path.
+        mapping: ``project path → label`` map from :func:`_project_maps`.
+
+    Returns:
+        The persisted compact project label, or an empty string when no
+        project claims the path.
+    """
+    cleaned = (path or "").strip().rstrip("/")
+    if not cleaned or not mapping:
+        return ""
+    for candidate in (cleaned, canonical_repo_path(cleaned)):
+        if not candidate:
+            continue
+        current = Path(candidate)
+        for ancestor in (current, *current.parents):
+            tag = mapping.get(str(ancestor))
+            if tag:
+                return tag
+    return ""
+
+
+def project_maps_for_registry(
+    registry_rows: Iterable[dict[str, Any]],
+) -> tuple[dict[str, int], dict[str, str]]:
+    """Merge project workspace/tag maps from every notes document in use.
 
     Agents launched from phrase_automation carry the notes document they belong
     to in ``PHRASE_AUTOMATION_NOTES_FILE``; raw launches carry nothing. Merging
@@ -247,9 +292,10 @@ def workspace_map_for_registry(registry_rows: Iterable[dict[str, Any]]) -> dict[
         registry_rows: ACC session registry rows.
 
     Returns:
-        Combined ``project path → workspace`` mapping (first document wins).
+        Combined ``(workspaces, tags)`` maps (first document wins per field).
     """
-    merged: dict[str, int] = {}
+    merged_workspaces: dict[str, int] = {}
+    merged_tags: dict[str, str] = {}
     seen: set[str] = set()
     candidates: list[str] = []
     ambient = (os.environ.get(NOTES_FILE_ENV) or "").strip()
@@ -268,9 +314,17 @@ def workspace_map_for_registry(registry_rows: Iterable[dict[str, Any]]) -> dict[
         if notes_file in seen:
             continue
         seen.add(notes_file)
-        for project_path, workspace in _workspace_map(notes_file).items():
-            merged.setdefault(project_path, workspace)
-    return merged
+        workspaces, tags = _project_maps(notes_file)
+        for project_path, workspace in workspaces.items():
+            merged_workspaces.setdefault(project_path, workspace)
+        for project_path, tag in tags.items():
+            merged_tags.setdefault(project_path, tag)
+    return merged_workspaces, merged_tags
+
+
+def workspace_map_for_registry(registry_rows: Iterable[dict[str, Any]]) -> dict[str, int]:
+    """Return the compatibility workspace-only view of the merged catalog."""
+    return project_maps_for_registry(registry_rows)[0]
 
 
 def _row_as_dict(entry: Any) -> dict[str, Any]:
@@ -336,6 +390,7 @@ def _agent_row(
     *,
     worktree_for: Callable[[str], str] | None,
     workspaces: dict[str, int] | None = None,
+    project_tags: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Build one published agent row from a status row plus its registry entry.
 
@@ -345,6 +400,8 @@ def _agent_row(
         worktree_for: Optional tmux-name → live pane cwd probe.
         workspaces: ``project path → workspace`` map used to tag the row with
             the GNOME workspace its project lives on (``0`` when unknown).
+        project_tags: ``project path → Phrase Automation label`` map used for
+            the compact project tag (empty when unknown).
     """
     kind = str(row.get("kind") or registry_entry.get("kind") or "").strip().lower()
     tmux_name = str(row.get("tmux_name") or "").strip()
@@ -368,6 +425,7 @@ def _agent_row(
         "tmux_name": tmux_name,
         "session_id": str(registry_entry.get("id") or ""),
         "workspace": resolve_workspace(worktree, workspaces or {}) or 0,
+        "project_tag": resolve_project_tag(worktree, project_tags or {}),
         "last_activity_at": str(row.get("last_activity_at") or ""),
     }
 
@@ -398,7 +456,7 @@ def build_model_status_payload(
         reference = reference.replace(tzinfo=timezone.utc)
     registry_list = list(registry_rows or [])
     registry = _registry_by_tmux(registry_list)
-    workspaces = workspace_map_for_registry(registry_list)
+    workspaces, project_tags = project_maps_for_registry(registry_list)
     grouped: dict[str, list[dict[str, Any]]] = {}
     for entry in entries or []:
         row = _row_as_dict(entry)
@@ -406,7 +464,13 @@ def build_model_status_payload(
             continue
         tmux_name = str(row.get("tmux_name") or "").strip()
         registry_entry = registry.get(tmux_name, {})
-        agent = _agent_row(row, registry_entry, worktree_for=worktree_for, workspaces=workspaces)
+        agent = _agent_row(
+            row,
+            registry_entry,
+            worktree_for=worktree_for,
+            workspaces=workspaces,
+            project_tags=project_tags,
+        )
         if not agent["kind"]:
             continue
         grouped.setdefault(agent["kind"], []).append(agent)
@@ -557,8 +621,8 @@ def render_plain(payload: dict[str, Any]) -> str:
             branch = agent.get("branch") or ""
             where = agent.get("worktree") or ""
             suffix = f" [{branch}]" if branch else ""
-            workspace = agent.get("workspace") or 0
-            tag = f"W{workspace} " if workspace else ""
+            project_tag = str(agent.get("project_tag") or "").strip()
+            tag = f"{project_tag} " if project_tag else ""
             lines.append(f"  {tag}{agent.get('phase', '?'):<12} {agent.get('title', '')}")
             if where:
                 lines.append(f"               {where}{suffix}")
