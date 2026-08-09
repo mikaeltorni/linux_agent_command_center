@@ -771,3 +771,70 @@ def test_wrapper_dispatcher_dependency_is_not_component_gated():
         installer, "preinstall_agent_command_center_runtime"
     )
     assert '"$bin_dir/agent-command-center"' in func
+
+
+# Drives the real shared component runtime with the dependency install stubbed,
+# recording whether the core ran for a given selection.
+_CORE_PROBE = r"""
+set -euo pipefail
+SCRIPT_DIR="$1"; MARKER="$2"; shift 2
+log() { :; }
+source "$ISC_FUNCTIONS_DIR/component_loader.sh"
+isc_load_helpers
+isc_activate_components
+source "$SCRIPT_DIR/installer/components.sh"
+install_codex_claude_setup_dependency() { echo dependency >> "$MARKER"; }
+acc_postflight() { :; }
+install_tracking_codex_wrapper() { echo codex_wrapper >> "$MARKER"; }
+detect_codex_wrapper() { return 1; }
+component_main "$@" >/dev/null 2>&1 || true
+"""
+
+
+def _run_core_probe(tmp_path: Path, *args: str) -> list[str]:
+    """Run component_main with stubs and return the entry points it invoked.
+
+    Args:
+        tmp_path: pytest temporary directory holding the marker file.
+        *args: selection flags forwarded to component_main.
+
+    Returns:
+        The stub names recorded, in execution order.
+    """
+    marker = tmp_path / "marker.txt"
+    marker.write_text("")
+    functions_dir = ROOT_DIR.parent / "linux_installation_scripts_functions"
+    if not functions_dir.is_dir():
+        functions_dir = Path.home() / "projects/linux_installation_scripts_functions"
+    subprocess.run(
+        ["bash", "-c", _CORE_PROBE, "probe", str(ROOT_DIR), str(marker), *args],
+        cwd=ROOT_DIR, text=True, capture_output=True, check=False,
+        env={"PATH": "/usr/bin:/bin", "HOME": str(tmp_path),
+             "ISC_FUNCTIONS_DIR": str(functions_dir)},
+    )
+    return marker.read_text().split()
+
+
+def test_setup_dependency_installs_even_with_no_components_selected(tmp_path):
+    """A blank selection must still install the Codex/Claude setup dependency.
+
+    As ISC_PREFLIGHT this only fired in front of the first component that
+    actually ran, so deselecting every row produced an ACC install whose
+    tracking wrappers had no Codex CLIs to wrap.
+    """
+    assert _run_core_probe(tmp_path, "--select", "") == ["dependency"]
+
+
+def test_setup_dependency_installs_before_components(tmp_path):
+    """The core dependency must precede the wrappers that build on it."""
+    assert _run_core_probe(tmp_path, "--select", "codex_wrapper") == [
+        "dependency", "codex_wrapper",
+    ]
+
+
+def test_manifest_uses_the_core_hook_not_the_preflight():
+    """The required dependency must not regress to the preflight hook."""
+    manifest = (ROOT_DIR / "installer" / "components.sh").read_text(encoding="utf-8")
+
+    assert 'ISC_CORE="acc_core"' in manifest
+    assert "ISC_PREFLIGHT=" not in manifest

@@ -108,7 +108,7 @@ install_qwen_codex_cli() {
 
   # Node.js 22 (with npm) is provided by linux_installations_setup's `nodejs`
   # component and by linux_codex_claude_code_setup's ensure_nodejs_22, both of
-  # which run before this (the latter via acc_preflight). Do NOT apt-install
+  # which run before this (the latter via acc_core). Do NOT apt-install
   # `npm`/`nodejs` here: on Ubuntu 24.04 the apt `npm` package's dependency chain
   # conflicts with the installed NodeSource Node.js 22 and aborts the run with
   # "Unable to correct problems, you have held broken packages".
