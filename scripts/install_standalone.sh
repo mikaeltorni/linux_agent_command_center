@@ -88,6 +88,7 @@ preinstall_agent_command_center_runtime() {
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/agent_model_catalog.py" "$bin_dir/agent_model_catalog.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/acc_help.py" "$bin_dir/acc_help.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/acc_logging_utils.py" "$bin_dir/acc_logging_utils.py"
+  run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/acc_window_icons.py" "$bin_dir/acc_window_icons.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/tracker_project_context.py" "$bin_dir/tracker_project_context.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/tracker_formatting.py" "$bin_dir/tracker_formatting.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/tracker_research.py" "$bin_dir/tracker_research.py"
@@ -100,6 +101,7 @@ preinstall_agent_command_center_runtime() {
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/kitty_outline.py" "$bin_dir/kitty_outline.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/kitty_outline_helper.py" "$bin_dir/kitty_outline_helper.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/worktree_transfer.py" "$bin_dir/worktree_transfer.py"
+  run_as_target env HOME="$TARGET_HOME" python3 "$bin_dir/acc_window_icons.py" --install-all
 }
 
 # Install the standalone Codex/Claude/Cline/Grok setup dependency before ACC.

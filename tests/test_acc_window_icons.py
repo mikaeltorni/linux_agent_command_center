@@ -1,0 +1,53 @@
+"""Tests for ACC-owned provider window classes and freedesktop entries."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import acc_window_icons as icons
+
+
+def test_every_session_provider_has_a_distinct_window_class():
+    """All wrapped runtime kinds should receive their own stable Kitty class."""
+    classes = {
+        kind: icons.window_class_for_kind(kind)
+        for kind in (
+            "api",
+            "claude",
+            "cline",
+            "codex",
+            "grok",
+            "nvidia",
+            "opencode",
+            "openrouter",
+            "qwen",
+        )
+    }
+
+    assert all(value and value.startswith("kitty-acc-agent-") for value in classes.values())
+    assert len(set(classes.values())) == len(classes)
+    assert icons.window_class_for_kind("unknown") is None
+
+
+def test_ensure_provider_window_icon_writes_isolated_entry(tmp_path: Path):
+    """ACC files must not reuse or overwrite Phrase Automation's namespace."""
+    wm_class = icons.ensure_provider_window_icon("codex", data_home=tmp_path)
+
+    assert wm_class == "kitty-acc-agent-codex"
+    icon = tmp_path / "agent-command-center/agent-icons/codex.svg"
+    entry = tmp_path / "applications/agent-command-center-codex.desktop"
+    assert icon.is_file()
+    assert "#10a37f" in icon.read_text(encoding="utf-8")
+    desktop = entry.read_text(encoding="utf-8")
+    assert "StartupWMClass=kitty-acc-agent-codex" in desktop
+    assert str(icon) in desktop
+    assert not (tmp_path / "applications/phrase-automation-agent-ca.desktop").exists()
+
+
+def test_install_all_provider_window_icons_is_idempotent(tmp_path: Path):
+    """A clean install and later refresh should produce the same complete set."""
+    expected = len(icons.PROVIDER_ICONS)
+
+    assert icons.install_all_provider_window_icons(data_home=tmp_path) == expected
+    assert icons.install_all_provider_window_icons(data_home=tmp_path) == expected
+    assert len(list((tmp_path / "applications").glob("agent-command-center-*.desktop"))) == expected

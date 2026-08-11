@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from acc_logging_utils import get_logger, log_call
+from acc_window_icons import ensure_provider_window_icon
 from session_worktree import (
     latest_worktree_for_kind,
     linked_worktree_root,
@@ -733,17 +734,24 @@ def live_wrapped_sessions(
 
 def should_attach_in_new_terminal(
     *,
+    launch_env: dict[str, str] | None = None,
     root: Path | None = None,
     exclude_tmux_name: str | None = None,
 ) -> bool:
-    """Return whether post-wrap attach should spawn a new terminal emulator.
+    """Return whether post-wrap attach should open a separate terminal.
 
-    Plain consoles attach in-place in the launching window. Only callers already
-    inside tmux (for example the ACC monitor pane) spawn a separate terminal so
-    the current pane is not replaced.
+    Notes-originated launches already arrive inside a provider-branded Kitty
+    window owned by Phrase Automation, so they continue attaching in place.
+    All raw command-line launches need a new OS window because an existing
+    Kitty window's application class cannot be changed reliably after mapping.
+    Nested tmux callers also keep spawning separately so their monitor remains.
     """
     _ = (root, exclude_tmux_name)
-    return bool(os.environ.get("TMUX"))
+    linked_to_notes = bool(
+        (launch_env or {}).get(PHRASE_AUTOMATION_NOTES_FILE_ENV)
+        or (launch_env or {}).get(PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID_ENV)
+    )
+    return bool(os.environ.get("TMUX")) or not linked_to_notes
 
 
 @log_call(logger)
@@ -1623,14 +1631,23 @@ def pick_session_zenity(rows: list[dict[str, Any]]) -> str:
 
 
 @log_call(logger)
-def spawn_terminal_with_command(shell_command: str, *, title: str = "ACC Agent Session") -> int:
-    """Open a terminal emulator running ``shell_command``."""
+def spawn_terminal_with_command(
+    shell_command: str,
+    *,
+    title: str = "ACC Agent Session",
+    kind: str = "",
+) -> int:
+    """Open a terminal emulator running ``shell_command`` with a provider icon."""
     ensure_gui_session_env()
     window_title = _sanitize_window_title(title, max_length=200) if title else "ACC Agent Session"
     script = f"export PATH=\"$HOME/.local/bin:/usr/bin:/bin\"; {shell_command}"
     launchers: list[list[str]] = []
     if shutil.which("kitty"):
-        launchers.append(["kitty", "--title", window_title, "bash", "-lc", script])
+        wm_class = ensure_provider_window_icon(kind)
+        class_args = ["--class", wm_class] if wm_class else []
+        launchers.append(
+            ["kitty", *class_args, "--title", window_title, "bash", "-lc", script]
+        )
     if shutil.which("gnome-terminal"):
         launchers.append(["gnome-terminal", f"--title={window_title}", "--", "bash", "-lc", script])
     if shutil.which("konsole"):
@@ -1645,6 +1662,37 @@ def spawn_terminal_with_command(shell_command: str, *, title: str = "ACC Agent S
             logger.warning("terminal launch failed cmd=%s error=%s", command[0], exc)
     zenity_error("No terminal emulator found to attach the selected session.")
     return 1
+
+
+def close_launching_kitty_window() -> bool:
+    """Close the source Kitty pane after a raw CLI session moved to a new one.
+
+    The remote-control process is detached because closing the source pane may
+    terminate this wrapper and its shell.  Missing Kitty metadata or disabled
+    remote control simply leaves the original terminal open.
+    """
+    window_id = (os.environ.get("KITTY_WINDOW_ID") or "").strip()
+    kitty = shutil.which("kitty")
+    if not window_id or not kitty:
+        return False
+    command = [kitty, "@"]
+    listen_on = (os.environ.get("KITTY_LISTEN_ON") or "").strip()
+    if listen_on:
+        command.extend(["--to", listen_on])
+    command.extend(["close-window", "--match", f"id:{window_id}"])
+    try:
+        subprocess.Popen(
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except OSError as exc:
+        logger.warning("source Kitty close failed window_id=%s: %s", window_id, exc)
+        return False
+    logger.info("scheduled source Kitty close window_id=%s", window_id)
+    return True
 
 
 @log_call(logger)
@@ -2099,7 +2147,11 @@ def attach_session_in_new_terminal(
         f"printf '\\033]2;%s\\007' {shlex.quote(title)}; "
         f"exec tmux attach -t {shlex.quote(tmux_name)}"
     )
-    rc = spawn_terminal_with_command(attach_cmd, title=title)
+    rc = spawn_terminal_with_command(
+        attach_cmd,
+        title=title,
+        kind=str(entry.get("kind") or ""),
+    )
     if rc == 0:
         spawn_detached_title_reassert(str(entry.get("id") or session_id))
     return rc
@@ -2271,7 +2323,11 @@ def wrap_launch_in_tmux(
     if not tmux_has_session(tmux_name):
         print(f"tmux session '{tmux_name}' no longer exists.", file=sys.stderr)
         return 1
-    if should_attach_in_new_terminal(root=root, exclude_tmux_name=tmux_name):
+    if should_attach_in_new_terminal(
+        launch_env=env,
+        root=root,
+        exclude_tmux_name=tmux_name,
+    ):
         logger.info(
             "routing attach to new terminal session=%s nested_tmux=%s",
             session_id,
@@ -2285,6 +2341,12 @@ def wrap_launch_in_tmux(
                 tmux_name,
             )
             return 0
+        linked_to_notes = bool(
+            env.get(PHRASE_AUTOMATION_NOTES_FILE_ENV)
+            or env.get(PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID_ENV)
+        )
+        if not os.environ.get("TMUX") and not linked_to_notes:
+            close_launching_kitty_window()
         return rc
     logger.info("routing in-place attach session=%s tmux=%s", session_id, tmux_name)
     # attach_tmux_session execs; reassert must be scheduled before replace.

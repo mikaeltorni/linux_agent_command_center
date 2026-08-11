@@ -1076,13 +1076,31 @@ def cmd_sessions_list(args) -> int:
 
 
 def _attach_session_with_restore(session_id: str) -> int:
-    """Attach to one session, restoring with validated runtime ids when needed."""
-    return attach_session(
-        session_id,
-        runtime_id_resolver=resolve_runtime_session_id_for_restore,
-        runtime_id_validator=runtime_session_id_exists,
-        terminal_title_setter=set_terminal_prompt_title,
+    """Route a shell attach into a branded window while preserving Notes.
+
+    Phrase Automation already created a provider-classed Kitty window for a
+    Notes-linked command, so that path keeps its in-place attach. Raw CLI and
+    terminal-browser attaches spawn an ACC-owned provider window instead.
+    """
+    linked_to_notes = bool(
+        (os.environ.get(PHRASE_AUTOMATION_NOTES_FILE_ENV) or "").strip()
+        or (
+            os.environ.get(PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID_ENV) or ""
+        ).strip()
     )
+    if linked_to_notes:
+        return attach_session(
+            session_id,
+            runtime_id_resolver=resolve_runtime_session_id_for_restore,
+            runtime_id_validator=runtime_session_id_exists,
+            terminal_title_setter=set_terminal_prompt_title,
+        )
+    rc = _attach_session_in_new_terminal_with_restore(session_id)
+    if rc == 0 and not os.environ.get("TMUX"):
+        from tracker_sessions import close_launching_kitty_window
+
+        close_launching_kitty_window()
+    return rc
 
 
 def _attach_session_in_new_terminal_with_restore(session_id: str) -> int:
