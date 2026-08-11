@@ -17,6 +17,7 @@ from agent_phase_resolve import (
     live_text_box_draft_text,
     live_text_box_has_draft,
     live_text_box_present,
+    pane_turn_in_progress,
     resolve_lifecycle_phase,
 )
 from agent_status_publisher import (
@@ -781,3 +782,159 @@ def test_text_resembling_a_hint_still_counts_as_draft(typed):
     pane = _claude_pane(typed)
     assert live_text_box_draft_text(pane) == typed
     assert live_text_box_has_draft(pane) is True
+
+
+# --- In-flight turn footers (spinner / interrupt hint) -----------------------
+#
+# Shapes below are transcribed from live ACC panes that the status bar wrongly
+# reported as idle while the agents were visibly working.
+
+
+def _claude_working_pane(spinner_line: str, draft: str = "") -> str:
+    """Build a Claude Code pane whose footer carries a spinner line.
+
+    Args:
+        spinner_line: Footer line to render under the transcript.
+        draft: Optional body typed into the input box.
+
+    Returns:
+        Pane text with transcript, spinner footer, input box, and status bar.
+    """
+    return (
+        "● Let me do a fast triage so my recommendation is actually informed.\n"
+        "\n"
+        "● Running 2 shell commands…\n"
+        "  ⎿  $ cd /home/mk/projects/phrase_automation && git log --oneline\n"
+        "\n"
+        f"{spinner_line}\n"
+        "\n"
+        "─────────────────────────────────────────────────────────\n"
+        f"❯ {draft}".rstrip() + "\n"
+        "─────────────────────────────────────────────────────────\n"
+        "  Opus 5 (1M context) · medium | 102.4k/1.0M (10%) | $37.78\n"
+        "  ⏵⏵ bypass permissions on (shift+tab to cycle) · ← for agents\n"
+    )
+
+
+def _codex_working_pane(footer: str, body: str = "") -> str:
+    """Build a Codex-family pane with a footer line and input box body.
+
+    Args:
+        footer: Footer line rendered above the input box.
+        body: Body rendered after the input box's ``›`` glyph.
+
+    Returns:
+        Pane text shaped like a live Codex session capture.
+    """
+    return (
+        "\n"
+        "─────────────────────────────────────────────────────────\n"
+        "\n"
+        "• The endpoint is still actively rate-limited: a direct read now\n"
+        "  returns HTTP 429 with Retry-After: 303 seconds.\n"
+        "\n"
+        f"{footer}\n"
+        "\n"
+        "\n"
+        f"› {body}".rstrip() + "\n"
+        "\n"
+        "  gpt-5.6-luna high · Context 28% left · +54 -7 · 1.02M used\n"
+    )
+
+
+def test_claude_spinner_line_marks_a_turn_in_progress():
+    """A gerund-with-ellipsis spinner plus elapsed counter means RUNNING."""
+    pane = _claude_working_pane(
+        "✻ Lollygagging… (52s · ↓ 1.0k tokens · thinking with medium effort)"
+    )
+    assert pane_turn_in_progress(pane) is True
+
+
+def test_claude_finished_turn_summary_is_not_in_progress():
+    """``✻ Churned for 14m 28s`` is a completed-turn summary, not a spinner."""
+    pane = _claude_working_pane("✻ Churned for 14m 28s")
+    assert pane_turn_in_progress(pane) is False
+
+
+def test_codex_working_footer_marks_a_turn_in_progress():
+    """Codex's timed ``esc to interrupt`` hint means a turn is in flight."""
+    pane = _codex_working_pane(
+        "• Working (17s • esc to interrupt) · 1 background terminal running"
+    )
+    assert pane_turn_in_progress(pane) is True
+
+
+def test_codex_waiting_footer_marks_a_turn_in_progress():
+    """Waiting on a background terminal is still an in-flight turn."""
+    pane = _codex_working_pane(
+        "◦ Waiting for background terminal (1m 15s • esc to interrupt)"
+    )
+    assert pane_turn_in_progress(pane) is True
+
+
+def test_prose_mentioning_the_interrupt_key_is_not_in_progress():
+    """Transcript prose quoting the hint must not fake a running turn."""
+    pane = _codex_working_pane(
+        "• The docs say to press esc to interrupt a long run."
+    )
+    assert pane_turn_in_progress(pane) is False
+
+
+def test_spinner_high_in_scrollback_is_not_in_progress():
+    """Only the live footer counts; old spinners scrolled up do not."""
+    pane = (
+        "✻ Lollygagging… (52s · ↓ 1.0k tokens)\n"
+        + "● replayed transcript line\n" * 20
+        + "❯ \n"
+    )
+    assert pane_turn_in_progress(pane) is False
+
+
+def test_quiet_claude_spinner_pane_stays_running():
+    """A thinking agent with no meaningful pane writes must not read DONE."""
+    now = _now()
+    phase = resolve_lifecycle_phase(
+        alive=True,
+        active_turn=True,
+        pane_text=_claude_working_pane(
+            "✻ Harmonizing… (2m 33s · ↓ 8.0k tokens)"
+        ),
+        last_activity_at=now - timedelta(minutes=9),
+        pane_write_at=now - timedelta(minutes=9),
+        now=now,
+    )
+    assert phase == PHASE_RUNNING
+
+
+def test_working_codex_pane_with_placeholder_stays_running():
+    """An untouched hint in the box must not mask a working Codex run."""
+    now = _now()
+    phase = resolve_lifecycle_phase(
+        alive=True,
+        active_turn=True,
+        pane_text=_codex_working_pane(
+            "• Working (2m 17s • esc to interrupt)",
+            body="Write tests for @filename",
+        ),
+        last_activity_at=now - timedelta(minutes=4),
+        pane_write_at=now - timedelta(minutes=4),
+        now=now,
+    )
+    assert phase == PHASE_RUNNING
+
+
+def test_finished_claude_pane_with_draft_still_reports_draft():
+    """Without a spinner the existing draft precedence is unchanged."""
+    now = _now()
+    phase = resolve_lifecycle_phase(
+        alive=True,
+        active_turn=True,
+        pane_text=_claude_working_pane(
+            "✻ Churned for 14m 28s",
+            draft="yes, add the filter and --json to acc help env",
+        ),
+        last_activity_at=now - timedelta(minutes=6),
+        pane_write_at=now - timedelta(minutes=6),
+        now=now,
+    )
+    assert phase == PHASE_DRAFT

@@ -76,6 +76,64 @@ _PRE_PROMPT_STATUS_RE = re.compile(
 )
 _CHAT_BULLET_PREFIX_RE = re.compile(r"^[•◆◇◈▪\-\*]\s")
 
+# Positive "a turn is in flight right now" markers the agent CLIs paint in the
+# live footer between the transcript and the input box.
+#
+# Every other RUNNING signal in this module is *inferred from change*: a pane
+# write, or fresh tracker activity. That inference fails for the most common
+# shape of a long turn — the agent is thinking or waiting on one slow tool call,
+# so the only thing moving on screen is the spinner's elapsed timer, which the
+# publisher's fingerprint deliberately filters out as status chrome. Nothing
+# "meaningful" is appended for minutes, the empty-prompt grace expires, and a
+# demonstrably busy agent is reported DONE — which is how a fleet of working
+# sessions rendered ``0`` running in the model status bar. These markers are
+# read directly instead, so a visibly working pane is RUNNING no matter how long
+# its output has been quiet.
+_TURN_IN_PROGRESS_RES = (
+    # Codex family (codex/grok/qwen/nvidia/openrouter share the codex TUI):
+    #   "• Working (17s • esc to interrupt) · 1 background terminal running"
+    #   "◦ Waiting for background terminal (1m 15s • esc to interrupt)"
+    # The elapsed timer before the hint keeps prose that merely mentions the
+    # key ("press esc to interrupt a run") from reading as busy.
+    re.compile(
+        r"^\s*[•◦]\s+\S.*\((?:\d+\s*[hms]\s*)+[•·]\s*esc to interrupt",
+        re.IGNORECASE,
+    ),
+    # Claude Code: "✻ Lollygagging… (52s · ↓ 1.0k tokens · thinking …)" or
+    # "✻ Working… (esc to interrupt)". The ellipsis marks an *ongoing* verb; a
+    # finished turn's summary reads "✻ Churned for 14m 28s" — no ellipsis and no
+    # parenthesized counter — so it must not match here.
+    re.compile(
+        r"^\s*[✻✽✢✳✶∗*·]\s+\S+…\s*\(\s*(?:\d+\s*[hms]|esc\b)",
+        re.IGNORECASE,
+    ),
+)
+
+# Only the tail of a capture is the live footer; earlier lines are transcript
+# history that can quote a spinner verbatim.
+_TURN_IN_PROGRESS_TAIL_LINES = 15
+
+
+def pane_turn_in_progress(pane_text: str) -> bool:
+    """Return whether the pane footer shows an in-flight agent turn.
+
+    Args:
+        pane_text: Live pane capture, footer included.
+
+    Returns:
+        ``True`` when a spinner/interrupt-hint line for a running turn is
+        visible in the captured footer.
+    """
+    lines = (pane_text or "").splitlines()
+    for line in lines[-_TURN_IN_PROGRESS_TAIL_LINES :]:
+        stripped = line.rstrip()
+        if not stripped:
+            continue
+        if any(pattern.search(stripped) for pattern in _TURN_IN_PROGRESS_RES):
+            return True
+    return False
+
+
 # Corner/junction glyphs that open and close a drawn box border.
 _BOX_CORNER_CHARS = "╭╮╯╰┌┐┘└├┤╞╡"
 # Horizontal rule glyphs used to draw the border between those corners.
@@ -458,8 +516,9 @@ def resolve_lifecycle_phase(
     """Resolve one agent terminal's lifecycle phase.
 
     Precedence: dead → DONE; blocked INTERRUPTED/STOPPED; unanswered ATTN;
-    fresh activity → RUNNING; idle draft → DRAFT; empty live prompt → DONE;
-    quiet active turn → RUNNING; otherwise DONE after inactive grace.
+    in-flight turn footer → RUNNING; fresh activity → RUNNING; idle draft →
+    DRAFT; empty live prompt → DONE; quiet active turn → RUNNING; otherwise
+    DONE after inactive grace.
 
     Args:
         alive: Whether the run still has a live turn or backing tmux session.
@@ -497,6 +556,15 @@ def resolve_lifecycle_phase(
             pass
         else:
             return PHASE_ATTN
+    if pane_turn_in_progress(pane_text):
+        # Positive on-screen evidence beats every change-inferred heuristic
+        # below: the CLI only paints this footer while a turn is in flight, and
+        # a quiet spinner must not decay to DONE (or to DRAFT behind an
+        # untouched placeholder).
+        logger.debug(
+            "pane footer shows an in-flight turn; forcing %s", PHASE_RUNNING
+        )
+        return PHASE_RUNNING
     activity = last_activity_at or reference
     idle_seconds = max(
         (reference - activity.astimezone(timezone.utc)).total_seconds(),
