@@ -368,6 +368,21 @@ class X11Display:
             return None
         return int(parent_ret.value)
 
+    def window_exists(self, win: int) -> bool:
+        """Return whether ``win`` still exists on this X11 connection.
+
+        Mutter can discard foreign child windows while an off-workspace frame
+        is unmapped. ``XQueryTree`` gives a cheap validity probe that uses the
+        helper's non-fatal X error handler for already-destroyed window IDs.
+
+        Args:
+            win: X11 window ID to probe.
+
+        Returns:
+            True when the window still has a queryable parent.
+        """
+        return bool(win) and self.parent_of(int(win)) is not None
+
     def toplevel_ancestor(self, win: int) -> int | None:
         """Return the child-of-root frame ancestor of a client window."""
         return resolve_toplevel_ancestor(int(win), int(self.root), self.parent_of)
@@ -506,6 +521,33 @@ class OutlineFrameHost:
         """Replace the frame's appearance spec; applied on the next ``place`` call."""
         self.spec = spec
 
+    def _recover_missing_strips(self) -> bool:
+        """Recreate strip windows discarded with an off-workspace WM frame.
+
+        Returns:
+            True when at least one stale or missing strip was recreated.
+        """
+        missing = [
+            name
+            for name in self.EDGES
+            if not self.display.window_exists(self.wins.get(name, 0))
+        ]
+        if not missing:
+            return False
+        for name in missing:
+            self.wins[name] = self.display.create_strip(
+                self.spec.rgb, self.spec.opacity
+            )
+        self.last_frame = None
+        self.last_place_key = None
+        LOGGER.warning(
+            "recreated missing outline strips note=%s x11_id=%#x edges=%s",
+            self.spec.note_id,
+            self.spec.x11_id,
+            ",".join(missing),
+        )
+        return True
+
     def place(self, x: int, y: int, width: int, height: int) -> None:
         """Size and show the four edge strips for this frame.
 
@@ -528,6 +570,10 @@ class OutlineFrameHost:
         if not rects:
             self.hide()
             return
+        # Reparented X11 children can disappear when Mutter unmaps the frame
+        # on a workspace switch. Probe before the cached-place early return so
+        # a terminal never remains permanently outline-less after coming back.
+        self._recover_missing_strips()
         # Adopt every strip into the terminal's frame window. Children move,
         # clip and stack with their parent, so windows/UI covering the
         # terminal always cover the outline (no bleed-through), and the WM
