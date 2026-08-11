@@ -1,0 +1,208 @@
+#!/usr/bin/env python3
+"""Install provider-specific desktop icons for ACC-owned Kitty windows.
+
+Phrase Automation gives Notes-originated agent terminals its own
+``kitty-agent-*`` classes.  Agent Command Center deliberately uses a separate
+``kitty-acc-agent-*`` namespace so command-line session routing can receive the
+same provider identity without rewriting or taking ownership of Notes windows.
+
+GNOME and other freedesktop shells associate a window with an icon by matching
+its ``WM_CLASS``/Wayland app id to a desktop entry's ``StartupWMClass``.  This
+module generates those hidden desktop entries and compact SVG marks without an
+external asset or package dependency.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+from acc_logging_utils import get_logger
+
+logger = get_logger(__name__)
+
+WM_CLASS_PREFIX = "kitty-acc-agent-"
+ICON_BACKGROUND = "#1b1d22"
+
+
+@dataclass(frozen=True)
+class ProviderIcon:
+    """Describe one ACC session provider's desktop name, color, and SVG mark."""
+
+    name: str
+    color: str
+    mark: str
+
+
+_OPENAI_MARK = """<g fill="currentColor">
+    <path d="M32 5.5a12.5 12.5 0 0 1 12.5 12.5v10.5a7.5 7.5 0 0 1-15 0V18a2.5 2.5 0 0 0-5 0v10.5a12.5 12.5 0 0 0 25 0V18A17.5 17.5 0 0 0 32 .5v5Z"/>
+    <path d="M32 5.5a12.5 12.5 0 0 1 12.5 12.5v10.5a7.5 7.5 0 0 1-15 0V18a2.5 2.5 0 0 0-5 0v10.5a12.5 12.5 0 0 0 25 0V18A17.5 17.5 0 0 0 32 .5v5Z" transform="rotate(60 32 32)"/>
+    <path d="M32 5.5a12.5 12.5 0 0 1 12.5 12.5v10.5a7.5 7.5 0 0 1-15 0V18a2.5 2.5 0 0 0-5 0v10.5a12.5 12.5 0 0 0 25 0V18A17.5 17.5 0 0 0 32 .5v5Z" transform="rotate(120 32 32)"/>
+    <path d="M32 5.5a12.5 12.5 0 0 1 12.5 12.5v10.5a7.5 7.5 0 0 1-15 0V18a2.5 2.5 0 0 0-5 0v10.5a12.5 12.5 0 0 0 25 0V18A17.5 17.5 0 0 0 32 .5v5Z" transform="rotate(180 32 32)"/>
+    <path d="M32 5.5a12.5 12.5 0 0 1 12.5 12.5v10.5a7.5 7.5 0 0 1-15 0V18a2.5 2.5 0 0 0-5 0v10.5a12.5 12.5 0 0 0 25 0V18A17.5 17.5 0 0 0 32 .5v5Z" transform="rotate(240 32 32)"/>
+    <path d="M32 5.5a12.5 12.5 0 0 1 12.5 12.5v10.5a7.5 7.5 0 0 1-15 0V18a2.5 2.5 0 0 0-5 0v10.5a12.5 12.5 0 0 0 25 0V18A17.5 17.5 0 0 0 32 .5v5Z" transform="rotate(300 32 32)"/>
+  </g>"""
+
+PROVIDER_ICONS: dict[str, ProviderIcon] = {
+    "codex": ProviderIcon("Codex", "#10a37f", _OPENAI_MARK),
+    "api": ProviderIcon(
+        "API Agent",
+        "#4fa6ff",
+        '<g fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"><path d="M12 20h40M12 32h40M12 44h40"/><circle cx="20" cy="20" r="4" fill="currentColor"/><circle cx="42" cy="32" r="4" fill="currentColor"/><circle cx="28" cy="44" r="4" fill="currentColor"/></g>',
+    ),
+    "claude": ProviderIcon(
+        "Claude Code",
+        "#d97757",
+        '<g fill="currentColor"><path d="M32 4 35.4 26 32 32 28.6 26Z"/><path d="M32 4 35.4 26 32 32 28.6 26Z" transform="rotate(45 32 32)"/><path d="M32 4 35.4 26 32 32 28.6 26Z" transform="rotate(90 32 32)"/><path d="M32 4 35.4 26 32 32 28.6 26Z" transform="rotate(135 32 32)"/><path d="M32 4 35.4 26 32 32 28.6 26Z" transform="rotate(180 32 32)"/><path d="M32 4 35.4 26 32 32 28.6 26Z" transform="rotate(225 32 32)"/><path d="M32 4 35.4 26 32 32 28.6 26Z" transform="rotate(270 32 32)"/><path d="M32 4 35.4 26 32 32 28.6 26Z" transform="rotate(315 32 32)"/></g>',
+    ),
+    "cline": ProviderIcon(
+        "Cline",
+        "#9d7cd8",
+        '<g fill="none" stroke="currentColor" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"><path d="M23 18 9 32l14 14M41 18l14 14-14 14M36 15l-8 34"/></g>',
+    ),
+    "grok": ProviderIcon(
+        "Grok",
+        "#e6e6e6",
+        '<g fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round"><path d="M16 16c10 0 18 8 32 32M48 16c-10 0-18 8-32 32"/></g>',
+    ),
+    "nvidia": ProviderIcon(
+        "NVIDIA Codex",
+        "#76b900",
+        '<g fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><path d="M24 20a20 20 0 0 1 0 24c-9 0-16-5-16-12s7-12 16-12Z"/><path d="M24 14c14-4 30 3 32 18-10 12-26 15-38 8"/></g>',
+    ),
+    "opencode": ProviderIcon(
+        "OpenCode",
+        "#f2c94c",
+        '<g fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><path d="M24 15 8 32l16 17M40 15l16 17-16 17"/><circle cx="32" cy="32" r="5" fill="currentColor" stroke="none"/></g>',
+    ),
+    "openrouter": ProviderIcon(
+        "OpenRouter",
+        "#8b9dff",
+        '<g fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 20h12l10 12h10M6 44h12l10-12h10"/></g><path d="m40 20 18 12-18 12Z" fill="currentColor"/>',
+    ),
+    "qwen": ProviderIcon(
+        "Qwen",
+        "#615ced",
+        '<path d="m32 4 22 18-22 38-22-38Z" fill="currentColor" opacity=".35"/><g fill="none" stroke="currentColor" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"><path d="m32 4 22 18-22 38-22-38ZM10 22h44M32 4 22 22l10 38M32 4l10 18-10 38"/></g>',
+    ),
+}
+
+
+def window_class_for_kind(kind: str) -> str | None:
+    """Return the ACC-owned Kitty class for a supported session kind."""
+    normalized = (kind or "").strip().lower()
+    if normalized not in PROVIDER_ICONS:
+        return None
+    return f"{WM_CLASS_PREFIX}{normalized}"
+
+
+def _data_home() -> Path:
+    """Return the current user's freedesktop data directory."""
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+
+
+def icon_directory(data_home: Path | None = None) -> Path:
+    """Return the directory containing generated ACC window icons."""
+    return (data_home or _data_home()) / "agent-command-center" / "agent-icons"
+
+
+def applications_directory(data_home: Path | None = None) -> Path:
+    """Return the freedesktop application-entry directory."""
+    return (data_home or _data_home()) / "applications"
+
+
+def build_provider_icon_svg(kind: str) -> str:
+    """Render the standalone provider icon SVG for ``kind``."""
+    spec = PROVIDER_ICONS[kind]
+    mark = spec.mark.replace("currentColor", spec.color)
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" '
+        'width="64" height="64" role="img">\n'
+        f"  <title>{spec.name} ACC terminal</title>\n"
+        f'  <rect x="2" y="2" width="60" height="60" rx="14" fill="{ICON_BACKGROUND}"/>\n'
+        f'  <g transform="translate(8 8) scale(.75)">{mark}</g>\n'
+        "</svg>\n"
+    )
+
+
+def build_desktop_entry(kind: str, icon_path: Path) -> str:
+    """Render the hidden desktop entry binding ``kind`` to ``icon_path``."""
+    spec = PROVIDER_ICONS[kind]
+    wm_class = window_class_for_kind(kind)
+    return (
+        "[Desktop Entry]\n"
+        "Type=Application\n"
+        f"Name={spec.name} (ACC)\n"
+        "Comment=Agent Command Center terminal session\n"
+        "Exec=kitty\n"
+        "Terminal=false\n"
+        "NoDisplay=true\n"
+        f"Icon={icon_path}\n"
+        f"StartupWMClass={wm_class}\n"
+    )
+
+
+def _write_if_changed(path: Path, content: str) -> bool:
+    """Write ``content`` atomically enough for idempotent user configuration."""
+    if path.is_file() and path.read_text(encoding="utf-8") == content:
+        return False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+    return True
+
+
+def ensure_provider_window_icon(
+    kind: str,
+    *,
+    data_home: Path | None = None,
+) -> str | None:
+    """Install ``kind``'s icon/desktop entry and return its Kitty class.
+
+    Failures are intentionally non-fatal: a session must still open when a
+    home directory is read-only or a desktop shell ignores freedesktop entries.
+    """
+    normalized = (kind or "").strip().lower()
+    wm_class = window_class_for_kind(normalized)
+    if wm_class is None:
+        return None
+    icon_path = icon_directory(data_home) / f"{normalized}.svg"
+    entry_path = applications_directory(data_home) / (
+        f"agent-command-center-{normalized}.desktop"
+    )
+    try:
+        changed = _write_if_changed(icon_path, build_provider_icon_svg(normalized))
+        changed |= _write_if_changed(
+            entry_path,
+            build_desktop_entry(normalized, icon_path),
+        )
+    except OSError as exc:
+        logger.warning("provider window icon install failed kind=%s: %s", normalized, exc)
+        return None
+    if changed:
+        logger.info("installed provider window icon kind=%s class=%s", normalized, wm_class)
+    return wm_class
+
+
+def install_all_provider_window_icons(*, data_home: Path | None = None) -> int:
+    """Install every known provider icon and return the successful count."""
+    return sum(
+        ensure_provider_window_icon(kind, data_home=data_home) is not None
+        for kind in PROVIDER_ICONS
+    )
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Install all icons for the standalone installer's ``--install-all`` call."""
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    if arguments != ["--install-all"]:
+        print("usage: acc_window_icons.py --install-all", file=sys.stderr)
+        return 2
+    installed = install_all_provider_window_icons()
+    print(f"Installed {installed} Agent Command Center provider window icons")
+    return 0 if installed == len(PROVIDER_ICONS) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

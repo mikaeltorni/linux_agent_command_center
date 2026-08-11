@@ -50,7 +50,7 @@ def test_restore_on_boot_honors_explicit_enable(monkeypatch):
     assert tracker_sessions.restore_on_boot_enabled() is True
 
 
-def test_should_attach_in_new_terminal_only_when_nested_in_tmux(monkeypatch, tmp_path):
+def test_raw_cli_uses_new_terminal_but_notes_attach_in_place(monkeypatch, tmp_path):
     monkeypatch.delenv("TMUX", raising=False)
     tracker_sessions.record_session(
         kind="codex",
@@ -64,9 +64,17 @@ def test_should_attach_in_new_terminal_only_when_nested_in_tmux(monkeypatch, tmp
         root=tmp_path,
     )
     monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda _name: True)
-    assert tracker_sessions.should_attach_in_new_terminal(root=tmp_path) is False
+    assert tracker_sessions.should_attach_in_new_terminal(root=tmp_path) is True
+    assert tracker_sessions.should_attach_in_new_terminal(
+        launch_env={"PHRASE_AUTOMATION_NOTES_FILE": "/tmp/notes.json"},
+        root=tmp_path,
+    ) is False
     monkeypatch.setenv("TMUX", "/tmp/tmux-0/default,123,0")
     assert tracker_sessions.should_attach_in_new_terminal(root=tmp_path) is True
+    assert tracker_sessions.should_attach_in_new_terminal(
+        launch_env={"PHRASE_AUTOMATION_NOTES_FILE": "/tmp/notes.json"},
+        root=tmp_path,
+    ) is True
 
 
 def test_record_list_and_touch_round_trip(tmp_path, monkeypatch):
@@ -177,23 +185,25 @@ def test_wrap_launch_in_tmux_creates_session_and_attaches(monkeypatch, tmp_path)
     monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda name: name in live_sessions)
     monkeypatch.setattr(tracker_sessions.subprocess, "run", fake_run)
 
-    def fake_attach(_name, window_title=""):
-        raise SystemExit(0)
+    routed: list[str] = []
+    monkeypatch.setattr(
+        tracker_sessions,
+        "attach_session_in_new_terminal",
+        lambda session_id, root=None: routed.append(session_id) or 0,
+    )
+    monkeypatch.setattr(tracker_sessions, "close_launching_kitty_window", lambda: False)
 
-    monkeypatch.setattr(tracker_sessions, "attach_tmux_session", fake_attach)
-
-    with pytest.raises(SystemExit) as exc:
-        tracker_sessions.wrap_launch_in_tmux(
-            kind="openrouter",
-            project_path="/repo",
-            project_name="repo",
-            env={"CODEX_AGENT_FEATURE_KEY": "k1"},
-            command=["openrouter", "fix", "tests"],
-            summary="Fix tests",
-            tracker_executable="/bin/agent-command-center",
-            root=tmp_path,
-        )
-    assert exc.value.code == 0
+    assert tracker_sessions.wrap_launch_in_tmux(
+        kind="openrouter",
+        project_path="/repo",
+        project_name="repo",
+        env={"CODEX_AGENT_FEATURE_KEY": "k1"},
+        command=["openrouter", "fix", "tests"],
+        summary="Fix tests",
+        tracker_executable="/bin/agent-command-center",
+        root=tmp_path,
+    ) == 0
+    assert len(routed) == 1
     assert calls
     assert calls[0][:4] == ["tmux", "new-session", "-d", "-s"]
     assert calls[0][5:9] == ["-c", "/repo", "bash", "-lc"]
@@ -1536,9 +1546,10 @@ def test_attach_in_new_terminal_uses_summary_title(monkeypatch, tmp_path):
     )
     monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda _name: True)
 
-    def fake_spawn(shell_command, *, title=""):
+    def fake_spawn(shell_command, *, title="", kind=""):
         captured["command"] = shell_command
         captured["title"] = title
+        captured["kind"] = kind
         return 0
 
     monkeypatch.setattr(tracker_sessions, "spawn_terminal_with_command", fake_spawn)
@@ -1546,6 +1557,71 @@ def test_attach_in_new_terminal_uses_summary_title(monkeypatch, tmp_path):
     assert tracker_sessions.attach_session_in_new_terminal("title01", root=tmp_path) == 0
     assert "Title summary" in captured["title"]
     assert "rename-window" in captured["command"]
+    assert captured["kind"] == "grok"
+
+
+def test_spawn_terminal_uses_provider_class_for_kitty(monkeypatch):
+    """A new Kitty process must receive the class backing its provider icon."""
+    launched: list[list[str]] = []
+    monkeypatch.setattr(
+        tracker_sessions.shutil,
+        "which",
+        lambda name: f"/usr/bin/{name}" if name == "kitty" else None,
+    )
+    monkeypatch.setattr(
+        tracker_sessions,
+        "ensure_provider_window_icon",
+        lambda kind: f"kitty-acc-agent-{kind}",
+    )
+    monkeypatch.setattr(
+        tracker_sessions.subprocess,
+        "Popen",
+        lambda command, **_kwargs: launched.append(list(command)) or object(),
+    )
+
+    assert tracker_sessions.spawn_terminal_with_command(
+        "exec tmux attach -t acc-qwen-test",
+        title="Qwen task",
+        kind="qwen",
+    ) == 0
+    assert launched
+    assert launched[0][:5] == [
+        "kitty",
+        "--class",
+        "kitty-acc-agent-qwen",
+        "--title",
+        "Qwen task",
+    ]
+
+
+def test_close_launching_kitty_window_targets_only_source_pane(monkeypatch):
+    """CLI handoff should close its own Kitty id through its own listen socket."""
+    launched: list[list[str]] = []
+    monkeypatch.setenv("KITTY_WINDOW_ID", "73")
+    monkeypatch.setenv("KITTY_LISTEN_ON", "unix:@source-kitty")
+    monkeypatch.setattr(
+        tracker_sessions.shutil,
+        "which",
+        lambda name: "/usr/bin/kitty" if name == "kitty" else None,
+    )
+    monkeypatch.setattr(
+        tracker_sessions.subprocess,
+        "Popen",
+        lambda command, **_kwargs: launched.append(list(command)) or object(),
+    )
+
+    assert tracker_sessions.close_launching_kitty_window() is True
+    assert launched == [
+        [
+            "/usr/bin/kitty",
+            "@",
+            "--to",
+            "unix:@source-kitty",
+            "close-window",
+            "--match",
+            "id:73",
+        ]
+    ]
 
 
 def test_browse_empty_sessions_shows_zenity_info(monkeypatch, tmp_path):
@@ -1638,7 +1714,7 @@ def test_two_sequential_wraps_keep_first_session_live(monkeypatch, tmp_path):
     assert tracker_sessions.session_status(rows[1]) == "live"
 
 
-def test_wrap_in_place_attach_when_other_live_sessions(monkeypatch, tmp_path, capsys):
+def test_notes_wrap_attaches_in_place_even_with_other_live_sessions(monkeypatch, tmp_path, capsys):
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.delenv("TMUX", raising=False)
     tracker_sessions.record_session(
@@ -1684,7 +1760,7 @@ def test_wrap_in_place_attach_when_other_live_sessions(monkeypatch, tmp_path, ca
         kind="codex",
         project_path="/repo",
         project_name="repo",
-        env={},
+        env={"PHRASE_AUTOMATION_NOTES_FILE": "/tmp/notes.json"},
         command=["codex", "new task"],
         summary="New task",
         tracker_executable="/bin/agent-command-center",
@@ -1770,7 +1846,7 @@ def test_wrap_spawn_new_terminal_when_inside_tmux(monkeypatch, tmp_path):
     assert len(routed) == 1
 
 
-def test_wrap_in_place_attach_for_first_session(monkeypatch, tmp_path, capsys):
+def test_notes_wrap_attaches_in_place_for_first_session(monkeypatch, tmp_path, capsys):
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.delenv("TMUX", raising=False)
     live_sessions: set[str] = set()
@@ -1804,7 +1880,7 @@ def test_wrap_in_place_attach_for_first_session(monkeypatch, tmp_path, capsys):
         kind="codex",
         project_path="/repo",
         project_name="repo",
-        env={},
+        env={"PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "note-1"},
         command=["codex", "solo"],
         summary="Solo",
         tracker_executable="/bin/agent-command-center",
@@ -2138,7 +2214,7 @@ def test_attach_new_terminal_schedules_title_reassert(monkeypatch, tmp_path):
     monkeypatch.setattr(
         tracker_sessions,
         "spawn_terminal_with_command",
-        lambda cmd, title="": 0,
+        lambda cmd, title="", kind="": 0,
     )
     monkeypatch.setattr(
         tracker_sessions,

@@ -25,6 +25,7 @@ from importlib.machinery import SourceFileLoader
 from pathlib import Path
 
 import tracker_project_context
+import tracker_sessions
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -737,9 +738,10 @@ def test_prompt_title_with_git_context_includes_project_and_commit(monkeypatch):
 
 
 def test_session_attach_passes_restored_title_to_terminal_setter(monkeypatch):
-    """Enter/reopen attaches must retitle the outer Kitty window as well."""
+    """Notes-owned attaches must retitle their existing provider window."""
     tracker = load_tracker_module()
     captured = {}
+    monkeypatch.setenv("PHRASE_AUTOMATION_NOTES_FILE", "/tmp/notes.json")
 
     def fake_attach(session_id, **kwargs):
         captured["session_id"] = session_id
@@ -751,6 +753,28 @@ def test_session_attach_passes_restored_title_to_terminal_setter(monkeypatch):
     assert tracker._attach_session_with_restore("session-1") == 0
     assert captured["session_id"] == "session-1"
     assert captured["terminal_title_setter"] is tracker.set_terminal_prompt_title
+
+
+def test_raw_cli_session_attach_spawns_branded_window_and_closes_source(monkeypatch):
+    """A direct shell attach must leave the generic Kitty class behind."""
+    tracker = load_tracker_module()
+    calls: list[str] = []
+    monkeypatch.delenv("PHRASE_AUTOMATION_NOTES_FILE", raising=False)
+    monkeypatch.delenv("PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID", raising=False)
+    monkeypatch.delenv("TMUX", raising=False)
+    monkeypatch.setattr(
+        tracker,
+        "_attach_session_in_new_terminal_with_restore",
+        lambda session_id: calls.append(f"attach:{session_id}") or 0,
+    )
+    monkeypatch.setattr(
+        tracker_sessions,
+        "close_launching_kitty_window",
+        lambda: calls.append("close") or True,
+    )
+
+    assert tracker._attach_session_with_restore("session-2") == 0
+    assert calls == ["attach:session-2", "close"]
 
 
 def test_terminal_prompt_title_targets_kitty_without_tty(monkeypatch):
