@@ -215,9 +215,12 @@ agent_command_center_window_exists() {
 }
 
 # Create the command-center tmux session and its worker windows when missing.
+# Sets monitor_started_now=1 when this pass launched a fresh monitor process.
 start_agent_command_center_session() {
+  monitor_started_now=0
   if ! agent_command_center_session_exists; then
     tmux new-session -d -s "\$session" -n monitor "\$tracker monitor" || return 0
+    monitor_started_now=1
     sleep 0.2
   fi
   if ! agent_command_center_session_exists; then
@@ -225,6 +228,7 @@ start_agent_command_center_session() {
   fi
   if ! agent_command_center_window_exists monitor; then
     tmux new-window -t "\$session:" -n monitor "\$tracker monitor" || true
+    monitor_started_now=1
   fi
   if ! agent_command_center_window_exists qwen-queue; then
     tmux new-window -t "\$session:" -n qwen-queue "\$tracker queue-worker" || true
@@ -238,8 +242,32 @@ start_agent_command_center_session() {
   tmux select-window -t "\$session:monitor" 2>/dev/null || true
 }
 
+# Respawn the long-lived monitor window once per runner start.
+# The service uses KillMode=process so the tmux windows survive a restart; a
+# monitor kept from before an install would keep serving the phase/status code
+# it imported at its own start time, so the status bar silently stays stale
+# after every upgrade. Restarting the service is the documented reapply step,
+# so reload the monitor here. The queue worker is left alone on purpose: it may
+# be mid-job and restarting it would drop queued work.
+reload_agent_command_center_monitor() {
+  agent_command_center_window_exists monitor || return 0
+  if tmux respawn-window -k -t "\$session:monitor" "\$tracker monitor" 2>/dev/null; then
+    echo "Reloaded the monitor window so it runs the installed tracker code." >&2
+  else
+    echo "Could not respawn the monitor window; it keeps running its previous code." >&2
+  fi
+}
+
+monitor_reloaded=0
+monitor_started_now=0
 while true; do
   start_agent_command_center_session
+  if [ "\$monitor_reloaded" -eq 0 ]; then
+    if [ "\$monitor_started_now" -eq 0 ]; then
+      reload_agent_command_center_monitor
+    fi
+    monitor_reloaded=1
+  fi
   sleep "\${AGENT_COMMAND_CENTER_TMUX_KEEPALIVE_SECONDS:-10}" 9>&- &
   sleep_pid="\$!"
   wait "\$sleep_pid" || true

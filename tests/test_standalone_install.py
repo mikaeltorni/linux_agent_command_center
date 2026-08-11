@@ -638,6 +638,19 @@ def test_command_center_service_keeps_tmux_session_alive():
     assert "RemainAfterExit=yes" not in source
 
 
+def test_command_center_runner_reloads_monitor_after_restart():
+    """A restarted runner must respawn the surviving monitor window with fresh code."""
+    source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
+
+    assert "reload_agent_command_center_monitor() {" in source
+    assert (
+        'tmux respawn-window -k -t "\\$session:monitor" "\\$tracker monitor"' in source
+    ), "the monitor window must be respawned so it re-imports installed modules"
+    assert "monitor_reloaded=0" in source
+    assert "monitor_reloaded=1" in source
+    assert "monitor_started_now=" in source, "a freshly started monitor must not be respawned"
+
+
 def test_graphify_component_keeps_claude_and_removes_codex_registration(tmp_path):
     """Graphify remains available to Claude while stale Codex registration is removed."""
     components = (ROOT_DIR / "installer" / "components.sh").read_text(encoding="utf-8")
