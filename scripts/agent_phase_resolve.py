@@ -11,6 +11,7 @@ keeps a single blocked-phase state machine.
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
@@ -29,6 +30,15 @@ PHASE_DONE = "DONE"
 PHASE_DRAFT = "DRAFT"
 PHASE_STOPPED = STOPPED_RUN_PHASE
 PHASE_INTERRUPTED = INTERRUPTED_RUN_PHASE
+
+
+@dataclass(frozen=True)
+class LifecycleDecision:
+    """Resolved phase together with the evidence that won precedence."""
+
+    phase: str
+    reason: str
+
 
 DEFAULT_IDLE_DONE_THRESHOLD_SECONDS = 0.75
 
@@ -285,6 +295,17 @@ _EMPTY_BOX_PLACEHOLDERS = frozenset(
         "how can i help you today?",
         "ask anything",
         "send a message",
+        # Codex TUI's rotating composer placeholders. Keep these exact: pane
+        # capture drops their dim styling, making untouched hints otherwise
+        # indistinguishable from a user draft.
+        "explain this codebase",
+        "summarize recent commits",
+        "implement {feature}",
+        "find and fix a bug in @filename",
+        "write tests for @filename",
+        "improve documentation in @filename",
+        "run /review on my current changes",
+        "use /skills to list available skills",
         # Claude Code, when queued messages are waiting on an empty box.
         "press up to edit queued messages",
     }
@@ -496,7 +517,7 @@ def resolve_blocked_phase(
 
 
 @log_call(logger)
-def resolve_lifecycle_phase(
+def resolve_lifecycle_decision(
     *,
     alive: bool,
     active_turn: bool = False,
@@ -512,8 +533,8 @@ def resolve_lifecycle_phase(
     empty_prompt_done_grace_seconds: float = (
         DEFAULT_EMPTY_PROMPT_DONE_GRACE_SECONDS
     ),
-) -> str:
-    """Resolve one agent terminal's lifecycle phase.
+) -> LifecycleDecision:
+    """Resolve one agent terminal's lifecycle phase and winning evidence.
 
     Precedence: dead → DONE; blocked INTERRUPTED/STOPPED; unanswered ATTN;
     in-flight turn footer → RUNNING; fresh activity → RUNNING; idle draft →
@@ -537,16 +558,17 @@ def resolve_lifecycle_phase(
             one monitor tick or busy runs flap DONE/RUNNING every tick.
 
     Returns:
-        One of RUNNING/ATTN/DONE/DRAFT/STOPPED/INTERRUPTED.
+        Immutable phase/reason decision. The reason is intentionally stable so
+        snapshots and transition logs can explain a color without pane dumps.
     """
     reference = now or datetime.now(timezone.utc)
     if reference.tzinfo is None:
         reference = reference.replace(tzinfo=timezone.utc)
     if not alive:
-        return PHASE_DONE
+        return LifecycleDecision(PHASE_DONE, "session-dead")
     blocked = resolve_blocked_phase(agent, pane_text=pane_text)
     if blocked is not None:
-        return blocked
+        return LifecycleDecision(blocked, "blocked-state")
     if attention:
         if (
             attention_pulse_at is not None
@@ -555,7 +577,7 @@ def resolve_lifecycle_phase(
         ):
             pass
         else:
-            return PHASE_ATTN
+            return LifecycleDecision(PHASE_ATTN, "attention-pulse")
     if pane_turn_in_progress(pane_text):
         # Positive on-screen evidence beats every change-inferred heuristic
         # below: the CLI only paints this footer while a turn is in flight, and
@@ -564,7 +586,7 @@ def resolve_lifecycle_phase(
         logger.debug(
             "pane footer shows an in-flight turn; forcing %s", PHASE_RUNNING
         )
-        return PHASE_RUNNING
+        return LifecycleDecision(PHASE_RUNNING, "in-flight-footer")
     activity = last_activity_at or reference
     idle_seconds = max(
         (reference - activity.astimezone(timezone.utc)).total_seconds(),
@@ -573,24 +595,63 @@ def resolve_lifecycle_phase(
     has_draft = live_text_box_has_draft(pane_text)
     box_present = live_text_box_present(pane_text)
     if idle_seconds <= max(float(idle_done_threshold_seconds), 0.0):
-        return PHASE_RUNNING
+        return LifecycleDecision(PHASE_RUNNING, "recent-pane-activity")
     if has_draft:
-        return PHASE_DRAFT
+        return LifecycleDecision(PHASE_DRAFT, "typed-draft")
     if box_present:
         # The prompt box is on screen while the agent works too, so a single
         # quiet sample is not the end of a run. Require sustained quiet before
         # calling it DONE (see the grace constant for why this must span more
         # than one monitor tick).
         if idle_seconds <= max(float(empty_prompt_done_grace_seconds), 0.0):
-            return PHASE_RUNNING
-        return PHASE_DONE
+            return LifecycleDecision(PHASE_RUNNING, "empty-prompt-grace")
+        return LifecycleDecision(PHASE_DONE, "settled-empty-prompt")
     if not active_turn:
         if (
             inactive_done_seconds is not None
             and max(float(inactive_done_seconds), 0.0) <= idle_seconds
         ):
-            return PHASE_DONE
-        return PHASE_RUNNING
+            return LifecycleDecision(PHASE_DONE, "inactive-shell-timeout")
+        return LifecycleDecision(PHASE_RUNNING, "inactive-shell-grace")
     if pane_write_at is None:
-        return PHASE_DONE
-    return PHASE_RUNNING
+        return LifecycleDecision(PHASE_DONE, "active-turn-without-pane-write")
+    return LifecycleDecision(PHASE_RUNNING, "active-turn-pane-write")
+
+
+def resolve_lifecycle_phase(
+    *,
+    alive: bool,
+    active_turn: bool = False,
+    agent: dict[str, Any] | None = None,
+    pane_text: str = "",
+    last_activity_at: datetime | None = None,
+    pane_write_at: datetime | None = None,
+    now: datetime | None = None,
+    attention: bool = False,
+    attention_pulse_at: datetime | None = None,
+    idle_done_threshold_seconds: float = DEFAULT_IDLE_DONE_THRESHOLD_SECONDS,
+    inactive_done_seconds: float | None = DEFAULT_INACTIVE_DONE_SECONDS,
+    empty_prompt_done_grace_seconds: float = (
+        DEFAULT_EMPTY_PROMPT_DONE_GRACE_SECONDS
+    ),
+) -> str:
+    """Resolve one agent terminal's phase, preserving the legacy string API.
+
+    New publication code uses :func:`resolve_lifecycle_decision` so every color
+    includes a diagnostic reason. Existing callers and integrations can keep
+    consuming the phase-only helper without a compatibility change.
+    """
+    return resolve_lifecycle_decision(
+        alive=alive,
+        active_turn=active_turn,
+        agent=agent,
+        pane_text=pane_text,
+        last_activity_at=last_activity_at,
+        pane_write_at=pane_write_at,
+        now=now,
+        attention=attention,
+        attention_pulse_at=attention_pulse_at,
+        idle_done_threshold_seconds=idle_done_threshold_seconds,
+        inactive_done_seconds=inactive_done_seconds,
+        empty_prompt_done_grace_seconds=empty_prompt_done_grace_seconds,
+    ).phase

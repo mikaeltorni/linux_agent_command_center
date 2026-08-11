@@ -30,7 +30,14 @@ NOW = datetime(2026, 8, 9, 12, 0, tzinfo=timezone.utc)
 
 def _status_rows() -> list[dict[str, object]]:
     return [
-        {"key": "1", "kind": "claude", "phase": "RUNNING", "tmux_name": "acc-claude-1", "active_turn": True},
+        {
+            "key": "1",
+            "kind": "claude",
+            "phase": "RUNNING",
+            "phase_reason": "in-flight-footer",
+            "tmux_name": "acc-claude-1",
+            "active_turn": True,
+        },
         {"key": "2", "kind": "claude", "phase": "WAITING", "tmux_name": "acc-claude-2"},
         {"key": "3", "kind": "codex", "phase": "DONE", "tmux_name": "acc-codex-1"},
     ]
@@ -61,6 +68,7 @@ def test_payload_groups_by_provider_and_counts_running():
     assert (claude["live"], claude["running"], claude["attention"]) == (2, 1, 1)
     assert claude["icon"] == "acc-provider-claude-symbolic"
     assert claude["agents"][0]["phase"] == "RUNNING"
+    assert claude["agents"][0]["phase_reason"] == "in-flight-footer"
     assert claude["agents"][0]["title"] == "Add model status bar"
     assert claude["agents"][0]["model"] == "Claude Opus 5"
     assert claude["agents"][0]["instance"] == "2"
