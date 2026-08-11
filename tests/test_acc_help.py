@@ -267,3 +267,51 @@ def test_every_effort_flag_is_listed_on_its_own_line() -> None:
     labels = [line.split()[0] for line in block if line.strip().startswith("-")]
     for flag in ("-l", "-m", "-h", "-xh", "-max", "-ultra"):
         assert flag in labels, f"effort flag {flag} is not on its own line"
+
+
+# Shell files whose ``${VAR:-default}`` overrides form the user-settable
+# environment surface that ``acc help env`` has to keep documenting.
+_ENV_SHELL_SOURCES = ("install.sh", "scripts/install_standalone.sh", "lib")
+
+_OVERRIDABLE_ENV = re.compile(
+    r"\$\{((?:AGENT_COMMAND_CENTER|CODEX_AGENT_TRACKER|ACC|ATTS)_[A-Z0-9_]+):-"
+)
+
+
+def _shell_overridable_env_vars() -> set[str]:
+    """Collect every project env var the shell layer reads with a default.
+
+    Scans ``install.sh``, the standalone installer, and ``lib/*.sh`` for
+    ``${VAR:-default}`` expansions, which is how the installer and wrappers
+    expose a knob the operator may override from the environment.
+    """
+    found: set[str] = set()
+    paths: list[Path] = []
+    for source in _ENV_SHELL_SOURCES:
+        target = ROOT / source
+        if target.is_dir():
+            paths.extend(sorted(target.glob("*.sh")))
+        elif target.is_file():
+            paths.append(target)
+    for path in paths:
+        found.update(_OVERRIDABLE_ENV.findall(path.read_text(encoding="utf-8")))
+    return found
+
+
+def test_shell_overridable_env_vars_are_all_documented() -> None:
+    """Every ``${VAR:-...}`` knob in the shell layer appears in the env topic."""
+    documented = set(acc_help.GLOBAL_ENVIRONMENT)
+    discovered = _shell_overridable_env_vars()
+    assert discovered, "env scan found nothing; the scan pattern is broken"
+    missing = sorted(discovered - documented)
+    assert not missing, f"undocumented env vars in GLOBAL_ENVIRONMENT: {missing}"
+
+
+def test_env_topic_renders_every_documented_variable() -> None:
+    """The ``env`` topic prints each documented variable with its description."""
+    text = acc_help.render_reference(
+        tracker._build_parser(), tracker.AGENT_TYPES, topic="env"
+    )
+    for name, description in acc_help.GLOBAL_ENVIRONMENT.items():
+        assert name in text, f"{name} is missing from the env topic"
+        assert description in text, f"{name} has no rendered description"
