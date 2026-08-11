@@ -235,6 +235,60 @@ def test_standalone_installer_rebuilds_installed_generated_tracker_runtime():
     ).read_text(encoding="utf-8")
 
 
+def test_standalone_installer_refreshes_installed_provider_wrappers():
+    """A reinstall must deploy wrapper-template changes even when receipts exist."""
+    installer = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(
+        encoding="utf-8"
+    )
+    main_index = installer.index("main() {")
+    component_call = installer.index('component_main "$@"', main_index)
+    wrapper_refresh = installer.index(
+        "refresh_installed_agent_wrappers", component_call
+    )
+
+    assert component_call < wrapper_refresh
+
+
+def test_wrapper_refresh_rebuilds_present_launchers_without_resurrecting_removed_ones(
+    tmp_path,
+):
+    """Post-selection reconciliation updates only wrappers still installed."""
+    installer = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(
+        encoding="utf-8"
+    )
+    func = _extract_bash_function(installer, "refresh_installed_agent_wrappers")
+    bin_dir = tmp_path / ".local/bin"
+    bin_dir.mkdir(parents=True)
+    for name in ("codex", "qwen-local", "nvidia"):
+        path = bin_dir / name
+        path.write_text("installed\n", encoding="utf-8")
+        path.chmod(0o755)
+    script = f"""
+set -euo pipefail
+TARGET_HOME="{tmp_path}"
+QWEN_CODEX_LAUNCHER_COMMAND=qwen-local
+OPENROUTER_CODEX_LAUNCHER_COMMAND=openrouter
+NVIDIA_CODEX_LAUNCHER_COMMAND=nvidia
+msg() {{ :; }}
+detect_codex_wrapper() {{ [ -x "$TARGET_HOME/.local/bin/codex" ]; }}
+detect_grok_wrapper() {{ [ -x "$TARGET_HOME/.local/bin/grok" ]; }}
+install_tracking_codex_wrapper() {{ echo codex >> "$TARGET_HOME/calls"; }}
+install_tracking_grok_wrapper() {{ echo grok >> "$TARGET_HOME/calls"; }}
+setup_qwen_notify_hook() {{ echo qwen >> "$TARGET_HOME/calls"; }}
+setup_openrouter_notify_hook() {{ echo openrouter >> "$TARGET_HOME/calls"; }}
+setup_nvidia_notify_hook() {{ echo nvidia >> "$TARGET_HOME/calls"; }}
+{func}
+refresh_installed_agent_wrappers
+"""
+    subprocess.run(["bash", "-c", script], check=True)
+
+    assert (tmp_path / "calls").read_text().splitlines() == [
+        "codex",
+        "qwen",
+        "nvidia",
+    ]
+
+
 def test_generated_tracker_refresh_uses_real_install_markers(tmp_path):
     """Only an installed tracker is refreshed; leftover shared state is ignored."""
     installer = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(

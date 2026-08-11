@@ -133,6 +133,41 @@ refresh_installed_agent_tracker_runtime() {
   configure_codex_agent_tracker
 }
 
+# Regenerate installed provider launchers after component selection.
+#
+# The shared component runtime deliberately leaves already-installed components
+# untouched on a normal reinstall. That is correct for optional stateful
+# components, but generated shell launchers are build artifacts: leaving them
+# untouched pairs new dispatcher code with old wrapper behavior. Refresh only
+# launchers that still exist after selection, so an explicit uninstall is never
+# resurrected.
+refresh_installed_agent_wrappers() {
+  local refreshed=0
+  if detect_codex_wrapper; then
+    install_tracking_codex_wrapper
+    refreshed=1
+  fi
+  if detect_grok_wrapper; then
+    install_tracking_grok_wrapper
+    refreshed=1
+  fi
+  if [[ -x "$TARGET_HOME/.local/bin/${QWEN_CODEX_LAUNCHER_COMMAND:-qwen-local}" ]]; then
+    setup_qwen_notify_hook
+    refreshed=1
+  fi
+  if [[ -x "$TARGET_HOME/.local/bin/${OPENROUTER_CODEX_LAUNCHER_COMMAND:-openrouter}" ]]; then
+    setup_openrouter_notify_hook
+    refreshed=1
+  fi
+  if [[ -x "$TARGET_HOME/.local/bin/${NVIDIA_CODEX_LAUNCHER_COMMAND:-nvidia}" ]]; then
+    setup_nvidia_notify_hook
+    refreshed=1
+  fi
+  if (( refreshed == 1 )); then
+    msg "Refreshed installed Agent Command Center provider wrappers"
+  fi
+}
+
 # Install the standalone Codex/Claude/Cline/Grok setup dependency before ACC.
 install_codex_claude_setup_dependency() {
   ensure_linked_repository \
@@ -352,6 +387,7 @@ main() {
   install_tts_announcements
   local component_rc=0
   component_main "$@" || component_rc=$?
+  refresh_installed_agent_wrappers
   refresh_installed_agent_tracker_runtime
   if (( component_rc != 0 )); then
     return "$component_rc"
