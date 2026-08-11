@@ -161,6 +161,17 @@ set -euo pipefail
 # marker is set by raw-launch so the wrapper that runs inside tmux does not
 # dispatch back into the launcher.
 acc_dispatcher="\$HOME/.local/bin/agent-command-center"
+acc_informational_probe=0
+for acc_arg in "\$@"; do
+  [ "\$acc_arg" = -- ] && break
+  case "\$acc_arg" in -h|--help|-V|--version) acc_informational_probe=1; break ;; esac
+done
+if [ "\$acc_informational_probe" = 1 ]; then
+  export CODEX_AGENT_SKIP_TRACKER=1 ATTS_SUPPRESS_ANNOUNCEMENTS=1
+  if [ "\${AGENT_COMMAND_CENTER_RAW_LAUNCH:-0}" != 1 ] && [ -x "\$acc_dispatcher" ]; then
+    exec "\$acc_dispatcher" raw-launch --kind qwen -- "\$0" "\$@"
+  fi
+fi
 if [ "\${AGENT_COMMAND_CENTER_SESSION_RUN:-0}" != 1 ] && [ "\${AGENT_COMMAND_CENTER_RAW_LAUNCH:-0}" != 1 ] && [ -x "\$acc_dispatcher" ]; then
   exec "\$acc_dispatcher" raw-launch --kind qwen -- "\$0" "\$@"
 fi
@@ -204,7 +215,7 @@ restore_qwen_terminal_if_tty() {
 
 # Register the current agent run with the tracker.
 start_agent_tracking() {
-  if [ -x "\$tracker" ]; then
+  if [ -x "\$tracker" ] && [ "\${CODEX_AGENT_SKIP_TRACKER:-0}" != 1 ]; then
     "\$tracker" start --quiet --token "\$agent_run_id" --label "\$CODEX_AGENT_LABEL" --kind qwen --pid "\$\$" --cwd "\$PWD" --command "$QWEN_CODEX_LAUNCHER_COMMAND \$*" --voice "\$CODEX__TTS_VOICE" --codex-home "\$CODEX_HOME" --lmstudio-model "\$CODEX_AGENT_LMSTUDIO_MODEL" --project-path "\${CODEX_AGENT_PROJECT_PATH:-}" --project-name "\${CODEX_AGENT_PROJECT_NAME:-}" --instance-number "\${CODEX_AGENT_INSTANCE:-}" --agent-display "\${CODEX_AGENT_DISPLAY:-Local}" --queue-id "\${CODEX_AGENT_QUEUE_ID:-}" --followup-chain "\${CODEX_AGENT_FOLLOWUP_CHAIN:-}" || true
     tracking_active=1
   fi

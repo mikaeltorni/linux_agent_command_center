@@ -171,6 +171,17 @@ set -euo pipefail
 # Direct openrouter use joins ACC's persistent tmux-session path.  The
 # marker is set by raw-launch so the wrapper recreated inside tmux runs native.
 acc_dispatcher="\$HOME/.local/bin/agent-command-center"
+acc_informational_probe=0
+for acc_arg in "\$@"; do
+  [ "\$acc_arg" = -- ] && break
+  case "\$acc_arg" in -h|--help|-V|--version) acc_informational_probe=1; break ;; esac
+done
+if [ "\$acc_informational_probe" = 1 ]; then
+  export CODEX_AGENT_SKIP_TRACKER=1 ATTS_SUPPRESS_ANNOUNCEMENTS=1
+  if [ "\${AGENT_COMMAND_CENTER_RAW_LAUNCH:-0}" != 1 ] && [ -x "\$acc_dispatcher" ]; then
+    exec "\$acc_dispatcher" raw-launch --kind openrouter -- "\$0" "\$@"
+  fi
+fi
 if [ "\${AGENT_COMMAND_CENTER_SESSION_RUN:-0}" != 1 ] && [ "\${AGENT_COMMAND_CENTER_RAW_LAUNCH:-0}" != 1 ] && [ -x "\$acc_dispatcher" ]; then
   exec "\$acc_dispatcher" raw-launch --kind openrouter -- "\$0" "\$@"
 fi
@@ -332,6 +343,17 @@ write_openrouter_plain_wrapper() {
 set -euo pipefail
 
 acc_dispatcher="\$HOME/.local/bin/agent-command-center"
+acc_informational_probe=0
+for acc_arg in "\$@"; do
+  [ "\$acc_arg" = -- ] && break
+  case "\$acc_arg" in -h|--help|-V|--version) acc_informational_probe=1; break ;; esac
+done
+if [ "\$acc_informational_probe" = 1 ]; then
+  export CODEX_AGENT_SKIP_TRACKER=1 ATTS_SUPPRESS_ANNOUNCEMENTS=1
+  if [ "\${AGENT_COMMAND_CENTER_RAW_LAUNCH:-0}" != 1 ] && [ -x "\$acc_dispatcher" ]; then
+    exec "\$acc_dispatcher" raw-launch --kind openrouter -- "\$0" "\$@"
+  fi
+fi
 if [ "\${AGENT_COMMAND_CENTER_SESSION_RUN:-0}" != 1 ] && [ "\${AGENT_COMMAND_CENTER_RAW_LAUNCH:-0}" != 1 ] && [ -x "\$acc_dispatcher" ]; then
   exec "\$acc_dispatcher" raw-launch --kind openrouter -- "\$0" "\$@"
 fi

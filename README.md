@@ -12,6 +12,11 @@ model configuration/install when no sibling checkout exists.
 
 Agent Command Center is the standalone runtime for project-aware Codex, Local/Qwen, Claude, and Cline agent sessions. It owns the tracker, tmux monitor, Local queue, per-harness programming-prompt lifecycle, and wrapper generators. Prompt text is forwarded unchanged; native programming-prompt files are opt-in through `acc pp`. Spoken announcements are delegated to the standalone [`agent-tts`](https://github.com/mikaeltorni/linux_codex_claude_code_tts_announcements) speech engine — the tracker decides *when* and *what* to announce (delegating finish-label summarization to the standalone [`kitty-terminal-description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) CLI, which now owns OpenRouter summarization outright), and the engine performs all synthesis, playback, and the speed/volume/voice/silent tunables. The `installation_scripts` repo can still install and start it, but the implementation lives here.
 
+Native provider `--help`/`--version` probes are deliberately outside that
+lifecycle. ACC executes them without allocating a tracked session or emitting
+start/finish speech, including when an installer or health check inherits the
+environment of an already-running agent.
+
 ## Repository dependencies
 
 Agent Command Center installs and runs **standalone**; the sibling repositories

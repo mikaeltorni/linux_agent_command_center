@@ -1113,6 +1113,23 @@ def exec_agent_command(kind: str, project_path: str, env: dict[str, str], comman
     _exec_agent_command_impl(kind, project_path, env, command)
 
 
+def _is_informational_agent_command(command: list[str]) -> bool:
+    """Return whether ``command`` only asks the native CLI for information.
+
+    Provider installers, health checks, and shell completion scripts routinely
+    call ``--help`` or ``--version``. Those short-lived processes are not agent
+    sessions and must never allocate ACC state, enter tmux, or emit lifecycle
+    speech. Stop at ``--`` so a literal prompt containing one of these strings
+    is not mistaken for a probe.
+    """
+    for argument in command[1:]:
+        if argument == "--":
+            break
+        if argument in {"--help", "-h", "--version", "-V"}:
+            return True
+    return False
+
+
 def cmd_raw_launch(args) -> int:
     """Route a native provider wrapper through ACC's normal tmux launch path.
 
@@ -1131,6 +1148,20 @@ def cmd_raw_launch(args) -> int:
     if kind not in AGENT_TYPES:
         print(f"raw-launch does not support agent kind '{kind}'.", file=sys.stderr)
         return 2
+    if _is_informational_agent_command(command):
+        # Re-enter the installed provider wrapper with both recursion and
+        # lifecycle tracking disabled. Suppression also protects native hooks
+        # that may fire while printing diagnostic information.
+        env = dict(os.environ)
+        env["AGENT_COMMAND_CENTER_RAW_LAUNCH"] = "1"
+        env["CODEX_AGENT_SKIP_TRACKER"] = "1"
+        env["ATTS_SUPPRESS_ANNOUNCEMENTS"] = "1"
+        append_log(
+            f"raw-launch bypassed lifecycle for informational command "
+            f"kind={kind} command={shell_join(command)}"
+        )
+        os.execvpe(command[0], command, env)
+        return 127
     project_path = resolve_project_root(os.getcwd())
     project_name = human_project_name(project_path)
     with locked_state() as state:

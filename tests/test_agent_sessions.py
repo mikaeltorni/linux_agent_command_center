@@ -458,6 +458,57 @@ def test_raw_launch_routes_a_native_wrapper_through_tmux(monkeypatch, tmp_path, 
     assert env["CODEX_AGENT_PROJECT_PATH"] == "/repo"
 
 
+@pytest.mark.parametrize("flag", ["--help", "-h", "--version", "-V"])
+def test_raw_launch_executes_informational_probes_without_lifecycle(monkeypatch, flag):
+    """Help/version probes never become tracked agent sessions or TTS events."""
+    tracker = load_tracker_module()
+    captured: dict[str, object] = {}
+
+    monkeypatch.setattr(
+        tracker,
+        "resolve_project_root",
+        lambda *_args: (_ for _ in ()).throw(AssertionError("probe resolved a project")),
+    )
+    monkeypatch.setattr(
+        tracker,
+        "exec_agent_command",
+        lambda *_args: (_ for _ in ()).throw(AssertionError("probe entered agent lifecycle")),
+    )
+
+    def fake_execvpe(executable, command, env):
+        captured.update(executable=executable, command=command, env=env)
+        raise SystemExit(0)
+
+    monkeypatch.setattr(tracker.os, "execvpe", fake_execvpe)
+
+    with pytest.raises(SystemExit) as exc:
+        tracker.cmd_raw_launch(
+            argparse.Namespace(
+                kind="codex",
+                command=["--", "/home/test/.local/bin/codex", flag],
+            )
+        )
+
+    assert exc.value.code == 0
+    assert captured["executable"] == "/home/test/.local/bin/codex"
+    assert captured["command"] == ["/home/test/.local/bin/codex", flag]
+    env = captured["env"]
+    assert isinstance(env, dict)
+    assert env["AGENT_COMMAND_CENTER_RAW_LAUNCH"] == "1"
+    assert env["CODEX_AGENT_SKIP_TRACKER"] == "1"
+    assert env["ATTS_SUPPRESS_ANNOUNCEMENTS"] == "1"
+
+
+def test_informational_probe_detection_stops_at_literal_argument_separator():
+    """A prompt that literally contains ``--help`` remains a real agent turn."""
+    tracker = load_tracker_module()
+
+    assert tracker._is_informational_agent_command(["codex", "exec", "--help"])
+    assert not tracker._is_informational_agent_command(
+        ["codex", "exec", "--", "--help"]
+    )
+
+
 def test_direct_provider_wrappers_delegate_to_raw_launch():
     """Every ACC-owned direct provider wrapper uses the shared tmux dispatcher."""
     wrappers = {
@@ -472,6 +523,87 @@ def test_direct_provider_wrappers_delegate_to_raw_launch():
         assert f"raw-launch --kind {kind}" in source
         assert "AGENT_COMMAND_CENTER_SESSION_RUN" in source
         assert "AGENT_COMMAND_CENTER_RAW_LAUNCH" in source
+        assert "acc_informational_probe" in source
+        assert "ATTS_SUPPRESS_ANNOUNCEMENTS" in source
+
+
+def test_generated_wrappers_honor_untracked_informational_reentry():
+    """Re-executed wrappers cannot recreate lifecycle events for a probe."""
+    codex = (ROOT / "lib/codex_wrapper.sh").read_text(encoding="utf-8")
+    qwen = (ROOT / "lib/qwen_codex.sh").read_text(encoding="utf-8")
+
+    assert "tracking_active=0" in codex
+    assert 'if [ "\\$tracking_active" = 1 ]' in codex
+    qwen_start = qwen.split("start_agent_tracking() {", 1)[1].split("\n}", 1)[0]
+    assert "CODEX_AGENT_SKIP_TRACKER" in qwen_start
+
+
+def test_codex_probe_inside_agent_reenters_dispatcher_without_tracking(tmp_path):
+    """An install probe inherited from a live agent cannot announce a fake turn."""
+    home = tmp_path / "home"
+    bin_dir = home / ".local/bin"
+    raw_dir = home / ".local/share/linux_codex_claude_code_setup/npm/bin"
+    bin_dir.mkdir(parents=True)
+    raw_dir.mkdir(parents=True)
+    dispatch_log = tmp_path / "dispatch.log"
+    tracker_log = tmp_path / "tracker.log"
+    raw_log = tmp_path / "raw.log"
+
+    (raw_dir / "codex").write_text(
+        "#!/usr/bin/env bash\n"
+        f"printf '%s|%s|%s\\n' \"$CODEX_AGENT_SKIP_TRACKER\" \"$ATTS_SUPPRESS_ANNOUNCEMENTS\" \"$*\" > {raw_log}\n",
+        encoding="utf-8",
+    )
+    (raw_dir / "codex").chmod(0o755)
+    (bin_dir / "codex-agent-tracker").write_text(
+        f"#!/usr/bin/env bash\nprintf '%s\\n' \"$*\" >> {tracker_log}\n",
+        encoding="utf-8",
+    )
+    (bin_dir / "codex-agent-tracker").chmod(0o755)
+    (bin_dir / "agent-command-center").write_text(
+        "#!/usr/bin/env bash\n"
+        f"printf '%s\\n' \"$*\" > {dispatch_log}\n"
+        "while [ \"$1\" != -- ]; do shift; done\n"
+        "shift\n"
+        "export AGENT_COMMAND_CENTER_RAW_LAUNCH=1 CODEX_AGENT_SKIP_TRACKER=1 ATTS_SUPPRESS_ANNOUNCEMENTS=1\n"
+        "exec \"$@\"\n",
+        encoding="utf-8",
+    )
+    (bin_dir / "agent-command-center").chmod(0o755)
+
+    install = subprocess.run(
+        [
+            "bash",
+            "-c",
+            'set -e; run_as_target() { "$@"; }; msg() { :; }; '
+            'source "$1/lib/codex_wrapper.sh"; install_tracking_codex_wrapper',
+            "install-probe-test",
+            str(ROOT),
+        ],
+        cwd=ROOT,
+        env={**os.environ, "HOME": str(home), "TARGET_HOME": str(home)},
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert install.returncode == 0, install.stderr
+
+    probe = subprocess.run(
+        [str(bin_dir / "codex"), "--version"],
+        env={
+            **os.environ,
+            "HOME": str(home),
+            "AGENT_COMMAND_CENTER_SESSION_RUN": "1",
+        },
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert probe.returncode == 0, probe.stderr
+    assert "raw-launch --kind codex" in dispatch_log.read_text(encoding="utf-8")
+    assert raw_log.read_text(encoding="utf-8").strip() == "1|1|--version"
+    assert not tracker_log.exists()
 
 
 def test_raw_launch_rejects_an_empty_native_command(capsys):
