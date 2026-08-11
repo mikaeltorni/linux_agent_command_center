@@ -783,7 +783,11 @@ def test_graphify_component_keeps_claude_and_removes_codex_registration(tmp_path
     assert '"claude|always"' in lib
     assert '"codex|' not in lib
     assert "remove_graphify_codex_registration()" in lib
-    for platform in ("gemini", "cursor", "opencode", "aider", "copilot", "kimi", "amp"):
+    # Cursor must not be registered anymore either.
+    assert '"cursor|' not in lib
+    assert "remove_graphify_cursor_registration()" in lib
+    assert "remove_graphify_cursor_registration" in _extract_bash_function(lib, "install_graphify")
+    for platform in ("gemini", "opencode", "aider", "copilot", "kimi", "amp"):
         assert f'"{platform}|' in lib, f"missing graphify platform: {platform}"
     # Always-on confirmation surface: the global Claude PreToolUse hook-guard.
     assert "hook-guard search" in lib
@@ -798,6 +802,15 @@ def test_graphify_component_keeps_claude_and_removes_codex_registration(tmp_path
     (codex_skill / "SKILL.md").write_text("legacy Codex registration\n", encoding="utf-8")
     (claude_skill / "SKILL.md").write_text("keep Claude registration\n", encoding="utf-8")
 
+    cursor_rules_dir = tmp_path / ".cursor" / "rules"
+    cursor_rules_dir.mkdir(parents=True)
+    cursor_rule = cursor_rules_dir / "graphify.mdc"
+    cursor_rule.write_text("legacy Cursor rule\n", encoding="utf-8")
+    (cursor_rules_dir / "other.mdc").write_text("keep me\n", encoding="utf-8")
+    cursor_skill = tmp_path / ".cursor" / "skills" / "graphify"
+    cursor_skill.mkdir(parents=True)
+    (cursor_skill / "SKILL.md").write_text("legacy Cursor skill\n", encoding="utf-8")
+
     shell = f"""
 set -euo pipefail
 TARGET_HOME={str(tmp_path)!r}
@@ -807,10 +820,14 @@ msg() {{ :; }}
 _isc_clear_receipt() {{ :; }}
 source {str(ROOT_DIR / 'lib' / 'graphify.sh')!r}
 remove_graphify_codex_registration
+remove_graphify_cursor_registration
 """
     subprocess.run(["bash", "-c", shell], check=True, capture_output=True, text=True)
     assert not codex_skill.exists()
     assert (claude_skill / "SKILL.md").read_text(encoding="utf-8") == "keep Claude registration\n"
+    assert not cursor_rule.exists()
+    assert not cursor_skill.exists()
+    assert (cursor_rules_dir / "other.mdc").read_text(encoding="utf-8") == "keep me\n"
 
 
 if __name__ == "__main__":

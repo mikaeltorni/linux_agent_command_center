@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # graphify.sh - Install the graphify knowledge-graph CLI and wire it into
-# Claude Code plus supported non-Codex AI coding CLIs on the target machine.
+# Claude Code plus supported AI coding CLIs (excluding Codex and Cursor) on
+# the target machine.
 #
 # graphify (PyPI distribution name `graphifyy`) turns a repository into a
 # persistent knowledge graph and exposes `graphify query/path/explain`, which
 # agents use instead of blind grep/read sweeps. This component:
 #   1. installs the CLI as an isolated uv tool (user-owned, no sudo),
-#   2. registers the graphify skill/plugin/rule for each detected non-Codex
-#      agent CLI (Claude Code is always included),
+#   2. registers the graphify skill/plugin/rule for each detected supported
+#      agent CLI (Claude Code is always included; Codex and Cursor excluded),
 #   3. registers the user-level Claude Code PreToolUse hook-guard so the graph
 #      is consulted in every project, not only in ones that opted in.
 #
@@ -24,7 +25,6 @@ GRAPHIFY_BIN_NAME="${GRAPHIFY_BIN_NAME:-graphify}"
 GRAPHIFY_PLATFORM_MARKERS=(
   "claude|always"
   "gemini|.gemini"
-  "cursor|.cursor"
   "opencode|.config/opencode"
   "kilo|.config/kilo"
   "aider|.aider"
@@ -89,13 +89,38 @@ remove_graphify_codex_registration() {
   msg "graphify Codex registration removed"
 }
 
+# remove_graphify_cursor_registration - remove any Cursor registration.
+#
+# Cursor is intentionally excluded from graphify: the rule file it used to
+# install (``~/.cursor/rules/graphify.mdc``) and the optional skill folder are
+# deleted, while every sibling rule/skill is preserved. The shared CLI and the
+# Claude registration are untouched. Safe to run repeatedly.
+#
+# Parameters: none (uses TARGET_HOME).
+remove_graphify_cursor_registration() {
+  local removed=0 path
+  for path in \
+    "$TARGET_HOME/.cursor/rules/graphify.mdc" \
+    "$TARGET_HOME/.cursor/skills/graphify"; do
+    if [ -e "$path" ] || [ -L "$path" ]; then
+      if ! run_as_target find "$path" -depth -delete; then
+        msg "Failed to remove graphify Cursor registration at $path"
+        return 1
+      fi
+      removed=$((removed + 1))
+    fi
+  done
+  [ "$removed" -eq 0 ] || msg "graphify Cursor registration removed"
+}
+
 # register_graphify_platforms - register the graphify skill/plugin/rule for each
-# supported non-Codex agent CLI detected under TARGET_HOME.
+# supported agent CLI detected under TARGET_HOME.
 #
 # Only platforms whose config directory already exists are touched, so the
 # installer never creates dotfile clutter for CLIs the user does not run.
-# Claude Code is always registered because ACC owns it; Codex is intentionally
-# excluded and cleaned up by remove_graphify_codex_registration.
+# Claude Code is always registered because ACC owns it; Codex and Cursor are
+# intentionally excluded and cleaned up by remove_graphify_codex_registration
+# and remove_graphify_cursor_registration.
 #
 # Parameters: none (uses TARGET_HOME, GRAPHIFY_PLATFORM_MARKERS).
 register_graphify_platforms() {
@@ -171,6 +196,7 @@ PY
 # Parameters: none.
 install_graphify() {
   remove_graphify_codex_registration || return 1
+  remove_graphify_cursor_registration || return 1
   install_graphify_cli || return 1
   register_graphify_platforms || true
   register_graphify_claude_hooks || true
