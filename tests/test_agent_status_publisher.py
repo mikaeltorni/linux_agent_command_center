@@ -18,15 +18,19 @@ from agent_phase_resolve import (
     live_text_box_has_draft,
     live_text_box_present,
     pane_turn_in_progress,
+    resolve_lifecycle_decision,
     resolve_lifecycle_phase,
 )
 from agent_status_publisher import (
+    AgentStatusEntry,
     activity_content_lines,
     build_agent_status_entries,
     build_status_snapshot,
     is_agent_write_change,
+    log_phase_transitions,
     pane_write_fingerprint,
     publish_agent_status_tick,
+    publisher_runtime_metadata,
     read_status_snapshot,
     snapshot_path,
     update_pane_activity,
@@ -104,6 +108,21 @@ def test_resolve_lifecycle_phase_running_done_stopped_draft_attn():
     )
 
 
+def test_lifecycle_decision_records_the_winning_running_evidence():
+    """A yellow running phase must explain which current signal selected it."""
+    decision = resolve_lifecycle_decision(
+        alive=True,
+        active_turn=False,
+        pane_text="• Working (3m 12s • esc to interrupt)\n\n› Write tests for @filename\n",
+        last_activity_at=_now() - timedelta(minutes=10),
+        pane_write_at=None,
+        now=_now(),
+    )
+
+    assert decision.phase == PHASE_RUNNING
+    assert decision.reason == "in-flight-footer"
+
+
 def test_build_and_write_snapshot_publishes_phases_for_live_and_done(
     tmp_path: Path, monkeypatch
 ):
@@ -174,6 +193,7 @@ def test_build_and_write_snapshot_publishes_phases_for_live_and_done(
     )
     by_note = {e.note_id: e for e in entries}
     assert by_note["note-live"].phase == PHASE_RUNNING
+    assert by_note["note-live"].phase_reason == "recent-pane-activity"
     assert by_note["note-stopped"].phase == PHASE_STOPPED
     assert by_note["note-done"].phase == PHASE_DONE
     assert by_note["note-live"].last_activity_at is not None
@@ -182,9 +202,11 @@ def test_build_and_write_snapshot_publishes_phases_for_live_and_done(
     path = write_status_snapshot(snapshot, path=snapshot_path(tmp_path))
     loaded = read_status_snapshot(path)
     assert loaded["by_note_id"]["note-live"]["phase"] == PHASE_RUNNING
+    assert loaded["by_note_id"]["note-live"]["phase_reason"] == "recent-pane-activity"
     assert loaded["by_note_id"]["note-stopped"]["phase"] == PHASE_STOPPED
     assert loaded["by_note_id"]["note-done"]["phase"] == PHASE_DONE
     assert "last_activity_at" in loaded["by_note_id"]["note-live"]
+    assert loaded["runtime"]["source_current"] is True
 
 
 def test_publish_tick_writes_snapshot_without_outlines(tmp_path: Path, monkeypatch):
@@ -224,7 +246,49 @@ def test_publish_tick_writes_snapshot_without_outlines(tmp_path: Path, monkeypat
         activity_state={},
     )
     assert snap["by_note_id"]["n1"]["phase"] == PHASE_DONE
+    assert snap["by_note_id"]["n1"]["phase_reason"] == "settled-empty-prompt"
     assert snapshot_path(tmp_path).is_file()
+
+
+def test_phase_transition_tracking_is_stable_and_prunes_missing_entries():
+    """Only actual phase changes are transitions; disappeared rows are forgotten."""
+    now = _now()
+    state: dict[str, tuple[str, str]] = {}
+    running = AgentStatusEntry(
+        key="agent-1",
+        phase=PHASE_RUNNING,
+        phase_reason="in-flight-footer",
+        last_activity_at=now,
+        tmux_name="acc-codex-agent-1",
+    )
+    done = AgentStatusEntry(
+        key="agent-1",
+        phase=PHASE_DONE,
+        phase_reason="settled-empty-prompt",
+        last_activity_at=now,
+        tmux_name="acc-codex-agent-1",
+    )
+
+    assert log_phase_transitions([running], state=state) == []
+    assert log_phase_transitions([running], state=state) == []
+    assert log_phase_transitions([done], state=state) == [
+        ("agent-1", PHASE_RUNNING, PHASE_DONE)
+    ]
+    assert log_phase_transitions([], state=state) == []
+    assert state == {}
+
+
+def test_publisher_runtime_metadata_identifies_loaded_source_generation():
+    """Snapshots expose enough identity to spot stale in-memory publisher code."""
+    metadata = publisher_runtime_metadata()
+
+    assert metadata["pid"] > 0
+    assert metadata["started_at"]
+    assert metadata["loaded_digest"]
+    assert metadata["loaded_digest"] == metadata["on_disk_digest"]
+    assert metadata["source_current"] is True
+    assert set(metadata["sources"]) == {"outline", "phase_resolver", "publisher"}
+    assert all(row["current"] for row in metadata["sources"].values())
 
 
 def test_quiet_sample_between_ticks_does_not_end_a_running_run():
@@ -653,6 +717,47 @@ def test_placeholder_text_typed_with_more_words_still_counts_as_draft():
     """A placeholder used as a prefix of real typing stays a genuine draft."""
     pane = _grok_pane("Build anything that ships today")
     assert live_text_box_draft_text(pane) == "Build anything that ships today"
+    assert live_text_box_has_draft(pane) is True
+
+
+@pytest.mark.parametrize(
+    "hint",
+    [
+        "Explain this codebase",
+        "Summarize recent commits",
+        "Implement {feature}",
+        "Find and fix a bug in @filename",
+        "Write tests for @filename",
+        "Improve documentation in @filename",
+        "Run /review on my current changes",
+        "Use /skills to list available skills",
+    ],
+)
+def test_codex_composer_placeholders_are_not_draft_text(hint):
+    """Codex's rotating dim hints are empty-box chrome after tmux capture."""
+    pane = f"─ Worked for 3m ─\n\n› {hint}\n\n  gpt-5.6-sol high · Context 25% left\n"
+
+    assert live_text_box_present(pane) is True
+    assert live_text_box_draft_text(pane) == ""
+    decision = resolve_lifecycle_decision(
+        alive=True,
+        active_turn=False,
+        pane_text=pane,
+        last_activity_at=_now() - timedelta(minutes=5),
+        pane_write_at=_now() - timedelta(minutes=5),
+        now=_now(),
+    )
+    assert decision.phase == PHASE_DONE
+    assert decision.reason == "settled-empty-prompt"
+
+
+def test_codex_placeholder_prefix_with_real_typing_stays_a_draft():
+    """Exact matching must not hide a user extending a suggested prompt."""
+    pane = "› Write tests for @filename covering the reload race\n"
+
+    assert live_text_box_draft_text(pane) == (
+        "Write tests for @filename covering the reload race"
+    )
     assert live_text_box_has_draft(pane) is True
 
 

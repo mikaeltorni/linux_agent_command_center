@@ -415,6 +415,7 @@ def _agent_row(
         "key": str(row.get("key") or ""),
         "kind": kind,
         "phase": str(row.get("phase") or "").strip().upper(),
+        "phase_reason": str(row.get("phase_reason") or "").strip(),
         "active_turn": bool(row.get("active_turn")),
         "title": agent_title(registry_entry, kind),
         "project": str(registry_entry.get("project_name") or "").strip(),

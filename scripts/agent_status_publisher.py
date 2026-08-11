@@ -28,13 +28,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+import agent_phase_resolve as _agent_phase_resolve_module
+import kitty_outline as _kitty_outline_module
 from acc_logging_utils import get_logger, log_call
 from agent_phase_resolve import (
     DEFAULT_IDLE_DONE_THRESHOLD_SECONDS,
     DEFAULT_INACTIVE_DONE_SECONDS,
     live_text_box_present,
     resolve_last_activity_at,
-    resolve_lifecycle_phase,
+    resolve_lifecycle_decision,
     strip_live_text_box_draft,
 )
 from kitty_outline import (
@@ -49,6 +51,31 @@ logger = get_logger(__name__)
 SNAPSHOT_FILENAME = "agent_status_snapshot.json"
 ATTENTION_PULSES_FILENAME = "attention_pulses.json"
 DEFAULT_ATTENTION_TTL_SECONDS = 120.0
+_RUNTIME_STARTED_AT = datetime.now(timezone.utc).isoformat()
+
+
+def _source_digest(path: Path) -> str:
+    """Return a compact content digest for one loaded runtime source file."""
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+    except OSError:
+        return ""
+
+
+_RUNTIME_SOURCE_PATHS = {
+    "publisher": Path(__file__).resolve(),
+    "phase_resolver": Path(_agent_phase_resolve_module.__file__).resolve(),
+    "outline": Path(_kitty_outline_module.__file__).resolve(),
+}
+_LOADED_RUNTIME_DIGESTS = {
+    name: _source_digest(path) for name, path in _RUNTIME_SOURCE_PATHS.items()
+}
+
+
+def _combined_digest(digests: dict[str, str]) -> str:
+    """Return one stable digest for a named set of runtime source digests."""
+    payload = "\n".join(f"{name}:{digests[name]}" for name in sorted(digests))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
 
 _STATUS_LINE_RE = re.compile(
     r"("
@@ -69,6 +96,7 @@ _STATUS_LINE_RE = re.compile(
 # Module-level outline sync so the helper process survives across monitor ticks.
 _outline_sync: KittyOutlineSync | None = None
 _pane_activity: dict[str, dict[str, Any]] = {}
+_published_phases: dict[str, tuple[str, str]] = {}
 
 
 def default_state_dir() -> Path:
@@ -451,6 +479,7 @@ class AgentStatusEntry:
     tmux_name: str = ""
     note_id: str = ""
     active_turn: bool = False
+    phase_reason: str = ""
     project_color: tuple[int, int, int] | None = None
 
     def as_dict(self) -> dict[str, Any]:
@@ -464,6 +493,7 @@ class AgentStatusEntry:
             "tmux_name": self.tmux_name,
             "note_id": self.note_id,
             "active_turn": bool(self.active_turn),
+            "phase_reason": self.phase_reason,
         }
         if self.project_color is not None:
             payload["project_color"] = list(self.project_color)
@@ -559,7 +589,7 @@ def build_agent_status_entries(
         )
         active_turn = bool(agent.get("active_turn")) if isinstance(agent, dict) else False
         pulse_at = pulses.get(note_id) if note_id else None
-        phase = resolve_lifecycle_phase(
+        decision = resolve_lifecycle_decision(
             alive=True,
             active_turn=active_turn,
             agent=agent if isinstance(agent, dict) else None,
@@ -584,13 +614,14 @@ def build_agent_status_entries(
         entries.append(
             AgentStatusEntry(
                 key=key,
-                phase=phase,
+                phase=decision.phase,
                 last_activity_at=last_activity,
                 run_token=run_token,
                 kind=kind,
                 tmux_name=tmux_name,
                 note_id=note_id,
                 active_turn=active_turn,
+                phase_reason=decision.reason,
             )
         )
 
@@ -606,7 +637,7 @@ def build_agent_status_entries(
             # Unlinked finished agents without note id are not consumer-facing.
             continue
         last_activity = resolve_last_activity_at(agent, now=reference)
-        phase = resolve_lifecycle_phase(
+        decision = resolve_lifecycle_decision(
             alive=False,
             active_turn=False,
             agent=agent,
@@ -616,18 +647,104 @@ def build_agent_status_entries(
         entries.append(
             AgentStatusEntry(
                 key=token,
-                phase=phase,
+                phase=decision.phase,
                 last_activity_at=last_activity,
                 run_token=token,
                 kind=str(agent.get("kind") or "").strip(),
                 tmux_name="",
                 note_id=note_id,
                 active_turn=False,
+                phase_reason=decision.reason,
             )
         )
         seen_keys.add(token)
 
     return entries
+
+
+def log_phase_transitions(
+    entries: list[AgentStatusEntry],
+    *,
+    state: dict[str, tuple[str, str]] | None = None,
+) -> list[tuple[str, str, str]]:
+    """Log initial phases and real transitions; return transitions for tests.
+
+    Stable polls stay silent. A reason-only change is retained for the next
+    transition and emitted at DEBUG, while a color-changing phase transition is
+    emitted at INFO with its winning evidence.
+    """
+    store = _published_phases if state is None else state
+    seen: set[str] = set()
+    transitions: list[tuple[str, str, str]] = []
+    for entry in entries:
+        key = (entry.key or entry.tmux_name).strip()
+        if not key:
+            continue
+        seen.add(key)
+        current = (entry.phase, entry.phase_reason)
+        previous = store.get(key)
+        store[key] = current
+        if previous is None:
+            logger.info(
+                "agent phase observed key=%s tmux=%s kind=%s phase=%s reason=%s",
+                key,
+                entry.tmux_name,
+                entry.kind,
+                entry.phase,
+                entry.phase_reason,
+            )
+            continue
+        if previous[0] != entry.phase:
+            transitions.append((key, previous[0], entry.phase))
+            logger.info(
+                "agent phase transition key=%s tmux=%s kind=%s from=%s to=%s reason=%s",
+                key,
+                entry.tmux_name,
+                entry.kind,
+                previous[0],
+                entry.phase,
+                entry.phase_reason,
+            )
+        elif previous[1] != entry.phase_reason:
+            logger.debug(
+                "agent phase evidence changed key=%s tmux=%s phase=%s from=%s to=%s",
+                key,
+                entry.tmux_name,
+                entry.phase,
+                previous[1],
+                entry.phase_reason,
+            )
+    for stale_key in set(store) - seen:
+        store.pop(stale_key, None)
+    return transitions
+
+
+def publisher_runtime_metadata() -> dict[str, Any]:
+    """Return observable identity for the code serving this snapshot."""
+    current = {
+        name: _source_digest(path) for name, path in _RUNTIME_SOURCE_PATHS.items()
+    }
+    sources = {
+        name: {
+            "path": str(_RUNTIME_SOURCE_PATHS[name]),
+            "loaded_digest": _LOADED_RUNTIME_DIGESTS[name],
+            "on_disk_digest": current[name],
+            "current": bool(
+                _LOADED_RUNTIME_DIGESTS[name]
+                and current[name]
+                and _LOADED_RUNTIME_DIGESTS[name] == current[name]
+            ),
+        }
+        for name in sorted(_RUNTIME_SOURCE_PATHS)
+    }
+    return {
+        "pid": os.getpid(),
+        "started_at": _RUNTIME_STARTED_AT,
+        "loaded_digest": _combined_digest(_LOADED_RUNTIME_DIGESTS),
+        "on_disk_digest": _combined_digest(current),
+        "source_current": all(row["current"] for row in sources.values()),
+        "sources": sources,
+    }
 
 
 def build_status_snapshot(
@@ -659,6 +776,7 @@ def build_status_snapshot(
             by_tmux[tmux_name] = row
     return {
         "updated_at": reference.astimezone(timezone.utc).isoformat(),
+        "runtime": publisher_runtime_metadata(),
         "entries": rows,
         "by_note_id": by_note,
         "by_tmux": by_tmux,
@@ -838,6 +956,7 @@ def publish_agent_status_tick(
         attention_pulse_at=pulses,
         activity_state=activity_state,
     )
+    log_phase_transitions(entries)
     snapshot = build_status_snapshot(entries, now=reference)
     write_status_snapshot(snapshot, path=snapshot_path(base))
     publish_model_status_bar(entries, registry_rows, now=reference, state_dir=base)

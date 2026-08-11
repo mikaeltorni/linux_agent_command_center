@@ -160,6 +160,7 @@ LOG_DIR = Path(
 STATE_FILE = STATE_DIR / "state.json"
 LOCK_FILE = STATE_DIR / "state.lock"
 LOG_FILE = LOG_DIR / "events.log"
+RUNTIME_RELOAD_STABLE_POLLS = 3
 TRUTHY = {"1", "true", "yes", "y", "on", "shutdown", "poweroff"}
 DEFAULT_QWEN_PARALLELISM = int(os.environ.get("AGENT_COMMAND_CENTER_QWEN_PARALLELISM", "1"))
 PXPIPE_PROXY_URL = "http://127.0.0.1:47821"
@@ -276,6 +277,111 @@ AGENT_TYPES = {
         "api_key_env": "OPENCODE_API_KEY",
     },
 }
+
+
+def loaded_runtime_source_paths(
+    *,
+    script_path: Path | None = None,
+    modules: object | None = None,
+) -> tuple[Path, ...]:
+    """Return loaded ACC source files whose replacement requires a re-exec.
+
+    Only modules beside the dispatcher are included. Standard-library and
+    third-party updates are outside ACC's installer transaction and must not
+    make a running monitor restart unexpectedly.
+    """
+    script = (script_path or Path(__file__)).resolve()
+    base = script.parent
+    paths = {script}
+    loaded = modules if modules is not None else tuple(sys.modules.values())
+    for module in loaded:
+        raw_path = getattr(module, "__file__", None)
+        if not raw_path:
+            continue
+        try:
+            path = Path(raw_path).resolve()
+        except (OSError, RuntimeError, TypeError, ValueError):
+            continue
+        if path.parent == base:
+            paths.add(path)
+    return tuple(sorted(paths, key=str))
+
+
+def runtime_source_signature(paths: tuple[Path, ...]) -> tuple[tuple[object, ...], ...]:
+    """Return a cheap identity snapshot for installed runtime source files."""
+    rows: list[tuple[object, ...]] = []
+    for path in paths:
+        try:
+            stat = path.stat()
+        except OSError:
+            rows.append((str(path), "missing"))
+            continue
+        rows.append(
+            (
+                str(path),
+                stat.st_dev,
+                stat.st_ino,
+                stat.st_size,
+                stat.st_mtime_ns,
+            )
+        )
+    return tuple(rows)
+
+
+class RuntimeSourceGuard:
+    """Debounce installed-source changes before replacing the monitor process."""
+
+    def __init__(
+        self,
+        paths: tuple[Path, ...],
+        *,
+        stable_polls: int = RUNTIME_RELOAD_STABLE_POLLS,
+    ) -> None:
+        """Capture the loaded generation and configure the settle interval."""
+        self.paths = tuple(paths)
+        self.stable_polls = max(int(stable_polls), 1)
+        self.baseline = runtime_source_signature(self.paths)
+        self.candidate: tuple[tuple[object, ...], ...] | None = None
+        self.candidate_polls = 0
+
+    def reload_required(self) -> bool:
+        """Return True after a changed generation is stable across polls."""
+        current = runtime_source_signature(self.paths)
+        if current == self.baseline:
+            self.candidate = None
+            self.candidate_polls = 0
+            return False
+        if current != self.candidate:
+            self.candidate = current
+            self.candidate_polls = 1
+        else:
+            self.candidate_polls += 1
+        return self.candidate_polls >= self.stable_polls
+
+
+def reexec_monitor_if_runtime_changed(
+    guard: RuntimeSourceGuard,
+    *,
+    argv: list[str] | None = None,
+    executable: str | None = None,
+    script_path: Path | None = None,
+) -> bool:
+    """Re-exec this tracker after an installer replaces loaded source files.
+
+    ``os.execv`` keeps the same tmux pane and process identity while importing
+    one coherent on-disk generation. The True return exists for test doubles;
+    a real successful exec never returns.
+    """
+    if not guard.reload_required():
+        return False
+    python = executable or sys.executable
+    script = str((script_path or Path(__file__)).resolve())
+    command = [python, script, *(argv if argv is not None else sys.argv[1:])]
+    append_log(
+        "monitor runtime sources changed and settled; re-executing installed tracker"
+    )
+    os.execv(python, command)
+    return True
 
 # Front-end labels persisted on notes created by fresh terminal launches.
 AGENT_HARNESS_FOR_KIND = {
@@ -3438,8 +3544,11 @@ def cmd_watch_sessions_once(_args) -> int:
 
 def cmd_monitor(_args) -> int:
     """Handle the monitor command."""
+    runtime_guard = RuntimeSourceGuard(loaded_runtime_source_paths())
     print("Codex/Local tracker monitor. Detach tmux with Ctrl-b, then d.", flush=True)
     while True:
+        if reexec_monitor_if_runtime_changed(runtime_guard):
+            return 0
         with locked_state() as state:
             clean_stale_agents(state)
             scan_live_agents(state)
