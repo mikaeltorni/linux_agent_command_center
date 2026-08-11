@@ -218,6 +218,55 @@ def test_standalone_installer_refreshes_tracker_before_delegated_setup():
     assert "$bin_dir/acc_logging_utils.py" in installer
 
 
+def test_standalone_installer_rebuilds_installed_generated_tracker_runtime():
+    """A normal reinstall cannot leave generated tracker files one version behind."""
+    installer = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(
+        encoding="utf-8"
+    )
+    main_index = installer.index("main() {")
+    component_call = installer.index('component_main "$@"', main_index)
+    refresh_call = installer.index(
+        "refresh_installed_agent_tracker_runtime", component_call
+    )
+
+    assert component_call < refresh_call
+    assert "ACC_TRACKER_RUNTIME_CONFIGURED_THIS_RUN=1" in (
+        ROOT_DIR / "lib" / "codex_agent_tracker.sh"
+    ).read_text(encoding="utf-8")
+
+
+def test_generated_tracker_refresh_uses_real_install_markers(tmp_path):
+    """Only an installed tracker is refreshed; leftover shared state is ignored."""
+    installer = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(
+        encoding="utf-8"
+    )
+    func = _extract_bash_function(
+        installer, "refresh_installed_agent_tracker_runtime"
+    )
+    script = f"""
+set -euo pipefail
+TARGET_HOME="{tmp_path}"
+CODEX_AGENT_TRACKER_SERVICE_NAME="codex-agent-tracker-tmux.service"
+AGENT_COMMAND_CENTER_SERVICE_NAME="agent-command-center-tmux.service"
+ACC_TRACKER_RUNTIME_CONFIGURED_THIS_RUN=0
+msg() {{ :; }}
+configure_codex_agent_tracker() {{
+  echo refresh >> "$TARGET_HOME/calls"
+  ACC_TRACKER_RUNTIME_CONFIGURED_THIS_RUN=1
+}}
+{func}
+mkdir -p "$TARGET_HOME/.config/codex-agent-tracker"
+touch "$TARGET_HOME/.config/codex-agent-tracker/sibling-state.json"
+refresh_installed_agent_tracker_runtime
+touch "$TARGET_HOME/.config/codex-agent-tracker/env"
+refresh_installed_agent_tracker_runtime
+refresh_installed_agent_tracker_runtime
+"""
+    subprocess.run(["bash", "-c", script], check=True)
+
+    assert (tmp_path / "calls").read_text().splitlines() == ["refresh"]
+
+
 def test_programming_prompts_are_not_installed_during_standalone_preflight():
     """The explicit ``acc pp`` command, not installation, owns prompt files."""
     installer = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(

@@ -467,6 +467,7 @@ EOF
   run_as_target systemctl --user disable "$CODEX_AGENT_TRACKER_SERVICE_NAME" >/dev/null 2>&1 || true
   enable_systemd_service "$AGENT_COMMAND_CENTER_SERVICE_NAME"
   loginctl enable-linger "$TARGET_USER" || true
+  ACC_TRACKER_RUNTIME_CONFIGURED_THIS_RUN=1
 }
 
 # install_kitty_terminal_description_integration ACC_DIR — link Agent Command

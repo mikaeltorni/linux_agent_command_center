@@ -26,6 +26,8 @@ RUNTIME_DIR="/run/user/${TARGET_UID}"
 DISPLAY_VAL="${DISPLAY:-:0}"
 USER_BUS="unix:path=${RUNTIME_DIR}/bus"
 APT_UPDATED=0
+# Internal run marker; this is deliberately not an environment override.
+ACC_TRACKER_RUNTIME_CONFIGURED_THIS_RUN=0
 
 CODEX_AGENT_TRACKER_TMUX_SESSION="${CODEX_AGENT_TRACKER_TMUX_SESSION:-codex_agents}"
 CODEX_AGENT_TRACKER_SERVICE_NAME="${CODEX_AGENT_TRACKER_SERVICE_NAME:-codex-agent-tracker-tmux.service}"
@@ -102,6 +104,33 @@ preinstall_agent_command_center_runtime() {
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/kitty_outline_helper.py" "$bin_dir/kitty_outline_helper.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/worktree_transfer.py" "$bin_dir/worktree_transfer.py"
   run_as_target env HOME="$TARGET_HOME" python3 "$bin_dir/acc_window_icons.py" --install-all
+}
+
+# Rebuild generated tracker files when the tracker was already installed but
+# the component selector left it untouched. The unconditional preinstall above
+# refreshes imported Python modules on every install, while the shared component
+# runtime deliberately defaults already-installed components to "leave as-is".
+# Without this reconciliation, an ordinary reinstall can pair new modules with
+# an old tmux runner, service unit, shell front-ends, and environment file.
+#
+# Run this after component selection: a requested tracker uninstall has then
+# removed its markers and stays removed, while a tracker configured by the
+# component itself records the current generation and avoids duplicate work.
+refresh_installed_agent_tracker_runtime() {
+  if [[ "$ACC_TRACKER_RUNTIME_CONFIGURED_THIS_RUN" == "1" ]]; then
+    return 0
+  fi
+
+  local config_dir="$TARGET_HOME/.config/codex-agent-tracker"
+  local systemd_dir="$TARGET_HOME/.config/systemd/user"
+  if [[ ! -f "$config_dir/env" \
+        && ! -f "$systemd_dir/$CODEX_AGENT_TRACKER_SERVICE_NAME" \
+        && ! -f "$systemd_dir/$AGENT_COMMAND_CENTER_SERVICE_NAME" ]]; then
+    return 0
+  fi
+
+  msg "Refreshing installed Agent Command Center generated runtime"
+  configure_codex_agent_tracker
 }
 
 # Install the standalone Codex/Claude/Cline/Grok setup dependency before ACC.
@@ -321,7 +350,12 @@ main() {
   # Backward-compatible standalone opt-in. The master installer now exposes
   # the TTS repository directly, so ACC no longer duplicates it as a component.
   install_tts_announcements
-  component_main "$@"
+  local component_rc=0
+  component_main "$@" || component_rc=$?
+  refresh_installed_agent_tracker_runtime
+  if (( component_rc != 0 )); then
+    return "$component_rc"
+  fi
   msg "Agent Command Center installed. Restart shells or source ~/.config/codex-agent-tracker/env."
 }
 
