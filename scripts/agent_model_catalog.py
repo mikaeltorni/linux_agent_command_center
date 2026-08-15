@@ -25,6 +25,75 @@ DEFAULT_MODELS = {
     "grok": "grok-4.6",
 }
 
+# Reasoning-effort ladder, weakest first. Used to clamp a requested effort down
+# to the strongest tier a model actually accepts.
+EFFORT_LADDER: tuple[str, ...] = ("low", "medium", "high", "xhigh", "max", "ultra")
+
+# Efforts each model accepts on ``--reasoning-effort``. Grok 4.6 adds the xhigh
+# tier on top of the 4.5 ladder; Composer is not a reasoning model and rejects
+# the flag entirely, so it maps to an empty tuple.
+MODEL_EFFORTS: dict[str, dict[str, tuple[str, ...]]] = {
+    "grok": {
+        "grok-4.6": ("low", "medium", "high", "xhigh"),
+        "grok-4.5": ("low", "medium", "high"),
+        "grok-composer-2.5-fast": (),
+    },
+}
+
+# Effort applied when the user passes no -l/-m/-h/-xh flag at all.
+DEFAULT_EFFORTS: dict[str, str] = {
+    "grok": "medium",
+}
+
+
+def supported_efforts(kind: str, model: str) -> tuple[str, ...]:
+    """Return the reasoning efforts ``model`` accepts under ``kind``.
+
+    Args:
+        kind: Agent kind key, e.g. ``"grok"``.
+        model: Resolved upstream model id, or an alias from the catalog.
+
+    Returns:
+        Ordered efforts weakest-first. Empty when the model takes no effort
+        flag; unknown models fall back to the kind's default ladder so a new
+        upstream id does not silently lose the flag.
+    """
+    table = MODEL_EFFORTS.get(kind)
+    if not table:
+        return ()
+    resolved = resolve_model_flag(kind, model) or model
+    if resolved in table:
+        return table[resolved]
+    default = DEFAULT_MODELS.get(kind, "")
+    return table.get(default, ())
+
+
+def resolve_effort(kind: str, model: str, effort: str) -> str:
+    """Clamp ``effort`` to the strongest tier ``model`` supports.
+
+    Args:
+        kind: Agent kind key.
+        model: Resolved upstream model id, or an alias.
+        effort: Requested effort, e.g. ``"xhigh"``.
+
+    Returns:
+        The usable effort string, or ``""`` when the model takes no effort flag
+        (the caller must then omit ``--reasoning-effort`` entirely).
+    """
+    allowed = supported_efforts(kind, model)
+    if not allowed or not effort:
+        return ""
+    if effort in allowed:
+        return effort
+    try:
+        wanted = EFFORT_LADDER.index(effort)
+    except ValueError:
+        return allowed[-1]
+    for candidate in reversed(allowed):
+        if EFFORT_LADDER.index(candidate) <= wanted:
+            return candidate
+    return allowed[0]
+
 
 @dataclass(frozen=True)
 class ModelSpec:
