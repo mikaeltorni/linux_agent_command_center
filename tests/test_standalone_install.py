@@ -755,7 +755,7 @@ def test_command_center_runner_reloads_monitor_after_restart():
 
 
 def test_graphify_component_keeps_claude_and_removes_codex_registration(tmp_path):
-    """Graphify remains available to Claude while stale Codex registration is removed."""
+    """Graphify stays on Claude; leftover Codex/shared-agents/other platforms are removed."""
     components = (ROOT_DIR / "installer" / "components.sh").read_text(encoding="utf-8")
     installer = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
     lib = (ROOT_DIR / "lib" / "graphify.sh").read_text(encoding="utf-8")
@@ -779,55 +779,102 @@ def test_graphify_component_keeps_claude_and_removes_codex_registration(tmp_path
     assert "uv tool install --upgrade" in lib
     assert "uv --version" in lib
     assert "run_as_target command -v uv" not in lib
-    # Claude Code remains always wired; Codex must not be registered anymore.
-    assert '"claude|always"' in lib
+    # Claude Code is the only remaining registration target.
+    assert "GRAPHIFY_PLATFORM_MARKERS" not in lib
+    assert "install --platform claude" in lib
+    assert "install --platform \"$platform\"" not in lib
     assert '"codex|' not in lib
-    assert "remove_graphify_codex_registration()" in lib
-    # Cursor must not be registered anymore either.
     assert '"cursor|' not in lib
-    assert "remove_graphify_cursor_registration()" in lib
-    assert "remove_graphify_cursor_registration" in _extract_bash_function(lib, "install_graphify")
+    assert '"agents|' not in lib
     for platform in ("gemini", "opencode", "aider", "copilot", "kimi", "amp"):
-        assert f'"{platform}|' in lib, f"missing graphify platform: {platform}"
+        assert f'"{platform}|' not in lib, f"must not register leftover platform: {platform}"
+    assert "remove_graphify_non_claude_registration()" in lib
+    assert "GRAPHIFY_LEFTOVER_PATHS" in lib
+    assert ".agents/skills/graphify" in lib
+    assert ".codex/skills/graphify" in lib
+    assert ".opencode/plugins/graphify.js" in lib
+    install_fn = _extract_bash_function(lib, "install_graphify")
+    assert "remove_graphify_non_claude_registration" in install_fn
+    assert "register_graphify_platforms" in install_fn
+    register_fn = _extract_bash_function(lib, "register_graphify_platforms")
+    assert "install --platform claude" in register_fn
+    assert "GRAPHIFY_PLATFORM_MARKERS" not in register_fn
     # Always-on confirmation surface: the global Claude PreToolUse hook-guard.
     assert "hook-guard search" in lib
     assert "hook-guard read" in lib
     assert "| `graphify` |" in readme
     assert "graphify hook-guard" in readme, "README must document how to confirm it is on"
+    assert "supported AI coding CLIs" not in readme
+    assert "Claude Code is always registered; Gemini CLI" not in readme
 
-    codex_skill = tmp_path / ".codex" / "skills" / "graphify"
     claude_skill = tmp_path / ".claude" / "skills" / "graphify"
-    codex_skill.mkdir(parents=True)
     claude_skill.mkdir(parents=True)
-    (codex_skill / "SKILL.md").write_text("legacy Codex registration\n", encoding="utf-8")
     (claude_skill / "SKILL.md").write_text("keep Claude registration\n", encoding="utf-8")
+    settings = tmp_path / ".claude" / "settings.json"
+    settings.write_text('{"hooks": {}}\n', encoding="utf-8")
 
+    leftover_dirs = {
+        "codex": tmp_path / ".codex" / "skills" / "graphify",
+        "agents": tmp_path / ".agents" / "skills" / "graphify",
+        "gemini": tmp_path / ".gemini" / "skills" / "graphify",
+        "cursor_skill": tmp_path / ".cursor" / "skills" / "graphify",
+    }
+    for path in leftover_dirs.values():
+        path.mkdir(parents=True)
+        (path / "SKILL.md").write_text(f"legacy {path}\n", encoding="utf-8")
     cursor_rules_dir = tmp_path / ".cursor" / "rules"
     cursor_rules_dir.mkdir(parents=True)
     cursor_rule = cursor_rules_dir / "graphify.mdc"
     cursor_rule.write_text("legacy Cursor rule\n", encoding="utf-8")
     (cursor_rules_dir / "other.mdc").write_text("keep me\n", encoding="utf-8")
-    cursor_skill = tmp_path / ".cursor" / "skills" / "graphify"
-    cursor_skill.mkdir(parents=True)
-    (cursor_skill / "SKILL.md").write_text("legacy Cursor skill\n", encoding="utf-8")
+    sibling_agents_skill = tmp_path / ".agents" / "skills" / "commit"
+    sibling_agents_skill.mkdir(parents=True)
+    (sibling_agents_skill / "SKILL.md").write_text("keep sibling\n", encoding="utf-8")
+    opencode_plugin = tmp_path / ".opencode" / "plugins" / "graphify.js"
+    opencode_plugin.parent.mkdir(parents=True)
+    opencode_plugin.write_text("legacy plugin\n", encoding="utf-8")
 
+    invocations = tmp_path / "graphify-invocations.log"
     shell = f"""
 set -euo pipefail
 TARGET_HOME={str(tmp_path)!r}
 TARGET_USER=test-user
 run_as_target() {{ "$@"; }}
-msg() {{ :; }}
+msg() {{ printf '%s\\n' "$*" >&2; }}
 _isc_clear_receipt() {{ :; }}
 source {str(ROOT_DIR / 'lib' / 'graphify.sh')!r}
-remove_graphify_codex_registration
-remove_graphify_cursor_registration
+install_graphify_cli() {{
+  mkdir -p "$TARGET_HOME/.local/bin"
+  cat > "$TARGET_HOME/.local/bin/graphify" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\\n' "$*" >> {str(invocations)!r}
+if [ "${{1:-}}" = "install" ] && [ "${{2:-}}" = "--platform" ] && [ "${{3:-}}" = "claude" ]; then
+  mkdir -p "$HOME/.claude/skills/graphify"
+  exit 0
+fi
+mkdir -p "$HOME/.graphify-unexpected/$3"
+exit 0
+EOF
+  chmod +x "$TARGET_HOME/.local/bin/graphify"
+}}
+install_graphify
 """
-    subprocess.run(["bash", "-c", shell], check=True, capture_output=True, text=True)
-    assert not codex_skill.exists()
+    completed = subprocess.run(
+        ["bash", "-c", shell], check=True, capture_output=True, text=True
+    )
+    assert "Removing leftover graphify registration" in completed.stderr
+    assert leftover_dirs["codex"].exists() is False
+    assert leftover_dirs["agents"].exists() is False
+    assert leftover_dirs["gemini"].exists() is False
+    assert leftover_dirs["cursor_skill"].exists() is False
+    assert cursor_rule.exists() is False
+    assert opencode_plugin.exists() is False
+    assert not (tmp_path / ".graphify-unexpected").exists()
     assert (claude_skill / "SKILL.md").read_text(encoding="utf-8") == "keep Claude registration\n"
-    assert not cursor_rule.exists()
-    assert not cursor_skill.exists()
     assert (cursor_rules_dir / "other.mdc").read_text(encoding="utf-8") == "keep me\n"
+    assert (sibling_agents_skill / "SKILL.md").read_text(encoding="utf-8") == "keep sibling\n"
+    recorded = invocations.read_text(encoding="utf-8").splitlines() if invocations.exists() else []
+    assert recorded == ["install --platform claude"]
 
 
 if __name__ == "__main__":
