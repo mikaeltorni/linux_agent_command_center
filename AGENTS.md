@@ -77,12 +77,15 @@ The model selectors consumed by the shared dispatcher are:
 | `ga` / Grok and bare `grok` | `GROK_CODEX_MODEL` |
 | `na` / NVIDIA | `NVIDIA_CODEX_MODEL` |
 | `oca` / opencode | `OPENCODE_MODEL` and `OPENCODE_VARIANT` |
-| `cca` / Claude | `CLAUDE_MODEL` when supported by Claude Code |
+| `cca` / Claude | `CLAUDE_MODEL` |
 | `cla` / Cline | `CLINE_MODEL` when supported by Cline |
 
-For Grok, `GROK_CODEX_MODEL` is read at launch, copied into the ACC session
-environment, and forwarded as `--model` when the user did not supply a model
-flag. The installed bare-`grok` wrapper follows the same contract. The setup
+For Claude, `CLAUDE_MODEL` overrides `~/.claude/settings.json`, is copied into
+the persistent session environment, and is materialized as `--model` so tmux
+cannot drop a shell-local selection. For Grok, `GROK_CODEX_MODEL` is read at
+launch, copied into the ACC session environment, and forwarded as `--model`
+when the user did not supply a model flag. The installed bare-`grok` wrapper
+follows the same contract. The setup
 repository's `GROK_MODEL_NAME`, `GROK_MODEL_ID`, and `GROK_MODEL_BASE_URL` are a
 different, install-time native-config merge interface; do not confuse them with
 the ACC runtime selector.

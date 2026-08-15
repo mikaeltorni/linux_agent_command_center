@@ -1687,7 +1687,7 @@ def test_bare_commit_alias_runs_commit_skill_without_prompt(monkeypatch):
 
 
 def test_claude_launch_uses_native_effort_and_resume_flags(monkeypatch):
-    """Claude launches should use its CLI flags instead of Codex config flags."""
+    """Claude resume should materialize model and effort as native CLI flags."""
     tracker = load_tracker_module()
     commands = []
 
@@ -1702,12 +1702,15 @@ def test_claude_launch_uses_native_effort_and_resume_flags(monkeypatch):
     monkeypatch.setattr(tracker, "agent_metadata_env", lambda *args: {})
     monkeypatch.setattr(tracker, "exec_agent_command", lambda kind, path, env, command: commands.append(command))
     monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setenv("CLAUDE_MODEL", "sonnet-5[1m]")
 
     tracker.launch_agent("claude", "continue work", resume=True, reasoning_effort="high")
 
     assert commands == [[
         str(Path.home() / ".local/bin/claude"),
         "--dangerously-skip-permissions",
+        "--model",
+        "sonnet-5[1m]",
         "--effort",
         "high",
         "--continue",
@@ -2300,10 +2303,59 @@ def test_default_model_for_kind_reads_runtime_configs(monkeypatch, tmp_path):
     monkeypatch.setitem(tracker.AGENT_TYPES["codex"], "codex_home", str(codex_home))
     monkeypatch.setitem(tracker.AGENT_TYPES["claude"], "codex_home", str(claude_home))
     monkeypatch.setenv("QWEN_CODEX_LMSTUDIO_MODEL", "qwen3-coder-30b")
+    monkeypatch.setenv("CLAUDE_MODEL", "sonnet-5[1m]")
 
     assert tracker.default_model_for_kind("codex") == "gpt-5.5"
-    assert tracker.default_model_for_kind("claude") == "haiku"
+    assert tracker.default_model_for_kind("claude") == "sonnet-5[1m]"
     assert tracker.default_model_for_kind("qwen") == "qwen3-coder-30b"
+    monkeypatch.delenv("CLAUDE_MODEL")
+    assert tracker.default_model_for_kind("claude") == "haiku"
+
+
+def test_claude_model_env_survives_tracked_launch_boundary(monkeypatch, tmp_path):
+    """CLAUDE_MODEL becomes both a model flag and persistent tmux metadata."""
+
+    tracker = load_tracker_module()
+    captured: dict[str, object] = {}
+
+    @contextmanager
+    def fake_locked_state():
+        """Provide empty tracker state for the launch."""
+
+        yield {}
+
+    monkeypatch.setenv("CLAUDE_MODEL", "sonnet-5[1m]")
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
+    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(
+        tracker, "active_project_instance_number", lambda state, path, kind: 1
+    )
+    monkeypatch.setattr(tracker, "pxpipe_proxy_available", lambda: False)
+    monkeypatch.setattr(
+        tracker,
+        "exec_agent_command",
+        lambda kind, project_path, env, command: captured.update(
+            kind=kind,
+            project_path=project_path,
+            env=env,
+            command=command,
+        ),
+    )
+
+    result = tracker.launch_agent("claude", "check environment")
+
+    assert result == 127
+    assert captured["kind"] == "claude"
+    assert captured["project_path"] == "/repo"
+    assert captured["env"]["CLAUDE_MODEL"] == "sonnet-5[1m]"
+    assert captured["command"] == [
+        tracker.AGENT_TYPES["claude"]["command"],
+        "--dangerously-skip-permissions",
+        "--model",
+        "sonnet-5[1m]",
+        "check environment",
+    ]
 
 def test_default_model_for_kind_reads_openrouter_and_nvidia_env(monkeypatch, tmp_path):
     """OpenRouter/NVIDIA/Grok default models come from documented env vars."""

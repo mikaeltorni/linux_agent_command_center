@@ -1759,19 +1759,21 @@ def default_model_for_kind(kind: str) -> str:
     ``model_env`` key (``qwen`` uses ``lmstudio_model_env`` for historical
     reasons), so a single lookup covers Codex, OpenRouter (``oa``), NVIDIA
     (``na``), Local/Qwen, API, Claude, Cline, Grok, and OpenCode. Claude Code
-    keeps a dedicated ``settings.json`` read because its model lives in that
-    file rather than an env var, and OpenCode falls back to its documented
-    default when the env var is unset.
+    prefers ``CLAUDE_MODEL`` and falls back to its ``settings.json`` model;
+    OpenCode falls back to its documented default when its env var is unset.
     """
     try:
+        entry = AGENT_TYPES.get(kind, {})
+        model_env = entry.get("model_env") or entry.get("lmstudio_model_env")
         if kind == "claude":
+            env_model = os.environ.get(model_env, "").strip() if model_env else ""
+            if env_model:
+                return env_model
             settings_path = Path(AGENT_TYPES["claude"]["codex_home"]) / "settings.json"
             settings = json.loads(settings_path.read_text(encoding="utf-8"))
             return str(settings.get("model") or "")
         if kind == "opencode":
             return os.environ.get(AGENT_TYPES["opencode"]["model_env"], "opencode-go/glm-5.2")
-        entry = AGENT_TYPES.get(kind, {})
-        model_env = entry.get("model_env") or entry.get("lmstudio_model_env")
         if model_env:
             # Prefer the env override; fall back to catalog DEFAULT_MODELS when
             # the kind ships a no-flag default (e.g. Grok → grok-4.5).
@@ -1842,6 +1844,14 @@ def agent_metadata_env(
         "CODEX_AGENT_MODEL_NAME": spoken_model_name(kind, default_model_for_kind(kind)),
         "CODEX_HOME": AGENT_TYPES[kind].get("codex_home", str(Path.home() / ".codex")),
     }
+    model_env_name = AGENT_TYPES[kind].get("model_env")
+    model_env_value = os.environ.get(model_env_name, "").strip() if model_env_name else ""
+    if model_env_name and model_env_value:
+        env[model_env_name] = model_env_value
+        append_log(
+            "included runtime model selector in persistent session metadata "
+            f"kind={kind} env={model_env_name}"
+        )
     phrase_link_fields: list[str] = []
     for name in (
         "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID",
@@ -4269,7 +4279,9 @@ def launch_agent(
         prompt: Prompt to pass to the agent command.
         resume: Whether to append the runtime's resume subcommand.
         reasoning_effort: Optional Codex reasoning effort override.
-        model: Optional exact upstream model identifier.
+        model: Optional exact upstream model identifier. Claude resolves an
+            omitted value from ``CLAUDE_MODEL`` and then ``settings.json`` so
+            tracked tmux launches carry an explicit, stable model selection.
         session_id: Existing Cline session id used with ``--id`` on resume.
         interactive: For Cline or Grok, open the interactive TUI seeded with the
             prompt instead of the runtime's one-shot/headless mode.
@@ -4280,6 +4292,9 @@ def launch_agent(
     Returns:
         127 only if exec fails to replace the current process.
     """
+    selected_model = model
+    if kind == "claude" and not selected_model:
+        selected_model = default_model_for_kind(kind) or None
     pin_resume_cwd = resume and kind in CODEX_STYLE_KINDS and not resume_all
     project_path = (
         resolve_resume_project_root(os.getcwd())
@@ -4300,19 +4315,24 @@ def launch_agent(
         project_path,
         env,
         note_text=note_text,
-        model=model,
+        model=selected_model,
         reasoning_effort=reasoning_effort,
         resume=resume,
     )
     if completion_message.strip():
         env["CODEX_AGENT_COMPLETION_MESSAGE"] = completion_message
-    if model:
-        env["CODEX_AGENT_MODEL_NAME"] = spoken_model_name(kind, model)
+    if selected_model:
+        env["CODEX_AGENT_MODEL_NAME"] = spoken_model_name(kind, selected_model)
     executable = AGENT_TYPES[kind]["command"]
     command = [executable, *AGENT_TYPES[kind].get("args", [])]
     command.extend(programming_prompt_launch_args(kind))
-    if model:
-        command.extend(["--model" if kind in {"claude", "cline"} else "-m", model])
+    if selected_model:
+        command.extend(
+            [
+                "--model" if kind in {"claude", "cline"} else "-m",
+                selected_model,
+            ]
+        )
     if reasoning_effort and kind != "grok":
         if kind == "claude":
             command.extend(["--effort", reasoning_effort])
