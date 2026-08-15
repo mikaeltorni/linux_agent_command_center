@@ -5886,6 +5886,34 @@ def _add_goal_flags(parser, *, commit: bool = False) -> None:
     )
 
 
+def _add_grok_reasoning_flags(parser) -> None:
+    """Register Grok's ``-l/-m/-h/-xh`` reasoning-effort selector.
+
+    Grok exposes reasoning effort natively on ``--reasoning-effort``. The tiers
+    a model accepts differ (4.6 adds ``xhigh``; Composer accepts none), so the
+    stronger ``-max``/``-ultra`` aliases are accepted here for parity with the
+    other launchers and clamped later by :func:`resolve_effort` rather than
+    rejected at parse time.
+
+    Args:
+        parser: Grok subparser receiving the mutually exclusive flag group.
+    """
+    group = parser.add_mutually_exclusive_group()
+    for flag, effort in (
+        ("-l", "low"),
+        ("-m", "medium"),
+        ("-h", "high"),
+        ("-xh", "xhigh"),
+        ("-max", "max"),
+        ("-ultra", "ultra"),
+    ):
+        group.add_argument(
+            flag, dest="reasoning_effort", action="store_const", const=effort,
+            help=f"use {effort} reasoning effort",
+        )
+    parser.set_defaults(reasoning_effort=DEFAULT_EFFORTS.get("grok", "medium"))
+
+
 def _add_note_flags(parser) -> None:
     """Register the shared ``-nn`` Phrase Automation opt-out.
 
