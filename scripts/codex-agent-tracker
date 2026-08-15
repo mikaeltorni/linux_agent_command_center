@@ -32,11 +32,14 @@ from programming_prompts import (
 from agent_model_catalog import (
     COMMIT_DEFAULT_MODELS,
     DEFAULT_MODELS,
+    DEFAULT_EFFORTS,
     MODEL_FLAG_COMMAND_KINDS,
     format_model_list,
     model_specs,
+    resolve_effort,
     resolve_model_flag,
     spoken_model_name,
+    supported_efforts,
 )
 from tracker_project_context import (
     completion_message_for_project,
