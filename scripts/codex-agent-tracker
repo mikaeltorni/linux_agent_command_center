@@ -4336,8 +4336,27 @@ def launch_agent(
                 selected_model,
             ]
         )
-    if reasoning_effort and kind != "grok":
-        if kind == "claude":
+    if reasoning_effort:
+        if kind == "grok":
+            # Grok takes a native flag, but only reasoning models accept it and
+            # the tiers differ per model (4.6 adds xhigh), so clamp first.
+            effective_effort = resolve_effort(
+                kind, selected_model or DEFAULT_MODELS.get(kind, ""), reasoning_effort
+            )
+            if effective_effort:
+                if effective_effort != reasoning_effort:
+                    append_log(
+                        f"grok effort {reasoning_effort} unsupported on "
+                        f"{selected_model or DEFAULT_MODELS.get(kind, '')}; "
+                        f"using {effective_effort}"
+                    )
+                command.extend(["--reasoning-effort", effective_effort])
+            else:
+                append_log(
+                    f"grok model {selected_model} takes no reasoning effort; "
+                    f"dropping {reasoning_effort}"
+                )
+        elif kind == "claude":
             command.extend(["--effort", reasoning_effort])
         elif kind == "cline":
             command.extend(["--thinking", reasoning_effort])
