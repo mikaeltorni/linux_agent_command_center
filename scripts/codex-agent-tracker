@@ -1776,7 +1776,7 @@ def default_model_for_kind(kind: str) -> str:
             return os.environ.get(AGENT_TYPES["opencode"]["model_env"], "opencode-go/glm-5.2")
         if model_env:
             # Prefer the env override; fall back to catalog DEFAULT_MODELS when
-            # the kind ships a no-flag default (e.g. Grok → grok-4.5).
+            # the kind ships a no-flag default (e.g. Grok → grok-4.6).
             return os.environ.get(model_env, DEFAULT_MODELS.get(kind, ""))
         config_path = Path(entry.get("codex_home", str(Path.home() / ".codex"))) / "config.toml"
         match = re.search(r'^\s*model\s*=\s*"([^"]+)"', config_path.read_text(encoding="utf-8"), re.MULTILINE)

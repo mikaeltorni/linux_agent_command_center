@@ -141,6 +141,7 @@ def test_topic_filter_renders_only_the_requested_command() -> None:
 
 def test_topic_filter_accepts_a_runtime_family() -> None:
     text = _reference(topic="grok")
+    assert "grok-4.6" in text
     assert "grok-4.5" in text
     assert "ga" in text
     assert "gpt-5.6-sol" not in text
@@ -168,6 +169,7 @@ def test_help_subcommand_accepts_a_topic() -> None:
     with redirect_stdout(buffer):
         assert tracker.run_cli(args) == 0
     output = buffer.getvalue()
+    assert "grok-4.6" in output
     assert "grok-4.5" in output
     assert "gpt-5.6-sol" not in output
 

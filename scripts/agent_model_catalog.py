@@ -22,7 +22,7 @@ COMMIT_DEFAULT_MODELS = {
 # must always launch with a concrete upstream id belong here; others keep an
 # empty fallback so the native CLI can apply its own config.
 DEFAULT_MODELS = {
-    "grok": "grok-4.5",
+    "grok": "grok-4.6",
 }
 
 
@@ -125,10 +125,16 @@ MODEL_CATALOGS: dict[str, tuple[ModelSpec, ...]] = {
         ),
         ModelSpec(
             "grok",
+            "grok-4.6",
+            "Grok 4.6",
+            "default xAI API coding model",
+            aliases=("grok46", "grok-4.6", "grok-46"),
+        ),
+        ModelSpec(
+            "grok45",
             "grok-4.5",
             "Grok 4.5",
-            "default xAI API coding model",
-            aliases=("grok-4.5",),
+            aliases=("grok-4.5", "grok-45"),
         ),
     ),
 }
