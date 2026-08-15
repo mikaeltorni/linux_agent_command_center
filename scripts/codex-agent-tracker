@@ -4245,12 +4245,18 @@ def attach_phrase_automation_linkage(
         append_log(f"phrase-automation linkage skipped: unsupported kind={kind}")
         return
     selected_model = model or default_model_for_kind(kind) or None
+    note_effort = reasoning_effort
+    if kind == "grok" and note_effort:
+        # Record the effort the launcher will really pass, not the requested
+        # one: grok clamps per model (4.5 tops out at high, composer takes
+        # none), so an unclamped note would misreport the run.
+        note_effort = resolve_effort(kind, selected_model or "", note_effort) or None
     note_id, notes_file = add_phrase_automation_in_progress_note(
         note_text or "",
         harness=harness,
         project_path=project_path,
         model=selected_model,
-        effort=reasoning_effort,
+        effort=note_effort,
         log=append_log,
     )
     if not note_id or not notes_file:
