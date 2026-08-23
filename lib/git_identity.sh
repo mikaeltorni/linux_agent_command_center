@@ -5,6 +5,8 @@
 #   - configure_git_identity(): Re-apply the target user's public Git author
 #     identity, force Claude/Codex commit attribution to canonical values, and
 #     install a global commit-msg sanitizer hook.
+#   - uninstall_git_identity(): Remove the installed commit-msg sanitizer hook
+#     and the global core.hooksPath pointer this repository set.
 #
 # Sourced by scripts/install_standalone.sh after the shared helpers. Depends on:
 # msg, run_as_target, TARGET_USER, TARGET_HOME. All Git operations run as the
@@ -87,4 +89,37 @@ HOOK
 
   run_as_target git config --global core.hooksPath "$hooks_dir"
   msg "Installed commit-msg sanitizer hook at $hooks_dir (global core.hooksPath)"
+}
+
+# acc_git_hooks_dir — Print the hooks directory this component manages.
+#   Args: none. Returns: 0.
+acc_git_hooks_dir() { printf '%s\n' "$TARGET_HOME/.git-hooks"; }
+
+# uninstall_git_identity — Remove the global commit-msg sanitizer hook.
+#   Only artifacts this component created are removed: the sanitizer script,
+#   the commit-msg wrapper, and the global core.hooksPath pointer while it
+#   still points at that directory (a hooks path the user redirected elsewhere
+#   is left alone). The empty directory is removed only when nothing else lives
+#   in it.
+#
+#   The author identity and the Claude/Codex attribution settings are
+#   deliberately NOT reverted: they are the user's own git/agent configuration,
+#   and "restoring" them would mean re-enabling AI co-author trailers and
+#   private-email attribution that the user never asked for. Deselecting the
+#   component therefore means "stop managing my hooks", not "put the leaked
+#   attribution back".
+#   Args: none. Returns: 0.
+uninstall_git_identity() {
+  local hooks_dir current
+  hooks_dir="$(acc_git_hooks_dir)"
+  msg "Removing commit-msg sanitizer hook (author identity is left untouched)"
+  current="$(run_as_target git config --global --get core.hooksPath 2>/dev/null || true)"
+  if [ "$current" = "$hooks_dir" ]; then
+    run_as_target git config --global --unset core.hooksPath || true
+    msg "Cleared global core.hooksPath"
+  elif [ -n "$current" ]; then
+    msg "Leaving foreign global core.hooksPath in place: $current"
+  fi
+  run_as_target rm -f "$hooks_dir/sanitize_commit_msg.py" "$hooks_dir/commit-msg"
+  run_as_target rmdir "$hooks_dir" 2>/dev/null || true
 }

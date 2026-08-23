@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+"""Install/detect/uninstall contract for the ``git_identity`` component.
+
+The component installs a *global* commit-msg sanitizer hook, so deselecting it
+must be able to take that hook back off the machine. These tests drive the real
+shell functions against a throwaway HOME with an isolated global git config.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+# Stubs mirror the installer environment: msg logs, run_as_target runs in-place
+# (the tests already own the fake home), and git reads the sandboxed config.
+_PRELUDE = r"""
+set -euo pipefail
+TARGET_HOME="$1"
+SCRIPT_DIR="$2"
+TARGET_USER="$(id -un)"
+msg() { printf '%s\n' "$*" >&2; }
+run_as_target() { "$@"; }
+source "$SCRIPT_DIR/lib/git_identity.sh"
+source "$SCRIPT_DIR/lib/lifecycle.sh"
+"""
+
+
+def _run(script: str, home: Path) -> subprocess.CompletedProcess[str]:
+    """Run a bash snippet with the identity lib loaded against a fake home."""
+    env = os.environ.copy()
+    env.update(
+        HOME=str(home),
+        GIT_CONFIG_GLOBAL=str(home / ".gitconfig"),
+        GIT_CONFIG_NOSYSTEM="1",
+    )
+    home.mkdir(parents=True, exist_ok=True)
+    return subprocess.run(
+        ["bash", "-c", _PRELUDE + script, "_", str(home), str(ROOT)],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def _git(home: Path, *args: str) -> str:
+    """Read a value from the sandboxed global git config."""
+    env = os.environ.copy()
+    env.update(
+        HOME=str(home),
+        GIT_CONFIG_GLOBAL=str(home / ".gitconfig"),
+        GIT_CONFIG_NOSYSTEM="1",
+    )
+    proc = subprocess.run(
+        ["git", "config", "--global", "--get", *args],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return proc.stdout.strip()
+
+
+def test_sanitizer_hook_installs_detects_and_uninstalls(tmp_path: Path) -> None:
+    """The hook is installed, detected, then fully removed with its pointer."""
+    home = tmp_path / "home"
+    installed = _run('install_commit_msg_sanitizer "$SCRIPT_DIR/scripts"', home)
+    assert installed.returncode == 0, installed.stderr
+
+    hooks_dir = home / ".git-hooks"
+    assert (hooks_dir / "commit-msg").is_file()
+    assert (hooks_dir / "sanitize_commit_msg.py").is_file()
+    assert _git(home, "core.hooksPath") == str(hooks_dir)
+
+    detected = _run("detect_git_identity", home)
+    assert detected.returncode == 0, detected.stderr
+
+    removed = _run("uninstall_git_identity", home)
+    assert removed.returncode == 0, removed.stderr
+    assert not (hooks_dir / "commit-msg").exists()
+    assert not (hooks_dir / "sanitize_commit_msg.py").exists()
+    assert _git(home, "core.hooksPath") == ""
+
+    gone = _run("detect_git_identity", home)
+    assert gone.returncode != 0
+
+
+def test_uninstall_keeps_author_identity_and_foreign_hooks_path(tmp_path: Path) -> None:
+    """Uninstall never rewrites the user's identity or a foreign hooks path."""
+    home = tmp_path / "home"
+    home.mkdir(parents=True)
+    foreign = home / "my-hooks"
+    foreign.mkdir()
+    setup = _run(
+        'git config --global user.name "Real User"\n'
+        'git config --global user.email "real@example.com"\n'
+        f'git config --global core.hooksPath "{foreign}"\n',
+        home,
+    )
+    assert setup.returncode == 0, setup.stderr
+
+    removed = _run("uninstall_git_identity", home)
+
+    assert removed.returncode == 0, removed.stderr
+    assert _git(home, "core.hooksPath") == str(foreign)
+    assert _git(home, "user.name") == "Real User"
+    assert _git(home, "user.email") == "real@example.com"
+
+
+def test_uninstall_leaves_unrelated_hooks_in_the_directory(tmp_path: Path) -> None:
+    """Only this component's two files are removed from ~/.git-hooks."""
+    home = tmp_path / "home"
+    assert _run('install_commit_msg_sanitizer "$SCRIPT_DIR/scripts"', home).returncode == 0
+    other = home / ".git-hooks" / "pre-push"
+    other.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+
+    removed = _run("uninstall_git_identity", home)
+
+    assert removed.returncode == 0, removed.stderr
+    assert other.is_file()
+    assert not (home / ".git-hooks" / "commit-msg").exists()
+
+
+def test_component_row_declares_the_uninstall_function() -> None:
+    """The manifest must expose the uninstall so the menu can deselect it."""
+    components = (ROOT / "installer" / "components.sh").read_text(encoding="utf-8")
+    row = next(
+        line for line in components.splitlines() if line.strip().startswith('"git_identity|')
+    )
+    fields = row.strip().strip('"').split("|")
+    assert fields[3] == "configure_git_identity"
+    assert fields[4] == "detect_git_identity"
+    assert fields[5] == "uninstall_git_identity"
+    lib = (ROOT / "lib" / "git_identity.sh").read_text(encoding="utf-8")
+    assert "uninstall_git_identity()" in lib

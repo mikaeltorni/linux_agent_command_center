@@ -55,9 +55,25 @@ detect_agent_tracker() { [ -d "$TARGET_HOME/.config/codex-agent-tracker" ]; }
 # detect_kitty_titles - true when the linked Kitty title CLI is installed.
 detect_kitty_titles() { [ -x "$TARGET_HOME/.local/bin/kitty-terminal-description" ]; }
 
-# detect_git_identity - true when a global Git author identity is configured.
+# detect_git_identity - true when this component's work is in place.
+#
+# The commit-msg sanitizer hook is the only artifact the component owns, so it
+# is the primary probe. When the user already runs a foreign global
+# core.hooksPath the installer deliberately installs no hook at all, and the
+# configured global author identity is then the only observable state, so that
+# is used as the fallback signal.
 detect_git_identity() {
-  run_as_target git config --global user.email >/dev/null 2>&1
+  local hooks_dir current
+  hooks_dir="$(acc_git_hooks_dir)"
+  if run_as_target test -f "$hooks_dir/sanitize_commit_msg.py"; then
+    return 0
+  fi
+  current="$(run_as_target git config --global --get core.hooksPath 2>/dev/null || true)"
+  if [ -n "$current" ] && [ "$current" != "$hooks_dir" ]; then
+    run_as_target git config --global user.email >/dev/null 2>&1
+    return
+  fi
+  return 1
 }
 
 # detect_tts_announcements - true when the linked agent-tts engine is installed.
