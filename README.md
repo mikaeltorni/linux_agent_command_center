@@ -675,6 +675,13 @@ trailers. It never creates a commit or rewrites history. If a global
 `core.hooksPath` is already set elsewhere it is preserved, and a missing global
 identity is reported and skipped rather than invented.
 
+Uninstalling `git_identity` removes the sanitizer hook and the `core.hooksPath`
+pointer this installer set (a hooks path you redirected elsewhere, and any other
+file in `~/.git-hooks/`, is left alone). Your author identity and the
+Claude/Codex attribution settings are deliberately **not** reverted: putting
+them back would re-enable AI co-author trailers and private-email attribution
+you never asked for.
+
 ## Detect, reconfigure, and uninstall
 
 This installer tracks what it has installed and can re-apply or remove it, so you
