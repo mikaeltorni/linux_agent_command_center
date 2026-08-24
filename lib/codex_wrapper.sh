@@ -43,12 +43,11 @@ EOF
   run_as_target chmod 0755 "$TARGET_HOME/.local/bin/codex"
 }
 
-# install_ornstein_model - configure ACC coding models through their owner.
-# Interactive runs open the repeatable model screen; automated runs add Ornstein
-# without prompting. Ornstein is installed and set as the named main model but is
-# NOT autostarted (default_startup:false) — it stays idle until requested or
-# turned on with LMSTUDIO_USE_ORNSTEIN=1, so it never holds VRAM by default.
-install_ornstein_model() {
+# install_qwen3_8b_model - configure ACC coding models through their owner.
+# Interactive runs open the repeatable model screen; automated runs add Qwen3-8B
+# without prompting. The owner profile installs Qwen3-8B as the named main model
+# with startup enabled, while preserving any separately selected custom models.
+install_qwen3_8b_model() {
   msg "Configuring Agent Command Center models through linux_lmstudio_local_agents"
   if [ ! -f "$LMSTUDIO_LOCAL_AGENTS_DIR/install.sh" ]; then
     INSTALLER_AUTH=1 ensure_linked_repository \
@@ -62,10 +61,12 @@ try:
     profiles = json.load(open(sys.argv[1], encoding="utf-8")).get("profiles", [])
 except (OSError, ValueError):
     raise SystemExit(1)
-raise SystemExit(0 if any(p.get("default_install") for p in profiles) else 1)
+raise SystemExit(0 if any(
+    p.get("id") == "qwen3-8b" and p.get("default_install") for p in profiles
+) else 1)
 PY
   then
-    LMSTUDIO_ADD_MODELS=ornstein LMSTUDIO_MAIN_MODEL=ornstein \
+    LMSTUDIO_ADD_MODELS=qwen3-8b LMSTUDIO_MAIN_MODEL=qwen3-8b \
       run_lmstudio_local_agents_installer --select models
   else
     run_lmstudio_local_agents_installer --select models
@@ -73,7 +74,7 @@ PY
 }
 
 # configure_acc_models — open the LM Studio owner's full A/E/G/S model screen.
-# It only persists the catalog selection; install_ornstein_model applies it.
+# It only persists the catalog selection; install_qwen3_8b_model applies it.
 configure_acc_models() {
   if [ ! -f "$LMSTUDIO_LOCAL_AGENTS_DIR/install.sh" ]; then
     INSTALLER_AUTH=1 ensure_linked_repository \

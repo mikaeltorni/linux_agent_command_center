@@ -16,14 +16,14 @@
 # ── LM Studio — model keys ───────────────────────────────────────────────────
 # Coding-agent model (LM Studio API model key). Strip any @quant suffix
 # before passing to lms load via serve.env / lmstudio-boot.sh.
-LMSTUDIO_CODING_AGENT_MODEL="ornstein3.6-35b-a3b"
-LMSTUDIO_CODING_AGENT_DOWNLOAD_URL="https://huggingface.co/GestaltLabs/Ornstein3.6-35B-A3B-GGUF/resolve/main/Ornstein3.6-35B-A3B-Q3_K_M.gguf?download=true"
-LMSTUDIO_CODING_AGENT_MODEL_PATH="GestaltLabs/Ornstein3.6-35B-A3B-GGUF/Ornstein3.6-35B-A3B-Q3_K_M.gguf"
-LMSTUDIO_CODING_AGENT_MODEL_SHA256="07fad75444252096bf053a4593b3e161583208ee96f9289822b66ce1b5d19cbd"
+LMSTUDIO_CODING_AGENT_MODEL="qwen3-8b"
+LMSTUDIO_CODING_AGENT_DOWNLOAD_URL="https://huggingface.co/unsloth/Qwen3-8B-GGUF/resolve/a6adef130ffb23ddaf1a62fec9dced968c9bc482/Qwen3-8B-UD-Q4_K_XL.gguf?download=true"
+LMSTUDIO_CODING_AGENT_MODEL_PATH="unsloth/Qwen3-8B-GGUF/Qwen3-8B-UD-Q4_K_XL.gguf"
+LMSTUDIO_CODING_AGENT_MODEL_SHA256="34a514d08f7449cb4a694a707aaa2eedccb7bb68290121bf5e5a569b2abe71c3"
 
 # ── LM Studio — lms context / GPU / parallelism coding-agent ──────────────────
 # Context window in tokens for the primary coding-agent model
-LMSTUDIO_CODING_AGENT_CONTEXT="131072"
+LMSTUDIO_CODING_AGENT_CONTEXT="40960"
 
 # GPU offload target for the coding agent: "max" | "off" | 0..1 float
 LMSTUDIO_CODING_AGENT_GPU="max"
@@ -40,26 +40,25 @@ LMSTUDIO_BOOT_PARALLEL="${LMSTUDIO_CODING_AGENT_PARALLEL}"
 
 # ── LM Studio — boot / daemon behaviour ──────────────────────────────────────
 # Boot autoload is owned per-model by model-profiles.json (`default_startup`),
-# not this flag. Ornstein ships installed-but-idle (default_startup:false): it
-# stays downloaded and switchable via LMSTUDIO_USE_ORNSTEIN=1 but does not occupy
-# VRAM at boot. Kept at 0 for clarity; no code path currently reads it.
+# not this flag. Qwen3-8B ships with default_startup:true and is loaded by the
+# owner's user service. Kept at 0 for clarity; no code path currently reads it.
 LMSTUDIO_BOOT_PRELOAD="0"            # (inert) real control lives in default_startup
 LMSTUDIO_DOWNLOAD_MODELS="1"         # set 0 only for offline/test installation
 LMSTUDIO_DAEMON_SETTLE_SECONDS="8"   # wait after lms daemon up before loading
 LMSTUDIO_ENABLE_LOCAL_SERVICE="1"
 LMSTUDIO_RUN_INSTALLER_CLI_BUNDLE="1"
 LMSTUDIO_CUDA_VISIBLE_DEVICES=""
-LMSTUDIO_LLM_RUNTIME_ALIAS="llama.cpp-linux-x86_64-nvidia-cuda-avx2@2.20.1"
+LMSTUDIO_LLM_RUNTIME_ALIAS="llama.cpp-linux-x86_64-nvidia-cuda12-avx2@2.28.2"
 
 # ── Local Codex — context window ─────────────────────────────────────────────
-QWEN_CODEX_CONTEXT_WINDOW="131072"
+QWEN_CODEX_CONTEXT_WINDOW="40960"
 
 # ── Local Codex — other defaults ─────────────────────────────────────────────
 QWEN_CODEX_COMMAND="qwen"
 # Isolated tracked launcher the dispatcher execs for the `qwen` kind. Kept
 # distinct from the plain `qwen` front-end provisioned by linux_codex_claude_code_setup.
 QWEN_CODEX_LAUNCHER_COMMAND="qwen-local"
-QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT="114688"
+QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT="35840"
 QWEN_CODEX_REASONING_EFFORT="high"
 QWEN_CODEX_LOCAL_PROVIDER="lmstudio"
 QWEN_CODEX_TTS_VOICE="af_heart"
@@ -221,7 +220,7 @@ agent_command_center_apply_target_defaults() {
 
   QWEN_CODEX_HOME="${QWEN_CODEX_HOME:-$TARGET_HOME/.codex-qwen}"
   QWEN_CODEX_NPM_PREFIX="${QWEN_CODEX_NPM_PREFIX:-$TARGET_HOME/.local/codex-qwen}"
-  QWEN_CODEX_LMSTUDIO_MODEL="${QWEN_CODEX_LMSTUDIO_MODEL:-${LMSTUDIO_CODING_AGENT_MODEL:-ornstein3.6-35b-a3b}}"
+  QWEN_CODEX_LMSTUDIO_MODEL="${QWEN_CODEX_LMSTUDIO_MODEL:-${LMSTUDIO_CODING_AGENT_MODEL:-qwen3-8b}}"
   OPENROUTER_CODEX_HOME="${OPENROUTER_CODEX_HOME:-$TARGET_HOME/.codex-openrouter}"
   OPENROUTER_CODEX_NPM_PREFIX="${OPENROUTER_CODEX_NPM_PREFIX:-$TARGET_HOME/.local/codex-openrouter}"
   NVIDIA_CODEX_HOME="${NVIDIA_CODEX_HOME:-$TARGET_HOME/.codex-nvidia}"
