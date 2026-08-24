@@ -22,7 +22,7 @@ ISC_POSTFLIGHT="acc_postflight"
 ISC_COMPONENTS=(
   "codex_wrapper|Tracking-aware Codex wrapper|on|install_tracking_codex_wrapper|detect_codex_wrapper|uninstall_codex_wrapper|Agent tools"
   "grok_wrapper|Tracking-aware Grok wrapper|on|install_tracking_grok_wrapper|detect_grok_wrapper|uninstall_grok_wrapper|Agent tools"
-  "ornstein_model|Local coding models (Ornstein default; A adds URLs/specs)|on|install_ornstein_model|detect_ornstein_model||Local model||configure_acc_models"
+  "qwen3_8b_model|Local coding models (Qwen3-8B default; A adds URLs/specs)|on|install_qwen3_8b_model|detect_qwen3_8b_model||Local model||configure_acc_models"
   "lm_studio|LM Studio local-agent serving (optional delegated install)|off|acc_install_lmstudio|detect_lm_studio|uninstall_lm_studio"
   "qwen_notify_hook|Local Codex (qa) tracking wrapper refresh|on|setup_qwen_notify_hook|detect_qwen_notify_hook|uninstall_qwen_notify_hook"
   "openrouter_notify_hook|OpenRouter Codex (oa) tracking wrapper refresh|on|setup_openrouter_notify_hook|detect_openrouter_notify_hook|uninstall_openrouter_notify_hook"

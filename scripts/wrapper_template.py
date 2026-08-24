@@ -17,7 +17,7 @@ Usage:
         index=1,
         codex_home="~/.codex-qwen",
         npm_prefix="~/.local/codex-qwen",
-        model="ornstein3.6-35b-a3b",
+        model="qwen3-8b",
         local_provider="lmstudio",
         voice="af_heart",
         reasoning_effort="high",

@@ -51,9 +51,9 @@ def test_build_config_uses_real_defaults():
         os.environ.clear()
         os.environ.update(saved_env)
 
-    assert cfg["model"] == "ornstein3.6-35b-a3b"
+    assert cfg["model"] == "qwen3-8b"
     assert cfg["oss_provider"] == "lmstudio"
-    assert cfg["model_context_window"] == 131072
+    assert cfg["model_context_window"] == 40960
 
 
 def test_build_config_env_override():

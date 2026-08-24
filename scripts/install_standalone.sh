@@ -181,7 +181,7 @@ install_codex_claude_setup_dependency() {
   msg "Installing standalone Codex/Claude/Cline/Grok setup dependency"
   local selected=""
   selected="$(bash "$CODEX_CLAUDE_SETUP_DIR/install.sh" --list-components \
-    | awk -F '\t' '$3 == "on" && $4 != "Models" && $1 != "ornstein_model" && $1 != "custom_coding_model" && $1 != "skill-general-programming-guidelines" { ids = ids (ids ? "," : "") $1 } END { print ids }')"
+    | awk -F '\t' '$3 == "on" && $4 != "Models" && $1 != "qwen3_8b_model" && $1 != "custom_coding_model" && $1 != "skill-general-programming-guidelines" { ids = ids (ids ? "," : "") $1 } END { print ids }')"
   if [[ -z "$selected" ]]; then
     log "error" "Codex/Claude/Cline setup exposed no non-model default components"
     return 1

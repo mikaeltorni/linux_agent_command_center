@@ -72,10 +72,10 @@ PROFILES_QWEN_SECTION_RE = re.compile(
 # ── Inline canonical defaults (previously from configs/lmstudio/defaults.sh) ──
 
 _DEFAULTS: dict[str, str] = {
-    "LMSTUDIO_CODING_AGENT_MODEL": "ornstein3.6-35b-a3b",
+    "LMSTUDIO_CODING_AGENT_MODEL": "qwen3-8b",
     "LMSTUDIO_AUTOCOMPLETE_MODEL": "qwen2.5-coder-1.5b-instruct",
-    "LMSTUDIO_CODING_AGENT_CONTEXT": "131072",
-    "QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT": "114688",
+    "LMSTUDIO_CODING_AGENT_CONTEXT": "40960",
+    "QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT": "35840",
     "QWEN_CODEX_REASONING_EFFORT": "high",
     "QWEN_CODEX_LOCAL_PROVIDER": "lmstudio",
 }

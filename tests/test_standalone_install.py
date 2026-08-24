@@ -384,8 +384,8 @@ def test_standalone_installer_delegates_lmstudio_serving():
     assert "install_lmstudio_local_agents" in source
     assert "acc_install_lmstudio" in components
     assert "lm_studio|LM Studio local-agent serving (optional delegated install)|off|" in components
-    assert "ornstein_model|" in components
-    assert "install_ornstein_model" in components
+    assert "qwen3_8b_model|" in components
+    assert "install_qwen3_8b_model" in components
     setup_candidates = (
         ROOT_DIR.parent / "linux_codex_claude_code_setup",
         ROOT_DIR.parents[1] / "linux_codex_claude_code_setup",
@@ -393,19 +393,20 @@ def test_standalone_installer_delegates_lmstudio_serving():
     setup_root = next((candidate for candidate in setup_candidates if candidate.is_dir()), None)
     assert setup_root is not None, "sibling Codex/Claude setup checkout is required"
     codex_components = (setup_root / "installer" / "components.sh").read_text(encoding="utf-8")
-    assert "ornstein_model|" not in codex_components
+    assert "qwen3_8b_model|" not in codex_components
     # ACC no longer bundles its own LM Studio serving implementation.
     assert 'source "$SCRIPT_DIR/lib/lm_studio.sh"' not in source
     assert "configure_lm_studio_local_agents" not in components
 
 
 def test_acc_owns_interactive_repeatable_coding_model_configuration():
-    """ACC should offer interactive additions and a noninteractive Ornstein default."""
+    """ACC should offer interactive additions and a noninteractive Qwen3-8B default."""
     source = (ROOT_DIR / "lib" / "codex_wrapper.sh").read_text(encoding="utf-8")
     components = (ROOT_DIR / "installer" / "components.sh").read_text(encoding="utf-8")
     assert "configure_acc_models" in source
     assert "--configure-component models" in source
-    assert "LMSTUDIO_ADD_MODELS=ornstein" in source
+    assert "LMSTUDIO_ADD_MODELS=qwen3-8b" in source
+    assert 'p.get("id") == "qwen3-8b" and p.get("default_install")' in source
     assert "INSTALLER_AUTH=1 ensure_linked_repository" in source
     assert "A adds URLs/specs" in components
     listing = subprocess.run(
@@ -413,7 +414,7 @@ def test_acc_owns_interactive_repeatable_coding_model_configuration():
         capture_output=True, text=True, check=False,
     )
     assert listing.returncode == 0, listing.stderr
-    assert listing.stdout.splitlines() == ["ornstein_model"]
+    assert listing.stdout.splitlines() == ["qwen3_8b_model"]
 
 
 def test_linked_installers_delegate_non_interactively():
@@ -442,7 +443,7 @@ def test_sudo_user_based_delegations_inherit_privilege():
     source = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
 
     assert '$4 != "Models"' in source
-    assert '$1 != "ornstein_model"' in source
+    assert '$1 != "qwen3_8b_model"' in source
     assert '$1 != "custom_coding_model"' in source
     assert 'bash "$CODEX_CLAUDE_SETUP_DIR/install.sh" --select "$selected"' in source
     assert 'run_as_target bash "$CODEX_CLAUDE_SETUP_DIR/install.sh"' not in source

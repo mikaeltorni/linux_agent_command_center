@@ -1,8 +1,8 @@
 # Agent Command Center
 
-The default `ornstein_model` component now owns the coding-model choice. In its
+The default `qwen3_8b_model` component now owns the coding-model choice. In its
 standalone or master submenu, press `→` on that row to open the model configurator provided by
-`linux_lmstudio_local_agents`; Ornstein remains selected for startup, while `A`
+`linux_lmstudio_local_agents`; Qwen3-8B remains selected for startup, while `A`
 can add any number of Hugging Face URLs or `owner/model@quant` entries. Model
 downloads and runtime group/environment behavior remain centralized in that
 owner repository. A standalone ACC checkout clones that public owner on first
@@ -456,11 +456,11 @@ Common environment overrides:
 | `PROGRAMMING_PROMPTS_DIR` | `~/projects/programming_prompts` | source tree used by `acc pp enable`; V2 expects `programming_prompt_rewritten_with_evals/prompts/programming-skill/SKILL.md` below it |
 | `ACC_PP_<HARNESS>` | unset | ORIGINAL per-harness prompt action override; use `CA`, `CCA`, `CLA`, `QA`, `OA`, `NA`, `OCA`, or `GA` |
 | `ACC_PP_V2_<HARNESS>` | unset | V2 per-harness prompt action override using the same harness suffixes |
-| `LMSTUDIO_CODING_AGENT_MODEL` | `ornstein3.6-35b-a3b` | Local/Qwen coding model key |
+| `LMSTUDIO_CODING_AGENT_MODEL` | `qwen3-8b` | Local/Qwen coding model key |
 | `LMSTUDIO_DOWNLOAD_MODELS` | `1` | download all cataloged coding models during installation |
 | `LMSTUDIO_DAEMON_SETTLE_SECONDS` | `8` | wait after `lms daemon up` before loading models |
 | `LMSTUDIO_LLM_RUNTIME_ALIAS` | CUDA llama.cpp runtime alias | optional LM Studio runtime selection |
-| `QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT` | `131072` | Local/Qwen token count that triggers automatic context compaction |
+| `QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT` | `35840` | Local/Qwen token count that triggers automatic context compaction |
 | `QWEN_CODEX_PICKER_HANDOFF_TIMEOUT` | `120` | seconds `qr` waits for a resume-picker selection before leaving Qwen in control |
 | `CLAUDE_MODEL` | `~/.claude/settings.json` model | Exact Claude model forwarded as `--model` and persisted across tracked tmux launches |
 | `GROK_TTS_VOICE` | `af_kore` | Grok launch metadata voice override (energetic female; distinct from Local/Qwen `af_heart`) |

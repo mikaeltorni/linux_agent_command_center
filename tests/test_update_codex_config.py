@@ -113,9 +113,10 @@ def test_inline_defaults_has_expected_keys():
 
 def test_inline_defaults_has_correct_values():
     """_DEFAULTS should have the correct canonical default values."""
-    assert mod._DEFAULTS["LMSTUDIO_CODING_AGENT_MODEL"] == "ornstein3.6-35b-a3b"
+    assert mod._DEFAULTS["LMSTUDIO_CODING_AGENT_MODEL"] == "qwen3-8b"
     assert mod._DEFAULTS["QWEN_CODEX_LOCAL_PROVIDER"] == "lmstudio"
-    assert mod._DEFAULTS["LMSTUDIO_CODING_AGENT_CONTEXT"] == "131072"
+    assert mod._DEFAULTS["LMSTUDIO_CODING_AGENT_CONTEXT"] == "40960"
+    assert mod._DEFAULTS["QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT"] == "35840"
 
 
 def test_main_removes_legacy_notify_and_unsupported_local_model_keys():
@@ -134,7 +135,7 @@ notify = ["python3", "/tmp/notify_agent.py"]
 # END CODEX NOTIFY (generated)
 
 [profiles.qwen]
-model = "ornstein3.6-35b-a3b"
+model = "qwen3-8b"
 
 [projects."/repo"]
 trust_level = "trusted"

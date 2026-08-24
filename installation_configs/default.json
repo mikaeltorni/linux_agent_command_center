@@ -54,7 +54,7 @@
       "uninstall": 0,
       "workspace": 0
     },
-    "ornstein_model": {
+    "qwen3_8b_model": {
       "config_value": "",
       "favorite": 0,
       "on": 1,

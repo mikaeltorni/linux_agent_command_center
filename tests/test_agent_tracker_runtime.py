@@ -2219,7 +2219,7 @@ def test_queued_qwen_turn_preserves_selector_model_env(monkeypatch):
         """Capture the would-be exec payload without replacing the test process."""
         launched.append((kind, project_path, env, command))
 
-    monkeypatch.setenv("CODEX_AGENT_LMSTUDIO_MODEL", "ornstein3.6-35b-a3b")
+    monkeypatch.setenv("CODEX_AGENT_LMSTUDIO_MODEL", "qwen3-8b")
     monkeypatch.setenv("AGENT_COMMAND_CENTER_QWEN_HANDOFF_DELAY", "0")
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
     monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
@@ -2237,7 +2237,7 @@ def test_queued_qwen_turn_preserves_selector_model_env(monkeypatch):
 
     assert result == 127
     assert launched
-    assert launched[0][2]["CODEX_AGENT_LMSTUDIO_MODEL"] == "ornstein3.6-35b-a3b"
+    assert launched[0][2]["CODEX_AGENT_LMSTUDIO_MODEL"] == "qwen3-8b"
     assert launched[0][2]["CODEX_AGENT_QUEUE_ID"].startswith("qa-")
 
 
@@ -2398,7 +2398,7 @@ def _write_lmstudio_selection(home, selected):
     catalog.write_text(
         json.dumps({
             "profiles": [
-                {"id": "ornstein", "command": "ornstein", "model_key": "ornstein3.6-35b-a3b"},
+                {"id": "qwen3-8b", "command": "qwen3-8b", "model_key": "qwen3-8b"},
             ]
         }),
         encoding="utf-8",
@@ -2406,12 +2406,12 @@ def _write_lmstudio_selection(home, selected):
 
 
 def test_persisted_lmstudio_model_resolves_profile_id_to_model_key(monkeypatch, tmp_path):
-    """A standalone `ornstein` selection should resolve to its model key for later `qa`."""
+    """A standalone `qwen3-8b` selection should resolve to its model key for later `qa`."""
     tracker = load_tracker_module()
     monkeypatch.setattr(tracker.Path, "home", classmethod(lambda cls: tmp_path))
-    _write_lmstudio_selection(tmp_path, "ornstein")
+    _write_lmstudio_selection(tmp_path, "qwen3-8b")
 
-    assert tracker.persisted_lmstudio_model() == "ornstein3.6-35b-a3b"
+    assert tracker.persisted_lmstudio_model() == "qwen3-8b"
 
 
 def test_persisted_lmstudio_model_missing_state_returns_empty(monkeypatch, tmp_path):
