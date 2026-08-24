@@ -33,7 +33,7 @@ logger = get_logger(__name__)
 # ── Inline canonical defaults (previously from configs/lmstudio/defaults.sh) ──
 
 _DEFAULTS: dict[str, str] = {
-    "LMSTUDIO_CODING_AGENT_MODEL": "qwen3-8b",
+    "LMSTUDIO_CODING_AGENT_MODEL": "qwen3.8-27b",
     "LMSTUDIO_CODING_AGENT_CONTEXT": "40960",
     "QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT": "35840",
     "QWEN_CODEX_REASONING_EFFORT": "high",

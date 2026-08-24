@@ -51,7 +51,7 @@ def test_build_config_uses_real_defaults():
         os.environ.clear()
         os.environ.update(saved_env)
 
-    assert cfg["model"] == "qwen3-8b"
+    assert cfg["model"] == "qwen3.8-27b"
     assert cfg["oss_provider"] == "lmstudio"
     assert cfg["model_context_window"] == 40960
 

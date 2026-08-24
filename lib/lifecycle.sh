@@ -14,9 +14,9 @@ detect_codex_wrapper() {
   [ -f "$TARGET_HOME/.local/bin/codex" ] && grep -q 'codex-agent-tracker' "$TARGET_HOME/.local/bin/codex"
 }
 
-# detect_qwen3_8b_model - report whether LM Studio lists a Qwen3-8B model.
-detect_qwen3_8b_model() {
-  command -v lms >/dev/null 2>&1 && run_as_target lms ls 2>/dev/null | grep -qi qwen3-8b
+# detect_qwen3_8_27b_model - report whether LM Studio lists a Qwen3.8-27B model.
+detect_qwen3_8_27b_model() {
+  command -v lms >/dev/null 2>&1 && run_as_target lms ls 2>/dev/null | grep -qi qwen3.8-27b
 }
 
 # uninstall_codex_wrapper - restore the raw CLI launcher after removing tracking.

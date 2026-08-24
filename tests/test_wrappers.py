@@ -47,10 +47,10 @@ def test_qwen_wrapper_template_preserves_selector_model_env():
     body = generate_wrapper_body(
         index=1, codex_home="/home/test/.codex-qwen",
         npm_prefix="/home/test/.local/codex-qwen",
-        model="qwen3-8b", local_provider="lmstudio",
+        model="qwen3.8-27b", local_provider="lmstudio",
         voice="af_heart", reasoning_effort="high"
     )
-    assert 'export CODEX_AGENT_LMSTUDIO_MODEL="${CODEX_AGENT_LMSTUDIO_MODEL:-qwen3-8b}"' in body
+    assert 'export CODEX_AGENT_LMSTUDIO_MODEL="${CODEX_AGENT_LMSTUDIO_MODEL:-qwen3.8-27b}"' in body
 
 
 def test_qwen_wrapper_template_has_tracking():

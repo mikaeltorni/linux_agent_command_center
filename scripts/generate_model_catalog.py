@@ -145,7 +145,7 @@ def build_model_catalog(
         the models list of model-catalog.json.
 
     Example:
-        >>> entry = build_model_catalog("qwen3-8b", 40960)
+        >>> entry = build_model_catalog("qwen3.8-27b", 40960)
         >>> "slug" in entry and entry["context_window"] == 40960
         True
     """
