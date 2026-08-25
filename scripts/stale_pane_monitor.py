@@ -309,6 +309,34 @@ def _record_stopped_announcement(
     _stopped_announcements(state)[key] = now.isoformat()
 
 
+def stopped_announcement_text(agent: dict[str, Any], reason: str) -> str:
+    """Build the spoken STOPPED message in the canonical announcement shape.
+
+    Mirrors ``agent_tts.engine.agent_announcement_text`` so a blocked run sounds
+    like every other event: the model name is spoken first, then the project.
+    Without this the stopped path spoke a bare folder name ("mk stopped"), which
+    identifies neither the model nor the project when several agents run at once.
+
+    Args:
+        agent: Tracker agent record; ``model_name`` and ``project_name`` are read
+            when present, falling back to the agent label.
+        reason: The blocked-state pane message explaining why the run stopped.
+
+    Returns:
+        The spoken message, e.g.
+        ``"GPT 5 point 6 Luna. Project mk stopped. Selected model is at capacity"``.
+        The model prefix is omitted when the record has no model name.
+    """
+    model_name = str(agent.get("model_name") or "").strip()
+    prefix = f"{model_name}. " if model_name else ""
+    project_name = str(
+        agent.get("project_name") or agent.get("label") or "Agent"
+    ).strip()
+    message = f"{prefix}Project {project_name} stopped."
+    reason_text = " ".join((reason or "").split())
+    return f"{message} {reason_text}".strip()
+
+
 def _clear_blocked_fields(agent: dict[str, Any]) -> None:
     """Drop the stop/run-phase bookkeeping fields from a tracker agent record."""
     agent.pop("run_phase", None)
@@ -408,8 +436,7 @@ def update_stopped_agents_from_panes(
             continue
         voice = str(agent.get("voice") or "af_bella").strip() or "af_bella"
         codex_home = str(agent.get("codex_home") or "").strip()
-        project_name = str(agent.get("project_name") or agent.get("label") or "Agent").strip()
-        speech = f"{project_name} stopped. {reason}"
+        speech = stopped_announcement_text(agent, reason)
         if run_agent_tts is None:
             continue
         if agent_tts_available is not None and not agent_tts_available():

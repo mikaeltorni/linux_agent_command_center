@@ -211,6 +211,89 @@ def test_update_stopped_agents_publishes_phase_and_delegates_tts_once():
     assert len(tts_calls) == 1
 
 
+def test_update_stopped_agents_speaks_model_and_project_like_start_finish():
+    """STOPPED speech must match the canonical ``<model>. Project <name> ...`` shape.
+
+    Regression: the stopped path hand-built ``f"{project_name} stopped."`` and
+    dropped the model prefix every other announcement carries, so a blocked run
+    was announced as a bare folder name ("mk stopped") with no way to tell which
+    model had stalled.
+    """
+    state = {
+        "agents": {
+            "tok-1": {
+                "token": "tok-1",
+                "feature_key": "feat-abc",
+                "voice": "af_bella",
+                "project_name": "mk",
+                "model_name": "GPT 5 point 6 Luna",
+                "active_turn": True,
+            }
+        },
+        "stopped_announcements": {},
+    }
+    registry = [
+        {
+            "tmux_name": "acc-codex-mk01",
+            "launch_env": {"CODEX_AGENT_FEATURE_KEY": "feat-abc"},
+        }
+    ]
+    tts_calls: list[list[str]] = []
+
+    announced = update_stopped_agents_from_panes(
+        state,
+        registry,
+        now=NOW,
+        capture_pane=lambda _n: "Selected model is at capacity",
+        tmux_has_session=lambda name: name == "acc-codex-mk01",
+        run_agent_tts=lambda args: tts_calls.append(list(args)) or 0,
+        agent_tts_available=lambda: True,
+    )
+
+    assert announced == 1
+    spoken = tts_calls[0][tts_calls[0].index("--text") + 1]
+    # Model prefix first, exactly like "GPT 5 point 5. Project X started".
+    assert spoken.startswith("GPT 5 point 6 Luna. ")
+    assert "Project mk stopped" in spoken
+    assert "capacity" in spoken.lower()
+
+
+def test_update_stopped_agents_speech_omits_model_prefix_when_unknown():
+    """Agents with no recorded model still get the canonical project wording."""
+    state = {
+        "agents": {
+            "tok-1": {
+                "token": "tok-1",
+                "feature_key": "feat-abc",
+                "voice": "af_bella",
+                "project_name": "Demo",
+                "active_turn": True,
+            }
+        },
+        "stopped_announcements": {},
+    }
+    registry = [
+        {
+            "tmux_name": "acc-codex-demo01",
+            "launch_env": {"CODEX_AGENT_FEATURE_KEY": "feat-abc"},
+        }
+    ]
+    tts_calls: list[list[str]] = []
+
+    update_stopped_agents_from_panes(
+        state,
+        registry,
+        now=NOW,
+        capture_pane=lambda _n: "Selected model is at capacity",
+        tmux_has_session=lambda name: name == "acc-codex-demo01",
+        run_agent_tts=lambda args: tts_calls.append(list(args)) or 0,
+        agent_tts_available=lambda: True,
+    )
+
+    spoken = tts_calls[0][tts_calls[0].index("--text") + 1]
+    assert spoken.startswith("Project Demo stopped")
+
+
 def test_update_stopped_agents_publishes_interrupted_without_tts():
     state = {
         "agents": {
