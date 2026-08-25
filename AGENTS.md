@@ -150,6 +150,26 @@ all ACC harnesses and tracker modules. Verify the installed `~/.local/bin/grok`,
 Phrase Automation runtime code, follow its separate `app`-window respawn rule
 after the ACC service is healthy.
 
+### Mandatory post-change verification (generated wrappers go stale)
+
+`~/.local/bin/openrouter` (and the other wrappers) are **generated copies** of
+`lib/openrouter_codex.sh`. Editing the repo source alone changes nothing at
+runtime: the installed launcher keeps hardcoding the old slug in
+`CODEX_AGENT_MODEL_NAME` and in the `-m "<slug>"` exec line, and that stale
+value is what the tracker records and what the status bar and Phrase Automation
+Notes mode display. A model change is not done until the installer has been
+re-run and this grep is clean:
+
+```bash
+grep -rn '<old-slug>' ~/.local/bin/ ~/.config/codex-agent-tracker/ \
+  ~/.config/agentic-cli-status/ ~/.codex-openrouter/config.toml
+grep -n 'CODEX_AGENT_MODEL_NAME\|-m "' ~/.local/bin/openrouter   # both = new slug
+```
+
+If only `install.sh --select codex_wrapper` is available/desired, that alone is
+enough to regenerate the provider wrappers. Note that tracker session records
+written before the change keep the old model name; only new launches update.
+
 ## Clean Installation Compatibility
 
 All repository changes must remain compatible with a clean installation run
