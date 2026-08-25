@@ -85,11 +85,18 @@ def generate_wrapper_body(
         f'export CODEX_AGENT_LMSTUDIO_MODEL="${{CODEX_AGENT_LMSTUDIO_MODEL:-{model}}}"\n'
         'tracker="$HOME/.local/bin/codex-agent-tracker"\n'
         f'agent_run_id="qwen{index}-$$-$(date +%s)-${{RANDOM:-0}}"\n'
+        # Nested launch guard: CODEX_AGENT_RUN_ID is only ever exported by an
+        # agent wrapper, so an inherited one means we were spawned from inside a
+        # live agent session.  Tracking would register a second agent under the
+        # parent's label and announce "done" while the parent still works.
+        'if [ -n "${CODEX_AGENT_RUN_ID:-}" ]; then\n'
+        '  export CODEX_AGENT_SKIP_TRACKER=1 ATTS_SUPPRESS_ANNOUNCEMENTS=1\n'
+        'fi\n'
         'export CODEX_AGENT_RUN_ID="$agent_run_id"\n'
         "tracking_active=0\n"
         "\n"
         "start_agent_tracking() {\n"
-        '  if [ -x "$tracker" ]; then\n'
+        '  if [ -x "$tracker" ] && [ "${CODEX_AGENT_SKIP_TRACKER:-0}" != 1 ]; then\n'
         '    "$tracker" start --quiet --token "$agent_run_id" \\\n'
         '      --label "$CODEX_AGENT_LABEL" --kind qwen --pid "$$" --cwd "$PWD" \\\n'
         f'      --command "qwen{index} $*" --voice "$CODEX__TTS_VOICE" \\\n'

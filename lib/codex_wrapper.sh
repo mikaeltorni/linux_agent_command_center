@@ -29,6 +29,14 @@ fi
 tracker="\$HOME/.local/bin/codex-agent-tracker"
 agent_run_id="codex-\$\$-\$(date +%s)-\${RANDOM:-0}"
 tracking_active=0
+# Nested launch guard: CODEX_AGENT_RUN_ID is only ever exported by an agent
+# wrapper, so finding one already set means this process was spawned from
+# inside a live agent session.  Tracking it would register a second agent
+# under the parent's inherited label/model/project and announce "done" for
+# the parent while it is still working.
+if [ -n "\${CODEX_AGENT_RUN_ID:-}" ]; then
+  export CODEX_AGENT_SKIP_TRACKER=1 ATTS_SUPPRESS_ANNOUNCEMENTS=1
+fi
 export CODEX_AGENT_RUN_ID="\$agent_run_id"
 export CODEX__TTS_VOICE="\${CODEX__TTS_VOICE:-\${CODEX_TTS_VOICE:-af_bella}}"
 if [ -x "\$tracker" ] && [ "\${CODEX_AGENT_SKIP_TRACKER:-0}" != 1 ]; then

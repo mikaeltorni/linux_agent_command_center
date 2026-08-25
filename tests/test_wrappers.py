@@ -131,3 +131,69 @@ if __name__ == "__main__":
             failed += 1
     print(f"\nResults: {passed} passed, {failed} failed")
     sys.exit(failed)
+
+
+# --- Nested-launch identity leak regression -------------------------------
+#
+# CODEX_AGENT_RUN_ID is exported *only* by an agent wrapper.  If a wrapper
+# starts with one already in its environment it was spawned from inside a
+# live agent session (an agent shelling out to `codex`, a build script, a
+# test run...).  Before the guard, that child registered itself with the
+# tracker using the parent's inherited CODEX_AGENT_LABEL / _MODEL_NAME /
+# _PROJECT_NAME and fired a "done" announcement on its own exit a few
+# hundred milliseconds later — so TTS repeatedly said things like
+# "OpenRouter stealth model, Agent command center, done" while the real
+# agent was still working.
+
+GUARD_CONDITION = 'if [ -n "${CODEX_AGENT_RUN_ID:-}" ]; then'
+GUARD_EFFECT = "export CODEX_AGENT_SKIP_TRACKER=1 ATTS_SUPPRESS_ANNOUNCEMENTS=1"
+RUN_ID_EXPORT = 'export CODEX_AGENT_RUN_ID="$agent_run_id"'
+
+WRAPPER_LIBS = (
+    "lib/codex_wrapper.sh",
+    "lib/grok_wrapper.sh",
+    "lib/qwen_codex.sh",
+    "lib/nvidia_codex.sh",
+    "lib/openrouter_codex.sh",
+)
+
+
+def _repo_root():
+    """Return the repository root directory.
+
+    Returns:
+        Path to the project root.
+    """
+    return Path(__file__).resolve().parent.parent
+
+
+def test_qwen_wrapper_template_guards_nested_launches():
+    """Generated qwen wrapper must skip tracking when nested in an agent."""
+    body = generate_wrapper_body(
+        index=1, codex_home="/home/test/.codex-qwen",
+        npm_prefix="/home/test/.local/codex-qwen",
+        model="qwen/qwen3.6-35b-a3b", local_provider="lmstudio",
+        voice="af_heart", reasoning_effort="high"
+    )
+
+    assert GUARD_CONDITION in body
+    assert GUARD_EFFECT in body
+    # The guard has to run before we overwrite the inherited run id.
+    assert body.index(GUARD_CONDITION) < body.index(RUN_ID_EXPORT)
+    # ...and start_agent_tracking must actually honour the skip flag.
+    assert '[ "${CODEX_AGENT_SKIP_TRACKER:-0}" != 1 ]' in body
+
+
+def test_all_wrapper_libs_guard_nested_launches():
+    """Every wrapper-emitting lib must inherit the nested-launch guard."""
+    root = _repo_root()
+    for rel in WRAPPER_LIBS:
+        text = (root / rel).read_text(encoding="utf-8")
+        # Heredoc bodies escape '$' as '\$'.
+        guard = GUARD_CONDITION.replace("$", "\\$")
+        export = RUN_ID_EXPORT.replace("$", "\\$")
+        assert guard in text, f"{rel} is missing the nested-launch guard"
+        assert GUARD_EFFECT in text, f"{rel} is missing the skip-tracker effect"
+        assert text.index(guard) < text.index(export), (
+            f"{rel} guards after overwriting CODEX_AGENT_RUN_ID"
+        )
