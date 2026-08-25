@@ -37,6 +37,10 @@ MARKER_END = f"<!-- programming-prompts:{SKILL_NAME}:end -->"
 V2_SKILL_NAME = "programming-skill"
 V2_MARKER_START = f"<!-- programming-prompts:{V2_SKILL_NAME}:start -->"
 V2_MARKER_END = f"<!-- programming-prompts:{V2_SKILL_NAME}:end -->"
+LINUX_SKILL_NAME = "linux-configuration"
+LINUX_MARKER_START = f"<!-- programming-prompts:{LINUX_SKILL_NAME}:start -->"
+LINUX_MARKER_END = f"<!-- programming-prompts:{LINUX_SKILL_NAME}:end -->"
+CURSOR_RULE_NAME = "agent-command-center-guidelines.mdc"
 DEFAULT_PROMPTS_DIR_NAME = "programming_prompts"
 SETTINGS_KEY = "programming_prompts"
 TRUTHY = frozenset({"1", "true", "yes", "y", "on", "enable", "enabled"})
@@ -52,7 +56,18 @@ class ProgrammingPromptError(ValueError):
 
 @dataclass(frozen=True)
 class PromptSpec:
-    """Describe one independently switchable programming-prompt version."""
+    """Describe one independently switchable programming-prompt family.
+
+    Args:
+        key: Version selector used by the CLI, settings, and environment.
+        title: Operator-facing name printed by status reports.
+        skill_name: Native skill directory and managed marker name.
+        source_relative: ``SKILL.md`` path below the prompts checkout.
+        marker_start: Opening managed-instruction marker.
+        marker_end: Closing managed-instruction marker.
+        env_prefix: Infix used by ``ACC_PP_<PREFIX><HARNESS>`` controls; the
+            original prompt owns the bare ``ACC_PP_`` namespace.
+    """
 
     key: str
     title: str
@@ -60,6 +75,7 @@ class PromptSpec:
     source_relative: str
     marker_start: str
     marker_end: str
+    env_prefix: str = ""
 
 
 PROMPT_SPECS: tuple[PromptSpec, ...] = (
@@ -78,6 +94,19 @@ PROMPT_SPECS: tuple[PromptSpec, ...] = (
         "programming_prompt_rewritten_with_evals/prompts/programming-skill/SKILL.md",
         V2_MARKER_START,
         V2_MARKER_END,
+        "V2_",
+    ),
+    # The Linux desktop rules are a separate always-on family, not a competing
+    # version of the programming prompt: they bind GNOME/gsettings/install.sh
+    # work regardless of which programming prompt an operator prefers.
+    PromptSpec(
+        "linux",
+        "Linux desktop configuration",
+        LINUX_SKILL_NAME,
+        f"plugins/linux-desktop-configuration/skills/{LINUX_SKILL_NAME}/SKILL.md",
+        LINUX_MARKER_START,
+        LINUX_MARKER_END,
+        "LINUX_",
     ),
 )
 PROMPT_BY_VERSION = {spec.key: spec for spec in PROMPT_SPECS}
@@ -90,7 +119,8 @@ def prompt_spec(version: str = "original") -> PromptSpec:
         return PROMPT_BY_VERSION[normalized]
     except KeyError as exc:
         raise ProgrammingPromptError(
-            f"unknown programming prompt version: {version!r}; use original or v2"
+            f"unknown programming prompt version: {version!r}; use "
+            + ", ".join(PROMPT_BY_VERSION)
         ) from exc
 
 
@@ -110,15 +140,23 @@ class HarnessSpec:
         """Return this harness's configuration home below ``home``."""
         return home / self.home_relative
 
-    def skill_path(self, home: Path, version: str = "original") -> Path:
-        """Return the native skill directory managed for this harness."""
+    def skill_path(self, home: Path, version: str = "original") -> Path | None:
+        """Return the native skill directory, or ``None`` when unsupported.
+
+        A harness such as Cursor exposes global instruction files but no skill
+        directory; returning ``None`` keeps callers from ever writing into the
+        harness home itself.
+        """
+        if not self.skill_relative:
+            return None
         prompt = prompt_spec(version)
         return self.home_path(home) / self.skill_relative.replace(SKILL_NAME, prompt.skill_name)
 
     def skill_paths(self, home: Path, version: str = "original") -> tuple[Path, ...]:
         """Return primary and legacy native skill paths for this harness."""
         prompt = prompt_spec(version)
-        return (self.skill_path(home, version),) + tuple(
+        primary = self.skill_path(home, version)
+        return ((primary,) if primary is not None else ()) + tuple(
             home / relative.replace(SKILL_NAME, prompt.skill_name)
             for relative in self.extra_skill_relatives
         )
@@ -153,6 +191,13 @@ HARNESS_SPECS: tuple[HarnessSpec, ...] = (
     HarnessSpec("na", "NVIDIA", ".codex-nvidia", (".codex-nvidia/AGENTS.md",), "skills/" + SKILL_NAME),
     HarnessSpec("oca", "OpenCode", ".config/opencode", (".config/opencode/AGENTS.md",), "skills/" + SKILL_NAME),
     HarnessSpec("ga", "Grok", ".grok", (".grok/AGENTS.md",), "skills/" + SKILL_NAME),
+    # Cursor has no global skills directory and stores its Settings "User
+    # rules" in an application database we never touch.  Its supported on-disk
+    # global surface is the home rules folder, where an ``alwaysApply`` rule is
+    # loaded for every project without editing any project-local file.
+    # One shared rule file holds every managed family, exactly like an
+    # ``AGENTS.md``; the markers keep the families independently removable.
+    HarnessSpec("cu", "Cursor", ".cursor", (".cursor/rules/" + CURSOR_RULE_NAME,), ""),
 )
 HARNESS_BY_NAME = {spec.name: spec for spec in HARNESS_SPECS}
 HARNESS_NAMES = tuple(spec.name for spec in HARNESS_SPECS)
@@ -173,6 +218,17 @@ PROGRAMMING_SKILL_CONFIG_NAMES = (
     "setup-repository-guidelines",
     "setup-repository-guidelines:setup-repository-guidelines",
 )
+LINUX_SKILL_CONFIG_NAMES = (
+    LINUX_SKILL_NAME,
+    f"linux-desktop-configuration:{LINUX_SKILL_NAME}",
+    "linux-desktop-configuration",
+)
+# Catalog names a disabled version must switch off in a Codex session.
+SKILL_CONFIG_NAMES_BY_VERSION: dict[str, tuple[str, ...]] = {
+    "original": PROGRAMMING_SKILL_CONFIG_NAMES,
+    "v2": (V2_SKILL_NAME,),
+    "linux": LINUX_SKILL_CONFIG_NAMES,
+}
 
 
 @dataclass(frozen=True)
@@ -186,6 +242,8 @@ class OperationResult:
         statuses: Effective final state for every supported harness.
         variant: Version targeted by the operation.
         v2_statuses: Effective V2 state for every supported harness.
+        statuses_by_version: Effective state per prompt family; ``statuses``
+            and ``v2_statuses`` remain the compatibility views of it.
     """
 
     action: str
@@ -194,9 +252,20 @@ class OperationResult:
     statuses: dict[str, bool]
     variant: str = "original"
     v2_statuses: dict[str, bool] = field(default_factory=dict)
+    statuses_by_version: dict[str, dict[str, bool]] = field(default_factory=dict)
+
+    def version_statuses(self, version: str) -> dict[str, bool]:
+        """Return the effective per-harness state for one prompt family."""
+        if version in self.statuses_by_version:
+            return self.statuses_by_version[version]
+        if version == "original":
+            return self.statuses
+        if version == "v2":
+            return self.v2_statuses
+        return {}
 
     def render(self) -> str:
-        """Render a concise report containing both prompt-version states."""
+        """Render a concise report containing every prompt family's state."""
         target = prompt_spec(self.variant).title.upper()
         lines = [f"Programming prompts: {self.action.upper()} ({target})"]
         if self.changed:
@@ -205,13 +274,14 @@ class OperationResult:
             lines.append("Harnesses updated: none")
         if self.env_overrides:
             lines.append("Environment overrides used: " + ", ".join(self.env_overrides))
-        lines.append("Harness status (both prompt versions):")
+        lines.append("Harness status (all prompt families):")
         for spec in HARNESS_SPECS:
-            original = "enabled" if self.statuses.get(spec.name, False) else "disabled"
-            v2 = "enabled" if self.v2_statuses.get(spec.name, False) else "disabled"
-            lines.append(
-                f"  {spec.name} ({spec.title}): {original} (ORIGINAL) | {v2} (V2)"
+            states = " | ".join(
+                ("enabled" if self.version_statuses(prompt.key).get(spec.name, False) else "disabled")
+                + f" ({prompt.key.upper()})"
+                for prompt in PROMPT_SPECS
             )
+            lines.append(f"  {spec.name} ({spec.title}): {states}")
         return "\n".join(lines)
 
 
@@ -259,10 +329,9 @@ def codex_skill_config_override(
         return None
     settings = _read_settings(settings_path or default_settings_path())
     disabled_names: list[str] = []
-    if _configured_status(settings, "original", normalized_name) is False:
-        disabled_names.extend(PROGRAMMING_SKILL_CONFIG_NAMES)
-    if _configured_status(settings, "v2", normalized_name) is False:
-        disabled_names.append(V2_SKILL_NAME)
+    for spec in PROMPT_SPECS:
+        if _configured_status(settings, spec.key, normalized_name) is False:
+            disabled_names.extend(SKILL_CONFIG_NAMES_BY_VERSION.get(spec.key, (spec.skill_name,)))
     if not disabled_names:
         return None
     entries = ",".join(f'{{name="{name}",enabled=false}}' for name in dict.fromkeys(disabled_names))
@@ -338,6 +407,36 @@ def _managed_block(body: str, version: str = "original") -> str:
     return f"{prompt.marker_start}\n{body}\n{prompt.marker_end}"
 
 
+def _instruction_header(path: Path, version: str = "original") -> str:
+    """Return the file header a new instruction file needs before the block.
+
+    Cursor ignores a rules file without frontmatter, so a freshly created
+    ``.mdc`` rule is written with ``alwaysApply`` set; every other harness
+    reads plain Markdown and needs no header.
+    """
+    if path.suffix != ".mdc":
+        return ""
+    prompt_spec(version)  # Validate the caller's version before writing.
+    return (
+        "---\n"
+        'description: "Global agent rules managed by agent-command-center"\n'
+        "globs:\n"
+        "alwaysApply: true\n"
+        "---\n\n"
+    )
+
+
+def _is_managed_leftover(path: Path, text: str) -> bool:
+    """Return whether ``text`` is only generated frontmatter with no content."""
+    if path.suffix != ".mdc":
+        return False
+    stripped = text.strip()
+    if not stripped.startswith("---"):
+        return False
+    parts = stripped.split("---", 2)
+    return len(parts) == 3 and not parts[2].strip()
+
+
 def _merge_instruction(path: Path, body: str, version: str = "original") -> bool:
     """Insert or replace the managed instruction block in ``path``."""
     prompt = prompt_spec(version)
@@ -352,7 +451,11 @@ def _merge_instruction(path: Path, body: str, version: str = "original") -> bool
         _old, suffix = remainder.split(prompt.marker_end, 1)
         updated = f"{prefix}{block}{suffix}"
     else:
-        updated = f"{current.rstrip()}\n\n{block}\n" if current.strip() else f"{block}\n"
+        updated = (
+            f"{current.rstrip()}\n\n{block}\n"
+            if current.strip()
+            else f"{_instruction_header(path, version)}{block}\n"
+        )
     if updated == current:
         return False
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -375,6 +478,10 @@ def _remove_instruction(path: Path, version: str = "original") -> bool:
     prefix, remainder = current.split(prompt.marker_start, 1)
     _old, suffix = remainder.split(prompt.marker_end, 1)
     updated = prefix + suffix
+    if _is_managed_leftover(path, updated):
+        # A generated ``.mdc`` rule whose body is gone is just an empty
+        # always-apply rule; remove the file instead of leaving it loaded.
+        updated = ""
     if updated.strip():
         path.write_text(updated.lstrip("\n"), encoding="utf-8")
     else:
@@ -444,9 +551,8 @@ def _env_controls(
     used: list[str] = []
     prompt = prompt_spec(version)
     prefixes = (
-        ("ACC_PP_", "AGENT_COMMAND_CENTER_PP_")
-        if prompt.key == "original"
-        else ("ACC_PP_V2_", "AGENT_COMMAND_CENTER_PP_V2_")
+        "ACC_PP_" + prompt.env_prefix,
+        "AGENT_COMMAND_CENTER_PP_" + prompt.env_prefix,
     )
     for spec in HARNESS_SPECS:
         for prefix in prefixes:
@@ -548,6 +654,31 @@ def _statuses(
     return result
 
 
+def _build_result(
+    action: str,
+    changed: tuple[str, ...],
+    env_overrides: tuple[str, ...],
+    home: Path,
+    settings: dict,
+    controls_by_version: Mapping[str, Mapping[str, str | None]],
+    variant: str,
+) -> OperationResult:
+    """Assemble the report covering every prompt family in the catalog."""
+    statuses_by_version = {
+        spec.key: _statuses(home, settings, controls_by_version.get(spec.key, {}), spec.key)
+        for spec in PROMPT_SPECS
+    }
+    return OperationResult(
+        action=action,
+        changed=changed,
+        env_overrides=env_overrides,
+        statuses=statuses_by_version["original"],
+        variant=variant,
+        v2_statuses=statuses_by_version.get("v2", {}),
+        statuses_by_version=statuses_by_version,
+    )
+
+
 def apply_action(
     action: str,
     *,
@@ -584,22 +715,20 @@ def apply_action(
     target_home = (home or Path.home()).expanduser().resolve()
     settings_file = settings_path or default_settings_path(target_home)
     env = environ if environ is not None else os.environ
-    original_controls, original_env_overrides = _env_controls(env, "original")
-    v2_controls, v2_env_overrides = _env_controls(env, "v2")
-    controls = original_controls if prompt.key == "original" else v2_controls
-    env_overrides = original_env_overrides + v2_env_overrides
+    controls_by_version: dict[str, dict[str, str | None]] = {}
+    env_overrides: tuple[str, ...] = ()
+    for candidate in PROMPT_SPECS:
+        candidate_controls, candidate_overrides = _env_controls(env, candidate.key)
+        controls_by_version[candidate.key] = candidate_controls
+        env_overrides += candidate_overrides
+    controls = controls_by_version[prompt.key]
     cli_selectors = _normalize_selectors(selectors)
     targets = cli_selectors or tuple(spec.name for spec in HARNESS_SPECS if spec.name in controls) or HARNESS_NAMES
     resolved_source = resolve_source(home=target_home, source=source, environ=env, version=prompt.key)
     settings = _read_settings(settings_file)
     if normalized_action == "status":
-        return OperationResult(
-            action=normalized_action,
-            changed=(),
-            env_overrides=env_overrides,
-            statuses=_statuses(target_home, settings, original_controls, "original"),
-            variant=prompt.key,
-            v2_statuses=_statuses(target_home, settings, v2_controls, "v2"),
+        return _build_result(
+            normalized_action, (), env_overrides, target_home, settings, controls_by_version, prompt.key
         )
     if resolved_source is None:
         expected_root = env.get("PROGRAMMING_PROMPTS_DIR") or str(
@@ -634,11 +763,12 @@ def apply_action(
         append_log(message)
 
     _write_settings(settings_file, settings)
-    return OperationResult(
-        action=normalized_action,
-        changed=tuple(targets),
-        env_overrides=env_overrides,
-        statuses=_statuses(target_home, settings, original_controls, "original"),
-        variant=prompt.key,
-        v2_statuses=_statuses(target_home, settings, v2_controls, "v2"),
+    return _build_result(
+        normalized_action,
+        tuple(targets),
+        env_overrides,
+        target_home,
+        settings,
+        controls_by_version,
+        prompt.key,
     )
