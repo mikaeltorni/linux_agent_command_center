@@ -309,6 +309,43 @@ def _record_stopped_announcement(
     _stopped_announcements(state)[key] = now.isoformat()
 
 
+def resolve_agent_workspace_number(
+    agent: dict[str, Any],
+    registry_rows: list[dict[str, Any]],
+) -> str:
+    """Resolve the workspace hosting an agent, without touching the desktop.
+
+    The tmux monitor runs as a systemd user service with no ``DISPLAY``, so
+    agent-tts cannot probe X11 for a workspace from here (and the focused
+    workspace would name where the *human* is looking anyway). ACC already keeps
+    a headless ``project path -> workspace`` catalog for the model status bar, so
+    that same mapping is reused here.
+
+    Args:
+        agent: Tracker agent record; ``project_path`` selects the workspace.
+        registry_rows: ACC session registry rows used to build the catalog view.
+
+    Returns:
+        The workspace number as a string, or ``""`` when no project claims the
+        agent's path (callers pass that through so TTS says "unknown workspace").
+    """
+    project_path = str(agent.get("project_path") or agent.get("cwd") or "").strip()
+    if not project_path:
+        return ""
+    try:
+        from acc_model_status_bar import resolve_workspace, workspace_map_for_registry
+    except ImportError as exc:  # pragma: no cover - depends on install layout
+        logger.info(f"workspace catalog unavailable: {exc}")
+        return ""
+    try:
+        mapping = workspace_map_for_registry(registry_rows)
+        workspace = resolve_workspace(project_path, mapping)
+    except (OSError, ValueError, TypeError) as exc:
+        logger.warning(f"workspace resolution failed path={project_path}: {exc}")
+        return ""
+    return "" if workspace is None else str(workspace)
+
+
 def stopped_announcement_text(agent: dict[str, Any], reason: str) -> str:
     """Build the spoken STOPPED message in the canonical announcement shape.
 
@@ -369,6 +406,9 @@ def update_stopped_agents_from_panes(
     run_agent_tts: Callable[[list[str]], int] | None = None,
     agent_tts_available: Callable[[], bool] | None = None,
     append_log: Callable[[str], None] | None = None,
+    resolve_agent_workspace: Callable[
+        [dict[str, Any], list[dict[str, Any]]], str
+    ] | None = None,
 ) -> int:
     """Observe live panes, publish INTERRUPTED/STOPPED phases, and announce STOPPED once.
 
@@ -381,6 +421,8 @@ def update_stopped_agents_from_panes(
         run_agent_tts: Injectable Kokoro ``agent-tts`` delegate for tests.
         agent_tts_available: Injectable install probe for tests.
         append_log: Optional tracker log sink.
+        resolve_agent_workspace: Injectable workspace resolver; defaults to
+            :func:`resolve_agent_workspace_number`.
 
     Returns:
         Count of newly announced STOPPED events this tick.
@@ -445,12 +487,19 @@ def update_stopped_agents_from_panes(
                     f"stopped tts skipped token={token} reason=agent-tts unavailable"
                 )
             continue
+        resolver = resolve_agent_workspace or resolve_agent_workspace_number
+        workspace = resolver(agent, registry_rows)
+        # Always pass the flag, even when empty: an omitted --workspace makes
+        # agent-tts probe the focused desktop, naming where the human is rather
+        # than where the agent is. An explicit "" speaks "unknown workspace".
         engine_args = [
             "voice",
             "--text",
             speech,
             "--voice",
             voice,
+            "--workspace",
+            workspace,
         ]
         if codex_home:
             engine_args.extend(["--codex-home", codex_home])

@@ -294,6 +294,95 @@ def test_update_stopped_agents_speech_omits_model_prefix_when_unknown():
     assert spoken.startswith("Project Demo stopped")
 
 
+def test_update_stopped_agents_passes_resolved_workspace_to_tts():
+    """The agent's workspace is resolved headlessly and handed to agent-tts.
+
+    The tmux monitor runs without DISPLAY, so agent-tts cannot probe the desktop
+    for a workspace. The monitor therefore resolves the project's workspace from
+    the notes catalog and passes it explicitly.
+    """
+    state = {
+        "agents": {
+            "tok-1": {
+                "token": "tok-1",
+                "feature_key": "feat-abc",
+                "voice": "af_bella",
+                "project_name": "Agent command center",
+                "project_path": "/home/mk/projects/agent_command_center",
+                "model_name": "GPT 5 point 6 Luna",
+                "active_turn": True,
+            }
+        },
+        "stopped_announcements": {},
+    }
+    registry = [
+        {
+            "tmux_name": "acc-codex-acc01",
+            "launch_env": {"CODEX_AGENT_FEATURE_KEY": "feat-abc"},
+        }
+    ]
+    tts_calls: list[list[str]] = []
+
+    update_stopped_agents_from_panes(
+        state,
+        registry,
+        now=NOW,
+        capture_pane=lambda _n: "Selected model is at capacity",
+        tmux_has_session=lambda name: name == "acc-codex-acc01",
+        run_agent_tts=lambda args: tts_calls.append(list(args)) or 0,
+        agent_tts_available=lambda: True,
+        resolve_agent_workspace=lambda _agent, _rows: "4",
+    )
+
+    args = tts_calls[0]
+    assert "--workspace" in args
+    assert args[args.index("--workspace") + 1] == "4"
+
+
+def test_update_stopped_agents_sends_empty_workspace_when_unresolved():
+    """An unresolvable workspace still passes the flag so TTS says 'unknown'.
+
+    Passing an explicit empty value stops agent-tts from falling back to probing
+    the *focused* desktop workspace, which would name wherever the human happens
+    to be looking rather than where the agent is.
+    """
+    state = {
+        "agents": {
+            "tok-1": {
+                "token": "tok-1",
+                "feature_key": "feat-abc",
+                "voice": "af_bella",
+                "project_name": "mk",
+                "project_path": "/home/mk",
+                "active_turn": True,
+            }
+        },
+        "stopped_announcements": {},
+    }
+    registry = [
+        {
+            "tmux_name": "acc-codex-mk01",
+            "launch_env": {"CODEX_AGENT_FEATURE_KEY": "feat-abc"},
+        }
+    ]
+    tts_calls: list[list[str]] = []
+
+    update_stopped_agents_from_panes(
+        state,
+        registry,
+        now=NOW,
+        capture_pane=lambda _n: "Selected model is at capacity",
+        tmux_has_session=lambda name: name == "acc-codex-mk01",
+        run_agent_tts=lambda args: tts_calls.append(list(args)) or 0,
+        agent_tts_available=lambda: True,
+        resolve_agent_workspace=lambda _agent, _rows: "",
+    )
+
+    args = tts_calls[0]
+    assert "--workspace" in args
+    assert args[args.index("--workspace") + 1] == ""
+
+
 def test_update_stopped_agents_publishes_interrupted_without_tts():
     state = {
         "agents": {
