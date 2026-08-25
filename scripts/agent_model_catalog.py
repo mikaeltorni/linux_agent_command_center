@@ -254,6 +254,31 @@ def _tts_ready_label(label: str) -> str:
     return " ".join(words).replace(".", " point ")
 
 
+# Vendor words that add nothing when spoken aloud: the launcher already says
+# which agent is talking, so "Claude Opus 5, done" becomes just "Opus 5, done".
+_SPOKEN_VENDOR_PREFIXES = {"claude": "Claude"}
+
+
+def _drop_vendor_prefix(kind: str, spoken: str) -> str:
+    """Strip the redundant vendor word from a spoken model name.
+
+    Only affects speech; menu and status-bar labels keep the full name.
+
+    Args:
+        kind: Launcher kind the model belongs to (e.g. "claude").
+        spoken: TTS-ready model name, possibly vendor-prefixed.
+
+    Returns:
+        The spoken name without its leading vendor word, unless that word
+        is the entire name.
+    """
+    prefix = _SPOKEN_VENDOR_PREFIXES.get(kind)
+    if not prefix:
+        return spoken
+    remainder = spoken.removeprefix(f"{prefix} ").strip()
+    return remainder or spoken
+
+
 def spoken_model_name(kind: str, model_id: str) -> str:
     """Return the full spoken model name used in TTS announcements."""
     normalized = (model_id or "").strip()
@@ -262,14 +287,14 @@ def spoken_model_name(kind: str, model_id: str) -> str:
     bare = normalized.removesuffix("[1m]")
     for spec in MODEL_CATALOGS.get(kind, ()):
         if {normalized, bare} & {spec.model, spec.model.removesuffix("[1m]"), spec.flag, *spec.aliases}:
-            return _tts_ready_label(spec.label)
+            return _drop_vendor_prefix(kind, _tts_ready_label(spec.label))
     name = normalized.rsplit("/", 1)[-1].removesuffix(":free")
     words = [part for part in re.split(r"[-_]+", name) if part]
     spoken = " ".join(
         _SPOKEN_ACRONYMS.get(word.lower(), word[:1].upper() + word[1:] if word[:1].isalpha() else word)
         for word in words
     )
-    return _tts_ready_label(spoken or normalized)
+    return _drop_vendor_prefix(kind, _tts_ready_label(spoken or normalized))
 
 
 def format_model_list(kind: str, command: str) -> str:

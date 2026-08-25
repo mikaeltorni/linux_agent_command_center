@@ -234,11 +234,11 @@ def test_spoken_model_name_uses_catalog_labels():
     """Catalog model IDs, flags, and aliases should resolve to TTS-ready labels."""
     catalog = load_module("agent_model_catalog_spoken_test", SCRIPTS / "agent_model_catalog.py")
 
-    assert catalog.spoken_model_name("claude", "claude-fable-5") == "Claude Fable 5"
-    assert catalog.spoken_model_name("claude", "fable") == "Claude Fable 5"
-    assert catalog.spoken_model_name("claude", "haiku") == "Claude Haiku 4 point 5"
-    assert catalog.spoken_model_name("claude", "opus") == "Claude Opus 5"
-    assert catalog.spoken_model_name("claude", "claude-sonnet-5") == "Claude Sonnet 5"
+    assert catalog.spoken_model_name("claude", "claude-fable-5") == "Fable 5"
+    assert catalog.spoken_model_name("claude", "fable") == "Fable 5"
+    assert catalog.spoken_model_name("claude", "haiku") == "Haiku 4 point 5"
+    assert catalog.spoken_model_name("claude", "opus") == "Opus 5"
+    assert catalog.spoken_model_name("claude", "claude-sonnet-5") == "Sonnet 5"
     assert catalog.spoken_model_name("codex", "gpt-5.5") == "GPT 5 point 5"
     assert catalog.spoken_model_name("grok", "grok-composer-2.5-fast") == "Grok Composer 2 point 5"
     assert catalog.spoken_model_name("grok", "grok-4.6") == "Grok 4 point 6"
@@ -256,3 +256,5 @@ def test_spoken_model_name_humanizes_unknown_ids():
     assert catalog.spoken_model_name("qwen", "qwen3-coder-30b") == "Qwen3 Coder 30b"
     assert catalog.spoken_model_name("codex", "gpt-6-mini") == "GPT 6 Mini"
     assert catalog.spoken_model_name("claude", "") == ""
+    # The vendor word is dropped only as a prefix, never mid-name.
+    assert catalog.spoken_model_name("claude", "opus-claude-x") == "Opus Claude X"
