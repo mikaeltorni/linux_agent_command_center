@@ -234,6 +234,18 @@ def test_long_environment_namespace_is_accepted(tmp_path: Path):
     assert result.statuses["ca"] is False
 
 
+def _load_tracker():
+    """Import the ``acc`` dispatcher module for parser and menu assertions."""
+    tracker_path = Path(__file__).resolve().parent.parent / "scripts" / "codex-agent-tracker"
+    sys.path.insert(0, str(tracker_path.parent))
+    loader = SourceFileLoader("programming_prompt_parser_tracker", str(tracker_path))
+    spec = importlib.util.spec_from_loader("programming_prompt_parser_tracker", loader)
+    assert spec is not None and spec.loader is not None
+    tracker = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tracker)
+    return tracker
+
+
 def test_dispatcher_accepts_multi_harness_pp_selectors():
     """The shared ``acc`` dispatcher parses ``acc pp disable -ca -cca``."""
     tracker_path = Path(__file__).resolve().parent.parent / "scripts" / "codex-agent-tracker"
@@ -274,3 +286,124 @@ def test_dispatcher_accepts_multi_harness_pp_selectors():
     assert "HARNESS NAME        | V1 (ORIGINAL) | V2" in menu
     assert "> ca   Codex" in menu
     assert "\r\n" in menu
+
+
+def _write_linux_source(root: Path) -> Path:
+    source = (
+        root
+        / "plugins"
+        / "linux-desktop-configuration"
+        / "skills"
+        / "linux-configuration"
+        / "SKILL.md"
+    )
+    source.parent.mkdir(parents=True)
+    source.write_text(
+        "---\n"
+        "name: linux-configuration\n"
+        "description: Mandatory Linux desktop configuration rules\n"
+        "---\n"
+        "# Linux Desktop Configuration Guidelines\n",
+        encoding="utf-8",
+    )
+    return source
+
+
+def test_linux_family_is_independent_of_the_programming_prompt(tmp_path: Path):
+    """Linux rules install their own block and status without touching V1/V2."""
+    original = _write_source(tmp_path)
+    linux = _write_linux_source(tmp_path)
+    home = tmp_path / "home"
+
+    _apply("enable", home, original, selectors=["ca"])
+    result = _apply("enable", home, linux, selectors=["ca"], version="linux")
+
+    agents = (home / ".codex" / "AGENTS.md").read_text(encoding="utf-8")
+    assert pp.MARKER_START in agents
+    assert pp.LINUX_MARKER_START in agents
+    assert (home / ".codex" / "skills" / pp.LINUX_SKILL_NAME).is_symlink()
+    assert result.statuses["ca"] is True
+    assert result.version_statuses("linux")["ca"] is True
+    assert "enabled (LINUX)" in result.render()
+
+    disabled = _apply("disable", home, linux, selectors=["ca"], version="linux")
+    agents = (home / ".codex" / "AGENTS.md").read_text(encoding="utf-8")
+    assert pp.LINUX_MARKER_START not in agents
+    assert pp.MARKER_START in agents
+    assert disabled.statuses["ca"] is True
+    assert disabled.version_statuses("linux")["ca"] is False
+
+
+def test_cursor_harness_writes_an_always_apply_global_rule(tmp_path: Path):
+    """Cursor gets a home-level ``.mdc`` rule and no skill directory."""
+    linux = _write_linux_source(tmp_path)
+    home = tmp_path / "home"
+
+    _apply("enable", home, linux, selectors=["cu"], version="linux")
+
+    rule = home / ".cursor" / "rules" / pp.CURSOR_RULE_NAME
+    text = rule.read_text(encoding="utf-8")
+    assert text.startswith("---\n")
+    assert "alwaysApply: true" in text
+    assert pp.LINUX_MARKER_START in text
+    assert not (home / ".cursor" / "skills").exists()
+    # The harness home itself must never be treated as a skill payload.
+    assert pp.HARNESS_BY_NAME["cu"].skill_paths(home, "linux") == ()
+
+    _apply("disable", home, linux, selectors=["cu"], version="linux")
+    assert not rule.exists()
+
+
+def test_linux_environment_control_uses_its_own_namespace(tmp_path: Path):
+    """``ACC_PP_LINUX_<HARNESS>`` selects harnesses for the Linux family only."""
+    linux = _write_linux_source(tmp_path)
+    home = tmp_path / "home"
+
+    result = _apply(
+        "enable",
+        home,
+        linux,
+        version="linux",
+        environ={"ACC_PP_LINUX_CA": "1", "PROGRAMMING_PROMPTS_DIR": str(tmp_path)},
+    )
+
+    assert result.version_statuses("linux")["ca"] is True
+    assert result.version_statuses("linux")["cca"] is False
+    assert "ACC_PP_LINUX_CA=1" in result.env_overrides
+
+
+def test_disabled_linux_family_filters_its_codex_skill(tmp_path: Path):
+    """A disabled Linux family switches its catalog names off for Codex."""
+    linux = _write_linux_source(tmp_path)
+    home = tmp_path / "home"
+
+    _apply("disable", home, linux, selectors=["ca"], version="linux")
+    override = pp.codex_skill_config_override("ca", settings_path=home / "settings.json")
+
+    assert override is not None
+    assert 'name="linux-configuration",enabled=false' in override
+    assert "general-programming-guidelines" not in override
+
+
+def test_dispatcher_accepts_the_linux_family_selector():
+    """``acc pp enable -linux`` targets the Linux family and renders in the menu."""
+    tracker = _load_tracker()
+
+    args = tracker.parse_args(["pp", "enable", "-linux", "-cu"])
+    assert args.action == "enable"
+    assert args.linux is True
+    assert args.harnesses == ["cu"]
+
+    menu = tracker._render_programming_prompt_menu(
+        pp.OperationResult(
+            "status",
+            (),
+            (),
+            {"ca": True},
+            v2_statuses={"ca": False},
+            statuses_by_version={"original": {"ca": True}, "v2": {}, "linux": {"ca": True}},
+        ),
+        selected=0,
+    )
+    assert "3 toggle LINUX" in menu
+    assert "| LINUX" in menu

@@ -5652,12 +5652,18 @@ def cmd_programming_prompts(args) -> int:
     selector flags are supplied, ``ACC_PP_CA``-style environment variables
     select the operation; ``AGENT_COMMAND_CENTER_PP_*`` is also accepted. With
     no environment selectors, every user-facing harness is updated. Add
-    ``-v2`` to target the newest prompt while leaving ORIGINAL independent.
+    ``-v2`` to target the newest prompt while leaving ORIGINAL independent, or
+    ``-linux`` to target the always-on Linux desktop configuration rules.
     The lifecycle helper never mutates the launch prompt.
     """
     action = getattr(args, "action", "status") or "status"
     selectors = getattr(args, "harnesses", []) or []
-    version = "v2" if getattr(args, "version2", False) else "original"
+    if getattr(args, "linux", False):
+        version = "linux"
+    elif getattr(args, "version2", False):
+        version = "v2"
+    else:
+        version = "original"
     try:
         result = apply_programming_prompt_action(
             action,
@@ -5696,22 +5702,23 @@ def _render_programming_prompt_menu(result, selected: int, notice: str = "") -> 
         "\033[2J\033[H",
         "PROGRAMMING PROMPTS",
         "",
-        "UP/DOWN select | 1 toggle V1 | 2 toggle V2 | Q quit",
+        "UP/DOWN select | 1 toggle V1 | 2 toggle V2 | 3 toggle LINUX | Q quit",
         "",
-        "HARNESS NAME        | V1 (ORIGINAL) | V2",
-        "--------------------+---------------+----",
+        "HARNESS NAME        | V1 (ORIGINAL) | V2  | LINUX",
+        "--------------------+---------------+-----+------",
     ]
     for index, spec in enumerate(HARNESS_SPECS):
         marker = ">" if index == selected else " "
         original = _pp_status_badge(result.statuses.get(spec.name, False))
         v2 = _pp_status_badge(result.v2_statuses.get(spec.name, False))
+        linux = _pp_status_badge(result.version_statuses("linux").get(spec.name, False))
         lines.append(
-            f"{marker} {spec.name:<4} {spec.title:<15} | {original:<3}           | {v2:<3}"
+            f"{marker} {spec.name:<4} {spec.title:<15} | {original:<3}           | {v2:<3} | {linux:<3}"
         )
     lines.extend(
         [
             "",
-            "1/2 toggles the selected harness; both versions may be ON together.",
+            "1/2/3 toggles the selected harness; every family may be ON together.",
         ]
     )
     if notice:
@@ -5726,9 +5733,9 @@ def _read_programming_prompt_menu_key() -> str:
     first = os.read(sys.stdin.fileno(), 1)
     if not first:
         return "quit"
-    if first in {b"1", b"2", b"q", b"Q", b"\x03", b"\x1b"}:
+    if first in {b"1", b"2", b"3", b"q", b"Q", b"\x03", b"\x1b"}:
         if first != b"\x1b":
-            return {b"1": "original", b"2": "v2", b"\x03": "quit"}.get(first, "quit")
+            return {b"1": "original", b"2": "v2", b"3": "linux", b"\x03": "quit"}.get(first, "quit")
         sequence = os.read(sys.stdin.fileno(), 2)
         return {b"[A": "up", b"[B": "down", b"OA": "up", b"OB": "down"}.get(sequence, "")
     if first in {b"\r", b"\n"}:
@@ -5737,7 +5744,7 @@ def _read_programming_prompt_menu_key() -> str:
 
 
 def cmd_programming_prompts_configure(_args) -> int:
-    """Run the arrow-key menu for independently toggling both prompt versions."""
+    """Run the arrow-key menu for independently toggling every prompt family."""
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         print(
             "agent-command-center pp configure: an interactive TTY is required "
@@ -5771,15 +5778,11 @@ def cmd_programming_prompts_configure(_args) -> int:
                 selected = (selected + 1) % len(HARNESS_SPECS)
                 notice = ""
                 continue
-            if key not in {"original", "v2"}:
+            if key not in {"original", "v2", "linux"}:
                 continue
 
             harness_name = HARNESS_NAMES[selected]
-            enabled = (
-                result.statuses.get(harness_name, False)
-                if key == "original"
-                else result.v2_statuses.get(harness_name, False)
-            )
+            enabled = result.version_statuses(key).get(harness_name, False)
             try:
                 apply_programming_prompt_action(
                     "disable" if enabled else "enable",
@@ -6133,6 +6136,13 @@ def _build_parser():
             dest="version2",
             action="store_true",
             help="target the newest V2 prompt instead of the ORIGINAL prompt",
+        )
+        pp_parser.add_argument(
+            "-linux",
+            "--linux",
+            dest="linux",
+            action="store_true",
+            help="target the Linux desktop configuration rules (independent family)",
         )
         for harness_name in HARNESS_NAMES:
             pp_parser.add_argument(
