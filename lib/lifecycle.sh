@@ -146,11 +146,14 @@ uninstall_agent_tracker() {
   local config_dir="$TARGET_HOME/.config/codex-agent-tracker"
   local svc1="${CODEX_AGENT_TRACKER_SERVICE_NAME:-codex-agent-tracker-tmux.service}"
   local svc2="${AGENT_COMMAND_CENTER_SERVICE_NAME:-agent-command-center-tmux.service}"
+  local svc3="${AGENT_COMMAND_CENTER_HARNESS_REFRESH_SERVICE_NAME:-acc-harness-refresh.service}"
   msg "Removing Codex agent tracker services"
   run_as_target systemctl --user disable --now "$svc1" 2>/dev/null || true
   run_as_target systemctl --user disable --now "$svc2" 2>/dev/null || true
+  run_as_target systemctl --user disable --now "$svc3" 2>/dev/null || true
   run_as_target rm -f "$TARGET_HOME/.config/systemd/user/$svc1" \
-                      "$TARGET_HOME/.config/systemd/user/$svc2"
+                      "$TARGET_HOME/.config/systemd/user/$svc2" \
+                      "$TARGET_HOME/.config/systemd/user/$svc3"
   run_as_target systemctl --user daemon-reload 2>/dev/null || true
   run_as_target rm -f "$config_dir/env"
   run_as_target rmdir "$config_dir" 2>/dev/null || true

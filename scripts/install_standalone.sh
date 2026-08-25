@@ -35,6 +35,7 @@ CODEX_AGENT_TRACKER_COMMAND="${CODEX_AGENT_TRACKER_COMMAND:-codex-agent-tracker}
 CODEX_AGENT_TRACKER_STATE_DIR="${CODEX_AGENT_TRACKER_STATE_DIR:-$TARGET_HOME/.local/state/codex-agent-tracker}"
 AGENT_COMMAND_CENTER_TMUX_SESSION="${AGENT_COMMAND_CENTER_TMUX_SESSION:-agent_command_center}"
 AGENT_COMMAND_CENTER_SERVICE_NAME="${AGENT_COMMAND_CENTER_SERVICE_NAME:-agent-command-center-tmux.service}"
+AGENT_COMMAND_CENTER_HARNESS_REFRESH_SERVICE_NAME="${AGENT_COMMAND_CENTER_HARNESS_REFRESH_SERVICE_NAME:-acc-harness-refresh.service}"
 AGENT_COMMAND_CENTER_COMMAND="${AGENT_COMMAND_CENTER_COMMAND:-agent-command-center}"
 AGENT_COMMAND_CENTER_STATE_DIR="${AGENT_COMMAND_CENTER_STATE_DIR:-$CODEX_AGENT_TRACKER_STATE_DIR}"
 AGENT_COMMAND_CENTER_QWEN_PARALLELISM="${AGENT_COMMAND_CENTER_QWEN_PARALLELISM:-1}"
@@ -166,6 +167,32 @@ refresh_installed_agent_wrappers() {
   if (( refreshed == 1 )); then
     msg "Refreshed installed Agent Command Center provider wrappers"
   fi
+}
+
+# Refresh the generated ACC runtime at login/reboot without re-running the
+# provider-owning installers. Generated front-ends and provider launchers are
+# build artifacts: they must be rebuilt from this checkout whenever the
+# machine starts, otherwise a source update (especially an oa model/template
+# change) can leave ~/.local/bin running an older copy indefinitely.
+refresh_harnesses_from_source() {
+  msg "Refreshing Agent Command Center harnesses from $SCRIPT_DIR"
+
+  # The refresh service runs before the monitor service is started. Avoid
+  # trying to start that service from inside the refresh transaction; systemd
+  # will start it after this oneshot completes.
+  export ACC_SKIP_SERVICE_START=1
+  preinstall_agent_command_center_runtime
+  refresh_installed_agent_wrappers
+  refresh_installed_agent_tracker_runtime
+
+  # Session browsing is a generated helper too. Refresh it only when the
+  # feature is already installed, so boot never resurrects an opted-out
+  # component.
+  if declare -F detect_agent_sessions >/dev/null 2>&1 \
+      && detect_agent_sessions; then
+    configure_agent_sessions
+  fi
+  unset ACC_SKIP_SERVICE_START
 }
 
 # Install the standalone Codex/Claude/Cline/Grok setup dependency before ACC.
@@ -398,6 +425,10 @@ main() {
 # Listing/help must print only their own output (the master installer parses
 # --list-components); bypass the surrounding messages for those.
 case "${1:-}" in
+  --refresh-harnesses)
+    refresh_harnesses_from_source
+    exit 0
+    ;;
   --list-components|--list-configurable-components|--configure-component|--configure-component=*|--export-selection|--detect|--help|-h|--uninstall|--uninstall=*) component_main "$@"; exit $? ;;
 esac
 

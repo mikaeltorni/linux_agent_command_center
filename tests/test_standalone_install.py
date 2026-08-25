@@ -755,6 +755,21 @@ def test_command_center_runner_reloads_monitor_after_restart():
     assert "monitor_started_now=" in source, "a freshly started monitor must not be respawned"
 
 
+def test_harness_refresh_is_ordered_before_the_monitor_on_boot():
+    """Login refresh must rebuild generated harnesses before tmux imports them."""
+    tracker = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
+    installer = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
+
+    assert 'AGENT_COMMAND_CENTER_HARNESS_REFRESH_SERVICE_NAME' in installer
+    assert '--refresh-harnesses' in installer
+    assert 'preinstall_agent_command_center_runtime' in installer
+    assert 'refresh_installed_agent_wrappers' in installer
+    assert 'refresh_installed_agent_tracker_runtime' in installer
+    assert 'ExecStart=/bin/bash ${acc_dir}/scripts/install_standalone.sh --refresh-harnesses' in tracker
+    assert 'Before=${AGENT_COMMAND_CENTER_SERVICE_NAME}' in tracker
+    assert 'ACC_SKIP_SERVICE_START-0' in tracker
+
+
 def test_graphify_component_keeps_claude_and_removes_codex_registration(tmp_path):
     """Graphify stays on Claude; leftover Codex/shared-agents/other platforms are removed."""
     components = (ROOT_DIR / "installer" / "components.sh").read_text(encoding="utf-8")
@@ -1083,7 +1098,11 @@ def test_tracker_uninstall_removes_its_own_services(tmp_path):
     (home / ".local/bin").mkdir(parents=True)
     units = home / ".config/systemd/user"
     units.mkdir(parents=True)
-    for unit in ("codex-agent-tracker-tmux.service", "agent-command-center-tmux.service"):
+    for unit in (
+        "codex-agent-tracker-tmux.service",
+        "agent-command-center-tmux.service",
+        "acc-harness-refresh.service",
+    ):
         (units / unit).write_text("[Unit]\n")
 
     subprocess.run(

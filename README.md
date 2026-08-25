@@ -117,6 +117,10 @@ The standalone installer:
   in `linux_kitty_terminal_description` and is reached through its CLI.)
 - Installs the linked [`linux_kitty_terminal_description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) repository through its recommended (default-on) `kitty_titles` component — cloning it on demand into `~/projects/linux_kitty_terminal_description` and transferring `OPENROUTER_API_KEY` from this repo's `.env` into that tool's private env file. Deselecting the component leaves the tracker fully working with raw-prompt titles.
 - Creates `agent-command-center-tmux.service` as a systemd user service.
+- Enables `acc-harness-refresh.service`, a non-destructive boot refresh that
+  regenerates every installed ACC front-end and provider launcher from the
+  current checkout before the monitor starts. This keeps generated commands
+  such as `oa` synchronized after updates and reboots.
 - Adds shell helpers: `ca`, `cca`, `cla`, `qa`, `oa`, `na`, `cr`, `ccr`, `clr`,
   `qr`, `nr`, `cac`, `ccc`, `clac`, `qac`, `fr`, and `acc`.
 - Installs the isolated **OpenRouter Codex** launchers `oa` (tracking-aware,

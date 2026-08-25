@@ -224,6 +224,7 @@ GLOBAL_ENVIRONMENT: dict[str, str] = {
     "CODEX_AGENT_TRACKER_TMUX_SESSION": "legacy tmux session name honored by older wrappers (default codex_agents)",
     "AGENT_COMMAND_CENTER_TMUX_KEEPALIVE_SECONDS": "interval of the tmux keepalive loop (default 10)",
     "AGENT_COMMAND_CENTER_SERVICE_NAME": "systemd unit that owns the tmux session (default agent-command-center-tmux.service)",
+    "AGENT_COMMAND_CENTER_HARNESS_REFRESH_SERVICE_NAME": "systemd unit that refreshes generated harnesses at login (default acc-harness-refresh.service)",
     "CODEX_AGENT_TRACKER_SERVICE_NAME": "legacy systemd unit name (default codex-agent-tracker-tmux.service)",
     "AGENT_COMMAND_CENTER_COMMAND": "installed dispatcher command name (default agent-command-center)",
     "CODEX_AGENT_TRACKER_COMMAND": "legacy dispatcher command name (default codex-agent-tracker)",

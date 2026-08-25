@@ -61,6 +61,8 @@ configure_codex_agent_tracker() {
   local opencode_variant="${OPENCODE_VARIANT:-high}"
   local service_file="$systemd_dir/$CODEX_AGENT_TRACKER_SERVICE_NAME"
   local command_center_service_file="$systemd_dir/$AGENT_COMMAND_CENTER_SERVICE_NAME"
+  local harness_refresh_service_name="${AGENT_COMMAND_CENTER_HARNESS_REFRESH_SERVICE_NAME:-acc-harness-refresh.service}"
+  local harness_refresh_service_file="$systemd_dir/$harness_refresh_service_name"
   local programming_prompts_dir="${PROGRAMMING_PROMPTS_DIR:-$TARGET_HOME/projects/programming_prompts}"
 
   run_as_target mkdir -p "$bin_dir" "$config_dir" "$systemd_dir" "$AGENT_COMMAND_CENTER_STATE_DIR"
@@ -301,7 +303,29 @@ KillMode=process
 WantedBy=default.target
 EOF
 
+  # Generated harnesses are source-controlled build artifacts. Rebuild them
+  # from the current checkout on every user-manager boot before the monitor
+  # starts, while leaving provider state and user sessions untouched.
+  run_as_target tee "$harness_refresh_service_file" >/dev/null <<EOF
+[Unit]
+Description=Refresh Agent Command Center harnesses after login
+After=basic.target
+Before=${AGENT_COMMAND_CENTER_SERVICE_NAME}
+
+[Service]
+Type=oneshot
+Environment=HOME=${TARGET_HOME}
+ExecStart=/bin/bash ${acc_dir}/scripts/install_standalone.sh --refresh-harnesses
+
+[Install]
+WantedBy=default.target
+EOF
+
   run_as_target cp "$service_file" "$command_center_service_file"
+  # Enable the refresh hook for future boots without starting a nested refresh
+  # while the current installer is still generating the same files.
+  run_as_target systemctl --user daemon-reload || true
+  run_as_target systemctl --user enable "$harness_refresh_service_name" || true
 
   # Shell helper commands include Grok's distinct g-prefixed family.
   # All-repos resume pickers: cra, ccra, clra, qra, gra
@@ -462,10 +486,15 @@ fi
 EOF
   fi
 
-  # Enable systemd services
+  # Enable systemd services. Boot refresh is ordered before the monitor, and
+  # the refresh-only invocation must not recursively start either service.
   reload_systemd_daemon
   run_as_target systemctl --user disable "$CODEX_AGENT_TRACKER_SERVICE_NAME" >/dev/null 2>&1 || true
-  enable_systemd_service "$AGENT_COMMAND_CENTER_SERVICE_NAME"
+  if [ "${ACC_SKIP_SERVICE_START-0}" = "1" ]; then
+    run_as_target systemctl --user enable "$AGENT_COMMAND_CENTER_SERVICE_NAME" || true
+  else
+    enable_systemd_service "$AGENT_COMMAND_CENTER_SERVICE_NAME"
+  fi
   loginctl enable-linger "$TARGET_USER" || true
   ACC_TRACKER_RUNTIME_CONFIGURED_THIS_RUN=1
 }
