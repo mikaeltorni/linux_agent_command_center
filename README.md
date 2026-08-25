@@ -124,7 +124,7 @@ The standalone installer:
   un-tracked). Both
   point an isolated `~/.codex-openrouter` Codex home at the OpenRouter HTTP API
   with a configurable model (`OPENROUTER_CODEX_MODEL`, default
-  `nvidia/nemotron-3-ultra-550b-a55b:free`) and read `OPENROUTER_API_KEY` from the primary checkout's
+  `stealth/ox-alpha`) and read `OPENROUTER_API_KEY` from the primary checkout's
   `.env` (the same key file `kitty_titles` consumes) or the environment. The
   installer prints a note reminding you to add `OPENROUTER_API_KEY` to that
   `.env` before the agent can reach OpenRouter.

@@ -96,6 +96,42 @@ setup repository's `GROK_API_KEY_ENV`) for Grok, and native Claude/Cline/opencod
 authentication. Never put credential values in `AGENTS.md`, generated logs, or
 launcher metadata.
 
+## Changing the OpenRouter (`oa`) model — all repos
+
+The OpenRouter Codex model id is duplicated across four repositories. When
+instructed to change the OpenRouter model, update **every** location below in
+the same change set, and keep the slug plus its short display label in sync:
+
+1. `agent_command_center`
+   - `configs/lmstudio/defaults.sh` — `OPENROUTER_CODEX_MODEL` default.
+   - `lib/openrouter_codex.sh` — documentation comment of the default slug.
+   - `scripts/generate_model_catalog.py` — `_KNOWN_DISPLAY_NAMES` short label
+     used by the status bar / model catalog.
+   - `README.md` — documented default.
+   - `tests/test_openrouter_codex_lib.py`, `tests/test_model_catalog.py`,
+     `tests/test_agent_sessions.py` — expected slug/label assertions.
+2. `linux_codex_claude_code_setup`
+   - `configs/codex_instances/defaults.sh` — `OPENROUTER_CODEX_MODEL` default.
+   - `scripts/generate_model_catalog.py` — `_KNOWN_DISPLAY_NAMES`.
+   - `tests/test_status_bar_ownership.py` — expected status-bar model line.
+3. `phrase_automation` (Notes mode)
+   - `src/hotkey/notes_mode_agent_config.py` — `oa` default preset, cycling
+     default, and the harness-switch default assignment.
+   - `src/hotkey/notes_mode_agent_launch.py` — legacy `oa` send-path default.
+   - `src/hotkey/notes_mode_rendering.py`, `src/hotkey/notes_mode_scheduling.py`
+     — per-entry `oa` model defaults.
+   - `src/hotkey/model_catalog.py` — first `oa` catalog row + label.
+   - `tests/test_notes_mode.py` — expected badges/presets.
+4. `linux_taskbar_agentic_coding_cli_status_bar` (OpenRouter usage tile)
+   - `src/config.rs` — `OPENROUTER_MODEL_SLUG_DEFAULT`.
+   - `src/test_support.rs` — fixture model slug.
+   - `lib/status_setup.sh` — interactive default/prompt example slug.
+   - `tests/test_install.sh` — expected `clis.openrouter.model_slug`.
+   - `README.md` — documented default slug.
+
+After editing, run each repo's tests, then follow the install/reload order
+below (ACC and setup installers, service restart, Phrase Automation respawn).
+
 ## Cross-repository install and reload order
 
 When changing a raw CLI, its setup-time model configuration, or the ACC wrapper

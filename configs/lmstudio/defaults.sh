@@ -113,7 +113,7 @@ OPENROUTER_CODEX_COMMAND="oa"
 # dispatcher without recursing back into itself.
 OPENROUTER_CODEX_LAUNCHER_COMMAND="openrouter"
 OPENROUTER_CODEX_PLAIN_COMMAND="openr"
-OPENROUTER_CODEX_MODEL="${OPENROUTER_CODEX_MODEL:-nvidia/nemotron-3-ultra-550b-a55b:free}"
+OPENROUTER_CODEX_MODEL="${OPENROUTER_CODEX_MODEL:-stealth/ox-alpha}"
 OPENROUTER_CODEX_PROVIDER="openrouter"
 
 # Pin every isolated Codex runtime (openrouter/na and the main `ca`) to the SAME

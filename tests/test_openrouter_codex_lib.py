@@ -133,11 +133,15 @@ def test_openrouter_config_toml_targets_openrouter_provider():
         )
         assert resolved_line, f"missing RESOLVED_MODEL in output:\n{out}"
         resolved = resolved_line.split("=", 1)[1]
-        assert resolved.endswith(":free"), f"default must be free OpenRouter id, got {resolved!r}"
+        # Free-of-charge OpenRouter ids are either ":free" suffixed or stealth
+        # (cloaked) models, which are free while the cloak lasts.
+        assert resolved.endswith(":free") or resolved.startswith(
+            "stealth/"
+        ), f"default must be a free OpenRouter id, got {resolved!r}"
         assert "hy3" not in resolved.lower(), f"old hy3 default still present: {resolved!r}"
         assert f'model = "{resolved}"' in out
         # Pinned free agent default (tools + reasoning_effort on OpenRouter free tier).
-        assert resolved == "nvidia/nemotron-3-ultra-550b-a55b:free"
+        assert resolved == "stealth/ox-alpha"
         assert 'model_provider = "openrouter"' in out
         assert "[model_providers.openrouter]" in out
         assert 'base_url = "https://openrouter.ai/api/v1"' in out

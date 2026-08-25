@@ -102,7 +102,7 @@ def _get(key: str, fallback: str = "", defaults: dict | None = None) -> str:
 
 # Short TUI labels for known free OpenRouter agent defaults (slug stays canonical).
 _KNOWN_DISPLAY_NAMES: dict[str, str] = {
-    "nvidia/nemotron-3-ultra-550b-a55b:free": "Nemotron 3 Ultra (free)",
+    "stealth/ox-alpha": "Ox Alpha",
     "nvidia/nemotron-3-super-120b-a12b:free": "Nemotron 3 Super (free)",
 }
 
@@ -111,7 +111,7 @@ def catalog_display_name(base_model: str) -> str:
     """Return a short human label for the Codex model catalog / status bar.
 
     Args:
-        base_model: Canonical model id (e.g. ``nvidia/nemotron-3-ultra-550b-a55b:free``).
+        base_model: Canonical model id (e.g. ``stealth/ox-alpha``).
 
     Returns:
         A compact display name. Known free agent defaults use a fixed short
