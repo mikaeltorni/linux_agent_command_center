@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from stale_pane_monitor import (
     INTERRUPTED_RUN_PHASE,
@@ -201,13 +201,140 @@ def test_update_stopped_agents_publishes_phase_and_delegates_tts_once():
     announced_again = update_stopped_agents_from_panes(
         state,
         registry,
-        now=NOW,
+        now=NOW + timedelta(hours=2),
         capture_pane=capture,
         tmux_has_session=fake_has_session,
         run_agent_tts=lambda args: tts_calls.append(list(args)) or 0,
         agent_tts_available=lambda: True,
     )
     assert announced_again == 0
+    assert len(tts_calls) == 1
+
+
+def test_update_stopped_agents_rearms_tts_after_pane_recovers():
+    """The same stop reason is new only after the pane genuinely recovers."""
+    state = {
+        "agents": {
+            "tok-rearm": {
+                "token": "tok-rearm",
+                "feature_key": "feat-rearm",
+                "voice": "af_kore",
+                "project_name": "Demo",
+            }
+        }
+    }
+    registry = [
+        {
+            "tmux_name": "acc-grok-rearm1",
+            "launch_env": {"CODEX_AGENT_FEATURE_KEY": "feat-rearm"},
+        }
+    ]
+    pane_text = "Selected model is at capacity"
+    tts_calls: list[list[str]] = []
+    tracker_logs: list[str] = []
+
+    def update(at: datetime) -> int:
+        return update_stopped_agents_from_panes(
+            state,
+            registry,
+            now=at,
+            capture_pane=lambda _name: pane_text,
+            tmux_has_session=lambda name: name == "acc-grok-rearm1",
+            run_agent_tts=lambda args: tts_calls.append(list(args)) or 0,
+            agent_tts_available=lambda: True,
+            append_log=tracker_logs.append,
+        )
+
+    assert update(NOW) == 1
+    assert update(NOW + timedelta(hours=2)) == 0
+
+    pane_text = "Working normally"
+    assert update(NOW + timedelta(hours=3)) == 0
+    assert "run_phase" not in state["agents"]["tok-rearm"]
+    assert any("stopped tts rearmed" in line for line in tracker_logs)
+
+    pane_text = "Selected model is at capacity"
+    assert update(NOW + timedelta(hours=4)) == 1
+    assert len(tts_calls) == 2
+
+
+def test_update_stopped_agents_reannounces_when_stop_reason_changes():
+    """A materially different blocker is a new state worth announcing."""
+    state = {
+        "agents": {
+            "tok-change": {
+                "token": "tok-change",
+                "feature_key": "feat-change",
+                "voice": "af_kore",
+                "project_name": "Demo",
+            }
+        }
+    }
+    registry = [
+        {
+            "tmux_name": "acc-grok-change1",
+            "launch_env": {"CODEX_AGENT_FEATURE_KEY": "feat-change"},
+        }
+    ]
+    pane_text = "Selected model is at capacity"
+    tts_calls: list[list[str]] = []
+
+    def update(at: datetime) -> int:
+        return update_stopped_agents_from_panes(
+            state,
+            registry,
+            now=at,
+            capture_pane=lambda _name: pane_text,
+            tmux_has_session=lambda name: name == "acc-grok-change1",
+            run_agent_tts=lambda args: tts_calls.append(list(args)) or 0,
+            agent_tts_available=lambda: True,
+        )
+
+    assert update(NOW) == 1
+    pane_text = "❯ 1. Stop and wait for limit to reset"
+    assert update(NOW + timedelta(minutes=1)) == 1
+    assert len(tts_calls) == 2
+
+
+def test_update_stopped_agents_capture_failure_does_not_rearm_tts():
+    """A failed pane observation is not evidence that the blocker recovered."""
+    state = {
+        "agents": {
+            "tok-capture": {
+                "token": "tok-capture",
+                "feature_key": "feat-capture",
+                "voice": "af_kore",
+                "project_name": "Demo",
+            }
+        }
+    }
+    registry = [
+        {
+            "tmux_name": "acc-grok-capture1",
+            "launch_env": {"CODEX_AGENT_FEATURE_KEY": "feat-capture"},
+        }
+    ]
+    pane_text: str | None = "Selected model is at capacity"
+    tts_calls: list[list[str]] = []
+
+    def update(at: datetime) -> int:
+        return update_stopped_agents_from_panes(
+            state,
+            registry,
+            now=at,
+            capture_pane=lambda _name: pane_text,
+            tmux_has_session=lambda name: name == "acc-grok-capture1",
+            run_agent_tts=lambda args: tts_calls.append(list(args)) or 0,
+            agent_tts_available=lambda: True,
+        )
+
+    assert update(NOW) == 1
+    pane_text = None
+    assert update(NOW + timedelta(minutes=1)) == 0
+    assert state["agents"]["tok-capture"]["run_phase"] == STOPPED_RUN_PHASE
+
+    pane_text = "Selected model is at capacity"
+    assert update(NOW + timedelta(hours=2)) == 0
     assert len(tts_calls) == 1
 
 
