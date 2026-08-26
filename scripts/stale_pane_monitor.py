@@ -47,7 +47,6 @@ _PRE_PROMPT_STATUS_RE = re.compile(
 STOPPED_RUN_PHASE = "STOPPED"
 INTERRUPTED_RUN_PHASE = "INTERRUPTED"
 _BLOCKED_RUN_PHASES = frozenset({STOPPED_RUN_PHASE, INTERRUPTED_RUN_PHASE})
-_STOPPED_DEDUP_SECONDS = 3600.0
 # Ignore long scrollback/prompt lines that merely quote these phrases in a task.
 _STOPPED_PANE_MAX_LINE_CHARS = 160
 _CHAT_BULLET_PREFIX_RE = re.compile(r"^[•◆◇◈▪\-\*]\s")
@@ -289,12 +288,29 @@ def _stopped_already_announced(
     *,
     token: str,
     reason: str,
-    now: datetime,
 ) -> bool:
-    """Return whether a successful STOPPED announcement was recorded recently."""
+    """Return whether this unchanged STOPPED condition was already announced.
+
+    A blocked pane can remain unchanged for hours. Its warning stays suppressed
+    until the pane recovers or reports a different stop reason; elapsed wall
+    time alone must never turn an old blocked state into a new event.
+    """
     key = _stopped_announcement_key(token, reason)
     parsed = _parse_iso(_stopped_announcements(state).get(key))
-    return bool(parsed and (now - parsed).total_seconds() <= _STOPPED_DEDUP_SECONDS)
+    return parsed is not None
+
+
+def _clear_stopped_announcement(
+    state: dict[str, Any],
+    *,
+    token: str,
+    reason: str,
+) -> None:
+    """Rearm STOPPED TTS after one agent's blocked condition has ended."""
+    if not token or not reason:
+        return
+    key = _stopped_announcement_key(token, reason)
+    _stopped_announcements(state).pop(key, None)
 
 
 def _record_stopped_announcement(
@@ -440,16 +456,9 @@ def update_stopped_agents_from_panes(
     by_feature = _agents_by_feature_key(agents)
     live_names = list_live_acc_tmux_names(registry_rows, tmux_has_session=has_session)
     announced = 0
-    matched_tokens: set[str] = set()
+    blocked_or_unobserved_tokens: set[str] = set()
 
     for tmux_name in live_names:
-        pane_text = capture(tmux_name)
-        if pane_text is None:
-            continue
-        phase_match = pane_run_phase(pane_text)
-        if not phase_match:
-            continue
-        phase, reason = phase_match
         agent: dict[str, Any] | None = None
         for entry in registry_rows:
             if str(entry.get("tmux_name") or "").strip() != tmux_name:
@@ -463,8 +472,30 @@ def update_stopped_agents_from_panes(
         token = str(agent.get("token") or "").strip()
         if not token:
             continue
-        matched_tokens.add(token)
+        pane_text = capture(tmux_name)
+        if pane_text is None:
+            # A transient tmux capture failure says nothing about pane state.
+            # Preserve STOPPED dedupe until a later successful capture proves
+            # that the blocker changed or recovered.
+            blocked_or_unobserved_tokens.add(token)
+            continue
+        phase_match = pane_run_phase(pane_text)
+        if not phase_match:
+            continue
+        phase, reason = phase_match
+        blocked_or_unobserved_tokens.add(token)
         previous_phase = str(agent.get("run_phase") or "").strip().upper()
+        previous_reason = str(agent.get("stopped_reason") or "").strip()
+        if previous_phase == STOPPED_RUN_PHASE and (
+            phase != STOPPED_RUN_PHASE or previous_reason != reason
+        ):
+            _clear_stopped_announcement(
+                state, token=token, reason=previous_reason
+            )
+            if append_log is not None:
+                append_log(
+                    f"stopped tts rearmed token={token} reason={previous_reason!r}"
+                )
         _mark_agent_run_phase(agent, phase=phase, reason=reason, now=reference)
         if previous_phase != phase and append_log is not None:
             append_log(
@@ -472,9 +503,7 @@ def update_stopped_agents_from_panes(
             )
         if phase != STOPPED_RUN_PHASE:
             continue
-        if _stopped_already_announced(
-            state, token=token, reason=reason, now=reference
-        ):
+        if _stopped_already_announced(state, token=token, reason=reason):
             continue
         voice = str(agent.get("voice") or "af_bella").strip() or "af_bella"
         codex_home = str(agent.get("codex_home") or "").strip()
@@ -519,10 +548,20 @@ def update_stopped_agents_from_panes(
     for token, agent in list(agents.items()):
         if not isinstance(agent, dict):
             continue
-        if token in matched_tokens:
+        if token in blocked_or_unobserved_tokens:
             continue
         if str(agent.get("run_phase") or "").strip().upper() not in _BLOCKED_RUN_PHASES:
             continue
+        if str(agent.get("run_phase") or "").strip().upper() == STOPPED_RUN_PHASE:
+            _clear_stopped_announcement(
+                state,
+                token=token,
+                reason=str(agent.get("stopped_reason") or "").strip(),
+            )
+            if append_log is not None:
+                append_log(
+                    f"stopped tts rearmed token={token} reason=pane recovered"
+                )
         _clear_blocked_fields(agent)
         if append_log is not None:
             append_log(f"blocked phase cleared token={token}")
