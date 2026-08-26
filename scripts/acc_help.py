@@ -237,6 +237,7 @@ GLOBAL_ENVIRONMENT: dict[str, str] = {
     "AGENT_COMMAND_CENTER_QWEN_PARALLELISM": "how many Local/Qwen runs the queue worker may run at once",
     "AGENT_COMMAND_CENTER_QWEN_HANDOFF_DELAY": "seconds to wait before handing a queued Local run to the runtime",
     "AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT": "1 recreates wrapped panes at login; 0 keeps registry rows inactive",
+    "CLAUDE_CODE_OAUTH_TOKEN_FILE": "private file containing an optional long-lived token for ACC Claude launches (default ~/.config/claude-code/oauth-token)",
     "AGENT_COMMAND_CENTER_PASTE_CONTINUE_TIMEOUT": "seconds the prompt reader waits for additional pasted lines",
     "AGENT_COMMAND_CENTER_ANNOUNCE_DEDUP_SECONDS": "window that suppresses repeated TTS announcements",
     "AGENT_COMMAND_CENTER_LOG_DIR": "override for the repository .log directory",

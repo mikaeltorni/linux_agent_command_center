@@ -19,6 +19,32 @@ environment of an already-running agent.
 
 ## Repository dependencies
 
+### Claude authentication persistence
+
+Claude Code subscription OAuth access tokens can expire or become invalid
+after several hours. ACC therefore supports Claude Code's official
+long-lived-token flow as an opt-in fallback for `cca`, `ccr`, `ccra`, and other
+ACC-launched Claude sessions. It is loaded only when the native Claude process
+starts, including after a tmux session restore; the token is never copied into
+the ACC environment file, session registry, command arguments, or logs.
+
+After installing ACC, create the token with Claude Code and store it in the
+private file managed by ACC:
+
+    claude setup-token
+    claude-auth-token setup
+    claude-auth-token status
+
+`claude-auth-token setup` prompts for the token without echoing it and writes
+`~/.config/claude-code/oauth-token` with mode `600`. Remove the file to return
+to normal subscription login:
+
+    claude-auth-token remove
+
+This is a local mitigation, not a guarantee against Anthropic revocation or
+service outages. The normal Claude login flow remains unchanged when the file
+does not exist.
+
 Agent Command Center installs and runs **standalone**; the sibling repositories
 below only enhance it and never block installation when absent.
 

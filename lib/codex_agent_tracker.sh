@@ -34,6 +34,7 @@ configure_codex_agent_tracker() {
   local tracker_script="$bin_dir/$CODEX_AGENT_TRACKER_COMMAND"
   local command_center_script="$bin_dir/$AGENT_COMMAND_CENTER_COMMAND"
   local safe_action_script="$bin_dir/safe-system-action"
+  local claude_auth_token_script="$bin_dir/claude-auth-token"
 
   # Kitty remote-control enablement is owned by linux_kitty_terminal_description
   # and applied by its installer, which ACC runs via
@@ -89,6 +90,7 @@ configure_codex_agent_tracker() {
     scripts_source="$SCRIPT_DIR/scripts"
   fi
   run_as_target install -D -m 0755 "$scripts_source/codex-agent-tracker" "$tracker_script"
+  run_as_target install -D -m 0755 "$scripts_source/claude-auth-token" "$claude_auth_token_script"
   if [[ -f "${ISC_COMPONENT_LIB_DIR:-}/safe_system_action.sh" ]]; then
     run_as_target install -D -m 0755 "$ISC_COMPONENT_LIB_DIR/safe_system_action.sh" "$safe_action_script"
   else
