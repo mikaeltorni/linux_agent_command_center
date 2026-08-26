@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# claude-auth-token — store the opt-in long-lived Claude Code OAuth token.
+#
+# The token is deliberately never written to the shared ACC environment file,
+# tracker state, or logs. Claude Code reads it from the child-process
+# environment when ACC launches a Claude harness.
+
+set -euo pipefail
+
+token_file() {
+  local configured="${CLAUDE_CODE_OAUTH_TOKEN_FILE:-}"
+  if [[ -n "$configured" ]]; then
+    printf '%s\n' "$configured"
+  else
+    printf '%s\n' "${XDG_CONFIG_HOME:-$HOME/.config}/claude-code/oauth-token"
+  fi
+}
+
+usage() {
+  cat >&2 <<'EOF'
+Usage: claude-auth-token <setup|status|remove>
+
+  setup   Store a long-lived token created by Claude Code setup-token.
+  status  Report whether the private token file is present (never print it).
+  remove  Delete the opt-in token file and return to normal Claude login.
+EOF
+}
+
+setup_token() {
+  local path="$1"
+  local token tmp
+
+  if [[ ! -t 0 ]]; then
+    printf '%s\n' 'claude-auth-token setup needs an interactive terminal.' >&2
+    printf '%s\n' 'Run Claude Code setup-token first, then paste its token into this command.' >&2
+    return 2
+  fi
+
+  printf '%s\n' 'Create a long-lived token with Claude Code setup-token.' >&2
+  printf '%s' 'Paste that token here (input hidden): ' >&2
+  IFS= read -r -s token
+  printf '\n' >&2
+  if [[ -z "$token" || "$token" == *[[:space:]]* ]]; then
+    printf '%s\n' 'Token was empty or contained whitespace; nothing was stored.' >&2
+    return 2
+  fi
+
+  mkdir -p -- "$(dirname -- "$path")"
+  chmod 700 -- "$(dirname -- "$path")"
+  if [[ -L "$path" ]]; then
+    printf 'Refusing to replace symlink: %s\n' "$path" >&2
+    return 2
+  fi
+
+  tmp="$(mktemp "${path}.tmp.XXXXXX")"
+  trap 'rm -f -- "$tmp"' RETURN
+  umask 077
+  printf '%s\n' "$token" >"$tmp"
+  chmod 600 -- "$tmp"
+  mv -f -- "$tmp" "$path"
+  trap - RETURN
+  unset token
+  printf 'Stored Claude OAuth token at %s (mode 600).\n' "$path" >&2
+}
+
+status_token() {
+  local path="$1"
+  if [[ ! -e "$path" ]]; then
+    printf 'Claude OAuth token: not configured (%s)\n' "$path"
+    return 0
+  fi
+  if [[ -L "$path" ]]; then
+    printf 'Claude OAuth token: refusing symlink (%s)\n' "$path"
+    return 1
+  fi
+  local mode
+  mode="$(stat -c '%a' -- "$path" 2>/dev/null || true)"
+  if [[ "$mode" != "600" ]]; then
+    printf 'Claude OAuth token: present but permissions are %s, expected 600 (%s)\n' "${mode:-unknown}" "$path"
+    return 1
+  fi
+  printf 'Claude OAuth token: configured with mode 600 (%s)\n' "$path"
+}
+
+main() {
+  local action="${1:-}"
+  local path
+  path="$(token_file)"
+  case "$action" in
+    setup)
+      setup_token "$path"
+      ;;
+    status)
+      status_token "$path"
+      ;;
+    remove)
+      rm -f -- "$path"
+      printf 'Removed Claude OAuth token file: %s\n' "$path"
+      ;;
+    -h|--help)
+      usage
+      ;;
+    *)
+      usage
+      return 2
+      ;;
+  esac
+}
+
+main "$@"

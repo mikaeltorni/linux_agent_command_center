@@ -64,6 +64,20 @@ def test_configure_installs_programming_prompt_module():
     assert "install -D -m 0644" in source
 
 
+def test_configure_installs_claude_auth_token_helper():
+    """The private Claude token helper is part of every ACC installation."""
+    tracker_source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
+    standalone_source = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
+    helper = ROOT_DIR / "scripts" / "claude-auth-token"
+
+    assert "claude-auth-token" in tracker_source
+    assert "claude-auth-token" in standalone_source
+    assert helper.is_file()
+    helper_source = helper.read_text(encoding="utf-8")
+    assert "chmod 600" in helper_source
+    assert "read -r -s token" in helper_source
+
+
 def test_configure_installs_tracker_project_context_module():
     """configure_codex_agent_tracker should install tracker project helpers."""
     source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
