@@ -82,3 +82,46 @@ def test_cmd_launch_opencode_wraps_through_exec_agent_command(monkeypatch) -> No
     assert wrapped["kind"] == "opencode"
     assert wrapped["project_path"] == "/repo"
     assert "--prompt" in wrapped["command"]
+
+
+def test_cmd_launch_opencode_lists_selected_skills_in_prompt(monkeypatch, tmp_path) -> None:
+    """OpenCode's provider-specific path receives the same skill preamble."""
+    module = load_tracker()
+    prompts = tmp_path / "programming-prompts"
+    source = prompts / "programming_prompt_rewritten_with_evals" / "prompts" / "programming-skills" / "srp" / "SKILL.md"
+    source.parent.mkdir(parents=True)
+    source.write_text("---\nname: srp\n---\n# SRP\n", encoding="utf-8")
+    settings = tmp_path / "settings.json"
+    settings.write_text(
+        '{"programming_prompts": {"skills": {"v2": {"srp": {"enabled": {"oca": true}}}}}}',
+        encoding="utf-8",
+    )
+    wrapped: dict[str, object] = {}
+
+    monkeypatch.setattr(module, "SETTINGS_FILE", settings)
+    monkeypatch.setenv("PROGRAMMING_PROMPTS_DIR", str(prompts))
+    monkeypatch.setattr(module, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(module, "prompt_from_args_or_stdin", lambda _prompt, allow_empty=False: "fix it")
+    monkeypatch.setattr(module, "should_prefix_goal", lambda _args: False)
+    monkeypatch.setattr(module, "summarized_prompt_title", lambda *_args, **_kwargs: "title")
+    monkeypatch.setattr(module, "set_terminal_prompt_title", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(module, "launch_feature_key", lambda: "feature")
+
+    @contextmanager
+    def fake_locked_state():
+        yield {}
+
+    monkeypatch.setattr(module, "locked_state", fake_locked_state)
+    monkeypatch.setattr(module, "active_project_instance_number", lambda *_args, **_kwargs: 1)
+    monkeypatch.setattr(
+        module,
+        "exec_agent_command",
+        lambda kind, project_path, env, command: wrapped.update(command=command),
+    )
+
+    result = module.cmd_launch_opencode(module.parse_args(["oca", "fix", "it"]))
+
+    assert result == 127
+    assert wrapped["command"][-1].startswith(
+        "Selected skills (each listed separately):\n- srp\n\nUser prompt:\n\nfix it"
+    )

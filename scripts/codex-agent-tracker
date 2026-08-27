@@ -4432,13 +4432,7 @@ def launch_agent(
             command.extend(["--thinking", reasoning_effort])
         else:
             command.extend(["-c", f'model_reasoning_effort="{reasoning_effort}"'])
-    harness_name = AGENT_HARNESS_FOR_KIND.get(kind) or CODEX_PROGRAMMING_PROMPT_HARNESS_FOR_KIND.get(kind)
-    if harness_name:
-        prompt = annotate_prompt_with_selected_skills(
-            prompt,
-            harness_name,
-            settings_path=SETTINGS_FILE,
-        )
+    prompt = annotate_agent_prompt(kind, prompt)
     command, prompt = apply_image_inputs(kind, command, prompt, image_paths or [])
     if resume:
         if kind == "grok":
@@ -4479,6 +4473,18 @@ def launch_agent(
         command.append(cline_positional_prompt(prompt) if kind == "cline" else prompt)
     exec_agent_command(kind, project_path, env, command)
     return 127
+
+
+def annotate_agent_prompt(kind: str, prompt: str) -> str:
+    """Add the selected-skill preamble for a prompt-bearing runtime."""
+    harness_name = AGENT_HARNESS_FOR_KIND.get(kind) or CODEX_PROGRAMMING_PROMPT_HARNESS_FOR_KIND.get(kind)
+    if not harness_name:
+        return prompt
+    return annotate_prompt_with_selected_skills(
+        prompt,
+        harness_name,
+        settings_path=SETTINGS_FILE,
+    )
 
 
 def cmd_launch_codex(args) -> int:
@@ -4738,6 +4744,7 @@ def _launch_opencode_from_args(args, *, resume: bool = False) -> int:
         reasoning_effort=effective_variant,
         resume=resume,
     )
+    prompt = annotate_agent_prompt("opencode", prompt)
     command = build_opencode_launch_command(
         prompt=prompt,
         resume=resume,
@@ -5217,6 +5224,7 @@ def queue_qwen_turn(
     if not prompt and not resume:
         print("qa requires a prompt.", file=sys.stderr)
         return 2
+    prompt = annotate_agent_prompt("qwen", prompt)
     project_path = (
         resolve_resume_project_root(os.getcwd())
         if resume and not resume_all
@@ -5361,6 +5369,7 @@ def cmd_resume_qwen(args) -> int:
         parallelism = int(state.get("settings", {}).get("qwen_parallelism", DEFAULT_QWEN_PARALLELISM) or 1)
     if running_qwen_count(state) < parallelism:
         # Direct launch — same path as cr/launch_agent for codex.
+        prompt = annotate_agent_prompt("qwen", prompt)
         project_name = human_project_name(project_path)
         with locked_state() as state:
             instance = active_project_instance_number(state, project_path, "qwen")
