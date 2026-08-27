@@ -14,7 +14,7 @@ import programming_prompts as pp
 
 
 def _write_source(root: Path) -> Path:
-    source = root / "programming_prompts" / "skills" / "general-programming-guidelines" / "SKILL.md"
+    source = root / "skills" / "general-programming-guidelines" / "SKILL.md"
     source.parent.mkdir(parents=True)
     source.write_text(
         "---\n"
@@ -39,6 +39,19 @@ def _write_v2_source(root: Path) -> Path:
         encoding="utf-8",
     )
     return source
+
+
+def _write_dynamic_v2_sources(root: Path, names=("srp", "logging", "worktree")) -> Path:
+    """Create several rewrite-branch skills for discovery tests."""
+    skill_root = root / "programming_prompt_rewritten_with_evals" / "prompts" / "programming-skills"
+    for name in names:
+        source = skill_root / name / "SKILL.md"
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_text(
+            f"---\nname: {name}\ndescription: dynamic test skill\n---\n# {name}\n",
+            encoding="utf-8",
+        )
+    return skill_root
 
 
 def _apply(
@@ -136,6 +149,134 @@ def test_original_and_v2_can_be_enabled_together(tmp_path: Path):
     assert "ca (Codex): enabled (ORIGINAL) | enabled (V2)" in result.render()
 
 
+def test_both_discovers_and_installs_every_current_v2_skill(tmp_path: Path):
+    """The both option combines original and every currently discovered V2 skill."""
+    prompts = tmp_path / "prompts"
+    original = _write_source(prompts)
+    v2_root = _write_dynamic_v2_sources(prompts)
+    home = tmp_path / "home"
+    environ = {"PROGRAMMING_PROMPTS_DIR": str(prompts)}
+
+    result = _apply(
+        "enable",
+        home,
+        original,
+        selectors=["ca"],
+        both=True,
+        environ=environ,
+    )
+
+    assert (home / ".codex" / "skills" / pp.SKILL_NAME).is_symlink()
+    for name in ("srp", "logging", "worktree"):
+        assert (home / ".codex" / "skills" / name).is_symlink()
+        assert result.skill_statuses("v2")[name]["ca"] is True
+    assert result.statuses["ca"] is True
+    assert result.v2_statuses["ca"] is True
+    assert {skill.skill_name for skill in result.skills_by_family["v2"]} == {
+        "srp",
+        "logging",
+        "worktree",
+    }
+    assert v2_root.is_dir()
+
+
+def test_per_skill_selection_leaves_other_discovered_skills_disabled(tmp_path: Path):
+    """A repeatable skill selector changes only the named V2 skills."""
+    prompts = tmp_path / "prompts"
+    _write_dynamic_v2_sources(prompts, names=("srp", "logging"))
+    home = tmp_path / "home"
+
+    result = _apply(
+        "enable",
+        home,
+        None,
+        selectors=["ca"],
+        version="v2",
+        skill_selectors=["srp"],
+        environ={"PROGRAMMING_PROMPTS_DIR": str(prompts)},
+    )
+
+    assert (home / ".codex" / "skills" / "srp").is_symlink()
+    assert not (home / ".codex" / "skills" / "logging").exists()
+    assert result.skill_statuses("v2")["srp"]["ca"] is True
+    assert result.skill_statuses("v2")["logging"]["ca"] is False
+
+
+def test_manual_skill_registration_is_loaded_from_settings(tmp_path: Path):
+    """A config entry can add a skill outside the discovered source roots."""
+    prompts = tmp_path / "prompts"
+    custom = tmp_path / "custom" / "review/SKILL.md"
+    custom.parent.mkdir(parents=True)
+    custom.write_text("---\nname: review\n---\n# Review\n", encoding="utf-8")
+    home = tmp_path / "home"
+    settings = home / "settings.json"
+    settings.parent.mkdir()
+    settings.write_text(
+        json.dumps(
+            {
+                "programming_prompts": {
+                    "skills": {
+                        "v2": {
+                            "review": {
+                                "source": str(custom),
+                                "enabled": {"ca": True},
+                            }
+                        }
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    result = _apply(
+        "status",
+        home,
+        prompts,
+        version="v2",
+        environ={"PROGRAMMING_PROMPTS_DIR": str(prompts)},
+    )
+
+    assert result.skill_statuses("v2")["review"]["ca"] is True
+    assert pp.selected_skill_names(
+        "ca",
+        home=home,
+        settings_path=settings,
+        environ={"PROGRAMMING_PROMPTS_DIR": str(prompts)},
+    ) == ("review",)
+
+
+def test_prompt_annotation_lists_selected_skills_separately(tmp_path: Path):
+    """Launch text names each selected skill in a separate preamble line."""
+    prompts = tmp_path / "prompts"
+    _write_source(prompts)
+    _write_dynamic_v2_sources(prompts, names=("srp", "logging"))
+    home = tmp_path / "home"
+    settings = home / "settings.json"
+    _apply(
+        "enable",
+        home,
+        None,
+        selectors=["ca"],
+        both=True,
+        environ={"PROGRAMMING_PROMPTS_DIR": str(prompts)},
+    )
+
+    annotated = pp.annotate_prompt_with_selected_skills(
+        "/goal fix the bug",
+        "ca",
+        home=home,
+        settings_path=settings,
+        environ={"PROGRAMMING_PROMPTS_DIR": str(prompts)},
+    )
+    assert annotated.startswith("/goal\n\nSelected skills (each listed separately):\n")
+    assert "- general-programming-guidelines\n" in annotated
+    assert "- v2:logging\n" not in annotated
+    assert "- logging\n" in annotated
+    assert "- srp\n" in annotated
+    assert annotated.endswith("User prompt:\n\nfix the bug")
+
+
 def test_v2_source_resolution_uses_explicit_checkout_without_fallback(tmp_path: Path):
     """A bad PROGRAMMING_PROMPTS_DIR must warn instead of changing another tree."""
     home = tmp_path / "home"
@@ -165,16 +306,19 @@ def test_disabled_codex_harness_returns_runtime_skill_filter(tmp_path: Path):
         encoding="utf-8",
     )
 
-    override = pp.codex_skill_config_override("ca", settings_path=settings)
+    source_root = tmp_path / "prompts"
+    _write_source(source_root)
+    override = pp.codex_skill_config_override(
+        "ca",
+        settings_path=settings,
+        home=tmp_path / "home",
+        environ={"PROGRAMMING_PROMPTS_DIR": str(source_root)},
+    )
 
     assert override is not None
     assert override.startswith("skills.config=")
     assert 'name="general-programming-guidelines",enabled=false' in override
-    assert 'name="programming-guidelines",enabled=false' in override
-    assert 'name="init-project:init-project",enabled=false' in override
-    assert 'name="python-logging:python-logging",enabled=false' in override
-    assert 'name="refactoring:refactoring",enabled=false' in override
-    assert 'name="setup-repository-guidelines:setup-repository-guidelines",enabled=false' in override
+    assert 'name="general-programming-guidelines",enabled=false' in override
 
 
 def test_enabled_or_unconfigured_codex_harness_has_no_runtime_filter(tmp_path: Path):
@@ -185,8 +329,11 @@ def test_enabled_or_unconfigured_codex_harness_has_no_runtime_filter(tmp_path: P
         encoding="utf-8",
     )
 
-    assert pp.codex_skill_config_override("ca", settings_path=settings) is None
-    assert pp.codex_skill_config_override("oa", settings_path=settings) is not None
+    source_root = tmp_path / "prompts"
+    _write_source(source_root)
+    environ = {"PROGRAMMING_PROMPTS_DIR": str(source_root)}
+    assert pp.codex_skill_config_override("ca", settings_path=settings, home=tmp_path / "home", environ=environ) is None
+    assert pp.codex_skill_config_override("oa", settings_path=settings, home=tmp_path / "home", environ=environ) is not None
     assert pp.codex_skill_config_override("cca", settings_path=settings) is None
 
 
@@ -204,9 +351,20 @@ def test_v2_disabled_codex_harness_filters_only_v2_skill(tmp_path: Path):
         encoding="utf-8",
     )
 
-    override = pp.codex_skill_config_override("ca", settings_path=settings)
+    source_root = tmp_path / "prompts"
+    _write_source(source_root)
+    _write_dynamic_v2_sources(source_root)
+    override = pp.codex_skill_config_override(
+        "ca",
+        settings_path=settings,
+        home=tmp_path / "home",
+        environ={"PROGRAMMING_PROMPTS_DIR": str(source_root)},
+    )
 
-    assert override == 'skills.config=[{name="programming-skill",enabled=false}]'
+    assert override == (
+        'skills.config=[{name="logging",enabled=false},{name="srp",enabled=false},'
+        '{name="worktree",enabled=false}]'
+    )
 
 
 def test_unknown_harness_is_rejected(tmp_path: Path):
@@ -265,6 +423,11 @@ def test_dispatcher_accepts_multi_harness_pp_selectors():
     assert v2_args.action == "enable"
     assert v2_args.version2 is True
     assert v2_args.harnesses == ["ca"]
+
+    both_args = tracker.parse_args(["pp", "enable", "--both", "--skill", "srp,logging", "-ca"])
+    assert both_args.both is True
+    assert both_args.skill_selectors == ["srp,logging"]
+    assert both_args.harnesses == ["ca"]
 
     configure_args = tracker.parse_args(["pp", "configure"])
     assert configure_args.action == "configure"

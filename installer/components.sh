@@ -84,7 +84,8 @@ acc_disable_programming_prompts() {
   msg "Disabling programming prompts after provider setup"
   local prompts_dir="${PROGRAMMING_PROMPTS_DIR:-$TARGET_HOME/projects/programming_prompts}"
   local original_source="$prompts_dir/skills/general-programming-guidelines/SKILL.md"
-  local v2_source="$prompts_dir/programming_prompt_rewritten_with_evals/prompts/programming-skill/SKILL.md"
+  local v2_root="$prompts_dir/programming_prompt_rewritten_with_evals/prompts/programming-skills"
+  local legacy_v2_source="$prompts_dir/programming_prompt_rewritten_with_evals/prompts/programming-skill/SKILL.md"
   if [[ -f "$original_source" ]]; then
     run_as_target env \
       HOME="$TARGET_HOME" \
@@ -93,13 +94,13 @@ acc_disable_programming_prompts() {
   else
     msg "WARNING: ORIGINAL programming prompt source not detected at $original_source; skipping cleanup"
   fi
-  if [[ -f "$v2_source" ]]; then
+  if [[ -d "$v2_root" || -f "$legacy_v2_source" ]]; then
     run_as_target env \
       HOME="$TARGET_HOME" \
       PROGRAMMING_PROMPTS_DIR="$prompts_dir" \
       "$command_path" pp disable -v2
   else
-    msg "WARNING: V2 programming prompt source not detected at $v2_source; skipping cleanup"
+    msg "WARNING: V2 programming prompt source not detected at $v2_root; skipping cleanup"
   fi
 }
 

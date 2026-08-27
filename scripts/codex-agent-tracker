@@ -27,6 +27,7 @@ from programming_prompts import (
     HARNESS_SPECS,
     ProgrammingPromptError,
     apply_action as apply_programming_prompt_action,
+    annotate_prompt_with_selected_skills,
     codex_skill_config_override,
 )
 from agent_model_catalog import (
@@ -4431,6 +4432,13 @@ def launch_agent(
             command.extend(["--thinking", reasoning_effort])
         else:
             command.extend(["-c", f'model_reasoning_effort="{reasoning_effort}"'])
+    harness_name = AGENT_HARNESS_FOR_KIND.get(kind) or CODEX_PROGRAMMING_PROMPT_HARNESS_FOR_KIND.get(kind)
+    if harness_name:
+        prompt = annotate_prompt_with_selected_skills(
+            prompt,
+            harness_name,
+            settings_path=SETTINGS_FILE,
+        )
     command, prompt = apply_image_inputs(kind, command, prompt, image_paths or [])
     if resume:
         if kind == "grok":
@@ -5715,8 +5723,10 @@ def cmd_programming_prompts(args) -> int:
     selector flags are supplied, ``ACC_PP_CA``-style environment variables
     select the operation; ``AGENT_COMMAND_CENTER_PP_*`` is also accepted. With
     no environment selectors, every user-facing harness is updated. Add
-    ``-v2`` to target the newest prompt while leaving ORIGINAL independent, or
-    ``-linux`` to target the always-on Linux desktop configuration rules.
+    ``-v2`` to target all currently discovered V2 skills, ``--skill
+    srp,logging`` to target individual skills, or ``--both`` to select ORIGINAL
+    and V2 together. ``-linux`` targets the always-on Linux desktop
+    configuration rules.
     The lifecycle helper never mutates the launch prompt.
     """
     action = getattr(args, "action", "status") or "status"
@@ -5732,6 +5742,8 @@ def cmd_programming_prompts(args) -> int:
             action,
             selectors=selectors,
             version=version,
+            both=getattr(args, "both", False),
+            skill_selectors=getattr(args, "skill_selectors", []),
             settings_path=SETTINGS_FILE,
             append_log=append_log,
         )
@@ -5742,6 +5754,8 @@ def cmd_programming_prompts(args) -> int:
                 status = apply_programming_prompt_action(
                     "status",
                     version=version,
+                    both=getattr(args, "both", False),
+                    skill_selectors=getattr(args, "skill_selectors", []),
                     settings_path=SETTINGS_FILE,
                     append_log=append_log,
                 )
@@ -6193,19 +6207,36 @@ def _build_parser():
             pp_action,
             help=f"{pp_action} programming prompts for selected harnesses",
         )
-        pp_parser.add_argument(
+        family_group = pp_parser.add_mutually_exclusive_group()
+        family_group.add_argument(
             "-v2",
             "--v2",
             dest="version2",
             action="store_true",
-            help="target the newest V2 prompt instead of the ORIGINAL prompt",
+            help="target all currently discovered V2 skills",
         )
-        pp_parser.add_argument(
+        family_group.add_argument(
             "-linux",
             "--linux",
             dest="linux",
             action="store_true",
-            help="target the Linux desktop configuration rules (independent family)",
+            help="target the Linux desktop configuration skill family",
+        )
+        family_group.add_argument(
+            "-both",
+            "--both",
+            dest="both",
+            action="store_true",
+            help="target ORIGINAL and all currently discovered V2 skills together",
+        )
+        pp_parser.add_argument(
+            "--skill",
+            "--skills",
+            dest="skill_selectors",
+            action="append",
+            default=[],
+            metavar="NAME[,NAME...]",
+            help="target individual discovered skills (repeatable; use family:name when ambiguous)",
         )
         for harness_name in HARNESS_NAMES:
             pp_parser.add_argument(

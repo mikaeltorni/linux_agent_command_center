@@ -228,8 +228,13 @@ user explicitly requests it.
 
 The shared engineering guidelines remain the repository's development policy,
 but Agent Command Center does not append a skill command to dispatched prompts.
-Prompt text is forwarded unchanged. Use `acc pp enable`, `acc pp disable`, or
-`acc pp status` to manage native programming-prompt files per harness; use
-`-ca`, `-cca`, and the other harness selectors when a single harness is in
-scope. Isolation and branch policy live in the shared guidelines — this file
-does not restate them.
+It discovers current `SKILL.md` files, supports independent per-skill
+selection with `acc pp enable --skill`, and can enable ORIGINAL plus V2
+together with `acc pp enable --both`; selected skills are listed separately at
+the start of every non-empty launch prompt. Use `acc pp enable`, `acc pp
+disable`, or `acc pp status` to manage native programming-prompt files per
+harness; use `-ca`,
+`-cca`, and the other harness selectors when a single harness is in scope.
+Manual skill registrations live in the persistent tracker settings. Isolation
+and branch policy live in the shared guidelines — this file does not restate
+them.

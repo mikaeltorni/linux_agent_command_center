@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
-"""Manage the optional general programming prompt in each ACC harness.
+"""Manage independently selectable programming skills in each ACC harness.
 
 The module owns two deliberately separate concerns:
 
-* ``apply_action`` installs or removes only the managed programming-guidelines
-  block and skill directory for selected harnesses.
+* ``apply_action`` installs or removes only managed skill blocks and skill
+  directories for selected harnesses.
 * ``OperationResult`` renders the final per-harness state so an operator can
   confirm what an environment override changed.
 
-It never adds a skill command to a user prompt.  Native harness files are one
-programming-prompt surface, while Codex-family launches also receive a
+The skill catalog is discovered from the configured ``programming_prompts``
+checkout. The family catalog below describes only where to look; skill names
+and the V2 skill set are never baked into the launcher. Native harness files
+are one skill surface, while Codex-family launches also receive a
 session-scoped skill filter when their persisted harness state is disabled.
 """
 
@@ -46,6 +48,19 @@ SETTINGS_KEY = "programming_prompts"
 TRUTHY = frozenset({"1", "true", "yes", "y", "on", "enable", "enabled"})
 FALSY = frozenset({"0", "false", "no", "n", "off", "disable", "disabled"})
 ACTION_NAMES = frozenset({"enable", "disable", "status"})
+SKILLS_CONFIG_KEY = "skills"
+SKILL_SELECTION_HEADER = "Selected skills (each listed separately):"
+PROMPT_SEPARATOR = "User prompt:"
+
+# These are source-layout contracts, not a list of skills. Each directory is
+# scanned for immediate child ``SKILL.md`` files, so adding a skill to the
+# checkout makes it available without a code change. A manually configured
+# entry can point at any other ``SKILL.md`` path.
+SKILL_ROOT_RELATIVES = {
+    "original": "skills",
+    "v2": "programming_prompt_rewritten_with_evals/prompts/programming-skills",
+    "linux": "plugins/linux-desktop-configuration/skills",
+}
 
 LogFunction = Callable[[str], None]
 
@@ -76,6 +91,7 @@ class PromptSpec:
     marker_start: str
     marker_end: str
     env_prefix: str = ""
+    source_root_relative: str = ""
 
 
 PROMPT_SPECS: tuple[PromptSpec, ...] = (
@@ -86,6 +102,7 @@ PROMPT_SPECS: tuple[PromptSpec, ...] = (
         f"skills/{SKILL_NAME}/SKILL.md",
         MARKER_START,
         MARKER_END,
+        source_root_relative="skills",
     ),
     PromptSpec(
         "v2",
@@ -95,6 +112,7 @@ PROMPT_SPECS: tuple[PromptSpec, ...] = (
         V2_MARKER_START,
         V2_MARKER_END,
         "V2_",
+        source_root_relative="programming_prompt_rewritten_with_evals/prompts/programming-skills",
     ),
     # The Linux desktop rules are a separate always-on family, not a competing
     # version of the programming prompt: they bind GNOME/gsettings/install.sh
@@ -107,6 +125,7 @@ PROMPT_SPECS: tuple[PromptSpec, ...] = (
         LINUX_MARKER_START,
         LINUX_MARKER_END,
         "LINUX_",
+        source_root_relative="plugins/linux-desktop-configuration/skills",
     ),
 )
 PROMPT_BY_VERSION = {spec.key: spec for spec in PROMPT_SPECS}
@@ -125,6 +144,32 @@ def prompt_spec(version: str = "original") -> PromptSpec:
 
 
 @dataclass(frozen=True)
+class SkillSpec:
+    """Describe one independently selectable skill discovered from a checkout.
+
+    Args:
+        key: Stable family-qualified identifier used by configuration.
+        family: Prompt family that owns the source layout.
+        skill_name: Native skill directory/name from the source directory.
+        title: Display label, normally the skill name.
+        source_relative: Source ``SKILL.md`` path relative to the checkout.
+        marker_start: Opening managed-instruction marker.
+        marker_end: Closing managed-instruction marker.
+        config_names: Names that a Codex ``skills.config`` override should
+            disable when this skill is disabled.
+    """
+
+    key: str
+    family: str
+    skill_name: str
+    title: str
+    source_relative: str
+    marker_start: str
+    marker_end: str
+    config_names: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class HarnessSpec:
     """Filesystem surfaces belonging to one user-facing ACC harness."""
 
@@ -140,7 +185,12 @@ class HarnessSpec:
         """Return this harness's configuration home below ``home``."""
         return home / self.home_relative
 
-    def skill_path(self, home: Path, version: str = "original") -> Path | None:
+    def skill_path(
+        self,
+        home: Path,
+        version: str = "original",
+        skill_name: str | None = None,
+    ) -> Path | None:
         """Return the native skill directory, or ``None`` when unsupported.
 
         A harness such as Cursor exposes global instruction files but no skill
@@ -150,14 +200,21 @@ class HarnessSpec:
         if not self.skill_relative:
             return None
         prompt = prompt_spec(version)
-        return self.home_path(home) / self.skill_relative.replace(SKILL_NAME, prompt.skill_name)
+        native_name = skill_name or prompt.skill_name
+        return self.home_path(home) / self.skill_relative.replace(SKILL_NAME, native_name)
 
-    def skill_paths(self, home: Path, version: str = "original") -> tuple[Path, ...]:
+    def skill_paths(
+        self,
+        home: Path,
+        version: str = "original",
+        skill_name: str | None = None,
+    ) -> tuple[Path, ...]:
         """Return primary and legacy native skill paths for this harness."""
         prompt = prompt_spec(version)
-        primary = self.skill_path(home, version)
+        native_name = skill_name or prompt.skill_name
+        primary = self.skill_path(home, version, native_name)
         return ((primary,) if primary is not None else ()) + tuple(
-            home / relative.replace(SKILL_NAME, prompt.skill_name)
+            home / relative.replace(SKILL_NAME, native_name)
             for relative in self.extra_skill_relatives
         )
 
@@ -202,35 +259,6 @@ HARNESS_SPECS: tuple[HarnessSpec, ...] = (
 HARNESS_BY_NAME = {spec.name: spec for spec in HARNESS_SPECS}
 HARNESS_NAMES = tuple(spec.name for spec in HARNESS_SPECS)
 
-# Codex discovers these skills from global agent/plugin roots, so removing a
-# harness-local ``AGENTS.md`` or ``skills/`` directory alone cannot disable
-# them.  Keep both current plugin-qualified names and compatibility aliases in
-# the session override sent to Codex-family runtimes.
-PROGRAMMING_SKILL_CONFIG_NAMES = (
-    "general-programming-guidelines",
-    "programming-guidelines",
-    "init-project",
-    "init-project:init-project",
-    "python-logging",
-    "python-logging:python-logging",
-    "refactoring",
-    "refactoring:refactoring",
-    "setup-repository-guidelines",
-    "setup-repository-guidelines:setup-repository-guidelines",
-)
-LINUX_SKILL_CONFIG_NAMES = (
-    LINUX_SKILL_NAME,
-    f"linux-desktop-configuration:{LINUX_SKILL_NAME}",
-    "linux-desktop-configuration",
-)
-# Catalog names a disabled version must switch off in a Codex session.
-SKILL_CONFIG_NAMES_BY_VERSION: dict[str, tuple[str, ...]] = {
-    "original": PROGRAMMING_SKILL_CONFIG_NAMES,
-    "v2": (V2_SKILL_NAME,),
-    "linux": LINUX_SKILL_CONFIG_NAMES,
-}
-
-
 @dataclass(frozen=True)
 class OperationResult:
     """Result of one ``acc pp`` operation.
@@ -244,6 +272,8 @@ class OperationResult:
         v2_statuses: Effective V2 state for every supported harness.
         statuses_by_version: Effective state per prompt family; ``statuses``
             and ``v2_statuses`` remain the compatibility views of it.
+        skills_by_family: Discovered skill catalog by family.
+        skill_statuses_by_family: Effective per-skill, per-harness state.
     """
 
     action: str
@@ -253,6 +283,8 @@ class OperationResult:
     variant: str = "original"
     v2_statuses: dict[str, bool] = field(default_factory=dict)
     statuses_by_version: dict[str, dict[str, bool]] = field(default_factory=dict)
+    skills_by_family: dict[str, tuple[SkillSpec, ...]] = field(default_factory=dict)
+    skill_statuses_by_family: dict[str, dict[str, dict[str, bool]]] = field(default_factory=dict)
 
     def version_statuses(self, version: str) -> dict[str, bool]:
         """Return the effective per-harness state for one prompt family."""
@@ -263,6 +295,17 @@ class OperationResult:
         if version == "v2":
             return self.v2_statuses
         return {}
+
+    def skill_statuses(self, family: str) -> dict[str, dict[str, bool]]:
+        """Return per-skill status maps for one prompt family.
+
+        Args:
+            family: Prompt family such as ``original`` or ``v2``.
+
+        Returns:
+            Mapping of skill name to harness status mapping.
+        """
+        return self.skill_statuses_by_family.get(family, {})
 
     def render(self) -> str:
         """Render a concise report containing every prompt family's state."""
@@ -282,6 +325,14 @@ class OperationResult:
                 for prompt in PROMPT_SPECS
             )
             lines.append(f"  {spec.name} ({spec.title}): {states}")
+        lines.append("Skills (each selectable independently):")
+        for family in PROMPT_SPECS:
+            for skill in self.skills_by_family.get(family.key, ()):
+                states = " | ".join(
+                    f"{harness.name}={'enabled' if self.skill_statuses(family.key).get(skill.skill_name, {}).get(harness.name, False) else 'disabled'}"
+                    for harness in HARNESS_SPECS
+                )
+                lines.append(f"  {family.key}/{skill.skill_name}: {states}")
         return "\n".join(lines)
 
 
@@ -303,12 +354,334 @@ def _read_settings(path: Path) -> dict:
     return value if isinstance(value, dict) else {}
 
 
+def prompts_root(
+    home: Path | None = None,
+    environ: Mapping[str, str] | None = None,
+) -> Path:
+    """Resolve the programming-prompts checkout used for skill discovery.
+
+    Args:
+        home: Target home used for the default checkout location.
+        environ: Optional environment mapping containing the checkout override.
+
+    Returns:
+        An absolute checkout path.
+    """
+    target_home = (home or Path.home()).expanduser()
+    env = environ if environ is not None else os.environ
+    configured = env.get("PROGRAMMING_PROMPTS_DIR", "").strip()
+    return Path(configured).expanduser().resolve() if configured else (
+        target_home / "projects" / DEFAULT_PROMPTS_DIR_NAME
+    ).resolve()
+
+
+def _skill_name_from_source(source: Path, fallback: str) -> str:
+    """Read a skill name from frontmatter, falling back to its directory.
+
+    Args:
+        source: ``SKILL.md`` whose frontmatter may contain ``name``.
+        fallback: Name to use when the file cannot be read or has no name.
+
+    Returns:
+        A filesystem-safe skill name.
+    """
+    try:
+        head = source.read_text(encoding="utf-8")[:4096]
+    except OSError:
+        return fallback
+    match = re.search(r"(?m)^name:\s*[\"']?([^\s\"']+)", head)
+    return match.group(1).strip() if match else fallback
+
+
+def _default_skill_config_names(
+    family: str,
+    skill_name: str,
+    source_relative: str,
+) -> tuple[str, ...]:
+    """Build Codex catalog names from the discovered source path.
+
+    Args:
+        family: Prompt family owning the skill.
+        skill_name: Skill name from frontmatter or the directory name.
+        source_relative: Checkout-relative source path.
+
+    Returns:
+        De-duplicated names accepted by Codex's skill configuration.
+    """
+    del family
+    names = [skill_name]
+    parts = Path(source_relative).parts
+    if "plugins" in parts:
+        plugin_index = parts.index("plugins")
+        if plugin_index + 1 < len(parts):
+            names.append(f"{parts[plugin_index + 1]}:{skill_name}")
+    return tuple(dict.fromkeys(name for name in names if name))
+
+
+def _source_relative(source: Path, root: Path) -> str:
+    """Return a stable source identifier relative to the checkout when possible.
+
+    Args:
+        source: Resolved source file.
+        root: Programming-prompts checkout root.
+
+    Returns:
+        A relative POSIX path or an absolute path for external custom sources.
+    """
+    try:
+        return source.resolve().relative_to(root.resolve()).as_posix()
+    except ValueError:
+        return str(source.resolve())
+
+
+def _make_skill_spec(
+    family: str,
+    source: Path,
+    root: Path,
+    *,
+    configured_name: str | None = None,
+    configured_title: str | None = None,
+    configured_config_names: Iterable[str] | None = None,
+) -> SkillSpec:
+    """Create one skill descriptor from a source file and optional config.
+
+    Args:
+        family: Prompt family owning the skill.
+        source: Skill ``SKILL.md`` path.
+        root: Programming-prompts checkout root.
+        configured_name: Optional native name from manual configuration.
+        configured_title: Optional display title from manual configuration.
+        configured_config_names: Optional Codex catalog aliases.
+
+    Returns:
+        A complete ``SkillSpec``.
+    """
+    source_path = source.expanduser().resolve()
+    fallback = source_path.parent.name
+    skill_name = configured_name or _skill_name_from_source(source_path, fallback)
+    relative = _source_relative(source_path, root)
+    config_names = tuple(configured_config_names or _default_skill_config_names(family, skill_name, relative))
+    marker_name = skill_name
+    if family == "v2" and skill_name != V2_SKILL_NAME:
+        # V2 is a collection of independently selectable skills. Qualify its
+        # markers so a same-named ORIGINAL skill can coexist in one AGENTS.md.
+        marker_name = f"{family}:{skill_name}"
+    return SkillSpec(
+        key=f"{family}:{skill_name}",
+        family=family,
+        skill_name=skill_name,
+        title=configured_title or skill_name,
+        source_relative=relative,
+        marker_start=f"<!-- programming-prompts:{marker_name}:start -->",
+        marker_end=f"<!-- programming-prompts:{marker_name}:end -->",
+        config_names=config_names,
+    )
+
+
+def _configured_skill_entries(settings: dict, family: str) -> Mapping[str, object]:
+    """Return manual skill registrations for one family.
+
+    Args:
+        settings: Persistent ACC settings object.
+        family: Prompt family to read.
+
+    Returns:
+        A mapping of configured skill identifiers to metadata.
+    """
+    programming = settings.get(SETTINGS_KEY, {})
+    if not isinstance(programming, dict):
+        return {}
+    skills = programming.get(SKILLS_CONFIG_KEY, {})
+    if not isinstance(skills, dict):
+        return {}
+    entries = skills.get(family, {})
+    if not isinstance(entries, dict):
+        return {}
+    return entries
+
+
+def _configured_skill_spec(
+    family: str,
+    name: str,
+    value: object,
+    root: Path,
+) -> SkillSpec | None:
+    """Build a manually registered skill descriptor.
+
+    Args:
+        family: Prompt family owning the registration.
+        name: Configuration key for the skill.
+        value: String path or metadata mapping from settings.
+        root: Programming-prompts checkout root.
+
+    Returns:
+        A descriptor, or ``None`` for malformed non-registration values.
+    """
+    metadata: Mapping[str, object]
+    if isinstance(value, str):
+        metadata = {"source": value}
+    elif isinstance(value, dict):
+        metadata = value
+    else:
+        # A boolean entry is a status-only compatibility form. It is attached
+        # to an auto-discovered skill when possible, not treated as a source.
+        return None
+    configured_name = str(metadata.get("skill_name") or name).strip()
+    source_value = metadata.get("source")
+    if source_value:
+        source = Path(str(source_value)).expanduser()
+        if not source.is_absolute():
+            source = root / source
+    else:
+        source = root / SKILL_ROOT_RELATIVES[family] / configured_name / "SKILL.md"
+    if source.is_dir():
+        source = source / "SKILL.md"
+    config_names = metadata.get("config_names", metadata.get("aliases", ()))
+    if isinstance(config_names, str):
+        config_names = (config_names,)
+    if not isinstance(config_names, (list, tuple)):
+        config_names = ()
+    return _make_skill_spec(
+        family,
+        source,
+        root,
+        configured_name=configured_name,
+        configured_title=str(metadata.get("title") or configured_name),
+        configured_config_names=tuple(str(item).strip() for item in config_names if str(item).strip()),
+    )
+
+
+def discover_skill_specs(
+    family: str,
+    *,
+    home: Path | None = None,
+    settings: dict | None = None,
+    source: Path | None = None,
+    environ: Mapping[str, str] | None = None,
+) -> tuple[SkillSpec, ...]:
+    """Discover current skills and merge manually configured registrations.
+
+    Args:
+        family: ``original``, ``v2``, or ``linux``.
+        home: Target home used for default paths.
+        settings: Already-read persistent settings, if available.
+        source: Optional explicit file/directory used for one operation.
+        environ: Optional environment mapping containing the checkout override.
+
+    Returns:
+        Skill descriptors in deterministic source/configuration order.
+
+    Raises:
+        ProgrammingPromptError: If ``family`` is unknown.
+    """
+    prompt = prompt_spec(family)
+    root = prompts_root(home, environ)
+    configured = settings or {}
+    source_path = source.expanduser().resolve() if source is not None else None
+    if source_path and source_path.is_file():
+        candidates = [source_path]
+    else:
+        scan_root = source_path if source_path and source_path.is_dir() else root / prompt.source_root_relative
+        if scan_root.is_file():
+            candidates = [scan_root]
+        else:
+            candidates = sorted(scan_root.glob("*/SKILL.md")) if scan_root.is_dir() else []
+
+    specs: dict[str, SkillSpec] = {}
+    for candidate in candidates:
+        spec = _make_skill_spec(family, candidate, root)
+        specs[spec.skill_name] = spec
+    for name, value in _configured_skill_entries(configured, family).items():
+        manual = _configured_skill_spec(family, str(name), value, root)
+        if manual is not None:
+            specs[manual.skill_name] = manual
+    return tuple(specs.values())
+
+
+def _skill_source_path(skill: SkillSpec, root: Path) -> Path:
+    """Resolve a descriptor's configured source path.
+
+    Args:
+        skill: Skill descriptor.
+        root: Programming-prompts checkout root.
+
+    Returns:
+        The resolved ``SKILL.md`` path.
+    """
+    source = Path(skill.source_relative)
+    return source if source.is_absolute() else root / source
+
+
+def _configured_skill_status(settings: dict, skill: SkillSpec, harness_name: str) -> bool | None:
+    """Read an optional per-skill, per-harness setting.
+
+    Args:
+        settings: Persistent ACC settings object.
+        skill: Skill descriptor being queried.
+        harness_name: ACC harness name.
+
+    Returns:
+        ``True``/``False`` for an explicit setting, otherwise ``None``.
+    """
+    entries = _configured_skill_entries(settings, skill.family)
+    value = entries.get(skill.skill_name, entries.get(skill.key))
+    if isinstance(value, bool):
+        return value
+    if not isinstance(value, dict):
+        return None
+    enabled = value.get("enabled", value.get("harnesses"))
+    if isinstance(enabled, bool):
+        return enabled
+    if isinstance(enabled, dict) and harness_name in enabled:
+        return bool(enabled[harness_name])
+    if harness_name in value and isinstance(value[harness_name], bool):
+        return bool(value[harness_name])
+    return None
+
+
+def _set_configured_skill_status(settings: dict, skill: SkillSpec, harness_name: str, enabled: bool) -> None:
+    """Persist one skill's enabled state for one harness.
+
+    Args:
+        settings: Persistent ACC settings object to mutate.
+        skill: Skill descriptor being updated.
+        harness_name: ACC harness name.
+        enabled: New effective state.
+
+    Returns:
+        None.
+    """
+    programming = settings.setdefault(SETTINGS_KEY, {})
+    if not isinstance(programming, dict):
+        programming = {}
+        settings[SETTINGS_KEY] = programming
+    skills = programming.setdefault(SKILLS_CONFIG_KEY, {})
+    if not isinstance(skills, dict):
+        skills = {}
+        programming[SKILLS_CONFIG_KEY] = skills
+    family_entries = skills.setdefault(skill.family, {})
+    if not isinstance(family_entries, dict):
+        family_entries = {}
+        skills[skill.family] = family_entries
+    value = family_entries.get(skill.skill_name)
+    metadata = dict(value) if isinstance(value, dict) else {}
+    current_enabled = metadata.get("enabled")
+    enabled_by_harness = dict(current_enabled) if isinstance(current_enabled, dict) else {}
+    enabled_by_harness[harness_name] = bool(enabled)
+    metadata["enabled"] = enabled_by_harness
+    metadata.setdefault("title", skill.title)
+    metadata.setdefault("source", skill.source_relative)
+    family_entries[skill.skill_name] = metadata
+
+
 def codex_skill_config_override(
     harness_name: str,
     *,
     settings_path: Path | None = None,
+    home: Path | None = None,
+    environ: Mapping[str, str] | None = None,
 ) -> str | None:
-    """Return a Codex ``-c`` override when one harness is explicitly disabled.
+    """Return a Codex ``-c`` override for explicitly disabled skills.
 
     Codex's skill catalog is assembled from global roots and installed plugins,
     including locations outside the ACC harness home.  This override disables
@@ -319,6 +692,8 @@ def codex_skill_config_override(
         harness_name: ACC harness family, such as ``ca`` or ``oa``.
         settings_path: Persistent ACC settings file; defaults to the user's
             standard tracker settings path.
+        home: Target home used for dynamic skill discovery.
+        environ: Optional environment mapping containing the checkout override.
 
     Returns:
         A complete ``skills.config=...`` value for Codex's ``-c`` option, or
@@ -327,15 +702,176 @@ def codex_skill_config_override(
     normalized_name = (harness_name or "").strip().lower()
     if normalized_name not in HARNESS_BY_NAME:
         return None
-    settings = _read_settings(settings_path or default_settings_path())
+    target_home = home or Path.home()
+    settings = _read_settings(settings_path or default_settings_path(target_home))
     disabled_names: list[str] = []
-    for spec in PROMPT_SPECS:
-        if _configured_status(settings, spec.key, normalized_name) is False:
-            disabled_names.extend(SKILL_CONFIG_NAMES_BY_VERSION.get(spec.key, (spec.skill_name,)))
+    for family in PROMPT_SPECS:
+        skills = discover_skill_specs(
+            family.key,
+            home=target_home,
+            settings=settings,
+            environ=environ,
+        )
+        if not skills and _configured_status(settings, family.key, normalized_name) is False:
+            # A legacy settings file may outlive the checkout that supplied
+            # it. Keep filtering the historical family entry, while all
+            # current skill names continue to come from discovery/config.
+            prompt = prompt_spec(family.key)
+            skills = (
+                _make_skill_spec(
+                    family.key,
+                    prompts_root(target_home, environ) / prompt.source_relative,
+                    prompts_root(target_home, environ),
+                    configured_name=prompt.skill_name,
+                ),
+            )
+        for skill in skills:
+            skill_status = _configured_skill_status(settings, skill, normalized_name)
+            family_status = _configured_status(settings, skill.family, normalized_name)
+            if skill_status is False or (skill_status is None and family_status is False):
+                disabled_names.extend(skill.config_names)
     if not disabled_names:
         return None
     entries = ",".join(f'{{name="{name}",enabled=false}}' for name in dict.fromkeys(disabled_names))
     return f"skills.config=[{entries}]"
+
+
+def _skill_has_managed_content(harness: HarnessSpec, home: Path, skill: SkillSpec) -> bool:
+    """Return whether one skill is present in a harness's managed surfaces.
+
+    Args:
+        harness: Harness filesystem descriptor.
+        home: Target user's home.
+        skill: Skill descriptor being checked.
+
+    Returns:
+        ``True`` when a managed instruction block or skill path exists.
+    """
+    for path in harness.instruction_paths(home):
+        if not path.is_file():
+            continue
+        try:
+            if skill.marker_start in path.read_text(encoding="utf-8"):
+                return True
+        except OSError:
+            continue
+    return any(
+        path.exists() or path.is_symlink()
+        for path in harness.skill_paths(home, skill.family, skill.skill_name)
+    )
+
+
+def selected_skill_names(
+    harness_name: str,
+    *,
+    home: Path | None = None,
+    settings_path: Path | None = None,
+    environ: Mapping[str, str] | None = None,
+) -> tuple[str, ...]:
+    """Return the currently selected skill names for one harness.
+
+    Args:
+        harness_name: ACC harness family, such as ``ca`` or ``cca``.
+        home: Target home used for native skill detection.
+        settings_path: Persistent ACC settings file.
+        environ: Optional environment mapping containing the checkout override.
+
+    Returns:
+        Selected skill names in family/catalog order. An empty tuple means no
+        managed skill is selected.
+    """
+    normalized_name = (harness_name or "").strip().lower()
+    harness = HARNESS_BY_NAME.get(normalized_name)
+    if harness is None:
+        return ()
+    target_home = home or Path.home()
+    settings = _read_settings(settings_path or default_settings_path(target_home))
+    names: list[str] = []
+    for family in PROMPT_SPECS:
+        for skill in discover_skill_specs(
+            family.key,
+            home=target_home,
+            settings=settings,
+            environ=environ,
+        ):
+            configured = _configured_skill_status(settings, skill, normalized_name)
+            family_configured = _configured_status(settings, skill.family, normalized_name)
+            enabled = (
+                configured
+                if configured is not None
+                else family_configured
+                if family_configured is not None
+                else _skill_has_managed_content(harness, target_home, skill)
+            )
+            if enabled:
+                names.append(skill.skill_name)
+    duplicates = {name for name in names if names.count(name) > 1}
+    result: list[str] = []
+    for family in PROMPT_SPECS:
+        for skill in discover_skill_specs(
+            family.key,
+            home=target_home,
+            settings=settings,
+            environ=environ,
+        ):
+            if skill.skill_name not in names:
+                continue
+            label = f"{skill.family}:{skill.skill_name}" if skill.skill_name in duplicates else skill.skill_name
+            if label not in result:
+                result.append(label)
+    return tuple(result)
+
+
+def annotate_prompt_with_selected_skills(
+    prompt: str,
+    harness_name: str,
+    *,
+    home: Path | None = None,
+    settings_path: Path | None = None,
+    environ: Mapping[str, str] | None = None,
+) -> str:
+    """Prefix a launch prompt with a separate, explicit skill list.
+
+    Args:
+        prompt: Prompt text that will be sent to the agent.
+        harness_name: ACC harness family receiving the prompt.
+        home: Target home used for skill selection.
+        settings_path: Persistent ACC settings file.
+        environ: Optional environment mapping containing the checkout override.
+
+    Returns:
+        Prompt text with a selected-skills block before the user content.
+        Leading slash commands such as ``/goal`` and ``/skill commit`` remain
+        the first line so native command parsing is preserved.
+    """
+    if not prompt or not prompt.strip():
+        return prompt
+    names = selected_skill_names(
+        harness_name,
+        home=home,
+        settings_path=settings_path,
+        environ=environ,
+    )
+    if not names:
+        return prompt
+    skill_lines = "\n".join(f"- {name}" for name in names)
+    block = f"{SKILL_SELECTION_HEADER}\n{skill_lines}\n\n{PROMPT_SEPARATOR}"
+    lines = prompt.splitlines()
+    first = lines[0].strip() if lines else ""
+    if first.startswith("/"):
+        command_line = lines[0]
+        remainder_lines = lines[1:]
+        if first.startswith("/goal") and (first == "/goal" or first.startswith("/goal ")):
+            command_line = lines[0][: lines[0].find("/goal") + len("/goal")]
+            inline_remainder = lines[0][len(command_line) :].lstrip()
+            remainder_lines = ([inline_remainder] if inline_remainder else []) + remainder_lines
+        elif first.startswith("/skill "):
+            parts = lines[0].split(maxsplit=2)
+            command_line = " ".join(parts[:2])
+            remainder_lines = (parts[2:] if len(parts) == 3 else []) + remainder_lines
+        remainder = "\n".join(remainder_lines).lstrip("\n")
+        return f"{command_line}\n\n{block}\n\n{remainder}" if remainder else f"{command_line}\n\n{block}"
+    return f"{block}\n\n{prompt}"
 
 
 def _write_settings(path: Path, settings: dict) -> None:
@@ -353,7 +889,17 @@ def _source_from_value(value: str | Path, home: Path, version: str = "original")
     if not candidate.is_absolute():
         candidate = home / candidate
     if candidate.is_dir():
-        candidate = candidate / prompt.source_relative
+        direct = candidate / "SKILL.md"
+        if direct.is_file():
+            candidate = direct
+        else:
+            legacy = candidate / prompt.source_relative
+            if legacy.is_file():
+                candidate = legacy
+            else:
+                root = candidate / prompt.source_root_relative
+                discovered = sorted(root.glob("*/SKILL.md")) if root.is_dir() else []
+                candidate = discovered[0] if discovered else legacy
     if candidate.is_file():
         return candidate.resolve()
     return None
@@ -401,13 +947,37 @@ def _source_body(source: Path) -> str:
     return body
 
 
-def _managed_block(body: str, version: str = "original") -> str:
-    """Wrap a skill body in the markers owned by this module."""
+def _skill_markers(version: str, skill: SkillSpec | None = None) -> tuple[str, str]:
+    """Return managed markers for a family or one discovered skill.
+
+    Args:
+        version: Prompt family key.
+        skill: Optional individual skill descriptor.
+
+    Returns:
+        Opening and closing marker strings.
+    """
+    if skill is not None:
+        return skill.marker_start, skill.marker_end
     prompt = prompt_spec(version)
-    return f"{prompt.marker_start}\n{body}\n{prompt.marker_end}"
+    return prompt.marker_start, prompt.marker_end
 
 
-def _instruction_header(path: Path, version: str = "original") -> str:
+def _managed_block(
+    body: str,
+    version: str = "original",
+    skill: SkillSpec | None = None,
+) -> str:
+    """Wrap a skill body in the markers owned by this module."""
+    marker_start, marker_end = _skill_markers(version, skill)
+    return f"{marker_start}\n{body}\n{marker_end}"
+
+
+def _instruction_header(
+    path: Path,
+    version: str = "original",
+    skill: SkillSpec | None = None,
+) -> str:
     """Return the file header a new instruction file needs before the block.
 
     Cursor ignores a rules file without frontmatter, so a freshly created
@@ -437,24 +1007,29 @@ def _is_managed_leftover(path: Path, text: str) -> bool:
     return len(parts) == 3 and not parts[2].strip()
 
 
-def _merge_instruction(path: Path, body: str, version: str = "original") -> bool:
+def _merge_instruction(
+    path: Path,
+    body: str,
+    version: str = "original",
+    skill: SkillSpec | None = None,
+) -> bool:
     """Insert or replace the managed instruction block in ``path``."""
-    prompt = prompt_spec(version)
+    marker_start, marker_end = _skill_markers(version, skill)
     current = path.read_text(encoding="utf-8") if path.exists() else ""
-    has_start = prompt.marker_start in current
-    has_end = prompt.marker_end in current
+    has_start = marker_start in current
+    has_end = marker_end in current
     if has_start != has_end:
         raise ProgrammingPromptError(f"incomplete managed markers in {path}")
-    block = _managed_block(body, version)
+    block = _managed_block(body, version, skill)
     if has_start:
-        prefix, remainder = current.split(prompt.marker_start, 1)
-        _old, suffix = remainder.split(prompt.marker_end, 1)
+        prefix, remainder = current.split(marker_start, 1)
+        _old, suffix = remainder.split(marker_end, 1)
         updated = f"{prefix}{block}{suffix}"
     else:
         updated = (
             f"{current.rstrip()}\n\n{block}\n"
             if current.strip()
-            else f"{_instruction_header(path, version)}{block}\n"
+            else f"{_instruction_header(path, version, skill)}{block}\n"
         )
     if updated == current:
         return False
@@ -463,20 +1038,24 @@ def _merge_instruction(path: Path, body: str, version: str = "original") -> bool
     return True
 
 
-def _remove_instruction(path: Path, version: str = "original") -> bool:
+def _remove_instruction(
+    path: Path,
+    version: str = "original",
+    skill: SkillSpec | None = None,
+) -> bool:
     """Remove the managed instruction block while preserving user text."""
-    prompt = prompt_spec(version)
+    marker_start, marker_end = _skill_markers(version, skill)
     if not path.is_file():
         return False
     current = path.read_text(encoding="utf-8")
-    has_start = prompt.marker_start in current
-    has_end = prompt.marker_end in current
+    has_start = marker_start in current
+    has_end = marker_end in current
     if not has_start and not has_end:
         return False
     if has_start != has_end:
         raise ProgrammingPromptError(f"incomplete managed markers in {path}")
-    prefix, remainder = current.split(prompt.marker_start, 1)
-    _old, suffix = remainder.split(prompt.marker_end, 1)
+    prefix, remainder = current.split(marker_start, 1)
+    _old, suffix = remainder.split(marker_end, 1)
     updated = prefix + suffix
     if _is_managed_leftover(path, updated):
         # A generated ``.mdc`` rule whose body is gone is just an empty
@@ -489,14 +1068,20 @@ def _remove_instruction(path: Path, version: str = "original") -> bool:
     return True
 
 
-def _skill_matches(path: Path, source: Path | None, version: str = "original") -> bool:
+def _skill_matches(
+    path: Path,
+    source: Path | None,
+    version: str = "original",
+    skill_name: str | None = None,
+) -> bool:
     """Return whether ``path`` is a skill payload this module may remove."""
     prompt = prompt_spec(version)
+    native_name = skill_name or prompt.skill_name
     if not path.exists() and not path.is_symlink():
         return False
     if path.is_symlink():
         target = path.resolve()
-        return bool(source and target == source.parent) or path.name == prompt.skill_name
+        return bool(source and target == source.parent) or path.name == native_name
     if not path.is_dir() or source is None:
         return False
     skill_file = path / "SKILL.md"
@@ -506,14 +1091,20 @@ def _skill_matches(path: Path, source: Path | None, version: str = "original") -
         return False
 
 
-def _install_skills(spec: HarnessSpec, home: Path, source: Path, version: str = "original") -> bool:
+def _install_skills(
+    spec: HarnessSpec,
+    home: Path,
+    source: Path,
+    version: str = "original",
+    skill_name: str | None = None,
+) -> bool:
     """Install all native skill paths without overwriting user files."""
     changed = False
-    for target in spec.skill_paths(home, version):
+    for target in spec.skill_paths(home, version, skill_name):
         if target.is_symlink() and target.resolve() == source.parent:
             continue
         if target.exists() or target.is_symlink():
-            if not _skill_matches(target, source, version):
+            if not _skill_matches(target, source, version, skill_name):
                 raise ProgrammingPromptError(f"refusing to overwrite unmanaged skill {target}")
             continue
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -525,11 +1116,17 @@ def _install_skills(spec: HarnessSpec, home: Path, source: Path, version: str = 
     return changed
 
 
-def _remove_skills(spec: HarnessSpec, home: Path, source: Path | None, version: str = "original") -> bool:
+def _remove_skills(
+    spec: HarnessSpec,
+    home: Path,
+    source: Path | None,
+    version: str = "original",
+    skill_name: str | None = None,
+) -> bool:
     """Remove only matching managed skill paths for one harness."""
     changed = False
-    for target in spec.skill_paths(home, version):
-        if not _skill_matches(target, source, version):
+    for target in spec.skill_paths(home, version, skill_name):
+        if not _skill_matches(target, source, version, skill_name):
             continue
         if target.is_symlink() or target.is_file():
             target.unlink()
@@ -584,14 +1181,31 @@ def _normalize_selectors(selectors: Iterable[str] | None) -> tuple[str, ...]:
     return tuple(spec.name for spec in HARNESS_SPECS if spec.name in selected)
 
 
-def _has_managed_content(spec: HarnessSpec, home: Path, version: str = "original") -> bool:
-    """Detect managed instruction markers or a managed skill path."""
-    prompt = prompt_spec(version)
+def _has_managed_content(
+    spec: HarnessSpec,
+    home: Path,
+    version: str = "original",
+    skill: SkillSpec | None = None,
+) -> bool:
+    """Detect managed instruction markers or skill paths.
+
+    Args:
+        spec: Harness filesystem descriptor.
+        home: Target user's home.
+        version: Prompt family key.
+        skill: Optional individual skill descriptor.
+
+    Returns:
+        ``True`` when the requested family/skill has managed content.
+    """
+    if skill is not None:
+        return _skill_has_managed_content(spec, home, skill)
+    marker_start, _marker_end = _skill_markers(version)
     for path in spec.instruction_paths(home):
         if not path.is_file():
             continue
         try:
-            if prompt.marker_start in path.read_text(encoding="utf-8"):
+            if marker_start in path.read_text(encoding="utf-8"):
                 return True
         except OSError:
             continue
@@ -635,23 +1249,132 @@ def _set_configured_status(settings: dict, version: str, harness_name: str, enab
         configured[harness_name] = bool(enabled)
 
 
-def _statuses(
+def _normalize_versions(
+    version: str = "original",
+    versions: Iterable[str] | None = None,
+    both: bool = False,
+) -> tuple[str, ...]:
+    """Validate and order one or more prompt families.
+
+    Args:
+        version: Backward-compatible single family argument.
+        versions: Optional explicit family list.
+        both: Whether to select ORIGINAL and V2 together.
+
+    Returns:
+        Family keys in catalog order.
+
+    Raises:
+        ProgrammingPromptError: If a family is unknown or incompatible.
+    """
+    requested = list(versions or (() if version == "both" else (version,)))
+    if both:
+        requested.extend(("original", "v2"))
+    normalized = {str(item).strip().lower() for item in requested if str(item).strip()}
+    if not normalized:
+        normalized = {"original"}
+    unknown = sorted(normalized - set(PROMPT_BY_VERSION))
+    if unknown:
+        raise ProgrammingPromptError(
+            f"unknown programming prompt family: {', '.join(unknown)}; use "
+            + ", ".join(PROMPT_BY_VERSION)
+        )
+    if "linux" in normalized and {"original", "v2"}.issubset(normalized):
+        raise ProgrammingPromptError("--linux cannot be combined with --both/original+v2")
+    return tuple(spec.key for spec in PROMPT_SPECS if spec.key in normalized)
+
+
+def _normalize_skill_selectors(selectors: Iterable[str] | None) -> tuple[str, ...]:
+    """Normalize repeatable and comma-separated skill selectors.
+
+    Args:
+        selectors: Values such as ``srp``, ``v2:logging``, or ``srp,logging``.
+
+    Returns:
+        Lowercase selector values in input order without duplicates.
+    """
+    result: list[str] = []
+    for value in selectors or ():
+        for item in str(value).split(","):
+            normalized = item.strip().lower()
+            if normalized and normalized not in result:
+                result.append(normalized)
+    return tuple(result)
+
+
+def _select_skills(
+    catalogs: Mapping[str, tuple[SkillSpec, ...]],
+    families: Iterable[str],
+    selectors: Iterable[str] | None,
+) -> dict[str, tuple[SkillSpec, ...]]:
+    """Select all discovered skills or validate explicit skill selectors.
+
+    Args:
+        catalogs: Discovered skill descriptors by family.
+        families: Families participating in this operation.
+        selectors: Optional unqualified or family-qualified skill names.
+
+    Returns:
+        Selected skill descriptors grouped by family.
+
+    Raises:
+        ProgrammingPromptError: If a selected skill does not exist or is
+            ambiguous across families.
+    """
+    selected = _normalize_skill_selectors(selectors)
+    available = [skill for family in families for skill in catalogs.get(family, ())]
+    if not selected:
+        return {family: catalogs.get(family, ()) for family in families}
+    result: dict[str, list[SkillSpec]] = {family: [] for family in families}
+    for selector in selected:
+        matches = [
+            skill
+            for skill in available
+            if selector in {skill.skill_name.lower(), skill.key.lower()}
+        ]
+        if len(matches) > 1:
+            raise ProgrammingPromptError(
+                f"skill selector {selector!r} is ambiguous; use family:name"
+            )
+        if not matches:
+            raise ProgrammingPromptError(
+                f"unknown skill {selector!r}; available: "
+                + ", ".join(skill.key for skill in available)
+            )
+        skill = matches[0]
+        result[skill.family].append(skill)
+    return {family: tuple(result[family]) for family in families}
+
+
+def _effective_skill_status(
     home: Path,
     settings: dict,
     controls: Mapping[str, str | None],
-    version: str = "original",
-) -> dict[str, bool]:
-    """Resolve effective enabled state for every harness."""
-    result: dict[str, bool] = {}
-    for spec in HARNESS_SPECS:
-        override = controls.get(spec.name)
-        if override in {"enable", "disable"}:
-            result[spec.name] = override == "enable"
-        elif (configured_status := _configured_status(settings, version, spec.name)) is not None:
-            result[spec.name] = configured_status
-        else:
-            result[spec.name] = _has_managed_content(spec, home, version)
-    return result
+    harness: HarnessSpec,
+    skill: SkillSpec,
+) -> bool:
+    """Resolve one skill's effective state for one harness.
+
+    Args:
+        home: Target user's home.
+        settings: Persistent ACC settings object.
+        controls: Environment action overrides for the skill's family.
+        harness: Harness being queried.
+        skill: Skill descriptor being queried.
+
+    Returns:
+        ``True`` when the skill is selected for the harness.
+    """
+    override = controls.get(harness.name)
+    if override in {"enable", "disable"}:
+        return override == "enable"
+    configured = _configured_skill_status(settings, skill, harness.name)
+    if configured is not None:
+        return configured
+    family_configured = _configured_status(settings, skill.family, harness.name)
+    if family_configured is not None:
+        return family_configured
+    return _skill_has_managed_content(harness, home, skill)
 
 
 def _build_result(
@@ -662,12 +1385,32 @@ def _build_result(
     settings: dict,
     controls_by_version: Mapping[str, Mapping[str, str | None]],
     variant: str,
+    skills_by_family: Mapping[str, tuple[SkillSpec, ...]],
 ) -> OperationResult:
     """Assemble the report covering every prompt family in the catalog."""
-    statuses_by_version = {
-        spec.key: _statuses(home, settings, controls_by_version.get(spec.key, {}), spec.key)
-        for spec in PROMPT_SPECS
-    }
+    skill_statuses_by_family: dict[str, dict[str, dict[str, bool]]] = {}
+    statuses_by_version: dict[str, dict[str, bool]] = {}
+    for family in PROMPT_SPECS:
+        statuses: dict[str, bool] = {}
+        per_skill: dict[str, dict[str, bool]] = {}
+        for skill in skills_by_family.get(family.key, ()):
+            per_skill[skill.skill_name] = {
+                harness.name: _effective_skill_status(
+                    home,
+                    settings,
+                    controls_by_version.get(family.key, {}),
+                    harness,
+                    skill,
+                )
+                for harness in HARNESS_SPECS
+            }
+        for harness in HARNESS_SPECS:
+            statuses[harness.name] = any(
+                per_skill.get(skill.skill_name, {}).get(harness.name, False)
+                for skill in skills_by_family.get(family.key, ())
+            )
+        statuses_by_version[family.key] = statuses
+        skill_statuses_by_family[family.key] = per_skill
     return OperationResult(
         action=action,
         changed=changed,
@@ -676,6 +1419,8 @@ def _build_result(
         variant=variant,
         v2_statuses=statuses_by_version.get("v2", {}),
         statuses_by_version=statuses_by_version,
+        skills_by_family=dict(skills_by_family),
+        skill_statuses_by_family=skill_statuses_by_family,
     )
 
 
@@ -688,6 +1433,9 @@ def apply_action(
     settings_path: Path | None = None,
     environ: Mapping[str, str] | None = None,
     version: str = "original",
+    versions: Iterable[str] | None = None,
+    both: bool = False,
+    skill_selectors: Iterable[str] | None = None,
     append_log: LogFunction = noop_log,
 ) -> OperationResult:
     """Enable or disable native programming prompts for selected harnesses.
@@ -695,10 +1443,13 @@ def apply_action(
     Args:
         action: ``enable`` or ``disable``. ``status`` is accepted for callers
             that only need the final report and performs no filesystem changes.
-        version: ``original`` or ``v2``; versions are independent and may both
-            be enabled for the same harness.
+        version: ``original`` or ``v2``; retained for compatibility.
+        versions: Families to operate on together.
+        both: Convenience flag selecting ORIGINAL and V2 together.
         selectors: Harness names such as ``ca`` and ``cca``. Empty selectors
             target every harness unless per-harness environment variables exist.
+        skill_selectors: Optional repeatable skill names. With no selectors,
+            every skill currently discovered in the selected families is used.
         home: Target user's home; defaults to ``Path.home()``.
         source: Authoritative ``SKILL.md`` for the selected version.
         settings_path: Persistent settings file; defaults below ``home``.
@@ -711,64 +1462,140 @@ def apply_action(
     normalized_action = (action or "").strip().lower()
     if normalized_action not in ACTION_NAMES:
         raise ProgrammingPromptError("pp action must be enable, disable, or status")
-    prompt = prompt_spec(version)
+    selected_families = _normalize_versions(version, versions, both)
     target_home = (home or Path.home()).expanduser().resolve()
     settings_file = settings_path or default_settings_path(target_home)
     env = environ if environ is not None else os.environ
+    source_family: str | None = None
+    if source is not None:
+        source_path = source.expanduser().resolve()
+        root = prompts_root(target_home, env)
+        for family in selected_families:
+            family_root = root / prompt_spec(family).source_root_relative
+            if source_path == family_root or family_root in source_path.parents:
+                source_family = family
+                break
+        if source_family is None:
+            # A direct source file is unambiguous for the normal single-family
+            # API. With ``both`` it is conventionally the first (ORIGINAL)
+            # source, while the other family remains dynamically discovered.
+            source_family = selected_families[0]
     controls_by_version: dict[str, dict[str, str | None]] = {}
     env_overrides: tuple[str, ...] = ()
     for candidate in PROMPT_SPECS:
         candidate_controls, candidate_overrides = _env_controls(env, candidate.key)
         controls_by_version[candidate.key] = candidate_controls
         env_overrides += candidate_overrides
-    controls = controls_by_version[prompt.key]
     cli_selectors = _normalize_selectors(selectors)
-    targets = cli_selectors or tuple(spec.name for spec in HARNESS_SPECS if spec.name in controls) or HARNESS_NAMES
-    resolved_source = resolve_source(home=target_home, source=source, environ=env, version=prompt.key)
     settings = _read_settings(settings_file)
+    skills_by_family: dict[str, tuple[SkillSpec, ...]] = {}
+    for family in PROMPT_SPECS:
+        explicit_source = source if family.key == source_family else None
+        skills_by_family[family.key] = discover_skill_specs(
+            family.key,
+            home=target_home,
+            settings=settings,
+            source=explicit_source,
+            environ=env,
+        )
+    selected_skills = _select_skills(skills_by_family, selected_families, skill_selectors)
     if normalized_action == "status":
         return _build_result(
-            normalized_action, (), env_overrides, target_home, settings, controls_by_version, prompt.key
+            normalized_action,
+            (),
+            env_overrides,
+            target_home,
+            settings,
+            controls_by_version,
+            selected_families[-1],
+            skills_by_family,
         )
-    if resolved_source is None:
-        expected_root = env.get("PROGRAMMING_PROMPTS_DIR") or str(
-            target_home / "projects" / DEFAULT_PROMPTS_DIR_NAME
-        )
+    missing_families = [family for family in selected_families if not selected_skills.get(family)]
+    if normalized_action == "enable" and missing_families:
+        family = missing_families[0]
+        prompt = prompt_spec(family)
+        root = prompts_root(target_home, env)
+        expected = root / prompt.source_root_relative
         raise ProgrammingPromptError(
-            f"WARNING: {prompt.title} source was not detected.\n"
-            f"  Expected: {Path(expected_root).expanduser() / prompt.source_relative}\n"
+            f"WARNING: no skills were discovered for {family}.\n"
+            f"  Expected skill directory: {expected}\n"
             "  Set PROGRAMMING_PROMPTS_DIR to the programming prompts checkout "
-            "(use this uppercase variable name).\n"
+            "or add a skill under programming_prompts.skills in settings.\n"
             "  No harness files were changed."
         )
-    body = _source_body(resolved_source) if normalized_action == "enable" else ""
-
-    for spec in HARNESS_SPECS:
-        if spec.name not in targets:
-            continue
-        effective_action = controls.get(spec.name) or normalized_action
-        if effective_action == "enable":
-            for instruction in spec.instruction_paths(target_home):
-                _merge_instruction(instruction, body, prompt.key)
-            _install_skills(spec, target_home, resolved_source, prompt.key)  # type: ignore[arg-type]
-            _set_configured_status(settings, prompt.key, spec.name, True)
-            message = f"programming prompts enabled version={prompt.key} harness={spec.name}"
-        else:
-            for instruction in spec.instruction_paths(target_home):
-                _remove_instruction(instruction, prompt.key)
-            _remove_skills(spec, target_home, resolved_source, prompt.key)
-            _set_configured_status(settings, prompt.key, spec.name, False)
-            message = f"programming prompts disabled version={prompt.key} harness={spec.name}"
-        logger.info(message)
-        append_log(message)
+    if normalized_action == "enable":
+        root = prompts_root(target_home, env)
+        missing_skills = [
+            skill
+            for family in selected_families
+            for skill in selected_skills.get(family, ())
+            if not _skill_source_path(skill, root).is_file()
+        ]
+        if missing_skills:
+            skill = missing_skills[0]
+            raise ProgrammingPromptError(
+                f"WARNING: skill source was not detected for {skill.key}.\n"
+                f"  Expected: {_skill_source_path(skill, root)}\n"
+                "  Set PROGRAMMING_PROMPTS_DIR to the programming prompts checkout "
+                "or add the skill's source under programming_prompts.skills in settings.\n"
+                "  No harness files were changed."
+            )
+    changed: list[str] = []
+    for family in selected_families:
+        controls = controls_by_version[family]
+        targets = cli_selectors or tuple(
+            spec.name for spec in HARNESS_SPECS if spec.name in controls
+        ) or HARNESS_NAMES
+        for skill in selected_skills.get(family, ()):
+            skill_source = _skill_source_path(skill, prompts_root(target_home, env))
+            if normalized_action == "enable":
+                body = _source_body(skill_source)
+            else:
+                body = ""
+            for harness_name in targets:
+                harness = HARNESS_BY_NAME[harness_name]
+                effective_action = controls.get(harness_name) or normalized_action
+                if effective_action == "enable":
+                    for instruction in harness.instruction_paths(target_home):
+                        _merge_instruction(instruction, body, family, skill)
+                    _install_skills(
+                        harness,
+                        target_home,
+                        skill_source,
+                        family,
+                        skill.skill_name,
+                    )
+                    _set_configured_skill_status(settings, skill, harness_name, True)
+                    if not skill_selectors:
+                        _set_configured_status(settings, family, harness_name, True)
+                    message = f"programming skill enabled family={family} skill={skill.skill_name} harness={harness_name}"
+                else:
+                    for instruction in harness.instruction_paths(target_home):
+                        _remove_instruction(instruction, family, skill)
+                    _remove_skills(
+                        harness,
+                        target_home,
+                        skill_source if skill_source.is_file() else None,
+                        family,
+                        skill.skill_name,
+                    )
+                    _set_configured_skill_status(settings, skill, harness_name, False)
+                    if not skill_selectors:
+                        _set_configured_status(settings, family, harness_name, False)
+                    message = f"programming skill disabled family={family} skill={skill.skill_name} harness={harness_name}"
+                if harness_name not in changed:
+                    changed.append(harness_name)
+                logger.info(message)
+                append_log(message)
 
     _write_settings(settings_file, settings)
     return _build_result(
         normalized_action,
-        tuple(targets),
+        tuple(changed),
         env_overrides,
         target_home,
         settings,
         controls_by_version,
-        prompt.key,
+        selected_families[-1],
+        skills_by_family,
     )

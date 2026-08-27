@@ -28,6 +28,10 @@ def _isolated_summary_cache(tmp_path, monkeypatch):
     """
     monkeypatch.setenv("OPENROUTER_SUMMARY_CACHE_DIR", str(tmp_path / "summary-cache"))
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path / "tracker-state"))
+    # Skill discovery is intentionally filesystem-backed. Keep unrelated
+    # runtime tests from inheriting the developer's live programming-prompts
+    # checkout; tests that exercise discovery provide their own override.
+    monkeypatch.setenv("PROGRAMMING_PROMPTS_DIR", str(tmp_path / "programming-prompts"))
 
 
 def pytest_sessionstart(session) -> None:

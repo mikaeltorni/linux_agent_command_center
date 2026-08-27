@@ -10,7 +10,7 @@ model configuration/install when no sibling checkout exists.
 
 > Part of [installation_scripts](https://github.com/mikaeltorni/installation_scripts) — the master installer that orchestrates a productivity-focused Ubuntu 24.04 desktop setup (workspaces, hotkeys, window tiling, programming tools, and more). Tested on Ubuntu 24.04.4 LTS.
 
-Agent Command Center is the standalone runtime for project-aware Codex, Local/Qwen, Claude, and Cline agent sessions. It owns the tracker, tmux monitor, Local queue, per-harness programming-prompt lifecycle, and wrapper generators. Prompt text is forwarded unchanged; native programming-prompt files are opt-in through `acc pp`. Spoken announcements are delegated to the standalone [`agent-tts`](https://github.com/mikaeltorni/linux_codex_claude_code_tts_announcements) speech engine — the tracker decides *when* and *what* to announce (delegating finish-label summarization to the standalone [`kitty-terminal-description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) CLI, which now owns OpenRouter summarization outright), and the engine performs all synthesis, playback, and the speed/volume/voice/silent tunables. The `installation_scripts` repo can still install and start it, but the implementation lives here.
+Agent Command Center is the standalone runtime for project-aware Codex, Local/Qwen, Claude, and Cline agent sessions. It owns the tracker, tmux monitor, Local queue, per-harness programming-prompt lifecycle, and wrapper generators. User prompt text is preserved while selected-skill launch metadata is added in a separate preamble; native programming-prompt files are opt-in through `acc pp`. Spoken announcements are delegated to the standalone [`agent-tts`](https://github.com/mikaeltorni/linux_codex_claude_code_tts_announcements) speech engine — the tracker decides *when* and *what* to announce (delegating finish-label summarization to the standalone [`kitty-terminal-description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) CLI, which now owns OpenRouter summarization outright), and the engine performs all synthesis, playback, and the speed/volume/voice/silent tunables. The `installation_scripts` repo can still install and start it, but the implementation lives here.
 
 Native provider `--help`/`--version` probes are deliberately outside that
 lifecycle. ACC executes them without allocating a tracked session or emitting
@@ -296,17 +296,22 @@ Place shortcut flags immediately after the command name and before quoted prompt
   (`on`/`toggle`/`status` are also accepted). The setting persists across
   reboots and applies to the very next launch — no restart needed. Commit-mode
   aliases never auto-prefix; they only add `/goal` when `-g` is given.
-- Programming prompts are **off by default** and are never appended to launch
-  text. Use `acc pp status` to inspect all harnesses, `acc pp enable` or
-  `acc pp disable` to update the ORIGINAL prompt, and add `-v2` to target the
-  newest prompt from the rewrite branch: `acc pp enable -v2`. ORIGINAL and V2
-  are independent, so both can be enabled together; every enable/disable
-  operation prints both versions' status for every harness. Selectors such as
-  `acc pp disable -ca -cca` still limit the operation to Codex and Claude.
+- Programming prompts are **off by default**. Use `acc pp status` to inspect
+  every discovered skill, `acc pp enable` or `acc pp disable` to update all
+  skills in the ORIGINAL source tree, and `acc pp enable -v2` to update every
+  current skill under `programming_prompt_rewritten_with_evals/prompts/programming-skills/`.
+  Use `acc pp enable --both -ca` to enable ORIGINAL and V2 together, or select
+  individual skills with `acc pp enable -v2 --skill srp,logging -ca`.
+  ORIGINAL and V2 are independent and every operation reports per-skill state
+  for every harness. Selectors such as `acc pp disable -ca -cca` still limit
+  the operation to Codex and Claude.
   `acc pp configure` opens an arrow-key menu: use ↑/↓ to select a harness, `1`
   to toggle ORIGINAL, `2` to toggle V2, and `q` to exit. If the selected source
   is missing, ACC prints a warning containing the expected path and the exact
-  uppercase `PROGRAMMING_PROMPTS_DIR` override; it does not change files.
+  uppercase `PROGRAMMING_PROMPTS_DIR` override; it does not change files. New
+  `SKILL.md` files below a discovered source root appear automatically. A
+  custom skill can be registered in the persistent settings file described
+  below.
   The per-harness environment controls are `ACC_PP_CA`, `ACC_PP_CCA`,
   `ACC_PP_CLA`, `ACC_PP_QA`, `ACC_PP_OA`, `ACC_PP_NA`, `ACC_PP_OCA`, and
   `ACC_PP_GA` for ORIGINAL, plus `ACC_PP_V2_<HARNESS>` for V2. Values can be
@@ -315,7 +320,8 @@ Place shortcut flags immediately after the command name and before quoted prompt
   names are accepted as compatibility aliases. For Codex-derived harnesses,
   an explicit disabled state also filters globally discovered programming
   skills at launch, so plugin files outside the harness home cannot re-enable
-  the prompt.
+  the prompt. At launch, selected skills are listed on separate lines in a
+  dedicated preamble before the user prompt.
 - `ca/cr/qa/qr -g` forces a `/goal` prefix even when the default is off, and
   `-ng` forces it off even when the default is on (the two are mutually
   exclusive). Use them before prompt text, for example
@@ -461,8 +467,9 @@ Studio model settings.
 
 `lib/qwen_codex.sh` owns only the Qwen/Local Codex wrapper installation, model
 catalog generation, and Qwen config regeneration. Global Codex/Claude/Cline CLIs and
-programming-skill source installation remains outside ACC; `acc pp` owns the
-explicit native prompt lifecycle for ACC harness homes.
+Programming-skill source installation remains outside ACC; `acc pp` owns the
+explicit native skill lifecycle for ACC harness homes and discovers the current
+source checkout contents at runtime.
 The generated base `qwen` wrapper embeds the shared terminal reset helpers and
 restores terminal modes before returning to the shell, including Codex/Kitty
 keyboard protocol cleanup, so queued QA completions do not leave the console in
@@ -483,7 +490,7 @@ Common environment overrides:
 | `AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT` | `1000` | default Kokoro voice volume before `acc volume` persists a value |
 | `CODEX_AGENT_TRACKER_STATE_DIR` | `~/.local/state/codex-agent-tracker` | tracker state/log directory |
 | `AGENT_COMMAND_CENTER_USE_EXTERNAL_KITTY_DESCRIPTION` | `1` | use `kitty-terminal-description` for prompt title summaries when installed |
-| `PROGRAMMING_PROMPTS_DIR` | `~/projects/programming_prompts` | source tree used by `acc pp enable`; V2 expects `programming_prompt_rewritten_with_evals/prompts/programming-skill/SKILL.md` below it |
+| `PROGRAMMING_PROMPTS_DIR` | `~/projects/programming_prompts` | source tree used by `acc pp`; skills are discovered below the configured family roots |
 | `ACC_PP_<HARNESS>` | unset | ORIGINAL per-harness prompt action override; use `CA`, `CCA`, `CLA`, `QA`, `OA`, `NA`, `OCA`, or `GA` |
 | `ACC_PP_V2_<HARNESS>` | unset | V2 per-harness prompt action override using the same harness suffixes |
 | `LMSTUDIO_CODING_AGENT_MODEL` | `qwen3.8-27b` | Local/Qwen coding model key |
@@ -656,6 +663,32 @@ or none, and **Enter** installs the selection. Components:
 | `git_identity` | Git/Claude/Codex author identity & attribution | on |
 | `tts_announcements` | Linked TTS announcements engine + hooks (recommended) | on |
 | `graphify` | graphify knowledge-graph CLI for Claude Code | on |
+
+Per-skill registrations and enablement are stored in
+`~/.local/state/codex-agent-tracker/settings.json` (or below
+`CODEX_AGENT_TRACKER_STATE_DIR`). Skills under the three managed source roots
+are discovered automatically. To register a skill elsewhere, add an entry
+like this; `source` is relative to `PROGRAMMING_PROMPTS_DIR` unless absolute:
+
+```json
+{
+  "programming_prompts": {
+    "skills": {
+      "v2": {
+        "review": {
+          "source": "custom/review/SKILL.md",
+          "title": "Review checklist",
+          "enabled": {"ca": true, "cca": false}
+        }
+      }
+    }
+  }
+}
+```
+
+Use `config_names` (or `aliases`) in that entry when a provider exposes the
+skill under additional catalog names. Each launch reports enabled skill names
+as separate preamble lines; no skill names are embedded in the ACC source.
 
 The `graphify` component installs the [`graphifyy`](https://pypi.org/project/graphifyy/)
 CLI as an isolated `uv` tool (`~/.local/bin/graphify`) and registers the graphify

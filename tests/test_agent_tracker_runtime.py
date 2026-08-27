@@ -682,6 +682,10 @@ def test_launch_agent_filters_global_programming_skills_when_ca_is_disabled(monk
         json.dumps({"programming_prompts": {"ca": False}}),
         encoding="utf-8",
     )
+    programming_skill = tmp_path / "programming-prompts" / "skills" / "general-programming-guidelines" / "SKILL.md"
+    programming_skill.parent.mkdir(parents=True)
+    programming_skill.write_text("---\nname: general-programming-guidelines\n---\n", encoding="utf-8")
+    monkeypatch.setenv("PROGRAMMING_PROMPTS_DIR", str(tmp_path / "programming-prompts"))
     state = {"agents": {}, "qwen_queue": [], "settings": {}}
 
     @contextmanager
@@ -708,6 +712,51 @@ def test_launch_agent_filters_global_programming_skills_when_ca_is_disabled(monk
     assert command[3].startswith("skills.config=")
     assert "general-programming-guidelines" in command[3]
     assert command[-1] == "probe"
+
+
+def test_launch_agent_prefixes_selected_skills_before_user_prompt(monkeypatch, tmp_path):
+    """The real shared launch path includes selected skill names separately."""
+    tracker = load_tracker_module()
+    launched = {}
+    prompts = tmp_path / "programming-prompts"
+    source = prompts / "programming_prompt_rewritten_with_evals" / "prompts" / "programming-skills" / "srp" / "SKILL.md"
+    source.parent.mkdir(parents=True)
+    source.write_text("---\nname: srp\n---\n# SRP\n", encoding="utf-8")
+    settings = tmp_path / "settings.json"
+    settings.write_text(
+        json.dumps(
+            {
+                "programming_prompts": {
+                    "skills": {"v2": {"srp": {"enabled": {"ca": True}}}}
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    state = {"agents": {}, "qwen_queue": [], "settings": {}}
+
+    @contextmanager
+    def fake_locked_state():
+        """Provide isolated tracker state for command construction."""
+        yield state
+
+    monkeypatch.setattr(tracker, "SETTINGS_FILE", settings)
+    monkeypatch.setenv("PROGRAMMING_PROMPTS_DIR", str(prompts))
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
+    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "active_project_instance_number", lambda state, path, kind: 1)
+    monkeypatch.setattr(
+        tracker,
+        "exec_agent_command",
+        lambda kind, project_path, env, command: launched.update({"command": command}),
+    )
+
+    tracker.launch_agent("codex", "/goal fix the bug")
+
+    prompt = launched["command"][-1]
+    assert prompt.startswith("/goal\n\nSelected skills (each listed separately):\n- srp")
+    assert prompt.endswith("User prompt:\n\nfix the bug")
 
 
 @pytest.mark.parametrize("kind", ["codex", "openrouter", "nvidia", "api"])
