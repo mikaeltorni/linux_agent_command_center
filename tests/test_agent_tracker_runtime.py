@@ -2164,6 +2164,54 @@ def test_qr_prompt_direct_launch_marks_followup_chain(monkeypatch):
     assert launched["env"]["CODEX_AGENT_FOLLOWUP_CHAIN"] == "1"
 
 
+def test_qr_direct_launch_lists_selected_skills_in_prompt(monkeypatch, tmp_path):
+    """A direct Qwen resume with a prompt uses the shared skill preamble."""
+    tracker = load_tracker_module()
+    state = {"agents": {}, "qwen_queue": [], "settings": {"qwen_parallelism": 1}}
+    launched = {}
+    prompts = tmp_path / "programming-prompts"
+    source = prompts / "programming_prompt_rewritten_with_evals" / "prompts" / "programming-skills" / "logging" / "SKILL.md"
+    source.parent.mkdir(parents=True)
+    source.write_text("---\nname: logging\n---\n# Logging\n", encoding="utf-8")
+    settings = tmp_path / "settings.json"
+    settings.write_text(
+        '{"programming_prompts": {"skills": {"v2": {"logging": {"enabled": {"qa": true}}}}}}',
+        encoding="utf-8",
+    )
+
+    @contextmanager
+    def fake_locked_state():
+        yield state
+
+    monkeypatch.setattr(tracker, "SETTINGS_FILE", settings)
+    monkeypatch.setenv("PROGRAMMING_PROMPTS_DIR", str(prompts))
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "read_pending_tty_paste", lambda: "")
+    monkeypatch.setattr(tracker, "clean_stale_agents", lambda state: None)
+    monkeypatch.setattr(tracker, "scan_live_agents", lambda state: None)
+    monkeypatch.setattr(tracker, "process_pending_qwen_interrupts", lambda state: None)
+    monkeypatch.setattr(tracker, "clean_stale_queue_items", lambda state: None)
+    monkeypatch.setattr(tracker, "mark_running_queue_done", lambda state: None)
+    monkeypatch.setattr(tracker, "running_qwen_count", lambda state: 0)
+    monkeypatch.setattr(tracker, "active_project_instance_number", lambda *_args, **_kwargs: 1)
+    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "goal_default_enabled", lambda: False)
+    monkeypatch.setattr(
+        tracker,
+        "exec_agent_command",
+        lambda kind, project_path, env, command: launched.update(command=command),
+    )
+
+    result = tracker.cmd_resume_qwen(
+        type("Args", (), {"prompt": ["continue"], "session_id": ""})()
+    )
+
+    assert result == 127
+    assert launched["command"][-1].startswith(
+        "Selected skills (each listed separately):\n- logging\n\nUser prompt:\n\ncontinue"
+    )
+
+
 def test_qr_without_prompt_queues_cwd_picker_when_slot_busy(monkeypatch):
     """No-argument qr should queue a cwd-scoped picker (resume_all False) when busy."""
     tracker = load_tracker_module()
