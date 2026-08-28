@@ -14,6 +14,24 @@ detect_codex_wrapper() {
   [ -f "$TARGET_HOME/.local/bin/codex" ] && grep -q 'codex-agent-tracker' "$TARGET_HOME/.local/bin/codex"
 }
 
+# detect_broken_generated_launcher - true when $1 is an unusable generated
+# launcher: a regular file that is empty or not parseable as a shell script.
+#
+# Only this installer writes regular files to these ~/.local/bin paths, so the
+# check cannot misread anything the user owns. A component that was deliberately
+# uninstalled leaves either nothing or a symlink to the raw binary, and neither
+# is a regular file - so a removed wrapper is never mistaken for a corrupt one
+# and never resurrected by the callers that use this to decide on a rebuild.
+#
+# Args: $1 - absolute launcher path.
+# Returns: 0 when the launcher exists but cannot run; 1 otherwise.
+detect_broken_generated_launcher() {
+  local launcher="$1"
+  { [ -f "$launcher" ] && [ ! -L "$launcher" ]; } || return 1
+  [ -s "$launcher" ] && bash -n "$launcher" 2>/dev/null && return 1
+  return 0
+}
+
 # detect_qwen3_8_27b_model - report whether LM Studio lists a Qwen3.8-27B model.
 detect_qwen3_8_27b_model() {
   command -v lms >/dev/null 2>&1 && run_as_target lms ls 2>/dev/null | grep -qi qwen3.8-27b
