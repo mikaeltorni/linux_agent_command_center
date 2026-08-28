@@ -148,13 +148,21 @@ refresh_installed_agent_tracker_runtime() {
 # untouched pairs new dispatcher code with old wrapper behavior. Refresh only
 # launchers that still exist after selection, so an explicit uninstall is never
 # resurrected.
+#
+# A corrupt launcher is refreshed too. The detect_* helpers identify a wrapper by
+# its tracker marker, so a launcher left truncated by an interrupted write fails
+# that test and would otherwise be skipped by every future refresh - permanently
+# disabling the repair for the one file that needs it, while still shadowing the
+# real CLI on PATH.
 refresh_installed_agent_wrappers() {
   local refreshed=0
-  if detect_codex_wrapper; then
+  if detect_codex_wrapper ||
+      detect_broken_generated_launcher "$TARGET_HOME/.local/bin/codex"; then
     install_tracking_codex_wrapper
     refreshed=1
   fi
-  if detect_grok_wrapper; then
+  if detect_grok_wrapper ||
+      detect_broken_generated_launcher "$TARGET_HOME/.local/bin/grok"; then
     install_tracking_grok_wrapper
     refreshed=1
   fi
@@ -387,6 +395,8 @@ source "$SCRIPT_DIR/lib/qwen_codex.sh"
 source "$SCRIPT_DIR/lib/openrouter_codex.sh"
 # shellcheck source=/dev/null
 source "$SCRIPT_DIR/lib/nvidia_codex.sh"
+# shellcheck source=/dev/null
+source "$SCRIPT_DIR/lib/generated_launcher.sh"
 # shellcheck source=/dev/null
 source "$SCRIPT_DIR/lib/codex_wrapper.sh"
 # shellcheck source=/dev/null

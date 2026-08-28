@@ -10,12 +10,26 @@
 # --kind grok`, which runs Grok directly as a plain interactive instance (Grok
 # is excluded from TMUX_WRAP_KINDS) bracketed by tracker start/finish.
 
+# install_generated_launcher lives in a sibling lib. Source it here, guarded, so
+# this file stays usable on its own (tests source it directly) without redefining
+# the helper when install_standalone.sh has already loaded every lib.
+if ! declare -F install_generated_launcher >/dev/null 2>&1; then
+  # shellcheck source=/dev/null
+  source "${BASH_SOURCE[0]%/*}/generated_launcher.sh"
+fi
+
+# install_tracking_grok_wrapper - generate ~/.local/bin/grok.
+#
+# The launcher routes a bare `grok` through ACC's tracked launch path and then
+# execs the raw Grok binary. It is installed atomically, so an interrupted run
+# can never leave a truncated file shadowing the real CLI on PATH.
+#
+# Returns: 0 when the launcher was installed; 1 when the raw CLI is missing or
+#   the launcher could not be written.
 install_tracking_grok_wrapper() {
   local raw_grok="$TARGET_HOME/.grok/bin/grok"
   [ -x "$raw_grok" ] || { msg "Raw Grok CLI is unavailable; skipping tracking wrapper"; return 1; }
-  run_as_target mkdir -p "$TARGET_HOME/.local/bin"
-  run_as_target rm -f "$TARGET_HOME/.local/bin/grok"
-  run_as_target tee "$TARGET_HOME/.local/bin/grok" >/dev/null <<EOF
+  install_generated_launcher "$TARGET_HOME/.local/bin/grok" <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
 # Direct grok use joins ACC's tracked launch path. The marker is set by
@@ -91,5 +105,4 @@ if [ "\$grok_extra_args" != "set" ]; then
 fi
 "$raw_grok" "\$@"
 EOF
-  run_as_target chmod 0755 "$TARGET_HOME/.local/bin/grok"
 }

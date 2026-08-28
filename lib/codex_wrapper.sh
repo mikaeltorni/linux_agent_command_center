@@ -1,12 +1,26 @@
 #!/usr/bin/env bash
 # Install the tracking-aware `codex` launcher owned by Agent Command Center.
 
+# install_generated_launcher lives in a sibling lib. Source it here, guarded, so
+# this file stays usable on its own (tests source it directly) without redefining
+# the helper when install_standalone.sh has already loaded every lib.
+if ! declare -F install_generated_launcher >/dev/null 2>&1; then
+  # shellcheck source=/dev/null
+  source "${BASH_SOURCE[0]%/*}/generated_launcher.sh"
+fi
+
+# install_tracking_codex_wrapper - generate ~/.local/bin/codex.
+#
+# The launcher routes a bare `codex` through ACC's tracked launch path and then
+# execs the raw npm binary. It is installed atomically, so an interrupted run can
+# never leave a truncated file shadowing the real CLI on PATH.
+#
+# Returns: 0 when the launcher was installed; 1 when the raw CLI is missing or
+#   the launcher could not be written.
 install_tracking_codex_wrapper() {
   local raw_codex="$TARGET_HOME/.local/share/linux_codex_claude_code_setup/npm/bin/codex"
   [ -x "$raw_codex" ] || { msg "Raw Codex CLI is unavailable; skipping tracking wrapper"; return 1; }
-  run_as_target mkdir -p "$TARGET_HOME/.local/bin"
-  run_as_target rm -f "$TARGET_HOME/.local/bin/codex"
-  run_as_target tee "$TARGET_HOME/.local/bin/codex" >/dev/null <<EOF
+  install_generated_launcher "$TARGET_HOME/.local/bin/codex" <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
 # Direct codex use joins ACC's persistent tmux-session path.  The marker
@@ -48,7 +62,6 @@ finish() { status=\$?; trap - EXIT; if [ "\$tracking_active" = 1 ] && [ -x "\$tr
 trap finish EXIT
 "$raw_codex" "\$@"
 EOF
-  run_as_target chmod 0755 "$TARGET_HOME/.local/bin/codex"
 }
 
 # install_qwen3_8_27b_model - configure ACC coding models through their owner.
