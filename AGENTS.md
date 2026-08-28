@@ -245,3 +245,40 @@ harness; use `-ca`,
 Manual skill registrations live in the persistent tracker settings. Isolation
 and branch policy live in the shared guidelines — this file does not restate
 them.
+
+## Skills apply only when the command runs
+
+Skill files are installed into a harness **only** by an `acc pp enable` run.
+Nothing re-reads the checkout afterwards: there is no watcher, no timer, and no
+per-launch refresh. `acc pp` copies the managed instruction block and links the
+skill directory once, and the harness keeps serving that copy until the command
+runs again. So editing a `SKILL.md` in `PROGRAMMING_PROMPTS_DIR` changes what
+*would* be installed, never what a live agent is currently reading. After
+improving a skill, reapply it — `acc pp enable -v2 --skill <name>` — or the
+change stays invisible to every running harness.
+
+Never assume a skill is live because it exists in the checkout. Check it:
+
+```sh
+acc pp status --skill commits --check          # every harness
+acc pp status --skill commits,srp --check -ca  # narrowed to Codex
+```
+
+`--check` prints one machine-readable line per skill on stdout
+(`commits in-use harnesses=ca,cca`) and answers through the exit status: `0`
+when every selected skill is applied, `1` when at least one is idle, and `2`
+for an invalid or missing selector. An unknown skill name is an error, never a
+silent "not in use", so a typo cannot be misread as "safe to skip". Branch on
+the exit status in scripts rather than parsing the human `acc pp status`
+report:
+
+```sh
+if ! acc pp status --skill commits --check >/dev/null; then
+    acc pp enable -v2 --skill commits
+fi
+```
+
+Which skills a fresh machine gets is data, not code: `ACC_PP_DEFAULT_SKILLS` in
+the installer baseline owns that list. Add a skill there when it should be
+enabled by default after installation, and reapply on this machine with the
+same `acc pp enable` command.
