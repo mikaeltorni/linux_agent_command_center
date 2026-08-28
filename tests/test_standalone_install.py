@@ -352,10 +352,23 @@ def test_installer_postflight_configures_baseline_programming_skills():
     components = (ROOT_DIR / "installer" / "components.sh").read_text(encoding="utf-8")
 
     assert "acc_configure_programming_prompts" in components
-    assert '"$command_path" pp enable --skill "$default_skills"' in components
+    assert '"$command_path" pp enable --both --skill "$default_skills"' in components
     assert "ACC_PP_DEFAULT_SKILLS" in components
     assert "ORIGINAL programming prompt source not detected" in components
     assert "acc_configure_programming_prompts || return 1" in components
+
+
+def test_installer_baseline_includes_the_v2_commit_skill():
+    """A clean install must ship the commit skill on every harness.
+
+    The baseline spans two prompt families, so the default selector list is
+    family-qualified and the call passes ``--both``; without that flag
+    ``--skill v2:commits`` cannot resolve.
+    """
+    components = (ROOT_DIR / "installer" / "components.sh").read_text(encoding="utf-8")
+
+    assert 'ACC_PP_DEFAULT_SKILLS:-general-programming-guidelines,v2:commits' in components
+    assert "pp enable --both --skill" in components
 
 
 def test_all_isolated_harnesses_leave_prompt_lifecycle_to_acc_pp():
