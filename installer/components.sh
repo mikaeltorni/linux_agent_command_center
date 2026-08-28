@@ -74,8 +74,13 @@ acc_install_lmstudio() {
 
 # acc_configure_programming_prompts - establish the configured baseline after
 # delegated provider setup. Skill selection remains in persistent ACC settings;
-# this step only ensures the baseline general skill and does not disable
-# manually selected V2 or future skills.
+# this step only ensures the baseline skills and does not disable manually
+# selected V2 or future skills.
+#
+# The baseline spans two families, so the call passes --both: ORIGINAL owns
+# general-programming-guidelines and V2 owns commits. Family-qualified
+# selectors (``v2:commits``) are required because --skill only resolves names
+# inside the selected families.
 acc_configure_programming_prompts() {
   local command_path="$TARGET_HOME/.local/bin/$AGENT_COMMAND_CENTER_COMMAND"
   if [[ ! -x "$command_path" ]]; then
@@ -84,13 +89,13 @@ acc_configure_programming_prompts() {
   fi
   msg "Enabling configured baseline programming skills after provider setup"
   local prompts_dir="${PROGRAMMING_PROMPTS_DIR:-$TARGET_HOME/projects/programming_prompts}"
-  local default_skills="${ACC_PP_DEFAULT_SKILLS:-general-programming-guidelines}"
+  local default_skills="${ACC_PP_DEFAULT_SKILLS:-general-programming-guidelines,v2:commits}"
   local original_source="$prompts_dir/skills/general-programming-guidelines/SKILL.md"
   if [[ -f "$original_source" ]]; then
     run_as_target env \
       HOME="$TARGET_HOME" \
       PROGRAMMING_PROMPTS_DIR="$prompts_dir" \
-      "$command_path" pp enable --skill "$default_skills"
+      "$command_path" pp enable --both --skill "$default_skills"
   else
     msg "WARNING: ORIGINAL programming prompt source not detected at $original_source; skipping cleanup"
   fi
