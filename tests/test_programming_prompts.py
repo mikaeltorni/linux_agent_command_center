@@ -570,3 +570,95 @@ def test_dispatcher_accepts_the_linux_family_selector():
     )
     assert "3 toggle LINUX" in menu
     assert "| LINUX" in menu
+
+
+def _in_use_setup(tmp_path: Path, *, names=("commits", "srp")) -> tuple[Path, dict]:
+    """Build a checkout plus discovery environment for skill-usage tests.
+
+    Args:
+        tmp_path: Pytest temporary directory acting as the prompts checkout.
+        names: V2 skill directories to create below the checkout.
+
+    Returns:
+        The target home and an environment mapping pointing discovery at the
+        checkout, so no explicit ``source`` override is needed.
+    """
+    _write_source(tmp_path)
+    _write_dynamic_v2_sources(tmp_path, names=names)
+    return tmp_path / "home", {"PROGRAMMING_PROMPTS_DIR": str(tmp_path)}
+
+
+def test_skill_in_use_reports_the_harnesses_that_currently_load_it(tmp_path: Path):
+    """``skill_in_use`` answers the "may I update this skill?" question."""
+    home, environ = _in_use_setup(tmp_path)
+    settings = home / "settings.json"
+    pp.apply_action(
+        "enable",
+        home=home,
+        settings_path=settings,
+        environ=environ,
+        version="v2",
+        skill_selectors=["commits"],
+        selectors=["ca", "cca"],
+    )
+
+    assert pp.skill_in_use(
+        "commits", home=home, settings_path=settings, environ=environ
+    ) == (True, ("ca", "cca"))
+    assert pp.skill_in_use(
+        "srp", home=home, settings_path=settings, environ=environ
+    ) == (False, ())
+
+
+def test_skill_in_use_accepts_family_qualified_selectors(tmp_path: Path):
+    """A ``family:name`` selector resolves the same way ``--skill`` does."""
+    home, environ = _in_use_setup(tmp_path, names=("commits",))
+    settings = home / "settings.json"
+    pp.apply_action(
+        "enable",
+        home=home,
+        settings_path=settings,
+        environ=environ,
+        version="v2",
+        skill_selectors=["commits"],
+        selectors=["ga"],
+    )
+
+    assert pp.skill_in_use(
+        "v2:commits", home=home, settings_path=settings, environ=environ
+    ) == (True, ("ga",))
+
+
+def test_skill_in_use_can_be_narrowed_to_specific_harnesses(tmp_path: Path):
+    """Callers that only care about one harness get that harness's answer."""
+    home, environ = _in_use_setup(tmp_path, names=("commits",))
+    settings = home / "settings.json"
+    pp.apply_action(
+        "enable",
+        home=home,
+        settings_path=settings,
+        environ=environ,
+        version="v2",
+        skill_selectors=["commits"],
+        selectors=["ca"],
+    )
+
+    assert pp.skill_in_use(
+        "commits", harnesses=["ca"], home=home, settings_path=settings, environ=environ
+    ) == (True, ("ca",))
+    assert pp.skill_in_use(
+        "commits", harnesses=["cca"], home=home, settings_path=settings, environ=environ
+    ) == (False, ())
+
+
+def test_skill_in_use_rejects_an_unknown_skill(tmp_path: Path):
+    """An unknown name is an error, never a silent "not in use"."""
+    home, environ = _in_use_setup(tmp_path, names=("commits",))
+
+    with pytest.raises(pp.ProgrammingPromptError):
+        pp.skill_in_use(
+            "no-such-skill",
+            home=home,
+            settings_path=home / "settings.json",
+            environ=environ,
+        )

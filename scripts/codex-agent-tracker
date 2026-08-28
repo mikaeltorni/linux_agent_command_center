@@ -29,6 +29,7 @@ from programming_prompts import (
     apply_action as apply_programming_prompt_action,
     annotate_prompt_with_selected_skills,
     codex_skill_config_override,
+    skill_in_use,
 )
 from agent_model_catalog import (
     COMMIT_DEFAULT_MODELS,
@@ -5803,6 +5804,11 @@ def cmd_programming_prompts(args) -> int:
     """
     action = getattr(args, "action", "status") or "status"
     selectors = getattr(args, "harnesses", []) or []
+    if getattr(args, "check", False):
+        return _report_programming_prompt_usage(
+            getattr(args, "skill_selectors", []) or [],
+            selectors,
+        )
     if getattr(args, "linux", False):
         version = "linux"
     elif getattr(args, "version2", False):
@@ -5838,6 +5844,60 @@ def cmd_programming_prompts(args) -> int:
         return 2
     print(result.render())
     return 0
+
+
+def _report_programming_prompt_usage(
+    skill_selectors: list[str],
+    harnesses: list[str],
+) -> int:
+    """Answer ``acc pp status --skill NAME --check`` for scripted callers.
+
+    Skills are copied into a harness only when they are applied, so an agent
+    that edits a ``SKILL.md`` must know whether that skill is live before
+    deciding to reapply it. This prints one machine-readable line per selected
+    skill on stdout and reports the answer through the exit status, so a shell
+    caller can branch on it without parsing the human status report.
+
+    Args:
+        skill_selectors: Repeatable ``--skill`` values, optionally comma-joined
+            and optionally ``family:name`` qualified.
+        harnesses: Harness selector flags narrowing the question; empty means
+            every harness in the catalog.
+
+    Returns:
+        ``0`` when every selected skill is in use, ``1`` when at least one is
+        not, and ``2`` when a selector is invalid.
+    """
+    names = [
+        part.strip()
+        for selector in skill_selectors
+        for part in str(selector).split(",")
+        if part.strip()
+    ]
+    if not names:
+        print(
+            "agent-command-center pp: --check requires --skill NAME",
+            file=sys.stderr,
+        )
+        return 2
+    idle = False
+    for name in names:
+        try:
+            in_use, active = skill_in_use(
+                name,
+                harnesses=harnesses,
+                settings_path=SETTINGS_FILE,
+            )
+        except ProgrammingPromptError as exc:
+            append_log(f"programming prompt check failed skill={name} error={exc}")
+            print(f"agent-command-center pp: {exc}", file=sys.stderr)
+            return 2
+        state = "in-use" if in_use else "not-in-use"
+        print(f"{name} {state} harnesses={','.join(active) if active else '-'}")
+        append_log(f"programming prompt check skill={name} state={state}")
+        if not in_use:
+            idle = True
+    return 1 if idle else 0
 
 
 def _pp_status_badge(enabled: bool) -> str:
@@ -6309,6 +6369,15 @@ def _build_parser():
             default=[],
             metavar="NAME[,NAME...]",
             help="target individual discovered skills (repeatable; use family:name when ambiguous)",
+        )
+        pp_parser.add_argument(
+            "--check",
+            dest="check",
+            action="store_true",
+            help=(
+                "report whether each --skill is currently applied; prints one "
+                "machine-readable line per skill and exits 0 in use, 1 idle"
+            ),
         )
         for harness_name in HARNESS_NAMES:
             pp_parser.add_argument(

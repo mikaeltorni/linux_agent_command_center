@@ -822,6 +822,80 @@ def selected_skill_names(
     return tuple(result)
 
 
+def skill_in_use(
+    selector: str,
+    *,
+    harnesses: Iterable[str] | None = None,
+    home: Path | None = None,
+    settings_path: Path | None = None,
+    environ: Mapping[str, str] | None = None,
+) -> tuple[bool, tuple[str, ...]]:
+    """Report whether one managed skill is currently applied to any harness.
+
+    Skill files are written once by ``acc pp enable`` and are never refreshed
+    on their own, so an agent that improves a ``SKILL.md`` in the checkout only
+    reaches a live harness after the skill is reapplied. This helper is the
+    reliable "is this skill in use right now?" gate for that decision: it reads
+    the same effective per-skill state ``acc pp status`` renders, rather than
+    guessing from the checkout contents.
+
+    Args:
+        selector: Skill name, or a ``family:name`` selector when the bare name
+            exists in more than one family.
+        harnesses: Optional harness names to restrict the answer to. ``None``
+            considers every harness in the catalog.
+        home: Target home whose harness files and settings are inspected.
+        settings_path: Persistent ACC settings file.
+        environ: Optional environment mapping containing the checkout override.
+
+    Returns:
+        A ``(in_use, harnesses)`` pair. ``harnesses`` lists, in catalog order,
+        every considered harness that currently loads the skill; ``in_use`` is
+        ``True`` exactly when that list is non-empty.
+
+    Raises:
+        ProgrammingPromptError: If the selector is empty, ambiguous, names an
+            unknown skill, or names an unknown harness. An unknown skill is an
+            error rather than a silent ``False`` so a caller never reads a
+            typo as "safe to skip".
+    """
+    normalized = (selector or "").strip().lower()
+    if not normalized:
+        raise ProgrammingPromptError("skill selector must not be empty")
+    wanted = _normalize_selectors(harnesses) or HARNESS_NAMES
+    result = apply_action(
+        "status",
+        home=home,
+        settings_path=settings_path,
+        environ=environ,
+    )
+    catalog = [
+        skill
+        for family in PROMPT_SPECS
+        for skill in result.skills_by_family.get(family.key, ())
+    ]
+    matches = [
+        skill
+        for skill in catalog
+        if normalized in {skill.skill_name.lower(), skill.key.lower()}
+    ]
+    if len(matches) > 1:
+        raise ProgrammingPromptError(
+            f"skill selector {selector!r} is ambiguous; use family:name"
+        )
+    if not matches:
+        raise ProgrammingPromptError(
+            f"unknown skill {selector!r}; available: "
+            + ", ".join(skill.key for skill in catalog)
+        )
+    skill = matches[0]
+    statuses = result.skill_statuses(skill.family).get(skill.skill_name, {})
+    active = tuple(
+        name for name in HARNESS_NAMES if name in wanted and statuses.get(name, False)
+    )
+    return bool(active), active
+
+
 def annotate_prompt_with_selected_skills(
     prompt: str,
     harness_name: str,
