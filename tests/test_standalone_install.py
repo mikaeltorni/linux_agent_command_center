@@ -347,16 +347,15 @@ def test_programming_prompts_are_not_installed_during_standalone_preflight():
     assert "install_programming_plugins_into_codex_home" not in codex_source
 
 
-def test_installer_postflight_removes_indirect_programming_prompt_installs():
-    """Delegated provider refreshes cannot leave prompts enabled after install."""
+def test_installer_postflight_configures_baseline_programming_skills():
+    """Provider refreshes establish the baseline without clearing selections."""
     components = (ROOT_DIR / "installer" / "components.sh").read_text(encoding="utf-8")
 
-    assert "acc_disable_programming_prompts" in components
-    assert '"$command_path" pp disable' in components
-    assert '"$command_path" pp disable -v2' in components
+    assert "acc_configure_programming_prompts" in components
+    assert '"$command_path" pp enable --skill "$default_skills"' in components
+    assert "ACC_PP_DEFAULT_SKILLS" in components
     assert "ORIGINAL programming prompt source not detected" in components
-    assert "V2 programming prompt source not detected" in components
-    assert "acc_disable_programming_prompts || return 1" in components
+    assert "acc_configure_programming_prompts || return 1" in components
 
 
 def test_all_isolated_harnesses_leave_prompt_lifecycle_to_acc_pp():

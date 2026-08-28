@@ -72,35 +72,27 @@ acc_install_lmstudio() {
   _isc_mark_installed "lm_studio" || true
 }
 
-# acc_disable_programming_prompts - remove any prompt files installed indirectly
-# by the delegated provider setup. The explicit ``acc pp enable`` command is
-# the only supported way to opt a harness back in after installation.
-acc_disable_programming_prompts() {
+# acc_configure_programming_prompts - establish the configured baseline after
+# delegated provider setup. Skill selection remains in persistent ACC settings;
+# this step only ensures the baseline general skill and does not disable
+# manually selected V2 or future skills.
+acc_configure_programming_prompts() {
   local command_path="$TARGET_HOME/.local/bin/$AGENT_COMMAND_CENTER_COMMAND"
   if [[ ! -x "$command_path" ]]; then
-    log "error" "Programming-prompt cleanup command missing: $command_path"
+    log "error" "Programming-prompt configuration command missing: $command_path"
     return 1
   fi
-  msg "Disabling programming prompts after provider setup"
+  msg "Enabling configured baseline programming skills after provider setup"
   local prompts_dir="${PROGRAMMING_PROMPTS_DIR:-$TARGET_HOME/projects/programming_prompts}"
+  local default_skills="${ACC_PP_DEFAULT_SKILLS:-general-programming-guidelines}"
   local original_source="$prompts_dir/skills/general-programming-guidelines/SKILL.md"
-  local v2_root="$prompts_dir/programming_prompt_rewritten_with_evals/prompts/programming-skills"
-  local legacy_v2_source="$prompts_dir/programming_prompt_rewritten_with_evals/prompts/programming-skill/SKILL.md"
   if [[ -f "$original_source" ]]; then
     run_as_target env \
       HOME="$TARGET_HOME" \
       PROGRAMMING_PROMPTS_DIR="$prompts_dir" \
-      "$command_path" pp disable
+      "$command_path" pp enable --skill "$default_skills"
   else
     msg "WARNING: ORIGINAL programming prompt source not detected at $original_source; skipping cleanup"
-  fi
-  if [[ -d "$v2_root" || -f "$legacy_v2_source" ]]; then
-    run_as_target env \
-      HOME="$TARGET_HOME" \
-      PROGRAMMING_PROMPTS_DIR="$prompts_dir" \
-      "$command_path" pp disable -v2
-  else
-    msg "WARNING: V2 programming prompt source not detected at $v2_root; skipping cleanup"
   fi
 }
 
@@ -109,7 +101,7 @@ acc_disable_programming_prompts() {
 acc_postflight() {
   retire_numbered_codex_local_wrappers || true
   acc_reapply_status_bar_tui_configs || true
-  acc_disable_programming_prompts || return 1
+  acc_configure_programming_prompts || return 1
   report_sudo_required || true
 }
 
