@@ -96,6 +96,13 @@ setup repository's `GROK_API_KEY_ENV`) for Grok, and native Claude/Cline/opencod
 authentication. Never put credential values in `AGENTS.md`, generated logs, or
 launcher metadata.
 
+ChatGPT Codex can run several logins at once. `acc ca instance create` provisions
+`~/.codex-account-N` and opens `codex login` there; `ACC_CODEX_INSTANCE=N`
+selects that home for `ca`/`cr`/`cac` and bare `codex`. Instance `1` is always
+`~/.codex`. The status-bar poller reads
+`$CODEX_AGENT_TRACKER_STATE_DIR/codex-instances.json` rather than globbing
+`.codex-*` (those extra globs include Local/OpenRouter/NVIDIA homes).
+
 ## Changing the OpenRouter (`oa`) model — all repos
 
 The OpenRouter Codex model id is duplicated across four repositories. When
