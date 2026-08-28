@@ -296,8 +296,8 @@ Place shortcut flags immediately after the command name and before quoted prompt
   (`on`/`toggle`/`status` are also accepted). The setting persists across
   reboots and applies to the very next launch — no restart needed. Commit-mode
   aliases never auto-prefix; they only add `/goal` when `-g` is given.
-- Programming prompts are **off by default**. Use `acc pp status` to inspect
-  every discovered skill, `acc pp enable` or `acc pp disable` to update all
+- `general-programming-guidelines` is enabled by default after installation.
+  Use `acc pp status` to inspect every discovered skill, `acc pp enable` or `acc pp disable` to update all
   skills in the ORIGINAL source tree, and `acc pp enable -v2` to update every
   current skill under `programming_prompt_rewritten_with_evals/prompts/programming-skills/`.
   Use `acc pp enable --both -ca` to enable ORIGINAL and V2 together, or select
