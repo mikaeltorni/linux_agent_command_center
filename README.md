@@ -315,6 +315,14 @@ Place shortcut flags immediately after the command name and before quoted prompt
   ORIGINAL and V2 are independent and every operation reports per-skill state
   for every harness. Selectors such as `acc pp disable -ca -cca` still limit
   the operation to Codex and Claude.
+  Skills are copied into a harness only when they are applied, so an edited
+  `SKILL.md` in the checkout does not reach a live agent until it is reapplied.
+  `acc pp status --skill commits --check` answers whether a skill is in use
+  right now: it prints one machine-readable line per skill
+  (`commits in-use harnesses=ca,cca`) and exits `0` when every selected skill is
+  applied, `1` when one is idle, and `2` on an invalid selector. Add harness
+  flags to narrow the question, as in
+  `acc pp status --skill commits,srp --check -ca`.
   `acc pp configure` opens an arrow-key menu: use ↑/↓ to select a harness, `1`
   to toggle ORIGINAL, `2` to toggle V2, and `q` to exit. If the selected source
   is missing, ACC prints a warning containing the expected path and the exact
