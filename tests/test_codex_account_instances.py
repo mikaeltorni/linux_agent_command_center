@@ -1,0 +1,327 @@
+"""Tests for isolated ChatGPT Codex account instances.
+
+``acc ca instance create/list/remove`` provisions extra ``CODEX_HOME``
+directories so multiple ChatGPT logins can run at once. ``ACC_CODEX_INSTANCE``
+selects which home ``ca``/``cr``/``cac`` and bare ``codex`` use. Tests never
+open a terminal: login spawn is injected.
+"""
+
+from __future__ import annotations
+
+import base64
+import importlib.util
+import json
+from importlib.machinery import SourceFileLoader
+from pathlib import Path
+
+import pytest
+
+from codex_account_instances import (
+    INSTANCE_ENV,
+    CodexInstanceError,
+    create_instance,
+    format_instance_list,
+    list_instances,
+    login_shell_command,
+    remove_instance,
+    resolve_selected_instance,
+    selected_codex_home,
+)
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPTS = ROOT / "scripts"
+
+
+def load_tracker():
+    """Load the extensionless tracker script as a Python module."""
+    path = SCRIPTS / "codex-agent-tracker"
+    spec = importlib.util.spec_from_file_location("codex_account_instance_tracker", path)
+    if spec is None or spec.loader is None:
+        spec = importlib.util.spec_from_loader(
+            "codex_account_instance_tracker",
+            SourceFileLoader("codex_account_instance_tracker", str(path)),
+        )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _fake_jwt(payload: dict) -> str:
+    """Return an unsigned JWT whose payload is ``payload``."""
+    header = base64.urlsafe_b64encode(b'{"alg":"none"}').rstrip(b"=").decode()
+    body = base64.urlsafe_b64encode(json.dumps(payload).encode()).rstrip(b"=").decode()
+    return f"{header}.{body}.sig"
+
+
+@pytest.fixture
+def isolated_home(tmp_path, monkeypatch):
+    """Point HOME and tracker state at a throwaway directory."""
+    home = tmp_path / "home"
+    home.mkdir()
+    state = tmp_path / "tracker-state"
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(state))
+    monkeypatch.delenv(INSTANCE_ENV, raising=False)
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    return home
+
+
+def test_list_seeds_primary_instance(isolated_home):
+    """A first list call records the existing ~/.codex home as instance 1."""
+    rows = list_instances()
+    assert len(rows) == 1
+    assert rows[0]["id"] == 1
+    assert rows[0]["builtin"] is True
+    assert rows[0]["home"] == str(isolated_home / ".codex")
+    assert rows[0]["logged_in"] is False
+
+
+def test_create_provisions_isolated_home_without_copying_auth(isolated_home):
+    """Create copies config.toml into a new home and never copies auth.json."""
+    primary = isolated_home / ".codex"
+    primary.mkdir()
+    (primary / "config.toml").write_text('model = "gpt-5.4"\n', encoding="utf-8")
+    (primary / "auth.json").write_text('{"tokens":{"access_token":"secret"}}\n', encoding="utf-8")
+    (primary / "AGENTS.md").write_text("# agents\n", encoding="utf-8")
+    spawned: list[str] = []
+
+    created = create_instance(
+        label="trial",
+        open_login=False,
+        spawn_terminal=lambda command, **_kwargs: spawned.append(command) or 0,
+    )
+
+    assert created["id"] == 2
+    assert created["label"] == "trial"
+    assert created["home"] == str(isolated_home / ".codex-account-2")
+    new_home = Path(created["home"])
+    assert (new_home / "config.toml").read_text(encoding="utf-8") == 'model = "gpt-5.4"\n'
+    assert (new_home / "AGENTS.md").read_text(encoding="utf-8") == "# agents\n"
+    assert not (new_home / "auth.json").exists()
+    assert spawned == []
+    ids = [row["id"] for row in list_instances()]
+    assert ids == [1, 2]
+
+
+def test_create_opens_login_terminal_with_isolated_env(isolated_home):
+    """Create opens one terminal whose command logs into the new CODEX_HOME."""
+    spawned: list[dict] = []
+
+    def fake_spawn(command, **kwargs):
+        spawned.append({"command": command, **kwargs})
+        return 0
+
+    created = create_instance(open_login=True, spawn_terminal=fake_spawn)
+    assert created["id"] == 2
+    assert len(spawned) == 1
+    command = spawned[0]["command"]
+    assert created["home"] in command
+    assert "CODEX_HOME=" in command
+    assert "codex login" in command
+    assert "AGENT_COMMAND_CENTER_RAW_LAUNCH=1" in command
+    assert "CODEX_AGENT_SKIP_TRACKER=1" in command
+    assert spawned[0]["kind"] == "codex"
+    assert "Codex login" in spawned[0]["title"]
+
+
+def test_create_reuses_lowest_unused_id(isolated_home):
+    """Removing 2 and creating again reuses id 2 instead of growing forever."""
+    create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    remove_instance(2)
+    created = create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    assert created["id"] == 2
+    assert [row["id"] for row in list_instances()] == [1, 2, 3]
+
+
+def test_remove_deletes_extra_home_and_refuses_primary(isolated_home):
+    """Remove deletes an extra home; instance 1 cannot be removed."""
+    created = create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    home = Path(created["home"])
+    assert home.is_dir()
+    with pytest.raises(CodexInstanceError, match="cannot remove"):
+        remove_instance(1)
+    removed = remove_instance(2)
+    assert removed["id"] == 2
+    assert not home.exists()
+    assert [row["id"] for row in list_instances()] == [1]
+
+
+def test_remove_keep_home_leaves_directory(isolated_home):
+    """``keep_home`` drops the registry row without deleting the directory."""
+    created = create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    home = Path(created["home"])
+    remove_instance(2, keep_home=True)
+    assert home.is_dir()
+    assert [row["id"] for row in list_instances()] == [1]
+
+
+def test_resolve_selected_instance_uses_env(isolated_home, monkeypatch):
+    """ACC_CODEX_INSTANCE selects the matching isolated home."""
+    created = create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    monkeypatch.setenv(INSTANCE_ENV, "2")
+    selected = resolve_selected_instance()
+    assert selected["id"] == 2
+    assert selected["home"] == created["home"]
+    assert selected_codex_home() == created["home"]
+
+
+def test_resolve_rejects_unknown_instance(isolated_home, monkeypatch):
+    """An unknown ACC_CODEX_INSTANCE fails before any Codex process starts."""
+    list_instances()
+    monkeypatch.setenv(INSTANCE_ENV, "9")
+    with pytest.raises(CodexInstanceError, match="unknown Codex instance 9"):
+        resolve_selected_instance()
+
+
+def test_login_shell_command_isolates_home(isolated_home):
+    """The login command must not recurse through ACC wrappers."""
+    command = login_shell_command("/tmp/codex-account-2")
+    assert "CODEX_HOME=" in command
+    assert "/tmp/codex-account-2" in command
+    assert "codex login" in command
+    assert "AGENT_COMMAND_CENTER_RAW_LAUNCH=1" in command
+    assert "CODEX_AGENT_SKIP_TRACKER=1" in command
+
+
+def test_list_reports_login_from_auth_without_exposing_token(isolated_home):
+    """List shows a logged-in email from the id_token and never stores the JWT."""
+    create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    token = _fake_jwt({"email": "trial@example.com"})
+    auth = isolated_home / ".codex-account-2" / "auth.json"
+    auth.write_text(json.dumps({"tokens": {"id_token": token}}), encoding="utf-8")
+    rows = {row["id"]: row for row in list_instances()}
+    assert rows[2]["logged_in"] is True
+    assert rows[2]["account"] == "trial@example.com"
+    rendered = format_instance_list(list_instances())
+    assert "trial@example.com" in rendered
+    assert "eyJ" not in rendered
+    assert token not in rendered
+
+
+def test_ca_instance_list_is_not_a_launch_prompt(isolated_home, monkeypatch, capsys):
+    """``ca instance list`` must not be treated as a Codex prompt."""
+    tracker = load_tracker()
+    launched: list[dict] = []
+    monkeypatch.setattr(
+        tracker,
+        "launch_agent",
+        lambda *args, **kwargs: launched.append({"args": args, "kwargs": kwargs}) or 0,
+    )
+    args = tracker.parse_args(["ca", "instance", "list"])
+    result = tracker.cmd_launch_codex(args)
+    out = capsys.readouterr().out
+    assert result == 0
+    assert launched == []
+    assert "1" in out
+    assert str(isolated_home / ".codex") in out
+
+
+def test_ca_instance_create_and_remove_through_dispatcher(isolated_home, monkeypatch, capsys):
+    """The dispatcher reserved word ``instance`` drives create and remove."""
+    tracker = load_tracker()
+    spawned: list[str] = []
+    monkeypatch.setattr(
+        tracker,
+        "_spawn_codex_instance_login",
+        lambda command, **kwargs: spawned.append(command) or 0,
+    )
+    create_args = tracker.parse_args(["ca", "instance", "create", "--label", "trial"])
+    create_result = tracker.cmd_launch_codex(create_args)
+    create_out = capsys.readouterr().out
+    assert create_result == 0
+    assert "instance 2" in create_out
+    assert spawned and "codex login" in spawned[0]
+    assert (isolated_home / ".codex-account-2").is_dir()
+
+    remove_args = tracker.parse_args(["ca", "instance", "remove", "2"])
+    remove_result = tracker.cmd_launch_codex(remove_args)
+    assert remove_result == 0
+    assert not (isolated_home / ".codex-account-2").exists()
+    assert [row["id"] for row in list_instances()] == [1]
+
+
+def test_oa_instance_create_stays_a_prompt(monkeypatch):
+    """OpenRouter ``oa instance create`` is a normal prompt, not account management."""
+    tracker = load_tracker()
+    monkeypatch.setattr(tracker, "goal_default_enabled", lambda: False)
+    captured: dict = {}
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda *a, **k: None)
+    monkeypatch.setattr(tracker, "summarized_prompt_title", lambda *a, **k: "title")
+    monkeypatch.setattr(
+        tracker,
+        "launch_agent",
+        lambda kind, prompt, **kwargs: captured.update(kind=kind, prompt=prompt) or 0,
+    )
+    result = tracker.cmd_launch_codex(tracker.parse_args(["oa", "instance", "create"]))
+    assert result == 0
+    assert captured["kind"] == "openrouter"
+    assert captured["prompt"] == "instance create"
+
+
+def test_ca_hello_still_launches(monkeypatch):
+    """A normal ``ca`` prompt is unchanged by the instance reserved word."""
+    tracker = load_tracker()
+    monkeypatch.setattr(tracker, "goal_default_enabled", lambda: False)
+    captured: dict = {}
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda *a, **k: None)
+    monkeypatch.setattr(tracker, "summarized_prompt_title", lambda *a, **k: "title")
+    monkeypatch.setattr(
+        tracker,
+        "launch_agent",
+        lambda kind, prompt, **kwargs: captured.update(kind=kind, prompt=prompt) or 0,
+    )
+    result = tracker.cmd_launch_codex(tracker.parse_args(["ca", "hello", "world"]))
+    assert result == 0
+    assert captured["kind"] == "codex"
+    assert captured["prompt"] == "hello world"
+
+
+def test_instance_remove_without_id_fails(isolated_home, capsys):
+    """``ca instance remove`` without an index prints usage and exits 2."""
+    tracker = load_tracker()
+    result = tracker.cmd_launch_codex(tracker.parse_args(["ca", "instance", "remove"]))
+    err = capsys.readouterr().err
+    assert result == 2
+    assert "remove" in err.lower()
+
+
+def test_launch_env_uses_selected_codex_home(isolated_home, monkeypatch):
+    """``ACC_CODEX_INSTANCE=2`` copies that home into the persistent launch env."""
+    tracker = load_tracker()
+    created = create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    monkeypatch.setenv(INSTANCE_ENV, "2")
+    env = tracker.agent_metadata_env("codex", "/repo", "repo", 1)
+    assert env["CODEX_HOME"] == created["home"]
+    assert env[INSTANCE_ENV] == "2"
+
+
+def test_launch_env_default_stays_primary(isolated_home):
+    """Unset ACC_CODEX_INSTANCE keeps Codex on ~/.codex."""
+    tracker = load_tracker()
+    list_instances()
+    env = tracker.agent_metadata_env("codex", "/repo", "repo", 1)
+    assert env["CODEX_HOME"] == str(isolated_home / ".codex")
+    assert env[INSTANCE_ENV] == "1"
+
+
+def test_unknown_instance_env_fails_metadata(isolated_home, monkeypatch):
+    """Launch metadata refuses a missing instance instead of falling back."""
+    tracker = load_tracker()
+    list_instances()
+    monkeypatch.setenv(INSTANCE_ENV, "4")
+    with pytest.raises(tracker.CodexInstanceError, match="unknown Codex instance 4"):
+        tracker.agent_metadata_env("codex", "/repo", "repo", 1)
+
+
+def test_help_documents_instance_env_and_commands():
+    """``acc help`` must mention the instance commands and selector env var."""
+    tracker = load_tracker()
+    import acc_help
+
+    text = acc_help.render_reference(tracker._build_parser(), tracker.AGENT_TYPES)
+    assert "ACC_CODEX_INSTANCE" in text
+    assert "ca instance" in text

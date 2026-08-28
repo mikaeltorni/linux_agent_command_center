@@ -112,9 +112,16 @@ from tracker_sessions import (
     session_window_title,
     set_tmux_window_title,
     sessions_enabled,
+    spawn_terminal_with_command,
     wrap_launch_in_tmux,
 )
 from worktree_transfer import prepare_transfer_plan
+from codex_account_instances import (
+    INSTANCE_ENV as ACC_CODEX_INSTANCE_ENV,
+    CodexInstanceError,
+    resolve_selected_instance,
+    run_instance_command,
+)
 
 # Prompt-to-label summarization lives entirely in the standalone
 # linux_kitty_terminal_description repository; the tracker consumes it through
@@ -1233,7 +1240,12 @@ def cmd_raw_launch(args) -> int:
     project_name = human_project_name(project_path)
     with locked_state() as state:
         instance = active_project_instance_number(state, project_path, kind)
-    env = agent_metadata_env(kind, project_path, project_name, instance)
+    try:
+        env = agent_metadata_env(kind, project_path, project_name, instance)
+    except CodexInstanceError as exc:
+        append_log(f"codex instance select failed: {exc}")
+        print(f"acc: {exc}", file=sys.stderr)
+        return 2
     # This is inherited by the native wrapper after session-exec and also makes
     # the direct no-tmux fallback safe: it must execute its runtime, not invoke
     # raw-launch again.
@@ -1911,6 +1923,14 @@ def agent_metadata_env(
         "CODEX_AGENT_MODEL_NAME": spoken_model_name(kind, default_model_for_kind(kind)),
         "CODEX_HOME": AGENT_TYPES[kind].get("codex_home", str(Path.home() / ".codex")),
     }
+    if kind == "codex":
+        selected = resolve_selected_instance()
+        env["CODEX_HOME"] = str(selected["home"])
+        env[ACC_CODEX_INSTANCE_ENV] = str(selected["id"])
+        append_log(
+            "selected Codex account instance "
+            f"{selected['id']} home={selected['home']}"
+        )
     model_env_name = AGENT_TYPES[kind].get("model_env")
     model_env_value = os.environ.get(model_env_name, "").strip() if model_env_name else ""
     if model_env_name and model_env_value:
@@ -4377,12 +4397,17 @@ def launch_agent(
     project_name = human_project_name(project_path)
     with locked_state() as state:
         instance = active_project_instance_number(state, project_path, kind)
-    env = agent_metadata_env(
-        kind,
-        project_path,
-        project_name,
-        instance,
-    )
+    try:
+        env = agent_metadata_env(
+            kind,
+            project_path,
+            project_name,
+            instance,
+        )
+    except CodexInstanceError as exc:
+        append_log(f"codex instance select failed: {exc}")
+        print(f"acc: {exc}", file=sys.stderr)
+        return 2
     attach_phrase_automation_linkage(
         kind,
         project_path,
@@ -4487,16 +4512,54 @@ def annotate_agent_prompt(kind: str, prompt: str) -> str:
     )
 
 
+def _spawn_codex_instance_login(command: str, **kwargs) -> int:
+    """Open a terminal for ``codex login`` without wrapping it as an agent.
+
+    Tests patch this name on the tracker module so create never flashes a
+    window. Production uses the shared session terminal launcher.
+
+    Args:
+        command: Shell command that runs isolated ``codex login``.
+        **kwargs: Forwarded to :func:`spawn_terminal_with_command` (title, kind).
+
+    Returns:
+        0 when a terminal was spawned, otherwise the launcher status.
+    """
+    return spawn_terminal_with_command(command, **kwargs)
+
+
+def cmd_codex_instance(argv: list[str]) -> int:
+    """Dispatch ``acc ca instance create|list|remove``.
+
+    Args:
+        argv: Tokens after the reserved ``instance`` word.
+
+    Returns:
+        Process exit status from :func:`run_instance_command`.
+    """
+    append_log(f"codex instance command argv={argv!r}")
+    return run_instance_command(argv, spawn_terminal=_spawn_codex_instance_login)
+
+
 def cmd_launch_codex(args) -> int:
     """Handle a Codex-family launch (``ca`` codex or ``oa`` openrouter).
 
     The runtime ``kind`` is carried on ``args`` (``set_defaults(kind=...)``) so
     the OpenRouter front-end reuses the exact same prompt-joining, default
     ``/goal`` and ``-l/-m/-h`` reasoning handling as ``ca`` instead of a
-    duplicated wrapper.
+    duplicated wrapper. ``ca instance …`` is reserved for ChatGPT account
+    management and is not sent as a prompt.
     """
     kind = getattr(args, "kind", "codex")
     command_name = getattr(args, "command", "ca")
+    if (
+        kind == "codex"
+        and command_name == "ca"
+        and not getattr(args, "commit_mode", False)
+        and args.prompt
+        and args.prompt[0] == "instance"
+    ):
+        return cmd_codex_instance(args.prompt[1:])
     # The ``ls`` model-list shortcut only applies to runtimes with a flag
     # catalog. Single-model runtimes (openrouter) treat ``ls`` as a normal prompt.
     if args.prompt == ["ls"] and model_specs(kind):

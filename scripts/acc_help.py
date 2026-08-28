@@ -74,7 +74,7 @@ HARNESS_FAMILIES: tuple[HarnessFamily, ...] = (
     HarnessFamily(
         kind="codex",
         title="Codex",
-        summary="Native Codex CLI through the tracked codex wrapper (--yolo).",
+        summary="Native Codex CLI through the tracked codex wrapper (--yolo). Extra ChatGPT logins: `acc ca instance create/list/remove`; select with ACC_CODEX_INSTANCE.",
         model_catalog="codex",
         commands=(
             HarnessCommand("ca", "launch a fresh Codex agent in this repo"),
@@ -238,6 +238,7 @@ GLOBAL_ENVIRONMENT: dict[str, str] = {
     "AGENT_COMMAND_CENTER_QWEN_HANDOFF_DELAY": "seconds to wait before handing a queued Local run to the runtime",
     "AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT": "1 recreates wrapped panes at login; 0 keeps registry rows inactive",
     "CLAUDE_CODE_OAUTH_TOKEN_FILE": "private file containing an optional long-lived token for ACC Claude launches (default ~/.config/claude-code/oauth-token)",
+    "ACC_CODEX_INSTANCE": "ChatGPT Codex account instance id for ca/cr/cac and bare codex (1 is ~/.codex; extra homes from acc ca instance create)",
     "AGENT_COMMAND_CENTER_PASTE_CONTINUE_TIMEOUT": "seconds the prompt reader waits for additional pasted lines",
     "AGENT_COMMAND_CENTER_ANNOUNCE_DEDUP_SECONDS": "window that suppresses repeated TTS announcements",
     "AGENT_COMMAND_CENTER_LOG_DIR": "override for the repository .log directory",

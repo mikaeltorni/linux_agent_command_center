@@ -273,6 +273,16 @@ Shortcuts:
 Place shortcut flags immediately after the command name and before quoted prompts because the remaining words are treated as the AI prompt. Use `--` if a literal prompt must start with an option-looking word.
 
 - `ca/cr -l`, `-m`, `-h`, and `-xh` pass Codex reasoning effort separately from the prompt.
+- Extra ChatGPT Codex logins are isolated homes, not extra wrappers:
+  `acc ca instance create` (optional `--label trial`) opens a new terminal
+  running `codex login` against `~/.codex-account-N`. `acc ca instance list`
+  shows every account; `acc ca instance remove N` drops extras (id 1 is the
+  existing `~/.codex` and cannot be removed). Launch with
+  `ACC_CODEX_INSTANCE=2 ca "prompt"` so `ca`/`cr`/`cac` and bare `codex` use
+  that home. The registry is
+  `~/.local/state/codex-agent-tracker/codex-instances.json` so the status bar
+  can poll each account independently. `instance` as the first `ca` word is
+  reserved; quote a prompt that must start with that word.
 - Fresh `ca`, `oa`, `na`, `cca`, `cla`, `ga`, `qa`, and `oca` launches accept
   repeatable `--image FILE` options before the prompt. Codex-derived runtimes
   receive native image attachments; the other harnesses receive the validated
@@ -489,6 +499,7 @@ Common environment overrides:
 | `AGENT_COMMAND_CENTER_TTS_SPEED` | `1.5` | default Kokoro speech speed before `acc speed` persists a value |
 | `AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT` | `1000` | default Kokoro voice volume before `acc volume` persists a value |
 | `CODEX_AGENT_TRACKER_STATE_DIR` | `~/.local/state/codex-agent-tracker` | tracker state/log directory |
+| `ACC_CODEX_INSTANCE` | `1` | ChatGPT Codex account instance for `ca`/`cr`/`cac` and bare `codex` (`1` is `~/.codex`) |
 | `AGENT_COMMAND_CENTER_USE_EXTERNAL_KITTY_DESCRIPTION` | `1` | use `kitty-terminal-description` for prompt title summaries when installed |
 | `PROGRAMMING_PROMPTS_DIR` | `~/projects/programming_prompts` | source tree used by `acc pp`; skills are discovered below the configured family roots |
 | `ACC_PP_DEFAULT_SKILLS` | `general-programming-guidelines` | comma-separated skills enabled after provider setup; manually selected skills remain intact |
