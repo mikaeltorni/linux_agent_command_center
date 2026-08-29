@@ -1501,8 +1501,9 @@ def test_qa_sets_terminal_title_from_prompt_summary(monkeypatch):
     monkeypatch.setattr(
         tracker,
         "queue_qwen_turn",
-        lambda prompt, resume=False, **kwargs: queued.append(prompt) or 127,
+        lambda prompt, resume=False, **kwargs: queued.append((prompt, kwargs)) or 127,
     )
+    monkeypatch.delenv("QWEN_CODEX_REASONING_EFFORT", raising=False)
 
     monkeypatch.setattr(tracker, "goal_default_enabled", lambda: False)
     result = tracker.cmd_queue_qwen(
@@ -1517,7 +1518,7 @@ def test_qa_sets_terminal_title_from_prompt_summary(monkeypatch):
     assert stored == [("/repo", "Fix tests")]
     # Launch-time programming-prompt injection was retired (the helper is now a
     # pass-through compatibility surface), so the raw prompt is queued as typed.
-    assert queued == ["fix tests"]
+    assert queued == [("fix tests", {"note_text": "fix tests", "image_paths": [], "reasoning_effort": "medium"})]
 
 
 def test_qa_goal_preserves_goal_prefix_for_local_activation(monkeypatch):

@@ -44,6 +44,14 @@ def test_build_model_catalog_context_window():
     assert entry["max_context_window"] == 262144
 
 
+def test_build_model_catalog_defaults_to_tested_qwen_context():
+    """The standalone catalog fallback should advertise the tested 131K window."""
+    entry = mod.build_model_catalog("qwen3.8-27b")
+    assert entry["context_window"] == 131072
+    assert entry["max_context_window"] == 131072
+    assert entry["default_reasoning_level"] == "medium"
+
+
 def test_build_model_catalog_display_name():
     """build_model_catalog display_name should be title-cased."""
     entry = mod.build_model_catalog("qwen/qwen3.6-35b-a3b", 163840)

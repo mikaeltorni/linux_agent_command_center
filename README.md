@@ -515,10 +515,12 @@ Common environment overrides:
 | `ACC_PP_<HARNESS>` | unset | ORIGINAL per-harness prompt action override; use `CA`, `CCA`, `CLA`, `QA`, `OA`, `NA`, `OCA`, or `GA` |
 | `ACC_PP_V2_<HARNESS>` | unset | V2 per-harness prompt action override using the same harness suffixes |
 | `LMSTUDIO_CODING_AGENT_MODEL` | `qwen3.8-27b` | Local/Qwen coding model key |
+| `QWEN_CODEX_CONTEXT_WINDOW` | `131072` | Tested Local/Qwen prompt and generation window |
 | `LMSTUDIO_DOWNLOAD_MODELS` | `1` | download all cataloged coding models during installation |
 | `LMSTUDIO_DAEMON_SETTLE_SECONDS` | `8` | wait after `lms daemon up` before loading models |
 | `LMSTUDIO_LLM_RUNTIME_ALIAS` | CUDA llama.cpp runtime alias | optional LM Studio runtime selection |
-| `QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT` | `35840` | Local/Qwen token count that triggers automatic context compaction |
+| `QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT` | `114688` | Local/Qwen token count that triggers automatic context compaction |
+| `QWEN_CODEX_REASONING_EFFORT` | `medium` | Default Local/Qwen reasoning effort; explicit launch overrides still win |
 | `QWEN_CODEX_PICKER_HANDOFF_TIMEOUT` | `120` | seconds `qr` waits for a resume-picker selection before leaving Qwen in control |
 | `CLAUDE_MODEL` | `~/.claude/settings.json` model | Exact Claude model forwarded as `--model` and persisted across tracked tmux launches |
 | `GROK_TTS_VOICE` | `af_kore` | Grok launch metadata voice override (energetic female; distinct from Local/Qwen `af_heart`) |

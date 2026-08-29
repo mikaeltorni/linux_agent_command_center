@@ -53,7 +53,9 @@ def test_build_config_uses_real_defaults():
 
     assert cfg["model"] == "qwen3.8-27b"
     assert cfg["oss_provider"] == "lmstudio"
-    assert cfg["model_context_window"] == 40960
+    assert cfg["model_context_window"] == 131072
+    assert cfg["model_auto_compact_token_limit"] == 114688
+    assert cfg["model_reasoning_effort"] == "medium"
 
 
 def test_build_config_env_override():

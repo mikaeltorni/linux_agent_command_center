@@ -5478,7 +5478,7 @@ def cmd_queue_qwen(args) -> int:
         image_paths=getattr(args, "images", []),
         reasoning_effort=(
             getattr(args, "reasoning_effort", None)
-            or os.environ.get("QWEN_CODEX_REASONING_EFFORT", "high")
+            or os.environ.get("QWEN_CODEX_REASONING_EFFORT", "medium")
         ),
         **kwargs,
     )
