@@ -26,7 +26,9 @@ from codex_account_instances import (
     login_shell_command,
     remove_instance,
     resolve_selected_instance,
+    select_instance,
     selected_codex_home,
+    selected_instance_id,
 )
 
 
@@ -401,14 +403,72 @@ def test_cr2_and_cac2_rewrite_to_family_commands(isolated_home):
 
 
 def test_unknown_ca9_fails_before_launch(isolated_home):
-    """``ca9`` does not invent an instance; launch metadata rejects it."""
+    """``ca9`` does not invent an instance; selection fails before launch."""
     tracker = load_tracker()
     list_instances()
     args = tracker.parse_args(["ca9", "hello"])
     assert args.codex_account_instance == "9"
-    tracker.apply_codex_instance_arg(args)
     with pytest.raises(tracker.CodexInstanceError, match="unknown Codex instance 9"):
-        tracker.agent_metadata_env("codex", "/repo", "repo", 1)
+        tracker.apply_codex_instance_arg(args)
+
+
+def test_wrapper_template_pins_instance_from_command_name():
+    """Generated ``ca2`` wrappers must export ACC_CODEX_INSTANCE from the name."""
+    text = (ROOT / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
+    assert "ca${instance_id}" in text or "ca1" in text
+    assert "ACC_CODEX_INSTANCE" in text
+    assert r"^(ca|cr|cac)([0-9]+)" in text
+
+
+def test_ca2_then_plain_ca_reuses_instance_two(isolated_home, monkeypatch):
+    """After ``ca2``, a following ``ca`` launch uses instance 2 without the env var."""
+    tracker = load_tracker()
+    created = create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    tracker.apply_codex_instance_arg(tracker.parse_args(["ca2", "first"]))
+    monkeypatch.delenv(INSTANCE_ENV, raising=False)
+    assert selected_instance_id() == 2
+    env = tracker.agent_metadata_env("codex", "/repo", "repo", 1)
+    assert env["CODEX_HOME"] == created["home"]
+    assert env[INSTANCE_ENV] == "2"
+    args = tracker.parse_args(["ca", "-l", "second", "task"])
+    assert args.command == "ca"
+    assert getattr(args, "codex_account_instance", None) is None
+    assert args.prompt == ["second", "task"]
+    assert args.reasoning_effort == "low"
+
+
+def test_ca1_reselects_primary_for_later_ca(isolated_home, monkeypatch):
+    """``ca1`` after ``ca2`` points later ``ca`` launches back at ~/.codex."""
+    tracker = load_tracker()
+    create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    tracker.apply_codex_instance_arg(tracker.parse_args(["ca2", "on-two"]))
+    tracker.apply_codex_instance_arg(tracker.parse_args(["ca1", "on-one"]))
+    monkeypatch.delenv(INSTANCE_ENV, raising=False)
+    assert selected_instance_id() == 1
+    env = tracker.agent_metadata_env("codex", "/repo", "repo", 1)
+    assert env["CODEX_HOME"] == str(isolated_home / ".codex")
+
+
+def test_remove_selected_extra_falls_back_to_primary(isolated_home, monkeypatch):
+    """Removing the selected extra instance returns later launches to id 1."""
+    create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    select_instance(2)
+    monkeypatch.delenv(INSTANCE_ENV, raising=False)
+    remove_instance(2)
+    assert selected_instance_id() == 1
+    assert resolve_selected_instance()["id"] == 1
+
+
+def test_list_marks_the_selected_instance(isolated_home):
+    """The instance list marks which account later ``ca`` launches will use."""
+    create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    select_instance(2)
+    rows = {row["id"]: row for row in list_instances()}
+    assert rows[1]["selected"] is False
+    assert rows[2]["selected"] is True
+    rendered = format_instance_list(list_instances())
+    assert "*" in rendered
+    assert "2" in rendered
 
 
 def test_wrapper_template_pins_instance_from_command_name():

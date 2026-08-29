@@ -122,6 +122,7 @@ from codex_account_instances import (
     CodexInstanceError,
     resolve_selected_instance,
     run_instance_command,
+    select_instance,
 )
 
 # Prompt-to-label summarization lives entirely in the standalone
@@ -1752,6 +1753,7 @@ def apply_codex_instance_arg(args) -> None:
     instance_id = getattr(args, "codex_account_instance", None)
     if not instance_id:
         return
+    select_instance(int(instance_id))
     os.environ[ACC_CODEX_INSTANCE_ENV] = str(instance_id)
     append_log(f"applied {ACC_CODEX_INSTANCE_ENV}={instance_id}")
 
@@ -4594,7 +4596,12 @@ def cmd_launch_codex(args) -> int:
     """
     kind = getattr(args, "kind", "codex")
     command_name = getattr(args, "command", "ca")
-    apply_codex_instance_arg(args)
+    try:
+        apply_codex_instance_arg(args)
+    except CodexInstanceError as exc:
+        append_log(f"codex instance select failed: {exc}")
+        print(f"acc: {exc}", file=sys.stderr)
+        return 2
     if (
         kind == "codex"
         and command_name == "ca"
@@ -5135,7 +5142,12 @@ def cmd_resume_codex(args) -> int:
     handling as ``cr`` against the isolated ``nvidia`` launcher.
     """
     kind = getattr(args, "kind", "codex")
-    apply_codex_instance_arg(args)
+    try:
+        apply_codex_instance_arg(args)
+    except CodexInstanceError as exc:
+        append_log(f"codex instance select failed: {exc}")
+        print(f"acc: {exc}", file=sys.stderr)
+        return 2
     resume_all = getattr(args, "resume_all", False)
     project_path = (
         resolve_project_root() if resume_all else resolve_resume_project_root()
