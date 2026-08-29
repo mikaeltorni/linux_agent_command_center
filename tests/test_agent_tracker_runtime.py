@@ -1176,7 +1176,11 @@ def test_turn_complete_accepts_codex_agent_run_token(monkeypatch):
     monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
     monkeypatch.setattr(tracker, "announce_finish_once", fake_announce_finish_once)
 
-    args = type("Args", (), {"queue_id": "", "token": "codex-run", "status": 0})()
+    args = type(
+        "Args",
+        (),
+        {"queue_id": "", "token": "codex-run", "turn_id": "", "status": 0},
+    )()
     assert tracker.cmd_turn_complete(args) == 0
 
     assert state["agents"]["codex-run"]["active_turn"] is False
@@ -1186,6 +1190,46 @@ def test_turn_complete_accepts_codex_agent_run_token(monkeypatch):
         "task_description": "fix tts",
         "model_name": "GPT-5.5",
     }
+
+
+def test_turn_complete_ignores_hook_before_prompt_start(monkeypatch):
+    """A completion callback cannot finish a turn the prompt hook never started."""
+    tracker = load_tracker_module()
+    agent = {
+        "token": "codex-run",
+        "kind": "codex",
+        "label": "Agent Command Center instance 1",
+        "agent_display": "Codex Agent",
+        "cwd": "/home/mk/projects/agent_command_center",
+        "project_name": "Agent Command Center",
+        "active_turn": False,
+        "active_turn_id": "",
+        "voice": "af_test",
+        "codex_home": str(Path.home() / ".codex"),
+    }
+    state = {"agents": {"codex-run": agent}, "qwen_queue": [], "settings": {}}
+    announcements = []
+
+    @contextmanager
+    def fake_locked_state():
+        yield state
+
+    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(
+        tracker, "announce_finish_once", lambda *args, **kwargs: announcements.append(args)
+    )
+    monkeypatch.setattr(tracker, "append_log", lambda message: None)
+
+    args = type(
+        "Args",
+        (),
+        {"queue_id": "", "token": "codex-run", "turn_id": "turn-before-start", "status": 0},
+    )()
+    assert tracker.cmd_turn_complete(args) == 0
+
+    assert agent["active_turn"] is False
+    assert "active_completed_at" not in agent
+    assert announcements == []
 
 
 def test_turn_complete_announces_every_prompt_of_a_session(monkeypatch, tmp_path):
@@ -1242,10 +1286,48 @@ def test_turn_complete_announces_every_prompt_of_a_session(monkeypatch, tmp_path
     assert len(played) == 3
 
 
+def test_turn_complete_ignores_stale_turn_id(monkeypatch):
+    """A delayed Stop hook cannot complete the newer active prompt."""
+    tracker = load_tracker_module()
+    agent = {
+        "token": "codex-run",
+        "kind": "codex",
+        "label": "Agent Command Center instance 1",
+        "agent_display": "Codex Agent",
+        "active_turn": True,
+        "active_turn_id": "turn-new",
+        "voice": "af_test",
+        "codex_home": str(Path.home() / ".codex"),
+    }
+    state = {"agents": {"codex-run": agent}, "qwen_queue": [], "settings": {}}
+    announcements = []
+
+    @contextmanager
+    def fake_locked_state():
+        yield state
+
+    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(
+        tracker, "announce_finish_once", lambda *args, **kwargs: announcements.append(args)
+    )
+    monkeypatch.setattr(tracker, "append_log", lambda message: None)
+
+    args = type(
+        "Args",
+        (),
+        {"queue_id": "", "token": "codex-run", "turn_id": "turn-old", "status": 0},
+    )()
+    assert tracker.cmd_turn_complete(args) == 0
+
+    assert agent["active_turn"] is True
+    assert agent["active_turn_id"] == "turn-new"
+    assert announcements == []
+
+
 def test_turn_start_rearms_claude_finish_announcements(monkeypatch):
     """Claude sessions have no session watcher, so the notify hook forwards
-    turn-start: it must re-arm finish dedupe for the next Stop and speak a
-    start announcement for follow-up prompts (never the first one)."""
+    turn-start: every submitted prompt must speak start and re-arm the matching
+    Stop announcement, including the first prompt after silent registration."""
     tracker = load_tracker_module()
     agent = {
         "token": "claude-run",
@@ -1277,12 +1359,18 @@ def test_turn_start_rearms_claude_finish_announcements(monkeypatch):
     monkeypatch.setattr(tracker, "stored_completion_message", lambda *a, **k: "")
     monkeypatch.setattr(tracker, "append_log", lambda message: None)
 
-    start_args = type("Args", (), {"token": "claude-run"})()
-    complete_args = type("Args", (), {"queue_id": "", "token": "claude-run", "status": 0})()
+    start_args = type(
+        "Args", (), {"token": "claude-run", "turn_id": "turn-1", "prompt": "first"}
+    )()
+    complete_args = type(
+        "Args",
+        (),
+        {"queue_id": "", "token": "claude-run", "turn_id": "turn-1", "status": 0},
+    )()
 
-    # 1st prompt: launch already announced the start, so turn-start is silent.
+    # Registration is silent; the first real prompt hook owns the start speech.
     assert tracker.cmd_turn_start(start_args) == 0
-    assert starts == []
+    assert len(starts) == 1
     assert tracker.cmd_turn_complete(complete_args) == 0
     assert len(finishes) == 1
 
@@ -1291,21 +1379,22 @@ def test_turn_start_rearms_claude_finish_announcements(monkeypatch):
     assert len(finishes) == 1
 
     # 2nd prompt: turn-start speaks a follow-up start and re-arms the finish.
+    start_args.turn_id = "turn-2"
+    start_args.prompt = "second"
+    complete_args.turn_id = "turn-2"
     assert tracker.cmd_turn_start(start_args) == 0
-    assert len(starts) == 1
+    assert len(starts) == 2
     assert tracker.cmd_turn_complete(complete_args) == 0
     assert len(finishes) == 2
 
     # Unknown tokens are ignored without touching announcements.
-    unknown_args = type("Args", (), {"token": "missing"})()
+    unknown_args = type("Args", (), {"token": "missing", "turn_id": "turn-3", "prompt": ""})()
     assert tracker.cmd_turn_start(unknown_args) == 0
-    assert len(starts) == 1
+    assert len(starts) == 2
 
 
-def test_follow_up_prompts_speak_a_start_announcement(monkeypatch, tmp_path):
-    """The launch speaks the first start announcement, so a detected prompt
-    start stays silent for the session's first turn but speaks for every
-    follow-up prompt, giving each turn a started/done announcement pair."""
+def test_session_prompt_events_speak_each_start_announcement(monkeypatch, tmp_path):
+    """Session prompt events own start speech for first and follow-up turns."""
     tracker = load_tracker_module()
     agent = {
         "token": "codex-run",
@@ -1314,7 +1403,7 @@ def test_follow_up_prompts_speak_a_start_announcement(monkeypatch, tmp_path):
         "agent_display": "Codex Agent",
         "cwd": str(tmp_path),
         "project_name": "Agent Command Center",
-        "active_turn": True,
+        "active_turn": False,
         "active_turn_id": "",
         "voice": "af_test",
         "codex_home": str(Path.home() / ".codex"),
@@ -1326,20 +1415,20 @@ def test_follow_up_prompts_speak_a_start_announcement(monkeypatch, tmp_path):
     monkeypatch.setattr(tracker, "append_log", lambda message: None)
     session_path = tmp_path / "rollout.jsonl"
 
-    # First prompt: the synchronous launch announcement already covered it.
+    # The first prompt event is the first point where work is known to start.
     tracker.announce_prompt_started(state, session_path, {"cwd": str(tmp_path), "turn_id": "turn-1"})
-    assert spawned == []
+    assert len(spawned) == 1
 
     # The first turn completes, then the user submits a follow-up prompt.
     tracker.mark_agent_turn_completed(state, agent, session_path, {})
     tracker.announce_prompt_started(state, session_path, {"cwd": str(tmp_path), "turn_id": "turn-2"})
-    assert len(spawned) == 1
-    assert spawned[0][:3] == ["announce", "--event", "start"]
-    assert "af_test" in spawned[0]
+    assert len(spawned) == 2
+    assert all(args[:3] == ["announce", "--event", "start"] for args in spawned)
+    assert all("af_test" in args for args in spawned)
 
     # A replayed event for the same turn stays silent.
     tracker.announce_prompt_started(state, session_path, {"cwd": str(tmp_path), "turn_id": "turn-2", "announced_turn_id": "turn-2"})
-    assert len(spawned) == 1
+    assert len(spawned) == 2
 
 
 def test_queue_commands_log_state_transitions(monkeypatch):
@@ -2657,8 +2746,8 @@ def test_cmd_announce_delegates_to_agent_tts(monkeypatch):
     assert engine_args[engine_args.index("--project-name") + 1] == "Example Project"
 
 
-def test_start_announcement_is_queued_before_launcher_continues(monkeypatch):
-    """A cold start voice must not delay the agent runtime from starting."""
+def test_start_registration_is_silent_until_prompt_hook(monkeypatch):
+    """Registering a launcher must not claim work started before prompt submit."""
     tracker = load_tracker_module()
     calls = _capture_agent_tts(monkeypatch, tracker)
     state = tracker.default_state()
@@ -2695,10 +2784,8 @@ def test_start_announcement_is_queued_before_launcher_continues(monkeypatch):
             quiet=True,
         )
     )
-    calls.append(("launch", [], {}))
-
-    assert [kind for kind, _args, _kwargs in calls] == ["spawn", "launch"]
-    assert calls[0][1][0:3] == ["announce", "--event", "start"]
+    assert calls == []
+    assert state["agents"]["ordering-test"]["active_turn"] is False
 
 
 def test_clarify_parser_accepts_question_from_notify_hook():
