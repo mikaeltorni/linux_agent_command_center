@@ -277,9 +277,9 @@ Place shortcut flags immediately after the command name and before quoted prompt
   `acc ca instance create` (optional `--label trial`) opens a new terminal
   running `codex login` against `~/.codex-account-N`. `acc ca instance list`
   shows every account; `acc ca instance remove N` drops extras (id 1 is the
-  existing `~/.codex` and cannot be removed). Launch with
-  `ACC_CODEX_INSTANCE=2 ca "prompt"` so `ca`/`cr`/`cac` and bare `codex` use
-  that home. The registry is
+  existing `~/.codex` and cannot be removed). Launch with `ca2 "prompt"` (or
+  `cr2` / `cac2`) so that run uses instance 2; `ca1` is the original account.
+  `ACC_CODEX_INSTANCE=2 ca "prompt"` still works. The registry is
   `~/.local/state/codex-agent-tracker/codex-instances.json` so the status bar
   can poll each account independently. `instance` as the first `ca` word is
   reserved; quote a prompt that must start with that word.
@@ -507,7 +507,7 @@ Common environment overrides:
 | `AGENT_COMMAND_CENTER_TTS_SPEED` | `1.5` | default Kokoro speech speed before `acc speed` persists a value |
 | `AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT` | `1000` | default Kokoro voice volume before `acc volume` persists a value |
 | `CODEX_AGENT_TRACKER_STATE_DIR` | `~/.local/state/codex-agent-tracker` | tracker state/log directory |
-| `ACC_CODEX_INSTANCE` | `1` | ChatGPT Codex account instance for `ca`/`cr`/`cac` and bare `codex` (`1` is `~/.codex`) |
+| `ACC_CODEX_INSTANCE` | `1` | ChatGPT Codex account instance for `ca`/`cr`/`cac` and bare `codex` (`ca2` sets this to 2; `1` is `~/.codex`) |
 | `AGENT_COMMAND_CENTER_USE_EXTERNAL_KITTY_DESCRIPTION` | `1` | use `kitty-terminal-description` for prompt title summaries when installed |
 | `PROGRAMMING_PROMPTS_DIR` | `~/projects/programming_prompts` | source tree used by `acc pp`; skills are discovered below the configured family roots |
 | `ACC_PP_DEFAULT_SKILLS` | `general-programming-guidelines` | comma-separated skills enabled after provider setup; manually selected skills remain intact |

@@ -333,7 +333,13 @@ EOF
   # Shell helper commands include Grok's distinct g-prefixed family.
   # All-repos resume pickers: cra, ccra, clra, qra, gra
   # Commit-mode aliases: cac, ccc, clac, qac, gac
-  for command_name in ca cca cla qa ga oa na oca cr ccr clr qr gr nr ocr cra ccra clra qra gra ora nra fr acc cac ccc clac qac gac ocac oac nac; do
+  # Codex account shortcuts ca1..ca9 (and crN/cacN) pin ACC_CODEX_INSTANCE.
+  local acc_front_ends=(ca cca cla qa ga oa na oca cr ccr clr qr gr nr ocr cra ccra clra qra gra ora nra fr acc cac ccc clac qac gac ocac oac nac)
+  local instance_id
+  for instance_id in 1 2 3 4 5 6 7 8 9; do
+    acc_front_ends+=("ca${instance_id}" "cr${instance_id}" "cac${instance_id}")
+  done
+  for command_name in "${acc_front_ends[@]}"; do
     run_as_target tee "$bin_dir/$command_name" >/dev/null <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
@@ -361,6 +367,10 @@ read_agent_command_prompt() {
 }
 
 cmd="\$(basename "\$0")"
+if [[ "\$cmd" =~ ^(ca|cr|cac)([0-9]+)\$ ]]; then
+  export ACC_CODEX_INSTANCE="\${BASH_REMATCH[2]}"
+  cmd="\${BASH_REMATCH[1]}"
+fi
 if [ "\$cmd" = "acc" ]; then
   cmd=""
 fi
