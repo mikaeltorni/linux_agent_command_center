@@ -1715,6 +1715,47 @@ def prompt_from_args_or_stdin(parts: list[str], allow_empty: bool = False) -> st
     return sys.stdin.read().strip()
 
 
+def _normalize_codex_instance_argv(argv: list[str]) -> tuple[list[str], str | None]:
+    """Rewrite ``ca2`` / ``cr2`` / ``cac2`` into the family command.
+
+    ``caN`` is a thin front-end for ChatGPT account instance N so the operator
+    does not have to export ``ACC_CODEX_INSTANCE``. The numeric id is returned
+    for the parser to stash on the namespace; unknown ids still fail in
+    :func:`resolve_selected_instance` before any Codex process starts.
+
+    Args:
+        argv: Raw dispatcher argv (subcommand first).
+
+    Returns:
+        Pair of rewritten argv and the instance id, or ``None`` when the
+        subcommand is not an instance shortcut.
+    """
+    if not argv:
+        return argv, None
+    match = re.fullmatch(r"(ca|cr|cac)(\d+)", argv[0])
+    if not match:
+        return argv, None
+    family, instance_id = match.group(1), match.group(2)
+    append_log(
+        f"codex instance shortcut {argv[0]} -> {family} "
+        f"{ACC_CODEX_INSTANCE_ENV}={instance_id}"
+    )
+    return [family, *argv[1:]], instance_id
+
+
+def apply_codex_instance_arg(args) -> None:
+    """Pin ``ACC_CODEX_INSTANCE`` from a ``ca2``-style parsed command.
+
+    Args:
+        args: Namespace produced by :func:`parse_args`.
+    """
+    instance_id = getattr(args, "codex_account_instance", None)
+    if not instance_id:
+        return
+    os.environ[ACC_CODEX_INSTANCE_ENV] = str(instance_id)
+    append_log(f"applied {ACC_CODEX_INSTANCE_ENV}={instance_id}")
+
+
 def _normalize_goal_argv(argv: list[str]) -> list[str]:
     """Normalize goal shortcut arguments before parsing."""
     if not argv or argv[0] not in {"ca", "cr", "ka", "qa", "qr", "oa", "na", "nr"}:
@@ -4553,6 +4594,7 @@ def cmd_launch_codex(args) -> int:
     """
     kind = getattr(args, "kind", "codex")
     command_name = getattr(args, "command", "ca")
+    apply_codex_instance_arg(args)
     if (
         kind == "codex"
         and command_name == "ca"
@@ -5093,6 +5135,7 @@ def cmd_resume_codex(args) -> int:
     handling as ``cr`` against the isolated ``nvidia`` launcher.
     """
     kind = getattr(args, "kind", "codex")
+    apply_codex_instance_arg(args)
     resume_all = getattr(args, "resume_all", False)
     project_path = (
         resolve_project_root() if resume_all else resolve_resume_project_root()
@@ -6928,9 +6971,15 @@ def _build_parser():
 
 def parse_args(argv=None):
     """Parse tracker command-line arguments."""
-    parsed_argv = _normalize_model_argv(argv if argv is not None else sys.argv[1:])
+    parsed_argv, instance_id = _normalize_codex_instance_argv(
+        argv if argv is not None else sys.argv[1:]
+    )
+    parsed_argv = _normalize_model_argv(parsed_argv)
     parsed_argv = _normalize_goal_argv(parsed_argv)
-    return _build_parser().parse_args(parsed_argv)
+    args = _build_parser().parse_args(parsed_argv)
+    if instance_id is not None:
+        args.codex_account_instance = instance_id
+    return args
 
 
 def run_cli(args_obj: argparse.Namespace) -> int:

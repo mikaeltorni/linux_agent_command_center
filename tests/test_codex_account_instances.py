@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import importlib.util
 import json
+import os
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
 
@@ -62,7 +63,7 @@ def isolated_home(tmp_path, monkeypatch):
     state = tmp_path / "tracker-state"
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(state))
-    monkeypatch.delenv(INSTANCE_ENV, raising=False)
+    monkeypatch.setenv(INSTANCE_ENV, "1")
     monkeypatch.delenv("CODEX_HOME", raising=False)
     return home
 
@@ -325,3 +326,94 @@ def test_help_documents_instance_env_and_commands():
     text = acc_help.render_reference(tracker._build_parser(), tracker.AGENT_TYPES)
     assert "ACC_CODEX_INSTANCE" in text
     assert "ca instance" in text
+    assert "ca2" in text
+
+
+def test_ca2_shortcut_selects_instance_two(isolated_home):
+    """``ca2 hello world`` is ``ca`` with ACC_CODEX_INSTANCE=2."""
+    tracker = load_tracker()
+    created = create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    args = tracker.parse_args(["ca2", "hello", "world"])
+    assert args.command == "ca"
+    assert args.prompt == ["hello", "world"]
+    assert args.codex_account_instance == "2"
+    tracker.apply_codex_instance_arg(args)
+    assert os.environ[INSTANCE_ENV] == "2"
+    env = tracker.agent_metadata_env("codex", "/repo", "repo", 1)
+    assert env["CODEX_HOME"] == created["home"]
+    assert env[INSTANCE_ENV] == "2"
+
+
+def test_ca1_shortcut_selects_primary(isolated_home):
+    """``ca1`` pins the original ~/.codex home."""
+    tracker = load_tracker()
+    list_instances()
+    args = tracker.parse_args(["ca1", "hello"])
+    assert args.command == "ca"
+    assert args.codex_account_instance == "1"
+    tracker.apply_codex_instance_arg(args)
+    assert os.environ[INSTANCE_ENV] == "1"
+    env = tracker.agent_metadata_env("codex", "/repo", "repo", 1)
+    assert env["CODEX_HOME"] == str(isolated_home / ".codex")
+    assert env[INSTANCE_ENV] == "1"
+
+
+def test_ca2_keeps_flags_and_multiword_prompt(isolated_home, monkeypatch):
+    """Instance shortcuts still join flags and multi-word prompts like ``ca``."""
+    tracker = load_tracker()
+    create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    monkeypatch.setattr(tracker, "goal_default_enabled", lambda: False)
+    captured: dict = {}
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda *a, **k: None)
+    monkeypatch.setattr(tracker, "summarized_prompt_title", lambda *a, **k: "title")
+    monkeypatch.setattr(
+        tracker,
+        "launch_agent",
+        lambda kind, prompt, **kwargs: captured.update(
+            kind=kind, prompt=prompt, effort=kwargs.get("reasoning_effort")
+        )
+        or 0,
+    )
+    result = tracker.cmd_launch_codex(tracker.parse_args(["ca2", "-l", "hello", "world"]))
+    assert result == 0
+    assert captured["kind"] == "codex"
+    assert captured["prompt"] == "hello world"
+    assert captured["effort"] == "low"
+    assert os.environ[INSTANCE_ENV] == "2"
+
+
+def test_cr2_and_cac2_rewrite_to_family_commands(isolated_home):
+    """``cr2`` and ``cac2`` pin instance 2 onto resume and commit."""
+    tracker = load_tracker()
+    create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    cr_args = tracker.parse_args(["cr2"])
+    assert cr_args.command == "cr"
+    assert cr_args.codex_account_instance == "2"
+    tracker.apply_codex_instance_arg(cr_args)
+    assert os.environ[INSTANCE_ENV] == "2"
+    cac_args = tracker.parse_args(["cac2", "ship", "it"])
+    assert cac_args.command == "cac"
+    assert cac_args.commit_mode is True
+    assert cac_args.codex_account_instance == "2"
+    tracker.apply_codex_instance_arg(cac_args)
+    assert os.environ[INSTANCE_ENV] == "2"
+
+
+def test_unknown_ca9_fails_before_launch(isolated_home):
+    """``ca9`` does not invent an instance; launch metadata rejects it."""
+    tracker = load_tracker()
+    list_instances()
+    args = tracker.parse_args(["ca9", "hello"])
+    assert args.codex_account_instance == "9"
+    tracker.apply_codex_instance_arg(args)
+    with pytest.raises(tracker.CodexInstanceError, match="unknown Codex instance 9"):
+        tracker.agent_metadata_env("codex", "/repo", "repo", 1)
+
+
+def test_wrapper_template_pins_instance_from_command_name():
+    """Generated ``ca2`` wrappers must export ACC_CODEX_INSTANCE from the name."""
+    text = (ROOT / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
+    assert "ca${instance_id}" in text or "ca1" in text
+    assert "ACC_CODEX_INSTANCE" in text
+    assert r"^(ca|cr|cac)([0-9]+)" in text
