@@ -337,7 +337,7 @@ EOF
   local acc_front_ends=(ca cca cla qa ga oa na oca cr ccr clr qr gr nr ocr cra ccra clra qra gra ora nra fr acc cac ccc clac qac gac ocac oac nac)
   local instance_id
   for instance_id in 1 2 3 4 5 6 7 8 9; do
-    acc_front_ends+=("ca${instance_id}" "cr${instance_id}" "cac${instance_id}")
+    acc_front_ends+=("ca${instance_id}" "cr${instance_id}" "cac${instance_id}" "cat${instance_id}")
   done
   for command_name in "${acc_front_ends[@]}"; do
     run_as_target tee "$bin_dir/$command_name" >/dev/null <<EOF

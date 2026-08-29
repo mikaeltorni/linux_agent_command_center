@@ -100,7 +100,8 @@ launcher metadata.
 ChatGPT Codex can run several logins at once. `acc ca instance create` provisions
 `~/.codex-account-N` and opens `codex login` there. `ca1` / `ca2` (and `ca3`…`ca9`,
 plus matching `crN` / `cacN`) launch on that instance and remember it; a following
-`ca` / `cr` / `cac` reuses the last selection. `ACC_CODEX_INSTANCE=N` still
+`ca` / `cr` / `cac` reuses the last selection. `cat1` / `cat2` (and `cat3`…`cat9`)
+only switch the login, with no flags or prompt. `ACC_CODEX_INSTANCE=N` still
 overrides one launch. Instance `1` is always
 `~/.codex`. The status-bar poller reads
 `$CODEX_AGENT_TRACKER_STATE_DIR/codex-instances.json` rather than globbing
