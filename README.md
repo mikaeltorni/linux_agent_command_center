@@ -280,7 +280,10 @@ Place shortcut flags immediately after the command name and before quoted prompt
   existing `~/.codex` and cannot be removed). Launch with `ca2 "prompt"` (or
   `cr2` / `cac2`); that also becomes the default for the next `ca` / `cr` /
   `cac`. `ca1` is the original account. `ca3` works as soon as instance 3
-  exists. `cat2` only switches the login (no `-l` / prompt). `ACC_CODEX_INSTANCE=2 ca "prompt"` still overrides one launch. The registry is
+  exists. New account homes inherit primary Codex configuration, instructions,
+  and lifecycle hooks, but never credentials or session history. `cat2` only
+  switches the login (no `-l` / prompt). `ACC_CODEX_INSTANCE=2 ca "prompt"`
+  still overrides one launch. The registry is
   `~/.local/state/codex-agent-tracker/codex-instances.json` so the status bar
   can poll each account independently. `instance` as the first `ca` word is
   reserved; quote a prompt that must start with that word.

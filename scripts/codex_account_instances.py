@@ -61,9 +61,9 @@ REGISTRY_NAME = "codex-instances.json"
 REGISTRY_VERSION = 1
 ACCOUNT_HOME_PREFIX = ".codex-account-"
 PRIMARY_ID = 1
-# Files copied into a fresh home so the new login inherits model/config
-# without inheriting credentials or session history.
-_SEED_FILES = ("config.toml", "AGENTS.md")
+# Files copied into a fresh home so the new login inherits model/config,
+# lifecycle hooks, and instructions without inheriting credentials or history.
+_SEED_FILES = ("config.toml", "AGENTS.md", "hooks.json")
 
 
 class CodexInstanceError(ValueError):

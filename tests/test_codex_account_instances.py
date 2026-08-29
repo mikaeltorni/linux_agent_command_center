@@ -81,12 +81,15 @@ def test_list_seeds_primary_instance(isolated_home):
 
 
 def test_create_provisions_isolated_home_without_copying_auth(isolated_home):
-    """Create copies config.toml into a new home and never copies auth.json."""
+    """Create seeds config, instructions, and hooks but never credentials."""
     primary = isolated_home / ".codex"
     primary.mkdir()
     (primary / "config.toml").write_text('model = "gpt-5.4"\n', encoding="utf-8")
     (primary / "auth.json").write_text('{"tokens":{"access_token":"secret"}}\n', encoding="utf-8")
     (primary / "AGENTS.md").write_text("# agents\n", encoding="utf-8")
+    (primary / "hooks.json").write_text(
+        '{"hooks":{"UserPromptSubmit":[]}}\n', encoding="utf-8"
+    )
     spawned: list[str] = []
 
     created = create_instance(
@@ -101,6 +104,9 @@ def test_create_provisions_isolated_home_without_copying_auth(isolated_home):
     new_home = Path(created["home"])
     assert (new_home / "config.toml").read_text(encoding="utf-8") == 'model = "gpt-5.4"\n'
     assert (new_home / "AGENTS.md").read_text(encoding="utf-8") == "# agents\n"
+    assert (new_home / "hooks.json").read_text(encoding="utf-8") == (
+        '{"hooks":{"UserPromptSubmit":[]}}\n'
+    )
     assert not (new_home / "auth.json").exists()
     assert spawned == []
     ids = [row["id"] for row in list_instances()]
