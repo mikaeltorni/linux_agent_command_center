@@ -278,8 +278,9 @@ Place shortcut flags immediately after the command name and before quoted prompt
   running `codex login` against `~/.codex-account-N`. `acc ca instance list`
   shows every account; `acc ca instance remove N` drops extras (id 1 is the
   existing `~/.codex` and cannot be removed). Launch with `ca2 "prompt"` (or
-  `cr2` / `cac2`) so that run uses instance 2; `ca1` is the original account.
-  `ACC_CODEX_INSTANCE=2 ca "prompt"` still works. The registry is
+  `cr2` / `cac2`); that also becomes the default for the next `ca` / `cr` /
+  `cac`. `ca1` is the original account. `ca3` works as soon as instance 3
+  exists. `ACC_CODEX_INSTANCE=2 ca "prompt"` still overrides one launch. The registry is
   `~/.local/state/codex-agent-tracker/codex-instances.json` so the status bar
   can poll each account independently. `instance` as the first `ca` word is
   reserved; quote a prompt that must start with that word.

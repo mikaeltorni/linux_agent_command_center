@@ -19,7 +19,12 @@ Commands (reserved first word of ``ca``):
 
 Launch selector:
 
+    ca2 "prompt"          # launch on instance 2 and remember it
+    ca "prompt"           # reuse the last caN account
     ACC_CODEX_INSTANCE=2 ca "prompt"
+
+The registry ``selected`` field is what later ``ca``/``cr``/``cac`` launches
+read when ``ACC_CODEX_INSTANCE`` is unset.
 
 Components:
   - ``list_instances`` / ``create_instance`` / ``remove_instance``: registry
@@ -101,6 +106,7 @@ def _empty_registry() -> dict[str, Any]:
     home = str(_primary_home())
     return {
         "version": REGISTRY_VERSION,
+        "selected": PRIMARY_ID,
         "instances": [
             {
                 "id": PRIMARY_ID,
@@ -133,6 +139,7 @@ def load_registry() -> dict[str, Any]:
             if instances:
                 raw["instances"] = instances
                 raw["version"] = REGISTRY_VERSION
+                raw["selected"] = selected_instance_id(raw)
                 return raw
             logger.warning("codex instance registry missing rows path=%s", path)
     seeded = _empty_registry()
@@ -235,8 +242,14 @@ def list_instances() -> list[dict[str, Any]]:
         Registry rows sorted by id, each annotated with login status.
     """
     registry = load_registry()
+    current = selected_instance_id(registry)
     rows = sorted(registry["instances"], key=lambda row: int(row.get("id") or 0))
-    return [_row_public(row) for row in rows]
+    public_rows = []
+    for row in rows:
+        public = _row_public(row)
+        public["selected"] = int(row.get("id") or 0) == current
+        public_rows.append(public)
+    return public_rows
 
 
 def format_instance_list(rows: list[dict[str, Any]]) -> str:
@@ -246,16 +259,17 @@ def format_instance_list(rows: list[dict[str, Any]]) -> str:
         rows: Output of :func:`list_instances`.
 
     Returns:
-        Multi-line text listing id, label, login, and home path.
+        Multi-line text listing id, selected marker, label, login, and home.
     """
     if not rows:
         return "No Codex instances registered."
-    lines = ["ID  LABEL     LOGIN              HOME"]
+    lines = ["ID  SEL LABEL     LOGIN              HOME"]
     for row in rows:
         label = str(row.get("label") or ("primary" if row.get("builtin") else "-"))
         account = str(row.get("account") or ("logged in" if row.get("logged_in") else "not logged in"))
+        marker = "*" if row.get("selected") else " "
         lines.append(
-            f"{int(row['id']):<3} {label:<9} {account:<17} {row.get('home', '')}"
+            f"{int(row['id']):<3} {marker:<3} {label:<9} {account:<17} {row.get('home', '')}"
         )
     return "\n".join(lines)
 
@@ -407,6 +421,9 @@ def remove_instance(instance_id: int, *, keep_home: bool = False) -> dict[str, A
     if match is None:
         raise CodexInstanceError(f"unknown Codex instance {instance_id}")
     registry["instances"] = remaining
+    if int(registry.get("selected") or PRIMARY_ID) == instance_id:
+        registry["selected"] = PRIMARY_ID
+        logger.info("selected Codex instance fell back to %s after remove id=%s", PRIMARY_ID, instance_id)
     save_registry(registry)
     home = Path(str(match.get("home") or _account_home(instance_id)))
     if not keep_home and home.exists():
@@ -418,8 +435,65 @@ def remove_instance(instance_id: int, *, keep_home: bool = False) -> dict[str, A
 
 
 @log_call(logger)
+def selected_instance_id(registry: dict[str, Any] | None = None) -> int:
+    """Return the persisted ChatGPT instance id later ``ca`` launches should use.
+
+    Args:
+        registry: Optional already-loaded registry. Loaded from disk when omitted.
+
+    Returns:
+        A registered instance id, defaulting to the primary when unset or stale.
+    """
+    data = registry if registry is not None else load_registry()
+    raw = data.get("selected", PRIMARY_ID)
+    try:
+        instance_id = int(raw)
+    except (TypeError, ValueError):
+        instance_id = PRIMARY_ID
+    known = {
+        int(row["id"])
+        for row in data.get("instances") or []
+        if str(row.get("id", "")).isdigit()
+    }
+    if instance_id not in known:
+        return PRIMARY_ID
+    return instance_id
+
+
+@log_call(logger)
+def select_instance(instance_id: int) -> dict[str, Any]:
+    """Persist ``instance_id`` as the account later ``ca`` launches will use.
+
+    Args:
+        instance_id: Numeric id from :func:`list_instances`.
+
+    Returns:
+        The public registry row that is now selected.
+
+    Raises:
+        CodexInstanceError: When the id is unknown.
+    """
+    rows = {int(row["id"]): row for row in list_instances()}
+    selected = rows.get(instance_id)
+    if selected is None:
+        known = ", ".join(str(i) for i in sorted(rows))
+        raise CodexInstanceError(
+            f"unknown Codex instance {instance_id} (known: {known or 'none'})"
+        )
+    registry = load_registry()
+    registry["selected"] = instance_id
+    save_registry(registry)
+    logger.info("selected Codex instance id=%s home=%s", instance_id, selected.get("home"))
+    return selected
+
+
+@log_call(logger)
 def resolve_selected_instance() -> dict[str, Any]:
-    """Return the instance selected by ``ACC_CODEX_INSTANCE`` (default 1).
+    """Return the instance for this launch.
+
+    ``ACC_CODEX_INSTANCE`` wins when set (``ca2`` exports it). Otherwise the
+    persisted registry selection is used so a following ``ca`` keeps the last
+    ``caN`` account.
 
     Returns:
         The public registry row for the selected instance.
@@ -427,13 +501,16 @@ def resolve_selected_instance() -> dict[str, Any]:
     Raises:
         CodexInstanceError: When the env var is not a known id.
     """
-    raw = (os.environ.get(INSTANCE_ENV) or "").strip() or str(PRIMARY_ID)
-    try:
-        instance_id = int(raw)
-    except ValueError as exc:
-        raise CodexInstanceError(
-            f"{INSTANCE_ENV}={raw!r} is not a Codex instance id"
-        ) from exc
+    raw = (os.environ.get(INSTANCE_ENV) or "").strip()
+    if raw:
+        try:
+            instance_id = int(raw)
+        except ValueError as exc:
+            raise CodexInstanceError(
+                f"{INSTANCE_ENV}={raw!r} is not a Codex instance id"
+            ) from exc
+    else:
+        instance_id = selected_instance_id()
     rows = {int(row["id"]): row for row in list_instances()}
     selected = rows.get(instance_id)
     if selected is None:
