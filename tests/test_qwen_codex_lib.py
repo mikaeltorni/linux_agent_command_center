@@ -168,7 +168,8 @@ def test_qwen_default_auto_compact_limit_leaves_context_headroom():
     assert 'QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT="114688"' in defaults
     assert 'QWEN_CODEX_REASONING_EFFORT="medium"' in defaults
     assert 'LMSTUDIO_CODING_AGENT_MODEL="qwen3.8-27b"' in defaults
-    assert "Qwen3.8-27B-UD-Q2_K_XL.gguf" in defaults
+    assert "Qwen3.8-27B-UD-Q3_K_XL.gguf" in defaults
+    assert "8c2a45ff85e7674ca185ec8eb6cdeab0e617ed9d8018caed0b64380eb2a67a5e" in defaults
     assert ":-40960" not in qwen_lib
     assert 'LMSTUDIO_LLM_RUNTIME_ALIAS="llama.cpp-linux-x86_64-nvidia-cuda12-avx2@2.29.1"' in defaults
     assert "releases/download/model-files-v1.0/kokoro-v1.0.onnx" in defaults

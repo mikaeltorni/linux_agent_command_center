@@ -19,9 +19,9 @@
 LMSTUDIO_CODING_AGENT_MODEL="qwen3.8-27b"
 # Compatibility metadata mirrors linux_lmstudio_local_agents, which owns the
 # downloadable artifact and runtime profile used by Agent Command Center.
-LMSTUDIO_CODING_AGENT_DOWNLOAD_URL="https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/resolve/4ca720788d1e01f1bff70c033e0d0028fd02e502/Qwen3.8-27B-UD-Q2_K_XL.gguf?download=true"
-LMSTUDIO_CODING_AGENT_MODEL_PATH="unsloth/Qwen3.8-27B-GGUF/Qwen3.8-27B-UD-Q2_K_XL.gguf"
-LMSTUDIO_CODING_AGENT_MODEL_SHA256="fd4730dd8aad070517978752b63d530aeb1740d2283cab9fa24f1e404032ddb0"
+LMSTUDIO_CODING_AGENT_DOWNLOAD_URL="https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/resolve/4ca720788d1e01f1bff70c033e0d0028fd02e502/Qwen3.8-27B-UD-Q3_K_XL.gguf?download=true"
+LMSTUDIO_CODING_AGENT_MODEL_PATH="unsloth/Qwen3.8-27B-GGUF/Qwen3.8-27B-UD-Q3_K_XL.gguf"
+LMSTUDIO_CODING_AGENT_MODEL_SHA256="8c2a45ff85e7674ca185ec8eb6cdeab0e617ed9d8018caed0b64380eb2a67a5e"
 
 # ── LM Studio — lms context / GPU / parallelism coding-agent ──────────────────
 # Context window in tokens for the primary coding-agent model
