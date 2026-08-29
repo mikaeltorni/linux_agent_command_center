@@ -4583,8 +4583,28 @@ def _spawn_codex_instance_login(command: str, **kwargs) -> int:
     return spawn_terminal_with_command(command, **kwargs)
 
 
+def _reload_retargeted_wrapped_session(session_id: str) -> bool:
+    """Kill and resume one wrapped pane after a Codex login change.
+
+    Uses the same runtime-id resolver as ``sessions reload`` so the new
+    ``CODEX_HOME`` resumes its newest thread (or starts fresh) instead of
+    keeping a UUID that only exists under the previous login.
+
+    Args:
+        session_id: ACC session registry id.
+
+    Returns:
+        True when the pane was recreated.
+    """
+    return reload_session(
+        session_id,
+        runtime_id_resolver=resolve_runtime_session_id_for_restore,
+        runtime_id_validator=runtime_session_id_exists,
+    )
+
+
 def cmd_codex_instance(argv: list[str]) -> int:
-    """Dispatch ``acc ca instance create|list|remove``.
+    """Dispatch ``acc ca instance create|list|remove|retarget``.
 
     Args:
         argv: Tokens after the reserved ``instance`` word.
@@ -4593,7 +4613,11 @@ def cmd_codex_instance(argv: list[str]) -> int:
         Process exit status from :func:`run_instance_command`.
     """
     append_log(f"codex instance command argv={argv!r}")
-    return run_instance_command(argv, spawn_terminal=_spawn_codex_instance_login)
+    return run_instance_command(
+        argv,
+        spawn_terminal=_spawn_codex_instance_login,
+        reload_session_fn=_reload_retargeted_wrapped_session,
+    )
 
 
 def cmd_select_codex_instance(args) -> int:

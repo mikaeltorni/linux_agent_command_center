@@ -922,6 +922,54 @@ def update_runtime_session_id_by_tmux(
 
 
 @log_call(logger)
+@log_call(logger)
+def update_session_codex_home(
+    session_id: str,
+    *,
+    home: str,
+    instance_id: int,
+    root: Path | None = None,
+) -> dict[str, Any] | None:
+    """Point one wrapped session at another ChatGPT login.
+
+    The conversation UUID lives under the previous ``CODEX_HOME``, so the
+    stored runtime id is cleared. The next reload resumes the newest thread
+    already in the target home, or starts a fresh ``codex`` in that project.
+
+    Args:
+        session_id: ACC registry id.
+        home: Absolute ``CODEX_HOME`` for the chosen instance.
+        instance_id: ACC instance number (``ca1`` / ``ca2``).
+        root: Optional tracker state root.
+
+    Returns:
+        The updated registry row, or ``None`` when the id is unknown.
+    """
+    wanted = str(session_id or "").strip()
+    dest = str(home or "").strip()
+    if not wanted or not dest:
+        return None
+    with locked_registry(root) as data:
+        entry = data.get("sessions", {}).get(wanted)
+        if not entry or not isinstance(entry, dict):
+            return None
+        env = dict(entry.get("launch_env") or {})
+        env["CODEX_HOME"] = dest
+        env["ACC_CODEX_INSTANCE"] = str(instance_id)
+        entry["launch_env"] = env
+        entry["runtime_session_id"] = ""
+        entry["pre_launch_runtime_session_id"] = ""
+        data["sessions"][wanted] = entry
+        logger.info(
+            "session Codex home retargeted id=%s instance=%s home=%s",
+            wanted,
+            instance_id,
+            dest,
+        )
+        return dict(entry)
+
+
+@log_call(logger)
 def current_tmux_session_name() -> str:
     """Return the active tmux session name when running inside tmux."""
     if not os.environ.get("TMUX") or not shutil.which("tmux"):

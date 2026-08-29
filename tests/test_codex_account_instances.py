@@ -26,10 +26,12 @@ from codex_account_instances import (
     login_shell_command,
     remove_instance,
     resolve_selected_instance,
+    run_instance_command,
     select_instance,
     selected_codex_home,
     selected_instance_id,
 )
+from tracker_sessions import get_session, get_session_by_tmux_name, record_session
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -510,4 +512,73 @@ def test_cat2_rejects_flags_and_prompts(isolated_home, capsys):
     err = capsys.readouterr().err
     assert result == 2
     assert "only switches" in err
+    assert selected_instance_id() == 1
+
+
+def test_retarget_rewrites_session_home_and_reloads(isolated_home, capsys):
+    """``retarget N --session`` moves launch_env and asks for a pane reload."""
+    created = create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    entry = record_session(
+        kind="codex",
+        project_path="/repo",
+        project_name="repo",
+        summary="old login",
+        tmux_name="acc-codex-old",
+        launch_env={
+            "CODEX_HOME": str(isolated_home / ".codex"),
+            INSTANCE_ENV: "1",
+        },
+        runtime_session_id="thread-from-account-1",
+    )
+    reloads: list[str] = []
+    rc = run_instance_command(
+        ["retarget", "2", "--session", entry["id"]],
+        reload_session_fn=lambda sid: reloads.append(sid) or True,
+    )
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert reloads == [entry["id"]]
+    assert selected_instance_id() == 2
+    stored = get_session(entry["id"])
+    assert stored is not None
+    assert stored["launch_env"]["CODEX_HOME"] == created["home"]
+    assert stored["launch_env"][INSTANCE_ENV] == "2"
+    assert stored["runtime_session_id"] == ""
+    assert "selected Codex instance 2" in out
+
+
+def test_retarget_by_tmux_name_without_reload(isolated_home):
+    """``--tmux`` finds the wrapped pane; ``--no-reload`` skips kill/resume."""
+    created = create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    record_session(
+        kind="codex",
+        project_path="/repo",
+        project_name="repo",
+        summary="focused",
+        tmux_name="acc-codex-focus",
+        launch_env={"CODEX_HOME": str(isolated_home / ".codex"), INSTANCE_ENV: "1"},
+        runtime_session_id="old-thread",
+    )
+    reloads: list[str] = []
+    rc = run_instance_command(
+        ["retarget", "2", "--tmux", "acc-codex-focus", "--no-reload"],
+        reload_session_fn=lambda sid: reloads.append(sid) or True,
+    )
+    assert rc == 0
+    assert reloads == []
+    stored = get_session_by_tmux_name("acc-codex-focus")
+    assert stored is not None
+    assert stored["launch_env"]["CODEX_HOME"] == created["home"]
+
+
+def test_retarget_unknown_tmux_fails(isolated_home, capsys):
+    """A missing focused pane must not silently look like a global select."""
+    create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    rc = run_instance_command(
+        ["retarget", "2", "--tmux", "acc-missing"],
+        reload_session_fn=lambda _sid: True,
+    )
+    err = capsys.readouterr().err
+    assert rc == 2
+    assert "no wrapped session" in err
     assert selected_instance_id() == 1

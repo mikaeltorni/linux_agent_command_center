@@ -101,7 +101,10 @@ ChatGPT Codex can run several logins at once. `acc ca instance create` provision
 `~/.codex-account-N` and opens `codex login` there. `ca1` / `ca2` (and `ca3`…`ca9`,
 plus matching `crN` / `cacN`) launch on that instance and remember it; a following
 `ca` / `cr` / `cac` reuses the last selection. `cat1` / `cat2` (and `cat3`…`cat9`)
-only switch the login, with no flags or prompt. `ACC_CODEX_INSTANCE=N` still
+only switch the login, with no flags or prompt. `acc ca instance retarget N
+--tmux acc-*` (or `--session ID`) points one already-wrapped pane at another
+login and reloads it with `codex resume` under that `CODEX_HOME`; `--no-reload`
+updates `launch_env` only. `ACC_CODEX_INSTANCE=N` still
 overrides one launch. Instance `1` is always
 `~/.codex`. The status-bar poller reads
 `$CODEX_AGENT_TRACKER_STATE_DIR/codex-instances.json` rather than globbing

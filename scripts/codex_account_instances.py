@@ -16,6 +16,7 @@ Commands (reserved first word of ``ca``):
     acc ca instance create [--label NAME] [--no-login]
     acc ca instance list [--json]
     acc ca instance remove N [--keep-home]
+    acc ca instance retarget N [--session ID | --tmux NAME] [--no-reload]
 
 Launch selector:
 
@@ -554,6 +555,26 @@ def _instance_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="unregister without deleting the Codex home directory",
     )
+    retarget = sub.add_parser(
+        "retarget",
+        help="select instance N and reload one wrapped session onto that login",
+    )
+    retarget.add_argument("instance_id", help="numeric instance id from the list")
+    retarget.add_argument(
+        "--session",
+        default="",
+        help="ACC session registry id to reload on the new login",
+    )
+    retarget.add_argument(
+        "--tmux",
+        default="",
+        help="tmux session name (acc-*) of the focused agent window",
+    )
+    retarget.add_argument(
+        "--no-reload",
+        action="store_true",
+        help="update registry and launch_env only; do not kill/resume the pane",
+    )
     return parser
 
 
@@ -562,18 +583,23 @@ def run_instance_command(
     argv: list[str],
     *,
     spawn_terminal: Callable[..., int] | None = None,
+    reload_session_fn: Callable[[str], bool] | None = None,
 ) -> int:
-    """Execute ``create`` / ``list`` / ``remove`` and print the result.
+    """Execute ``create`` / ``list`` / ``remove`` / ``retarget``.
 
     Args:
         argv: Tokens after ``ca instance``.
         spawn_terminal: Optional injected login launcher for tests.
+        reload_session_fn: Optional pane reload (tests inject a no-op).
 
     Returns:
         Process exit status (0 on success, 2 on usage/state errors).
     """
     if not argv:
-        print("usage: acc ca instance {create,list,remove} ...", file=sys.stderr)
+        print(
+            "usage: acc ca instance {create,list,remove,retarget} ...",
+            file=sys.stderr,
+        )
         return 2
     parser = _instance_parser()
     try:
@@ -614,9 +640,64 @@ def run_instance_command(
             row = remove_instance(instance_id, keep_home=args.keep_home)
             print(f"removed Codex instance {row['id']} home={row['home']}")
             return 0
+        if args.action == "retarget":
+            try:
+                instance_id = int(args.instance_id)
+            except ValueError as exc:
+                raise CodexInstanceError(
+                    f"instance id must be an integer, not {args.instance_id!r}"
+                ) from exc
+            session_id = str(args.session or "").strip()
+            tmux_name = str(args.tmux or "").strip()
+            if tmux_name or session_id:
+                from tracker_sessions import (
+                    get_session,
+                    get_session_by_tmux_name,
+                    update_session_codex_home,
+                )
+
+                if tmux_name and not session_id:
+                    entry = get_session_by_tmux_name(tmux_name)
+                    if not entry:
+                        raise CodexInstanceError(
+                            f"no wrapped session uses tmux {tmux_name!r}"
+                        )
+                    session_id = str(entry.get("id") or "")
+                elif session_id and get_session(session_id) is None:
+                    raise CodexInstanceError(f"unknown session {session_id!r}")
+            row = select_instance(instance_id)
+            if session_id:
+                updated = update_session_codex_home(
+                    session_id,
+                    home=str(row["home"]),
+                    instance_id=instance_id,
+                )
+                if not updated:
+                    raise CodexInstanceError(f"unknown session {session_id!r}")
+                if not args.no_reload:
+                    reloader = reload_session_fn or _reload_retargeted_session
+                    if not reloader(session_id):
+                        raise CodexInstanceError(
+                            f"could not reload session {session_id} on instance {instance_id}"
+                        )
+            print(
+                f"selected Codex instance {row['id']} home={row['home']}"
+                + (f" session={session_id}" if session_id else "")
+            )
+            return 0
     except CodexInstanceError as exc:
         logger.warning("codex instance command failed action=%s error=%s", args.action, exc)
         print(f"acc ca instance: {exc}", file=sys.stderr)
         return 2
-    print("usage: acc ca instance {create,list,remove} ...", file=sys.stderr)
+    print(
+        "usage: acc ca instance {create,list,remove,retarget} ...",
+        file=sys.stderr,
+    )
     return 2
+
+
+def _reload_retargeted_session(session_id: str) -> bool:
+    """Kill and resume one wrapped pane after a Codex login change."""
+    from tracker_sessions import reload_session
+
+    return reload_session(session_id)
