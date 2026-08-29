@@ -3005,9 +3005,9 @@ def announce_prompt_start_async(agent: dict) -> None:
 def announce_prompt_started(state: dict, path: Path, context: dict) -> None:
     """Record and announce a detected prompt start.
 
-    Launcher registration is intentionally silent. A prompt event is the first
-    reliable indication that the runtime received work, so both the initial
-    prompt and later prompts announce here.
+    Launcher registration is intentionally silent. Native Codex session events
+    update state here but defer speech to ``UserPromptSubmit``; other runtimes
+    without that hook retain their session-event announcement fallback.
     """
     cwd = context.get("cwd")
     agent = best_agent_for_session(state, path, cwd)
@@ -3025,6 +3025,15 @@ def announce_prompt_started(state: dict, path: Path, context: dict) -> None:
         context["announced_turn_id"] = turn_id
     label = agent.get("label") or AGENT_TYPES.get(session_kind(path), AGENT_TYPES["codex"])["display"]
     append_log(f"prompt start {label} cwd={cwd or ''}")
+    if agent.get("kind") == "codex":
+        # Native Codex start speech belongs exclusively to UserPromptSubmit.
+        # The JSONL watcher remains a state fallback, but must not make launch
+        # timing look like a submitted message or duplicate the hook.
+        append_log(
+            f"prompt start speech deferred to hook token={agent.get('token', '')} "
+            f"turn_id={turn_id or '-'}"
+        )
+        return
     announce_prompt_start_async(agent)
 
 

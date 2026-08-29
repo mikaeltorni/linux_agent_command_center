@@ -1393,8 +1393,8 @@ def test_turn_start_rearms_claude_finish_announcements(monkeypatch):
     assert len(starts) == 2
 
 
-def test_session_prompt_events_speak_each_start_announcement(monkeypatch, tmp_path):
-    """Session prompt events own start speech for first and follow-up turns."""
+def test_codex_session_events_defer_start_speech_to_prompt_hook(monkeypatch, tmp_path):
+    """Codex JSONL events track state but never substitute for the prompt hook."""
     tracker = load_tracker_module()
     agent = {
         "token": "codex-run",
@@ -1415,20 +1415,20 @@ def test_session_prompt_events_speak_each_start_announcement(monkeypatch, tmp_pa
     monkeypatch.setattr(tracker, "append_log", lambda message: None)
     session_path = tmp_path / "rollout.jsonl"
 
-    # The first prompt event is the first point where work is known to start.
+    # Session events still mark turns active, but only UserPromptSubmit speaks.
     tracker.announce_prompt_started(state, session_path, {"cwd": str(tmp_path), "turn_id": "turn-1"})
-    assert len(spawned) == 1
+    assert agent["active_turn"] is True
+    assert spawned == []
 
     # The first turn completes, then the user submits a follow-up prompt.
     tracker.mark_agent_turn_completed(state, agent, session_path, {})
     tracker.announce_prompt_started(state, session_path, {"cwd": str(tmp_path), "turn_id": "turn-2"})
-    assert len(spawned) == 2
-    assert all(args[:3] == ["announce", "--event", "start"] for args in spawned)
-    assert all("af_test" in args for args in spawned)
+    assert agent["active_turn_id"] == "turn-2"
+    assert spawned == []
 
     # A replayed event for the same turn stays silent.
     tracker.announce_prompt_started(state, session_path, {"cwd": str(tmp_path), "turn_id": "turn-2", "announced_turn_id": "turn-2"})
-    assert len(spawned) == 2
+    assert spawned == []
 
 
 def test_queue_commands_log_state_transitions(monkeypatch):
