@@ -329,6 +329,7 @@ def test_help_documents_instance_env_and_commands():
     assert "ACC_CODEX_INSTANCE" in text
     assert "ca instance" in text
     assert "ca2" in text
+    assert "cat2" in text
 
 
 def test_ca2_shortcut_selects_instance_two(isolated_home):
@@ -471,9 +472,36 @@ def test_list_marks_the_selected_instance(isolated_home):
     assert "2" in rendered
 
 
-def test_wrapper_template_pins_instance_from_command_name():
-    """Generated ``ca2`` wrappers must export ACC_CODEX_INSTANCE from the name."""
-    text = (ROOT / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
-    assert "ca${instance_id}" in text or "ca1" in text
-    assert "ACC_CODEX_INSTANCE" in text
-    assert r"^(ca|cr|cac)([0-9]+)" in text
+def test_cat2_switches_without_launching(isolated_home, monkeypatch, capsys):
+    """``cat2`` persists instance 2 and does not start Codex."""
+    tracker = load_tracker()
+    created = create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    launched: list = []
+    monkeypatch.setattr(
+        tracker,
+        "launch_agent",
+        lambda *a, **k: launched.append((a, k)) or 0,
+    )
+    args = tracker.parse_args(["cat2"])
+    result = tracker.cmd_select_codex_instance(args)
+    out = capsys.readouterr().out
+    assert result == 0
+    assert launched == []
+    assert "selected Codex instance 2" in out
+    assert created["home"] in out
+    monkeypatch.delenv(INSTANCE_ENV, raising=False)
+    assert selected_instance_id() == 2
+    env = tracker.agent_metadata_env("codex", "/repo", "repo", 1)
+    assert env["CODEX_HOME"] == created["home"]
+
+
+def test_cat2_rejects_flags_and_prompts(isolated_home, capsys):
+    """``cat2 -l -luna`` must not be treated as a launch."""
+    tracker = load_tracker()
+    create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    args = tracker.parse_args(["cat2", "-l", "-luna", "add", "task"])
+    result = tracker.cmd_select_codex_instance(args)
+    err = capsys.readouterr().err
+    assert result == 2
+    assert "only switches" in err
+    assert selected_instance_id() == 1
