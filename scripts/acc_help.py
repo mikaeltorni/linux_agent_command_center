@@ -607,8 +607,8 @@ def _render_overview() -> list[str]:
         "  resolves model flags to --model, and forwards the reasoning effort to the",
         "  runtime's own flag",
         "  (--effort, --thinking, or model_reasoning_effort).",
-        "  Codex-family uses $skill-name; Claude/Grok/OpenCode/Cursor use /skill-name;",
-        "  Cline exposes selected skills through its native skills tool.",
+        "  Codex-family uses $skill-name; Claude/Grok/OpenCode use /skill-name;",
+        "  Cline uses its native skills tool; Cursor uses an always-apply rule.",
         "",
     ]
 
