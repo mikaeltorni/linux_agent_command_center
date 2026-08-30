@@ -84,8 +84,8 @@ def test_cmd_launch_opencode_wraps_through_exec_agent_command(monkeypatch) -> No
     assert "--prompt" in wrapped["command"]
 
 
-def test_cmd_launch_opencode_lists_selected_skills_in_prompt(monkeypatch, tmp_path) -> None:
-    """OpenCode's provider-specific path receives the same skill preamble."""
+def test_cmd_launch_opencode_uses_native_skill_command(monkeypatch, tmp_path) -> None:
+    """OpenCode's provider-specific path receives its slash skill command."""
     module = load_tracker()
     prompts = tmp_path / "programming-prompts"
     source = prompts / "programming_prompt_rewritten_with_evals" / "prompts" / "programming-skills" / "srp" / "SKILL.md"
@@ -122,6 +122,4 @@ def test_cmd_launch_opencode_lists_selected_skills_in_prompt(monkeypatch, tmp_pa
     result = module.cmd_launch_opencode(module.parse_args(["oca", "fix", "it"]))
 
     assert result == 127
-    assert wrapped["command"][-1].startswith(
-        "Selected skills (each listed separately):\n- srp\n\nUser prompt:\n\nfix it"
-    )
+    assert wrapped["command"][-1] == "fix it\n\n/srp"

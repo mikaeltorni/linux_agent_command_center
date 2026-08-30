@@ -246,8 +246,8 @@ def test_manual_skill_registration_is_loaded_from_settings(tmp_path: Path):
     ) == ("review",)
 
 
-def test_prompt_annotation_lists_selected_skills_separately(tmp_path: Path):
-    """Launch text names each selected skill in a separate preamble line."""
+def test_prompt_annotation_appends_selected_skills_after_user_prompt(tmp_path: Path):
+    """Launch text keeps the goal prompt first and appends native skill refs."""
     prompts = tmp_path / "prompts"
     _write_source(prompts)
     _write_dynamic_v2_sources(prompts, names=("srp", "logging"))
@@ -269,12 +269,72 @@ def test_prompt_annotation_lists_selected_skills_separately(tmp_path: Path):
         settings_path=settings,
         environ={"PROGRAMMING_PROMPTS_DIR": str(prompts)},
     )
-    assert annotated.startswith("/goal\n\nSelected skills (each listed separately):\n")
-    assert "- general-programming-guidelines\n" in annotated
-    assert "- v2:logging\n" not in annotated
-    assert "- logging\n" in annotated
-    assert "- srp\n" in annotated
-    assert annotated.endswith("User prompt:\n\nfix the bug")
+    assert annotated == (
+        "/goal fix the bug\n\n"
+        "$general-programming-guidelines\n"
+        "$logging\n"
+        "$srp"
+    )
+
+
+def test_prompt_annotation_moves_multiline_goal_text_onto_goal_line(tmp_path: Path):
+    """A pasted goal command does not leave the task text in a second block."""
+    source = _write_source(tmp_path / "prompts")
+    home = tmp_path / "home"
+    _apply("enable", home, source, selectors=["ca"])
+
+    annotated = pp.annotate_prompt_with_selected_skills(
+        "/goal\nfix the bug\nthen run the tests",
+        "ca",
+        home=home,
+        settings_path=home / "settings.json",
+    )
+
+    assert annotated == (
+        "/goal fix the bug\n"
+        "then run the tests\n\n"
+        "$general-programming-guidelines"
+    )
+
+
+@pytest.mark.parametrize(
+    ("harness_name", "skill_prefix"),
+    [
+        ("ca", "$"),
+        ("qa", "$"),
+        ("oa", "$"),
+        ("na", "$"),
+        ("cca", "/"),
+        ("cla", None),
+        ("oca", "/"),
+        ("ga", "/"),
+        ("cu", "/"),
+    ],
+)
+def test_prompt_annotation_uses_each_harness_native_skill_protocol(
+    tmp_path: Path, harness_name: str, skill_prefix: str | None
+):
+    """Every harness gets its native explicit syntax or native-tool behavior."""
+    source = _write_source(tmp_path / "prompts")
+    home = tmp_path / "home"
+    _apply("enable", home, source, selectors=[harness_name])
+
+    annotated = pp.annotate_prompt_with_selected_skills(
+        "/goal inspect the repository",
+        harness_name,
+        home=home,
+        settings_path=home / "settings.json",
+    )
+
+    if skill_prefix is None:
+        # Cline discovers selected skills in its native skills tool; it has no
+        # documented text marker that ACC can safely append to a CLI prompt.
+        assert annotated == "/goal inspect the repository"
+    else:
+        assert annotated == (
+            "/goal inspect the repository\n\n"
+            f"{skill_prefix}general-programming-guidelines"
+        )
 
 
 def test_v2_source_resolution_uses_explicit_checkout_without_fallback(tmp_path: Path):

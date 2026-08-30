@@ -4583,7 +4583,7 @@ def launch_agent(
 
 
 def annotate_agent_prompt(kind: str, prompt: str) -> str:
-    """Add the selected-skill preamble for a prompt-bearing runtime."""
+    """Append selected skills with the runtime's native prompt protocol."""
     harness_name = AGENT_HARNESS_FOR_KIND.get(kind) or CODEX_PROGRAMMING_PROMPT_HARNESS_FOR_KIND.get(kind)
     if not harness_name:
         return prompt

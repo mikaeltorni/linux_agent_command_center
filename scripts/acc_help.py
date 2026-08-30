@@ -175,6 +175,7 @@ MANAGEMENT_COMMANDS: dict[str, str] = {
     "sg": "search tracked repos for a supergoal target",
     "goal-default": "read or set whether prompts get the default /goal prefix",
     "pp": "enable, disable, or configure discovered skills per harness (including ORIGINAL+V2)",
+    "codex-select": "internal: switch the persisted Codex login instance",
     "voice": "read or set the announcement voice",
     "announce": "speak one announcement through the ACC TTS engine",
     "clarify": "speak the clarify prompt for a pending AskUserQuestion",
@@ -602,9 +603,12 @@ def _render_overview() -> list[str]:
         "",
         "  Every front-end is a thin wrapper that execs `agent-command-center <command>`.",
         "  The dispatcher joins multi-word prompts, applies the default /goal prefix,",
-        "  leaves prompt text unchanged, resolves model flags to --model, and forwards",
-        "  the reasoning effort to the runtime's own flag",
+        "  appends selected skills with each runtime's native marker after the prompt,",
+        "  resolves model flags to --model, and forwards the reasoning effort to the",
+        "  runtime's own flag",
         "  (--effort, --thinking, or model_reasoning_effort).",
+        "  Codex-family uses $skill-name; Claude/Grok/OpenCode/Cursor use /skill-name;",
+        "  Cline exposes selected skills through its native skills tool.",
         "",
     ]
 
