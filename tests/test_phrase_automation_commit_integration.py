@@ -685,3 +685,68 @@ def test_every_launcher_parser_accepts_the_no_note_flag(tracker):
         assert parser.parse_args([command, "multi", "word", "prompt"]).no_note is False
         with pytest.raises(SystemExit):
             parser.parse_args([command, "--no-note", "multi", "word"])
+
+
+def test_attach_linkage_mints_a_note_inside_an_agent_session_shell(monkeypatch, tracker):
+    """A terminal launch from an agent's own shell gets its own note.
+
+    ACC keeps a finished agent's kitty window alive with ``exec bash -l``, so
+    that shell still exports the parent agent's phrase-automation linkage.
+    Typing ``ca1 ...`` there used to re-use the parent's note id, and the new
+    codex agent never appeared in the notes app at all.
+    """
+    calls: list[dict[str, object]] = []
+    monkeypatch.setattr(
+        tracker,
+        "add_phrase_automation_in_progress_note",
+        lambda text, **kwargs: calls.append({"text": text, **kwargs})
+        or ("fresh-note", "/notes.json"),
+    )
+    monkeypatch.setenv("CODEX_AGENT_FEATURE_KEY", "launch-123-456")
+    env = {
+        "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "parent-note",
+        "PHRASE_AUTOMATION_NOTES_FILE": "/parent-notes.json",
+    }
+
+    tracker.attach_phrase_automation_linkage(
+        "codex",
+        "/repo",
+        env,
+        note_text="fresh terminal prompt",
+        model="gpt-5.6-luna",
+        reasoning_effort="low",
+        resume=False,
+    )
+
+    assert [call["text"] for call in calls] == ["fresh terminal prompt"]
+    assert env["PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID"] == "fresh-note"
+    assert env["PHRASE_AUTOMATION_NOTES_FILE"] == "/notes.json"
+
+
+def test_attach_linkage_keeps_a_notes_menu_launch_linkage(monkeypatch, tracker):
+    """Outside an agent session an inherited linkage is the caller's own note."""
+    calls: list[str] = []
+    monkeypatch.setattr(
+        tracker,
+        "add_phrase_automation_in_progress_note",
+        lambda text, **kwargs: calls.append(text) or ("fresh-note", "/notes.json"),
+    )
+    monkeypatch.delenv("CODEX_AGENT_FEATURE_KEY", raising=False)
+    monkeypatch.delenv("CODEX_AGENT_LABEL", raising=False)
+    env = {
+        "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "menu-note",
+        "PHRASE_AUTOMATION_NOTES_FILE": "/menu-notes.json",
+    }
+
+    tracker.attach_phrase_automation_linkage(
+        "codex",
+        "/repo",
+        env,
+        note_text="prompt from the notes menu",
+        model=None,
+        reasoning_effort="low",
+        resume=False,
+    )
+
+    assert calls == []
+    assert env["PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID"] == "menu-note"
