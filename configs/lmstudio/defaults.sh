@@ -118,19 +118,31 @@ OPENROUTER_CODEX_PLAIN_COMMAND="openr"
 OPENROUTER_CODEX_MODEL="${OPENROUTER_CODEX_MODEL:-stealth/ox-alpha}"
 OPENROUTER_CODEX_PROVIDER="openrouter"
 
-# Pin every isolated Codex runtime (openrouter/na and the main `ca`) to the SAME
-# CLI version so their prompt/auto-submit behavior is identical. Newer Codex
+# Pin every isolated Codex runtime (oa/na/qa and the main `ca`) to the SAME CLI
+# version so their prompt/auto-submit behavior is identical. Newer Codex once
 # changed the positional [PROMPT] from auto-submit to prefill-and-wait-for-Enter;
-# 0.144.0 (what `ca` uses) auto-pursues, while 0.142.5 prefills and stalls. Pinning
-# here keeps `oa`/`na` behaving exactly like `ca` instead of diverging by @latest.
-# 0.144.0 still supports the OpenRouter/NVIDIA provider configs (wire_api=responses).
-CODEX_CLI_VERSION="${CODEX_CLI_VERSION:-0.144.0}"
+# 0.142.5 prefilled and stalled, 0.143.0+ auto-pursues again. Pinning here keeps
+# `oa`/`na`/`qa` behaving exactly like `ca` instead of drifting apart by @latest.
+# 0.149.1 still supports the OpenRouter/NVIDIA provider configs (wire_api=responses).
+#
+# BUMP THIS when `ca` moves: nothing upgrades these runtimes on reboot or login,
+# so an isolated agent reports whatever version its component last installed.
+# After bumping, re-run the installer (or `npm install -g --prefix <prefix>
+# @openai/codex@$CODEX_CLI_VERSION`) for each isolated prefix.
+CODEX_CLI_VERSION="${CODEX_CLI_VERSION:-0.149.1}"
 OPENROUTER_CODEX_PROVIDER_NAME="OpenRouter"
 OPENROUTER_CODEX_BASE_URL="https://openrouter.ai/api/v1"
 OPENROUTER_CODEX_ENV_KEY="OPENROUTER_API_KEY"
 OPENROUTER_CODEX_CONTEXT_WINDOW="131072"
 OPENROUTER_CODEX_AUTO_COMPACT_TOKEN_LIMIT="114688"
 OPENROUTER_CODEX_REASONING_EFFORT="high"
+# stealth/* models run on shared experimental capacity and answer long-context
+# turns with 429 Too Many Requests far more often than paid slugs. Codex's stock
+# retry budget (4/5) gives up within seconds and surfaces "exceeded retry limit",
+# so raise both budgets and the idle timeout for this provider.
+OPENROUTER_CODEX_REQUEST_MAX_RETRIES="${OPENROUTER_CODEX_REQUEST_MAX_RETRIES:-10}"
+OPENROUTER_CODEX_STREAM_MAX_RETRIES="${OPENROUTER_CODEX_STREAM_MAX_RETRIES:-15}"
+OPENROUTER_CODEX_STREAM_IDLE_TIMEOUT_MS="${OPENROUTER_CODEX_STREAM_IDLE_TIMEOUT_MS:-300000}"
 # New, previously-unused energetic female voice reserved for the OpenRouter agent
 # (the Kokoro voice registry in linux_codex_claude_code_tts_announcements maps the
 # `openrouter` kind to this default).

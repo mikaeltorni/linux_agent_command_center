@@ -14,7 +14,12 @@ from kitty_outline import (
     plan_outline_sync,
     resolve_outline_color,
 )
-from kitty_outline_helper import FrameSpec, OutlineFrameHost
+from kitty_outline_helper import (
+    BannerSpec,
+    FrameSpec,
+    OutlineFrameHost,
+    RateLimitBannerHost,
+)
 
 
 def test_resolve_outline_color_phase_beats_project():
@@ -173,6 +178,7 @@ def _host_with_mock_display(
     host.last_frame = None
     host.last_place_key = None
     host._warned_no_sibling = False
+    host.banner = RateLimitBannerHost(display, "n1")
     return host, display
 
 
@@ -221,3 +227,40 @@ def test_outline_frame_host_place_recreates_stale_strip_before_cached_skip():
     assert host.wins["top"] == 99
     display.create_strip.assert_called_once_with(host.spec.rgb, host.spec.opacity)
     assert display.place.call_count == 4
+
+
+def _banner_with_mock_display(
+    *, prefix: str = "RATE LIMITED · 5h reset", deadline: int = 2_000_000_000
+) -> tuple[RateLimitBannerHost, MagicMock]:
+    """Build a RateLimitBannerHost whose X calls are recorded, not performed."""
+    display = MagicMock()
+    # (text_width, line_height, ascent) for the rendered countdown.
+    display.text_extents.return_value = (120, 14, 11)
+    banner = RateLimitBannerHost(display, "n1")
+    banner.spec = BannerSpec(prefix=prefix, deadline=deadline, rgb=(255, 0, 0))
+    banner.win = 7
+    banner._draw = object()
+    banner._ensure_window = lambda: True  # type: ignore[method-assign]
+    banner._paint = lambda text, ascent: None  # type: ignore[method-assign]
+    return banner, display
+
+
+def test_rate_limit_banner_sits_in_the_top_left_corner():
+    """The banner hugs the frame's top-left corner, just inside the outline."""
+    banner, display = _banner_with_mock_display()
+
+    banner.place(100, 200, 800, thickness=4, parent=None, offset=None, now=1.0)
+
+    display.place.assert_called_once()
+    place_x, place_y = display.place.call_args[0][1:3]
+    assert (place_x, place_y) == (104, 204)
+
+
+def test_rate_limit_banner_stays_left_when_the_terminal_is_wide():
+    """A wider terminal must not push the banner toward the center."""
+    narrow, narrow_display = _banner_with_mock_display()
+    narrow.place(0, 0, 400, thickness=4, parent=None, offset=None, now=1.0)
+    wide, wide_display = _banner_with_mock_display()
+    wide.place(0, 0, 2400, thickness=4, parent=None, offset=None, now=1.0)
+
+    assert narrow_display.place.call_args[0][1] == wide_display.place.call_args[0][1]

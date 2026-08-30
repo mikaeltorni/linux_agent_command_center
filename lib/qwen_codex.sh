@@ -126,7 +126,9 @@ install_qwen_codex_cli() {
     "$QWEN_CODEX_NPM_PREFIX" \
     "$TARGET_HOME/.local/bin"
 
-  run_as_target npm install -g --prefix "$QWEN_CODEX_NPM_PREFIX" @openai/codex@latest
+  # Pinned like the other isolated runtimes (see CODEX_CLI_VERSION in
+  # configs/lmstudio/defaults.sh); @latest here silently drifted qa away from ca.
+  run_as_target npm install -g --prefix "$QWEN_CODEX_NPM_PREFIX" "@openai/codex@${CODEX_CLI_VERSION}"
 
   # Generate model catalog with local model entry for TUI reasoning shortcuts.
   run_as_target env \
