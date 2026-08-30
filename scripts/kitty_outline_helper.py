@@ -14,13 +14,23 @@ resize the Kitty OS window.
 Protocol (one UTF-8 command per line on stdin)::
 
     UPSERT <note_id> <x11_window_id> <r> <g> <b> <opacity> <thickness>
+    LABEL <note_id> <r> <g> <b> <deadline_epoch> <base64 prefix>
+    LABEL <note_id> -
     REMOVE <note_id>
     CLEAR
     QUIT
+
+``LABEL`` pins a rate-limit countdown banner to the terminal's top-left corner,
+and is sent only while that harness is actually rate limited. Only the static
+prefix and the absolute reset moment are transmitted: the helper
+re-renders the remaining time on its own poll, so the countdown ticks live
+without the tracker monitor having to push a new line every second.
 """
 
 from __future__ import annotations
 
+import base64
+import binascii
 import ctypes
 import ctypes.util
 import os
@@ -66,8 +76,36 @@ except ImportError:  # pragma: no cover - keep helper best-effort
 
 LOGGER = get_logger("kitty_outline_helper")
 
+try:
+    from rate_limit_timer import timer_text  # type: ignore
+except ImportError:  # pragma: no cover - banner disabled without the module
+
+    def timer_text(prefix: str, deadline: int, now: float | None = None) -> str:
+        """Fallback banner text when the rate-limit module is unavailable."""
+        del deadline, now
+        return prefix
+
+
 DEFAULT_THICKNESS = OUTLINE_THICKNESS
 DEFAULT_OPACITY = OUTLINE_OPACITY
+
+# --- rate-limit countdown banner --------------------------------------------
+# A single small strip pinned to the top-left corner of the terminal, painted by
+# the same helper (and inside the same frame parent) as the outline so it moves,
+# clips, and occludes with the window exactly like the borders do.
+BANNER_FONT_CANDIDATES = (
+    "DejaVu Sans Mono:bold:size=10",
+    "monospace:bold:size=10",
+    "sans:bold:size=10",
+)
+BANNER_BG_RGB = (0x14, 0x14, 0x18)
+BANNER_OPACITY = 0.92
+BANNER_PAD_X = 10
+BANNER_PAD_Y = 3
+# Repaint cadence for an unchanged banner: cheap insurance against losing
+# content to an expose (strips select no events) without redrawing at the
+# outline's monitor-refresh poll rate.
+BANNER_REDRAW_SECONDS = 1.0
 
 
 def detect_poll_seconds() -> float:
@@ -230,6 +268,112 @@ PropModeReplace = 0
 XA_CARDINAL = 6  # standard atom number; also interned below
 XA_ATOM = 4
 
+_X11.XDefaultVisual.argtypes = [DisplayPtr, ctypes.c_int]
+_X11.XDefaultVisual.restype = ctypes.c_void_p
+
+
+# --- optional Xft text bindings (rate-limit banner) --------------------------
+# Xft is only needed for the countdown banner. Outlines must keep working on a
+# host without libXft, so every binding here is optional and guarded.
+
+
+class XRenderColor(ctypes.Structure):
+    """16-bit RGBA color as XRender/Xft consume it."""
+
+    _fields_ = [
+        ("red", ctypes.c_ushort),
+        ("green", ctypes.c_ushort),
+        ("blue", ctypes.c_ushort),
+        ("alpha", ctypes.c_ushort),
+    ]
+
+
+class XftColor(ctypes.Structure):
+    """Allocated Xft color (pixel + its XRender color)."""
+
+    _fields_ = [("pixel", ctypes.c_ulong), ("color", XRenderColor)]
+
+
+class XftFontHeader(ctypes.Structure):
+    """Leading, stable fields of ``XftFont`` (metrics only)."""
+
+    _fields_ = [
+        ("ascent", ctypes.c_int),
+        ("descent", ctypes.c_int),
+        ("height", ctypes.c_int),
+        ("max_advance_width", ctypes.c_int),
+    ]
+
+
+class XGlyphInfo(ctypes.Structure):
+    """Measured extents of a rendered Xft string."""
+
+    _fields_ = [
+        ("width", ctypes.c_ushort),
+        ("height", ctypes.c_ushort),
+        ("x", ctypes.c_short),
+        ("y", ctypes.c_short),
+        ("xOff", ctypes.c_short),
+        ("yOff", ctypes.c_short),
+    ]
+
+
+def _load_xft() -> Any:
+    """Return a configured ``libXft`` handle, or None when unavailable.
+
+    Returns:
+        ctypes CDLL for libXft with argtypes applied, or None when the library
+        is missing (outlines still work; only the banner is skipped).
+    """
+    name = ctypes.util.find_library("Xft")
+    if not name:
+        return None
+    try:
+        xft = ctypes.CDLL(name)
+    except OSError:
+        return None
+    try:
+        xft.XftFontOpenName.argtypes = [DisplayPtr, ctypes.c_int, ctypes.c_char_p]
+        xft.XftFontOpenName.restype = ctypes.POINTER(XftFontHeader)
+        xft.XftDrawCreate.argtypes = [
+            DisplayPtr,
+            Window,
+            ctypes.c_void_p,
+            Colormap,
+        ]
+        xft.XftDrawCreate.restype = ctypes.c_void_p
+        xft.XftDrawDestroy.argtypes = [ctypes.c_void_p]
+        xft.XftColorAllocValue.argtypes = [
+            DisplayPtr,
+            ctypes.c_void_p,
+            Colormap,
+            ctypes.POINTER(XRenderColor),
+            ctypes.POINTER(XftColor),
+        ]
+        xft.XftColorAllocValue.restype = ctypes.c_int
+        xft.XftDrawStringUtf8.argtypes = [
+            ctypes.c_void_p,
+            ctypes.POINTER(XftColor),
+            ctypes.POINTER(XftFontHeader),
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_char_p,
+            ctypes.c_int,
+        ]
+        xft.XftTextExtentsUtf8.argtypes = [
+            DisplayPtr,
+            ctypes.POINTER(XftFontHeader),
+            ctypes.c_char_p,
+            ctypes.c_int,
+            ctypes.POINTER(XGlyphInfo),
+        ]
+    except AttributeError:  # pragma: no cover - unexpected libXft build
+        return None
+    return xft
+
+
+_XFT = _load_xft()
+
 
 def _noop_error_handler(_display, _event):
     """Swallow X11 protocol errors so a dead window never kills the helper."""
@@ -250,6 +394,25 @@ class FrameSpec:
     rgb: tuple[int, int, int]
     opacity: float
     thickness: int
+
+
+@dataclass(frozen=True)
+class BannerSpec:
+    """Rate-limit countdown shown at the top-left corner of one terminal.
+
+    The driver sends the static prefix and the absolute reset moment once; the
+    helper re-renders the remaining time locally so the countdown ticks in real
+    time instead of only on monitor ticks.
+
+    Attributes:
+        prefix: Static text before the countdown (``5h reset``).
+        deadline: Reset moment in epoch seconds.
+        rgb: Text color (taskbar-bar gradient for the remaining budget).
+    """
+
+    prefix: str
+    deadline: int
+    rgb: tuple[int, int, int]
 
 
 class X11Display:
@@ -279,6 +442,88 @@ class X11Display:
         )
         self.atom_cardinal = _X11.XInternAtom(self.dpy, b"CARDINAL", False)
         self.atom_atom = _X11.XInternAtom(self.dpy, b"ATOM", False)
+        self.visual = _X11.XDefaultVisual(self.dpy, self.screen)
+        self._xft_font: Any = None
+        self._xft_font_tried = False
+        self._xft_colors: dict[tuple[int, int, int], XftColor] = {}
+
+    def xft_font(self) -> Any:
+        """Return the shared banner font, opening it on first use.
+
+        Returns:
+            ``XftFont`` pointer, or None when libXft is missing or no
+            candidate font resolves (the banner is then skipped entirely).
+        """
+        if self._xft_font_tried:
+            return self._xft_font
+        self._xft_font_tried = True
+        if _XFT is None:
+            LOGGER.warning("libXft unavailable; rate-limit banner disabled")
+            return None
+        for name in BANNER_FONT_CANDIDATES:
+            font = _XFT.XftFontOpenName(self.dpy, self.screen, name.encode())
+            if font:
+                self._xft_font = font
+                LOGGER.info("banner font opened name=%s", name)
+                return font
+        LOGGER.warning("no banner font matched; rate-limit banner disabled")
+        return None
+
+    def xft_color(self, rgb: tuple[int, int, int]) -> Any:
+        """Return (and cache) an allocated Xft color for an RGB triple.
+
+        Args:
+            rgb: 8-bit color triple.
+
+        Returns:
+            ``XftColor`` instance, or None when allocation failed.
+        """
+        key = (int(rgb[0]), int(rgb[1]), int(rgb[2]))
+        cached = self._xft_colors.get(key)
+        if cached is not None:
+            return cached
+        if _XFT is None:
+            return None
+        render = XRenderColor(
+            red=key[0] * 257, green=key[1] * 257, blue=key[2] * 257, alpha=0xFFFF
+        )
+        color = XftColor()
+        ok = _XFT.XftColorAllocValue(
+            self.dpy,
+            self.visual,
+            self.cmap,
+            ctypes.byref(render),
+            ctypes.byref(color),
+        )
+        if not ok:
+            return None
+        self._xft_colors[key] = color
+        return color
+
+    def text_extents(self, text: str) -> tuple[int, int, int] | None:
+        """Measure banner text.
+
+        Args:
+            text: UTF-8 text to measure.
+
+        Returns:
+            ``(advance_width, line_height, ascent)`` in pixels, or None when
+            no font is available.
+        """
+        font = self.xft_font()
+        if font is None or _XFT is None:
+            return None
+        encoded = text.encode("utf-8")
+        info = XGlyphInfo()
+        _XFT.XftTextExtentsUtf8(
+            self.dpy, font, encoded, len(encoded), ctypes.byref(info)
+        )
+        metrics = font.contents
+        return (
+            int(info.xOff) or int(info.width),
+            int(metrics.height),
+            int(metrics.ascent),
+        )
 
     def pixel_for(self, rgb: tuple[int, int, int]) -> int:
         """Allocate (and cache) a colormap pixel for an RGB triple."""
@@ -494,6 +739,183 @@ class X11Display:
         _X11.XCloseDisplay(self.dpy)
 
 
+class RateLimitBannerHost:
+    """One top-edge countdown strip for a terminal, drawn with Xft text.
+
+    Owns a single override-redirect window reparented into the terminal frame
+    exactly like the outline strips, so it moves, clips, and is occluded with
+    the terminal. The countdown string is re-rendered from the absolute
+    deadline on every placement tick, which is what makes it live.
+    """
+
+    def __init__(self, display: X11Display, note_id: str) -> None:
+        """Store the display and note id; the window is created on first paint.
+
+        Args:
+            display: Shared X11 display wrapper.
+            note_id: Outline id this banner belongs to (logging only).
+        """
+        self.display = display
+        self.note_id = note_id
+        self.spec: BannerSpec | None = None
+        self.win = 0
+        self._draw: Any = None
+        self._last_text = ""
+        self._last_box: tuple[int, int, int, int] | None = None
+        self._last_parent: int | None = None
+        self._last_rgb: tuple[int, int, int] | None = None
+        self._last_draw = 0.0
+        self._visible = False
+
+    def update_spec(self, spec: BannerSpec | None) -> None:
+        """Replace the banner content; ``None`` hides it on the next tick."""
+        if spec == self.spec:
+            return
+        self.spec = spec
+        self._last_text = ""
+        if spec is None:
+            self.hide()
+
+    def _ensure_window(self) -> bool:
+        """Create the banner window and its Xft draw context when needed.
+
+        Returns:
+            True when a usable window exists.
+        """
+        if self.win and self.display.window_exists(self.win):
+            return True
+        if _XFT is None or self.display.xft_font() is None:
+            return False
+        self._destroy_draw()
+        self.win = self.display.create_strip(BANNER_BG_RGB, BANNER_OPACITY)
+        self._draw = _XFT.XftDrawCreate(
+            self.display.dpy, Window(self.win), self.display.visual, self.display.cmap
+        )
+        self._last_box = None
+        self._last_parent = None
+        self._visible = False
+        return bool(self._draw)
+
+    def _destroy_draw(self) -> None:
+        """Release the Xft draw context if one exists."""
+        if self._draw and _XFT is not None:
+            _XFT.XftDrawDestroy(self._draw)
+        self._draw = None
+
+    def place(
+        self,
+        x: int,
+        y: int,
+        width: int,
+        thickness: int,
+        parent: int | None,
+        offset: tuple[int, int, int, int] | None,
+        now: float | None = None,
+    ) -> None:
+        """Position and repaint the banner for the current terminal frame.
+
+        Args:
+            x: Terminal frame left edge in root coordinates.
+            y: Terminal frame top edge in root coordinates.
+            width: Terminal frame width in pixels.
+            thickness: Outline thickness, so the banner sits just inside it.
+            parent: Terminal frame window to reparent into, or None.
+            offset: ``parent`` geometry used to convert to parent-relative
+                coordinates.
+            now: Optional epoch-seconds override (tests).
+        """
+        if self.spec is None:
+            self.hide()
+            return
+        moment = time.time() if now is None else now
+        text = timer_text(self.spec.prefix, self.spec.deadline, moment)
+        extents = self.display.text_extents(text)
+        if extents is None or not self._ensure_window():
+            self.hide()
+            return
+        text_width, line_height, ascent = extents
+        box_width = min(
+            max(1, int(width) - 2 * thickness), text_width + 2 * BANNER_PAD_X
+        )
+        box_height = line_height + 2 * BANNER_PAD_Y
+        # Top-left corner, tucked just inside the outline on both axes.
+        box_x = int(x) + thickness
+        box_y = int(y) + thickness
+        box = (box_x, box_y, box_width, box_height)
+        stale = (moment - self._last_draw) >= BANNER_REDRAW_SECONDS
+        if (
+            self._visible
+            and not stale
+            and text == self._last_text
+            and box == self._last_box
+            and parent == self._last_parent
+            and self.spec.rgb == self._last_rgb
+        ):
+            return
+        place_x, place_y = box_x, box_y
+        if parent is not None and offset is not None:
+            place_x, place_y = box_x - offset[0], box_y - offset[1]
+        self.display.place(
+            self.win,
+            place_x,
+            place_y,
+            box_width,
+            box_height,
+            BANNER_BG_RGB,
+            BANNER_OPACITY,
+            parent=parent if offset is not None else None,
+        )
+        self._paint(text, ascent)
+        self._last_text = text
+        self._last_box = box
+        self._last_parent = parent
+        self._last_rgb = tuple(self.spec.rgb)  # type: ignore[assignment]
+        self._last_draw = moment
+        self._visible = True
+
+    def _paint(self, text: str, ascent: int) -> None:
+        """Draw the banner text onto the (already cleared) banner window.
+
+        Args:
+            text: Rendered countdown string.
+            ascent: Font ascent used as the text baseline offset.
+        """
+        font = self.display.xft_font()
+        if font is None or self._draw is None or _XFT is None or self.spec is None:
+            return
+        color = self.display.xft_color(self.spec.rgb)
+        if color is None:
+            return
+        encoded = text.encode("utf-8")
+        _XFT.XftDrawStringUtf8(
+            self._draw,
+            ctypes.byref(color),
+            font,
+            BANNER_PAD_X,
+            BANNER_PAD_Y + ascent,
+            encoded,
+            len(encoded),
+        )
+        _X11.XFlush(self.display.dpy)
+
+    def hide(self) -> None:
+        """Unmap the banner and forget its placement state."""
+        if self.win and self._visible:
+            _X11.XUnmapWindow(self.display.dpy, self.win)
+            _X11.XFlush(self.display.dpy)
+        self._visible = False
+        self._last_box = None
+        self._last_parent = None
+
+    def destroy(self) -> None:
+        """Destroy the banner window and release its draw context."""
+        self._destroy_draw()
+        if self.win:
+            self.display.destroy(self.win)
+        self.win = 0
+        self._visible = False
+
+
 class OutlineFrameHost:
     """Four solid X11 strips for one note."""
 
@@ -516,10 +938,15 @@ class OutlineFrameHost:
         # skip X11 re-clear/raise on stable poll ticks (green DONE flash).
         self.last_place_key: OutlinePlaceKey | None = None
         self._warned_no_sibling = False
+        self.banner = RateLimitBannerHost(display, spec.note_id)
 
     def update_spec(self, spec: FrameSpec) -> None:
         """Replace the frame's appearance spec; applied on the next ``place`` call."""
         self.spec = spec
+
+    def set_banner(self, banner: BannerSpec | None) -> None:
+        """Set (or clear) the countdown shown at the frame's top-left corner."""
+        self.banner.update_spec(banner)
 
     def _recover_missing_strips(self) -> bool:
         """Recreate strip windows discarded with an off-workspace WM frame.
@@ -592,7 +1019,11 @@ class OutlineFrameHost:
         )
         if not outline_place_needed(self.last_place_key, desired):
             # Stable DONE (etc.) poll tick: leave strips alone so the bottom
-            # edge does not flash against the tmux status bar.
+            # edge does not flash against the tmux status bar. The countdown
+            # still ticks — it changes on its own clock, not the frame's.
+            self.banner.place(
+                x, y, width, self.spec.thickness, parent, offset
+            )
             return
         if parent is None and not self._warned_no_sibling:
             self._warned_no_sibling = True
@@ -624,20 +1055,23 @@ class OutlineFrameHost:
             )
         self.last_frame = desired.frame
         self.last_place_key = desired
+        self.banner.place(x, y, width, self.spec.thickness, parent, offset)
 
     def hide(self) -> None:
-        """Unmap all four strips and forget the last placement state."""
+        """Unmap all four strips (and the banner) and forget placement state."""
         for win in self.wins.values():
             _X11.XUnmapWindow(self.display.dpy, win)
         _X11.XFlush(self.display.dpy)
+        self.banner.hide()
         self.last_frame = None
         self.last_place_key = None
 
     def destroy(self) -> None:
-        """Destroy all four strips and clear cached placement state."""
+        """Destroy all four strips and the banner, and clear cached state."""
         for win in self.wins.values():
             self.display.destroy(win)
         self.wins.clear()
+        self.banner.destroy()
         self.last_frame = None
         self.last_place_key = None
 
@@ -864,6 +1298,9 @@ class OutlineHelperApp:
         self.display = X11Display()
         self.frames: dict[str, OutlineFrameHost] = {}
         self._current_desktop_cache: int | None = None
+        # Banners can be pushed before (or after) the frame they belong to, so
+        # the latest one per note is remembered and re-applied on UPSERT.
+        self._banners: dict[str, BannerSpec] = {}
 
     def run(self) -> int:
         """Block on stdin + geometry poll until QUIT/EOF."""
@@ -906,11 +1343,16 @@ class OutlineHelperApp:
             for host in list(self.frames.values()):
                 host.destroy()
             self.frames.clear()
+            self._banners.clear()
             return False
         if cmd == "REMOVE" and len(parts) >= 2:
             host = self.frames.pop(parts[1], None)
+            self._banners.pop(parts[1], None)
             if host is not None:
                 host.destroy()
+            return False
+        if cmd == "LABEL" and len(parts) >= 3:
+            self._handle_label(parts)
             return False
         if cmd == "UPSERT" and len(parts) >= 8:
             note_id = parts[1]
@@ -936,8 +1378,44 @@ class OutlineHelperApp:
                 self.frames[note_id] = host
             else:
                 host.update_spec(spec)
+            host.set_banner(self._banners.get(note_id))
             self._place_host(host)
         return False
+
+    def _handle_label(self, parts: list[str]) -> None:
+        """Apply one ``LABEL`` protocol line.
+
+        ``LABEL <note_id> -`` clears the banner; otherwise the line carries
+        ``<r> <g> <b> <deadline_epoch> <base64 prefix>`` and the helper renders
+        the prefix plus a locally-recomputed countdown to that deadline.
+
+        Args:
+            parts: Whitespace-split protocol line.
+        """
+        note_id = parts[1]
+        spec: BannerSpec | None = None
+        if parts[2] != "-":
+            if len(parts) < 7:
+                return
+            try:
+                rgb = (
+                    max(0, min(255, int(parts[2]))),
+                    max(0, min(255, int(parts[3]))),
+                    max(0, min(255, int(parts[4]))),
+                )
+                deadline = int(float(parts[5]))
+                prefix = base64.b64decode(parts[6]).decode("utf-8", "replace")
+            except (ValueError, binascii.Error):
+                return
+            spec = BannerSpec(prefix=prefix.strip(), deadline=deadline, rgb=rgb)
+        if spec is None:
+            self._banners.pop(note_id, None)
+        else:
+            self._banners[note_id] = spec
+        host = self.frames.get(note_id)
+        if host is not None:
+            host.set_banner(spec)
+            self._place_host(host)
 
     def _place_host(self, host: OutlineFrameHost) -> bool:
         """Show strips only when the terminal's workspace is the current one.

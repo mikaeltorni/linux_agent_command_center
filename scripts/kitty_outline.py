@@ -20,6 +20,7 @@ Implementation notes:
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import shutil
@@ -365,6 +366,30 @@ def build_frame_upsert_line(
 def build_frame_remove_line(note_id: str) -> str:
     """Build one helper protocol REMOVE line."""
     return f"REMOVE {(note_id or '').strip()}"
+
+
+def build_frame_label_line(note_id: str, timer: Any | None) -> str:
+    """Build one helper protocol LABEL line for a rate-limit countdown.
+
+    Only the static prefix and the absolute reset moment cross the pipe; the
+    helper renders the remaining time itself so the banner ticks in real time
+    between monitor updates.
+
+    Args:
+        note_id: Stable outline id the banner belongs to.
+        timer: A :class:`rate_limit_timer.RateLimitTimer`, or None to clear.
+
+    Returns:
+        A single protocol line without a trailing newline.
+    """
+    outline_id = (note_id or "").strip()
+    if timer is None:
+        return f"LABEL {outline_id} -"
+    r, g, b = timer.rgb
+    prefix = base64.b64encode(
+        str(timer.prefix).encode("utf-8")
+    ).decode("ascii")
+    return f"LABEL {outline_id} {r} {g} {b} {int(timer.deadline)} {prefix}"
 
 
 @dataclass(frozen=True)
@@ -1415,6 +1440,8 @@ class OutlineFrameController:
         self._process: subprocess.Popen[Any] | None = None
         self._lock = threading.Lock()
         self._active: set[str] = set()
+        # note_id → last sent banner fingerprint (absent means "no banner").
+        self._labels: dict[str, str] = {}
 
     def _default_spawn(self) -> subprocess.Popen[Any]:
         """Spawn the X11 outline helper process with a pipe-connected stdin."""
@@ -1492,11 +1519,38 @@ class OutlineFrameController:
             self._active.add(note_id)
         return ok
 
+    def label(self, note_id: str, timer: Any | None) -> bool:
+        """Set or clear the rate-limit countdown banner for one note window.
+
+        Unchanged banners are not re-sent: the helper keeps ticking the
+        countdown from the deadline it already has.
+
+        Args:
+            note_id: Stable outline id.
+            timer: :class:`rate_limit_timer.RateLimitTimer` or None to clear.
+
+        Returns:
+            True when a line was written or the banner was already current.
+        """
+        if not note_id:
+            return False
+        fingerprint = timer.fingerprint() if timer is not None else ""
+        if self._labels.get(note_id, "") == fingerprint:
+            return True
+        ok = self._write(build_frame_label_line(note_id, timer))
+        if ok:
+            if timer is None:
+                self._labels.pop(note_id, None)
+            else:
+                self._labels[note_id] = fingerprint
+        return ok
+
     def remove(self, note_id: str) -> bool:
         """Remove the edge frame for one note."""
         ok = self._write(build_frame_remove_line(note_id))
         if ok:
             self._active.discard(note_id)
+            self._labels.pop(note_id, None)
         return ok
 
     def clear(self) -> bool:
@@ -1504,19 +1558,25 @@ class OutlineFrameController:
         ok = self._write("CLEAR")
         if ok:
             self._active.clear()
+            self._labels.clear()
         return ok
 
     def sync_desired(
         self,
         desired: Mapping[str, tuple[int, OutlineColor]],
+        timers: Mapping[str, Any] | None = None,
     ) -> None:
         """Apply frames for desired note→(x11_id, color); remove the rest.
 
         Args:
             desired: note_id → (platform_window_id, outline color).
+            timers: Optional note_id → :class:`rate_limit_timer.RateLimitTimer`
+                countdown banner drawn at the top-left corner of that terminal. Ids
+                missing from the mapping have their banner cleared.
         """
         for note_id, (x11_id, color) in desired.items():
             self.upsert(note_id, x11_id, color)
+            self.label(note_id, (timers or {}).get(note_id))
         for note_id in list(self._active - set(desired)):
             self.remove(note_id)
 
@@ -1746,6 +1806,7 @@ class KittyOutlineSync:
         phases: Mapping[str, str],
         note_tmux: Mapping[str, str] | None = None,
         targets: Sequence[KittyOutlineTarget] | None = None,
+        rate_limit_timers: Mapping[str, Any] | None = None,
     ) -> dict[str, str]:
         """Sync outlines to match the current In Progress notes and phases.
 
@@ -1757,6 +1818,10 @@ class KittyOutlineSync:
                 outer Kitty window ids via attached clients.
             targets: Optional pre-resolved Kitty targets (tests); when omitted,
                 derived from ``note_tmux`` when provided.
+            rate_limit_timers: Optional note_id →
+                :class:`rate_limit_timer.RateLimitTimer` rendered as a live
+                countdown banner at the top-left corner of that agent's terminal.
+                Ids without a timer show no banner.
 
         Returns:
             Updated applied fingerprint map (also stored on ``self``).
@@ -1819,7 +1884,7 @@ class KittyOutlineSync:
                     for note_id, (x11, color) in frame_desired.items()
                 )
             )
-            self._frames.sync_desired(frame_desired)
+            self._frames.sync_desired(frame_desired, rate_limit_timers)
             if fingerprint != previous_frames:
                 self._frame_fingerprint = fingerprint
                 _log(
