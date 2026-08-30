@@ -10,7 +10,7 @@ model configuration/install when no sibling checkout exists.
 
 > Part of [installation_scripts](https://github.com/mikaeltorni/installation_scripts) — the master installer that orchestrates a productivity-focused Ubuntu 24.04 desktop setup (workspaces, hotkeys, window tiling, programming tools, and more). Tested on Ubuntu 24.04.4 LTS.
 
-Agent Command Center is the standalone runtime for project-aware Codex, Local/Qwen, Claude, and Cline agent sessions. It owns the tracker, tmux monitor, Local queue, per-harness programming-prompt lifecycle, and wrapper generators. User prompt text is preserved while selected-skill launch metadata is added in a separate preamble; native programming-prompt files are opt-in through `acc pp`. Spoken announcements are delegated to the standalone [`agent-tts`](https://github.com/mikaeltorni/linux_codex_claude_code_tts_announcements) speech engine — the tracker decides *when* and *what* to announce (delegating finish-label summarization to the standalone [`kitty-terminal-description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) CLI, which now owns OpenRouter summarization outright), and the engine performs all synthesis, playback, and the speed/volume/voice/silent tunables. The `installation_scripts` repo can still install and start it, but the implementation lives here.
+Agent Command Center is the standalone runtime for project-aware Codex, Local/Qwen, Claude, and Cline agent sessions. It owns the tracker, tmux monitor, Local queue, per-harness programming-prompt lifecycle, and wrapper generators. User prompts stay first, normally as `/goal <user prompt>`, and selected skills follow as provider-native references; native programming-prompt files are opt-in through `acc pp`. Spoken announcements are delegated to the standalone [`agent-tts`](https://github.com/mikaeltorni/linux_codex_claude_code_tts_announcements) speech engine — the tracker decides *when* and *what* to announce (delegating finish-label summarization to the standalone [`kitty-terminal-description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) CLI, which now owns OpenRouter summarization outright), and the engine performs all synthesis, playback, and the speed/volume/voice/silent tunables. The `installation_scripts` repo can still install and start it, but the implementation lives here.
 
 Native provider `--help`/`--version` probes are deliberately outside that
 lifecycle. ACC executes them without allocating a tracked session or emitting
@@ -342,8 +342,11 @@ Place shortcut flags immediately after the command name and before quoted prompt
   names are accepted as compatibility aliases. For Codex-derived harnesses,
   an explicit disabled state also filters globally discovered programming
   skills at launch, so plugin files outside the harness home cannot re-enable
-  the prompt. At launch, selected skills are listed on separate lines in a
-  dedicated preamble before the user prompt.
+  the prompt. At launch, the dispatcher keeps `/goal <user prompt>` first and
+  appends one selected-skill reference per line using the provider's native
+  syntax: `$skill-name` for Codex-family runtimes and `/skill-name` for Claude,
+  Grok, OpenCode, and Cursor. Cline exposes selected skills through its native
+  skills tool, so ACC does not append an unsupported text marker.
 - `ca/cr/qa/qr -g` forces a `/goal` prefix even when the default is off, and
   `-ng` forces it off even when the default is on (the two are mutually
   exclusive). Use them before prompt text, for example

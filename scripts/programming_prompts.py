@@ -13,6 +13,9 @@ checkout. The family catalog below describes only where to look; skill names
 and the V2 skill set are never baked into the launcher. Native harness files
 are one skill surface, while Codex-family launches also receive a
 session-scoped skill filter when their persisted harness state is disabled.
+Launch prompts use each runtime's documented skill protocol: Codex-family
+references use ``$``, slash-command runtimes use ``/``, and runtimes with a
+native skill tool receive no invented text marker.
 """
 
 from __future__ import annotations
@@ -49,9 +52,6 @@ TRUTHY = frozenset({"1", "true", "yes", "y", "on", "enable", "enabled"})
 FALSY = frozenset({"0", "false", "no", "n", "off", "disable", "disabled"})
 ACTION_NAMES = frozenset({"enable", "disable", "status"})
 SKILLS_CONFIG_KEY = "skills"
-SKILL_SELECTION_HEADER = "Selected skills (each listed separately):"
-PROMPT_SEPARATOR = "User prompt:"
-
 # These are source-layout contracts, not a list of skills. Each directory is
 # scanned for immediate child ``SKILL.md`` files, so adding a skill to the
 # checkout makes it available without a code change. A manually configured
@@ -171,7 +171,13 @@ class SkillSpec:
 
 @dataclass(frozen=True)
 class HarnessSpec:
-    """Filesystem surfaces belonging to one user-facing ACC harness."""
+    """Filesystem and prompt surfaces belonging to one ACC harness.
+
+    ``skill_invocation_prefix`` is a provider protocol, not a skill catalog:
+    skill names remain discovered from the configured checkout and persistent
+    settings. ``None`` means the provider exposes a native skill tool but no
+    documented user-text marker.
+    """
 
     name: str
     title: str
@@ -180,6 +186,7 @@ class HarnessSpec:
     skill_relative: str
     copy_skill: bool = False
     extra_skill_relatives: tuple[str, ...] = ()
+    skill_invocation_prefix: str | None = None
 
     def home_path(self, home: Path) -> Path:
         """Return this harness's configuration home below ``home``."""
@@ -234,27 +241,79 @@ HARNESS_SPECS: tuple[HarnessSpec, ...] = (
         (".codex/AGENTS.md", ".codex-api/AGENTS.md"),
         "skills/" + SKILL_NAME,
         extra_skill_relatives=(".codex-api/skills/" + SKILL_NAME,),
+        skill_invocation_prefix="$",
     ),
-    HarnessSpec("cca", "Claude Code", ".claude", (".claude/CLAUDE.md",), "skills/" + SKILL_NAME, True),
+    HarnessSpec(
+        "cca",
+        "Claude Code",
+        ".claude",
+        (".claude/CLAUDE.md",),
+        "skills/" + SKILL_NAME,
+        True,
+        skill_invocation_prefix="/",
+    ),
     HarnessSpec(
         "cla",
         "Cline",
         ".cline",
         (".agents/AGENTS.md", "Documents/Cline/Rules/" + SKILL_NAME + ".md"),
         "skills/" + SKILL_NAME,
+        skill_invocation_prefix=None,
     ),
-    HarnessSpec("qa", "Local/Qwen", ".codex-qwen", (".codex-qwen/AGENTS.md",), "skills/" + SKILL_NAME),
-    HarnessSpec("oa", "OpenRouter", ".codex-openrouter", (".codex-openrouter/AGENTS.md",), "skills/" + SKILL_NAME),
-    HarnessSpec("na", "NVIDIA", ".codex-nvidia", (".codex-nvidia/AGENTS.md",), "skills/" + SKILL_NAME),
-    HarnessSpec("oca", "OpenCode", ".config/opencode", (".config/opencode/AGENTS.md",), "skills/" + SKILL_NAME),
-    HarnessSpec("ga", "Grok", ".grok", (".grok/AGENTS.md",), "skills/" + SKILL_NAME),
+    HarnessSpec(
+        "qa",
+        "Local/Qwen",
+        ".codex-qwen",
+        (".codex-qwen/AGENTS.md",),
+        "skills/" + SKILL_NAME,
+        skill_invocation_prefix="$",
+    ),
+    HarnessSpec(
+        "oa",
+        "OpenRouter",
+        ".codex-openrouter",
+        (".codex-openrouter/AGENTS.md",),
+        "skills/" + SKILL_NAME,
+        skill_invocation_prefix="$",
+    ),
+    HarnessSpec(
+        "na",
+        "NVIDIA",
+        ".codex-nvidia",
+        (".codex-nvidia/AGENTS.md",),
+        "skills/" + SKILL_NAME,
+        skill_invocation_prefix="$",
+    ),
+    HarnessSpec(
+        "oca",
+        "OpenCode",
+        ".config/opencode",
+        (".config/opencode/AGENTS.md",),
+        "skills/" + SKILL_NAME,
+        skill_invocation_prefix="/",
+    ),
+    HarnessSpec(
+        "ga",
+        "Grok",
+        ".grok",
+        (".grok/AGENTS.md",),
+        "skills/" + SKILL_NAME,
+        skill_invocation_prefix="/",
+    ),
     # Cursor has no global skills directory and stores its Settings "User
     # rules" in an application database we never touch.  Its supported on-disk
     # global surface is the home rules folder, where an ``alwaysApply`` rule is
     # loaded for every project without editing any project-local file.
     # One shared rule file holds every managed family, exactly like an
     # ``AGENTS.md``; the markers keep the families independently removable.
-    HarnessSpec("cu", "Cursor", ".cursor", (".cursor/rules/" + CURSOR_RULE_NAME,), ""),
+    HarnessSpec(
+        "cu",
+        "Cursor",
+        ".cursor",
+        (".cursor/rules/" + CURSOR_RULE_NAME,),
+        "",
+        skill_invocation_prefix="/",
+    ),
 )
 HARNESS_BY_NAME = {spec.name: spec for spec in HARNESS_SPECS}
 HARNESS_NAMES = tuple(spec.name for spec in HARNESS_SPECS)
@@ -904,7 +963,7 @@ def annotate_prompt_with_selected_skills(
     settings_path: Path | None = None,
     environ: Mapping[str, str] | None = None,
 ) -> str:
-    """Prefix a launch prompt with a separate, explicit skill list.
+    """Append selected skills after the user prompt using native syntax.
 
     Args:
         prompt: Prompt text that will be sent to the agent.
@@ -914,9 +973,10 @@ def annotate_prompt_with_selected_skills(
         environ: Optional environment mapping containing the checkout override.
 
     Returns:
-        Prompt text with a selected-skills block before the user content.
-        Leading slash commands such as ``/goal`` and ``/skill commit`` remain
-        the first line so native command parsing is preserved.
+        Prompt text whose first content is the user's prompt (normally
+        ``/goal <user prompt>``), followed by one native skill reference per
+        line. Cline returns the prompt unchanged because its documented
+        explicit path is the native ``skills`` tool, not a text marker.
     """
     if not prompt or not prompt.strip():
         return prompt
@@ -928,24 +988,60 @@ def annotate_prompt_with_selected_skills(
     )
     if not names:
         return prompt
-    skill_lines = "\n".join(f"- {name}" for name in names)
-    block = f"{SKILL_SELECTION_HEADER}\n{skill_lines}\n\n{PROMPT_SEPARATOR}"
+    harness = HARNESS_BY_NAME[harness_name.strip().lower()]
+    prefix = harness.skill_invocation_prefix
+    if prefix is None:
+        logger.info(
+            "programming skills available through native tool harness=%s skills=%s",
+            harness.name,
+            ",".join(names),
+        )
+        return prompt
+
+    references = "\n".join(
+        f"{prefix}{_native_skill_reference_name(name)}" for name in names
+    )
+    normalized_prompt = _normalize_goal_prompt(prompt)
+    logger.info(
+        "programming skill references appended harness=%s prefix=%s skills=%s",
+        harness.name,
+        prefix,
+        ",".join(names),
+    )
+    prompt_body = normalized_prompt.rstrip("\n")
+    return f"{prompt_body}\n\n{references}"
+
+
+def _native_skill_reference_name(selected_name: str) -> str:
+    """Return the provider-facing name from a family-qualified selection.
+
+    Duplicate names are qualified as ``family:name`` by the dynamic selector
+    so configuration can distinguish them. Native skill directories still use
+    the final name component, which is the token providers resolve.
+    """
+    family, separator, native_name = selected_name.partition(":")
+    if separator and family in PROMPT_BY_VERSION:
+        return native_name
+    return selected_name
+
+
+def _normalize_goal_prompt(prompt: str) -> str:
+    """Keep ``/goal`` and its user text on the first prompt line.
+
+    The dispatcher normally creates ``/goal <prompt>`` already. This small
+    normalization also handles callers that supplied ``/goal`` on its own
+    line, without changing non-goal commands such as ``/skill commit``.
+    """
     lines = prompt.splitlines()
-    first = lines[0].strip() if lines else ""
-    if first.startswith("/"):
-        command_line = lines[0]
-        remainder_lines = lines[1:]
-        if first.startswith("/goal") and (first == "/goal" or first.startswith("/goal ")):
-            command_line = lines[0][: lines[0].find("/goal") + len("/goal")]
-            inline_remainder = lines[0][len(command_line) :].lstrip()
-            remainder_lines = ([inline_remainder] if inline_remainder else []) + remainder_lines
-        elif first.startswith("/skill "):
-            parts = lines[0].split(maxsplit=2)
-            command_line = " ".join(parts[:2])
-            remainder_lines = (parts[2:] if len(parts) == 3 else []) + remainder_lines
-        remainder = "\n".join(remainder_lines).lstrip("\n")
-        return f"{command_line}\n\n{block}\n\n{remainder}" if remainder else f"{command_line}\n\n{block}"
-    return f"{block}\n\n{prompt}"
+    if not lines:
+        return prompt
+    first = lines[0].strip()
+    if first != "/goal" and not first.startswith("/goal "):
+        return prompt
+    inline = first[len("/goal") :].lstrip()
+    body_lines = ([inline] if inline else []) + lines[1:]
+    body = "\n".join(body_lines)
+    return "/goal" + (f" {body}" if body else "")
 
 
 def _write_settings(path: Path, settings: dict) -> None:

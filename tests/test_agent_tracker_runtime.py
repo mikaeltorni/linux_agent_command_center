@@ -714,8 +714,8 @@ def test_launch_agent_filters_global_programming_skills_when_ca_is_disabled(monk
     assert command[-1] == "probe"
 
 
-def test_launch_agent_prefixes_selected_skills_before_user_prompt(monkeypatch, tmp_path):
-    """The real shared launch path includes selected skill names separately."""
+def test_launch_agent_appends_selected_skills_after_user_prompt(monkeypatch, tmp_path):
+    """The real shared launch path sends native skill refs after the goal."""
     tracker = load_tracker_module()
     launched = {}
     prompts = tmp_path / "programming-prompts"
@@ -755,8 +755,7 @@ def test_launch_agent_prefixes_selected_skills_before_user_prompt(monkeypatch, t
     tracker.launch_agent("codex", "/goal fix the bug")
 
     prompt = launched["command"][-1]
-    assert prompt.startswith("/goal\n\nSelected skills (each listed separately):\n- srp")
-    assert prompt.endswith("User prompt:\n\nfix the bug")
+    assert prompt == "/goal fix the bug\n\n$srp"
 
 
 @pytest.mark.parametrize("kind", ["codex", "openrouter", "nvidia", "api"])
@@ -2253,8 +2252,8 @@ def test_qr_prompt_direct_launch_marks_followup_chain(monkeypatch):
     assert launched["env"]["CODEX_AGENT_FOLLOWUP_CHAIN"] == "1"
 
 
-def test_qr_direct_launch_lists_selected_skills_in_prompt(monkeypatch, tmp_path):
-    """A direct Qwen resume with a prompt uses the shared skill preamble."""
+def test_qr_direct_launch_appends_selected_skills_in_prompt(monkeypatch, tmp_path):
+    """A direct Qwen resume uses Codex-native skill refs after its prompt."""
     tracker = load_tracker_module()
     state = {"agents": {}, "qwen_queue": [], "settings": {"qwen_parallelism": 1}}
     launched = {}
@@ -2296,9 +2295,7 @@ def test_qr_direct_launch_lists_selected_skills_in_prompt(monkeypatch, tmp_path)
     )
 
     assert result == 127
-    assert launched["command"][-1].startswith(
-        "Selected skills (each listed separately):\n- logging\n\nUser prompt:\n\ncontinue"
-    )
+    assert launched["command"][-1] == "continue\n\n$logging"
 
 
 def test_qr_without_prompt_queues_cwd_picker_when_slot_busy(monkeypatch):
