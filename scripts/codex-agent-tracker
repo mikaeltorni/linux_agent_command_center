@@ -120,6 +120,7 @@ from worktree_transfer import prepare_transfer_plan
 from codex_account_instances import (
     INSTANCE_ENV as ACC_CODEX_INSTANCE_ENV,
     CodexInstanceError,
+    resolve_instance,
     resolve_selected_instance,
     run_instance_command,
     select_instance,
@@ -1716,37 +1717,35 @@ def prompt_from_args_or_stdin(parts: list[str], allow_empty: bool = False) -> st
     return sys.stdin.read().strip()
 
 
-def _normalize_codex_instance_argv(argv: list[str]) -> tuple[list[str], str | None]:
+def _normalize_codex_instance_argv(
+    argv: list[str],
+) -> tuple[list[str], str | None, bool]:
     """Rewrite ``ca2`` / ``cr2`` / ``cac2`` into the family command.
 
     ``caN`` is a thin front-end for ChatGPT account instance N so the operator
     does not have to export ``ACC_CODEX_INSTANCE``. The numeric id is returned
     for the parser to stash on the namespace; unknown ids still fail in
-    :func:`resolve_selected_instance` before any Codex process starts.
+    :func:`resolve_selected_instance` before any Codex process starts. Only
+    ``caN`` persists the choice; ``crN`` and ``cacN`` override one launch.
 
     Args:
         argv: Raw dispatcher argv (subcommand first).
 
     Returns:
-        Pair of rewritten argv and the instance id, or ``None`` when the
-        subcommand is not an instance shortcut.
+        Rewritten argv, instance id (or ``None``), and whether the numbered
+        command may update the persistent default.
     """
     if not argv:
-        return argv, None
-    select_match = re.fullmatch(r"cat(\d+)", argv[0])
-    if select_match:
-        instance_id = select_match.group(1)
-        append_log(f"codex instance switch {argv[0]} -> codex-select {instance_id}")
-        return ["codex-select", instance_id, *argv[1:]], None
+        return argv, None, False
     match = re.fullmatch(r"(ca|cr|cac)(\d+)", argv[0])
     if not match:
-        return argv, None
+        return argv, None, False
     family, instance_id = match.group(1), match.group(2)
     append_log(
         f"codex instance shortcut {argv[0]} -> {family} "
         f"{ACC_CODEX_INSTANCE_ENV}={instance_id}"
     )
-    return [family, *argv[1:]], instance_id
+    return [family, *argv[1:]], instance_id, family == "ca"
 
 
 def apply_codex_instance_arg(args) -> None:
@@ -1758,9 +1757,15 @@ def apply_codex_instance_arg(args) -> None:
     instance_id = getattr(args, "codex_account_instance", None)
     if not instance_id:
         return
-    select_instance(int(instance_id))
+    selected = resolve_instance(int(instance_id))
+    persist = bool(getattr(args, "persist_codex_account_instance", False))
+    if persist:
+        select_instance(int(instance_id))
     os.environ[ACC_CODEX_INSTANCE_ENV] = str(instance_id)
-    append_log(f"applied {ACC_CODEX_INSTANCE_ENV}={instance_id}")
+    append_log(
+        f"applied {ACC_CODEX_INSTANCE_ENV}={instance_id} "
+        f"persist={persist} home={selected['home']}"
+    )
 
 
 def _normalize_goal_argv(argv: list[str]) -> list[str]:
@@ -4647,42 +4652,6 @@ def cmd_codex_instance(argv: list[str]) -> int:
     )
 
 
-def cmd_select_codex_instance(args) -> int:
-    """Switch the persisted ChatGPT login without launching an agent.
-
-    ``cat2`` only changes which account later ``ca`` and Harbor jobs use.
-    Flags and prompts are rejected so it cannot be confused with ``ca2``.
-
-    Args:
-        args: Parsed ``codex-select`` namespace with ``instance_id`` and
-            any leftover tokens in ``extra``.
-
-    Returns:
-        0 on success, 2 when extra arguments are present or the id is unknown.
-    """
-    extra = [token for token in (getattr(args, "extra", None) or []) if token != "--"]
-    if extra:
-        append_log(f"codex-select rejected extra argv={extra!r}")
-        print(
-            "catN only switches the Codex login; it does not take flags or a prompt.",
-            file=sys.stderr,
-        )
-        print("Launch with ca2 -l -luna \"prompt\", or run ca after cat2.", file=sys.stderr)
-        return 2
-    try:
-        instance_id = int(str(args.instance_id))
-        row = select_instance(instance_id)
-    except (TypeError, ValueError, CodexInstanceError) as exc:
-        append_log(f"codex-select failed: {exc}")
-        print(f"acc: {exc}", file=sys.stderr)
-        return 2
-    label = str(row.get("label") or "").strip()
-    suffix = f" label={label}" if label else ""
-    print(f"selected Codex instance {row['id']} home={row['home']}{suffix}")
-    append_log(f"codex-select id={row['id']} home={row['home']}")
-    return 0
-
-
 def cmd_launch_codex(args) -> int:
     """Handle a Codex-family launch (``ca`` codex or ``oa`` openrouter).
 
@@ -6724,11 +6693,6 @@ def _build_parser():
     parser_ca.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_ca.set_defaults(func=cmd_launch_codex)
 
-    parser_codex_select = sub.add_parser("codex-select", add_help=False)
-    parser_codex_select.add_argument("instance_id")
-    parser_codex_select.add_argument("extra", nargs=argparse.REMAINDER)
-    parser_codex_select.set_defaults(func=cmd_select_codex_instance)
-
     # ``oa`` — OpenRouter Codex, standardized on ``ca``: same goal flags, model
     # override, and ``-l/-m/-h/-xh`` reasoning selection. It reuses
     # ``cmd_launch_codex`` with ``kind="openrouter"`` so multi-word prompts,
@@ -7111,7 +7075,7 @@ def _build_parser():
 
 def parse_args(argv=None):
     """Parse tracker command-line arguments."""
-    parsed_argv, instance_id = _normalize_codex_instance_argv(
+    parsed_argv, instance_id, persist_instance = _normalize_codex_instance_argv(
         argv if argv is not None else sys.argv[1:]
     )
     parsed_argv = _normalize_model_argv(parsed_argv)
@@ -7119,6 +7083,7 @@ def parse_args(argv=None):
     args = _build_parser().parse_args(parsed_argv)
     if instance_id is not None:
         args.codex_account_instance = instance_id
+        args.persist_codex_account_instance = persist_instance
     return args
 
 

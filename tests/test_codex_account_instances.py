@@ -337,7 +337,7 @@ def test_help_documents_instance_env_and_commands():
     assert "ACC_CODEX_INSTANCE" in text
     assert "ca instance" in text
     assert "ca2" in text
-    assert "cat2" in text
+    assert "cat2" not in text
 
 
 def test_ca2_shortcut_selects_instance_two(isolated_home):
@@ -394,8 +394,8 @@ def test_ca2_keeps_flags_and_multiword_prompt(isolated_home, monkeypatch):
     assert os.environ[INSTANCE_ENV] == "2"
 
 
-def test_cr2_and_cac2_rewrite_to_family_commands(isolated_home):
-    """``cr2`` and ``cac2`` pin instance 2 onto resume and commit."""
+def test_cr2_and_cac2_rewrite_to_family_commands(isolated_home, monkeypatch):
+    """``cr2`` and ``cac2`` override one launch without changing plain ``ca``."""
     tracker = load_tracker()
     create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
     cr_args = tracker.parse_args(["cr2"])
@@ -403,12 +403,15 @@ def test_cr2_and_cac2_rewrite_to_family_commands(isolated_home):
     assert cr_args.codex_account_instance == "2"
     tracker.apply_codex_instance_arg(cr_args)
     assert os.environ[INSTANCE_ENV] == "2"
+    assert selected_instance_id() == 1
+    monkeypatch.delenv(INSTANCE_ENV, raising=False)
     cac_args = tracker.parse_args(["cac2", "ship", "it"])
     assert cac_args.command == "cac"
     assert cac_args.commit_mode is True
     assert cac_args.codex_account_instance == "2"
     tracker.apply_codex_instance_arg(cac_args)
     assert os.environ[INSTANCE_ENV] == "2"
+    assert selected_instance_id() == 1
 
 
 def test_unknown_ca9_fails_before_launch(isolated_home):
@@ -422,11 +425,12 @@ def test_unknown_ca9_fails_before_launch(isolated_home):
 
 
 def test_wrapper_template_pins_instance_from_command_name():
-    """Generated ``ca2`` wrappers must export ACC_CODEX_INSTANCE from the name."""
+    """Generated numbered wrappers must let the dispatcher own selection."""
     text = (ROOT / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
     assert "ca${instance_id}" in text or "ca1" in text
-    assert "ACC_CODEX_INSTANCE" in text
-    assert r"^(ca|cr|cac)([0-9]+)" in text
+    assert r"^(ca|cr|cac)([0-9]+)" not in text
+    assert '"cat${instance_id}"' not in text
+    assert 'rm -f "$bin_dir/cat${instance_id}"' in text
 
 
 def test_ca2_then_plain_ca_reuses_instance_two(isolated_home, monkeypatch):
@@ -480,43 +484,17 @@ def test_list_marks_the_selected_instance(isolated_home):
     assert "2" in rendered
 
 
-def test_cat2_switches_without_launching(isolated_home, monkeypatch, capsys):
-    """``cat2`` persists instance 2 and does not start Codex."""
-    tracker = load_tracker()
-    created = create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
-    launched: list = []
-    monkeypatch.setattr(
-        tracker,
-        "launch_agent",
-        lambda *a, **k: launched.append((a, k)) or 0,
-    )
-    args = tracker.parse_args(["cat2"])
-    result = tracker.cmd_select_codex_instance(args)
-    out = capsys.readouterr().out
-    assert result == 0
-    assert launched == []
-    assert "selected Codex instance 2" in out
-    assert created["home"] in out
-    monkeypatch.delenv(INSTANCE_ENV, raising=False)
-    assert selected_instance_id() == 2
-    env = tracker.agent_metadata_env("codex", "/repo", "repo", 1)
-    assert env["CODEX_HOME"] == created["home"]
-
-
-def test_cat2_rejects_flags_and_prompts(isolated_home, capsys):
-    """``cat2 -l -luna`` must not be treated as a launch."""
+def test_cat2_is_not_a_supported_dispatch_command(isolated_home):
+    """Only ``caN`` may persist a selection; the old ``catN`` surface is gone."""
     tracker = load_tracker()
     create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
-    args = tracker.parse_args(["cat2", "-l", "-luna", "add", "task"])
-    result = tracker.cmd_select_codex_instance(args)
-    err = capsys.readouterr().err
-    assert result == 2
-    assert "only switches" in err
+    with pytest.raises(SystemExit):
+        tracker.parse_args(["cat2"])
     assert selected_instance_id() == 1
 
 
 def test_retarget_rewrites_session_home_and_reloads(isolated_home, capsys):
-    """``retarget N --session`` moves launch_env and asks for a pane reload."""
+    """``retarget N --session`` changes only that session, not plain ``ca``."""
     created = create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
     entry = record_session(
         kind="codex",
@@ -538,13 +516,13 @@ def test_retarget_rewrites_session_home_and_reloads(isolated_home, capsys):
     out = capsys.readouterr().out
     assert rc == 0
     assert reloads == [entry["id"]]
-    assert selected_instance_id() == 2
+    assert selected_instance_id() == 1
     stored = get_session(entry["id"])
     assert stored is not None
     assert stored["launch_env"]["CODEX_HOME"] == created["home"]
     assert stored["launch_env"][INSTANCE_ENV] == "2"
     assert stored["runtime_session_id"] == ""
-    assert "selected Codex instance 2" in out
+    assert "retargeted Codex instance 2" in out
 
 
 def test_retarget_by_tmux_name_without_reload(isolated_home):
@@ -569,6 +547,17 @@ def test_retarget_by_tmux_name_without_reload(isolated_home):
     stored = get_session_by_tmux_name("acc-codex-focus")
     assert stored is not None
     assert stored["launch_env"]["CODEX_HOME"] == created["home"]
+    assert selected_instance_id() == 1
+
+
+def test_retarget_without_session_rejects_global_selection(isolated_home, capsys):
+    """Retargeting without a pane cannot replace the ``caN`` selection path."""
+    create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    rc = run_instance_command(["retarget", "2"])
+    err = capsys.readouterr().err
+    assert rc == 2
+    assert "requires --tmux or --session" in err
+    assert selected_instance_id() == 1
 
 
 def test_retarget_unknown_tmux_fails(isolated_home, capsys):

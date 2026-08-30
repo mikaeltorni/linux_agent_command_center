@@ -462,14 +462,14 @@ def selected_instance_id(registry: dict[str, Any] | None = None) -> int:
 
 
 @log_call(logger)
-def select_instance(instance_id: int) -> dict[str, Any]:
-    """Persist ``instance_id`` as the account later ``ca`` launches will use.
+def resolve_instance(instance_id: int) -> dict[str, Any]:
+    """Return one registered account without changing the persistent default.
 
     Args:
         instance_id: Numeric id from :func:`list_instances`.
 
     Returns:
-        The public registry row that is now selected.
+        The matching public registry row.
 
     Raises:
         CodexInstanceError: When the id is unknown.
@@ -481,6 +481,27 @@ def select_instance(instance_id: int) -> dict[str, Any]:
         raise CodexInstanceError(
             f"unknown Codex instance {instance_id} (known: {known or 'none'})"
         )
+    return selected
+
+
+@log_call(logger)
+def select_instance(instance_id: int) -> dict[str, Any]:
+    """Persist ``instance_id`` as the account later plain ``ca`` launches use.
+
+    Only an explicit numbered fresh-launch command (``caN``) calls this
+    mutator. Resume/commit launch overrides, environment overrides, and
+    session retargeting use :func:`resolve_instance` instead.
+
+    Args:
+        instance_id: Numeric id from :func:`list_instances`.
+
+    Returns:
+        The public registry row that is now selected.
+
+    Raises:
+        CodexInstanceError: When the id is unknown.
+    """
+    selected = resolve_instance(instance_id)
     registry = load_registry()
     registry["selected"] = instance_id
     save_registry(registry)
@@ -512,14 +533,7 @@ def resolve_selected_instance() -> dict[str, Any]:
             ) from exc
     else:
         instance_id = selected_instance_id()
-    rows = {int(row["id"]): row for row in list_instances()}
-    selected = rows.get(instance_id)
-    if selected is None:
-        known = ", ".join(str(i) for i in sorted(rows))
-        raise CodexInstanceError(
-            f"unknown Codex instance {instance_id} (known: {known or 'none'})"
-        )
-    return selected
+    return resolve_instance(instance_id)
 
 
 def selected_codex_home() -> str:
@@ -665,7 +679,12 @@ def run_instance_command(
                     session_id = str(entry.get("id") or "")
                 elif session_id and get_session(session_id) is None:
                     raise CodexInstanceError(f"unknown session {session_id!r}")
-            row = select_instance(instance_id)
+            if not (tmux_name or session_id):
+                raise CodexInstanceError(
+                    "retarget requires --tmux or --session; use caN to change "
+                    "the default Codex instance"
+                )
+            row = resolve_instance(instance_id)
             if session_id:
                 updated = update_session_codex_home(
                     session_id,
@@ -681,7 +700,7 @@ def run_instance_command(
                             f"could not reload session {session_id} on instance {instance_id}"
                         )
             print(
-                f"selected Codex instance {row['id']} home={row['home']}"
+                f"retargeted Codex instance {row['id']} home={row['home']}"
                 + (f" session={session_id}" if session_id else "")
             )
             return 0
