@@ -1737,6 +1737,11 @@ def _normalize_codex_instance_argv(
     """
     if not argv:
         return argv, None, False
+    select_match = re.fullmatch(r"cat(\d+)", argv[0])
+    if select_match:
+        instance_id = select_match.group(1)
+        append_log(f"codex instance switch {argv[0]} -> codex-select {instance_id}")
+        return ["codex-select", instance_id, *argv[1:]], None, False
     match = re.fullmatch(r"(ca|cr|cac)(\d+)", argv[0])
     if not match:
         return argv, None, False
@@ -4652,6 +4657,42 @@ def cmd_codex_instance(argv: list[str]) -> int:
     )
 
 
+def cmd_select_codex_instance(args) -> int:
+    """Switch the persisted ChatGPT login without launching an agent.
+
+    ``catN`` accepts only the instance suffix encoded in its command name.
+    Additional flags or prompt tokens are rejected so selection cannot be
+    mistaken for a numbered ``caN`` launch.
+
+    Args:
+        args: Parsed ``codex-select`` namespace with ``instance_id`` and
+            optional leftover tokens in ``extra``.
+
+    Returns:
+        0 on success, or 2 for extra arguments and unknown instances.
+    """
+    extra = [token for token in (getattr(args, "extra", None) or []) if token != "--"]
+    if extra:
+        append_log(f"codex-select rejected extra argv={extra!r}")
+        print(
+            "catN only switches the Codex login; it does not take flags or a prompt.",
+            file=sys.stderr,
+        )
+        print('Launch with ca2 -l -luna "prompt", or run ca after cat2.', file=sys.stderr)
+        return 2
+    try:
+        row = select_instance(int(str(args.instance_id)))
+    except (TypeError, ValueError, CodexInstanceError) as exc:
+        append_log(f"codex-select failed: {exc}")
+        print(f"acc: {exc}", file=sys.stderr)
+        return 2
+    label = str(row.get("label") or "").strip()
+    suffix = f" label={label}" if label else ""
+    print(f"selected Codex instance {row['id']} home={row['home']}{suffix}")
+    append_log(f"codex-select id={row['id']} home={row['home']}")
+    return 0
+
+
 def cmd_launch_codex(args) -> int:
     """Handle a Codex-family launch (``ca`` codex or ``oa`` openrouter).
 
@@ -6692,6 +6733,11 @@ def _build_parser():
     parser_ca.set_defaults(reasoning_effort="low")
     parser_ca.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_ca.set_defaults(func=cmd_launch_codex)
+
+    parser_codex_select = sub.add_parser("codex-select", add_help=False)
+    parser_codex_select.add_argument("instance_id")
+    parser_codex_select.add_argument("extra", nargs=argparse.REMAINDER)
+    parser_codex_select.set_defaults(func=cmd_select_codex_instance)
 
     # ``oa`` — OpenRouter Codex, standardized on ``ca``: same goal flags, model
     # override, and ``-l/-m/-h/-xh`` reasoning selection. It reuses
