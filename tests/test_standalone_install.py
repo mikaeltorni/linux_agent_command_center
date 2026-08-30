@@ -14,6 +14,7 @@ Usage:
 from __future__ import annotations
 
 import ast
+import json
 import re
 import subprocess
 from pathlib import Path
@@ -420,6 +421,18 @@ def test_standalone_installer_delegates_lmstudio_serving():
     assert setup_root is not None, "sibling Codex/Claude setup checkout is required"
     codex_components = (setup_root / "installer" / "components.sh").read_text(encoding="utf-8")
     assert "qwen3_8_27b_model|" not in codex_components
+    model_owner_candidates = (
+        ROOT_DIR.parent / "linux_lmstudio_local_agents",
+        ROOT_DIR.parents[1] / "linux_lmstudio_local_agents",
+    )
+    model_owner = next((candidate for candidate in model_owner_candidates if candidate.is_dir()), None)
+    assert model_owner is not None, "sibling LM Studio owner checkout is required"
+    model_catalog = json.loads(
+        (model_owner / "configs" / "lmstudio" / "model-profiles.json").read_text(encoding="utf-8")
+    )
+    qwen_profile = next(profile for profile in model_catalog["profiles"] if profile["id"] == "qwen3.8-27b")
+    assert qwen_profile["default_startup"] is True
+    assert qwen_profile["load_key"] == "qwen3.8-27b@q3_k_xl"
     # ACC no longer bundles its own LM Studio serving implementation.
     assert 'source "$SCRIPT_DIR/lib/lm_studio.sh"' not in source
     assert "configure_lm_studio_local_agents" not in components

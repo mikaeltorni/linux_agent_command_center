@@ -15,11 +15,13 @@
 
 # ── LM Studio — model keys ───────────────────────────────────────────────────
 # Coding-agent model (LM Studio API model key). Strip any @quant suffix
-# before passing to lms load via serve.env / lmstudio-boot.sh.
+# before passing to lms load via serve.env / lmstudio-boot.sh. The artifact
+# metadata mirrors linux_lmstudio_local_agents, which owns model downloads and
+# boot loading; Qwen3.8-27B is the startup-ready default there.
 LMSTUDIO_CODING_AGENT_MODEL="qwen3.8-27b"
-LMSTUDIO_CODING_AGENT_DOWNLOAD_URL="https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/resolve/4ca720788d1e01f1bff70c033e0d0028fd02e502/Qwen3.8-27B-UD-Q4_K_XL.gguf?download=true"
-LMSTUDIO_CODING_AGENT_MODEL_PATH="unsloth/Qwen3.8-27B-GGUF/Qwen3.8-27B-UD-Q4_K_XL.gguf"
-LMSTUDIO_CODING_AGENT_MODEL_SHA256="3f227079003add2511437e5b1e94812e363385225bf6a9b47b0054a72bc8b01e"
+LMSTUDIO_CODING_AGENT_DOWNLOAD_URL="https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/resolve/4ca720788d1e01f1bff70c033e0d0028fd02e502/Qwen3.8-27B-UD-Q3_K_XL.gguf?download=true"
+LMSTUDIO_CODING_AGENT_MODEL_PATH="unsloth/Qwen3.8-27B-GGUF/Qwen3.8-27B-UD-Q3_K_XL.gguf"
+LMSTUDIO_CODING_AGENT_MODEL_SHA256="8c2a45ff85e7674ca185ec8eb6cdeab0e617ed9d8018caed0b64380eb2a67a5e"
 
 # ── LM Studio — lms context / GPU / parallelism coding-agent ──────────────────
 # Context window in tokens for the primary coding-agent model
