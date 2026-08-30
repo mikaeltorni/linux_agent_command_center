@@ -88,6 +88,9 @@ model_catalog_json = "${dest_dir}/model-catalog.json"
 name = "${OPENROUTER_CODEX_PROVIDER_NAME}"
 base_url = "${OPENROUTER_CODEX_BASE_URL}"
 env_key = "${OPENROUTER_CODEX_ENV_KEY}"
+request_max_retries = ${OPENROUTER_CODEX_REQUEST_MAX_RETRIES}
+stream_max_retries = ${OPENROUTER_CODEX_STREAM_MAX_RETRIES}
+stream_idle_timeout_ms = ${OPENROUTER_CODEX_STREAM_IDLE_TIMEOUT_MS}
 
 [features]
 multi_agent = false
@@ -311,6 +314,9 @@ run_openrouter_codex() {
     trap - INT
     exec "$OPENROUTER_CODEX_NPM_PREFIX/bin/codex" \\
       -c model_provider="$OPENROUTER_CODEX_PROVIDER" \\
+      -c model_providers.$OPENROUTER_CODEX_PROVIDER.request_max_retries=$OPENROUTER_CODEX_REQUEST_MAX_RETRIES \\
+      -c model_providers.$OPENROUTER_CODEX_PROVIDER.stream_max_retries=$OPENROUTER_CODEX_STREAM_MAX_RETRIES \\
+      -c model_providers.$OPENROUTER_CODEX_PROVIDER.stream_idle_timeout_ms=$OPENROUTER_CODEX_STREAM_IDLE_TIMEOUT_MS \\
       -m "$OPENROUTER_CODEX_MODEL" \\
       --disable multi_agent \\
       --disable apps \\
@@ -387,6 +393,9 @@ fi
 ensure_openrouter_cwd_trusted
 exec "$OPENROUTER_CODEX_NPM_PREFIX/bin/codex" \\
   -c model_provider="$OPENROUTER_CODEX_PROVIDER" \\
+  -c model_providers.$OPENROUTER_CODEX_PROVIDER.request_max_retries=$OPENROUTER_CODEX_REQUEST_MAX_RETRIES \\
+  -c model_providers.$OPENROUTER_CODEX_PROVIDER.stream_max_retries=$OPENROUTER_CODEX_STREAM_MAX_RETRIES \\
+  -c model_providers.$OPENROUTER_CODEX_PROVIDER.stream_idle_timeout_ms=$OPENROUTER_CODEX_STREAM_IDLE_TIMEOUT_MS \\
   -m "$OPENROUTER_CODEX_MODEL" \
   --yolo \
   "\$@"
