@@ -32,6 +32,12 @@ def _isolated_summary_cache(tmp_path, monkeypatch):
     # runtime tests from inheriting the developer's live programming-prompts
     # checkout; tests that exercise discovery provide their own override.
     monkeypatch.setenv("PROGRAMMING_PROMPTS_DIR", str(tmp_path / "programming-prompts"))
+    # A test run started from an ACC-launched agent shell inherits that agent's
+    # session metadata. Launch paths branch on it (see
+    # ``inside_tracked_agent_session``), so clear it to keep results identical
+    # in a plain terminal and inside an agent window.
+    for name in ("CODEX_AGENT_FEATURE_KEY", "CODEX_AGENT_LABEL"):
+        monkeypatch.delenv(name, raising=False)
 
 
 def pytest_sessionstart(session) -> None:
