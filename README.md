@@ -345,8 +345,9 @@ Place shortcut flags immediately after the command name and before quoted prompt
   the prompt. At launch, the dispatcher keeps `/goal <user prompt>` first and
   appends one selected-skill reference per line using the provider's native
   syntax: `$skill-name` for Codex-family runtimes and `/skill-name` for Claude,
-  Grok, OpenCode, and Cursor. Cline exposes selected skills through its native
-  skills tool, so ACC does not append an unsupported text marker.
+  Grok, and OpenCode. Cline exposes selected skills through its native skills
+  tool, while Cursor receives an always-apply global rule; ACC does not append
+  unsupported text markers for either.
 - `ca/cr/qa/qr -g` forces a `/goal` prefix even when the default is off, and
   `-ng` forces it off even when the default is on (the two are mutually
   exclusive). Use them before prompt text, for example
@@ -715,7 +716,8 @@ like this; `source` is relative to `PROGRAMMING_PROMPTS_DIR` unless absolute:
 
 Use `config_names` (or `aliases`) in that entry when a provider exposes the
 skill under additional catalog names. Each launch reports enabled skill names
-as separate preamble lines; no skill names are embedded in the ACC source.
+as separate provider-native references after the user prompt; no skill names
+are embedded in the ACC source.
 
 The `graphify` component installs the [`graphifyy`](https://pypi.org/project/graphifyy/)
 CLI as an isolated `uv` tool (`~/.local/bin/graphify`) and registers the graphify

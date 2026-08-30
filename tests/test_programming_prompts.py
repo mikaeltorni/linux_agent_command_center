@@ -308,7 +308,7 @@ def test_prompt_annotation_moves_multiline_goal_text_onto_goal_line(tmp_path: Pa
         ("cla", None),
         ("oca", "/"),
         ("ga", "/"),
-        ("cu", "/"),
+        ("cu", None),
     ],
 )
 def test_prompt_annotation_uses_each_harness_native_skill_protocol(
@@ -327,8 +327,8 @@ def test_prompt_annotation_uses_each_harness_native_skill_protocol(
     )
 
     if skill_prefix is None:
-        # Cline discovers selected skills in its native skills tool; it has no
-        # documented text marker that ACC can safely append to a CLI prompt.
+        # Cline discovers skills through its native tool and Cursor receives an
+        # always-apply rule; neither has a text marker ACC can safely append.
         assert annotated == "/goal inspect the repository"
     else:
         assert annotated == (

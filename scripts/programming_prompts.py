@@ -14,8 +14,9 @@ and the V2 skill set are never baked into the launcher. Native harness files
 are one skill surface, while Codex-family launches also receive a
 session-scoped skill filter when their persisted harness state is disabled.
 Launch prompts use each runtime's documented skill protocol: Codex-family
-references use ``$``, slash-command runtimes use ``/``, and runtimes with a
-native skill tool receive no invented text marker.
+references use ``$``, slash-command runtimes use ``/``, and runtimes whose
+selected content is loaded through native configuration receive no invented
+text marker.
 """
 
 from __future__ import annotations
@@ -175,8 +176,8 @@ class HarnessSpec:
 
     ``skill_invocation_prefix`` is a provider protocol, not a skill catalog:
     skill names remain discovered from the configured checkout and persistent
-    settings. ``None`` means the provider exposes a native skill tool but no
-    documented user-text marker.
+    settings. ``None`` means selected content is loaded through native
+    configuration and has no documented user-text marker.
     """
 
     name: str
@@ -300,19 +301,16 @@ HARNESS_SPECS: tuple[HarnessSpec, ...] = (
         "skills/" + SKILL_NAME,
         skill_invocation_prefix="/",
     ),
-    # Cursor has no global skills directory and stores its Settings "User
-    # rules" in an application database we never touch.  Its supported on-disk
-    # global surface is the home rules folder, where an ``alwaysApply`` rule is
-    # loaded for every project without editing any project-local file.
-    # One shared rule file holds every managed family, exactly like an
-    # ``AGENTS.md``; the markers keep the families independently removable.
+    # Cursor's managed programming content is an always-apply global rule. The
+    # rule is already active for every prompt, so ACC must not append a slash
+    # command for a skill directory it did not install.
     HarnessSpec(
         "cu",
         "Cursor",
         ".cursor",
         (".cursor/rules/" + CURSOR_RULE_NAME,),
         "",
-        skill_invocation_prefix="/",
+        skill_invocation_prefix=None,
     ),
 )
 HARNESS_BY_NAME = {spec.name: spec for spec in HARNESS_SPECS}
@@ -975,8 +973,9 @@ def annotate_prompt_with_selected_skills(
     Returns:
         Prompt text whose first content is the user's prompt (normally
         ``/goal <user prompt>``), followed by one native skill reference per
-        line. Cline returns the prompt unchanged because its documented
-        explicit path is the native ``skills`` tool, not a text marker.
+        line. Cline and Cursor return the prompt unchanged because their
+        selected content is supplied through native configuration, not a
+        documented text marker.
     """
     if not prompt or not prompt.strip():
         return prompt
