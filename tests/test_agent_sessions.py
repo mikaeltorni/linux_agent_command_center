@@ -1758,9 +1758,9 @@ def _stub_spawn_placement(monkeypatch, placement):
         placement: Placement returned for the ``/repo`` project path.
 
     Returns:
-        The list collecting ``(pid, workspace, monitor)`` placement requests.
+        The list collecting ``(pid, workspace, monitor, tile)`` requests.
     """
-    placed: list[tuple[int, int | None, int | None]] = []
+    placed: list[tuple[int, int | None, int | None, str | None]] = []
 
     class Process:
         pid = 731
@@ -1780,8 +1780,8 @@ def _stub_spawn_placement(monkeypatch, placement):
     monkeypatch.setattr(
         tracker_sessions,
         "schedule_terminal_placement",
-        lambda pid, workspace=None, monitor=None: placed.append(
-            (pid, workspace, monitor)
+        lambda pid, workspace=None, monitor=None, tile=None: placed.append(
+            (pid, workspace, monitor, tile)
         ),
     )
     monkeypatch.setattr(tracker_sessions.subprocess, "Popen", lambda *_a, **_k: Process())
@@ -1791,7 +1791,7 @@ def _stub_spawn_placement(monkeypatch, placement):
 def test_spawn_terminal_routes_project_monitor_after_kitty_maps(monkeypatch):
     """A project-aware terminal spawn schedules its PID on the saved monitor."""
     placed = _stub_spawn_placement(
-        monkeypatch, ProjectPlacement(workspace=2, monitor=4)
+        monkeypatch, ProjectPlacement(workspace=2, monitor=4, tile="right")
     )
 
     assert tracker_sessions.spawn_terminal_with_command(
@@ -1799,7 +1799,7 @@ def test_spawn_terminal_routes_project_monitor_after_kitty_maps(monkeypatch):
         project_path="/repo",
         launch_env={"PHRASE_AUTOMATION_NOTES_FILE": "/notes.json"},
     ) == 0
-    assert placed == [(731, 2, 4)]
+    assert placed == [(731, 2, 4, "right")]
 
 
 def test_spawn_terminal_routes_workspace_without_a_monitor_row(monkeypatch):
@@ -1810,7 +1810,7 @@ def test_spawn_terminal_routes_workspace_without_a_monitor_row(monkeypatch):
         "exec tmux attach -t acc-codex-test",
         project_path="/repo",
     ) == 0
-    assert placed == [(731, 5, None)]
+    assert placed == [(731, 5, None, None)]
 
 
 def test_spawn_terminal_skips_placement_for_untagged_project(monkeypatch):

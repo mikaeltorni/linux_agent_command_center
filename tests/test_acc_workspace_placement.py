@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for project-workspace monitor placement discovery."""
+"""Tests for project workspace, monitor, and tile placement discovery."""
 
 from __future__ import annotations
 
@@ -74,10 +74,10 @@ def test_resolve_project_monitor_maps_shared_worktree_to_project(tmp_path):
 
 
 def test_resolve_project_monitor_rejects_invalid_or_unassigned_monitors(tmp_path):
-    """Only the requested monitor range 1 through 4 is routable."""
+    """Only Phrase Automation's monitor range 1 through 6 is routable."""
     project = tmp_path / "projects" / "demo"
     notes = tmp_path / "notes.json"
-    for value in (None, 0, 5, True, "2"):
+    for value in (None, 0, 7, True, "2"):
         _write_notes(notes, project_path=str(project), monitor=value)
         assert resolve_project_monitor(
             str(project),
@@ -306,3 +306,93 @@ def test_place_terminal_process_soft_fails_without_xdotool():
         which=lambda _name: None,
         run=lambda *a, **k: subprocess.CompletedProcess([], 0, "", ""),
     )
+
+
+def test_resolve_project_placement_reads_the_workspace_tile(tmp_path):
+    """A tiled workspace carries its half-screen mode into the placement."""
+    project = tmp_path / "projects" / "demo"
+    notes = tmp_path / "notes.json"
+    notes.write_text(
+        json.dumps(
+            {
+                "projects": [{"id": "p", "path": str(project), "workspace": 6}],
+                "workspace_placements": {"6": {"monitor": 5, "tile": "Right"}},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    placement = resolve_project_placement(
+        str(project),
+        launch_env={"PHRASE_AUTOMATION_NOTES_FILE": str(notes)},
+    )
+
+    assert (placement.workspace, placement.monitor, placement.tile) == (6, 5, "right")
+
+
+def test_resolve_project_placement_drops_unsupported_tile_modes(tmp_path):
+    """An unknown tile mode is ignored instead of aborting the placement."""
+    project = tmp_path / "projects" / "demo"
+    notes = tmp_path / "notes.json"
+    notes.write_text(
+        json.dumps(
+            {
+                "projects": [{"id": "p", "path": str(project), "workspace": 2}],
+                "workspace_placements": {"2": {"monitor": 1, "tile": "diagonal"}},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    placement = resolve_project_placement(
+        str(project),
+        launch_env={"PHRASE_AUTOMATION_NOTES_FILE": str(notes)},
+    )
+
+    assert placement.tile is None
+    assert placement.monitor == 1
+
+
+def test_place_terminal_process_tiles_after_the_monitor_move():
+    """Tiling reuses the shared MonitorWindowHotkeys half-screen methods."""
+    methods: list[str] = []
+
+    def fake_run(command, **_kwargs):
+        if command[0].endswith("gdbus"):
+            methods.append(command[-1])
+        return subprocess.CompletedProcess(command, 0, "555\n", "")
+
+    assert place_terminal_process(
+        42,
+        workspace=1,
+        monitor=6,
+        tile="left",
+        which=lambda name: f"/usr/bin/{name}",
+        run=fake_run,
+    )
+
+    assert methods == [
+        "org.gnome.shell.extensions.MonitorWindowHotkeys.MoveToMonitor6",
+        "org.gnome.shell.extensions.MonitorWindowHotkeys.TileLeftHalf",
+    ]
+
+
+def test_place_terminal_process_tiles_without_a_monitor():
+    """A tile-only placement still needs gdbus and reaches the tile method."""
+    methods: list[str] = []
+
+    def fake_run(command, **_kwargs):
+        if command[0].endswith("gdbus"):
+            methods.append(command[-1])
+        return subprocess.CompletedProcess(command, 0, "556\n", "")
+
+    assert place_terminal_process(
+        43,
+        tile="bottom",
+        which=lambda name: f"/usr/bin/{name}",
+        run=fake_run,
+    )
+
+    assert methods == [
+        "org.gnome.shell.extensions.MonitorWindowHotkeys.TileBottomHalf"
+    ]
