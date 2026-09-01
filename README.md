@@ -279,11 +279,14 @@ Place shortcut flags immediately after the command name and before quoted prompt
   running `codex login` against `~/.codex-account-N`. `acc ca instance list`
   shows every account; `acc ca instance remove N` drops extras (id 1 is the
   existing `~/.codex` and cannot be removed). Launch with `ca2 "prompt"` (or
-  `cr2` / `cac2`). Only a numbered fresh launch (`ca1`…`ca9`) changes the
+  `cr2` / `cac2`). A numbered fresh launch (`ca1`…`ca9`) changes the
   default reused by later plain `ca` / `cr` / `cac`; numbered resume/commit
   commands override their own launch only. `ca1` is the original account.
   `ca3` works as soon as instance 3
-  exists. New account homes inherit primary Codex configuration, instructions,
+  exists. `cat1`…`cat9` switch that default *without* launching anything (no
+  flags, no prompt), so a script, benchmark, or bare `codex` run started
+  afterwards bills the account you picked.
+  New account homes inherit primary Codex configuration, instructions,
   and lifecycle hooks, but never credentials or session history.
   `ACC_CODEX_INSTANCE=2 ca "prompt"` still overrides one launch without
   changing the default. The registry is

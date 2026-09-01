@@ -667,9 +667,10 @@ def test_shared_installer_generates_tracker_backed_helpers():
     )
 
     assert 'acc_front_ends=(ca cca cla qa ga oa na oca cr ccr clr qr gr nr ocr cra ccra clra qra gra ora nra fr acc cac ccc clac qac gac ocac oac nac)' in tracker_source
-    assert '"ca${instance_id}" "cr${instance_id}" "cac${instance_id}"' in tracker_source
-    assert '"cat${instance_id}"' not in tracker_source
-    assert 'rm -f "$bin_dir/cat${instance_id}"' in tracker_source
+    # catN is a first-class front-end again: it switches the persisted Codex
+    # login for later bare `codex` runs, so the installer must not delete it.
+    assert '"ca${instance_id}" "cr${instance_id}" "cac${instance_id}" "cat${instance_id}"' in tracker_source
+    assert 'rm -f "$bin_dir/cat${instance_id}"' not in tracker_source
     # The generated scripts must NOT freeze a default TTS speed/volume (which
     # would shadow `acc speed` / `acc volume`); they only re-export an ATTS_*
     # override when the operator explicitly set one. The tunables are owned by
