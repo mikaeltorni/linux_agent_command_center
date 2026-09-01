@@ -26,6 +26,7 @@ configure_agent_sessions() {
 
   run_as_target mkdir -p "$bin_dir" "$config_dir"
   run_as_target install -D -m 0644 "$scripts_source/tracker_sessions.py" "$bin_dir/tracker_sessions.py"
+  run_as_target install -D -m 0644 "$scripts_source/acc_workspace_placement.py" "$bin_dir/acc_workspace_placement.py"
 
   run_as_target tee "$bin_dir/acc-agent-sessions" >/dev/null <<'EOF'
 #!/usr/bin/env bash
