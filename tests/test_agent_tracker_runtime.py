@@ -992,6 +992,24 @@ def test_raw_cli_session_attach_spawns_branded_window_and_closes_source(monkeypa
     assert calls == ["attach:session-2", "close"]
 
 
+def test_new_terminal_restore_routes_to_workspace_monitor(monkeypatch):
+    """ACC-owned reopen windows must use the recorded workspace monitor."""
+    tracker = load_tracker_module()
+    captured: dict[str, object] = {}
+
+    def fake_attach(session_id, **kwargs):
+        """Capture the restore options without opening a terminal."""
+        captured["session_id"] = session_id
+        captured.update(kwargs)
+        return 0
+
+    monkeypatch.setattr(tracker_sessions, "attach_session_in_new_terminal", fake_attach)
+
+    assert tracker._attach_session_in_new_terminal_with_restore("session-3") == 0
+    assert captured["session_id"] == "session-3"
+    assert captured["route_monitor"] is True
+
+
 def test_terminal_prompt_title_targets_kitty_without_tty(monkeypatch):
     """The background watcher should update a captured Kitty window."""
     tracker = load_tracker_module()

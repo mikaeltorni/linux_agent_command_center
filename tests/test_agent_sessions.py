@@ -1666,11 +1666,12 @@ def test_attach_in_new_terminal_uses_summary_title(monkeypatch, tmp_path):
         summary="Title summary",
         tmux_name="acc-grok-title01",
         session_id="title01",
+        launch_env={"PHRASE_AUTOMATION_NOTES_FILE": "/tmp/notes.json"},
         launch_command=["grok"],
         tracker_executable="/bin/agent-command-center",
         root=tmp_path,
     )
-    captured: dict[str, str] = {}
+    captured: dict[str, object] = {}
 
     monkeypatch.setattr(
         tracker_sessions,
@@ -1679,18 +1680,39 @@ def test_attach_in_new_terminal_uses_summary_title(monkeypatch, tmp_path):
     )
     monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda _name: True)
 
-    def fake_spawn(shell_command, *, title="", kind=""):
+    def fake_spawn(
+        shell_command,
+        *,
+        title="",
+        kind="",
+        project_path="",
+        launch_env=None,
+    ):
+        """Capture the terminal launch context without opening a window."""
         captured["command"] = shell_command
         captured["title"] = title
         captured["kind"] = kind
+        captured["project_path"] = project_path
+        captured["launch_env"] = launch_env
         return 0
 
     monkeypatch.setattr(tracker_sessions, "spawn_terminal_with_command", fake_spawn)
 
-    assert tracker_sessions.attach_session_in_new_terminal("title01", root=tmp_path) == 0
+    assert (
+        tracker_sessions.attach_session_in_new_terminal(
+            "title01",
+            root=tmp_path,
+            route_monitor=True,
+        )
+        == 0
+    )
     assert "Title summary" in captured["title"]
     assert "rename-window" in captured["command"]
     assert captured["kind"] == "grok"
+    assert captured["project_path"] == "/repo"
+    assert captured["launch_env"] == {
+        "PHRASE_AUTOMATION_NOTES_FILE": "/tmp/notes.json"
+    }
 
 
 def test_spawn_terminal_uses_provider_class_for_kitty(monkeypatch):

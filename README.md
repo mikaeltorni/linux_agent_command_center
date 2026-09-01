@@ -136,7 +136,8 @@ The standalone installer:
 - Clones and runs `linux_codex_claude_code_setup` first, installing Codex,
   Claude Code, and its other configured components. The general programming
   prompt is excluded from this automatic preflight.
-- Installs runtime packages: `tmux`, `python3`, and `ffmpeg`.
+- Installs runtime packages: `tmux`, `python3`, `ffmpeg`, `xdotool`, and
+  `libglib2.0-bin` (which provides `gdbus` for monitor routing).
 - Copies `codex-agent-tracker`, `agent-command-center`, `programming_prompts.py`,
   `agent_model_catalog.py`, `acc_help.py`, and tracker helper modules to
   `~/.local/bin`. (OpenRouter summarization is no longer bundled here — it lives
@@ -544,6 +545,21 @@ reboots. Fresh wrapped Claude launches also receive a provider-native
 `--session-id` before the process starts; this keeps concurrent same-project
 conversations bound to their own registry rows instead of racing for Claude's
 newest transcript during later reopens.
+
+### Per-workspace monitor routing
+
+In Phrase Automation's Projects menu, select a project and press Left Ctrl +
+Left Alt + `1`, `2`, `3`, or `4` to assign that project's workspace to monitor
+M1–M4. ACC reads the shared workspace assignment for every tracked launch, so
+new agent terminals and ACC-owned windows reopened from Super+S / In Progress
+appear only on that monitor. Phrase-owned In Progress windows keep using Phrase
+Automation's equivalent placement path. Projects without an assignment retain
+the desktop's normal placement behavior.
+
+Routing uses the active `monitor-window-hotkeys@local` GNOME Shell extension
+through `gdbus`; `xdotool` identifies the exact newly spawned terminal window.
+The installer supplies both command-line dependencies and routing soft-fails
+without disrupting the agent launch if the extension is unavailable.
 
 Phrase Automation's live monitor can also record a model selected after launch
 from any ACC runtime status row (Codex, Claude, OpenRouter, NVIDIA, Local/Qwen,
