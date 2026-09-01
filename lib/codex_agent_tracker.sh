@@ -26,7 +26,7 @@ ACC_TRACKER_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 configure_codex_agent_tracker() {
   msg "Configuring Agent Command Center"
 
-  apt_install tmux python3 ffmpeg
+  apt_install tmux python3 ffmpeg xdotool libglib2.0-bin
 
   local bin_dir="$TARGET_HOME/.local/bin"
   local config_dir="$TARGET_HOME/.config/codex-agent-tracker"

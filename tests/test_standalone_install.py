@@ -86,6 +86,13 @@ def test_configure_installs_tracker_project_context_module():
     assert "tracker_project_context.py" in source
 
 
+def test_configure_installs_workspace_monitor_runtime_dependencies():
+    """Fresh installs must provide the X11 and D-Bus monitor routing tools."""
+    source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
+
+    assert "apt_install tmux python3 ffmpeg xdotool libglib2.0-bin" in source
+
+
 def test_configure_installs_tracker_phrase_automation_module():
     """configure_codex_agent_tracker should install phrase_automation helpers."""
     tracker_source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")

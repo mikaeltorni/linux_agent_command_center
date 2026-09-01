@@ -1330,6 +1330,7 @@ def _attach_session_in_new_terminal_with_restore(session_id: str) -> int:
         session_id,
         runtime_id_resolver=resolve_runtime_session_id_for_restore,
         runtime_id_validator=runtime_session_id_exists,
+        route_monitor=True,
     )
 
 
