@@ -12,6 +12,7 @@ import base64
 import importlib.util
 import json
 import os
+import subprocess
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
 
@@ -607,3 +608,98 @@ def test_retarget_unknown_tmux_fails(isolated_home, capsys):
     assert rc == 2
     assert "no wrapped session" in err
     assert selected_instance_id() == 1
+
+
+def _install_codex_account_launchers(home: Path):
+    """Install ``codex1``..``codex9`` into ``home`` through the real installer.
+
+    Args:
+        home: Throwaway ``TARGET_HOME`` the launchers are generated under.
+
+    Returns:
+        The completed ``subprocess`` result for the installer invocation.
+    """
+    return subprocess.run(
+        [
+            "bash",
+            "-c",
+            'set -e; run_as_target() { "$@"; }; msg() { :; }; '
+            'source "$1/lib/codex_wrapper.sh"; install_codex_account_launchers',
+            "install-codex-account-launchers",
+            str(ROOT),
+        ],
+        cwd=ROOT,
+        env={**os.environ, "HOME": str(home), "TARGET_HOME": str(home)},
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+
+def test_codex_account_launchers_are_installed_for_every_instance(tmp_path):
+    """The installer generates a numbered raw-CLI launcher per account slot."""
+    home = tmp_path / "home"
+    (home / ".local" / "bin").mkdir(parents=True)
+
+    result = _install_codex_account_launchers(home)
+
+    assert result.returncode == 0, result.stderr
+    for instance_id in range(1, 10):
+        launcher = home / ".local" / "bin" / f"codex{instance_id}"
+        assert launcher.is_file()
+        assert os.access(launcher, os.X_OK)
+
+
+def test_codex2_pins_the_instance_for_one_raw_run(tmp_path):
+    """``codex2`` exports the account for that run and execs the tracked CLI."""
+    home = tmp_path / "home"
+    bin_dir = home / ".local" / "bin"
+    bin_dir.mkdir(parents=True)
+    # Stand in for the tracked `codex` launcher: report what it inherited
+    # instead of starting a real agent.
+    (bin_dir / "codex").write_text(
+        "#!/usr/bin/env bash\n"
+        'printf "instance=%s args=%s\\n" "${ACC_CODEX_INSTANCE:-unset}" "$*"\n',
+        encoding="utf-8",
+    )
+    (bin_dir / "codex").chmod(0o755)
+    assert _install_codex_account_launchers(home).returncode == 0
+
+    run = subprocess.run(
+        [str(bin_dir / "codex2"), "resume", "--last"],
+        env={**os.environ, "HOME": str(home)},
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert run.returncode == 0, run.stderr
+    assert run.stdout.strip() == "instance=2 args=resume --last"
+
+
+def test_codexn_does_not_persist_the_selection(isolated_home, tmp_path, monkeypatch):
+    """Only ``caN``/``catN`` change the default; ``codexN`` overrides one run."""
+    create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    assert selected_instance_id() == 1
+    # codexN only exports the env var the shared resolver already honors.
+    monkeypatch.setenv(INSTANCE_ENV, "2")
+    assert resolve_selected_instance()["id"] == 2
+    assert selected_instance_id() == 1
+
+
+def test_codex_account_launcher_reports_a_missing_wrapper(tmp_path):
+    """Without the tracked `codex` launcher, `codexN` fails loudly, not silently."""
+    home = tmp_path / "home"
+    (home / ".local" / "bin").mkdir(parents=True)
+    assert _install_codex_account_launchers(home).returncode == 0
+
+    run = subprocess.run(
+        [str(home / ".local" / "bin" / "codex3")],
+        env={**os.environ, "HOME": str(home)},
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert run.returncode == 127
+    assert "codex" in run.stderr

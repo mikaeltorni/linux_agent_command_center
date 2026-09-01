@@ -38,8 +38,15 @@ detect_qwen3_8_27b_model() {
 }
 
 # uninstall_codex_wrapper - restore the raw CLI launcher after removing tracking.
+#
+# The numbered account launchers (codex1..codex9) only exist to reach the
+# tracked wrapper, so they go with it rather than lingering as dead shims.
 uninstall_codex_wrapper() {
   run_as_target rm -f "$TARGET_HOME/.local/bin/codex"
+  local instance_id
+  for instance_id in 1 2 3 4 5 6 7 8 9; do
+    run_as_target rm -f "$TARGET_HOME/.local/bin/codex${instance_id}"
+  done
   local raw="$TARGET_HOME/.local/share/linux_codex_claude_code_setup/npm/bin/codex"
   [ ! -x "$raw" ] || run_as_target ln -s "$raw" "$TARGET_HOME/.local/bin/codex"
 }
