@@ -337,7 +337,8 @@ def test_help_documents_instance_env_and_commands():
     assert "ACC_CODEX_INSTANCE" in text
     assert "ca instance" in text
     assert "ca2" in text
-    assert "cat2" not in text
+    # The launch-free login switch is documented next to the launch commands.
+    assert "cat2" in text
 
 
 def test_ca2_shortcut_selects_instance_two(isolated_home):
@@ -429,8 +430,8 @@ def test_wrapper_template_pins_instance_from_command_name():
     text = (ROOT / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
     assert "ca${instance_id}" in text or "ca1" in text
     assert r"^(ca|cr|cac)([0-9]+)" not in text
-    assert '"cat${instance_id}"' not in text
-    assert 'rm -f "$bin_dir/cat${instance_id}"' in text
+    assert '"cat${instance_id}"' in text
+    assert 'rm -f "$bin_dir/cat${instance_id}"' not in text
 
 
 def test_ca2_then_plain_ca_reuses_instance_two(isolated_home, monkeypatch):
@@ -484,13 +485,48 @@ def test_list_marks_the_selected_instance(isolated_home):
     assert "2" in rendered
 
 
-def test_cat2_is_not_a_supported_dispatch_command(isolated_home):
-    """Only ``caN`` may persist a selection; the old ``catN`` surface is gone."""
+def test_cat2_switches_the_login_without_launching(isolated_home, capsys, monkeypatch):
+    """``cat2`` persists the account so a later bare ``codex`` run uses it."""
+    tracker = load_tracker()
+    # A bare `codex` run inherits no per-launch override, so the persisted
+    # selection alone must decide the home.
+    monkeypatch.delenv(INSTANCE_ENV, raising=False)
+    created = create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    args = tracker.parse_args(["cat2"])
+    assert args.command == "codex-select"
+    assert tracker.run_cli(args) == 0
+    assert selected_instance_id() == 2
+    assert selected_codex_home() == created["home"]
+    assert "selected Codex instance 2" in capsys.readouterr().out
+
+
+def test_cat1_switches_back_to_the_primary_login(isolated_home):
+    """``cat1`` restores the original ``~/.codex`` account for later runs."""
     tracker = load_tracker()
     create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
-    with pytest.raises(SystemExit):
-        tracker.parse_args(["cat2"])
+    tracker.run_cli(tracker.parse_args(["cat2"]))
+    assert selected_instance_id() == 2
+    assert tracker.run_cli(tracker.parse_args(["cat1"])) == 0
     assert selected_instance_id() == 1
+
+
+def test_cat2_rejects_flags_and_prompts(isolated_home, capsys):
+    """``catN`` never launches, so a prompt or flag is a usage error."""
+    tracker = load_tracker()
+    create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    assert tracker.run_cli(tracker.parse_args(["cat2", "-h", "fix", "it"])) == 2
+    assert selected_instance_id() == 1
+    assert "only switches the Codex login" in capsys.readouterr().err
+
+
+def test_unknown_cat9_does_not_change_the_selection(isolated_home, capsys):
+    """An unregistered id fails loudly and leaves the selection untouched."""
+    tracker = load_tracker()
+    create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    tracker.run_cli(tracker.parse_args(["cat2"]))
+    assert tracker.run_cli(tracker.parse_args(["cat9"])) == 2
+    assert selected_instance_id() == 2
+    assert "unknown Codex instance 9" in capsys.readouterr().err
 
 
 def test_retarget_rewrites_session_home_and_reloads(isolated_home, capsys):
