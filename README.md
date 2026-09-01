@@ -553,20 +553,26 @@ reboots. Fresh wrapped Claude launches also receive a provider-native
 conversations bound to their own registry rows instead of racing for Claude's
 newest transcript during later reopens.
 
-### Per-workspace monitor routing
+### Per-project workspace, monitor, and tile routing
 
-In Phrase Automation's Projects menu, select a project and press Left Ctrl +
-Left Alt + `1`, `2`, `3`, or `4` to assign that project's workspace to monitor
-M1–M4. ACC reads the shared workspace assignment for every tracked launch, so
-new agent terminals and ACC-owned windows reopened from Super+S / In Progress
-appear only on that monitor. Phrase-owned In Progress windows keep using Phrase
-Automation's equivalent placement path. Projects without an assignment retain
-the desktop's normal placement behavior.
+Every project tagged in Phrase Automation's Projects menu carries a desktop
+workspace, and a workspace can additionally be pinned to a monitor (Left Ctrl +
+Left Alt + `1`–`6`) and a half-screen tile. ACC reads that same shared document
+for every tracked launch, so an agent started from the command line (`ca`,
+`cca`, `cla`, …) and an ACC-owned window reopened from Super+S / In Progress
+both land on the project's workspace instead of staying on the workspace the
+command was typed in. Phrase-owned In Progress windows keep using Phrase
+Automation's equivalent placement path, and the two paths are drift-guarded by
+`tests/test_workspace_placement_parity.py`. Projects without a workspace tag
+retain the desktop's normal placement behavior.
 
-Routing uses the active `monitor-window-hotkeys@local` GNOME Shell extension
-through `gdbus`; `xdotool` identifies the exact newly spawned terminal window.
-The installer supplies both command-line dependencies and routing soft-fails
-without disrupting the agent launch if the extension is unavailable.
+Placement always applies the workspace first (`xdotool
+set_desktop_for_window`), then the monitor, then the tile — the same order
+Phrase Automation uses. Monitor and tile moves go through the active
+`monitor-window-hotkeys@local` GNOME Shell extension over `gdbus`; `xdotool`
+identifies the exact newly spawned terminal window. The installer supplies both
+command-line dependencies and routing soft-fails without disrupting the agent
+launch if the extension is unavailable.
 
 Phrase Automation's live monitor can also record a model selected after launch
 from any ACC runtime status row (Codex, Claude, OpenRouter, NVIDIA, Local/Qwen,
