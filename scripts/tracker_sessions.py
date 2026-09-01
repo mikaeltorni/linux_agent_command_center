@@ -34,8 +34,8 @@ from typing import Any, Callable
 
 from acc_logging_utils import get_logger, log_call
 from acc_workspace_placement import (
-    resolve_project_monitor,
-    schedule_terminal_monitor_placement,
+    resolve_project_placement,
+    schedule_terminal_placement,
 )
 from acc_window_icons import ensure_provider_window_icon
 from session_worktree import (
@@ -1697,14 +1697,14 @@ def spawn_terminal_with_command(
         shell_command: Command executed by the terminal's login shell.
         title: Initial desktop window title.
         kind: Agent kind used to select the provider-specific window class.
-        project_path: Project/worktree used for workspace monitor lookup.
+        project_path: Project/worktree used for workspace and monitor lookup.
         launch_env: Persisted Phrase Automation linkage for exact lookup.
     """
     ensure_gui_session_env()
     window_title = _sanitize_window_title(title, max_length=200) if title else "ACC Agent Session"
     script = f"export PATH=\"$HOME/.local/bin:/usr/bin:/bin\"; {shell_command}"
-    monitor = (
-        resolve_project_monitor(project_path, launch_env=launch_env)
+    placement = (
+        resolve_project_placement(project_path, launch_env=launch_env)
         if project_path
         else None
     )
@@ -1730,8 +1730,12 @@ def spawn_terminal_with_command(
                 start_new_session=True,
             )
             pid = int(getattr(process, "pid", 0) or 0)
-            if monitor is not None and pid:
-                schedule_terminal_monitor_placement(pid, monitor)
+            if placement and pid:
+                schedule_terminal_placement(
+                    pid,
+                    workspace=placement.workspace,
+                    monitor=placement.monitor,
+                )
             return 0
         except OSError as exc:
             logger.warning("terminal launch failed cmd=%s error=%s", command[0], exc)
