@@ -4,12 +4,15 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 
 from acc_workspace_placement import (
     candidate_notes_files,
+    place_terminal_process,
     place_terminal_process_on_monitor,
     resolve_project_monitor,
+    resolve_project_placement,
 )
 
 
@@ -184,3 +187,122 @@ def test_place_terminal_process_on_monitor_soft_fails_without_desktop_tools():
         2,
         which=lambda _name: None,
     ) is False
+
+
+def test_resolve_project_placement_returns_workspace_and_monitor(tmp_path):
+    """A tagged project resolves both its workspace and its monitor."""
+    project = tmp_path / "projects" / "demo"
+    notes = tmp_path / "notes.json"
+    _write_notes(notes, project_path=str(project), workspace=5, monitor=3)
+
+    placement = resolve_project_placement(
+        str(project / "src"),
+        launch_env={"PHRASE_AUTOMATION_NOTES_FILE": str(notes)},
+    )
+
+    assert (placement.workspace, placement.monitor) == (5, 3)
+
+
+def test_resolve_project_placement_keeps_workspace_without_monitor(tmp_path):
+    """A workspace with no placement row still routes the window's workspace."""
+    project = tmp_path / "projects" / "demo"
+    notes = tmp_path / "notes.json"
+    notes.write_text(
+        json.dumps(
+            {
+                "projects": [
+                    {"id": "p", "path": str(project), "workspace": 5}
+                ],
+                "workspace_placements": {},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    placement = resolve_project_placement(
+        str(project),
+        launch_env={"PHRASE_AUTOMATION_NOTES_FILE": str(notes)},
+    )
+
+    assert placement.workspace == 5
+    assert placement.monitor is None
+    assert bool(placement) is True
+
+
+def test_resolve_project_placement_unassigned_project_is_falsy(tmp_path):
+    """An untagged project yields an empty placement that skips all moves."""
+    notes = tmp_path / "notes.json"
+    notes.write_text(
+        json.dumps({"projects": [], "workspace_placements": {}}), encoding="utf-8"
+    )
+
+    placement = resolve_project_placement(
+        str(tmp_path / "projects" / "other"),
+        launch_env={"PHRASE_AUTOMATION_NOTES_FILE": str(notes)},
+    )
+
+    assert placement.workspace is None
+    assert bool(placement) is False
+
+
+def test_place_terminal_process_moves_window_to_workspace_before_monitor():
+    """Workspace moves use 0-based desktops and run before the monitor call."""
+    calls: list[list[str]] = []
+
+    def fake_run(command, **_kwargs):
+        calls.append(list(command))
+        if command[1] == "search":
+            return subprocess.CompletedProcess(command, 0, "111\n", "")
+        if command[1] == "get_desktop_for_window":
+            return subprocess.CompletedProcess(command, 0, "4\n", "")
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    assert place_terminal_process(
+        321,
+        workspace=5,
+        monitor=2,
+        which=lambda name: f"/usr/bin/{name}",
+        run=fake_run,
+    )
+
+    verbs = [command[1] for command in calls if command[0].endswith("xdotool")]
+    assert "set_desktop_for_window" in verbs
+    move = next(c for c in calls if c[1] == "set_desktop_for_window")
+    assert move[2:] == ["111", "4"]
+    gdbus_index = next(i for i, c in enumerate(calls) if c[0].endswith("gdbus"))
+    move_index = calls.index(move)
+    assert move_index < gdbus_index
+
+
+def test_place_terminal_process_without_monitor_still_moves_workspace():
+    """A workspace-only placement never calls the monitor D-Bus interface."""
+    calls: list[list[str]] = []
+
+    def fake_run(command, **_kwargs):
+        calls.append(list(command))
+        if command[1] == "search":
+            return subprocess.CompletedProcess(command, 0, "222\n", "")
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    assert place_terminal_process(
+        99,
+        workspace=3,
+        monitor=None,
+        which=lambda name: f"/usr/bin/{name}",
+        run=fake_run,
+    )
+
+    assert not [c for c in calls if c[0].endswith("gdbus")]
+    move = next(c for c in calls if c[1] == "set_desktop_for_window")
+    assert move[2:] == ["222", "2"]
+
+
+def test_place_terminal_process_soft_fails_without_xdotool():
+    """A desktop without xdotool skips placement instead of raising."""
+    assert not place_terminal_process(
+        7,
+        workspace=2,
+        monitor=1,
+        which=lambda _name: None,
+        run=lambda *a, **k: subprocess.CompletedProcess([], 0, "", ""),
+    )

@@ -16,6 +16,7 @@ from uuid import UUID
 import pytest
 
 import tracker_sessions
+from acc_workspace_placement import ProjectPlacement
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -1749,9 +1750,17 @@ def test_spawn_terminal_uses_provider_class_for_kitty(monkeypatch):
     ]
 
 
-def test_spawn_terminal_routes_project_monitor_after_kitty_maps(monkeypatch):
-    """A project-aware terminal spawn schedules its PID on the saved monitor."""
-    placed: list[tuple[int, int]] = []
+def _stub_spawn_placement(monkeypatch, placement):
+    """Route ``spawn_terminal_with_command`` placement calls into a capture list.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+        placement: Placement returned for the ``/repo`` project path.
+
+    Returns:
+        The list collecting ``(pid, workspace, monitor)`` placement requests.
+    """
+    placed: list[tuple[int, int | None, int | None]] = []
 
     class Process:
         pid = 731
@@ -1763,22 +1772,56 @@ def test_spawn_terminal_routes_project_monitor_after_kitty_maps(monkeypatch):
     )
     monkeypatch.setattr(
         tracker_sessions,
-        "resolve_project_monitor",
-        lambda project_path, **_kwargs: 4 if project_path == "/repo" else None,
+        "resolve_project_placement",
+        lambda project_path, **_kwargs: (
+            placement if project_path == "/repo" else ProjectPlacement()
+        ),
     )
     monkeypatch.setattr(
         tracker_sessions,
-        "schedule_terminal_monitor_placement",
-        lambda pid, monitor: placed.append((pid, monitor)),
+        "schedule_terminal_placement",
+        lambda pid, workspace=None, monitor=None: placed.append(
+            (pid, workspace, monitor)
+        ),
     )
     monkeypatch.setattr(tracker_sessions.subprocess, "Popen", lambda *_a, **_k: Process())
+    return placed
+
+
+def test_spawn_terminal_routes_project_monitor_after_kitty_maps(monkeypatch):
+    """A project-aware terminal spawn schedules its PID on the saved monitor."""
+    placed = _stub_spawn_placement(
+        monkeypatch, ProjectPlacement(workspace=2, monitor=4)
+    )
 
     assert tracker_sessions.spawn_terminal_with_command(
         "exec tmux attach -t acc-codex-test",
         project_path="/repo",
         launch_env={"PHRASE_AUTOMATION_NOTES_FILE": "/notes.json"},
     ) == 0
-    assert placed == [(731, 4)]
+    assert placed == [(731, 2, 4)]
+
+
+def test_spawn_terminal_routes_workspace_without_a_monitor_row(monkeypatch):
+    """A workspace-only project still moves its raw CLI window off the desktop."""
+    placed = _stub_spawn_placement(monkeypatch, ProjectPlacement(workspace=5))
+
+    assert tracker_sessions.spawn_terminal_with_command(
+        "exec tmux attach -t acc-codex-test",
+        project_path="/repo",
+    ) == 0
+    assert placed == [(731, 5, None)]
+
+
+def test_spawn_terminal_skips_placement_for_untagged_project(monkeypatch):
+    """An untagged project leaves the spawned window where the user launched it."""
+    placed = _stub_spawn_placement(monkeypatch, ProjectPlacement())
+
+    assert tracker_sessions.spawn_terminal_with_command(
+        "exec tmux attach -t acc-codex-test",
+        project_path="/other",
+    ) == 0
+    assert placed == []
 
 
 def test_close_launching_kitty_window_targets_only_source_pane(monkeypatch):

@@ -1,10 +1,18 @@
 #!/usr/bin/env python3
-"""Resolve Agent Command Center projects to Phrase Automation monitor settings.
+"""Resolve Agent Command Center projects to Phrase Automation placement settings.
 
 Phrase Automation owns the project catalog and its per-workspace placement
 settings. Agent Command Center reads that document without importing Phrase
 Automation, keeping both repositories independently installable while making
-raw CLI and restored-session terminal windows follow the same monitor choice.
+raw CLI and restored-session terminal windows follow the same desktop
+workspace and monitor choice.
+
+A project tag carries a 1-based ``workspace``; the ``workspace_placements``
+map optionally pins that workspace to a monitor. Placement therefore always
+applies the workspace move first (the window belongs to that desktop even when
+no monitor is pinned) and only then hands the window to the
+MonitorWindowHotkeys extension, mirroring Phrase Automation's own
+``run_terminal_placement`` order.
 """
 
 from __future__ import annotations
@@ -15,6 +23,7 @@ import shutil
 import subprocess
 import threading
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
@@ -26,6 +35,8 @@ logger = get_logger(__name__)
 NOTES_FILE_ENV = "PHRASE_AUTOMATION_NOTES_FILE"
 MONITOR_MIN = 1
 MONITOR_MAX = 4
+WORKSPACE_MIN = 1
+WORKSPACE_MAX = 10
 MONITOR_WINDOW_HOTKEYS_BUS = "org.gnome.shell.extensions.MonitorWindowHotkeys"
 MONITOR_WINDOW_HOTKEYS_PATH = "/org/gnome/shell/extensions/monitor_window_hotkeys"
 MONITOR_WINDOW_HOTKEYS_INTERFACE = "org.gnome.shell.extensions.MonitorWindowHotkeys"
@@ -89,50 +100,102 @@ def candidate_notes_files(
     return candidates
 
 
-def _monitor_from_document(document: object, project_path: str) -> int | None:
-    """Resolve a project monitor from one parsed Phrase Automation document."""
-    if not isinstance(document, dict):
+@dataclass(frozen=True)
+class ProjectPlacement:
+    """Desktop placement a Phrase Automation project asks a window to take.
+
+    Attributes:
+        workspace: 1-based desktop workspace owning the project, or ``None``
+            when the project carries no workspace tag.
+        monitor: 1-based monitor pinned to that workspace, or ``None`` when the
+            workspace has no monitor row.
+    """
+
+    workspace: int | None = None
+    monitor: int | None = None
+
+    def __bool__(self) -> bool:
+        """Return whether this placement asks for any window move at all."""
+        return self.workspace is not None or self.monitor is not None
+
+
+def _normalized_workspace(value: object) -> int | None:
+    """Return a valid 1-based workspace number, or ``None`` when unusable."""
+    if not isinstance(value, int) or isinstance(value, bool):
         return None
+    if not WORKSPACE_MIN <= value <= WORKSPACE_MAX:
+        return None
+    return value
+
+
+def _normalized_monitor(value: object) -> int | None:
+    """Return a valid 1-based monitor number, or ``None`` when unusable."""
+    if not isinstance(value, int) or isinstance(value, bool):
+        return None
+    if not MONITOR_MIN <= value <= MONITOR_MAX:
+        return None
+    return value
+
+
+def _workspace_from_document(document: Mapping[str, Any], project_path: str) -> int | None:
+    """Resolve the workspace tagged on the project owning ``project_path``."""
     mapping: dict[str, int] = {}
     for project in document.get("projects") or []:
         if not isinstance(project, dict):
             continue
         path = str(project.get("path") or "").strip().rstrip("/")
-        workspace = project.get("workspace")
-        if path and isinstance(workspace, int) and not isinstance(workspace, bool):
+        workspace = _normalized_workspace(project.get("workspace"))
+        if path and workspace is not None:
             mapping[path] = workspace
-    workspace = resolve_workspace(project_path, mapping)
+    return resolve_workspace(project_path, mapping)
+
+
+def _placement_from_document(document: object, project_path: str) -> ProjectPlacement:
+    """Resolve workspace and monitor from one parsed Phrase Automation document.
+
+    Args:
+        document: Parsed notes JSON, or any non-mapping value to ignore.
+        project_path: Project checkout or linked worktree being placed.
+
+    Returns:
+        The project's placement; falsy when the document does not claim the
+        path or the claimed workspace number is out of range.
+    """
+    if not isinstance(document, dict):
+        return ProjectPlacement()
+    workspace = _workspace_from_document(document, project_path)
     if workspace is None:
-        return None
+        return ProjectPlacement()
     placements = document.get("workspace_placements")
-    if not isinstance(placements, dict):
-        return None
-    placement = placements.get(str(workspace), placements.get(workspace))
-    if not isinstance(placement, dict):
-        return None
-    monitor = placement.get("monitor")
-    if (
-        not isinstance(monitor, int)
-        or isinstance(monitor, bool)
-        or not MONITOR_MIN <= monitor <= MONITOR_MAX
-    ):
-        return None
-    return monitor
+    placement = None
+    if isinstance(placements, dict):
+        placement = placements.get(str(workspace), placements.get(workspace))
+    monitor = (
+        _normalized_monitor(placement.get("monitor"))
+        if isinstance(placement, dict)
+        else None
+    )
+    return ProjectPlacement(workspace=workspace, monitor=monitor)
+
+
+def _monitor_from_document(document: object, project_path: str) -> int | None:
+    """Resolve a project monitor from one parsed Phrase Automation document."""
+    return _placement_from_document(document, project_path).monitor
 
 
 @log_call(logger)
-def resolve_project_monitor(
+def _iter_placement_documents(
     project_path: str,
     *,
     launch_env: Mapping[str, str] | None = None,
     registry_rows: Iterable[dict[str, Any]] = (),
     notes_files: Sequence[Path] | None = None,
-) -> int | None:
-    """Return the configured 1-based monitor for an ACC project.
+):
+    """Yield ``(path, parsed document)`` for each readable notes candidate.
 
-    Missing, stale, or malformed notes documents are skipped. This is a
-    read-only compatibility boundary: no monitor assignment is guessed and no
-    Phrase Automation state is changed.
+    Missing, stale, or malformed documents are skipped with a debug log: this
+    is a read-only compatibility boundary that never guesses or writes Phrase
+    Automation state.
 
     Args:
         project_path: Project checkout or linked worktree being launched.
@@ -140,8 +203,8 @@ def resolve_project_monitor(
         registry_rows: Other ACC rows used to find legacy notes documents.
         notes_files: Explicit candidate override for tests.
 
-    Returns:
-        A monitor number from 1 through 4, or ``None`` when unconfigured.
+    Yields:
+        Tuples of the candidate path and its parsed JSON document.
     """
     candidates = list(notes_files) if notes_files is not None else candidate_notes_files(
         project_path,
@@ -154,6 +217,80 @@ def resolve_project_monitor(
         except (OSError, ValueError, json.JSONDecodeError) as exc:
             logger.debug("workspace placement document skipped path=%s: %s", path, exc)
             continue
+        yield path, document
+
+
+def resolve_project_placement(
+    project_path: str,
+    *,
+    launch_env: Mapping[str, str] | None = None,
+    registry_rows: Iterable[dict[str, Any]] = (),
+    notes_files: Sequence[Path] | None = None,
+) -> ProjectPlacement:
+    """Return the workspace/monitor Phrase Automation assigns to a project.
+
+    The first readable notes document that claims ``project_path`` wins, so a
+    session's own linked document outranks the canonical store. A project with
+    a workspace but no monitor row still returns a truthy placement: the window
+    belongs on that desktop even when no monitor is pinned.
+
+    Args:
+        project_path: Project checkout or linked worktree being launched.
+        launch_env: Persisted launch metadata containing the exact notes file.
+        registry_rows: Other ACC rows used to find legacy notes documents.
+        notes_files: Explicit candidate override for tests.
+
+    Returns:
+        The resolved placement, falsy when no document claims the project.
+    """
+    for path, document in _iter_placement_documents(
+        project_path,
+        launch_env=launch_env,
+        registry_rows=registry_rows,
+        notes_files=notes_files,
+    ):
+        placement = _placement_from_document(document, project_path)
+        if not placement:
+            continue
+        logger.info(
+            "workspace placement resolved project=%s workspace=%s monitor=%s notes=%s",
+            project_path,
+            placement.workspace,
+            placement.monitor,
+            path,
+        )
+        return placement
+    logger.debug("workspace placement unassigned project=%s", project_path)
+    return ProjectPlacement()
+
+
+def resolve_project_monitor(
+    project_path: str,
+    *,
+    launch_env: Mapping[str, str] | None = None,
+    registry_rows: Iterable[dict[str, Any]] = (),
+    notes_files: Sequence[Path] | None = None,
+) -> int | None:
+    """Return the configured 1-based monitor for an ACC project.
+
+    Compatibility surface kept for callers that only care about the monitor;
+    :func:`resolve_project_placement` is the full placement contract.
+
+    Args:
+        project_path: Project checkout or linked worktree being launched.
+        launch_env: Persisted launch metadata containing the exact notes file.
+        registry_rows: Other ACC rows used to find legacy notes documents.
+        notes_files: Explicit candidate override for tests.
+
+    Returns:
+        A monitor number from 1 through 4, or ``None`` when unconfigured.
+    """
+    for path, document in _iter_placement_documents(
+        project_path,
+        launch_env=launch_env,
+        registry_rows=registry_rows,
+        notes_files=notes_files,
+    ):
         monitor = _monitor_from_document(document, project_path)
         if monitor is None:
             continue
@@ -168,7 +305,229 @@ def resolve_project_monitor(
     return None
 
 
+def _window_ids_for_pid(
+    pid: int,
+    *,
+    xdotool: str,
+    run: Callable[..., subprocess.CompletedProcess[str]],
+) -> list[str]:
+    """Return the visible X11 window ids owned by one spawned process.
+
+    Args:
+        pid: Spawned terminal process id.
+        xdotool: Resolved ``xdotool`` executable path.
+        run: Injectable subprocess runner.
+
+    Returns:
+        Window id strings, empty when the lookup failed or timed out.
+    """
+    try:
+        search = run(
+            [xdotool, "search", "--sync", "--onlyvisible", "--pid", str(pid)],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        logger.warning("terminal window lookup failed pid=%s: %s", pid, exc)
+        return []
+    if search.returncode != 0:
+        logger.warning(
+            "terminal window lookup rejected pid=%s status=%s", pid, search.returncode
+        )
+        return []
+    return [line.strip() for line in (search.stdout or "").splitlines() if line.strip()]
+
+
+def _move_window_to_workspace(
+    window_id: str,
+    workspace: int,
+    *,
+    xdotool: str,
+    run: Callable[..., subprocess.CompletedProcess[str]],
+) -> bool:
+    """Send one window to a 1-based workspace via its 0-based X11 desktop.
+
+    Args:
+        window_id: X11 window id reported by ``xdotool search``.
+        workspace: 1-based Phrase Automation workspace number.
+        xdotool: Resolved ``xdotool`` executable path.
+        run: Injectable subprocess runner.
+
+    Returns:
+        ``True`` when ``xdotool`` accepted the desktop change.
+    """
+    try:
+        moved = run(
+            [xdotool, "set_desktop_for_window", window_id, str(workspace - 1)],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        logger.warning(
+            "terminal workspace move failed window=%s workspace=%s: %s",
+            window_id,
+            workspace,
+            exc,
+        )
+        return False
+    if moved.returncode != 0:
+        logger.warning(
+            "terminal workspace move rejected window=%s workspace=%s status=%s",
+            window_id,
+            workspace,
+            moved.returncode,
+        )
+        return False
+    return True
+
+
+def _move_window_to_monitor(
+    window_id: str,
+    monitor: int,
+    *,
+    xdotool: str,
+    gdbus: str,
+    run: Callable[..., subprocess.CompletedProcess[str]],
+) -> bool:
+    """Hand one window to the MonitorWindowHotkeys extension's monitor mover.
+
+    The extension always acts on the focused window, so the target is activated
+    first and only that window is touched.
+
+    Args:
+        window_id: X11 window id reported by ``xdotool search``.
+        monitor: 1-based target monitor.
+        xdotool: Resolved ``xdotool`` executable path.
+        gdbus: Resolved ``gdbus`` executable path.
+        run: Injectable subprocess runner.
+
+    Returns:
+        ``True`` when the extension reported a successful move.
+    """
+    method = f"{MONITOR_WINDOW_HOTKEYS_INTERFACE}.MoveToMonitor{monitor}"
+    try:
+        activated = run(
+            [xdotool, "windowactivate", "--sync", window_id],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        if activated.returncode != 0:
+            return False
+        placed = run(
+            [
+                gdbus,
+                "call",
+                "--session",
+                "--dest",
+                MONITOR_WINDOW_HOTKEYS_BUS,
+                "--object-path",
+                MONITOR_WINDOW_HOTKEYS_PATH,
+                "--method",
+                method,
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        logger.warning(
+            "terminal monitor move failed window=%s monitor=%s: %s",
+            window_id,
+            monitor,
+            exc,
+        )
+        return False
+    if placed.returncode != 0:
+        logger.warning(
+            "terminal monitor move rejected window=%s monitor=%s status=%s",
+            window_id,
+            monitor,
+            placed.returncode,
+        )
+        return False
+    return True
+
+
 @log_call(logger)
+def place_terminal_process(
+    pid: int,
+    *,
+    workspace: int | None = None,
+    monitor: int | None = None,
+    which: Callable[[str], str | None] | None = None,
+    run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+) -> bool:
+    """Place every visible X11 window owned by ``pid`` on its project desktop.
+
+    The workspace move runs first and the monitor move second, matching Phrase
+    Automation's ``run_terminal_placement`` so a raw command-line launch lands
+    exactly where a Notes-originated launch would. Missing tools or a failed
+    lookup soft-fail without disturbing any other window.
+
+    Args:
+        pid: Spawned terminal process id.
+        workspace: 1-based target workspace, or ``None`` to leave the desktop.
+        monitor: 1-based target monitor, or ``None`` to leave the monitor.
+        which: Injectable executable lookup.
+        run: Injectable subprocess runner.
+
+    Returns:
+        ``True`` when at least one window was placed successfully.
+    """
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
+        return False
+    workspace = _normalized_workspace(workspace)
+    monitor = _normalized_monitor(monitor)
+    if workspace is None and monitor is None:
+        return False
+    executable_lookup = which or shutil.which
+    xdotool = executable_lookup("xdotool")
+    gdbus = executable_lookup("gdbus") if monitor is not None else ""
+    if not xdotool or (monitor is not None and not gdbus):
+        logger.warning(
+            "terminal placement unavailable pid=%s workspace=%s monitor=%s "
+            "xdotool=%s gdbus=%s",
+            pid,
+            workspace,
+            monitor,
+            bool(xdotool),
+            bool(gdbus),
+        )
+        return False
+    placed = 0
+    for window_id in _window_ids_for_pid(pid, xdotool=xdotool, run=run):
+        moved = False
+        if workspace is not None:
+            moved = _move_window_to_workspace(
+                window_id, workspace, xdotool=xdotool, run=run
+            )
+        if monitor is not None:
+            moved = (
+                _move_window_to_monitor(
+                    window_id, monitor, xdotool=xdotool, gdbus=gdbus, run=run
+                )
+                or moved
+            )
+        if moved:
+            placed += 1
+    if placed:
+        logger.info(
+            "terminal placement complete pid=%s workspace=%s monitor=%s windows=%s",
+            pid,
+            workspace,
+            monitor,
+            placed,
+        )
+    return placed > 0
+
+
 def place_terminal_process_on_monitor(
     pid: int,
     monitor: int,
@@ -178,11 +537,8 @@ def place_terminal_process_on_monitor(
 ) -> bool:
     """Move every visible X11 window owned by ``pid`` to ``monitor``.
 
-    The existing MonitorWindowHotkeys extension owns monitor numbering and the
-    actual Mutter move. ACC identifies the newly spawned terminal by PID,
-    activates only that window, and invokes the extension's matching D-Bus
-    method. Missing tools or a failed lookup soft-fail without disturbing any
-    other window.
+    Compatibility surface over :func:`place_terminal_process` for callers that
+    only route the monitor.
 
     Args:
         pid: Spawned terminal process id.
@@ -193,132 +549,42 @@ def place_terminal_process_on_monitor(
     Returns:
         ``True`` when at least one terminal window was moved successfully.
     """
-    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
-        return False
-    if (
-        not isinstance(monitor, int)
-        or isinstance(monitor, bool)
-        or not MONITOR_MIN <= monitor <= MONITOR_MAX
-    ):
-        return False
-    executable_lookup = which or shutil.which
-    xdotool = executable_lookup("xdotool")
-    gdbus = executable_lookup("gdbus")
-    if not xdotool or not gdbus:
-        logger.warning(
-            "terminal monitor placement unavailable pid=%s monitor=%s xdotool=%s gdbus=%s",
-            pid,
-            monitor,
-            bool(xdotool),
-            bool(gdbus),
-        )
-        return False
-    try:
-        search = run(
-            [
-                xdotool,
-                "search",
-                "--sync",
-                "--onlyvisible",
-                "--pid",
-                str(pid),
-            ],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=20,
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        logger.warning(
-            "terminal monitor window lookup failed pid=%s monitor=%s: %s",
-            pid,
-            monitor,
-            exc,
-        )
-        return False
-    if search.returncode != 0:
-        logger.warning(
-            "terminal monitor window lookup rejected pid=%s monitor=%s status=%s",
-            pid,
-            monitor,
-            search.returncode,
-        )
-        return False
-    window_ids = [line.strip() for line in (search.stdout or "").splitlines() if line.strip()]
-    moved = 0
-    method = f"{MONITOR_WINDOW_HOTKEYS_INTERFACE}.MoveToMonitor{monitor}"
-    for window_id in window_ids:
-        try:
-            activated = run(
-                [xdotool, "windowactivate", "--sync", window_id],
-                check=False,
-                capture_output=True,
-                text=True,
-                timeout=5,
-            )
-            if activated.returncode != 0:
-                continue
-            placed = run(
-                [
-                    gdbus,
-                    "call",
-                    "--session",
-                    "--dest",
-                    MONITOR_WINDOW_HOTKEYS_BUS,
-                    "--object-path",
-                    MONITOR_WINDOW_HOTKEYS_PATH,
-                    "--method",
-                    method,
-                ],
-                check=False,
-                capture_output=True,
-                text=True,
-                timeout=5,
-            )
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            logger.warning(
-                "terminal monitor move failed pid=%s window=%s monitor=%s: %s",
-                pid,
-                window_id,
-                monitor,
-                exc,
-            )
-            continue
-        if placed.returncode == 0:
-            moved += 1
-        else:
-            logger.warning(
-                "terminal monitor move rejected pid=%s window=%s monitor=%s status=%s",
-                pid,
-                window_id,
-                monitor,
-                placed.returncode,
-            )
-    if moved:
-        logger.info(
-            "terminal monitor placement complete pid=%s monitor=%s windows=%s",
-            pid,
-            monitor,
-            moved,
-        )
-    return moved > 0
+    return place_terminal_process(pid, monitor=monitor, which=which, run=run)
+
+
+def schedule_terminal_placement(
+    pid: int, *, workspace: int | None = None, monitor: int | None = None
+) -> None:
+    """Place a newly spawned terminal off-thread after its X11 window maps.
+
+    Args:
+        pid: Spawned terminal process id.
+        workspace: 1-based target workspace, or ``None``.
+        monitor: 1-based target monitor, or ``None``.
+    """
+
+    def target() -> None:
+        """Run the blocking PID-to-window lookup outside the launcher path."""
+        place_terminal_process(pid, workspace=workspace, monitor=monitor)
+
+    threading.Thread(
+        target=target,
+        name=f"acc-window-placement-{pid}",
+        daemon=True,
+    ).start()
+    logger.info(
+        "terminal placement scheduled pid=%s workspace=%s monitor=%s",
+        pid,
+        workspace,
+        monitor,
+    )
 
 
 def schedule_terminal_monitor_placement(pid: int, monitor: int) -> None:
-    """Place a newly spawned terminal off-thread after its X11 window maps.
+    """Schedule a monitor-only placement (compatibility surface).
 
     Args:
         pid: Spawned terminal process id.
         monitor: 1-based target monitor.
     """
-
-    def target() -> None:
-        """Run the blocking PID-to-window lookup outside the launcher path."""
-        place_terminal_process_on_monitor(pid, monitor)
-
-    threading.Thread(
-        target=target,
-        name=f"acc-monitor-placement-{pid}",
-        daemon=True,
-    ).start()
-    logger.info("terminal monitor placement scheduled pid=%s monitor=%s", pid, monitor)
+    schedule_terminal_placement(pid, monitor=monitor)
