@@ -189,7 +189,8 @@ def test_wrap_launch_in_tmux_creates_session_and_attaches(monkeypatch, tmp_path)
     monkeypatch.setattr(
         tracker_sessions,
         "attach_session_in_new_terminal",
-        lambda session_id, root=None: routed.append(session_id) or 0,
+        lambda session_id, root=None, route_monitor=False: routed.append(session_id)
+        or 0,
     )
     monkeypatch.setattr(tracker_sessions, "close_launching_kitty_window", lambda: False)
 
@@ -1726,6 +1727,38 @@ def test_spawn_terminal_uses_provider_class_for_kitty(monkeypatch):
     ]
 
 
+def test_spawn_terminal_routes_project_monitor_after_kitty_maps(monkeypatch):
+    """A project-aware terminal spawn schedules its PID on the saved monitor."""
+    placed: list[tuple[int, int]] = []
+
+    class Process:
+        pid = 731
+
+    monkeypatch.setattr(
+        tracker_sessions.shutil,
+        "which",
+        lambda name: f"/usr/bin/{name}" if name == "kitty" else None,
+    )
+    monkeypatch.setattr(
+        tracker_sessions,
+        "resolve_project_monitor",
+        lambda project_path, **_kwargs: 4 if project_path == "/repo" else None,
+    )
+    monkeypatch.setattr(
+        tracker_sessions,
+        "schedule_terminal_monitor_placement",
+        lambda pid, monitor: placed.append((pid, monitor)),
+    )
+    monkeypatch.setattr(tracker_sessions.subprocess, "Popen", lambda *_a, **_k: Process())
+
+    assert tracker_sessions.spawn_terminal_with_command(
+        "exec tmux attach -t acc-codex-test",
+        project_path="/repo",
+        launch_env={"PHRASE_AUTOMATION_NOTES_FILE": "/notes.json"},
+    ) == 0
+    assert placed == [(731, 4)]
+
+
 def test_close_launching_kitty_window_targets_only_source_pane(monkeypatch):
     """CLI handoff should close its own Kitty id through its own listen socket."""
     launched: list[list[str]] = []
@@ -1823,7 +1856,7 @@ def test_two_sequential_wraps_keep_first_session_live(monkeypatch, tmp_path):
     monkeypatch.setattr(
         tracker_sessions,
         "attach_session_in_new_terminal",
-        lambda _session_id, root=None: 0,
+        lambda _session_id, root=None, route_monitor=False: 0,
     )
 
     common = {
@@ -1950,7 +1983,7 @@ def test_wrap_spawn_new_terminal_when_inside_tmux(monkeypatch, tmp_path):
 
         return Result()
 
-    routed: list[str] = []
+    routed: list[tuple[str, bool]] = []
     monkeypatch.setattr(tracker_sessions.shutil, "which", lambda _name: "/usr/bin/tmux")
     monkeypatch.setattr(tracker_sessions.subprocess, "run", fake_run)
     monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda name: name in live_sessions)
@@ -1962,7 +1995,10 @@ def test_wrap_spawn_new_terminal_when_inside_tmux(monkeypatch, tmp_path):
     monkeypatch.setattr(
         tracker_sessions,
         "attach_session_in_new_terminal",
-        lambda session_id, root=None: routed.append(session_id) or 0,
+        lambda session_id, root=None, route_monitor=False: routed.append(
+            (session_id, route_monitor)
+        )
+        or 0,
     )
 
     assert tracker_sessions.wrap_launch_in_tmux(
@@ -1976,6 +2012,7 @@ def test_wrap_spawn_new_terminal_when_inside_tmux(monkeypatch, tmp_path):
         root=tmp_path,
     ) == 0
     assert len(routed) == 1
+    assert routed[0][1] is True
 
 
 def test_notes_wrap_attaches_in_place_for_first_session(monkeypatch, tmp_path, capsys):

@@ -33,6 +33,10 @@ from pathlib import Path
 from typing import Any, Callable
 
 from acc_logging_utils import get_logger, log_call
+from acc_workspace_placement import (
+    resolve_project_monitor,
+    schedule_terminal_monitor_placement,
+)
 from acc_window_icons import ensure_provider_window_icon
 from session_worktree import (
     latest_worktree_for_kind,
@@ -1684,11 +1688,26 @@ def spawn_terminal_with_command(
     *,
     title: str = "ACC Agent Session",
     kind: str = "",
+    project_path: str = "",
+    launch_env: dict[str, str] | None = None,
 ) -> int:
-    """Open a terminal emulator running ``shell_command`` with a provider icon."""
+    """Open a provider terminal and optionally route it by project monitor.
+
+    Args:
+        shell_command: Command executed by the terminal's login shell.
+        title: Initial desktop window title.
+        kind: Agent kind used to select the provider-specific window class.
+        project_path: Project/worktree used for workspace monitor lookup.
+        launch_env: Persisted Phrase Automation linkage for exact lookup.
+    """
     ensure_gui_session_env()
     window_title = _sanitize_window_title(title, max_length=200) if title else "ACC Agent Session"
     script = f"export PATH=\"$HOME/.local/bin:/usr/bin:/bin\"; {shell_command}"
+    monitor = (
+        resolve_project_monitor(project_path, launch_env=launch_env)
+        if project_path
+        else None
+    )
     launchers: list[list[str]] = []
     if shutil.which("kitty"):
         wm_class = ensure_provider_window_icon(kind)
@@ -1704,7 +1723,15 @@ def spawn_terminal_with_command(
         launchers.append(["xterm", "-title", window_title, "-e", "bash", "-lc", script])
     for command in launchers:
         try:
-            subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            process = subprocess.Popen(
+                command,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+            pid = int(getattr(process, "pid", 0) or 0)
+            if monitor is not None and pid:
+                schedule_terminal_monitor_placement(pid, monitor)
             return 0
         except OSError as exc:
             logger.warning("terminal launch failed cmd=%s error=%s", command[0], exc)
@@ -2172,8 +2199,9 @@ def attach_session_in_new_terminal(
     *,
     runtime_id_resolver: Callable[[dict[str, Any]], str] | None = None,
     runtime_id_validator: Callable[[dict[str, Any], str], bool] | None = None,
+    route_monitor: bool = False,
 ) -> int:
-    """Attach to a recorded session by spawning a fresh terminal emulator."""
+    """Attach to a session in a fresh terminal, optionally routing its monitor."""
     entry = ensure_session_live(
         session_id,
         root=root,
@@ -2195,11 +2223,18 @@ def attach_session_in_new_terminal(
         f"printf '\\033]2;%s\\007' {shlex.quote(title)}; "
         f"exec tmux attach -t {shlex.quote(tmux_name)}"
     )
-    rc = spawn_terminal_with_command(
-        attach_cmd,
-        title=title,
-        kind=str(entry.get("kind") or ""),
-    )
+    spawn_kwargs: dict[str, Any] = {
+        "title": title,
+        "kind": str(entry.get("kind") or ""),
+    }
+    if route_monitor:
+        spawn_kwargs.update(
+            {
+                "project_path": str(entry.get("project_path") or ""),
+                "launch_env": dict(entry.get("launch_env") or {}),
+            }
+        )
+    rc = spawn_terminal_with_command(attach_cmd, **spawn_kwargs)
     if rc == 0:
         spawn_detached_title_reassert(str(entry.get("id") or session_id))
     return rc
@@ -2381,7 +2416,11 @@ def wrap_launch_in_tmux(
             session_id,
             bool(os.environ.get("TMUX")),
         )
-        rc = attach_session_in_new_terminal(session_id, root=root)
+        rc = attach_session_in_new_terminal(
+            session_id,
+            root=root,
+            route_monitor=True,
+        )
         if rc != 0:
             logger.warning(
                 "new-terminal attach failed session=%s tmux=%s; leaving detached",

@@ -8,6 +8,7 @@ from pathlib import Path
 
 from acc_workspace_placement import (
     candidate_notes_files,
+    place_terminal_process_on_monitor,
     resolve_project_monitor,
 )
 
@@ -134,3 +135,52 @@ def test_installers_deploy_workspace_placement_module():
     ):
         source = (ROOT / relative).read_text(encoding="utf-8")
         assert "acc_workspace_placement.py" in source, relative
+
+
+def test_place_terminal_process_on_monitor_activates_each_window_before_move():
+    """PID placement targets only its windows and uses the shared GNOME API."""
+    calls: list[list[str]] = []
+
+    class Result:
+        returncode = 0
+        stdout = "4101\n4102\n"
+
+    def fake_run(command, **_kwargs):
+        calls.append(list(command))
+        return Result()
+
+    assert place_terminal_process_on_monitor(
+        987,
+        3,
+        which=lambda name: f"/usr/bin/{name}",
+        run=fake_run,
+    ) is True
+    assert calls[0] == [
+        "/usr/bin/xdotool",
+        "search",
+        "--sync",
+        "--onlyvisible",
+        "--pid",
+        "987",
+    ]
+    assert calls[1] == [
+        "/usr/bin/xdotool",
+        "windowactivate",
+        "--sync",
+        "4101",
+    ]
+    assert calls[2][-2:] == [
+        "--method",
+        "org.gnome.shell.extensions.MonitorWindowHotkeys.MoveToMonitor3",
+    ]
+    assert calls[3][-1] == "4102"
+    assert calls[4][-1].endswith(".MoveToMonitor3")
+
+
+def test_place_terminal_process_on_monitor_soft_fails_without_desktop_tools():
+    """Missing X11/D-Bus helpers leave the terminal untouched."""
+    assert place_terminal_process_on_monitor(
+        987,
+        2,
+        which=lambda _name: None,
+    ) is False
