@@ -283,8 +283,7 @@ Place shortcut flags immediately after the command name and before quoted prompt
   commands override their own launch only. `ca1` is the original account.
   `ca3` works as soon as instance 3
   exists. New account homes inherit primary Codex configuration, instructions,
-  and lifecycle hooks, but never credentials or session history. `cat2` changes
-  the persisted default without launching an agent and accepts no flags or prompt.
+  and lifecycle hooks, but never credentials or session history.
   `ACC_CODEX_INSTANCE=2 ca "prompt"` still overrides one launch without
   changing the default. The registry is
   `~/.local/state/codex-agent-tracker/codex-instances.json` so the status bar
