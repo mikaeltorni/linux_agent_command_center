@@ -34,9 +34,16 @@ logger = get_logger(__name__)
 
 NOTES_FILE_ENV = "PHRASE_AUTOMATION_NOTES_FILE"
 MONITOR_MIN = 1
-MONITOR_MAX = 4
+MONITOR_MAX = 6
 WORKSPACE_MIN = 1
 WORKSPACE_MAX = 10
+TILE_MODES = ("right", "left", "top", "bottom")
+_TILE_HALF_METHODS = {
+    "right": "TileRightHalf",
+    "left": "TileLeftHalf",
+    "top": "TileTopHalf",
+    "bottom": "TileBottomHalf",
+}
 MONITOR_WINDOW_HOTKEYS_BUS = "org.gnome.shell.extensions.MonitorWindowHotkeys"
 MONITOR_WINDOW_HOTKEYS_PATH = "/org/gnome/shell/extensions/monitor_window_hotkeys"
 MONITOR_WINDOW_HOTKEYS_INTERFACE = "org.gnome.shell.extensions.MonitorWindowHotkeys"
@@ -109,14 +116,21 @@ class ProjectPlacement:
             when the project carries no workspace tag.
         monitor: 1-based monitor pinned to that workspace, or ``None`` when the
             workspace has no monitor row.
+        tile: Half-screen tile mode (``right``/``left``/``top``/``bottom``)
+            pinned to that workspace, or ``None`` when untiled.
     """
 
     workspace: int | None = None
     monitor: int | None = None
+    tile: str | None = None
 
     def __bool__(self) -> bool:
         """Return whether this placement asks for any window move at all."""
-        return self.workspace is not None or self.monitor is not None
+        return (
+            self.workspace is not None
+            or self.monitor is not None
+            or self.tile is not None
+        )
 
 
 def _normalized_workspace(value: object) -> int | None:
@@ -135,6 +149,14 @@ def _normalized_monitor(value: object) -> int | None:
     if not MONITOR_MIN <= value <= MONITOR_MAX:
         return None
     return value
+
+
+def _normalized_tile(value: object) -> str | None:
+    """Return a supported half-screen tile mode, or ``None`` when unusable."""
+    if not isinstance(value, str):
+        return None
+    resolved = value.strip().lower()
+    return resolved if resolved in TILE_MODES else None
 
 
 def _workspace_from_document(document: Mapping[str, Any], project_path: str) -> int | None:
@@ -170,12 +192,13 @@ def _placement_from_document(document: object, project_path: str) -> ProjectPlac
     placement = None
     if isinstance(placements, dict):
         placement = placements.get(str(workspace), placements.get(workspace))
-    monitor = (
-        _normalized_monitor(placement.get("monitor"))
-        if isinstance(placement, dict)
-        else None
+    if not isinstance(placement, dict):
+        placement = {}
+    return ProjectPlacement(
+        workspace=workspace,
+        monitor=_normalized_monitor(placement.get("monitor")),
+        tile=_normalized_tile(placement.get("tile")),
     )
-    return ProjectPlacement(workspace=workspace, monitor=monitor)
 
 
 def _monitor_from_document(document: object, project_path: str) -> int | None:
@@ -253,10 +276,12 @@ def resolve_project_placement(
         if not placement:
             continue
         logger.info(
-            "workspace placement resolved project=%s workspace=%s monitor=%s notes=%s",
+            "workspace placement resolved project=%s workspace=%s monitor=%s "
+            "tile=%s notes=%s",
             project_path,
             placement.workspace,
             placement.monitor,
+            placement.tile,
             path,
         )
         return placement
@@ -283,7 +308,7 @@ def resolve_project_monitor(
         notes_files: Explicit candidate override for tests.
 
     Returns:
-        A monitor number from 1 through 4, or ``None`` when unconfigured.
+        A monitor number from 1 through 6, or ``None`` when unconfigured.
     """
     for path, document in _iter_placement_documents(
         project_path,
@@ -385,30 +410,32 @@ def _move_window_to_workspace(
     return True
 
 
-def _move_window_to_monitor(
+def _call_window_hotkey_method(
     window_id: str,
-    monitor: int,
+    method_name: str,
     *,
     xdotool: str,
     gdbus: str,
     run: Callable[..., subprocess.CompletedProcess[str]],
 ) -> bool:
-    """Hand one window to the MonitorWindowHotkeys extension's monitor mover.
+    """Focus one window and invoke a MonitorWindowHotkeys D-Bus method on it.
 
     The extension always acts on the focused window, so the target is activated
-    first and only that window is touched.
+    first and only that window is touched. Method names are the same ones the
+    Ctrl+Back tiler and Phrase Automation use (``MoveToMonitor1``-``6``,
+    ``TileLeftHalf`` and friends).
 
     Args:
         window_id: X11 window id reported by ``xdotool search``.
-        monitor: 1-based target monitor.
+        method_name: Bare extension method name, without its interface prefix.
         xdotool: Resolved ``xdotool`` executable path.
         gdbus: Resolved ``gdbus`` executable path.
         run: Injectable subprocess runner.
 
     Returns:
-        ``True`` when the extension reported a successful move.
+        ``True`` when the extension reported a successful call.
     """
-    method = f"{MONITOR_WINDOW_HOTKEYS_INTERFACE}.MoveToMonitor{monitor}"
+    method = f"{MONITOR_WINDOW_HOTKEYS_INTERFACE}.{method_name}"
     try:
         activated = run(
             [xdotool, "windowactivate", "--sync", window_id],
@@ -438,17 +465,17 @@ def _move_window_to_monitor(
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         logger.warning(
-            "terminal monitor move failed window=%s monitor=%s: %s",
+            "terminal window hotkey call failed window=%s method=%s: %s",
             window_id,
-            monitor,
+            method_name,
             exc,
         )
         return False
     if placed.returncode != 0:
         logger.warning(
-            "terminal monitor move rejected window=%s monitor=%s status=%s",
+            "terminal window hotkey call rejected window=%s method=%s status=%s",
             window_id,
-            monitor,
+            method_name,
             placed.returncode,
         )
         return False
@@ -461,6 +488,7 @@ def place_terminal_process(
     *,
     workspace: int | None = None,
     monitor: int | None = None,
+    tile: str | None = None,
     which: Callable[[str], str | None] | None = None,
     run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
 ) -> bool:
@@ -475,6 +503,7 @@ def place_terminal_process(
         pid: Spawned terminal process id.
         workspace: 1-based target workspace, or ``None`` to leave the desktop.
         monitor: 1-based target monitor, or ``None`` to leave the monitor.
+        tile: Half-screen tile mode, or ``None`` to leave the window untiled.
         which: Injectable executable lookup.
         run: Injectable subprocess runner.
 
@@ -485,18 +514,25 @@ def place_terminal_process(
         return False
     workspace = _normalized_workspace(workspace)
     monitor = _normalized_monitor(monitor)
-    if workspace is None and monitor is None:
+    tile = _normalized_tile(tile)
+    if workspace is None and monitor is None and tile is None:
         return False
+    hotkey_methods: list[str] = []
+    if monitor is not None:
+        hotkey_methods.append(f"MoveToMonitor{monitor}")
+    if tile is not None:
+        hotkey_methods.append(_TILE_HALF_METHODS[tile])
     executable_lookup = which or shutil.which
     xdotool = executable_lookup("xdotool")
-    gdbus = executable_lookup("gdbus") if monitor is not None else ""
-    if not xdotool or (monitor is not None and not gdbus):
+    gdbus = executable_lookup("gdbus") if hotkey_methods else ""
+    if not xdotool or (hotkey_methods and not gdbus):
         logger.warning(
             "terminal placement unavailable pid=%s workspace=%s monitor=%s "
-            "xdotool=%s gdbus=%s",
+            "tile=%s xdotool=%s gdbus=%s",
             pid,
             workspace,
             monitor,
+            tile,
             bool(xdotool),
             bool(gdbus),
         )
@@ -508,10 +544,14 @@ def place_terminal_process(
             moved = _move_window_to_workspace(
                 window_id, workspace, xdotool=xdotool, run=run
             )
-        if monitor is not None:
+        for method_name in hotkey_methods:
             moved = (
-                _move_window_to_monitor(
-                    window_id, monitor, xdotool=xdotool, gdbus=gdbus, run=run
+                _call_window_hotkey_method(
+                    window_id,
+                    method_name,
+                    xdotool=xdotool,
+                    gdbus=gdbus,
+                    run=run,
                 )
                 or moved
             )
@@ -519,10 +559,12 @@ def place_terminal_process(
             placed += 1
     if placed:
         logger.info(
-            "terminal placement complete pid=%s workspace=%s monitor=%s windows=%s",
+            "terminal placement complete pid=%s workspace=%s monitor=%s tile=%s "
+            "windows=%s",
             pid,
             workspace,
             monitor,
+            tile,
             placed,
         )
     return placed > 0
@@ -542,7 +584,7 @@ def place_terminal_process_on_monitor(
 
     Args:
         pid: Spawned terminal process id.
-        monitor: 1-based target monitor from Phrase Automation (1 through 4).
+        monitor: 1-based target monitor from Phrase Automation (1 through 6).
         which: Injectable executable lookup.
         run: Injectable subprocess runner.
 
@@ -553,7 +595,11 @@ def place_terminal_process_on_monitor(
 
 
 def schedule_terminal_placement(
-    pid: int, *, workspace: int | None = None, monitor: int | None = None
+    pid: int,
+    *,
+    workspace: int | None = None,
+    monitor: int | None = None,
+    tile: str | None = None,
 ) -> None:
     """Place a newly spawned terminal off-thread after its X11 window maps.
 
@@ -561,11 +607,14 @@ def schedule_terminal_placement(
         pid: Spawned terminal process id.
         workspace: 1-based target workspace, or ``None``.
         monitor: 1-based target monitor, or ``None``.
+        tile: Half-screen tile mode, or ``None``.
     """
 
     def target() -> None:
         """Run the blocking PID-to-window lookup outside the launcher path."""
-        place_terminal_process(pid, workspace=workspace, monitor=monitor)
+        place_terminal_process(
+            pid, workspace=workspace, monitor=monitor, tile=tile
+        )
 
     threading.Thread(
         target=target,
@@ -573,10 +622,11 @@ def schedule_terminal_placement(
         daemon=True,
     ).start()
     logger.info(
-        "terminal placement scheduled pid=%s workspace=%s monitor=%s",
+        "terminal placement scheduled pid=%s workspace=%s monitor=%s tile=%s",
         pid,
         workspace,
         monitor,
+        tile,
     )
 
 

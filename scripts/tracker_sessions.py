@@ -1735,6 +1735,7 @@ def spawn_terminal_with_command(
                     pid,
                     workspace=placement.workspace,
                     monitor=placement.monitor,
+                    tile=placement.tile,
                 )
             return 0
         except OSError as exc:
