@@ -285,7 +285,12 @@ Place shortcut flags immediately after the command name and before quoted prompt
   `ca3` works as soon as instance 3
   exists. `cat1`…`cat9` switch that default *without* launching anything (no
   flags, no prompt), so a script, benchmark, or bare `codex` run started
-  afterwards bills the account you picked.
+  afterwards bills the account you picked. `codex1`…`codex9` are the raw-CLI
+  siblings of `ca1`…`ca9`: `codex2 resume --last` runs the tracked `codex` CLI
+  on account 2 for that invocation only (it exports `ACC_CODEX_INSTANCE=2` and
+  leaves the default alone), which is what a one-off command or a
+  `codex`-calling script wants when you do not want to switch accounts
+  globally.
   New account homes inherit primary Codex configuration, instructions,
   and lifecycle hooks, but never credentials or session history.
   `ACC_CODEX_INSTANCE=2 ca "prompt"` still overrides one launch without

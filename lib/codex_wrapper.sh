@@ -9,17 +9,20 @@ if ! declare -F install_generated_launcher >/dev/null 2>&1; then
   source "${BASH_SOURCE[0]%/*}/generated_launcher.sh"
 fi
 
-# install_tracking_codex_wrapper - generate ~/.local/bin/codex.
+# install_tracking_codex_wrapper - generate ~/.local/bin/codex (and codex1..codex9).
 #
 # The launcher routes a bare `codex` through ACC's tracked launch path and then
 # execs the raw npm binary. It is installed atomically, so an interrupted run can
-# never leave a truncated file shadowing the real CLI on PATH.
+# never leave a truncated file shadowing the real CLI on PATH. The numbered
+# account launchers are generated alongside it so they can never go missing
+# while `codex` itself is installed.
 #
 # Returns: 0 when the launcher was installed; 1 when the raw CLI is missing or
 #   the launcher could not be written.
 install_tracking_codex_wrapper() {
   local raw_codex="$TARGET_HOME/.local/share/linux_codex_claude_code_setup/npm/bin/codex"
   [ -x "$raw_codex" ] || { msg "Raw Codex CLI is unavailable; skipping tracking wrapper"; return 1; }
+  install_codex_account_launchers || true
   install_generated_launcher "$TARGET_HOME/.local/bin/codex" <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
@@ -62,6 +65,41 @@ finish() { status=\$?; trap - EXIT; if [ "\$tracking_active" = 1 ] && [ -x "\$tr
 trap finish EXIT
 "$raw_codex" "\$@"
 EOF
+}
+
+# install_codex_account_launchers - generate ~/.local/bin/codex1..codex9.
+#
+# `codex2` is the raw-CLI sibling of `ca2`: it runs the tracked `codex` launcher
+# against ChatGPT account instance 2 for that one invocation. It only exports
+# ACC_CODEX_INSTANCE, which the shared resolver already honors
+# (resolve_selected_instance -> CODEX_HOME), so scripts, benchmarks, and
+# `codex resume` reach a specific login without a duplicated launch path and
+# without touching the persisted default — `cat2` remains the way to change
+# that default for later plain `codex` / `ca` runs.
+#
+# Returns: 0 when every launcher was installed; 1 when any one failed.
+install_codex_account_launchers() {
+  local instance_id status=0
+  for instance_id in 1 2 3 4 5 6 7 8 9; do
+    if ! install_generated_launcher "$TARGET_HOME/.local/bin/codex${instance_id}" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+# codex${instance_id} - run the tracked Codex CLI on ChatGPT account instance ${instance_id}.
+# Exported, never persisted: use cat${instance_id} to change the default account.
+export ACC_CODEX_INSTANCE="${instance_id}"
+acc_codex_launcher="\$HOME/.local/bin/codex"
+if [ ! -x "\$acc_codex_launcher" ]; then
+  printf 'acc: %s is missing; run the Agent Command Center installer.\n' "\$acc_codex_launcher" >&2
+  exit 127
+fi
+exec "\$acc_codex_launcher" "\$@"
+EOF
+    then
+      msg "Failed to install codex${instance_id} account launcher"
+      status=1
+    fi
+  done
+  return "$status"
 }
 
 # install_qwen3_8_27b_model - configure ACC coding models through their owner.
