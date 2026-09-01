@@ -123,6 +123,27 @@ def _feature_key_for_registry_entry(entry: dict[str, Any]) -> str:
     return str(launch_env.get("CODEX_AGENT_FEATURE_KEY") or "").strip()
 
 
+def _codex_instance_from_registry(entry: dict[str, Any]) -> str:
+    """Return the ChatGPT account instance a registry entry was launched on.
+
+    ACC registers extra ChatGPT logins as isolated ``CODEX_HOME`` directories
+    and pins each launch with ``ACC_CODEX_INSTANCE``. Consumers need that id to
+    read the right account's rate limits: the poller publishes one entry per
+    login, and without the id every Codex terminal falls back to whichever
+    account the taskbar happens to have selected.
+
+    Args:
+        entry: One ACC session registry row.
+
+    Returns:
+        The instance id as a string, or "" when the row carries no pin.
+    """
+    launch_env = entry.get("launch_env") or {}
+    if not isinstance(launch_env, dict):
+        return ""
+    return str(launch_env.get("ACC_CODEX_INSTANCE") or "").strip()
+
+
 def _note_id_from_registry(entry: dict[str, Any]) -> str:
     """Return the in-progress note id recorded in a registry entry's launch env."""
     launch_env = entry.get("launch_env") or {}
@@ -482,6 +503,7 @@ class AgentStatusEntry:
     active_turn: bool = False
     phase_reason: str = ""
     project_color: tuple[int, int, int] | None = None
+    codex_instance: str = ""
 
     def as_dict(self) -> dict[str, Any]:
         """JSON-friendly snapshot row."""
@@ -496,6 +518,8 @@ class AgentStatusEntry:
             "active_turn": bool(self.active_turn),
             "phase_reason": self.phase_reason,
         }
+        if self.codex_instance:
+            payload["codex_instance"] = self.codex_instance
         if self.project_color is not None:
             payload["project_color"] = list(self.project_color)
         return payload
@@ -623,6 +647,7 @@ def build_agent_status_entries(
                 note_id=note_id,
                 active_turn=active_turn,
                 phase_reason=decision.reason,
+                codex_instance=_codex_instance_from_registry(reg),
             )
         )
 

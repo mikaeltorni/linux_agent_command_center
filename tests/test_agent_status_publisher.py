@@ -1043,3 +1043,43 @@ def test_finished_claude_pane_with_draft_still_reports_draft():
         now=now,
     )
     assert phase == PHASE_DRAFT
+
+
+def test_published_row_carries_the_chatgpt_account_it_was_launched_on():
+    """Consumers need ACC_CODEX_INSTANCE to read the right account's limits."""
+    now = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
+    registry = [
+        {
+            "id": "sess-ca2",
+            "kind": "codex",
+            "tmux_name": "acc-codex-ca2",
+            "launch_env": {
+                "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "note-ca2",
+                "ACC_CODEX_INSTANCE": "2",
+                "CODEX_HOME": "/home/mk/.codex-account-2",
+            },
+        },
+        {
+            "id": "sess-default",
+            "kind": "codex",
+            "tmux_name": "acc-codex-default",
+            "launch_env": {
+                "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "note-default",
+            },
+        },
+    ]
+    panes = {"acc-codex-ca2": "› \n", "acc-codex-default": "› \n"}
+    entries = build_agent_status_entries(
+        {},
+        registry,
+        now=now,
+        capture_pane=lambda name: panes.get(name, ""),
+        tmux_has_session=lambda name: name in panes,
+        activity_state={},
+    )
+    by_note = {e.note_id: e for e in entries}
+    assert by_note["note-ca2"].codex_instance == "2"
+    assert by_note["note-ca2"].as_dict()["codex_instance"] == "2"
+    # An unpinned launch stays silent rather than claiming account 1.
+    assert by_note["note-default"].codex_instance == ""
+    assert "codex_instance" not in by_note["note-default"].as_dict()

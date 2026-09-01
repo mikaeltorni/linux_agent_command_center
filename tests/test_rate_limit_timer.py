@@ -103,3 +103,172 @@ def test_timer_text_ticks_down_between_renders():
     later = R.timer_text("RATE LIMITED · weekly reset", int(NOW + 7200), NOW + 3600)
     assert early != later
     assert early.startswith("RATE LIMITED · weekly reset")
+
+
+def _codex_instances(rows: list[dict]) -> dict:
+    """Build a poller document with several independent ChatGPT logins."""
+    selected = rows[0] if rows else {}
+    return {
+        "clis": {
+            "codex": {
+                "enabled": True,
+                "windows": selected.get("windows", []),
+                "credits": selected.get("credits"),
+                "instances": rows,
+            }
+        }
+    }
+
+
+def test_each_chatgpt_login_gets_its_own_banner():
+    """A limit on ca1 must not paint a banner across a ca2 terminal."""
+    status = _codex_instances(
+        [
+            {
+                "id": 1,
+                "selected": True,
+                "windows": [
+                    {"label": "5h", "used_percent": 100.0, "resets_at": NOW + 1800},
+                    {"label": "week", "used_percent": 16.0, "resets_at": NOW + 90000},
+                ],
+            },
+            {
+                "id": 2,
+                "windows": [
+                    {"label": "5h", "used_percent": 12.0, "resets_at": NOW + 1200},
+                    {"label": "week", "used_percent": 4.0, "resets_at": NOW + 90000},
+                ],
+            },
+        ]
+    )
+    blocked = R.timer_for_kind("codex", instance=1, status=status, now=NOW)
+    assert blocked is not None and blocked.percent_left == 0
+    assert blocked.deadline == NOW + 1800
+    # The second login still has budget, so its terminal shows nothing.
+    assert R.timer_for_kind("codex", instance=2, status=status, now=NOW) is None
+
+
+def test_unpinned_terminal_falls_back_to_the_selected_login():
+    """Without a pin the banner uses the account the bar itself selected."""
+    status = _codex_instances(
+        [
+            {
+                "id": 1,
+                "windows": [
+                    {"label": "5h", "used_percent": 3.0, "resets_at": NOW + 1800},
+                ],
+            },
+            {
+                "id": 2,
+                "selected": True,
+                "windows": [
+                    {"label": "5h", "used_percent": 100.0, "resets_at": NOW + 600},
+                ],
+            },
+        ]
+    )
+    timer = R.timer_for_kind("codex", instance=None, status=status, now=NOW)
+    assert timer is not None and timer.deadline == NOW + 600
+    # An id that no longer exists must not resurrect another account's limits.
+    unknown = R.timer_for_kind("codex", instance=9, status=status, now=NOW)
+    assert unknown is not None and unknown.deadline == NOW + 600
+
+
+def test_terminals_on_different_logins_do_not_share_a_cached_banner():
+    """timers_for_entries keys its cache by account, not just by kind."""
+    status = _codex_instances(
+        [
+            {
+                "id": 1,
+                "selected": True,
+                "windows": [
+                    {"label": "5h", "used_percent": 100.0, "resets_at": NOW + 1800},
+                ],
+            },
+            {
+                "id": 2,
+                "windows": [
+                    {"label": "5h", "used_percent": 20.0, "resets_at": NOW + 1200},
+                ],
+            },
+        ]
+    )
+    entries = [
+        {"kind": "codex", "note_id": "n1", "codex_instance": "1"},
+        {"kind": "codex", "note_id": "n2", "codex_instance": "2"},
+    ]
+    timers = R.timers_for_entries(entries, status=status, now=NOW)
+    assert set(timers) == {"n1"}
+
+
+def test_credit_block_replaces_the_countdown_that_cannot_lift_it():
+    """A depleted credit balance blocks past every window reset."""
+    status = _codex_instances(
+        [
+            {
+                "id": 1,
+                "selected": True,
+                "windows": [
+                    {"label": "5h", "used_percent": 20.0, "resets_at": NOW + 1800},
+                    {"label": "week", "used_percent": 16.0, "resets_at": NOW + 90000},
+                ],
+                "credits": {
+                    "blocked": True,
+                    "reached_type": "workspace_member_credits_depleted",
+                },
+            }
+        ]
+    )
+    timer = R.timer_for_kind("codex", instance=1, status=status, now=NOW)
+    assert timer is not None
+    assert timer.prefix == "RATE LIMITED · team credits out"
+    # No deadline: nothing counts down, so the banner shows the reason alone.
+    assert timer.deadline == 0
+    assert R.timer_text(timer.prefix, timer.deadline, now=NOW) == (
+        "RATE LIMITED · team credits out"
+    )
+
+
+def test_generic_credit_block_is_named_without_a_plan():
+    """An unknown credit reason still says credits, not a window reset."""
+    status = _codex_instances(
+        [
+            {
+                "id": 1,
+                "selected": True,
+                "windows": [
+                    {"label": "5h", "used_percent": 4.0, "resets_at": NOW + 1800},
+                ],
+                "credits": {"blocked": True, "reached_type": "user_credits_depleted"},
+            }
+        ]
+    )
+    timer = R.timer_for_kind("codex", instance=1, status=status, now=NOW)
+    assert timer is not None and timer.prefix == "RATE LIMITED · credits out"
+
+
+def test_zero_balance_without_a_block_shows_no_banner():
+    """A 0 balance is only a block once Codex actually refuses a turn."""
+    status = _codex_instances(
+        [
+            {
+                "id": 1,
+                "selected": True,
+                "windows": [
+                    {"label": "5h", "used_percent": 4.0, "resets_at": NOW + 1800},
+                ],
+                "credits": {"blocked": False, "balance": "0", "reached_type": None},
+            }
+        ]
+    )
+    assert R.timer_for_kind("codex", instance=1, status=status, now=NOW) is None
+
+
+def test_single_login_harnesses_ignore_the_instance_argument():
+    """Claude and Grok have no instances list; the pin must not break them."""
+    status = _status(
+        "grok",
+        [{"label": "week", "used_percent": 100.0, "resets_at": NOW + 7200}],
+    )
+    timer = R.timer_for_kind("grok", instance=2, status=status, now=NOW)
+    assert timer is not None and timer.deadline == NOW + 7200

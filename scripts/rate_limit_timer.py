@@ -18,8 +18,17 @@ whose runtime has no rate-limit surface (local Qwen/LM Studio, NVIDIA, Cline,
 raw API) never get a banner.
 
 Components:
+Codex is the one harness with several *independent* logins: ACC registers extra
+ChatGPT accounts as isolated ``CODEX_HOME`` directories (``ca1``, ``ca2``, …)
+and the poller publishes one entry per login under ``clis.codex.instances``.
+Every banner therefore resolves the instance the terminal was launched with
+before reading any window, so a limit hit on one account never paints a red
+strip across a terminal running on the other.
+
+Components:
   - status_file_path / read_status: locate and mtime-cache the poller document.
   - percent_left / gradient_rgb: the bar's remaining-budget and color rules.
+  - instance_entry: narrow a CLI entry to one Codex login's own limits.
   - select_window / timer_for_kind: pick the window a terminal should display.
   - format_countdown / timer_text: render the live countdown string.
 """
@@ -312,23 +321,98 @@ def select_window(
     return best[3], best[4]
 
 
+def credit_blocked(credits: object) -> bool:
+    """Whether a snapshot's credit state is what is blocking the account.
+
+    Args:
+        credits: The poller's ``credits`` object for one login, or None.
+
+    Returns:
+        True while Codex is refusing turns for credit reasons.
+    """
+    return isinstance(credits, Mapping) and bool(credits.get("blocked"))
+
+
+def credit_prefix(credits: object) -> str:
+    """Return the banner text for a credit block (no countdown follows it).
+
+    Args:
+        credits: The poller's ``credits`` object for one login.
+
+    Returns:
+        Static banner text such as ``RATE LIMITED · team credits out``.
+    """
+    reached = ""
+    if isinstance(credits, Mapping):
+        reached = str(credits.get("reached_type") or "").strip()
+    phrase = (
+        "team credits out"
+        if reached == "workspace_member_credits_depleted"
+        else "credits out"
+    )
+    return f"RATE LIMITED · {phrase}"
+
+
+def instance_entry(entry: Mapping[str, Any], instance: object) -> Mapping[str, Any]:
+    """Narrow a poller CLI entry to one account instance's own limits.
+
+    Only Codex publishes ``instances``; every other CLI has a single login and
+    is returned unchanged. An unknown or missing instance id falls back to the
+    top-level entry, which the poller fills from the *selected* instance — the
+    same thing a terminal without an explicit account pin actually runs on.
+
+    Args:
+        entry: One ``clis.<id>`` object from the poller document.
+        instance: Account instance id from the terminal's launch env, or None.
+
+    Returns:
+        The matching instance row, or ``entry`` when there is no split to make.
+    """
+    rows = entry.get("instances")
+    if not isinstance(rows, (list, tuple)) or not rows:
+        return entry
+    try:
+        wanted = int(str(instance).strip())
+    except (TypeError, ValueError):
+        wanted = 0
+    if wanted:
+        for row in rows:
+            if isinstance(row, Mapping) and _instance_id(row) == wanted:
+                return row
+    for row in rows:
+        if isinstance(row, Mapping) and row.get("selected"):
+            return row
+    return entry
+
+
+def _instance_id(row: Mapping[str, Any]) -> int:
+    """Return a row's numeric instance id, or 0 when it is unusable."""
+    try:
+        return int(str(row.get("id")).strip())
+    except (TypeError, ValueError):
+        return 0
+
+
 def timer_for_kind(
     kind: str,
     *,
+    instance: object = None,
     status: Mapping[str, Any] | None = None,
     now: float | None = None,
 ) -> RateLimitTimer | None:
-    """Return the banner countdown for one ACC agent kind.
+    """Return the banner countdown for one ACC agent terminal.
 
     Args:
         kind: ACC agent runtime kind (``claude``, ``codex``, …).
+        instance: Codex account instance id the terminal was launched with
+            (``ACC_CODEX_INSTANCE``). Ignored by single-login harnesses.
         status: Optional pre-read poller document (tests / one read per tick).
         now: Optional epoch seconds override.
 
     Returns:
-        A :class:`RateLimitTimer` while the CLI is rate limited, or None when it
-        still has budget, the kind has no rate-limit surface, the poller is not
-        installed, or the CLI is disabled/errored.
+        A :class:`RateLimitTimer` while that account is rate limited, or None
+        when it still has budget, the kind has no rate-limit surface, the
+        poller is not installed, or the CLI is disabled/errored.
     """
     cli = KIND_TO_CLI.get((kind or "").strip().lower())
     if not cli:
@@ -337,17 +421,34 @@ def timer_for_kind(
     entry = (document.get("clis") or {}).get(cli) if document else None
     if not isinstance(entry, Mapping) or entry.get("enabled") is False:
         return None
+    # Read this terminal's own login, not whichever account the bar selected.
+    scoped = instance_entry(entry, instance)
     moment = time.time() if now is None else float(now)
-    chosen = select_window(entry.get("windows"), moment)
-    if chosen is None:
-        return None
-    window, left = chosen
-    exhausted = left == 0
-    if not exhausted:
+    chosen = select_window(scoped.get("windows"), moment)
+    window: Mapping[str, Any] | None = None
+    left = 0
+    if chosen is not None:
+        window, left = chosen
+    blocked_on_credits = credit_blocked(scoped.get("credits"))
+    exhausted = chosen is not None and left == 0
+    if not exhausted and not blocked_on_credits:
         # Not blocked: the operator asked for the banner only while a limit is
         # actually hit, so an unexhausted window shows nothing at all.
         return None
-    label = str(window.get("label") or "")
+    label = str(window.get("label") or "") if window is not None else ""
+    if blocked_on_credits:
+        # A credit block outlives every window reset, so counting down to one
+        # would promise the terminal will unblock when it will not.
+        return RateLimitTimer(
+            cli=cli,
+            label=label,
+            prefix=credit_prefix(scoped.get("credits")),
+            deadline=0,
+            rgb=gradient_rgb(0),
+            exhausted=True,
+            percent_left=0,
+        )
+    assert window is not None
     return RateLimitTimer(
         cli=cli,
         label=label,
@@ -367,12 +468,16 @@ def timer_text(prefix: str, deadline: int, now: float | None = None) -> str:
 
     Args:
         prefix: Static text from :attr:`RateLimitTimer.prefix`.
-        deadline: Reset moment in epoch seconds.
+        deadline: Reset moment in epoch seconds, or 0 for a block that no
+            reset will lift (a depleted credit balance).
         now: Optional epoch seconds override.
 
     Returns:
-        Text such as ``5h reset 42m``.
+        Text such as ``5h reset 42m``, or the bare prefix when there is no
+        deadline to count down to.
     """
+    if not deadline:
+        return prefix.strip()
     moment = time.time() if now is None else float(now)
     return f"{prefix} {format_countdown(deadline - moment)}".strip()
 
@@ -387,7 +492,8 @@ def timers_for_entries(
 
     Args:
         entries: Sequence of status dicts with ``kind`` plus ``note_id`` or
-            ``tmux_name`` (the outline id the frame helper keys banners by).
+            ``tmux_name`` (the outline id the frame helper keys banners by),
+            and for Codex the ``codex_instance`` the terminal was launched on.
         status: Optional pre-read poller document; read once when omitted so a
             monitor tick never re-parses the file per agent.
         now: Optional epoch seconds override.
@@ -400,7 +506,10 @@ def timers_for_entries(
     if not document:
         return {}
     moment = time.time() if now is None else float(now)
-    by_kind: dict[str, RateLimitTimer | None] = {}
+    # Keyed by (kind, account) — keying by kind alone gave every Codex
+    # terminal the selected account's banner, so a limit on one ChatGPT login
+    # painted a red strip across terminals running on the other.
+    by_account: dict[tuple[str, str], RateLimitTimer | None] = {}
     timers: dict[str, RateLimitTimer] = {}
     for entry in entries or ():
         if not isinstance(entry, Mapping):
@@ -411,9 +520,13 @@ def timers_for_entries(
         if not outline_id:
             continue
         kind = str(entry.get("kind") or "").strip().lower()
-        if kind not in by_kind:
-            by_kind[kind] = timer_for_kind(kind, status=document, now=moment)
-        timer = by_kind[kind]
+        instance = str(entry.get("codex_instance") or "").strip()
+        cache_key = (kind, instance)
+        if cache_key not in by_account:
+            by_account[cache_key] = timer_for_kind(
+                kind, instance=instance, status=document, now=moment
+            )
+        timer = by_account[cache_key]
         if timer is not None:
             timers[outline_id] = timer
     return timers
