@@ -31,7 +31,12 @@ from typing import Any, Callable
 from acc_logging_utils import get_logger, log_call
 from acc_model_status_bar import canonical_repo_path, resolve_workspace
 
-logger = get_logger(__name__)
+# The module doubles as the detached placement runner, where ``__name__`` is
+# ``"__main__"``. A fixed logger name keeps every record for this component in
+# one ``.log/acc_workspace_placement.log`` file instead of splitting the
+# runner's results into a stray ``__main__.log``.
+LOGGER_NAME = "acc_workspace_placement"
+logger = get_logger(LOGGER_NAME)
 
 NOTES_FILE_ENV = "PHRASE_AUTOMATION_NOTES_FILE"
 MONITOR_MIN = 1
