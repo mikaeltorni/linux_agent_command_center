@@ -74,8 +74,8 @@ EOF
 # ACC_CODEX_INSTANCE, which the shared resolver already honors
 # (resolve_selected_instance -> CODEX_HOME), so scripts, benchmarks, and
 # `codex resume` reach a specific login without a duplicated launch path and
-# without touching the persisted default. Only `ca2` changes that default for
-# later plain `codex` / `ca` runs.
+# without touching the persisted default — `cat2` remains the way to change
+# that default for later plain `codex` / `ca` runs.
 #
 # Returns: 0 when every launcher was installed; 1 when any one failed.
 install_codex_account_launchers() {
@@ -85,7 +85,7 @@ install_codex_account_launchers() {
 #!/usr/bin/env bash
 set -euo pipefail
 # codex${instance_id} - run the tracked Codex CLI on ChatGPT account instance ${instance_id}.
-# Exported, never persisted: only ca${instance_id} changes the default account.
+# Exported, never persisted: use cat${instance_id} to change the default account.
 export ACC_CODEX_INSTANCE="${instance_id}"
 acc_codex_launcher="\$HOME/.local/bin/codex"
 if [ ! -x "\$acc_codex_launcher" ]; then
