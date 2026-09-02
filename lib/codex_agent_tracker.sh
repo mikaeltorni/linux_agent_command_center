@@ -336,13 +336,12 @@ EOF
   # All-repos resume pickers: cra, ccra, clra, qra, gra
   # Commit-mode aliases: cac, ccc, clac, qac, gac
   # Codex account shortcuts ca1..ca9 persist a default; crN/cacN override once.
+  # cat1..cat9 switch the persisted login without launching anything, so a
+  # following bare `codex` run (benchmarks, Harbor) bills the intended account.
   local acc_front_ends=(ca cca cla qa ga oa na oca cr ccr clr qr gr nr ocr cra ccra clra qra gra ora nra fr acc cac ccc clac qac gac ocac oac nac)
   local instance_id
   for instance_id in 1 2 3 4 5 6 7 8 9; do
-    acc_front_ends+=("ca${instance_id}" "cr${instance_id}" "cac${instance_id}")
-    # Removed persistence surface: only a numbered fresh launch may save a
-    # default. Delete wrappers left by older installations during every run.
-    run_as_target rm -f "$bin_dir/cat${instance_id}"
+    acc_front_ends+=("ca${instance_id}" "cr${instance_id}" "cac${instance_id}" "cat${instance_id}")
   done
   for command_name in "${acc_front_ends[@]}"; do
     run_as_target tee "$bin_dir/$command_name" >/dev/null <<EOF
