@@ -286,6 +286,8 @@ def test_place_terminal_process_without_monitor_still_moves_workspace():
         calls.append(list(command))
         if command[1] == "search":
             return subprocess.CompletedProcess(command, 0, "222\n", "")
+        if command[1] == "get_desktop_for_window":
+            return subprocess.CompletedProcess(command, 0, "2\n", "")
         return subprocess.CompletedProcess(command, 0, "", "")
 
     assert place_terminal_process(
@@ -294,6 +296,7 @@ def test_place_terminal_process_without_monitor_still_moves_workspace():
         monitor=None,
         which=lambda name: f"/usr/bin/{name}",
         run=fake_run,
+        sleep=lambda _seconds: None,
     )
 
     assert not [c for c in calls if c[0].endswith("gdbus")]
@@ -364,6 +367,8 @@ def test_place_terminal_process_tiles_after_the_monitor_move():
     def fake_run(command, **_kwargs):
         if command[0].endswith("gdbus"):
             methods.append(command[-1])
+        elif command[1] == "get_desktop_for_window":
+            return subprocess.CompletedProcess(command, 0, "0\n", "")
         return subprocess.CompletedProcess(command, 0, "555\n", "")
 
     assert place_terminal_process(
@@ -373,6 +378,7 @@ def test_place_terminal_process_tiles_after_the_monitor_move():
         tile="left",
         which=lambda name: f"/usr/bin/{name}",
         run=fake_run,
+        sleep=lambda _seconds: None,
     )
 
     assert methods == [
@@ -514,3 +520,67 @@ def test_placement_logger_name_survives_running_as_the_detached_runner():
     assert "__main__" not in inspect.getsource(acc_workspace_placement).split(
         "logger = get_logger("
     )[1].split(")")[0]
+
+
+def test_workspace_move_is_verified_and_retried_until_the_window_set_settles():
+    """A transient window that moves late must not end the placement early."""
+    scans = [["101"], ["101", "202"], ["101", "202"], ["101", "202"]]
+    desktops: dict[str, int] = {}
+    slept: list[float] = []
+
+    def fake_run(command, **_kwargs):
+        verb = command[1]
+        if verb == "search":
+            ids = scans.pop(0) if scans else ["101", "202"]
+            return subprocess.CompletedProcess(command, 0, "\n".join(ids) + "\n", "")
+        if verb == "set_desktop_for_window":
+            desktops[command[2]] = int(command[3])
+            return subprocess.CompletedProcess(command, 0, "", "")
+        if verb == "get_desktop_for_window":
+            return subprocess.CompletedProcess(
+                command, 0, f"{desktops.get(command[2], -1)}\n", ""
+            )
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    assert place_terminal_process(
+        77,
+        workspace=4,
+        which=lambda name: f"/usr/bin/{name}",
+        run=fake_run,
+        sleep=slept.append,
+    )
+
+    # The first scan saw only the transient window, so the loop kept rescanning
+    # until two consecutive scans agreed on the verified set.
+    assert desktops == {"101": 3, "202": 3}
+    assert len(slept) >= 2
+
+
+def test_workspace_move_that_never_verifies_gives_up_and_warns(monkeypatch):
+    """A window the WM keeps yanking back is reported instead of looping forever."""
+    slept: list[float] = []
+    warnings: list[str] = []
+    monkeypatch.setattr(
+        acc_workspace_placement.logger,
+        "warning",
+        lambda message, *args: warnings.append(message % args if args else message),
+    )
+
+    def fake_run(command, **_kwargs):
+        if command[1] == "search":
+            return subprocess.CompletedProcess(command, 0, "303\n", "")
+        if command[1] == "get_desktop_for_window":
+            return subprocess.CompletedProcess(command, 0, "0\n", "")
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    assert not place_terminal_process(
+        88,
+        workspace=5,
+        which=lambda name: f"/usr/bin/{name}",
+        run=fake_run,
+        sleep=slept.append,
+        attempts=4,
+    )
+
+    assert len(slept) == 3
+    assert any("workspace placement unverified" in text for text in warnings)
