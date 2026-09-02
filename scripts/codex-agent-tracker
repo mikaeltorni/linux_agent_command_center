@@ -1721,16 +1721,13 @@ def prompt_from_args_or_stdin(parts: list[str], allow_empty: bool = False) -> st
 def _normalize_codex_instance_argv(
     argv: list[str],
 ) -> tuple[list[str], str | None, bool]:
-    """Rewrite ``cat2`` / ``ca2`` / ``cr2`` / ``cac2`` into the family command.
+    """Rewrite ``ca2`` / ``cr2`` / ``cac2`` into the family command.
 
     ``caN`` is a thin front-end for ChatGPT account instance N so the operator
     does not have to export ``ACC_CODEX_INSTANCE``. The numeric id is returned
     for the parser to stash on the namespace; unknown ids still fail in
     :func:`resolve_selected_instance` before any Codex process starts. Only
     ``caN`` persists the choice; ``crN`` and ``cacN`` override one launch.
-    ``catN`` is the launch-free switcher: it becomes ``codex-select N``, which
-    persists the login for later plain ``ca`` runs and for a bare ``codex``
-    invocation (benchmarks, Harbor jobs) without starting an agent.
 
     Args:
         argv: Raw dispatcher argv (subcommand first).
@@ -1741,11 +1738,6 @@ def _normalize_codex_instance_argv(
     """
     if not argv:
         return argv, None, False
-    select_match = re.fullmatch(r"cat(\d+)", argv[0])
-    if select_match:
-        instance_id = select_match.group(1)
-        append_log(f"codex instance switch {argv[0]} -> codex-select {instance_id}")
-        return ["codex-select", instance_id, *argv[1:]], None, False
     match = re.fullmatch(r"(ca|cr|cac)(\d+)", argv[0])
     if not match:
         return argv, None, False
@@ -4661,44 +4653,6 @@ def cmd_codex_instance(argv: list[str]) -> int:
     )
 
 
-def cmd_select_codex_instance(args) -> int:
-    """Switch the persisted ChatGPT login without launching an agent.
-
-    ``cat2`` only changes which account later ``ca`` runs, Harbor jobs, and a
-    bare ``codex`` invocation use, so a benchmark or script started afterwards
-    bills the intended login. Flags and prompts are rejected so it can never be
-    mistaken for ``ca2``, which would start an agent.
-
-    Args:
-        args: Parsed ``codex-select`` namespace with ``instance_id`` and
-            any leftover tokens in ``extra``.
-
-    Returns:
-        0 on success, 2 when extra arguments are present or the id is unknown.
-    """
-    extra = [token for token in (getattr(args, "extra", None) or []) if token != "--"]
-    if extra:
-        append_log(f"codex-select rejected extra argv={extra!r}")
-        print(
-            "catN only switches the Codex login; it does not take flags or a prompt.",
-            file=sys.stderr,
-        )
-        print("Launch with ca2 -l -luna \"prompt\", or run ca after cat2.", file=sys.stderr)
-        return 2
-    try:
-        instance_id = int(str(args.instance_id))
-        row = select_instance(instance_id)
-    except (TypeError, ValueError, CodexInstanceError) as exc:
-        append_log(f"codex-select failed: {exc}")
-        print(f"acc: {exc}", file=sys.stderr)
-        return 2
-    label = str(row.get("label") or "").strip()
-    suffix = f" label={label}" if label else ""
-    print(f"selected Codex instance {row['id']} home={row['home']}{suffix}")
-    append_log(f"codex-select id={row['id']} home={row['home']}")
-    return 0
-
-
 def cmd_launch_codex(args) -> int:
     """Handle a Codex-family launch (``ca`` codex or ``oa`` openrouter).
 
@@ -6739,14 +6693,6 @@ def _build_parser():
     parser_ca.set_defaults(reasoning_effort="low")
     parser_ca.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_ca.set_defaults(func=cmd_launch_codex)
-
-    # ``catN`` front-end target: switch the persisted ChatGPT login only. It
-    # takes no flags, so ``add_help`` stays off and stray tokens land in
-    # ``extra`` where :func:`cmd_select_codex_instance` rejects them.
-    parser_codex_select = sub.add_parser("codex-select", add_help=False)
-    parser_codex_select.add_argument("instance_id")
-    parser_codex_select.add_argument("extra", nargs=argparse.REMAINDER)
-    parser_codex_select.set_defaults(func=cmd_select_codex_instance)
 
     # ``oa`` — OpenRouter Codex, standardized on ``ca``: same goal flags, model
     # override, and ``-l/-m/-h/-xh`` reasoning selection. It reuses
