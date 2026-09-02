@@ -7,6 +7,9 @@ import json
 import subprocess
 from pathlib import Path
 
+import pytest
+
+import acc_workspace_placement
 from acc_workspace_placement import (
     candidate_notes_files,
     place_terminal_process,
@@ -396,3 +399,108 @@ def test_place_terminal_process_tiles_without_a_monitor():
     assert methods == [
         "org.gnome.shell.extensions.MonitorWindowHotkeys.TileBottomHalf"
     ]
+
+
+def test_schedule_terminal_placement_spawns_a_detached_runner(monkeypatch):
+    """Placement must outlive the launcher, which execs or exits immediately."""
+    spawned: list[tuple[list[str], dict]] = []
+    monkeypatch.setattr(
+        acc_workspace_placement.subprocess,
+        "Popen",
+        lambda command, **kwargs: spawned.append((list(command), kwargs)),
+    )
+    monkeypatch.setattr(
+        acc_workspace_placement,
+        "place_terminal_process",
+        lambda *a, **k: pytest.fail("placement must not run inside the launcher"),
+    )
+
+    acc_workspace_placement.schedule_terminal_placement(
+        4242, workspace=5, monitor=2, tile="right"
+    )
+
+    assert len(spawned) == 1
+    command, kwargs = spawned[0]
+    assert command[1].endswith("acc_workspace_placement.py")
+    assert command[2:] == [
+        "--pid",
+        "4242",
+        "--workspace",
+        "5",
+        "--monitor",
+        "2",
+        "--tile",
+        "right",
+    ]
+    assert kwargs["start_new_session"] is True
+
+
+def test_schedule_terminal_placement_omits_unset_placement_fields(monkeypatch):
+    """A workspace-only placement passes no monitor or tile to the runner."""
+    spawned: list[list[str]] = []
+    monkeypatch.setattr(
+        acc_workspace_placement.subprocess,
+        "Popen",
+        lambda command, **_kwargs: spawned.append(list(command)),
+    )
+
+    acc_workspace_placement.schedule_terminal_placement(7, workspace=3)
+
+    assert spawned[0][2:] == ["--pid", "7", "--workspace", "3"]
+
+
+def test_schedule_terminal_placement_skips_an_empty_placement(monkeypatch):
+    """Nothing is spawned when no workspace, monitor, or tile was resolved."""
+    spawned: list[list[str]] = []
+    monkeypatch.setattr(
+        acc_workspace_placement.subprocess,
+        "Popen",
+        lambda command, **_kwargs: spawned.append(list(command)),
+    )
+
+    acc_workspace_placement.schedule_terminal_placement(7)
+
+    assert spawned == []
+
+
+def test_schedule_terminal_placement_falls_back_when_spawn_fails(monkeypatch):
+    """A runner that cannot be spawned still attempts an in-process placement."""
+    placed: list[tuple] = []
+
+    def failing_popen(*_args, **_kwargs):
+        raise OSError("no fork available")
+
+    monkeypatch.setattr(acc_workspace_placement.subprocess, "Popen", failing_popen)
+    monkeypatch.setattr(
+        acc_workspace_placement,
+        "place_terminal_process",
+        lambda pid, **kwargs: placed.append((pid, kwargs)),
+    )
+
+    acc_workspace_placement.schedule_terminal_placement(11, workspace=4)
+
+    assert placed == [(11, {"workspace": 4, "monitor": None, "tile": None})]
+
+
+def test_placement_runner_cli_places_the_requested_process(monkeypatch):
+    """The detached runner maps its arguments onto one placement call."""
+    calls: list[tuple] = []
+    monkeypatch.setattr(
+        acc_workspace_placement,
+        "place_terminal_process",
+        lambda pid, **kwargs: calls.append((pid, kwargs)) or True,
+    )
+
+    assert acc_workspace_placement.main(
+        ["--pid", "9", "--workspace", "5", "--tile", "left"]
+    ) == 0
+    assert calls == [(9, {"workspace": 5, "monitor": None, "tile": "left"})]
+
+
+def test_placement_runner_cli_reports_a_failed_placement(monkeypatch):
+    """An unplaceable window exits non-zero so the log records the failure."""
+    monkeypatch.setattr(
+        acc_workspace_placement, "place_terminal_process", lambda *a, **k: False
+    )
+
+    assert acc_workspace_placement.main(["--pid", "9", "--workspace", "5"]) == 1
