@@ -74,7 +74,7 @@ HARNESS_FAMILIES: tuple[HarnessFamily, ...] = (
     HarnessFamily(
         kind="codex",
         title="Codex",
-        summary="Native Codex CLI through the tracked codex wrapper (--yolo). Extra ChatGPT logins: `acc ca instance create/list/remove`; a numbered fresh launch such as `ca2`, or the launch-free switch `cat2`, changes the default reused by plain `ca` and by a bare `codex` run. `cr2`, `cac2`, `codex2` (raw CLI on that account), session retargeting, and `ACC_CODEX_INSTANCE` override without changing that default.",
+        summary="Native Codex CLI through the tracked codex wrapper (--yolo). Extra ChatGPT logins: `acc ca instance create/list/remove`; only a numbered fresh launch such as `ca2` changes the default reused by plain `ca` and by a bare `codex` run. `cr2`, `cac2`, `codex2` (raw CLI on that account), session retargeting, and `ACC_CODEX_INSTANCE` override without changing that default.",
         model_catalog="codex",
         commands=(
             HarnessCommand("ca", "launch a fresh Codex agent in this repo"),
@@ -175,7 +175,6 @@ MANAGEMENT_COMMANDS: dict[str, str] = {
     "sg": "search tracked repos for a supergoal target",
     "goal-default": "read or set whether prompts get the default /goal prefix",
     "pp": "enable, disable, or configure discovered skills per harness (including ORIGINAL+V2)",
-    "codex-select": "switch the persisted Codex login (the `catN` front-end)",
     "voice": "read or set the announcement voice",
     "announce": "speak one announcement through the ACC TTS engine",
     "clarify": "speak the clarify prompt for a pending AskUserQuestion",
