@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 import subprocess
 from pathlib import Path
@@ -504,3 +505,12 @@ def test_placement_runner_cli_reports_a_failed_placement(monkeypatch):
     )
 
     assert acc_workspace_placement.main(["--pid", "9", "--workspace", "5"]) == 1
+
+
+def test_placement_logger_name_survives_running_as_the_detached_runner():
+    """Runner records must land in the component log, not a stray __main__ log."""
+    assert acc_workspace_placement.LOGGER_NAME == "acc_workspace_placement"
+    assert acc_workspace_placement.logger.name == "acc_workspace_placement"
+    assert "__main__" not in inspect.getsource(acc_workspace_placement).split(
+        "logger = get_logger("
+    )[1].split(")")[0]
