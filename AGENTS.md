@@ -115,6 +115,13 @@ updates `launch_env` only; retargeting never changes the default.
 `$CODEX_AGENT_TRACKER_STATE_DIR/codex-instances.json` rather than globbing
 `.codex-*` (those extra globs include Local/OpenRouter/NVIDIA homes).
 
+`cat1`…`cat9` are a protected compatibility surface for programming-prompts
+evaluations: those evaluations deliberately select a persisted login and then
+invoke the bare `codex` command. Never remove these wrappers, make them
+non-persistent, or turn them into agent launchers. A requirement that only a
+numbered `caN` launch should change the instance used by agent launch commands
+does not supersede this evaluation-only selector contract.
+
 ## Changing the OpenRouter (`oa`) model — all repos
 
 The OpenRouter Codex model id is duplicated across four repositories. When
