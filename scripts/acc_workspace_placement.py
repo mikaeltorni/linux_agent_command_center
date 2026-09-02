@@ -23,6 +23,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -371,6 +372,43 @@ def _window_ids_for_pid(
     return [line.strip() for line in (search.stdout or "").splitlines() if line.strip()]
 
 
+def _window_desktop(
+    window_id: str,
+    *,
+    xdotool: str,
+    run: Callable[..., subprocess.CompletedProcess[str]],
+) -> int | None:
+    """Return the 0-based X11 desktop currently holding one window.
+
+    Args:
+        window_id: X11 window id reported by ``xdotool search``.
+        xdotool: Resolved ``xdotool`` executable path.
+        run: Injectable subprocess runner.
+
+    Returns:
+        The desktop index, or ``None`` when it could not be read (an unmapped
+        transient window has no ``_NET_WM_DESKTOP`` property yet).
+    """
+    try:
+        result = run(
+            [xdotool, "get_desktop_for_window", window_id],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        logger.warning("window desktop read failed window=%s: %s", window_id, exc)
+        return None
+    if result.returncode != 0:
+        return None
+    text = (result.stdout or "").strip()
+    try:
+        return int(text)
+    except ValueError:
+        return None
+
+
 def _move_window_to_workspace(
     window_id: str,
     workspace: int,
@@ -378,7 +416,7 @@ def _move_window_to_workspace(
     xdotool: str,
     run: Callable[..., subprocess.CompletedProcess[str]],
 ) -> bool:
-    """Send one window to a 1-based workspace via its 0-based X11 desktop.
+    """Send one window to a 1-based workspace and confirm it landed there.
 
     Args:
         window_id: X11 window id reported by ``xdotool search``.
@@ -387,11 +425,12 @@ def _move_window_to_workspace(
         run: Injectable subprocess runner.
 
     Returns:
-        ``True`` when ``xdotool`` accepted the desktop change.
+        ``True`` when the window reports the target 0-based desktop afterwards.
     """
+    target = workspace - 1
     try:
         moved = run(
-            [xdotool, "set_desktop_for_window", window_id, str(workspace - 1)],
+            [xdotool, "set_desktop_for_window", window_id, str(target)],
             check=False,
             capture_output=True,
             text=True,
@@ -413,7 +452,63 @@ def _move_window_to_workspace(
             moved.returncode,
         )
         return False
-    return True
+    return _window_desktop(window_id, xdotool=xdotool, run=run) == target
+
+
+def _settle_windows_on_workspace(
+    pid: int,
+    workspace: int,
+    *,
+    xdotool: str,
+    run: Callable[..., subprocess.CompletedProcess[str]],
+    sleep: Callable[[float], None] = time.sleep,
+    attempts: int = 10,
+    delay: float = 0.5,
+) -> tuple[list[str], bool]:
+    """Move every window of ``pid`` to ``workspace`` until the set is stable.
+
+    Kitty can expose a short-lived transient window before its real window
+    maps, so a single search-and-move races the window manager and may relocate
+    only the transient. This mirrors Phrase Automation's ``place_window_in_
+    workspace``: re-scan the pid, move and verify every window found, and
+    succeed only once two consecutive scans return the same verified set.
+
+    Args:
+        pid: Spawned terminal process id.
+        workspace: 1-based target workspace.
+        xdotool: Resolved ``xdotool`` executable path.
+        run: Injectable subprocess runner.
+        sleep: Injectable sleep used between rescans.
+        attempts: Maximum rescan rounds before giving up.
+        delay: Seconds waited between rescan rounds.
+
+    Returns:
+        A ``(window_ids, verified)`` pair. ``verified`` is ``False`` when the
+        loop exhausted ``attempts`` without a stable, confirmed window set.
+    """
+    previous_verified: list[str] | None = None
+    window_ids: list[str] = []
+    for attempt in range(attempts):
+        if attempt:
+            sleep(delay)
+        window_ids = _window_ids_for_pid(pid, xdotool=xdotool, run=run)
+        verified = bool(window_ids) and all(
+            _move_window_to_workspace(
+                window_id, workspace, xdotool=xdotool, run=run
+            )
+            for window_id in window_ids
+        )
+        if verified and window_ids == previous_verified:
+            return window_ids, True
+        previous_verified = window_ids if verified else None
+    if window_ids:
+        logger.warning(
+            "terminal workspace placement unverified pid=%s workspace=%s windows=%s",
+            pid,
+            workspace,
+            window_ids,
+        )
+    return window_ids, False
 
 
 def _call_window_hotkey_method(
@@ -497,6 +592,9 @@ def place_terminal_process(
     tile: str | None = None,
     which: Callable[[str], str | None] | None = None,
     run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+    sleep: Callable[[float], None] = time.sleep,
+    attempts: int = 10,
+    delay: float = 0.5,
 ) -> bool:
     """Place every visible X11 window owned by ``pid`` on its project desktop.
 
@@ -512,6 +610,9 @@ def place_terminal_process(
         tile: Half-screen tile mode, or ``None`` to leave the window untiled.
         which: Injectable executable lookup.
         run: Injectable subprocess runner.
+        sleep: Injectable sleep used between workspace rescans.
+        attempts: Maximum workspace rescan rounds before giving up.
+        delay: Seconds waited between workspace rescan rounds.
 
     Returns:
         ``True`` when at least one window was placed successfully.
@@ -543,13 +644,25 @@ def place_terminal_process(
             bool(gdbus),
         )
         return False
+    if workspace is not None:
+        # Settling the workspace first also gives the real Kitty window time to
+        # map, so the monitor and tile hotkeys act on it rather than on a
+        # transient placeholder.
+        window_ids, workspace_verified = _settle_windows_on_workspace(
+            pid,
+            workspace,
+            xdotool=xdotool,
+            run=run,
+            sleep=sleep,
+            attempts=attempts,
+            delay=delay,
+        )
+    else:
+        window_ids = _window_ids_for_pid(pid, xdotool=xdotool, run=run)
+        workspace_verified = False
     placed = 0
-    for window_id in _window_ids_for_pid(pid, xdotool=xdotool, run=run):
-        moved = False
-        if workspace is not None:
-            moved = _move_window_to_workspace(
-                window_id, workspace, xdotool=xdotool, run=run
-            )
+    for window_id in window_ids:
+        moved = workspace_verified
         for method_name in hotkey_methods:
             moved = (
                 _call_window_hotkey_method(

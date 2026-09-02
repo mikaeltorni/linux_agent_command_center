@@ -144,6 +144,10 @@ def test_placement_applies_workspace_then_monitor_then_tile():
             return subprocess.CompletedProcess(command, 0, "808\n", "")
         if command[1] == "set_desktop_for_window":
             steps.append("workspace")
+        elif command[1] == "get_desktop_for_window":
+            # Confirm the move so the settle loop converges, exactly as a real
+            # window manager reports the new desktop back to xdotool.
+            return subprocess.CompletedProcess(command, 0, "2\n", "")
         elif command[0].endswith("gdbus"):
             steps.append(command[-1].rsplit(".", 1)[-1])
         return subprocess.CompletedProcess(command, 0, "", "")
@@ -155,9 +159,13 @@ def test_placement_applies_workspace_then_monitor_then_tile():
         tile="top",
         which=lambda name: f"/usr/bin/{name}",
         run=fake_run,
+        sleep=lambda _seconds: None,
     )
 
-    assert steps == [
+    # The workspace is settled (possibly over several verified rescans) before
+    # either D-Bus method runs.
+    deduped = [step for index, step in enumerate(steps) if index == 0 or step != steps[index - 1]]
+    assert deduped == [
         "workspace",
         module.move_to_monitor_method(2),
         module.tile_half_method("top"),
