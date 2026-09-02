@@ -17,11 +17,12 @@ MonitorWindowHotkeys extension, mirroring Phrase Automation's own
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import shutil
 import subprocess
-import threading
+import sys
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -594,6 +595,38 @@ def place_terminal_process_on_monitor(
     return place_terminal_process(pid, monitor=monitor, which=which, run=run)
 
 
+def _placement_runner_argv(
+    pid: int,
+    workspace: int | None,
+    monitor: int | None,
+    tile: str | None,
+) -> list[str]:
+    """Build the argv that runs this module as a standalone placement runner.
+
+    Args:
+        pid: Spawned terminal process id.
+        workspace: 1-based target workspace, or ``None``.
+        monitor: 1-based target monitor, or ``None``.
+        tile: Half-screen tile mode, or ``None``.
+
+    Returns:
+        A full interpreter argv; only the resolved fields are passed on.
+    """
+    argv = [
+        sys.executable or "python3",
+        str(Path(__file__).resolve()),
+        "--pid",
+        str(pid),
+    ]
+    if workspace is not None:
+        argv.extend(["--workspace", str(workspace)])
+    if monitor is not None:
+        argv.extend(["--monitor", str(monitor)])
+    if tile is not None:
+        argv.extend(["--tile", tile])
+    return argv
+
+
 def schedule_terminal_placement(
     pid: int,
     *,
@@ -601,7 +634,13 @@ def schedule_terminal_placement(
     monitor: int | None = None,
     tile: str | None = None,
 ) -> None:
-    """Place a newly spawned terminal off-thread after its X11 window maps.
+    """Place a newly spawned terminal once its X11 window maps.
+
+    The work runs in a **detached child process**, not a thread. Agent launchers
+    spawn the terminal and then immediately exec the agent or exit, so a
+    background thread is torn down at interpreter shutdown long before the
+    Kitty window is mapped and findable by pid — placement would be scheduled
+    and silently never applied. The detached runner survives that exit.
 
     Args:
         pid: Spawned terminal process id.
@@ -609,18 +648,27 @@ def schedule_terminal_placement(
         monitor: 1-based target monitor, or ``None``.
         tile: Half-screen tile mode, or ``None``.
     """
-
-    def target() -> None:
-        """Run the blocking PID-to-window lookup outside the launcher path."""
+    if workspace is None and monitor is None and tile is None:
+        logger.debug("terminal placement skipped pid=%s: nothing to place", pid)
+        return
+    try:
+        subprocess.Popen(
+            _placement_runner_argv(pid, workspace, monitor, tile),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except OSError as exc:
+        logger.warning(
+            "terminal placement runner spawn failed pid=%s: %s; placing inline",
+            pid,
+            exc,
+        )
         place_terminal_process(
             pid, workspace=workspace, monitor=monitor, tile=tile
         )
-
-    threading.Thread(
-        target=target,
-        name=f"acc-window-placement-{pid}",
-        daemon=True,
-    ).start()
+        return
     logger.info(
         "terminal placement scheduled pid=%s workspace=%s monitor=%s tile=%s",
         pid,
@@ -638,3 +686,35 @@ def schedule_terminal_monitor_placement(pid: int, monitor: int) -> None:
         monitor: 1-based target monitor.
     """
     schedule_terminal_placement(pid, monitor=monitor)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run one detached placement for an already spawned terminal process.
+
+    Args:
+        argv: Command-line arguments, defaulting to ``sys.argv[1:]``.
+
+    Returns:
+        ``0`` when at least one window was placed, otherwise ``1``.
+    """
+    parser = argparse.ArgumentParser(
+        description="Place a spawned terminal on its project workspace."
+    )
+    parser.add_argument("--pid", type=int, required=True, help="Terminal process id.")
+    parser.add_argument("--workspace", type=int, default=None, help="1-based workspace.")
+    parser.add_argument("--monitor", type=int, default=None, help="1-based monitor.")
+    parser.add_argument(
+        "--tile", choices=TILE_MODES, default=None, help="Half-screen tile mode."
+    )
+    args = parser.parse_args(list(argv) if argv is not None else None)
+    placed = place_terminal_process(
+        args.pid,
+        workspace=args.workspace,
+        monitor=args.monitor,
+        tile=args.tile,
+    )
+    return 0 if placed else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
