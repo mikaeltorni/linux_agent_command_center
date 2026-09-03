@@ -97,6 +97,51 @@ def test_timers_for_entries_only_maps_rate_limited_agents():
     assert set(timers) == {"n-grok"}
 
 
+def test_codex_instance_indicator_stays_visible_while_budget_remains():
+    """A bound Codex terminal identifies itself even without poller data."""
+    entries = [{"kind": "codex", "note_id": "n2", "codex_instance": "2"}]
+
+    banners = R.terminal_banners_for_entries(entries, status={}, now=NOW)
+
+    assert set(banners) == {"n2"}
+    assert banners["n2"].prefix == "CX2"
+    assert banners["n2"].deadline == 0
+    assert banners["n2"].rgb == R.CODEX_INSTANCE_RGB
+
+
+def test_codex_instance_and_rate_limit_share_one_top_left_banner():
+    """Rate-limit text follows CXn in the existing banner instead of overlapping it."""
+    status = _codex_instances(
+        [
+            {
+                "id": 2,
+                "selected": True,
+                "windows": [
+                    {"label": "5h", "used_percent": 100.0, "resets_at": NOW + 600}
+                ],
+            }
+        ]
+    )
+    entries = [{"kind": "codex", "note_id": "n2", "codex_instance": "2"}]
+
+    banners = R.terminal_banners_for_entries(entries, status=status, now=NOW)
+
+    assert banners["n2"].prefix == "CX2 · RATE LIMITED · 5h reset"
+    assert banners["n2"].deadline == NOW + 600
+    assert banners["n2"].rgb == R.EMPTY_RGB
+
+
+def test_non_codex_terminal_without_a_limit_gets_no_identity_banner():
+    """The permanent CXn chrome is Codex-only; other healthy agents stay clean."""
+    entries = [{"kind": "grok", "note_id": "g1"}]
+    status = _status(
+        "grok",
+        [{"label": "week", "used_percent": 20.0, "resets_at": NOW + 600}],
+    )
+
+    assert R.terminal_banners_for_entries(entries, status=status, now=NOW) == {}
+
+
 def test_timer_text_ticks_down_between_renders():
     """The helper's local re-render shrinks the countdown as time passes."""
     early = R.timer_text("RATE LIMITED · weekly reset", int(NOW + 7200), NOW)

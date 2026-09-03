@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
+import agent_status_publisher as publisher
 
 from agent_phase_resolve import (
     PHASE_ATTN,
@@ -23,6 +25,7 @@ from agent_phase_resolve import (
 )
 from agent_status_publisher import (
     AgentStatusEntry,
+    apply_outlines_from_entries,
     activity_content_lines,
     build_agent_status_entries,
     build_status_snapshot,
@@ -41,6 +44,34 @@ from stale_pane_monitor import INTERRUPTED_RUN_PHASE, STOPPED_RUN_PHASE
 
 def _now() -> datetime:
     return datetime(2026, 7, 23, 12, 0, 0, tzinfo=timezone.utc)
+
+
+def test_outline_publisher_sends_terminal_banners_to_the_shared_frame_host(
+    monkeypatch,
+):
+    """CXn and rate-limit text travel through the existing top-left label input."""
+    banner = object()
+    monkeypatch.setattr(
+        publisher,
+        "terminal_banners_for_entries",
+        lambda _entries: {"note-2": banner},
+    )
+    syncer = MagicMock()
+    syncer.sync.return_value = {"note-2": "fingerprint"}
+    entry = AgentStatusEntry(
+        key="session-2",
+        phase="RUNNING",
+        last_activity_at=_now(),
+        kind="codex",
+        tmux_name="acc-codex-two",
+        note_id="note-2",
+        codex_instance="2",
+    )
+
+    assert apply_outlines_from_entries([entry], outline_sync=syncer) == {
+        "note-2": "fingerprint"
+    }
+    assert syncer.sync.call_args.kwargs["rate_limit_timers"] == {"note-2": banner}
 
 
 def test_resolve_lifecycle_phase_running_done_stopped_draft_attn():

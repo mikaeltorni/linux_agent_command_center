@@ -369,15 +369,16 @@ def build_frame_remove_line(note_id: str) -> str:
 
 
 def build_frame_label_line(note_id: str, timer: Any | None) -> str:
-    """Build one helper protocol LABEL line for a rate-limit countdown.
+    """Build one LABEL line for the shared top-left terminal banner.
 
-    Only the static prefix and the absolute reset moment cross the pipe; the
-    helper renders the remaining time itself so the banner ticks in real time
-    between monitor updates.
+    The payload may be a static ``CXn`` identity (deadline 0), a rate-limit
+    countdown, or their composed text. Only the static prefix and absolute
+    reset moment cross the pipe; the helper ticks countdowns locally.
 
     Args:
         note_id: Stable outline id the banner belongs to.
-        timer: A :class:`rate_limit_timer.RateLimitTimer`, or None to clear.
+        timer: A banner-like object with ``prefix``, ``deadline``, and ``rgb``,
+            or None to clear.
 
     Returns:
         A single protocol line without a trailing newline.
@@ -1440,7 +1441,7 @@ class OutlineFrameController:
         self._process: subprocess.Popen[Any] | None = None
         self._lock = threading.Lock()
         self._active: set[str] = set()
-        # note_id → last sent banner fingerprint (absent means "no banner").
+        # note_id → last sent top-left banner fingerprint.
         self._labels: dict[str, str] = {}
 
     def _default_spawn(self) -> subprocess.Popen[Any]:
@@ -1520,14 +1521,14 @@ class OutlineFrameController:
         return ok
 
     def label(self, note_id: str, timer: Any | None) -> bool:
-        """Set or clear the rate-limit countdown banner for one note window.
+        """Set or clear the shared CX/rate-limit banner for one note window.
 
         Unchanged banners are not re-sent: the helper keeps ticking the
         countdown from the deadline it already has.
 
         Args:
             note_id: Stable outline id.
-            timer: :class:`rate_limit_timer.RateLimitTimer` or None to clear.
+            timer: Banner-like object, or None to clear.
 
         Returns:
             True when a line was written or the banner was already current.
@@ -1570,9 +1571,8 @@ class OutlineFrameController:
 
         Args:
             desired: note_id → (platform_window_id, outline color).
-            timers: Optional note_id → :class:`rate_limit_timer.RateLimitTimer`
-                countdown banner drawn at the top-left corner of that terminal. Ids
-                missing from the mapping have their banner cleared.
+            timers: Optional note_id → static identity and/or rate-limit banner
+                drawn at the top-left corner. Missing ids are cleared.
         """
         for note_id, (x11_id, color) in desired.items():
             self.upsert(note_id, x11_id, color)
@@ -1818,10 +1818,8 @@ class KittyOutlineSync:
                 outer Kitty window ids via attached clients.
             targets: Optional pre-resolved Kitty targets (tests); when omitted,
                 derived from ``note_tmux`` when provided.
-            rate_limit_timers: Optional note_id →
-                :class:`rate_limit_timer.RateLimitTimer` rendered as a live
-                countdown banner at the top-left corner of that agent's terminal.
-                Ids without a timer show no banner.
+            rate_limit_timers: Optional note_id → composed identity/rate-limit
+                banner rendered at the top-left corner of the agent terminal.
 
         Returns:
             Updated applied fingerprint map (also stored on ``self``).
