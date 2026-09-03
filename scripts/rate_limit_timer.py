@@ -1,4 +1,4 @@
-"""Next 5h/weekly rate-limit countdown for ACC agent terminals.
+"""Top-left Codex identity and rate-limit banners for ACC agent terminals.
 
 The taskbar indicator project (``linux_taskbar_agentic_coding_cli_status_bar``)
 already polls every agentic CLI's rate limits without consuming plan quota and
@@ -9,13 +9,11 @@ the poller's windows and reproduces the bar's presentation rules (percent
 green→yellow→orange gradient, red at zero) so the banner painted at the top of
 each agent console agrees with the top bar instead of re-deriving usage.
 
-A banner appears **only while the harness is actually rate limited** — that is,
-when the selected window has no budget left. A terminal that still has quota
-shows nothing, so the strip is a genuine "you are blocked until …" signal
-rather than permanent chrome. Of the exhausted windows, the one that matters is
-shown: the next 5h (rolling) or weekly reset, whichever comes first. Harnesses
-whose runtime has no rate-limit surface (local Qwen/LM Studio, NVIDIA, Cline,
-raw API) never get a banner.
+A rate-limit message appears only while the harness is actually blocked. Codex
+terminals also keep a compact ``CXn`` identity in that same top-left banner so
+the ChatGPT subscription bound to the running terminal is always visible. When
+a limit is hit the single strip becomes ``CXn · RATE LIMITED · …``; no second
+window is layered over it. Other healthy harnesses show no permanent chrome.
 
 Components:
 Codex is the one harness with several *independent* logins: ACC registers extra
@@ -31,6 +29,7 @@ Components:
   - instance_entry: narrow a CLI entry to one Codex login's own limits.
   - select_window / timer_for_kind: pick the window a terminal should display.
   - format_countdown / timer_text: render the live countdown string.
+  - terminal_banners_for_entries: compose CX identity and limits into one strip.
 """
 
 from __future__ import annotations
@@ -79,6 +78,8 @@ GRADIENT_FULL_RGB = (0x8F, 0xF0, 0xA4)
 GRADIENT_MID_RGB = (0xF8, 0xE4, 0x5C)
 GRADIENT_LOW_RGB = (0xFF, 0x7B, 0x63)
 EMPTY_RGB = (0xFF, 0x00, 0x00)
+# Matches the purple ``CXn`` badge in Phrase Automation's Notes list.
+CODEX_INSTANCE_RGB = (0xC0, 0x84, 0xFC)
 
 # mtime-keyed parse cache: the poller rewrites status.json every few seconds
 # while the monitor tick reads it far more often.
@@ -109,6 +110,27 @@ class RateLimitTimer:
 
     def fingerprint(self) -> str:
         """Return a stable string identifying this banner's rendered state."""
+        r, g, b = self.rgb
+        return f"{self.prefix}|{self.deadline}|{r:02x}{g:02x}{b:02x}"
+
+
+@dataclass(frozen=True)
+class TerminalBanner:
+    """One top-left label consumed by the existing rate-limit banner host.
+
+    Attributes:
+        prefix: Static identity/status text before an optional countdown.
+        deadline: Countdown deadline, or 0 for a static ``CXn`` indicator.
+        rgb: Text color. Healthy CX indicators are purple; an active limit
+            retains the rate-limit gradient color.
+    """
+
+    prefix: str
+    deadline: int
+    rgb: tuple[int, int, int]
+
+    def fingerprint(self) -> str:
+        """Return the stable render identity used to skip redundant writes."""
         r, g, b = self.rgb
         return f"{self.prefix}|{self.deadline}|{r:02x}{g:02x}{b:02x}"
 
@@ -530,3 +552,73 @@ def timers_for_entries(
         if timer is not None:
             timers[outline_id] = timer
     return timers
+
+
+def _codex_instance_tag(entry: Mapping[str, Any]) -> str:
+    """Return a validated ``CXn`` tag for one published Codex terminal.
+
+    Args:
+        entry: Published agent status row carrying ``kind`` and
+            ``codex_instance``.
+
+    Returns:
+        ``CXn`` for a positive bound instance id, otherwise ``""``.
+    """
+    if str(entry.get("kind") or "").strip().lower() != "codex":
+        return ""
+    try:
+        instance_id = int(str(entry.get("codex_instance") or "").strip())
+    except (TypeError, ValueError):
+        return ""
+    return f"CX{instance_id}" if instance_id > 0 else ""
+
+
+def terminal_banners_for_entries(
+    entries: Any,
+    *,
+    status: Mapping[str, Any] | None = None,
+    now: float | None = None,
+) -> dict[str, TerminalBanner]:
+    """Compose permanent Codex identity and transient limits into one banner.
+
+    This is the sole producer for the existing top-left rate-limit label host.
+    A healthy bound Codex terminal gets a static purple ``CXn`` label. If the
+    same account is blocked, its rate-limit text follows the tag in the same
+    label and keeps the limit color. Non-Codex behavior is unchanged.
+
+    Args:
+        entries: Published status rows keyed by ``note_id`` or ``tmux_name``.
+        status: Optional pre-read poller snapshot.
+        now: Optional epoch-seconds override.
+
+    Returns:
+        Mapping of outline id to the one banner the X11 frame helper should
+        render at that terminal's top-left corner.
+    """
+    rows = list(entries or ())
+    document = status if status is not None else read_status()
+    timers = (
+        timers_for_entries(rows, status=document, now=now) if document else {}
+    )
+    banners: dict[str, TerminalBanner] = {}
+    for entry in rows:
+        if not isinstance(entry, Mapping):
+            continue
+        outline_id = str(
+            entry.get("note_id") or entry.get("tmux_name") or ""
+        ).strip()
+        if not outline_id:
+            continue
+        timer = timers.get(outline_id)
+        instance_tag = _codex_instance_tag(entry)
+        if timer is None and not instance_tag:
+            continue
+        prefix = " · ".join(
+            part for part in (instance_tag, timer.prefix if timer else "") if part
+        )
+        banners[outline_id] = TerminalBanner(
+            prefix=prefix,
+            deadline=int(timer.deadline) if timer else 0,
+            rgb=timer.rgb if timer else CODEX_INSTANCE_RGB,
+        )
+    return banners

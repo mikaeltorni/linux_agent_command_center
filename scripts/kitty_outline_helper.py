@@ -20,11 +20,10 @@ Protocol (one UTF-8 command per line on stdin)::
     CLEAR
     QUIT
 
-``LABEL`` pins a rate-limit countdown banner to the terminal's top-left corner,
-and is sent only while that harness is actually rate limited. Only the static
-prefix and the absolute reset moment are transmitted: the helper
-re-renders the remaining time on its own poll, so the countdown ticks live
-without the tracker monitor having to push a new line every second.
+``LABEL`` owns the terminal's single top-left status banner. It can carry a
+static ``CXn`` account identity (deadline 0), a rate-limit countdown, or both
+as one composed prefix. Countdown deadlines are re-rendered on the helper's
+own poll, so the tracker does not push a new line every second.
 """
 
 from __future__ import annotations
@@ -398,7 +397,7 @@ class FrameSpec:
 
 @dataclass(frozen=True)
 class BannerSpec:
-    """Rate-limit countdown shown at the top-left corner of one terminal.
+    """Identity/status text shown at the top-left corner of one terminal.
 
     The driver sends the static prefix and the absolute reset moment once; the
     helper re-renders the remaining time locally so the countdown ticks in real
@@ -740,7 +739,7 @@ class X11Display:
 
 
 class RateLimitBannerHost:
-    """One top-edge countdown strip for a terminal, drawn with Xft text.
+    """The shared top-edge CX/rate-limit strip, drawn with Xft text.
 
     Owns a single override-redirect window reparented into the terminal frame
     exactly like the outline strips, so it moves, clips, and is occluded with

@@ -44,7 +44,7 @@ from kitty_outline import (
     OutlineNoteInput,
     outline_notes_from_status_entries,
 )
-from rate_limit_timer import timers_for_entries
+from rate_limit_timer import terminal_banners_for_entries
 from stale_pane_monitor import capture_pane_tail, list_live_acc_tmux_names
 
 logger = get_logger(__name__)
@@ -906,16 +906,16 @@ def apply_outlines_from_entries(
         if entry.tmux_name:
             note_tmux[outline_id] = entry.tmux_name
     try:
-        timers = timers_for_entries([e.as_dict() for e in live])
+        banners = terminal_banners_for_entries([e.as_dict() for e in live])
     except Exception as exc:  # pragma: no cover - defensive boundary
-        logger.warning("rate-limit timers unavailable: %s", exc)
-        timers = {}
+        logger.warning("terminal banners unavailable: %s", exc)
+        banners = {}
     try:
         return syncer.sync(
             notes=notes,
             phases=phases,
             note_tmux=note_tmux,
-            rate_limit_timers=timers,
+            rate_limit_timers=banners,
         )
     except Exception as exc:  # pragma: no cover - defensive boundary
         logger.warning("outline apply failed: %s", exc)

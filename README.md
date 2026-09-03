@@ -296,8 +296,11 @@ Place shortcut flags immediately after the command name and before quoted prompt
   `ACC_CODEX_INSTANCE=2 ca "prompt"` still overrides one launch without
   changing the default. The registry is
   `~/.local/state/codex-agent-tracker/codex-instances.json` so the status bar
-  can poll each account independently. `instance` as the first `ca` word is
-  reserved; quote a prompt that must start with that word.
+  can poll each account independently. Every wrapped Codex terminal shows its
+  bound account as a purple `CXn` label in the top-left rate-limit banner. If
+  that account is blocked, the same strip adds the limit reason/countdown and
+  uses the rate-limit color. `instance` as the first `ca` word is reserved;
+  quote a prompt that must start with that word.
 - Fresh `ca`, `oa`, `na`, `cca`, `cla`, `ga`, `qa`, and `oca` launches accept
   repeatable `--image FILE` options before the prompt. Codex-derived runtimes
   receive native image attachments; the other harnesses receive the validated
