@@ -84,7 +84,7 @@ def test_build_window_title_strips_goal_prefix_from_ai_segment(monkeypatch):
         "/goal fix console title",
         "/home/mk/projects/phrase_automation",
     )
-    assert title == "fix console title - phrase_automation - no worktree"
+    assert title == "fix console title - no worktree"
     assert not title.startswith("RAW:")
     assert not title.startswith("/goal")
 
@@ -116,8 +116,8 @@ def test_test_run_message_is_project_aware():
     assert tracker.test_run_message_for_project("") == "Agent Command Center test"
 
 
-def test_build_window_title_composes_ai_project_worktree(monkeypatch):
-    """Kitty titles must read ``AI - project - worktree`` (worktree replaces branch)."""
+def test_build_window_title_composes_ai_and_worktree(monkeypatch):
+    """Kitty titles must read ``AI - worktree``: no project segment at all."""
     monkeypatch.setattr(tracker_project_context, "git_repo_root_name", lambda path: "agent_command_center")
     monkeypatch.setattr(
         tracker_project_context,
@@ -129,9 +129,9 @@ def test_build_window_title_composes_ai_project_worktree(monkeypatch):
         "fix the login bug", "/repo/agent_command_center-wt-title-proj-worktree"
     )
     assert title == (
-        "fix the login bug - agent_command_center - "
-        "agent_command_center-wt-title-proj-worktree"
+        "fix the login bug - agent_command_center-wt-title-proj-worktree"
     )
+    assert " - agent_command_center - " not in title
 
 
 def test_build_window_title_omits_branch_even_when_branch_lookup_works(monkeypatch):
@@ -144,7 +144,7 @@ def test_build_window_title_omits_branch_even_when_branch_lookup_works(monkeypat
 
     title = tracker_project_context.build_window_title("do a thing", "/repo/repo-wt-task")
     assert "task-branch" not in title
-    assert title == "do a thing - repo - repo-wt-task"
+    assert title == "do a thing - repo-wt-task"
 
 
 def test_build_window_title_handles_empty_prompt_and_fallbacks(monkeypatch):
@@ -154,7 +154,7 @@ def test_build_window_title_handles_empty_prompt_and_fallbacks(monkeypatch):
 
     title = tracker_project_context.build_window_title("", "/repo/some-dir")
     # Same basename for project and worktree → explicit "no worktree" placeholder.
-    assert title == "Agent - some-dir - no worktree"
+    assert title == "Agent - no worktree"
 
 
 def test_build_window_title_uses_no_worktree_on_main_checkout(monkeypatch):
@@ -173,9 +173,7 @@ def test_build_window_title_uses_no_worktree_on_main_checkout(monkeypatch):
         "/home/mk/projects/phrase_automation",
         worktree_path="/home/mk/projects/phrase_automation",
     )
-    assert title == (
-        "Show unpushed git commits - phrase_automation - no worktree"
-    )
+    assert title == "Show unpushed git commits - no worktree"
 
 
 def _seed_repo(root) -> None:
@@ -265,7 +263,7 @@ def test_build_window_title_does_no_git_work_for_merge_counts_by_default(monkeyp
     monkeypatch.setattr(tracker_project_context, "worktree_merge_counts", _explode)
 
     title = tracker_project_context.build_window_title("do a thing", "/repo/repo-wt-task")
-    assert title == "do a thing - repo - repo-wt-task"
+    assert title == "do a thing - repo-wt-task"
 
 
 def test_build_window_title_appends_explicit_merge_counts(monkeypatch):
@@ -278,4 +276,4 @@ def test_build_window_title_appends_explicit_merge_counts(monkeypatch):
     title = tracker_project_context.build_window_title(
         "do a thing", "/repo/repo-wt-task", merge_counts=(2, 1)
     )
-    assert title == "do a thing - repo - repo-wt-task [UM 2 M 1]"
+    assert title == "do a thing - repo-wt-task [UM 2 M 1]"

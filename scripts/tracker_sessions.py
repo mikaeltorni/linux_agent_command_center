@@ -1142,7 +1142,7 @@ def session_window_title(entry: dict[str, Any], *, max_length: int = 255) -> str
     launch repository in ``project_path``. Reusing the shared
     :func:`build_window_title` formatter restores the worktree segment as well
     as the description; this keeps an Enter/reopen (session-picker) title
-    consistent with the first launch: ``AI description - project - worktree``.
+    consistent with the first launch: ``AI description - worktree``.
 
     Codex-style sessions may have moved into a linked worktree after launch,
     so the worktree label is resolved from the session transcript exactly like
@@ -1154,7 +1154,7 @@ def session_window_title(entry: dict[str, Any], *, max_length: int = 255) -> str
 
     Returns:
         A sanitized Kitty/tmux title containing the session description and
-        current project/worktree context.
+        current worktree context.
     """
     summary = " ".join(str(entry.get("summary") or "(no summary)").split())
     project_path = str(entry.get("project_path") or "").strip()
@@ -1461,7 +1461,7 @@ def rescan_live_session_titles(
     write_title: Callable[[str, str], None] | None = None,
     compose_title: Callable[[dict[str, Any]], str] | None = None,
 ) -> int:
-    """Re-assert full ``AI - project - worktree`` titles on live ACC sessions.
+    """Re-assert full ``AI - worktree`` titles on live ACC sessions.
 
     Event-driven Codex ``turn_context`` refresh is necessary but not sufficient:
     Grok/Claude never emit those events, and any session left with a bare
