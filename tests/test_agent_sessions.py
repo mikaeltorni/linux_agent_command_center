@@ -1301,7 +1301,7 @@ def test_restore_all_sessions_only_restores_missing(monkeypatch, tmp_path):
 
 
 def test_session_window_title_reuses_kitty_description_and_worktree(monkeypatch):
-    """Restored sessions keep the fresh-launch ``AI - project - worktree`` format."""
+    """Restored sessions keep the fresh-launch ``AI - worktree`` format."""
     calls: list[tuple[str, str, str | None]] = []
 
     def fake_title(
@@ -1311,7 +1311,7 @@ def test_session_window_title_reuses_kitty_description_and_worktree(monkeypatch)
         merge_counts: object = None,
     ) -> str:
         calls.append((prompt, project_path, worktree_path))
-        return "Fix login bug - agent_command_center - agent_command_center-wt-title"
+        return "Fix login bug - agent_command_center-wt-title"
 
     monkeypatch.setattr(tracker_sessions, "build_window_title", fake_title)
     monkeypatch.setattr(tracker_sessions, "worktree_merge_counts", lambda path: None)
@@ -1336,7 +1336,7 @@ def test_session_window_title_reuses_kitty_description_and_worktree(monkeypatch)
     assert calls == [
         ("Fix login bug", "/repo/agent_command_center", "/repo/agent_command_center-wt-title")
     ]
-    assert title == "Fix login bug - agent_command_center - agent_command_center-wt-title"
+    assert title == "Fix login bug - agent_command_center-wt-title"
 
 
 def test_session_window_title_falls_back_to_launch_repo(monkeypatch):
@@ -1350,7 +1350,7 @@ def test_session_window_title_falls_back_to_launch_repo(monkeypatch):
         merge_counts: object = None,
     ) -> str:
         calls.append((prompt, project_path, worktree_path))
-        return "Fix login bug - repo - repo"
+        return "Fix login bug - no worktree"
 
     monkeypatch.setattr(tracker_sessions, "build_window_title", fake_title)
     monkeypatch.setattr(tracker_sessions, "worktree_merge_counts", lambda path: None)
@@ -1523,7 +1523,7 @@ def test_rescan_live_session_titles_rewrites_bare_ai_only_summary():
     assert bare_writes
     desired = bare_writes[0]
     assert desired.startswith("Fix Add worktree title opening - ")
-    assert desired.count(" - ") >= 2
+    assert desired.count(" - ") >= 1
     # Second pass: still re-asserts write path, but counts no "change".
     writes.clear()
     assert (
@@ -1607,7 +1607,7 @@ def test_rescan_default_write_path_is_apply_session_window_title(monkeypatch):
 
     assert updated == 1
     assert calls and calls[0][0] == "acc-grok-outer"
-    assert calls[0][1].count(" - ") >= 2
+    assert calls[0][1].count(" - ") >= 1
     assert "·" not in calls[0][1]
 
 
@@ -1640,7 +1640,7 @@ def test_apply_session_window_title_updates_outer_kitty(monkeypatch):
     ok = tracker_sessions._set_kitty_title_for_client(
         4242,
         "/dev/pts/9",
-        "Fix window hotkeys - installation_scripts - installation_scripts",
+        "Fix window hotkeys - installation_scripts-wt-hotkeys",
         run_kitty=fake_run,
     )
     assert ok is True
@@ -1650,7 +1650,7 @@ def test_apply_session_window_title_updates_outer_kitty(monkeypatch):
         " ".join(cmd) for cmd in kitty_cmds
     )
     assert any(
-        "Fix window hotkeys - installation_scripts - installation_scripts" in cmd
+        "Fix window hotkeys - installation_scripts-wt-hotkeys" in cmd
         for cmd in kitty_cmds
         for cmd in [cmd]
     )

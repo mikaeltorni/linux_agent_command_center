@@ -1080,13 +1080,13 @@ def test_codex_followup_user_message_updates_captured_kitty_title(monkeypatch, t
     tracker.process_session_line(state, path, line)
     tracker.process_session_line(state, path, line)
 
-    # Retitling now shows the "AI description - project - worktree"
+    # Retitling now shows the "AI description - worktree"
     # identity the TUI bars no longer carry. "/project" is not a real Git
     # checkout in the test, so both labels fall back to its basename — and the
     # composer replaces the duplicated worktree segment with "no worktree".
     assert titled == [
         (
-            "fix the follow up - project - no worktree",
+            "fix the follow up - no worktree",
             {"kitty_window_id": "91", "terminal_device": ""},
         )
     ]
@@ -1577,10 +1577,10 @@ def test_ca_sets_terminal_title_from_prompt_summary(monkeypatch):
     result = tracker.cmd_launch_codex(tracker.parse_args(["ca", "fix", "tests"]))
 
     assert result == 127
-    # The launch title is composed as "AI description - project - worktree";
+    # The launch title is composed as "AI description - worktree";
     # "/repo" is not a real checkout, so project and worktree collapse to the
     # basename and the duplicate worktree segment becomes "no worktree".
-    assert titled == ["Fix tests - repo - no worktree"]
+    assert titled == ["Fix tests - no worktree"]
     assert stored == [("/repo", "Fix tests")]
 
 
@@ -1616,10 +1616,10 @@ def test_qa_sets_terminal_title_from_prompt_summary(monkeypatch):
     )
 
     assert result == 127
-    # The launch title is composed as "AI description - project - worktree";
+    # The launch title is composed as "AI description - worktree";
     # "/repo" is not a real checkout, so project and worktree collapse to the
     # basename and the duplicate worktree segment becomes "no worktree".
-    assert titled == ["Fix tests - repo - no worktree"]
+    assert titled == ["Fix tests - no worktree"]
     assert stored == [("/repo", "Fix tests")]
     # Launch-time programming-prompt injection was retired (the helper is now a
     # pass-through compatibility surface), so the raw prompt is queued as typed.
@@ -1863,7 +1863,7 @@ def test_commit_aliases_apply_workflow_and_project_titles(monkeypatch):
     result = tracker.cmd_queue_qwen(args)
     assert result == 127
 
-    expected_title = "fix tests - example - example-wt"
+    expected_title = "fix tests - example-wt"
     expected_prompt = "/skill commit\nfix tests"
     claude_prompt = f"{tracker.CLAUDE_COMMIT_INSTRUCTION}\n\nAdditional context: fix tests"
     completion_message = "Project X commit complete"
@@ -3048,8 +3048,7 @@ def test_summarized_prompt_title_falls_back_when_kitty_absent(monkeypatch):
         lambda path: "agent_command_center-wt-title-proj-worktree",
     )
     assert tracker.summarized_prompt_title("fix the crash", "/repo") == (
-        "fix the crash - agent_command_center - "
-        "agent_command_center-wt-title-proj-worktree"
+        "fix the crash - agent_command_center-wt-title-proj-worktree"
     )
 
 
@@ -3079,8 +3078,7 @@ def test_summarized_prompt_title_reuses_stored_session_label(monkeypatch):
         "totally different follow-up prompt", "/repo", feature_key="session-1"
     )
     assert title == (
-        "first task label - agent_command_center - "
-        "agent_command_center-wt-title-proj-worktree"
+        "first task label - agent_command_center-wt-title-proj-worktree"
     )
 
 
@@ -3119,7 +3117,7 @@ def test_summarized_prompt_title_stores_label_on_first_prompt(monkeypatch):
         "first prompt", "/repo", feature_key="session-1"
     )
     assert title == (
-        "first task label - installation_scripts - no worktree"
+        "first task label - no worktree"
     )
     assert "·" not in title
     assert stored == {"label": "first task label", "key": "session-1"}

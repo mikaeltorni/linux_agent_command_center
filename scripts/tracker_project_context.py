@@ -423,29 +423,29 @@ def build_window_title(
     *,
     merge_counts: tuple[int, int] | None | bool = None,
 ) -> str:
-    """Build a Kitty window title: ``AI description - project - worktree``.
+    """Build a Kitty window title: ``AI description - worktree``.
 
-    This replaces the previous ``prompt · Project · branch`` title. The identity
-    removed from the agent TUI status lines (project, worktree) now lives in the
-    Kitty window title so a running session stays identifiable. The worktree
-    name deliberately *replaces* the branch segment: worktree directories are
+    The identity removed from the agent TUI status lines now lives in the Kitty
+    window title so a running session stays identifiable. The project segment
+    was deliberately dropped: worktree names already carry the repository name
+    (``<repo>-wt-<task>``), so repeating the project only ate title width. The
+    worktree name also *replaces* the branch segment: worktree directories are
     named after their branch here, so a separate branch segment only duplicated
     the worktree label.
 
     Parts:
         - AI description: the trimmed user prompt (<=120 chars).
-        - project: the literal repository-root basename (see
-          :func:`git_repo_root_name`), e.g. ``agent_command_center`` -- no path,
-          no spaces.
         - worktree: the worktree-root basename (see :func:`git_worktree_root_name`),
           e.g. ``agent_command_center-wt-title-proj-worktree``. When the session
-          is on the main checkout (worktree name equals project name) or no
-          distinct worktree has been detected yet, the segment is the literal
+          is on the main checkout (worktree name equals the repository name) or
+          no distinct worktree has been detected yet, the segment is the literal
           ``no worktree`` so titles never look like a false task worktree.
 
     Args:
         prompt: The user's task prompt (the "AI description").
-        project_path: Project path used only as a fallback for the project label.
+        project_path: Project path used only as a fallback directory for the
+            worktree lookup when ``worktree_path`` is not given. Retained as a
+            positional compatibility surface for existing callers.
         worktree_path: Directory used for the worktree label lookup. Defaults to
             the current working directory.
         merge_counts: Controls the trailing ``[UM n M n]`` segment. Defaults to
@@ -471,10 +471,11 @@ def build_window_title(
     # when nothing was provided.
     wt = worktree_path or project_path or str(Path.cwd().resolve())
     worktree = git_worktree_root_name(wt) or Path(wt).expanduser().resolve().name or "main"
+    # The repository name is no longer shown, but it is still needed to tell a
+    # main-checkout session (worktree_root_name == repo name) from a real linked
+    # worktree; that case gets an explicit placeholder instead of a label that
+    # reads like a false worktree identity.
     project = git_repo_root_name(wt) or (project_folder_name(project_path) if project_path else worktree)
-    # Main-checkout sessions resolve worktree_root_name == repo name. Showing
-    # that twice (``proj - proj``) is read as a false worktree identity; use an
-    # explicit placeholder until a distinct linked worktree is known.
     if worktree == project:
         worktree = "no worktree"
     if merge_counts is True:
@@ -483,7 +484,7 @@ def build_window_title(
         counts = None
     else:
         counts = merge_counts
-    title = f"{ai} - {project} - {worktree}{format_merge_counts(counts)}"
+    title = f"{ai} - {worktree}{format_merge_counts(counts)}"
     logger.debug(
         "built window title ai=%r project=%r worktree=%r counts=%r",
         ai,

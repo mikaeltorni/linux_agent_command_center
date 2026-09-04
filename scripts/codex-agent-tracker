@@ -4061,7 +4061,7 @@ def summarized_prompt_title(
             # Always recompose through build_window_title. The external helper
             # still returns the legacy "AI · Project" title string; using it
             # verbatim leaves Kitty on the wrong format while tmux already has
-            # the three-segment "AI - project - worktree" form.
+            # the "AI - worktree" form.
             append_log(f"external kitty prompt title status=ok label={label!r}")
             store_project_feature_label(project_path, label, feature_key)
             return build_window_title(label, project_path)
