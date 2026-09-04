@@ -2487,3 +2487,84 @@ def test_reassert_session_title_applies_full_title(monkeypatch):
     )
     assert tracker_sessions.reassert_session_title("sid-1") == 0
     assert applied == [("acc-grok-x", "Task - phrase_automation - no worktree")]
+
+
+def _stub_inplace_placement(monkeypatch, placement):
+    """Route in-place window placement calls into a capture list.
+
+    Args:
+        monkeypatch: Pytest monkeypatch fixture.
+        placement: Placement returned for the ``/repo`` project path.
+
+    Returns:
+        The list collecting ``(window_id, workspace, monitor, tile)`` requests.
+    """
+    placed: list[tuple[str, int | None, int | None, str | None]] = []
+
+    monkeypatch.setattr(
+        tracker_sessions,
+        "resolve_project_placement",
+        lambda project_path, **_kwargs: (
+            placement if project_path == "/repo" else ProjectPlacement()
+        ),
+    )
+    monkeypatch.setattr(tracker_sessions, "current_window_id", lambda: "0x4000012")
+    monkeypatch.setattr(
+        tracker_sessions,
+        "schedule_window_placement",
+        lambda window_id, workspace=None, monitor=None, tile=None: placed.append(
+            (window_id, workspace, monitor, tile)
+        ),
+    )
+    return placed
+
+
+def test_inplace_attach_moves_the_launching_window_to_the_project(monkeypatch):
+    """A command-line launch that attaches in place still lands on its workspace."""
+    placed = _stub_inplace_placement(
+        monkeypatch, ProjectPlacement(workspace=4, monitor=2, tile="left")
+    )
+
+    tracker_sessions.place_current_window_for_project(
+        "/repo", launch_env={"PHRASE_AUTOMATION_NOTES_FILE": "/notes.json"}
+    )
+
+    assert placed == [("0x4000012", 4, 2, "left")]
+
+
+def test_inplace_attach_places_a_workspace_only_project(monkeypatch):
+    """A project with only a workspace row still moves the window off W5."""
+    placed = _stub_inplace_placement(monkeypatch, ProjectPlacement(workspace=4))
+
+    tracker_sessions.place_current_window_for_project("/repo")
+
+    assert placed == [("0x4000012", 4, None, None)]
+
+
+def test_inplace_attach_leaves_an_untagged_project_alone(monkeypatch):
+    """An untagged project must not move the user's terminal anywhere."""
+    placed = _stub_inplace_placement(monkeypatch, ProjectPlacement())
+
+    tracker_sessions.place_current_window_for_project("/other")
+
+    assert placed == []
+
+
+def test_inplace_attach_without_a_project_path_places_nothing(monkeypatch):
+    """A launch with no project path never touches the current window."""
+    placed = _stub_inplace_placement(monkeypatch, ProjectPlacement(workspace=4))
+
+    tracker_sessions.place_current_window_for_project("")
+
+    assert placed == []
+
+
+def test_inplace_attach_survives_a_placement_lookup_failure(monkeypatch):
+    """Placement problems must never block the agent from attaching."""
+
+    def boom(*_args, **_kwargs):
+        raise OSError("no display")
+
+    monkeypatch.setattr(tracker_sessions, "resolve_project_placement", boom)
+    # Must not raise; the attach continues without placement.
+    tracker_sessions.place_current_window_for_project("/repo")

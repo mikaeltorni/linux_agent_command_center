@@ -34,8 +34,10 @@ from typing import Any, Callable
 
 from acc_logging_utils import get_logger, log_call
 from acc_workspace_placement import (
+    current_window_id,
     resolve_project_placement,
     schedule_terminal_placement,
+    schedule_window_placement,
 )
 from acc_window_icons import ensure_provider_window_icon
 from session_worktree import (
@@ -1683,6 +1685,48 @@ def pick_session_zenity(rows: list[dict[str, Any]]) -> str:
 
 
 @log_call(logger)
+def place_current_window_for_project(
+    project_path: str,
+    *,
+    launch_env: dict[str, str] | None = None,
+) -> None:
+    """Move the terminal an in-place attach runs inside onto its project desktop.
+
+    A command-line launch (``cca``, ``cx``, …) that finds no reason to open a
+    new terminal execs ``tmux attach`` inside the window the user typed in.
+    That window is never spawned by ACC, so the pid-based placement used for
+    new terminals has nothing to search for and the session used to stay on
+    whatever workspace the user happened to launch from. Resolving the same
+    Phrase Automation placement and moving the launching window by id gives an
+    in-place launch the identical destination a Notes-originated launch gets.
+
+    Placement is best effort: any failure is logged and the attach continues,
+    because landing on the wrong workspace must never cost the user the agent.
+
+    Args:
+        project_path: Project/worktree used for workspace and monitor lookup.
+        launch_env: Persisted Phrase Automation linkage for exact lookup.
+    """
+    if not project_path:
+        logger.debug("in-place placement skipped: launch has no project path")
+        return
+    try:
+        placement = resolve_project_placement(project_path, launch_env=launch_env)
+        if not placement:
+            return
+        schedule_window_placement(
+            current_window_id(),
+            workspace=placement.workspace,
+            monitor=placement.monitor,
+            tile=placement.tile,
+        )
+    except OSError as exc:
+        logger.warning(
+            "in-place placement failed project=%s: %s", project_path, exc
+        )
+
+
+@log_call(logger)
 def spawn_terminal_with_command(
     shell_command: str,
     *,
@@ -2441,6 +2485,8 @@ def wrap_launch_in_tmux(
             close_launching_kitty_window()
         return rc
     logger.info("routing in-place attach session=%s tmux=%s", session_id, tmux_name)
-    # attach_tmux_session execs; reassert must be scheduled before replace.
+    # attach_tmux_session execs; placement and reassert both run in detached
+    # children that must be scheduled before this process is replaced.
+    place_current_window_for_project(project_path, launch_env=env)
     spawn_detached_title_reassert(session_id, tracker_executable=tracker_executable)
     return attach_tmux_session(tmux_name, window_title=launch_title)
