@@ -456,26 +456,31 @@ def _move_window_to_workspace(
 
 
 def _settle_windows_on_workspace(
-    pid: int,
+    lookup: Callable[[], list[str]],
     workspace: int,
     *,
+    target: str,
     xdotool: str,
     run: Callable[..., subprocess.CompletedProcess[str]],
     sleep: Callable[[float], None] = time.sleep,
     attempts: int = 10,
     delay: float = 0.5,
 ) -> tuple[list[str], bool]:
-    """Move every window of ``pid`` to ``workspace`` until the set is stable.
+    """Move every window ``lookup`` reports to ``workspace`` until it is stable.
 
     Kitty can expose a short-lived transient window before its real window
     maps, so a single search-and-move races the window manager and may relocate
     only the transient. This mirrors Phrase Automation's ``place_window_in_
-    workspace``: re-scan the pid, move and verify every window found, and
-    succeed only once two consecutive scans return the same verified set.
+    workspace``: re-run the lookup, move and verify every window found, and
+    succeed only once two consecutive rounds return the same verified set. An
+    in-place launch passes a lookup returning its own already-mapped window, so
+    the same verify-and-retry loop covers a move the window manager rejects
+    while the desktop is busy.
 
     Args:
-        pid: Spawned terminal process id.
+        lookup: Callable returning the current target window ids.
         workspace: 1-based target workspace.
+        target: Human-readable target description used in logs.
         xdotool: Resolved ``xdotool`` executable path.
         run: Injectable subprocess runner.
         sleep: Injectable sleep used between rescans.
@@ -491,7 +496,7 @@ def _settle_windows_on_workspace(
     for attempt in range(attempts):
         if attempt:
             sleep(delay)
-        window_ids = _window_ids_for_pid(pid, xdotool=xdotool, run=run)
+        window_ids = lookup()
         verified = bool(window_ids) and all(
             _move_window_to_workspace(
                 window_id, workspace, xdotool=xdotool, run=run
@@ -503,8 +508,8 @@ def _settle_windows_on_workspace(
         previous_verified = window_ids if verified else None
     if window_ids:
         logger.warning(
-            "terminal workspace placement unverified pid=%s workspace=%s windows=%s",
-            pid,
+            "terminal workspace placement unverified %s workspace=%s windows=%s",
+            target,
             workspace,
             window_ids,
         )
@@ -584,6 +589,211 @@ def _call_window_hotkey_method(
 
 
 @log_call(logger)
+def _place_windows(
+    lookup: Callable[[str, Callable[..., subprocess.CompletedProcess[str]]], list[str]],
+    *,
+    target: str,
+    workspace: int | None = None,
+    monitor: int | None = None,
+    tile: str | None = None,
+    which: Callable[[str], str | None] | None = None,
+    run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+    sleep: Callable[[float], None] = time.sleep,
+    attempts: int = 10,
+    delay: float = 0.5,
+) -> bool:
+    """Place the windows ``lookup`` reports on their project desktop.
+
+    Shared core behind :func:`place_terminal_process` (spawned launches, found
+    by pid) and :func:`place_terminal_window` (in-place launches, which already
+    know their own window). The workspace move runs first and the monitor move
+    second, matching Phrase Automation's ``run_terminal_placement`` so a raw
+    command-line launch lands exactly where a Notes-originated launch would.
+    Missing tools or a failed lookup soft-fail without disturbing any other
+    window.
+
+    Args:
+        lookup: Callable receiving ``(xdotool, run)`` and returning window ids.
+        target: Human-readable target description used in logs.
+        workspace: 1-based target workspace, or ``None`` to leave the desktop.
+        monitor: 1-based target monitor, or ``None`` to leave the monitor.
+        tile: Half-screen tile mode, or ``None`` to leave the window untiled.
+        which: Injectable executable lookup.
+        run: Injectable subprocess runner.
+        sleep: Injectable sleep used between workspace rescans.
+        attempts: Maximum workspace rescan rounds before giving up.
+        delay: Seconds waited between workspace rescan rounds.
+
+    Returns:
+        ``True`` when at least one window was placed successfully.
+    """
+    workspace = _normalized_workspace(workspace)
+    monitor = _normalized_monitor(monitor)
+    tile = _normalized_tile(tile)
+    if workspace is None and monitor is None and tile is None:
+        return False
+    hotkey_methods: list[str] = []
+    if monitor is not None:
+        hotkey_methods.append(f"MoveToMonitor{monitor}")
+    if tile is not None:
+        hotkey_methods.append(_TILE_HALF_METHODS[tile])
+    executable_lookup = which or shutil.which
+    xdotool = executable_lookup("xdotool")
+    gdbus = executable_lookup("gdbus") if hotkey_methods else ""
+    if not xdotool or (hotkey_methods and not gdbus):
+        logger.warning(
+            "terminal placement unavailable %s workspace=%s monitor=%s "
+            "tile=%s xdotool=%s gdbus=%s",
+            target,
+            workspace,
+            monitor,
+            tile,
+            bool(xdotool),
+            bool(gdbus),
+        )
+        return False
+    if workspace is not None:
+        # Settling the workspace first also gives the real Kitty window time to
+        # map, so the monitor and tile hotkeys act on it rather than on a
+        # transient placeholder.
+        window_ids, workspace_verified = _settle_windows_on_workspace(
+            lambda: lookup(xdotool, run),
+            workspace,
+            target=target,
+            xdotool=xdotool,
+            run=run,
+            sleep=sleep,
+            attempts=attempts,
+            delay=delay,
+        )
+    else:
+        window_ids = lookup(xdotool, run)
+        workspace_verified = False
+    placed = 0
+    for window_id in window_ids:
+        moved = workspace_verified
+        for method_name in hotkey_methods:
+            moved = (
+                _call_window_hotkey_method(
+                    window_id,
+                    method_name,
+                    xdotool=xdotool,
+                    gdbus=gdbus,
+                    run=run,
+                )
+                or moved
+            )
+        if moved:
+            placed += 1
+    if placed:
+        logger.info(
+            "terminal placement complete %s workspace=%s monitor=%s tile=%s "
+            "windows=%s",
+            target,
+            workspace,
+            monitor,
+            tile,
+            placed,
+        )
+    return placed > 0
+
+
+def place_terminal_window(
+    window_id: str,
+    *,
+    workspace: int | None = None,
+    monitor: int | None = None,
+    tile: str | None = None,
+    which: Callable[[str], str | None] | None = None,
+    run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+    sleep: Callable[[float], None] = time.sleep,
+    attempts: int = 10,
+    delay: float = 0.5,
+) -> bool:
+    """Place one already-mapped X11 window on its project desktop.
+
+    Used by in-place command-line launches, which attach the agent inside the
+    terminal the user typed in: there is no spawned pid to search for, and the
+    launching window is known exactly from ``WINDOWID``. Targeting the window
+    id rather than the emulator pid also protects desktops where one terminal
+    process owns several OS windows — only the launching window is moved.
+
+    Args:
+        window_id: X11 window id of the terminal running the launch.
+        workspace: 1-based target workspace, or ``None`` to leave the desktop.
+        monitor: 1-based target monitor, or ``None`` to leave the monitor.
+        tile: Half-screen tile mode, or ``None`` to leave the window untiled.
+        which: Injectable executable lookup.
+        run: Injectable subprocess runner.
+        sleep: Injectable sleep used between workspace retries.
+        attempts: Maximum workspace retry rounds before giving up.
+        delay: Seconds waited between workspace retry rounds.
+
+    Returns:
+        ``True`` when the window was placed successfully.
+    """
+    window_id = (window_id or "").strip()
+    if not window_id:
+        logger.debug("terminal placement skipped: no window id for in-place launch")
+        return False
+    return _place_windows(
+        lambda _xdotool, _run: [window_id],
+        target=f"window={window_id}",
+        workspace=workspace,
+        monitor=monitor,
+        tile=tile,
+        which=which,
+        run=run,
+        sleep=sleep,
+        attempts=attempts,
+        delay=delay,
+    )
+
+
+def current_window_id(
+    *,
+    which: Callable[[str], str | None] | None = None,
+    run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+) -> str:
+    """Return the X11 window id of the terminal this process is running in.
+
+    ``WINDOWID`` is exported by Kitty and most X11 emulators and is the exact,
+    race-free answer. Emulators that do not export it fall back to the focused
+    window, which is the launching terminal at the moment a command-line agent
+    launch runs.
+
+    Args:
+        which: Injectable executable lookup.
+        run: Injectable subprocess runner.
+
+    Returns:
+        The window id, or ``""`` when no window could be identified.
+    """
+    window_id = (os.environ.get("WINDOWID") or "").strip()
+    if window_id:
+        return window_id
+    executable_lookup = which or shutil.which
+    xdotool = executable_lookup("xdotool")
+    if not xdotool:
+        logger.debug("current window lookup skipped: xdotool unavailable")
+        return ""
+    try:
+        active = run(
+            [xdotool, "getactivewindow"],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        logger.warning("current window lookup failed: %s", exc)
+        return ""
+    if active.returncode != 0:
+        logger.warning("current window lookup rejected status=%s", active.returncode)
+        return ""
+    return (active.stdout or "").strip()
+
+
 def place_terminal_process(
     pid: int,
     *,
@@ -619,74 +829,18 @@ def place_terminal_process(
     """
     if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
         return False
-    workspace = _normalized_workspace(workspace)
-    monitor = _normalized_monitor(monitor)
-    tile = _normalized_tile(tile)
-    if workspace is None and monitor is None and tile is None:
-        return False
-    hotkey_methods: list[str] = []
-    if monitor is not None:
-        hotkey_methods.append(f"MoveToMonitor{monitor}")
-    if tile is not None:
-        hotkey_methods.append(_TILE_HALF_METHODS[tile])
-    executable_lookup = which or shutil.which
-    xdotool = executable_lookup("xdotool")
-    gdbus = executable_lookup("gdbus") if hotkey_methods else ""
-    if not xdotool or (hotkey_methods and not gdbus):
-        logger.warning(
-            "terminal placement unavailable pid=%s workspace=%s monitor=%s "
-            "tile=%s xdotool=%s gdbus=%s",
-            pid,
-            workspace,
-            monitor,
-            tile,
-            bool(xdotool),
-            bool(gdbus),
-        )
-        return False
-    if workspace is not None:
-        # Settling the workspace first also gives the real Kitty window time to
-        # map, so the monitor and tile hotkeys act on it rather than on a
-        # transient placeholder.
-        window_ids, workspace_verified = _settle_windows_on_workspace(
-            pid,
-            workspace,
-            xdotool=xdotool,
-            run=run,
-            sleep=sleep,
-            attempts=attempts,
-            delay=delay,
-        )
-    else:
-        window_ids = _window_ids_for_pid(pid, xdotool=xdotool, run=run)
-        workspace_verified = False
-    placed = 0
-    for window_id in window_ids:
-        moved = workspace_verified
-        for method_name in hotkey_methods:
-            moved = (
-                _call_window_hotkey_method(
-                    window_id,
-                    method_name,
-                    xdotool=xdotool,
-                    gdbus=gdbus,
-                    run=run,
-                )
-                or moved
-            )
-        if moved:
-            placed += 1
-    if placed:
-        logger.info(
-            "terminal placement complete pid=%s workspace=%s monitor=%s tile=%s "
-            "windows=%s",
-            pid,
-            workspace,
-            monitor,
-            tile,
-            placed,
-        )
-    return placed > 0
+    return _place_windows(
+        lambda xdotool, runner: _window_ids_for_pid(pid, xdotool=xdotool, run=runner),
+        target=f"pid={pid}",
+        workspace=workspace,
+        monitor=monitor,
+        tile=tile,
+        which=which,
+        run=run,
+        sleep=sleep,
+        attempts=attempts,
+        delay=delay,
+    )
 
 
 def place_terminal_process_on_monitor(
@@ -718,14 +872,18 @@ def _placement_runner_argv(
     workspace: int | None,
     monitor: int | None,
     tile: str | None,
+    *,
+    window_id: str = "",
 ) -> list[str]:
     """Build the argv that runs this module as a standalone placement runner.
 
     Args:
-        pid: Spawned terminal process id.
+        pid: Spawned terminal process id; ignored when ``window_id`` is given.
         workspace: 1-based target workspace, or ``None``.
         monitor: 1-based target monitor, or ``None``.
         tile: Half-screen tile mode, or ``None``.
+        window_id: X11 window id for an in-place launch, or ``""`` to use
+            ``pid``.
 
     Returns:
         A full interpreter argv; only the resolved fields are passed on.
@@ -733,9 +891,8 @@ def _placement_runner_argv(
     argv = [
         sys.executable or "python3",
         str(Path(__file__).resolve()),
-        "--pid",
-        str(pid),
     ]
+    argv.extend(["--window", window_id] if window_id else ["--pid", str(pid)])
     if workspace is not None:
         argv.extend(["--workspace", str(workspace)])
     if monitor is not None:
@@ -796,6 +953,58 @@ def schedule_terminal_placement(
     )
 
 
+def schedule_window_placement(
+    window_id: str,
+    *,
+    workspace: int | None = None,
+    monitor: int | None = None,
+    tile: str | None = None,
+) -> None:
+    """Place the terminal window an in-place launch is about to exec inside.
+
+    An in-place attach replaces this process with ``tmux attach``, so the move
+    must run in a **detached child process** scheduled before the exec — the
+    same reason :func:`schedule_terminal_placement` detaches. There is no
+    inline fallback: placing inline here would block the agent launch behind
+    the workspace settle loop.
+
+    Args:
+        window_id: X11 window id of the terminal running the launch.
+        workspace: 1-based target workspace, or ``None``.
+        monitor: 1-based target monitor, or ``None``.
+        tile: Half-screen tile mode, or ``None``.
+    """
+    window_id = (window_id or "").strip()
+    if not window_id:
+        logger.debug("window placement skipped: no window id for in-place launch")
+        return
+    if workspace is None and monitor is None and tile is None:
+        logger.debug(
+            "window placement skipped window=%s: nothing to place", window_id
+        )
+        return
+    try:
+        subprocess.Popen(
+            _placement_runner_argv(0, workspace, monitor, tile, window_id=window_id),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except OSError as exc:
+        logger.warning(
+            "window placement runner spawn failed window=%s: %s", window_id, exc
+        )
+        return
+    logger.info(
+        "window placement scheduled window=%s workspace=%s monitor=%s tile=%s",
+        window_id,
+        workspace,
+        monitor,
+        tile,
+    )
+
+
 def schedule_terminal_monitor_placement(pid: int, monitor: int) -> None:
     """Schedule a monitor-only placement (compatibility surface).
 
@@ -807,7 +1016,10 @@ def schedule_terminal_monitor_placement(pid: int, monitor: int) -> None:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Run one detached placement for an already spawned terminal process.
+    """Run one detached placement for a spawned terminal or a known window.
+
+    ``--pid`` places every window a freshly spawned terminal maps; ``--window``
+    places the single already-mapped window an in-place launch runs inside.
 
     Args:
         argv: Command-line arguments, defaulting to ``sys.argv[1:]``.
@@ -818,19 +1030,31 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Place a spawned terminal on its project workspace."
     )
-    parser.add_argument("--pid", type=int, required=True, help="Terminal process id.")
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument("--pid", type=int, default=None, help="Terminal process id.")
+    target.add_argument(
+        "--window", default=None, help="X11 window id of an in-place launch."
+    )
     parser.add_argument("--workspace", type=int, default=None, help="1-based workspace.")
     parser.add_argument("--monitor", type=int, default=None, help="1-based monitor.")
     parser.add_argument(
         "--tile", choices=TILE_MODES, default=None, help="Half-screen tile mode."
     )
     args = parser.parse_args(list(argv) if argv is not None else None)
-    placed = place_terminal_process(
-        args.pid,
-        workspace=args.workspace,
-        monitor=args.monitor,
-        tile=args.tile,
-    )
+    if args.window:
+        placed = place_terminal_window(
+            args.window,
+            workspace=args.workspace,
+            monitor=args.monitor,
+            tile=args.tile,
+        )
+    else:
+        placed = place_terminal_process(
+            args.pid,
+            workspace=args.workspace,
+            monitor=args.monitor,
+            tile=args.tile,
+        )
     return 0 if placed else 1
 
 

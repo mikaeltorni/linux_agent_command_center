@@ -584,3 +584,116 @@ def test_workspace_move_that_never_verifies_gives_up_and_warns(monkeypatch):
 
     assert len(slept) == 3
     assert any("workspace placement unverified" in text for text in warnings)
+
+
+def test_place_terminal_window_targets_only_the_given_window():
+    """An in-place launch moves its own window and never searches by pid."""
+    calls: list[list[str]] = []
+
+    def fake_run(command, **_kwargs):
+        calls.append(list(command))
+        if command[1] == "get_desktop_for_window":
+            return subprocess.CompletedProcess(command, 0, "3\n", "")
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    assert acc_workspace_placement.place_terminal_window(
+        "0x4000012",
+        workspace=4,
+        monitor=2,
+        which=lambda name: f"/usr/bin/{name}",
+        run=fake_run,
+        sleep=lambda _seconds: None,
+    )
+
+    # The window is already mapped, so no pid search may happen.
+    assert not [c for c in calls if c[1:2] == ["search"]]
+    move = next(c for c in calls if c[1] == "set_desktop_for_window")
+    assert move[2:] == ["0x4000012", "3"]
+    gdbus = next(c for c in calls if c[0].endswith("gdbus"))
+    assert "MoveToMonitor2" in " ".join(gdbus)
+
+
+def test_place_terminal_window_retries_until_the_move_verifies():
+    """A workspace move rejected once is retried like the pid placement."""
+    desktops = iter(["9\n", "9\n", "3\n", "3\n"])
+
+    def fake_run(command, **_kwargs):
+        if command[1] == "get_desktop_for_window":
+            return subprocess.CompletedProcess(command, 0, next(desktops, "3\n"), "")
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    assert acc_workspace_placement.place_terminal_window(
+        "55",
+        workspace=4,
+        which=lambda name: f"/usr/bin/{name}",
+        run=fake_run,
+        sleep=lambda _seconds: None,
+    )
+
+
+def test_place_terminal_window_rejects_a_blank_window_id():
+    """A missing WINDOWID soft-fails instead of moving an arbitrary window."""
+    assert not acc_workspace_placement.place_terminal_window(
+        "",
+        workspace=4,
+        which=lambda name: f"/usr/bin/{name}",
+        run=lambda *a, **k: subprocess.CompletedProcess([], 0, "", ""),
+    )
+
+
+def test_current_window_id_prefers_the_environment(monkeypatch):
+    """The launching terminal is identified by its own WINDOWID."""
+    monkeypatch.setenv("WINDOWID", "67108878")
+    assert acc_workspace_placement.current_window_id(
+        which=lambda name: f"/usr/bin/{name}",
+        run=lambda *a, **k: subprocess.CompletedProcess([], 0, "999\n", ""),
+    ) == "67108878"
+
+
+def test_current_window_id_falls_back_to_the_active_window(monkeypatch):
+    """Emulators without WINDOWID fall back to the focused window."""
+    monkeypatch.delenv("WINDOWID", raising=False)
+    assert acc_workspace_placement.current_window_id(
+        which=lambda name: f"/usr/bin/{name}",
+        run=lambda *a, **k: subprocess.CompletedProcess([], 0, "999\n", ""),
+    ) == "999"
+
+
+def test_current_window_id_returns_empty_without_xdotool(monkeypatch):
+    """No WINDOWID and no xdotool means no window is guessed at."""
+    monkeypatch.delenv("WINDOWID", raising=False)
+    assert acc_workspace_placement.current_window_id(
+        which=lambda _name: None,
+        run=lambda *a, **k: subprocess.CompletedProcess([], 0, "", ""),
+    ) == ""
+
+
+def test_placement_runner_argv_carries_the_window():
+    """The detached runner is told which window to place."""
+    argv = acc_workspace_placement._placement_runner_argv(
+        0, 4, 2, None, window_id="0x123"
+    )
+    assert "--window" in argv
+    assert argv[argv.index("--window") + 1] == "0x123"
+    assert "--pid" not in argv
+
+
+def test_main_places_a_window_when_given_one(monkeypatch):
+    """``--window`` routes the runner to window-targeted placement."""
+    seen: dict[str, object] = {}
+
+    def fake_place(window_id, **kwargs):
+        seen["window_id"] = window_id
+        seen.update(kwargs)
+        return True
+
+    monkeypatch.setattr(acc_workspace_placement, "place_terminal_window", fake_place)
+    assert acc_workspace_placement.main(["--window", "0x9", "--workspace", "4"]) == 0
+    assert seen["window_id"] == "0x9"
+    assert seen["workspace"] == 4
+
+
+def test_main_requires_a_pid_or_a_window():
+    """The runner refuses an invocation that names no target."""
+    with pytest.raises(SystemExit):
+        acc_workspace_placement.main(["--workspace", "4"])
