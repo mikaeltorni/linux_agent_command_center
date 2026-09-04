@@ -9,6 +9,13 @@ if ! declare -F install_generated_launcher >/dev/null 2>&1; then
   source "${BASH_SOURCE[0]%/*}/generated_launcher.sh"
 fi
 
+# acc_wait_for_cli is embedded into the generated launcher with declare -f, so
+# it must be defined here whether or not install_standalone.sh loaded it first.
+if ! declare -F acc_wait_for_cli >/dev/null 2>&1; then
+  # shellcheck source=/dev/null
+  source "${BASH_SOURCE[0]%/*}/cli_wait.sh"
+fi
+
 # install_tracking_codex_wrapper - generate ~/.local/bin/codex (and codex1..codex9).
 #
 # The launcher routes a bare `codex` through ACC's tracked launch path and then
@@ -22,10 +29,15 @@ fi
 install_tracking_codex_wrapper() {
   local raw_codex="$TARGET_HOME/.local/share/linux_codex_claude_code_setup/npm/bin/codex"
   [ -x "$raw_codex" ] || { msg "Raw Codex CLI is unavailable; skipping tracking wrapper"; return 1; }
+  require_cli_wait_guard || return 1
   install_codex_account_launchers || true
   install_generated_launcher "$TARGET_HOME/.local/bin/codex" <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
+$(declare -f acc_wait_for_cli)
+# Wait out an in-flight CLI swap before anything else, so a launch during an
+# auto-update neither dies with exit 127 nor records a doomed tracker session.
+acc_wait_for_cli "$raw_codex"
 # Direct codex use joins ACC's persistent tmux-session path.  The marker
 # is set by raw-launch so the wrapper recreated inside tmux runs native.
 acc_dispatcher="\$HOME/.local/bin/agent-command-center"
