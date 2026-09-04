@@ -109,10 +109,17 @@ class ModelSpec:
 MODEL_CATALOGS: dict[str, tuple[ModelSpec, ...]] = {
     "codex": (
         ModelSpec(
+            "gpt-6-astra",
+            "gpt-6-astra",
+            "GPT-6 Astra",
+            "newest flagship; max reasoning + ultra",
+            aliases=("astra", "6", "gpt-6"),
+        ),
+        ModelSpec(
             "gpt-5.6-sol",
             "gpt-5.6-sol",
             "GPT-5.6 Sol",
-            "only tier with max reasoning + ultra",
+            "max reasoning + ultra",
             aliases=("sol",),
         ),
         ModelSpec(
