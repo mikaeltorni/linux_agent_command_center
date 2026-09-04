@@ -279,7 +279,7 @@ EFFORT_DOCS: dict[str, str] = {
     "high": "deeper reasoning",
     "xhigh": "very deep reasoning",
     "max": "maximum reasoning tier",
-    "ultra": "ultra tier (Codex GPT-5.6 Sol only)",
+    "ultra": "ultra tier (Codex GPT-6 Astra and GPT-5.6 Sol only)",
 }
 
 _EFFORT_DESTS = frozenset({"reasoning_effort", "opencode_variant"})

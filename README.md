@@ -214,9 +214,12 @@ acc help claude       # narrow it to one runtime
 
 ```bash
 ca "prompt for OpenAI Codex"
-ca -gpt-5.6-sol "run with GPT-5.6 Sol (only tier with max reasoning + ultra)"
+ca -gpt-6-astra "run with GPT-6 Astra (newest flagship; max reasoning + ultra)"
+ca -gpt-5.6-sol "run with GPT-5.6 Sol (max reasoning + ultra)"
 ca -gpt-5.6-terra "run with GPT-5.6 Terra"
 ca -gpt-5.6-luna "run with GPT-5.6 Luna"
+ca -astra "short alias for GPT-6 Astra"
+ca -6 "shortest alias for GPT-6 Astra"
 ca -sol "short alias for GPT-5.6 Sol"
 ca -terra "short alias for GPT-5.6 Terra"
 ca -luna "short alias for GPT-5.6 Luna"
