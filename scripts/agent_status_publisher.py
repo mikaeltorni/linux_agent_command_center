@@ -9,6 +9,7 @@ Snapshot shape (additive/forward-compatible)::
     {
       "updated_at": "<iso>",
       "entries": [ {key, phase, last_activity_at, last_activity_ago,
+                    project_path, last_change_at, last_change_ago,
                     run_token, kind, tmux_name, note_id, active_turn}, ... ],
       "by_note_id": { "<note_id>": {phase, last_activity_at, ...} },
       "by_tmux": { "<tmux_name>": { ... } }
@@ -31,7 +32,11 @@ from typing import Any, Callable
 import agent_phase_resolve as _agent_phase_resolve_module
 import kitty_outline as _kitty_outline_module
 from acc_logging_utils import get_logger, log_call
-from agent_activity_age import activity_age_text, activity_ages_for_entries
+from agent_activity_age import (
+    ActivityAgeBanner,
+    activity_age_text,
+    activity_ages_for_entries,
+)
 from agent_phase_resolve import (
     DEFAULT_IDLE_DONE_THRESHOLD_SECONDS,
     DEFAULT_INACTIVE_DONE_SECONDS,
@@ -47,6 +52,7 @@ from kitty_outline import (
 )
 from rate_limit_timer import terminal_banners_for_entries
 from stale_pane_monitor import capture_pane_tail, list_live_acc_tmux_names
+from worktree_activity import newest_change_epochs
 
 logger = get_logger(__name__)
 
@@ -505,6 +511,7 @@ class AgentStatusEntry:
     phase_reason: str = ""
     project_color: tuple[int, int, int] | None = None
     codex_instance: str = ""
+    project_path: str = ""
 
     def as_dict(self, *, now: datetime | None = None) -> dict[str, Any]:
         """JSON-friendly snapshot row.
@@ -529,6 +536,7 @@ class AgentStatusEntry:
             "last_activity_ago": activity_age_text(
                 int(activity.timestamp()), reference.timestamp()
             ),
+            "project_path": self.project_path,
             "run_token": self.run_token,
             "kind": self.kind,
             "tmux_name": self.tmux_name,
@@ -541,6 +549,98 @@ class AgentStatusEntry:
         if self.project_color is not None:
             payload["project_color"] = list(self.project_color)
         return payload
+
+
+def _project_path_for(
+    registry_row: dict[str, Any] | None,
+    agent: dict[str, Any] | None,
+) -> str:
+    """Return the worktree directory an agent session works in.
+
+    The launch registry records the session's checkout (a shared-store
+    worktree for worktree launches, otherwise the plain project). The live
+    agent record is consulted only as a fallback for sessions the registry
+    never learned a path for.
+
+    Args:
+        registry_row: ACC session registry row, or ``{}``.
+        agent: Tracker agent record, or ``None``.
+
+    Returns:
+        An absolute directory path, or ``""`` when neither source knows one.
+    """
+    for source in (registry_row or {}, agent or {}):
+        if not isinstance(source, dict):
+            continue
+        for field in ("project_path", "cwd"):
+            value = str(source.get(field) or "").strip()
+            if value:
+                return value
+    return ""
+
+
+@log_call(logger)
+def annotate_worktree_changes(
+    rows: list[dict[str, Any]],
+    *,
+    now: datetime | None = None,
+) -> list[dict[str, Any]]:
+    """Attach each row's worktree file-change instant to published instance data.
+
+    "When did this instance last change" is answered by the files themselves
+    (newest dirty mtime, else the HEAD commit) rather than by terminal
+    activity, which also moves when a terminal is merely opened or redrawn.
+
+    Args:
+        rows: Published status rows carrying ``project_path``.
+        now: Reference clock for the rendered ``N ago`` token.
+
+    Returns:
+        The same rows, each with ``last_change_at`` (ISO or ``""``) and
+        ``last_change_ago`` (``"5m ago"`` or ``""``) set.
+    """
+    reference = now or datetime.now(timezone.utc)
+    if reference.tzinfo is None:
+        reference = reference.replace(tzinfo=timezone.utc)
+    epochs = newest_change_epochs(
+        str(row.get("project_path") or "") for row in rows
+    )
+    for row in rows:
+        epoch = epochs.get(str(row.get("project_path") or "").strip(), 0)
+        if epoch > 0:
+            row["last_change_at"] = datetime.fromtimestamp(
+                epoch, timezone.utc
+            ).isoformat()
+            row["last_change_ago"] = activity_age_text(epoch, reference.timestamp())
+        else:
+            row["last_change_at"] = ""
+            row["last_change_ago"] = ""
+    return rows
+
+
+def worktree_annotated_rows(
+    entries: list[AgentStatusEntry],
+    *,
+    now: datetime | None = None,
+) -> list[dict[str, Any]]:
+    """Return published rows enriched with worktree change instants (best effort).
+
+    A probe failure must never cost a terminal its outline or its snapshot, so
+    the un-annotated rows are returned when the worktree cannot be read.
+
+    Args:
+        entries: Status rows for this tick.
+        now: Reference clock.
+
+    Returns:
+        JSON-friendly rows, annotated when the probe succeeded.
+    """
+    rows = [entry.as_dict(now=now) for entry in entries]
+    try:
+        return annotate_worktree_changes(rows, now=now)
+    except Exception as exc:  # noqa: BLE001 - probe is best effort
+        logger.warning("worktree change probe unavailable: %s", exc)
+        return rows
 
 
 def build_agent_status_entries(
@@ -666,6 +766,7 @@ def build_agent_status_entries(
                 active_turn=active_turn,
                 phase_reason=decision.reason,
                 codex_instance=_codex_instance_from_registry(reg),
+                project_path=_project_path_for(reg, agent),
             )
         )
 
@@ -699,6 +800,7 @@ def build_agent_status_entries(
                 note_id=note_id,
                 active_turn=False,
                 phase_reason=decision.reason,
+                project_path=_project_path_for({}, agent),
             )
         )
         seen_keys.add(token)
@@ -808,7 +910,7 @@ def build_status_snapshot(
     reference = now or datetime.now(timezone.utc)
     if reference.tzinfo is None:
         reference = reference.replace(tzinfo=timezone.utc)
-    rows = [entry.as_dict(now=reference) for entry in entries]
+    rows = worktree_annotated_rows(entries, now=reference)
     by_note: dict[str, dict[str, Any]] = {}
     by_tmux: dict[str, dict[str, Any]] = {}
     for row in rows:
@@ -913,7 +1015,7 @@ def apply_outlines_from_entries(
     """
     syncer = outline_sync or _get_outline_sync()
     live = [e for e in entries if (e.tmux_name or "").strip()]
-    rows = [e.as_dict() for e in live]
+    rows = worktree_annotated_rows(live)
     notes = outline_notes_from_status_entries(rows)
     phases: dict[str, str] = {}
     note_tmux: dict[str, str] = {}

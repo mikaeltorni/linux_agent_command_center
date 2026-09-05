@@ -1,9 +1,13 @@
 """Grey "last activity" age tokens for ACC agent terminals and instance data.
 
 The notes UI (phrase_automation) already shows every in-progress note's
-``5m ago`` age in grey beside the row. ACC publishes the very same instant per
-agent instance (``last_activity_at`` in the status snapshot), so the terminal
-can show the identical token without a second notion of "recent activity".
+``5m ago`` age in grey beside the row, and this module renders that same token
+for agent terminals. The instant it measures is the instance's **file-change**
+time (``last_change_at``: newest dirty file mtime, else the HEAD commit of the
+session's worktree) because "when was this terminal last opened or redrawn"
+(``last_activity_at``) makes an untouched checkout look fresh. The published
+activity instant remains the fallback for a session with no readable
+worktree.
 
 This module owns that one rendering:
 
@@ -151,14 +155,17 @@ class ActivityAgeBanner:
 def activity_ages_for_entries(entries: Any) -> dict[str, ActivityAgeBanner]:
     """Map published status rows to their grey top-right age label.
 
+    The worktree's own file-change instant wins over terminal activity: it is
+    what "how long ago was this instance edited" actually means.
+
     Args:
         entries: Published agent status rows (dict-like) carrying
-            ``last_activity_at`` and an outline id (``note_id`` or
-            ``tmux_name``).
+            ``last_change_at`` (preferred), ``last_activity_at`` (fallback),
+            and an outline id (``note_id`` or ``tmux_name``).
 
     Returns:
         Mapping of outline id to its age label. Rows without a usable id or
-        activity instant are simply absent, so those terminals show no label.
+        instant are simply absent, so those terminals show no label.
     """
     ages: dict[str, ActivityAgeBanner] = {}
     for entry in entries or ():
@@ -167,7 +174,9 @@ def activity_ages_for_entries(entries: Any) -> dict[str, ActivityAgeBanner]:
         outline_id = str(entry.get("note_id") or entry.get("tmux_name") or "").strip()
         if not outline_id:
             continue
-        since = parse_activity_epoch(entry.get("last_activity_at"))
+        since = parse_activity_epoch(entry.get("last_change_at"))
+        if since <= 0:
+            since = parse_activity_epoch(entry.get("last_activity_at"))
         if since <= 0:
             continue
         ages[outline_id] = ActivityAgeBanner(since=since)

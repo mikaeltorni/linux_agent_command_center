@@ -305,16 +305,21 @@ Place shortcut flags immediately after the command name and before quoted prompt
   uses the rate-limit color. `instance` as the first `ca` word is reserved;
   quote a prompt that must start with that word.
 - Every outlined agent terminal also shows a grey `5m ago` label at the
-  **top-right** of its titlebar — the same "how long since this instance was
-  edited or active" token the notes app puts on its rows. It is right-aligned
-  but reserves the window controls' width, so it never sits under the
+  **top-right** of its titlebar, in the same style the notes app uses for its
+  row ages. It measures when the session's **worktree files last changed** —
+  the newest modification time among the files `git status` reports as dirty,
+  otherwise the `HEAD` commit time — so a terminal that is merely open or
+  redrawing never looks fresher than the work in it. Sessions whose worktree
+  cannot be read fall back to terminal activity. It is right-aligned but
+  reserves the window controls' width, so it never sits under the
   minimize/maximize/close buttons; set `ACC_OUTLINE_BUTTON_ZONE_PX` when a
-  theme's control cluster is wider or narrower than the default 132 px. The
-  value comes from the published instance data
-  (`last_activity_ago` beside `last_activity_at` in
-  `~/.local/state/codex-agent-tracker/agent_status_snapshot.json`), and the X11
-  helper re-renders it from that instant on its own poll, so an idle terminal
-  costs no extra traffic.
+  theme's control cluster is wider or narrower than the default 132 px. Both
+  instants ship with the instance data (`last_change_at` / `last_change_ago`
+  and `last_activity_at` / `last_activity_ago` in
+  `~/.local/state/codex-agent-tracker/agent_status_snapshot.json`), the probe
+  is cached per worktree (`ACC_WORKTREE_CHANGE_TTL_SECONDS`, default 15 s) and
+  runs `git --no-optional-locks` so it never disturbs your own git commands,
+  and the X11 helper re-renders the label from that instant on its own poll.
 - Fresh `ca`, `oa`, `na`, `cca`, `cla`, `ga`, `qa`, and `oca` launches accept
   repeatable `--image FILE` options before the prompt. Codex-derived runtimes
   receive native image attachments; the other harnesses receive the validated
