@@ -6,6 +6,11 @@
 # user's global Git author identity is destructive and ambiguous, so its [u]
 # action only clears the install record (the shared runtime's safe fallback).
 
+ACC_LIFECYCLE_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=/dev/null
+command -v acc_uninstall_rate_limit_window_hotkeys >/dev/null 2>&1 \
+  || source "$ACC_LIFECYCLE_LIB_DIR/acc_rate_limit_hotkeys.sh"
+
 # detect_lm_studio - true when the delegated LM Studio app is installed.
 detect_lm_studio() { [ -d /opt/lm-studio ]; }
 
@@ -180,6 +185,7 @@ uninstall_agent_tracker() {
                       "$TARGET_HOME/.config/systemd/user/$svc2" \
                       "$TARGET_HOME/.config/systemd/user/$svc3"
   run_as_target systemctl --user daemon-reload 2>/dev/null || true
+  acc_uninstall_rate_limit_window_hotkeys "$TARGET_HOME/.local/bin"
   run_as_target rm -f "$config_dir/env"
   run_as_target rmdir "$config_dir" 2>/dev/null || true
 }
