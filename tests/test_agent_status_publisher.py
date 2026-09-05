@@ -1147,3 +1147,52 @@ def test_snapshot_ages_are_rendered_against_the_snapshot_clock():
 
     assert snapshot["entries"][0]["last_activity_ago"] == "3h ago"
     assert snapshot["by_note_id"]["note-9"]["last_activity_ago"] == "3h ago"
+
+
+def test_outline_publisher_sends_activity_ages_to_the_top_right_label(monkeypatch):
+    """The grey ``N ago`` label rides the same outline sync as the CX banner."""
+    monkeypatch.setattr(
+        publisher, "terminal_banners_for_entries", lambda _entries: {}
+    )
+    syncer = MagicMock()
+    syncer.sync.return_value = {}
+    entry = AgentStatusEntry(
+        key="session-2",
+        phase=PHASE_RUNNING,
+        last_activity_at=_now() - timedelta(minutes=2),
+        kind="codex",
+        tmux_name="acc-codex-two",
+        note_id="note-2",
+    )
+
+    apply_outlines_from_entries([entry], outline_sync=syncer)
+
+    ages = syncer.sync.call_args.kwargs["activity_ages"]
+    assert set(ages) == {"note-2"}
+    assert ages["note-2"].text(_now().timestamp()) == "2m ago"
+
+
+def test_outline_publisher_survives_an_activity_age_failure(monkeypatch):
+    """A broken age source must never cost the terminal its outline."""
+    monkeypatch.setattr(
+        publisher, "terminal_banners_for_entries", lambda _entries: {}
+    )
+
+    def _boom(_rows):
+        raise RuntimeError("no ages")
+
+    monkeypatch.setattr(publisher, "activity_ages_for_entries", _boom)
+    syncer = MagicMock()
+    syncer.sync.return_value = {"note-2": "fingerprint"}
+    entry = AgentStatusEntry(
+        key="session-2",
+        phase=PHASE_RUNNING,
+        last_activity_at=_now(),
+        tmux_name="acc-codex-two",
+        note_id="note-2",
+    )
+
+    assert apply_outlines_from_entries([entry], outline_sync=syncer) == {
+        "note-2": "fingerprint"
+    }
+    assert syncer.sync.call_args.kwargs["activity_ages"] == {}
