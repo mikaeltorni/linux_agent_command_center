@@ -203,18 +203,6 @@ If only `install.sh --select codex_wrapper` is available/desired, that alone is
 enough to regenerate the provider wrappers. Note that tracker session records
 written before the change keep the old model name; only new launches update.
 
-## Clean Installation Compatibility
-
-All repository changes must remain compatible with a clean installation run
-through `installation_scripts/install.sh` and this repository's `install.sh`.
-Do not rely on packages, files, settings, or manual steps that exist only on
-the current machine. Add every required dependency, asset, configuration
-step, and migration to the installer so a fresh checkout can reproduce the
-complete setup.
-
-Keep installation steps idempotent and verify the clean-install path for every
-change.
-
 ## Wrapped agent tmux sessions (boot-inactive, menu-activated)
 
 When the `agent_sessions` installer component is enabled, fresh launches from
