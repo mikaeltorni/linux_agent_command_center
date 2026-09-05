@@ -1114,3 +1114,36 @@ def test_published_row_carries_the_chatgpt_account_it_was_launched_on():
     # An unpinned launch stays silent rather than claiming account 1.
     assert by_note["note-default"].codex_instance == ""
     assert "codex_instance" not in by_note["note-default"].as_dict()
+
+
+def test_instance_rows_carry_the_grey_last_activity_age():
+    """Published instance data ships the same ``N ago`` token the notes app shows."""
+    activity = _now() - timedelta(minutes=5)
+    entry = AgentStatusEntry(
+        key="session-9",
+        phase=PHASE_RUNNING,
+        last_activity_at=activity,
+        tmux_name="acc-codex-nine",
+        note_id="note-9",
+    )
+
+    row = entry.as_dict(now=_now())
+
+    assert row["last_activity_at"] == activity.isoformat()
+    assert row["last_activity_ago"] == "5m ago"
+
+
+def test_snapshot_ages_are_rendered_against_the_snapshot_clock():
+    """Every row's age is measured from the tick's own reference time."""
+    entry = AgentStatusEntry(
+        key="session-9",
+        phase=PHASE_DONE,
+        last_activity_at=_now() - timedelta(hours=3),
+        tmux_name="acc-codex-nine",
+        note_id="note-9",
+    )
+
+    snapshot = build_status_snapshot([entry], now=_now())
+
+    assert snapshot["entries"][0]["last_activity_ago"] == "3h ago"
+    assert snapshot["by_note_id"]["note-9"]["last_activity_ago"] == "3h ago"
