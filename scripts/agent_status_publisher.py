@@ -8,8 +8,8 @@ Snapshot shape (additive/forward-compatible)::
 
     {
       "updated_at": "<iso>",
-      "entries": [ {key, phase, last_activity_at, run_token, kind,
-                    tmux_name, note_id, active_turn}, ... ],
+      "entries": [ {key, phase, last_activity_at, last_activity_ago,
+                    run_token, kind, tmux_name, note_id, active_turn}, ... ],
       "by_note_id": { "<note_id>": {phase, last_activity_at, ...} },
       "by_tmux": { "<tmux_name>": { ... } }
     }
@@ -31,6 +31,7 @@ from typing import Any, Callable
 import agent_phase_resolve as _agent_phase_resolve_module
 import kitty_outline as _kitty_outline_module
 from acc_logging_utils import get_logger, log_call
+from agent_activity_age import activity_age_text
 from agent_phase_resolve import (
     DEFAULT_IDLE_DONE_THRESHOLD_SECONDS,
     DEFAULT_INACTIVE_DONE_SECONDS,
@@ -505,12 +506,29 @@ class AgentStatusEntry:
     project_color: tuple[int, int, int] | None = None
     codex_instance: str = ""
 
-    def as_dict(self) -> dict[str, Any]:
-        """JSON-friendly snapshot row."""
+    def as_dict(self, *, now: datetime | None = None) -> dict[str, Any]:
+        """JSON-friendly snapshot row.
+
+        Args:
+            now: Reference clock for the derived ``last_activity_ago`` token;
+                defaults to current UTC time.
+
+        Returns:
+            The published instance row. ``last_activity_ago`` carries the same
+            grey ``5m ago`` text the notes app shows, so every consumer reads
+            one pre-rendered age instead of re-deriving its own.
+        """
+        reference = now or datetime.now(timezone.utc)
+        if reference.tzinfo is None:
+            reference = reference.replace(tzinfo=timezone.utc)
+        activity = self.last_activity_at.astimezone(timezone.utc)
         payload: dict[str, Any] = {
             "key": self.key,
             "phase": self.phase,
-            "last_activity_at": self.last_activity_at.astimezone(timezone.utc).isoformat(),
+            "last_activity_at": activity.isoformat(),
+            "last_activity_ago": activity_age_text(
+                int(activity.timestamp()), reference.timestamp()
+            ),
             "run_token": self.run_token,
             "kind": self.kind,
             "tmux_name": self.tmux_name,
@@ -790,7 +808,7 @@ def build_status_snapshot(
     reference = now or datetime.now(timezone.utc)
     if reference.tzinfo is None:
         reference = reference.replace(tzinfo=timezone.utc)
-    rows = [entry.as_dict() for entry in entries]
+    rows = [entry.as_dict(now=reference) for entry in entries]
     by_note: dict[str, dict[str, Any]] = {}
     by_tmux: dict[str, dict[str, Any]] = {}
     for row in rows:
