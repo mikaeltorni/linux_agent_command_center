@@ -516,7 +516,7 @@ def _settle_windows_on_workspace(
     return window_ids, False
 
 
-def _call_window_hotkey_method(
+def call_window_hotkey_method(
     window_id: str,
     method_name: str,
     *,
@@ -586,6 +586,24 @@ def _call_window_hotkey_method(
         )
         return False
     return True
+
+
+# Compatibility alias: this helper was module-private until other ACC window
+# tooling needed the same extension call. Kept so existing references resolve.
+_call_window_hotkey_method = call_window_hotkey_method
+
+
+def tile_half_method(tile: str) -> str:
+    """Return the MonitorWindowHotkeys method that half-tiles a window.
+
+    Args:
+        tile: Tile mode from :data:`TILE_MODES` (``left``/``right``/``top``/
+            ``bottom``).
+
+    Returns:
+        The bare extension method name, or "" when ``tile`` is unsupported.
+    """
+    return _TILE_HALF_METHODS.get(_normalized_tile(tile) or "", "")
 
 
 @log_call(logger)

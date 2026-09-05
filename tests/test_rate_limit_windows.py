@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
+import time
 from pathlib import Path
 
 import acc_rate_limit_windows as W
@@ -269,12 +271,19 @@ def test_hide_command_reports_counts(tmp_path, capsys):
 
     parser = W.build_parser()
     args = parser.parse_args(["--state-root", str(tmp_path), "hide"])
+    spawned: list[Path | None] = []
     original = W.hide_rate_limited
+    original_spawn = W.spawn_watcher
     W.hide_rate_limited = fake_hide  # type: ignore[assignment]
+    # Patch on the defining module: a real spawn would leave a background
+    # watcher process running after the test.
+    W.spawn_watcher = lambda *, root=None: spawned.append(root) or True  # type: ignore[assignment]
     try:
         assert args.handler(args) == 0
     finally:
         W.hide_rate_limited = original  # type: ignore[assignment]
+        W.spawn_watcher = original_spawn  # type: ignore[assignment]
+    assert spawned == [tmp_path]
     out = capsys.readouterr().out
     assert "hidden=1" in out
     assert "waiting=1" in out
@@ -286,3 +295,257 @@ def test_installers_copy_the_rate_limit_window_module():
     for relative in ("lib/codex_agent_tracker.sh", "scripts/install_standalone.sh"):
         source = (root / relative).read_text(encoding="utf-8")
         assert '"$bin_dir/acc_rate_limit_windows.py"' in source, relative
+
+
+class RestoreRunner:
+    """Injectable ``subprocess.run`` double for restore and tile calls."""
+
+    def __init__(self, *, activate_failures: set[str] = frozenset()):
+        """Record calls and fail activation for the given window ids.
+
+        Args:
+            activate_failures: Window ids whose ``windowactivate`` must fail.
+        """
+        self.activate_failures = set(activate_failures)
+        self.calls: list[list[str]] = []
+
+    def __call__(self, argv, **kwargs):
+        """Return a canned result for one xdotool or gdbus invocation."""
+        self.calls.append(list(argv))
+        if argv[0].endswith("gdbus"):
+            return subprocess.CompletedProcess(argv, 0, "()", "")
+        if argv[1] == "windowactivate":
+            failed = argv[-1] in self.activate_failures
+            return subprocess.CompletedProcess(argv, 1 if failed else 0, "", "")
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+
+def _restore_which(name):
+    """Resolve the executables the restore and tile path is allowed to use."""
+    return f"/usr/bin/{name}" if name in {"xdotool", "gdbus"} else None
+
+
+def _free(cli: str) -> dict:
+    """Build a poller document whose only window still has budget."""
+    return _status(cli, [{"label": "5h", "used_percent": 10.0, "resets_at": NOW + 60}])
+
+
+def _codex_instance_status(*, blocked_instance: int, resets_at: float) -> dict:
+    """Build a poller document blocking exactly one Codex login."""
+    return {
+        "clis": {
+            "codex": {
+                "enabled": True,
+                "instances": [
+                    {
+                        "instance": blocked_instance,
+                        "selected": True,
+                        "windows": [
+                            {
+                                "label": "5h",
+                                "used_percent": 100.0,
+                                "resets_at": resets_at,
+                            }
+                        ],
+                    }
+                ],
+            }
+        }
+    }
+
+
+def _merged(*documents: dict) -> dict:
+    """Merge several single-CLI poller documents into one."""
+    clis: dict = {}
+    for document in documents:
+        clis.update(document.get("clis") or {})
+    return {"clis": clis}
+
+
+def _hidden(window_id, tmux_name, *, kind="claude", deadline=NOW + 600, instance=""):
+    """Build one ledger record."""
+    return W.HiddenWindow(
+        window_id=window_id,
+        tmux_name=tmux_name,
+        kind=kind,
+        codex_instance=instance,
+        deadline=int(deadline),
+        hidden_at=int(NOW),
+    )
+
+
+def test_restorable_splits_expired_from_still_blocked():
+    """A harness with budget back is ready; one still blocked keeps waiting."""
+    records = [
+        _hidden("100001", "acc-claude-90b3c9092ac4", kind="claude"),
+        _hidden("100002", "acc-codex-02c6aea9b72d", kind="codex", instance="2"),
+    ]
+    status = _merged(
+        _free("claude_code"),
+        _codex_instance_status(blocked_instance=2, resets_at=NOW + 600),
+    )
+    ready, waiting = W.restorable_windows(records, status=status, now=NOW)
+    assert [record.window_id for record in ready] == ["100001"]
+    assert [record.window_id for record in waiting] == ["100002"]
+
+
+def test_restorable_releases_a_window_whose_live_deadline_passed():
+    """A stale poller that still claims a block cannot strand a window."""
+    records = [_hidden("100001", "acc-claude-90b3c9092ac4")]
+    status = _exhausted("claude_code", resets_at=NOW - 5)
+    ready, waiting = W.restorable_windows(records, status=status, now=NOW)
+    assert [record.window_id for record in ready] == ["100001"]
+    assert waiting == []
+
+
+def test_show_restores_and_tiles_every_hidden_window(tmp_path):
+    """A manual show unminimizes all recorded windows and tiles them in order."""
+    records = [
+        _hidden("100001", "acc-claude-90b3c9092ac4"),
+        _hidden("100002", "acc-codex-02c6aea9b72d", kind="codex", instance="2"),
+    ]
+    W.write_hidden_state(records, tmp_path)
+    runner = RestoreRunner()
+    restored = W.show_hidden(root=tmp_path, which=_restore_which, run=runner)
+
+    assert [record.window_id for record in restored] == ["100001", "100002"]
+    assert W.read_hidden_state(tmp_path) == []
+    mapped = [call for call in runner.calls if call[1:2] == ["windowmap"]]
+    assert [call[-1] for call in mapped] == ["100001", "100002"]
+    tiles = [call for call in runner.calls if call[0].endswith("gdbus")]
+    assert len(tiles) == 2
+    # Windows take the half-screen slots in TILE_CYCLE order.
+    assert W.tile_half_method("left") in " ".join(tiles[0])
+    assert W.tile_half_method("right") in " ".join(tiles[1])
+
+
+def test_show_when_ready_leaves_still_limited_windows_hidden(tmp_path):
+    """``--when-ready`` restores only the harness whose limit window is over."""
+    records = [
+        _hidden("100001", "acc-claude-90b3c9092ac4", kind="claude"),
+        _hidden("100002", "acc-codex-02c6aea9b72d", kind="codex", instance="2"),
+    ]
+    W.write_hidden_state(records, tmp_path)
+    status = _merged(
+        _free("claude_code"),
+        _codex_instance_status(blocked_instance=2, resets_at=NOW + 600),
+    )
+    runner = RestoreRunner()
+    restored = W.show_hidden(
+        when_ready=True,
+        root=tmp_path,
+        status=status,
+        now=NOW,
+        which=_restore_which,
+        run=runner,
+    )
+
+    assert [record.window_id for record in restored] == ["100001"]
+    remaining = W.read_hidden_state(tmp_path)
+    assert [record.window_id for record in remaining] == ["100002"]
+
+
+def test_show_drops_a_window_that_no_longer_exists(tmp_path):
+    """A closed window leaves the ledger instead of being retried forever."""
+    W.write_hidden_state([_hidden("100001", "acc-claude-90b3c9092ac4")], tmp_path)
+    runner = RestoreRunner(activate_failures={"100001"})
+    restored = W.show_hidden(root=tmp_path, which=_restore_which, run=runner)
+
+    assert len(restored) == 1
+    assert W.read_hidden_state(tmp_path) == []
+    # A window that failed to restore is never handed to the tiler.
+    assert not [call for call in runner.calls if call[0].endswith("gdbus")]
+
+
+def test_watch_restores_when_the_limit_window_ends(tmp_path, monkeypatch):
+    """The watcher waits while blocked, then restores and stops."""
+    W.write_hidden_state([_hidden("100001", "acc-claude-90b3c9092ac4")], tmp_path)
+    # The watcher reads the wall clock, so the blocked round must reset in the
+    # real future or its own deadline backstop would release it immediately.
+    documents = [
+        _exhausted("claude_code", resets_at=time.time() + 600),
+        _free("claude_code"),
+    ]
+    monkeypatch.setattr(W, "read_status", lambda: documents.pop(0) if documents else {})
+    slept: list[float] = []
+    restored = W.watch_until_restored(
+        root=tmp_path,
+        interval=0.0,
+        sleep=slept.append,
+        which=_restore_which,
+        run=RestoreRunner(),
+        max_rounds=5,
+    )
+
+    assert restored == 1
+    assert W.read_hidden_state(tmp_path) == []
+    # One wait for the blocked round, none after the ledger emptied.
+    assert slept == [0.0]
+
+
+def test_watch_exits_immediately_with_an_empty_ledger(tmp_path):
+    """Nothing hidden means the watcher never touches a window."""
+    runner = RestoreRunner()
+    assert (
+        W.watch_until_restored(
+            root=tmp_path, interval=0.0, sleep=lambda _: None,
+            which=_restore_which, run=runner, max_rounds=3,
+        )
+        == 0
+    )
+    assert runner.calls == []
+
+
+def test_spawn_watcher_skips_a_live_watcher(tmp_path):
+    """A second hide reuses the running watcher instead of stacking one."""
+    W.watch_pid_path(tmp_path).write_text(f"{os.getpid()}\n", encoding="utf-8")
+    spawns: list[list[str]] = []
+
+    def fake_popen(argv, **kwargs):
+        spawns.append(list(argv))
+        raise AssertionError("watcher must not be spawned twice")
+
+    assert W.spawn_watcher(root=tmp_path, popen=fake_popen) is False
+    assert spawns == []
+
+
+def test_spawn_watcher_starts_a_detached_watch_and_records_its_pid(tmp_path):
+    """The spawned command is this module's watch subcommand, fully detached."""
+    class FakeChild:
+        pid = 4242
+
+    captured: dict[str, object] = {}
+
+    def fake_popen(argv, **kwargs):
+        captured["argv"] = list(argv)
+        captured["kwargs"] = kwargs
+        return FakeChild()
+
+    assert W.spawn_watcher(root=tmp_path, popen=fake_popen) is True
+    argv = captured["argv"]
+    assert argv[-3:] == ["--state-root", str(tmp_path), "watch"]
+    assert captured["kwargs"]["start_new_session"] is True
+    assert captured["kwargs"]["stdout"] is subprocess.DEVNULL
+    assert W.watch_pid_path(tmp_path).read_text(encoding="utf-8").strip() == "4242"
+
+
+def test_show_command_reports_restored_and_waiting(tmp_path, capsys):
+    """The show subcommand prints both counts for the hotkey wrapper."""
+    W.write_hidden_state([_hidden("100001", "acc-claude-90b3c9092ac4")], tmp_path)
+    parser = W.build_parser()
+    args = parser.parse_args(["--state-root", str(tmp_path), "show"])
+    original = W.show_hidden
+
+    def fake_show(*, when_ready=False, root=None):
+        assert when_ready is False
+        W.write_hidden_state([], root)
+        return [_hidden("100001", "acc-claude-90b3c9092ac4")]
+
+    W.show_hidden = fake_show  # type: ignore[assignment]
+    try:
+        assert args.handler(args) == 0
+    finally:
+        W.show_hidden = original  # type: ignore[assignment]
+    out = capsys.readouterr().out
+    assert "restored=1" in out
+    assert "waiting=0" in out
