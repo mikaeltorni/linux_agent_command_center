@@ -1266,15 +1266,28 @@ def _install_skills(
     source: Path,
     version: str = "original",
     skill_name: str | None = None,
+    previous_bodies: tuple[str, ...] = (),
 ) -> bool:
-    """Install all native skill paths without overwriting user files."""
+    """Install native paths; refresh SKILL.md only when ownership is proven.
+
+    previous_bodies contains the selected skill's prior managed instruction
+    payloads, captured before updating them. Other directory files are preserved.
+    """
     changed = False
     for target in spec.skill_paths(home, version, skill_name):
         if target.is_symlink() and target.resolve() == source.parent:
             continue
         if target.exists() or target.is_symlink():
             if not _skill_matches(target, source, version, skill_name):
-                raise ProgrammingPromptError(f"refusing to overwrite unmanaged skill {target}")
+                installed = target / "SKILL.md"
+                if (target.is_dir() and not target.is_symlink()
+                        and installed.is_file()
+                        and installed.read_text(encoding="utf-8").strip() in previous_bodies):
+                    installed.write_bytes(source.read_bytes())
+                    logger.info("refreshed managed skill copy path=%s", target)
+                    changed = True
+                else:
+                    raise ProgrammingPromptError(f"refusing to overwrite unmanaged skill {target}")
             continue
         target.parent.mkdir(parents=True, exist_ok=True)
         if spec.copy_skill:
@@ -1725,15 +1738,19 @@ def apply_action(
                 harness = HARNESS_BY_NAME[harness_name]
                 effective_action = controls.get(harness_name) or normalized_action
                 if effective_action == "enable":
+                    previous_bodies = []
+                    for instruction in harness.instruction_paths(target_home):
+                        if instruction.is_file():
+                            current = instruction.read_text(encoding="utf-8")
+                            start, end = _skill_markers(family, skill)
+                            if start in current and end in current:
+                                previous_bodies.append(current.split(start, 1)[1].split(end, 1)[0].strip())
+                    _install_skills(
+                        harness, target_home, skill_source, family,
+                        skill.skill_name, tuple(previous_bodies),
+                    )
                     for instruction in harness.instruction_paths(target_home):
                         _merge_instruction(instruction, body, family, skill)
-                    _install_skills(
-                        harness,
-                        target_home,
-                        skill_source,
-                        family,
-                        skill.skill_name,
-                    )
                     _set_configured_skill_status(settings, skill, harness_name, True)
                     if not skill_selectors:
                         _set_configured_status(settings, family, harness_name, True)
