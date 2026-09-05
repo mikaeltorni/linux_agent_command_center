@@ -31,7 +31,7 @@ from typing import Any, Callable
 import agent_phase_resolve as _agent_phase_resolve_module
 import kitty_outline as _kitty_outline_module
 from acc_logging_utils import get_logger, log_call
-from agent_activity_age import activity_age_text
+from agent_activity_age import activity_age_text, activity_ages_for_entries
 from agent_phase_resolve import (
     DEFAULT_IDLE_DONE_THRESHOLD_SECONDS,
     DEFAULT_INACTIVE_DONE_SECONDS,
@@ -913,7 +913,8 @@ def apply_outlines_from_entries(
     """
     syncer = outline_sync or _get_outline_sync()
     live = [e for e in entries if (e.tmux_name or "").strip()]
-    notes = outline_notes_from_status_entries([e.as_dict() for e in live])
+    rows = [e.as_dict() for e in live]
+    notes = outline_notes_from_status_entries(rows)
     phases: dict[str, str] = {}
     note_tmux: dict[str, str] = {}
     for entry in live:
@@ -924,16 +925,22 @@ def apply_outlines_from_entries(
         if entry.tmux_name:
             note_tmux[outline_id] = entry.tmux_name
     try:
-        banners = terminal_banners_for_entries([e.as_dict() for e in live])
+        banners = terminal_banners_for_entries(rows)
     except Exception as exc:  # pragma: no cover - defensive boundary
         logger.warning("terminal banners unavailable: %s", exc)
         banners = {}
+    try:
+        ages = activity_ages_for_entries(rows)
+    except Exception as exc:  # pragma: no cover - defensive boundary
+        logger.warning("activity ages unavailable: %s", exc)
+        ages = {}
     try:
         return syncer.sync(
             notes=notes,
             phases=phases,
             note_tmux=note_tmux,
             rate_limit_timers=banners,
+            activity_ages=ages,
         )
     except Exception as exc:  # pragma: no cover - defensive boundary
         logger.warning("outline apply failed: %s", exc)

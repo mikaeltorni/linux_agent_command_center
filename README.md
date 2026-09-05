@@ -304,6 +304,17 @@ Place shortcut flags immediately after the command name and before quoted prompt
   that account is blocked, the same strip adds the limit reason/countdown and
   uses the rate-limit color. `instance` as the first `ca` word is reserved;
   quote a prompt that must start with that word.
+- Every outlined agent terminal also shows a grey `5m ago` label at the
+  **top-right** of its titlebar — the same "how long since this instance was
+  edited or active" token the notes app puts on its rows. It is right-aligned
+  but reserves the window controls' width, so it never sits under the
+  minimize/maximize/close buttons; set `ACC_OUTLINE_BUTTON_ZONE_PX` when a
+  theme's control cluster is wider or narrower than the default 132 px. The
+  value comes from the published instance data
+  (`last_activity_ago` beside `last_activity_at` in
+  `~/.local/state/codex-agent-tracker/agent_status_snapshot.json`), and the X11
+  helper re-renders it from that instant on its own poll, so an idle terminal
+  costs no extra traffic.
 - Fresh `ca`, `oa`, `na`, `cca`, `cla`, `ga`, `qa`, and `oca` launches accept
   repeatable `--image FILE` options before the prompt. Codex-derived runtimes
   receive native image attachments; the other harnesses receive the validated

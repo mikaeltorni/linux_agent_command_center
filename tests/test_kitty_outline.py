@@ -384,3 +384,28 @@ def test_helper_applies_an_age_line_that_arrives_before_its_frame():
 
     app._handle_age(["AGE", "n1", "-"])
     assert "n1" not in app._ages
+
+
+def test_frame_client_writes_each_age_once_until_it_changes():
+    """Unchanged ages are not re-sent; the helper keeps ticking its own clock."""
+    from agent_activity_age import ActivityAgeBanner
+    from kitty_outline import OutlineFrameController
+
+    client = object.__new__(OutlineFrameController)
+    client._active = set()
+    client._labels = {}
+    client._ages = {}
+    written: list[str] = []
+    client._write = lambda line: (written.append(line), True)[1]  # type: ignore[method-assign]
+
+    assert client.age("n1", ActivityAgeBanner(since=1_700_000_000)) is True
+    assert client.age("n1", ActivityAgeBanner(since=1_700_000_000)) is True
+    assert client.age("n1", ActivityAgeBanner(since=1_700_000_060)) is True
+    assert client.age("n1", None) is True
+
+    assert written == [
+        "AGE n1 125 130 140 1700000000",
+        "AGE n1 125 130 140 1700000060",
+        "AGE n1 -",
+    ]
+    assert client._ages == {}

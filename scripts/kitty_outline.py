@@ -1529,6 +1529,8 @@ class OutlineFrameController:
         self._active: set[str] = set()
         # note_id → last sent top-left banner fingerprint.
         self._labels: dict[str, str] = {}
+        # note_id → last sent top-right activity-age fingerprint.
+        self._ages: dict[str, str] = {}
 
     def _default_spawn(self) -> subprocess.Popen[Any]:
         """Spawn the X11 outline helper process with a pipe-connected stdin."""
@@ -1632,12 +1634,39 @@ class OutlineFrameController:
                 self._labels[note_id] = fingerprint
         return ok
 
+    def age(self, note_id: str, age: Any | None) -> bool:
+        """Set or clear the grey top-right activity age for one note window.
+
+        Unchanged ages are not re-sent: the helper keeps re-rendering ``N ago``
+        from the instant it already has.
+
+        Args:
+            note_id: Stable outline id.
+            age: An age-like object with ``since`` and ``rgb``, or None to clear.
+
+        Returns:
+            True when a line was written or the label was already current.
+        """
+        if not note_id:
+            return False
+        fingerprint = age.fingerprint() if age is not None else ""
+        if self._ages.get(note_id, "") == fingerprint:
+            return True
+        ok = self._write(build_frame_age_line(note_id, age))
+        if ok:
+            if age is None:
+                self._ages.pop(note_id, None)
+            else:
+                self._ages[note_id] = fingerprint
+        return ok
+
     def remove(self, note_id: str) -> bool:
         """Remove the edge frame for one note."""
         ok = self._write(build_frame_remove_line(note_id))
         if ok:
             self._active.discard(note_id)
             self._labels.pop(note_id, None)
+            self._ages.pop(note_id, None)
         return ok
 
     def clear(self) -> bool:
@@ -1646,12 +1675,14 @@ class OutlineFrameController:
         if ok:
             self._active.clear()
             self._labels.clear()
+            self._ages.clear()
         return ok
 
     def sync_desired(
         self,
         desired: Mapping[str, tuple[int, OutlineColor]],
         timers: Mapping[str, Any] | None = None,
+        ages: Mapping[str, Any] | None = None,
     ) -> None:
         """Apply frames for desired note→(x11_id, color); remove the rest.
 
@@ -1659,10 +1690,13 @@ class OutlineFrameController:
             desired: note_id → (platform_window_id, outline color).
             timers: Optional note_id → static identity and/or rate-limit banner
                 drawn at the top-left corner. Missing ids are cleared.
+            ages: Optional note_id → grey last-activity label drawn at the
+                top-right corner. Missing ids are cleared.
         """
         for note_id, (x11_id, color) in desired.items():
             self.upsert(note_id, x11_id, color)
             self.label(note_id, (timers or {}).get(note_id))
+            self.age(note_id, (ages or {}).get(note_id))
         for note_id in list(self._active - set(desired)):
             self.remove(note_id)
 
@@ -1893,6 +1927,7 @@ class KittyOutlineSync:
         note_tmux: Mapping[str, str] | None = None,
         targets: Sequence[KittyOutlineTarget] | None = None,
         rate_limit_timers: Mapping[str, Any] | None = None,
+        activity_ages: Mapping[str, Any] | None = None,
     ) -> dict[str, str]:
         """Sync outlines to match the current In Progress notes and phases.
 
@@ -1906,6 +1941,9 @@ class KittyOutlineSync:
                 derived from ``note_tmux`` when provided.
             rate_limit_timers: Optional note_id → composed identity/rate-limit
                 banner rendered at the top-left corner of the agent terminal.
+            activity_ages: Optional note_id → grey ``N ago`` last-activity
+                label rendered at the top-right corner, left of the window's
+                minimize/maximize/close buttons.
 
         Returns:
             Updated applied fingerprint map (also stored on ``self``).
@@ -1968,7 +2006,9 @@ class KittyOutlineSync:
                     for note_id, (x11, color) in frame_desired.items()
                 )
             )
-            self._frames.sync_desired(frame_desired, rate_limit_timers)
+            self._frames.sync_desired(
+                frame_desired, rate_limit_timers, activity_ages
+            )
             if fingerprint != previous_frames:
                 self._frame_fingerprint = fingerprint
                 _log(
