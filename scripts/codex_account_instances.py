@@ -667,6 +667,7 @@ def run_instance_command(
                 from tracker_sessions import (
                     get_session,
                     get_session_by_tmux_name,
+                    locked_registry,
                     update_session_codex_home,
                 )
 
@@ -686,16 +687,35 @@ def run_instance_command(
                 )
             row = resolve_instance(instance_id)
             if session_id:
-                updated = update_session_codex_home(
-                    session_id,
-                    home=str(row["home"]),
-                    instance_id=instance_id,
-                )
+                original = get_session(session_id)
+                try:
+                    updated = update_session_codex_home(
+                        session_id,
+                        home=str(row["home"]),
+                        instance_id=instance_id,
+                    )
+                except (ValueError, OSError) as exc:
+                    raise CodexInstanceError(str(exc)) from exc
                 if not updated:
                     raise CodexInstanceError(f"unknown session {session_id!r}")
                 if not args.no_reload:
                     reloader = reload_session_fn or _reload_retargeted_session
-                    if not reloader(session_id):
+                    try:
+                        reloaded = reloader(session_id)
+                    except (OSError, ValueError) as exc:
+                        logger.warning("retarget reload failed session=%s: %s", session_id, exc)
+                        reloaded = False
+                    if not reloaded:
+                        # Restore only the fields this operation changed; keep
+                        # concurrent tracker updates to all other row fields.
+                        with locked_registry() as registry:
+                            current = registry.get("sessions", {}).get(session_id)
+                            if current is not None and original is not None:
+                                for key in ("launch_env", "runtime_session_id"):
+                                    if key in original:
+                                        current[key] = original[key]
+                                    else:
+                                        current.pop(key, None)
                         raise CodexInstanceError(
                             f"could not reload session {session_id} on instance {instance_id}"
                         )
@@ -716,7 +736,9 @@ def run_instance_command(
 
 
 def _reload_retargeted_session(session_id: str) -> bool:
-    """Kill and resume one wrapped pane after a Codex login change."""
-    from tracker_sessions import reload_session
+    """Resume the preserved conversation inside the same attached pane."""
+    from tracker_sessions import get_session, reload_session
 
-    return reload_session(session_id)
+    entry = get_session(session_id) or {}
+    runtime_id = str(entry.get("runtime_session_id") or "")
+    return bool(runtime_id) and reload_session(session_id, runtime_session_id=runtime_id)

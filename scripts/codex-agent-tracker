@@ -4625,11 +4625,11 @@ def _spawn_codex_instance_login(command: str, **kwargs) -> int:
 
 
 def _reload_retargeted_wrapped_session(session_id: str) -> bool:
-    """Kill and resume one wrapped pane after a Codex login change.
+    """Resume the preserved conversation inside the existing attached pane.
 
-    Uses the same runtime-id resolver as ``sessions reload`` so the new
-    ``CODEX_HOME`` resumes its newest thread (or starts fresh) instead of
-    keeping a UUID that only exists under the previous login.
+    Retarget preflight links the original rollout into the destination home.
+    Pass that exact id explicitly; latest-thread heuristics must not replace
+    the user's conversation during an account switch.
 
     Args:
         session_id: ACC session registry id.
@@ -4637,10 +4637,11 @@ def _reload_retargeted_wrapped_session(session_id: str) -> bool:
     Returns:
         True when the pane was recreated.
     """
-    return reload_session(
+    entry = get_session(session_id) or {}
+    runtime_id = str(entry.get("runtime_session_id") or "")
+    return bool(runtime_id) and reload_session(
         session_id,
-        runtime_id_resolver=resolve_runtime_session_id_for_restore,
-        runtime_id_validator=runtime_session_id_exists,
+        runtime_session_id=runtime_id,
     )
 
 

@@ -296,6 +296,12 @@ Place shortcut flags immediately after the command name and before quoted prompt
   globally.
   New account homes inherit primary Codex configuration, instructions,
   and lifecycle hooks, but never credentials or session history.
+  To switch a running pane, use `acc ca instance retarget N --tmux acc-…`
+  or the Notes `§` then `¨` picker. This keeps the terminal attached and
+  resumes the same conversation id. Only that conversation's rollout is
+  hard-linked between account homes, preserving future messages when switching
+  back; credentials stay separate. Missing/conflicting transcripts (or homes
+  on different filesystems) fail before interrupting the agent.
   `ACC_CODEX_INSTANCE=2 ca "prompt"` still overrides one launch without
   changing the default. The registry is
   `~/.local/state/codex-agent-tracker/codex-instances.json` so the status bar

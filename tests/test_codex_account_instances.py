@@ -533,6 +533,9 @@ def test_unknown_cat9_does_not_change_the_selection(isolated_home, capsys):
 def test_retarget_rewrites_session_home_and_reloads(isolated_home, capsys):
     """``retarget N --session`` changes only that session, not plain ``ca``."""
     created = create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    transcript = isolated_home / ".codex/sessions/2026/09/05/rollout-thread-from-account-1.jsonl"
+    transcript.parent.mkdir(parents=True)
+    transcript.write_text('{"type":"session_meta"}\n')
     entry = record_session(
         kind="codex",
         project_path="/repo",
@@ -558,13 +561,26 @@ def test_retarget_rewrites_session_home_and_reloads(isolated_home, capsys):
     assert stored is not None
     assert stored["launch_env"]["CODEX_HOME"] == created["home"]
     assert stored["launch_env"][INSTANCE_ENV] == "2"
-    assert stored["runtime_session_id"] == ""
+    assert stored["runtime_session_id"] == "thread-from-account-1"
+    linked = Path(created["home"]) / "sessions/2026/09/05" / transcript.name
+    assert linked.samefile(transcript)
+    assert not linked.is_symlink()
     assert "retargeted Codex instance 2" in out
+    with linked.open("a") as stream:
+        stream.write('{"type":"response_item"}\n')
+    assert run_instance_command(
+        ["retarget", "1", "--session", entry["id"], "--no-reload"]
+    ) == 0
+    assert get_session(entry["id"])["runtime_session_id"] == "thread-from-account-1"
+    assert "response_item" in transcript.read_text()
 
 
 def test_retarget_by_tmux_name_without_reload(isolated_home):
     """``--tmux`` finds the wrapped pane; ``--no-reload`` skips kill/resume."""
     created = create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    transcript = isolated_home / ".codex/sessions/rollout-old-thread.jsonl"
+    transcript.parent.mkdir(parents=True)
+    transcript.write_text('{"type":"session_meta"}\n')
     record_session(
         kind="codex",
         project_path="/repo",
