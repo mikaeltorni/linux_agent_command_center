@@ -6,19 +6,25 @@ from unittest.mock import MagicMock
 
 from kitty_outline import (
     AGENT_PHASE_BADGE_COLORS,
+    TITLEBAR_BUTTON_ZONE_PX,
     OutlinePlaceKey,
+    banner_box_x,
+    build_frame_age_line,
     build_outline_commands,
     build_outline_spec,
     outline_notes_from_status_entries,
     outline_place_needed,
     plan_outline_sync,
     resolve_outline_color,
+    titlebar_button_zone_px,
 )
 from kitty_outline_helper import (
+    AgeSpec,
     BannerSpec,
     FrameSpec,
     OutlineFrameHost,
-    RateLimitBannerHost,
+    OutlineHelperApp,
+    TerminalBannerHost,
 )
 
 
@@ -178,7 +184,10 @@ def _host_with_mock_display(
     host.last_frame = None
     host.last_place_key = None
     host._warned_no_sibling = False
-    host.banner = RateLimitBannerHost(display, "n1")
+    host.banner = TerminalBannerHost(display, "n1", align="left")
+    host.age = TerminalBannerHost(
+        display, "n1", align="right", reserve=TITLEBAR_BUTTON_ZONE_PX
+    )
     return host, display
 
 
@@ -231,12 +240,12 @@ def test_outline_frame_host_place_recreates_stale_strip_before_cached_skip():
 
 def _banner_with_mock_display(
     *, prefix: str = "RATE LIMITED · 5h reset", deadline: int = 2_000_000_000
-) -> tuple[RateLimitBannerHost, MagicMock]:
-    """Build a RateLimitBannerHost whose X calls are recorded, not performed."""
+) -> tuple[TerminalBannerHost, MagicMock]:
+    """Build a TerminalBannerHost whose X calls are recorded, not performed."""
     display = MagicMock()
     # (text_width, line_height, ascent) for the rendered countdown.
     display.text_extents.return_value = (120, 14, 11)
-    banner = RateLimitBannerHost(display, "n1")
+    banner = TerminalBannerHost(display, "n1", align="left")
     banner.spec = BannerSpec(prefix=prefix, deadline=deadline, rgb=(255, 0, 0))
     banner.win = 7
     banner._draw = object()
@@ -264,3 +273,114 @@ def test_rate_limit_banner_stays_left_when_the_terminal_is_wide():
     wide.place(0, 0, 2400, thickness=4, parent=None, offset=None, now=1.0)
 
     assert narrow_display.place.call_args[0][1] == wide_display.place.call_args[0][1]
+
+
+def _age_banner_with_mock_display(
+    *, since: int = 1_000_000, text_width: int = 60
+) -> tuple[TerminalBannerHost, MagicMock]:
+    """Build a right-aligned age host whose X calls are recorded, not performed."""
+    display = MagicMock()
+    display.text_extents.return_value = (text_width, 14, 11)
+    banner = TerminalBannerHost(
+        display, "n1", align="right", reserve=TITLEBAR_BUTTON_ZONE_PX
+    )
+    banner.spec = AgeSpec(since=since)
+    banner.win = 8
+    banner._draw = object()
+    banner._ensure_window = lambda: True  # type: ignore[method-assign]
+    banner._paint = lambda text, ascent: None  # type: ignore[method-assign]
+    return banner, display
+
+
+def test_activity_age_label_clears_the_window_control_buttons():
+    """The grey age sits left of minimize/maximize/close, never under them."""
+    banner, display = _age_banner_with_mock_display(text_width=60)
+
+    banner.place(100, 200, 800, thickness=4, parent=None, offset=None, now=1_000_060)
+
+    place_x, place_y = display.place.call_args[0][1:3]
+    box_width = display.place.call_args[0][3]
+    right_edge = place_x + box_width
+    assert place_y == 204  # same top inset as the CX banner
+    assert right_edge <= 100 + 800 - 4 - TITLEBAR_BUTTON_ZONE_PX
+
+
+def test_activity_age_label_tracks_the_right_edge_of_a_wider_terminal():
+    """Right alignment follows the frame width instead of hugging the left."""
+    narrow, narrow_display = _age_banner_with_mock_display()
+    narrow.place(0, 0, 400, thickness=4, parent=None, offset=None, now=1_000_060)
+    wide, wide_display = _age_banner_with_mock_display()
+    wide.place(0, 0, 2400, thickness=4, parent=None, offset=None, now=1_000_060)
+
+    assert (
+        wide_display.place.call_args[0][1] - narrow_display.place.call_args[0][1]
+        == 2000
+    )
+
+
+def test_activity_age_label_never_overlaps_the_top_left_banner():
+    """A tiny terminal clamps the age back to the left inset instead of off-frame."""
+    banner, display = _age_banner_with_mock_display(text_width=60)
+
+    banner.place(10, 20, 120, thickness=4, parent=None, offset=None, now=1_000_060)
+
+    assert display.place.call_args[0][1] == 14
+
+
+def test_activity_age_label_renders_the_notes_app_token():
+    """The painted text is the same ``N ago`` token the notes rows show."""
+    banner, _ = _age_banner_with_mock_display(since=1_000_000)
+    painted: list[str] = []
+    banner._paint = lambda text, ascent: painted.append(text)  # type: ignore[method-assign]
+
+    banner.place(0, 0, 800, thickness=4, parent=None, offset=None, now=1_000_125)
+
+    assert painted == ["2m ago"]
+
+
+def test_age_label_is_hidden_without_a_known_activity_instant():
+    """An unknown instant paints nothing at all."""
+    banner, display = _age_banner_with_mock_display(since=0)
+
+    banner.place(0, 0, 800, thickness=4, parent=None, offset=None, now=1_000_125)
+
+    display.place.assert_not_called()
+
+
+def test_banner_box_x_places_each_corner():
+    """The shared geometry rule anchors left labels and insets right ones."""
+    assert banner_box_x(100, 800, 60, 4, align="left") == 104
+    assert banner_box_x(100, 800, 60, 4, align="right", reserve=132) == 704
+
+
+def test_titlebar_button_zone_is_configurable_and_fails_safe():
+    """A themed control cluster can widen the reserve; junk falls back."""
+    assert titlebar_button_zone_px({}) == TITLEBAR_BUTTON_ZONE_PX
+    assert titlebar_button_zone_px({"ACC_OUTLINE_BUTTON_ZONE_PX": "180"}) == 180
+    assert titlebar_button_zone_px({"ACC_OUTLINE_BUTTON_ZONE_PX": "-5"}) == 0
+    assert (
+        titlebar_button_zone_px({"ACC_OUTLINE_BUTTON_ZONE_PX": "wide"})
+        == TITLEBAR_BUTTON_ZONE_PX
+    )
+
+
+def test_age_protocol_line_carries_only_the_absolute_instant():
+    """The helper ticks ``N ago`` locally, so the pipe stays quiet."""
+    assert build_frame_age_line("n1", AgeSpec(since=1_700_000_000)) == (
+        "AGE n1 125 130 140 1700000000"
+    )
+    assert build_frame_age_line("n1", None) == "AGE n1 -"
+
+
+def test_helper_applies_an_age_line_that_arrives_before_its_frame():
+    """An AGE pushed ahead of UPSERT is remembered and applied to the frame."""
+    app = object.__new__(OutlineHelperApp)
+    app.frames = {}
+    app._banners = {}
+    app._ages = {}
+
+    app._handle_age(["AGE", "n1", "125", "130", "140", "1700000000"])
+    assert app._ages["n1"] == AgeSpec(since=1_700_000_000, rgb=(125, 130, 140))
+
+    app._handle_age(["AGE", "n1", "-"])
+    assert "n1" not in app._ages
