@@ -359,6 +359,9 @@ Place shortcut flags immediately after the command name and before quoted prompt
   ORIGINAL and V2 are independent and every operation reports per-skill state
   for every harness. Selectors such as `acc pp disable -ca -cca` still limit
   the operation to Codex and Claude.
+  Codex selection covers registered account homes and the shared `.agents/skills`
+  directory as well as the primary home. Reapplication refreshes an owned skill
+  copy when it matches its prior managed block; user-modified copies are preserved.
   Skills are copied into a harness only when they are applied, so an edited
   `SKILL.md` in the checkout does not reach a live agent until it is reapplied.
   `acc pp status --skill commits --check` answers whether a skill is in use

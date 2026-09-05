@@ -742,3 +742,21 @@ def test_reapply_refreshes_owned_copy_and_preserves_unmanaged_files(tmp_path):
     with pytest.raises(pp.ProgrammingPromptError, match='unmanaged'):
         _apply('enable', home, source, selectors=['cca'])
     assert (home / '.claude/CLAUDE.md').read_text() == before
+
+
+def test_codex_selector_updates_registered_accounts_and_shared_skills(tmp_path):
+    """Account homes participate in enable, source refresh, and disable."""
+    source = _write_source(tmp_path / 'prompts')
+    home = tmp_path / 'home'
+    account = home / '.codex-account-2'
+    registry = home / '.local/state/codex-agent-tracker/codex-instances.json'
+    registry.parent.mkdir(parents=True)
+    registry.write_text(json.dumps({'instances': [{'id': 2, 'home': str(account)}]}))
+    _apply('enable', home, source, selectors=['ca'])
+    assert (account / 'AGENTS.md').is_file()
+    assert (home / '.agents/skills/general-programming-guidelines/SKILL.md').read_bytes() == source.read_bytes()
+    source.write_text(source.read_text() + '\nNew revision\n')
+    _apply('enable', home, source, selectors=['ca'])
+    assert 'New revision' in (account / 'AGENTS.md').read_text()
+    _apply('disable', home, source, selectors=['ca'])
+    assert not (account / 'skills/general-programming-guidelines').exists()

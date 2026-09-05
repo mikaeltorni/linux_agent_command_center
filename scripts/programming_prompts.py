@@ -170,6 +170,36 @@ class SkillSpec:
     config_names: tuple[str, ...]
 
 
+def _codex_account_homes(home: Path) -> tuple[Path, ...]:
+    """Read registered Codex homes for the target user without touching auth.
+
+    Honor the live tracker state override only for the actual user's home;
+    explicit temporary homes remain isolated for installer verification.
+    """
+    state = home / ".local/state/codex-agent-tracker"
+    if home == Path.home() and os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR"):
+        state = Path(os.environ["CODEX_AGENT_TRACKER_STATE_DIR"])
+    registry = state / "codex-instances.json"
+    if not registry.is_file():
+        return ()
+    try:
+        data = json.loads(registry.read_text(encoding="utf-8"))
+        rows = data["instances"]
+        if not isinstance(rows, list):
+            raise ValueError("instances must be a list")
+        homes = []
+        for row in rows:
+            path = Path(row["home"]).expanduser()
+            if not path.is_absolute():
+                raise ValueError("account home must be absolute")
+            if path != home / ".codex":
+                homes.append(path)
+        return tuple(dict.fromkeys(homes))
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        logger.error("invalid Codex instance registry path=%s error=%s", registry, exc)
+        raise ProgrammingPromptError(f"invalid Codex instance registry: {registry}") from exc
+
+
 @dataclass(frozen=True)
 class HarnessSpec:
     """Filesystem and prompt surfaces belonging to one ACC harness.
@@ -221,14 +251,20 @@ class HarnessSpec:
         prompt = prompt_spec(version)
         native_name = skill_name or prompt.skill_name
         primary = self.skill_path(home, version, native_name)
-        return ((primary,) if primary is not None else ()) + tuple(
+        paths = ((primary,) if primary is not None else ()) + tuple(
             home / relative.replace(SKILL_NAME, native_name)
             for relative in self.extra_skill_relatives
         )
+        if self.name == "ca":
+            paths += tuple(path / "skills" / native_name for path in _codex_account_homes(home))
+        return tuple(dict.fromkeys(paths))
 
     def instruction_paths(self, home: Path) -> tuple[Path, ...]:
         """Return all native global-instruction files for this harness."""
-        return tuple(home / relative for relative in self.instruction_files)
+        paths = tuple(home / relative for relative in self.instruction_files)
+        if self.name == "ca":
+            paths += tuple(path / "AGENTS.md" for path in _codex_account_homes(home))
+        return tuple(dict.fromkeys(paths))
 
 
 # Keep this catalog aligned with the user-facing harness families in acc_help.py.
@@ -241,7 +277,7 @@ HARNESS_SPECS: tuple[HarnessSpec, ...] = (
         ".codex",
         (".codex/AGENTS.md", ".codex-api/AGENTS.md"),
         "skills/" + SKILL_NAME,
-        extra_skill_relatives=(".codex-api/skills/" + SKILL_NAME,),
+        extra_skill_relatives=(".codex-api/skills/" + SKILL_NAME, ".agents/skills/" + SKILL_NAME),
         skill_invocation_prefix="$",
     ),
     HarnessSpec(
