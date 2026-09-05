@@ -409,6 +409,8 @@ source "$SCRIPT_DIR/lib/grok_wrapper.sh"
 # shellcheck source=/dev/null
 source "$SCRIPT_DIR/lib/pxpipe_proxy.sh"
 # shellcheck source=/dev/null
+source "$SCRIPT_DIR/lib/acc_hotkeys.sh"
+# shellcheck source=/dev/null
 source "$SCRIPT_DIR/lib/codex_agent_tracker.sh"
 # shellcheck source=/dev/null
 source "$SCRIPT_DIR/lib/agent_sessions.sh"

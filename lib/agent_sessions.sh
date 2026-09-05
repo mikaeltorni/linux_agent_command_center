@@ -9,8 +9,11 @@
 # Depends on configure_codex_agent_tracker() running first (component dependency).
 
 ACC_SESSIONS_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=/dev/null
+command -v acc_hotkey_register >/dev/null 2>&1 || source "$ACC_SESSIONS_LIB_DIR/acc_hotkeys.sh"
 ACC_SESSIONS_KEY_PATH="/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/acc-agent-sessions/"
-ACC_SESSIONS_GSETTINGS_SCHEMA="org.gnome.settings-daemon.plugins.media-keys"
+# Kept as the schema name earlier revisions and tests reference.
+ACC_SESSIONS_GSETTINGS_SCHEMA="$ACC_HOTKEYS_GSETTINGS_SCHEMA"
 
 # configure_agent_sessions — enable wrapped launches and register Super+S.
 configure_agent_sessions() {
@@ -94,31 +97,9 @@ EOF
   reload_systemd_daemon
   enable_systemd_service "acc-agent-sessions-restore.service"
 
-  if command -v gsettings >/dev/null 2>&1; then
-    local existing custom merged found=""
-    existing="$(run_as_target gsettings get "$ACC_SESSIONS_GSETTINGS_SCHEMA" custom-keybindings 2>/dev/null || true)"
-    if [ -n "$existing" ] && [ "$existing" != "@as []" ]; then
-      while IFS= read -r custom; do
-        custom="${custom//\'/}"
-        [ -n "$custom" ] || continue
-        if [ "$custom" = "$ACC_SESSIONS_KEY_PATH" ]; then
-          found=1
-          break
-        fi
-        merged="${merged:+$merged, }'$custom'"
-      done < <(printf '%s' "$existing" | tr -d '[]' | tr ',' '\n' | sed "s/^[[:space:]]*//;s/[[:space:]]*$//")
-    fi
-    if [ -z "$found" ]; then
-      merged="${merged:+$merged, }'$ACC_SESSIONS_KEY_PATH'"
-      run_as_target gsettings set "$ACC_SESSIONS_GSETTINGS_SCHEMA" custom-keybindings "[$merged]"
-    fi
-    run_as_target gsettings set "${ACC_SESSIONS_GSETTINGS_SCHEMA}.custom-keybinding:${ACC_SESSIONS_KEY_PATH}" name 'ACC Agent Sessions'
-    run_as_target gsettings set "${ACC_SESSIONS_GSETTINGS_SCHEMA}.custom-keybinding:${ACC_SESSIONS_KEY_PATH}" binding '<Super>s'
-    run_as_target gsettings set "${ACC_SESSIONS_GSETTINGS_SCHEMA}.custom-keybinding:${ACC_SESSIONS_KEY_PATH}" command "/bin/bash ${bin_dir}/acc-agent-sessions"
-    msg "Registered Super+S to open the agent session list"
-  else
-    msg "gsettings not available; skipped Super+S registration (use acc-agent-sessions manually)"
-  fi
+  acc_hotkey_register "$ACC_SESSIONS_KEY_PATH" 'ACC Agent Sessions' '<Super>s' \
+    "/bin/bash ${bin_dir}/acc-agent-sessions" \
+    || msg "Register Super+S manually, or run acc-agent-sessions directly"
 }
 
 # detect_agent_sessions — true when session wrapping and the list helper exist.
@@ -141,22 +122,5 @@ uninstall_agent_sessions() {
     run_as_target sed -i '/^export AGENT_COMMAND_CENTER_SESSIONS=/d' "$env_file"
     run_as_target sed -i '/^export AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT=/d' "$env_file"
   fi
-  if command -v gsettings >/dev/null 2>&1; then
-    local existing custom merged=""
-    existing="$(run_as_target gsettings get "$ACC_SESSIONS_GSETTINGS_SCHEMA" custom-keybindings 2>/dev/null || true)"
-    if [ -n "$existing" ] && [ "$existing" != "@as []" ]; then
-      while IFS= read -r custom; do
-        custom="${custom//\'/}"
-        [ -n "$custom" ] || continue
-        [ "$custom" = "$ACC_SESSIONS_KEY_PATH" ] && continue
-        merged="${merged:+$merged, }'$custom'"
-      done < <(printf '%s' "$existing" | tr -d '[]' | tr ',' '\n' | sed "s/^[[:space:]]*//;s/[[:space:]]*$//")
-      if [ -n "$merged" ]; then
-        run_as_target gsettings set "$ACC_SESSIONS_GSETTINGS_SCHEMA" custom-keybindings "[$merged]"
-      else
-        run_as_target gsettings set "$ACC_SESSIONS_GSETTINGS_SCHEMA" custom-keybindings "[]"
-      fi
-      run_as_target gsettings reset-recursively "${ACC_SESSIONS_GSETTINGS_SCHEMA}.custom-keybinding:${ACC_SESSIONS_KEY_PATH}" 2>/dev/null || true
-    fi
-  fi
+  acc_hotkey_unregister "$ACC_SESSIONS_KEY_PATH"
 }

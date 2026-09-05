@@ -1,0 +1,187 @@
+"""Tests for the shared GNOME hotkey registration helper and its consumers.
+
+The helper is executed for real under bash with a fake ``gsettings`` on PATH,
+so the assertions cover the actual dconf list merge instead of source text.
+"""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+BASH = "/bin/bash"
+HOTKEYS = ROOT / "lib" / "acc_hotkeys.sh"
+
+# A stub gsettings storing the keybinding list and every per-slot write in a
+# flat state directory (slot paths flattened with ``_``), plus the
+# run_as_target/msg shims installer libs expect.
+HARNESS = r"""
+set -euo pipefail
+export PATH="$STATE/bin:$PATH"
+mkdir -p "$STATE/bin"
+cat > "$STATE/bin/gsettings" <<'STUB'
+#!/usr/bin/env bash
+state="$GS_STATE"
+key="${2//\//_}"
+case "$1" in
+  get)
+    file="$state/${key}.${3}"
+    if [ -f "$file" ]; then cat "$file"; else echo "@as []"; fi ;;
+  set)
+    printf '%s' "$4" > "$state/${key}.${3}" ;;
+  reset-recursively)
+    rm -f "$state/${key}."* ;;
+esac
+STUB
+chmod +x "$STATE/bin/gsettings"
+export GS_STATE="$STATE"
+run_as_target() { "$@"; }
+msg() { printf 'MSG %s\n' "$*"; }
+source "$HOTKEYS"
+"""
+
+
+def _bash(body: str, state: Path) -> subprocess.CompletedProcess:
+    """Run one harness snippet with the helper sourced and a fake gsettings."""
+    return subprocess.run(
+        [BASH, "-c", HARNESS + body],
+        capture_output=True,
+        text=True,
+        env={
+            "PATH": "/usr/bin:/bin",
+            "STATE": str(state),
+            "HOTKEYS": str(HOTKEYS),
+        },
+        check=True,
+    )
+
+
+SCHEMA = "org.gnome.settings-daemon.plugins.media-keys"
+
+
+def _list_file(state: Path) -> str:
+    """Read the fake dconf custom-keybindings list."""
+    return (state / f"{SCHEMA}.custom-keybindings").read_text(encoding="utf-8")
+
+
+def _slot_file(state: Path, path: str, field: str) -> Path:
+    """Path of one stubbed per-slot field file (slot path flattened)."""
+    slot = f"{SCHEMA}.custom-keybinding:{path}".replace("/", "_")
+    return state / f"{slot}.{field}"
+
+
+def test_register_adds_the_slot_and_its_three_fields(tmp_path):
+    """A fresh registration appends the path and writes name/binding/command."""
+    _bash(
+        "acc_hotkey_register \"$(acc_hotkey_key_path acc-rate-limit-hide)\" "
+        "'ACC Hide' 'section' '/home/u/.local/bin/acc-rate-limit-windows hide'",
+        tmp_path,
+    )
+    path = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/acc-rate-limit-hide/"
+    assert _list_file(tmp_path) == f"['{path}']"
+    assert _slot_file(tmp_path, path, "binding").read_text(encoding="utf-8") == "section"
+    assert _slot_file(tmp_path, path, "name").read_text(encoding="utf-8") == "ACC Hide"
+    assert _slot_file(tmp_path, path, "command").read_text(encoding="utf-8").endswith("hide")
+
+
+def test_register_preserves_keybindings_owned_by_other_features(tmp_path):
+    """Merging never drops a shortcut the user or another feature registered."""
+    (tmp_path / f"{SCHEMA}.custom-keybindings").write_text(
+        "['/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/albert-aring/']",
+        encoding="utf-8",
+    )
+    _bash(
+        "acc_hotkey_register \"$(acc_hotkey_key_path acc-rate-limit-show)\" "
+        "'ACC Restore' 'dead_acute' '/bin/true'",
+        tmp_path,
+    )
+    listed = _list_file(tmp_path)
+    assert "albert-aring" in listed
+    assert "acc-rate-limit-show" in listed
+
+
+def test_registering_twice_does_not_duplicate_the_slot(tmp_path):
+    """Re-running the installer keeps exactly one entry (idempotence)."""
+    call = (
+        "acc_hotkey_register \"$(acc_hotkey_key_path acc-rate-limit-hide)\" "
+        "'ACC Hide' 'section' '/bin/true'"
+    )
+    _bash(f"{call}\n{call}", tmp_path)
+    assert _list_file(tmp_path).count("acc-rate-limit-hide") == 1
+
+
+def test_register_updates_the_binding_of_an_existing_slot(tmp_path):
+    """A changed binding is written even though the slot already exists."""
+    _bash(
+        "acc_hotkey_register \"$(acc_hotkey_key_path acc-rate-limit-hide)\" 'ACC Hide' "
+        "'section' '/bin/true'\n"
+        "acc_hotkey_register \"$(acc_hotkey_key_path acc-rate-limit-hide)\" 'ACC Hide' "
+        "'<Super>section' '/bin/true'",
+        tmp_path,
+    )
+    path = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/acc-rate-limit-hide/"
+    binding = _slot_file(tmp_path, path, "binding").read_text(encoding="utf-8")
+    assert binding == "<Super>section"
+
+
+def test_unregister_removes_only_the_named_slot(tmp_path):
+    """Uninstalling one ACC hotkey leaves the other shortcuts registered."""
+    _bash(
+        "acc_hotkey_register \"$(acc_hotkey_key_path acc-agent-sessions)\" 'S' '<Super>s' "
+        "'/bin/true'\n"
+        "acc_hotkey_register \"$(acc_hotkey_key_path acc-rate-limit-hide)\" 'H' 'section' "
+        "'/bin/true'\n"
+        "acc_hotkey_unregister \"$(acc_hotkey_key_path acc-rate-limit-hide)\"",
+        tmp_path,
+    )
+    listed = _list_file(tmp_path)
+    assert "acc-agent-sessions" in listed
+    assert "acc-rate-limit-hide" not in listed
+
+
+def test_register_reports_missing_gsettings_without_failing(tmp_path):
+    """A headless install skips registration instead of aborting the installer."""
+    result = subprocess.run(
+        [
+            BASH,
+            "-c",
+            "run_as_target() { \"$@\"; }\nmsg() { printf 'MSG %s\\n' \"$*\"; }\n"
+            f"source {HOTKEYS}\n"
+            "acc_hotkey_register /slot/ 'ACC Hide' 'section' '/bin/true' || echo SKIPPED",
+        ],
+        capture_output=True,
+        text=True,
+        env={"PATH": str(tmp_path)},
+        check=True,
+    )
+    assert "SKIPPED" in result.stdout
+    assert "skipped 'ACC Hide' hotkey registration" in result.stdout
+
+
+def test_tracker_installs_the_nordic_hotkeys_through_the_shared_helper():
+    """The tracker component installs both bindings through the shared module."""
+    tracker = (ROOT / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
+    assert 'source "$ACC_TRACKER_LIB_DIR/acc_rate_limit_hotkeys.sh"' in tracker
+    assert 'acc_install_rate_limit_window_hotkeys "$bin_dir"' in tracker
+
+    source = (ROOT / "lib" / "acc_rate_limit_hotkeys.sh").read_text(encoding="utf-8")
+    assert 'ACC_RATE_LIMIT_HIDE_BINDING="section"' in source
+    assert 'ACC_RATE_LIMIT_SHOW_BINDING="dead_acute"' in source
+    assert "acc-rate-limit-windows hide" in source
+    assert "acc-rate-limit-windows show" in source
+    assert "acc_hotkey_register" in source
+    # The wrapper must reach the installed module, not the repository copy.
+    assert 'exec python3 "${HOME}/.local/bin/acc_rate_limit_windows.py" "$@"' in source
+
+
+def test_uninstall_removes_the_rate_limit_hotkeys():
+    """Removing the tracker component takes both shortcuts with it."""
+    source = (ROOT / "lib" / "lifecycle.sh").read_text(encoding="utf-8")
+    assert "acc_uninstall_rate_limit_window_hotkeys" in source
+
+
+def test_installer_sources_the_shared_hotkey_helper():
+    """A clean install has the helper available before the components run."""
+    source = (ROOT / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
+    assert 'source "$SCRIPT_DIR/lib/acc_hotkeys.sh"' in source

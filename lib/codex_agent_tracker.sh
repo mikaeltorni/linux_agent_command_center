@@ -12,6 +12,9 @@
 # TARGET_HOME, SCRIPT_DIR, QWEN_CODEX_HOME, QWEN_CODEX_TTS_VOICE, etc.
 
 ACC_TRACKER_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=/dev/null
+command -v acc_install_rate_limit_window_hotkeys >/dev/null 2>&1 \
+  || source "$ACC_TRACKER_LIB_DIR/acc_rate_limit_hotkeys.sh"
 
 # configure_codex_agent_tracker — Install and configure the agent command center.
 #   Sets up:
@@ -120,6 +123,7 @@ configure_codex_agent_tracker() {
   run_as_target install -D -m 0644 "$scripts_source/codex_account_instances.py" "$bin_dir/codex_account_instances.py"
   run_as_target install -D -m 0644 "$scripts_source/rate_limit_timer.py" "$bin_dir/rate_limit_timer.py"
   run_as_target install -D -m 0644 "$scripts_source/acc_rate_limit_windows.py" "$bin_dir/acc_rate_limit_windows.py"
+  acc_install_rate_limit_window_hotkeys "$bin_dir"
   run_as_target install -D -m 0644 "$scripts_source/agent_activity_age.py" "$bin_dir/agent_activity_age.py"
   run_as_target install -D -m 0644 "$scripts_source/worktree_activity.py" "$bin_dir/worktree_activity.py"
   run_as_target install -D -m 0644 "$scripts_source/kitty_outline.py" "$bin_dir/kitty_outline.py"
