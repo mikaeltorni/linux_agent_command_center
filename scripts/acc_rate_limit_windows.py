@@ -4,7 +4,10 @@
 An agent terminal that hits its plan limit stops working but keeps occupying
 the desktop until the window resets. This module gives that state a single
 console entry point: ``hide`` minimizes every agent window whose harness is
-currently blocked and records the reset each one is waiting for.
+currently blocked and records the reset each one is waiting for, and ``show``
+brings those terminals back and tiles them across the screen. ``hide`` also
+leaves a detached ``watch`` process behind, so the windows reappear tiled on
+their own once the limit window is over even if nobody presses a key.
 
 Nothing here re-derives usage. The taskbar poller document consumed by
 :mod:`rate_limit_timer` is the one source of "this login is blocked and resets
@@ -23,21 +26,29 @@ Components:
   - hide_rate_limited: minimize them and record what was hidden.
   - hidden_state_path / read_hidden_state / write_hidden_state: the ledger of
     what is hidden and when each window's limit resets.
+  - restorable_windows: split the ledger into "limit is over" and "still
+    waiting" using the poller, not just the recorded deadline.
+  - show_hidden / tile_windows: unminimize the terminals and lay them out
+    through the shared MonitorWindowHotkeys extension.
+  - watch_until_restored: the detached loop that restores on reset.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
+import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
 from acc_logging_utils import get_logger, log_call
+from acc_workspace_placement import call_window_hotkey_method, tile_half_method
 from rate_limit_timer import RateLimitTimer, read_status, timer_for_kind
 from tracker_sessions import list_sessions, state_dir
 
@@ -61,6 +72,20 @@ AGENT_WINDOW_CLASS = "kitty"
 
 # Registry key pinning a Codex terminal to one ChatGPT login.
 CODEX_INSTANCE_ENV = "ACC_CODEX_INSTANCE"
+
+# Pid file of the detached watcher, so repeated hides never stack watchers.
+WATCH_PID_NAME = "rate-limit-watch.pid"
+
+# Half-screen slots restored terminals are laid out over, in assignment order.
+# The shared MonitorWindowHotkeys extension exposes half tiles only, so more
+# than four restored terminals reuse these slots in the same order.
+TILE_CYCLE = ("left", "right", "top", "bottom")
+
+# Seconds the detached watcher waits between reset checks. Deliberately coarse:
+# it only has to notice a reset that is minutes away, and a tight loop would
+# re-read the poller document for nothing.
+DEFAULT_WATCH_INTERVAL = 30.0
+WATCH_INTERVAL_ENV = "ACC_RATE_LIMIT_WATCH_INTERVAL"
 
 
 @dataclass(frozen=True)
@@ -570,13 +595,353 @@ def hide_rate_limited(
     return records
 
 
+@log_call(logger)
+def restorable_windows(
+    records: Sequence[HiddenWindow],
+    *,
+    status: Mapping[str, Any] | None = None,
+    now: float | None = None,
+) -> tuple[list[HiddenWindow], list[HiddenWindow]]:
+    """Split the ledger into windows whose limit is over and ones still waiting.
+
+    The recorded deadline alone is not trusted: a harness can regain budget
+    early, and a poller can extend the reset while the window is hidden. So the
+    live poller document decides, and the recorded deadline only acts as a
+    backstop that releases a window when the poller has gone stale.
+
+    Args:
+        records: Ledger entries to classify.
+        status: Optional pre-read poller document (tests).
+        now: Optional epoch seconds override (tests).
+
+    Returns:
+        ``(ready, waiting)`` ledger entries, preserving the ledger order.
+    """
+    moment = time.time() if now is None else float(now)
+    document = read_status() if status is None else status
+    ready: list[HiddenWindow] = []
+    waiting: list[HiddenWindow] = []
+    # One poller lookup per account, matching :func:`rate_limited_windows`.
+    by_account: dict[tuple[str, str], RateLimitTimer | None] = {}
+    for record in records:
+        key = (record.kind, record.codex_instance)
+        if key not in by_account:
+            by_account[key] = (
+                timer_for_kind(
+                    record.kind,
+                    instance=record.codex_instance,
+                    status=document,
+                    now=moment,
+                )
+                if document
+                else None
+            )
+        timer = by_account[key]
+        if timer is None or not timer.exhausted:
+            # No live block for this harness: the limit window is over.
+            ready.append(record)
+            continue
+        live_deadline = float(timer.deadline or 0.0)
+        if live_deadline and moment >= live_deadline:
+            # The poller still reports a block but its own reset has passed;
+            # release the window rather than stranding it behind a stale read.
+            ready.append(record)
+            continue
+        waiting.append(record)
+    logger.info(
+        "rate-limited restore check ready=%s waiting=%s",
+        len(ready),
+        len(waiting),
+    )
+    return ready, waiting
+
+
+def _restore_window(
+    window_id: str,
+    *,
+    xdotool: str,
+    run: Callable[..., subprocess.CompletedProcess[str]],
+) -> bool:
+    """Unminimize one window and give it focus.
+
+    ``windowmap`` deiconifies the window and ``windowactivate --sync`` waits
+    until the Shell has actually raised it, so the tile hotkey that follows
+    acts on a mapped window instead of an icon.
+
+    Args:
+        window_id: X11 window id to restore.
+        xdotool: Resolved ``xdotool`` executable path.
+        run: Injectable subprocess runner.
+
+    Returns:
+        ``True`` when the window was restored.
+    """
+    try:
+        run([xdotool, "windowmap", window_id], check=False, capture_output=True, text=True)
+        result = run(
+            [xdotool, "windowactivate", "--sync", window_id],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        logger.warning("window restore failed window=%s error=%s", window_id, exc)
+        return False
+    if result.returncode != 0:
+        logger.warning(
+            "window restore rejected window=%s status=%s",
+            window_id,
+            result.returncode,
+        )
+        return False
+    return True
+
+
+@log_call(logger)
+def tile_windows(
+    window_ids: Sequence[str],
+    *,
+    which: Callable[[str], str | None] | None = None,
+    run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+) -> int:
+    """Lay restored terminals out over the half-screen tile slots.
+
+    Routes through the same MonitorWindowHotkeys extension call ACC's launcher
+    placement uses, so a restored terminal tiles exactly like a freshly placed
+    one. Windows are assigned :data:`TILE_CYCLE` slots in order.
+
+    Args:
+        window_ids: Restored window ids, in the order they should be tiled.
+        which: Injectable executable lookup.
+        run: Injectable subprocess runner.
+
+    Returns:
+        The number of windows that accepted a tile request.
+    """
+    if not window_ids:
+        return 0
+    executable_lookup = which or shutil.which
+    xdotool = executable_lookup("xdotool")
+    gdbus = executable_lookup("gdbus")
+    if not xdotool or not gdbus:
+        logger.warning(
+            "window tiling unavailable xdotool=%s gdbus=%s",
+            bool(xdotool),
+            bool(gdbus),
+        )
+        return 0
+    tiled = 0
+    for index, window_id in enumerate(window_ids):
+        method = tile_half_method(TILE_CYCLE[index % len(TILE_CYCLE)])
+        if not method:
+            continue
+        if call_window_hotkey_method(
+            window_id, method, xdotool=xdotool, gdbus=gdbus, run=run
+        ):
+            tiled += 1
+    logger.info("restored windows tiled tiled=%s of=%s", tiled, len(window_ids))
+    return tiled
+
+
+@log_call(logger)
+def show_hidden(
+    *,
+    when_ready: bool = False,
+    root: Path | None = None,
+    status: Mapping[str, Any] | None = None,
+    now: float | None = None,
+    which: Callable[[str], str | None] | None = None,
+    run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+) -> list[HiddenWindow]:
+    """Bring hidden agent terminals back and tile them.
+
+    Restored entries leave the ledger even when their window has since been
+    closed, so a dead window is never retried forever. Entries that stay hidden
+    keep their recorded reset.
+
+    Args:
+        when_ready: Restore only windows whose limit is over (the watcher's
+            mode). ``False`` restores everything the ledger holds, which is
+            what a human pressing the hotkey asks for.
+        root: Optional tracker state directory override.
+        status: Optional pre-read poller document (tests).
+        now: Optional epoch seconds override (tests).
+        which: Injectable executable lookup.
+        run: Injectable subprocess runner.
+
+    Returns:
+        The ledger entries that were taken out of hiding.
+    """
+    records = read_hidden_state(root)
+    if not records:
+        return []
+    if when_ready:
+        selected, remaining = restorable_windows(records, status=status, now=now)
+    else:
+        selected, remaining = list(records), []
+    if not selected:
+        return []
+    executable_lookup = which or shutil.which
+    xdotool = executable_lookup("xdotool")
+    restored: list[str] = []
+    if xdotool:
+        for record in selected:
+            if _restore_window(record.window_id, xdotool=xdotool, run=run):
+                restored.append(record.window_id)
+    else:
+        logger.warning("window restore unavailable xdotool=%s", bool(xdotool))
+    tile_windows(restored, which=which, run=run)
+    write_hidden_state(remaining, root)
+    logger.info(
+        "rate-limited windows restored restored=%s selected=%s still_hidden=%s",
+        len(restored),
+        len(selected),
+        len(remaining),
+    )
+    return selected
+
+
+def watch_interval() -> float:
+    """Return the watcher poll interval, honoring its environment override."""
+    raw = os.environ.get(WATCH_INTERVAL_ENV, "").strip()
+    try:
+        value = float(raw)
+    except ValueError:
+        return DEFAULT_WATCH_INTERVAL
+    return value if value > 0 else DEFAULT_WATCH_INTERVAL
+
+
+@log_call(logger)
+def watch_until_restored(
+    *,
+    root: Path | None = None,
+    interval: float | None = None,
+    sleep: Callable[[float], None] = time.sleep,
+    which: Callable[[str], str | None] | None = None,
+    run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+    max_rounds: int | None = None,
+) -> int:
+    """Restore hidden terminals as their limits expire, then exit.
+
+    Runs detached after a ``hide`` so the windows come back tiled on their own
+    when the reset lands. The loop ends as soon as the ledger is empty, which
+    also means a manual ``show`` retires the watcher.
+
+    Args:
+        root: Optional tracker state directory override.
+        interval: Seconds between checks (defaults to :func:`watch_interval`).
+        sleep: Injectable sleep (tests).
+        which: Injectable executable lookup.
+        run: Injectable subprocess runner.
+        max_rounds: Optional round cap (tests); ``None`` waits indefinitely.
+
+    Returns:
+        The number of windows the watcher restored.
+    """
+    wait = watch_interval() if interval is None else interval
+    restored = 0
+    rounds = 0
+    while max_rounds is None or rounds < max_rounds:
+        rounds += 1
+        if not read_hidden_state(root):
+            break
+        released = show_hidden(when_ready=True, root=root, which=which, run=run)
+        restored += len(released)
+        if not read_hidden_state(root):
+            break
+        sleep(wait)
+    logger.info("rate-limit watcher finished restored=%s rounds=%s", restored, rounds)
+    return restored
+
+
+def watch_pid_path(root: Path | None = None) -> Path:
+    """Return the pid file guarding against duplicate detached watchers."""
+    return (root or state_dir()) / WATCH_PID_NAME
+
+
+def watcher_running(root: Path | None = None) -> bool:
+    """Report whether a detached watcher recorded in the pid file is alive."""
+    path = watch_pid_path(root)
+    try:
+        pid = int(path.read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return False
+    try:
+        os.kill(pid, 0)
+    except (OSError, ProcessLookupError):
+        return False
+    return True
+
+
+@log_call(logger)
+def spawn_watcher(
+    *,
+    root: Path | None = None,
+    popen: Callable[..., Any] = subprocess.Popen,
+) -> bool:
+    """Start the detached watcher unless one is already running.
+
+    Args:
+        root: Optional tracker state directory override.
+        popen: Injectable process spawner (tests).
+
+    Returns:
+        ``True`` when a new watcher was started.
+    """
+    if watcher_running(root):
+        logger.info("rate-limit watcher already running")
+        return False
+    command = [sys.executable, str(Path(__file__).resolve())]
+    if root is not None:
+        command += ["--state-root", str(root)]
+    command.append("watch")
+    try:
+        child = popen(
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        logger.warning("rate-limit watcher spawn failed error=%s", exc)
+        return False
+    path = watch_pid_path(root)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"{child.pid}\n", encoding="utf-8")
+    except OSError as exc:
+        logger.warning("rate-limit watcher pid file unwritable error=%s", exc)
+    logger.info("rate-limit watcher started pid=%s", child.pid)
+    return True
+
+
 def _command_hide(args: argparse.Namespace) -> int:
     """Run the ``hide`` subcommand and report how many terminals were hidden."""
     before = {record.tmux_name for record in read_hidden_state(args.state_root)}
     records = hide_rate_limited(root=args.state_root)
     added = [record for record in records if record.tmux_name not in before]
+    if records:
+        spawn_watcher(root=args.state_root)
     print(f"hidden={len(added)}")
     print(f"waiting={len(records)}")
+    return 0
+
+
+def _command_show(args: argparse.Namespace) -> int:
+    """Run the ``show`` subcommand and report how many terminals came back."""
+    restored = show_hidden(when_ready=args.when_ready, root=args.state_root)
+    remaining = read_hidden_state(args.state_root)
+    print(f"restored={len(restored)}")
+    print(f"waiting={len(remaining)}")
+    return 0
+
+
+def _command_watch(args: argparse.Namespace) -> int:
+    """Run the ``watch`` subcommand until every hidden terminal is restored."""
+    restored = watch_until_restored(root=args.state_root)
+    print(f"restored={restored}")
     return 0
 
 
@@ -584,7 +949,10 @@ def build_parser() -> argparse.ArgumentParser:
     """Return the console argument parser for this module."""
     parser = argparse.ArgumentParser(
         prog="acc-rate-limit-windows",
-        description="Hide ACC agent terminals whose harness is rate limited.",
+        description=(
+            "Hide ACC agent terminals whose harness is rate limited and bring "
+            "them back tiled when the limit window is over."
+        ),
     )
     parser.add_argument(
         "--state-root",
@@ -595,6 +963,19 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command")
     hide = sub.add_parser("hide", help="Minimize every rate-limited agent terminal.")
     hide.set_defaults(handler=_command_hide)
+    show = sub.add_parser(
+        "show", help="Restore hidden agent terminals and tile them."
+    )
+    show.add_argument(
+        "--when-ready",
+        action="store_true",
+        help="Restore only terminals whose rate limit window is already over.",
+    )
+    show.set_defaults(handler=_command_show)
+    watch = sub.add_parser(
+        "watch", help="Restore hidden terminals as their rate limits expire."
+    )
+    watch.set_defaults(handler=_command_watch)
     return parser
 
 
