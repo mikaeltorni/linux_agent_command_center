@@ -928,7 +928,6 @@ def update_runtime_session_id_by_tmux(
 
 
 @log_call(logger)
-@log_call(logger)
 def update_session_codex_home(
     session_id: str,
     *,
@@ -938,9 +937,11 @@ def update_session_codex_home(
 ) -> dict[str, Any] | None:
     """Point one wrapped session at another ChatGPT login.
 
-    The conversation UUID lives under the previous ``CODEX_HOME``, so the
-    stored runtime id is cleared. The next reload resumes the newest thread
-    already in the target home, or starts a fresh ``codex`` in that project.
+    Link only the current conversation rollout into the destination home
+    before changing metadata. Credentials remain isolated. Sharing the rollout
+    preserves appended conversation history when switching back again.
+    Missing or conflicting transcripts raise ValueError without changing the
+    registry or interrupting the running pane.
 
     Args:
         session_id: ACC registry id.
@@ -959,12 +960,32 @@ def update_session_codex_home(
         entry = data.get("sessions", {}).get(wanted)
         if not entry or not isinstance(entry, dict):
             return None
+        if entry.get("kind") != "codex":
+            raise ValueError("account retargeting requires a native Codex session")
         env = dict(entry.get("launch_env") or {})
+        runtime_id = str(entry.get("runtime_session_id") or assigned_runtime_session_id(entry) or "")
+        if not runtime_id or any(c not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-" for c in runtime_id):
+            raise ValueError("no recorded Codex conversation to preserve; wait until its session id is available")
+        source_root = Path(env.get("CODEX_HOME") or Path.home() / ".codex") / "sessions"
+        from session_worktree import _session_files
+
+        rollouts = _session_files(runtime_id, str(source_root.parent))
+        if not rollouts:
+            raise ValueError(f"conversation {runtime_id} is missing from the current Codex home")
+        source = rollouts[0]
+        destination = Path(dest) / "sessions" / source.relative_to(source_root)
+        if not (destination.exists() and destination.samefile(source)):
+            if destination.exists() or destination.is_symlink():
+                raise ValueError(f"destination already has a separate copy of conversation {runtime_id}")
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            # A hard link remains a regular rollout file for native Codex
+            # discovery and shares appended history in both account homes.
+            os.link(source.resolve(), destination)
+            logger.info("linked retarget conversation id=%s instance=%s", runtime_id, instance_id)
         env["CODEX_HOME"] = dest
         env["ACC_CODEX_INSTANCE"] = str(instance_id)
         entry["launch_env"] = env
-        entry["runtime_session_id"] = ""
-        entry["pre_launch_runtime_session_id"] = ""
+        entry["runtime_session_id"] = runtime_id
         data["sessions"][wanted] = entry
         logger.info(
             "session Codex home retargeted id=%s instance=%s home=%s",
@@ -1827,13 +1848,19 @@ def restore_session(
     runtime_session_id: str = "",
     runtime_id_resolver: Callable[[dict[str, Any]], str] | None = None,
     runtime_id_validator: Callable[[dict[str, Any], str], bool] | None = None,
+    replace_live: bool = False,
 ) -> bool:
-    """Recreate a missing tmux pane by resuming the agent conversation."""
+    """Resume a conversation; replace_live respawns inside an existing pane.
+
+    Build and validate the command before replacing any process. Keeping the
+    same tmux session/pane preserves terminal clients during explicit reloads.
+    """
     entry = get_session(session_id, root=root)
     if not entry:
         return False
     tmux_name = str(entry.get("tmux_name") or "")
-    if tmux_has_session(tmux_name):
+    live = tmux_has_session(tmux_name)
+    if live and not replace_live:
         return True
     if not session_has_launch_metadata(entry):
         logger.warning("session restore missing launch metadata id=%s", session_id)
@@ -1894,7 +1921,22 @@ def restore_session(
         restore_env,
         restore_command,
     )
-    rc = create_tmux_agent_session(tmux_name, restore_path, inner)
+    if live:
+        try:
+            result = subprocess.run(
+                ["tmux", "respawn-pane", "-k", "-t", f"={tmux_name}:0.0",
+                 "-c", restore_path, "bash", "-lc", build_persistent_shell_command(inner)],
+                check=False, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                text=True,
+            )
+            rc = result.returncode
+            if rc:
+                logger.warning("session respawn failed id=%s: %s", session_id, result.stderr)
+        except OSError as exc:
+            logger.warning("session respawn failed id=%s: %s", session_id, exc)
+            return False
+    else:
+        rc = create_tmux_agent_session(tmux_name, restore_path, inner)
     if rc == 0:
         logger.info(
             "session restored id=%s tmux=%s runtime=%s",
@@ -1921,30 +1963,13 @@ def reload_session(
     explicit ``--cd`` option so saved task-worktree cwd data cannot reopen the
     chooser or repin the pane.
     """
-    entry = get_session(session_id, root=root)
-    if not entry:
-        return False
-    tmux_name = str(entry.get("tmux_name") or "").strip()
-    if tmux_has_session(tmux_name):
-        try:
-            result = subprocess.run(
-                ["tmux", "kill-session", "-t", tmux_name],
-                check=False,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-        except OSError as exc:
-            logger.warning("session reload kill failed id=%s: %s", session_id, exc)
-            return False
-        if result.returncode != 0 or tmux_has_session(tmux_name):
-            logger.warning("session reload could not clear tmux pane id=%s", session_id)
-            return False
     return restore_session(
         session_id,
         root=root,
         runtime_session_id=runtime_session_id,
         runtime_id_resolver=runtime_id_resolver,
         runtime_id_validator=runtime_id_validator,
+        replace_live=True,
     )
 
 

@@ -110,6 +110,13 @@ persistence); they are generated with the `codex` wrapper by
 --tmux acc-*` (or `--session ID`) points one already-wrapped pane at another
 login and reloads it with `codex resume` under that `CODEX_HOME`; `--no-reload`
 updates `launch_env` only; retargeting never changes the default.
+Account retargeting must preserve the attached tmux session and pane using
+`respawn-pane`, never `kill-session`. Validate and link the exact conversation
+rollout into the selected account before interrupting its process; retain its
+runtime id instead of resuming an unrelated latest thread. Missing/conflicting
+transcripts must leave the running pane unchanged, and reload failures must
+restore the previous account metadata. Test an attached client on an isolated
+tmux server, not a live user session.
 `ACC_CODEX_INSTANCE=N` still overrides one launch. Instance `1` is always
 `~/.codex`. The status-bar poller reads
 `$CODEX_AGENT_TRACKER_STATE_DIR/codex-instances.json` rather than globbing
