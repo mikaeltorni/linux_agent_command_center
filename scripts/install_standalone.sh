@@ -110,6 +110,7 @@ preinstall_agent_command_center_runtime() {
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/codex_account_instances.py" "$bin_dir/codex_account_instances.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/rate_limit_timer.py" "$bin_dir/rate_limit_timer.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/agent_activity_age.py" "$bin_dir/agent_activity_age.py"
+  run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/worktree_activity.py" "$bin_dir/worktree_activity.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/kitty_outline.py" "$bin_dir/kitty_outline.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/kitty_outline_helper.py" "$bin_dir/kitty_outline_helper.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/worktree_transfer.py" "$bin_dir/worktree_transfer.py"
