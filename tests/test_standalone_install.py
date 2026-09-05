@@ -366,16 +366,24 @@ def test_installer_postflight_configures_baseline_programming_skills():
     assert "acc_configure_programming_prompts || return 1" in components
 
 
-def test_installer_baseline_includes_the_v2_commit_skill():
-    """A clean install must ship the commit skill on every harness.
+def test_installer_baseline_includes_commits_and_worktree():
+    """Both installer layers must preserve the complete default selector."""
+    import subprocess
 
-    The baseline spans two prompt families, so the default selector list is
-    family-qualified and the call passes ``--both``; without that flag
-    ``--skill v2:commits`` cannot resolve.
-    """
-    components = (ROOT_DIR / "installer" / "components.sh").read_text(encoding="utf-8")
-
-    assert 'ACC_PP_DEFAULT_SKILLS:-general-programming-guidelines,v2:commits' in components
+    expected = "general-programming-guidelines,v2:commits,v2:worktree"
+    installer = (ROOT_DIR / "scripts/install_standalone.sh").read_text()
+    assignment = next(line for line in installer.splitlines()
+                      if line.startswith("ACC_PP_DEFAULT_SKILLS="))
+    for override in ("", "v2:docs"):
+        script = 'unset ACC_PP_DEFAULT_SKILLS\n'
+        if override:
+            script += f'ACC_PP_DEFAULT_SKILLS={override}\n'
+        script += assignment + '\nprintf "%s" "$ACC_PP_DEFAULT_SKILLS"'
+        result = subprocess.run(["bash", "-c", script], check=True,
+                                capture_output=True, text=True)
+        assert result.stdout == (override or expected)
+    components = (ROOT_DIR / "installer/components.sh").read_text()
+    assert f"ACC_PP_DEFAULT_SKILLS:-{expected}" in components
     assert "pp enable --both --skill" in components
 
 
@@ -421,16 +429,14 @@ def test_standalone_installer_delegates_lmstudio_serving():
     assert "qwen3_8_27b_model|" in components
     assert "install_qwen3_8_27b_model" in components
     setup_candidates = (
-        ROOT_DIR.parent / "linux_codex_claude_code_setup",
-        ROOT_DIR.parents[1] / "linux_codex_claude_code_setup",
+        parent / "linux_codex_claude_code_setup" for parent in ROOT_DIR.parents
     )
     setup_root = next((candidate for candidate in setup_candidates if candidate.is_dir()), None)
     assert setup_root is not None, "sibling Codex/Claude setup checkout is required"
     codex_components = (setup_root / "installer" / "components.sh").read_text(encoding="utf-8")
     assert "qwen3_8_27b_model|" not in codex_components
     model_owner_candidates = (
-        ROOT_DIR.parent / "linux_lmstudio_local_agents",
-        ROOT_DIR.parents[1] / "linux_lmstudio_local_agents",
+        parent / "linux_lmstudio_local_agents" for parent in ROOT_DIR.parents
     )
     model_owner = next((candidate for candidate in model_owner_candidates if candidate.is_dir()), None)
     assert model_owner is not None, "sibling LM Studio owner checkout is required"

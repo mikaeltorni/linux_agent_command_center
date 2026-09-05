@@ -349,7 +349,8 @@ Place shortcut flags immediately after the command name and before quoted prompt
   (`on`/`toggle`/`status` are also accepted). The setting persists across
   reboots and applies to the very next launch — no restart needed. Commit-mode
   aliases never auto-prefix; they only add `/goal` when `-g` is given.
-- `general-programming-guidelines` is enabled by default after installation.
+- `general-programming-guidelines`, V2 `commits`, and V2 `worktree` are enabled
+  by default after installation.
   Use `acc pp status` to inspect every discovered skill, `acc pp enable` or `acc pp disable` to update all
   skills in the ORIGINAL source tree, and `acc pp enable -v2` to update every
   current skill under `programming_prompt_rewritten_with_evals/prompts/programming-skills/`.
@@ -562,7 +563,7 @@ Common environment overrides:
 | `ACC_CODEX_INSTANCE` | `1` | ChatGPT Codex account instance for `ca`/`cr`/`cac` and bare `codex` (`ca2` sets this to 2; `1` is `~/.codex`) |
 | `AGENT_COMMAND_CENTER_USE_EXTERNAL_KITTY_DESCRIPTION` | `1` | use `kitty-terminal-description` for prompt title summaries when installed |
 | `PROGRAMMING_PROMPTS_DIR` | `~/projects/programming_prompts` | source tree used by `acc pp`; skills are discovered below the configured family roots |
-| `ACC_PP_DEFAULT_SKILLS` | `general-programming-guidelines` | comma-separated skills enabled after provider setup; manually selected skills remain intact |
+| `ACC_PP_DEFAULT_SKILLS` | `general-programming-guidelines,v2:commits,v2:worktree` | comma-separated skills enabled after provider setup; manually selected skills remain intact |
 | `ACC_PP_<HARNESS>` | unset | ORIGINAL per-harness prompt action override; use `CA`, `CCA`, `CLA`, `QA`, `OA`, `NA`, `OCA`, or `GA` |
 | `ACC_PP_V2_<HARNESS>` | unset | V2 per-harness prompt action override using the same harness suffixes |
 | `LMSTUDIO_CODING_AGENT_MODEL` | `qwen3.8-27b` | Local/Qwen coding model key |
