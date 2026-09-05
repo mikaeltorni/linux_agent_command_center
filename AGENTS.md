@@ -247,6 +247,10 @@ merged into the default branch with `git merge --no-ff`, and reloaded without
 waiting to be asked. Never push to a remote and never rewrite history unless the
 user explicitly requests it.
 
+Also load `linux-configuration` for any systemd user unit, gsettings, or
+`install.sh` change; it owns the clean-install and root-optional installer
+rules this repository no longer restates.
+
 The shared engineering guidelines remain the repository's development policy,
 but Agent Command Center does not append a skill command to dispatched prompts.
 It discovers current `SKILL.md` files, supports independent per-skill
