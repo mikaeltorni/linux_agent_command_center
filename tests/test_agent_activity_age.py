@@ -79,3 +79,35 @@ def test_age_banner_fingerprint_changes_only_with_instant_or_color():
     assert first.fingerprint() == same.fingerprint()
     assert first.fingerprint() != later.fingerprint()
     assert first.fingerprint() != A.ActivityAgeBanner(since=123, rgb=(1, 2, 3)).fingerprint()
+
+
+def test_file_change_instant_wins_over_terminal_activity():
+    """"Last edited" means the worktree's files, not when the terminal woke up."""
+    rows = [
+        {
+            "note_id": "n1",
+            "last_activity_at": "2026-09-05T12:00:00+00:00",
+            "last_change_at": "2026-09-05T09:00:00+00:00",
+        }
+    ]
+
+    ages = A.activity_ages_for_entries(rows)
+
+    now = datetime(2026, 9, 5, 12, 0, tzinfo=timezone.utc).timestamp()
+    assert ages["n1"].text(now) == "3h ago"
+
+
+def test_terminal_activity_is_the_fallback_without_a_readable_worktree():
+    """A session whose files cannot be probed still ages by its activity."""
+    rows = [
+        {
+            "note_id": "n1",
+            "last_activity_at": "2026-09-05T11:30:00+00:00",
+            "last_change_at": "",
+        }
+    ]
+
+    ages = A.activity_ages_for_entries(rows)
+
+    now = datetime(2026, 9, 5, 12, 0, tzinfo=timezone.utc).timestamp()
+    assert ages["n1"].text(now) == "30m ago"

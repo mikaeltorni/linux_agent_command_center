@@ -1196,3 +1196,118 @@ def test_outline_publisher_survives_an_activity_age_failure(monkeypatch):
         "note-2": "fingerprint"
     }
     assert syncer.sync.call_args.kwargs["activity_ages"] == {}
+
+
+def test_instance_rows_carry_the_worktree_file_change_instant(monkeypatch):
+    """Instance data records when the session's files last changed."""
+    changed = _now() - timedelta(minutes=45)
+    monkeypatch.setattr(
+        publisher,
+        "newest_change_epochs",
+        lambda paths: {"/repo/wt": int(changed.timestamp())},
+    )
+    entry = AgentStatusEntry(
+        key="session-3",
+        phase=PHASE_RUNNING,
+        last_activity_at=_now(),
+        tmux_name="acc-codex-three",
+        note_id="note-3",
+        project_path="/repo/wt",
+    )
+
+    snapshot = build_status_snapshot([entry], now=_now())
+    row = snapshot["entries"][0]
+
+    assert row["project_path"] == "/repo/wt"
+    assert row["last_change_at"] == changed.isoformat()
+    assert row["last_change_ago"] == "45m ago"
+    # The terminal-activity age stays published beside it, unchanged.
+    assert row["last_activity_ago"] == "0s ago"
+
+
+def test_rows_without_a_worktree_report_no_change_instant(monkeypatch):
+    """An unprobeable session leaves the change fields empty, not guessed."""
+    monkeypatch.setattr(publisher, "newest_change_epochs", lambda paths: {})
+    entry = AgentStatusEntry(
+        key="session-3",
+        phase=PHASE_DONE,
+        last_activity_at=_now(),
+        tmux_name="acc-codex-three",
+    )
+
+    row = build_status_snapshot([entry], now=_now())["entries"][0]
+
+    assert row["last_change_at"] == ""
+    assert row["last_change_ago"] == ""
+
+
+def test_snapshot_survives_a_failing_worktree_probe(monkeypatch):
+    """A broken probe must not stop lifecycle publishing."""
+
+    def _boom(_paths):
+        raise RuntimeError("git exploded")
+
+    monkeypatch.setattr(publisher, "newest_change_epochs", _boom)
+    entry = AgentStatusEntry(
+        key="session-3",
+        phase=PHASE_DONE,
+        last_activity_at=_now(),
+        tmux_name="acc-codex-three",
+    )
+
+    row = build_status_snapshot([entry], now=_now())["entries"][0]
+
+    assert row["phase"] == PHASE_DONE
+    assert "last_change_at" not in row
+
+
+def test_outline_age_label_uses_the_worktree_change_time(monkeypatch):
+    """The terminal label ages by file changes, not by terminal activity."""
+    changed = _now() - timedelta(hours=2)
+    monkeypatch.setattr(
+        publisher, "terminal_banners_for_entries", lambda _entries: {}
+    )
+    monkeypatch.setattr(
+        publisher,
+        "newest_change_epochs",
+        lambda paths: {"/repo/wt": int(changed.timestamp())},
+    )
+    syncer = MagicMock()
+    syncer.sync.return_value = {}
+    entry = AgentStatusEntry(
+        key="session-3",
+        phase=PHASE_RUNNING,
+        last_activity_at=_now(),
+        tmux_name="acc-codex-three",
+        note_id="note-3",
+        project_path="/repo/wt",
+    )
+
+    apply_outlines_from_entries([entry], outline_sync=syncer)
+
+    ages = syncer.sync.call_args.kwargs["activity_ages"]
+    assert ages["note-3"].text(_now().timestamp()) == "2h ago"
+
+
+def test_live_entries_learn_their_worktree_from_the_registry():
+    """The published path is the session's worktree, so the probe reads the right tree."""
+    registry = [
+        {
+            "tmux_name": "acc-codex-four",
+            "kind": "codex",
+            "id": "session-4",
+            "project_path": "/home/mk/projects/.worktrees/repo-wt-feat-x",
+        }
+    ]
+
+    entries = build_agent_status_entries(
+        {"agents": {}},
+        registry,
+        now=_now(),
+        capture_pane=lambda _name: "",
+        tmux_has_session=lambda _name: True,
+    )
+
+    assert [e.project_path for e in entries] == [
+        "/home/mk/projects/.worktrees/repo-wt-feat-x"
+    ]
