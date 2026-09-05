@@ -368,6 +368,71 @@ def build_frame_remove_line(note_id: str) -> str:
     return f"REMOVE {(note_id or '').strip()}"
 
 
+# Width reserved at a terminal frame's top-right corner for the window-manager
+# controls (minimize, maximize, close). Mutter paints those three buttons in a
+# 37 px titlebar on this desktop; 132 px clears the whole control cluster plus a
+# visible gap, so a right-aligned label never sits under a button the user is
+# about to click. Override with ``ACC_OUTLINE_BUTTON_ZONE_PX`` for a theme whose
+# controls are wider (or narrower).
+TITLEBAR_BUTTON_ZONE_PX = 132
+
+
+def titlebar_button_zone_px(environ: Mapping[str, str] | None = None) -> int:
+    """Return the reserved top-right width for the window controls.
+
+    Args:
+        environ: Environment mapping to read ``ACC_OUTLINE_BUTTON_ZONE_PX``
+            from; defaults to the process environment.
+
+    Returns:
+        The configured non-negative reserve, or
+        :data:`TITLEBAR_BUTTON_ZONE_PX` when unset or unparsable.
+    """
+    source = os.environ if environ is None else environ
+    raw = str(source.get("ACC_OUTLINE_BUTTON_ZONE_PX", "")).strip()
+    if not raw:
+        return TITLEBAR_BUTTON_ZONE_PX
+    try:
+        return max(0, int(raw))
+    except ValueError:
+        return TITLEBAR_BUTTON_ZONE_PX
+
+
+def banner_box_x(
+    frame_x: int,
+    frame_width: int,
+    box_width: int,
+    thickness: int,
+    *,
+    align: str = "left",
+    reserve: int = 0,
+) -> int:
+    """Return a corner label's left edge inside one terminal frame.
+
+    ``left`` hugs the frame's top-left corner (the CX/rate-limit strip).
+    ``right`` right-aligns the label but stops ``reserve`` pixels short of the
+    frame edge so it stays clear of the minimize/maximize/close buttons. A
+    label too wide for the remaining room is clamped back to the left inset
+    rather than being pushed off-frame.
+
+    Args:
+        frame_x: Terminal frame left edge in root coordinates.
+        frame_width: Terminal frame width in pixels.
+        box_width: Rendered label width in pixels.
+        thickness: Outline thickness, so the label sits just inside it.
+        align: ``"left"`` or ``"right"`` corner.
+        reserve: Pixels kept free at the right edge for window controls.
+
+    Returns:
+        The label's left edge in root coordinates.
+    """
+    left = int(frame_x) + int(thickness)
+    if align != "right":
+        return left
+    right_edge = int(frame_x) + int(frame_width) - int(thickness) - max(int(reserve), 0)
+    return max(left, right_edge - int(box_width))
+
+
 def build_frame_label_line(note_id: str, timer: Any | None) -> str:
     """Build one LABEL line for the shared top-left terminal banner.
 
@@ -391,6 +456,27 @@ def build_frame_label_line(note_id: str, timer: Any | None) -> str:
         str(timer.prefix).encode("utf-8")
     ).decode("ascii")
     return f"LABEL {outline_id} {r} {g} {b} {int(timer.deadline)} {prefix}"
+
+
+def build_frame_age_line(note_id: str, age: Any | None) -> str:
+    """Build one AGE line for the grey top-right last-activity label.
+
+    Only the absolute activity instant crosses the pipe; the helper re-renders
+    ``5m ago`` from it on its own poll, so an idle terminal costs no traffic.
+
+    Args:
+        note_id: Stable outline id the label belongs to.
+        age: An age-like object with ``since`` and ``rgb``, or None to clear.
+
+    Returns:
+        A single protocol line without a trailing newline.
+    """
+    outline_id = (note_id or "").strip()
+    if age is None:
+        return f"AGE {outline_id} -"
+    r, g, b = age.rgb
+    return f"AGE {outline_id} {r} {g} {b} {int(age.since)}"
+
 
 
 @dataclass(frozen=True)

@@ -16,14 +16,19 @@ Protocol (one UTF-8 command per line on stdin)::
     UPSERT <note_id> <x11_window_id> <r> <g> <b> <opacity> <thickness>
     LABEL <note_id> <r> <g> <b> <deadline_epoch> <base64 prefix>
     LABEL <note_id> -
+    AGE <note_id> <r> <g> <b> <since_epoch>
+    AGE <note_id> -
     REMOVE <note_id>
     CLEAR
     QUIT
 
 ``LABEL`` owns the terminal's single top-left status banner. It can carry a
 static ``CXn`` account identity (deadline 0), a rate-limit countdown, or both
-as one composed prefix. Countdown deadlines are re-rendered on the helper's
-own poll, so the tracker does not push a new line every second.
+as one composed prefix. ``AGE`` owns the grey top-right "last activity"
+label, right-aligned but kept clear of the window's minimize/maximize/close
+buttons. Both carry an absolute instant only: countdowns and ``N ago`` tokens
+are re-rendered on the helper's own poll, so the tracker does not push a new
+line every second.
 """
 
 from __future__ import annotations
@@ -49,6 +54,7 @@ from kitty_outline import (  # type: ignore
     OUTLINE_OPACITY,
     OUTLINE_THICKNESS,
     OutlinePlaceKey,
+    banner_box_x,
     edge_strip_rects,
     frame_geometry_from_client_and_extents,
     geometry_delta_large,
@@ -58,6 +64,7 @@ from kitty_outline import (  # type: ignore
     outline_visible_on_workspace,
     parse_xrandr_max_refresh_hz,
     resolve_toplevel_ancestor,
+    titlebar_button_zone_px,
 )
 
 try:
@@ -83,6 +90,17 @@ except ImportError:  # pragma: no cover - banner disabled without the module
         """Fallback banner text when the rate-limit module is unavailable."""
         del deadline, now
         return prefix
+
+
+try:
+    from agent_activity_age import ACTIVITY_AGE_RGB, activity_age_text  # type: ignore
+except ImportError:  # pragma: no cover - age label disabled without the module
+    ACTIVITY_AGE_RGB = (0x7D, 0x82, 0x8C)
+
+    def activity_age_text(since: int, now: float | None = None) -> str:
+        """Fallback age text when the shared activity module is unavailable."""
+        del since, now
+        return ""
 
 
 DEFAULT_THICKNESS = OUTLINE_THICKNESS
@@ -413,6 +431,30 @@ class BannerSpec:
     deadline: int
     rgb: tuple[int, int, int]
 
+    def text(self, now: float | None = None) -> str:
+        """Return the rendered banner text for the given moment."""
+        return timer_text(self.prefix, self.deadline, now)
+
+
+@dataclass(frozen=True)
+class AgeSpec:
+    """Grey "last activity" text shown at the top-right of one terminal.
+
+    The driver sends only the absolute activity instant; the helper re-renders
+    ``5m ago`` locally so the label ages in place between tracker ticks.
+
+    Attributes:
+        since: Last-activity moment in epoch seconds.
+        rgb: Text color (the notes app's metadata grey).
+    """
+
+    since: int
+    rgb: tuple[int, int, int] = ACTIVITY_AGE_RGB
+
+    def text(self, now: float | None = None) -> str:
+        """Return the rendered ``5m ago`` token for the given moment."""
+        return activity_age_text(self.since, now)
+
 
 class X11Display:
     """Thin owner for the X connection + color cache."""
@@ -738,25 +780,44 @@ class X11Display:
         _X11.XCloseDisplay(self.dpy)
 
 
-class RateLimitBannerHost:
-    """The shared top-edge CX/rate-limit strip, drawn with Xft text.
+class TerminalBannerHost:
+    """One corner text strip on a terminal frame, drawn with Xft text.
 
     Owns a single override-redirect window reparented into the terminal frame
     exactly like the outline strips, so it moves, clips, and is occluded with
-    the terminal. The countdown string is re-rendered from the absolute
-    deadline on every placement tick, which is what makes it live.
+    the terminal. The string is re-rendered from the spec's absolute instant on
+    every placement tick, which is what makes both the rate-limit countdown and
+    the ``N ago`` age live without per-second traffic.
+
+    Two corners share this one host: the left-aligned CX/rate-limit banner and
+    the right-aligned grey activity age, which reserves the window-control
+    cluster's width so it never lands under the minimize/maximize/close
+    buttons.
     """
 
-    def __init__(self, display: X11Display, note_id: str) -> None:
-        """Store the display and note id; the window is created on first paint.
+    def __init__(
+        self,
+        display: X11Display,
+        note_id: str,
+        *,
+        align: str = "left",
+        reserve: int = 0,
+    ) -> None:
+        """Store the display, note id, and corner; the window opens on first paint.
 
         Args:
             display: Shared X11 display wrapper.
             note_id: Outline id this banner belongs to (logging only).
+            align: ``"left"`` for the top-left corner, ``"right"`` for the
+                top-right one.
+            reserve: Pixels kept free at the frame's right edge (window
+                controls) when ``align`` is ``"right"``.
         """
         self.display = display
         self.note_id = note_id
-        self.spec: BannerSpec | None = None
+        self.align = align
+        self.reserve = max(int(reserve), 0)
+        self.spec: BannerSpec | AgeSpec | None = None
         self.win = 0
         self._draw: Any = None
         self._last_text = ""
@@ -766,7 +827,7 @@ class RateLimitBannerHost:
         self._last_draw = 0.0
         self._visible = False
 
-    def update_spec(self, spec: BannerSpec | None) -> None:
+    def update_spec(self, spec: BannerSpec | AgeSpec | None) -> None:
         """Replace the banner content; ``None`` hides it on the next tick."""
         if spec == self.spec:
             return
@@ -827,7 +888,10 @@ class RateLimitBannerHost:
             self.hide()
             return
         moment = time.time() if now is None else now
-        text = timer_text(self.spec.prefix, self.spec.deadline, moment)
+        text = self.spec.text(moment)
+        if not text:
+            self.hide()
+            return
         extents = self.display.text_extents(text)
         if extents is None or not self._ensure_window():
             self.hide()
@@ -837,8 +901,16 @@ class RateLimitBannerHost:
             max(1, int(width) - 2 * thickness), text_width + 2 * BANNER_PAD_X
         )
         box_height = line_height + 2 * BANNER_PAD_Y
-        # Top-left corner, tucked just inside the outline on both axes.
-        box_x = int(x) + thickness
+        # Tucked just inside the outline; the right-aligned age additionally
+        # stops short of the window controls (see ``banner_box_x``).
+        box_x = banner_box_x(
+            x,
+            width,
+            box_width,
+            thickness,
+            align=self.align,
+            reserve=self.reserve,
+        )
         box_y = int(y) + thickness
         box = (box_x, box_y, box_width, box_height)
         stale = (moment - self._last_draw) >= BANNER_REDRAW_SECONDS
@@ -937,7 +1009,13 @@ class OutlineFrameHost:
         # skip X11 re-clear/raise on stable poll ticks (green DONE flash).
         self.last_place_key: OutlinePlaceKey | None = None
         self._warned_no_sibling = False
-        self.banner = RateLimitBannerHost(display, spec.note_id)
+        self.banner = TerminalBannerHost(display, spec.note_id, align="left")
+        self.age = TerminalBannerHost(
+            display,
+            spec.note_id,
+            align="right",
+            reserve=titlebar_button_zone_px(),
+        )
 
     def update_spec(self, spec: FrameSpec) -> None:
         """Replace the frame's appearance spec; applied on the next ``place`` call."""
@@ -946,6 +1024,10 @@ class OutlineFrameHost:
     def set_banner(self, banner: BannerSpec | None) -> None:
         """Set (or clear) the countdown shown at the frame's top-left corner."""
         self.banner.update_spec(banner)
+
+    def set_age(self, age: AgeSpec | None) -> None:
+        """Set (or clear) the grey activity age shown at the top-right corner."""
+        self.age.update_spec(age)
 
     def _recover_missing_strips(self) -> bool:
         """Recreate strip windows discarded with an off-workspace WM frame.
@@ -1023,6 +1105,7 @@ class OutlineFrameHost:
             self.banner.place(
                 x, y, width, self.spec.thickness, parent, offset
             )
+            self.age.place(x, y, width, self.spec.thickness, parent, offset)
             return
         if parent is None and not self._warned_no_sibling:
             self._warned_no_sibling = True
@@ -1055,22 +1138,25 @@ class OutlineFrameHost:
         self.last_frame = desired.frame
         self.last_place_key = desired
         self.banner.place(x, y, width, self.spec.thickness, parent, offset)
+        self.age.place(x, y, width, self.spec.thickness, parent, offset)
 
     def hide(self) -> None:
-        """Unmap all four strips (and the banner) and forget placement state."""
+        """Unmap all four strips (and both corner labels) and forget placement state."""
         for win in self.wins.values():
             _X11.XUnmapWindow(self.display.dpy, win)
         _X11.XFlush(self.display.dpy)
         self.banner.hide()
+        self.age.hide()
         self.last_frame = None
         self.last_place_key = None
 
     def destroy(self) -> None:
-        """Destroy all four strips and the banner, and clear cached state."""
+        """Destroy all four strips and both corner labels, and clear cached state."""
         for win in self.wins.values():
             self.display.destroy(win)
         self.wins.clear()
         self.banner.destroy()
+        self.age.destroy()
         self.last_frame = None
         self.last_place_key = None
 
@@ -1300,6 +1386,8 @@ class OutlineHelperApp:
         # Banners can be pushed before (or after) the frame they belong to, so
         # the latest one per note is remembered and re-applied on UPSERT.
         self._banners: dict[str, BannerSpec] = {}
+        # Same late/early arrival problem for the top-right activity age.
+        self._ages: dict[str, AgeSpec] = {}
 
     def run(self) -> int:
         """Block on stdin + geometry poll until QUIT/EOF."""
@@ -1343,15 +1431,20 @@ class OutlineHelperApp:
                 host.destroy()
             self.frames.clear()
             self._banners.clear()
+            self._ages.clear()
             return False
         if cmd == "REMOVE" and len(parts) >= 2:
             host = self.frames.pop(parts[1], None)
             self._banners.pop(parts[1], None)
+            self._ages.pop(parts[1], None)
             if host is not None:
                 host.destroy()
             return False
         if cmd == "LABEL" and len(parts) >= 3:
             self._handle_label(parts)
+            return False
+        if cmd == "AGE" and len(parts) >= 3:
+            self._handle_age(parts)
             return False
         if cmd == "UPSERT" and len(parts) >= 8:
             note_id = parts[1]
@@ -1378,6 +1471,7 @@ class OutlineHelperApp:
             else:
                 host.update_spec(spec)
             host.set_banner(self._banners.get(note_id))
+            host.set_age(self._ages.get(note_id))
             self._place_host(host)
         return False
 
@@ -1414,6 +1508,40 @@ class OutlineHelperApp:
         host = self.frames.get(note_id)
         if host is not None:
             host.set_banner(spec)
+            self._place_host(host)
+
+    def _handle_age(self, parts: list[str]) -> None:
+        """Apply one ``AGE`` protocol line.
+
+        ``AGE <note_id> -`` clears the label; otherwise the line carries
+        ``<r> <g> <b> <since_epoch>`` and the helper renders ``N ago`` from
+        that instant on every placement tick.
+
+        Args:
+            parts: Whitespace-split protocol line.
+        """
+        note_id = parts[1]
+        spec: AgeSpec | None = None
+        if parts[2] != "-":
+            if len(parts) < 6:
+                return
+            try:
+                rgb = (
+                    max(0, min(255, int(parts[2]))),
+                    max(0, min(255, int(parts[3]))),
+                    max(0, min(255, int(parts[4]))),
+                )
+                since = int(float(parts[5]))
+            except ValueError:
+                return
+            spec = AgeSpec(since=since, rgb=rgb)
+        if spec is None:
+            self._ages.pop(note_id, None)
+        else:
+            self._ages[note_id] = spec
+        host = self.frames.get(note_id)
+        if host is not None:
+            host.set_age(spec)
             self._place_host(host)
 
     def _place_host(self, host: OutlineFrameHost) -> bool:
