@@ -722,3 +722,23 @@ def test_skill_in_use_rejects_an_unknown_skill(tmp_path: Path):
             settings_path=home / "settings.json",
             environ=environ,
         )
+
+
+def test_reapply_refreshes_owned_copy_and_preserves_unmanaged_files(tmp_path):
+    """A copied skill follows source updates while unrelated files survive."""
+    source = _write_source(tmp_path / 'prompts')
+    home = tmp_path / 'home'
+    _apply('enable', home, source, selectors=['cca'])
+    target = home / '.claude/skills/general-programming-guidelines'
+    extra = target / 'user-note.txt'
+    extra.write_text('keep')
+    source.write_text(source.read_text() + '\nUpdated guidance.\n')
+    _apply('enable', home, source, selectors=['cca'])
+    assert (target / 'SKILL.md').read_bytes() == source.read_bytes()
+    assert extra.read_text() == 'keep'
+    (target / 'SKILL.md').write_text('User-owned replacement')
+    before = (home / '.claude/CLAUDE.md').read_text()
+    source.write_text(source.read_text() + '\nAnother revision.\n')
+    with pytest.raises(pp.ProgrammingPromptError, match='unmanaged'):
+        _apply('enable', home, source, selectors=['cca'])
+    assert (home / '.claude/CLAUDE.md').read_text() == before
