@@ -1682,6 +1682,17 @@ def test_ca_parser_accepts_gpt56_max_and_ultra_effort():
     assert tracker.parse_args(["oa", "-xh", "fix"]).reasoning_effort == "xhigh"
 
 
+def test_reasoning_effort_accepts_long_aliases():
+    """Long spelling aliases map to the same efforts as the short flags."""
+    tracker = load_tracker_module()
+    for sub in ("ca", "oa", "na", "nr", "cr", "cca", "cla", "clr", "ccr", "cra", "ccc", "clac"):
+        for flag, effort in (("-low", "low"), ("-medium", "medium"), ("-high", "high"), ("-xhigh", "xhigh")):
+            assert tracker.parse_args([sub, flag, "fix"]).reasoning_effort == effort
+    for sub in ("ca", "na", "nr", "cr"):
+        assert tracker.parse_args([sub, "-max", "fix"]).reasoning_effort == "max"
+        assert tracker.parse_args([sub, "-ultra", "fix"]).reasoning_effort == "ultra"
+
+
 def test_tracker_parser_accepts_goal_and_supergoal_shortcuts():
     """Command-line flags should be recognized before the REMAINDER prompt."""
     tracker = load_tracker_module()
