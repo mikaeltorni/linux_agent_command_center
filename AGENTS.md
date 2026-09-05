@@ -268,9 +268,9 @@ the start of every non-empty launch prompt. Use `acc pp enable`, `acc pp
 disable`, or `acc pp status` to manage native programming-prompt files per
 harness; use `-ca`,
 `-cca`, and the other harness selectors when a single harness is in scope.
-Manual skill registrations live in the persistent tracker settings. Isolation
-and branch policy live in the shared guidelines — this file does not restate
-them.
+Manual skill registrations live in the persistent tracker settings. Feature commits belong to the selected `commits` skill; isolation and branch
+policy belong to the selected `worktree` skill. The general programming
+guidelines retain engineering checks without duplicating those policies.
 
 ## Skills apply only when the command runs
 
