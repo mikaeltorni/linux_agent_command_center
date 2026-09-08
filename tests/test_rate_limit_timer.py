@@ -40,6 +40,12 @@ def test_timer_appears_only_once_a_window_is_exhausted():
     assert "RATE LIMITED" in timer.prefix
 
 
+def test_rate_limited_prefix_omits_fixed_window_label():
+    """The live countdown makes the fixed five-hour label redundant."""
+    assert R.timer_prefix("5h", exhausted=True) == "RATE LIMITED · reset"
+    assert R.timer_prefix("rolling", exhausted=True) == "RATE LIMITED · reset"
+
+
 def test_exhausted_window_wins_over_a_sooner_healthy_reset():
     """The blocking limit is shown even when another window resets sooner."""
     status = _status(
@@ -126,7 +132,7 @@ def test_codex_instance_and_rate_limit_share_one_top_left_banner():
 
     banners = R.terminal_banners_for_entries(entries, status=status, now=NOW)
 
-    assert banners["n2"].prefix == "CX2 · RATE LIMITED · 5h reset"
+    assert banners["n2"].prefix == "CX2 · RATE LIMITED · reset"
     assert banners["n2"].deadline == NOW + 600
     assert banners["n2"].rgb == R.EMPTY_RGB
 
@@ -144,10 +150,10 @@ def test_non_codex_terminal_without_a_limit_gets_no_identity_banner():
 
 def test_timer_text_ticks_down_between_renders():
     """The helper's local re-render shrinks the countdown as time passes."""
-    early = R.timer_text("RATE LIMITED · weekly reset", int(NOW + 7200), NOW)
-    later = R.timer_text("RATE LIMITED · weekly reset", int(NOW + 7200), NOW + 3600)
+    early = R.timer_text("RATE LIMITED · reset", int(NOW + 7200), NOW)
+    later = R.timer_text("RATE LIMITED · reset", int(NOW + 7200), NOW + 3600)
     assert early != later
-    assert early.startswith("RATE LIMITED · weekly reset")
+    assert early.startswith("RATE LIMITED · reset")
 
 
 def _codex_instances(rows: list[dict]) -> dict:

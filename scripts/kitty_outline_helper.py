@@ -431,7 +431,7 @@ class BannerSpec:
     time instead of only on monitor ticks.
 
     Attributes:
-        prefix: Static text before the countdown (``5h reset``).
+        prefix: Static text before the countdown (``RATE LIMITED · reset``).
         deadline: Reset moment in epoch seconds.
         rgb: Text color (taskbar-bar gradient for the remaining budget).
     """

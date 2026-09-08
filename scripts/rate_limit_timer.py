@@ -289,10 +289,11 @@ def timer_prefix(label: str, exhausted: bool) -> str:
         exhausted: True when the window has no budget left.
 
     Returns:
-        Prefix such as ``5h reset`` or ``RATE LIMITED · 5h reset``.
+        Prefix such as ``5h reset`` or ``RATE LIMITED · reset``. Exhausted
+        windows omit their fixed duration because the live countdown follows.
     """
     tag = WINDOW_TAGS.get(label, label or "limit")
-    return f"RATE LIMITED · {tag} reset" if exhausted else f"{tag} reset"
+    return "RATE LIMITED · reset" if exhausted else f"{tag} reset"
 
 
 def select_window(
@@ -495,8 +496,8 @@ def timer_text(prefix: str, deadline: int, now: float | None = None) -> str:
         now: Optional epoch seconds override.
 
     Returns:
-        Text such as ``5h reset 42m``, or the bare prefix when there is no
-        deadline to count down to.
+        Text such as ``RATE LIMITED · reset 42m``, or the bare prefix when
+        there is no deadline to count down to.
     """
     if not deadline:
         return prefix.strip()
