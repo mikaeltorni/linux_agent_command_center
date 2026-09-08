@@ -37,13 +37,13 @@ def test_timer_appears_only_once_a_window_is_exhausted():
     assert timer.percent_left == 0
     assert timer.label == "week"
     assert timer.deadline == int(NOW + 7200)
-    assert "RATE LIMITED" in timer.prefix
+    assert timer.prefix == "reset"
 
 
-def test_rate_limited_prefix_omits_fixed_window_label():
-    """The live countdown makes the fixed five-hour label redundant."""
-    assert R.timer_prefix("5h", exhausted=True) == "RATE LIMITED · reset"
-    assert R.timer_prefix("rolling", exhausted=True) == "RATE LIMITED · reset"
+def test_rate_limited_prefix_is_reset_only():
+    """The red banner and live countdown make status text redundant."""
+    assert R.timer_prefix("5h", exhausted=True) == "reset"
+    assert R.timer_prefix("rolling", exhausted=True) == "reset"
 
 
 def test_exhausted_window_wins_over_a_sooner_healthy_reset():
@@ -132,7 +132,7 @@ def test_codex_instance_and_rate_limit_share_one_top_left_banner():
 
     banners = R.terminal_banners_for_entries(entries, status=status, now=NOW)
 
-    assert banners["n2"].prefix == "CX2 · RATE LIMITED · reset"
+    assert banners["n2"].prefix == "CX2 · reset"
     assert banners["n2"].deadline == NOW + 600
     assert banners["n2"].rgb == R.EMPTY_RGB
 
@@ -150,10 +150,10 @@ def test_non_codex_terminal_without_a_limit_gets_no_identity_banner():
 
 def test_timer_text_ticks_down_between_renders():
     """The helper's local re-render shrinks the countdown as time passes."""
-    early = R.timer_text("RATE LIMITED · reset", int(NOW + 7200), NOW)
-    later = R.timer_text("RATE LIMITED · reset", int(NOW + 7200), NOW + 3600)
+    early = R.timer_text("reset", int(NOW + 7200), NOW)
+    later = R.timer_text("reset", int(NOW + 7200), NOW + 3600)
     assert early != later
-    assert early.startswith("RATE LIMITED · reset")
+    assert early.startswith("reset")
 
 
 def _codex_instances(rows: list[dict]) -> dict:
@@ -272,11 +272,11 @@ def test_credit_block_replaces_the_countdown_that_cannot_lift_it():
     )
     timer = R.timer_for_kind("codex", instance=1, status=status, now=NOW)
     assert timer is not None
-    assert timer.prefix == "RATE LIMITED · team credits out"
+    assert timer.prefix == "team credits out"
     # No deadline: nothing counts down, so the banner shows the reason alone.
     assert timer.deadline == 0
     assert R.timer_text(timer.prefix, timer.deadline, now=NOW) == (
-        "RATE LIMITED · team credits out"
+        "team credits out"
     )
 
 
@@ -295,7 +295,7 @@ def test_generic_credit_block_is_named_without_a_plan():
         ]
     )
     timer = R.timer_for_kind("codex", instance=1, status=status, now=NOW)
-    assert timer is not None and timer.prefix == "RATE LIMITED · credits out"
+    assert timer is not None and timer.prefix == "credits out"
 
 
 def test_zero_balance_without_a_block_shows_no_banner():
