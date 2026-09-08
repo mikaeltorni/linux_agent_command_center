@@ -100,7 +100,7 @@ _CHAT_BULLET_PREFIX_RE = re.compile(r"^[•◆◇◈▪\-\*]\s")
 # read directly instead, so a visibly working pane is RUNNING no matter how long
 # its output has been quiet.
 _TURN_IN_PROGRESS_RES = (
-    # Codex family (codex/grok/qwen/nvidia/openrouter share the codex TUI):
+    # Codex family (codex/qwen/nvidia/openrouter share the codex TUI):
     #   "• Working (17s • esc to interrupt) · 1 background terminal running"
     #   "◦ Waiting for background terminal (1m 15s • esc to interrupt)"
     # The elapsed timer before the hint keeps prose that merely mentions the
@@ -115,6 +115,20 @@ _TURN_IN_PROGRESS_RES = (
     # parenthesized counter — so it must not match here.
     re.compile(
         r"^\s*[✻✽✢✳✶∗*·]\s+\S+…\s*\(\s*(?:\d+\s*[hms]|esc\b)",
+        re.IGNORECASE,
+    ),
+    # Grok CLI, which has its own TUI rather than the codex one:
+    #   "⠸ Thinking… 15s                              5m5s ⇣79.7k [stop]"
+    #   "⠋ Responding… 0.4s                          5m47s ⇣103k [stop]"
+    #   "⠦ Subagent (goal plan writer): Thinking… 2m41s  2m41s ⇣1.48k [stop]"
+    # A braille spinner glyph, an ongoing verb (a subagent writes its own label
+    # before that verb), then this turn's elapsed counter, compact ("2m41s") or
+    # spaced. Grok never prints an "esc to interrupt" hint, so the codex pattern
+    # above never matched and a thinking Grok settled to DONE behind its empty
+    # prompt box. Its transcript echoes the same verb without the spinner or the
+    # counter ("┃ ◆ Thinking…"), so both are required here.
+    re.compile(
+        r"^\s*[⠀-⣿]\s+\S.*?…\s*(?:\d+(?:\.\d+)?\s*[hms]\s*)+",
         re.IGNORECASE,
     ),
 )
