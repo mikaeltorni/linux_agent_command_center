@@ -254,29 +254,58 @@ def activity_ages_for_entries(entries: Any) -> dict[str, ActivityAgeBanner]:
             ``last_change_at`` (preferred age instant), ``last_activity_at``
             (fallback), and an outline id (``note_id`` or ``tmux_name``).
 
+    One note can be published twice — once for its live tmux session and once
+    as a session-less registry row — so rows are ranked and the liveliest one
+    wins instead of whichever happened to be published last. A stale duplicate
+    used to overwrite a running terminal's timer with a days-old file age.
+
     Returns:
         Mapping of outline id to its label: the ticking run timer while the
         run is live, else the grey file-change age. Rows without a usable id or
         instant are simply absent, so those terminals show no label.
     """
     ages: dict[str, ActivityAgeBanner] = {}
+    ranks: dict[str, tuple[int, int, float]] = {}
     for entry in entries or ():
         if not isinstance(entry, Mapping):
             continue
         outline_id = str(entry.get("note_id") or entry.get("tmux_name") or "").strip()
         if not outline_id:
             continue
-        if entry.get("run_active"):
-            run_since = parse_activity_epoch(entry.get("run_started_at"))
-            if run_since > 0:
-                ages[outline_id] = ActivityAgeBanner.for_run(run_since)
-                continue
-        since = parse_activity_epoch(entry.get("last_change_at"))
-        if since <= 0:
-            since = parse_activity_epoch(entry.get("last_activity_at"))
-        # A stale checkout must not age a young terminal past its own start.
-        since = max(since, parse_activity_epoch(entry.get("run_started_at")))
-        if since <= 0:
+        banner, since = _entry_banner(entry)
+        if banner is None:
             continue
-        ages[outline_id] = ActivityAgeBanner(since=since)
+        rank = (
+            1 if banner.running else 0,
+            1 if str(entry.get("tmux_name") or "").strip() else 0,
+            since,
+        )
+        if outline_id in ranks and ranks[outline_id] >= rank:
+            continue
+        ages[outline_id] = banner
+        ranks[outline_id] = rank
     return ages
+
+
+def _entry_banner(entry: Mapping) -> tuple[ActivityAgeBanner | None, float]:
+    """Resolve one published row's label and the instant it was built from.
+
+    Args:
+        entry: One published agent status row.
+
+    Returns:
+        The row's banner and its instant, or ``(None, 0.0)`` when the row
+        carries no usable instant at all.
+    """
+    if entry.get("run_active"):
+        run_since = parse_activity_epoch(entry.get("run_started_at"))
+        if run_since > 0:
+            return ActivityAgeBanner.for_run(run_since), run_since
+    since = parse_activity_epoch(entry.get("last_change_at"))
+    if since <= 0:
+        since = parse_activity_epoch(entry.get("last_activity_at"))
+    # A stale checkout must not age a young terminal past its own start.
+    since = max(since, parse_activity_epoch(entry.get("run_started_at")))
+    if since <= 0:
+        return None, 0.0
+    return ActivityAgeBanner(since=since), since
