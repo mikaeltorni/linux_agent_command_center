@@ -50,15 +50,6 @@ def _now() -> datetime:
     return datetime(2026, 7, 23, 12, 0, 0, tzinfo=timezone.utc)
 
 
-@pytest.fixture(autouse=True)
-def _no_tmux_start_probe(monkeypatch):
-    """Keep the run-start fallback from forking a real ``tmux`` during tests.
-
-    Tests that care about the fallback pass ``tmux_session_starts`` explicitly.
-    """
-    monkeypatch.setattr(publisher, "list_acc_tmux_session_starts", lambda: {})
-
-
 def test_outline_publisher_sends_terminal_banners_to_the_shared_frame_host(
     monkeypatch,
 ):
@@ -1337,8 +1328,9 @@ def test_published_rows_carry_the_live_run_start(monkeypatch, tmp_path):
                 "kind": "claude",
                 "feature_key": "fk-live",
                 "active_turn": True,
-                "started_at": (now - timedelta(minutes=12)).isoformat(),
-                "active_started_at": (now - timedelta(seconds=0.1)).isoformat(),
+                # The session opened days ago; this turn started 12 minutes ago.
+                "started_at": (now - timedelta(days=2)).isoformat(),
+                "active_started_at": (now - timedelta(minutes=12)).isoformat(),
                 "phrase_automation_note_id": "note-live",
             }
         }
@@ -1362,10 +1354,9 @@ def test_published_rows_carry_the_live_run_start(monkeypatch, tmp_path):
         state,
         registry,
         now=now,
-        capture_pane=lambda name: "• Working…\n",
+        capture_pane=lambda name: "• Working… (12s · esc to interrupt)\n",
         tmux_has_session=lambda name: name == "acc-claude-live",
         activity_state={},
-        tmux_session_starts={},
     )
 
     assert entries[0].run_started_at == now - timedelta(minutes=12)
@@ -1374,8 +1365,12 @@ def test_published_rows_carry_the_live_run_start(monkeypatch, tmp_path):
     assert row["run_active"] is True
 
 
-def test_a_registry_only_session_times_from_its_tmux_session(monkeypatch, tmp_path):
-    """An untracked terminal still gets a real start, not the record's birthday."""
+def test_a_registry_only_session_invents_no_run_clock(monkeypatch, tmp_path):
+    """Regression: opening a terminal started a timer for a run nobody ran.
+
+    The session's own age (tmux creation, ``created_at``, ``last_opened_at``)
+    times the *terminal*, not a run, so it may never answer the run clock.
+    """
     now = _now()
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     registry = [
@@ -1384,6 +1379,7 @@ def test_a_registry_only_session_times_from_its_tmux_session(monkeypatch, tmp_pa
             "kind": "claude",
             "tmux_name": "acc-claude-orphan",
             "created_at": (now - timedelta(days=2)).isoformat(),
+            "last_opened_at": (now - timedelta(minutes=7)).isoformat(),
             "launch_env": {
                 "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "note-orphan",
             },
@@ -1394,13 +1390,15 @@ def test_a_registry_only_session_times_from_its_tmux_session(monkeypatch, tmp_pa
         {"agents": {}},
         registry,
         now=now,
-        capture_pane=lambda name: "• Working…\n",
+        capture_pane=lambda name: "",
         tmux_has_session=lambda name: name == "acc-claude-orphan",
         activity_state={},
-        tmux_session_starts={"acc-claude-orphan": now - timedelta(minutes=7)},
     )
 
-    assert entries[0].run_started_at == now - timedelta(minutes=7)
+    assert entries[0].run_started_at is None
+    row = build_status_snapshot(entries, now=now)["entries"][0]
+    assert row["run_started_at"] == ""
+    assert row["run_active"] is False
 
 
 def test_a_finished_run_publishes_a_frozen_clock():

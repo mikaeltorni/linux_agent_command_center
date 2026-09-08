@@ -46,11 +46,7 @@ from agent_phase_resolve import (
     resolve_lifecycle_decision,
     strip_live_text_box_draft,
 )
-from agent_run_start import (
-    list_acc_tmux_session_starts,
-    resolve_run_started_at,
-    run_phase_is_active,
-)
+from agent_run_start import resolve_run_started_at, run_phase_is_active
 from agent_work_history import (
     WorkHistory,
     load_work_history,
@@ -689,7 +685,6 @@ def build_agent_status_entries(
     activity_state: dict[str, dict[str, Any]] | None = None,
     idle_done_threshold_seconds: float = DEFAULT_IDLE_DONE_THRESHOLD_SECONDS,
     inactive_done_seconds: float | None = DEFAULT_INACTIVE_DONE_SECONDS,
-    tmux_session_starts: dict[str, datetime] | None = None,
     work_history: WorkHistory | None = None,
 ) -> list[AgentStatusEntry]:
     """Derive lifecycle status for live ACC agent terminals.
@@ -704,8 +699,6 @@ def build_agent_status_entries(
         activity_state: Mutable pane activity store (tests).
         idle_done_threshold_seconds: Short idle threshold for RUNNING→DONE/DRAFT.
         inactive_done_seconds: Inactive-shell grace interval.
-        tmux_session_starts: Session name → ``#{session_created}`` instant; the
-            probe runs once here when not supplied (tests inject it).
         work_history: Durable per-terminal work history, updated in place with
             this tick's observations. None keeps the tick history-free, which
             leaves ``last_worked_at`` unpublished (tests and one-shot callers).
@@ -727,17 +720,6 @@ def build_agent_status_entries(
     live_names = list_live_acc_tmux_names(registry_rows, tmux_has_session=has_session)
     live_set = set(live_names)
     pulses = dict(attention_pulse_at or {})
-    session_starts: dict[str, datetime] | None = (
-        dict(tmux_session_starts) if tmux_session_starts is not None else None
-    )
-
-    def _tmux_session_starts() -> dict[str, datetime]:
-        """Return tmux session creation instants, probing at most once per tick."""
-        nonlocal session_starts
-        if session_starts is None:
-            session_starts = list_acc_tmux_session_starts()
-        return session_starts
-
     entries: list[AgentStatusEntry] = []
     seen_keys: set[str] = set()
 
@@ -778,11 +760,16 @@ def build_agent_status_entries(
             state=activity_state,
         )
         record = agent if isinstance(agent, dict) else reg
-        last_activity = resolve_last_activity_at(
+        # Phase resolution gets the *known* instant only: an unknown one used to
+        # default to now, which read as "active right now" and flashed RUNNING
+        # on every terminal the first time this process saw it.
+        observed_activity = resolve_last_activity_at(
             record if isinstance(record, dict) else {},
             now=reference,
             tmux_last_write_at=pane_write_at,
+            default_to_now=False,
         )
+        last_activity = observed_activity or reference
         active_turn = bool(agent.get("active_turn")) if isinstance(agent, dict) else False
         pulse_at = pulses.get(note_id) if note_id else None
         decision = resolve_lifecycle_decision(
@@ -790,7 +777,7 @@ def build_agent_status_entries(
             active_turn=active_turn,
             agent=agent if isinstance(agent, dict) else None,
             pane_text=pane_text,
-            last_activity_at=last_activity,
+            last_activity_at=observed_activity,
             pane_write_at=pane_write_at,
             now=reference,
             attention=pulse_at is not None,
@@ -814,16 +801,18 @@ def build_agent_status_entries(
         turn_started_at = (agent or {}).get("active_started_at")
         turn_ended_at = (agent or {}).get("active_completed_at")
         last_worked_at: datetime | None = None
+        working_since: datetime | None = None
         if work_history is not None:
-            record = work_history.observe(
+            work_record = work_history.observe(
                 tmux_name,
                 working=run_phase_is_active(decision.phase),
                 turn_started_at=turn_started_at,
                 turn_ended_at=turn_ended_at,
                 now=reference,
             )
+            working_since = work_record.working_since
             last_worked_at = resolve_last_worked_at(
-                record,
+                work_record,
                 turn_started_at=turn_started_at if active_turn else None,
                 turn_ended_at=turn_ended_at,
             )
@@ -842,9 +831,8 @@ def build_agent_status_entries(
                 project_path=_project_path_for(reg, agent),
                 run_started_at=resolve_run_started_at(
                     agent if isinstance(agent, dict) else None,
-                    reg,
-                    tmux_name=tmux_name,
-                    tmux_starts=_tmux_session_starts,
+                    active_turn=active_turn,
+                    working_since=working_since,
                 ),
                 last_worked_at=last_worked_at,
             )
