@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -23,6 +25,8 @@ from agent_phase_resolve import (
     resolve_lifecycle_decision,
     resolve_lifecycle_phase,
 )
+from agent_activity_age import activity_ages_for_entries
+from agent_work_history import WORK_HISTORY_FILENAME, WorkHistory
 from agent_status_publisher import (
     AgentStatusEntry,
     apply_outlines_from_entries,
@@ -1492,3 +1496,127 @@ def test_outline_label_returns_to_the_file_age_when_the_run_ends(monkeypatch):
 
     assert ages["note-done"].running is False
     assert ages["note-done"].text(_now().timestamp()) == "2d ago"
+
+
+def _codex_registry_row() -> dict:
+    """Return one live codex registry row linked to note ``n1``."""
+    return {
+        "id": "s1",
+        "kind": "codex",
+        "tmux_name": "acc-codex-s1",
+        "launch_env": {
+            "CODEX_AGENT_FEATURE_KEY": "fk",
+            "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "n1",
+        },
+    }
+
+
+def test_work_history_survives_a_reboot_and_is_published(
+    tmp_path: Path, monkeypatch
+):
+    """Regression: a restored terminal reported the restore, not its last work.
+
+    The first ticks watch a run happen two days ago and end. The last tick is
+    the restore after a reboot: the tracker has a brand-new agent record whose
+    ``started_at`` is minutes old and no turn history at all, yet the row must
+    still publish the two-day-old work instant so the grey label reads
+    ``2d ago`` instead of resetting to the restore.
+    """
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    worked = _now() - timedelta(days=2, minutes=5)
+    registry = [_codex_registry_row()]
+    working_state = {
+        "agents": {
+            "tok": {
+                "token": "tok",
+                "kind": "codex",
+                "feature_key": "fk",
+                "active_turn": True,
+                "active_started_at": worked.isoformat(),
+                "started_at": worked.isoformat(),
+                "phrase_automation_note_id": "n1",
+            }
+        }
+    }
+    history = WorkHistory.load(state_dir=tmp_path)
+    activity: dict[str, dict[str, object]] = {}
+    busy_pane = "\u2022 Working (17s \u2022 esc to interrupt)\n\n\u203a \n"
+    idle_pane = "\u203a \n"
+
+    def _tick(state, moment, pane):
+        return publish_agent_status_tick(
+            state,
+            registry,
+            now=moment,
+            capture_pane=lambda _n: pane,
+            tmux_has_session=lambda n: n == "acc-codex-s1",
+            state_dir=tmp_path,
+            apply_outlines=False,
+            activity_state=activity,
+            work_history=history,
+        )
+
+    _tick(working_state, worked, busy_pane)
+    _tick(working_state, worked + timedelta(seconds=30), idle_pane)
+    ended_state = json.loads(json.dumps(working_state))
+    ended_state["agents"]["tok"]["active_turn"] = False
+    ended_state["agents"]["tok"]["active_completed_at"] = (
+        worked + timedelta(seconds=45)
+    ).isoformat()
+    _tick(ended_state, worked + timedelta(seconds=60), idle_pane)
+
+    stored = json.loads((tmp_path / WORK_HISTORY_FILENAME).read_text())
+    assert stored["sessions"]["acc-codex-s1"]["working_since"] == ""
+    assert stored["sessions"]["acc-codex-s1"]["last_worked_at"]
+
+    restored = _now()
+    restored_state = {
+        "agents": {
+            "tok2": {
+                "token": "tok2",
+                "kind": "codex",
+                "feature_key": "fk",
+                "active_turn": False,
+                "started_at": (restored - timedelta(minutes=5)).isoformat(),
+                "phrase_automation_note_id": "n1",
+            }
+        }
+    }
+    snap = _tick(restored_state, restored, idle_pane)
+
+    row = snap["by_note_id"]["n1"]
+    assert row["phase"] == PHASE_DONE
+    assert row["last_worked_at"][:10] == worked.isoformat()[:10]
+    banner = activity_ages_for_entries([row])["n1"]
+    assert banner.text(restored.timestamp()) == "2d ago"
+
+
+def test_an_idle_terminal_never_writes_the_work_history(tmp_path: Path, monkeypatch):
+    """A fleet of idle terminals must cost no history writes at all."""
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    history = WorkHistory.load(state_dir=tmp_path)
+    now = _now()
+    state = {
+        "agents": {
+            "tok": {
+                "token": "tok",
+                "kind": "codex",
+                "feature_key": "fk",
+                "active_turn": False,
+                "started_at": (now - timedelta(minutes=10)).isoformat(),
+                "phrase_automation_note_id": "n1",
+            }
+        }
+    }
+    publish_agent_status_tick(
+        state,
+        [_codex_registry_row()],
+        now=now,
+        capture_pane=lambda _n: "\u203a \n",
+        tmux_has_session=lambda n: n == "acc-codex-s1",
+        state_dir=tmp_path,
+        apply_outlines=False,
+        activity_state={},
+        work_history=history,
+    )
+    assert not (tmp_path / WORK_HISTORY_FILENAME).exists()

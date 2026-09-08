@@ -51,6 +51,11 @@ from agent_run_start import (
     resolve_run_started_at,
     run_phase_is_active,
 )
+from agent_work_history import (
+    WorkHistory,
+    load_work_history,
+    resolve_last_worked_at,
+)
 from kitty_outline import (
     KittyOutlineSync,
     OutlineNoteInput,
@@ -508,6 +513,8 @@ class AgentStatusEntry:
 
     ``run_started_at`` is the harness-neutral start of the live run behind this
     terminal (None for a dead session, which must show no timer at all).
+    ``last_worked_at`` is when this terminal's agent last worked, read from the
+    durable work history so it survives the reboot that ends the agent record.
     """
 
     key: str
@@ -523,6 +530,7 @@ class AgentStatusEntry:
     codex_instance: str = ""
     project_path: str = ""
     run_started_at: datetime | None = None
+    last_worked_at: datetime | None = None
 
     def as_dict(self, *, now: datetime | None = None) -> dict[str, Any]:
         """JSON-friendly snapshot row.
@@ -565,6 +573,11 @@ class AgentStatusEntry:
             ),
             "run_active": run_phase_is_active(self.phase)
             and self.run_started_at is not None,
+            "last_worked_at": (
+                self.last_worked_at.astimezone(timezone.utc).isoformat()
+                if self.last_worked_at is not None
+                else ""
+            ),
         }
         if self.codex_instance:
             payload["codex_instance"] = self.codex_instance
@@ -677,6 +690,7 @@ def build_agent_status_entries(
     idle_done_threshold_seconds: float = DEFAULT_IDLE_DONE_THRESHOLD_SECONDS,
     inactive_done_seconds: float | None = DEFAULT_INACTIVE_DONE_SECONDS,
     tmux_session_starts: dict[str, datetime] | None = None,
+    work_history: WorkHistory | None = None,
 ) -> list[AgentStatusEntry]:
     """Derive lifecycle status for live ACC agent terminals.
 
@@ -692,6 +706,9 @@ def build_agent_status_entries(
         inactive_done_seconds: Inactive-shell grace interval.
         tmux_session_starts: Session name → ``#{session_created}`` instant; the
             probe runs once here when not supplied (tests inject it).
+        work_history: Durable per-terminal work history, updated in place with
+            this tick's observations. None keeps the tick history-free, which
+            leaves ``last_worked_at`` unpublished (tests and one-shot callers).
 
     Returns:
         Status rows for live sessions (and linked non-live DONE when still tracked).
@@ -790,6 +807,26 @@ def build_agent_status_entries(
             run_token = str(reg.get("id") or tmux_name).strip()
         key = run_token or tmux_name
         seen_keys.add(key)
+        # Fold this terminal's work state into the durable history *before*
+        # building the row: the record it returns is what tells a restored
+        # terminal when its agent last worked, which no live record survives a
+        # reboot to answer.
+        turn_started_at = (agent or {}).get("active_started_at")
+        turn_ended_at = (agent or {}).get("active_completed_at")
+        last_worked_at: datetime | None = None
+        if work_history is not None:
+            record = work_history.observe(
+                tmux_name,
+                working=run_phase_is_active(decision.phase),
+                turn_started_at=turn_started_at,
+                turn_ended_at=turn_ended_at,
+                now=reference,
+            )
+            last_worked_at = resolve_last_worked_at(
+                record,
+                turn_started_at=turn_started_at if active_turn else None,
+                turn_ended_at=turn_ended_at,
+            )
         entries.append(
             AgentStatusEntry(
                 key=key,
@@ -809,6 +846,7 @@ def build_agent_status_entries(
                     tmux_name=tmux_name,
                     tmux_starts=_tmux_session_starts,
                 ),
+                last_worked_at=last_worked_at,
             )
         )
 
@@ -1130,6 +1168,7 @@ def publish_agent_status_tick(
     apply_outlines: bool = True,
     outline_sync: KittyOutlineSync | None = None,
     activity_state: dict[str, dict[str, Any]] | None = None,
+    work_history: WorkHistory | None = None,
 ) -> dict[str, Any]:
     """Derive, publish, and optionally outline agent lifecycle status.
 
@@ -1143,6 +1182,8 @@ def publish_agent_status_tick(
         apply_outlines: When True, drive ACC-owned Kitty outlines.
         outline_sync: Injectable outline syncer for tests.
         activity_state: Injectable activity store for tests.
+        work_history: Injectable work-history store for tests; the cached
+            per-process store for this state directory is used otherwise.
 
     Returns:
         The snapshot document that was written.
@@ -1152,6 +1193,9 @@ def publish_agent_status_tick(
     if reference.tzinfo is None:
         reference = reference.replace(tzinfo=timezone.utc)
     pulses = load_attention_pulse_at(state_dir=base, now=reference)
+    history = work_history if work_history is not None else load_work_history(
+        state_dir=base
+    )
     entries = build_agent_status_entries(
         state,
         registry_rows,
@@ -1160,7 +1204,9 @@ def publish_agent_status_tick(
         tmux_has_session=tmux_has_session,
         attention_pulse_at=pulses,
         activity_state=activity_state,
+        work_history=history,
     )
+    history.flush(now=reference)
     log_phase_transitions(entries)
     snapshot = build_status_snapshot(entries, now=reference)
     write_status_snapshot(snapshot, path=snapshot_path(base))

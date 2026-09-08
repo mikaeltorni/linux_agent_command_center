@@ -8,13 +8,17 @@ token a terminal gets depends on whether its run is live:
     from the published ``run_started_at``, exactly like the notes row. A
     terminal that just started must read as seconds old, not as the age of the
     checkout it happens to sit in.
-  - **Any other run shows the grey file-change age** — ``4d ago`` from
-    ``last_change_at`` (newest dirty file mtime, else the worktree's HEAD
-    commit), because for a finished run "how long ago was this instance
-    edited" is the useful fact. ``last_activity_at`` is the fallback for a
-    session with no readable worktree. That age is never allowed to predate
-    the terminal's own run: a session opened ten minutes ago on a checkout
-    nobody touched for three days is ten minutes old, not three days old.
+  - **Any other run shows the grey "last worked" age** — ``4d ago`` from the
+    newest of ``last_worked_at`` (when this terminal's agent last worked, kept
+    in the durable work history) and ``last_change_at`` (newest dirty file
+    mtime, else the worktree's HEAD commit), because for a finished run "when
+    did anything last happen on this instance" is the useful fact.
+    ``last_activity_at`` is the fallback for a session with no readable
+    worktree. A terminal that has *never* been seen working is never allowed to
+    age past its own run start: a session opened ten minutes ago on a checkout
+    nobody touched for three days is ten minutes old, not three days old. Once
+    the agent has worked, that instant wins outright — a session restored after
+    a reboot reports the two-day-old work, not the restore.
 
 Publishing only the *instants* keeps both labels ticking locally: the file-age
 label was reading ``2d ago`` on brand-new terminals precisely because the
@@ -301,11 +305,16 @@ def _entry_banner(entry: Mapping) -> tuple[ActivityAgeBanner | None, float]:
         run_since = parse_activity_epoch(entry.get("run_started_at"))
         if run_since > 0:
             return ActivityAgeBanner.for_run(run_since), run_since
-    since = parse_activity_epoch(entry.get("last_change_at"))
+    worked = parse_activity_epoch(entry.get("last_worked_at"))
+    since = max(worked, parse_activity_epoch(entry.get("last_change_at")))
     if since <= 0:
         since = parse_activity_epoch(entry.get("last_activity_at"))
-    # A stale checkout must not age a young terminal past its own start.
-    since = max(since, parse_activity_epoch(entry.get("run_started_at")))
+    if worked <= 0:
+        # No work was ever seen on this terminal, so a stale checkout must not
+        # age it past its own start. Once the agent *has* worked, that instant
+        # is the answer even when it predates this run: a session restored
+        # after a reboot last worked two days ago, not when it was restored.
+        since = max(since, parse_activity_epoch(entry.get("run_started_at")))
     if since <= 0:
         return None, 0.0
     return ActivityAgeBanner(since=since), since
