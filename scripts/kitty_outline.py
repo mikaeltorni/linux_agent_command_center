@@ -459,14 +459,18 @@ def build_frame_label_line(note_id: str, timer: Any | None) -> str:
 
 
 def build_frame_age_line(note_id: str, age: Any | None) -> str:
-    """Build one AGE line for the grey top-right last-activity label.
+    """Build one AGE line for the top-right activity/run-timer label.
 
-    Only the absolute activity instant crosses the pipe; the helper re-renders
-    ``5m ago`` from it on its own poll, so an idle terminal costs no traffic.
+    Only the absolute instant crosses the pipe; the helper re-renders the token
+    from it on its own poll, so an idle terminal costs no traffic. A live run
+    adds the trailing ``run`` mode so the helper ticks a ``12:34`` timer instead
+    of an ``N ago`` age; the token is omitted for age labels, which keeps the
+    line readable by an older helper.
 
     Args:
         note_id: Stable outline id the label belongs to.
-        age: An age-like object with ``since`` and ``rgb``, or None to clear.
+        age: A label-like object with ``since``, ``rgb``, and an optional
+            ``running`` flag, or None to clear.
 
     Returns:
         A single protocol line without a trailing newline.
@@ -475,7 +479,10 @@ def build_frame_age_line(note_id: str, age: Any | None) -> str:
     if age is None:
         return f"AGE {outline_id} -"
     r, g, b = age.rgb
-    return f"AGE {outline_id} {r} {g} {b} {int(age.since)}"
+    line = f"AGE {outline_id} {r} {g} {b} {int(age.since)}"
+    if getattr(age, "running", False):
+        line = f"{line} run"
+    return line
 
 
 

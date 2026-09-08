@@ -1,13 +1,22 @@
 """Grey "last activity" age tokens for ACC agent terminals and instance data.
 
-The notes UI (phrase_automation) already shows every in-progress note's
-``5m ago`` age in grey beside the row, and this module renders that same token
-for agent terminals. The instant it measures is the instance's **file-change**
-time (``last_change_at``: newest dirty file mtime, else the HEAD commit of the
-session's worktree) because "when was this terminal last opened or redrawn"
-(``last_activity_at``) makes an untouched checkout look fresh. The published
-activity instant remains the fallback for a session with no readable
-worktree.
+The notes UI (phrase_automation) already shows every in-progress note's row
+metadata, and this module renders the same tokens for agent terminals. Which
+token a terminal gets depends on whether its run is live:
+
+  - **A live run shows its running time** — the ticking ``12:34`` clock, timed
+    from the published ``run_started_at``, exactly like the notes row. A
+    terminal that just started must read as seconds old, not as the age of the
+    checkout it happens to sit in.
+  - **Any other run shows the grey file-change age** — ``4d ago`` from
+    ``last_change_at`` (newest dirty file mtime, else the worktree's HEAD
+    commit), because for a finished run "how long ago was this instance
+    edited" is the useful fact. ``last_activity_at`` is the fallback for a
+    session with no readable worktree.
+
+Publishing only the *instants* keeps both labels ticking locally: the file-age
+label was reading ``2d ago`` on brand-new terminals precisely because the
+checkout's age was the only instant a live run had.
 
 This module owns that one rendering:
 
@@ -37,6 +46,12 @@ from typing import Any, Mapping
 # (``AGE_TEXT_COLOR = "#7d828c"`` in ``src/overlay/notes_display.py``). Reusing
 # that exact value keeps the terminal token reading as the same metadata.
 ACTIVITY_AGE_RGB = (0x7D, 0x82, 0x8C)
+
+# Yellow the notes app paints on a RUNNING badge
+# (``AGENT_PHASE_BADGE_COLORS["RUNNING"] = "e6c200"`` in
+# ``src/overlay/notes_display.py``). The running terminal wears the same value,
+# so an active run reads as active on both surfaces.
+RUN_TIMER_RGB = (0xE6, 0xC2, 0x00)
 
 
 def format_duration_compact(seconds: int) -> str:
@@ -98,6 +113,48 @@ def activity_age_text(since: int, now: float | None = None) -> str:
     return format_activity_ago(int(max(moment - int(since), 0)))
 
 
+def format_run_timer(seconds: int) -> str:
+    """Return a clock-style run timer such as ``0:07``, ``12:34``, or ``2:05:09``.
+
+    Mirrors ``phrase_automation``'s ``agent_monitor.last_activity.format_run_timer``
+    so a terminal and its note never show different elapsed text for one run. A
+    clock also reads as live — it visibly ticks every second — which keeps it
+    distinct from the compact ``5m ago`` token shown for finished runs.
+
+    Args:
+        seconds: Non-negative elapsed seconds since the run started.
+
+    Returns:
+        ``M:SS`` below one hour, otherwise ``H:MM:SS``.
+    """
+    elapsed = max(int(seconds), 0)
+    minutes, secs = divmod(elapsed, 60)
+    hours, minutes = divmod(minutes, 60)
+    if hours:
+        return f"{hours}:{minutes:02d}:{secs:02d}"
+    return f"{minutes}:{secs:02d}"
+
+
+def run_timer_text(since: int, now: float | None = None) -> str:
+    """Render the ticking run timer for an absolute run-start instant.
+
+    The helper-side counterpart of :func:`activity_age_text`: the X11 process
+    holds only ``since`` and recomputes the clock on its own poll.
+
+    Args:
+        since: Run start in epoch seconds; ``0``/negative means unknown.
+        now: Optional epoch-seconds override (tests / helper clock).
+
+    Returns:
+        ``"12:34"``, or ``""`` when no usable start is known so callers can
+        omit the label entirely.
+    """
+    if not since or int(since) <= 0:
+        return ""
+    moment = time.time() if now is None else float(now)
+    return format_run_timer(int(max(moment - int(since), 0)))
+
+
 def parse_activity_epoch(value: Any) -> int:
     """Return epoch seconds for a published ``last_activity_at`` value.
 
@@ -131,40 +188,72 @@ def parse_activity_epoch(value: Any) -> int:
 
 @dataclass(frozen=True)
 class ActivityAgeBanner:
-    """One grey age label pinned to a terminal's top-right corner.
+    """One metadata label pinned to a terminal's top-right corner.
 
     Attributes:
-        since: Last-activity instant in epoch seconds. The helper ticks the
-            rendered ``N ago`` text from it locally.
-        rgb: Text color; grey metadata by default.
+        since: The instant the label counts from, in epoch seconds — the run's
+            start while ``running``, else the last file-change. The helper
+            ticks the rendered text from it locally.
+        rgb: Text color; grey metadata by default, RUNNING yellow for a live
+            run.
+        running: True renders the live ``12:34`` run timer instead of the
+            ``5m ago`` age token.
     """
 
     since: int
     rgb: tuple[int, int, int] = ACTIVITY_AGE_RGB
+    running: bool = False
+
+    @classmethod
+    def for_run(cls, since: int) -> "ActivityAgeBanner":
+        """Return the ticking run-timer label for a live run start.
+
+        Args:
+            since: Run start in epoch seconds.
+
+        Returns:
+            A banner that renders ``12:34`` in the notes app's RUNNING yellow.
+        """
+        return cls(since=since, rgb=RUN_TIMER_RGB, running=True)
 
     def text(self, now: float | None = None) -> str:
-        """Return the rendered ``5m ago`` token for this instant."""
+        """Return the rendered token for this instant.
+
+        Returns:
+            ``"12:34"`` for a live run, else the ``"5m ago"`` age token.
+        """
+        if self.running:
+            return run_timer_text(self.since, now)
         return activity_age_text(self.since, now)
 
     def fingerprint(self) -> str:
-        """Return the stable render identity used to skip redundant writes."""
+        """Return the stable render identity used to skip redundant writes.
+
+        The mode is part of the identity: a run finishing swaps the timer for
+        the age token at the same instant, and that must still redraw.
+        """
         r, g, b = self.rgb
-        return f"{int(self.since)}|{r:02x}{g:02x}{b:02x}"
+        mode = "run" if self.running else "ago"
+        return f"{int(self.since)}|{r:02x}{g:02x}{b:02x}|{mode}"
 
 
 def activity_ages_for_entries(entries: Any) -> dict[str, ActivityAgeBanner]:
     """Map published status rows to their grey top-right age label.
 
-    The worktree's own file-change instant wins over terminal activity: it is
-    what "how long ago was this instance edited" actually means.
+    A live run wins over any age: its ticking timer is the whole point of the
+    label while the agent is working. For every other run the worktree's own
+    file-change instant wins over terminal activity, since "how long ago was
+    this instance edited" is what the age is meant to answer.
 
     Args:
         entries: Published agent status rows (dict-like) carrying
-            ``last_change_at`` (preferred), ``last_activity_at`` (fallback),
-            and an outline id (``note_id`` or ``tmux_name``).
+            ``run_started_at``/``run_active`` (a live run's timer),
+            ``last_change_at`` (preferred age instant), ``last_activity_at``
+            (fallback), and an outline id (``note_id`` or ``tmux_name``).
 
     Returns:
-        Mapping of outline id to its age label. Rows without a usable id or
+        Mapping of outline id to its label: the ticking run timer while the
+        run is live, else the grey file-change age. Rows without a usable id or
         instant are simply absent, so those terminals show no label.
     """
     ages: dict[str, ActivityAgeBanner] = {}
@@ -174,6 +263,11 @@ def activity_ages_for_entries(entries: Any) -> dict[str, ActivityAgeBanner]:
         outline_id = str(entry.get("note_id") or entry.get("tmux_name") or "").strip()
         if not outline_id:
             continue
+        if entry.get("run_active"):
+            run_since = parse_activity_epoch(entry.get("run_started_at"))
+            if run_since > 0:
+                ages[outline_id] = ActivityAgeBanner.for_run(run_since)
+                continue
         since = parse_activity_epoch(entry.get("last_change_at"))
         if since <= 0:
             since = parse_activity_epoch(entry.get("last_activity_at"))
