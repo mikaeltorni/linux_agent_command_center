@@ -523,12 +523,13 @@ def call_window_hotkey_method(
     xdotool: str,
     gdbus: str,
     run: Callable[..., subprocess.CompletedProcess[str]],
+    background: bool = False,
 ) -> bool:
-    """Focus one window and invoke a MonitorWindowHotkeys D-Bus method on it.
+    """Invoke a MonitorWindowHotkeys action on one explicit window.
 
-    The extension always acts on the focused window, so the target is activated
-    first and only that window is touched. Method names are the same ones the
-    Ctrl+Back tiler and Phrase Automation use (``MoveToMonitor1``-``6``,
+    Background placement targets the XID directly and never activates a window.
+    Interactive consumers retain the focused-window action by default. Method
+    names are the same ones the Ctrl+Back tiler and Phrase Automation use (``MoveToMonitor1``-``6``,
     ``TileLeftHalf`` and friends).
 
     Args:
@@ -537,21 +538,24 @@ def call_window_hotkey_method(
         xdotool: Resolved ``xdotool`` executable path.
         gdbus: Resolved ``gdbus`` executable path.
         run: Injectable subprocess runner.
+        background: Preserve focus and the active workspace when true.
 
     Returns:
         ``True`` when the extension reported a successful call.
     """
-    method = f"{MONITOR_WINDOW_HOTKEYS_INTERFACE}.{method_name}"
+    action = "PerformWindowAction" if background else method_name
+    method = f"{MONITOR_WINDOW_HOTKEYS_INTERFACE}.{action}"
     try:
-        activated = run(
-            [xdotool, "windowactivate", "--sync", window_id],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=5,
-        )
-        if activated.returncode != 0:
-            return False
+        if not background:
+            activated = run(
+                [xdotool, "windowactivate", "--sync", window_id],
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+            if activated.returncode != 0:
+                return False
         placed = run(
             [
                 gdbus,
@@ -563,6 +567,7 @@ def call_window_hotkey_method(
                 MONITOR_WINDOW_HOTKEYS_PATH,
                 "--method",
                 method,
+                *([window_id, method_name] if background else []),
             ],
             check=False,
             capture_output=True,
@@ -698,6 +703,7 @@ def _place_windows(
                     xdotool=xdotool,
                     gdbus=gdbus,
                     run=run,
+                    background=True,
                 )
                 or moved
             )

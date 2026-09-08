@@ -144,7 +144,7 @@ def test_installers_deploy_workspace_placement_module():
         assert "acc_workspace_placement.py" in source, relative
 
 
-def test_place_terminal_process_on_monitor_activates_each_window_before_move():
+def test_place_terminal_process_on_monitor_targets_windows_without_activation():
     """PID placement targets only its windows and uses the shared GNOME API."""
     calls: list[list[str]] = []
 
@@ -170,18 +170,13 @@ def test_place_terminal_process_on_monitor_activates_each_window_before_move():
         "--pid",
         "987",
     ]
-    assert calls[1] == [
-        "/usr/bin/xdotool",
-        "windowactivate",
-        "--sync",
-        "4101",
-    ]
-    assert calls[2][-2:] == [
-        "--method",
-        "org.gnome.shell.extensions.MonitorWindowHotkeys.MoveToMonitor3",
-    ]
-    assert calls[3][-1] == "4102"
-    assert calls[4][-1].endswith(".MoveToMonitor3")
+    assert len(calls) == 3
+    for call, window in zip(calls[1:], ["4101", "4102"]):
+        assert call[-3:] == [
+            "org.gnome.shell.extensions.MonitorWindowHotkeys.PerformWindowAction",
+            window, "MoveToMonitor3",
+        ]
+    assert not any("windowactivate" in call or "set_desktop" in call for call in calls)
 
 
 def test_place_terminal_process_on_monitor_soft_fails_without_desktop_tools():
@@ -382,8 +377,8 @@ def test_place_terminal_process_tiles_after_the_monitor_move():
     )
 
     assert methods == [
-        "org.gnome.shell.extensions.MonitorWindowHotkeys.MoveToMonitor6",
-        "org.gnome.shell.extensions.MonitorWindowHotkeys.TileLeftHalf",
+        "MoveToMonitor6",
+        "TileLeftHalf",
     ]
 
 
@@ -404,7 +399,7 @@ def test_place_terminal_process_tiles_without_a_monitor():
     )
 
     assert methods == [
-        "org.gnome.shell.extensions.MonitorWindowHotkeys.TileBottomHalf"
+        "TileBottomHalf"
     ]
 
 
@@ -697,3 +692,15 @@ def test_main_requires_a_pid_or_a_window():
     """The runner refuses an invocation that names no target."""
     with pytest.raises(SystemExit):
         acc_workspace_placement.main(["--workspace", "4"])
+
+
+def test_background_placement_does_not_activate_when_extension_api_is_unavailable():
+    from acc_workspace_placement import place_terminal_window
+    calls = []
+    def run(command, **kwargs):
+        calls.append(command)
+        return subprocess.CompletedProcess(command, 1, "", "UnknownMethod")
+    assert not place_terminal_window("0x2a", monitor=2,
+                                     which=lambda name: name, run=run)
+    assert len(calls) == 1
+    assert calls[0][-2:] == ["0x2a", "MoveToMonitor2"]
