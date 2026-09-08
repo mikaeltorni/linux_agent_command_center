@@ -10,6 +10,7 @@ Snapshot shape (additive/forward-compatible)::
       "updated_at": "<iso>",
       "entries": [ {key, phase, last_activity_at, last_activity_ago,
                     project_path, last_change_at, last_change_ago,
+                    run_started_at, run_active,
                     run_token, kind, tmux_name, note_id, active_turn}, ... ],
       "by_note_id": { "<note_id>": {phase, last_activity_at, ...} },
       "by_tmux": { "<tmux_name>": { ... } }
@@ -44,6 +45,11 @@ from agent_phase_resolve import (
     resolve_last_activity_at,
     resolve_lifecycle_decision,
     strip_live_text_box_draft,
+)
+from agent_run_start import (
+    list_acc_tmux_session_starts,
+    resolve_run_started_at,
+    run_phase_is_active,
 )
 from kitty_outline import (
     KittyOutlineSync,
@@ -498,7 +504,11 @@ def load_attention_pulse_at(
 
 @dataclass
 class AgentStatusEntry:
-    """One published lifecycle status row for an ACC agent terminal."""
+    """One published lifecycle status row for an ACC agent terminal.
+
+    ``run_started_at`` is the harness-neutral start of the live run behind this
+    terminal (None for a dead session, which must show no timer at all).
+    """
 
     key: str
     phase: str
@@ -512,6 +522,7 @@ class AgentStatusEntry:
     project_color: tuple[int, int, int] | None = None
     codex_instance: str = ""
     project_path: str = ""
+    run_started_at: datetime | None = None
 
     def as_dict(self, *, now: datetime | None = None) -> dict[str, Any]:
         """JSON-friendly snapshot row.
@@ -524,6 +535,10 @@ class AgentStatusEntry:
             The published instance row. ``last_activity_ago`` carries the same
             grey ``5m ago`` text the notes app shows, so every consumer reads
             one pre-rendered age instead of re-deriving its own.
+            ``run_started_at`` is the live run's start instant (``""`` when
+            unknown) and ``run_active`` says whether that run is still accruing
+            time, so consumers can time the run without resolving a start of
+            their own.
         """
         reference = now or datetime.now(timezone.utc)
         if reference.tzinfo is None:
@@ -543,6 +558,13 @@ class AgentStatusEntry:
             "note_id": self.note_id,
             "active_turn": bool(self.active_turn),
             "phase_reason": self.phase_reason,
+            "run_started_at": (
+                self.run_started_at.astimezone(timezone.utc).isoformat()
+                if self.run_started_at is not None
+                else ""
+            ),
+            "run_active": run_phase_is_active(self.phase)
+            and self.run_started_at is not None,
         }
         if self.codex_instance:
             payload["codex_instance"] = self.codex_instance
@@ -654,6 +676,7 @@ def build_agent_status_entries(
     activity_state: dict[str, dict[str, Any]] | None = None,
     idle_done_threshold_seconds: float = DEFAULT_IDLE_DONE_THRESHOLD_SECONDS,
     inactive_done_seconds: float | None = DEFAULT_INACTIVE_DONE_SECONDS,
+    tmux_session_starts: dict[str, datetime] | None = None,
 ) -> list[AgentStatusEntry]:
     """Derive lifecycle status for live ACC agent terminals.
 
@@ -667,6 +690,8 @@ def build_agent_status_entries(
         activity_state: Mutable pane activity store (tests).
         idle_done_threshold_seconds: Short idle threshold for RUNNING→DONE/DRAFT.
         inactive_done_seconds: Inactive-shell grace interval.
+        tmux_session_starts: Session name → ``#{session_created}`` instant; the
+            probe runs once here when not supplied (tests inject it).
 
     Returns:
         Status rows for live sessions (and linked non-live DONE when still tracked).
@@ -685,6 +710,17 @@ def build_agent_status_entries(
     live_names = list_live_acc_tmux_names(registry_rows, tmux_has_session=has_session)
     live_set = set(live_names)
     pulses = dict(attention_pulse_at or {})
+    session_starts: dict[str, datetime] | None = (
+        dict(tmux_session_starts) if tmux_session_starts is not None else None
+    )
+
+    def _tmux_session_starts() -> dict[str, datetime]:
+        """Return tmux session creation instants, probing at most once per tick."""
+        nonlocal session_starts
+        if session_starts is None:
+            session_starts = list_acc_tmux_session_starts()
+        return session_starts
+
     entries: list[AgentStatusEntry] = []
     seen_keys: set[str] = set()
 
@@ -767,6 +803,12 @@ def build_agent_status_entries(
                 phase_reason=decision.reason,
                 codex_instance=_codex_instance_from_registry(reg),
                 project_path=_project_path_for(reg, agent),
+                run_started_at=resolve_run_started_at(
+                    agent if isinstance(agent, dict) else None,
+                    reg,
+                    tmux_name=tmux_name,
+                    tmux_starts=_tmux_session_starts,
+                ),
             )
         )
 
