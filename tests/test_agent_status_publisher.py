@@ -143,6 +143,57 @@ def test_resolve_lifecycle_phase_running_done_stopped_draft_attn():
     )
 
 
+def test_in_flight_footer_beats_a_project_wide_attention_pulse():
+    """A terminal painting an in-flight turn must stay RUNNING, not go orange.
+
+    Attention pulses are raised per project, so one agent's question pulses
+    every sibling terminal of that project. A sibling that is demonstrably
+    mid-turn must keep its running color.
+    """
+    now = _now()
+    decision = resolve_lifecycle_decision(
+        alive=True,
+        pane_text="• Working (3m 12s • esc to interrupt)\n\n› \n",
+        last_activity_at=now - timedelta(minutes=10),
+        attention=True,
+        attention_pulse_at=now - timedelta(seconds=1),
+        now=now,
+    )
+
+    assert (decision.phase, decision.reason) == (PHASE_RUNNING, "in-flight-footer")
+
+
+def test_typed_draft_beats_a_project_wide_attention_pulse():
+    """Unsent text in this terminal's box means the user is already here."""
+    now = _now()
+    decision = resolve_lifecycle_decision(
+        alive=True,
+        active_turn=False,
+        pane_text="› draft text here\n",
+        last_activity_at=now - timedelta(minutes=10),
+        attention=True,
+        attention_pulse_at=now - timedelta(seconds=1),
+        now=now,
+    )
+
+    assert (decision.phase, decision.reason) == (PHASE_DRAFT, "typed-draft")
+
+
+def test_attention_pulse_still_wins_on_a_quiet_terminal():
+    """Without contradicting on-screen evidence the pulse must still show ATTN."""
+    now = _now()
+    decision = resolve_lifecycle_decision(
+        alive=True,
+        pane_text="› \n",
+        last_activity_at=now - timedelta(minutes=10),
+        attention=True,
+        attention_pulse_at=now - timedelta(seconds=1),
+        now=now,
+    )
+
+    assert (decision.phase, decision.reason) == (PHASE_ATTN, "attention-pulse")
+
+
 def test_lifecycle_decision_records_the_winning_running_evidence():
     """A yellow running phase must explain which current signal selected it."""
     decision = resolve_lifecycle_decision(
