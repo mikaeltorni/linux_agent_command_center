@@ -239,7 +239,7 @@ def test_outline_frame_host_place_recreates_stale_strip_before_cached_skip():
 
 
 def _banner_with_mock_display(
-    *, prefix: str = "RATE LIMITED · 5h reset", deadline: int = 2_000_000_000
+    *, prefix: str = "RATE LIMITED · reset", deadline: int = 2_000_000_000
 ) -> tuple[TerminalBannerHost, MagicMock]:
     """Build a TerminalBannerHost whose X calls are recorded, not performed."""
     display = MagicMock()
