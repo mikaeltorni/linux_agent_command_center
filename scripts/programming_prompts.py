@@ -943,7 +943,8 @@ def skill_in_use(
 
     Returns:
         A ``(in_use, harnesses)`` pair. ``harnesses`` lists, in catalog order,
-        every considered harness that currently loads the skill; ``in_use`` is
+        every considered harness whose managed files match the source in all
+        registered accounts; ``in_use`` is
         ``True`` exactly when that list is non-empty.
 
     Raises:
@@ -983,10 +984,40 @@ def skill_in_use(
         )
     skill = matches[0]
     statuses = result.skill_statuses(skill.family).get(skill.skill_name, {})
+    target_home = home or Path.home()
+    source = _skill_source_path(skill, prompts_root(target_home, environ))
     active = tuple(
-        name for name in HARNESS_NAMES if name in wanted and statuses.get(name, False)
+        name for name in HARNESS_NAMES
+        if name in wanted and statuses.get(name, False)
+        and _skill_deployment_current(HARNESS_BY_NAME[name], target_home, skill, source)
     )
     return bool(active), active
+
+
+def _skill_deployment_current(
+    harness: HarnessSpec, home: Path, skill: SkillSpec, source: Path,
+) -> bool:
+    """Verify every managed surface, including all registered Codex accounts.
+
+    Selection remains independent of deployment so re-enabling repairs stale
+    files. The check command additionally requires current source content.
+    """
+    try:
+        source_text = source.read_text(encoding="utf-8")
+        block = _managed_block(source_text.strip(), skill.family, skill)
+        for path in harness.instruction_paths(home):
+            if block not in path.read_text(encoding="utf-8"):
+                logger.warning("stale skill instruction skill=%s path=%s", skill.key, path)
+                return False
+        for target in harness.skill_paths(home, skill.family, skill.skill_name):
+            path = target / "SKILL.md"
+            if path.read_text(encoding="utf-8") != source_text:
+                logger.warning("stale native skill skill=%s path=%s", skill.key, path)
+                return False
+    except (OSError, UnicodeError) as exc:
+        logger.warning("skill deployment unreadable skill=%s error=%s", skill.key, exc)
+        return False
+    return True
 
 
 def annotate_prompt_with_selected_skills(

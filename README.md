@@ -880,3 +880,8 @@ background: it moves and tiles the terminal without activating its workspace.
 Monitor/tiling requires the current MonitorWindowHotkeys extension, whose
 `PerformWindowAction` API targets the terminal XID directly. An unavailable API
 logs a placement failure without falling back to a workspace-changing activation.
+
+`acc pp status --skill worktree --check -ca` verifies current instruction blocks
+and native skill files in every registered Codex account. A saved enabled
+selection alone does not pass: missing files, broken links, and stale copies
+require reapplication with `acc pp enable --skill v2:worktree`.
