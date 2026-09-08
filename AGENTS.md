@@ -252,11 +252,11 @@ Also load `linux-configuration` for any systemd user unit, gsettings, or
 rules this repository no longer restates.
 
 The shared engineering guidelines remain the repository's development policy,
-but Agent Command Center does not append a skill command to dispatched prompts.
+and Agent Command Center appends native skill references to dispatched prompts.
 It discovers current `SKILL.md` files, supports independent per-skill
 selection with `acc pp enable --skill`, and can enable ORIGINAL plus V2
-together with `acc pp enable --both`; selected skills are listed separately at
-the start of every non-empty launch prompt. Use `acc pp enable`, `acc pp
+together with `acc pp enable --both`; the user task stays first, followed by an instruction to read and apply all
+selected skills before work, then the native skill references. Use `acc pp enable`, `acc pp
 disable`, or `acc pp status` to manage native programming-prompt files per
 harness; use `-ca`,
 `-cca`, and the other harness selectors when a single harness is in scope.
