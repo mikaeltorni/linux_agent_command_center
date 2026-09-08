@@ -12,8 +12,8 @@ each agent console agrees with the top bar instead of re-deriving usage.
 A rate-limit message appears only while the harness is actually blocked. Codex
 terminals also keep a compact ``CXn`` identity in that same top-left banner so
 the ChatGPT subscription bound to the running terminal is always visible. When
-a limit is hit the single strip becomes ``CXn · RATE LIMITED · …``; no second
-window is layered over it. Other healthy harnesses show no permanent chrome.
+a limit is hit the single strip becomes ``CXn · reset …``; no second window is
+layered over it. Other healthy harnesses show no permanent chrome.
 
 Components:
 Codex is the one harness with several *independent* logins: ACC registers extra
@@ -289,11 +289,12 @@ def timer_prefix(label: str, exhausted: bool) -> str:
         exhausted: True when the window has no budget left.
 
     Returns:
-        Prefix such as ``5h reset`` or ``RATE LIMITED · reset``. Exhausted
-        windows omit their fixed duration because the live countdown follows.
+        Prefix such as ``5h reset`` or ``reset``. Exhausted windows use only
+        the reset label because the red color and live countdown identify the
+        blocked state.
     """
     tag = WINDOW_TAGS.get(label, label or "limit")
-    return "RATE LIMITED · reset" if exhausted else f"{tag} reset"
+    return "reset" if exhausted else f"{tag} reset"
 
 
 def select_window(
@@ -363,7 +364,7 @@ def credit_prefix(credits: object) -> str:
         credits: The poller's ``credits`` object for one login.
 
     Returns:
-        Static banner text such as ``RATE LIMITED · team credits out``.
+        Static banner text such as ``team credits out``.
     """
     reached = ""
     if isinstance(credits, Mapping):
@@ -373,7 +374,7 @@ def credit_prefix(credits: object) -> str:
         if reached == "workspace_member_credits_depleted"
         else "credits out"
     )
-    return f"RATE LIMITED · {phrase}"
+    return phrase
 
 
 def instance_entry(entry: Mapping[str, Any], instance: object) -> Mapping[str, Any]:
@@ -496,8 +497,8 @@ def timer_text(prefix: str, deadline: int, now: float | None = None) -> str:
         now: Optional epoch seconds override.
 
     Returns:
-        Text such as ``RATE LIMITED · reset 42m``, or the bare prefix when
-        there is no deadline to count down to.
+        Text such as ``reset 42m``, or the bare prefix when there is no
+        deadline to count down to.
     """
     if not deadline:
         return prefix.strip()
