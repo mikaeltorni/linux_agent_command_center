@@ -603,7 +603,7 @@ def _render_overview() -> list[str]:
         "",
         "  Every front-end is a thin wrapper that execs `agent-command-center <command>`.",
         "  The dispatcher joins multi-word prompts, applies the default /goal prefix,",
-        "  appends selected skills with each runtime's native marker after the prompt,",
+        "  adds a read-and-apply instruction followed by selected native skill markers,",
         "  resolves model flags to --model, and forwards the reasoning effort to the",
         "  runtime's own flag",
         "  (--effort, --thinking, or model_reasoning_effort).",

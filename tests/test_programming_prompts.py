@@ -271,6 +271,10 @@ def test_prompt_annotation_appends_selected_skills_after_user_prompt(tmp_path: P
     )
     assert annotated == (
         "/goal fix the bug\n\n"
+        "Before starting work, read every skill listed below and apply ALL of them "
+        "throughout this task. Follow their required order: read the project "
+        "instructions and skills first, then establish the required worktree "
+        "before editing repository files.\n\n"
         "$general-programming-guidelines\n"
         "$logging\n"
         "$srp"
@@ -293,6 +297,10 @@ def test_prompt_annotation_moves_multiline_goal_text_onto_goal_line(tmp_path: Pa
     assert annotated == (
         "/goal fix the bug\n"
         "then run the tests\n\n"
+        "Before starting work, read every skill listed below and apply ALL of them "
+        "throughout this task. Follow their required order: read the project "
+        "instructions and skills first, then establish the required worktree "
+        "before editing repository files.\n\n"
         "$general-programming-guidelines"
     )
 
@@ -333,6 +341,10 @@ def test_prompt_annotation_uses_each_harness_native_skill_protocol(
     else:
         assert annotated == (
             "/goal inspect the repository\n\n"
+            "Before starting work, read every skill listed below and apply ALL of them "
+            "throughout this task. Follow their required order: read the project "
+            "instructions and skills first, then establish the required worktree "
+            "before editing repository files.\n\n"
             f"{skill_prefix}general-programming-guidelines"
         )
 
@@ -788,3 +800,14 @@ def test_skill_in_use_requires_current_deployment_in_every_account(tmp_path, dam
         target.unlink()  # Do not claim ownership of an arbitrary replacement.
     pp.apply_action('enable', version='v2', skill_selectors=['worktree'], selectors=['ca'], **kwargs)
     assert pp.skill_in_use('worktree', harnesses=['ca'], **kwargs) == (True, ('ca',))
+
+
+@pytest.mark.parametrize("prompt", ["", "  ", "/goal inspect files"])
+def test_prompt_activation_leaves_unselected_and_empty_prompts_unchanged(tmp_path, prompt):
+    """Read-first text must not activate disabled skills or empty launches."""
+    home = tmp_path / "home"
+    source = _write_source(tmp_path / "prompts")
+    _apply("disable", home, source, selectors=["ca"])
+    assert pp.annotate_prompt_with_selected_skills(
+        prompt, "ca", home=home, settings_path=home / "settings.json",
+    ) == prompt

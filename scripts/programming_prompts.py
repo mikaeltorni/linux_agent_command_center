@@ -1039,8 +1039,9 @@ def annotate_prompt_with_selected_skills(
 
     Returns:
         Prompt text whose first content is the user's prompt (normally
-        ``/goal <user prompt>``), followed by one native skill reference per
-        line. Cline and Cursor return the prompt unchanged because their
+        ``/goal <user prompt>``), followed by an explicit read-and-apply
+        instruction and one native skill reference per line. Cline and Cursor
+        return the prompt unchanged because their
         selected content is supplied through native configuration, not a
         documented text marker.
     """
@@ -1069,13 +1070,19 @@ def annotate_prompt_with_selected_skills(
     )
     normalized_prompt = _normalize_goal_prompt(prompt)
     logger.info(
-        "programming skill references appended harness=%s prefix=%s skills=%s",
+        "programming skill read-first instruction and references appended harness=%s prefix=%s skills=%s",
         harness.name,
         prefix,
         ",".join(names),
     )
     prompt_body = normalized_prompt.rstrip("\n")
-    return f"{prompt_body}\n\n{references}"
+    activation = (
+        "Before starting work, read every skill listed below and apply ALL of them "
+        "throughout this task. Follow their required order: read the project "
+        "instructions and skills first, then establish the required worktree "
+        "before editing repository files."
+    )
+    return f"{prompt_body}\n\n{activation}\n\n{references}"
 
 
 def _native_skill_reference_name(selected_name: str) -> str:

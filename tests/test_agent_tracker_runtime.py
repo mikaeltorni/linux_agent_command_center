@@ -755,7 +755,9 @@ def test_launch_agent_appends_selected_skills_after_user_prompt(monkeypatch, tmp
     tracker.launch_agent("codex", "/goal fix the bug")
 
     prompt = launched["command"][-1]
-    assert prompt == "/goal fix the bug\n\n$srp"
+    assert prompt.startswith("/goal fix the bug\n\nBefore starting work, read every skill")
+    assert "apply ALL of them" in prompt
+    assert "before editing repository files.\n\n$srp" in prompt
 
 
 @pytest.mark.parametrize("kind", ["codex", "openrouter", "nvidia", "api"])
@@ -2313,7 +2315,8 @@ def test_qr_direct_launch_appends_selected_skills_in_prompt(monkeypatch, tmp_pat
     )
 
     assert result == 127
-    assert launched["command"][-1] == "continue\n\n$logging"
+    assert launched["command"][-1].startswith("continue\n\nBefore starting work,")
+    assert launched["command"][-1].endswith("before editing repository files.\n\n$logging")
 
 
 def test_qr_without_prompt_queues_cwd_picker_when_slot_busy(monkeypatch):
