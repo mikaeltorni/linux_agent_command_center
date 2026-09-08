@@ -274,7 +274,11 @@ def test_prompt_annotation_appends_selected_skills_after_user_prompt(tmp_path: P
         "Before starting work, read every skill listed below and apply ALL of them "
         "throughout this task. Follow their required order: read the project "
         "instructions and skills first, then establish the required worktree "
-        "before editing repository files.\n\n"
+        "before editing repository files. For required worktree isolation, follow "
+        "the skill's exact project/instance layout: derive the instance from "
+        "CODEX_HOME or CLAUDE_CONFIG_DIR when available, never a generic agent "
+        "name. Verify the physical worktree path and task branch before each "
+        "edit and commit.\n\n"
         "$general-programming-guidelines\n"
         "$logging\n"
         "$srp"
@@ -300,7 +304,11 @@ def test_prompt_annotation_moves_multiline_goal_text_onto_goal_line(tmp_path: Pa
         "Before starting work, read every skill listed below and apply ALL of them "
         "throughout this task. Follow their required order: read the project "
         "instructions and skills first, then establish the required worktree "
-        "before editing repository files.\n\n"
+        "before editing repository files. For required worktree isolation, follow "
+        "the skill's exact project/instance layout: derive the instance from "
+        "CODEX_HOME or CLAUDE_CONFIG_DIR when available, never a generic agent "
+        "name. Verify the physical worktree path and task branch before each "
+        "edit and commit.\n\n"
         "$general-programming-guidelines"
     )
 
@@ -344,7 +352,11 @@ def test_prompt_annotation_uses_each_harness_native_skill_protocol(
             "Before starting work, read every skill listed below and apply ALL of them "
             "throughout this task. Follow their required order: read the project "
             "instructions and skills first, then establish the required worktree "
-            "before editing repository files.\n\n"
+            "before editing repository files. For required worktree isolation, follow "
+            "the skill's exact project/instance layout: derive the instance from "
+            "CODEX_HOME or CLAUDE_CONFIG_DIR when available, never a generic agent "
+            "name. Verify the physical worktree path and task branch before each "
+            "edit and commit.\n\n"
             f"{skill_prefix}general-programming-guidelines"
         )
 
