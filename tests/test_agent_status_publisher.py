@@ -1483,7 +1483,8 @@ def test_outline_label_returns_to_the_file_age_when_the_run_ends(monkeypatch):
         tmux_name="acc-claude-done",
         note_id="note-done",
         project_path="/repo/wt",
-        run_started_at=_now() - timedelta(minutes=12),
+        # A long-lived session, so the file change stays the newer instant.
+        run_started_at=_now() - timedelta(days=3),
     )
 
     apply_outlines_from_entries([entry], outline_sync=syncer)

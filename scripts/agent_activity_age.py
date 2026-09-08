@@ -12,7 +12,9 @@ token a terminal gets depends on whether its run is live:
     ``last_change_at`` (newest dirty file mtime, else the worktree's HEAD
     commit), because for a finished run "how long ago was this instance
     edited" is the useful fact. ``last_activity_at`` is the fallback for a
-    session with no readable worktree.
+    session with no readable worktree. That age is never allowed to predate
+    the terminal's own run: a session opened ten minutes ago on a checkout
+    nobody touched for three days is ten minutes old, not three days old.
 
 Publishing only the *instants* keeps both labels ticking locally: the file-age
 label was reading ``2d ago`` on brand-new terminals precisely because the
@@ -243,7 +245,8 @@ def activity_ages_for_entries(entries: Any) -> dict[str, ActivityAgeBanner]:
     A live run wins over any age: its ticking timer is the whole point of the
     label while the agent is working. For every other run the worktree's own
     file-change instant wins over terminal activity, since "how long ago was
-    this instance edited" is what the age is meant to answer.
+    this instance edited" is what the age is meant to answer — clamped to the
+    run's own start, because no terminal can be older than itself.
 
     Args:
         entries: Published agent status rows (dict-like) carrying
@@ -271,6 +274,8 @@ def activity_ages_for_entries(entries: Any) -> dict[str, ActivityAgeBanner]:
         since = parse_activity_epoch(entry.get("last_change_at"))
         if since <= 0:
             since = parse_activity_epoch(entry.get("last_activity_at"))
+        # A stale checkout must not age a young terminal past its own start.
+        since = max(since, parse_activity_epoch(entry.get("run_started_at")))
         if since <= 0:
             continue
         ages[outline_id] = ActivityAgeBanner(since=since)

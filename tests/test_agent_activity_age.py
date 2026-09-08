@@ -145,7 +145,8 @@ def test_a_finished_run_keeps_the_grey_file_change_age():
         {
             "note_id": "note-done",
             "run_active": False,
-            "run_started_at": _iso(now - 754),
+            # A long-lived session: the file change is the newer instant.
+            "run_started_at": _iso(now - 3 * 86_400),
             "last_change_at": _iso(now - 2 * 86_400),
         }
     ]
@@ -196,3 +197,48 @@ def test_switching_out_of_a_run_changes_the_render_identity():
     aged = A.ActivityAgeBanner(since=1_700_000_000)
 
     assert running.fingerprint() != aged.fingerprint()
+
+
+def test_an_idle_new_terminal_is_never_older_than_its_own_run():
+    """Regression: a fresh idle terminal inherited the checkout's "3d ago"."""
+    now = 1_700_000_000
+    rows = [
+        {
+            "note_id": "note-fresh",
+            "run_active": False,
+            "run_started_at": _iso(now - 660),
+            "last_change_at": _iso(now - 3 * 86_400),
+        }
+    ]
+
+    ages = A.activity_ages_for_entries(rows)
+
+    assert ages["note-fresh"].text(now) == "11m ago"
+    assert ages["note-fresh"].running is False
+
+
+def test_a_real_edit_still_ages_from_the_file_change():
+    """Clamping must not freeze the age of a long-lived session's own edits."""
+    now = 1_700_000_000
+    rows = [
+        {
+            "note_id": "note-old",
+            "run_active": False,
+            "run_started_at": _iso(now - 3 * 86_400),
+            "last_change_at": _iso(now - 300),
+        }
+    ]
+
+    ages = A.activity_ages_for_entries(rows)
+
+    assert ages["note-old"].text(now) == "5m ago"
+
+
+def test_a_dead_session_without_a_start_keeps_its_file_age():
+    """Rows with no run start are unaffected by the clamp."""
+    now = 1_700_000_000
+    rows = [{"note_id": "note-dead", "last_change_at": _iso(now - 3 * 86_400)}]
+
+    ages = A.activity_ages_for_entries(rows)
+
+    assert ages["note-dead"].text(now) == "3d ago"
