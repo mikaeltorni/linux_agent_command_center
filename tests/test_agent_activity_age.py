@@ -217,6 +217,48 @@ def test_an_idle_new_terminal_is_never_older_than_its_own_run():
     assert ages["note-fresh"].running is False
 
 
+def test_a_restored_terminal_reports_when_its_agent_last_worked():
+    """Regression: after a reboot the label read the restore, not the work.
+
+    The tracker's agent record dies with the machine, so every restored
+    terminal published a minutes-old ``run_started_at`` and the clamp reset the
+    label to "11m ago". A published ``last_worked_at`` is the durable answer and
+    wins even though it predates this session's start.
+    """
+    now = 1_700_000_000
+    rows = [
+        {
+            "note_id": "note-restored",
+            "run_active": False,
+            "run_started_at": _iso(now - 660),
+            "last_worked_at": _iso(now - 2 * 86_400),
+            "last_change_at": _iso(now - 2 * 86_400),
+        }
+    ]
+
+    ages = A.activity_ages_for_entries(rows)
+
+    assert ages["note-restored"].text(now) == "2d ago"
+    assert ages["note-restored"].running is False
+
+
+def test_work_newer_than_the_checkout_wins():
+    """An agent that just worked ages from the work, not the last commit."""
+    now = 1_700_000_000
+    rows = [
+        {
+            "note_id": "note-worked",
+            "run_active": False,
+            "last_worked_at": _iso(now - 300),
+            "last_change_at": _iso(now - 8 * 3600),
+        }
+    ]
+
+    ages = A.activity_ages_for_entries(rows)
+
+    assert ages["note-worked"].text(now) == "5m ago"
+
+
 def test_a_real_edit_still_ages_from_the_file_change():
     """Clamping must not freeze the age of a long-lived session's own edits."""
     now = 1_700_000_000
