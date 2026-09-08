@@ -462,8 +462,24 @@ def resolve_last_activity_at(
     *,
     now: datetime,
     tmux_last_write_at: datetime | None = None,
-) -> datetime:
-    """Pick the newest activity timestamp for elapsed-time rendering."""
+    default_to_now: bool = True,
+) -> datetime | None:
+    """Pick the newest activity timestamp for elapsed-time rendering.
+
+    Args:
+        record: Tracker agent record or registry row.
+        now: Reference clock.
+        tmux_last_write_at: Last observed pane write, when known.
+        default_to_now: When True (the display default) an unknown activity
+            instant renders as *now*. Phase resolution passes False instead:
+            "nothing is known yet" is not evidence that the agent is working,
+            and treating it as such made every terminal read RUNNING for a tick
+            after a monitor restart, which started a timer for no reason.
+
+    Returns:
+        The newest known instant; ``now`` or None when nothing is known,
+        depending on ``default_to_now``.
+    """
     candidates: list[datetime] = []
     if tmux_last_write_at is not None:
         candidates.append(tmux_last_write_at.astimezone(timezone.utc))
@@ -479,7 +495,7 @@ def resolve_last_activity_at(
     )
     if candidates:
         return max(candidates)
-    return now.astimezone(timezone.utc)
+    return now.astimezone(timezone.utc) if default_to_now else None
 
 
 def resolve_blocked_phase(
@@ -546,7 +562,8 @@ def resolve_lifecycle_decision(
         active_turn: Tracker ``active_turn`` flag.
         agent: Tracker agent dict (for published ``run_phase``).
         pane_text: Live pane capture for blocked/draft/prompt detection.
-        last_activity_at: Newest tracker or pane activity instant.
+        last_activity_at: Newest tracker or pane activity instant, or None when
+            nothing has been observed yet (treated as idle, never as activity).
         pane_write_at: Last observed tmux pane write, if any.
         now: Reference clock; defaults to UTC now.
         attention: Whether an in-TTL attention pulse is active.
@@ -587,11 +604,17 @@ def resolve_lifecycle_decision(
             "pane footer shows an in-flight turn; forcing %s", PHASE_RUNNING
         )
         return LifecycleDecision(PHASE_RUNNING, "in-flight-footer")
-    activity = last_activity_at or reference
-    idle_seconds = max(
-        (reference - activity.astimezone(timezone.utc)).total_seconds(),
-        0.0,
-    )
+    if last_activity_at is None:
+        # Nothing has ever been observed on this terminal (a fresh monitor
+        # process, or a session whose tracker record is gone). Silence is not
+        # activity: treat it as maximally idle so the phases below decide from
+        # what is actually on screen instead of reporting a run nobody saw.
+        idle_seconds = float("inf")
+    else:
+        idle_seconds = max(
+            (reference - last_activity_at.astimezone(timezone.utc)).total_seconds(),
+            0.0,
+        )
     has_draft = live_text_box_has_draft(pane_text)
     box_present = live_text_box_present(pane_text)
     if idle_seconds <= max(float(idle_done_threshold_seconds), 0.0):
