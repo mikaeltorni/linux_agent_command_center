@@ -117,6 +117,7 @@ configure_codex_agent_tracker() {
   run_as_target install -D -m 0644 "$scripts_source/tracker_phrase_automation.py" "$bin_dir/tracker_phrase_automation.py"
   run_as_target install -D -m 0644 "$scripts_source/stale_pane_monitor.py" "$bin_dir/stale_pane_monitor.py"
   run_as_target install -D -m 0644 "$scripts_source/agent_phase_resolve.py" "$bin_dir/agent_phase_resolve.py"
+  run_as_target install -D -m 0644 "$scripts_source/agent_run_start.py" "$bin_dir/agent_run_start.py"
   run_as_target install -D -m 0644 "$scripts_source/agent_status_publisher.py" "$bin_dir/agent_status_publisher.py"
   run_as_target install -D -m 0644 "$scripts_source/acc_model_status_bar.py" "$bin_dir/acc_model_status_bar.py"
   run_as_target install -D -m 0644 "$scripts_source/acc_workspace_placement.py" "$bin_dir/acc_workspace_placement.py"

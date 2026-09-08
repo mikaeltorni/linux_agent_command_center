@@ -46,6 +46,15 @@ def _now() -> datetime:
     return datetime(2026, 7, 23, 12, 0, 0, tzinfo=timezone.utc)
 
 
+@pytest.fixture(autouse=True)
+def _no_tmux_start_probe(monkeypatch):
+    """Keep the run-start fallback from forking a real ``tmux`` during tests.
+
+    Tests that care about the fallback pass ``tmux_session_starts`` explicitly.
+    """
+    monkeypatch.setattr(publisher, "list_acc_tmux_session_starts", lambda: {})
+
+
 def test_outline_publisher_sends_terminal_banners_to_the_shared_frame_host(
     monkeypatch,
 ):
@@ -1311,3 +1320,114 @@ def test_live_entries_learn_their_worktree_from_the_registry():
     assert [e.project_path for e in entries] == [
         "/home/mk/projects/.worktrees/repo-wt-feat-x"
     ]
+
+
+def test_published_rows_carry_the_live_run_start(monkeypatch, tmp_path):
+    """Consumers read one published run clock instead of resolving their own."""
+    now = _now()
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    state = {
+        "agents": {
+            "tok-live": {
+                "token": "tok-live",
+                "kind": "claude",
+                "feature_key": "fk-live",
+                "active_turn": True,
+                "started_at": (now - timedelta(minutes=12)).isoformat(),
+                "active_started_at": (now - timedelta(seconds=0.1)).isoformat(),
+                "phrase_automation_note_id": "note-live",
+            }
+        }
+    }
+    registry = [
+        {
+            "id": "sess-live",
+            "kind": "claude",
+            "tmux_name": "acc-claude-live",
+            # A record created days ago; the run started 12 minutes ago.
+            "created_at": (now - timedelta(days=2)).isoformat(),
+            "last_opened_at": (now - timedelta(minutes=12)).isoformat(),
+            "launch_env": {
+                "CODEX_AGENT_FEATURE_KEY": "fk-live",
+                "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "note-live",
+            },
+        }
+    ]
+
+    entries = build_agent_status_entries(
+        state,
+        registry,
+        now=now,
+        capture_pane=lambda name: "• Working…\n",
+        tmux_has_session=lambda name: name == "acc-claude-live",
+        activity_state={},
+        tmux_session_starts={},
+    )
+
+    assert entries[0].run_started_at == now - timedelta(minutes=12)
+    row = build_status_snapshot(entries, now=now)["entries"][0]
+    assert row["run_started_at"] == (now - timedelta(minutes=12)).isoformat()
+    assert row["run_active"] is True
+
+
+def test_a_registry_only_session_times_from_its_tmux_session(monkeypatch, tmp_path):
+    """An untracked terminal still gets a real start, not the record's birthday."""
+    now = _now()
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    registry = [
+        {
+            "id": "sess-orphan",
+            "kind": "claude",
+            "tmux_name": "acc-claude-orphan",
+            "created_at": (now - timedelta(days=2)).isoformat(),
+            "launch_env": {
+                "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "note-orphan",
+            },
+        }
+    ]
+
+    entries = build_agent_status_entries(
+        {"agents": {}},
+        registry,
+        now=now,
+        capture_pane=lambda name: "• Working…\n",
+        tmux_has_session=lambda name: name == "acc-claude-orphan",
+        activity_state={},
+        tmux_session_starts={"acc-claude-orphan": now - timedelta(minutes=7)},
+    )
+
+    assert entries[0].run_started_at == now - timedelta(minutes=7)
+
+
+def test_a_finished_run_publishes_a_frozen_clock():
+    """DONE keeps the start so consumers can show a final duration, not a timer."""
+    started = _now() - timedelta(minutes=30)
+    entry = AgentStatusEntry(
+        key="session-done",
+        phase=PHASE_DONE,
+        last_activity_at=_now(),
+        tmux_name="acc-claude-done",
+        note_id="note-done",
+        run_started_at=started,
+    )
+
+    row = build_status_snapshot([entry], now=_now())["entries"][0]
+
+    assert row["run_started_at"] == started.isoformat()
+    assert row["run_active"] is False
+
+
+def test_a_session_without_a_known_start_publishes_no_run_clock():
+    """An unknown start stays empty so no consumer invents an elapsed time."""
+    entry = AgentStatusEntry(
+        key="session-x",
+        phase=PHASE_RUNNING,
+        last_activity_at=_now(),
+        tmux_name="acc-claude-x",
+        note_id="note-x",
+    )
+
+    row = build_status_snapshot([entry], now=_now())["entries"][0]
+
+    assert row["run_started_at"] == ""
+    assert row["run_active"] is False
