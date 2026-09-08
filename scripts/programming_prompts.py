@@ -1080,7 +1080,11 @@ def annotate_prompt_with_selected_skills(
         "Before starting work, read every skill listed below and apply ALL of them "
         "throughout this task. Follow their required order: read the project "
         "instructions and skills first, then establish the required worktree "
-        "before editing repository files."
+        "before editing repository files. For required worktree isolation, follow "
+        "the skill's exact project/instance layout: derive the instance from "
+        "CODEX_HOME or CLAUDE_CONFIG_DIR when available, never a generic agent "
+        "name. Verify the physical worktree path and task branch before each "
+        "edit and commit."
     )
     return f"{prompt_body}\n\n{activation}\n\n{references}"
 
