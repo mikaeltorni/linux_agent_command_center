@@ -874,3 +874,9 @@ You are solely responsible for determining whether this software is suitable, sa
 The authors and copyright holders make no guarantees regarding security, reliability, availability, correctness, compliance, non-infringement, or fitness for any particular purpose.
 
 This notice is intended to clarify the nature of the project and does not impose additional restrictions beyond the MIT License.
+
+Automatic project workspace/monitor placement from terminal commands runs in the
+background: it moves and tiles the terminal without activating its workspace.
+Monitor/tiling requires the current MonitorWindowHotkeys extension, whose
+`PerformWindowAction` API targets the terminal XID directly. An unavailable API
+logs a placement failure without falling back to a workspace-changing activation.
