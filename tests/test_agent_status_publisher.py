@@ -1431,3 +1431,63 @@ def test_a_session_without_a_known_start_publishes_no_run_clock():
 
     assert row["run_started_at"] == ""
     assert row["run_active"] is False
+
+
+def test_outline_label_shows_the_run_timer_while_the_run_is_live(monkeypatch):
+    """The terminal label times the live run instead of the checkout's age."""
+    started = _now() - timedelta(minutes=12, seconds=34)
+    monkeypatch.setattr(
+        publisher, "terminal_banners_for_entries", lambda _entries: {}
+    )
+    # Files untouched for two days: the old label read "2d ago" on a fresh run.
+    monkeypatch.setattr(
+        publisher,
+        "newest_change_epochs",
+        lambda paths: {"/repo/wt": int((_now() - timedelta(days=2)).timestamp())},
+    )
+    syncer = MagicMock()
+    syncer.sync.return_value = {}
+    entry = AgentStatusEntry(
+        key="session-live",
+        phase=PHASE_RUNNING,
+        last_activity_at=_now(),
+        tmux_name="acc-claude-live",
+        note_id="note-live",
+        project_path="/repo/wt",
+        run_started_at=started,
+    )
+
+    apply_outlines_from_entries([entry], outline_sync=syncer)
+    ages = syncer.sync.call_args.kwargs["activity_ages"]
+
+    assert ages["note-live"].running is True
+    assert ages["note-live"].text(_now().timestamp()) == "12:34"
+
+
+def test_outline_label_returns_to_the_file_age_when_the_run_ends(monkeypatch):
+    """A finished run stops ticking and reports when the files last changed."""
+    monkeypatch.setattr(
+        publisher, "terminal_banners_for_entries", lambda _entries: {}
+    )
+    monkeypatch.setattr(
+        publisher,
+        "newest_change_epochs",
+        lambda paths: {"/repo/wt": int((_now() - timedelta(days=2)).timestamp())},
+    )
+    syncer = MagicMock()
+    syncer.sync.return_value = {}
+    entry = AgentStatusEntry(
+        key="session-done",
+        phase=PHASE_DONE,
+        last_activity_at=_now(),
+        tmux_name="acc-claude-done",
+        note_id="note-done",
+        project_path="/repo/wt",
+        run_started_at=_now() - timedelta(minutes=12),
+    )
+
+    apply_outlines_from_entries([entry], outline_sync=syncer)
+    ages = syncer.sync.call_args.kwargs["activity_ages"]
+
+    assert ages["note-done"].running is False
+    assert ages["note-done"].text(_now().timestamp()) == "2d ago"

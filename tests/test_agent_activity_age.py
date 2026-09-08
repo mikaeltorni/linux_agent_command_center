@@ -9,6 +9,11 @@ import agent_activity_age as A
 NOW = 1_000_000.0
 
 
+def _iso(epoch: int) -> str:
+    """Render an epoch second as the ISO text published in a snapshot row."""
+    return datetime.fromtimestamp(epoch, tz=timezone.utc).isoformat()
+
+
 def test_compact_ladder_matches_the_notes_app_units():
     """Seconds/minutes/hours/days round exactly like the notes UI token."""
     assert A.format_duration_compact(5) == "5s"
@@ -111,3 +116,83 @@ def test_terminal_activity_is_the_fallback_without_a_readable_worktree():
 
     now = datetime(2026, 9, 5, 12, 0, tzinfo=timezone.utc).timestamp()
     assert ages["n1"].text(now) == "30m ago"
+
+
+def test_a_live_run_shows_a_ticking_run_timer_not_a_checkout_age():
+    """Regression: new terminals read "2d ago" — the age of the checkout."""
+    now = 1_700_000_000
+    rows = [
+        {
+            "note_id": "note-live",
+            "run_active": True,
+            "run_started_at": _iso(now - 754),
+            # Two days of untouched files must not win over the live run.
+            "last_change_at": _iso(now - 2 * 86_400),
+        }
+    ]
+
+    ages = A.activity_ages_for_entries(rows)
+
+    assert ages["note-live"].text(now) == "12:34"
+    assert ages["note-live"].rgb == A.RUN_TIMER_RGB
+    assert ages["note-live"].running is True
+
+
+def test_a_finished_run_keeps_the_grey_file_change_age():
+    """Once the run ends the label answers "when was this last edited"."""
+    now = 1_700_000_000
+    rows = [
+        {
+            "note_id": "note-done",
+            "run_active": False,
+            "run_started_at": _iso(now - 754),
+            "last_change_at": _iso(now - 2 * 86_400),
+        }
+    ]
+
+    ages = A.activity_ages_for_entries(rows)
+
+    assert ages["note-done"].text(now) == "2d ago"
+    assert ages["note-done"].rgb == A.ACTIVITY_AGE_RGB
+    assert ages["note-done"].running is False
+
+
+def test_an_active_run_without_a_published_start_falls_back_to_the_age():
+    """A missing start must not blank the label or fake a 0:00 timer."""
+    now = 1_700_000_000
+    rows = [
+        {
+            "note_id": "note-live",
+            "run_active": True,
+            "run_started_at": "",
+            "last_change_at": _iso(now - 300),
+        }
+    ]
+
+    ages = A.activity_ages_for_entries(rows)
+
+    assert ages["note-live"].text(now) == "5m ago"
+    assert ages["note-live"].running is False
+
+
+def test_the_run_timer_ladder_matches_the_notes_app():
+    """Terminal and note must never disagree on one run's elapsed text."""
+    assert A.format_run_timer(0) == "0:00"
+    assert A.format_run_timer(7) == "0:07"
+    assert A.format_run_timer(754) == "12:34"
+    assert A.format_run_timer(7509) == "2:05:09"
+    assert A.format_run_timer(-5) == "0:00"
+
+
+def test_an_unknown_run_start_renders_no_timer():
+    """No start means no token at all, never a timer counting from the epoch."""
+    assert A.run_timer_text(0) == ""
+    assert A.run_timer_text(-1) == ""
+
+
+def test_switching_out_of_a_run_changes_the_render_identity():
+    """A run ending swaps timer for age at the same instant; that must redraw."""
+    running = A.ActivityAgeBanner.for_run(1_700_000_000)
+    aged = A.ActivityAgeBanner(since=1_700_000_000)
+
+    assert running.fingerprint() != aged.fingerprint()

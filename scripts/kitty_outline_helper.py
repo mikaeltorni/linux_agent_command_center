@@ -93,12 +93,21 @@ except ImportError:  # pragma: no cover - banner disabled without the module
 
 
 try:
-    from agent_activity_age import ACTIVITY_AGE_RGB, activity_age_text  # type: ignore
+    from agent_activity_age import (  # type: ignore
+        ACTIVITY_AGE_RGB,
+        activity_age_text,
+        run_timer_text,
+    )
 except ImportError:  # pragma: no cover - age label disabled without the module
     ACTIVITY_AGE_RGB = (0x7D, 0x82, 0x8C)
 
     def activity_age_text(since: int, now: float | None = None) -> str:
         """Fallback age text when the shared activity module is unavailable."""
+        del since, now
+        return ""
+
+    def run_timer_text(since: int, now: float | None = None) -> str:
+        """Fallback run timer when the shared activity module is unavailable."""
         del since, now
         return ""
 
@@ -438,21 +447,26 @@ class BannerSpec:
 
 @dataclass(frozen=True)
 class AgeSpec:
-    """Grey "last activity" text shown at the top-right of one terminal.
+    """Activity age or live run timer shown at the top-right of one terminal.
 
-    The driver sends only the absolute activity instant; the helper re-renders
-    ``5m ago`` locally so the label ages in place between tracker ticks.
+    The driver sends only the absolute instant; the helper re-renders the text
+    locally so the label ticks in place between tracker ticks.
 
     Attributes:
-        since: Last-activity moment in epoch seconds.
-        rgb: Text color (the notes app's metadata grey).
+        since: The instant the label counts from, in epoch seconds — the run's
+            start while ``running``, else the last file change.
+        rgb: Text color (the notes app's metadata grey, or RUNNING yellow).
+        running: True renders the ``12:34`` run timer instead of ``5m ago``.
     """
 
     since: int
     rgb: tuple[int, int, int] = ACTIVITY_AGE_RGB
+    running: bool = False
 
     def text(self, now: float | None = None) -> str:
-        """Return the rendered ``5m ago`` token for the given moment."""
+        """Return the rendered token (run timer or age) for the given moment."""
+        if self.running:
+            return run_timer_text(self.since, now)
         return activity_age_text(self.since, now)
 
 
@@ -1514,8 +1528,9 @@ class OutlineHelperApp:
         """Apply one ``AGE`` protocol line.
 
         ``AGE <note_id> -`` clears the label; otherwise the line carries
-        ``<r> <g> <b> <since_epoch>`` and the helper renders ``N ago`` from
-        that instant on every placement tick.
+        ``<r> <g> <b> <since_epoch> [run]`` and the helper renders from that
+        instant on every placement tick — ``N ago`` by default, or the ticking
+        ``12:34`` run timer when the optional ``run`` mode is present.
 
         Args:
             parts: Whitespace-split protocol line.
@@ -1534,7 +1549,8 @@ class OutlineHelperApp:
                 since = int(float(parts[5]))
             except ValueError:
                 return
-            spec = AgeSpec(since=since, rgb=rgb)
+            running = len(parts) > 6 and parts[6].strip().lower() == "run"
+            spec = AgeSpec(since=since, rgb=rgb, running=running)
         if spec is None:
             self._ages.pop(note_id, None)
         else:

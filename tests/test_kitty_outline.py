@@ -372,6 +372,30 @@ def test_age_protocol_line_carries_only_the_absolute_instant():
     assert build_frame_age_line("n1", None) == "AGE n1 -"
 
 
+def test_age_protocol_line_marks_a_live_run_timer():
+    """A running terminal ticks a ``12:34`` clock instead of a file age."""
+    spec = AgeSpec(since=1_700_000_000, rgb=(230, 194, 0), running=True)
+
+    assert build_frame_age_line("n1", spec) == "AGE n1 230 194 0 1700000000 run"
+
+
+def test_helper_reads_the_run_mode_from_an_age_line():
+    """The helper renders the run timer only when the line asks for it."""
+    app = object.__new__(OutlineHelperApp)
+    app.frames = {}
+    app._banners = {}
+    app._ages = {}
+
+    app._handle_age(["AGE", "n1", "230", "194", "0", "1700000000", "run"])
+    assert app._ages["n1"].running is True
+    assert app._ages["n1"].text(1_700_000_754) == "12:34"
+
+    # A line without the mode token keeps the historical age rendering.
+    app._handle_age(["AGE", "n1", "125", "130", "140", "1700000000"])
+    assert app._ages["n1"].running is False
+    assert app._ages["n1"].text(1_700_000_754) == "12m ago"
+
+
 def test_helper_applies_an_age_line_that_arrives_before_its_frame():
     """An AGE pushed ahead of UPSERT is remembered and applied to the frame."""
     app = object.__new__(OutlineHelperApp)
