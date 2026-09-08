@@ -300,3 +300,39 @@ Which skills a fresh machine gets is data, not code: `ACC_PP_DEFAULT_SKILLS` in
 the installer baseline owns that list. Add a skill there when it should be
 enabled by default after installation, and reapply on this machine with the
 same `acc pp enable` command.
+
+## Mirroring one harness's skill set onto another
+
+"Give <harness> the skills <other harness> has" is a standing procedure, not a
+one-off: whenever it is requested — for any pair of harnesses, in any wording —
+replicate it with these steps instead of hand-linking files.
+
+1. Diff the two harnesses' native skill directories, because that is what a
+   running agent actually loads:
+
+   ```sh
+   diff <(ls ~/.codex/skills/) <(ls ~/.grok/skills/)
+   ```
+
+   Resolve each harness home from its `HARNESS_SPECS` row in
+   `scripts/programming_prompts.py` (`ca` → `~/.codex`, `ga` → `~/.grok`, …)
+   rather than guessing a path.
+2. Enable every missing skill on the target harness through the selector,
+   narrowed to that harness so no other harness changes:
+
+   ```sh
+   acc pp enable -ga --skill setup-repository-guidelines
+   ```
+
+   Never create the skill symlink or copy by hand. A hand-made link is invisible
+   to the persistent tracker settings, so `acc pp status` keeps reporting the
+   skill disabled and the next selector run does not own it — that is exactly
+   the drift this procedure repairs.
+3. Verify both surfaces afterwards: the directory diff is empty, and
+   `acc pp status --skill <names> --check -ga` exits `0` with the target
+   harness listed.
+
+A skill the source harness carries only as unmanaged drift still gets enabled
+properly on the target; do not reproduce the drift. Skills outside the `acc pp`
+catalog (the `dispatch-skills` entries such as `github-seo`) are not selectable,
+so report them instead of silently skipping the difference.
