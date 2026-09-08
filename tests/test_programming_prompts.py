@@ -760,3 +760,31 @@ def test_codex_selector_updates_registered_accounts_and_shared_skills(tmp_path):
     assert 'New revision' in (account / 'AGENTS.md').read_text()
     _apply('disable', home, source, selectors=['ca'])
     assert not (account / 'skills/general-programming-guidelines').exists()
+
+
+@pytest.mark.parametrize("damage", ["missing_account_skill", "missing_account_block", "stale_source", "broken_link"])
+def test_skill_in_use_requires_current_deployment_in_every_account(tmp_path, damage):
+    """Persisted selection cannot hide missing or stale account deployment."""
+    home, environ = _in_use_setup(tmp_path, names=("worktree",))
+    account = home / '.codex-account-2'
+    registry = home / '.local/state/codex-agent-tracker/codex-instances.json'
+    registry.parent.mkdir(parents=True)
+    registry.write_text(json.dumps({'instances': [{'id': 2, 'home': str(account)}]}))
+    kwargs = dict(home=home, settings_path=home / 'settings.json', environ=environ)
+    pp.apply_action('enable', version='v2', skill_selectors=['worktree'], selectors=['ca'], **kwargs)
+    target = account / 'skills/worktree'
+    source = target.resolve() / 'SKILL.md'
+    if damage == 'missing_account_skill':
+        target.unlink()
+    elif damage == 'missing_account_block':
+        (account / 'AGENTS.md').write_text('Personal instructions\n')
+    elif damage == 'stale_source':
+        source.write_text(source.read_text() + '\nNew worktree policy\n')
+    else:
+        target.unlink()
+        target.symlink_to(home / 'missing')
+    assert pp.skill_in_use('worktree', harnesses=['ca'], **kwargs) == (False, ())
+    if damage == 'broken_link':
+        target.unlink()  # Do not claim ownership of an arbitrary replacement.
+    pp.apply_action('enable', version='v2', skill_selectors=['worktree'], selectors=['ca'], **kwargs)
+    assert pp.skill_in_use('worktree', harnesses=['ca'], **kwargs) == (True, ('ca',))
