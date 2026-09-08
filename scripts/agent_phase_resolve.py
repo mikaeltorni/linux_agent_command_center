@@ -552,10 +552,15 @@ def resolve_lifecycle_decision(
 ) -> LifecycleDecision:
     """Resolve one agent terminal's lifecycle phase and winning evidence.
 
-    Precedence: dead → DONE; blocked INTERRUPTED/STOPPED; unanswered ATTN;
-    in-flight turn footer → RUNNING; fresh activity → RUNNING; idle draft →
-    DRAFT; empty live prompt → DONE; quiet active turn → RUNNING; otherwise
-    DONE after inactive grace.
+    Precedence: dead → DONE; blocked INTERRUPTED/STOPPED; in-flight turn footer
+    → RUNNING; unanswered ATTN (unless this terminal holds a typed draft);
+    fresh activity → RUNNING; idle draft → DRAFT; empty live prompt → DONE;
+    quiet active turn → RUNNING; otherwise DONE after inactive grace.
+
+    The attention pulse deliberately sits below the two terminal-local signals:
+    the pulse is raised per project, so it cannot distinguish the agent that
+    actually asked from its siblings, while the footer and the input box
+    describe this terminal alone.
 
     Args:
         alive: Whether the run still has a live turn or backing tmux session.
@@ -566,7 +571,9 @@ def resolve_lifecycle_decision(
             nothing has been observed yet (treated as idle, never as activity).
         pane_write_at: Last observed tmux pane write, if any.
         now: Reference clock; defaults to UTC now.
-        attention: Whether an in-TTL attention pulse is active.
+        attention: Whether an in-TTL attention pulse is active for this
+            terminal's project. Ignored while the pane shows an in-flight turn
+            or a typed draft.
         attention_pulse_at: Newest pulse instant when known.
         idle_done_threshold_seconds: Seconds without activity before short idle.
         inactive_done_seconds: Inactive-shell grace, or ``None`` to disable.
@@ -586,15 +593,16 @@ def resolve_lifecycle_decision(
     blocked = resolve_blocked_phase(agent, pane_text=pane_text)
     if blocked is not None:
         return LifecycleDecision(blocked, "blocked-state")
-    if attention:
-        if (
-            attention_pulse_at is not None
-            and pane_write_at is not None
-            and pane_write_at > attention_pulse_at
-        ):
-            pass
-        else:
-            return LifecycleDecision(PHASE_ATTN, "attention-pulse")
+    # An attention pulse is *project*-scoped evidence: the notify side-channel
+    # only knows the cwd/project of the hook that fired, so one agent's question
+    # raises a pulse for every linked terminal of that project. It therefore
+    # must never overrule this terminal's own on-screen state — otherwise a
+    # whole workspace of siblings turns ATTN orange while they keep working.
+    attention_active = attention and not (
+        attention_pulse_at is not None
+        and pane_write_at is not None
+        and pane_write_at > attention_pulse_at
+    )
     if pane_turn_in_progress(pane_text):
         # Positive on-screen evidence beats every change-inferred heuristic
         # below: the CLI only paints this footer while a turn is in flight, and
@@ -604,6 +612,14 @@ def resolve_lifecycle_decision(
             "pane footer shows an in-flight turn; forcing %s", PHASE_RUNNING
         )
         return LifecycleDecision(PHASE_RUNNING, "in-flight-footer")
+    if attention_active and live_text_box_has_draft(pane_text):
+        # Unsent text in this terminal's input box means the user is already
+        # here composing; a sibling's question must not repaint it as an
+        # unanswered one. Fall through to the draft/idle ladder below.
+        logger.debug("attention pulse ignored: this terminal holds a typed draft")
+        attention_active = False
+    if attention_active:
+        return LifecycleDecision(PHASE_ATTN, "attention-pulse")
     if last_activity_at is None:
         # Nothing has ever been observed on this terminal (a fresh monitor
         # process, or a session whose tracker record is gone). Silence is not
