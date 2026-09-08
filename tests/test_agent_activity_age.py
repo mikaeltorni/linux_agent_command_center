@@ -242,3 +242,40 @@ def test_a_dead_session_without_a_start_keeps_its_file_age():
     ages = A.activity_ages_for_entries(rows)
 
     assert ages["note-dead"].text(now) == "3d ago"
+
+
+def test_a_session_less_duplicate_never_hides_a_live_run():
+    """Regression: a note's registry row clobbered its running terminal."""
+    now = 1_700_000_000
+    rows = [
+        {
+            "note_id": "note-dup",
+            "tmux_name": "acc-codex-1",
+            "run_active": True,
+            "run_started_at": _iso(now - 90),
+        },
+        {"note_id": "note-dup", "last_change_at": _iso(now - 3 * 86_400)},
+    ]
+
+    ages = A.activity_ages_for_entries(rows)
+
+    assert ages["note-dup"].running is True
+    assert ages["note-dup"].text(now) == "1:30"
+
+
+def test_the_session_bound_duplicate_wins_when_neither_runs():
+    """A tmux-bound row beats a session-less row of the same note."""
+    now = 1_700_000_000
+    rows = [
+        {"note_id": "note-dup", "last_change_at": _iso(now - 3 * 86_400)},
+        {
+            "note_id": "note-dup",
+            "tmux_name": "acc-codex-1",
+            "run_started_at": _iso(now - 600),
+            "last_change_at": _iso(now - 3 * 86_400),
+        },
+    ]
+
+    ages = A.activity_ages_for_entries(rows)
+
+    assert ages["note-dup"].text(now) == "10m ago"
