@@ -17,6 +17,7 @@ from agent_work_history import (
     WorkRecord,
     load_work_history,
     resolve_last_worked_at,
+    run_evidence_survives_startup,
 )
 
 NOW = datetime(2026, 9, 8, 23, 0, tzinfo=timezone.utc)
@@ -160,3 +161,47 @@ def test_unparsable_instants_are_ignored(tmp_path, value):
         KEY, working=True, turn_started_at=value, turn_ended_at=value, now=NOW
     )
     assert record.working_since == NOW
+
+
+def _utc(**delta) -> datetime:
+    """Return an instant relative to a fixed reference clock."""
+    return datetime(2026, 9, 10, 12, 0, tzinfo=timezone.utc) - timedelta(**delta)
+
+
+@pytest.mark.parametrize(
+    ("reason", "active_turn", "session_age_seconds", "trusted"),
+    [
+        # The restore repaint: change-inferred RUNNING on a seconds-old session.
+        ("recent-pane-activity", False, 20, False),
+        ("empty-prompt-grace", False, 20, False),
+        ("inactive-shell-grace", False, 20, False),
+        # Positive evidence counts from the very first tick.
+        ("in-flight-footer", False, 20, True),
+        ("active-turn-pane-write", False, 20, True),
+        # So does a turn the tracker's lifecycle hooks recorded.
+        ("recent-pane-activity", True, 20, True),
+        # Past the settle window a terminal is trusted as before.
+        ("recent-pane-activity", False, 600, True),
+    ],
+)
+def test_startup_settle_trusts_only_positive_run_evidence(
+    reason: str, active_turn: bool, session_age_seconds: int, trusted: bool
+):
+    """Only a real run may stamp work while a terminal is still starting up."""
+    now = _utc()
+    assert (
+        run_evidence_survives_startup(
+            reason,
+            active_turn=active_turn,
+            session_started_at=now - timedelta(seconds=session_age_seconds),
+            now=now,
+        )
+        is trusted
+    )
+
+
+def test_a_terminal_of_unknown_age_is_treated_as_settled():
+    """No session-start probe (or a stale tmux) must not suppress work."""
+    assert run_evidence_survives_startup(
+        "recent-pane-activity", session_started_at=None, now=_utc()
+    )

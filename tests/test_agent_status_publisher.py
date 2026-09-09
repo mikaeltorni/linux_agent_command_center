@@ -1950,3 +1950,128 @@ def test_no_live_terminal_asks_tmux_for_nothing(tmp_path: Path, monkeypatch):
     )
 
     assert calls == []
+
+
+def _restore_history(tmp_path: Path, worked: datetime) -> WorkHistory:
+    """Return a store whose one terminal last worked at ``worked``."""
+    history = WorkHistory.load(state_dir=tmp_path)
+    history.observe("acc-codex-s1", working=True, now=worked)
+    history.observe("acc-codex-s1", working=False, now=worked)
+    history.flush(now=worked)
+    return history
+
+
+def test_a_restored_transcript_repaint_is_not_recorded_as_work(
+    tmp_path: Path, monkeypatch
+):
+    """Regression: every restored window claimed it worked at the restore.
+
+    After a reboot the Claude and Grok CLIs repaint their resumed transcript
+    into the brand-new pane. That paint is a pane change, so the phase resolver
+    inferred RUNNING from it and the durable history stamped ``last_worked_at``
+    = the restore instant — a fleet of windows reporting "8m ago" minutes after
+    a reboot when their agents had last worked hours earlier. Codex terminals
+    restore behind their prompt box, which is why only they stayed truthful.
+    """
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    now = _now()
+    worked = now - timedelta(hours=6)
+    opened = now - timedelta(seconds=20)
+    monkeypatch.setattr(
+        publisher,
+        "list_acc_tmux_session_starts",
+        lambda: {"acc-codex-s1": opened},
+    )
+    history = _restore_history(tmp_path, worked)
+    state = {
+        "agents": {
+            "tok": {
+                "token": "tok",
+                "kind": "codex",
+                "feature_key": "fk",
+                "active_turn": False,
+                "started_at": opened.isoformat(),
+                "phrase_automation_note_id": "n1",
+            }
+        }
+    }
+    activity: dict[str, dict[str, object]] = {}
+    replay = ["  Reading the project instructions and skills first.\n"]
+
+    def _tick(moment):
+        # Each tick paints one more line of the resumed transcript.
+        replay.append(f"  restored transcript line {len(replay)}\n")
+        return publish_agent_status_tick(
+            state,
+            [_codex_registry_row()],
+            now=moment,
+            capture_pane=lambda _n: "".join(replay),
+            tmux_has_session=lambda n: n == "acc-codex-s1",
+            state_dir=tmp_path,
+            apply_outlines=False,
+            activity_state=activity,
+            work_history=history,
+        )
+
+    _tick(opened + timedelta(seconds=5))
+    snap = _tick(now)
+
+    row = snap["by_note_id"]["n1"]
+    # The bug's own evidence path: RUNNING inferred purely from the repaint.
+    assert row["phase"] == PHASE_RUNNING
+    assert row["phase_reason"] == "recent-pane-activity"
+    # ... which must not touch the one fact that outlives the reboot.
+    assert row["last_worked_at"][:19] == worked.isoformat()[:19]
+    assert not row["run_started_at"]
+    banner = activity_ages_for_entries([row])["n1"]
+    assert banner.text(now.timestamp()) == "6h ago"
+
+
+def test_a_restore_that_resumes_into_a_run_is_still_timed_from_its_start(
+    tmp_path: Path, monkeypatch
+):
+    """The startup settle must not blind us to a window that really is working.
+
+    Positive evidence — the CLI's in-flight footer — counts from the first tick,
+    so a session that resumes straight into a turn keeps its live run timer and
+    a fresh work instant instead of waiting out the settle window.
+    """
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    now = _now()
+    opened = now - timedelta(seconds=20)
+    monkeypatch.setattr(
+        publisher,
+        "list_acc_tmux_session_starts",
+        lambda: {"acc-codex-s1": opened},
+    )
+    history = _restore_history(tmp_path, now - timedelta(hours=6))
+    state = {
+        "agents": {
+            "tok": {
+                "token": "tok",
+                "kind": "codex",
+                "feature_key": "fk",
+                "active_turn": False,
+                "started_at": opened.isoformat(),
+                "phrase_automation_note_id": "n1",
+            }
+        }
+    }
+    busy_pane = "• Working (17s • esc to interrupt)\n\n› \n"
+    snap = publish_agent_status_tick(
+        state,
+        [_codex_registry_row()],
+        now=now,
+        capture_pane=lambda _n: busy_pane,
+        tmux_has_session=lambda n: n == "acc-codex-s1",
+        state_dir=tmp_path,
+        apply_outlines=False,
+        activity_state={},
+        work_history=history,
+    )
+
+    row = snap["by_note_id"]["n1"]
+    assert row["phase"] == PHASE_RUNNING
+    assert row["phase_reason"] == "in-flight-footer"
+    assert row["run_started_at"][:19] == now.isoformat()[:19]
+    assert row["last_worked_at"][:19] == now.isoformat()[:19]

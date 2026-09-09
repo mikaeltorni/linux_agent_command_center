@@ -44,6 +44,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 from acc_logging_utils import get_logger, log_call
+from agent_phase_resolve import POSITIVE_RUN_EVIDENCE_REASONS
 
 logger = get_logger(__name__)
 
@@ -58,6 +59,27 @@ DEFAULT_FLUSH_INTERVAL_SECONDS = 60.0
 # the store tracks live terminals instead of growing with every session ever
 # registered. The label has no use for an older instant anyway.
 DEFAULT_RETENTION_SECONDS = 30.0 * 86400.0
+
+# How long after a terminal's tmux session was created the *change-inferred*
+# RUNNING signals stay untrusted as work.
+#
+# A restored session repaints its resumed transcript into a fresh pane over the
+# first seconds of its life. That paint is a pane change like any other, so the
+# publisher's change-inferred RUNNING reason fired for every restored Claude and
+# Grok terminal right after a reboot and stamped ``last_worked_at`` = the restore
+# instant. The durable history — the one fact that is supposed to outlive the
+# process — then claimed a fleet of terminals had worked "8m ago" when they had
+# not worked for hours, which is exactly the lie this module exists to prevent.
+# (Codex terminals restore behind their prompt box and were never affected,
+# which is why only those kept their true pre-reboot instants.)
+#
+# Positive evidence still counts from the first tick: an in-flight footer or a
+# tracker-recorded turn means the agent really is working, so a session that
+# resumes straight into a run is timed from that run's start. Only the weaker
+# "the pane changed, so something must be running" inference waits out this
+# window. 90s comfortably spans an observed replay (stamps landed 5-25s after
+# session creation) while costing a genuinely-working restore nothing.
+DEFAULT_STARTUP_SETTLE_SECONDS = 90.0
 
 
 @dataclass(frozen=True)
@@ -452,13 +474,63 @@ def resolve_last_worked_at(
     )
 
 
+@log_call(logger)
+def run_evidence_survives_startup(
+    phase_reason: str | None,
+    *,
+    active_turn: bool = False,
+    session_started_at: datetime | None = None,
+    now: datetime | None = None,
+    settle_seconds: float = DEFAULT_STARTUP_SETTLE_SECONDS,
+) -> bool:
+    """Return whether a RUNNING phase may be recorded as work right now.
+
+    A session restore repaints its resumed transcript into a brand-new pane, so
+    for the first seconds of a terminal's life "the pane changed" is not
+    evidence that the agent is working (see
+    :data:`DEFAULT_STARTUP_SETTLE_SECONDS`). Positive evidence — the CLI's
+    in-flight footer, or a turn the tracker's lifecycle hooks recorded — is
+    trusted from the first tick.
+
+    Args:
+        phase_reason: The winning :class:`~agent_phase_resolve.LifecycleDecision`
+            reason for this tick.
+        active_turn: Whether the tracker has a turn in flight for this terminal.
+        session_started_at: When this terminal's tmux session was created; None
+            (unknown age) is treated as settled, keeping pre-existing terminals
+            unaffected.
+        now: Reference clock; defaults to UTC now.
+        settle_seconds: Length of the startup window.
+
+    Returns:
+        ``True`` when this tick's evidence may advance the durable history.
+    """
+    if active_turn or str(phase_reason or "") in POSITIVE_RUN_EVIDENCE_REASONS:
+        return True
+    started = _as_utc(session_started_at)
+    if started is None:
+        return True
+    reference = _as_utc(now) or datetime.now(timezone.utc)
+    age_seconds = (reference - started).total_seconds()
+    if age_seconds >= max(float(settle_seconds), 0.0):
+        return True
+    logger.debug(
+        "startup settle: ignoring %s as work (session %.1fs old)",
+        phase_reason,
+        age_seconds,
+    )
+    return False
+
+
 __all__ = [
     "DEFAULT_FLUSH_INTERVAL_SECONDS",
     "DEFAULT_RETENTION_SECONDS",
+    "DEFAULT_STARTUP_SETTLE_SECONDS",
     "EMPTY_RECORD",
     "WORK_HISTORY_FILENAME",
     "WorkHistory",
     "WorkRecord",
     "load_work_history",
     "resolve_last_worked_at",
+    "run_evidence_survives_startup",
 ]
