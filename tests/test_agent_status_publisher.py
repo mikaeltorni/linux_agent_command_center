@@ -21,11 +21,16 @@ from agent_phase_resolve import (
     live_text_box_draft_text,
     live_text_box_has_draft,
     live_text_box_present,
+    pane_has_active_goal,
     pane_turn_in_progress,
     resolve_lifecycle_decision,
     resolve_lifecycle_phase,
 )
-from agent_activity_age import activity_ages_for_entries
+from agent_activity_age import (
+    GOAL_TIMER_RGB,
+    RUN_TIMER_RGB,
+    activity_ages_for_entries,
+)
 from agent_work_history import WORK_HISTORY_FILENAME, WorkHistory
 from agent_status_publisher import (
     AgentStatusEntry,
@@ -1167,6 +1172,75 @@ def test_a_working_grok_terminal_publishes_a_running_run_clock(monkeypatch, tmp_
     assert entries[0].run_started_at == now
     row = build_status_snapshot(entries, now=now)["entries"][0]
     assert row["run_active"] is True
+
+
+def test_the_goal_status_line_marks_a_run_as_goal_driven():
+    """Claude's armed ``/goal`` hook paints its own right-aligned status line."""
+    pane = _claude_working_pane(
+        "✻ Harmonizing… (2m 33s · ↓ 8.0k tokens)"
+    ) + "                                      ◎ /goal active (19m)\n"
+    assert pane_has_active_goal(pane) is True
+
+
+def test_prose_mentioning_a_goal_is_not_a_goal_driven_run():
+    """Only the rendered status line counts; transcript chatter never does."""
+    pane = _claude_working_pane(
+        "● Reminder: run /goal active work through the ledger first."
+    )
+    assert pane_has_active_goal(pane) is False
+    assert pane_has_active_goal("") is False
+
+
+def test_a_goal_driven_terminal_publishes_the_goal_flag(monkeypatch, tmp_path):
+    """End to end: the published row tells consumers to paint the timer purple."""
+    now = _now()
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    registry = [
+        {
+            "id": "sess-goal",
+            "kind": "claude",
+            "tmux_name": "acc-claude-goal",
+            "created_at": (now - timedelta(minutes=30)).isoformat(),
+        }
+    ]
+    pane = _claude_working_pane(
+        "✻ Harmonizing… (2m 33s · ↓ 8.0k tokens)"
+    ) + "                                      ◎ /goal active (19m)\n"
+
+    entries = build_agent_status_entries(
+        {"agents": {}},
+        registry,
+        now=now,
+        capture_pane=lambda _name: pane,
+        tmux_has_session=lambda name: name == "acc-claude-goal",
+        activity_state={},
+        work_history=WorkHistory.load(state_dir=tmp_path),
+    )
+
+    assert entries[0].goal_active is True
+    row = build_status_snapshot(entries, now=now)["entries"][0]
+    assert row["run_active"] is True
+    assert row["goal_active"] is True
+    assert activity_ages_for_entries([row])["acc-claude-goal"].rgb == GOAL_TIMER_RGB
+
+
+def test_a_terminal_without_a_goal_publishes_the_plain_yellow_timer():
+    """The purple must stay opt-in: an ordinary run keeps RUNNING yellow."""
+    now = _now()
+    entries = [
+        AgentStatusEntry(
+            key="k",
+            phase=PHASE_RUNNING,
+            last_activity_at=now,
+            tmux_name="acc-claude-plain",
+            run_started_at=now,
+        )
+    ]
+
+    row = build_status_snapshot(entries, now=now)["entries"][0]
+
+    assert row["goal_active"] is False
+    assert activity_ages_for_entries([row])["acc-claude-plain"].rgb == RUN_TIMER_RGB
 
 
 def test_prose_mentioning_the_interrupt_key_is_not_in_progress():

@@ -138,6 +138,52 @@ def test_a_live_run_shows_a_ticking_run_timer_not_a_checkout_age():
     assert ages["note-live"].running is True
 
 
+def test_a_goal_driven_run_paints_its_timer_the_notes_app_purple():
+    """Pursuing a /goal recolors the timer, exactly as the notes menu does."""
+    now = 1_700_000_000
+    rows = [
+        {
+            "note_id": "note-goal",
+            "run_active": True,
+            "run_started_at": _iso(now - 754),
+            "goal_active": True,
+        }
+    ]
+
+    ages = A.activity_ages_for_entries(rows)
+
+    assert ages["note-goal"].text(now) == "12:34"
+    assert ages["note-goal"].rgb == A.GOAL_TIMER_RGB
+    assert A.GOAL_TIMER_RGB == (0xA8, 0x55, 0xF7)
+
+
+def test_arming_a_goal_mid_run_changes_the_render_identity():
+    """The purple must actually reach the screen, not be skipped as unchanged."""
+    plain = A.ActivityAgeBanner.for_run(1_700_000_000)
+    goal = A.ActivityAgeBanner.for_run(1_700_000_000, goal=True)
+
+    assert plain.rgb == A.RUN_TIMER_RGB
+    assert plain.fingerprint() != goal.fingerprint()
+
+
+def test_a_finished_goal_run_keeps_the_grey_age_not_the_purple():
+    """The purple belongs to the running timer, never to the idle age token."""
+    now = 1_700_000_000
+    rows = [
+        {
+            "note_id": "note-goal-done",
+            "run_active": False,
+            "goal_active": True,
+            "last_change_at": _iso(now - 300),
+        }
+    ]
+
+    ages = A.activity_ages_for_entries(rows)
+
+    assert ages["note-goal-done"].text(now) == "5m ago"
+    assert ages["note-goal-done"].rgb == A.ACTIVITY_AGE_RGB
+
+
 def test_a_finished_run_keeps_the_grey_file_change_age():
     """Once the run ends the label answers "when was this last edited"."""
     now = 1_700_000_000
