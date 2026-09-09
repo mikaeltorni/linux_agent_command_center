@@ -8,6 +8,7 @@ from stale_pane_monitor import (
     INTERRUPTED_RUN_PHASE,
     STOPPED_RUN_PHASE,
     interrupted_pane_message,
+    parse_tmux_session_starts,
     stale_pane_message,
     update_stopped_agents_from_panes,
 )
@@ -657,3 +658,38 @@ def test_update_stopped_agents_clears_phase_when_pane_recovers():
     agent = state["agents"]["tok-2"]
     assert "run_phase" not in agent
     assert "stopped_reason" not in agent
+
+
+def test_tmux_session_starts_are_read_as_utc_instants():
+    """The window's own start instant times how old the window itself is."""
+    output = "acc-codex-s1\t1700000000\nacc-claude-s2\t1700000600\n"
+
+    starts = parse_tmux_session_starts(output)
+
+    assert starts["acc-codex-s1"] == datetime.fromtimestamp(
+        1700000000, tz=timezone.utc
+    )
+    assert starts["acc-claude-s2"] == datetime.fromtimestamp(
+        1700000600, tz=timezone.utc
+    )
+
+
+def test_non_acc_and_unparsable_session_rows_are_skipped():
+    """Foreign sessions and junk epochs must not invent a terminal start."""
+    output = (
+        "work\t1700000000\n"
+        "acc-codex-bad\tnot-an-epoch\n"
+        "acc-codex-empty\t\n"
+        "acc-codex-zero\t0\n"
+        "acc-codex-ok\t1700000000\n"
+        "acc-codex-noseparator 1700000000\n"
+    )
+
+    starts = parse_tmux_session_starts(output)
+
+    assert list(starts) == ["acc-codex-ok"]
+
+
+def test_no_tmux_output_yields_no_starts():
+    """An unavailable probe leaves every start unknown, not fresh."""
+    assert parse_tmux_session_starts("") == {}

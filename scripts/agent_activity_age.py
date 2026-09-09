@@ -15,8 +15,11 @@ token a terminal gets depends on whether its run is live:
     did anything last happen on this instance" is the useful fact.
     ``last_activity_at`` is the fallback for a session with no readable
     worktree. A terminal that has *never* been seen working is never allowed to
-    age past its own run start: a session opened ten minutes ago on a checkout
-    nobody touched for three days is ten minutes old, not three days old. Once
+    age past its own start — its ``run_started_at`` when a run is in flight,
+    else the ``session_started_at`` its tmux session was created at: a session
+    opened ten minutes ago on a checkout nobody touched for three days is ten
+    minutes old, not three days old, and windows restored after a reboot must
+    not report the checkout's overnight mtime as their last activity. Once
     the agent has worked, that instant wins outright — a session restored after
     a reboot reports the two-day-old work, not the restore.
 
@@ -330,10 +333,17 @@ def _entry_banner(entry: Mapping) -> tuple[ActivityAgeBanner | None, float]:
         since = parse_activity_epoch(entry.get("last_activity_at"))
     if worked <= 0:
         # No work was ever seen on this terminal, so a stale checkout must not
-        # age it past its own start. Once the agent *has* worked, that instant
-        # is the answer even when it predates this run: a session restored
-        # after a reboot last worked two days ago, not when it was restored.
-        since = max(since, parse_activity_epoch(entry.get("run_started_at")))
+        # age it past its own start. A restored window is usually idle, with no
+        # run start to clamp against, so its tmux session's creation instant is
+        # the floor that keeps a 3am checkout from aging a window opened four
+        # minutes ago. Once the agent *has* worked, that instant is the answer
+        # even when it predates this run: a session restored after a reboot
+        # last worked two days ago, not when it was restored.
+        since = max(
+            since,
+            parse_activity_epoch(entry.get("run_started_at")),
+            parse_activity_epoch(entry.get("session_started_at")),
+        )
     if since <= 0:
         return None, 0.0
     return ActivityAgeBanner(since=since), since
