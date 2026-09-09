@@ -109,20 +109,3 @@ acc_postflight() {
   acc_configure_programming_prompts || return 1
   report_sudo_required || true
 }
-
-
-# ensure_claude_integration - detect if Claude integration features are present
-ensure_claude_integration() {
-  local settings="$TARGET_HOME/.claude/settings.json"
-  [ -f "$settings" ] && grep -q "load_project_agents\|project_instructions" "$settings" 2>/dev/null  
-}
-
-# ensure_agent_tracker - detect if agent tracker features are present
-ensure_agent_tracker() { 
-  [ -d "$TARGET_HOME/.config/codex-agent-tracker" ] || [ -e "$TARGET_HOME/.local/bin/agent-tts" ]
-}
-
-# ensure_kitty_titles - detect if kitty terminal descriptions exist  
-ensure_kitty_titles() {
-  [ -x "$TARGET_HOME/.local/bin/kitty-terminal-description" ]
-}
