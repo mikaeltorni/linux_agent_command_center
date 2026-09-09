@@ -42,6 +42,7 @@ from agent_phase_resolve import (
     DEFAULT_IDLE_DONE_THRESHOLD_SECONDS,
     DEFAULT_INACTIVE_DONE_SECONDS,
     live_text_box_present,
+    pane_has_active_goal,
     resolve_last_activity_at,
     resolve_lifecycle_decision,
     strip_live_text_box_draft,
@@ -527,6 +528,7 @@ class AgentStatusEntry:
     project_path: str = ""
     run_started_at: datetime | None = None
     last_worked_at: datetime | None = None
+    goal_active: bool = False
 
     def as_dict(self, *, now: datetime | None = None) -> dict[str, Any]:
         """JSON-friendly snapshot row.
@@ -574,6 +576,9 @@ class AgentStatusEntry:
                 if self.last_worked_at is not None
                 else ""
             ),
+            # A goal-driven run recolors its timer (see agent_activity_age), so
+            # consumers read the flag instead of re-scanning the pane.
+            "goal_active": bool(self.goal_active),
         }
         if self.codex_instance:
             payload["codex_instance"] = self.codex_instance
@@ -835,6 +840,7 @@ def build_agent_status_entries(
                     working_since=working_since,
                 ),
                 last_worked_at=last_worked_at,
+                goal_active=pane_has_active_goal(pane_text),
             )
         )
 

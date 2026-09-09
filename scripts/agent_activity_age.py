@@ -59,6 +59,13 @@ ACTIVITY_AGE_RGB = (0x7D, 0x82, 0x8C)
 # so an active run reads as active on both surfaces.
 RUN_TIMER_RGB = (0xE6, 0xC2, 0x00)
 
+# Purple the notes app paints on the run timer of a goal-driven run
+# (``AGENT_PHASE_BADGE_COLORS["GOAL"] = "a855f7"``, keyed by
+# ``agent_monitor.status_prefix.GOAL_TIMER_PHASE_KEY``). A terminal pursuing a
+# ``/goal`` swaps its yellow timer for this purple, so "the agent is chasing a
+# goal" reads the same on the terminal as it does in the notes menu.
+GOAL_TIMER_RGB = (0xA8, 0x55, 0xF7)
+
 
 def format_duration_compact(seconds: int) -> str:
     """Return a compact duration token such as ``5s``, ``1m``, ``3h``, or ``4d``.
@@ -201,7 +208,8 @@ class ActivityAgeBanner:
             start while ``running``, else the last file-change. The helper
             ticks the rendered text from it locally.
         rgb: Text color; grey metadata by default, RUNNING yellow for a live
-            run.
+            run, and the notes app's goal purple while that run pursues a
+            ``/goal``.
         running: True renders the live ``12:34`` run timer instead of the
             ``5m ago`` age token.
     """
@@ -211,16 +219,23 @@ class ActivityAgeBanner:
     running: bool = False
 
     @classmethod
-    def for_run(cls, since: int) -> "ActivityAgeBanner":
+    def for_run(cls, since: int, *, goal: bool = False) -> "ActivityAgeBanner":
         """Return the ticking run-timer label for a live run start.
 
         Args:
             since: Run start in epoch seconds.
+            goal: True when the run is pursuing an active ``/goal``, which
+                paints the timer purple instead of yellow.
 
         Returns:
-            A banner that renders ``12:34`` in the notes app's RUNNING yellow.
+            A banner that renders ``12:34`` in the notes app's RUNNING yellow,
+            or its goal purple for a goal-driven run.
         """
-        return cls(since=since, rgb=RUN_TIMER_RGB, running=True)
+        return cls(
+            since=since,
+            rgb=GOAL_TIMER_RGB if goal else RUN_TIMER_RGB,
+            running=True,
+        )
 
     def text(self, now: float | None = None) -> str:
         """Return the rendered token for this instant.
@@ -255,8 +270,9 @@ def activity_ages_for_entries(entries: Any) -> dict[str, ActivityAgeBanner]:
     Args:
         entries: Published agent status rows (dict-like) carrying
             ``run_started_at``/``run_active`` (a live run's timer),
-            ``last_change_at`` (preferred age instant), ``last_activity_at``
-            (fallback), and an outline id (``note_id`` or ``tmux_name``).
+            ``goal_active`` (that timer's purple), ``last_change_at``
+            (preferred age instant), ``last_activity_at`` (fallback), and an
+            outline id (``note_id`` or ``tmux_name``).
 
     One note can be published twice — once for its live tmux session and once
     as a session-less registry row — so rows are ranked and the liveliest one
@@ -304,7 +320,10 @@ def _entry_banner(entry: Mapping) -> tuple[ActivityAgeBanner | None, float]:
     if entry.get("run_active"):
         run_since = parse_activity_epoch(entry.get("run_started_at"))
         if run_since > 0:
-            return ActivityAgeBanner.for_run(run_since), run_since
+            banner = ActivityAgeBanner.for_run(
+                run_since, goal=bool(entry.get("goal_active"))
+            )
+            return banner, run_since
     worked = parse_activity_epoch(entry.get("last_worked_at"))
     since = max(worked, parse_activity_epoch(entry.get("last_change_at")))
     if since <= 0:
