@@ -163,8 +163,8 @@ def test_qwen_default_auto_compact_limit_leaves_context_headroom():
     """Local/Qwen defaults should compact before exhausting the 40k window."""
     defaults = (ROOT_DIR / "configs" / "lmstudio" / "defaults.sh").read_text(encoding="utf-8")
 
-    assert 'QWEN_CODEX_CONTEXT_WINDOW="32768"' in defaults
-    assert 'QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT="28672"' in defaults
+    assert 'QWEN_CODEX_CONTEXT_WINDOW="131072"' in defaults
+    assert 'QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT="114688"' in defaults
     assert 'LMSTUDIO_CODING_AGENT_MODEL="qwen3.8-27b"' in defaults
     assert "Qwen3.8-27B-UD-Q3_K_XL.gguf" in defaults
     assert "8c2a45ff85e7674ca185ec8eb6cdeab0e617ed9d8018caed0b64380eb2a67a5e" in defaults
