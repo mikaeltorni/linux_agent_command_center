@@ -52,6 +52,7 @@ from agent_work_history import (
     WorkHistory,
     load_work_history,
     resolve_last_worked_at,
+    run_evidence_survives_startup,
 )
 from kitty_outline import (
     KittyOutlineSync,
@@ -830,9 +831,21 @@ def build_agent_status_entries(
         last_worked_at: datetime | None = None
         working_since: datetime | None = None
         if work_history is not None:
+            # A session restore repaints its resumed transcript into the fresh
+            # pane, which reads as a pane change and therefore as RUNNING. That
+            # is not work: trust only positive run evidence until the terminal
+            # has settled, or every restored window claims it worked just now.
+            observed_working = run_phase_is_active(
+                decision.phase
+            ) and run_evidence_survives_startup(
+                decision.reason,
+                active_turn=active_turn,
+                session_started_at=session_starts.get(tmux_name),
+                now=reference,
+            )
             work_record = work_history.observe(
                 tmux_name,
-                working=run_phase_is_active(decision.phase),
+                working=observed_working,
                 turn_started_at=turn_started_at,
                 turn_ended_at=turn_ended_at,
                 now=reference,

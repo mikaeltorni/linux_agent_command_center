@@ -31,6 +31,18 @@ PHASE_DRAFT = "DRAFT"
 PHASE_STOPPED = STOPPED_RUN_PHASE
 PHASE_INTERRUPTED = INTERRUPTED_RUN_PHASE
 
+# RUNNING reasons, named so consumers can tell *positive* run evidence from the
+# change-inferred kind. The positive two saw the run itself: the CLI's in-flight
+# footer, or a tracker-recorded turn writing to the pane. The others infer a run
+# from the pane merely changing, which a session restore also does while it
+# repaints its resumed transcript.
+REASON_IN_FLIGHT_FOOTER = "in-flight-footer"
+REASON_ACTIVE_TURN_PANE_WRITE = "active-turn-pane-write"
+REASON_RECENT_PANE_ACTIVITY = "recent-pane-activity"
+POSITIVE_RUN_EVIDENCE_REASONS = frozenset(
+    {REASON_IN_FLIGHT_FOOTER, REASON_ACTIVE_TURN_PANE_WRITE}
+)
+
 
 @dataclass(frozen=True)
 class LifecycleDecision:
@@ -643,7 +655,7 @@ def resolve_lifecycle_decision(
         logger.debug(
             "pane footer shows an in-flight turn; forcing %s", PHASE_RUNNING
         )
-        return LifecycleDecision(PHASE_RUNNING, "in-flight-footer")
+        return LifecycleDecision(PHASE_RUNNING, REASON_IN_FLIGHT_FOOTER)
     if last_activity_at is None:
         # Nothing has ever been observed on this terminal (a fresh monitor
         # process, or a session whose tracker record is gone). Silence is not
@@ -658,7 +670,7 @@ def resolve_lifecycle_decision(
     has_draft = live_text_box_has_draft(pane_text)
     box_present = live_text_box_present(pane_text)
     if idle_seconds <= max(float(idle_done_threshold_seconds), 0.0):
-        return LifecycleDecision(PHASE_RUNNING, "recent-pane-activity")
+        return LifecycleDecision(PHASE_RUNNING, REASON_RECENT_PANE_ACTIVITY)
     if has_draft:
         return LifecycleDecision(PHASE_DRAFT, "typed-draft")
     if box_present:
@@ -678,7 +690,7 @@ def resolve_lifecycle_decision(
         return LifecycleDecision(PHASE_RUNNING, "inactive-shell-grace")
     if pane_write_at is None:
         return LifecycleDecision(PHASE_DONE, "active-turn-without-pane-write")
-    return LifecycleDecision(PHASE_RUNNING, "active-turn-pane-write")
+    return LifecycleDecision(PHASE_RUNNING, REASON_ACTIVE_TURN_PANE_WRITE)
 
 
 def resolve_lifecycle_phase(
