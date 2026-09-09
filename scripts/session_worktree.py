@@ -87,10 +87,46 @@ def _workdirs_from_value(value: Any) -> Iterable[str]:
         yield match.group(1)
 
 
+def _codex_tool_inputs(record: dict[str, Any]) -> Iterable[Any]:
+    """Yield Codex executed tool inputs, excluding outputs and chat text.
+
+    Live Codex records wrap ``exec_command`` / ``apply_patch`` in a
+    ``custom_tool_call`` whose ``input`` is JavaScript source. ``workdir``
+    often stays on the launch checkout while the ``cmd`` or patch file path
+    names a linked worktree. Command stdout lives on separate
+    ``custom_tool_call_output`` records and must not be scanned.
+
+    Args:
+        record: One JSONL rollout object (top-level or ``payload``-wrapped).
+
+    Yields:
+        Tool-input values (``input``, plus structured ``cmd`` / ``workdir``
+        fields when present on the call object itself).
+    """
+    payload = record.get("payload")
+    sources = []
+    if isinstance(payload, dict):
+        sources.append(payload)
+    sources.append(record)
+    for source in sources:
+        if source.get("type") != "custom_tool_call":
+            continue
+        if "input" in source:
+            yield source["input"]
+        for key in ("cmd", "command", "workdir", "working_directory", "cwd"):
+            if key in source:
+                yield source[key]
+
+
 def _rollout_workdirs(
     session_files: Iterable[Path], *, tail_only: bool = False
 ) -> Iterable[str]:
-    """Yield Codex tool-call workdirs in transcript order.
+    """Yield Codex tool-input workdirs and absolute paths in transcript order.
+
+    Only ``custom_tool_call`` inputs count: exec ``cmd`` text, apply-patch
+    file paths, and explicit ``workdir`` / ``working_directory`` fields.
+    Tool output (``custom_tool_call_output``, command stdout, ``git worktree
+    list`` dumps) is ignored so listed trees cannot steal the title.
 
     Args:
         session_files: Rollout JSONL paths, newest first.
@@ -109,7 +145,11 @@ def _rollout_workdirs(
                         record = json.loads(line)
                     except (TypeError, ValueError):
                         continue
-                    yield from _workdirs_from_value(record)
+                    if not isinstance(record, dict):
+                        continue
+                    for value in _codex_tool_inputs(record):
+                        yield from _workdirs_from_value(value)
+                        yield from _absolute_paths_from_value(value)
             finally:
                 close = getattr(lines, "close", None)
                 if close is not None:
@@ -221,6 +261,11 @@ def latest_worktree_for_session(
 ) -> str:
     """Return the latest valid linked worktree used by a session.
 
+    Codex often keeps tool ``workdir`` on the launch checkout while the exec
+    ``cmd`` or apply-patch file path names a nested linked worktree. This
+    scan honors those tool *inputs* and ignores command stdout. A later
+    main-checkout ``workdir`` does not erase an earlier linked-worktree path.
+
     Args:
         session_id: Native Codex session UUID recorded by ACC.
         project_path: Original repository root recorded for the ACC launch.
@@ -249,7 +294,7 @@ def latest_worktree_for_session(
         if candidate_root:
             selected_other = candidate_root
     if selected_other:
-        return _remember_worktree(key, selected_other, source="codex-tool-workdir")
+        return _remember_worktree(key, selected_other, source="codex-tool-input")
     cached = _cached_worktree(key)
     if cached:
         return cached
@@ -570,9 +615,11 @@ def latest_worktree_for_kind(
 ) -> str:
     """Return the latest valid linked worktree for any tracked agent kind.
 
-    Codex-style agents resolve through explicit rollout ``workdir`` values.
-    Claude uses both per-record ``cwd`` and structured Bash/Read/Edit tool
-    inputs because its TUI cwd may remain pinned to the launch checkout. Grok
+    Codex-style agents resolve through rollout tool *inputs*: explicit
+    ``workdir`` values, exec command text, and apply-patch / file-path
+    arguments. Command stdout is ignored. Claude uses both per-record
+    ``cwd`` and structured Bash/Read/Edit tool inputs because its TUI cwd
+    may remain pinned to the launch checkout. Grok
     uses only structured tool-call inputs, never pasted chat text or command
     output. When ACC binds a Grok subagent id (plan-writer, etc.), parent
     implementer transcripts are scanned as well so goal sessions still publish
