@@ -1199,10 +1199,10 @@ def _session_worktree_path(entry: dict[str, Any]) -> str:
     Priority:
     1. A live pane that is itself rooted in a linked worktree. This is the
        strongest signal for agents launched directly inside their worktree.
-    2. Structured transcript evidence (Codex tool ``workdir``; Claude/Grok
-       tool targets). ACC harness processes normally remain at their launch
-       checkout while tools work elsewhere, so a live *main-checkout* pane
-       must not mask this evidence.
+    2. Structured transcript evidence (Codex tool ``workdir``, exec ``cmd``,
+       and apply-patch paths; Claude/Grok tool targets). ACC harness
+       processes normally remain at their launch checkout while tools work
+       elsewhere, so a live *main-checkout* pane must not mask this evidence.
     3. Live pane cwd or launch ``project_path`` fallback.
     """
     project_path = str(entry.get("project_path") or "").strip()

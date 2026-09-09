@@ -813,3 +813,251 @@ def test_claude_linked_worktree_title_unaffected_by_grok_parent_climb(
     )
     assert worktree.name in title
     assert "no worktree" not in title
+
+
+def _nested_instance_worktree(
+    tmp_path: Path,
+    *,
+    instance: str = "codex-account-2",
+    task: str = "fix-remove-rate-limit-5h",
+) -> tuple[Path, Path]:
+    """Create a launch checkout plus a nested linked Git worktree.
+
+    Layout matches the live ACC store:
+    ``<projects>/.worktrees/<project>/<instance>_<task>``.
+    """
+    projects = tmp_path / "projects"
+    repo = projects / "agent_command_center"
+    worktree = (
+        projects / ".worktrees" / "agent_command_center" / f"{instance}_{task}"
+    )
+    repo.mkdir(parents=True)
+    _git(repo, "init", "--quiet")
+    _git(repo, "config", "user.email", "tests@example.invalid")
+    _git(repo, "config", "user.name", "Tests")
+    (repo / "README.md").write_text("seed\n", encoding="utf-8")
+    _git(repo, "add", "README.md")
+    _git(repo, "commit", "--quiet", "-m", "seed")
+    worktree.parent.mkdir(parents=True)
+    _git(
+        repo,
+        "worktree",
+        "add",
+        "--quiet",
+        "-b",
+        f"fix/{instance}_{task}",
+        str(worktree),
+        "HEAD",
+    )
+    return repo, worktree
+
+
+def _write_codex_rollout(
+    codex_home: Path, session_id: str, records: list[dict]
+) -> Path:
+    """Write a Codex JSONL rollout whose filename contains ``session_id``."""
+    session_file = (
+        codex_home
+        / "sessions"
+        / "2026"
+        / "09"
+        / "09"
+        / f"rollout-{session_id}.jsonl"
+    )
+    session_file.parent.mkdir(parents=True)
+    session_file.write_text(
+        "\n".join(json.dumps(record) for record in records) + "\n",
+        encoding="utf-8",
+    )
+    return session_file
+
+
+def _codex_exec_command_record(cmd: str, workdir: str) -> dict:
+    """Build a live-shaped Codex ``custom_tool_call`` for ``exec_command``.
+
+    Codex pins ``workdir`` to the launch checkout even when ``cmd`` cds into
+    a linked worktree — the bug this suite covers.
+    """
+    return {
+        "type": "response_item",
+        "payload": {
+            "type": "custom_tool_call",
+            "name": "exec",
+            "input": (
+                "const r = await tools.exec_command({\n"
+                f"  cmd: {json.dumps(cmd)},\n"
+                f'  workdir: "{workdir}",\n'
+                "  yield_time_ms: 10000,\n"
+                "  max_output_tokens: 12000\n"
+                "});\n"
+                "text(r.output);"
+            ),
+        },
+    }
+
+
+def _codex_apply_patch_record(file_path: str) -> dict:
+    """Build a live-shaped Codex ``apply_patch`` tool input naming ``file_path``."""
+    patch = (
+        "*** Begin Patch\n"
+        f"*** Update File: {file_path}\n"
+        "@@\n-old\n+new\n"
+        "*** End Patch"
+    )
+    return {
+        "type": "response_item",
+        "payload": {
+            "type": "custom_tool_call",
+            "name": "exec",
+            "input": (
+                f"const patch = {json.dumps(patch)};\n"
+                "text(await tools.apply_patch(patch));"
+            ),
+        },
+    }
+
+
+def _codex_exec_output_record(stdout: str) -> dict:
+    """Build a Codex ``custom_tool_call_output`` whose stdout may list paths."""
+    return {
+        "type": "response_item",
+        "payload": {
+            "type": "custom_tool_call_output",
+            "output": [
+                {"type": "input_text", "text": "Script completed\nOutput:\n"},
+                {"type": "input_text", "text": stdout},
+            ],
+        },
+    }
+
+
+def _codex_title_entry(
+    *,
+    repo: Path,
+    session_id: str,
+    codex_home: Path,
+    summary: str = "Remove rate limit notice",
+) -> dict:
+    """Return a registry-like Codex session row for title composition."""
+    return {
+        "kind": "codex",
+        "summary": summary,
+        "project_path": str(repo),
+        "project_name": repo.name,
+        "runtime_session_id": session_id,
+        "tmux_name": f"acc-codex-{session_id[:12]}",
+        "launch_env": {"CODEX_HOME": str(codex_home)},
+    }
+
+
+def test_codex_cmd_nested_worktree_selects_title_when_workdir_stays_launch(
+    tmp_path, monkeypatch
+):
+    """Live Codex shape: launch ``workdir`` plus ``cd $WT`` / apply-patch paths.
+
+    Reconstructs the ``Remove rate limit notice`` record: ``custom_tool_call``
+    ``workdir`` stays on the launch checkout while the exec ``cmd`` (and an
+    apply-patch file path) name a nested live linked worktree. The composed
+    Kitty/tmux title must use that worktree's basename, not ``no worktree``.
+    """
+    repo, worktree = _nested_instance_worktree(tmp_path)
+    codex_home = tmp_path / "codex-account-2"
+    session_id = "codex-nested-cmd-session"
+    cmd = (
+        f"WT={worktree}\n"
+        'cd "$WT"\n'
+        "pwd -P\n"
+        "git status --short"
+    )
+    _write_codex_rollout(
+        codex_home,
+        session_id,
+        [
+            _codex_exec_command_record(cmd, str(repo)),
+            _codex_apply_patch_record(f"{worktree}/README.md"),
+        ],
+    )
+    monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda _name: False)
+
+    resolved = session_worktree.latest_worktree_for_kind(
+        "codex", session_id, str(repo), str(codex_home)
+    )
+    assert resolved == str(worktree.resolve())
+
+    title = tracker_sessions.session_window_title(
+        _codex_title_entry(repo=repo, session_id=session_id, codex_home=codex_home)
+    )
+    assert worktree.name in title
+    assert "no worktree" not in title
+
+
+def test_codex_main_checkout_cmd_and_workdir_stay_no_worktree(
+    tmp_path, monkeypatch
+):
+    """Tool activity confined to the primary checkout must keep ``no worktree``."""
+    repo, worktree = _nested_instance_worktree(tmp_path)
+    del worktree
+    codex_home = tmp_path / "codex-account-2"
+    session_id = "codex-main-only-session"
+    _write_codex_rollout(
+        codex_home,
+        session_id,
+        [
+            _codex_exec_command_record(
+                f"cd {repo} && git status --short", str(repo)
+            ),
+            _codex_apply_patch_record(f"{repo}/README.md"),
+        ],
+    )
+    monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda _name: False)
+
+    assert session_worktree.latest_worktree_for_kind(
+        "codex", session_id, str(repo), str(codex_home)
+    ) == str(repo.resolve())
+    title = tracker_sessions.session_window_title(
+        _codex_title_entry(
+            repo=repo,
+            session_id=session_id,
+            codex_home=codex_home,
+            summary="Stay on main checkout",
+        )
+    )
+    assert "no worktree" in title
+
+
+def test_codex_tool_output_worktree_listing_does_not_select_title(
+    tmp_path, monkeypatch
+):
+    """``git worktree list`` stdout must not steal the title from tool inputs."""
+    repo, listed = _nested_instance_worktree(
+        tmp_path, instance="codex-account-2", task="listed-noise-worktree"
+    )
+    codex_home = tmp_path / "codex-account-2"
+    session_id = "codex-output-noise-session"
+    listing = (
+        f"{repo}  abcdef0 [master]\n"
+        f"{listed}  1234567 [fix/codex-account-2_listed-noise-worktree]\n"
+    )
+    _write_codex_rollout(
+        codex_home,
+        session_id,
+        [
+            _codex_exec_command_record("git worktree list --porcelain", str(repo)),
+            _codex_exec_output_record(listing),
+        ],
+    )
+    monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda _name: False)
+
+    assert session_worktree.latest_worktree_for_kind(
+        "codex", session_id, str(repo), str(codex_home)
+    ) == str(repo.resolve())
+    title = tracker_sessions.session_window_title(
+        _codex_title_entry(
+            repo=repo,
+            session_id=session_id,
+            codex_home=codex_home,
+            summary="List worktrees only",
+        )
+    )
+    assert listed.name not in title
+    assert "no worktree" in title
