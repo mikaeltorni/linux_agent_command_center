@@ -59,7 +59,11 @@ from kitty_outline import (
     outline_notes_from_status_entries,
 )
 from rate_limit_timer import terminal_banners_for_entries
-from stale_pane_monitor import capture_pane_tail, list_live_acc_tmux_names
+from stale_pane_monitor import (
+    capture_pane_tail,
+    list_acc_tmux_session_starts,
+    list_live_acc_tmux_names,
+)
 from worktree_activity import newest_change_epochs
 
 logger = get_logger(__name__)
@@ -512,6 +516,9 @@ class AgentStatusEntry:
     terminal (None for a dead session, which must show no timer at all).
     ``last_worked_at`` is when this terminal's agent last worked, read from the
     durable work history so it survives the reboot that ends the agent record.
+    ``session_started_at`` is when this terminal itself was created, which is
+    the floor for its age: a window restored minutes ago cannot report the
+    hours-old checkout it happens to sit in as its last activity.
     """
 
     key: str
@@ -528,6 +535,7 @@ class AgentStatusEntry:
     project_path: str = ""
     run_started_at: datetime | None = None
     last_worked_at: datetime | None = None
+    session_started_at: datetime | None = None
     goal_active: bool = False
 
     def as_dict(self, *, now: datetime | None = None) -> dict[str, Any]:
@@ -574,6 +582,11 @@ class AgentStatusEntry:
             "last_worked_at": (
                 self.last_worked_at.astimezone(timezone.utc).isoformat()
                 if self.last_worked_at is not None
+                else ""
+            ),
+            "session_started_at": (
+                self.session_started_at.astimezone(timezone.utc).isoformat()
+                if self.session_started_at is not None
                 else ""
             ),
             # A goal-driven run recolors its timer (see agent_activity_age), so
@@ -691,6 +704,7 @@ def build_agent_status_entries(
     idle_done_threshold_seconds: float = DEFAULT_IDLE_DONE_THRESHOLD_SECONDS,
     inactive_done_seconds: float | None = DEFAULT_INACTIVE_DONE_SECONDS,
     work_history: WorkHistory | None = None,
+    tmux_session_starts: Callable[[], dict[str, datetime]] | None = None,
 ) -> list[AgentStatusEntry]:
     """Derive lifecycle status for live ACC agent terminals.
 
@@ -707,6 +721,8 @@ def build_agent_status_entries(
         work_history: Durable per-terminal work history, updated in place with
             this tick's observations. None keeps the tick history-free, which
             leaves ``last_worked_at`` unpublished (tests and one-shot callers).
+        tmux_session_starts: Injectable probe for every live session's creation
+            instant, called once per tick; defaults to the tmux probe.
 
     Returns:
         Status rows for live sessions (and linked non-live DONE when still tracked).
@@ -723,6 +739,12 @@ def build_agent_status_entries(
         agents = {}
     by_feature = _agents_by_feature_key(agents)
     live_names = list_live_acc_tmux_names(registry_rows, tmux_has_session=has_session)
+    # One probe for every terminal's own start instant: the age of a restored
+    # window must never predate the window (see agent_activity_age). Nothing
+    # live means nothing to ask tmux about.
+    session_starts = (
+        (tmux_session_starts or list_acc_tmux_session_starts)() if live_names else {}
+    )
     live_set = set(live_names)
     pulses = dict(attention_pulse_at or {})
     entries: list[AgentStatusEntry] = []
@@ -840,6 +862,7 @@ def build_agent_status_entries(
                     working_since=working_since,
                 ),
                 last_worked_at=last_worked_at,
+                session_started_at=session_starts.get(tmux_name),
                 goal_active=pane_has_active_goal(pane_text),
             )
         )

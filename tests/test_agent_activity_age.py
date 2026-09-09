@@ -332,6 +332,65 @@ def test_a_dead_session_without_a_start_keeps_its_file_age():
     assert ages["note-dead"].text(now) == "3d ago"
 
 
+def test_a_restored_idle_window_never_ages_past_its_own_session():
+    """Regression: reopened windows read "3am" from the checkout they sit in.
+
+    A window restored after a reboot is idle, so it has no run start to clamp
+    against and no work record yet. Before the session-start floor, the
+    overnight file-change instant became its published age.
+    """
+    now = 1_700_000_000
+    rows = [
+        {
+            "note_id": "note-restored",
+            "run_active": False,
+            "run_started_at": "",
+            "last_worked_at": "",
+            "last_change_at": _iso(now - 15 * 3600),
+            "session_started_at": _iso(now - 240),
+        }
+    ]
+
+    ages = A.activity_ages_for_entries(rows)
+
+    assert ages["note-restored"].text(now) == "4m ago"
+
+
+def test_work_seen_after_a_restore_still_outranks_the_session_start():
+    """The floor must not hide a real work instant that predates the restore."""
+    now = 1_700_000_000
+    rows = [
+        {
+            "note_id": "note-worked-before-reboot",
+            "run_active": False,
+            "last_worked_at": _iso(now - 2 * 86_400),
+            "session_started_at": _iso(now - 240),
+        }
+    ]
+
+    ages = A.activity_ages_for_entries(rows)
+
+    assert ages["note-worked-before-reboot"].text(now) == "2d ago"
+
+
+def test_a_fresh_edit_still_wins_over_the_session_start():
+    """The floor raises a stale age; it must never lower a newer one."""
+    now = 1_700_000_000
+    rows = [
+        {
+            "note_id": "note-edited",
+            "run_active": False,
+            "last_worked_at": "",
+            "last_change_at": _iso(now - 30),
+            "session_started_at": _iso(now - 3 * 3600),
+        }
+    ]
+
+    ages = A.activity_ages_for_entries(rows)
+
+    assert ages["note-edited"].text(now) == "30s ago"
+
+
 def test_a_session_less_duplicate_never_hides_a_live_run():
     """Regression: a note's registry row clobbered its running terminal."""
     now = 1_700_000_000

@@ -220,6 +220,63 @@ def capture_pane_tail(
 
 
 @log_call(logger)
+def list_acc_tmux_session_starts() -> dict[str, datetime]:
+    """Return each live ``acc-*`` tmux session's creation instant.
+
+    One ``list-sessions`` call answers for every terminal at once, so a tick
+    that already captures each pane does not add a probe per session.
+
+    Returns:
+        Mapping of tmux session name to its UTC creation datetime. Empty when
+        tmux is unavailable or the probe fails; callers treat a missing name as
+        "start unknown" rather than as a fresh session.
+    """
+    if not shutil.which("tmux"):
+        return {}
+    try:
+        result = subprocess.run(
+            ["tmux", "list-sessions", "-F", "#{session_name}\t#{session_created}"],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+    except OSError as exc:
+        logger.warning("tmux list-sessions failed: %s", exc)
+        return {}
+    if result.returncode != 0:
+        return {}
+    return parse_tmux_session_starts(result.stdout)
+
+
+def parse_tmux_session_starts(output: str) -> dict[str, datetime]:
+    """Parse ``name<TAB>epoch`` lines into ``acc-*`` session start instants.
+
+    Args:
+        output: Raw ``tmux list-sessions`` output in the tab-separated format
+            requested by :func:`list_acc_tmux_session_starts`.
+
+    Returns:
+        Mapping of tmux session name to its UTC creation datetime. Rows whose
+        epoch is missing or unparsable are skipped.
+    """
+    starts: dict[str, datetime] = {}
+    for line in (output or "").splitlines():
+        name, separator, raw_epoch = line.partition("\t")
+        name = name.strip()
+        if not separator or not name.startswith("acc-"):
+            continue
+        try:
+            epoch = int(float(raw_epoch.strip()))
+        except ValueError:
+            logger.debug("unparsable tmux session start name=%s raw=%r", name, raw_epoch)
+            continue
+        if epoch <= 0:
+            continue
+        starts[name] = datetime.fromtimestamp(epoch, tz=timezone.utc)
+    return starts
+
+
+@log_call(logger)
 def list_live_acc_tmux_names(
     registry_rows: list[dict[str, Any]],
     *,

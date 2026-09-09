@@ -1849,3 +1849,104 @@ def test_an_idle_terminal_never_writes_the_work_history(tmp_path: Path, monkeypa
         work_history=history,
     )
     assert not (tmp_path / WORK_HISTORY_FILENAME).exists()
+
+
+def test_a_restored_window_publishes_its_own_session_start(
+    tmp_path: Path, monkeypatch
+):
+    """Regression: reopened windows read the checkout's overnight file age.
+
+    A window restored after a reboot is idle and has no work record yet, so
+    before the session start was published the only instant its row carried was
+    the worktree's last file change — hours old on a window opened minutes ago.
+    """
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    now = _now()
+    opened = now - timedelta(minutes=4)
+    monkeypatch.setattr(
+        publisher,
+        "list_acc_tmux_session_starts",
+        lambda: {"acc-codex-s1": opened},
+    )
+    state = {
+        "agents": {
+            "tok": {
+                "token": "tok",
+                "kind": "codex",
+                "feature_key": "fk",
+                "active_turn": False,
+                "started_at": opened.isoformat(),
+                "phrase_automation_note_id": "n1",
+            }
+        }
+    }
+
+    snap = publish_agent_status_tick(
+        state,
+        [_codex_registry_row()],
+        now=now,
+        capture_pane=lambda _n: "› \n",
+        tmux_has_session=lambda n: n == "acc-codex-s1",
+        state_dir=tmp_path,
+        apply_outlines=False,
+        activity_state={},
+    )
+
+    row = snap["by_note_id"]["n1"]
+    assert row["session_started_at"] == opened.isoformat()
+    # The checkout was last written overnight; the window is four minutes old.
+    row["last_change_at"] = (now - timedelta(hours=15)).isoformat()
+    row["last_worked_at"] = ""
+    banner = activity_ages_for_entries([row])["n1"]
+    assert banner.text(now.timestamp()) == "4m ago"
+
+
+def test_the_session_start_probe_runs_once_for_the_whole_fleet(
+    tmp_path: Path, monkeypatch
+):
+    """Efficiency: one tmux call per tick, not one per terminal."""
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    now = _now()
+    calls: list[int] = []
+
+    def _probe() -> dict:
+        calls.append(1)
+        return {}
+
+    registry = [
+        dict(_codex_registry_row(), id=f"s{i}", tmux_name=f"acc-codex-s{i}")
+        for i in range(1, 4)
+    ]
+    build_agent_status_entries(
+        {"agents": {}},
+        registry,
+        now=now,
+        capture_pane=lambda _n: "› \n",
+        tmux_has_session=lambda n: n.startswith("acc-codex-s"),
+        activity_state={},
+        tmux_session_starts=_probe,
+    )
+
+    assert calls == [1]
+
+
+def test_no_live_terminal_asks_tmux_for_nothing(tmp_path: Path, monkeypatch):
+    """A fleet with nothing live must not spawn the probe at all."""
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    calls: list[int] = []
+
+    def _probe() -> dict:
+        calls.append(1)
+        return {}
+
+    build_agent_status_entries(
+        {"agents": {}},
+        [_codex_registry_row()],
+        now=_now(),
+        capture_pane=lambda _n: "",
+        tmux_has_session=lambda _n: False,
+        activity_state={},
+        tmux_session_starts=_probe,
+    )
+
+    assert calls == []
