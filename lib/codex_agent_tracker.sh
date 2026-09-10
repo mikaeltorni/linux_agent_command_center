@@ -56,6 +56,7 @@ configure_codex_agent_tracker() {
   local tmux_runner="$bin_dir/codex-agent-tracker-tmux-runner"
   local lmstudio_log_runner="$bin_dir/codex-agent-tracker-lmstudio-log-runner"
   local env_file="$config_dir/env"
+  local project_env_helper="$config_dir/acc_project_env.sh"
   # opencode (sst) launcher family: oca launches, ocr resumes the last session,
   # ocac runs commit-mode. opencode is not a Codex instance, so these bypass the
   # Codex tracker routing and drive the opencode binary directly, sharing only
@@ -73,6 +74,7 @@ configure_codex_agent_tracker() {
   local programming_prompts_dir="${PROGRAMMING_PROMPTS_DIR:-$TARGET_HOME/projects/programming_prompts}"
 
   run_as_target mkdir -p "$bin_dir" "$config_dir" "$systemd_dir" "$AGENT_COMMAND_CENTER_STATE_DIR"
+  run_as_target install -D -m 0644 "$ACC_TRACKER_LIB_DIR/acc_project_env.sh" "$project_env_helper"
 
   # The agent-tts engine owns the speed/volume tunables (resolved as: ATTS_*
   # env > saved `agent-tts speed`/`volume` value > built-in default). Only bake
@@ -454,6 +456,14 @@ ${tts_speed_export}
 ${tts_volume_export}
 export AGENT_COMMAND_CENTER_MONITOR_COMMAND="tmux attach -t ${AGENT_COMMAND_CENTER_TMUX_SESSION}"
 export PROGRAMMING_PROMPTS_DIR="${programming_prompts_dir}"
+# ACC project path variables. ACC_PROJECT_DIR is the current checkout root;
+# ACC_<PROJECT>_DIR is retained after visiting that project in this shell.
+export ACC_PROJECT_ENV_HELPER="${project_env_helper}"
+if [ -r "\$ACC_PROJECT_ENV_HELPER" ]; then
+  . "\$ACC_PROJECT_ENV_HELPER"
+  acc_update_project_env
+  acc_install_project_env_prompt_hook
+fi
 # opencode (oca/ocr/ocac) defaults. Provider auth is handled by opencode itself
 # via its own auth-login flow; no API key is managed here. (No backticks here:
 # this heredoc is unquoted, so a backtick would run as command substitution.)

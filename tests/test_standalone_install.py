@@ -86,6 +86,16 @@ def test_configure_installs_tracker_project_context_module():
     assert "tracker_project_context.py" in source
 
 
+def test_configure_installs_acc_project_environment_helper():
+    """Fresh ACC shells should receive the current-project environment helper."""
+    source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
+
+    assert "acc_project_env.sh" in source
+    assert 'export ACC_PROJECT_ENV_HELPER=' in source
+    assert "acc_update_project_env" in source
+    assert "acc_install_project_env_prompt_hook" in source
+
+
 def test_configure_installs_workspace_monitor_runtime_dependencies():
     """Fresh installs must provide the X11 and D-Bus monitor routing tools."""
     source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")

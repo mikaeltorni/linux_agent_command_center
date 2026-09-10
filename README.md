@@ -603,6 +603,9 @@ Common environment overrides:
 | `AGENT_COMMAND_CENTER_TTS_SPEED` | `1.5` | default Kokoro speech speed before `acc speed` persists a value |
 | `AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT` | `1000` | default Kokoro voice volume before `acc volume` persists a value |
 | `CODEX_AGENT_TRACKER_STATE_DIR` | `~/.local/state/codex-agent-tracker` | tracker state/log directory |
+| `ACC_PROJECT_DIR` | current checkout root | current Git checkout (or current directory outside Git), refreshed before each Bash prompt |
+| `ACC_PROJECT_NAME` | current checkout name | basename used to form the project-specific ACC variable |
+| `ACC_<PROJECT>_DIR` | set after visiting a project | project-specific path shorthand, such as `ACC_INSTALLATION_SCRIPTS_DIR` |
 | `ACC_CODEX_INSTANCE` | `1` | ChatGPT Codex account instance for `ca`/`cr`/`cac` and bare `codex` (`ca2` sets this to 2; `1` is `~/.codex`) |
 | `AGENT_COMMAND_CENTER_USE_EXTERNAL_KITTY_DESCRIPTION` | `1` | use `kitty-terminal-description` for prompt title summaries when installed |
 | `PROGRAMMING_PROMPTS_DIR` | `~/projects/programming_prompts` | source tree used by `acc pp`; skills are discovered below the configured family roots |
@@ -621,6 +624,15 @@ Common environment overrides:
 | `NVIDIA_CODEX_MODEL` | `deepseek-ai/deepseek-v4-pro` | NVIDIA Codex (`na`/`nvi`) model on the NVIDIA build API |
 | `NVIDIA_API_KEY` | — | NVIDIA build API key (from this repo's `.env` or the environment) |
 | `NVIDIA_CODEX_TTS_VOICE` | `af_sarah` | NVIDIA agent launch metadata voice override |
+
+ACC exposes the current project path directly in interactive shells. From a
+project or one of its subdirectories, use `echo "$ACC_PROJECT_DIR"` to print
+the checkout root or `cd "$ACC_PROJECT_DIR"` to return to it. ACC also keeps a
+project-specific variable after you visit that project, so the installation
+scripts checkout can be reused with `cd "$ACC_INSTALLATION_SCRIPTS_DIR"`.
+Names are derived from the directory name, uppercased, and prefixed with
+`ACC_`; for example, `webar-demo` becomes `ACC_WEBAR_DEMO_DIR`. These variables
+are owned by ACC and do not replace Phrase Automation's environment variables.
 
 Wrapped launches handed off from Phrase Automation persist its in-progress
 note id and notes-file identity in the ACC session registry. Recreated tmux
