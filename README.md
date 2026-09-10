@@ -326,6 +326,14 @@ Place shortcut flags immediately after the command name and before quoted prompt
   is cached per worktree (`ACC_WORKTREE_CHANGE_TTL_SECONDS`, default 15 s) and
   runs `git --no-optional-locks` so it never disturbs your own git commands,
   and the X11 helper re-renders the label from that instant on its own poll.
+- Every outlined agent terminal also carries a **workspace number badge** in
+  its own small box at the **top-left**, just left of the `CXn` marker. The
+  terminals of one workspace are numbered row by row exactly as they sit on
+  screen — `1 2 3` across the top row, `4 5 6` across the next — and each
+  workspace starts again at `1`. The X11 outline helper recomputes the numbers
+  from live geometry on its own poll (shared rule in
+  `scripts/acc_window_grid.py`), so retiling a terminal, dragging it, or
+  sending it to another workspace renumbers the badges immediately.
 - Fresh `ca`, `oa`, `na`, `cca`, `cla`, `ga`, `qa`, and `oca` launches accept
   repeatable `--image FILE` options before the prompt. Codex-derived runtimes
   receive native image attachments; the other harnesses receive the validated

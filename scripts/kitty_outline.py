@@ -406,14 +406,16 @@ def banner_box_x(
     *,
     align: str = "left",
     reserve: int = 0,
+    indent: int = 0,
 ) -> int:
     """Return a corner label's left edge inside one terminal frame.
 
-    ``left`` hugs the frame's top-left corner (the CX/rate-limit strip).
-    ``right`` right-aligns the label but stops ``reserve`` pixels short of the
-    frame edge so it stays clear of the minimize/maximize/close buttons. A
-    label too wide for the remaining room is clamped back to the left inset
-    rather than being pushed off-frame.
+    ``left`` hugs the frame's top-left corner (the CX/rate-limit strip), pushed
+    right by ``indent`` when another box — the workspace number badge — already
+    owns that corner. ``right`` right-aligns the label but stops ``reserve``
+    pixels short of the frame edge so it stays clear of the
+    minimize/maximize/close buttons. A label too wide for the remaining room is
+    clamped back to the left inset rather than being pushed off-frame.
 
     Args:
         frame_x: Terminal frame left edge in root coordinates.
@@ -422,13 +424,15 @@ def banner_box_x(
         thickness: Outline thickness, so the label sits just inside it.
         align: ``"left"`` or ``"right"`` corner.
         reserve: Pixels kept free at the right edge for window controls.
+        indent: Pixels kept free at the left edge for a preceding box (badge
+            width plus its gap); ignored for ``right`` alignment.
 
     Returns:
         The label's left edge in root coordinates.
     """
     left = int(frame_x) + int(thickness)
     if align != "right":
-        return left
+        return left + max(int(indent), 0)
     right_edge = int(frame_x) + int(frame_width) - int(thickness) - max(int(reserve), 0)
     return max(left, right_edge - int(box_width))
 

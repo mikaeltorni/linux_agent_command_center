@@ -19,9 +19,12 @@ from kitty_outline import (
     titlebar_button_zone_px,
 )
 from kitty_outline_helper import (
+    BANNER_PAD_X,
+    INDEX_BADGE_GAP_X,
     AgeSpec,
     BannerSpec,
     FrameSpec,
+    IndexSpec,
     OutlineFrameHost,
     OutlineHelperApp,
     TerminalBannerHost,
@@ -184,6 +187,7 @@ def _host_with_mock_display(
     host.last_frame = None
     host.last_place_key = None
     host._warned_no_sibling = False
+    host.index = TerminalBannerHost(display, "n1", align="left")
     host.banner = TerminalBannerHost(display, "n1", align="left")
     host.age = TerminalBannerHost(
         display, "n1", align="right", reserve=TITLEBAR_BUTTON_ZONE_PX
@@ -351,6 +355,125 @@ def test_banner_box_x_places_each_corner():
     """The shared geometry rule anchors left labels and insets right ones."""
     assert banner_box_x(100, 800, 60, 4, align="left") == 104
     assert banner_box_x(100, 800, 60, 4, align="right", reserve=132) == 704
+
+
+def test_banner_box_x_indents_left_labels_past_the_number_badge():
+    """The CX banner starts after the badge; the right corner ignores indent."""
+    assert banner_box_x(100, 800, 60, 4, align="left", indent=30) == 134
+    assert banner_box_x(100, 800, 60, 4, align="right", reserve=132, indent=30) == 704
+
+
+def _index_badge_with_mock_display(
+    *, number: int = 3, text_width: int = 20
+) -> tuple[TerminalBannerHost, MagicMock]:
+    """Build a number-badge host whose X calls are recorded, not performed."""
+    display = MagicMock()
+    display.text_extents.return_value = (text_width, 14, 11)
+    banner = TerminalBannerHost(display, "n1", align="left")
+    banner.spec = IndexSpec(number=number)
+    banner.win = 9
+    banner._draw = object()
+    banner._ensure_window = lambda: True  # type: ignore[method-assign]
+    banner._paint = lambda text, ascent: None  # type: ignore[method-assign]
+    return banner, display
+
+
+def test_index_badge_shows_the_plain_number_in_the_top_left_corner():
+    """The badge is its own box hugging the corner, showing just the number."""
+    badge, display = _index_badge_with_mock_display(number=4)
+
+    width = badge.place(100, 200, 800, thickness=4, parent=None, offset=None, now=1.0)
+
+    assert IndexSpec(number=4).text(1.0) == "4"
+    place_x, place_y = display.place.call_args[0][1:3]
+    assert (place_x, place_y) == (104, 204)
+    assert width == 20 + 2 * BANNER_PAD_X
+
+
+def test_place_returns_zero_width_when_nothing_is_shown():
+    """A cleared badge reports no width, so the banner keeps the corner."""
+    badge, _ = _index_badge_with_mock_display()
+    badge.update_spec(None)
+
+    assert badge.place(0, 0, 800, thickness=4, parent=None, offset=None, now=1.0) == 0
+
+
+def test_frame_host_indents_the_cx_banner_past_the_badge_with_a_gap():
+    """Badge and CX marker are two boxes with a small gap, badge first."""
+    host, display = _host_with_mock_display()
+    display.text_extents.return_value = (20, 14, 11)
+    for label in (host.index, host.banner, host.age):
+        label._ensure_window = lambda: True  # type: ignore[method-assign]
+        label._paint = lambda text, ascent: None  # type: ignore[method-assign]
+        label.win = 11
+        label._draw = object()
+    host.set_index(IndexSpec(number=2))
+    host.set_banner(BannerSpec(prefix="reset", deadline=2_000_000_000, rgb=(1, 2, 3)))
+
+    host.place(100, 200, 800, 600)
+
+    badge_width = 20 + 2 * BANNER_PAD_X
+    assert host.banner.indent == badge_width + INDEX_BADGE_GAP_X
+    assert host.index._last_box[0] == 104
+    assert host.banner._last_box[0] == 104 + badge_width + INDEX_BADGE_GAP_X
+
+
+def test_frame_host_without_a_badge_leaves_the_banner_in_the_corner():
+    """Clearing the number restores the CX banner's original corner position."""
+    host, display = _host_with_mock_display()
+    display.text_extents.return_value = (20, 14, 11)
+    for label in (host.index, host.banner, host.age):
+        label._ensure_window = lambda: True  # type: ignore[method-assign]
+        label._paint = lambda text, ascent: None  # type: ignore[method-assign]
+        label.win = 12
+        label._draw = object()
+    host.set_index(None)
+    host.set_banner(BannerSpec(prefix="reset", deadline=2_000_000_000, rgb=(1, 2, 3)))
+
+    host.place(100, 200, 800, 600)
+
+    assert host.banner.indent == 0
+    assert host.banner._last_box[0] == 104
+
+
+def test_apply_indexes_numbers_each_workspace_from_live_samples():
+    """The helper renumbers badges per workspace from the geometry it polled."""
+    app = object.__new__(OutlineHelperApp)
+    app._index_map = {}
+    app.frames = {}
+    hosts = {}
+    for note_id in ("a", "b", "c"):
+        host, _ = _host_with_mock_display()
+        host.set_index = MagicMock()
+        hosts[note_id] = host
+        app.frames[note_id] = host
+
+    app._apply_indexes(
+        {
+            "a": (0, (640, 0, 640, 500)),
+            "b": (0, (0, 0, 640, 500)),
+            "c": (1, (640, 0, 640, 500)),
+        }
+    )
+
+    assert hosts["b"].set_index.call_args[0][0] == IndexSpec(number=1)
+    assert hosts["a"].set_index.call_args[0][0] == IndexSpec(number=2)
+    assert hosts["c"].set_index.call_args[0][0] == IndexSpec(number=1)
+    assert app._index_map == {"a": 2, "b": 1, "c": 1}
+
+
+def test_apply_indexes_clears_the_badge_for_unmeasurable_frames():
+    """A frame without geometry shows no number instead of a stale one."""
+    app = object.__new__(OutlineHelperApp)
+    app._index_map = {}
+    app.frames = {}
+    host, _ = _host_with_mock_display()
+    host.set_index = MagicMock()
+    app.frames["gone"] = host
+
+    app._apply_indexes({"gone": (0, None)})
+
+    assert host.set_index.call_args[0][0] is None
 
 
 def test_titlebar_button_zone_is_configurable_and_fails_safe():
