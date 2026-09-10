@@ -50,6 +50,10 @@ class IndexedWindow:
         y: Top edge in root coordinates.
         width: Window width in pixels.
         height: Window height in pixels.
+        monitor: 0-based rank of the head the terminal sits on, in layout
+            order, or None when the helper could not read the layout. The
+            arrow hotkeys reuse it so they walk the same per-monitor grid the
+            numbering was built from.
     """
 
     note_id: str
@@ -60,6 +64,13 @@ class IndexedWindow:
     y: int
     width: int
     height: int
+    monitor: int | None = None
+
+
+#: Fields a published row may omit. An index written by an older helper (or by
+#: a helper running without Xinerama) is still perfectly usable, so the reader
+#: must not drop those rows.
+OPTIONAL_FIELDS = frozenset({"monitor"})
 
 
 def window_index_path(state_dir: Path | None = None) -> Path:
@@ -113,6 +124,7 @@ def publish_window_index(
                 "y": int(window.y),
                 "width": int(window.width),
                 "height": int(window.height),
+                "monitor": window.monitor,
             }
             for window in windows
         ]
@@ -157,12 +169,13 @@ def read_window_index(path: Path | None = None) -> list[IndexedWindow]:
     rows = raw.get("windows") if isinstance(raw, dict) else None
     if not isinstance(rows, list):
         return []
-    known = {field.name for field in fields(IndexedWindow)}
+    required = {field.name for field in fields(IndexedWindow)} - OPTIONAL_FIELDS
     windows: list[IndexedWindow] = []
     for row in rows:
-        if not isinstance(row, dict) or not known.issubset(row):
+        if not isinstance(row, dict) or not required.issubset(row):
             continue
         desktop = row["desktop"]
+        monitor = row.get("monitor")
         try:
             windows.append(
                 IndexedWindow(
@@ -174,6 +187,7 @@ def read_window_index(path: Path | None = None) -> list[IndexedWindow]:
                     y=int(row["y"]),
                     width=int(row["width"]),
                     height=int(row["height"]),
+                    monitor=None if monitor is None else int(monitor),
                 )
             )
         except (TypeError, ValueError):

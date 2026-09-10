@@ -206,6 +206,7 @@ def grid_windows_from_index(windows: Sequence[IndexedWindow]) -> list[GridWindow
             y=window.y,
             width=window.width,
             height=window.height,
+            monitor=window.monitor,
             order=window.number,
         )
         for window in windows

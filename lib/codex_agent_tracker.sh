@@ -32,7 +32,9 @@ command -v acc_install_window_select_hotkeys >/dev/null 2>&1 \
 configure_codex_agent_tracker() {
   msg "Configuring Agent Command Center"
 
-  apt_install tmux python3 ffmpeg xdotool libglib2.0-bin
+  # libxinerama1: the outline helper reads the monitor layout through it so
+  # the terminal badges are numbered one head at a time.
+  apt_install tmux python3 ffmpeg xdotool libglib2.0-bin libxinerama1
 
   local bin_dir="$TARGET_HOME/.local/bin"
   local config_dir="$TARGET_HOME/.config/codex-agent-tracker"
