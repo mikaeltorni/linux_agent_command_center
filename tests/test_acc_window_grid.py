@@ -4,8 +4,11 @@ from __future__ import annotations
 
 from acc_window_grid import (
     GridWindow,
+    MonitorRect,
     _shares_row,
+    assign_monitor_ranks,
     assign_workspace_indexes,
+    monitor_ranks,
     grid_windows_from_samples,
     group_into_rows,
     neighbor_key,
@@ -183,6 +186,125 @@ def test_single_window_is_number_one():
 def test_no_windows_yields_no_numbers():
     """An empty workspace produces an empty mapping, not an error."""
     assert assign_workspace_indexes([]) == {}
+
+
+#: The live three-head layout of the machine this was written on: a landscape
+#: pair stacked on the left and a portrait monitor to their right.
+_LAYOUT = (
+    MonitorRect(x=0, y=0, width=3840, height=2160),  # DP-0, top left
+    MonitorRect(x=0, y=2160, width=3840, height=2160),  # DP-4, bottom left
+    MonitorRect(x=3840, y=1166, width=2160, height=3840),  # HDMI-0, portrait
+)
+
+
+def test_monitors_rank_upper_first_then_horizontally():
+    """The upper monitor is numbered before anything beside or below it."""
+    ranks = monitor_ranks(_LAYOUT)
+
+    assert [(rect.x, rect.y) for rect in ranks] == [(0, 0), (3840, 1166), (0, 2160)]
+
+
+def test_windows_take_the_rank_of_the_monitor_they_sit_on():
+    """A window belongs to the head that covers most of it."""
+    windows = assign_monitor_ranks(
+        [
+            _tile("portrait", 3840, 2393, w=2160, h=1264),
+            _tile("bottom", 0, 3531, w=1280, h=704),
+            _tile("top", 100, 100, w=1280, h=704),
+            _tile("offscreen", 20000, 20000, w=200, h=200),
+        ],
+        _LAYOUT,
+    )
+
+    assert {win.key: win.monitor for win in windows} == {
+        "top": 0,
+        "portrait": 1,
+        "bottom": 2,
+        "offscreen": None,
+    }
+
+
+def test_numbering_finishes_a_monitor_before_the_next_one():
+    """Every window of the upper head is numbered before the head below it.
+
+    Without the layout the bottom-left window (y=3531) would push itself in
+    front of the portrait head's lower terminals purely because it sits higher
+    in root coordinates than they do.
+    """
+    windows = assign_monitor_ranks(
+        [
+            _tile("bottom-left", 0, 3531, w=1280, h=704),
+            _tile("bottom-right", 2560, 3531, w=1280, h=704),
+            _tile("portrait-top", 3840, 1166, w=2160, h=1264),
+            _tile("portrait-low", 3840, 3657, w=2160, h=1264),
+            _tile("upper-head", 100, 100, w=1280, h=704),
+        ],
+        _LAYOUT,
+    )
+
+    assert assign_workspace_indexes(windows) == {
+        "upper-head": 1,
+        "portrait-top": 2,
+        "portrait-low": 3,
+        "bottom-left": 4,
+        "bottom-right": 5,
+    }
+
+
+def test_a_window_without_a_monitor_is_numbered_last():
+    """An unplaceable window still gets a badge, after the known heads."""
+    windows = assign_monitor_ranks(
+        [_tile("ghost", 20000, 20000), _tile("real", 100, 100)], _LAYOUT
+    )
+
+    assert assign_workspace_indexes(windows) == {"real": 1, "ghost": 2}
+
+
+def test_rows_never_merge_across_monitors():
+    """Two heads at the same height keep their own rows and their own order."""
+    windows = assign_monitor_ranks(
+        [
+            _tile("portrait-a", 3840, 2200, w=2160, h=1264),
+            _tile("portrait-b", 3840, 3500, w=2160, h=1264),
+            _tile("left-a", 0, 2200, w=1920, h=1264),
+        ],
+        _LAYOUT,
+    )
+
+    assert assign_workspace_indexes(windows) == {
+        "portrait-a": 1,
+        "portrait-b": 2,
+        "left-a": 3,
+    }
+
+
+def test_arrows_cross_to_the_monitor_beside_the_current_one():
+    """Right off the edge of one head lands on the head next to it."""
+    windows = assign_monitor_ranks(
+        [
+            _tile("left", 0, 2400, w=1920, h=1264),
+            _tile("portrait", 3840, 2393, w=2160, h=1264),
+        ],
+        _LAYOUT,
+    )
+
+    assert neighbor_key(windows, "left", "right") == "portrait"
+    assert neighbor_key(windows, "portrait", "left") == "left"
+    assert neighbor_key(windows, "left", "up") is None
+
+
+def test_arrows_cross_to_the_monitor_below_the_current_one():
+    """Down off the last row of a head reaches the head underneath it."""
+    windows = assign_monitor_ranks(
+        [
+            _tile("upper", 100, 100, w=1280, h=704),
+            _tile("lower", 100, 2400, w=1280, h=704),
+        ],
+        _LAYOUT,
+    )
+
+    assert neighbor_key(windows, "upper", "down") == "lower"
+    assert neighbor_key(windows, "lower", "up") == "upper"
 
 
 def _six_tile_workspace() -> list[GridWindow]:

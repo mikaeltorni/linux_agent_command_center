@@ -264,6 +264,65 @@ def test_move_walks_the_grid_from_the_focused_terminal(tmp_path, monkeypatch):
         ], direction
 
 
+def test_move_follows_the_published_monitor_grid(tmp_path, monkeypatch):
+    """The arrows walk per head, then cross to the head physically beside it.
+
+    The bottom-left terminal and the portrait one are numbered on different
+    heads, so "right" has to reach across the layout instead of ending the row.
+    """
+    windows = [
+        IndexedWindow("n1", 1, 0x11, 0, 100, 100, 1280, 704, monitor=0),
+        IndexedWindow("n2", 2, 0x22, 0, 3840, 2393, 2160, 1264, monitor=1),
+        IndexedWindow("n3", 3, 0x33, 0, 0, 2400, 1920, 1264, monitor=2),
+    ]
+    publish_window_index(windows, tmp_path / "outline_window_index.json")
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
+
+    for focused, direction, expected in (
+        (0x33, "right", 0x22),
+        (0x22, "left", 0x33),
+        (0x11, "down", 0x33),
+    ):
+        calls: list[list[str]] = []
+        assert (
+            acc_window_select.main(
+                ["--move", direction],
+                which=lambda _n: "/usr/bin/xdotool",
+                run=_move_runner(focused, calls),
+            )
+            == 0
+        ), (focused, direction)
+        assert calls[-1][-1] == str(expected), (focused, direction)
+
+
+def test_an_index_without_monitors_is_still_readable(tmp_path):
+    """A file written before the layout existed must not be dropped."""
+    path = tmp_path / "outline_window_index.json"
+    path.write_text(
+        json.dumps(
+            {
+                "windows": [
+                    {
+                        "note_id": "n1",
+                        "number": 1,
+                        "x11_id": 0x11,
+                        "desktop": 0,
+                        "x": 0,
+                        "y": 0,
+                        "width": 640,
+                        "height": 500,
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    windows = read_window_index(path)
+
+    assert [(win.number, win.x11_id, win.monitor) for win in windows] == [(1, 0x11, None)]
+
+
 def test_move_through_perfectly_stacked_terminals_follows_the_badges(
     tmp_path, monkeypatch
 ):

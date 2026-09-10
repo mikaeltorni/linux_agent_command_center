@@ -330,10 +330,14 @@ Place shortcut flags immediately after the command name and before quoted prompt
   its own small box at the **top-left**, just left of the `CXn` marker. The
   terminals of one workspace are numbered row by row exactly as they sit on
   screen — `1 2 3` across the top row, `4 5 6` across the next — and each
-  workspace starts again at `1`. The X11 outline helper recomputes the numbers
-  from live geometry on its own poll (shared rule in
-  `scripts/acc_window_grid.py`), so retiling a terminal, dragging it, or
-  sending it to another workspace renumbers the badges immediately.
+  workspace starts again at `1`. Numbering follows the **monitor layout** the
+  helper reads from X11 (Xinerama): one head is numbered out completely before
+  the next, heads taken upper-most first and then left to right, so a portrait
+  monitor reads `1 2 3 4` straight down instead of interleaving with the
+  screens beside it. The X11 outline helper recomputes the numbers from live
+  geometry on its own poll (shared rule in `scripts/acc_window_grid.py`), so
+  retiling a terminal, dragging it, or sending it to another workspace or
+  monitor renumbers the badges immediately.
 - **`Ctrl+Super+<number>` focuses the badge you press.** `Ctrl+Super+1`…`9`
   and `Ctrl+Super+0` select terminals 1–10 of the current workspace, and the
   `Shift` variants (`Shift+Ctrl+Super+1`…`0`) reach 11–20 — the keyboard side
@@ -351,7 +355,10 @@ Place shortcut flags immediately after the command name and before quoted prompt
   workspace, `Left` selects `4` and `Up` selects `2`. The step runs on the same
   published boxes and the same grid rule as the badges (`acc-window-select
   --move left|right|up|down`), so arrow movement always matches the numbers you
-  see; a step off the edge changes nothing, and pressing an arrow while some
+  see. A step off the edge of one monitor continues to the nearest terminal on
+  the head in that direction, so the arrows follow the screens as they are
+  physically arranged; a step with nothing that way changes nothing, and
+  pressing an arrow while some
   other window is focused enters the grid at terminal `1`. `Ctrl+Super+<arrow>`
   was picked because it is free on this desktop: plain `Super+<arrow>` is mutter
   tiling plus the maximize row from `linux_monitor_window_hotkeys`, and

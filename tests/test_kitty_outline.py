@@ -34,6 +34,7 @@ from kitty_outline_helper import (
     BannerSpec,
     FrameSpec,
     IndexSpec,
+    MonitorRect,
     OutlineFrameHost,
     OutlineHelperApp,
     TerminalBannerHost,
@@ -523,6 +524,8 @@ def test_apply_indexes_numbers_each_workspace_from_live_samples(tmp_path, monkey
     app = object.__new__(OutlineHelperApp)
     app._index_map = {}
     app._published_index_signature = ()
+    app.display = MagicMock()
+    app.display.monitor_layout.return_value = ()
     app.frames = {}
     hosts = {}
     for note_id in ("a", "b", "c"):
@@ -551,6 +554,8 @@ def test_apply_indexes_clears_the_badge_for_unmeasurable_frames(tmp_path, monkey
     app = object.__new__(OutlineHelperApp)
     app._index_map = {}
     app._published_index_signature = ()
+    app.display = MagicMock()
+    app.display.monitor_layout.return_value = ()
     app.frames = {}
     host, _ = _host_with_mock_display()
     host.set_index = MagicMock()
@@ -567,6 +572,8 @@ def test_apply_indexes_publishes_the_numbering_for_the_focus_hotkeys(tmp_path, m
     app = object.__new__(OutlineHelperApp)
     app._index_map = {}
     app._published_index_signature = ()
+    app.display = MagicMock()
+    app.display.monitor_layout.return_value = ()
     app.frames = {}
     for note_id, x11_id in (("a", 0xAA), ("b", 0xBB)):
         host, _ = _host_with_mock_display(x11_id=x11_id)
@@ -586,12 +593,78 @@ def test_apply_indexes_publishes_the_numbering_for_the_focus_hotkeys(tmp_path, m
     assert (published[2].x, published[2].width) == (640, 640)
 
 
+def test_apply_indexes_numbers_the_upper_monitor_first(tmp_path, monkeypatch):
+    """A head is numbered out completely before the head below it starts.
+
+    The badge on the portrait head sits lower in root coordinates than the one
+    on the top-left head, but higher than the bottom-left head's — only the
+    layout can put them in the order the operator sees.
+    """
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
+    app = object.__new__(OutlineHelperApp)
+    app._index_map = {}
+    app._published_index_signature = ()
+    app.display = MagicMock()
+    app.display.monitor_layout.return_value = (
+        MonitorRect(x=0, y=0, width=3840, height=2160),
+        MonitorRect(x=0, y=2160, width=3840, height=2160),
+        MonitorRect(x=3840, y=1166, width=2160, height=3840),
+    )
+    app.frames = {}
+    for note_id, x11_id in (("top", 0x11), ("portrait", 0x22), ("bottom", 0x33)):
+        host, _ = _host_with_mock_display(x11_id=x11_id)
+        host.set_index = MagicMock()
+        app.frames[note_id] = host
+
+    app._apply_indexes(
+        {
+            "bottom": (0, (0, 3531, 1280, 704)),
+            "portrait": (0, (3840, 2393, 2160, 1264)),
+            "top": (0, (100, 100, 1280, 704)),
+        }
+    )
+
+    assert app._index_map == {"top": 1, "portrait": 2, "bottom": 3}
+    published = {
+        window.note_id: window for window in read_window_index(window_index_path())
+    }
+    assert published["top"].monitor == 0
+    assert published["portrait"].monitor == 1
+    assert published["bottom"].monitor == 2
+
+
+def test_apply_indexes_without_a_layout_keeps_one_global_grid(tmp_path, monkeypatch):
+    """No Xinerama means no monitor ranks, not a broken numbering."""
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
+    app = object.__new__(OutlineHelperApp)
+    app._index_map = {}
+    app._published_index_signature = ()
+    app.display = MagicMock()
+    app.display.monitor_layout.return_value = ()
+    app.frames = {}
+    for note_id in ("a", "b"):
+        host, _ = _host_with_mock_display()
+        host.set_index = MagicMock()
+        app.frames[note_id] = host
+
+    app._apply_indexes(
+        {"a": (0, (640, 0, 640, 500)), "b": (0, (0, 0, 640, 500))}
+    )
+
+    assert app._index_map == {"b": 1, "a": 2}
+    assert all(
+        window.monitor is None for window in read_window_index(window_index_path())
+    )
+
+
 def test_apply_indexes_rewrites_the_published_file_only_on_change(tmp_path, monkeypatch):
     """The poll runs at refresh rate; an unchanged numbering must not rewrite."""
     monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
     app = object.__new__(OutlineHelperApp)
     app._index_map = {}
     app._published_index_signature = ()
+    app.display = MagicMock()
+    app.display.monitor_layout.return_value = ()
     app.frames = {}
     host, _ = _host_with_mock_display()
     host.set_index = MagicMock()

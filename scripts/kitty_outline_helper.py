@@ -75,6 +75,8 @@ from kitty_outline import (  # type: ignore
 )
 
 from acc_window_grid import (  # type: ignore
+    MonitorRect,
+    assign_monitor_ranks,
     assign_workspace_indexes,
     grid_windows_from_samples,
 )
@@ -371,6 +373,46 @@ class XGlyphInfo(ctypes.Structure):
     ]
 
 
+class XineramaScreenInfo(ctypes.Structure):
+    """One head of the X11 desktop layout as Xinerama reports it."""
+
+    _fields_ = [
+        ("screen_number", ctypes.c_int),
+        ("x_org", ctypes.c_short),
+        ("y_org", ctypes.c_short),
+        ("width", ctypes.c_short),
+        ("height", ctypes.c_short),
+    ]
+
+
+def _load_xinerama() -> Any:
+    """Return a configured ``libXinerama`` handle, or None when unavailable.
+
+    Returns:
+        ctypes CDLL for libXinerama with argtypes applied, or None when the
+        library is missing. Numbering then falls back to one global grid
+        instead of a per-monitor one; nothing else in the outline depends on it.
+    """
+    name = ctypes.util.find_library("Xinerama")
+    if not name:
+        return None
+    try:
+        xinerama = ctypes.CDLL(name)
+    except OSError:
+        return None
+    try:
+        xinerama.XineramaIsActive.argtypes = [DisplayPtr]
+        xinerama.XineramaIsActive.restype = ctypes.c_int
+        xinerama.XineramaQueryScreens.argtypes = [
+            DisplayPtr,
+            ctypes.POINTER(ctypes.c_int),
+        ]
+        xinerama.XineramaQueryScreens.restype = ctypes.POINTER(XineramaScreenInfo)
+    except AttributeError:
+        return None
+    return xinerama
+
+
 def _load_xft() -> Any:
     """Return a configured ``libXft`` handle, or None when unavailable.
 
@@ -426,6 +468,10 @@ def _load_xft() -> Any:
 
 
 _XFT = _load_xft()
+_XINERAMA = _load_xinerama()
+# The heads move only when the operator replugs or rearranges a monitor, so the
+# layout is cached between reads instead of costing a round trip per poll.
+MONITOR_LAYOUT_TTL_SECONDS = 2.0
 
 
 def _noop_error_handler(_display, _event):
@@ -550,6 +596,54 @@ class X11Display:
         self._xft_font: Any = None
         self._xft_font_tried = False
         self._xft_colors: dict[tuple[int, int, int], XftColor] = {}
+        self._monitors: tuple[MonitorRect, ...] = ()
+        self._monitors_read_at: float | None = None
+
+    def monitor_layout(self) -> tuple[MonitorRect, ...]:
+        """Return the desktop's heads, re-reading them at most every few seconds.
+
+        Returns:
+            The layout in Xinerama order, or an empty tuple when Xinerama is
+            unavailable or answered with nothing — the numbering then treats
+            the desktop as one sheet, exactly as it did before the layout was
+            consulted.
+        """
+        now = time.monotonic()
+        cached_at = self._monitors_read_at
+        if cached_at is not None and now - cached_at < MONITOR_LAYOUT_TTL_SECONDS:
+            return self._monitors
+        self._monitors_read_at = now
+        layout = self._read_monitor_layout()
+        if layout != self._monitors:
+            LOGGER.info("monitor layout: %s", layout)
+            self._monitors = layout
+        return self._monitors
+
+    def _read_monitor_layout(self) -> tuple[MonitorRect, ...]:
+        """Ask Xinerama for the current heads.
+
+        Returns:
+            One :class:`MonitorRect` per head, or an empty tuple when the
+            extension is missing or the query failed.
+        """
+        if _XINERAMA is None:
+            return ()
+        count = ctypes.c_int(0)
+        screens = _XINERAMA.XineramaQueryScreens(self.dpy, ctypes.byref(count))
+        if not screens:
+            return ()
+        try:
+            return tuple(
+                MonitorRect(
+                    x=int(screens[index].x_org),
+                    y=int(screens[index].y_org),
+                    width=int(screens[index].width),
+                    height=int(screens[index].height),
+                )
+                for index in range(max(count.value, 0))
+            )
+        finally:
+            _X11.XFree(screens)
 
     def xft_font(self) -> Any:
         """Return the shared banner font, opening it on first use.
@@ -1537,7 +1631,7 @@ class OutlineHelperApp:
         # Last numbering handed to the focus hotkeys, so the state file is
         # rewritten on real changes only (see :meth:`_publish_indexes`).
         self._published_index_signature: tuple[
-            tuple[str, int, int, int | None], ...
+            tuple[str, int, int, int | None, int | None], ...
         ] = ()
         # Note whose terminal currently holds the input focus (whitened
         # outline), kept only to log real focus changes instead of every poll.
@@ -1734,24 +1828,30 @@ class OutlineHelperApp:
 
         Recomputed from the same live samples that place the strips, so a
         retile, a drag, or a move to another workspace renumbers the badges on
-        the very next poll with no extra X11 traffic.
+        the very next poll with no extra X11 traffic. The monitor layout joins
+        them so a head is numbered out completely before the next one starts.
 
         Args:
             samples: Per-note ``(desktop, geometry)`` from :meth:`_sample_host`.
         """
-        indexes = assign_workspace_indexes(grid_windows_from_samples(samples))
+        windows = assign_monitor_ranks(
+            grid_windows_from_samples(samples), self.display.monitor_layout()
+        )
+        indexes = assign_workspace_indexes(windows)
+        monitors = {window.key: window.monitor for window in windows}
         if indexes != self._index_map:
             LOGGER.debug("outline window indexes changed: %s", indexes)
             self._index_map = indexes
         for note_id, host in self.frames.items():
             number = indexes.get(note_id)
             host.set_index(IndexSpec(number=number) if number else None)
-        self._publish_indexes(indexes, samples)
+        self._publish_indexes(indexes, samples, monitors)
 
     def _publish_indexes(
         self,
         indexes: dict[str, int],
         samples: dict[str, tuple[int | None, tuple[int, int, int, int] | None]],
+        monitors: dict[str, int | None] | None = None,
     ) -> None:
         """Share the current numbering with the ``Ctrl+Super+N`` focus hotkeys.
 
@@ -1763,7 +1863,11 @@ class OutlineHelperApp:
         Args:
             indexes: Note id → 1-based workspace number.
             samples: Per-note ``(desktop, geometry)`` from :meth:`_sample_host`.
+            monitors: Note id → monitor rank, so the arrow hotkeys walk the
+                same per-head grid the numbers came from. None when the layout
+                was not consulted.
         """
+        ranks = monitors or {}
         published: list[IndexedWindow] = []
         for note_id, host in self.frames.items():
             number = indexes.get(note_id)
@@ -1781,10 +1885,17 @@ class OutlineHelperApp:
                     y=y,
                     width=width,
                     height=height,
+                    monitor=ranks.get(note_id),
                 )
             )
         signature = tuple(
-            (window.note_id, window.number, window.x11_id, window.desktop)
+            (
+                window.note_id,
+                window.number,
+                window.x11_id,
+                window.desktop,
+                window.monitor,
+            )
             for window in published
         )
         if signature == self._published_index_signature:
