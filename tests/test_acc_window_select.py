@@ -197,3 +197,153 @@ def test_cli_without_xdotool_never_pretends_to_focus(tmp_path, monkeypatch):
     monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
 
     assert acc_window_select.main(["1"], which=lambda _n: None, run=_ok) == 1
+
+
+def _grid_window(number: int, x11_id: int, x: int, y: int, desktop: int = 0) -> IndexedWindow:
+    """Build one published terminal at a real tile position."""
+    return IndexedWindow(
+        note_id=f"n{number}",
+        number=number,
+        x11_id=x11_id,
+        desktop=desktop,
+        x=x,
+        y=y,
+        width=640,
+        height=500,
+    )
+
+
+def _published_grid() -> list[IndexedWindow]:
+    """Publish the ``1 2 3`` / ``4 5 6`` workspace used by the move tests."""
+    return [
+        _grid_window(1, 0x11, 0, 0),
+        _grid_window(2, 0x22, 640, 0),
+        _grid_window(3, 0x33, 1280, 0),
+        _grid_window(4, 0x44, 0, 500),
+        _grid_window(5, 0x55, 640, 500),
+        _grid_window(6, 0x66, 1280, 500),
+    ]
+
+
+def _move_runner(active: int, calls: list[list[str]]):
+    """Return an injectable runner that reports ``active`` as the focused window."""
+
+    def run(argv, **_kwargs):
+        calls.append(list(argv))
+        if argv[1] == "get_desktop":
+            stdout = "0\n"
+        elif argv[1] == "getactivewindow":
+            stdout = f"{active}\n"
+        else:
+            stdout = ""
+        return subprocess.CompletedProcess(args=argv, returncode=0, stdout=stdout, stderr="")
+
+    return run
+
+
+def test_move_walks_the_grid_from_the_focused_terminal(tmp_path, monkeypatch):
+    """Standing on 5: left focuses 4, right focuses 6, up focuses 2."""
+    publish_window_index(_published_grid(), tmp_path / "outline_window_index.json")
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
+
+    for direction, expected in (("left", 0x44), ("right", 0x66), ("up", 0x22)):
+        calls: list[list[str]] = []
+        assert (
+            acc_window_select.main(
+                ["--move", direction],
+                which=lambda _n: "/usr/bin/xdotool",
+                run=_move_runner(0x55, calls),
+            )
+            == 0
+        ), direction
+        assert calls[-1] == [
+            "/usr/bin/xdotool",
+            "windowactivate",
+            "--sync",
+            str(expected),
+        ], direction
+
+
+def test_move_at_the_grid_edge_focuses_nothing(tmp_path, monkeypatch):
+    """Pressing down on the bottom row leaves the selection where it is."""
+    publish_window_index(_published_grid(), tmp_path / "outline_window_index.json")
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
+    calls: list[list[str]] = []
+
+    assert (
+        acc_window_select.main(
+            ["--move", "down"],
+            which=lambda _n: "/usr/bin/xdotool",
+            run=_move_runner(0x55, calls),
+        )
+        == 1
+    )
+    assert not any("windowactivate" in call for call in calls)
+
+
+def test_move_from_an_unrelated_window_enters_at_number_one(tmp_path, monkeypatch):
+    """With focus outside the agent terminals, an arrow selects window 1."""
+    publish_window_index(_published_grid(), tmp_path / "outline_window_index.json")
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
+    calls: list[list[str]] = []
+
+    assert (
+        acc_window_select.main(
+            ["--move", "right"],
+            which=lambda _n: "/usr/bin/xdotool",
+            run=_move_runner(0xDEAD, calls),
+        )
+        == 0
+    )
+    assert calls[-1] == ["/usr/bin/xdotool", "windowactivate", "--sync", str(0x11)]
+
+
+def test_move_stays_on_the_workspace_of_the_focused_terminal(tmp_path, monkeypatch):
+    """A neighbour is never a window sitting on another desktop."""
+    publish_window_index(
+        [
+            _grid_window(1, 0x11, 0, 0, desktop=0),
+            _grid_window(1, 0xAA, 640, 0, desktop=1),
+        ],
+        tmp_path / "outline_window_index.json",
+    )
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
+    calls: list[list[str]] = []
+
+    assert (
+        acc_window_select.main(
+            ["--move", "right"],
+            which=lambda _n: "/usr/bin/xdotool",
+            run=_move_runner(0x11, calls),
+        )
+        == 1
+    )
+    assert not any("windowactivate" in call for call in calls)
+
+
+def test_move_rejects_an_unknown_direction(tmp_path, monkeypatch, capsys):
+    """Only the four arrows are accepted, so a typo cannot focus a window."""
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
+    try:
+        acc_window_select.main(
+            ["--move", "sideways"], which=lambda _n: "/usr/bin/xdotool", run=_ok
+        )
+    except SystemExit as exc:
+        assert exc.code == 2
+    else:  # pragma: no cover - guard: argparse must reject this
+        raise AssertionError("accepted an unknown direction")
+    capsys.readouterr()
+
+
+def test_move_and_a_number_cannot_be_combined(tmp_path, monkeypatch, capsys):
+    """The hotkeys either jump to a badge or step the selection, never both."""
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
+    try:
+        acc_window_select.main(
+            ["3", "--move", "left"], which=lambda _n: "/usr/bin/xdotool", run=_ok
+        )
+    except SystemExit as exc:
+        assert exc.code == 2
+    else:  # pragma: no cover - guard: argparse must reject this
+        raise AssertionError("accepted a number together with --move")
+    capsys.readouterr()

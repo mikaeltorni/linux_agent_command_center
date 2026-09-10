@@ -7,6 +7,7 @@ from acc_window_grid import (
     assign_workspace_indexes,
     grid_windows_from_samples,
     group_into_rows,
+    neighbor_key,
     order_workspace,
 )
 
@@ -113,3 +114,67 @@ def test_single_window_is_number_one():
 def test_no_windows_yields_no_numbers():
     """An empty workspace produces an empty mapping, not an error."""
     assert assign_workspace_indexes([]) == {}
+
+
+def _six_tile_workspace() -> list[GridWindow]:
+    """Build the ``1 2 3`` / ``4 5 6`` example workspace of the request."""
+    return [
+        _tile("1", 0, 0),
+        _tile("2", 640, 0),
+        _tile("3", 1280, 0),
+        _tile("4", 0, 500),
+        _tile("5", 640, 500),
+        _tile("6", 1280, 500),
+    ]
+
+
+def test_arrows_walk_the_grid_from_the_middle():
+    """On window 5: left is 4, right is 6, up is 2, down is nothing below."""
+    windows = _six_tile_workspace()
+    assert neighbor_key(windows, "5", "left") == "4"
+    assert neighbor_key(windows, "5", "right") == "6"
+    assert neighbor_key(windows, "5", "up") == "2"
+    assert neighbor_key(windows, "5", "down") is None
+
+
+def test_arrows_stop_at_the_edges():
+    """The selection never wraps around a row or off the last row."""
+    windows = _six_tile_workspace()
+    assert neighbor_key(windows, "1", "left") is None
+    assert neighbor_key(windows, "3", "right") is None
+    assert neighbor_key(windows, "1", "up") is None
+    assert neighbor_key(windows, "2", "down") == "5"
+
+
+def test_vertical_move_picks_the_closest_column():
+    """A wide tile below two narrow ones is what both of them move down to."""
+    windows = [
+        _tile("left-top", 0, 0, w=640),
+        _tile("right-top", 640, 0, w=640),
+        _tile("wide-bottom", 0, 500, w=1280),
+    ]
+    assert neighbor_key(windows, "left-top", "down") == "wide-bottom"
+    assert neighbor_key(windows, "right-top", "down") == "wide-bottom"
+    # Coming back up lands on the tile whose center is nearest.
+    assert neighbor_key(windows, "wide-bottom", "up") in {"left-top", "right-top"}
+
+
+def test_movement_stays_inside_the_current_workspace():
+    """A window on another desktop is never a neighbour."""
+    windows = [
+        _tile("here", 0, 0, desktop=1),
+        _tile("there", 640, 0, desktop=2),
+    ]
+    assert neighbor_key(windows, "here", "right") is None
+
+
+def test_unknown_key_and_direction_are_rejected_quietly():
+    """An unpublished window has no neighbour; a bad direction raises."""
+    windows = _six_tile_workspace()
+    assert neighbor_key(windows, "missing", "left") is None
+    try:
+        neighbor_key(windows, "1", "sideways")
+    except ValueError:
+        pass
+    else:  # pragma: no cover - the guard is the assertion
+        raise AssertionError("an unknown direction must raise ValueError")

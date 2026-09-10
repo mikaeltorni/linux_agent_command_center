@@ -241,6 +241,33 @@ def test_window_select_registers_the_full_number_row(tmp_path):
     assert command == f"{tmp_path}/bin/acc-window-select 7"
 
 
+def test_window_select_registers_the_arrow_steps(tmp_path):
+    """Ctrl+Super+<arrow> walks the same grid the badges number."""
+    (tmp_path / "bin").mkdir(exist_ok=True)
+    _bash(
+        f'acc_install_window_select_hotkeys "{tmp_path}/bin"',
+        tmp_path,
+        extra_lib=WINDOW_SELECT,
+    )
+
+    listed = _list_file(tmp_path)
+    expected = {
+        "left": "<Control><Super>Left",
+        "right": "<Control><Super>Right",
+        "up": "<Control><Super>Up",
+        "down": "<Control><Super>Down",
+    }
+    for direction, binding in expected.items():
+        slot = _select_slot(f"move-{direction}")
+        assert slot in listed, direction
+        assert (
+            _slot_file(tmp_path, slot, "binding").read_text(encoding="utf-8") == binding
+        )
+        assert _slot_file(tmp_path, slot, "command").read_text(encoding="utf-8") == (
+            f"{tmp_path}/bin/acc-window-select --move {direction}"
+        )
+
+
 def test_window_select_wrapper_runs_the_installed_module(tmp_path):
     """The hotkey wrapper is executable and reaches ~/.local/bin, not the repo."""
     (tmp_path / "bin").mkdir(exist_ok=True)
@@ -283,6 +310,8 @@ def test_uninstall_window_select_restores_gnome_and_drops_every_slot(tmp_path):
     listed = _list_file(tmp_path)
     for number in range(1, 21):
         assert _select_slot(number) not in listed, number
+    for direction in ("left", "right", "up", "down"):
+        assert _select_slot(f"move-{direction}") not in listed, direction
     assert not (tmp_path / "bin/acc-window-select").exists()
     for app in range(1, 10):
         assert not (tmp_path / f"{GNOME_SCHEMA}.open-new-window-application-{app}").exists()

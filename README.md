@@ -345,6 +345,18 @@ Place shortcut flags immediately after the command name and before quoted prompt
   --sync`. Run `acc-window-select --list` to print the current numbering.
   The installer disables GNOME's conflicting "open a new window of dash app
   N" (`Ctrl+Super+<number>`) bindings and restores them on uninstall.
+- **`Ctrl+Super+<arrow>` moves the selection one terminal at a time.** From the
+  focused agent terminal, `Left`/`Right` step along its row and `Up`/`Down` to
+  the nearest terminal in the row above or below — on `5` of a `1 2 3` / `4 5 6`
+  workspace, `Left` selects `4` and `Up` selects `2`. The step runs on the same
+  published boxes and the same grid rule as the badges (`acc-window-select
+  --move left|right|up|down`), so arrow movement always matches the numbers you
+  see; a step off the edge changes nothing, and pressing an arrow while some
+  other window is focused enters the grid at terminal `1`. `Ctrl+Super+<arrow>`
+  was picked because it is free on this desktop: plain `Super+<arrow>` is mutter
+  tiling plus the maximize row from `linux_monitor_window_hotkeys`, and
+  `Shift+Super+<arrow>` is GNOME's move-to-monitor/workspace used by
+  `linux_workspaces_setup`.
 - The **focused** agent terminal is marked by a **whitened outline**: the same
   phase/project color, blended toward white, so the status color still reads
   while "this is the selected window" is obvious at a glance. The helper takes

@@ -14,6 +14,7 @@ Components:
     - :func:`group_into_rows`: split one workspace's windows into visual rows.
     - :func:`order_workspace`: flatten those rows into row-major order.
     - :func:`assign_workspace_indexes`: 1-based number per window, per workspace.
+    - :func:`neighbor_key`: the window one arrow step away in that same grid.
 
 Everything here is pure and dependency-free (stdlib only, no X11, no ACC
 imports) so the system-Python X11 helper, the tracker, and unit tests can all
@@ -26,6 +27,11 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+
+#: Arrow steps the selection understands, in the order the keys sit on a
+#: keyboard row. Consumers validate against this tuple instead of repeating the
+#: literals.
+DIRECTIONS = ("left", "right", "up", "down")
 
 
 @dataclass(frozen=True)
@@ -117,6 +123,67 @@ def order_workspace(windows: Iterable[GridWindow]) -> list[GridWindow]:
         A flat list: top row left to right, then the next row down.
     """
     return [window for row in group_into_rows(windows) for window in row]
+
+
+def neighbor_key(
+    windows: Iterable[GridWindow], key: str, direction: str
+) -> str | None:
+    """Return the window one step ``direction`` from ``key`` in the same grid.
+
+    This is the rule behind the arrow shortcuts: the selection walks the very
+    grid the badges number. With ``1 2 3`` over ``4 5 6``, standing on ``5``,
+    left is ``4``, right is ``6`` and up is ``2``. Horizontal steps stay inside
+    the window's own row; vertical steps land on the window of the adjacent row
+    whose horizontal center is nearest, so rows of unequal width still line up
+    the way they look on screen. The walk never wraps — at an edge there is
+    simply no neighbour — and never leaves the window's own workspace.
+
+    Args:
+        windows: Candidate windows across any number of workspaces.
+        key: :attr:`GridWindow.key` of the window holding the selection.
+        direction: One of :data:`DIRECTIONS`.
+
+    Returns:
+        The neighbour's key, or None when ``key`` is unknown or the step would
+        leave the workspace grid.
+
+    Raises:
+        ValueError: When ``direction`` is not one of :data:`DIRECTIONS`.
+    """
+    if direction not in DIRECTIONS:
+        raise ValueError(f"unknown direction: {direction!r}")
+    candidates = list(windows)
+    current = next((window for window in candidates if window.key == key), None)
+    if current is None:
+        return None
+    rows = group_into_rows(
+        window for window in candidates if window.desktop == current.desktop
+    )
+    position = next(
+        (
+            (row_index, column_index)
+            for row_index, row in enumerate(rows)
+            for column_index, window in enumerate(row)
+            if window.key == key
+        ),
+        None,
+    )
+    if position is None:
+        return None
+    row_index, column_index = position
+    if direction in ("left", "right"):
+        step = -1 if direction == "left" else 1
+        target_column = column_index + step
+        row = rows[row_index]
+        return row[target_column].key if 0 <= target_column < len(row) else None
+    target_row = row_index + (-1 if direction == "up" else 1)
+    if not 0 <= target_row < len(rows):
+        return None
+    closest = min(
+        rows[target_row],
+        key=lambda window: (abs(window.center_x - current.center_x), window.key),
+    )
+    return closest.key
 
 
 def assign_workspace_indexes(windows: Iterable[GridWindow]) -> dict[str, int]:
