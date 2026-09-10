@@ -7,13 +7,22 @@ its top-left box, and pressing that number gives the terminal keyboard focus —
 the same result as clicking into it, without reaching for the mouse. The
 ``Shift`` variants of the same keys address terminals 11–20.
 
+The same entry point also walks that grid: ``--move left|right|up|down`` is
+behind the ``Ctrl+Super+<arrow>`` shortcuts and moves the selection one step
+from the terminal that currently has focus — on ``5`` of a ``1 2 3`` / ``4 5 6``
+workspace, left selects ``4`` and up selects ``2``. Selecting means focusing,
+exactly like clicking into the terminal to type in it.
+
 Nothing is re-derived here. The helper publishes its live numbering (see
 :mod:`acc_window_index`) and this CLI resolves the pressed number against that
 file, so the window that gets focus is always the one whose badge was pressed.
+The arrow steps run on the published boxes through the shared grid rule in
+:mod:`acc_window_grid`, so keyboard movement matches the badges on screen.
 
 Usage:
-    acc_window_select.py <number>   # focus window <number> of this workspace
-    acc_window_select.py --list     # print the published numbering (debug)
+    acc_window_select.py <number>     # focus window <number> of this workspace
+    acc_window_select.py --move left  # step the selection to the left neighbour
+    acc_window_select.py --list       # print the published numbering (debug)
 """
 
 from __future__ import annotations
@@ -25,6 +34,7 @@ import sys
 from collections.abc import Callable, Sequence
 
 from acc_logging_utils import get_logger, log_call
+from acc_window_grid import DIRECTIONS, GridWindow, neighbor_key
 from acc_window_index import IndexedWindow, read_window_index, select_window_number
 
 LOGGER_NAME = "acc_window_select"
@@ -132,6 +142,116 @@ def focus_window(
     return True
 
 
+@log_call(logger)
+def active_window_id(
+    *,
+    which: Callable[[str], str | None] = shutil.which,
+    run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+) -> int | None:
+    """Return the X11 id of the window that currently holds the selection.
+
+    The "selection" is simply the focused window, the same state a mouse click
+    would set, so an arrow step always continues from where the operator is.
+
+    Args:
+        which: Injectable executable lookup.
+        run: Injectable subprocess runner.
+
+    Returns:
+        The focused window id, or None when nothing is focused or ``xdotool``
+        is unavailable.
+    """
+    xdotool = which("xdotool")
+    if not xdotool:
+        logger.warning("xdotool unavailable; cannot read the focused window")
+        return None
+    try:
+        result = run(
+            [xdotool, "getactivewindow"],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        logger.warning("focused window read failed error=%s", exc)
+        return None
+    if result.returncode != 0:
+        logger.info("no focused window reported status=%s", result.returncode)
+        return None
+    try:
+        return int((result.stdout or "").strip())
+    except ValueError:
+        return None
+
+
+def grid_windows_from_index(windows: Sequence[IndexedWindow]) -> list[GridWindow]:
+    """Convert published terminals into grid windows keyed by X11 id.
+
+    Args:
+        windows: Published terminals (see :func:`read_window_index`).
+
+    Returns:
+        One :class:`GridWindow` per terminal that has a usable X11 id.
+    """
+    return [
+        GridWindow(
+            key=str(window.x11_id),
+            desktop=window.desktop,
+            x=window.x,
+            y=window.y,
+            width=window.width,
+            height=window.height,
+        )
+        for window in windows
+        if window.x11_id
+    ]
+
+
+def select_direction(
+    windows: Sequence[IndexedWindow],
+    direction: str,
+    active_id: int | None,
+    desktop: int | None,
+) -> IndexedWindow | None:
+    """Return the terminal one arrow step from the currently focused one.
+
+    When the focused window is not one of the published agent terminals (the
+    operator was in a browser, an editor, or nothing at all), the arrow enters
+    the grid at window 1 of the current workspace instead of doing nothing.
+
+    Args:
+        windows: Published terminals (see :func:`read_window_index`).
+        direction: One of :data:`acc_window_grid.DIRECTIONS`.
+        active_id: X11 id of the focused window, or None when unknown.
+        desktop: Currently viewed virtual desktop, used only for that entry.
+
+    Returns:
+        The terminal to focus, or None when the step leaves the grid.
+    """
+    by_id = {window.x11_id: window for window in windows if window.x11_id}
+    current = by_id.get(active_id) if active_id else None
+    if current is None:
+        logger.info(
+            "selection is outside the agent terminals; entering at window 1 "
+            "workspace=%s",
+            desktop,
+        )
+        return select_window_number(windows, 1, desktop)
+    target = neighbor_key(
+        grid_windows_from_index(windows), str(current.x11_id), direction
+    )
+    if target is None:
+        logger.info(
+            "no agent terminal %s of number=%d workspace=%s",
+            direction,
+            current.number,
+            current.desktop,
+        )
+        return None
+    return by_id.get(int(target))
+
+
 def _window_number(raw: str) -> int:
     """Parse and range-check one badge number argument.
 
@@ -168,6 +288,11 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"badge number to focus (1..{MAX_WINDOW_NUMBER})",
     )
     parser.add_argument(
+        "--move",
+        choices=DIRECTIONS,
+        help="move the selection one step from the focused terminal",
+    )
+    parser.add_argument(
         "--list",
         action="store_true",
         help="print the published numbering (number, window id, workspace)",
@@ -189,28 +314,37 @@ def main(
         run: Injectable subprocess runner.
 
     Returns:
-        Process exit status: 0 on success, 1 when the number is not on screen
-        or the window could not be focused, 2 on a usage error.
+        Process exit status: 0 on success, 1 when the number is not on screen,
+        the step leaves the grid, or the window could not be focused, 2 on a
+        usage error.
     """
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.move and args.number is not None:
+        parser.error("give a window number or --move, not both")
     windows = read_window_index()
     if args.list:
         for window in sorted(windows, key=lambda item: (item.desktop or 0, item.number)):
             # Documented machine-readable output: keep it on stdout.
             print(f"{window.number}\t{window.x11_id}\t{window.desktop}\t{window.note_id}")
         return 0
-    if args.number is None:
-        parser.error("a window number is required")
+    if args.move is None and args.number is None:
+        parser.error("a window number or --move <direction> is required")
     if not windows:
         logger.warning("no published window numbering; is the outline helper running?")
         return 1
     desktop = current_desktop(which=which, run=run)
-    window = select_window_number(windows, args.number, desktop)
-    if window is None:
-        logger.info(
-            "no agent terminal numbered %d on workspace %s", args.number, desktop
+    if args.move:
+        window = select_direction(
+            windows, args.move, active_window_id(which=which, run=run), desktop
         )
+    else:
+        window = select_window_number(windows, args.number, desktop)
+        if window is None:
+            logger.info(
+                "no agent terminal numbered %d on workspace %s", args.number, desktop
+            )
+    if window is None:
         return 1
     return 0 if focus_window(window, which=which, run=run) else 1
 
