@@ -613,7 +613,7 @@ Common environment overrides:
 | `LMSTUDIO_DOWNLOAD_MODELS` | `1` | download all cataloged coding models during installation |
 | `LMSTUDIO_DAEMON_SETTLE_SECONDS` | `8` | wait after `lms daemon up` before loading models |
 | `LMSTUDIO_LLM_RUNTIME_ALIAS` | CUDA llama.cpp runtime alias | optional LM Studio runtime selection |
-| `QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT` | `114688` | Local/Qwen token count that triggers automatic context compaction |
+| `QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT` | `86016` | Local/Qwen token count that triggers automatic context compaction |
 | `QWEN_CODEX_PICKER_HANDOFF_TIMEOUT` | `120` | seconds `qr` waits for a resume-picker selection before leaving Qwen in control |
 | `CLAUDE_MODEL` | `~/.claude/settings.json` model | Exact Claude model forwarded as `--model` and persisted across tracked tmux launches |
 | `GROK_TTS_VOICE` | `af_kore` | Grok launch metadata voice override (energetic female; distinct from Local/Qwen `af_heart`) |
