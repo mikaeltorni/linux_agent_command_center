@@ -264,6 +264,40 @@ def test_move_walks_the_grid_from_the_focused_terminal(tmp_path, monkeypatch):
         ], direction
 
 
+def test_move_through_perfectly_stacked_terminals_follows_the_badges(
+    tmp_path, monkeypatch
+):
+    """Two terminals on the same box are walked in published-number order.
+
+    The badges are keyed by note id and this CLI by X11 id, so without the
+    published number as the tie-break the arrow could land on the terminal
+    whose badge reads 2 while stepping "left" toward 1.
+    """
+    stacked = [
+        IndexedWindow("n1", 1, 0xAA, 0, 0, 0, 640, 480),
+        IndexedWindow("n2", 2, 0x11, 0, 0, 0, 640, 480),
+        IndexedWindow("n3", 3, 0x33, 0, 640, 0, 640, 480),
+    ]
+    publish_window_index(stacked, tmp_path / "outline_window_index.json")
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
+
+    for focused, direction, expected in (
+        (0x33, "left", 0x11),
+        (0x11, "left", 0xAA),
+        (0xAA, "right", 0x11),
+    ):
+        calls: list[list[str]] = []
+        assert (
+            acc_window_select.main(
+                ["--move", direction],
+                which=lambda _n: "/usr/bin/xdotool",
+                run=_move_runner(focused, calls),
+            )
+            == 0
+        ), (focused, direction)
+        assert calls[-1][-1] == str(expected), (focused, direction)
+
+
 def test_move_at_the_grid_edge_focuses_nothing(tmp_path, monkeypatch):
     """Pressing down on the bottom row leaves the selection where it is."""
     publish_window_index(_published_grid(), tmp_path / "outline_window_index.json")

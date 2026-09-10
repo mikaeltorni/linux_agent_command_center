@@ -188,6 +188,10 @@ def active_window_id(
 def grid_windows_from_index(windows: Sequence[IndexedWindow]) -> list[GridWindow]:
     """Convert published terminals into grid windows keyed by X11 id.
 
+    Each window carries its published badge number as the grid tie-break, so
+    terminals stacked on the exact same box are walked in the order their
+    badges show instead of in X11-id order.
+
     Args:
         windows: Published terminals (see :func:`read_window_index`).
 
@@ -202,6 +206,7 @@ def grid_windows_from_index(windows: Sequence[IndexedWindow]) -> list[GridWindow
             y=window.y,
             width=window.width,
             height=window.height,
+            order=window.number,
         )
         for window in windows
         if window.x11_id
