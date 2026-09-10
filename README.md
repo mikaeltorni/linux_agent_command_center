@@ -334,6 +334,17 @@ Place shortcut flags immediately after the command name and before quoted prompt
   from live geometry on its own poll (shared rule in
   `scripts/acc_window_grid.py`), so retiling a terminal, dragging it, or
   sending it to another workspace renumbers the badges immediately.
+- **`Ctrl+Super+<number>` focuses the badge you press.** `Ctrl+Super+1`…`9`
+  and `Ctrl+Super+0` select terminals 1–10 of the current workspace, and the
+  `Shift` variants (`Shift+Ctrl+Super+1`…`0`) reach 11–20 — the keyboard side
+  of the same per-workspace numbering, so the pressed number is always the
+  window you see. The helper publishes its live numbering to
+  `~/.local/state/codex-agent-tracker/outline_window_index.json`; the shortcut
+  runs `acc-window-select <number>` (`scripts/acc_window_select.py`), which
+  resolves that file and activates the window with `xdotool windowactivate
+  --sync`. Run `acc-window-select --list` to print the current numbering.
+  The installer disables GNOME's conflicting "open a new window of dash app
+  N" (`Ctrl+Super+<number>`) bindings and restores them on uninstall.
 - The **focused** agent terminal is marked by a **whitened outline**: the same
   phase/project color, blended toward white, so the status color still reads
   while "this is the selected window" is obvious at a glance. The helper takes

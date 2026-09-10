@@ -12,6 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 BASH = "/bin/bash"
 HOTKEYS = ROOT / "lib" / "acc_hotkeys.sh"
+WINDOW_SELECT = ROOT / "lib" / "acc_window_select_hotkeys.sh"
 
 # A stub gsettings storing the keybinding list and every per-slot write in a
 # flat state directory (slot paths flattened with ``_``), plus the
@@ -32,6 +33,8 @@ case "$1" in
     printf '%s' "$4" > "$state/${key}.${3}" ;;
   reset-recursively)
     rm -f "$state/${key}."* ;;
+  reset)
+    rm -f "$state/${key}.${3}" ;;
 esac
 STUB
 chmod +x "$STATE/bin/gsettings"
@@ -42,10 +45,17 @@ source "$HOTKEYS"
 """
 
 
-def _bash(body: str, state: Path) -> subprocess.CompletedProcess:
-    """Run one harness snippet with the helper sourced and a fake gsettings."""
+def _bash(body: str, state: Path, *, extra_lib: Path | None = None) -> subprocess.CompletedProcess:
+    """Run one harness snippet with the helper sourced and a fake gsettings.
+
+    Args:
+        body: Shell snippet appended to the harness.
+        state: Temporary directory backing the fake dconf store.
+        extra_lib: Optional consumer library to source after the helper.
+    """
+    prelude = HARNESS + (f'source "{extra_lib}"\n' if extra_lib else "")
     return subprocess.run(
-        [BASH, "-c", HARNESS + body],
+        [BASH, "-c", prelude + body],
         capture_output=True,
         text=True,
         env={
@@ -185,3 +195,120 @@ def test_installer_sources_the_shared_hotkey_helper():
     """A clean install has the helper available before the components run."""
     source = (ROOT / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
     assert 'source "$SCRIPT_DIR/lib/acc_hotkeys.sh"' in source
+
+
+GNOME_SCHEMA = "org.gnome.shell.keybindings"
+
+
+def _select_slot(number: int) -> str:
+    """Return the dconf path of one number-focus slot."""
+    return (
+        "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/"
+        f"acc-window-select-{number}/"
+    )
+
+
+def test_window_select_registers_the_full_number_row(tmp_path):
+    """Ctrl+Super+1..0 and the Shift row cover terminals 1..20."""
+    (tmp_path / "bin").mkdir(exist_ok=True)
+    _bash(
+        f'acc_install_window_select_hotkeys "{tmp_path}/bin"',
+        tmp_path,
+        extra_lib=WINDOW_SELECT,
+    )
+
+    listed = _list_file(tmp_path)
+    for number in range(1, 21):
+        assert _select_slot(number) in listed, number
+    assert (
+        _slot_file(tmp_path, _select_slot(1), "binding").read_text(encoding="utf-8")
+        == "<Control><Super>1"
+    )
+    # Key `0` is the tenth badge, not badge zero.
+    assert (
+        _slot_file(tmp_path, _select_slot(10), "binding").read_text(encoding="utf-8")
+        == "<Control><Super>0"
+    )
+    assert (
+        _slot_file(tmp_path, _select_slot(11), "binding").read_text(encoding="utf-8")
+        == "<Shift><Control><Super>1"
+    )
+    assert (
+        _slot_file(tmp_path, _select_slot(20), "binding").read_text(encoding="utf-8")
+        == "<Shift><Control><Super>0"
+    )
+    command = _slot_file(tmp_path, _select_slot(7), "command").read_text(encoding="utf-8")
+    assert command == f"{tmp_path}/bin/acc-window-select 7"
+
+
+def test_window_select_wrapper_runs_the_installed_module(tmp_path):
+    """The hotkey wrapper is executable and reaches ~/.local/bin, not the repo."""
+    (tmp_path / "bin").mkdir(exist_ok=True)
+    _bash(
+        f'acc_install_window_select_hotkeys "{tmp_path}/bin"',
+        tmp_path,
+        extra_lib=WINDOW_SELECT,
+    )
+
+    wrapper = tmp_path / "bin/acc-window-select"
+    assert wrapper.stat().st_mode & 0o111
+    body = wrapper.read_text(encoding="utf-8")
+    assert 'exec python3 "${HOME}/.local/bin/acc_window_select.py" "$@"' in body
+
+
+def test_window_select_frees_the_row_from_gnome(tmp_path):
+    """GNOME's dash "new window of app N" would swallow the presses."""
+    (tmp_path / "bin").mkdir(exist_ok=True)
+    _bash(
+        f'acc_install_window_select_hotkeys "{tmp_path}/bin"',
+        tmp_path,
+        extra_lib=WINDOW_SELECT,
+    )
+
+    for app in range(1, 10):
+        stored = tmp_path / f"{GNOME_SCHEMA}.open-new-window-application-{app}"
+        assert stored.read_text(encoding="utf-8") == "@as []", app
+
+
+def test_uninstall_window_select_restores_gnome_and_drops_every_slot(tmp_path):
+    """Removing the component gives Ctrl+Super+<number> back to GNOME."""
+    (tmp_path / "bin").mkdir(exist_ok=True)
+    _bash(
+        f'acc_install_window_select_hotkeys "{tmp_path}/bin"\n'
+        f'acc_uninstall_window_select_hotkeys "{tmp_path}/bin"',
+        tmp_path,
+        extra_lib=WINDOW_SELECT,
+    )
+
+    listed = _list_file(tmp_path)
+    for number in range(1, 21):
+        assert _select_slot(number) not in listed, number
+    assert not (tmp_path / "bin/acc-window-select").exists()
+    for app in range(1, 10):
+        assert not (tmp_path / f"{GNOME_SCHEMA}.open-new-window-application-{app}").exists()
+
+
+def test_window_select_install_preserves_other_shortcuts(tmp_path):
+    """Twenty new slots must not drop the shortcuts already registered."""
+    (tmp_path / "bin").mkdir(exist_ok=True)
+    _bash(
+        "acc_hotkey_register \"$(acc_hotkey_key_path acc-agent-sessions)\" 'S' '<Super>s' "
+        "'/bin/true'\n"
+        f'acc_install_window_select_hotkeys "{tmp_path}/bin"',
+        tmp_path,
+        extra_lib=WINDOW_SELECT,
+    )
+
+    assert "acc-agent-sessions" in _list_file(tmp_path)
+
+
+def test_tracker_installs_the_number_focus_hotkeys_and_modules():
+    """The tracker component ships the CLI, its state module, and the row."""
+    tracker = (ROOT / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
+    assert 'source "$ACC_TRACKER_LIB_DIR/acc_window_select_hotkeys.sh"' in tracker
+    assert 'acc_install_window_select_hotkeys "$bin_dir"' in tracker
+    for module in ("acc_window_index.py", "acc_window_select.py"):
+        assert f'"$bin_dir/{module}"' in tracker, module
+
+    lifecycle = (ROOT / "lib" / "lifecycle.sh").read_text(encoding="utf-8")
+    assert "acc_uninstall_window_select_hotkeys" in lifecycle
