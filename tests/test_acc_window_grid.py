@@ -88,6 +88,43 @@ def test_order_workspace_is_stable_for_identical_boxes():
     assert [win.key for win in order_workspace(windows)] == ["a", "b"]
 
 
+def test_published_order_breaks_ties_before_the_key():
+    """Stacked windows follow the number they already carry, not their key.
+
+    The badges are keyed by note id and the hotkeys by X11 id, so a tie broken
+    by the key alone lets the two consumers disagree about which of two
+    perfectly stacked terminals is "the first one".
+    """
+    windows = [
+        GridWindow(key="zzz", desktop=0, x=0, y=0, width=640, height=500, order=1),
+        GridWindow(key="aaa", desktop=0, x=0, y=0, width=640, height=500, order=2),
+    ]
+
+    assert [win.key for win in order_workspace(windows)] == ["zzz", "aaa"]
+    assert assign_workspace_indexes(windows) == {"zzz": 1, "aaa": 2}
+
+
+def test_stacked_windows_keep_their_own_numbers():
+    """Two terminals on the exact same box are still two addressable badges."""
+    windows = [_tile("a", 0, 0), _tile("b", 0, 0), _tile("c", 640, 0)]
+
+    assert assign_workspace_indexes(windows) == {"a": 1, "b": 2, "c": 3}
+
+
+def test_arrows_walk_stacked_windows_in_published_order():
+    """An arrow step through a stacked pair follows the visible numbering."""
+    windows = [
+        GridWindow(key="w1", desktop=0, x=0, y=0, width=640, height=500, order=1),
+        GridWindow(key="w2", desktop=0, x=0, y=0, width=640, height=500, order=2),
+        GridWindow(key="w3", desktop=0, x=640, y=0, width=640, height=500, order=3),
+    ]
+
+    assert neighbor_key(windows, "w3", "left") == "w2"
+    assert neighbor_key(windows, "w2", "left") == "w1"
+    assert neighbor_key(windows, "w1", "left") is None
+    assert neighbor_key(windows, "w1", "right") == "w2"
+
+
 def test_grid_windows_from_samples_skips_frames_without_geometry():
     """A frame X11 could not measure has no place in the visual grid."""
     windows = grid_windows_from_samples(

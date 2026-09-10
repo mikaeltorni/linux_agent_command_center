@@ -49,6 +49,11 @@ class GridWindow:
         y: Top edge in root coordinates.
         width: Window width in pixels.
         height: Window height in pixels.
+        order: Number this window already carries, when the caller has one
+            (the hotkey path passes the published badge number). It only ever
+            breaks ties between windows sharing the exact same box — see
+            :attr:`tie_break`. The helper derives the numbers in the first
+            place and leaves this None.
     """
 
     key: str
@@ -57,6 +62,22 @@ class GridWindow:
     y: int
     width: int
     height: int
+    order: int | None = None
+
+    @property
+    def tie_break(self) -> tuple[int, int, str]:
+        """Return the last-resort sort key for windows on the same box.
+
+        Perfectly stacked terminals have identical geometry, so something else
+        has to decide which one is first. The key alone cannot: the badges are
+        keyed by outline note id and the hotkeys by X11 window id, so each
+        consumer would sort the pair its own way and the arrows would land on a
+        different terminal than the badge says. Whoever knows the published
+        number therefore passes it in, and it wins over the key.
+        """
+        if self.order is None:
+            return (1, 0, self.key)
+        return (0, self.order, self.key)
 
     @property
     def center_x(self) -> float:
@@ -103,14 +124,14 @@ def group_into_rows(windows: Iterable[GridWindow]) -> list[list[GridWindow]]:
     Returns:
         Rows ordered top to bottom; each row ordered left to right.
     """
-    ordered = sorted(windows, key=lambda win: (win.y, win.x, win.key))
+    ordered = sorted(windows, key=lambda win: (win.y, win.x, win.tie_break))
     rows: list[list[GridWindow]] = []
     for window in ordered:
         if rows and _shares_row(rows[-1], window):
             rows[-1].append(window)
         else:
             rows.append([window])
-    return [sorted(row, key=lambda win: (win.center_x, win.key)) for row in rows]
+    return [sorted(row, key=lambda win: (win.center_x, win.tie_break)) for row in rows]
 
 
 def order_workspace(windows: Iterable[GridWindow]) -> list[GridWindow]:
@@ -181,7 +202,7 @@ def neighbor_key(
         return None
     closest = min(
         rows[target_row],
-        key=lambda window: (abs(window.center_x - current.center_x), window.key),
+        key=lambda window: (abs(window.center_x - current.center_x), window.tie_break),
     )
     return closest.key
 
