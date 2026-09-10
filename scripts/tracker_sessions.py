@@ -1474,6 +1474,42 @@ def apply_session_window_title(tmux_name: str, title: str) -> None:
         )
 
 
+def _place_discovered_session_project(entry: dict[str, Any]) -> None:
+    """Place attached windows when an unassigned launch first gains a worktree.
+
+    Use only each tmux client's WINDOWID: the monitor's focused window belongs
+    to an unrelated task. Keep the recorded launch directory unchanged.
+    """
+    launch_path = str(entry.get("project_path") or "").strip()
+    launch_env = dict(entry.get("launch_env") or {})
+    if not launch_path or resolve_project_placement(launch_path, launch_env=launch_env):
+        return
+    worktree = _session_worktree_path(entry)
+    if not worktree or worktree == launch_path:
+        return
+    placement = resolve_project_placement(worktree, launch_env=launch_env)
+    if not placement:
+        return
+    for pid, _tty in _tmux_clients_for_session(str(entry.get("tmux_name") or "")):
+        window_id = _environ_from_pid(pid).get("WINDOWID", "").strip()
+        if not window_id:
+            continue
+        try:
+            schedule_window_placement(
+                window_id, workspace=placement.workspace,
+                monitor=placement.monitor, tile=placement.tile,
+            )
+        except OSError as exc:
+            logger.warning(
+                "discovered project placement failed session=%s: %s", entry.get("id"), exc
+            )
+            continue
+        logger.info(
+            "discovered project placement session=%s project=%s window=%s workspace=%s",
+            entry.get("id"), worktree, window_id, placement.workspace,
+        )
+
+
 @log_call(logger)
 def rescan_live_session_titles(
     root: Path | None = None,
@@ -1534,6 +1570,8 @@ def rescan_live_session_titles(
         write(tmux_name, desired)
         if current == desired:
             continue
+        if current.endswith(" - no worktree") and not desired.endswith(" - no worktree"):
+            _place_discovered_session_project(entry)
         updated += 1
         logger.info(
             "title rescan updated session=%s kind=%s from=%r to=%r",
