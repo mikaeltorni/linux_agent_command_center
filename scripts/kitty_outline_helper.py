@@ -79,6 +79,11 @@ from acc_window_grid import (  # type: ignore
     grid_windows_from_samples,
 )
 
+from acc_window_index import (  # type: ignore
+    IndexedWindow,
+    publish_window_index,
+)
+
 try:
     from acc_logging_utils import get_logger
 except ImportError:  # pragma: no cover - keep helper best-effort
@@ -1529,6 +1534,11 @@ class OutlineHelperApp:
         # Last per-workspace numbering, kept only to log real changes instead
         # of every poll.
         self._index_map: dict[str, int] = {}
+        # Last numbering handed to the focus hotkeys, so the state file is
+        # rewritten on real changes only (see :meth:`_publish_indexes`).
+        self._published_index_signature: tuple[
+            tuple[str, int, int, int | None], ...
+        ] = ()
         # Note whose terminal currently holds the input focus (whitened
         # outline), kept only to log real focus changes instead of every poll.
         self._selected_note_id: str | None = None
@@ -1736,6 +1746,54 @@ class OutlineHelperApp:
         for note_id, host in self.frames.items():
             number = indexes.get(note_id)
             host.set_index(IndexSpec(number=number) if number else None)
+        self._publish_indexes(indexes, samples)
+
+    def _publish_indexes(
+        self,
+        indexes: dict[str, int],
+        samples: dict[str, tuple[int | None, tuple[int, int, int, int] | None]],
+    ) -> None:
+        """Share the current numbering with the ``Ctrl+Super+N`` focus hotkeys.
+
+        The hotkey process is short-lived and must resolve exactly the number
+        the operator sees, so the helper publishes rather than letting a second
+        enumeration guess. Only real changes are written: the poll runs at
+        monitor refresh rate and must not rewrite a state file every frame.
+
+        Args:
+            indexes: Note id → 1-based workspace number.
+            samples: Per-note ``(desktop, geometry)`` from :meth:`_sample_host`.
+        """
+        published: list[IndexedWindow] = []
+        for note_id, host in self.frames.items():
+            number = indexes.get(note_id)
+            desktop, geom = samples.get(note_id, (None, None))
+            if not number or geom is None:
+                continue
+            x, y, width, height = geom
+            published.append(
+                IndexedWindow(
+                    note_id=note_id,
+                    number=number,
+                    x11_id=host.spec.x11_id,
+                    desktop=desktop,
+                    x=x,
+                    y=y,
+                    width=width,
+                    height=height,
+                )
+            )
+        signature = tuple(
+            (window.note_id, window.number, window.x11_id, window.desktop)
+            for window in published
+        )
+        if signature == self._published_index_signature:
+            return
+        self._published_index_signature = signature
+        if publish_window_index(published):
+            LOGGER.debug("published window numbering count=%d", len(published))
+        else:
+            LOGGER.warning("window numbering publish failed count=%d", len(published))
 
     def _focused_note_id(self, active_id: int | None) -> str | None:
         """Return the note whose terminal is the focused window, or None.

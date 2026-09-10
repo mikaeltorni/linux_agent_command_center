@@ -5,6 +5,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+from acc_window_index import read_window_index, window_index_path
 from kitty_outline import (
     AGENT_PHASE_BADGE_COLORS,
     RATE_LIMIT_OUTLINE_HEX,
@@ -516,10 +517,12 @@ def test_frame_host_without_a_badge_leaves_the_banner_in_the_corner():
     assert host.banner._last_box[0] == 104
 
 
-def test_apply_indexes_numbers_each_workspace_from_live_samples():
+def test_apply_indexes_numbers_each_workspace_from_live_samples(tmp_path, monkeypatch):
     """The helper renumbers badges per workspace from the geometry it polled."""
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
     app = object.__new__(OutlineHelperApp)
     app._index_map = {}
+    app._published_index_signature = ()
     app.frames = {}
     hosts = {}
     for note_id in ("a", "b", "c"):
@@ -542,10 +545,12 @@ def test_apply_indexes_numbers_each_workspace_from_live_samples():
     assert app._index_map == {"a": 2, "b": 1, "c": 1}
 
 
-def test_apply_indexes_clears_the_badge_for_unmeasurable_frames():
+def test_apply_indexes_clears_the_badge_for_unmeasurable_frames(tmp_path, monkeypatch):
     """A frame without geometry shows no number instead of a stale one."""
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
     app = object.__new__(OutlineHelperApp)
     app._index_map = {}
+    app._published_index_signature = ()
     app.frames = {}
     host, _ = _host_with_mock_display()
     host.set_index = MagicMock()
@@ -554,6 +559,53 @@ def test_apply_indexes_clears_the_badge_for_unmeasurable_frames():
     app._apply_indexes({"gone": (0, None)})
 
     assert host.set_index.call_args[0][0] is None
+
+
+def test_apply_indexes_publishes_the_numbering_for_the_focus_hotkeys(tmp_path, monkeypatch):
+    """Ctrl+Super+N reads the same numbers the badges show, per workspace."""
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
+    app = object.__new__(OutlineHelperApp)
+    app._index_map = {}
+    app._published_index_signature = ()
+    app.frames = {}
+    for note_id, x11_id in (("a", 0xAA), ("b", 0xBB)):
+        host, _ = _host_with_mock_display(x11_id=x11_id)
+        host.set_index = MagicMock()
+        app.frames[note_id] = host
+
+    app._apply_indexes(
+        {"a": (0, (640, 0, 640, 500)), "b": (0, (0, 0, 640, 500))}
+    )
+
+    published = {
+        window.number: window for window in read_window_index(window_index_path())
+    }
+    assert published[1].x11_id == 0xBB
+    assert published[2].x11_id == 0xAA
+    assert published[1].desktop == 0
+    assert (published[2].x, published[2].width) == (640, 640)
+
+
+def test_apply_indexes_rewrites_the_published_file_only_on_change(tmp_path, monkeypatch):
+    """The poll runs at refresh rate; an unchanged numbering must not rewrite."""
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
+    app = object.__new__(OutlineHelperApp)
+    app._index_map = {}
+    app._published_index_signature = ()
+    app.frames = {}
+    host, _ = _host_with_mock_display()
+    host.set_index = MagicMock()
+    app.frames["a"] = host
+    samples = {"a": (0, (0, 0, 640, 500))}
+
+    app._apply_indexes(samples)
+    stamp = window_index_path().stat().st_mtime_ns
+    app._apply_indexes(samples)
+    assert window_index_path().stat().st_mtime_ns == stamp
+
+    # A move to another workspace is a change, so it is published again.
+    app._apply_indexes({"a": (1, (0, 0, 640, 500))})
+    assert read_window_index(window_index_path())[0].desktop == 1
 
 
 def test_whiten_rgb_brightens_every_channel_but_keeps_the_identity_hue():
