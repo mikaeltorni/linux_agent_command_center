@@ -26,7 +26,7 @@ import os
 import shutil
 import subprocess
 import threading
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TextIO
@@ -41,6 +41,14 @@ AGENT_PHASE_BADGE_COLORS = {
     "INTERRUPTED": "c084fc",
     "UNKNOWN": "7f8ea3",
 }
+
+# Border color for a terminal whose account is rate limited. Pure red, the
+# same value the rate-limit banner uses for an exhausted budget
+# (``rate_limit_timer.EMPTY_RGB``), so the corner label and the border of a
+# blocked terminal read as one state instead of two unrelated colors. Kept
+# distinct from the STOPPED phase red so a blocked terminal is not mistaken
+# for a dead one.
+RATE_LIMIT_OUTLINE_HEX = "ff0000"
 
 # Outline opacity: semi-transparent but high enough to read on dark terminals.
 # (Pure 0.5 of a dark project color is effectively invisible; ~0.78 stays
@@ -84,7 +92,8 @@ class OutlineColor:
     Attributes:
         rgb: 0–255 RGB channels matching the notes identity color.
         opacity: Outline alpha in ``0..1`` (default ~0.5).
-        source: ``"project"`` when a project square color was used, else
+        source: ``"rate-limit"`` when a blocked account forced the red
+            border, ``"project"`` when a project square color was used, else
             ``"phase"`` for the agent-phase badge palette.
     """
 
@@ -598,10 +607,17 @@ class OutlineSyncPlan:
 def resolve_outline_color(
     project_color: tuple[int, int, int] | None,
     phase: str | None,
+    *,
+    rate_limited: bool = False,
 ) -> OutlineColor:
     """Resolve the outline color for one In Progress note.
 
-    **Status first:** when a monitor phase is present (``RUNNING``, ``ATTN``,
+    **Rate limit first:** a blocked account cannot take a turn at all, which
+    outranks whatever phase its terminals were left in, so every terminal on
+    that account gets the :data:`RATE_LIMIT_OUTLINE_HEX` border until the
+    limit lifts. The small corner banner alone was easy to miss.
+
+    **Then status:** when a monitor phase is present (``RUNNING``, ``ATTN``,
     ``DONE``, ``DRAFT``, ``STOPPED``, ``INTERRUPTED``, …), use the same
     :data:`AGENT_PHASE_BADGE_COLORS` palette as the notes UI so the border
     tracks agent status. Project RGB is only used when no phase is available.
@@ -610,10 +626,19 @@ def resolve_outline_color(
         project_color: Optional ``(r, g, b)`` from the note's project tag.
         phase: Agent phase key from the live monitor; blank/None falls through
             to project color, then UNKNOWN.
+        rate_limited: True while this terminal's account is blocked by a rate
+            limit or credit block (see :func:`rate_limited_outline_ids`).
 
     Returns:
         An :class:`OutlineColor` with the shared outline opacity.
     """
+    if rate_limited:
+        r = int(RATE_LIMIT_OUTLINE_HEX[0:2], 16)
+        g = int(RATE_LIMIT_OUTLINE_HEX[2:4], 16)
+        b = int(RATE_LIMIT_OUTLINE_HEX[4:6], 16)
+        return OutlineColor(
+            rgb=(r, g, b), opacity=OUTLINE_OPACITY, source="rate-limit"
+        )
     phase_key = (phase or "").strip().upper()
     if phase_key:
         hex_color = AGENT_PHASE_BADGE_COLORS.get(
@@ -631,6 +656,36 @@ def resolve_outline_color(
     g = int(hex_color[2:4], 16)
     b = int(hex_color[4:6], 16)
     return OutlineColor(rgb=(r, g, b), opacity=OUTLINE_OPACITY, source="phase")
+
+
+def rate_limited_outline_ids(banners: Mapping[str, Any] | None) -> set[str]:
+    """Return the outline ids whose account is currently rate limited.
+
+    The banner map published for the top-left corner label already covers
+    every live terminal, and only a blocked account carries a countdown, so
+    its ``limited`` flag is reused here instead of re-reading poller status.
+    Banner objects predating that flag (or plain mappings from tests) simply
+    report no limit.
+
+    Args:
+        banners: Optional outline_id → banner object/mapping as handed to
+            :meth:`KittyOutlineSync.sync`.
+
+    Returns:
+        Set of outline ids to paint with the rate-limit border.
+    """
+    limited: set[str] = set()
+    for outline_id, banner in (banners or {}).items():
+        key = (outline_id or "").strip()
+        if not key:
+            continue
+        if isinstance(banner, Mapping):
+            flag = banner.get("limited", False)
+        else:
+            flag = getattr(banner, "limited", False)
+        if bool(flag):
+            limited.add(key)
+    return limited
 
 
 def frame_geometry_from_parent(
@@ -1249,6 +1304,7 @@ def sync_kitty_outlines(
     phases: Mapping[str, str],
     applied: Mapping[str, str] | None = None,
     targets: Sequence[KittyOutlineTarget] | None = None,
+    rate_limited: Collection[str] | None = None,
     run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
     which: Callable[[str], str | None] | None = None,
     listen_on: str | None = DEFAULT_KITTY_LISTEN_ON,
@@ -1266,6 +1322,8 @@ def sync_kitty_outlines(
             copy returned).
         targets: Optional resolved Kitty windows (listen_on + window_id). When
             empty/None, falls back to env match on ``listen_on`` (tests).
+        rate_limited: Optional note_ids whose account is blocked by a rate
+            limit; those borders turn red regardless of phase.
         run: Injectable subprocess runner.
         which: Injectable executable lookup (defaults to :func:`shutil.which`).
         listen_on: Fallback kitty remote-control listen address.
@@ -1286,12 +1344,15 @@ def sync_kitty_outlines(
     # Only outline In Progress notes that the monitor has linked to a live
     # agent (present in ``phases``). Unlinked rows clear on the next plan.
     desired: dict[str, OutlineColor] = {}
+    limited_ids = set(rate_limited or ())
     for note in notes:
         note_id = (note.note_id or "").strip()
         if not note_id or note_id not in phases:
             continue
         desired[note_id] = resolve_outline_color(
-            note.project_color, phases.get(note_id)
+            note.project_color,
+            phases.get(note_id),
+            rate_limited=note_id in limited_ids,
         )
 
     targets_by_note: dict[str, list[KittyOutlineTarget]] = {}
@@ -1994,6 +2055,10 @@ class KittyOutlineSync:
                 )
                 resolved_targets = []
 
+        # A blocked account outranks the phase palette on both outline
+        # surfaces, so resolve it once from the banners already published.
+        limited_ids = rate_limited_outline_ids(rate_limit_timers)
+
         # Visible edge frames (true RGBA) — primary user-facing outline.
         frame_desired: dict[str, tuple[int, OutlineColor]] = {}
         notes_by_id = {
@@ -2007,7 +2072,11 @@ class KittyOutlineSync:
                 continue
             note = notes_by_id.get(note_id)
             project_color = note.project_color if note is not None else None
-            color = resolve_outline_color(project_color, phases.get(note_id))
+            color = resolve_outline_color(
+                project_color,
+                phases.get(note_id),
+                rate_limited=note_id in limited_ids,
+            )
             frame_desired[note_id] = (int(target.platform_window_id), color)
         try:
             previous_frames = getattr(self, "_frame_fingerprint", None)
@@ -2028,6 +2097,7 @@ class KittyOutlineSync:
                     "kitty_outline.py:frames_synced",
                     count=len(frame_desired),
                     note_ids=sorted(frame_desired),
+                    rate_limited=sorted(limited_ids),
                     thickness=OUTLINE_THICKNESS,
                     opacity=OUTLINE_OPACITY,
                     platform_window_ids=[
@@ -2049,6 +2119,7 @@ class KittyOutlineSync:
             phases=phases,
             applied=self._applied,
             targets=resolved_targets if resolved_targets is not None else None,
+            rate_limited=limited_ids,
             run=self._run,
             which=self._which,
             listen_on=self._listen_on,

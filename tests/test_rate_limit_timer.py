@@ -113,6 +113,7 @@ def test_codex_instance_indicator_stays_visible_while_budget_remains():
     assert banners["n2"].prefix == "CX2"
     assert banners["n2"].deadline == 0
     assert banners["n2"].rgb == R.CODEX_INSTANCE_RGB
+    assert banners["n2"].limited is False
 
 
 def test_codex_instance_and_rate_limit_share_one_top_left_banner():
@@ -135,6 +136,8 @@ def test_codex_instance_and_rate_limit_share_one_top_left_banner():
     assert banners["n2"].prefix == "CX2 · reset"
     assert banners["n2"].deadline == NOW + 600
     assert banners["n2"].rgb == R.EMPTY_RGB
+    # The outline reads this flag to paint the whole terminal border red.
+    assert banners["n2"].limited is True
 
 
 def test_non_codex_terminal_without_a_limit_gets_no_identity_banner():
