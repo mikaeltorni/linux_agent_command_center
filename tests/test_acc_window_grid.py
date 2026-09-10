@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from acc_window_grid import (
     GridWindow,
+    _shares_row,
     assign_workspace_indexes,
     grid_windows_from_samples,
     group_into_rows,
@@ -71,6 +72,37 @@ def test_full_height_column_beside_stacked_tiles_stays_its_own_row_member():
     rows = group_into_rows(windows)
     assert [[win.key for win in row] for row in rows] == [["tall", "top"], ["bottom"]]
     assert assign_workspace_indexes(windows) == {"tall": 1, "top": 2, "bottom": 3}
+
+
+def test_slightly_overlapping_stack_numbers_top_to_bottom():
+    """A portrait monitor's column is 1 2 3 4 down even when the tiles kiss.
+
+    Live geometry from a 2160x3840 monitor: consecutive terminals overlap by a
+    few dozen pixels, which used to fuse the whole column into one "row" that
+    was then ordered left to right — i.e. arbitrarily, since the boxes share a
+    center.
+    """
+    windows = [
+        _tile("d", 3840, 4884, w=2160, h=1264),
+        _tile("b", 3840, 2393, w=2160, h=1264),
+        _tile("a", 3840, 1166, w=2160, h=1264),
+        _tile("c", 3840, 3657, w=2160, h=1264),
+    ]
+
+    assert [[win.key for win in row] for row in group_into_rows(windows)] == [
+        ["a"],
+        ["b"],
+        ["c"],
+        ["d"],
+    ]
+    assert assign_workspace_indexes(windows) == {"a": 1, "b": 2, "c": 3, "d": 4}
+
+
+def test_a_sliver_of_overlap_does_not_join_a_row():
+    """Vertical position wins until the windows genuinely share a band."""
+    row = [_tile("left", 0, 0, w=640, h=500)]
+    assert not _shares_row(row, _tile("under", 640, 480, w=640, h=500))
+    assert _shares_row(row, _tile("beside", 640, 20, w=640, h=500))
 
 
 def test_unknown_desktop_windows_group_together():

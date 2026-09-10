@@ -33,6 +33,11 @@ from dataclasses import dataclass
 #: literals.
 DIRECTIONS = ("left", "right", "up", "down")
 
+#: Share of the shorter window that two windows must overlap vertically before
+#: they count as the same row. Tiled neighbours overlap fully; a stacked pair
+#: that merely bleeds a few pixels into each other stays two rows.
+ROW_OVERLAP_RATIO = 0.5
+
 
 @dataclass(frozen=True)
 class GridWindow:
@@ -98,10 +103,17 @@ class GridWindow:
 def _shares_row(row: list[GridWindow], candidate: GridWindow) -> bool:
     """Return True when ``candidate`` belongs to the row being built.
 
-    A window joins the current row while it starts above every member's bottom
-    edge, i.e. while it still overlaps all of them vertically. Equal-height
-    tiles group exactly; a full-height column shares the top row with the tile
-    beside it without swallowing the tile stacked below that one.
+    A window joins the current row while it genuinely shares a horizontal band
+    with every member: it must overlap each of them vertically by more than
+    :data:`ROW_OVERLAP_RATIO` of the shorter window. Equal-height tiles group
+    exactly; a full-height column shares the top row with the tile beside it
+    without swallowing the tile stacked below that one.
+
+    Requiring a real overlap — rather than any overlap at all — is what keeps a
+    portrait monitor's column numbered straight down. Stacked terminals there
+    routinely bleed a few dozen pixels into each other, and a bare
+    "starts above the bottom edge" test fused the whole column into a single
+    row that was then ordered left to right across identical centers.
 
     Args:
         row: Windows already collected for the current row (non-empty).
@@ -111,8 +123,25 @@ def _shares_row(row: list[GridWindow], candidate: GridWindow) -> bool:
         True when the candidate should extend ``row`` instead of starting a new
         one.
     """
-    row_bottom = min(member.bottom for member in row)
-    return candidate.y < row_bottom
+    return all(_overlaps_band(member, candidate) for member in row)
+
+
+def _overlaps_band(member: GridWindow, candidate: GridWindow) -> bool:
+    """Return True when two windows sit on the same horizontal band.
+
+    Args:
+        member: Window already placed in the row.
+        candidate: Window being tested against it.
+
+    Returns:
+        True when their vertical overlap exceeds :data:`ROW_OVERLAP_RATIO` of
+        the shorter of the two windows. Zero-height windows never match.
+    """
+    overlap = min(member.bottom, candidate.bottom) - max(member.y, candidate.y)
+    shortest = min(member.height, candidate.height)
+    if shortest <= 0:
+        return False
+    return overlap > shortest * ROW_OVERLAP_RATIO
 
 
 def group_into_rows(windows: Iterable[GridWindow]) -> list[list[GridWindow]]:
