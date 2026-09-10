@@ -29,6 +29,12 @@ label, right-aligned but kept clear of the window's minimize/maximize/close
 buttons. Both carry an absolute instant only: countdowns and ``N ago`` tokens
 are re-rendered on the helper's own poll, so the tracker does not push a new
 line every second.
+
+The workspace number badge in the top-left corner (its own box, left of the
+``LABEL`` banner) has no protocol verb: the helper numbers its own frames
+``1..N`` per workspace from the geometry it already polls, using the shared
+row-major rule in :mod:`acc_window_grid`. Retiling or moving a terminal to
+another workspace therefore renumbers the badges on the next poll.
 """
 
 from __future__ import annotations
@@ -65,6 +71,11 @@ from kitty_outline import (  # type: ignore
     parse_xrandr_max_refresh_hz,
     resolve_toplevel_ancestor,
     titlebar_button_zone_px,
+)
+
+from acc_window_grid import (  # type: ignore
+    assign_workspace_indexes,
+    grid_windows_from_samples,
 )
 
 try:
@@ -128,6 +139,11 @@ BANNER_BG_RGB = (0x14, 0x14, 0x18)
 BANNER_OPACITY = 0.92
 BANNER_PAD_X = 10
 BANNER_PAD_Y = 3
+# Workspace number badge: its own box in the same top-left corner, drawn left
+# of the CX/rate-limit banner with a small gap so the two read as two separate
+# markers instead of one run-on strip.
+INDEX_BADGE_RGB = (0xE8, 0xEC, 0xF4)
+INDEX_BADGE_GAP_X = 6
 # Repaint cadence for an unchanged banner: cheap insurance against losing
 # content to an expose (strips select no events) without redrawing at the
 # outline's monitor-refresh poll rate.
@@ -470,6 +486,28 @@ class AgeSpec:
         return activity_age_text(self.since, now)
 
 
+@dataclass(frozen=True)
+class IndexSpec:
+    """The workspace number shown in its own box at the top-left corner.
+
+    The number is recomputed from live geometry on the helper's own poll (see
+    :meth:`OutlineHelperApp._apply_indexes`), so it follows retiling and moves
+    between workspaces without the tracker pushing anything.
+
+    Attributes:
+        number: 1-based row-major position of this terminal on its workspace.
+        rgb: Text color.
+    """
+
+    number: int
+    rgb: tuple[int, int, int] = INDEX_BADGE_RGB
+
+    def text(self, now: float | None = None) -> str:
+        """Return the badge text; static, so ``now`` is ignored."""
+        del now
+        return str(self.number) if self.number > 0 else ""
+
+
 class X11Display:
     """Thin owner for the X connection + color cache."""
 
@@ -803,10 +841,11 @@ class TerminalBannerHost:
     every placement tick, which is what makes both the rate-limit countdown and
     the ``N ago`` age live without per-second traffic.
 
-    Two corners share this one host: the left-aligned CX/rate-limit banner and
-    the right-aligned grey activity age, which reserves the window-control
-    cluster's width so it never lands under the minimize/maximize/close
-    buttons.
+    Three corners share this one host: the workspace number badge and the
+    CX/rate-limit banner (both left-aligned, the banner indented past the
+    badge), and the right-aligned grey activity age, which reserves the
+    window-control cluster's width so it never lands under the
+    minimize/maximize/close buttons.
     """
 
     def __init__(
@@ -816,6 +855,7 @@ class TerminalBannerHost:
         *,
         align: str = "left",
         reserve: int = 0,
+        indent: int = 0,
     ) -> None:
         """Store the display, note id, and corner; the window opens on first paint.
 
@@ -826,12 +866,16 @@ class TerminalBannerHost:
                 top-right one.
             reserve: Pixels kept free at the frame's right edge (window
                 controls) when ``align`` is ``"right"``.
+            indent: Pixels kept free at the frame's left edge for a preceding
+                box; updated per placement by the frame host so the banner
+                clears the number badge.
         """
         self.display = display
         self.note_id = note_id
         self.align = align
         self.reserve = max(int(reserve), 0)
-        self.spec: BannerSpec | AgeSpec | None = None
+        self.indent = max(int(indent), 0)
+        self.spec: BannerSpec | AgeSpec | IndexSpec | None = None
         self.win = 0
         self._draw: Any = None
         self._last_text = ""
@@ -841,7 +885,7 @@ class TerminalBannerHost:
         self._last_draw = 0.0
         self._visible = False
 
-    def update_spec(self, spec: BannerSpec | AgeSpec | None) -> None:
+    def update_spec(self, spec: BannerSpec | AgeSpec | IndexSpec | None) -> None:
         """Replace the banner content; ``None`` hides it on the next tick."""
         if spec == self.spec:
             return
@@ -885,7 +929,7 @@ class TerminalBannerHost:
         parent: int | None,
         offset: tuple[int, int, int, int] | None,
         now: float | None = None,
-    ) -> None:
+    ) -> int:
         """Position and repaint the banner for the current terminal frame.
 
         Args:
@@ -897,19 +941,24 @@ class TerminalBannerHost:
             offset: ``parent`` geometry used to convert to parent-relative
                 coordinates.
             now: Optional epoch-seconds override (tests).
+
+        Returns:
+            The rendered box width in pixels, or ``0`` when nothing is shown.
+            The frame host uses the badge's width to indent the banner beside
+            it.
         """
         if self.spec is None:
             self.hide()
-            return
+            return 0
         moment = time.time() if now is None else now
         text = self.spec.text(moment)
         if not text:
             self.hide()
-            return
+            return 0
         extents = self.display.text_extents(text)
         if extents is None or not self._ensure_window():
             self.hide()
-            return
+            return 0
         text_width, line_height, ascent = extents
         box_width = min(
             max(1, int(width) - 2 * thickness), text_width + 2 * BANNER_PAD_X
@@ -924,6 +973,7 @@ class TerminalBannerHost:
             thickness,
             align=self.align,
             reserve=self.reserve,
+            indent=self.indent,
         )
         box_y = int(y) + thickness
         box = (box_x, box_y, box_width, box_height)
@@ -936,7 +986,7 @@ class TerminalBannerHost:
             and parent == self._last_parent
             and self.spec.rgb == self._last_rgb
         ):
-            return
+            return box_width
         place_x, place_y = box_x, box_y
         if parent is not None and offset is not None:
             place_x, place_y = box_x - offset[0], box_y - offset[1]
@@ -957,6 +1007,7 @@ class TerminalBannerHost:
         self._last_rgb = tuple(self.spec.rgb)  # type: ignore[assignment]
         self._last_draw = moment
         self._visible = True
+        return box_width
 
     def _paint(self, text: str, ascent: int) -> None:
         """Draw the banner text onto the (already cleared) banner window.
@@ -1023,6 +1074,7 @@ class OutlineFrameHost:
         # skip X11 re-clear/raise on stable poll ticks (green DONE flash).
         self.last_place_key: OutlinePlaceKey | None = None
         self._warned_no_sibling = False
+        self.index = TerminalBannerHost(display, spec.note_id, align="left")
         self.banner = TerminalBannerHost(display, spec.note_id, align="left")
         self.age = TerminalBannerHost(
             display,
@@ -1038,6 +1090,10 @@ class OutlineFrameHost:
     def set_banner(self, banner: BannerSpec | None) -> None:
         """Set (or clear) the countdown shown at the frame's top-left corner."""
         self.banner.update_spec(banner)
+
+    def set_index(self, index: IndexSpec | None) -> None:
+        """Set (or clear) the workspace number badge left of the CX banner."""
+        self.index.update_spec(index)
 
     def set_age(self, age: AgeSpec | None) -> None:
         """Set (or clear) the grey activity age shown at the top-right corner."""
@@ -1116,10 +1172,7 @@ class OutlineFrameHost:
             # Stable DONE (etc.) poll tick: leave strips alone so the bottom
             # edge does not flash against the tmux status bar. The countdown
             # still ticks — it changes on its own clock, not the frame's.
-            self.banner.place(
-                x, y, width, self.spec.thickness, parent, offset
-            )
-            self.age.place(x, y, width, self.spec.thickness, parent, offset)
+            self._place_labels(x, y, width, parent, offset)
             return
         if parent is None and not self._warned_no_sibling:
             self._warned_no_sibling = True
@@ -1151,24 +1204,52 @@ class OutlineFrameHost:
             )
         self.last_frame = desired.frame
         self.last_place_key = desired
-        self.banner.place(x, y, width, self.spec.thickness, parent, offset)
-        self.age.place(x, y, width, self.spec.thickness, parent, offset)
+        self._place_labels(x, y, width, parent, offset)
+
+    def _place_labels(
+        self,
+        x: int,
+        y: int,
+        width: int,
+        parent: int | None,
+        offset: tuple[int, int, int, int] | None,
+    ) -> None:
+        """Place the three corner labels for the current terminal frame.
+
+        The number badge is placed first because its rendered width decides how
+        far the CX/rate-limit banner is indented; the gap between them keeps the
+        two boxes visually separate.
+
+        Args:
+            x: Terminal frame left edge in root coordinates.
+            y: Terminal frame top edge in root coordinates.
+            width: Terminal frame width in pixels.
+            parent: Terminal frame window to reparent into, or None.
+            offset: ``parent`` geometry for parent-relative coordinates.
+        """
+        thickness = self.spec.thickness
+        badge_width = self.index.place(x, y, width, thickness, parent, offset)
+        self.banner.indent = badge_width + INDEX_BADGE_GAP_X if badge_width else 0
+        self.banner.place(x, y, width, thickness, parent, offset)
+        self.age.place(x, y, width, thickness, parent, offset)
 
     def hide(self) -> None:
-        """Unmap all four strips (and both corner labels) and forget placement state."""
+        """Unmap all four strips (and every corner label) and forget placement state."""
         for win in self.wins.values():
             _X11.XUnmapWindow(self.display.dpy, win)
         _X11.XFlush(self.display.dpy)
+        self.index.hide()
         self.banner.hide()
         self.age.hide()
         self.last_frame = None
         self.last_place_key = None
 
     def destroy(self) -> None:
-        """Destroy all four strips and both corner labels, and clear cached state."""
+        """Destroy all four strips and every corner label, and clear cached state."""
         for win in self.wins.values():
             self.display.destroy(win)
         self.wins.clear()
+        self.index.destroy()
         self.banner.destroy()
         self.age.destroy()
         self.last_frame = None
@@ -1397,6 +1478,9 @@ class OutlineHelperApp:
         self.display = X11Display()
         self.frames: dict[str, OutlineFrameHost] = {}
         self._current_desktop_cache: int | None = None
+        # Last per-workspace numbering, kept only to log real changes instead
+        # of every poll.
+        self._index_map: dict[str, int] = {}
         # Banners can be pushed before (or after) the frame they belong to, so
         # the latest one per note is remembered and re-applied on UPSERT.
         self._banners: dict[str, BannerSpec] = {}
@@ -1560,21 +1644,71 @@ class OutlineHelperApp:
             host.set_age(spec)
             self._place_host(host)
 
-    def _place_host(self, host: OutlineFrameHost) -> bool:
+    def _sample_host(
+        self, host: OutlineFrameHost
+    ) -> tuple[int | None, tuple[int, int, int, int] | None]:
+        """Read one frame's workspace and visible box from X11.
+
+        Both reads cost a round trip, so a poll samples every frame once and
+        hands the result to :meth:`_place_host` and :meth:`_apply_indexes`
+        instead of asking X11 twice.
+
+        Args:
+            host: Frame host to sample.
+
+        Returns:
+            ``(desktop, (x, y, width, height))``; either element is ``None``
+            when X11 could not answer (window gone, unmapped, no xdotool).
+        """
+        geom = read_window_geometry(host.spec.x11_id)
+        if geom is None:
+            return (None, None)
+        return (read_window_desktop(host.spec.x11_id), geom)
+
+    def _apply_indexes(
+        self,
+        samples: dict[str, tuple[int | None, tuple[int, int, int, int] | None]],
+    ) -> None:
+        """Re-number every tracked frame ``1..N`` inside its own workspace.
+
+        Recomputed from the same live samples that place the strips, so a
+        retile, a drag, or a move to another workspace renumbers the badges on
+        the very next poll with no extra X11 traffic.
+
+        Args:
+            samples: Per-note ``(desktop, geometry)`` from :meth:`_sample_host`.
+        """
+        indexes = assign_workspace_indexes(grid_windows_from_samples(samples))
+        if indexes != self._index_map:
+            LOGGER.debug("outline window indexes changed: %s", indexes)
+            self._index_map = indexes
+        for note_id, host in self.frames.items():
+            number = indexes.get(note_id)
+            host.set_index(IndexSpec(number=number) if number else None)
+
+    def _place_host(
+        self,
+        host: OutlineFrameHost,
+        sample: tuple[int | None, tuple[int, int, int, int] | None] | None = None,
+    ) -> bool:
         """Show strips only when the terminal's workspace is the current one.
 
         Override-redirect strips bypass the WM, so without this check they
         stay visible on every virtual desktop (and look like they "leaked" to
         another workspace/monitor session).
 
+        Args:
+            host: Frame host to place.
+            sample: Optional pre-read ``(desktop, geometry)`` from
+                :meth:`_sample_host`; read on demand when omitted.
+
         Returns:
             True when the frame geometry jumped (Super+T-sized retile).
         """
-        geom = read_window_geometry(host.spec.x11_id)
+        window_desktop, geom = self._sample_host(host) if sample is None else sample
         if geom is None:
             host.hide()
             return False
-        window_desktop = read_window_desktop(host.spec.x11_id)
         current_desktop = self._current_desktop_cache
         if current_desktop is None:
             current_desktop = read_current_desktop()
@@ -1586,19 +1720,31 @@ class OutlineHelperApp:
         host.place(*geom)
         return jumped
 
+    def _place_all(self) -> bool:
+        """Sample every frame once, renumber the badges, and place the strips.
+
+        Returns:
+            True when any frame's geometry jumped (Super+T-sized retile).
+        """
+        samples = {
+            note_id: self._sample_host(host)
+            for note_id, host in list(self.frames.items())
+        }
+        self._apply_indexes(samples)
+        jumped = False
+        for note_id, host in list(self.frames.items()):
+            if self._place_host(host, samples.get(note_id)):
+                jumped = True
+        return jumped
+
     def _poll_geometries(self) -> None:
         """Re-sample every frame's window geometry and re-place strips that moved."""
         # Refresh current desktop each poll so workspace switches hide strips.
         self._current_desktop_cache = read_current_desktop()
-        jumped = False
-        for host in list(self.frames.values()):
-            if self._place_host(host):
-                jumped = True
         # Super+T move_resize_frame batches: immediately re-sample once so
         # strips catch the settled frame without waiting another full poll.
-        if jumped:
-            for host in list(self.frames.values()):
-                self._place_host(host)
+        if self._place_all():
+            self._place_all()
 
     def _shutdown(self) -> None:
         """Destroy every frame and close the X11 display before exit."""
