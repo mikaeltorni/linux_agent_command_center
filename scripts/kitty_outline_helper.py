@@ -71,6 +71,7 @@ from kitty_outline import (  # type: ignore
     parse_xrandr_max_refresh_hz,
     resolve_toplevel_ancestor,
     titlebar_button_zone_px,
+    whiten_rgb,
 )
 
 from acc_window_grid import (  # type: ignore
@@ -223,6 +224,11 @@ _X11.XChangeProperty.argtypes = [
     ctypes.c_int,
 ]
 _X11.XSetInputFocus.argtypes = [DisplayPtr, Window, ctypes.c_int, ctypes.c_ulong]
+_X11.XGetInputFocus.argtypes = [
+    DisplayPtr,
+    ctypes.POINTER(Window),
+    ctypes.POINTER(ctypes.c_int),
+]
 _X11.XCloseDisplay.argtypes = [DisplayPtr]
 _X11.XSetErrorHandler.argtypes = [ctypes.c_void_p]
 _X11.XSetErrorHandler.restype = ctypes.c_void_p
@@ -725,6 +731,22 @@ class X11Display:
         """Return the child-of-root frame ancestor of a client window."""
         return resolve_toplevel_ancestor(int(win), int(self.root), self.parent_of)
 
+    def input_focus(self) -> int | None:
+        """Return the X11 id of the focused window, or None.
+
+        One ``XGetInputFocus`` round trip on the connection the helper already
+        owns — the geometry poll runs at monitor refresh rate, so this must not
+        spawn a process. ``None`` (0) and ``PointerRoot`` (1) mean "no window
+        holds the focus" and are reported as None.
+        """
+        win = Window(0)
+        revert = ctypes.c_int(0)
+        _X11.XGetInputFocus(self.dpy, ctypes.byref(win), ctypes.byref(revert))
+        focused = int(win.value)
+        if focused in (0, 1):  # None / PointerRoot
+            return None
+        return focused
+
     def window_geometry(self, win: int) -> tuple[int, int, int, int] | None:
         """Return ``win``'s (x, y, w, h) relative to its parent, or None."""
         root_ret = Window(0)
@@ -1073,6 +1095,9 @@ class OutlineFrameHost:
         # Full last-applied appearance (geometry + color + parent). Used to
         # skip X11 re-clear/raise on stable poll ticks (green DONE flash).
         self.last_place_key: OutlinePlaceKey | None = None
+        # True while this terminal holds the X11 input focus: the strips are
+        # painted in the whitened identity color (see :meth:`effective_rgb`).
+        self.selected = False
         self._warned_no_sibling = False
         self.index = TerminalBannerHost(display, spec.note_id, align="left")
         self.banner = TerminalBannerHost(display, spec.note_id, align="left")
@@ -1086,6 +1111,29 @@ class OutlineFrameHost:
     def update_spec(self, spec: FrameSpec) -> None:
         """Replace the frame's appearance spec; applied on the next ``place`` call."""
         self.spec = spec
+
+    @property
+    def effective_rgb(self) -> tuple[int, int, int]:
+        """Return the color the strips are painted in right now.
+
+        The focused terminal keeps its phase/project hue but is blended toward
+        white, so "which window am I typing in" is readable at a glance without
+        losing the status color.
+        """
+        if self.selected:
+            return whiten_rgb(self.spec.rgb)
+        return self.spec.rgb
+
+    def set_selected(self, selected: bool) -> None:
+        """Mark this frame focused (whitened outline) or unfocused.
+
+        The repaint itself happens on the next :meth:`place` call, which sees
+        the changed color through :attr:`effective_rgb`.
+
+        Args:
+            selected: True when this terminal holds the X11 input focus.
+        """
+        self.selected = bool(selected)
 
     def set_banner(self, banner: BannerSpec | None) -> None:
         """Set (or clear) the countdown shown at the frame's top-left corner."""
@@ -1114,7 +1162,7 @@ class OutlineFrameHost:
             return False
         for name in missing:
             self.wins[name] = self.display.create_strip(
-                self.spec.rgb, self.spec.opacity
+                self.effective_rgb, self.spec.opacity
             )
         self.last_frame = None
         self.last_place_key = None
@@ -1163,7 +1211,7 @@ class OutlineFrameHost:
         place_parent = parent if offset is not None else None
         desired = OutlinePlaceKey(
             frame=(int(x), int(y), int(width), int(height)),
-            rgb=tuple(self.spec.rgb),  # type: ignore[arg-type]
+            rgb=tuple(self.effective_rgb),  # type: ignore[arg-type]
             opacity=float(self.spec.opacity),
             thickness=int(self.spec.thickness),
             parent=int(place_parent) if place_parent is not None else None,
@@ -1198,7 +1246,7 @@ class OutlineFrameHost:
                 sy,
                 sw,
                 sh,
-                self.spec.rgb,
+                desired.rgb,
                 self.spec.opacity,
                 parent=place_parent,
             )
@@ -1481,6 +1529,9 @@ class OutlineHelperApp:
         # Last per-workspace numbering, kept only to log real changes instead
         # of every poll.
         self._index_map: dict[str, int] = {}
+        # Note whose terminal currently holds the input focus (whitened
+        # outline), kept only to log real focus changes instead of every poll.
+        self._selected_note_id: str | None = None
         # Banners can be pushed before (or after) the frame they belong to, so
         # the latest one per note is remembered and re-applied on UPSERT.
         self._banners: dict[str, BannerSpec] = {}
@@ -1686,6 +1737,49 @@ class OutlineHelperApp:
             number = indexes.get(note_id)
             host.set_index(IndexSpec(number=number) if number else None)
 
+    def _focused_note_id(self, active_id: int | None) -> str | None:
+        """Return the note whose terminal is the focused window, or None.
+
+        The focused id is usually the Kitty client window ACC already tracks.
+        Some WM/focus paths report the reparenting frame instead, so an
+        unmatched id is compared against each frame's cached WM parent (read
+        during :meth:`OutlineFrameHost.place`, no extra X11 round trip).
+
+        Args:
+            active_id: X11 id reported by :meth:`X11Display.input_focus`.
+
+        Returns:
+            The selected note id, or None when no tracked terminal is focused.
+        """
+        if not active_id:
+            return None
+        for note_id, host in self.frames.items():
+            if host.spec.x11_id == active_id:
+                return note_id
+        ancestor = self.display.toplevel_ancestor(active_id)
+        if not ancestor:
+            return None
+        for note_id, host in self.frames.items():
+            key = host.last_place_key
+            if key is not None and key.parent == ancestor:
+                return note_id
+        return None
+
+    def _apply_selection(self, active_id: int | None) -> None:
+        """Mark the focused terminal selected and clear every other frame.
+
+        Args:
+            active_id: X11 id reported by :meth:`X11Display.input_focus`.
+        """
+        note_id = self._focused_note_id(active_id)
+        if note_id != self._selected_note_id:
+            LOGGER.debug(
+                "outline selection changed: %s -> %s", self._selected_note_id, note_id
+            )
+            self._selected_note_id = note_id
+        for tracked_id, host in self.frames.items():
+            host.set_selected(tracked_id == note_id)
+
     def _place_host(
         self,
         host: OutlineFrameHost,
@@ -1741,6 +1835,9 @@ class OutlineHelperApp:
         """Re-sample every frame's window geometry and re-place strips that moved."""
         # Refresh current desktop each poll so workspace switches hide strips.
         self._current_desktop_cache = read_current_desktop()
+        # Refresh the focused terminal before placing: the whitened selection
+        # color is part of the place key, so it repaints in the same pass.
+        self._apply_selection(self.display.input_focus())
         # Super+T move_resize_frame batches: immediately re-sample once so
         # strips catch the settled frame without waiting another full poll.
         if self._place_all():
