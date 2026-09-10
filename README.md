@@ -618,7 +618,9 @@ both land on the project's workspace instead of staying on the workspace the
 command was typed in. Phrase-owned In Progress windows keep using Phrase
 Automation's equivalent placement path, and the two paths are drift-guarded by
 `tests/test_workspace_placement_parity.py`. Projects without a workspace tag
-retain the desktop's normal placement behavior.
+retain the desktop's normal placement behavior. If such a session later gains
+its first linked worktree, the title monitor places its attached terminal using
+that project's assignment. Later title updates leave manual window moves alone.
 
 Placement always applies the workspace first (`xdotool
 set_desktop_for_window`), then the monitor, then the tile — the same order

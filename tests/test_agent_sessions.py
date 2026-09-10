@@ -2568,3 +2568,33 @@ def test_inplace_attach_survives_a_placement_lookup_failure(monkeypatch):
     monkeypatch.setattr(tracker_sessions, "resolve_project_placement", boom)
     # Must not raise; the attach continues without placement.
     tracker_sessions.place_current_window_for_project("/repo")
+
+
+@pytest.mark.parametrize(
+    "assigned,window_id,expected",
+    [(False, "41943051", 1), (True, "41943051", 0), (False, "", 0)],
+)
+def test_rescan_places_newly_discovered_project(monkeypatch, assigned, window_id, expected):
+    """A home launch gains placement once; later title changes preserve manual moves."""
+    entry = {"id": "discovered", "tmux_name": "acc-test", "project_path": "/home/example"}
+    worktree = "/projects/.worktrees/phrase_automation/task"
+    monkeypatch.setattr(tracker_sessions, "_session_worktree_path", lambda entry: worktree)
+    def placement_for(path, **kwargs):
+        return ProjectPlacement(workspace=4) if path == worktree or assigned else ProjectPlacement()
+
+    monkeypatch.setattr(tracker_sessions, "resolve_project_placement", placement_for)
+    monkeypatch.setattr(tracker_sessions, "_tmux_clients_for_session", lambda name: [(123, "/dev/pts/test")])
+    monkeypatch.setattr(tracker_sessions, "_environ_from_pid", lambda pid: {"WINDOWID": window_id})
+    placements = []
+    monkeypatch.setattr(tracker_sessions, "schedule_window_placement", lambda wid, **kw: placements.append((wid, kw)))
+    current = {"title": "Environment variable shorthand - no worktree"}
+    for desired in ("Environment variable shorthand - task", "Environment variable shorthand - task [1 merge]"):
+        tracker_sessions.rescan_live_session_titles(
+            list_entries=lambda: [entry], is_live=lambda name: True,
+            read_title=lambda name: current["title"],
+            write_title=lambda name, title: current.update(title=title),
+            compose_title=lambda entry: desired,
+        )
+    assert len(placements) == expected
+    if expected:
+        assert placements == [(window_id, {"workspace": 4, "monitor": None, "tile": None})]
