@@ -25,7 +25,7 @@ LMSTUDIO_CODING_AGENT_MODEL_SHA256="8c2a45ff85e7674ca185ec8eb6cdeab0e617ed9d8018
 
 # ── LM Studio — lms context / GPU / parallelism coding-agent ──────────────────
 # Context window in tokens for the primary coding-agent model
-LMSTUDIO_CODING_AGENT_CONTEXT="131072"
+LMSTUDIO_CODING_AGENT_CONTEXT="98304"
 
 # GPU offload target for the coding agent: "max" | "off" | 0..1 float
 LMSTUDIO_CODING_AGENT_GPU="max"
@@ -53,14 +53,14 @@ LMSTUDIO_CUDA_VISIBLE_DEVICES=""
 LMSTUDIO_LLM_RUNTIME_ALIAS="llama.cpp-linux-x86_64-nvidia-cuda12-avx2@2.29.1"
 
 # ── Local Codex — context window ─────────────────────────────────────────────
-QWEN_CODEX_CONTEXT_WINDOW="131072"
+QWEN_CODEX_CONTEXT_WINDOW="98304"
 
 # ── Local Codex — other defaults ─────────────────────────────────────────────
 QWEN_CODEX_COMMAND="qwen"
 # Isolated tracked launcher the dispatcher execs for the `qwen` kind. Kept
 # distinct from the plain `qwen` front-end provisioned by linux_codex_claude_code_setup.
 QWEN_CODEX_LAUNCHER_COMMAND="qwen-local"
-QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT="114688"
+QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT="86016"
 QWEN_CODEX_REASONING_EFFORT="high"
 QWEN_CODEX_LOCAL_PROVIDER="lmstudio"
 QWEN_CODEX_TTS_VOICE="af_heart"
