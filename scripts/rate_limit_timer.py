@@ -123,11 +123,17 @@ class TerminalBanner:
         deadline: Countdown deadline, or 0 for a static ``CXn`` indicator.
         rgb: Text color. Healthy CX indicators are purple; an active limit
             retains the rate-limit gradient color.
+        limited: True while the terminal's account is actually blocked (an
+            exhausted window or a credit block), as opposed to a healthy
+            ``CXn`` identity label. The outline reads this to paint the
+            terminal's border red, so the banner stays the single place that
+            decides whether an account is blocked.
     """
 
     prefix: str
     deadline: int
     rgb: tuple[int, int, int]
+    limited: bool = False
 
     def fingerprint(self) -> str:
         """Return the stable render identity used to skip redundant writes."""
@@ -622,5 +628,8 @@ def terminal_banners_for_entries(
             prefix=prefix,
             deadline=int(timer.deadline) if timer else 0,
             rgb=timer.rgb if timer else CODEX_INSTANCE_RGB,
+            # A timer exists only while that account is blocked, so its
+            # presence is exactly the "this terminal is rate limited" signal.
+            limited=timer is not None,
         )
     return banners

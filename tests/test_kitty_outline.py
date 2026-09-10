@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 from kitty_outline import (
     AGENT_PHASE_BADGE_COLORS,
+    RATE_LIMIT_OUTLINE_HEX,
     TITLEBAR_BUTTON_ZONE_PX,
+    KittyOutlineSync,
+    KittyOutlineTarget,
+    OutlineNoteInput,
     OutlinePlaceKey,
     banner_box_x,
     build_frame_age_line,
@@ -15,6 +20,7 @@ from kitty_outline import (
     outline_notes_from_status_entries,
     outline_place_needed,
     plan_outline_sync,
+    rate_limited_outline_ids,
     resolve_outline_color,
     titlebar_button_zone_px,
 )
@@ -56,6 +62,77 @@ def test_resolve_outline_color_uses_project_when_phase_missing():
     color = resolve_outline_color(project_color=(10, 20, 30), phase=None)
     assert color.source == "project"
     assert color.rgb == (10, 20, 30)
+
+
+def test_resolve_outline_color_rate_limit_beats_every_phase():
+    """A blocked account paints red even while its terminals look busy/idle."""
+    for phase in ("RUNNING", "ATTN", "DONE", "DRAFT", "STOPPED", None):
+        color = resolve_outline_color(
+            project_color=(10, 20, 30), phase=phase, rate_limited=True
+        )
+        assert color.source == "rate-limit"
+        assert color.hex_rgb == RATE_LIMIT_OUTLINE_HEX
+    # Not the STOPPED red: a blocked terminal must not read as a dead one.
+    assert RATE_LIMIT_OUTLINE_HEX != AGENT_PHASE_BADGE_COLORS["STOPPED"]
+
+
+def test_rate_limited_outline_ids_reads_the_banner_limit_flag():
+    """Only banners marked limited (a real countdown) turn a border red."""
+    limited = SimpleNamespace(prefix="CX2 · reset", limited=True)
+    healthy = SimpleNamespace(prefix="CX1", limited=False)
+    legacy = SimpleNamespace(prefix="CX3")
+
+    ids = rate_limited_outline_ids(
+        {
+            "n-limited": limited,
+            "n-healthy": healthy,
+            "n-legacy": legacy,
+            "n-mapping": {"limited": True},
+            "  ": limited,
+        }
+    )
+
+    assert ids == {"n-limited", "n-mapping"}
+    assert rate_limited_outline_ids(None) == set()
+
+
+def test_sync_paints_rate_limited_terminals_red_on_both_surfaces():
+    """The published banner map is what turns the visible frame red."""
+    frames = MagicMock()
+    syncer = KittyOutlineSync(
+        which=lambda _name: None,  # no kitty binary: border path is a no-op
+        frame_controller=frames,
+    )
+
+    syncer.sync(
+        notes=[
+            OutlineNoteInput(note_id="n-limited", project_color=(1, 2, 3)),
+            OutlineNoteInput(note_id="n-free", project_color=(1, 2, 3)),
+        ],
+        phases={"n-limited": "RUNNING", "n-free": "RUNNING"},
+        targets=[
+            KittyOutlineTarget(
+                note_id="n-limited",
+                listen_on="unix:@t1",
+                window_id="1",
+                platform_window_id=111,
+            ),
+            KittyOutlineTarget(
+                note_id="n-free",
+                listen_on="unix:@t2",
+                window_id="2",
+                platform_window_id=222,
+            ),
+        ],
+        rate_limit_timers={
+            "n-limited": SimpleNamespace(prefix="CX2 · reset", limited=True),
+            "n-free": SimpleNamespace(prefix="CX1", limited=False),
+        },
+    )
+
+    desired = frames.sync_desired.call_args[0][0]
+    assert desired["n-limited"][1].hex_rgb == RATE_LIMIT_OUTLINE_HEX
+    assert desired["n-free"][1].hex_rgb == AGENT_PHASE_BADGE_COLORS["RUNNING"]
 
 
 def test_build_outline_commands_edge_only_no_geometry():
