@@ -334,6 +334,13 @@ Place shortcut flags immediately after the command name and before quoted prompt
   from live geometry on its own poll (shared rule in
   `scripts/acc_window_grid.py`), so retiling a terminal, dragging it, or
   sending it to another workspace renumbers the badges immediately.
+- The **focused** agent terminal is marked by a **whitened outline**: the same
+  phase/project color, blended toward white, so the status color still reads
+  while "this is the selected window" is obvious at a glance. The helper takes
+  the focus from X11 itself (`XGetInputFocus`, no subprocess) on the poll that
+  already places the strips, so the highlight follows clicks, `Ctrl+Super+N`
+  jumps, and window switching immediately. Tune the blend with
+  `SELECTED_WHITEN` in `scripts/kitty_outline.py`.
 - Fresh `ca`, `oa`, `na`, `cca`, `cla`, `ga`, `qa`, and `oca` launches accept
   repeatable `--image FILE` options before the prompt. Codex-derived runtimes
   receive native image attachments; the other harnesses receive the validated

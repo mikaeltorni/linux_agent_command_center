@@ -56,6 +56,10 @@ RATE_LIMIT_OUTLINE_HEX = "ff0000"
 OUTLINE_OPACITY = 0.78
 # Minimum opacity the visibility contract accepts (unit tests lock this).
 MIN_VISIBLE_OPACITY = 0.65
+# How far the focused terminal's outline is blended toward white. The identity
+# hue (phase/project color) still shows through — the whiteness is the "this is
+# the selected window" indicator, not a different color.
+SELECTED_WHITEN = 0.55
 # Outside-edge strip thickness in pixels. Does not change Kitty OS geometry —
 # strips are separate windows parented into the terminal's frame.
 OUTLINE_THICKNESS = 4
@@ -121,6 +125,30 @@ class OutlineColor:
     def fingerprint(self) -> str:
         """Stable identity for sync diffing (source + RGB + opacity bucket)."""
         return f"{self.source}:{self.hex_rgb}:{self.opacity:.2f}:{self.css_hex}"
+
+
+def whiten_rgb(
+    rgb: tuple[int, int, int], amount: float = SELECTED_WHITEN
+) -> tuple[int, int, int]:
+    """Blend one identity color toward white for the focused terminal.
+
+    Used for the selection indicator: every channel moves the same fraction
+    toward ``255``, so the relative channel order — and with it the phase or
+    project hue — survives while the outline reads as clearly brighter.
+
+    Args:
+        rgb: Identity ``(r, g, b)`` channels in ``0..255``.
+        amount: Blend fraction toward white; clamped into ``0..1`` so a bad
+            override can never push a channel outside the valid range.
+
+    Returns:
+        The blended ``(r, g, b)`` channels.
+    """
+    ratio = min(1.0, max(0.0, float(amount)))
+    r, g, b = rgb
+    return tuple(  # type: ignore[return-value]
+        int(round(channel + (255 - channel) * ratio)) for channel in (r, g, b)
+    )
 
 
 def edge_strip_rects(

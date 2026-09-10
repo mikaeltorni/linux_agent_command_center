@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from kitty_outline import (
     AGENT_PHASE_BADGE_COLORS,
     RATE_LIMIT_OUTLINE_HEX,
+    SELECTED_WHITEN,
     TITLEBAR_BUTTON_ZONE_PX,
     KittyOutlineSync,
     KittyOutlineTarget,
@@ -23,6 +24,7 @@ from kitty_outline import (
     rate_limited_outline_ids,
     resolve_outline_color,
     titlebar_button_zone_px,
+    whiten_rgb,
 )
 from kitty_outline_helper import (
     BANNER_PAD_X,
@@ -263,6 +265,7 @@ def _host_with_mock_display(
     host.wins = {name: i + 1 for i, name in enumerate(OutlineFrameHost.EDGES)}
     host.last_frame = None
     host.last_place_key = None
+    host.selected = False
     host._warned_no_sibling = False
     host.index = TerminalBannerHost(display, "n1", align="left")
     host.banner = TerminalBannerHost(display, "n1", align="left")
@@ -551,6 +554,120 @@ def test_apply_indexes_clears_the_badge_for_unmeasurable_frames():
     app._apply_indexes({"gone": (0, None)})
 
     assert host.set_index.call_args[0][0] is None
+
+
+def test_whiten_rgb_brightens_every_channel_but_keeps_the_identity_hue():
+    """The selected tint blends toward white without reordering the channels."""
+    phase = (0xE6, 0xC2, 0x00)  # RUNNING yellow
+    tinted = whiten_rgb(phase)
+
+    assert tinted != phase
+    for original, lit in zip(phase, tinted):
+        assert lit >= original
+    # Same hue order (r > g > b) so the phase color still reads through.
+    assert tinted[0] > tinted[1] > tinted[2]
+    assert whiten_rgb((255, 255, 255)) == (255, 255, 255)
+
+
+def test_whiten_rgb_clamps_the_blend_amount():
+    """A junk or out-of-range amount can never leave the 0..255 channel range."""
+    assert whiten_rgb((0, 0, 0), amount=0.0) == (0, 0, 0)
+    assert whiten_rgb((0, 0, 0), amount=1.0) == (255, 255, 255)
+    assert whiten_rgb((0, 0, 0), amount=5.0) == (255, 255, 255)
+    assert whiten_rgb((10, 20, 30), amount=-1.0) == (10, 20, 30)
+
+
+def test_selected_frame_paints_the_whitened_identity_color():
+    """Selecting a frame repaints its strips in the whitened phase color."""
+    host, display = _host_with_mock_display(rgb=(0xE6, 0xC2, 0x00))
+    host.place(10, 20, 800, 600)
+    assert display.place.call_args[0][5] == (0xE6, 0xC2, 0x00)
+    display.place.reset_mock()
+
+    host.set_selected(True)
+    host.place(10, 20, 800, 600)
+
+    assert display.place.call_count == 4  # every edge repainted on selection
+    assert display.place.call_args[0][5] == whiten_rgb((0xE6, 0xC2, 0x00))
+
+    display.place.reset_mock()
+    host.set_selected(False)
+    host.place(10, 20, 800, 600)
+
+    assert display.place.call_count == 4
+    assert display.place.call_args[0][5] == (0xE6, 0xC2, 0x00)
+
+
+def test_selected_frame_keeps_its_place_cache_while_selection_is_unchanged():
+    """A stable selected frame must not repaint its strips on every poll."""
+    host, display = _host_with_mock_display()
+    host.set_selected(True)
+    host.place(10, 20, 800, 600)
+    display.place.reset_mock()
+
+    host.place(10, 20, 800, 600)
+
+    assert display.place.call_count == 0
+
+
+def test_apply_selection_whitens_only_the_focused_terminal():
+    """The focused agent terminal is the only frame marked as selected."""
+    app = object.__new__(OutlineHelperApp)
+    app._selected_note_id = None
+    app.frames = {}
+    hosts = {}
+    for note_id, x11_id in (("a", 0x11), ("b", 0x22)):
+        host, _ = _host_with_mock_display(x11_id=x11_id)
+        hosts[note_id] = host
+        app.frames[note_id] = host
+
+    app._apply_selection(0x22)
+
+    assert hosts["b"].selected is True
+    assert hosts["a"].selected is False
+    assert app._selected_note_id == "b"
+
+    app._apply_selection(None)
+
+    assert hosts["b"].selected is False
+    assert app._selected_note_id is None
+
+
+def test_apply_selection_matches_a_focused_wm_frame_window():
+    """Focus reported as the WM frame still selects the terminal inside it."""
+    app = object.__new__(OutlineHelperApp)
+    app._selected_note_id = None
+    app.frames = {}
+    host, display = _host_with_mock_display(x11_id=0x11)
+    app.display = display
+    app.frames["a"] = host
+    host.place(10, 20, 800, 600)  # caches parent 0x100 in last_place_key
+    display.toplevel_ancestor.return_value = 0x100
+
+    app._apply_selection(0x999)  # the frame window, not the kitty client
+
+    assert host.selected is True
+    assert app._selected_note_id == "a"
+
+
+def test_poll_selects_the_frame_holding_the_x11_input_focus():
+    """The geometry poll reads focus from X11 itself, never from a subprocess."""
+    app = object.__new__(OutlineHelperApp)
+    app.frames = {}
+    app._selected_note_id = None
+    app._index_map = {}
+    host, display = _host_with_mock_display(x11_id=0x11)
+    app.display = display
+    app.frames["a"] = host
+    display.input_focus.return_value = 0x11
+    app._place_all = MagicMock(return_value=False)
+
+    with patch("kitty_outline_helper.read_current_desktop", return_value=0):
+        app._poll_geometries()
+
+    display.input_focus.assert_called_once_with()
+    assert host.selected is True
+    assert app._selected_note_id == "a"
 
 
 def test_titlebar_button_zone_is_configurable_and_fails_safe():
