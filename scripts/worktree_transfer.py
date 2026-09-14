@@ -71,6 +71,15 @@ GOAL_READ_INSTRUCTION = (
     "Before continuing, always read the instructions inside the goal."
 )
 
+TRANSFER_DECISION_INSTRUCTION = (
+    "After reading the available transcript and inspecting the current "
+    "worktree, decide whether any work remains. If the task is already "
+    "complete, do not repeat it or make unnecessary edits. If you are "
+    "materially unsure whether the task is complete or what action is still "
+    "needed, ask the user one concise clarification question before changing "
+    "anything; otherwise continue the remaining work."
+)
+
 TRANSFER_READ_HISTORY_INSTRUCTION = (
     "No extra free-text instructions were provided. Read the captured chat "
     "history (see the transcript file path below when present) and continue "
@@ -132,6 +141,7 @@ def build_transfer_prompt(
     parts: list[str] = [
         TRANSFER_WORKTREE_INSTRUCTION_TEMPLATE.format(path=path),
         GOAL_READ_INSTRUCTION,
+        TRANSFER_DECISION_INSTRUCTION,
     ]
     free = (user_prompt or "").strip()
     if free:

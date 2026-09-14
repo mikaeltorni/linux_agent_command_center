@@ -72,6 +72,8 @@ def test_build_transfer_prompt_worktree_and_user_text():
     assert "finish auth" in prompt
     assert "Original task note: OAuth task" in prompt
     assert TRANSFER_READ_HISTORY_INSTRUCTION not in prompt
+    assert "decide whether any work remains" in prompt
+    assert "ask the user one concise clarification question" in prompt
 
 
 def test_build_transfer_prompt_empty_free_text_reads_history():
