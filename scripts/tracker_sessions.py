@@ -77,6 +77,9 @@ FEATURE_LABEL_TTL_SECONDS = 2 * 60 * 60
 # Frequent enough to catch worktree moves; cheap when the composed title is
 # unchanged (compare-then-skip).
 TITLE_RESCAN_INTERVAL_SECONDS = 5.0
+# Preserve enough scrollback for long cross-provider transfers. tmux's default
+# is too small for an agent thread that has accumulated many tool calls.
+SESSION_HISTORY_LIMIT = 250_000
 REGISTRY_NAME = "sessions/registry.json"
 REGISTRY_LOCK_NAME = "sessions/registry.lock"
 TRUTHY = frozenset({"1", "true", "yes", "y", "on"})
@@ -349,6 +352,12 @@ def create_tmux_agent_session(
                 tmux_name,
                 "remain-on-exit",
                 "on",
+                ";",
+                "set-option",
+                "-t",
+                tmux_name,
+                "history-limit",
+                str(SESSION_HISTORY_LIMIT),
             ],
             check=False,
         )

@@ -207,11 +207,58 @@ def capture_session_transcript(
             return None
 
     run = runner or _run
-    result = run(["tmux", "capture-pane", "-p", "-S", "-", "-t", session_id])
-    if result is None or result.returncode != 0:
+    listed = run(
+        [
+            "tmux",
+            "list-panes",
+            "-s",
+            "-t",
+            session_id,
+            "-F",
+            "#{pane_id}\t#{session_name}:#{window_index}.#{pane_index}",
+        ]
+    )
+    panes: list[tuple[str, str]] = []
+    if listed is not None and listed.returncode == 0:
+        for line in (listed.stdout or "").splitlines():
+            pane_id, separator, label = line.partition("\t")
+            if pane_id.strip():
+                panes.append((pane_id.strip(), label.strip() if separator else pane_id.strip()))
+    if not panes:
+        panes = [(session_id, session_id)]
+
+    captured: list[tuple[str, str, str]] = []
+    for pane_id, label in panes:
+        result = run(
+            [
+                "tmux",
+                "capture-pane",
+                "-p",
+                "-J",
+                "-S",
+                "-",
+                "-E",
+                "-",
+                "-t",
+                pane_id,
+            ]
+        )
+        if result is None or result.returncode != 0:
+            logger.warning(
+                "transfer capture failed session=%s pane=%s", session_id, pane_id
+            )
+            continue
+        body = (result.stdout or "").strip("\n")
+        if body.strip():
+            captured.append((pane_id, label, body))
+    if not captured:
         return None
-    transcript = (result.stdout or "").strip("\n")
-    return transcript if transcript.strip() else None
+    if len(captured) == 1:
+        return captured[0][2]
+    return "\n\n".join(
+        f"## tmux pane {label} ({pane_id})\n\n{body}"
+        for pane_id, label, body in captured
+    )
 
 
 def write_transfer_transcript(
