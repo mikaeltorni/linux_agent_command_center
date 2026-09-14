@@ -613,6 +613,8 @@ Common environment overrides:
 | `ACC_PROJECT_DIR` | current checkout root | current Git checkout (or current directory outside Git), refreshed before each Bash prompt |
 | `ACC_PROJECT_NAME` | current checkout name | basename used to form the project-specific ACC variable |
 | `ACC_<PROJECT>_DIR` | set after visiting a project | project-specific path shorthand, such as `ACC_INSTALLATION_SCRIPTS_DIR` |
+| `ACC_PROJECT_SHORTCUT` | empty when unconfigured | current directory shortcut from the configured directory bindings, such as `kwad` |
+| `ACC_PROJECT_SHORTCUTS_FILE` | `~/projects/phrase_automation/default.json` | optional JSON directory-binding registry read by ACC |
 | `ACC_CODEX_INSTANCE` | `1` | ChatGPT Codex account instance for `ca`/`cr`/`cac` and bare `codex` (`ca2` sets this to 2; `1` is `~/.codex`) |
 | `AGENT_COMMAND_CENTER_USE_EXTERNAL_KITTY_DESCRIPTION` | `1` | use `kitty-terminal-description` for prompt title summaries when installed |
 | `PROGRAMMING_PROMPTS_DIR` | `~/projects/programming_prompts` | source tree used by `acc pp`; skills are discovered below the configured family roots |
@@ -640,6 +642,10 @@ scripts checkout can be reused with `cd "$ACC_INSTALLATION_SCRIPTS_DIR"`.
 Names are derived from the directory name, uppercased, and prefixed with
 `ACC_`; for example, `webar-demo` becomes `ACC_WEBAR_DEMO_DIR`. These variables
 are owned by ACC and do not replace Phrase Automation's environment variables.
+When the current directory matches a configured directory binding, use
+`echo "$ACC_PROJECT_SHORTCUT"` to print its shortcut—for example, `kwad` for
+`webar-demo`. ACC reads the existing directory-binding JSON when available and
+leaves the variable empty when no binding matches.
 
 Wrapped launches handed off from Phrase Automation persist its in-progress
 note id and notes-file identity in the ACC session registry. Recreated tmux

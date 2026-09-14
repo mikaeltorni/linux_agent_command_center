@@ -92,6 +92,7 @@ def test_configure_installs_acc_project_environment_helper():
 
     assert "acc_project_env.sh" in source
     assert 'export ACC_PROJECT_ENV_HELPER=' in source
+    assert 'export ACC_PROJECT_SHORTCUTS_FILE=' in source
     assert "acc_update_project_env" in source
     assert "acc_install_project_env_prompt_hook" in source
 
