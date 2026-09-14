@@ -593,7 +593,7 @@ def test_apply_indexes_publishes_the_numbering_for_the_focus_hotkeys(tmp_path, m
     assert (published[2].x, published[2].width) == (640, 640)
 
 
-def test_apply_indexes_numbers_the_upper_monitor_first(tmp_path, monkeypatch):
+def test_apply_indexes_numbers_the_left_stack_before_the_right_monitor(tmp_path, monkeypatch):
     """A head is numbered out completely before the head below it starts.
 
     The badge on the portrait head sits lower in root coordinates than the one
@@ -624,13 +624,13 @@ def test_apply_indexes_numbers_the_upper_monitor_first(tmp_path, monkeypatch):
         }
     )
 
-    assert app._index_map == {"top": 1, "portrait": 2, "bottom": 3}
+    assert app._index_map == {"top": 1, "bottom": 2, "portrait": 3}
     published = {
         window.note_id: window for window in read_window_index(window_index_path())
     }
     assert published["top"].monitor == 0
-    assert published["portrait"].monitor == 1
-    assert published["bottom"].monitor == 2
+    assert published["portrait"].monitor == 2
+    assert published["bottom"].monitor == 1
 
 
 def test_apply_indexes_without_a_layout_keeps_one_global_grid(tmp_path, monkeypatch):

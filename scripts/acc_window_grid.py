@@ -2,8 +2,8 @@
 
 The outlined agent CLI terminals of one workspace are numbered ``1 2 3`` across
 the top row, ``4 5 6`` across the next one, and so on, exactly as they appear on
-screen. Monitors are walked one at a time — upper-most head first, then left to
-right — because root coordinates alone interleave heads that are mounted at
+screen. Monitors are walked one at a time — left-most head first, then top to
+bottom — because root coordinates alone interleave heads that are mounted at
 different heights. That single ordering feeds every consumer:
 
     - :mod:`kitty_outline_helper` paints the number in its own small box at the
@@ -14,7 +14,7 @@ different heights. That single ordering feeds every consumer:
 Components:
     - :class:`GridWindow`: one candidate window's identity, workspace, and box.
     - :class:`MonitorRect`: one head of the desktop layout.
-    - :func:`monitor_ranks`: heads in numbering order (upper, then left).
+    - :func:`monitor_ranks`: heads in numbering order (left, then upper).
     - :func:`assign_monitor_ranks`: tag each window with the head it sits on.
     - :func:`group_into_rows`: split one workspace's windows into visual rows.
     - :func:`order_workspace`: flatten those rows into row-major order.
@@ -60,7 +60,7 @@ class GridWindow:
         width: Window width in pixels.
         height: Window height in pixels.
         monitor: 0-based rank of the head the window sits on, in layout order
-            (top-most first, then left-most), or None when the layout is
+            (left-most first, then top-most), or None when the layout is
             unknown or the window sits off every head. Windows are numbered one
             head at a time, so a window low on the upper monitor still comes
             before a window high on the monitor below it.
@@ -146,17 +146,17 @@ class MonitorRect:
 
 
 def monitor_ranks(monitors: Iterable[MonitorRect]) -> list[MonitorRect]:
-    """Return the heads in numbering order: upper first, then horizontally.
+    """Return the heads in numbering order: left first, then vertically.
 
     Args:
         monitors: The desktop layout in any order.
 
     Returns:
-        The same heads sorted by top edge, then left edge — the order the
-        operator asked for, where the windows of a higher monitor are numbered
-        before anything beside or below it.
+        The same heads sorted by left edge, then top edge. Stacked monitors
+        sharing a left edge are completed top to bottom before moving right,
+        even when the right-hand monitor starts above the lower left monitor.
     """
-    return sorted(monitors, key=lambda rect: (rect.y, rect.x, rect.width, rect.height))
+    return sorted(monitors, key=lambda rect: (rect.x, rect.y, rect.width, rect.height))
 
 
 def _covering_monitor(
@@ -276,7 +276,7 @@ def _by_monitor(windows: Iterable[GridWindow]) -> list[list[GridWindow]]:
         windows: Windows of a single workspace, in any order.
 
     Returns:
-        One list per head, ordered top-most head first (see
+        One list per head, ordered left-most head first (see
         :attr:`GridWindow.monitor_rank`); windows off every head come last as
         their own group. Windows with no layout information form a single
         group, which is the pre-layout behaviour.
@@ -288,10 +288,10 @@ def _by_monitor(windows: Iterable[GridWindow]) -> list[list[GridWindow]]:
 
 
 def group_into_rows(windows: Iterable[GridWindow]) -> list[list[GridWindow]]:
-    """Split one workspace's windows into visual rows, top head first.
+    """Split one workspace's windows into visual rows, left head first.
 
     Rows never span two monitors: a head is finished before the next one
-    starts. Root coordinates alone cannot express "the upper monitor first"
+    starts. Root coordinates alone cannot express "the left monitor first"
     when heads are mounted at different heights — a window low on the top head
     has a larger ``y`` than a window high on the head beside it, and mixing the
     two produces the interleaved numbering the operator sees as random.
@@ -300,7 +300,7 @@ def group_into_rows(windows: Iterable[GridWindow]) -> list[list[GridWindow]]:
         windows: Windows of a single workspace, in any order.
 
     Returns:
-        Rows ordered head by head (top-most head first, then left to right),
+        Rows ordered head by head (left-most head first, then top to bottom),
         and within a head top to bottom; each row ordered left to right.
     """
     return [row for group in _by_monitor(windows) for row in _rows_of_one_monitor(group)]

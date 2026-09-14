@@ -197,11 +197,11 @@ _LAYOUT = (
 )
 
 
-def test_monitors_rank_upper_first_then_horizontally():
-    """The upper monitor is numbered before anything beside or below it."""
+def test_monitors_rank_left_first_then_vertically():
+    """Finish the left stack before the vertically offset right monitor."""
     ranks = monitor_ranks(_LAYOUT)
 
-    assert [(rect.x, rect.y) for rect in ranks] == [(0, 0), (3840, 1166), (0, 2160)]
+    assert [(rect.x, rect.y) for rect in ranks] == [(0, 0), (0, 2160), (3840, 1166)]
 
 
 def test_windows_take_the_rank_of_the_monitor_they_sit_on():
@@ -218,18 +218,17 @@ def test_windows_take_the_rank_of_the_monitor_they_sit_on():
 
     assert {win.key: win.monitor for win in windows} == {
         "top": 0,
-        "portrait": 1,
-        "bottom": 2,
+        "portrait": 2,
+        "bottom": 1,
         "offscreen": None,
     }
 
 
 def test_numbering_finishes_a_monitor_before_the_next_one():
-    """Every window of the upper head is numbered before the head below it.
+    """Finish the upper left head, then the lower left, then the portrait.
 
-    Without the layout the bottom-left window (y=3531) would push itself in
-    front of the portrait head's lower terminals purely because it sits higher
-    in root coordinates than they do.
+    Sorting by root y alone would put the portrait top ahead of the lower
+    left terminals, despite the portrait head sitting to their right.
     """
     windows = assign_monitor_ranks(
         [
@@ -244,10 +243,10 @@ def test_numbering_finishes_a_monitor_before_the_next_one():
 
     assert assign_workspace_indexes(windows) == {
         "upper-head": 1,
-        "portrait-top": 2,
-        "portrait-low": 3,
-        "bottom-left": 4,
-        "bottom-right": 5,
+        "bottom-left": 2,
+        "bottom-right": 3,
+        "portrait-top": 4,
+        "portrait-low": 5,
     }
 
 
@@ -272,9 +271,9 @@ def test_rows_never_merge_across_monitors():
     )
 
     assert assign_workspace_indexes(windows) == {
-        "portrait-a": 1,
-        "portrait-b": 2,
-        "left-a": 3,
+        "left-a": 1,
+        "portrait-a": 2,
+        "portrait-b": 3,
     }
 
 
@@ -369,3 +368,21 @@ def test_unknown_key_and_direction_are_rejected_quietly():
         pass
     else:  # pragma: no cover - the guard is the assertion
         raise AssertionError("an unknown direction must raise ValueError")
+
+
+def test_workspace_five_numbers_lower_left_tiles_before_right_portrait():
+    """An empty upper monitor must not put the right-hand terminal first."""
+    windows = [
+        _tile("right", 3840, 1166, desktop=4, w=2160, h=1264),
+        _tile("other-workspace", 0, 0, desktop=0),
+    ]
+    for key, x, y in (
+        ("one", 0, 2160), ("two", 1280, 2160), ("three", 2560, 2160),
+        ("four", 0, 3240), ("five", 1280, 3240),
+    ):
+        windows.append(_tile(key, x, y, desktop=4, w=1280, h=1080))
+    indexes = assign_workspace_indexes(assign_monitor_ranks(windows, reversed(_LAYOUT)))
+    assert indexes == {
+        "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
+        "right": 6, "other-workspace": 1,
+    }

@@ -332,7 +332,7 @@ Place shortcut flags immediately after the command name and before quoted prompt
   screen — `1 2 3` across the top row, `4 5 6` across the next — and each
   workspace starts again at `1`. Numbering follows the **monitor layout** the
   helper reads from X11 (Xinerama): one head is numbered out completely before
-  the next, heads taken upper-most first and then left to right, so a portrait
+  the next, heads taken left-most first and then top to bottom, so a portrait
   monitor reads `1 2 3 4` straight down instead of interleaving with the
   screens beside it. The X11 outline helper recomputes the numbers from live
   geometry on its own poll (shared rule in `scripts/acc_window_grid.py`), so
