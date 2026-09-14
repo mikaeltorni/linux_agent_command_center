@@ -80,6 +80,14 @@ TRANSFER_DECISION_INSTRUCTION = (
     "anything; otherwise continue the remaining work."
 )
 
+TRANSFER_END_STATE_INSTRUCTION = (
+    "Read the transcript through its final line before acting, while still "
+    "using the whole history for context. Treat the source as interrupted only "
+    "when its ending shows an unfinished action, pending tool call, error, or "
+    "explicit incomplete status. A normal final response, completion summary, "
+    "or clean handoff means the source ended normally."
+)
+
 TRANSFER_READ_HISTORY_INSTRUCTION = (
     "No extra free-text instructions were provided. Read the captured chat "
     "history (see the transcript file path below when present) and continue "
@@ -142,6 +150,7 @@ def build_transfer_prompt(
         TRANSFER_WORKTREE_INSTRUCTION_TEMPLATE.format(path=path),
         GOAL_READ_INSTRUCTION,
         TRANSFER_DECISION_INSTRUCTION,
+        TRANSFER_END_STATE_INSTRUCTION,
     ]
     free = (user_prompt or "").strip()
     if free:
