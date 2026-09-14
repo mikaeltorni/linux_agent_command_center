@@ -889,6 +889,44 @@ def get_session_by_tmux_name(tmux_name: str, root: Path | None = None) -> dict[s
 
 
 @log_call(logger)
+def resolve_transfer_session(
+    reference: str, root: Path | None = None
+) -> dict[str, Any] | None:
+    """Resolve a transfer source by stable registry id or tmux session name.
+
+    The returned copy carries ``transfer_worktree``: the live pane's linked
+    worktree when detectable, otherwise the recorded project directory. The
+    source session is only inspected; it remains registered and running while
+    the receiving agent starts.
+
+    Args:
+        reference: ACC registry id or ``acc-*`` tmux session name.
+        root: Optional registry root used by tests and alternate stores.
+
+    Returns:
+        A copied registry row with ``transfer_worktree``, or ``None`` when the
+        reference is empty or unknown.
+    """
+    wanted = str(reference or "").strip()
+    if not wanted:
+        return None
+    entry = get_session(wanted, root=root) or get_session_by_tmux_name(
+        wanted, root=root
+    )
+    if entry is None:
+        return None
+    resolved = dict(entry)
+    resolved["transfer_worktree"] = _session_worktree_path(entry)
+    logger.info(
+        "resolved transfer source id=%s tmux=%s worktree=%s",
+        resolved.get("id"),
+        resolved.get("tmux_name"),
+        resolved.get("transfer_worktree"),
+    )
+    return resolved
+
+
+@log_call(logger)
 def update_runtime_session_id(
     acc_session_id: str,
     runtime_session_id: str,
@@ -2386,11 +2424,21 @@ def browse_sessions_interactive(
     rows: list[dict[str, Any]],
     attach_fn: Callable[[str], int] | None = None,
     overlay_attach_fn: Callable[[str], int] | None = None,
+    transfer_fn: Callable[[str], int] | None = None,
 ) -> int:
-    """Browse recorded sessions and attach to the selected tmux session.
+    """Browse recorded sessions and attach or transfer the selected session.
 
     Uses a zenity overlay when launched without a TTY (Super+S hotkey path),
     and falls back to an in-terminal arrow-key browser on interactive shells.
+
+    Args:
+        rows: Registry entries to display.
+        attach_fn: Interactive attach callback.
+        overlay_attach_fn: Non-TTY/GUI attach callback.
+        transfer_fn: Optional callback invoked by ``t`` for the selected row.
+
+    Returns:
+        The selected callback's status, or zero when the browser is cancelled.
     """
     ensure_gui_session_env()
     if not rows:
@@ -2413,7 +2461,7 @@ def browse_sessions_interactive(
     index = 0
     while True:
         sys.stdout.write("\033[2J\033[H")
-        print("Agent sessions (↑/↓, Enter attach, q quit)")
+        print("Agent sessions (↑/↓, Enter attach, t transfer, q quit)")
         print()
         for offset, entry in enumerate(rows):
             marker = ">" if offset == index else " "
@@ -2430,6 +2478,9 @@ def browse_sessions_interactive(
         if key in {"\n", "\r"}:
             print()
             return attach(str(rows[index].get("id") or ""))
+        if key in {"t", "T"} and transfer_fn is not None:
+            print()
+            return transfer_fn(str(rows[index].get("id") or ""))
         if key in {"\x1b[A", "k"}:
             index = (index - 1) % len(rows)
         elif key in {"\x1b[B", "j"}:

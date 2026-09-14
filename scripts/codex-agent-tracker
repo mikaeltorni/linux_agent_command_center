@@ -104,6 +104,7 @@ from tracker_sessions import (
     prune_sessions,
     record_observed_model,
     reassert_session_title,
+    resolve_transfer_session,
     rescan_live_session_titles,
     resolve_summary_label,
     reload_session,
@@ -1343,6 +1344,27 @@ def cmd_sessions_browse(_args) -> int:
         list_sessions(),
         attach_fn=_attach_session_with_restore,
         overlay_attach_fn=_attach_session_in_new_terminal_with_restore,
+        transfer_fn=_transfer_session_with_defaults,
+    )
+
+
+def _transfer_session_with_defaults(session_id: str) -> int:
+    """Transfer one browser-selected session to a fresh default Codex agent."""
+    return cmd_transfer(
+        argparse.Namespace(
+            worktree="",
+            prompt="",
+            source_session=session_id,
+            session_id="",
+            compact=False,
+            harness="ca",
+            model="",
+            effort="",
+            note_id="",
+            notes_file="",
+            note_text="",
+            dry_run=False,
+        )
     )
 
 
@@ -1458,17 +1480,32 @@ def cmd_transfer(args) -> int:
     prompt and exits without launching.
 
     Args:
-        args: Parsed namespace with worktree, prompt, session_id, compact,
-            harness, model, effort, note_id, notes_file, note_text, dry_run.
+        args: Parsed namespace with worktree/source_session, prompt,
+            session_id, compact, harness, model, effort, note_id, notes_file,
+            note_text, and dry_run.
 
     Returns:
         0 on success / dry-run, 2 on validation failure, other codes from
         the underlying launch path.
     """
+    worktree = getattr(args, "worktree", "") or ""
+    session_id = getattr(args, "session_id", "") or ""
+    source_reference = getattr(args, "source_session", "") or ""
+    if source_reference:
+        source = resolve_transfer_session(source_reference)
+        if source is None:
+            print(
+                f"transfer refused: unknown_source_session:{source_reference}",
+                file=sys.stderr,
+            )
+            append_log(f"transfer refused unknown source={source_reference}")
+            return 2
+        worktree = worktree or str(source.get("transfer_worktree") or "")
+        session_id = session_id or str(source.get("tmux_name") or "")
     plan, reason = prepare_transfer_plan(
-        worktree=getattr(args, "worktree", "") or "",
+        worktree=worktree,
         prompt=getattr(args, "prompt", "") or "",
-        session_id=(getattr(args, "session_id", None) or None),
+        session_id=(session_id or None),
         compact=bool(getattr(args, "compact", False)),
         harness=(getattr(args, "harness", None) or None),
         model=(getattr(args, "model", None) or None),
@@ -6668,8 +6705,16 @@ def _build_parser():
     )
     transfer.add_argument(
         "--worktree",
-        required=True,
-        help="absolute path of the existing worktree to launch in",
+        default="",
+        help=(
+            "absolute path of the existing worktree to launch in; inferred "
+            "from --source-session when omitted"
+        ),
+    )
+    transfer.add_argument(
+        "--source-session",
+        default="",
+        help="source ACC registry id or acc-* tmux name selected for transfer",
     )
     transfer.add_argument(
         "--prompt",
