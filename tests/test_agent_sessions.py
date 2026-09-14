@@ -1945,6 +1945,14 @@ def test_create_tmux_agent_session_chains_remain_on_exit(monkeypatch):
     assert "on" in argv
     semi = argv.index(";")
     assert argv[semi + 1 : semi + 5] == ["set-option", "-t", "acc-codex-deadbeef", "remain-on-exit"]
+    assert [
+        ";",
+        "set-option",
+        "-t",
+        "acc-codex-deadbeef",
+        "history-limit",
+        str(tracker_sessions.SESSION_HISTORY_LIMIT),
+    ] == argv[-6:]
 
 
 def test_two_sequential_wraps_keep_first_session_live(monkeypatch, tmp_path):
