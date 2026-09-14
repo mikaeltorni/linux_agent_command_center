@@ -459,6 +459,7 @@ export PROGRAMMING_PROMPTS_DIR="${programming_prompts_dir}"
 # ACC project path variables. ACC_PROJECT_DIR is the current checkout root;
 # ACC_<PROJECT>_DIR is retained after visiting that project in this shell.
 export ACC_PROJECT_ENV_HELPER="${project_env_helper}"
+export ACC_PROJECT_SHORTCUTS_FILE="\${ACC_PROJECT_SHORTCUTS_FILE:-$TARGET_HOME/projects/phrase_automation/default.json}"
 if [ -r "\$ACC_PROJECT_ENV_HELPER" ]; then
   . "\$ACC_PROJECT_ENV_HELPER"
   acc_update_project_env

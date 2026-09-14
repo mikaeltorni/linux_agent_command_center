@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shlex
 import subprocess
@@ -55,6 +56,61 @@ def test_exports_git_checkout_root_and_acc_project_shorthand(tmp_path: Path):
         "ACC_INSTALLATION_SCRIPTS_DIR",
         str(project.resolve()),
     ]
+
+
+def test_exports_configured_directory_shortcut_for_current_project(tmp_path: Path):
+    """A configured project path exposes its existing shortcut as ``kwad``."""
+    project = tmp_path / "webar-demo"
+    nested = project / "src"
+    nested.mkdir(parents=True)
+    config = tmp_path / "shortcuts.json"
+    config.write_text(
+        json.dumps(
+            {
+                "bindings": [
+                    {
+                        "sequence": "projects",
+                        "action": "change_directory",
+                        "path": str(tmp_path),
+                    },
+                    {
+                        "sequence": "kwad",
+                        "action": "change_directory",
+                        "path": str(project),
+                    },
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    output = _run_helper(
+        nested,
+        f'''\
+export ACC_PROJECT_SHORTCUTS_FILE={shlex.quote(str(config))}
+acc_update_project_env
+printf '%s\\n' "$ACC_PROJECT_SHORTCUT"
+''',
+    )
+
+    assert output == ["kwad"]
+
+
+def test_leaves_project_shortcut_empty_without_a_matching_binding(tmp_path: Path):
+    """An unconfigured directory does not invent a misleading shortcut."""
+    config = tmp_path / "shortcuts.json"
+    config.write_text(json.dumps({"bindings": []}), encoding="utf-8")
+
+    output = _run_helper(
+        tmp_path,
+        f'''\
+export ACC_PROJECT_SHORTCUTS_FILE={shlex.quote(str(config))}
+acc_update_project_env
+printf '<%s>\\n' "$ACC_PROJECT_SHORTCUT"
+''',
+    )
+
+    assert output == ["<>"]
 
 
 def test_keeps_visited_project_shorthand_when_shell_moves_projects(tmp_path: Path):

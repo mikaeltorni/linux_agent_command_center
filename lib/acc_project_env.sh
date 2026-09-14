@@ -5,6 +5,45 @@
 # variables so project-specific names cannot overwrite variables owned by another
 # application, such as Phrase Automation's PHRASE_AUTOMATION_PROJECT_DIR.
 
+# _acc_project_shortcut_from_file — print the configured shortcut for a path.
+_acc_project_shortcut_from_file() {
+  local config_path="$1"
+  local project_dir="$2"
+
+  python3 - "$config_path" "$project_dir" <<'PY'
+import json
+import os
+import sys
+from pathlib import Path
+
+try:
+    config = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+except (OSError, UnicodeError, json.JSONDecodeError):
+    raise SystemExit(0)
+
+project_path = Path(sys.argv[2]).resolve(strict=False)
+best_depth = -1
+best_sequence = ""
+for binding in config.get("bindings", []) if isinstance(config, dict) else []:
+    if not isinstance(binding, dict) or binding.get("action") != "change_directory":
+        continue
+    sequence = str(binding.get("sequence", "")).strip()
+    raw_path = str(binding.get("path", "")).strip()
+    if not sequence or not raw_path:
+        continue
+    binding_path = Path(
+        os.path.expandvars(os.path.expanduser(raw_path))
+    ).resolve(strict=False)
+    if project_path != binding_path and binding_path not in project_path.parents:
+        continue
+    if len(binding_path.parts) > best_depth:
+        best_depth = len(binding_path.parts)
+        best_sequence = sequence
+
+print(best_sequence)
+PY
+}
+
 # acc_update_project_env — export the current checkout and its project-specific path.
 acc_update_project_env() {
   local current_dir="${PWD:-}"
@@ -13,6 +52,9 @@ acc_update_project_env() {
   local project_name=""
   local variable_stem=""
   local project_variable=""
+  local shortcut_file="${ACC_PROJECT_SHORTCUTS_FILE:-${HOME:-}/projects/phrase_automation/default.json}"
+  local shortcut_signature=""
+  local shortcut=""
 
   if [ -z "$current_dir" ]; then
     current_dir="$(pwd -P)"
@@ -44,6 +86,21 @@ acc_update_project_env() {
   printf -v "$project_variable" '%s' "$project_dir"
   export "$project_variable"
   export ACC_PROJECT_VARIABLE="$project_variable"
+
+  if [ -f "$shortcut_file" ]; then
+    shortcut_signature="$(stat -c '%Y:%s' "$shortcut_file" 2>/dev/null || true)"
+  fi
+  if [ "$project_dir" != "${ACC_PROJECT_SHORTCUT_PATH:-}" ] \
+    || [ "$shortcut_file" != "${ACC_PROJECT_SHORTCUT_FILE_CACHE:-}" ] \
+    || [ "$shortcut_signature" != "${ACC_PROJECT_SHORTCUT_SIGNATURE:-}" ]; then
+    ACC_PROJECT_SHORTCUT_PATH="$project_dir"
+    ACC_PROJECT_SHORTCUT_FILE_CACHE="$shortcut_file"
+    ACC_PROJECT_SHORTCUT_SIGNATURE="$shortcut_signature"
+    if [ -n "$shortcut_signature" ]; then
+      shortcut="$(_acc_project_shortcut_from_file "$shortcut_file" "$project_dir" || true)"
+    fi
+    export ACC_PROJECT_SHORTCUT="$shortcut"
+  fi
 }
 
 # acc_install_project_env_prompt_hook — refresh project variables before each Bash prompt.
