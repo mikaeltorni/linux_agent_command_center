@@ -74,6 +74,9 @@ def test_build_transfer_prompt_worktree_and_user_text():
     assert TRANSFER_READ_HISTORY_INSTRUCTION not in prompt
     assert "decide whether any work remains" in prompt
     assert "ask the user one concise clarification question" in prompt
+    assert "Read the transcript through its final line" in prompt
+    assert "Treat the source as interrupted only" in prompt
+    assert "normal final response" in prompt
 
 
 def test_build_transfer_prompt_empty_free_text_reads_history():
