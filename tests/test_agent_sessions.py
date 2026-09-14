@@ -712,6 +712,62 @@ def test_browse_uses_zenity_overlay_without_tty(monkeypatch, tmp_path):
     assert attached == ["sess1"]
 
 
+def test_terminal_browser_transfers_highlighted_session(monkeypatch, capsys):
+    """Pressing t hands the highlighted ACC row to the transfer callback."""
+    rows = [
+        {
+            "id": "sess1",
+            "summary": "Source task",
+            "project_path": "/proj",
+            "last_opened_at": "2026-07-08T12:00:00+00:00",
+            "kind": "claude",
+            "tmux_name": "acc-claude-sess1",
+        }
+    ]
+    keys = iter(["t"])
+    transferred: list[str] = []
+    monkeypatch.setattr(tracker_sessions.sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(tracker_sessions, "_read_key", lambda: next(keys))
+
+    assert tracker_sessions.browse_sessions_interactive(
+        rows,
+        transfer_fn=lambda session_id: transferred.append(session_id) or 0,
+    ) == 0
+    assert transferred == ["sess1"]
+    assert "t transfer" in capsys.readouterr().out
+
+
+def test_resolve_transfer_session_accepts_registry_id_and_tmux_name(
+    monkeypatch, tmp_path
+):
+    """The source picker may pass either stable ACC id or tmux session name."""
+    entry = tracker_sessions.record_session(
+        kind="claude",
+        project_path=str(tmp_path),
+        project_name="demo",
+        summary="Continue provider switch",
+        tmux_name="acc-claude-source",
+        session_id="source-id",
+        root=tmp_path,
+    )
+    monkeypatch.setattr(
+        tracker_sessions,
+        "_session_worktree_path",
+        lambda selected: str(tmp_path / "existing-worktree"),
+    )
+
+    by_id = tracker_sessions.resolve_transfer_session("source-id", root=tmp_path)
+    by_tmux = tracker_sessions.resolve_transfer_session(
+        "acc-claude-source", root=tmp_path
+    )
+
+    assert by_id is not None
+    assert by_tmux is not None
+    assert by_id["id"] == entry["id"]
+    assert by_tmux["tmux_name"] == "acc-claude-source"
+    assert by_id["transfer_worktree"] == str(tmp_path / "existing-worktree")
+
+
 def test_record_session_stores_launch_metadata(tmp_path, monkeypatch):
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     entry = tracker_sessions.record_session(

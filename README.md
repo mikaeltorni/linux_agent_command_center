@@ -649,6 +649,13 @@ reboots. Fresh wrapped Claude launches also receive a provider-native
 conversations bound to their own registry rows instead of racing for Claude's
 newest transcript during later reopens.
 
+An existing wrapped session can be continued in a new agent without stopping
+the source. Run `agent-command-center sessions browse` in a terminal, highlight
+the source with Up/Down, and press `t`; or pass its stable registry id/tmux name
+directly with `agent-command-center transfer --source-session ID`. ACC derives
+the active worktree from the selected pane and keeps the old tmux session alive
+while it launches the receiving context.
+
 ### Per-project workspace, monitor, and tile routing
 
 Every project tagged in Phrase Automation's Projects menu carries a desktop

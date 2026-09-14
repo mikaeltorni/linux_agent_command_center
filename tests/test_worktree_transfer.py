@@ -247,3 +247,51 @@ def test_cli_parser_accepts_transfer_dry_run(tmp_path: Path):
     assert "keep going on the worktree" in result.stdout
     assert "existing git worktree" in result.stdout
     assert str(tmp_path.resolve()) in result.stdout
+
+
+def test_cli_parser_accepts_source_session_without_explicit_worktree(
+    tmp_path: Path, monkeypatch
+):
+    """A picked ACC source supplies both its tmux capture id and current cwd."""
+    import importlib.util
+    from importlib.machinery import SourceFileLoader
+
+    tracker_path = Path(__file__).resolve().parents[1] / "scripts" / "codex-agent-tracker"
+    loader = SourceFileLoader("tracker_transfer_source", str(tracker_path))
+    spec = importlib.util.spec_from_loader("tracker_transfer_source", loader)
+    assert spec is not None and spec.loader is not None
+    tracker = importlib.util.module_from_spec(spec)
+    loader.exec_module(tracker)
+
+    monkeypatch.setattr(
+        tracker,
+        "resolve_transfer_session",
+        lambda _ref: {
+            "id": "source-id",
+            "tmux_name": "acc-claude-source",
+            "transfer_worktree": str(tmp_path),
+        },
+    )
+    monkeypatch.setattr(
+        tracker,
+        "prepare_transfer_plan",
+        lambda **kwargs: (
+            type(
+                "Plan",
+                (),
+                {
+                    "dry_run": True,
+                    "prompt": "picked source prompt",
+                    "transcript_path": None,
+                    "worktree": kwargs["worktree"],
+                    "harness": kwargs["harness"],
+                },
+            )(),
+            "",
+        ),
+    )
+    args = tracker.parse_args(
+        ["transfer", "--source-session", "source-id", "--dry-run"]
+    )
+
+    assert tracker.run_cli(args) == 0
