@@ -488,6 +488,7 @@ def prepare_transfer_plan(
     notes_file: str | None = None,
     note_text: str = "",
     dry_run: bool = False,
+    close_source: bool = True,
     capturer: Callable[[str], str | None] | None = None,
     compactor: Callable[[str], str | None] | None = None,
 ) -> tuple[TransferPlan | None, str]:
@@ -505,6 +506,8 @@ def prepare_transfer_plan(
         notes_file: Optional notes file path for linkage.
         note_text: Original task text.
         dry_run: Skip launch when True.
+        close_source: Include receiver-only source closure instructions. Clipboard
+            exports disable this while retaining the same transcript and context.
         capturer: Injectable transcript capturer.
         compactor: Injectable compaction function.
 
@@ -551,7 +554,7 @@ def prepare_transfer_plan(
         transcript_path=transcript_path,
         compact=bool(compact and compact_body),
         note_text=note_text,
-        close_source=bool(session_id),
+        close_source=bool(session_id) and close_source,
     )
     launcher = (harness or "ca").strip() or "ca"
     plan = TransferPlan(
