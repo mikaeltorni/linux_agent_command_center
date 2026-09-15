@@ -449,3 +449,44 @@ def test_agent_metadata_persists_transfer_source(monkeypatch):
     env = tracker.agent_metadata_env("claude", "/repo", "repo", 2)
 
     assert env[tracker.ACC_TRANSFER_SOURCE_TMUX_ENV] == "acc-grok-source"
+
+
+def test_transfer_menu_reuses_shared_harness_catalog(monkeypatch):
+    """The browser menu and direct command expose the same supported agents."""
+    import importlib.util
+    from importlib.machinery import SourceFileLoader
+
+    tracker_path = Path(__file__).resolve().parents[1] / "scripts" / "codex-agent-tracker"
+    loader = SourceFileLoader("tracker_transfer_agent_menu", str(tracker_path))
+    spec = importlib.util.spec_from_loader("tracker_transfer_agent_menu", loader)
+    assert spec is not None and spec.loader is not None
+    tracker = importlib.util.module_from_spec(spec)
+    loader.exec_module(tracker)
+    seen: dict[str, object] = {}
+
+    def select(source, options, callback):
+        seen["source"] = source
+        seen["options"] = options
+        return callback(source, "cca", "check the final migration")
+
+    monkeypatch.setattr(tracker, "select_transfer_agent_interactive", select)
+
+    def transfer(args):
+        seen["args"] = args
+        return 0
+
+    monkeypatch.setattr(tracker, "cmd_transfer", transfer)
+
+    result = tracker.cmd_transfer_menu(
+        tracker.parse_args(["transfer-menu", "--source-session", "source-id"])
+    )
+
+    assert result == 0
+    assert seen["source"] == "source-id"
+    options = seen["options"]
+    assert ("Codex", "ca") in options
+    assert ("Claude Code", "cca") in options
+    args = seen["args"]
+    assert args.source_session == "source-id"
+    assert args.harness == "cca"
+    assert args.prompt == "check the final migration"

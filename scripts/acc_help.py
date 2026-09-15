@@ -171,6 +171,9 @@ MANAGEMENT_COMMANDS: dict[str, str] = {
         "transfer a selected ACC session into a new agent while its source "
         "tmux session stays available"
     ),
+    "transfer-menu": (
+        "pick a receiving agent and edit optional context for a source session"
+    ),
     "queue": "inspect the Local/Qwen launch queue (list, cancel, retry, clear-done)",
     "sg": "search tracked repos for a supergoal target",
     "goal-default": "read or set whether prompts get the default /goal prefix",

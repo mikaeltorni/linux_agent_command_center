@@ -116,10 +116,11 @@ from tracker_sessions import (
     set_tmux_window_title,
     sessions_enabled,
     spawn_terminal_with_command,
+    select_transfer_agent_interactive,
     wrap_launch_in_tmux,
     ACC_TRANSFER_SOURCE_TMUX_ENV,
 )
-from worktree_transfer import prepare_transfer_plan
+from worktree_transfer import HARNESS_TO_KIND, prepare_transfer_plan
 from codex_account_instances import (
     INSTANCE_ENV as ACC_CODEX_INSTANCE_ENV,
     CodexInstanceError,
@@ -1346,20 +1347,31 @@ def cmd_sessions_browse(_args) -> int:
         list_sessions(),
         attach_fn=_attach_session_with_restore,
         overlay_attach_fn=_attach_session_in_new_terminal_with_restore,
-        transfer_fn=_transfer_session_with_defaults,
+        transfer_fn=_transfer_session_with_menu,
     )
 
 
-def _transfer_session_with_defaults(session_id: str) -> int:
-    """Transfer one browser-selected session to a fresh default Codex agent."""
+def _transfer_agent_options() -> list[tuple[str, str]]:
+    """Return supported transfer receivers from ACC's shared harness catalog."""
+    return [
+        (spec.title, spec.name)
+        for spec in HARNESS_SPECS
+        if spec.name in HARNESS_TO_KIND
+    ]
+
+
+def _launch_transfer_selection(
+    session_id: str, harness: str, prompt: str
+) -> int:
+    """Route one receiver-menu selection through the shared transfer command."""
     return cmd_transfer(
         argparse.Namespace(
             worktree="",
-            prompt="",
+            prompt=prompt,
             source_session=session_id,
             session_id="",
             compact=False,
-            harness="ca",
+            harness=harness,
             model="",
             effort="",
             note_id="",
@@ -1368,6 +1380,20 @@ def _transfer_session_with_defaults(session_id: str) -> int:
             dry_run=False,
         )
     )
+
+
+def _transfer_session_with_menu(session_id: str) -> int:
+    """Open the reusable receiver picker for a browser-selected source."""
+    return select_transfer_agent_interactive(
+        session_id,
+        _transfer_agent_options(),
+        _launch_transfer_selection,
+    )
+
+
+def cmd_transfer_menu(args) -> int:
+    """Open the reusable receiver picker for an explicitly supplied source."""
+    return _transfer_session_with_menu(str(args.source_session or "").strip())
 
 
 def cmd_sessions_attach(args) -> int:
@@ -6790,6 +6816,17 @@ def _build_parser():
         help="print the composed prompt and exit without launching",
     )
     transfer.set_defaults(func=cmd_transfer)
+
+    transfer_menu = sub.add_parser(
+        "transfer-menu",
+        help="pick a receiving agent and edit context for one source session",
+    )
+    transfer_menu.add_argument(
+        "--source-session",
+        required=True,
+        help="source ACC registry id or acc-* tmux name",
+    )
+    transfer_menu.set_defaults(func=cmd_transfer_menu)
 
     parser_ca = sub.add_parser("ca", add_help=False)
     parser_ca.add_argument("--help", action="help")
