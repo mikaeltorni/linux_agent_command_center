@@ -83,6 +83,10 @@ SESSION_HISTORY_LIMIT = 250_000
 # Persisted only on a transfer receiver. The close tool reads it from the
 # caller's own registry row instead of accepting an arbitrary session argument.
 ACC_TRANSFER_SOURCE_TMUX_ENV = "ACC_TRANSFER_SOURCE_TMUX"
+# Reserved registry tag applied by ACC itself to receiver sessions. It is kept
+# separate from Phrase Automation's user tags and cannot be supplied through a
+# launcher flag.
+TRANSFER_SESSION_TAG = "context-transfer"
 REGISTRY_NAME = "sessions/registry.json"
 REGISTRY_LOCK_NAME = "sessions/registry.lock"
 TRUTHY = frozenset({"1", "true", "yes", "y", "on"})
@@ -798,6 +802,12 @@ def record_session(
     """
     session_id = session_id or uuid.uuid4().hex
     stamp = _iso_now()
+    persisted_launch_env = dict(launch_env or {})
+    session_tags = (
+        [TRANSFER_SESSION_TAG]
+        if str(persisted_launch_env.get(ACC_TRANSFER_SOURCE_TMUX_ENV) or "").strip()
+        else []
+    )
     entry = {
         "id": session_id,
         "kind": kind,
@@ -807,7 +817,8 @@ def record_session(
         "tmux_name": tmux_name,
         "created_at": stamp,
         "last_opened_at": stamp,
-        "launch_env": dict(launch_env or {}),
+        "launch_env": persisted_launch_env,
+        "session_tags": session_tags,
         "launch_command": list(launch_command or []),
         "tracker_executable": tracker_executable,
         "runtime_session_id": str(runtime_session_id or "").strip(),
@@ -1296,7 +1307,14 @@ def format_display_row(entry: dict[str, Any]) -> str:
     opened = format_last_opened(str(entry.get("last_opened_at") or ""))
     kind = str(entry.get("kind") or "")
     status = session_status(entry)
-    return f"{opened}  [{kind}/{status}]  {project}  —  {summary}"
+    raw_tags = entry.get("session_tags")
+    tags = (
+        [str(tag).strip() for tag in raw_tags if str(tag).strip()]
+        if isinstance(raw_tags, list)
+        else []
+    )
+    tag_badges = "".join(f" [#{tag}]" for tag in tags)
+    return f"{opened}  [{kind}/{status}]{tag_badges}  {project}  —  {summary}"
 
 
 def session_window_title(entry: dict[str, Any], *, max_length: int = 255) -> str:

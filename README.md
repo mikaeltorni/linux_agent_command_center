@@ -680,6 +680,11 @@ Phrase Automation's global **§+9** chord calls
 title published by a registered session, then opens the same receiver menu in a
 new terminal while leaving the source tmux session running.
 
+Every receiving session is stored with ACC's reserved `context-transfer`
+session tag and appears as `[#context-transfer]` in the session browser. The
+marker is generated from receiver authorization metadata and is not a
+user-supplied project or note tag.
+
 ### Per-project workspace, monitor, and tile routing
 
 Every project tagged in Phrase Automation's Projects menu carries a desktop
