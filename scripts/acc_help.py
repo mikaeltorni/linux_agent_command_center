@@ -78,6 +78,7 @@ HARNESS_FAMILIES: tuple[HarnessFamily, ...] = (
         model_catalog="codex",
         commands=(
             HarnessCommand("ca", "launch a fresh Codex agent in this repo"),
+            HarnessCommand("cap", "copy a Codex-style prompt to the clipboard"),
             HarnessCommand("cr", "resume a Codex session for this repo"),
             HarnessCommand("cra", "resume-picker across every tracked repo"),
             HarnessCommand("cac", "commit-mode Codex run (stage, sanitize, commit)"),
