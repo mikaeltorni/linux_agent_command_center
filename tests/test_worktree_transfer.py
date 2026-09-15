@@ -792,8 +792,13 @@ def test_transfer_window_refuses_unknown_title(monkeypatch, capsys):
     assert "no ACC session matches focused window title" in capsys.readouterr().err
 
 
-def test_copy_window_copies_registered_prompt_without_spawning_terminal(monkeypatch):
-    """The focused-window copy bridge only touches the clipboard and notifier."""
+@pytest.mark.parametrize("clipboard_ok", [True, False])
+@pytest.mark.parametrize("entrypoint", ["copy-window", "transfer"])
+@pytest.mark.parametrize("has_transcript", [True, False])
+def test_copy_window_exports_transfer_prompt_without_launching(
+    monkeypatch, tmp_path, clipboard_ok, entrypoint, has_transcript,
+):
+    """Copy exports §+9 context, never launch argv or source-closing authority."""
     import importlib.util
     from importlib.machinery import SourceFileLoader
 
@@ -803,13 +808,28 @@ def test_copy_window_copies_registered_prompt_without_spawning_terminal(monkeypa
     assert spec is not None and spec.loader is not None
     tracker = importlib.util.module_from_spec(spec)
     loader.exec_module(tracker)
+    source = {
+        "id": "source-id",
+        "tmux_name": "acc-source",
+        "transfer_worktree": str(tmp_path),
+        "copy_prompt": "obsolete original prompt",
+        "launch_command": ["bash", "-c", "LIVE=wrong-shell-command"],
+    }
+    monkeypatch.setattr(tracker, "resolve_transfer_session", lambda _id: source)
+    import worktree_transfer
+    monkeypatch.setattr(
+        worktree_transfer, "capture_session_transcript",
+        lambda session: "user: finish the parser\nassistant: regression test still pending"
+        if has_transcript else None,
+    )
+    monkeypatch.setattr(
+        tracker, "annotate_agent_prompt", lambda kind, prompt: prompt + "\n\nselected skills",
+    )
+    monkeypatch.setattr(tracker, "append_log", lambda _message: None)
     monkeypatch.setattr(
         tracker,
         "resolve_transfer_session_by_window_title",
-        lambda title: {
-            "id": "source-id",
-            "copy_prompt": "/goal keep working in Cursor",
-        }
+        lambda title: source
         if title == "AI - Demo - codex"
         else None,
     )
@@ -818,7 +838,7 @@ def test_copy_window_copies_registered_prompt_without_spawning_terminal(monkeypa
     monkeypatch.setattr(
         tracker,
         "copy_prompt_to_clipboard",
-        lambda prompt: copied.append(prompt) or True,
+        lambda prompt: copied.append(prompt) or clipboard_ok,
     )
     monkeypatch.setattr(
         tracker,
@@ -830,14 +850,31 @@ def test_copy_window_copies_registered_prompt_without_spawning_terminal(monkeypa
         "spawn_terminal_with_command",
         lambda *_args, **_kwargs: pytest.fail("copy must not open a terminal"),
     )
+    for name in ("launch_agent", "mark_phrase_automation_note_transferred", "_clear_inherited_transfer_identity"):
+        monkeypatch.setattr(tracker, name, lambda *a, **kw: pytest.fail("copy changed source state"))
+    original_cwd = Path.cwd()
 
-    result = tracker.cmd_copy_window(
-        tracker.parse_args(["copy-window", "--title", "AI - Demo - codex"])
+    args = tracker.parse_args(
+        ["copy-window", "--title", "AI - Demo - codex"] if entrypoint == "copy-window"
+        else ["transfer", "--source-session", "source-id", "--copy"]
     )
+    result = args.func(args)
 
-    assert result == 0
-    assert copied == ["/goal keep working in Cursor"]
-    assert notified == [True]
+    assert Path.cwd() == original_cwd
+    if not has_transcript:
+        assert result == 2
+        assert copied == notified == []
+        return
+    assert result == (0 if clipboard_ok else 1)
+    assert len(copied) == 1
+    transcript_path = next((tmp_path / "tmp").glob("transfer-transcript*"))
+    assert "regression test still pending" in transcript_path.read_text()
+    assert copied[0] == build_transfer_prompt(
+        worktree_path=str(tmp_path), transcript_path=str(transcript_path), close_source=False,
+    ) + "\n\nselected skills"
+    assert "close-transfer-source" not in copied[0]
+    assert "wrong-shell-command" not in copied[0]
+    assert notified == ([True] if clipboard_ok else [])
 
 
 def test_copy_window_refuses_unknown_title(monkeypatch, capsys):

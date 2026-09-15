@@ -1560,11 +1560,12 @@ def cmd_transfer_window(args) -> int:
 
 
 def cmd_copy_window(args) -> int:
-    """Copy the prompt belonging to the focused ACC terminal.
+    """Export the focused terminal's §+9 handoff prompt, not its launch argv.
 
     This is the non-destructive bridge used by Phrase Automation's focused
     prompt-copy confirmation flow. It never opens a terminal or changes the
-    source session; only the clipboard and desktop notification are touched.
+    source session. The shared transfer builder packages the current transcript
+    before the clipboard write and notification; no receiver is launched.
     """
     title = str(getattr(args, "title", "") or "").strip()
     source = resolve_transfer_session_by_window_title(title)
@@ -1575,21 +1576,7 @@ def cmd_copy_window(args) -> int:
         )
         append_log("focused prompt copy refused unmatched title")
         return 2
-    prompt = str(source.get("copy_prompt") or "").strip()
-    if not prompt:
-        prompt = _prompt_from_agent_command(source.get("launch_command") or [])
-    if not prompt:
-        print(
-            "prompt copy refused: focused session has no stored launch prompt",
-            file=sys.stderr,
-        )
-        append_log("focused prompt copy refused missing prompt")
-        return 2
-    if not copy_prompt_to_clipboard(prompt):
-        return 1
-    append_log(f"focused prompt copied to clipboard length={len(prompt)}")
-    notify_prompt_copied()
-    return 0
+    return cmd_transfer(argparse.Namespace(source_session=source["id"], copy_only=True))
 
 
 def cmd_sessions_attach(args) -> int:
@@ -1743,7 +1730,8 @@ def cmd_transfer(args) -> int:
     packages it as temporary markdown under the worktree, composes continue
     instructions (worktree mandate + free-text or read-history), and launches
     the chosen harness from that worktree. ``--dry-run`` prints the composed
-    prompt and exits without launching.
+    prompt and exits without launching. ``--copy`` copies that handoff (with
+    selected skills but no source-closing instruction) without launch side effects.
 
     Args:
         args: Parsed namespace with worktree/source_session, prompt,
@@ -1757,6 +1745,7 @@ def cmd_transfer(args) -> int:
     worktree = getattr(args, "worktree", "") or ""
     session_id = getattr(args, "session_id", "") or ""
     source_reference = getattr(args, "source_session", "") or ""
+    copy_only = bool(getattr(args, "copy_only", False))
     source_note_id = ""
     source_notes_file = ""
     if source_reference:
@@ -1789,11 +1778,20 @@ def cmd_transfer(args) -> int:
         ),
         note_text=getattr(args, "note_text", "") or "",
         dry_run=bool(getattr(args, "dry_run", False)),
+        close_source=not copy_only,
     )
     if plan is None:
         print(f"transfer refused: {reason}", file=sys.stderr)
         append_log(f"transfer refused reason={reason}")
         return 2
+    if copy_only:
+        prompt = annotate_agent_prompt(plan.kind, plan.prompt)
+        if not copy_prompt_to_clipboard(prompt):
+            append_log("transfer prompt copy failed")
+            return 1
+        append_log(f"transfer prompt copied to clipboard length={len(prompt)}")
+        notify_prompt_copied()
+        return 0
     requested_instance = int(getattr(args, "codex_instance", 0) or 0)
     if requested_instance:
         if plan.kind != "codex":
@@ -7237,10 +7235,17 @@ def _build_parser():
         default="",
         help="original task note text embedded in the composed prompt",
     )
-    transfer.add_argument(
+    transfer_output = transfer.add_mutually_exclusive_group()
+    transfer_output.add_argument(
         "--dry-run",
         action="store_true",
         help="print the composed prompt and exit without launching",
+    )
+    transfer_output.add_argument(
+        "--copy",
+        dest="copy_only",
+        action="store_true",
+        help="copy the handoff prompt without launching or closing any session",
     )
     transfer.set_defaults(func=cmd_transfer)
 
@@ -7268,7 +7273,7 @@ def _build_parser():
 
     copy_window = sub.add_parser(
         "copy-window",
-        help="copy the prompt belonging to the ACC session behind a Kitty title",
+        help="copy the transfer handoff for the ACC session behind a Kitty title",
     )
     copy_window.add_argument(
         "--title",
