@@ -758,13 +758,17 @@ def test_transfer_receiver_wraps_when_source_session_marker_is_inherited(
     """Transfers always mint a new ACC tmux lifecycle from inside a source."""
     tracker = load_tracker_module()
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
-    monkeypatch.setenv("AGENT_COMMAND_CENTER_SESSIONS", "1")
+    # Phrase Automation's persistent process does not inherit ACC's optional
+    # shell flag; transfer authorization itself must require the receiver tmux.
+    monkeypatch.delenv("AGENT_COMMAND_CENTER_SESSIONS", raising=False)
     monkeypatch.setenv("AGENT_COMMAND_CENTER_SESSION_RUN", "1")
     wrapped: list[dict] = []
+    logged: list[str] = []
 
     monkeypatch.setattr(
         tracker, "wrap_launch_in_tmux", lambda **kwargs: wrapped.append(kwargs) or 0
     )
+    monkeypatch.setattr(tracker, "append_log", logged.append)
     monkeypatch.setattr(
         tracker,
         "_exec_agent_command_impl",
@@ -797,6 +801,38 @@ def test_transfer_receiver_wraps_when_source_session_marker_is_inherited(
     assert wrapped[0]["env"][tracker.ACC_TRANSFER_SOURCE_TMUX_ENV] == (
         "acc-claude-source"
     )
+    assert any(
+        "sessions_enabled=False inherited_session_run=True" in message
+        for message in logged
+    )
+
+
+def test_normal_launch_still_skips_wrap_when_sessions_are_disabled(
+    monkeypatch, tmp_path
+):
+    """The transfer exception must not enable tmux globally."""
+    tracker = load_tracker_module()
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.delenv("AGENT_COMMAND_CENTER_SESSIONS", raising=False)
+    monkeypatch.delenv("AGENT_COMMAND_CENTER_SESSION_RUN", raising=False)
+    direct: list[list[str]] = []
+
+    monkeypatch.setattr(
+        tracker,
+        "wrap_launch_in_tmux",
+        lambda **_kwargs: (_ for _ in ()).throw(
+            AssertionError("normal launch unexpectedly entered tmux")
+        ),
+    )
+    monkeypatch.setattr(
+        tracker,
+        "_exec_agent_command_impl",
+        lambda _kind, _project, _env, command: direct.append(command),
+    )
+
+    tracker.exec_agent_command("codex", "/repo", {}, ["codex", "hello"])
+
+    assert direct == [["codex", "hello"]]
 
 
 def test_sessions_list_plain_cli(tmp_path, monkeypatch):
