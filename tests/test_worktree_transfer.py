@@ -403,7 +403,7 @@ def test_source_transfer_exports_receiver_close_authorization(tmp_path, monkeypa
                     "kind": "codex",
                     "note_id": kwargs["note_id"],
                     "notes_file": kwargs["notes_file"],
-                    "effort": None,
+                    "effort": "-max",
                     "model": None,
                 },
             )(),
@@ -416,6 +416,7 @@ def test_source_transfer_exports_receiver_close_authorization(tmp_path, monkeypa
     def launch(*_args, **_kwargs):
         seen["source"] = os.environ[tracker.ACC_TRANSFER_SOURCE_TMUX_ENV]
         seen["instance"] = os.environ[tracker.ACC_CODEX_INSTANCE_ENV]
+        seen["effort"] = _kwargs["reasoning_effort"]
         return 0
 
     monkeypatch.setattr(tracker, "launch_agent", launch)
@@ -450,7 +451,11 @@ def test_source_transfer_exports_receiver_close_authorization(tmp_path, monkeypa
     )
 
     assert tracker.cmd_transfer(args) == 0
-    assert seen == {"source": "acc-claude-source", "instance": "2"}
+    assert seen == {
+        "source": "acc-claude-source",
+        "instance": "2",
+        "effort": "max",
+    }
     assert marked == [("note-linked", "/tmp/notes.json")]
 
 
@@ -486,17 +491,27 @@ def test_transfer_menu_reuses_shared_harness_catalog(monkeypatch):
     loader.exec_module(tracker)
     seen: dict[str, object] = {}
 
-    def select(source, options, callback, *, codex_instances, models_by_harness):
+    def select(
+        source,
+        options,
+        callback,
+        *,
+        codex_instances,
+        models_by_harness,
+        efforts_for_selection,
+    ):
         seen["source"] = source
         seen["options"] = options
         seen["codex_instances"] = codex_instances
         seen["models_by_harness"] = models_by_harness
+        seen["efforts"] = efforts_for_selection("ca", "gpt-5.6-sol")
         return callback(
             source,
             "ca",
             "check the final migration",
             2,
             "gpt-5.6-sol",
+            "max",
         )
 
     monkeypatch.setattr(tracker, "select_transfer_agent_interactive", select)
@@ -530,11 +545,13 @@ def test_transfer_menu_reuses_shared_harness_catalog(monkeypatch):
     assert seen["models_by_harness"]["ca"] == [
         ("GPT-5.6 Sol", "gpt-5.6-sol", True)
     ]
+    assert ("Max", "max", False) in seen["efforts"]
     args = seen["args"]
     assert args.source_session == "source-id"
     assert args.harness == "ca"
     assert args.codex_instance == 2
     assert args.model == "gpt-5.6-sol"
+    assert args.effort == "max"
     assert args.prompt == "check the final migration"
 
 
@@ -576,6 +593,28 @@ def test_transfer_model_options_use_shared_provider_catalogs(monkeypatch):
         for _label, model, _selected in options["cca"]
     )
     assert "cla" not in options
+
+
+def test_transfer_effort_options_follow_provider_and_model_limits():
+    """Reasoning rows come from shared capabilities and mark provider defaults."""
+    import importlib.util
+    from importlib.machinery import SourceFileLoader
+
+    tracker_path = Path(__file__).resolve().parents[1] / "scripts" / "codex-agent-tracker"
+    loader = SourceFileLoader("tracker_transfer_effort_menu", str(tracker_path))
+    spec = importlib.util.spec_from_loader("tracker_transfer_effort_menu", loader)
+    assert spec is not None and spec.loader is not None
+    tracker = importlib.util.module_from_spec(spec)
+    loader.exec_module(tracker)
+
+    sol = tracker._transfer_effort_options("ca", "gpt-5.6-sol")
+    luna = tracker._transfer_effort_options("ca", "gpt-5.6-luna")
+
+    assert sol[0] == ("Low", "low", True)
+    assert [value for _label, value, _selected in sol][-2:] == ["max", "ultra"]
+    assert "ultra" not in [value for _label, value, _selected in luna]
+    assert tracker._transfer_effort_options("ga", "grok-composer-2.5-fast") == []
+    assert tracker._transfer_effort_options("cca", "opus[1m]")[-1][1] == "max"
 
 
 def test_transfer_window_opens_shared_menu_for_focused_title(monkeypatch):

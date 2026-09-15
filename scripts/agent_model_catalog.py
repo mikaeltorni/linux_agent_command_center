@@ -29,6 +29,28 @@ DEFAULT_MODELS = {
 # to the strongest tier a model actually accepts.
 EFFORT_LADDER: tuple[str, ...] = ("low", "medium", "high", "xhigh", "max", "ultra")
 
+# Provider-wide effort ladders used when a model has no narrower override.
+# Runtimes omitted here do not expose reasoning through ``launch_agent``.
+KIND_EFFORTS: dict[str, tuple[str, ...]] = {
+    "codex": EFFORT_LADDER[:4],
+    "qwen": EFFORT_LADDER[:4],
+    "openrouter": EFFORT_LADDER[:4],
+    "nvidia": EFFORT_LADDER,
+    "claude": EFFORT_LADDER[:5],
+    "cline": EFFORT_LADDER[:4],
+}
+
+# Codex models above the common xhigh ceiling. Models absent here use the
+# provider-wide ladder, keeping newly introduced model ids conservative.
+MODEL_MAX_EFFORTS: dict[str, dict[str, str]] = {
+    "codex": {
+        "gpt-6-astra": "ultra",
+        "gpt-5.6-sol": "ultra",
+        "gpt-5.6-terra": "ultra",
+        "gpt-5.6-luna": "max",
+    },
+}
+
 # Efforts each model accepts on ``--reasoning-effort``. Grok 4.6 adds the xhigh
 # tier on top of the 4.5 ladder; Composer is not a reasoning model and rejects
 # the flag entirely, so it maps to an empty tuple.
@@ -58,14 +80,17 @@ def supported_efforts(kind: str, model: str) -> tuple[str, ...]:
         flag; unknown models fall back to the kind's default ladder so a new
         upstream id does not silently lose the flag.
     """
-    table = MODEL_EFFORTS.get(kind)
-    if not table:
-        return ()
     resolved = resolve_model_flag(kind, model) or model
+    table = MODEL_EFFORTS.get(kind, {})
     if resolved in table:
         return table[resolved]
+    maximum = MODEL_MAX_EFFORTS.get(kind, {}).get(resolved)
+    if maximum:
+        return EFFORT_LADDER[: EFFORT_LADDER.index(maximum) + 1]
     default = DEFAULT_MODELS.get(kind, "")
-    return table.get(default, ())
+    if default in table:
+        return table[default]
+    return KIND_EFFORTS.get(kind, ())
 
 
 def resolve_effort(kind: str, model: str, effort: str) -> str:

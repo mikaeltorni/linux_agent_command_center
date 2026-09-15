@@ -675,11 +675,14 @@ agent, ordinary typing adds optional transfer instructions, Left/Right edit
 that text, and Enter confirms. Choosing Codex opens an Up/Down stage for the
 registered `CX1`, `CX2`, … accounts (including login/label status). Providers
 with a shared ACC model catalog then open an Up/Down model stage; the current
-configured model is highlighted when it matches a catalog row. Escape walks
-back one stage. Provider and model rows come from ACC's shared catalogs, so
+configured model is highlighted when it matches a catalog row. A final
+Up/Down reasoning stage shows only the effort levels supported by that
+provider/model pair and highlights the provider default; models such as Grok
+Composer that expose no reasoning control skip it. Escape walks back one
+stage. Provider, model, and effort rows come from ACC's shared catalogs, so
 supported choices do not drift between entry points. The direct `transfer`
-command accepts the equivalent `--codex-instance N` and `--model MODEL`
-overrides.
+command accepts the equivalent `--codex-instance N`, `--model MODEL`, and
+`--effort LEVEL` overrides.
 
 Phrase Automation's global **§+9** chord calls
 `agent-command-center transfer-window --title TITLE`. ACC accepts only an exact
