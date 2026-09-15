@@ -2544,19 +2544,25 @@ def _read_key() -> str:
 def select_transfer_agent_interactive(
     source_session: str,
     options: Sequence[tuple[str, str]],
-    transfer_fn: Callable[[str, str, str], int],
+    transfer_fn: Callable[[str, str, str, int | None], int],
+    *,
+    codex_instances: Sequence[tuple[str, int, bool]] = (),
 ) -> int:
-    """Pick a receiver and edit optional transfer guidance in one TTY menu.
+    """Pick a receiver/account and edit optional guidance in one TTY menu.
 
     Up/Down are the only selection keys. Left/Right move the text caret,
-    printable input (including digits) edits the prompt, Enter launches, and
-    Escape cancels. Keeping navigation vertical prevents provider shortcuts
-    from stealing characters intended for the receiver prompt.
+    printable input (including digits) edits the prompt, and Enter confirms the
+    active stage. Codex adds a second stage containing registered CX accounts;
+    Escape returns from that stage or cancels from the agent stage. Keeping
+    navigation vertical prevents provider/account shortcuts from stealing
+    characters intended for the receiver prompt.
 
     Args:
         source_session: Stable registry id or tmux name of the source.
         options: ``(label, harness)`` rows from ACC's shared harness catalog.
-        transfer_fn: Callback receiving source, harness, and edited prompt.
+        transfer_fn: Callback receiving source, harness, edited prompt, and
+            the selected Codex instance id (or ``None`` for other providers).
+        codex_instances: ``(label, id, selected)`` registered account rows.
 
     Returns:
         Callback status, or zero when cancelled / unavailable.
@@ -2568,16 +2574,30 @@ def select_transfer_agent_interactive(
             len(options),
         )
         return 0
+    stage = "agent"
     selected = 0
+    instance_selected = next(
+        (index for index, row in enumerate(codex_instances) if row[2]), 0
+    )
     text = ""
     caret = 0
     while True:
         sys.stdout.write("\033[2J\033[H")
-        print("Transfer session to agent (Up/Down agent, Enter launch, Esc cancel)")
+        if stage == "instance":
+            print("Choose Codex account (Up/Down CX, Enter launch, Esc back)")
+            active_rows = [
+                (label, instance_id)
+                for label, instance_id, _ in codex_instances
+            ]
+            active_selected = instance_selected
+        else:
+            print("Transfer session to agent (Up/Down agent, Enter select, Esc cancel)")
+            active_rows = list(options)
+            active_selected = selected
         print("Type extra instructions; Left/Right edit text")
         print()
-        for index, (label, _harness) in enumerate(options):
-            marker = ">" if index == selected else " "
+        for index, (label, _value) in enumerate(active_rows):
+            marker = ">" if index == active_selected else " "
             print(f"{marker} {label}")
         print()
         print(f"Extra instructions: {text[:caret]}█{text[caret:]}")
@@ -2588,12 +2608,21 @@ def select_transfer_agent_interactive(
             print()
             return 0
         if key == "\x1b":
+            if stage == "instance":
+                stage = "agent"
+                continue
             print()
             return 0
         if key in {"\x1b[A"}:
-            selected = (selected - 1) % len(options)
+            if stage == "instance":
+                instance_selected = (instance_selected - 1) % len(codex_instances)
+            else:
+                selected = (selected - 1) % len(options)
         elif key in {"\x1b[B"}:
-            selected = (selected + 1) % len(options)
+            if stage == "instance":
+                instance_selected = (instance_selected + 1) % len(codex_instances)
+            else:
+                selected = (selected + 1) % len(options)
         elif key == "\x1b[D":
             caret = max(0, caret - 1)
         elif key == "\x1b[C":
@@ -2603,15 +2632,24 @@ def select_transfer_agent_interactive(
                 text = text[: caret - 1] + text[caret:]
                 caret -= 1
         elif key in {"\n", "\r"}:
-            print()
             harness = options[selected][1]
+            if stage == "agent" and harness == "ca" and codex_instances:
+                stage = "instance"
+                continue
+            instance_id = (
+                codex_instances[instance_selected][1]
+                if stage == "instance"
+                else None
+            )
+            print()
             logger.info(
-                "transfer agent selected source=%s harness=%s extra_chars=%s",
+                "transfer agent selected source=%s harness=%s instance=%s extra_chars=%s",
                 source_session,
                 harness,
+                instance_id or "",
                 len(text),
             )
-            return transfer_fn(source_session, harness, text)
+            return transfer_fn(source_session, harness, text, instance_id)
         elif key and key.isprintable():
             text = text[:caret] + key + text[caret:]
             caret += len(key)

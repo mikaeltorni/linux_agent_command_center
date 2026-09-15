@@ -127,6 +127,7 @@ from worktree_transfer import HARNESS_TO_KIND, prepare_transfer_plan
 from codex_account_instances import (
     INSTANCE_ENV as ACC_CODEX_INSTANCE_ENV,
     CodexInstanceError,
+    list_instances,
     resolve_instance,
     resolve_selected_instance,
     run_instance_command,
@@ -1363,10 +1364,31 @@ def _transfer_agent_options() -> list[tuple[str, str]]:
     ]
 
 
+def _transfer_codex_instance_options() -> list[tuple[str, int, bool]]:
+    """Return non-secret registered CX rows for the transfer picker."""
+    rows: list[tuple[str, int, bool]] = []
+    for instance in list_instances():
+        instance_id = int(instance["id"])
+        label = str(instance.get("label") or "primary").strip()
+        account = str(instance.get("account") or "").strip()
+        login = account or ("logged in" if instance.get("logged_in") else "not logged in")
+        rows.append(
+            (
+                f"CX{instance_id} — {label} — {login}",
+                instance_id,
+                bool(instance.get("selected")),
+            )
+        )
+    return rows
+
+
 def _launch_transfer_selection(
-    session_id: str, harness: str, prompt: str
+    session_id: str,
+    harness: str,
+    prompt: str,
+    codex_instance: int | None,
 ) -> int:
-    """Route one receiver-menu selection through the shared transfer command."""
+    """Route receiver/account selection through the shared transfer command."""
     return cmd_transfer(
         argparse.Namespace(
             worktree="",
@@ -1375,6 +1397,7 @@ def _launch_transfer_selection(
             session_id="",
             compact=False,
             harness=harness,
+            codex_instance=codex_instance or 0,
             model="",
             effort="",
             note_id="",
@@ -1391,6 +1414,7 @@ def _transfer_session_with_menu(session_id: str) -> int:
         session_id,
         _transfer_agent_options(),
         _launch_transfer_selection,
+        codex_instances=_transfer_codex_instance_options(),
     )
 
 
@@ -1602,6 +1626,24 @@ def cmd_transfer(args) -> int:
         print(f"transfer refused: {reason}", file=sys.stderr)
         append_log(f"transfer refused reason={reason}")
         return 2
+    requested_instance = int(getattr(args, "codex_instance", 0) or 0)
+    if requested_instance:
+        if plan.kind != "codex":
+            print(
+                "transfer refused: --codex-instance requires the ca harness",
+                file=sys.stderr,
+            )
+            append_log(
+                "transfer refused codex instance on non-codex "
+                f"harness={plan.harness}"
+            )
+            return 2
+        try:
+            resolve_instance(requested_instance)
+        except CodexInstanceError as exc:
+            print(f"transfer refused: {exc}", file=sys.stderr)
+            append_log(f"transfer refused invalid codex instance: {exc}")
+            return 2
     if plan.dry_run:
         print(plan.prompt)
         if plan.transcript_path:
@@ -1620,6 +1662,8 @@ def cmd_transfer(args) -> int:
         os.environ[ACC_TRANSFER_SOURCE_TMUX_ENV] = session_id
     else:
         os.environ.pop(ACC_TRANSFER_SOURCE_TMUX_ENV, None)
+    if requested_instance:
+        os.environ[ACC_CODEX_INSTANCE_ENV] = str(requested_instance)
     prompt = plan.prompt
     set_terminal_prompt_title(
         summarized_prompt_title(
@@ -6833,6 +6877,12 @@ def _build_parser():
         "--harness",
         default="ca",
         help="launcher executable (ca, cca, ga, oa, …); default ca",
+    )
+    transfer.add_argument(
+        "--codex-instance",
+        type=int,
+        default=0,
+        help="registered CX account id for a Codex receiver",
     )
     transfer.add_argument(
         "--model",
