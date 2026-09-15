@@ -660,7 +660,11 @@ the source. Run `agent-command-center sessions browse` in a terminal, highlight
 the source with Up/Down, and press `t`; or pass its stable registry id/tmux name
 directly with `agent-command-center transfer --source-session ID`. ACC derives
 the active worktree from the selected pane and keeps the old tmux session alive
-while it launches the receiving context.
+while it launches the receiving context. The receiver gets a persisted,
+target-specific authorization and is instructed to call
+`agent-command-center sessions close-transfer-source` after takeover. That
+command accepts no session argument, refuses to close the caller, and removes
+only the source named by the receiver's own registry metadata.
 
 ### Per-project workspace, monitor, and tile routing
 

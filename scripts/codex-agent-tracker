@@ -94,6 +94,7 @@ from tracker_sessions import (
     attach_session,
     browse_sessions_interactive,
     claimed_runtime_session_ids,
+    close_transfer_source,
     current_tmux_session_name,
     format_plain_row,
     get_session,
@@ -116,6 +117,7 @@ from tracker_sessions import (
     sessions_enabled,
     spawn_terminal_with_command,
     wrap_launch_in_tmux,
+    ACC_TRANSFER_SOURCE_TMUX_ENV,
 )
 from worktree_transfer import prepare_transfer_plan
 from codex_account_instances import (
@@ -1447,6 +1449,18 @@ def cmd_sessions_prune(_args) -> int:
     return 0
 
 
+def cmd_sessions_close_transfer_source(_args) -> int:
+    """Close the old session authorized on this transfer receiver."""
+    closed, reason = close_transfer_source()
+    if not closed:
+        print(f"Cannot close transferred source session: {reason}", file=sys.stderr)
+        append_log(f"transfer source close refused reason={reason}")
+        return 1
+    print("Closed transferred source session.")
+    append_log("transfer source closed by receiver tool")
+    return 0
+
+
 # Short effort flags used by notes-side launchers → ACC reasoning_effort names.
 _TRANSFER_EFFORT_MAP = {
     "-l": "low",
@@ -1533,6 +1547,10 @@ def cmd_transfer(args) -> int:
         os.environ[PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID_ENV] = plan.note_id
     if plan.notes_file:
         os.environ[PHRASE_AUTOMATION_NOTES_FILE_ENV] = plan.notes_file
+    if session_id:
+        os.environ[ACC_TRANSFER_SOURCE_TMUX_ENV] = session_id
+    else:
+        os.environ.pop(ACC_TRANSFER_SOURCE_TMUX_ENV, None)
     prompt = plan.prompt
     set_terminal_prompt_title(
         summarized_prompt_title(
@@ -2043,6 +2061,7 @@ def agent_metadata_env(
     for name in (
         "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID",
         "PHRASE_AUTOMATION_NOTES_FILE",
+        ACC_TRANSFER_SOURCE_TMUX_ENV,
     ):
         value = os.environ.get(name, "").strip()
         if value:
@@ -6694,6 +6713,10 @@ def _build_parser():
         "prune",
         help="kill and unregister every wrapped session except the current tmux session",
     ).set_defaults(func=cmd_sessions_prune)
+    sessions_sub.add_parser(
+        "close-transfer-source",
+        help="close the old tmux session authorized for this transfer receiver",
+    ).set_defaults(func=cmd_sessions_close_transfer_source)
 
     transfer = sub.add_parser(
         "transfer",

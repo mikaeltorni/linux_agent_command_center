@@ -88,6 +88,14 @@ TRANSFER_END_STATE_INSTRUCTION = (
     "or clean handoff means the source ended normally."
 )
 
+TRANSFER_CLOSE_SOURCE_INSTRUCTION = (
+    "After you have completed the takeover and any remaining work, make a "
+    "shell tool call to `agent-command-center sessions close-transfer-source`. "
+    "That target-free command is authorized by this receiver's transfer "
+    "metadata and closes the old tmux session; do not substitute a raw tmux "
+    "kill command."
+)
+
 TRANSFER_READ_HISTORY_INSTRUCTION = (
     "No extra free-text instructions were provided. Read the captured chat "
     "history (see the transcript file path below when present) and continue "
@@ -131,6 +139,7 @@ def build_transfer_prompt(
     transcript_path: str | None = None,
     compact: bool = False,
     note_text: str = "",
+    close_source: bool = False,
 ) -> str:
     """Compose the prompt for an agent continuing inside ``worktree_path``.
 
@@ -140,6 +149,7 @@ def build_transfer_prompt(
         transcript_path: Optional markdown path for full/compacted chat.
         compact: When True, label the transcript as compacted instructions.
         note_text: Original task note text when known.
+        close_source: Include the receiver-only source closure tool contract.
 
     Returns:
         Prompt string including worktree mandate and free-text or
@@ -167,6 +177,8 @@ def build_transfer_prompt(
     note = (note_text or "").strip()
     if note:
         parts.append(f"Original task note: {note}")
+    if close_source:
+        parts.append(TRANSFER_CLOSE_SOURCE_INSTRUCTION)
     return "\n\n".join(parts)
 
 
@@ -539,6 +551,7 @@ def prepare_transfer_plan(
         transcript_path=transcript_path,
         compact=bool(compact and compact_body),
         note_text=note_text,
+        close_source=bool(session_id),
     )
     launcher = (harness or "ca").strip() or "ca"
     plan = TransferPlan(

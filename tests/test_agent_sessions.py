@@ -2436,6 +2436,94 @@ def test_cmd_sessions_prune_fails_when_no_current_session(monkeypatch, tmp_path)
     assert len(tracker_sessions.list_sessions(root=tmp_path)) == 1
 
 
+def test_close_transfer_source_kills_only_authorized_source(monkeypatch, tmp_path):
+    """Receiver metadata authorizes one old tmux session, never the caller."""
+    tracker_sessions.record_session(
+        kind="claude",
+        project_path="/repo",
+        project_name="repo",
+        summary="Source",
+        tmux_name="acc-claude-source",
+        session_id="source",
+        root=tmp_path,
+    )
+    tracker_sessions.record_session(
+        kind="codex",
+        project_path="/repo",
+        project_name="repo",
+        summary="Receiver",
+        tmux_name="acc-codex-receiver",
+        session_id="receiver",
+        launch_env={
+            tracker_sessions.ACC_TRANSFER_SOURCE_TMUX_ENV: "acc-claude-source"
+        },
+        root=tmp_path,
+    )
+    live = {"acc-claude-source", "acc-codex-receiver"}
+    killed: list[str] = []
+    monkeypatch.setattr(
+        tracker_sessions, "current_tmux_session_name", lambda: "acc-codex-receiver"
+    )
+    monkeypatch.setattr(tracker_sessions, "tmux_has_session", live.__contains__)
+
+    def kill(name):
+        killed.append(name)
+        live.discard(name)
+
+    monkeypatch.setattr(tracker_sessions, "kill_tmux_session", kill)
+
+    closed, reason = tracker_sessions.close_transfer_source(root=tmp_path)
+
+    assert (closed, reason) == (True, "closed")
+    assert killed == ["acc-claude-source"]
+    assert tracker_sessions.get_session("source", root=tmp_path) is None
+    assert tracker_sessions.get_session("receiver", root=tmp_path) is not None
+
+
+def test_close_transfer_source_refuses_unmarked_or_self_source(monkeypatch, tmp_path):
+    tracker_sessions.record_session(
+        kind="codex",
+        project_path="/repo",
+        project_name="repo",
+        summary="Receiver",
+        tmux_name="acc-codex-receiver",
+        session_id="receiver",
+        root=tmp_path,
+    )
+    monkeypatch.setattr(
+        tracker_sessions, "current_tmux_session_name", lambda: "acc-codex-receiver"
+    )
+    assert tracker_sessions.close_transfer_source(root=tmp_path) == (
+        False,
+        "not_a_transfer_receiver",
+    )
+    tracker_sessions.record_session(
+        kind="codex",
+        project_path="/repo",
+        project_name="repo",
+        summary="Receiver",
+        tmux_name="acc-codex-receiver",
+        session_id="receiver",
+        launch_env={
+            tracker_sessions.ACC_TRANSFER_SOURCE_TMUX_ENV: "acc-codex-receiver"
+        },
+        root=tmp_path,
+    )
+    assert tracker_sessions.close_transfer_source(root=tmp_path) == (
+        False,
+        "refusing_to_close_current_session",
+    )
+
+
+def test_close_transfer_source_cli_reports_success(monkeypatch, tmp_path, capsys):
+    tracker = load_tracker_module()
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setattr(tracker, "close_transfer_source", lambda: (True, "closed"))
+    args = tracker.parse_args(["sessions", "close-transfer-source"])
+    assert tracker.run_cli(args) == 0
+    assert "Closed transferred source session" in capsys.readouterr().out
+
+
 def test_session_exec_strips_double_dash_before_agent_command(monkeypatch):
     tracker = load_tracker_module()
     captured: dict[str, list[str]] = {}
