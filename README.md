@@ -672,11 +672,14 @@ only the source named by the receiver's own registry metadata.
 The browser's `t` action opens the same receiver picker used by
 `agent-command-center transfer-menu --source-session ID`. Up/Down select the
 agent, ordinary typing adds optional transfer instructions, Left/Right edit
-that text, and Enter confirms. Choosing Codex opens a second Up/Down stage for
-the registered `CX1`, `CX2`, … accounts (including login/label status); Escape
-returns to the agent stage. Provider rows come from ACC's shared harness
-catalog, so supported agents do not drift between entry points. The direct
-`transfer` command accepts the equivalent `--codex-instance N` override.
+that text, and Enter confirms. Choosing Codex opens an Up/Down stage for the
+registered `CX1`, `CX2`, … accounts (including login/label status). Providers
+with a shared ACC model catalog then open an Up/Down model stage; the current
+configured model is highlighted when it matches a catalog row. Escape walks
+back one stage. Provider and model rows come from ACC's shared catalogs, so
+supported choices do not drift between entry points. The direct `transfer`
+command accepts the equivalent `--codex-instance N` and `--model MODEL`
+overrides.
 
 Phrase Automation's global **§+9** chord calls
 `agent-command-center transfer-window --title TITLE`. ACC accepts only an exact
