@@ -80,6 +80,9 @@ TITLE_RESCAN_INTERVAL_SECONDS = 5.0
 # Preserve enough scrollback for long cross-provider transfers. tmux's default
 # is too small for an agent thread that has accumulated many tool calls.
 SESSION_HISTORY_LIMIT = 250_000
+# Persisted only on a transfer receiver. The close tool reads it from the
+# caller's own registry row instead of accepting an arbitrary session argument.
+ACC_TRANSFER_SOURCE_TMUX_ENV = "ACC_TRANSFER_SOURCE_TMUX"
 REGISTRY_NAME = "sessions/registry.json"
 REGISTRY_LOCK_NAME = "sessions/registry.lock"
 TRUTHY = frozenset({"1", "true", "yes", "y", "on"})
@@ -1096,6 +1099,50 @@ def delete_session(session_id: str, root: Path | None = None) -> bool:
             return False
         del data["sessions"][session_id]
         return True
+
+
+@log_call(logger)
+def close_transfer_source(root: Path | None = None) -> tuple[bool, str]:
+    """Close the source authorized by the caller's transfer metadata.
+
+    The command intentionally accepts no target argument. It resolves the
+    current ACC tmux session, reads the source tmux name stored on that
+    receiver at launch, refuses self-closure, then kills and unregisters only
+    the matching source row.
+
+    Args:
+        root: Optional registry root used by tests and isolated installations.
+
+    Returns:
+        ``(True, "closed")`` on success, otherwise ``(False, reason)``.
+    """
+    current = resolve_current_session_entry(root=root)
+    if current is None:
+        return False, "current_session_not_registered"
+    current_tmux = str(current.get("tmux_name") or "").strip()
+    launch_env = current.get("launch_env") or {}
+    if not isinstance(launch_env, dict):
+        return False, "not_a_transfer_receiver"
+    source_tmux = str(launch_env.get(ACC_TRANSFER_SOURCE_TMUX_ENV) or "").strip()
+    if not source_tmux:
+        return False, "not_a_transfer_receiver"
+    if source_tmux == current_tmux:
+        return False, "refusing_to_close_current_session"
+    source = get_session_by_tmux_name(source_tmux, root=root)
+    if source is None:
+        return False, "source_session_not_registered"
+    if tmux_has_session(source_tmux):
+        kill_tmux_session(source_tmux)
+        if tmux_has_session(source_tmux):
+            logger.warning("transfer source remained live tmux=%s", source_tmux)
+            return False, "source_session_close_failed"
+    delete_session(str(source.get("id") or ""), root=root)
+    logger.info(
+        "transfer source closed receiver=%s source=%s",
+        str(current.get("id") or current_tmux),
+        str(source.get("id") or source_tmux),
+    )
+    return True, "closed"
 
 
 @log_call(logger)

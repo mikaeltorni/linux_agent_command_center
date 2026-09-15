@@ -77,6 +77,7 @@ def test_build_transfer_prompt_worktree_and_user_text():
     assert "Read the transcript through its final line" in prompt
     assert "Treat the source as interrupted only" in prompt
     assert "normal final response" in prompt
+    assert "agent-command-center sessions close-transfer-source" not in prompt
 
 
 def test_build_transfer_prompt_empty_free_text_reads_history():
@@ -87,6 +88,17 @@ def test_build_transfer_prompt_empty_free_text_reads_history():
     )
     assert TRANSFER_READ_HISTORY_INSTRUCTION in prompt
     assert "Chat transcript file: /wt/tmp/t.md" in prompt
+
+
+def test_build_transfer_prompt_requires_receiver_to_close_source_with_tool():
+    """A source-backed plan gives the receiver the narrow closure command."""
+    prompt = build_transfer_prompt(
+        worktree_path="/wt",
+        transcript_path="/wt/tmp/t.md",
+        close_source=True,
+    )
+    assert "make a shell tool call" in prompt
+    assert "agent-command-center sessions close-transfer-source" in prompt
 
 
 def test_transfer_launch_allowed_rules():
@@ -162,6 +174,7 @@ def test_prepare_transfer_plan_packages_transcript(tmp_path: Path):
     body = Path(plan.transcript_path).read_text(encoding="utf-8")
     assert "user: hi" in body
     assert TRANSFER_READ_HISTORY_INSTRUCTION in plan.prompt
+    assert "agent-command-center sessions close-transfer-source" in plan.prompt
 
 
 def test_prepare_transfer_plan_compact_requires_body(tmp_path: Path):
@@ -344,3 +357,95 @@ def test_cli_parser_accepts_source_session_without_explicit_worktree(
     )
 
     assert tracker.run_cli(args) == 0
+
+
+def test_source_transfer_exports_receiver_close_authorization(tmp_path, monkeypatch):
+    """The launch path carries the selected source into receiver metadata."""
+    import argparse
+    import importlib.util
+    import os
+    from importlib.machinery import SourceFileLoader
+
+    tracker_path = Path(__file__).resolve().parents[1] / "scripts" / "codex-agent-tracker"
+    loader = SourceFileLoader("tracker_transfer_close_env", str(tracker_path))
+    spec = importlib.util.spec_from_loader("tracker_transfer_close_env", loader)
+    assert spec is not None and spec.loader is not None
+    tracker = importlib.util.module_from_spec(spec)
+    loader.exec_module(tracker)
+    monkeypatch.setattr(
+        tracker,
+        "resolve_transfer_session",
+        lambda _ref: {
+            "id": "source-id",
+            "tmux_name": "acc-claude-source",
+            "transfer_worktree": str(tmp_path),
+        },
+    )
+    monkeypatch.setattr(
+        tracker,
+        "prepare_transfer_plan",
+        lambda **kwargs: (
+            type(
+                "Plan",
+                (),
+                {
+                    "dry_run": False,
+                    "prompt": "continue safely",
+                    "transcript_path": "/tmp/source.md",
+                    "worktree": kwargs["worktree"],
+                    "harness": "ca",
+                    "kind": "codex",
+                    "note_id": None,
+                    "notes_file": None,
+                    "effort": None,
+                    "model": None,
+                },
+            )(),
+            "",
+        ),
+    )
+    seen: dict[str, str] = {}
+
+    def launch(*_args, **_kwargs):
+        seen["source"] = os.environ[tracker.ACC_TRANSFER_SOURCE_TMUX_ENV]
+        return 0
+
+    monkeypatch.setattr(tracker, "launch_agent", launch)
+    monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda _title: None)
+    monkeypatch.setattr(tracker, "summarized_prompt_title", lambda *_a, **_k: "title")
+    args = argparse.Namespace(
+        worktree="",
+        prompt="",
+        source_session="source-id",
+        session_id="",
+        compact=False,
+        harness="ca",
+        model="",
+        effort="",
+        note_id="",
+        notes_file="",
+        note_text="",
+        dry_run=False,
+    )
+
+    assert tracker.cmd_transfer(args) == 0
+    assert seen == {"source": "acc-claude-source"}
+
+
+def test_agent_metadata_persists_transfer_source(monkeypatch):
+    """Wrapped receiver registry metadata retains the close authorization."""
+    import importlib.util
+    from importlib.machinery import SourceFileLoader
+
+    tracker_path = Path(__file__).resolve().parents[1] / "scripts" / "codex-agent-tracker"
+    loader = SourceFileLoader("tracker_transfer_metadata", str(tracker_path))
+    spec = importlib.util.spec_from_loader("tracker_transfer_metadata", loader)
+    assert spec is not None and spec.loader is not None
+    tracker = importlib.util.module_from_spec(spec)
+    loader.exec_module(tracker)
+    monkeypatch.setenv(tracker.ACC_TRANSFER_SOURCE_TMUX_ENV, "acc-grok-source")
+    monkeypatch.setattr(tracker, "launch_feature_key", lambda: "feature-key")
+
+    env = tracker.agent_metadata_env("claude", "/repo", "repo", 2)
+
+    assert env[tracker.ACC_TRANSFER_SOURCE_TMUX_ENV] == "acc-grok-source"
