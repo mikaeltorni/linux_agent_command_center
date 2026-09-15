@@ -84,7 +84,7 @@ def test_list_seeds_primary_instance(isolated_home):
 
 
 def test_create_provisions_isolated_home_without_copying_auth(isolated_home):
-    """Create seeds config, instructions, and hooks but never credentials."""
+    """Create seeds config, instructions, hooks, and skills but never credentials."""
     primary = isolated_home / ".codex"
     primary.mkdir()
     (primary / "config.toml").write_text('model = "gpt-5.4"\n', encoding="utf-8")
@@ -93,6 +93,17 @@ def test_create_provisions_isolated_home_without_copying_auth(isolated_home):
     (primary / "hooks.json").write_text(
         '{"hooks":{"UserPromptSubmit":[]}}\n', encoding="utf-8"
     )
+    skill_source = isolated_home / "prompts" / "skills" / "worktree"
+    skill_source.mkdir(parents=True)
+    (skill_source / "SKILL.md").write_text("# Worktree\n", encoding="utf-8")
+    (primary / "skills").mkdir()
+    (primary / "skills" / "worktree").symlink_to(skill_source, target_is_directory=True)
+    copied_skill = primary / "skills" / "local-review"
+    copied_skill.mkdir()
+    (copied_skill / "SKILL.md").write_text("# Review\n", encoding="utf-8")
+    system_skill = primary / "skills" / ".system" / "skill-installer"
+    system_skill.mkdir(parents=True)
+    (system_skill / "SKILL.md").write_text("# Managed by Codex\n", encoding="utf-8")
     spawned: list[str] = []
 
     created = create_instance(
@@ -110,10 +121,30 @@ def test_create_provisions_isolated_home_without_copying_auth(isolated_home):
     assert (new_home / "hooks.json").read_text(encoding="utf-8") == (
         '{"hooks":{"UserPromptSubmit":[]}}\n'
     )
+    assert (new_home / "skills" / "worktree").is_symlink()
+    assert (new_home / "skills" / "worktree").resolve() == skill_source
+    assert (new_home / "skills" / "local-review" / "SKILL.md").read_text(
+        encoding="utf-8"
+    ) == "# Review\n"
+    assert not (new_home / "skills" / ".system").exists()
     assert not (new_home / "auth.json").exists()
     assert spawned == []
     ids = [row["id"] for row in list_instances()]
     assert ids == [1, 2]
+
+
+def test_create_preserves_existing_instance_skill(isolated_home):
+    """Provisioning never overwrites an existing instance-specific skill."""
+    primary_skill = isolated_home / ".codex" / "skills" / "review"
+    primary_skill.mkdir(parents=True)
+    (primary_skill / "SKILL.md").write_text("# Primary\n", encoding="utf-8")
+    account_skill = isolated_home / ".codex-account-2" / "skills" / "review"
+    account_skill.mkdir(parents=True)
+    (account_skill / "SKILL.md").write_text("# Account override\n", encoding="utf-8")
+
+    create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+
+    assert (account_skill / "SKILL.md").read_text(encoding="utf-8") == "# Account override\n"
 
 
 def test_create_opens_login_terminal_with_isolated_env(isolated_home):
