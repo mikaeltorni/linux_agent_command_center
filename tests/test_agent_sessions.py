@@ -113,6 +113,24 @@ def test_record_list_and_touch_round_trip(tmp_path, monkeypatch):
     assert touched["last_opened_at"] >= entry["last_opened_at"]
 
 
+def test_record_session_persists_original_prompt_for_focused_copy(tmp_path):
+    """Wrapped sessions retain the clean prompt used by the copy hotkey."""
+    entry = tracker_sessions.record_session(
+        kind="codex",
+        project_path="/tmp/demo",
+        project_name="demo",
+        summary="Fix parser bug",
+        tmux_name="acc-codex-promptcopy",
+        copy_prompt="/goal fix the parser in Cursor",
+        root=tmp_path,
+    )
+
+    assert entry["copy_prompt"] == "/goal fix the parser in Cursor"
+    assert tracker_sessions.list_sessions(root=tmp_path)[0]["copy_prompt"] == entry[
+        "copy_prompt"
+    ]
+
+
 def test_resolve_summary_label_uses_feature_cache(tmp_path, monkeypatch):
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     label_path = tracker_sessions._feature_label_path(tmp_path, "/repo", "launch-1")
