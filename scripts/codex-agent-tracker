@@ -1143,8 +1143,9 @@ def exec_agent_command(kind: str, project_path: str, env: dict[str, str], comman
     When agent sessions are enabled, fresh launches for covered kinds are
     spawned in a dedicated detached tmux session and the launcher attaches to
     it. Resume-only flows and in-session ``session-exec`` children skip the wrap.
-    Transfer receivers are always fresh launches, so their persisted source
-    marker overrides an inherited ``SESSION_RUN`` guard and mints a new session.
+    Transfer receivers always require the wrapped lifecycle independently of
+    that optional shell flag, so their persisted source marker overrides both
+    a missing ``SESSIONS`` flag and an inherited ``SESSION_RUN`` guard.
     Grok participates in the launch wrap (see :data:`TMUX_WRAP_KINDS`) so both
     ``ga`` and bare ``grok`` run in a tracked ``acc-grok-*`` session rooted at
     the selected project worktree.
@@ -1169,16 +1170,18 @@ def exec_agent_command(kind: str, project_path: str, env: dict[str, str], comman
     transfer_receiver = bool(
         str(env.get(ACC_TRANSFER_SOURCE_TMUX_ENV) or "").strip()
     )
-    wrap_session = (
-        sessions_enabled()
-        and kind in TMUX_WRAP_KINDS
-        and (transfer_receiver or not session_run_active())
+    wrap_session = kind in TMUX_WRAP_KINDS and (
+        transfer_receiver or (sessions_enabled() and not session_run_active())
     )
     if wrap_session and kind == "grok":
         append_log("grok launch wrapped in tmux")
     if wrap_session:
-        if transfer_receiver and session_run_active():
-            append_log("transfer receiver forcing fresh tmux session")
+        if transfer_receiver:
+            append_log(
+                "transfer receiver forcing fresh tmux session "
+                f"sessions_enabled={sessions_enabled()} "
+                f"inherited_session_run={session_run_active()}"
+            )
         summary = resolve_summary_label(
             project_path,
             kind,
