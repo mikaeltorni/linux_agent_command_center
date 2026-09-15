@@ -675,6 +675,11 @@ agent, ordinary typing adds optional transfer instructions, Left/Right edit
 that text, Enter launches, and Escape cancels. Provider rows come from ACC's
 shared harness catalog, so supported agents do not drift between entry points.
 
+Phrase Automation's global **§+9** chord calls
+`agent-command-center transfer-window --title TITLE`. ACC accepts only an exact
+title published by a registered session, then opens the same receiver menu in a
+new terminal while leaving the source tmux session running.
+
 ### Per-project workspace, monitor, and tile routing
 
 Every project tagged in Phrase Automation's Projects menu carries a desktop

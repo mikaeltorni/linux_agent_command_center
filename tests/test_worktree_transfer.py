@@ -5,6 +5,8 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
+import pytest
+
 from worktree_transfer import (
     TRANSFER_READ_HISTORY_INSTRUCTION,
     TRANSFER_USER_INSTRUCTION_HEADER,
@@ -490,3 +492,77 @@ def test_transfer_menu_reuses_shared_harness_catalog(monkeypatch):
     assert args.source_session == "source-id"
     assert args.harness == "cca"
     assert args.prompt == "check the final migration"
+
+
+def test_transfer_window_opens_shared_menu_for_focused_title(monkeypatch):
+    """The hotkey-facing command opens a terminal on the reusable agent menu."""
+    import importlib.util
+    from importlib.machinery import SourceFileLoader
+
+    tracker_path = Path(__file__).resolve().parents[1] / "scripts" / "codex-agent-tracker"
+    loader = SourceFileLoader("tracker_transfer_window", str(tracker_path))
+    spec = importlib.util.spec_from_loader("tracker_transfer_window", loader)
+    assert spec is not None and spec.loader is not None
+    tracker = importlib.util.module_from_spec(spec)
+    loader.exec_module(tracker)
+    monkeypatch.setattr(
+        tracker,
+        "resolve_transfer_session_by_window_title",
+        lambda title: {
+            "id": "source-id",
+            "summary": "Provider migration",
+            "kind": "claude",
+            "transfer_worktree": "/repo/.worktrees/demo",
+        }
+        if title == "AI - Demo - old provider"
+        else None,
+    )
+    spawned: dict[str, object] = {}
+
+    def spawn(command, **kwargs):
+        spawned["command"] = command
+        spawned["kwargs"] = kwargs
+        return 0
+
+    monkeypatch.setattr(tracker, "spawn_terminal_with_command", spawn)
+
+    result = tracker.cmd_transfer_window(
+        tracker.parse_args(
+            ["transfer-window", "--title", "AI - Demo - old provider"]
+        )
+    )
+
+    assert result == 0
+    assert spawned["command"] == (
+        "agent-command-center transfer-menu --source-session source-id"
+    )
+    assert spawned["kwargs"] == {
+        "title": "Transfer Provider migration",
+        "kind": "claude",
+        "project_path": "/repo/.worktrees/demo",
+    }
+
+
+def test_transfer_window_refuses_unknown_title(monkeypatch, capsys):
+    """A non-ACC focused terminal cannot be used as an accidental source."""
+    import importlib.util
+    from importlib.machinery import SourceFileLoader
+
+    tracker_path = Path(__file__).resolve().parents[1] / "scripts" / "codex-agent-tracker"
+    loader = SourceFileLoader("tracker_transfer_window_missing", str(tracker_path))
+    spec = importlib.util.spec_from_loader("tracker_transfer_window_missing", loader)
+    assert spec is not None and spec.loader is not None
+    tracker = importlib.util.module_from_spec(spec)
+    loader.exec_module(tracker)
+    monkeypatch.setattr(
+        tracker, "resolve_transfer_session_by_window_title", lambda _title: None
+    )
+    monkeypatch.setattr(
+        tracker,
+        "spawn_terminal_with_command",
+        lambda *_args, **_kwargs: pytest.fail("must not open a terminal"),
+    )
+
+    args = tracker.parse_args(["transfer-window", "--title", "plain shell"])
+    assert tracker.cmd_transfer_window(args) == 2
+    assert "no ACC session matches focused window title" in capsys.readouterr().err

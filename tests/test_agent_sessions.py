@@ -801,6 +801,71 @@ def test_resolve_transfer_session_accepts_registry_id_and_tmux_name(
     assert by_id["transfer_worktree"] == str(tmp_path / "existing-worktree")
 
 
+def test_resolve_transfer_session_by_window_title_uses_published_title(
+    monkeypatch, tmp_path
+):
+    """The global hotkey can resolve the ACC row behind a focused Kitty title."""
+    entry = tracker_sessions.record_session(
+        kind="claude",
+        project_path=str(tmp_path),
+        project_name="demo",
+        summary="Continue provider switch",
+        tmux_name="acc-claude-title",
+        session_id="title-id",
+        root=tmp_path,
+    )
+    monkeypatch.setattr(
+        tracker_sessions,
+        "session_window_title",
+        lambda selected: "AI - Demo - transfer branch",
+    )
+    monkeypatch.setattr(
+        tracker_sessions,
+        "_session_worktree_path",
+        lambda selected: str(tmp_path / "existing-worktree"),
+    )
+
+    resolved = tracker_sessions.resolve_transfer_session_by_window_title(
+        "AI - Demo - transfer branch", root=tmp_path
+    )
+
+    assert resolved is not None
+    assert resolved["id"] == entry["id"]
+    assert resolved["transfer_worktree"] == str(tmp_path / "existing-worktree")
+    assert tracker_sessions.resolve_transfer_session_by_window_title(
+        "Unrelated terminal", root=tmp_path
+    ) is None
+
+
+def test_resolve_transfer_session_by_window_title_accepts_published_truncation(
+    monkeypatch, tmp_path
+):
+    """Initial and reasserted ACC title lengths both resolve to the same row."""
+    tracker_sessions.record_session(
+        kind="codex",
+        project_path=str(tmp_path),
+        project_name="demo",
+        summary="Long transfer",
+        tmux_name="acc-codex-long-title",
+        session_id="long-title-id",
+        root=tmp_path,
+    )
+    composed = "A" * 240
+    monkeypatch.setattr(
+        tracker_sessions, "session_window_title", lambda _entry: composed
+    )
+
+    initial = tracker_sessions._sanitize_window_title(composed, max_length=200)
+    reasserted = tracker_sessions._sanitize_window_title(composed)
+
+    assert tracker_sessions.resolve_transfer_session_by_window_title(
+        initial, root=tmp_path
+    )["id"] == "long-title-id"
+    assert tracker_sessions.resolve_transfer_session_by_window_title(
+        reasserted, root=tmp_path
+    )["id"] == "long-title-id"
+
+
 def test_record_session_stores_launch_metadata(tmp_path, monkeypatch):
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     entry = tracker_sessions.record_session(
