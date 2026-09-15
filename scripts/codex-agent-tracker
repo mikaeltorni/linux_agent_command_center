@@ -1382,13 +1382,48 @@ def _transfer_codex_instance_options() -> list[tuple[str, int, bool]]:
     return rows
 
 
+def _transfer_model_options() -> dict[str, list[tuple[str, str, bool]]]:
+    """Return provider-specific transfer rows from ACC's shared model catalog."""
+    options: dict[str, list[tuple[str, str, bool]]] = {}
+    for _label, harness in _transfer_agent_options():
+        catalog_kind = MODEL_FLAG_COMMAND_KINDS.get(harness, "")
+        specs = model_specs(catalog_kind)
+        if not specs:
+            continue
+        runtime_kind = HARNESS_TO_KIND[harness]
+        configured = default_model_for_kind(runtime_kind)
+        selected_model = (
+            resolve_model_flag(catalog_kind, configured) or configured
+        )
+        rows = [
+            (
+                f"{spec.label} — {spec.note}" if spec.note else spec.label,
+                spec.model,
+                spec.model == selected_model,
+            )
+            for spec in specs
+        ]
+        if not any(row[2] for row in rows):
+            rows.insert(
+                0,
+                (
+                    f"Configured — {configured}" if configured else "Provider default",
+                    configured,
+                    True,
+                ),
+            )
+        options[harness] = rows
+    return options
+
+
 def _launch_transfer_selection(
     session_id: str,
     harness: str,
     prompt: str,
     codex_instance: int | None,
+    model: str | None,
 ) -> int:
-    """Route receiver/account selection through the shared transfer command."""
+    """Route receiver/account/model selection through the transfer command."""
     return cmd_transfer(
         argparse.Namespace(
             worktree="",
@@ -1398,7 +1433,7 @@ def _launch_transfer_selection(
             compact=False,
             harness=harness,
             codex_instance=codex_instance or 0,
-            model="",
+            model=model or "",
             effort="",
             note_id="",
             notes_file="",
@@ -1415,6 +1450,7 @@ def _transfer_session_with_menu(session_id: str) -> int:
         _transfer_agent_options(),
         _launch_transfer_selection,
         codex_instances=_transfer_codex_instance_options(),
+        models_by_harness=_transfer_model_options(),
     )
 
 

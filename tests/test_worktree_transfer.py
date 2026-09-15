@@ -486,17 +486,29 @@ def test_transfer_menu_reuses_shared_harness_catalog(monkeypatch):
     loader.exec_module(tracker)
     seen: dict[str, object] = {}
 
-    def select(source, options, callback, *, codex_instances):
+    def select(source, options, callback, *, codex_instances, models_by_harness):
         seen["source"] = source
         seen["options"] = options
         seen["codex_instances"] = codex_instances
-        return callback(source, "ca", "check the final migration", 2)
+        seen["models_by_harness"] = models_by_harness
+        return callback(
+            source,
+            "ca",
+            "check the final migration",
+            2,
+            "gpt-5.6-sol",
+        )
 
     monkeypatch.setattr(tracker, "select_transfer_agent_interactive", select)
     monkeypatch.setattr(
         tracker,
         "_transfer_codex_instance_options",
         lambda: [("CX1 — primary", 1, False), ("CX2 — work", 2, True)],
+    )
+    monkeypatch.setattr(
+        tracker,
+        "_transfer_model_options",
+        lambda: {"ca": [("GPT-5.6 Sol", "gpt-5.6-sol", True)]},
     )
 
     def transfer(args):
@@ -515,11 +527,55 @@ def test_transfer_menu_reuses_shared_harness_catalog(monkeypatch):
     assert ("Codex", "ca") in options
     assert ("Claude Code", "cca") in options
     assert seen["codex_instances"][-1] == ("CX2 — work", 2, True)
+    assert seen["models_by_harness"]["ca"] == [
+        ("GPT-5.6 Sol", "gpt-5.6-sol", True)
+    ]
     args = seen["args"]
     assert args.source_session == "source-id"
     assert args.harness == "ca"
     assert args.codex_instance == 2
+    assert args.model == "gpt-5.6-sol"
     assert args.prompt == "check the final migration"
+
+
+def test_transfer_model_options_use_shared_provider_catalogs(monkeypatch):
+    """Transfer rows retain catalog labels and safely highlight configured models."""
+    import importlib.util
+    from importlib.machinery import SourceFileLoader
+
+    tracker_path = Path(__file__).resolve().parents[1] / "scripts" / "codex-agent-tracker"
+    loader = SourceFileLoader("tracker_transfer_model_menu", str(tracker_path))
+    spec = importlib.util.spec_from_loader("tracker_transfer_model_menu", loader)
+    assert spec is not None and spec.loader is not None
+    tracker = importlib.util.module_from_spec(spec)
+    loader.exec_module(tracker)
+    configured = {
+        "codex": "gpt-5.6-sol",
+        "openrouter": "stealth/ox-alpha",
+    }
+    monkeypatch.setattr(
+        tracker,
+        "default_model_for_kind",
+        lambda kind: configured.get(kind, ""),
+    )
+
+    options = tracker._transfer_model_options()
+
+    assert (
+        "GPT-5.6 Sol — max reasoning + ultra",
+        "gpt-5.6-sol",
+        True,
+    ) in options["ca"]
+    assert options["oa"][0] == (
+        "Configured — stealth/ox-alpha",
+        "stealth/ox-alpha",
+        True,
+    )
+    assert any(
+        model == "fable[1m]"
+        for _label, model, _selected in options["cca"]
+    )
+    assert "cla" not in options
 
 
 def test_transfer_window_opens_shared_menu_for_focused_title(monkeypatch):

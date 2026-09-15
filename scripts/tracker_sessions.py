@@ -30,7 +30,7 @@ import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 from acc_logging_utils import get_logger, log_call
 from acc_workspace_placement import (
@@ -2544,25 +2544,30 @@ def _read_key() -> str:
 def select_transfer_agent_interactive(
     source_session: str,
     options: Sequence[tuple[str, str]],
-    transfer_fn: Callable[[str, str, str, int | None], int],
+    transfer_fn: Callable[[str, str, str, int | None, str | None], int],
     *,
     codex_instances: Sequence[tuple[str, int, bool]] = (),
+    models_by_harness: Mapping[
+        str, Sequence[tuple[str, str, bool]]
+    ] | None = None,
 ) -> int:
-    """Pick a receiver/account and edit optional guidance in one TTY menu.
+    """Pick a receiver/account/model and edit guidance in one TTY menu.
 
     Up/Down are the only selection keys. Left/Right move the text caret,
     printable input (including digits) edits the prompt, and Enter confirms the
-    active stage. Codex adds a second stage containing registered CX accounts;
-    Escape returns from that stage or cancels from the agent stage. Keeping
-    navigation vertical prevents provider/account shortcuts from stealing
-    characters intended for the receiver prompt.
+    active stage. Codex adds a registered-CX stage, and providers with shared
+    model catalogs add a model stage. Escape walks back one stage or cancels
+    from the agent stage. Keeping navigation vertical prevents provider,
+    account, or model shortcuts from stealing receiver-prompt characters.
 
     Args:
         source_session: Stable registry id or tmux name of the source.
         options: ``(label, harness)`` rows from ACC's shared harness catalog.
-        transfer_fn: Callback receiving source, harness, edited prompt, and
-            the selected Codex instance id (or ``None`` for other providers).
+        transfer_fn: Callback receiving source, harness, edited prompt, the
+            selected Codex instance id, and the selected model id.
         codex_instances: ``(label, id, selected)`` registered account rows.
+        models_by_harness: Harness-keyed ``(label, model, selected)`` rows from
+            ACC's shared provider model catalogs.
 
     Returns:
         Callback status, or zero when cancelled / unavailable.
@@ -2574,16 +2579,27 @@ def select_transfer_agent_interactive(
             len(options),
         )
         return 0
+    model_rows_by_harness = models_by_harness or {}
     stage = "agent"
     selected = 0
     instance_selected = next(
         (index for index, row in enumerate(codex_instances) if row[2]), 0
     )
+    model_selected = {
+        harness: next((index for index, row in enumerate(rows) if row[2]), 0)
+        for harness, rows in model_rows_by_harness.items()
+    }
     text = ""
     caret = 0
     while True:
         sys.stdout.write("\033[2J\033[H")
-        if stage == "instance":
+        harness = options[selected][1]
+        model_rows = model_rows_by_harness.get(harness, ())
+        if stage == "model":
+            print("Choose receiver model (Up/Down model, Enter launch, Esc back)")
+            active_rows = [(label, model) for label, model, _ in model_rows]
+            active_selected = model_selected.get(harness, 0)
+        elif stage == "instance":
             print("Choose Codex account (Up/Down CX, Enter launch, Esc back)")
             active_rows = [
                 (label, instance_id)
@@ -2608,18 +2624,33 @@ def select_transfer_agent_interactive(
             print()
             return 0
         if key == "\x1b":
+            if stage == "model":
+                stage = (
+                    "instance"
+                    if harness == "ca" and codex_instances
+                    else "agent"
+                )
+                continue
             if stage == "instance":
                 stage = "agent"
                 continue
             print()
             return 0
         if key in {"\x1b[A"}:
-            if stage == "instance":
+            if stage == "model":
+                model_selected[harness] = (
+                    model_selected.get(harness, 0) - 1
+                ) % len(model_rows)
+            elif stage == "instance":
                 instance_selected = (instance_selected - 1) % len(codex_instances)
             else:
                 selected = (selected - 1) % len(options)
         elif key in {"\x1b[B"}:
-            if stage == "instance":
+            if stage == "model":
+                model_selected[harness] = (
+                    model_selected.get(harness, 0) + 1
+                ) % len(model_rows)
+            elif stage == "instance":
                 instance_selected = (instance_selected + 1) % len(codex_instances)
             else:
                 selected = (selected + 1) % len(options)
@@ -2632,24 +2663,33 @@ def select_transfer_agent_interactive(
                 text = text[: caret - 1] + text[caret:]
                 caret -= 1
         elif key in {"\n", "\r"}:
-            harness = options[selected][1]
             if stage == "agent" and harness == "ca" and codex_instances:
                 stage = "instance"
                 continue
+            if stage in {"agent", "instance"} and model_rows:
+                stage = "model"
+                continue
             instance_id = (
                 codex_instances[instance_selected][1]
-                if stage == "instance"
+                if harness == "ca" and codex_instances
+                else None
+            )
+            model = (
+                model_rows[model_selected.get(harness, 0)][1]
+                if stage == "model"
                 else None
             )
             print()
             logger.info(
-                "transfer agent selected source=%s harness=%s instance=%s extra_chars=%s",
+                "transfer agent selected source=%s harness=%s instance=%s "
+                "model=%s extra_chars=%s",
                 source_session,
                 harness,
                 instance_id or "",
+                model or "",
                 len(text),
             )
-            return transfer_fn(source_session, harness, text, instance_id)
+            return transfer_fn(source_session, harness, text, instance_id, model)
         elif key and key.isprintable():
             text = text[:caret] + key + text[caret:]
             caret += len(key)
