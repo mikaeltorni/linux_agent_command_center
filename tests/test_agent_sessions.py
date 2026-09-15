@@ -166,6 +166,41 @@ def test_format_plain_row_contains_required_fields():
     assert "2026-07-08T12:00:00+00:00" in row
 
 
+def test_transfer_receiver_gets_reserved_session_tag_and_browser_badge(tmp_path):
+    """Receiving sessions are durably and visibly identifiable as transfers."""
+    entry = tracker_sessions.record_session(
+        kind="codex",
+        project_path="/repo",
+        project_name="repo",
+        summary="Continue migration",
+        tmux_name="acc-codex-receiver-tag",
+        session_id="receiver-tag",
+        launch_env={
+            tracker_sessions.ACC_TRANSFER_SOURCE_TMUX_ENV: "acc-claude-source"
+        },
+        root=tmp_path,
+    )
+
+    assert entry["session_tags"] == [tracker_sessions.TRANSFER_SESSION_TAG]
+    assert "[#context-transfer]" in tracker_sessions.format_display_row(entry)
+
+
+def test_normal_session_has_no_transfer_session_tag(tmp_path):
+    """Only actual receiver launches receive the reserved transfer marker."""
+    entry = tracker_sessions.record_session(
+        kind="claude",
+        project_path="/repo",
+        project_name="repo",
+        summary="Normal task",
+        tmux_name="acc-claude-normal-tag",
+        session_id="normal-tag",
+        root=tmp_path,
+    )
+
+    assert entry["session_tags"] == []
+    assert "context-transfer" not in tracker_sessions.format_display_row(entry)
+
+
 def test_wrap_launch_in_tmux_creates_session_and_attaches(monkeypatch, tmp_path):
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.delenv("TMUX", raising=False)
