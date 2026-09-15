@@ -660,6 +660,12 @@ target-specific authorization and is instructed to call
 command accepts no session argument, refuses to close the caller, and removes
 only the source named by the receiver's own registry metadata.
 
+The browser's `t` action opens the same receiver picker used by
+`agent-command-center transfer-menu --source-session ID`. Up/Down select the
+agent, ordinary typing adds optional transfer instructions, Left/Right edit
+that text, Enter launches, and Escape cancels. Provider rows come from ACC's
+shared harness catalog, so supported agents do not drift between entry points.
+
 ### Per-project workspace, monitor, and tile routing
 
 Every project tagged in Phrase Automation's Projects menu carries a desktop

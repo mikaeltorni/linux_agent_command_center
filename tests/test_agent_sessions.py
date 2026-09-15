@@ -737,6 +737,39 @@ def test_terminal_browser_transfers_highlighted_session(monkeypatch, capsys):
     assert "t transfer" in capsys.readouterr().out
 
 
+def test_transfer_agent_menu_types_prompt_and_uses_only_vertical_selection(
+    monkeypatch, capsys
+):
+    """Up/Down pick a harness while Left/Right edit the free-text prompt."""
+    keys = iter(["a", "b", "\x1b[D", "x", "2", "\x1b[B", "\x1b[D", "\n"])
+    launched: list[tuple[str, str, str]] = []
+    monkeypatch.setattr(tracker_sessions.sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(tracker_sessions, "_read_key", lambda: next(keys))
+
+    result = tracker_sessions.select_transfer_agent_interactive(
+        "source-id",
+        [("Codex", "ca"), ("Claude Code", "cca")],
+        lambda source, harness, prompt: launched.append(
+            (source, harness, prompt)
+        )
+        or 0,
+    )
+
+    assert result == 0
+    assert launched == [("source-id", "cca", "ax2b")]
+    rendered = capsys.readouterr().out
+    assert "Up/Down agent" in rendered
+    assert "Left/Right edit" in rendered
+
+
+def test_transfer_agent_menu_escape_cancels(monkeypatch):
+    monkeypatch.setattr(tracker_sessions.sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(tracker_sessions, "_read_key", lambda: "\x1b")
+    assert tracker_sessions.select_transfer_agent_interactive(
+        "source-id", [("Codex", "ca")], lambda *_args: 99
+    ) == 0
+
+
 def test_resolve_transfer_session_accepts_registry_id_and_tmux_name(
     monkeypatch, tmp_path
 ):

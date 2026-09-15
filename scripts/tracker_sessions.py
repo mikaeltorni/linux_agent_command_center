@@ -30,7 +30,7 @@ import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Sequence
 
 from acc_logging_utils import get_logger, log_call
 from acc_workspace_placement import (
@@ -2473,6 +2473,83 @@ def _read_key() -> str:
         return ch.decode("utf-8", "replace")
     finally:
         termios.tcsetattr(fd, termios.TCSADRAIN, old)
+
+
+@log_call(logger)
+def select_transfer_agent_interactive(
+    source_session: str,
+    options: Sequence[tuple[str, str]],
+    transfer_fn: Callable[[str, str, str], int],
+) -> int:
+    """Pick a receiver and edit optional transfer guidance in one TTY menu.
+
+    Up/Down are the only selection keys. Left/Right move the text caret,
+    printable input (including digits) edits the prompt, Enter launches, and
+    Escape cancels. Keeping navigation vertical prevents provider shortcuts
+    from stealing characters intended for the receiver prompt.
+
+    Args:
+        source_session: Stable registry id or tmux name of the source.
+        options: ``(label, harness)`` rows from ACC's shared harness catalog.
+        transfer_fn: Callback receiving source, harness, and edited prompt.
+
+    Returns:
+        Callback status, or zero when cancelled / unavailable.
+    """
+    if not sys.stdin.isatty() or not options:
+        logger.warning(
+            "transfer agent menu unavailable tty=%s options=%s",
+            sys.stdin.isatty(),
+            len(options),
+        )
+        return 0
+    selected = 0
+    text = ""
+    caret = 0
+    while True:
+        sys.stdout.write("\033[2J\033[H")
+        print("Transfer session to agent (Up/Down agent, Enter launch, Esc cancel)")
+        print("Type extra instructions; Left/Right edit text")
+        print()
+        for index, (label, _harness) in enumerate(options):
+            marker = ">" if index == selected else " "
+            print(f"{marker} {label}")
+        print()
+        print(f"Extra instructions: {text[:caret]}█{text[caret:]}")
+        sys.stdout.flush()
+        try:
+            key = _read_key()
+        except KeyboardInterrupt:
+            print()
+            return 0
+        if key == "\x1b":
+            print()
+            return 0
+        if key in {"\x1b[A"}:
+            selected = (selected - 1) % len(options)
+        elif key in {"\x1b[B"}:
+            selected = (selected + 1) % len(options)
+        elif key == "\x1b[D":
+            caret = max(0, caret - 1)
+        elif key == "\x1b[C":
+            caret = min(len(text), caret + 1)
+        elif key in {"\x7f", "\b"}:
+            if caret:
+                text = text[: caret - 1] + text[caret:]
+                caret -= 1
+        elif key in {"\n", "\r"}:
+            print()
+            harness = options[selected][1]
+            logger.info(
+                "transfer agent selected source=%s harness=%s extra_chars=%s",
+                source_session,
+                harness,
+                len(text),
+            )
+            return transfer_fn(source_session, harness, text)
+        elif key and key.isprintable():
+            text = text[:caret] + key + text[caret:]
+            caret += len(key)
 
 
 @log_call(logger)
