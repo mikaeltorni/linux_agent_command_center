@@ -132,6 +132,71 @@ def mark_phrase_automation_note_done(
     return True
 
 
+def mark_phrase_automation_note_transferred(
+    note_id: str,
+    *,
+    notes_file: str = "",
+    runner: Callable[[list[str]], subprocess.CompletedProcess[str]] | None = None,
+    log: Callable[[str], None] | None = None,
+) -> bool:
+    """Invoke Phrase Automation's internal transfer-provenance command.
+
+    Args:
+        note_id: Stable linked in-progress note id.
+        notes_file: Exact shared notes document containing the note.
+        runner: Injectable subprocess runner for tests.
+        log: Optional append-only tracker logger.
+
+    Returns:
+        ``True`` when Phrase Automation marked the note; otherwise ``False``.
+    """
+    normalized_id = (note_id or "").strip()
+    normalized_notes = (notes_file or "").strip()
+    if not normalized_id or not normalized_notes:
+        if log is not None:
+            log(
+                "phrase_automation mark-transferred skipped "
+                f"note_id={normalized_id!r} notes_file={normalized_notes!r}"
+            )
+        return False
+    command = [
+        *resolve_pa_command(),
+        "mark-in-progress-transferred",
+        "--id",
+        normalized_id,
+        "--notes-file",
+        normalized_notes,
+    ]
+    run = runner or (
+        lambda argv: subprocess.run(
+            argv,
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+    )
+    try:
+        result = run(command)
+    except OSError as exc:
+        if log is not None:
+            log(
+                "phrase_automation mark-transferred failed "
+                f"note_id={normalized_id} error={exc}"
+            )
+        return False
+    if result.returncode != 0:
+        if log is not None:
+            stderr = (getattr(result, "stderr", "") or "").strip()
+            log(
+                "phrase_automation mark-transferred command failed "
+                f"note_id={normalized_id} status={result.returncode} stderr={stderr}"
+            )
+        return False
+    if log is not None:
+        log(f"phrase_automation mark-transferred ok note_id={normalized_id}")
+    return True
+
+
 def maybe_mark_phrase_automation_note_done(
     agent: dict[str, Any],
     message: str | None,
