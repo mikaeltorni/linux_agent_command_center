@@ -285,7 +285,7 @@ def _next_instance_id(rows: list[dict[str, Any]]) -> int:
 
 
 def _seed_instance_home(destination: Path, source: Path) -> None:
-    """Copy non-secret config files from the primary home into ``destination``.
+    """Copy non-secret config and user skills into ``destination``.
 
     Args:
         destination: New isolated Codex home.
@@ -300,6 +300,46 @@ def _seed_instance_home(destination: Path, source: Path) -> None:
         if src.is_file():
             shutil.copy2(src, destination / name)
             logger.info("seeded Codex instance file name=%s dest=%s", name, destination)
+    _seed_instance_skills(destination / "skills", source / "skills")
+
+
+def _seed_instance_skills(destination: Path, source: Path) -> None:
+    """Seed user-installed native skills without replacing account overrides.
+
+    Codex owns the hidden ``.system`` catalog independently in every
+    ``CODEX_HOME``. Visible skill symlinks are recreated with their original
+    targets, while standalone skill directories are copied with their assets.
+
+    Args:
+        destination: Native skill directory in the new account home.
+        source: Native skill directory in the primary account home.
+    """
+    if not source.is_dir():
+        return
+    destination.mkdir(parents=True, exist_ok=True)
+    for skill in sorted(source.iterdir(), key=lambda path: path.name):
+        if skill.name.startswith("."):
+            continue
+        target = destination / skill.name
+        if target.exists() or target.is_symlink():
+            logger.info("preserved existing Codex instance skill path=%s", target)
+            continue
+        if skill.is_symlink():
+            try:
+                resolved = skill.resolve(strict=True)
+            except OSError as exc:
+                logger.warning("skipped unreadable Codex skill path=%s error=%s", skill, exc)
+                continue
+            if not resolved.joinpath("SKILL.md").is_file():
+                logger.warning("skipped invalid Codex skill path=%s", skill)
+                continue
+            target.symlink_to(resolved, target_is_directory=True)
+        elif skill.is_dir() and skill.joinpath("SKILL.md").is_file():
+            shutil.copytree(skill, target, symlinks=True)
+        else:
+            logger.warning("skipped invalid Codex skill path=%s", skill)
+            continue
+        logger.info("seeded Codex instance skill name=%s dest=%s", skill.name, destination)
 
 
 def login_shell_command(codex_home: str) -> str:

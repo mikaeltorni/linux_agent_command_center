@@ -407,6 +407,9 @@ Place shortcut flags immediately after the command name and before quoted prompt
   Codex selection covers registered account homes and the shared `.agents/skills`
   directory as well as the primary home. Reapplication refreshes an owned skill
   copy when it matches its prior managed block; user-modified copies are preserved.
+  New `acc ca instance create` homes inherit every valid user-installed native
+  skill from the primary Codex home while leaving Codex's per-account `.system`
+  catalog and any existing account-specific skill untouched.
   Skills are copied into a harness only when they are applied, so an edited
   `SKILL.md` in the checkout does not reach a live agent until it is reapplied.
   `acc pp status --skill commits --check` answers whether a skill is in use
