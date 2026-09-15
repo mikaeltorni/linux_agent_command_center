@@ -459,6 +459,106 @@ def test_source_transfer_exports_receiver_close_authorization(tmp_path, monkeypa
     assert marked == [("note-linked", "/tmp/notes.json")]
 
 
+def test_source_transfer_discards_inherited_agent_identity(tmp_path, monkeypatch):
+    """The receiver owns its chosen model instead of the source agent metadata."""
+    import argparse
+    import importlib.util
+    import os
+    from importlib.machinery import SourceFileLoader
+
+    tracker_path = Path(__file__).resolve().parents[1] / "scripts" / "codex-agent-tracker"
+    loader = SourceFileLoader("tracker_transfer_fresh_identity", str(tracker_path))
+    spec = importlib.util.spec_from_loader("tracker_transfer_fresh_identity", loader)
+    assert spec is not None and spec.loader is not None
+    tracker = importlib.util.module_from_spec(spec)
+    loader.exec_module(tracker)
+    monkeypatch.setattr(
+        tracker,
+        "resolve_transfer_session",
+        lambda _ref: {
+            "id": "source-id",
+            "tmux_name": "acc-codex-source",
+            "transfer_worktree": str(tmp_path),
+            "launch_env": {},
+        },
+    )
+    monkeypatch.setattr(
+        tracker,
+        "prepare_transfer_plan",
+        lambda **kwargs: (
+            type(
+                "Plan",
+                (),
+                {
+                    "dry_run": False,
+                    "prompt": "continue safely",
+                    "transcript_path": "/tmp/source.md",
+                    "worktree": kwargs["worktree"],
+                    "harness": "ca",
+                    "kind": "codex",
+                    "note_id": "",
+                    "notes_file": "",
+                    "effort": "medium",
+                    "model": "gpt-5.6-sol",
+                },
+            )(),
+            "",
+        ),
+    )
+    monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda _title: None)
+    monkeypatch.setattr(tracker, "summarized_prompt_title", lambda *_a, **_k: "title")
+    monkeypatch.setattr(
+        tracker, "mark_phrase_automation_note_transferred", lambda *_a, **_k: True
+    )
+    inherited = {
+        "CODEX_AGENT_RUN_ID": "source-run",
+        "CODEX_AGENT_SKIP_TRACKER": "1",
+        "ATTS_SUPPRESS_ANNOUNCEMENTS": "1",
+        "AGENT_COMMAND_CENTER_RAW_LAUNCH": "1",
+        "CODEX_AGENT_MODEL_NAME": "Luna",
+        "CODEX_AGENT_LABEL": "source label",
+        "CODEX_AGENT_PROJECT_PATH": "/source",
+        "CODEX_AGENT_PROJECT_NAME": "Source",
+        "CODEX_AGENT_INSTANCE": "7",
+    }
+    for name, value in inherited.items():
+        monkeypatch.setenv(name, value)
+    seen: dict[str, object] = {}
+
+    def launch(kind, prompt, **kwargs):
+        seen.update(
+            kind=kind,
+            prompt=prompt,
+            model=kwargs["model"],
+            effort=kwargs["reasoning_effort"],
+            inherited={name: os.environ.get(name) for name in inherited},
+        )
+        return 0
+
+    monkeypatch.setattr(tracker, "launch_agent", launch)
+    args = argparse.Namespace(
+        worktree="",
+        prompt="",
+        source_session="source-id",
+        session_id="",
+        compact=False,
+        harness="ca",
+        codex_instance=0,
+        model="gpt-5.6-sol",
+        effort="medium",
+        note_id="",
+        notes_file="",
+        note_text="",
+        dry_run=False,
+    )
+
+    assert tracker.cmd_transfer(args) == 0
+    assert seen["kind"] == "codex"
+    assert seen["model"] == "gpt-5.6-sol"
+    assert seen["effort"] == "medium"
+    assert seen["inherited"] == {name: None for name in inherited}
+
+
 def test_agent_metadata_persists_transfer_source(monkeypatch):
     """Wrapped receiver registry metadata retains the close authorization."""
     import importlib.util
