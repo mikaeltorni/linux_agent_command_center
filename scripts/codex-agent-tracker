@@ -1630,6 +1630,22 @@ _TRANSFER_EFFORT_MAP = {
     "max": "max",
 }
 
+# Process-scoped identity inherited from the source agent must never identify
+# the transfer receiver. Launch metadata is rebuilt by ``launch_agent`` after
+# these guards are removed; Phrase Automation linkage and transfer-source
+# authorization deliberately remain intact.
+_TRANSFER_INHERITED_IDENTITY_VARS = (
+    "CODEX_AGENT_RUN_ID",
+    "CODEX_AGENT_SKIP_TRACKER",
+    "ATTS_SUPPRESS_ANNOUNCEMENTS",
+    "AGENT_COMMAND_CENTER_RAW_LAUNCH",
+    "CODEX_AGENT_MODEL_NAME",
+    "CODEX_AGENT_LABEL",
+    "CODEX_AGENT_PROJECT_PATH",
+    "CODEX_AGENT_PROJECT_NAME",
+    "CODEX_AGENT_INSTANCE",
+)
+
 
 def _normalize_transfer_effort(raw: str | None) -> str | None:
     """Map a notes effort flag or name to a launch_agent reasoning_effort value."""
@@ -1637,6 +1653,20 @@ def _normalize_transfer_effort(raw: str | None) -> str | None:
     if not key:
         return None
     return _TRANSFER_EFFORT_MAP.get(key, key)
+
+
+def _clear_inherited_transfer_identity() -> None:
+    """Remove source-agent identity before building receiver launch metadata."""
+    cleared = [
+        name
+        for name in _TRANSFER_INHERITED_IDENTITY_VARS
+        if os.environ.pop(name, None)
+    ]
+    if cleared:
+        append_log(
+            "transfer cleared inherited receiver identity "
+            f"vars={','.join(cleared)}"
+        )
 
 
 def cmd_transfer(args) -> int:
@@ -1735,6 +1765,7 @@ def cmd_transfer(args) -> int:
         os.environ.pop(ACC_TRANSFER_SOURCE_TMUX_ENV, None)
     if requested_instance:
         os.environ[ACC_CODEX_INSTANCE_ENV] = str(requested_instance)
+    _clear_inherited_transfer_identity()
     prompt = plan.prompt
     set_terminal_prompt_title(
         summarized_prompt_title(
@@ -1744,7 +1775,8 @@ def cmd_transfer(args) -> int:
     effort = _normalize_transfer_effort(plan.effort)
     append_log(
         f"transfer launch worktree={plan.worktree} kind={plan.kind} "
-        f"harness={plan.harness} note_id={plan.note_id or ''}"
+        f"harness={plan.harness} model={plan.model or ''} effort={effort or ''} "
+        f"note_id={plan.note_id or ''}"
     )
     if plan.note_id and plan.notes_file:
         mark_phrase_automation_note_transferred(
