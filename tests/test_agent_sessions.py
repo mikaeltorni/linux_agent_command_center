@@ -2248,6 +2248,42 @@ def test_spawn_terminal_uses_provider_class_for_kitty(monkeypatch):
     ]
 
 
+def test_spawn_terminal_can_close_kitty_when_command_finishes(monkeypatch):
+    """Temporary picker windows opt into Kitty's child-exit close behavior."""
+    launched: list[list[str]] = []
+    monkeypatch.setattr(
+        tracker_sessions.shutil,
+        "which",
+        lambda name: f"/usr/bin/{name}" if name == "kitty" else None,
+    )
+    monkeypatch.setattr(
+        tracker_sessions,
+        "ensure_provider_window_icon",
+        lambda _kind: "kitty-acc-agent-codex",
+    )
+    monkeypatch.setattr(
+        tracker_sessions.subprocess,
+        "Popen",
+        lambda command, **_kwargs: launched.append(list(command)) or object(),
+    )
+
+    assert tracker_sessions.spawn_terminal_with_command(
+        "agent-command-center transfer-menu --source-session source-id",
+        title="Transfer task",
+        kind="codex",
+        close_on_child_exit=True,
+    ) == 0
+    assert launched[0][:7] == [
+        "kitty",
+        "--class",
+        "kitty-acc-agent-codex",
+        "--override",
+        "close_on_child_death=yes",
+        "--title",
+        "Transfer task",
+    ]
+
+
 def _stub_spawn_placement(monkeypatch, placement):
     """Route ``spawn_terminal_with_command`` placement calls into a capture list.
 
