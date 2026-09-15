@@ -30,7 +30,7 @@ consider the change complete until the installer has been re-run.
 
 ## Launcher/command architecture — route through the shared dispatcher
 
-Every user-facing agent command (`ca`, `ca1`–`ca9`, `cr`, `cr1`–`cr9`, `cra`, `cac`,
+Every user-facing agent command (`ca`, `ca1`–`ca9`, `cap`, `cr`, `cr1`–`cr9`, `cra`, `cac`,
 `cac1`–`cac9`, `cca`, `ccr`, `ccra`,
 `ccc`, `cla`, `clr`, `clra`, `clac`, `qa`, `qr`, `qra`, `qac`, `ga`, `gr`, `gra`,
 `gac`, `oa`, `ora`, `oac`, `na`, `nr`, `nra`, `nac`, `oca`, `ocr`, and `ocac`) is

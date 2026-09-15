@@ -1726,6 +1726,102 @@ def test_tracker_parser_accepts_goal_and_supergoal_shortcuts():
     assert args.prompt == []
 
 
+def test_copy_prompt_parser_reuses_goal_controls():
+    """The clipboard front-end accepts the shared goal toggle and prompt shape."""
+    tracker = load_tracker_module()
+
+    args = tracker.parse_args(["cap", "-ng", "copy", "this", "prompt"])
+
+    assert args.func is tracker.cmd_copy_prompt
+    assert args.no_goal is True
+    assert args.prompt == ["copy", "this", "prompt"]
+
+    assert tracker.parse_args(["cap", "-g", "copy"]).goal is True
+    supergoal_args = tracker.parse_args(["cap", "-sg", "copy", "this"])
+    assert supergoal_args.supergoal_repo == tracker.SUPERGOAL_DEFAULT_PROMPT_TOKEN
+    assert supergoal_args.prompt == ["copy", "this"]
+
+
+def test_copy_prompt_without_arguments_reads_interactive_stdin(monkeypatch):
+    """Bare cap reads a TTY prompt before applying the default goal prefix."""
+    tracker = load_tracker_module()
+    copied = []
+    notified = []
+
+    class TtyTextIO(io.StringIO):
+        """String-backed TTY used to test the generated bare-command path."""
+
+        def isatty(self):
+            """Make prompt resolution use stdin instead of its pipe error."""
+            return True
+
+    monkeypatch.setattr(tracker.sys, "stdin", TtyTextIO("from interactive stdin"))
+    monkeypatch.setattr(tracker, "goal_default_enabled", lambda: True)
+    monkeypatch.setattr(
+        tracker,
+        "copy_prompt_to_clipboard",
+        lambda prompt: copied.append(prompt) or True,
+    )
+    monkeypatch.setattr(tracker, "notify_prompt_copied", lambda: notified.append(True) or True)
+
+    result = tracker.cmd_copy_prompt(tracker.parse_args(["cap"]))
+
+    assert result == 0
+    assert copied == ["/goal from interactive stdin"]
+    assert notified == [True]
+
+
+def test_copy_prompt_copies_final_prompt_and_notifies(monkeypatch):
+    """cap copies the goal-normalized prompt and shows one desktop notification."""
+    tracker = load_tracker_module()
+    calls = []
+    logs = []
+
+    def fake_which(name):
+        return {
+            "wl-copy": None,
+            "xclip": "/usr/bin/xclip",
+            "xsel": None,
+            "notify-send": "/usr/bin/notify-send",
+        }.get(name)
+
+    def fake_run(command, **kwargs):
+        calls.append((command, kwargs.get("input")))
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(tracker.shutil, "which", fake_which)
+    monkeypatch.setattr(tracker.subprocess, "run", fake_run)
+    monkeypatch.setattr(tracker, "append_log", logs.append)
+    monkeypatch.setattr(tracker, "goal_default_enabled", lambda: True)
+
+    result = tracker.cmd_copy_prompt(tracker.parse_args(["cap", "copy", "this"]))
+
+    assert result == 0
+    assert calls == [
+        (["/usr/bin/xclip", "-selection", "clipboard"], "/goal copy this"),
+        (
+            ["/usr/bin/notify-send", "--app-name=Agent Command Center", "Prompt copied", "The prompt has been copied to the clipboard."],
+            None,
+        ),
+    ]
+    assert any("prompt copied to clipboard length=15" in message for message in logs)
+
+
+def test_copy_prompt_reports_missing_clipboard_backend(monkeypatch, capsys):
+    """cap fails clearly when no supported clipboard command is installed."""
+    tracker = load_tracker_module()
+    logs = []
+
+    monkeypatch.setattr(tracker.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(tracker, "append_log", logs.append)
+
+    result = tracker.cmd_copy_prompt(tracker.parse_args(["cap", "copy", "this"]))
+
+    assert result == 1
+    assert "clipboard command not found" in capsys.readouterr().err
+    assert any("clipboard copy unavailable" in message for message in logs)
+
+
 def test_goal_default_on_prefixes_without_flag(monkeypatch):
     """With goal-default on (the default), launches auto-prefix /goal."""
     tracker = load_tracker_module()

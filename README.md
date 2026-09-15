@@ -148,7 +148,7 @@ The standalone installer:
   regenerates every installed ACC front-end and provider launcher from the
   current checkout before the monitor starts. This keeps generated commands
   such as `oa` synchronized after updates and reboots.
-- Adds shell helpers: `ca`, `cca`, `cla`, `qa`, `oa`, `na`, `cr`, `ccr`, `clr`,
+- Adds shell helpers: `ca`, `cap`, `cca`, `cla`, `qa`, `oa`, `na`, `cr`, `ccr`, `clr`,
   `qr`, `nr`, `cac`, `ccc`, `clac`, `qac`, `fr`, and `acc`.
 - Installs the isolated **OpenRouter Codex** launchers `oa` (tracking-aware,
   with the reserved energetic-female voice and follow-up) and `openr` (plain,
@@ -277,6 +277,10 @@ Shortcuts:
 Place shortcut flags immediately after the command name and before quoted prompts because the remaining words are treated as the AI prompt. Use `--` if a literal prompt must start with an option-looking word.
 
 - `ca/cr -l`, `-m`, `-h`, and `-xh` pass Codex reasoning effort separately from the prompt.
+- `cap "prompt"` applies the same default `/goal` prefix as `ca`, copies the final
+  prompt to the desktop clipboard, and shows a confirmation notification without
+  starting an agent. Use `cap -ng "prompt"` when Cursor or another client should
+  receive the prompt without the `/goal` prefix.
 - Extra ChatGPT Codex logins are isolated homes, not extra wrappers:
   `acc ca instance create` (optional `--label trial`) opens a new terminal
   running `codex login` against `~/.codex-account-N`. `acc ca instance list`

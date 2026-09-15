@@ -2010,6 +2010,100 @@ def prompt_from_args_or_stdin(parts: list[str], allow_empty: bool = False) -> st
     return sys.stdin.read().strip()
 
 
+def clipboard_command() -> list[str] | None:
+    """Return the available Linux clipboard command for the current session.
+
+    Wayland sessions prefer ``wl-copy``; X11 sessions prefer ``xclip`` and
+    then ``xsel``. The final fallback in either case keeps the helper usable
+    when a desktop exposes a clipboard backend different from its session
+    variable.
+    """
+    if os.environ.get("WAYLAND_DISPLAY"):
+        candidates = (
+            ("wl-copy",),
+            ("xclip", "-selection", "clipboard"),
+            ("xsel", "--clipboard", "--input"),
+        )
+    else:
+        candidates = (
+            ("xclip", "-selection", "clipboard"),
+            ("xsel", "--clipboard", "--input"),
+            ("wl-copy",),
+        )
+    for candidate in candidates:
+        executable = shutil.which(candidate[0])
+        if executable:
+            return [executable, *candidate[1:]]
+    return None
+
+
+def copy_prompt_to_clipboard(prompt: str) -> bool:
+    """Copy one prompt to the desktop clipboard without exposing its contents.
+
+    Args:
+        prompt: The final prompt text, including any requested ``/goal`` prefix.
+
+    Returns:
+        ``True`` when the selected clipboard backend accepts the text.
+    """
+    command = clipboard_command()
+    if command is None:
+        append_log("clipboard copy unavailable: no supported clipboard command")
+        print(
+            "cap: clipboard command not found; install xclip, xsel, or wl-clipboard.",
+            file=sys.stderr,
+        )
+        return False
+    try:
+        result = subprocess.run(
+            command,
+            input=prompt,
+            text=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        append_log(f"clipboard copy failed command={command[0]} error={exc}")
+        print("cap: failed to copy the prompt to the clipboard.", file=sys.stderr)
+        return False
+    if result.returncode != 0:
+        append_log(f"clipboard copy failed command={command[0]} rc={result.returncode}")
+        print("cap: failed to copy the prompt to the clipboard.", file=sys.stderr)
+        return False
+    return True
+
+
+def notify_prompt_copied() -> bool:
+    """Show the desktop confirmation for a successful prompt copy."""
+    command = shutil.which("notify-send")
+    if not command:
+        append_log("clipboard notification unavailable: notify-send not found")
+        print("cap: prompt copied, but notify-send is not installed.", file=sys.stderr)
+        return False
+    try:
+        result = subprocess.run(
+            [
+                command,
+                "--app-name=Agent Command Center",
+                "Prompt copied",
+                "The prompt has been copied to the clipboard.",
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=2,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        append_log(f"clipboard notification failed error={exc}")
+        return False
+    if result.returncode != 0:
+        append_log(f"clipboard notification failed rc={result.returncode}")
+        return False
+    return True
+
+
 def _normalize_codex_instance_argv(
     argv: list[str],
 ) -> tuple[list[str], str | None, bool]:
@@ -2071,7 +2165,7 @@ def apply_codex_instance_arg(args) -> None:
 
 def _normalize_goal_argv(argv: list[str]) -> list[str]:
     """Normalize goal shortcut arguments before parsing."""
-    if not argv or argv[0] not in {"ca", "cr", "ka", "qa", "qr", "oa", "na", "nr"}:
+    if not argv or argv[0] not in {"ca", "cap", "cr", "ka", "qa", "qr", "oa", "na", "nr"}:
         return argv
 
     normalized: list[str] = []
@@ -4993,6 +5087,53 @@ def cmd_select_codex_instance(args) -> int:
     return 0
 
 
+def prepare_codex_prompt(args, *, allow_empty: bool = False) -> tuple[str, str, bool]:
+    """Build the shared Codex-family prompt before launch or clipboard export.
+
+    Args:
+        args: Parsed launcher arguments carrying the prompt and goal controls.
+        allow_empty: Preserve the commit aliases' ability to omit a prompt.
+
+    Returns:
+        A ``(raw_prompt, final_prompt, supergoal_only)`` tuple. The final value
+        is true when ``-sg`` was requested without a prompt and the middle
+        value contains the printed research response.
+    """
+    raw_prompt = prompt_from_args_or_stdin(args.prompt, allow_empty=allow_empty)
+    supergoal_repo, supergoal_requested = _supergoal_args(args)
+    if not raw_prompt and supergoal_requested:
+        return raw_prompt, fetch_supergoal_research(supergoal_repo), True
+
+    prompt = raw_prompt
+    if should_prefix_goal(args, supergoal_requested):
+        prompt = prefix_goal(prompt)
+    research = fetch_supergoal_research(supergoal_repo) if supergoal_requested else ""
+    if research:
+        search_target = supergoal_repo or "the default repository"
+        prompt = f"{prompt}\n\nSearch results for `{search_target}`:\n{research}\n"
+    return raw_prompt, prompt, False
+
+
+def cmd_copy_prompt(args) -> int:
+    """Copy a Codex-style prompt to the clipboard and confirm it visibly.
+
+    ``cap`` follows the same prompt joining and default ``/goal`` handling as
+    ``ca`` but deliberately never creates a tracked session or starts an
+    agent. This makes the resulting text suitable for pasting into Cursor or
+    another external coding client.
+    """
+    raw_prompt, prompt, supergoal_only = prepare_codex_prompt(args)
+    if supergoal_only or not raw_prompt:
+        append_log("clipboard copy rejected: empty prompt")
+        print("cap requires a prompt.", file=sys.stderr)
+        return 2
+    if not copy_prompt_to_clipboard(prompt):
+        return 1
+    append_log(f"prompt copied to clipboard length={len(prompt)}")
+    notify_prompt_copied()
+    return 0
+
+
 def cmd_launch_codex(args) -> int:
     """Handle a Codex-family launch (``ca`` codex or ``oa`` openrouter).
 
@@ -5024,24 +5165,17 @@ def cmd_launch_codex(args) -> int:
         print(format_model_list(kind, command_name))
         return 0
     project_path = resolve_project_root()
-    raw_prompt = prompt_from_args_or_stdin(args.prompt, allow_empty=getattr(args, "commit_mode", False))
-    supergoal_repo, supergoal_requested = _supergoal_args(args)
+    raw_prompt, prompt, supergoal_only = prepare_codex_prompt(
+        args, allow_empty=getattr(args, "commit_mode", False)
+    )
 
-    if not raw_prompt and supergoal_requested:
-        print(fetch_supergoal_research(supergoal_repo))
+    if supergoal_only:
+        print(prompt)
         return 0
     commit_mode = getattr(args, "commit_mode", False)
     if not raw_prompt and not commit_mode:
         print(f"{getattr(args, 'command', 'ca')} requires a prompt.", file=sys.stderr)
         return 2
-
-    prompt = raw_prompt
-    if should_prefix_goal(args, supergoal_requested):
-        prompt = prefix_goal(prompt)
-    research = fetch_supergoal_research(supergoal_repo) if supergoal_requested else ""
-    if research:
-        search_target = supergoal_repo or "the default repository"
-        prompt = f"{prompt}\n\nSearch results for `{search_target}`:\n{research}\n"
 
     if commit_mode:
         # Commit flows speak an explicit "commit complete" message, so keep the
@@ -7073,6 +7207,13 @@ def _build_parser():
     parser_ca.set_defaults(reasoning_effort="low")
     parser_ca.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_ca.set_defaults(func=cmd_launch_codex)
+
+    parser_cap = sub.add_parser("cap", add_help=False)
+    parser_cap.add_argument("--help", action="help")
+    _add_goal_flags(parser_cap)
+    parser_cap.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
+    parser_cap.add_argument("prompt", nargs=argparse.REMAINDER)
+    parser_cap.set_defaults(func=cmd_copy_prompt)
 
     # ``catN`` front-end target: switch the persisted ChatGPT login only. It
     # takes no flags, so ``add_help`` stays off and stray tokens land in
