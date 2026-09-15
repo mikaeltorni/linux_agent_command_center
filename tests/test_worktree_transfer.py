@@ -415,9 +415,15 @@ def test_source_transfer_exports_receiver_close_authorization(tmp_path, monkeypa
 
     def launch(*_args, **_kwargs):
         seen["source"] = os.environ[tracker.ACC_TRANSFER_SOURCE_TMUX_ENV]
+        seen["instance"] = os.environ[tracker.ACC_CODEX_INSTANCE_ENV]
         return 0
 
     monkeypatch.setattr(tracker, "launch_agent", launch)
+    monkeypatch.setattr(
+        tracker,
+        "resolve_instance",
+        lambda instance_id: {"id": instance_id, "label": "work"},
+    )
     monkeypatch.setattr(
         tracker,
         "mark_phrase_automation_note_transferred",
@@ -434,6 +440,7 @@ def test_source_transfer_exports_receiver_close_authorization(tmp_path, monkeypa
         session_id="",
         compact=False,
         harness="ca",
+        codex_instance=2,
         model="",
         effort="",
         note_id="",
@@ -443,7 +450,7 @@ def test_source_transfer_exports_receiver_close_authorization(tmp_path, monkeypa
     )
 
     assert tracker.cmd_transfer(args) == 0
-    assert seen == {"source": "acc-claude-source"}
+    assert seen == {"source": "acc-claude-source", "instance": "2"}
     assert marked == [("note-linked", "/tmp/notes.json")]
 
 
@@ -479,12 +486,18 @@ def test_transfer_menu_reuses_shared_harness_catalog(monkeypatch):
     loader.exec_module(tracker)
     seen: dict[str, object] = {}
 
-    def select(source, options, callback):
+    def select(source, options, callback, *, codex_instances):
         seen["source"] = source
         seen["options"] = options
-        return callback(source, "cca", "check the final migration")
+        seen["codex_instances"] = codex_instances
+        return callback(source, "ca", "check the final migration", 2)
 
     monkeypatch.setattr(tracker, "select_transfer_agent_interactive", select)
+    monkeypatch.setattr(
+        tracker,
+        "_transfer_codex_instance_options",
+        lambda: [("CX1 — primary", 1, False), ("CX2 — work", 2, True)],
+    )
 
     def transfer(args):
         seen["args"] = args
@@ -501,9 +514,11 @@ def test_transfer_menu_reuses_shared_harness_catalog(monkeypatch):
     options = seen["options"]
     assert ("Codex", "ca") in options
     assert ("Claude Code", "cca") in options
+    assert seen["codex_instances"][-1] == ("CX2 — work", 2, True)
     args = seen["args"]
     assert args.source_session == "source-id"
-    assert args.harness == "cca"
+    assert args.harness == "ca"
+    assert args.codex_instance == 2
     assert args.prompt == "check the final migration"
 
 

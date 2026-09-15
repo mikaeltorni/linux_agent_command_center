@@ -784,17 +784,44 @@ def test_transfer_agent_menu_types_prompt_and_uses_only_vertical_selection(
     result = tracker_sessions.select_transfer_agent_interactive(
         "source-id",
         [("Codex", "ca"), ("Claude Code", "cca")],
-        lambda source, harness, prompt: launched.append(
-            (source, harness, prompt)
+        lambda source, harness, prompt, instance: launched.append(
+            (source, harness, prompt, instance)
         )
         or 0,
     )
 
     assert result == 0
-    assert launched == [("source-id", "cca", "ax2b")]
+    assert launched == [("source-id", "cca", "ax2b", None)]
     rendered = capsys.readouterr().out
     assert "Up/Down agent" in rendered
     assert "Left/Right edit" in rendered
+
+
+def test_transfer_agent_menu_selects_registered_codex_instance(monkeypatch, capsys):
+    """Codex transfers add a vertical CX stage without stealing prompt input."""
+    keys = iter(["n", "\n", "\x1b[B", "\x1b[D", "x", "\n"])
+    launched: list[tuple[str, str, str, int | None]] = []
+    monkeypatch.setattr(tracker_sessions.sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(tracker_sessions, "_read_key", lambda: next(keys))
+
+    result = tracker_sessions.select_transfer_agent_interactive(
+        "source-id",
+        [("Codex", "ca"), ("Claude Code", "cca")],
+        lambda source, harness, prompt, instance: launched.append(
+            (source, harness, prompt, instance)
+        ) or 0,
+        codex_instances=[
+            ("CX1 — primary", 1, True),
+            ("CX2 — work", 2, False),
+        ],
+    )
+
+    assert result == 0
+    assert launched == [("source-id", "ca", "xn", 2)]
+    rendered = capsys.readouterr().out
+    assert "Choose Codex account" in rendered
+    assert "CX1 — primary" in rendered
+    assert "CX2 — work" in rendered
 
 
 def test_transfer_agent_menu_escape_cancels(monkeypatch):
