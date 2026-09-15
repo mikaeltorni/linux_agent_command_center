@@ -87,6 +87,9 @@ ACC_TRANSFER_SOURCE_TMUX_ENV = "ACC_TRANSFER_SOURCE_TMUX"
 # separate from Phrase Automation's user tags and cannot be supplied through a
 # launcher flag.
 TRANSFER_SESSION_TAG = "context-transfer"
+# Reserved registry tag applied to the old/source session after its receiver
+# tmux is live. The spelling intentionally matches the user-facing workflow.
+TRANSFERRED_SOURCE_SESSION_TAG = "trasfered"
 REGISTRY_NAME = "sessions/registry.json"
 REGISTRY_LOCK_NAME = "sessions/registry.lock"
 TRUTHY = frozenset({"1", "true", "yes", "y", "on"})
@@ -873,6 +876,50 @@ def record_session(
         project_path,
     )
     return entry
+
+
+@log_call(logger)
+def mark_transfer_source_session(
+    tmux_name: str,
+    root: Path | None = None,
+) -> bool:
+    """Add the reserved transfer marker to an existing source session.
+
+    Existing and unknown tags are preserved, and repeated takeover attempts do
+    not duplicate the marker. The caller invokes this only after its receiver
+    tmux has been created successfully.
+
+    Args:
+        tmux_name: Exact tmux name persisted on the receiver as its source.
+        root: Optional registry root for tests and isolated installations.
+
+    Returns:
+        ``True`` when the source registry row exists, otherwise ``False``.
+    """
+    wanted_tmux = str(tmux_name or "").strip()
+    if not wanted_tmux:
+        return False
+    with locked_registry(root) as data:
+        for session_id, entry in data["sessions"].items():
+            if not isinstance(entry, dict):
+                continue
+            if str(entry.get("tmux_name") or "").strip() != wanted_tmux:
+                continue
+            raw_tags = entry.get("session_tags")
+            tags = list(raw_tags) if isinstance(raw_tags, list) else []
+            if TRANSFERRED_SOURCE_SESSION_TAG not in tags:
+                tags.append(TRANSFERRED_SOURCE_SESSION_TAG)
+                entry["session_tags"] = tags
+                data["sessions"][session_id] = entry
+                logger.info(
+                    "transfer source tagged session=%s tmux=%s tag=%s",
+                    session_id,
+                    wanted_tmux,
+                    TRANSFERRED_SOURCE_SESSION_TAG,
+                )
+            return True
+    logger.warning("transfer source tag skipped; session missing tmux=%s", wanted_tmux)
+    return False
 
 
 @log_call(logger)
@@ -2896,6 +2943,9 @@ def wrap_launch_in_tmux(
             file=sys.stderr,
         )
         return rc
+    transfer_source_tmux = str(env.get(ACC_TRANSFER_SOURCE_TMUX_ENV) or "").strip()
+    if transfer_source_tmux:
+        mark_transfer_source_session(transfer_source_tmux, root=root)
     touch_last_opened(session_id, root=root)
     # Same composer as Super+S reopen (pane cwd when live → no worktree on main).
     entry = get_session(session_id, root=root) or {

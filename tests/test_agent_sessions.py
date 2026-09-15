@@ -200,6 +200,36 @@ def test_transfer_receiver_gets_reserved_session_tag_and_browser_badge(tmp_path)
     assert "[#context-transfer]" in tracker_sessions.format_display_row(entry)
 
 
+def test_mark_transfer_source_session_adds_reserved_tag_idempotently(tmp_path):
+    """A transferred source keeps its prior tags and gains one reserved marker."""
+    source = tracker_sessions.record_session(
+        kind="claude",
+        project_path="/repo",
+        project_name="repo",
+        summary="Original task",
+        tmux_name="acc-claude-source-tag",
+        session_id="source-tag",
+        root=tmp_path,
+    )
+    with tracker_sessions.locked_registry(tmp_path) as data:
+        data["sessions"][source["id"]]["session_tags"] = ["existing"]
+
+    assert tracker_sessions.mark_transfer_source_session(
+        "acc-claude-source-tag", root=tmp_path
+    )
+    assert tracker_sessions.mark_transfer_source_session(
+        "acc-claude-source-tag", root=tmp_path
+    )
+
+    updated = tracker_sessions.get_session(source["id"], root=tmp_path)
+    assert updated is not None
+    assert updated["session_tags"] == [
+        "existing",
+        tracker_sessions.TRANSFERRED_SOURCE_SESSION_TAG,
+    ]
+    assert "[#trasfered]" in tracker_sessions.format_display_row(updated)
+
+
 def test_normal_session_has_no_transfer_session_tag(tmp_path):
     """Only actual receiver launches receive the reserved transfer marker."""
     entry = tracker_sessions.record_session(
@@ -299,6 +329,15 @@ def test_transfer_wrap_registers_receiver_and_replaces_temporary_menu_window(
         "close_launching_kitty_window",
         lambda: closed.append(True) or True,
     )
+    tracker_sessions.record_session(
+        kind="claude",
+        project_path="/repo",
+        project_name="repo",
+        summary="Source task",
+        tmux_name="acc-claude-source",
+        session_id="source",
+        root=tmp_path,
+    )
 
     assert tracker_sessions.wrap_launch_in_tmux(
         kind="codex",
@@ -326,12 +365,16 @@ def test_transfer_wrap_registers_receiver_and_replaces_temporary_menu_window(
     ) == 0
 
     rows = tracker_sessions.list_sessions(root=tmp_path)
-    assert len(rows) == 1
-    assert rows[0]["kind"] == "codex"
-    assert rows[0]["launch_env"]["CODEX_AGENT_MODEL_NAME"] == "GPT 5 point 6 Sol"
-    assert rows[0]["session_tags"] == [tracker_sessions.TRANSFER_SESSION_TAG]
-    assert "Continue transferred task" in tracker_sessions.session_window_title(rows[0])
-    assert attached == [rows[0]["id"]]
+    assert len(rows) == 2
+    receiver = next(row for row in rows if row["kind"] == "codex")
+    source = next(row for row in rows if row["kind"] == "claude")
+    assert receiver["launch_env"]["CODEX_AGENT_MODEL_NAME"] == "GPT 5 point 6 Sol"
+    assert receiver["session_tags"] == [tracker_sessions.TRANSFER_SESSION_TAG]
+    assert source["session_tags"] == [
+        tracker_sessions.TRANSFERRED_SOURCE_SESSION_TAG
+    ]
+    assert "Continue transferred task" in tracker_sessions.session_window_title(receiver)
+    assert attached == [receiver["id"]]
     assert closed == [True]
 
 
