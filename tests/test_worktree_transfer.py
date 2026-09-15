@@ -381,6 +381,10 @@ def test_source_transfer_exports_receiver_close_authorization(tmp_path, monkeypa
             "id": "source-id",
             "tmux_name": "acc-claude-source",
             "transfer_worktree": str(tmp_path),
+            "launch_env": {
+                "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "note-linked",
+                "PHRASE_AUTOMATION_NOTES_FILE": "/tmp/notes.json",
+            },
         },
     )
     monkeypatch.setattr(
@@ -397,8 +401,8 @@ def test_source_transfer_exports_receiver_close_authorization(tmp_path, monkeypa
                     "worktree": kwargs["worktree"],
                     "harness": "ca",
                     "kind": "codex",
-                    "note_id": None,
-                    "notes_file": None,
+                    "note_id": kwargs["note_id"],
+                    "notes_file": kwargs["notes_file"],
                     "effort": None,
                     "model": None,
                 },
@@ -407,12 +411,20 @@ def test_source_transfer_exports_receiver_close_authorization(tmp_path, monkeypa
         ),
     )
     seen: dict[str, str] = {}
+    marked: list[tuple[str, str]] = []
 
     def launch(*_args, **_kwargs):
         seen["source"] = os.environ[tracker.ACC_TRANSFER_SOURCE_TMUX_ENV]
         return 0
 
     monkeypatch.setattr(tracker, "launch_agent", launch)
+    monkeypatch.setattr(
+        tracker,
+        "mark_phrase_automation_note_transferred",
+        lambda note_id, *, notes_file, **_kwargs: marked.append(
+            (note_id, notes_file)
+        ) or True,
+    )
     monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda _title: None)
     monkeypatch.setattr(tracker, "summarized_prompt_title", lambda *_a, **_k: "title")
     args = argparse.Namespace(
@@ -432,6 +444,7 @@ def test_source_transfer_exports_receiver_close_authorization(tmp_path, monkeypa
 
     assert tracker.cmd_transfer(args) == 0
     assert seen == {"source": "acc-claude-source"}
+    assert marked == [("note-linked", "/tmp/notes.json")]
 
 
 def test_agent_metadata_persists_transfer_source(monkeypatch):

@@ -124,6 +124,30 @@ def test_maybe_mark_skips_comit_and_unlinked(phrase_mod):
     assert calls == []
 
 
+def test_mark_transferred_invokes_reserved_phrase_command(phrase_mod):
+    """ACC marks transfer provenance through the exact linked notes document."""
+    calls: list[list[str]] = []
+
+    def runner(argv):
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    assert phrase_mod.mark_phrase_automation_note_transferred(
+        "note-abc",
+        notes_file="/tmp/notes.json",
+        runner=runner,
+        log=lambda _msg: None,
+    )
+    assert len(calls) == 1
+    assert "mark-in-progress-transferred" in calls[0]
+    assert calls[0][-4:] == [
+        "--id",
+        "note-abc",
+        "--notes-file",
+        "/tmp/notes.json",
+    ]
+
+
 def test_add_in_progress_note_preserves_terminal_prompt_and_metadata(phrase_mod):
     """The tracker bridge passes the raw multi-word prompt and launch metadata."""
     calls: list[list[str]] = []

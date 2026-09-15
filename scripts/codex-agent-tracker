@@ -82,7 +82,9 @@ from tracker_phrase_automation import (
     PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID_ENV,
     PHRASE_AUTOMATION_NOTES_FILE_ENV,
     add_phrase_automation_in_progress_note,
+    mark_phrase_automation_note_transferred,
     maybe_mark_phrase_automation_note_done,
+    phrase_automation_linkage_from_env,
 )
 from stale_pane_monitor import update_stopped_agents_from_panes
 from agent_status_publisher import publish_agent_status_tick
@@ -1563,6 +1565,8 @@ def cmd_transfer(args) -> int:
     worktree = getattr(args, "worktree", "") or ""
     session_id = getattr(args, "session_id", "") or ""
     source_reference = getattr(args, "source_session", "") or ""
+    source_note_id = ""
+    source_notes_file = ""
     if source_reference:
         source = resolve_transfer_session(source_reference)
         if source is None:
@@ -1574,6 +1578,11 @@ def cmd_transfer(args) -> int:
             return 2
         worktree = worktree or str(source.get("transfer_worktree") or "")
         session_id = session_id or str(source.get("tmux_name") or "")
+        source_env = source.get("launch_env") or {}
+        if isinstance(source_env, dict):
+            source_note_id, source_notes_file = phrase_automation_linkage_from_env(
+                source_env
+            )
     plan, reason = prepare_transfer_plan(
         worktree=worktree,
         prompt=getattr(args, "prompt", "") or "",
@@ -1582,8 +1591,10 @@ def cmd_transfer(args) -> int:
         harness=(getattr(args, "harness", None) or None),
         model=(getattr(args, "model", None) or None),
         effort=(getattr(args, "effort", None) or None),
-        note_id=(getattr(args, "note_id", None) or None),
-        notes_file=(getattr(args, "notes_file", None) or None),
+        note_id=(getattr(args, "note_id", None) or source_note_id or None),
+        notes_file=(
+            getattr(args, "notes_file", None) or source_notes_file or None
+        ),
         note_text=getattr(args, "note_text", "") or "",
         dry_run=bool(getattr(args, "dry_run", False)),
     )
@@ -1620,6 +1631,12 @@ def cmd_transfer(args) -> int:
         f"transfer launch worktree={plan.worktree} kind={plan.kind} "
         f"harness={plan.harness} note_id={plan.note_id or ''}"
     )
+    if plan.note_id and plan.notes_file:
+        mark_phrase_automation_note_transferred(
+            plan.note_id,
+            notes_file=plan.notes_file,
+            log=append_log,
+        )
     note_text = (getattr(args, "note_text", "") or "").strip() or None
     return launch_agent(
         plan.kind,

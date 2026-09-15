@@ -683,7 +683,10 @@ new terminal while leaving the source tmux session running.
 Every receiving session is stored with ACC's reserved `context-transfer`
 session tag and appears as `[#context-transfer]` in the session browser. The
 marker is generated from receiver authorization metadata and is not a
-user-supplied project or note tag.
+user-supplied project or note tag. When the source is linked to a Phrase
+Automation note, ACC carries that exact linkage into the receiver and invokes
+Phrase Automation's internal transfer marker; the note's reserved
+`context-transfer` provenance tag is not exposed through its user tag menu.
 
 ### Per-project workspace, monitor, and tile routing
 
