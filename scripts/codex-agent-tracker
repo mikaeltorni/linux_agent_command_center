@@ -106,6 +106,7 @@ from tracker_sessions import (
     record_observed_model,
     reassert_session_title,
     resolve_transfer_session,
+    resolve_transfer_session_by_window_title,
     rescan_live_session_titles,
     resolve_summary_label,
     reload_session,
@@ -1394,6 +1395,37 @@ def _transfer_session_with_menu(session_id: str) -> int:
 def cmd_transfer_menu(args) -> int:
     """Open the reusable receiver picker for an explicitly supplied source."""
     return _transfer_session_with_menu(str(args.source_session or "").strip())
+
+
+def cmd_transfer_window(args) -> int:
+    """Open the shared transfer picker for the ACC session behind a title.
+
+    This command is the non-interactive bridge used by Phrase Automation's
+    global ``§+9`` hotkey. Title resolution happens before any terminal is
+    opened, and the receiving-agent selection itself remains the same
+    ``transfer-menu`` used by ACC's session browser.
+    """
+    title = str(getattr(args, "title", "") or "").strip()
+    source = resolve_transfer_session_by_window_title(title)
+    if source is None:
+        print(
+            "transfer refused: no ACC session matches focused window title",
+            file=sys.stderr,
+        )
+        append_log("focused transfer refused unmatched title")
+        return 2
+    session_id = str(source.get("id") or "").strip()
+    command = shlex.join(
+        ["agent-command-center", "transfer-menu", "--source-session", session_id]
+    )
+    summary = str(source.get("summary") or session_id or "session").strip()
+    append_log(f"focused transfer menu source={session_id}")
+    return spawn_terminal_with_command(
+        command,
+        title=f"Transfer {summary}",
+        kind=str(source.get("kind") or ""),
+        project_path=str(source.get("transfer_worktree") or ""),
+    )
 
 
 def cmd_sessions_attach(args) -> int:
@@ -6827,6 +6859,17 @@ def _build_parser():
         help="source ACC registry id or acc-* tmux name",
     )
     transfer_menu.set_defaults(func=cmd_transfer_menu)
+
+    transfer_window = sub.add_parser(
+        "transfer-window",
+        help="open the receiver menu for the ACC session behind a Kitty title",
+    )
+    transfer_window.add_argument(
+        "--title",
+        required=True,
+        help="exact focused Kitty title published by the source ACC session",
+    )
+    transfer_window.set_defaults(func=cmd_transfer_window)
 
     parser_ca = sub.add_parser("ca", add_help=False)
     parser_ca.add_argument("--help", action="help")

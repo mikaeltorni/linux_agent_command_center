@@ -174,6 +174,9 @@ MANAGEMENT_COMMANDS: dict[str, str] = {
     "transfer-menu": (
         "pick a receiving agent and edit optional context for a source session"
     ),
+    "transfer-window": (
+        "open the shared receiver menu for the ACC session behind a focused Kitty title"
+    ),
     "queue": "inspect the Local/Qwen launch queue (list, cancel, retry, clear-done)",
     "sg": "search tracked repos for a supergoal target",
     "goal-default": "read or set whether prompts get the default /goal prefix",

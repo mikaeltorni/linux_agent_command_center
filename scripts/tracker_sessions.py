@@ -939,6 +939,53 @@ def resolve_transfer_session(
 
 
 @log_call(logger)
+def resolve_transfer_session_by_window_title(
+    title: str, root: Path | None = None
+) -> dict[str, Any] | None:
+    """Resolve a focused Kitty title to its registered transfer source.
+
+    ACC publishes each managed terminal title through
+    :func:`session_window_title`. Matching that same value keeps the global
+    hotkey title-scoped and prevents an unrelated terminal from becoming a
+    transfer source.
+
+    Args:
+        title: Focused Kitty window title reported by Phrase Automation.
+        root: Optional registry root used by tests and alternate stores.
+
+    Returns:
+        The resolved transfer row, including ``transfer_worktree``, or
+        ``None`` when no registered session publishes the title.
+    """
+    wanted = str(title or "").strip()
+    if not wanted:
+        return None
+    for entry in list_sessions(root=root):
+        composed = session_window_title(entry).strip()
+        # Fresh terminal launch allows 200 characters, while the recurring
+        # title reassertion uses ACC's conservative 120-character publisher.
+        # Both remain exact generated titles; accepting either avoids a race
+        # between initial launch and the first reassert pass.
+        published_titles = {
+            composed,
+            _sanitize_window_title(composed),
+            _sanitize_window_title(composed, max_length=200),
+        }
+        if wanted not in published_titles:
+            continue
+        resolved = dict(entry)
+        resolved["transfer_worktree"] = _session_worktree_path(entry)
+        logger.info(
+            "resolved focused transfer source id=%s tmux=%s",
+            resolved.get("id"),
+            resolved.get("tmux_name"),
+        )
+        return resolved
+    logger.warning("focused transfer title did not match a registered session")
+    return None
+
+
+@log_call(logger)
 def update_runtime_session_id(
     acc_session_id: str,
     runtime_session_id: str,
