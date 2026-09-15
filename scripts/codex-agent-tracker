@@ -1416,14 +1416,48 @@ def _transfer_model_options() -> dict[str, list[tuple[str, str, bool]]]:
     return options
 
 
+_TRANSFER_DEFAULT_EFFORTS = {
+    "ca": "low",
+    "qa": "low",
+    "oa": "high",
+    "na": "high",
+    "cca": "low",
+    "cla": "medium",
+    "ga": DEFAULT_EFFORTS.get("grok", "medium"),
+}
+
+
+def _transfer_effort_options(
+    harness: str,
+    model: str | None,
+) -> list[tuple[str, str, bool]]:
+    """Return valid reasoning rows for one transfer provider/model pair."""
+    runtime_kind = HARNESS_TO_KIND.get(harness, "")
+    catalog_kind = MODEL_FLAG_COMMAND_KINDS.get(harness, runtime_kind)
+    catalog_efforts = supported_efforts(catalog_kind, model or "")
+    runtime_efforts = supported_efforts(runtime_kind, model or "")
+    if catalog_kind != runtime_kind:
+        efforts = tuple(
+            effort for effort in catalog_efforts if effort in runtime_efforts
+        )
+    else:
+        efforts = catalog_efforts
+    selected = _TRANSFER_DEFAULT_EFFORTS.get(harness, "")
+    return [
+        (effort.title(), effort, effort == selected)
+        for effort in efforts
+    ]
+
+
 def _launch_transfer_selection(
     session_id: str,
     harness: str,
     prompt: str,
     codex_instance: int | None,
     model: str | None,
+    effort: str | None,
 ) -> int:
-    """Route receiver/account/model selection through the transfer command."""
+    """Route receiver/account/model/effort selection through transfer."""
     return cmd_transfer(
         argparse.Namespace(
             worktree="",
@@ -1434,7 +1468,7 @@ def _launch_transfer_selection(
             harness=harness,
             codex_instance=codex_instance or 0,
             model=model or "",
-            effort="",
+            effort=effort or "",
             note_id="",
             notes_file="",
             note_text="",
@@ -1451,6 +1485,7 @@ def _transfer_session_with_menu(session_id: str) -> int:
         _launch_transfer_selection,
         codex_instances=_transfer_codex_instance_options(),
         models_by_harness=_transfer_model_options(),
+        efforts_for_selection=_transfer_effort_options,
     )
 
 

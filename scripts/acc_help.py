@@ -172,7 +172,7 @@ MANAGEMENT_COMMANDS: dict[str, str] = {
         "tmux session stays available"
     ),
     "transfer-menu": (
-        "pick a receiving agent, Codex CX account, provider model, and optional context"
+        "pick a receiving agent, CX account, model, reasoning effort, and optional context"
     ),
     "transfer-window": (
         "open the shared receiver menu for the ACC session behind a focused Kitty title"
