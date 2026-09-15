@@ -687,7 +687,9 @@ command accepts the equivalent `--codex-instance N`, `--model MODEL`, and
 Phrase Automation's global **§+9** chord calls
 `agent-command-center transfer-window --title TITLE`. ACC accepts only an exact
 title published by a registered session, then opens the same receiver menu in a
-new terminal while leaving the source tmux session running.
+temporary terminal while leaving the source tmux session running. Once the
+receiver tmux exists and its provider terminal has launched successfully, the
+temporary transfer-menu window closes automatically.
 
 Every receiving session is stored with ACC's reserved `context-transfer`
 session tag and appears as `[#context-transfer]` in the session browser. Once

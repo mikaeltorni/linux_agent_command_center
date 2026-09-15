@@ -1537,6 +1537,7 @@ def cmd_transfer_window(args) -> int:
         title=f"Transfer {summary}",
         kind=str(source.get("kind") or ""),
         project_path=str(source.get("transfer_worktree") or ""),
+        close_on_child_exit=True,
     )
 
 

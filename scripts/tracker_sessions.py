@@ -2004,6 +2004,7 @@ def spawn_terminal_with_command(
     kind: str = "",
     project_path: str = "",
     launch_env: dict[str, str] | None = None,
+    close_on_child_exit: bool = False,
 ) -> int:
     """Open a provider terminal and optionally route it by project monitor.
 
@@ -2013,6 +2014,8 @@ def spawn_terminal_with_command(
         kind: Agent kind used to select the provider-specific window class.
         project_path: Project/worktree used for workspace and monitor lookup.
         launch_env: Persisted Phrase Automation linkage for exact lookup.
+        close_on_child_exit: Close a temporary Kitty window as soon as its
+            command returns, even when user configuration keeps dead children.
     """
     ensure_gui_session_env()
     window_title = _sanitize_window_title(title, max_length=200) if title else "ACC Agent Session"
@@ -2026,8 +2029,22 @@ def spawn_terminal_with_command(
     if shutil.which("kitty"):
         wm_class = ensure_provider_window_icon(kind)
         class_args = ["--class", wm_class] if wm_class else []
+        close_args = (
+            ["--override", "close_on_child_death=yes"]
+            if close_on_child_exit
+            else []
+        )
         launchers.append(
-            ["kitty", *class_args, "--title", window_title, "bash", "-lc", script]
+            [
+                "kitty",
+                *class_args,
+                *close_args,
+                "--title",
+                window_title,
+                "bash",
+                "-lc",
+                script,
+            ]
         )
     if shutil.which("gnome-terminal"):
         launchers.append(["gnome-terminal", f"--title={window_title}", "--", "bash", "-lc", script])

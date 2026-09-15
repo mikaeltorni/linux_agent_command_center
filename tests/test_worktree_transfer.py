@@ -763,6 +763,7 @@ def test_transfer_window_opens_shared_menu_for_focused_title(monkeypatch):
         "title": "Transfer Provider migration",
         "kind": "claude",
         "project_path": "/repo/.worktrees/demo",
+        "close_on_child_exit": True,
     }
 
 
