@@ -1416,6 +1416,8 @@ def _session_worktree_path(entry: dict[str, Any]) -> str:
        and apply-patch paths; Claude/Grok tool targets). ACC harness
        processes normally remain at their launch checkout while tools work
        elsewhere, so a live *main-checkout* pane must not mask this evidence.
+       A resolver result equal to the launch path also counts when that path
+       is itself a linked worktree, as with context-transfer receivers.
     3. Live pane cwd or launch ``project_path`` fallback.
     """
     project_path = str(entry.get("project_path") or "").strip()
@@ -1456,12 +1458,15 @@ def _session_worktree_path(entry: dict[str, Any]) -> str:
             except OSError:
                 transcript_resolved = transcript_path
                 project_resolved = project_path
-            # The provider resolver already admits only linked worktrees. Its
-            # project-path fallback means equality is the explicit "none"
-            # signal and needs no second Git subprocess here.
-            if transcript_resolved and transcript_resolved != project_resolved:
+            # A different result is a validated linked tree. Equality can be
+            # a main-checkout fallback OR a launch inside a linked worktree;
+            # validate the latter instead of discarding transferred sessions.
+            if transcript_resolved and (
+                transcript_resolved != project_resolved
+                or linked_worktree_root(transcript_resolved)
+            ):
                 logger.debug(
-                    "title worktree from structured transcript session=%s root=%s",
+                    "title worktree from transcript or linked launch session=%s root=%s",
                     tmux_name or runtime_id,
                     transcript_resolved,
                 )

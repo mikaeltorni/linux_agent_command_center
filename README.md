@@ -583,6 +583,9 @@ worktree, then validated structured tool activity from that provider's session
 log. This lets an agent launched from a main checkout show the linked worktree
 where its tools actually operate, including a worktree in a routed sibling
 repository, without treating pasted paths or tool output as worktree evidence.
+Sessions launched directly inside a linked worktree, including context-transfer
+receivers, retain that assignment when their pane later returns to the main
+checkout for deployment.
 
 `linux_lmstudio_local_agents` owns the LM Studio AppImage, model registry,
 downloads, boot script, and serving service. ACC retains only an optional

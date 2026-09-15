@@ -7,6 +7,8 @@ import json
 import subprocess
 from pathlib import Path
 
+import pytest
+
 import session_worktree
 import tracker_sessions
 
@@ -948,6 +950,33 @@ def _codex_title_entry(
         "tmux_name": f"acc-codex-{session_id[:12]}",
         "launch_env": {"CODEX_HOME": str(codex_home)},
     }
+
+
+@pytest.mark.parametrize("has_tool_evidence", [True, False])
+def test_worktree_launch_keeps_assignment_after_pane_moves_to_main(
+    tmp_path, monkeypatch, has_tool_evidence
+):
+    """Transferred forecast sessions launch in the same tree the scanner returns."""
+    repo, worktree = _nested_instance_worktree(tmp_path, task="forecast")
+    codex_home = tmp_path / "codex"
+    session_id = "forecast-transfer-session"
+    records = [_codex_exec_command_record("git status", str(repo))]
+    if has_tool_evidence:
+        records.insert(0, _codex_exec_command_record("git status", str(worktree)))
+    _write_codex_rollout(codex_home, session_id, records)
+    monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda _name: True)
+    monkeypatch.setattr(tracker_sessions, "tmux_pane_cwd", lambda _name: str(repo))
+    entry = _codex_title_entry(
+        repo=worktree, session_id=session_id, codex_home=codex_home,
+        summary="Update forecast data",
+    )
+
+    # Equality with project_path means a real linked tree here, even when
+    # the scanner falls back to the launch directory before tool evidence.
+    assert tracker_sessions._session_worktree_path(entry) == str(worktree)
+    title = tracker_sessions.session_window_title(entry)
+    assert worktree.name in title
+    assert "no worktree" not in title
 
 
 def test_codex_cmd_nested_worktree_selects_title_when_workdir_stays_launch(
