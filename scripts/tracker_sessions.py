@@ -764,16 +764,21 @@ def should_attach_in_new_terminal(
 
     Notes-originated launches already arrive inside a provider-branded Kitty
     window owned by Phrase Automation, so they continue attaching in place.
+    A transfer picker window is branded for the source rather than the selected
+    receiver, so transfer receivers always open their own provider terminal.
     All raw command-line launches need a new OS window because an existing
     Kitty window's application class cannot be changed reliably after mapping.
     Nested tmux callers also keep spawning separately so their monitor remains.
     """
     _ = (root, exclude_tmux_name)
+    transfer_receiver = bool(
+        str((launch_env or {}).get(ACC_TRANSFER_SOURCE_TMUX_ENV) or "").strip()
+    )
     linked_to_notes = bool(
         (launch_env or {}).get(PHRASE_AUTOMATION_NOTES_FILE_ENV)
         or (launch_env or {}).get(PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID_ENV)
     )
-    return bool(os.environ.get("TMUX")) or not linked_to_notes
+    return transfer_receiver or bool(os.environ.get("TMUX")) or not linked_to_notes
 
 
 @log_call(logger)
@@ -2933,7 +2938,10 @@ def wrap_launch_in_tmux(
             env.get(PHRASE_AUTOMATION_NOTES_FILE_ENV)
             or env.get(PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID_ENV)
         )
-        if not os.environ.get("TMUX") and not linked_to_notes:
+        transfer_receiver = bool(
+            str(env.get(ACC_TRANSFER_SOURCE_TMUX_ENV) or "").strip()
+        )
+        if not os.environ.get("TMUX") and (transfer_receiver or not linked_to_notes):
             close_launching_kitty_window()
         return rc
     logger.info("routing in-place attach session=%s tmux=%s", session_id, tmux_name)

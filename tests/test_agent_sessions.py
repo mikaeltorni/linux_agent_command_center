@@ -78,6 +78,21 @@ def test_raw_cli_uses_new_terminal_but_notes_attach_in_place(monkeypatch, tmp_pa
     ) is True
 
 
+def test_transfer_receiver_uses_new_terminal_even_when_linked_to_notes(
+    monkeypatch, tmp_path
+):
+    """A receiver needs its selected provider class, not the source menu window."""
+    monkeypatch.delenv("TMUX", raising=False)
+
+    assert tracker_sessions.should_attach_in_new_terminal(
+        launch_env={
+            "PHRASE_AUTOMATION_NOTES_FILE": "/tmp/notes.json",
+            tracker_sessions.ACC_TRANSFER_SOURCE_TMUX_ENV: "acc-claude-source",
+        },
+        root=tmp_path,
+    ) is True
+
+
 def test_record_list_and_touch_round_trip(tmp_path, monkeypatch):
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     entry = tracker_sessions.record_session(
@@ -252,6 +267,72 @@ def test_wrap_launch_in_tmux_creates_session_and_attaches(monkeypatch, tmp_path)
     rows = tracker_sessions.list_sessions(root=tmp_path)
     assert rows[0]["summary"] == "Fix tests"
     assert rows[0]["project_path"] == "/repo"
+
+
+def test_transfer_wrap_registers_receiver_and_replaces_temporary_menu_window(
+    monkeypatch, tmp_path
+):
+    """Transfer receivers get the normal ACC registry/title/terminal lifecycle."""
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.delenv("TMUX", raising=False)
+    live_sessions: set[str] = set()
+    attached: list[str] = []
+    closed: list[bool] = []
+
+    monkeypatch.setattr(tracker_sessions.shutil, "which", lambda _name: "/usr/bin/tmux")
+    monkeypatch.setattr(
+        tracker_sessions, "tmux_has_session", lambda name: name in live_sessions
+    )
+    monkeypatch.setattr(
+        tracker_sessions,
+        "create_tmux_agent_session",
+        lambda name, _path, _argv: live_sessions.add(name) or 0,
+    )
+    monkeypatch.setattr(tracker_sessions, "apply_session_window_title", lambda *_a: None)
+    monkeypatch.setattr(
+        tracker_sessions,
+        "attach_session_in_new_terminal",
+        lambda session_id, **_kwargs: attached.append(session_id) or 0,
+    )
+    monkeypatch.setattr(
+        tracker_sessions,
+        "close_launching_kitty_window",
+        lambda: closed.append(True) or True,
+    )
+
+    assert tracker_sessions.wrap_launch_in_tmux(
+        kind="codex",
+        project_path="/repo/.worktrees/repo/repo_feat-transfer",
+        project_name="repo",
+        env={
+            "CODEX_AGENT_FEATURE_KEY": "transfer-key",
+            "CODEX_AGENT_MODEL_NAME": "GPT 5 point 6 Sol",
+            "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "note-42",
+            "PHRASE_AUTOMATION_NOTES_FILE": "/tmp/notes.json",
+            tracker_sessions.ACC_TRANSFER_SOURCE_TMUX_ENV: "acc-claude-source",
+        },
+        command=[
+            "codex",
+            "-m",
+            "gpt-5.6-sol",
+            "-c",
+            'model_reasoning_effort="medium"',
+            "continue",
+        ],
+        summary="Continue transferred task",
+        tracker_executable="/bin/agent-command-center",
+        pre_launch_runtime_session_id="runtime-before",
+        root=tmp_path,
+    ) == 0
+
+    rows = tracker_sessions.list_sessions(root=tmp_path)
+    assert len(rows) == 1
+    assert rows[0]["kind"] == "codex"
+    assert rows[0]["launch_env"]["CODEX_AGENT_MODEL_NAME"] == "GPT 5 point 6 Sol"
+    assert rows[0]["session_tags"] == [tracker_sessions.TRANSFER_SESSION_TAG]
+    assert "Continue transferred task" in tracker_sessions.session_window_title(rows[0])
+    assert attached == [rows[0]["id"]]
+    assert closed == [True]
 
 
 def test_concurrent_claude_wraps_claim_distinct_runtime_ids_before_launch(
@@ -669,6 +750,53 @@ def test_exec_agent_command_skips_wrap_when_session_run_active(monkeypatch, tmp_
     )
     tracker.exec_agent_command("codex", "/repo", {}, ["codex", "hi"])
     assert called["direct"] is True
+
+
+def test_transfer_receiver_wraps_when_source_session_marker_is_inherited(
+    monkeypatch, tmp_path
+):
+    """Transfers always mint a new ACC tmux lifecycle from inside a source."""
+    tracker = load_tracker_module()
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_SESSIONS", "1")
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_SESSION_RUN", "1")
+    wrapped: list[dict] = []
+
+    monkeypatch.setattr(
+        tracker, "wrap_launch_in_tmux", lambda **kwargs: wrapped.append(kwargs) or 0
+    )
+    monkeypatch.setattr(
+        tracker,
+        "_exec_agent_command_impl",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(
+            AssertionError("transfer receiver bypassed tmux")
+        ),
+    )
+
+    with pytest.raises(SystemExit) as exc:
+        tracker.exec_agent_command(
+            "codex",
+            "/repo/.worktrees/repo/repo_feat-transfer",
+            {
+                "CODEX_AGENT_PROJECT_NAME": "repo",
+                "CODEX_AGENT_MODEL_NAME": "GPT 5 point 6 Sol",
+                tracker.ACC_TRANSFER_SOURCE_TMUX_ENV: "acc-claude-source",
+            },
+            [
+                "codex",
+                "-m",
+                "gpt-5.6-sol",
+                "-c",
+                'model_reasoning_effort="medium"',
+                "continue",
+            ],
+        )
+
+    assert exc.value.code == 0
+    assert wrapped[0]["env"]["CODEX_AGENT_MODEL_NAME"] == "GPT 5 point 6 Sol"
+    assert wrapped[0]["env"][tracker.ACC_TRANSFER_SOURCE_TMUX_ENV] == (
+        "acc-claude-source"
+    )
 
 
 def test_sessions_list_plain_cli(tmp_path, monkeypatch):
