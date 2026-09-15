@@ -760,6 +760,33 @@ def test_launch_agent_appends_selected_skills_after_user_prompt(monkeypatch, tmp
     assert "edit and commit.\n\n$srp" in prompt
 
 
+def test_launch_agent_keeps_clean_prompt_for_focused_copy(monkeypatch):
+    """The registry copy payload excludes ACC's skill annotations."""
+    tracker = load_tracker_module()
+    launched = {}
+    monkeypatch.setenv("ACC_CODEX_INSTANCE", "1")
+    monkeypatch.setattr(tracker, "goal_default_enabled", lambda: False)
+    monkeypatch.setattr(
+        tracker,
+        "annotate_agent_prompt",
+        lambda _kind, prompt: f"{prompt}\n\nmanaged skill block",
+    )
+    monkeypatch.setattr(
+        tracker,
+        "exec_agent_command",
+        lambda kind, project_path, env, command: launched.update(
+            {"kind": kind, "project_path": project_path, "command": command}
+        ),
+    )
+
+    result = tracker.launch_agent("codex", "fix this in Cursor")
+
+    assert result == 127
+    command = launched["command"]
+    assert command[-1].endswith("managed skill block")
+    assert command.copy_prompt == "fix this in Cursor"
+
+
 @pytest.mark.parametrize("kind", ["codex", "openrouter", "nvidia", "api"])
 def test_codex_style_resumes_pin_default_project(monkeypatch, kind):
     """Every hosted Codex runtime must override a transcript's saved cwd."""

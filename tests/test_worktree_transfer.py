@@ -790,3 +790,71 @@ def test_transfer_window_refuses_unknown_title(monkeypatch, capsys):
     args = tracker.parse_args(["transfer-window", "--title", "plain shell"])
     assert tracker.cmd_transfer_window(args) == 2
     assert "no ACC session matches focused window title" in capsys.readouterr().err
+
+
+def test_copy_window_copies_registered_prompt_without_spawning_terminal(monkeypatch):
+    """The focused-window copy bridge only touches the clipboard and notifier."""
+    import importlib.util
+    from importlib.machinery import SourceFileLoader
+
+    tracker_path = Path(__file__).resolve().parents[1] / "scripts" / "codex-agent-tracker"
+    loader = SourceFileLoader("tracker_copy_window", str(tracker_path))
+    spec = importlib.util.spec_from_loader("tracker_copy_window", loader)
+    assert spec is not None and spec.loader is not None
+    tracker = importlib.util.module_from_spec(spec)
+    loader.exec_module(tracker)
+    monkeypatch.setattr(
+        tracker,
+        "resolve_transfer_session_by_window_title",
+        lambda title: {
+            "id": "source-id",
+            "copy_prompt": "/goal keep working in Cursor",
+        }
+        if title == "AI - Demo - codex"
+        else None,
+    )
+    copied: list[str] = []
+    notified: list[bool] = []
+    monkeypatch.setattr(
+        tracker,
+        "copy_prompt_to_clipboard",
+        lambda prompt: copied.append(prompt) or True,
+    )
+    monkeypatch.setattr(
+        tracker,
+        "notify_prompt_copied",
+        lambda: notified.append(True) or True,
+    )
+    monkeypatch.setattr(
+        tracker,
+        "spawn_terminal_with_command",
+        lambda *_args, **_kwargs: pytest.fail("copy must not open a terminal"),
+    )
+
+    result = tracker.cmd_copy_window(
+        tracker.parse_args(["copy-window", "--title", "AI - Demo - codex"])
+    )
+
+    assert result == 0
+    assert copied == ["/goal keep working in Cursor"]
+    assert notified == [True]
+
+
+def test_copy_window_refuses_unknown_title(monkeypatch, capsys):
+    """A non-ACC focused terminal cannot be copied accidentally."""
+    import importlib.util
+    from importlib.machinery import SourceFileLoader
+
+    tracker_path = Path(__file__).resolve().parents[1] / "scripts" / "codex-agent-tracker"
+    loader = SourceFileLoader("tracker_copy_window_missing", str(tracker_path))
+    spec = importlib.util.spec_from_loader("tracker_copy_window_missing", loader)
+    assert spec is not None and spec.loader is not None
+    tracker = importlib.util.module_from_spec(spec)
+    loader.exec_module(tracker)
+    monkeypatch.setattr(
+        tracker, "resolve_transfer_session_by_window_title", lambda _title: None
+    )
+
+    args = tracker.parse_args(["copy-window", "--title", "plain shell"])
+    assert tracker.cmd_copy_window(args) == 2
+    assert "no ACC session matches focused window title" in capsys.readouterr().err

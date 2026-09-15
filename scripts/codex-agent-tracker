@@ -385,6 +385,20 @@ class RuntimeSourceGuard:
         return self.candidate_polls >= self.stable_polls
 
 
+class PromptLaunchCommand(list[str]):
+    """Keep the clean user prompt alongside the runtime argv.
+
+    The tracker adds skill annotations to the argv sent to an agent. A focused
+    copy must reproduce the user's launch prompt instead, so this list-like
+    command carries that prompt without changing the subprocess or launcher
+    calling convention.
+    """
+
+    def __init__(self, command: list[str], *, copy_prompt: str) -> None:
+        super().__init__(command)
+        self.copy_prompt = str(copy_prompt or "")
+
+
 def reexec_monitor_if_runtime_changed(
     guard: RuntimeSourceGuard,
     *,
@@ -1196,6 +1210,10 @@ def exec_agent_command(kind: str, project_path: str, env: dict[str, str], comman
             command=command,
             summary=summary,
             tracker_executable=_tracker_executable_path(),
+            copy_prompt=str(
+                getattr(command, "copy_prompt", "")
+                or _prompt_from_agent_command(command)
+            ),
             pre_launch_runtime_session_id=lookup_runtime_session_id(kind, project_path, env),
             log_fn=append_log,
         )
@@ -1539,6 +1557,39 @@ def cmd_transfer_window(args) -> int:
         project_path=str(source.get("transfer_worktree") or ""),
         close_on_child_exit=True,
     )
+
+
+def cmd_copy_window(args) -> int:
+    """Copy the prompt belonging to the focused ACC terminal.
+
+    This is the non-destructive bridge used by Phrase Automation's focused
+    prompt-copy confirmation flow. It never opens a terminal or changes the
+    source session; only the clipboard and desktop notification are touched.
+    """
+    title = str(getattr(args, "title", "") or "").strip()
+    source = resolve_transfer_session_by_window_title(title)
+    if source is None:
+        print(
+            "prompt copy refused: no ACC session matches focused window title",
+            file=sys.stderr,
+        )
+        append_log("focused prompt copy refused unmatched title")
+        return 2
+    prompt = str(source.get("copy_prompt") or "").strip()
+    if not prompt:
+        prompt = _prompt_from_agent_command(source.get("launch_command") or [])
+    if not prompt:
+        print(
+            "prompt copy refused: focused session has no stored launch prompt",
+            file=sys.stderr,
+        )
+        append_log("focused prompt copy refused missing prompt")
+        return 2
+    if not copy_prompt_to_clipboard(prompt):
+        return 1
+    append_log(f"focused prompt copied to clipboard length={len(prompt)}")
+    notify_prompt_copied()
+    return 0
 
 
 def cmd_sessions_attach(args) -> int:
@@ -4941,6 +4992,7 @@ def launch_agent(
             command.extend(["--thinking", reasoning_effort])
         else:
             command.extend(["-c", f'model_reasoning_effort="{reasoning_effort}"'])
+    copy_prompt = prompt
     prompt = annotate_agent_prompt(kind, prompt)
     command, prompt = apply_image_inputs(kind, command, prompt, image_paths or [])
     if resume:
@@ -4980,7 +5032,12 @@ def launch_agent(
             command.append(prompt)
     elif prompt:
         command.append(cline_positional_prompt(prompt) if kind == "cline" else prompt)
-    exec_agent_command(kind, project_path, env, command)
+    exec_agent_command(
+        kind,
+        project_path,
+        env,
+        PromptLaunchCommand(command, copy_prompt=copy_prompt),
+    )
     return 127
 
 
@@ -5400,6 +5457,7 @@ def _launch_opencode_from_args(args, *, resume: bool = False) -> int:
         reasoning_effort=effective_variant,
         resume=resume,
     )
+    copy_prompt = prompt
     prompt = annotate_agent_prompt("opencode", prompt)
     command = build_opencode_launch_command(
         prompt=prompt,
@@ -5408,7 +5466,12 @@ def _launch_opencode_from_args(args, *, resume: bool = False) -> int:
         model=model,
         image_paths=getattr(args, "images", []),
     )
-    exec_agent_command("opencode", project_path, env, command)
+    exec_agent_command(
+        "opencode",
+        project_path,
+        env,
+        PromptLaunchCommand(command, copy_prompt=copy_prompt),
+    )
     return 127
 
 
@@ -5886,6 +5949,7 @@ def queue_qwen_turn(
     if not prompt and not resume:
         print("qa requires a prompt.", file=sys.stderr)
         return 2
+    copy_prompt = prompt
     prompt = annotate_agent_prompt("qwen", prompt)
     project_path = (
         resolve_resume_project_root(os.getcwd())
@@ -5915,6 +5979,7 @@ def queue_qwen_turn(
             "project_path": project_path,
             "project_name": project_name,
             "prompt": prompt,
+            "copy_prompt": copy_prompt,
             "image_paths": list(image_paths or []),
             "completion_message": completion_message or "",
             "resume": resume,
@@ -6031,6 +6096,7 @@ def cmd_resume_qwen(args) -> int:
         parallelism = int(state.get("settings", {}).get("qwen_parallelism", DEFAULT_QWEN_PARALLELISM) or 1)
     if running_qwen_count(state) < parallelism:
         # Direct launch — same path as cr/launch_agent for codex.
+        copy_prompt = prompt
         prompt = annotate_agent_prompt("qwen", prompt)
         project_name = human_project_name(project_path)
         with locked_state() as state:
@@ -6047,7 +6113,12 @@ def cmd_resume_qwen(args) -> int:
             command.append(args.session_id)
         if prompt:
             command.append(prompt)
-        exec_agent_command("qwen", project_path, env, command)
+        exec_agent_command(
+            "qwen",
+            project_path,
+            env,
+            PromptLaunchCommand(command, copy_prompt=copy_prompt),
+        )
         return 127
     # No slot available — fall back to the same queue path without prompt mutation.
     return queue_qwen_turn(prompt, resume=True, session_id=args.session_id, resume_all=resume_all)
@@ -6185,6 +6256,10 @@ def wait_for_qwen_slot_and_exec(item_id: str) -> int:
                         command.append(item["session_id"])
                 if queued_prompt:
                     command.append(queued_prompt)
+                command = PromptLaunchCommand(
+                    command,
+                    copy_prompt=str(item.get("copy_prompt") or ""),
+                )
                 append_log(f"queue exec qwen {item_id}")
                 exec_payload = (item["project_path"], env, command)
         if exec_payload:
@@ -7190,6 +7265,17 @@ def _build_parser():
         help="exact focused Kitty title published by the source ACC session",
     )
     transfer_window.set_defaults(func=cmd_transfer_window)
+
+    copy_window = sub.add_parser(
+        "copy-window",
+        help="copy the prompt belonging to the ACC session behind a Kitty title",
+    )
+    copy_window.add_argument(
+        "--title",
+        required=True,
+        help="exact focused Kitty title published by the source ACC session",
+    )
+    copy_window.set_defaults(func=cmd_copy_window)
 
     parser_ca = sub.add_parser("ca", add_help=False)
     parser_ca.add_argument("--help", action="help")

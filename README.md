@@ -695,6 +695,12 @@ temporary terminal while leaving the source tmux session running. Once the
 receiver tmux exists and its provider terminal has launched successfully, the
 temporary transfer-menu window closes automatically.
 
+Phrase Automation's global **§+8** chord copies the original launch prompt from
+the focused registered ACC session after an Enter confirmation. It only writes
+the clipboard and shows the normal copy notification: the source terminal and
+tmux session remain open and unchanged. The bridge command is
+agent-command-center copy-window --title TITLE.
+
 Every receiving session is stored with ACC's reserved `context-transfer`
 session tag and appears as `[#context-transfer]` in the session browser. Once
 the receiver tmux is live, the old source also gains ACC's reserved `trasfered`
