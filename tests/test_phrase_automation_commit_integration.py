@@ -135,16 +135,31 @@ def test_mark_transferred_invokes_reserved_phrase_command(phrase_mod):
     assert phrase_mod.mark_phrase_automation_note_transferred(
         "note-abc",
         notes_file="/tmp/notes.json",
+        harness="ca",
+        model="gpt-5.6-sol",
+        effort="high",
+        codex_instance=2,
+        worktree="/repo/.worktrees/repo/repo_fix-forecast",
         runner=runner,
         log=lambda _msg: None,
     )
     assert len(calls) == 1
     assert "mark-in-progress-transferred" in calls[0]
-    assert calls[0][-4:] == [
+    assert calls[0][-14:] == [
         "--id",
         "note-abc",
         "--notes-file",
         "/tmp/notes.json",
+        "--harness",
+        "ca",
+        "--model",
+        "gpt-5.6-sol",
+        "--effort",
+        "high",
+        "--codex-instance",
+        "2",
+        "--worktree",
+        "/repo/.worktrees/repo/repo_fix-forecast",
     ]
 
 
