@@ -1081,8 +1081,9 @@ def annotate_prompt_with_selected_skills(
         "throughout this task. Follow their required order: read the project "
         "instructions and skills first, then establish the required worktree "
         "before editing repository files. For required worktree isolation, follow "
-        "the skill's exact project/instance layout: derive the instance from "
-        "CODEX_HOME or CLAUDE_CONFIG_DIR when available, never a generic agent "
+        "the skill's exact project/task layout. Derive the project name from the "
+        "physical live repository basename for the project component of both the "
+        "worktree directory and task branch; never substitute an agent, model, or account "
         "name. Verify the physical worktree path and task branch before each "
         "edit and commit."
     )
