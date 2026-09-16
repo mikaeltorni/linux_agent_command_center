@@ -696,7 +696,9 @@ Phrase Automation's global **§+9** chord calls
 title published by a registered session, then opens the same receiver menu in a
 temporary terminal while leaving the source tmux session running. Once the
 receiver tmux exists and its provider terminal has launched successfully, the
-temporary transfer-menu window closes automatically.
+temporary transfer-menu window closes automatically. Linked Phrase Automation
+notes are retargeted in the same transfer operation to the selected receiver's
+harness, model, reasoning effort, CX account, and worktree.
 
 Phrase Automation's global **§+8**, then **Enter**, copies the focused registered
 ACC session's **§+9 handoff prompt**, including the current transcript-file path,

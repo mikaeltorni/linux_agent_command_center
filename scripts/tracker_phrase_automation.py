@@ -136,14 +136,24 @@ def mark_phrase_automation_note_transferred(
     note_id: str,
     *,
     notes_file: str = "",
+    harness: str = "",
+    model: str = "",
+    effort: str = "",
+    codex_instance: int | None = None,
+    worktree: str = "",
     runner: Callable[[list[str]], subprocess.CompletedProcess[str]] | None = None,
     log: Callable[[str], None] | None = None,
 ) -> bool:
-    """Invoke Phrase Automation's internal transfer-provenance command.
+    """Mark transfer provenance and optionally retarget note ownership.
 
     Args:
         note_id: Stable linked in-progress note id.
         notes_file: Exact shared notes document containing the note.
+        harness: Receiving ACC harness; empty retains provenance-only behavior.
+        model: Receiving model id, or empty to clear its override.
+        effort: Receiving reasoning effort, or empty to clear its override.
+        codex_instance: Positive receiving CX instance, or ``None``.
+        worktree: Receiving worktree, or empty to clear its assignment.
         runner: Injectable subprocess runner for tests.
         log: Optional append-only tracker logger.
 
@@ -167,6 +177,22 @@ def mark_phrase_automation_note_transferred(
         "--notes-file",
         normalized_notes,
     ]
+    normalized_harness = str(harness or "").strip()
+    if normalized_harness:
+        command.extend(
+            [
+                "--harness",
+                normalized_harness,
+                "--model",
+                str(model or "").strip(),
+                "--effort",
+                str(effort or "").strip(),
+                "--codex-instance",
+                str(int(codex_instance or 0)),
+                "--worktree",
+                str(worktree or "").strip(),
+            ]
+        )
     run = runner or (
         lambda argv: subprocess.run(
             argv,
@@ -193,7 +219,10 @@ def mark_phrase_automation_note_transferred(
             )
         return False
     if log is not None:
-        log(f"phrase_automation mark-transferred ok note_id={normalized_id}")
+        log(
+            "phrase_automation mark-transferred ok "
+            f"note_id={normalized_id} receiver={normalized_harness or '(unchanged)'}"
+        )
     return True
 
 

@@ -1843,14 +1843,8 @@ def cmd_transfer(args) -> int:
         f"harness={plan.harness} model={plan.model or ''} effort={effort or ''} "
         f"note_id={plan.note_id or ''}"
     )
-    if plan.note_id and plan.notes_file:
-        mark_phrase_automation_note_transferred(
-            plan.note_id,
-            notes_file=plan.notes_file,
-            log=append_log,
-        )
     note_text = (getattr(args, "note_text", "") or "").strip() or None
-    return launch_agent(
+    launch_status = launch_agent(
         plan.kind,
         prompt,
         resume=False,
@@ -1858,6 +1852,24 @@ def cmd_transfer(args) -> int:
         model=plan.model,
         note_text=note_text,
     )
+    if launch_status == 0 and plan.note_id and plan.notes_file:
+        receiver_instance = requested_instance or None
+        if plan.kind == "codex" and receiver_instance is None:
+            try:
+                receiver_instance = int(resolve_selected_instance()["id"])
+            except (CodexInstanceError, KeyError, TypeError, ValueError) as exc:
+                append_log(f"transfer receiver instance lookup failed: {exc}")
+        mark_phrase_automation_note_transferred(
+            plan.note_id,
+            notes_file=plan.notes_file,
+            harness=plan.harness,
+            model=plan.model or default_model_for_kind(plan.kind) or "",
+            effort=effort or "",
+            codex_instance=receiver_instance,
+            worktree=plan.worktree,
+            log=append_log,
+        )
+    return launch_status
 
 
 def cmd_capture_runtime_session_id(args) -> int:

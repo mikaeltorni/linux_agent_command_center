@@ -411,7 +411,7 @@ def test_source_transfer_exports_receiver_close_authorization(tmp_path, monkeypa
         ),
     )
     seen: dict[str, str] = {}
-    marked: list[tuple[str, str]] = []
+    marked: list[dict[str, object]] = []
 
     def launch(*_args, **_kwargs):
         seen["source"] = os.environ[tracker.ACC_TRANSFER_SOURCE_TMUX_ENV]
@@ -428,12 +428,18 @@ def test_source_transfer_exports_receiver_close_authorization(tmp_path, monkeypa
     monkeypatch.setattr(
         tracker,
         "mark_phrase_automation_note_transferred",
-        lambda note_id, *, notes_file, **_kwargs: marked.append(
-            (note_id, notes_file)
-        ) or True,
+        lambda note_id, **kwargs: marked.append(
+            {"note_id": note_id, **kwargs}
+        )
+        or True,
     )
     monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda _title: None)
     monkeypatch.setattr(tracker, "summarized_prompt_title", lambda *_a, **_k: "title")
+    monkeypatch.setattr(
+        tracker,
+        "default_model_for_kind",
+        lambda kind: "gpt-6-astra" if kind == "codex" else "",
+    )
     args = argparse.Namespace(
         worktree="",
         prompt="",
@@ -456,7 +462,93 @@ def test_source_transfer_exports_receiver_close_authorization(tmp_path, monkeypa
         "instance": "2",
         "effort": "max",
     }
-    assert marked == [("note-linked", "/tmp/notes.json")]
+    assert marked == [
+        {
+            "note_id": "note-linked",
+            "notes_file": "/tmp/notes.json",
+            "harness": "ca",
+            "model": "gpt-6-astra",
+            "effort": "max",
+            "codex_instance": 2,
+            "worktree": str(tmp_path),
+            "log": tracker.append_log,
+        }
+    ]
+
+
+def test_failed_transfer_launch_does_not_retarget_linked_note(tmp_path, monkeypatch):
+    """A source note must keep its owner when no receiver was created."""
+    import argparse
+    import importlib.util
+    from importlib.machinery import SourceFileLoader
+
+    tracker_path = Path(__file__).resolve().parents[1] / "scripts" / "codex-agent-tracker"
+    loader = SourceFileLoader("tracker_transfer_failed_note_link", str(tracker_path))
+    spec = importlib.util.spec_from_loader("tracker_transfer_failed_note_link", loader)
+    assert spec is not None and spec.loader is not None
+    tracker = importlib.util.module_from_spec(spec)
+    loader.exec_module(tracker)
+    monkeypatch.setattr(
+        tracker,
+        "resolve_transfer_session",
+        lambda _ref: {
+            "id": "source-id",
+            "tmux_name": "acc-claude-source",
+            "transfer_worktree": str(tmp_path),
+            "launch_env": {
+                "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "note-linked",
+                "PHRASE_AUTOMATION_NOTES_FILE": "/tmp/notes.json",
+            },
+        },
+    )
+    monkeypatch.setattr(
+        tracker,
+        "prepare_transfer_plan",
+        lambda **kwargs: (
+            type(
+                "Plan",
+                (),
+                {
+                    "dry_run": False,
+                    "prompt": "continue safely",
+                    "transcript_path": "/tmp/source.md",
+                    "worktree": kwargs["worktree"],
+                    "harness": "cca",
+                    "kind": "claude",
+                    "note_id": kwargs["note_id"],
+                    "notes_file": kwargs["notes_file"],
+                    "effort": "high",
+                    "model": "opus",
+                },
+            )(),
+            "",
+        ),
+    )
+    monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda _title: None)
+    monkeypatch.setattr(tracker, "summarized_prompt_title", lambda *_a, **_k: "title")
+    monkeypatch.setattr(tracker, "launch_agent", lambda *_a, **_k: 2)
+    monkeypatch.setattr(
+        tracker,
+        "mark_phrase_automation_note_transferred",
+        lambda *_a, **_k: pytest.fail("failed receiver must not retarget the note"),
+    )
+    args = argparse.Namespace(
+        worktree="",
+        prompt="",
+        source_session="source-id",
+        session_id="",
+        compact=False,
+        harness="cca",
+        codex_instance=0,
+        model="",
+        effort="",
+        note_id="",
+        notes_file="",
+        note_text="",
+        dry_run=False,
+    )
+
+    assert tracker.cmd_transfer(args) == 2
 
 
 def test_source_transfer_discards_inherited_agent_identity(tmp_path, monkeypatch):
