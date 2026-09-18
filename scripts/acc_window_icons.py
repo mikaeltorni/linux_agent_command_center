@@ -24,6 +24,22 @@ from acc_logging_utils import get_logger
 logger = get_logger(__name__)
 
 WM_CLASS_PREFIX = "kitty-acc-agent-"
+# Phrase Automation notes windows use a distinct prefix so ACC can tell a
+# provider-branded notes terminal from a generic Kitty the user typed `ga` in.
+PHRASE_WINDOW_CLASS_PREFIX = "kitty-agent-"
+# Phrase notes windows brand by launcher key (ga/ca/cca/…). Keep this mapping
+# here so ACC does not import Phrase Automation.
+PHRASE_LAUNCHER_FOR_KIND = {
+    "api": "oa",
+    "claude": "cca",
+    "cline": "cla",
+    "codex": "ca",
+    "grok": "ga",
+    "nvidia": "na",
+    "opencode": "oca",
+    "openrouter": "oa",
+    "qwen": "qa",
+}
 ICON_BACKGROUND = "#1b1d22"
 
 
@@ -96,6 +112,25 @@ def window_class_for_kind(kind: str) -> str | None:
     if normalized not in PROVIDER_ICONS:
         return None
     return f"{WM_CLASS_PREFIX}{normalized}"
+
+
+def window_can_attach_in_place(kind: str, wm_class: str | None) -> bool:
+    """Return whether an existing OS window already carries a provider icon.
+
+    Phrase Automation notes windows use ``kitty-agent-<launcher>``. ACC-owned
+    windows use ``kitty-acc-agent-<kind>``. A generic ``kitty`` class must not
+    attach in place: command-line launches inherit a project's Phrase notes
+    env vars, and attaching inside the launching Kitty leaves Grok (and the
+    other providers) looking like a normal terminal.
+    """
+    cls = (wm_class or "").strip()
+    if not cls:
+        return False
+    expected_acc = window_class_for_kind(kind)
+    if expected_acc and cls == expected_acc:
+        return True
+    launcher = PHRASE_LAUNCHER_FOR_KIND.get((kind or "").strip().lower())
+    return bool(launcher) and cls == f"{PHRASE_WINDOW_CLASS_PREFIX}{launcher}"
 
 
 def _data_home() -> Path:

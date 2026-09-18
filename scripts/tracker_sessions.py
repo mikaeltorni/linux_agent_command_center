@@ -35,11 +35,12 @@ from typing import Any, Callable, Mapping, Sequence
 from acc_logging_utils import get_logger, log_call
 from acc_workspace_placement import (
     current_window_id,
+    current_window_wm_class,
     resolve_project_placement,
     schedule_terminal_placement,
     schedule_window_placement,
 )
-from acc_window_icons import ensure_provider_window_icon
+from acc_window_icons import ensure_provider_window_icon, window_can_attach_in_place
 from session_worktree import (
     latest_worktree_for_kind,
     linked_worktree_root,
@@ -762,6 +763,8 @@ def should_attach_in_new_terminal(
     launch_env: dict[str, str] | None = None,
     root: Path | None = None,
     exclude_tmux_name: str | None = None,
+    kind: str = "",
+    window_class: str | None = None,
 ) -> bool:
     """Return whether post-wrap attach should open a separate terminal.
 
@@ -772,16 +775,34 @@ def should_attach_in_new_terminal(
     All raw command-line launches need a new OS window because an existing
     Kitty window's application class cannot be changed reliably after mapping.
     Nested tmux callers also keep spawning separately so their monitor remains.
+
+    A command-line launch in a Phrase-tagged project still inherits notes env
+    vars. That used to look like a notes-originated launch and attach inside
+    generic Kitty, so Grok (and the other providers) showed as Kitty. Only a
+    window that already carries a Phrase or ACC provider class may attach in
+    place.
     """
     _ = (root, exclude_tmux_name)
     transfer_receiver = bool(
         str((launch_env or {}).get(ACC_TRANSFER_SOURCE_TMUX_ENV) or "").strip()
     )
+    if transfer_receiver or bool(os.environ.get("TMUX")):
+        return True
     linked_to_notes = bool(
         (launch_env or {}).get(PHRASE_AUTOMATION_NOTES_FILE_ENV)
         or (launch_env or {}).get(PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID_ENV)
     )
-    return transfer_receiver or bool(os.environ.get("TMUX")) or not linked_to_notes
+    if not linked_to_notes:
+        return True
+    cls = window_class if window_class is not None else current_window_wm_class()
+    in_place = window_can_attach_in_place(kind, cls)
+    logger.info(
+        "notes-linked attach class=%s kind=%s in_place=%s",
+        cls or "(none)",
+        kind or "(none)",
+        in_place,
+    )
+    return not in_place
 
 
 @log_call(logger)
@@ -2992,6 +3013,7 @@ def wrap_launch_in_tmux(
         launch_env=env,
         root=root,
         exclude_tmux_name=tmux_name,
+        kind=kind,
     ):
         logger.info(
             "routing attach to new terminal session=%s nested_tmux=%s",
@@ -3010,14 +3032,7 @@ def wrap_launch_in_tmux(
                 tmux_name,
             )
             return 0
-        linked_to_notes = bool(
-            env.get(PHRASE_AUTOMATION_NOTES_FILE_ENV)
-            or env.get(PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID_ENV)
-        )
-        transfer_receiver = bool(
-            str(env.get(ACC_TRANSFER_SOURCE_TMUX_ENV) or "").strip()
-        )
-        if not os.environ.get("TMUX") and (transfer_receiver or not linked_to_notes):
+        if not os.environ.get("TMUX"):
             close_launching_kitty_window()
         return rc
     logger.info("routing in-place attach session=%s tmux=%s", session_id, tmux_name)

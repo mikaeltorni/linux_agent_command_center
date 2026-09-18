@@ -654,6 +654,35 @@ def test_current_window_id_falls_back_to_the_active_window(monkeypatch):
     ) == "999"
 
 
+def test_read_window_wm_class_parses_xprop_class_string():
+    """xprop reports instance then class; the class is what GNOME matches."""
+    captured: list[list[str]] = []
+
+    def fake_run(argv, **_kwargs):
+        captured.append(list(argv))
+        return subprocess.CompletedProcess(
+            argv,
+            0,
+            'WM_CLASS(STRING) = "kitty", "kitty-acc-agent-grok"\n',
+            "",
+        )
+
+    assert (
+        acc_workspace_placement.read_window_wm_class("144703499", run=fake_run)
+        == "kitty-acc-agent-grok"
+    )
+    assert captured[0][:3] == ["xprop", "-id", "144703499"]
+
+
+def test_read_window_wm_class_returns_empty_on_failure():
+    """A missing window must not be treated as already branded."""
+    def fake_run(argv, **_kwargs):
+        return subprocess.CompletedProcess(argv, 1, "", "xprop: error")
+
+    assert acc_workspace_placement.read_window_wm_class("0", run=fake_run) == ""
+    assert acc_workspace_placement.read_window_wm_class("", run=fake_run) == ""
+
+
 def test_current_window_id_returns_empty_without_xdotool(monkeypatch):
     """No WINDOWID and no xdotool means no window is guessed at."""
     monkeypatch.delenv("WINDOWID", raising=False)

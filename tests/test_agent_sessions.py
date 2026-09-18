@@ -68,12 +68,28 @@ def test_raw_cli_uses_new_terminal_but_notes_attach_in_place(monkeypatch, tmp_pa
     assert tracker_sessions.should_attach_in_new_terminal(root=tmp_path) is True
     assert tracker_sessions.should_attach_in_new_terminal(
         launch_env={"PHRASE_AUTOMATION_NOTES_FILE": "/tmp/notes.json"},
+        kind="codex",
+        window_class="kitty-agent-ca",
+        root=tmp_path,
+    ) is False
+    assert tracker_sessions.should_attach_in_new_terminal(
+        launch_env={"PHRASE_AUTOMATION_NOTES_FILE": "/tmp/notes.json"},
+        kind="grok",
+        window_class="kitty",
+        root=tmp_path,
+    ) is True
+    assert tracker_sessions.should_attach_in_new_terminal(
+        launch_env={"PHRASE_AUTOMATION_NOTES_FILE": "/tmp/notes.json"},
+        kind="grok",
+        window_class="kitty-acc-agent-grok",
         root=tmp_path,
     ) is False
     monkeypatch.setenv("TMUX", "/tmp/tmux-0/default,123,0")
     assert tracker_sessions.should_attach_in_new_terminal(root=tmp_path) is True
     assert tracker_sessions.should_attach_in_new_terminal(
         launch_env={"PHRASE_AUTOMATION_NOTES_FILE": "/tmp/notes.json"},
+        kind="grok",
+        window_class="kitty",
         root=tmp_path,
     ) is True
 
@@ -2542,6 +2558,11 @@ def test_notes_wrap_attaches_in_place_even_with_other_live_sessions(monkeypatch,
     monkeypatch.setattr(tracker_sessions, "attach_tmux_session", fake_attach)
     monkeypatch.setattr(
         tracker_sessions,
+        "current_window_wm_class",
+        lambda: "kitty-agent-ca",
+    )
+    monkeypatch.setattr(
+        tracker_sessions,
         "attach_session_in_new_terminal",
         lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("new terminal attach")),
     )
@@ -2666,6 +2687,11 @@ def test_notes_wrap_attaches_in_place_for_first_session(monkeypatch, tmp_path, c
     monkeypatch.setattr(tracker_sessions, "attach_tmux_session", fake_attach)
     monkeypatch.setattr(
         tracker_sessions,
+        "current_window_wm_class",
+        lambda: "kitty-agent-ca",
+    )
+    monkeypatch.setattr(
+        tracker_sessions,
         "attach_session_in_new_terminal",
         lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("new terminal attach")),
     )
@@ -2682,6 +2708,58 @@ def test_notes_wrap_attaches_in_place_for_first_session(monkeypatch, tmp_path, c
     ) == 0
     assert len(attached) == 1
     assert "new terminal" not in capsys.readouterr().err
+
+
+def test_notes_linked_plain_kitty_wrap_uses_branded_new_terminal(monkeypatch, tmp_path):
+    """Command-line ga in a notes project must not keep a generic Kitty icon."""
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.delenv("TMUX", raising=False)
+    live_sessions: set[str] = set()
+    routed: list[str] = []
+    closed: list[bool] = []
+
+    monkeypatch.setattr(tracker_sessions.shutil, "which", lambda _name: "/usr/bin/tmux")
+    monkeypatch.setattr(
+        tracker_sessions, "tmux_has_session", lambda name: name in live_sessions
+    )
+    monkeypatch.setattr(
+        tracker_sessions,
+        "create_tmux_agent_session",
+        lambda name, _path, _argv: live_sessions.add(name) or 0,
+    )
+    monkeypatch.setattr(tracker_sessions, "apply_session_window_title", lambda *_a: None)
+    monkeypatch.setattr(tracker_sessions, "current_window_wm_class", lambda: "kitty")
+    monkeypatch.setattr(
+        tracker_sessions,
+        "attach_tmux_session",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("in-place attach")),
+    )
+    monkeypatch.setattr(
+        tracker_sessions,
+        "attach_session_in_new_terminal",
+        lambda session_id, **_kwargs: routed.append(session_id) or 0,
+    )
+    monkeypatch.setattr(
+        tracker_sessions,
+        "close_launching_kitty_window",
+        lambda: closed.append(True) or True,
+    )
+
+    assert tracker_sessions.wrap_launch_in_tmux(
+        kind="grok",
+        project_path="/repo",
+        project_name="repo",
+        env={
+            "PHRASE_AUTOMATION_NOTES_FILE": "/tmp/notes.json",
+            "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "note-cli",
+        },
+        command=["grok", "fix", "icons"],
+        summary="Fix icons",
+        tracker_executable="/bin/agent-command-center",
+        root=tmp_path,
+    ) == 0
+    assert len(routed) == 1
+    assert closed == [True]
 
 
 def test_restore_session_rejects_resolver_pre_launch_runtime_id(monkeypatch, tmp_path):
