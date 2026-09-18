@@ -1711,6 +1711,64 @@ def test_ca_parser_accepts_gpt56_max_and_ultra_effort():
     assert tracker.parse_args(["oa", "-xh", "fix"]).reasoning_effort == "xhigh"
 
 
+def test_reasoning_effort_accepts_spelled_out_aliases_for_all_launchers():
+    """Every reasoning launcher accepts single- and double-dash long aliases."""
+    tracker = load_tracker_module()
+    supported = {
+        "ca": ("low", "medium", "high", "xhigh", "max", "ultra"),
+        "oa": ("low", "medium", "high", "xhigh"),
+        "na": ("low", "medium", "high", "xhigh", "max", "ultra"),
+        "nr": ("low", "medium", "high", "xhigh", "max", "ultra"),
+        "cr": ("low", "medium", "high", "xhigh", "max", "ultra"),
+        "cca": ("low", "medium", "high", "xhigh", "max"),
+        "ccr": ("low", "medium", "high", "xhigh"),
+        "cra": ("low", "medium", "high", "xhigh"),
+        "cla": ("low", "medium", "high", "xhigh"),
+        "clr": ("low", "medium", "high", "xhigh"),
+        "ga": ("low", "medium", "high", "xhigh", "max", "ultra"),
+        "gr": ("low", "medium", "high", "xhigh", "max", "ultra"),
+        "gra": ("low", "medium", "high", "xhigh", "max", "ultra"),
+        "cac": ("low", "medium", "high", "xhigh"),
+        "ccc": ("low", "medium", "high", "xhigh"),
+        "clac": ("low", "medium", "high", "xhigh"),
+        "gac": ("low", "medium", "high", "xhigh", "max", "ultra"),
+    }
+
+    aliases = {
+        "low": ("-l", "-low", "--low"),
+        "medium": ("-m", "-medium", "--medium"),
+        "high": ("-h", "-high", "--high"),
+        "xhigh": ("-xh", "-xhigh", "--xhigh"),
+        "max": ("-max", "--max"),
+        "ultra": ("-ultra", "--ultra"),
+    }
+    for command, efforts in supported.items():
+        for effort in efforts:
+            for flag in aliases[effort]:
+                args = tracker.parse_args([command, flag, "do", "it"])
+                assert args.reasoning_effort == effort, (command, flag)
+                assert args.prompt == ["do", "it"]
+
+
+def test_opencode_variants_accept_spelled_out_aliases():
+    """OpenCode's existing high/max variants accept their long aliases too."""
+    tracker = load_tracker_module()
+    for command in ("oca", "ocr", "ocac"):
+        for flag, variant in (
+            ("-h", "high"),
+            ("-high", "high"),
+            ("--high", "high"),
+            ("-xh", "max"),
+            ("-xhigh", "max"),
+            ("--xhigh", "max"),
+            ("-max", "max"),
+            ("--max", "max"),
+        ):
+            args = tracker.parse_args([command, flag, "do", "it"])
+            assert args.opencode_variant == variant, (command, flag)
+            assert args.prompt == ["do", "it"]
+
+
 def test_tracker_parser_accepts_goal_and_supergoal_shortcuts():
     """Command-line flags should be recognized before the REMAINDER prompt."""
     tracker = load_tracker_module()
