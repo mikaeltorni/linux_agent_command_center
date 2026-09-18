@@ -739,9 +739,12 @@ set_desktop_for_window`), then the monitor, then the tile — the same order
 Phrase Automation uses. Monitor and tile moves go through the active
 `monitor-window-hotkeys@local` GNOME Shell extension over `gdbus`. A launch
 that opens a new terminal is identified by that terminal's process id; a launch
-that attaches in place — the command line reusing the window you typed in —
-is identified by the launching window's own `WINDOWID`, so it is moved to the
-project workspace instead of staying put. The installer supplies both
+that attaches in place — a Phrase-branded notes window, or an ACC provider
+window of the same kind — is identified by the launching window's own
+`WINDOWID`, so it is moved to the project workspace instead of staying put.
+A command-line launch from a generic Kitty still opens a new
+`kitty-acc-agent-<kind>` window even when the project has Phrase notes env
+vars, so Grok/Codex/Claude keep their own taskbar icons. The installer supplies both
 command-line dependencies and routing soft-fails without disrupting the agent
 launch if the extension is unavailable.
 

@@ -44,6 +44,18 @@ def test_ensure_provider_window_icon_writes_isolated_entry(tmp_path: Path):
     assert not (tmp_path / "applications/phrase-automation-agent-ca.desktop").exists()
 
 
+def test_window_can_attach_in_place_only_for_branded_classes():
+    """Generic Kitty must not keep a command-line agent; Phrase/ACC brands may."""
+    assert icons.window_can_attach_in_place("grok", "kitty") is False
+    assert icons.window_can_attach_in_place("grok", "") is False
+    assert icons.window_can_attach_in_place("grok", None) is False
+    assert icons.window_can_attach_in_place("grok", "kitty-agent-ga") is True
+    assert icons.window_can_attach_in_place("grok", "kitty-agent-ca") is False
+    assert icons.window_can_attach_in_place("grok", "kitty-acc-agent-grok") is True
+    assert icons.window_can_attach_in_place("codex", "kitty-acc-agent-grok") is False
+    assert icons.window_can_attach_in_place("grok", "kitty-acc-agent-codex") is False
+
+
 def test_install_all_provider_window_icons_is_idempotent(tmp_path: Path):
     """A clean install and later refresh should produce the same complete set."""
     expected = len(icons.PROVIDER_ICONS)
