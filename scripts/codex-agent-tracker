@@ -6829,6 +6829,47 @@ def _add_goal_flags(parser, *, commit: bool = False) -> None:
     )
 
 
+def _add_reasoning_effort_flags(
+    parser,
+    *,
+    default: str,
+    include_max: bool = False,
+    include_ultra: bool = False,
+) -> None:
+    """Register shared short and long reasoning-effort aliases.
+
+    Args:
+        parser: Subparser receiving the mutually exclusive flag group.
+        default: Effort used when no explicit selector is supplied.
+        include_max: Whether to expose the ``max`` effort aliases.
+        include_ultra: Whether to expose the ``ultra`` effort aliases.
+
+    The single-dash long spellings (for example ``-medium``) are retained for
+    compatibility with existing ACC commands; conventional ``--medium``
+    spellings are accepted alongside them.
+    """
+    group = parser.add_mutually_exclusive_group()
+    effort_aliases = [
+        (("-l", "-low", "--low"), "low"),
+        (("-m", "-medium", "--medium"), "medium"),
+        (("-h", "-high", "--high"), "high"),
+        (("-xh", "-xhigh", "--xhigh"), "xhigh"),
+    ]
+    if include_max:
+        effort_aliases.append((("-max", "--max"), "max"))
+    if include_ultra:
+        effort_aliases.append((("-ultra", "--ultra"), "ultra"))
+    for option_strings, effort in effort_aliases:
+        group.add_argument(
+            *option_strings,
+            dest="reasoning_effort",
+            action="store_const",
+            const=effort,
+            help=f"use {effort} reasoning effort",
+        )
+    parser.set_defaults(reasoning_effort=default)
+
+
 def _add_grok_reasoning_flags(parser) -> None:
     """Register Grok's ``-l/-m/-h/-xh`` reasoning-effort selector.
 
@@ -6841,20 +6882,38 @@ def _add_grok_reasoning_flags(parser) -> None:
     Args:
         parser: Grok subparser receiving the mutually exclusive flag group.
     """
+    _add_reasoning_effort_flags(
+        parser,
+        default=DEFAULT_EFFORTS.get("grok", "medium"),
+        include_max=True,
+        include_ultra=True,
+    )
+
+
+def _add_opencode_variant_flags(parser) -> None:
+    """Register OpenCode's high, xhigh, and max variant aliases."""
     group = parser.add_mutually_exclusive_group()
-    for flag, effort in (
-        ("-l", "low"),
-        ("-m", "medium"),
-        ("-h", "high"),
-        ("-xh", "xhigh"),
-        ("-max", "max"),
-        ("-ultra", "ultra"),
-    ):
-        group.add_argument(
-            flag, dest="reasoning_effort", action="store_const", const=effort,
-            help=f"use {effort} reasoning effort",
-        )
-    parser.set_defaults(reasoning_effort=DEFAULT_EFFORTS.get("grok", "medium"))
+    group.add_argument(
+        "-h", "-high", "--high",
+        dest="opencode_variant",
+        action="store_const",
+        const="high",
+        help="use the high OpenCode variant",
+    )
+    group.add_argument(
+        "-xh", "-xhigh", "--xhigh",
+        dest="opencode_variant",
+        action="store_const",
+        const="max",
+        help="use the xhigh/max OpenCode variant",
+    )
+    group.add_argument(
+        "-max", "--max",
+        dest="opencode_variant",
+        action="store_const",
+        const="max",
+        help="use the max OpenCode variant",
+    )
 
 
 def _add_note_flags(parser) -> None:
@@ -7301,14 +7360,12 @@ def _build_parser():
     _add_note_flags(parser_ca)
     parser_ca.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
     parser_ca.add_argument("--model", default="")
-    ca_reasoning = parser_ca.add_mutually_exclusive_group()
-    ca_reasoning.add_argument("-l", dest="reasoning_effort", action="store_const", const="low")
-    ca_reasoning.add_argument("-m", dest="reasoning_effort", action="store_const", const="medium")
-    ca_reasoning.add_argument("-h", dest="reasoning_effort", action="store_const", const="high")
-    ca_reasoning.add_argument("-xh", dest="reasoning_effort", action="store_const", const="xhigh")
-    ca_reasoning.add_argument("-max", dest="reasoning_effort", action="store_const", const="max")
-    ca_reasoning.add_argument("-ultra", dest="reasoning_effort", action="store_const", const="ultra")
-    parser_ca.set_defaults(reasoning_effort="low")
+    _add_reasoning_effort_flags(
+        parser_ca,
+        default="low",
+        include_max=True,
+        include_ultra=True,
+    )
     parser_ca.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_ca.set_defaults(func=cmd_launch_codex)
 
@@ -7339,12 +7396,7 @@ def _build_parser():
     _add_note_flags(parser_oa)
     parser_oa.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
     parser_oa.add_argument("--model", default="")
-    oa_reasoning = parser_oa.add_mutually_exclusive_group()
-    oa_reasoning.add_argument("-l", dest="reasoning_effort", action="store_const", const="low")
-    oa_reasoning.add_argument("-m", dest="reasoning_effort", action="store_const", const="medium")
-    oa_reasoning.add_argument("-h", dest="reasoning_effort", action="store_const", const="high")
-    oa_reasoning.add_argument("-xh", dest="reasoning_effort", action="store_const", const="xhigh")
-    parser_oa.set_defaults(reasoning_effort="high")
+    _add_reasoning_effort_flags(parser_oa, default="high")
     parser_oa.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_oa.set_defaults(func=cmd_launch_codex, kind="openrouter")
 
@@ -7360,14 +7412,12 @@ def _build_parser():
     _add_note_flags(parser_na)
     parser_na.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
     parser_na.add_argument("--model", default="")
-    na_reasoning = parser_na.add_mutually_exclusive_group()
-    na_reasoning.add_argument("-l", dest="reasoning_effort", action="store_const", const="low")
-    na_reasoning.add_argument("-m", dest="reasoning_effort", action="store_const", const="medium")
-    na_reasoning.add_argument("-h", dest="reasoning_effort", action="store_const", const="high")
-    na_reasoning.add_argument("-xh", dest="reasoning_effort", action="store_const", const="xhigh")
-    na_reasoning.add_argument("-max", dest="reasoning_effort", action="store_const", const="max")
-    na_reasoning.add_argument("-ultra", dest="reasoning_effort", action="store_const", const="ultra")
-    parser_na.set_defaults(reasoning_effort="high")
+    _add_reasoning_effort_flags(
+        parser_na,
+        default="high",
+        include_max=True,
+        include_ultra=True,
+    )
     parser_na.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_na.set_defaults(func=cmd_launch_codex, kind="nvidia")
 
@@ -7379,14 +7429,12 @@ def _build_parser():
     _add_goal_flags(parser_nr)
     _add_note_flags(parser_nr)
     parser_nr.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
-    nr_reasoning = parser_nr.add_mutually_exclusive_group()
-    nr_reasoning.add_argument("-l", dest="reasoning_effort", action="store_const", const="low")
-    nr_reasoning.add_argument("-m", dest="reasoning_effort", action="store_const", const="medium")
-    nr_reasoning.add_argument("-h", dest="reasoning_effort", action="store_const", const="high")
-    nr_reasoning.add_argument("-xh", dest="reasoning_effort", action="store_const", const="xhigh")
-    nr_reasoning.add_argument("-max", dest="reasoning_effort", action="store_const", const="max")
-    nr_reasoning.add_argument("-ultra", dest="reasoning_effort", action="store_const", const="ultra")
-    parser_nr.set_defaults(reasoning_effort="high")
+    _add_reasoning_effort_flags(
+        parser_nr,
+        default="high",
+        include_max=True,
+        include_ultra=True,
+    )
     parser_nr.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_nr.set_defaults(func=cmd_resume_codex, kind="nvidia")
 
@@ -7398,14 +7446,8 @@ def _build_parser():
     parser_cca.add_argument("-r", "--recursive", action="store_true", help="run the prompt through Claude's /loop skill")
     parser_cca.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
     parser_cca.add_argument("--model", default="")
-    cca_effort = parser_cca.add_mutually_exclusive_group()
-    cca_effort.add_argument("-l", dest="reasoning_effort", action="store_const", const="low")
-    cca_effort.add_argument("-m", dest="reasoning_effort", action="store_const", const="medium")
-    cca_effort.add_argument("-h", dest="reasoning_effort", action="store_const", const="high")
-    cca_effort.add_argument("-xh", dest="reasoning_effort", action="store_const", const="xhigh")
     # Claude Code's --effort additionally accepts max (its highest level).
-    cca_effort.add_argument("-max", dest="reasoning_effort", action="store_const", const="max")
-    parser_cca.set_defaults(reasoning_effort="low")
+    _add_reasoning_effort_flags(parser_cca, default="low", include_max=True)
     parser_cca.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_cca.set_defaults(func=cmd_launch_claude)
 
@@ -7413,12 +7455,7 @@ def _build_parser():
     parser_cla.add_argument("--help", action="help")
     _add_image_flags(parser_cla)
     parser_cla.add_argument("--model", default="")
-    cla_thinking = parser_cla.add_mutually_exclusive_group()
-    cla_thinking.add_argument("-l", dest="reasoning_effort", action="store_const", const="low")
-    cla_thinking.add_argument("-m", dest="reasoning_effort", action="store_const", const="medium")
-    cla_thinking.add_argument("-h", dest="reasoning_effort", action="store_const", const="high")
-    cla_thinking.add_argument("-xh", dest="reasoning_effort", action="store_const", const="xhigh")
-    parser_cla.set_defaults(reasoning_effort="medium")
+    _add_reasoning_effort_flags(parser_cla, default="medium")
     parser_cla.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_cla.set_defaults(func=cmd_launch_cline)
 
@@ -7426,12 +7463,7 @@ def _build_parser():
     parser_clr.add_argument("--help", action="help")
     parser_clr.add_argument("--id", dest="session_id", default="")
     parser_clr.add_argument("--model", default="")
-    clr_thinking = parser_clr.add_mutually_exclusive_group()
-    clr_thinking.add_argument("-l", dest="reasoning_effort", action="store_const", const="low")
-    clr_thinking.add_argument("-m", dest="reasoning_effort", action="store_const", const="medium")
-    clr_thinking.add_argument("-h", dest="reasoning_effort", action="store_const", const="high")
-    clr_thinking.add_argument("-xh", dest="reasoning_effort", action="store_const", const="xhigh")
-    parser_clr.set_defaults(reasoning_effort="medium")
+    _add_reasoning_effort_flags(parser_clr, default="medium")
     parser_clr.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_clr.set_defaults(func=cmd_resume_cline)
 
@@ -7470,14 +7502,12 @@ def _build_parser():
     _add_goal_flags(parser_cr)
     _add_note_flags(parser_cr)
     parser_cr.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
-    cr_reasoning = parser_cr.add_mutually_exclusive_group()
-    cr_reasoning.add_argument("-l", dest="reasoning_effort", action="store_const", const="low")
-    cr_reasoning.add_argument("-m", dest="reasoning_effort", action="store_const", const="medium")
-    cr_reasoning.add_argument("-h", dest="reasoning_effort", action="store_const", const="high")
-    cr_reasoning.add_argument("-xh", dest="reasoning_effort", action="store_const", const="xhigh")
-    cr_reasoning.add_argument("-max", dest="reasoning_effort", action="store_const", const="max")
-    cr_reasoning.add_argument("-ultra", dest="reasoning_effort", action="store_const", const="ultra")
-    parser_cr.set_defaults(reasoning_effort="low")
+    _add_reasoning_effort_flags(
+        parser_cr,
+        default="low",
+        include_max=True,
+        include_ultra=True,
+    )
     parser_cr.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_cr.set_defaults(func=cmd_resume_codex)
 
@@ -7487,12 +7517,7 @@ def _build_parser():
     _add_note_flags(parser_ccr)
     parser_ccr.add_argument("-r", "--recursive", action="store_true", help="run the prompt through Claude's /loop skill")
     parser_ccr.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
-    ccr_effort = parser_ccr.add_mutually_exclusive_group()
-    ccr_effort.add_argument("-l", dest="reasoning_effort", action="store_const", const="low")
-    ccr_effort.add_argument("-m", dest="reasoning_effort", action="store_const", const="medium")
-    ccr_effort.add_argument("-h", dest="reasoning_effort", action="store_const", const="high")
-    ccr_effort.add_argument("-xh", dest="reasoning_effort", action="store_const", const="xhigh")
-    parser_ccr.set_defaults(reasoning_effort="low")
+    _add_reasoning_effort_flags(parser_ccr, default="low")
     parser_ccr.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_ccr.set_defaults(func=cmd_resume_claude)
 
@@ -7504,12 +7529,7 @@ def _build_parser():
     _add_goal_flags(parser_cra)
     _add_note_flags(parser_cra)
     parser_cra.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
-    cra_reasoning = parser_cra.add_mutually_exclusive_group()
-    cra_reasoning.add_argument("-l", dest="reasoning_effort", action="store_const", const="low")
-    cra_reasoning.add_argument("-m", dest="reasoning_effort", action="store_const", const="medium")
-    cra_reasoning.add_argument("-h", dest="reasoning_effort", action="store_const", const="high")
-    cra_reasoning.add_argument("-xh", dest="reasoning_effort", action="store_const", const="xhigh")
-    parser_cra.set_defaults(reasoning_effort="low")
+    _add_reasoning_effort_flags(parser_cra, default="low")
     parser_cra.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_cra.set_defaults(func=cmd_resume_codex, resume_all=True)
 
@@ -7555,12 +7575,7 @@ def _build_parser():
     _add_note_flags(parser_commit_codex)
     parser_commit_codex.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
     parser_commit_codex.add_argument("--model", default=COMMIT_DEFAULT_MODELS["codex"])
-    commit_reasoning = parser_commit_codex.add_mutually_exclusive_group()
-    commit_reasoning.add_argument("-l", dest="reasoning_effort", action="store_const", const="low")
-    commit_reasoning.add_argument("-m", dest="reasoning_effort", action="store_const", const="medium")
-    commit_reasoning.add_argument("-h", dest="reasoning_effort", action="store_const", const="high")
-    commit_reasoning.add_argument("-xh", dest="reasoning_effort", action="store_const", const="xhigh")
-    parser_commit_codex.set_defaults(reasoning_effort="low")
+    _add_reasoning_effort_flags(parser_commit_codex, default="low")
     parser_commit_codex.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_commit_codex.set_defaults(func=cmd_launch_codex, commit_mode=True)
 
@@ -7571,24 +7586,14 @@ def _build_parser():
     parser_commit_claude.add_argument("-r", "--recursive", dest="recursive", action="store_true", help="run the prompt through Claude's bundled /loop skill before applying the commit skill")
     parser_commit_claude.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
     parser_commit_claude.add_argument("--model", default=COMMIT_DEFAULT_MODELS["claude"])
-    ccc_effort = parser_commit_claude.add_mutually_exclusive_group()
-    ccc_effort.add_argument("-l", dest="reasoning_effort", action="store_const", const="low")
-    ccc_effort.add_argument("-m", dest="reasoning_effort", action="store_const", const="medium")
-    ccc_effort.add_argument("-h", dest="reasoning_effort", action="store_const", const="high")
-    ccc_effort.add_argument("-xh", dest="reasoning_effort", action="store_const", const="xhigh")
-    parser_commit_claude.set_defaults(reasoning_effort="low")
+    _add_reasoning_effort_flags(parser_commit_claude, default="low")
     parser_commit_claude.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_commit_claude.set_defaults(func=cmd_launch_claude, commit_mode=True)
 
     parser_commit_cline = sub.add_parser("clac", add_help=False)
     parser_commit_cline.add_argument("--help", action="help")
     parser_commit_cline.add_argument("--model", default="")
-    clac_thinking = parser_commit_cline.add_mutually_exclusive_group()
-    clac_thinking.add_argument("-l", dest="reasoning_effort", action="store_const", const="low")
-    clac_thinking.add_argument("-m", dest="reasoning_effort", action="store_const", const="medium")
-    clac_thinking.add_argument("-h", dest="reasoning_effort", action="store_const", const="high")
-    clac_thinking.add_argument("-xh", dest="reasoning_effort", action="store_const", const="xhigh")
-    parser_commit_cline.set_defaults(reasoning_effort="medium")
+    _add_reasoning_effort_flags(parser_commit_cline, default="medium")
     parser_commit_cline.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_commit_cline.set_defaults(func=cmd_launch_cline, commit_mode=True)
 
@@ -7607,10 +7612,7 @@ def _build_parser():
     _add_goal_flags(parser_oca)
     _add_note_flags(parser_oca)
     parser_oca.add_argument("--model", default="")
-    oca_variant = parser_oca.add_mutually_exclusive_group()
-    oca_variant.add_argument("-h", dest="opencode_variant", action="store_const", const="high")
-    oca_variant.add_argument("-xh", dest="opencode_variant", action="store_const", const="max")
-    oca_variant.add_argument("-max", "--max", dest="opencode_variant", action="store_const", const="max")
+    _add_opencode_variant_flags(parser_oca)
     parser_oca.set_defaults(opencode_variant=None)
     parser_oca.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_oca.set_defaults(func=cmd_launch_opencode)
@@ -7620,10 +7622,7 @@ def _build_parser():
     _add_goal_flags(parser_ocr)
     _add_note_flags(parser_ocr)
     parser_ocr.add_argument("--model", default="")
-    ocr_variant = parser_ocr.add_mutually_exclusive_group()
-    ocr_variant.add_argument("-h", dest="opencode_variant", action="store_const", const="high")
-    ocr_variant.add_argument("-xh", dest="opencode_variant", action="store_const", const="max")
-    ocr_variant.add_argument("-max", "--max", dest="opencode_variant", action="store_const", const="max")
+    _add_opencode_variant_flags(parser_ocr)
     parser_ocr.set_defaults(opencode_variant=None)
     parser_ocr.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_ocr.set_defaults(func=cmd_resume_opencode)
@@ -7633,10 +7632,7 @@ def _build_parser():
     _add_goal_flags(parser_ocac, commit=True)
     _add_note_flags(parser_ocac)
     parser_ocac.add_argument("--model", default="")
-    ocac_variant = parser_ocac.add_mutually_exclusive_group()
-    ocac_variant.add_argument("-h", dest="opencode_variant", action="store_const", const="high")
-    ocac_variant.add_argument("-xh", dest="opencode_variant", action="store_const", const="max")
-    ocac_variant.add_argument("-max", "--max", dest="opencode_variant", action="store_const", const="max")
+    _add_opencode_variant_flags(parser_ocac)
     parser_ocac.set_defaults(opencode_variant=None)
     parser_ocac.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_ocac.set_defaults(func=cmd_launch_opencode, commit_mode=True)
