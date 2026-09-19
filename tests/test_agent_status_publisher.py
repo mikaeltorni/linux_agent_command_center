@@ -1351,6 +1351,36 @@ def test_published_row_carries_the_chatgpt_account_it_was_launched_on():
     assert "codex_instance" not in by_note["note-default"].as_dict()
 
 
+def test_published_direct_codex_row_carries_the_chatgpt_account_it_was_launched_on():
+    """Direct Codex wrapper registrations publish their explicit CX account."""
+    now = _now()
+    state = {
+        "agents": {
+            "direct-ca2": {
+                "token": "direct-ca2",
+                "kind": "codex",
+                "active_turn": False,
+                "started_at": (now - timedelta(minutes=1)).isoformat(),
+                "phrase_automation_note_id": "note-direct-ca2",
+                "codex_instance": "2",
+            }
+        }
+    }
+
+    entries = build_agent_status_entries(
+        state,
+        [],
+        now=now,
+        capture_pane=lambda _name: "",
+        tmux_has_session=lambda _name: False,
+        activity_state={},
+    )
+
+    assert len(entries) == 1
+    assert entries[0].codex_instance == "2"
+    assert entries[0].as_dict()["codex_instance"] == "2"
+
+
 def test_instance_rows_carry_the_grey_last_activity_age():
     """Published instance data ships the same ``N ago`` token the notes app shows."""
     activity = _now() - timedelta(minutes=5)

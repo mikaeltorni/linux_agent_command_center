@@ -3960,6 +3960,8 @@ def cmd_start(args) -> int:
             or os.environ.get("PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID", ""),
             "phrase_automation_notes_file": getattr(args, "phrase_automation_notes_file", "")
             or os.environ.get("PHRASE_AUTOMATION_NOTES_FILE", ""),
+            "codex_instance": getattr(args, "codex_instance", "")
+            or os.environ.get(ACC_CODEX_INSTANCE_ENV, ""),
             "task_description": task_description_from_command(args.command),
             "instance_number": args.instance_number,
             "agent_display": args.agent_display or AGENT_TYPES.get(args.kind, AGENT_TYPES["codex"])["display"],
@@ -6988,6 +6990,7 @@ def _build_parser():
     # because cmd_start falls back to the inherited CODEX_AGENT_FEATURE_KEY.
     start.add_argument("--feature-key", default="")
     start.add_argument("--instance-number", default="")
+    start.add_argument("--codex-instance", default="")
     start.add_argument("--agent-display", default="")
     start.add_argument("--queue-id", default="")
     start.add_argument("--followup-chain", default="")

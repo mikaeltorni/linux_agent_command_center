@@ -563,6 +563,7 @@ def test_codex_wrappers_export_tracker_run_id_for_notify_hooks():
 
     assert 'export CODEX_AGENT_RUN_ID="\\$agent_run_id"' in codex_source
     assert '--voice "\\$CODEX__TTS_VOICE"' in codex_source
+    assert '--codex-instance "\\${ACC_CODEX_INSTANCE:-}"' in codex_source
     assert '--project-name "\\${CODEX_AGENT_PROJECT_NAME:-}"' in codex_source
     assert 'export CODEX_AGENT_RUN_ID="\\$agent_run_id"' in qwen_source
 

@@ -164,6 +164,13 @@ def _codex_instance_from_registry(entry: dict[str, Any]) -> str:
     return str(launch_env.get("ACC_CODEX_INSTANCE") or "").strip()
 
 
+def _codex_instance_from_agent(agent: dict[str, Any] | None) -> str:
+    """Return the explicit CX account retained by a direct tracker record."""
+    if not isinstance(agent, dict):
+        return ""
+    return str(agent.get("codex_instance") or "").strip()
+
+
 def _note_id_from_registry(entry: dict[str, Any]) -> str:
     """Return the in-progress note id recorded in a registry entry's launch env."""
     launch_env = entry.get("launch_env") or {}
@@ -867,7 +874,10 @@ def build_agent_status_entries(
                 note_id=note_id,
                 active_turn=active_turn,
                 phase_reason=decision.reason,
-                codex_instance=_codex_instance_from_registry(reg),
+                codex_instance=(
+                    _codex_instance_from_registry(reg)
+                    or _codex_instance_from_agent(agent)
+                ),
                 project_path=_project_path_for(reg, agent),
                 run_started_at=resolve_run_started_at(
                     agent if isinstance(agent, dict) else None,
@@ -910,6 +920,7 @@ def build_agent_status_entries(
                 note_id=note_id,
                 active_turn=False,
                 phase_reason=decision.reason,
+                codex_instance=_codex_instance_from_agent(agent),
                 project_path=_project_path_for({}, agent),
             )
         )
