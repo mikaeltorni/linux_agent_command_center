@@ -1311,7 +1311,7 @@ def test_finished_claude_pane_with_draft_still_reports_draft():
     assert phase == PHASE_DRAFT
 
 
-def test_published_row_carries_the_chatgpt_account_it_was_launched_on():
+def test_published_row_carries_the_chatgpt_account_it_was_launched_on(monkeypatch):
     """Consumers need ACC_CODEX_INSTANCE to read the right account's limits."""
     now = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
     registry = [
@@ -1335,6 +1335,7 @@ def test_published_row_carries_the_chatgpt_account_it_was_launched_on():
         },
     ]
     panes = {"acc-codex-ca2": "› \n", "acc-codex-default": "› \n"}
+    monkeypatch.setattr(publisher, "selected_instance_id", lambda: 2)
     entries = build_agent_status_entries(
         {},
         registry,
@@ -1346,9 +1347,9 @@ def test_published_row_carries_the_chatgpt_account_it_was_launched_on():
     by_note = {e.note_id: e for e in entries}
     assert by_note["note-ca2"].codex_instance == "2"
     assert by_note["note-ca2"].as_dict()["codex_instance"] == "2"
-    # An unpinned launch stays silent rather than claiming account 1.
-    assert by_note["note-default"].codex_instance == ""
-    assert "codex_instance" not in by_note["note-default"].as_dict()
+    # An unpinned launch follows the same persisted account as bare ``ca``.
+    assert by_note["note-default"].codex_instance == "2"
+    assert by_note["note-default"].as_dict()["codex_instance"] == "2"
 
 
 def test_published_direct_codex_row_carries_the_chatgpt_account_it_was_launched_on():
