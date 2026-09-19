@@ -38,6 +38,7 @@ from agent_activity_age import (
     activity_age_text,
     activity_ages_for_entries,
 )
+from agent_note_tags import note_tags_for_entries
 from agent_phase_resolve import (
     DEFAULT_IDLE_DONE_THRESHOLD_SECONDS,
     DEFAULT_INACTIVE_DONE_SECONDS,
@@ -1141,12 +1142,15 @@ def apply_outlines_from_entries(
     entries: list[AgentStatusEntry],
     *,
     outline_sync: KittyOutlineSync | None = None,
+    registry_rows: list[dict[str, Any]] | None = None,
 ) -> dict[str, str]:
     """Apply Kitty edge outlines for published status entries.
 
     Args:
         entries: Latest status rows (live ones with tmux names get outlines).
         outline_sync: Injectable syncer for tests.
+        registry_rows: Session registry rows used to locate notes documents
+            for the tags box (read-only).
 
     Returns:
         Applied fingerprint map from the outline syncer.
@@ -1175,12 +1179,18 @@ def apply_outlines_from_entries(
         logger.warning("activity ages unavailable: %s", exc)
         ages = {}
     try:
+        tags = note_tags_for_entries(rows, registry_rows=registry_rows)
+    except Exception as exc:  # pragma: no cover - defensive boundary
+        logger.warning("note tags unavailable: %s", exc)
+        tags = {}
+    try:
         return syncer.sync(
             notes=notes,
             phases=phases,
             note_tmux=note_tmux,
             rate_limit_timers=banners,
             activity_ages=ages,
+            note_tags=tags,
         )
     except Exception as exc:  # pragma: no cover - defensive boundary
         logger.warning("outline apply failed: %s", exc)
@@ -1270,5 +1280,7 @@ def publish_agent_status_tick(
     write_status_snapshot(snapshot, path=snapshot_path(base))
     publish_model_status_bar(entries, registry_rows, now=reference, state_dir=base)
     if apply_outlines:
-        apply_outlines_from_entries(entries, outline_sync=outline_sync)
+        apply_outlines_from_entries(
+            entries, outline_sync=outline_sync, registry_rows=registry_rows
+        )
     return snapshot

@@ -115,6 +115,15 @@ def test_configure_installs_tracker_phrase_automation_module():
     assert "tracker_phrase_automation.py" in standalone_source
 
 
+def test_configure_installs_agent_note_tags_module():
+    """The tags titlebar box module is copied beside the outline helper."""
+    tracker_source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
+    standalone_source = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
+
+    assert "agent_note_tags.py" in tracker_source
+    assert "agent_note_tags.py" in standalone_source
+
+
 def test_configure_no_longer_installs_summarizer_modules():
     """The OpenRouter summarizer moved to linux_kitty_terminal_description.
 

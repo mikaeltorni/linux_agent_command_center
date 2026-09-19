@@ -526,6 +526,40 @@ def build_frame_age_line(note_id: str, age: Any | None) -> str:
     return line
 
 
+def build_frame_tags_line(note_id: str, tags: Any | None) -> str:
+    """Build one TAGS line for the box left of the top-right age label.
+
+    Only the joined display names cross the pipe. An empty name list clears
+    the box so it occupies no width. Unchanged fingerprints are skipped by
+    :meth:`OutlineFrameController.tags`.
+
+    Args:
+        note_id: Stable outline id the box belongs to.
+        tags: A banner-like object with ``names`` / ``text`` / ``rgb``, or
+            None to clear.
+
+    Returns:
+        A single protocol line without a trailing newline.
+    """
+    outline_id = (note_id or "").strip()
+    text = ""
+    if tags is not None:
+        text_fn = getattr(tags, "text", None)
+        if callable(text_fn):
+            text = str(text_fn() or "").strip()
+        if not text:
+            names = getattr(tags, "names", ()) or ()
+            text = " · ".join(
+                str(name).strip() for name in names if str(name).strip()
+            )
+    if not text:
+        return f"TAGS {outline_id} -"
+    rgb = getattr(tags, "rgb", (0xE8, 0xEC, 0xF4))
+    r, g, b = rgb
+    payload = base64.b64encode(text.encode("utf-8")).decode("ascii")
+    return f"TAGS {outline_id} {int(r)} {int(g)} {int(b)} {payload}"
+
+
 
 @dataclass(frozen=True)
 class OutlineNoteInput:
@@ -1631,6 +1665,8 @@ class OutlineFrameController:
         self._labels: dict[str, str] = {}
         # note_id → last sent top-right activity-age fingerprint.
         self._ages: dict[str, str] = {}
+        # note_id → last sent tags-box fingerprint.
+        self._tags: dict[str, str] = {}
 
     def _default_spawn(self) -> subprocess.Popen[Any]:
         """Spawn the X11 outline helper process with a pipe-connected stdin."""
@@ -1760,6 +1796,58 @@ class OutlineFrameController:
                 self._ages[note_id] = fingerprint
         return ok
 
+    def tags(self, note_id: str, tags: Any | None) -> bool:
+        """Set or clear the tags box left of the top-right age label.
+
+        Unchanged names are not re-sent. An empty name list is treated as a
+        clear so the helper frees the width.
+
+        Args:
+            note_id: Stable outline id.
+            tags: Banner-like object with ``names``/``fingerprint``, or None
+                to clear.
+
+        Returns:
+            True when a line was written or the box was already current.
+        """
+        if not note_id:
+            return False
+        payload = tags
+        fingerprint = ""
+        if payload is not None:
+            text_fn = getattr(payload, "text", None)
+            text = str(text_fn() or "").strip() if callable(text_fn) else ""
+            names = tuple(getattr(payload, "names", ()) or ())
+            if not text and not any(str(name).strip() for name in names):
+                payload = None
+            else:
+                fingerprint = (
+                    payload.fingerprint()
+                    if hasattr(payload, "fingerprint")
+                    else text
+                )
+        if self._tags.get(note_id, "") == fingerprint:
+            return True
+        ok = self._write(build_frame_tags_line(note_id, payload))
+        if ok:
+            logger = getattr(self, "_logger", None)
+            if payload is None:
+                self._tags.pop(note_id, None)
+                _log(
+                    logger,
+                    "info",
+                    f"kitty_outline.py:tags_cleared note_id={note_id}",
+                )
+            else:
+                self._tags[note_id] = fingerprint
+                count = len(getattr(payload, "names", ()) or ())
+                _log(
+                    logger,
+                    "info",
+                    f"kitty_outline.py:tags_set note_id={note_id} count={count}",
+                )
+        return ok
+
     def remove(self, note_id: str) -> bool:
         """Remove the edge frame for one note."""
         ok = self._write(build_frame_remove_line(note_id))
@@ -1767,6 +1855,7 @@ class OutlineFrameController:
             self._active.discard(note_id)
             self._labels.pop(note_id, None)
             self._ages.pop(note_id, None)
+            self._tags.pop(note_id, None)
         return ok
 
     def clear(self) -> bool:
@@ -1776,6 +1865,7 @@ class OutlineFrameController:
             self._active.clear()
             self._labels.clear()
             self._ages.clear()
+            self._tags.clear()
         return ok
 
     def sync_desired(
@@ -1783,6 +1873,7 @@ class OutlineFrameController:
         desired: Mapping[str, tuple[int, OutlineColor]],
         timers: Mapping[str, Any] | None = None,
         ages: Mapping[str, Any] | None = None,
+        tags: Mapping[str, Any] | None = None,
     ) -> None:
         """Apply frames for desired note→(x11_id, color); remove the rest.
 
@@ -1792,11 +1883,14 @@ class OutlineFrameController:
                 drawn at the top-left corner. Missing ids are cleared.
             ages: Optional note_id → grey last-activity label drawn at the
                 top-right corner. Missing ids are cleared.
+            tags: Optional note_id → catalog display-name box drawn immediately
+                left of the age label. Missing ids are cleared.
         """
         for note_id, (x11_id, color) in desired.items():
             self.upsert(note_id, x11_id, color)
             self.label(note_id, (timers or {}).get(note_id))
             self.age(note_id, (ages or {}).get(note_id))
+            self.tags(note_id, (tags or {}).get(note_id))
         for note_id in list(self._active - set(desired)):
             self.remove(note_id)
 
@@ -2028,6 +2122,7 @@ class KittyOutlineSync:
         targets: Sequence[KittyOutlineTarget] | None = None,
         rate_limit_timers: Mapping[str, Any] | None = None,
         activity_ages: Mapping[str, Any] | None = None,
+        note_tags: Mapping[str, Any] | None = None,
     ) -> dict[str, str]:
         """Sync outlines to match the current In Progress notes and phases.
 
@@ -2044,6 +2139,8 @@ class KittyOutlineSync:
             activity_ages: Optional note_id → grey ``N ago`` last-activity
                 label rendered at the top-right corner, left of the window's
                 minimize/maximize/close buttons.
+            note_tags: Optional note_id → catalog display-name box drawn
+                immediately left of the age label. Missing ids hide the box.
 
         Returns:
             Updated applied fingerprint map (also stored on ``self``).
@@ -2115,7 +2212,7 @@ class KittyOutlineSync:
                 )
             )
             self._frames.sync_desired(
-                frame_desired, rate_limit_timers, activity_ages
+                frame_desired, rate_limit_timers, activity_ages, note_tags
             )
             if fingerprint != previous_frames:
                 self._frame_fingerprint = fingerprint
