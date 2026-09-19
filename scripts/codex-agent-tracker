@@ -7359,10 +7359,10 @@ def _build_parser():
     _add_goal_flags(parser_ca)
     _add_note_flags(parser_ca)
     parser_ca.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
-    parser_ca.add_argument("--model", default="")
+    parser_ca.add_argument("--model", default="gpt-5.6-luna")
     _add_reasoning_effort_flags(
         parser_ca,
-        default="low",
+        default="xhigh",
         include_max=True,
         include_ultra=True,
     )

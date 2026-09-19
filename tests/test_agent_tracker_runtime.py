@@ -1793,7 +1793,7 @@ def test_tracker_parser_accepts_goal_and_supergoal_shortcuts():
 
 
     args = tracker.parse_args(["ca", "-sg", "start", "editing"])
-    assert args.reasoning_effort == "low"
+    assert args.reasoning_effort == "xhigh"
     assert args.goal is False
     repo_arg, supergoal_requested = tracker._supergoal_args(args)
     assert repo_arg == ""
@@ -2240,7 +2240,7 @@ def test_ca_supergoal_also_uses_goal_prefix(monkeypatch):
     assert fetch_calls == [""]
     assert launched["prompt"].startswith("/goal start editing\n")
     assert "\nSearch results for `the default repository`:\nresearch for \n" in launched["prompt"]
-    assert launched["reasoning_effort"] == "low"
+    assert launched["reasoning_effort"] == "xhigh"
 
 
 def test_sg_search_prints_supergoal_results(monkeypatch):

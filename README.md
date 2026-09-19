@@ -213,7 +213,7 @@ acc help claude       # narrow it to one runtime
 ```
 
 ```bash
-ca "prompt for OpenAI Codex"
+ca "prompt for OpenAI Codex"  # defaults to GPT-5.6 Luna with xhigh reasoning
 ca -gpt-6-astra "run with GPT-6 Astra (newest flagship; max reasoning + ultra)"
 ca -gpt-5.6-sol "run with GPT-5.6 Sol (max reasoning + ultra)"
 ca -gpt-5.6-terra "run with GPT-5.6 Terra"
@@ -225,7 +225,7 @@ ca -terra "short alias for GPT-5.6 Terra"
 ca -luna "short alias for GPT-5.6 Luna"
 ca -gpt-5.5 "run with GPT-5.5"
 ca ls                      # list supported Codex models
-ca -m "prompt with medium reasoning"  # -l/-low/--low, -m/-medium/--medium, -h/-high/--high, or -xh/-xhigh/--xhigh; default: -l
+ca -m "prompt with medium reasoning"  # -l/-low/--low, -m/-medium/--medium, -h/-high/--high, or -xh/-xhigh/--xhigh; default: -xh
 ca -g "ask the repo /goal question"
 ga --image /tmp/screenshot.png "inspect this screenshot before fixing the issue"
 cca -opus-5 "run with Claude Opus 5"
