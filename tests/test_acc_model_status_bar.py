@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -16,6 +16,7 @@ from acc_model_status_bar import (  # noqa: E402
     PAYLOAD_FILENAME,
     build_model_status_payload,
     empty_payload,
+    format_agent_phase_label,
     git_branch,
     payload_path,
     provider_meta,
@@ -24,6 +25,7 @@ from acc_model_status_bar import (  # noqa: E402
     render_plain,
     write_model_status_payload,
 )
+from agent_activity_age import format_run_timer  # noqa: E402
 
 NOW = datetime(2026, 8, 9, 12, 0, tzinfo=timezone.utc)
 
@@ -323,3 +325,70 @@ def test_workspace_map_survives_a_missing_or_broken_notes_file(tmp_path, monkeyp
     assert mod.workspace_map_for_registry([{"launch_env": {"PHRASE_AUTOMATION_NOTES_FILE": str(broken)}}]) == {}
     missing = tmp_path / "missing.json"
     assert mod.workspace_map_for_registry([{"launch_env": {"PHRASE_AUTOMATION_NOTES_FILE": str(missing)}}]) == {}
+
+
+def test_live_row_publishes_run_started_at_and_plain_clock():
+    """A live run publishes ACC's start instant and renders the compact clock."""
+    started = NOW - timedelta(minutes=12, seconds=34)
+    rows = [
+        {
+            "key": "1",
+            "kind": "claude",
+            "phase": "RUNNING",
+            "tmux_name": "acc-claude-1",
+            "run_started_at": started.isoformat(),
+            "run_active": True,
+        }
+    ]
+    registry = [
+        {
+            "id": "s1",
+            "tmux_name": "acc-claude-1",
+            "summary": "Add model status bar",
+            "project_name": "agent_command_center",
+        }
+    ]
+
+    payload = build_model_status_payload(rows, registry, now=NOW)
+    agent = payload["providers"][0]["agents"][0]
+
+    assert agent["run_started_at"] == started.isoformat()
+    assert agent["run_active"] is True
+    expected = format_run_timer(12 * 60 + 34)
+    assert expected == "12:34"
+    assert format_agent_phase_label(agent, now=NOW) == expected
+    assert "RUNNING" not in format_agent_phase_label(agent, now=NOW)
+    plain = render_plain(payload, now=NOW)
+    assert expected in plain
+    assert "RUNNING" not in plain.split("\n", 1)[-1]
+
+
+def test_idle_row_plain_render_keeps_phase_word():
+    """DONE/idle rows keep their phase word and never grow a ticking clock."""
+    rows = [
+        {
+            "key": "3",
+            "kind": "codex",
+            "phase": "DONE",
+            "tmux_name": "acc-codex-1",
+            "run_started_at": (NOW - timedelta(minutes=12, seconds=34)).isoformat(),
+            "run_active": False,
+        }
+    ]
+    registry = [
+        {
+            "id": "s3",
+            "tmux_name": "acc-codex-1",
+            "summary": "Idle session",
+            "project_name": "phrase_automation",
+        }
+    ]
+
+    payload = build_model_status_payload(rows, registry, now=NOW)
+    agent = payload["providers"][0]["agents"][0]
+    assert agent["run_active"] is False
+    assert format_agent_phase_label(agent, now=NOW) == "DONE"
+    plain = render_plain(payload, now=NOW)
+    assert "DONE" in plain
+    assert "12:34" not in plain
+    assert "RUNNING" not in plain.split("\n", 1)[-1]
