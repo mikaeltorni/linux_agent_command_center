@@ -402,6 +402,57 @@ def test_ca1_shortcut_selects_primary(isolated_home):
     assert env[INSTANCE_ENV] == "1"
 
 
+@pytest.mark.parametrize("command, instance_id", [("ca", "1"), ("ca1", "1"), ("ca2", "2")])
+def test_bare_codex_launch_defaults_to_luna_xhigh(
+    isolated_home, monkeypatch, command, instance_id
+):
+    """Bare Codex launches use Luna with xhigh on every account shortcut."""
+    tracker = load_tracker()
+    if instance_id == "2":
+        create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+    else:
+        list_instances()
+    monkeypatch.setattr(tracker, "goal_default_enabled", lambda: False)
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda *a, **k: None)
+    monkeypatch.setattr(tracker, "summarized_prompt_title", lambda *a, **k: "title")
+    captured: dict = {}
+    monkeypatch.setattr(
+        tracker,
+        "launch_agent",
+        lambda kind, prompt, **kwargs: captured.update(
+            kind=kind,
+            prompt=prompt,
+            model=kwargs.get("model"),
+            effort=kwargs.get("reasoning_effort"),
+        )
+        or 0,
+    )
+
+    result = tracker.cmd_launch_codex(
+        tracker.parse_args([command, "hello", "world"])
+    )
+
+    assert result == 0
+    assert captured == {
+        "kind": "codex",
+        "prompt": "hello world",
+        "model": "gpt-5.6-luna",
+        "effort": "xhigh",
+    }
+    assert os.environ[INSTANCE_ENV] == instance_id
+
+
+def test_codex_default_model_and_effort_allow_overrides():
+    """Explicit model and effort flags still replace the shared defaults."""
+    tracker = load_tracker()
+
+    args = tracker.parse_args(["ca1", "--model", "gpt-5.5", "-h", "override"])
+
+    assert args.model == "gpt-5.5"
+    assert args.reasoning_effort == "high"
+
+
 def test_ca2_keeps_flags_and_multiword_prompt(isolated_home, monkeypatch):
     """Instance shortcuts still join flags and multi-word prompts like ``ca``."""
     tracker = load_tracker()
