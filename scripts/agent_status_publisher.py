@@ -65,6 +65,7 @@ from stale_pane_monitor import (
     list_acc_tmux_session_starts,
     list_live_acc_tmux_names,
 )
+from codex_account_instances import selected_instance_id
 from worktree_activity import newest_change_epochs
 
 logger = get_logger(__name__)
@@ -149,19 +150,27 @@ def _codex_instance_from_registry(entry: dict[str, Any]) -> str:
     ACC registers extra ChatGPT logins as isolated ``CODEX_HOME`` directories
     and pins each launch with ``ACC_CODEX_INSTANCE``. Consumers need that id to
     read the right account's rate limits: the poller publishes one entry per
-    login, and without the id every Codex terminal falls back to whichever
-    account the taskbar happens to have selected.
+    login. Older or unwrapped rows without that pin follow the persisted
+    account selected by ``caN``, matching a plain ``ca`` launch.
 
     Args:
         entry: One ACC session registry row.
 
     Returns:
-        The instance id as a string, or "" when the row carries no pin.
+        The explicit or persisted instance id as a string, or "" when the row
+        is not a Codex row or account selection cannot be resolved.
     """
-    launch_env = entry.get("launch_env") or {}
-    if not isinstance(launch_env, dict):
+    if str(entry.get("kind") or "").strip().lower() != "codex":
         return ""
-    return str(launch_env.get("ACC_CODEX_INSTANCE") or "").strip()
+    launch_env = entry.get("launch_env") or {}
+    if isinstance(launch_env, dict):
+        explicit = str(launch_env.get("ACC_CODEX_INSTANCE") or "").strip()
+        if explicit:
+            return explicit
+    try:
+        return str(selected_instance_id())
+    except (OSError, TypeError, ValueError):
+        return ""
 
 
 def _codex_instance_from_agent(agent: dict[str, Any] | None) -> str:
