@@ -3377,6 +3377,7 @@ def test_cmd_start_records_the_feature_key_from_the_launch_environment(monkeypat
             completion_message="",
             feature_key="",
             instance_number="1",
+            codex_instance="2",
             agent_display="",
             queue_id="",
             followup_chain="",
@@ -3387,6 +3388,7 @@ def test_cmd_start_records_the_feature_key_from_the_launch_environment(monkeypat
     )
 
     assert state["agents"]["run-1"]["feature_key"] == "launch-env-key"
+    assert state["agents"]["run-1"]["codex_instance"] == "2"
 
 
 def test_finish_announcement_uses_its_own_session_label_not_a_later_launch(monkeypatch):
