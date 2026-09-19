@@ -1352,6 +1352,35 @@ def test_published_row_carries_the_chatgpt_account_it_was_launched_on(monkeypatc
     assert by_note["note-default"].as_dict()["codex_instance"] == "2"
 
 
+def test_published_unpinned_codex_row_defaults_to_primary_account(monkeypatch):
+    """A primary-only setup still publishes the CX1 identity."""
+    now = _now()
+    registry = [
+        {
+            "id": "sess-primary",
+            "kind": "codex",
+            "tmux_name": "acc-codex-primary",
+            "launch_env": {
+                "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "note-primary",
+            },
+        }
+    ]
+    monkeypatch.setattr(publisher, "selected_instance_id", lambda: 1)
+
+    entries = build_agent_status_entries(
+        {},
+        registry,
+        now=now,
+        capture_pane=lambda _name: "› \n",
+        tmux_has_session=lambda _name: True,
+        activity_state={},
+    )
+
+    assert len(entries) == 1
+    assert entries[0].codex_instance == "1"
+    assert entries[0].as_dict()["codex_instance"] == "1"
+
+
 def test_published_direct_codex_row_carries_the_chatgpt_account_it_was_launched_on():
     """Direct Codex wrapper registrations publish their explicit CX account."""
     now = _now()
