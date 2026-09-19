@@ -83,6 +83,35 @@ def test_outline_publisher_sends_terminal_banners_to_the_shared_frame_host(
     assert syncer.sync.call_args.kwargs["rate_limit_timers"] == {"note-2": banner}
 
 
+def test_outline_publisher_sends_note_tags_to_the_shared_frame_host(
+    monkeypatch, tmp_path
+):
+    """Linked-note catalog names travel through the outline tags input."""
+    from agent_note_tags import NoteTagsBanner
+
+    banner = NoteTagsBanner(names=("urgent", "review"))
+    monkeypatch.setattr(
+        publisher,
+        "note_tags_for_entries",
+        lambda _entries, **_kwargs: {"note-2": banner},
+    )
+    syncer = MagicMock()
+    syncer.sync.return_value = {"note-2": "fingerprint"}
+    entry = AgentStatusEntry(
+        key="session-2",
+        phase="RUNNING",
+        last_activity_at=_now(),
+        kind="codex",
+        tmux_name="acc-codex-two",
+        note_id="note-2",
+    )
+
+    assert apply_outlines_from_entries([entry], outline_sync=syncer) == {
+        "note-2": "fingerprint"
+    }
+    assert syncer.sync.call_args.kwargs["note_tags"] == {"note-2": banner}
+
+
 def test_resolve_lifecycle_phase_running_done_stopped_draft_attn():
     now = _now()
     recent = now - timedelta(seconds=0.1)

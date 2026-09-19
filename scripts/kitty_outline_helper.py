@@ -18,6 +18,8 @@ Protocol (one UTF-8 command per line on stdin)::
     LABEL <note_id> -
     AGE <note_id> <r> <g> <b> <since_epoch>
     AGE <note_id> -
+    TAGS <note_id> <r> <g> <b> <base64 names>
+    TAGS <note_id> -
     REMOVE <note_id>
     CLEAR
     QUIT
@@ -26,9 +28,11 @@ Protocol (one UTF-8 command per line on stdin)::
 static ``CXn`` account identity (deadline 0), a rate-limit countdown, or both
 as one composed prefix. ``AGE`` owns the grey top-right "last activity"
 label, right-aligned but kept clear of the window's minimize/maximize/close
-buttons. Both carry an absolute instant only: countdowns and ``N ago`` tokens
-are re-rendered on the helper's own poll, so the tracker does not push a new
-line every second.
+buttons. ``TAGS`` owns a separate box immediately left of that age label
+with the linked note's catalog display names; an empty/cleared spec takes
+no width. LABEL and AGE carry an absolute instant only: countdowns and
+``N ago`` tokens are re-rendered on the helper's own poll, so the tracker
+does not push a new line every second.
 
 The workspace number badge in the top-left corner (its own box, left of the
 ``LABEL`` banner) has no protocol verb: the helper numbers its own frames
@@ -152,6 +156,8 @@ BANNER_PAD_Y = 3
 # markers instead of one run-on strip.
 INDEX_BADGE_RGB = (0xE8, 0xEC, 0xF4)
 INDEX_BADGE_GAP_X = 6
+# Gap between the tags box and the age box so they read as two markers.
+TAGS_GAP_X = 6
 # Repaint cadence for an unchanged banner: cheap insurance against losing
 # content to an expose (strips select no events) without redrawing at the
 # outline's monitor-refresh poll rate.
@@ -565,6 +571,27 @@ class IndexSpec:
         return str(self.number) if self.number > 0 else ""
 
 
+@dataclass(frozen=True)
+class TagsSpec:
+    """Catalog display names shown in their own box left of the age label.
+
+    The tracker sends the joined names once; the helper paints them as a
+    static string. An empty name list hides the box so it occupies no width.
+
+    Attributes:
+        names: Display names in the note's assignment order.
+        rgb: Text color on the shared dark banner fill.
+    """
+
+    names: tuple[str, ...] = ()
+    rgb: tuple[int, int, int] = INDEX_BADGE_RGB
+
+    def text(self, now: float | None = None) -> str:
+        """Return the joined tag label; static, so ``now`` is ignored."""
+        del now
+        return " · ".join(str(name).strip() for name in self.names if str(name).strip())
+
+
 class X11Display:
     """Thin owner for the X connection + color cache."""
 
@@ -962,11 +989,12 @@ class TerminalBannerHost:
     every placement tick, which is what makes both the rate-limit countdown and
     the ``N ago`` age live without per-second traffic.
 
-    Three corners share this one host: the workspace number badge and the
+    Four corners share this one host: the workspace number badge and the
     CX/rate-limit banner (both left-aligned, the banner indented past the
-    badge), and the right-aligned grey activity age, which reserves the
+    badge), the right-aligned grey activity age, which reserves the
     window-control cluster's width so it never lands under the
-    minimize/maximize/close buttons.
+    minimize/maximize/close buttons, and the tags box immediately left of
+    that age label.
     """
 
     def __init__(
@@ -996,7 +1024,7 @@ class TerminalBannerHost:
         self.align = align
         self.reserve = max(int(reserve), 0)
         self.indent = max(int(indent), 0)
-        self.spec: BannerSpec | AgeSpec | IndexSpec | None = None
+        self.spec: BannerSpec | AgeSpec | IndexSpec | TagsSpec | None = None
         self.win = 0
         self._draw: Any = None
         self._last_text = ""
@@ -1006,7 +1034,9 @@ class TerminalBannerHost:
         self._last_draw = 0.0
         self._visible = False
 
-    def update_spec(self, spec: BannerSpec | AgeSpec | IndexSpec | None) -> None:
+    def update_spec(
+        self, spec: BannerSpec | AgeSpec | IndexSpec | TagsSpec | None
+    ) -> None:
         """Replace the banner content; ``None`` hides it on the next tick."""
         if spec == self.spec:
             return
@@ -1206,6 +1236,12 @@ class OutlineFrameHost:
             align="right",
             reserve=titlebar_button_zone_px(),
         )
+        self.tags = TerminalBannerHost(
+            display,
+            spec.note_id,
+            align="right",
+            reserve=titlebar_button_zone_px(),
+        )
 
     def update_spec(self, spec: FrameSpec) -> None:
         """Replace the frame's appearance spec; applied on the next ``place`` call."""
@@ -1245,6 +1281,24 @@ class OutlineFrameHost:
     def set_age(self, age: AgeSpec | None) -> None:
         """Set (or clear) the grey activity age shown at the top-right corner."""
         self.age.update_spec(age)
+
+    def set_tags(self, tags: TagsSpec | None) -> None:
+        """Set (or clear) the tags box immediately left of the age label.
+
+        An empty spec hides the box on the next place so it takes no width.
+        Tag names are never logged — only the note id and count.
+        """
+        previous = self.tags.spec
+        self.tags.update_spec(tags)
+        count = len(tags.names) if tags is not None else 0
+        shown = bool(tags is not None and tags.text())
+        was_shown = bool(previous is not None and previous.text())
+        if shown and not was_shown:
+            LOGGER.info("tags set note=%s count=%s", self.spec.note_id, count)
+        elif not shown and was_shown:
+            LOGGER.info("tags cleared note=%s", self.spec.note_id)
+        elif shown and previous != tags:
+            LOGGER.info("tags refreshed note=%s count=%s", self.spec.note_id, count)
 
     def _recover_missing_strips(self) -> bool:
         """Recreate strip windows discarded with an off-workspace WM frame.
@@ -1361,11 +1415,13 @@ class OutlineFrameHost:
         parent: int | None,
         offset: tuple[int, int, int, int] | None,
     ) -> None:
-        """Place the three corner labels for the current terminal frame.
+        """Place the corner labels for the current terminal frame.
 
         The number badge is placed first because its rendered width decides how
         far the CX/rate-limit banner is indented; the gap between them keeps the
-        two boxes visually separate.
+        two boxes visually separate. Age is placed next so its width can reserve
+        the tags box immediately to its left; a zero-width tags place leaves
+        the age x unchanged.
 
         Args:
             x: Terminal frame left edge in root coordinates.
@@ -1378,7 +1434,10 @@ class OutlineFrameHost:
         badge_width = self.index.place(x, y, width, thickness, parent, offset)
         self.banner.indent = badge_width + INDEX_BADGE_GAP_X if badge_width else 0
         self.banner.place(x, y, width, thickness, parent, offset)
-        self.age.place(x, y, width, thickness, parent, offset)
+        age_width = self.age.place(x, y, width, thickness, parent, offset)
+        extra = age_width + TAGS_GAP_X if age_width else 0
+        self.tags.reserve = self.age.reserve + extra
+        self.tags.place(x, y, width, thickness, parent, offset)
 
     def hide(self) -> None:
         """Unmap all four strips (and every corner label) and forget placement state."""
@@ -1388,6 +1447,7 @@ class OutlineFrameHost:
         self.index.hide()
         self.banner.hide()
         self.age.hide()
+        self.tags.hide()
         self.last_frame = None
         self.last_place_key = None
 
@@ -1399,6 +1459,7 @@ class OutlineFrameHost:
         self.index.destroy()
         self.banner.destroy()
         self.age.destroy()
+        self.tags.destroy()
         self.last_frame = None
         self.last_place_key = None
 
@@ -1641,6 +1702,8 @@ class OutlineHelperApp:
         self._banners: dict[str, BannerSpec] = {}
         # Same late/early arrival problem for the top-right activity age.
         self._ages: dict[str, AgeSpec] = {}
+        # And for the tags box left of that age label.
+        self._tags: dict[str, TagsSpec] = {}
 
     def run(self) -> int:
         """Block on stdin + geometry poll until QUIT/EOF."""
@@ -1685,11 +1748,13 @@ class OutlineHelperApp:
             self.frames.clear()
             self._banners.clear()
             self._ages.clear()
+            self._tags.clear()
             return False
         if cmd == "REMOVE" and len(parts) >= 2:
             host = self.frames.pop(parts[1], None)
             self._banners.pop(parts[1], None)
             self._ages.pop(parts[1], None)
+            self._tags.pop(parts[1], None)
             if host is not None:
                 host.destroy()
             return False
@@ -1698,6 +1763,9 @@ class OutlineHelperApp:
             return False
         if cmd == "AGE" and len(parts) >= 3:
             self._handle_age(parts)
+            return False
+        if cmd == "TAGS" and len(parts) >= 3:
+            self._handle_tags(parts)
             return False
         if cmd == "UPSERT" and len(parts) >= 8:
             note_id = parts[1]
@@ -1725,6 +1793,7 @@ class OutlineHelperApp:
                 host.update_spec(spec)
             host.set_banner(self._banners.get(note_id))
             host.set_age(self._ages.get(note_id))
+            host.set_tags(self._tags.get(note_id))
             self._place_host(host)
         return False
 
@@ -1797,6 +1866,44 @@ class OutlineHelperApp:
         host = self.frames.get(note_id)
         if host is not None:
             host.set_age(spec)
+            self._place_host(host)
+
+    def _handle_tags(self, parts: list[str]) -> None:
+        """Apply one ``TAGS`` protocol line.
+
+        ``TAGS <note_id> -`` clears the box; otherwise the line carries
+        ``<r> <g> <b> <base64 names>`` and the helper paints those names in
+        their own box left of the age label.
+
+        Args:
+            parts: Whitespace-split protocol line.
+        """
+        note_id = parts[1]
+        spec: TagsSpec | None = None
+        if parts[2] != "-":
+            if len(parts) < 6:
+                return
+            try:
+                rgb = (
+                    max(0, min(255, int(parts[2]))),
+                    max(0, min(255, int(parts[3]))),
+                    max(0, min(255, int(parts[4]))),
+                )
+                label = base64.b64decode(parts[5]).decode("utf-8", "replace").strip()
+            except (ValueError, binascii.Error):
+                return
+            names = tuple(
+                part.strip() for part in label.split(" · ") if part.strip()
+            )
+            if names:
+                spec = TagsSpec(names=names, rgb=rgb)
+        if spec is None:
+            self._tags.pop(note_id, None)
+        else:
+            self._tags[note_id] = spec
+        host = self.frames.get(note_id)
+        if host is not None:
+            host.set_tags(spec)
             self._place_host(host)
 
     def _sample_host(
