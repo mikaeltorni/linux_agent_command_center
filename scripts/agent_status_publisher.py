@@ -174,10 +174,18 @@ def _codex_instance_from_registry(entry: dict[str, Any]) -> str:
 
 
 def _codex_instance_from_agent(agent: dict[str, Any] | None) -> str:
-    """Return the explicit CX account retained by a direct tracker record."""
+    """Return the direct record's CX account or the persisted Codex selection."""
     if not isinstance(agent, dict):
         return ""
-    return str(agent.get("codex_instance") or "").strip()
+    if str(agent.get("kind") or "").strip().lower() != "codex":
+        return ""
+    explicit = str(agent.get("codex_instance") or "").strip()
+    if explicit:
+        return explicit
+    try:
+        return str(selected_instance_id())
+    except (OSError, TypeError, ValueError):
+        return ""
 
 
 def _note_id_from_registry(entry: dict[str, Any]) -> str:

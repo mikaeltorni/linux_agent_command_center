@@ -1411,6 +1411,36 @@ def test_published_direct_codex_row_carries_the_chatgpt_account_it_was_launched_
     assert entries[0].as_dict()["codex_instance"] == "2"
 
 
+def test_published_direct_unpinned_codex_row_follows_selected_account(monkeypatch):
+    """Legacy direct rows follow the latest account selected by ``caN``."""
+    now = _now()
+    state = {
+        "agents": {
+            "direct-default": {
+                "token": "direct-default",
+                "kind": "codex",
+                "active_turn": False,
+                "started_at": (now - timedelta(minutes=1)).isoformat(),
+                "phrase_automation_note_id": "note-direct-default",
+            }
+        }
+    }
+    monkeypatch.setattr(publisher, "selected_instance_id", lambda: 2)
+
+    entries = build_agent_status_entries(
+        state,
+        [],
+        now=now,
+        capture_pane=lambda _name: "",
+        tmux_has_session=lambda _name: False,
+        activity_state={},
+    )
+
+    assert len(entries) == 1
+    assert entries[0].codex_instance == "2"
+    assert entries[0].as_dict()["codex_instance"] == "2"
+
+
 def test_instance_rows_carry_the_grey_last_activity_age():
     """Published instance data ships the same ``N ago`` token the notes app shows."""
     activity = _now() - timedelta(minutes=5)
