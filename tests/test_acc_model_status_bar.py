@@ -16,6 +16,7 @@ from acc_model_status_bar import (  # noqa: E402
     PAYLOAD_FILENAME,
     build_model_status_payload,
     empty_payload,
+    format_agent_phase_label,
     git_branch,
     payload_path,
     provider_meta,
@@ -24,6 +25,7 @@ from acc_model_status_bar import (  # noqa: E402
     render_plain,
     write_model_status_payload,
 )
+from agent_activity_age import format_run_timer, parse_activity_epoch  # noqa: E402
 
 NOW = datetime(2026, 8, 9, 12, 0, tzinfo=timezone.utc)
 
@@ -323,3 +325,44 @@ def test_workspace_map_survives_a_missing_or_broken_notes_file(tmp_path, monkeyp
     assert mod.workspace_map_for_registry([{"launch_env": {"PHRASE_AUTOMATION_NOTES_FILE": str(broken)}}]) == {}
     missing = tmp_path / "missing.json"
     assert mod.workspace_map_for_registry([{"launch_env": {"PHRASE_AUTOMATION_NOTES_FILE": str(missing)}}]) == {}
+
+
+def test_live_row_publishes_run_start_and_plain_clock_omits_running():
+    """A live snapshot row publishes its start; the human row shows the clock."""
+    started = datetime(2026, 8, 9, 11, 47, 26, tzinfo=timezone.utc)
+    rows = [
+        {
+            "key": "1",
+            "kind": "claude",
+            "phase": "RUNNING",
+            "phase_reason": "in-flight-footer",
+            "tmux_name": "acc-claude-1",
+            "run_started_at": started.isoformat(),
+            "run_active": True,
+        },
+        {"key": "3", "kind": "codex", "phase": "DONE", "tmux_name": "acc-codex-1"},
+    ]
+
+    payload = build_model_status_payload(rows, _registry_rows(), now=NOW)
+    live = payload["providers"][0]["agents"][0]
+    done = payload["providers"][1]["agents"][0]
+
+    assert live["phase"] == "RUNNING"
+    assert live["run_started_at"] == started.isoformat()
+    assert live["run_active"] is True
+    clock = format_run_timer(
+        int(NOW.timestamp() - parse_activity_epoch(live["run_started_at"]))
+    )
+    assert clock == "12:34"
+    assert format_agent_phase_label(live, now=NOW) == clock
+    assert "RUNNING" not in format_agent_phase_label(live, now=NOW)
+
+    plain = render_plain(payload, now=NOW)
+    live_line = next(line for line in plain.splitlines() if "Add model status bar" in line)
+    assert clock in live_line
+    assert "RUNNING" not in live_line
+    done_line = next(line for line in plain.splitlines() if "phrase_automation" in line)
+    assert "DONE" in done_line
+    assert clock not in done_line
+    assert done["phase"] == "DONE"
+    assert format_agent_phase_label(done, now=NOW) == "DONE"

@@ -10,9 +10,11 @@ and publishes a small, provider-grouped document
 
 * one row per provider (Codex, Claude, Grok, Qwen, …) with the number of live
   and currently running agents plus the symbolic icon name to render, and
-* one nested row per agent with its phase, summarized title, Phrase Automation
-  project tag, worktree path, git branch, model name, and tmux session name for
-  the click-through menu.
+* one nested row per agent with its phase, ``run_started_at`` / ``run_active``
+  (the same live-run clock the top-right window uses), summarized title, Phrase
+  Automation project tag, worktree path, git branch, model name, and tmux
+  session name for the click-through menu. Live rows render that clock in
+  place of the word ``RUNNING``.
 
 Consumers:
     agent-command-center model-status [--json|--plain]
@@ -31,6 +33,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 
 from acc_logging_utils import get_logger, log_call
+from agent_activity_age import format_run_timer, parse_activity_epoch
 
 logger = get_logger(__name__)
 
@@ -411,10 +414,20 @@ def _agent_row(
         worktree = (worktree_for(tmux_name) or "").strip()
     if not worktree:
         worktree = str(registry_entry.get("project_path") or "").strip()
+    phase = str(row.get("phase") or "").strip().upper()
+    raw_started = row.get("run_started_at")
+    if isinstance(raw_started, datetime):
+        started_at = raw_started if raw_started.tzinfo else raw_started.replace(tzinfo=timezone.utc)
+        run_started_at = started_at.astimezone(timezone.utc).isoformat()
+    else:
+        run_started_at = str(raw_started or "").strip()
+    run_active = bool(row.get("run_active")) or (
+        phase in RUNNING_PHASES and bool(run_started_at)
+    )
     return {
         "key": str(row.get("key") or ""),
         "kind": kind,
-        "phase": str(row.get("phase") or "").strip().upper(),
+        "phase": phase,
         "phase_reason": str(row.get("phase_reason") or "").strip(),
         "active_turn": bool(row.get("active_turn")),
         "title": agent_title(registry_entry, kind),
@@ -428,6 +441,8 @@ def _agent_row(
         "workspace": resolve_workspace(worktree, workspaces or {}) or 0,
         "project_tag": resolve_project_tag(worktree, project_tags or {}),
         "last_activity_at": str(row.get("last_activity_at") or ""),
+        "run_started_at": run_started_at,
+        "run_active": run_active,
     }
 
 
@@ -599,15 +614,52 @@ def publish_model_status(
     return payload
 
 
-def render_plain(payload: dict[str, Any]) -> str:
+@log_call(logger)
+def format_agent_phase_label(
+    agent: dict[str, Any],
+    *,
+    now: datetime | None = None,
+) -> str:
+    """Return the human phase column for one model-status agent row.
+
+    A live run with a known ``run_started_at`` shows ACC's compact elapsed
+    clock (the same ``M:SS`` / ``H:MM:SS`` as the top-right window) instead of
+    the word ``RUNNING``. Other phases keep their phase word. The internal
+    ``phase`` key on the payload is unchanged.
+
+    Args:
+        agent: Published agent row (``phase``, ``run_started_at``, ``run_active``).
+        now: Reference clock; defaults to current UTC time.
+
+    Returns:
+        Clock text such as ``12:34``, or a phase word such as ``DONE``.
+    """
+    phase = str(agent.get("phase") or "").strip().upper() or "?"
+    started = str(agent.get("run_started_at") or "").strip()
+    run_active = bool(agent.get("run_active")) or phase in RUNNING_PHASES
+    if run_active and started:
+        since = parse_activity_epoch(started)
+        if since > 0:
+            reference = now or datetime.now(timezone.utc)
+            if reference.tzinfo is None:
+                reference = reference.replace(tzinfo=timezone.utc)
+            clock = format_run_timer(int(max(reference.timestamp() - since, 0)))
+            logger.debug("model-status live-row clock=%s phase=%s", clock, phase)
+            return clock
+    return phase
+
+
+def render_plain(payload: dict[str, Any], *, now: datetime | None = None) -> str:
     """Render a published payload as human-readable console text.
 
     Args:
         payload: Document from :func:`build_model_status_payload`.
+        now: Reference clock for live-run clocks; defaults to current UTC time.
 
     Returns:
         Multi-line text: one provider header per provider plus indented agent
-        rows, or a single "no agents" line.
+        rows, or a single "no agents" line. Live rows show the elapsed clock
+        instead of the word ``RUNNING``.
     """
     providers = payload.get("providers") or []
     if not providers:
@@ -624,7 +676,8 @@ def render_plain(payload: dict[str, Any]) -> str:
             suffix = f" [{branch}]" if branch else ""
             project_tag = str(agent.get("project_tag") or "").strip()
             tag = f"{project_tag} " if project_tag else ""
-            lines.append(f"  {tag}{agent.get('phase', '?'):<12} {agent.get('title', '')}")
+            label = format_agent_phase_label(agent, now=now)
+            lines.append(f"  {tag}{label:<12} {agent.get('title', '')}")
             if where:
                 lines.append(f"               {where}{suffix}")
     return "\n".join(lines)
