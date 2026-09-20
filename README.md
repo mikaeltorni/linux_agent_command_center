@@ -601,6 +601,11 @@ Sessions launched directly inside a linked worktree, including context-transfer
 receivers, retain that assignment when their pane later returns to the main
 checkout for deployment.
 
+Kitty launches initialize titles without `--title`, which would freeze the
+desktop title at launch. The live rescan updates the tab, terminal, and native
+OS window title through a silent Kitty helper, including windows already open
+with an older fixed title; no terminal restart is required.
+
 `linux_lmstudio_local_agents` owns the LM Studio AppImage, model registry,
 downloads, boot script, and serving service. ACC retains only an optional
 delegated `lm_studio` component for standalone fallback and does not expose or

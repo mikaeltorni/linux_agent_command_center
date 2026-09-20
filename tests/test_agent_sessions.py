@@ -2179,9 +2179,9 @@ def test_apply_session_window_title_updates_outer_kitty(monkeypatch):
     assert ok is True
     assert kitty_cmds
     joined = " ".join(kitty_cmds[0])
-    assert "set-tab-title" in joined or "set-window-title" in " ".join(
-        " ".join(cmd) for cmd in kitty_cmds
-    )
+    assert "kitten" in kitty_cmds[0]
+    assert "kitty_session_title.py" in joined
+    assert "id:7" in kitty_cmds[0]
     assert any(
         "Fix window hotkeys - installation_scripts-wt-hotkeys" in cmd
         for cmd in kitty_cmds
@@ -2274,13 +2274,9 @@ def test_spawn_terminal_uses_provider_class_for_kitty(monkeypatch):
         kind="qwen",
     ) == 0
     assert launched
-    assert launched[0][:5] == [
-        "kitty",
-        "--class",
-        "kitty-acc-agent-qwen",
-        "--title",
-        "Qwen task",
-    ]
+    assert launched[0][:3] == ["kitty", "--class", "kitty-acc-agent-qwen"]
+    assert "--title" not in launched[0]
+    assert "Qwen task" in launched[0][-1]
 
 
 def test_spawn_terminal_can_close_kitty_when_command_finishes(monkeypatch):
@@ -2308,15 +2304,15 @@ def test_spawn_terminal_can_close_kitty_when_command_finishes(monkeypatch):
         kind="codex",
         close_on_child_exit=True,
     ) == 0
-    assert launched[0][:7] == [
+    assert launched[0][:5] == [
         "kitty",
         "--class",
         "kitty-acc-agent-codex",
         "--override",
         "close_on_child_death=yes",
-        "--title",
-        "Transfer task",
     ]
+    assert "--title" not in launched[0]
+    assert "Transfer task" in launched[0][-1]
 
 
 def _stub_spawn_placement(monkeypatch, placement):

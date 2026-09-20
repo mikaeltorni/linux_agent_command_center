@@ -1620,8 +1620,9 @@ def _set_kitty_title_for_client(
     Kitty does not pick up bare tmux window renames when ``set-titles`` is off
     (the desktop default). Attached clients expose ``KITTY_WINDOW_ID`` and
     ``KITTY_LISTEN_ON`` in their environment; remote-control those to update the
-    user-visible Mutter/taskbar title. Falls back to an OSC-2 write on the
-    client tty when remote control is unavailable.
+    user-visible Mutter/taskbar title using a silent kitten that also updates
+    the OS title locked by older ``--title`` launches. Falls back to an OSC-2
+    write on the client tty when remote control is unavailable.
 
     Args:
         pid: tmux client process id.
@@ -1645,39 +1646,23 @@ def _set_kitty_title_for_client(
             base.extend(["@", "--to", listen_on])
         else:
             base.append("@")
-        commands = [
-            base
-            + [
-                "set-tab-title",
-                "--match",
-                f"window_id:{window_id}",
-                clean,
-            ],
-            base
-            + [
-                "set-window-title",
-                "--match",
-                f"id:{window_id}",
-                clean,
-            ],
+        # --title locks Kitty's OS title independently of terminal/tab titles.
+        # The no-UI kitten repairs already-open windows through Kitty itself.
+        command = base + [
+            "kitten", "--match", f"id:{window_id}",
+            str(Path(__file__).with_name("kitty_session_title.py")), clean,
         ]
-        ok = False
-        for command in commands:
-            try:
-                result = runner(
-                    command,
-                    check=False,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    timeout=1,
-                )
-            except (OSError, subprocess.TimeoutExpired) as exc:
-                logger.debug("kitty title command failed pid=%s: %s", pid, exc)
-                continue
+        try:
+            result = runner(
+                command, check=False, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, timeout=1,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            logger.debug("kitty title command failed pid=%s: %s", pid, exc)
+        else:
             if getattr(result, "returncode", 1) == 0:
-                ok = True
-        if ok:
-            return True
+                return True
+            logger.debug("kitty title command rejected pid=%s status=%s", pid, result.returncode)
     if tty:
         try:
             with Path(tty).open("w", encoding="utf-8") as stream:
@@ -2072,11 +2057,10 @@ def spawn_terminal_with_command(
                 "kitty",
                 *class_args,
                 *close_args,
-                "--title",
-                window_title,
                 "bash",
                 "-lc",
-                script,
+                # Initialize without --title, which freezes the OS title.
+                f"printf '\\033]2;%s\\007' {shlex.quote(window_title)}; {script}",
             ]
         )
     if shutil.which("gnome-terminal"):
@@ -2493,8 +2477,8 @@ def spawn_detached_title_reassert(
 ) -> None:
     """Re-apply the full title after a new Kitty window attaches.
 
-    Fresh launches paint ``kitty --title`` correctly, then the agent TUI often
-    overwrites the OS window title within the first second. Reopen/reboot work
+    Fresh launches initialize the title with OSC, then the agent TUI can
+    overwrite it within the first second. Reopen/reboot work
     because Super+S / monitor rescan reassert later; brand-new windows need an
     early reassert once the tmux client (and KITTY_WINDOW_ID) exist.
     """
