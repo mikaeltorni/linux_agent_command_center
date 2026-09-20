@@ -35,6 +35,30 @@ def test_codex_history_reads_only_exact_runtime_session_and_skips_tool_records(t
     ]
 
 
+def test_codex_style_history_falls_back_to_user_response_items_without_events(tmp_path):
+    """Local/Qwen rollouts may record user turns only as response items."""
+    home = tmp_path / "qwen"
+    _write(home / "sessions" / "rollout-qwen-1.jsonl", [
+        {"type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "first"}]}},
+        {"type": "response_item", "payload": {"type": "function_call_output", "output": "tool output"}},
+        {"type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "second"}, {"type": "tool_result", "content": "not a prompt"}]}},
+    ])
+    entry = {"kind": "qwen", "runtime_session_id": "qwen-1", "launch_env": {"CODEX_HOME": str(home)}}
+    assert session_prompt_history.prompts_for_session(entry) == ["first", "second"]
+
+
+def test_codex_history_prefers_user_events_when_response_items_duplicate_them(tmp_path):
+    home = tmp_path / "codex"
+    _write(home / "sessions" / "rollout-codex-1.jsonl", [
+        {"type": "event_msg", "payload": {"type": "user_message", "message": "one"}},
+        {"type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "one"}]}},
+        {"type": "event_msg", "payload": {"type": "user_message", "message": "two"}},
+        {"type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "two"}]}},
+    ])
+    entry = {"kind": "codex", "runtime_session_id": "codex-1", "launch_env": {"CODEX_HOME": str(home)}}
+    assert session_prompt_history.prompts_for_session(entry) == ["one", "two"]
+
+
 def test_claude_history_excludes_tool_results(tmp_path):
     home = tmp_path / "claude"
     _write(home / "projects" / "-repo" / "claude-1.jsonl", [

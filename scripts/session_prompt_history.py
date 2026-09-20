@@ -193,6 +193,24 @@ def prompts_for_session(entry: dict[str, Any]) -> list[str]:
         prompts = _cline_prompts(runtime_id, env)
     elif valid_runtime_id and kind == "opencode":
         prompts = _opencode_prompts(runtime_id, env)
+    elif kind in CODEX_TRANSCRIPT_KINDS:
+        event_prompts: list[str] = []
+        response_prompts: list[str] = []
+        for record in _records(_transcript_files(entry)):
+            if text := _user_prompt(record, kind):
+                event_prompts.append(text)
+            payload = record.get("payload")
+            if (
+                record.get("type") == "response_item"
+                and isinstance(payload, dict)
+                and payload.get("type") == "message"
+                and payload.get("role") == "user"
+            ):
+                if text := _text_content(payload.get("content")):
+                    response_prompts.append(text)
+        # Native Codex emits both forms for the same turn. Local/Qwen can emit
+        # only response_item user messages, so use those when events are absent.
+        prompts = event_prompts or response_prompts
     elif kind == "grok":
         prompts = []
         chunk_index: object = None
