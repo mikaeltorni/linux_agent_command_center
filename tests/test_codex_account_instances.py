@@ -402,6 +402,45 @@ def test_ca1_shortcut_selects_primary(isolated_home):
     assert env[INSTANCE_ENV] == "1"
 
 
+def test_cx1_matches_ca1_with_model_and_effort_flags(isolated_home):
+    """``cx1`` uses the shared Codex parser for the shown command form."""
+    tracker = load_tracker()
+    list_instances()
+
+    args = tracker.parse_args(["cx1", "-luna", "-l", "hi"])
+
+    assert args.command == "cx"
+    assert args.prompt == ["hi"]
+    assert args.model == "gpt-5.6-luna"
+    assert args.reasoning_effort == "low"
+    assert args.codex_account_instance == "1"
+    assert args.persist_codex_account_instance is True
+    tracker.apply_codex_instance_arg(args)
+    assert os.environ[INSTANCE_ENV] == "1"
+    assert selected_instance_id() == 1
+
+
+def test_cx2_persists_selection_and_bare_cx_reuses_it(isolated_home, monkeypatch):
+    """``cx2`` selects account 2 and bare ``cx`` follows that selection."""
+    tracker = load_tracker()
+    created = create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
+
+    numbered = tracker.parse_args(["cx2", "first", "prompt"])
+    assert numbered.command == "cx"
+    assert numbered.codex_account_instance == "2"
+    assert numbered.persist_codex_account_instance is True
+    tracker.apply_codex_instance_arg(numbered)
+    assert selected_instance_id() == 2
+
+    monkeypatch.delenv(INSTANCE_ENV, raising=False)
+    bare = tracker.parse_args(["cx", "second", "prompt"])
+    assert bare.command == "cx"
+    assert not hasattr(bare, "codex_account_instance")
+    env = tracker.agent_metadata_env("codex", "/repo", "repo", 1)
+    assert env[INSTANCE_ENV] == "2"
+    assert env["CODEX_HOME"] == created["home"]
+
+
 @pytest.mark.parametrize("command, instance_id", [("ca", "1"), ("ca1", "1"), ("ca2", "2")])
 def test_bare_codex_launch_defaults_to_luna_xhigh(
     isolated_home, monkeypatch, command, instance_id
@@ -512,7 +551,7 @@ def test_wrapper_template_pins_instance_from_command_name():
     """Generated numbered wrappers must let the dispatcher own selection."""
     text = (ROOT / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
     assert "ca${instance_id}" in text or "ca1" in text
-    assert r"^(ca|cr|cac)([0-9]+)" not in text
+    assert r"^(ca|cx|cr|cac)([0-9]+)" not in text
     assert '"cat${instance_id}"' in text
     assert 'rm -f "$bin_dir/cat${instance_id}"' not in text
 

@@ -30,7 +30,7 @@ consider the change complete until the installer has been re-run.
 
 ## Launcher/command architecture — route through the shared dispatcher
 
-Every user-facing agent command (`ca`, `ca1`–`ca9`, `cap`, `cr`, `cr1`–`cr9`, `cra`, `cac`,
+Every user-facing agent command (`ca`, `ca1`–`ca9`, `cx`, `cx1`–`cx9`, `cap`, `cr`, `cr1`–`cr9`, `cra`, `cac`,
 `cac1`–`cac9`, `cca`, `ccr`, `ccra`,
 `ccc`, `cla`, `clr`, `clra`, `clac`, `qa`, `qr`, `qra`, `qac`, `ga`, `gr`, `gra`,
 `gac`, `oa`, `ora`, `oac`, `na`, `nr`, `nra`, `nac`, `oca`, `ocr`, and `ocac`) is
@@ -98,8 +98,9 @@ authentication. Never put credential values in `AGENTS.md`, generated logs, or
 launcher metadata.
 
 ChatGPT Codex can run several logins at once. `acc ca instance create` provisions
-`~/.codex-account-N` and opens `codex login` there. `ca1` / `ca2` (and `ca3`…`ca9`)
-launch on that instance and remember it; a following `ca` / `cr` / `cac` reuses
+`~/.codex-account-N` and opens `codex login` there. `ca1` / `cx1` / `ca2` / `cx2`
+(and `ca3`…`ca9` / `cx3`…`cx9`)
+launch on that instance and remember it; a following `ca` / `cx` / `cr` / `cac` reuses
 the last selection. Matching `crN` / `cacN` commands override one launch without
 changing that selection. `cat1` / `cat2` (and `cat3`…`cat9`) only switch the
 persisted login — no flags, no prompt, no agent — so a script or benchmark that
@@ -121,6 +122,9 @@ tmux server, not a live user session.
 `~/.codex`. The status-bar poller reads
 `$CODEX_AGENT_TRACKER_STATE_DIR/codex-instances.json` rather than globbing
 `.codex-*` (those extra globs include Local/OpenRouter/NVIDIA homes).
+`cx` / `cx1`…`cx9` are aliases for the corresponding `ca` / `ca1`…`ca9`
+fresh-launch path, including model and reasoning flags; bare `cx` reuses the
+same persisted account as bare `ca`.
 
 `cat1`…`cat9` are a protected compatibility surface for programming-prompts
 evaluations: those evaluations deliberately select a persisted login and then

@@ -2212,13 +2212,14 @@ def notify_prompt_copied() -> bool:
 def _normalize_codex_instance_argv(
     argv: list[str],
 ) -> tuple[list[str], str | None, bool]:
-    """Rewrite ``cat2`` / ``ca2`` / ``cr2`` / ``cac2`` into the family command.
+    """Rewrite ``cat2`` / ``ca2`` / ``cx2`` / ``cr2`` / ``cac2`` into the family command.
 
-    ``caN`` is a thin front-end for ChatGPT account instance N so the operator
-    does not have to export ``ACC_CODEX_INSTANCE``. The numeric id is returned
-    for the parser to stash on the namespace; unknown ids still fail in
-    :func:`resolve_selected_instance` before any Codex process starts. Only
-    ``caN`` persists the choice; ``crN`` and ``cacN`` override one launch.
+    ``caN`` and its ``cxN`` alias are thin front-ends for ChatGPT account
+    instance N so the operator does not have to export ``ACC_CODEX_INSTANCE``.
+    The numeric id is returned for the parser to stash on the namespace;
+    unknown ids still fail in :func:`resolve_selected_instance` before any
+    Codex process starts. Both fresh-launch aliases persist the choice;
+    ``crN`` and ``cacN`` override one launch.
     ``catN`` is the launch-free switcher: it becomes ``codex-select N``, which
     persists the login for later plain ``ca`` runs and for a bare ``codex``
     invocation (benchmarks, Harbor jobs) without starting an agent.
@@ -2237,7 +2238,7 @@ def _normalize_codex_instance_argv(
         instance_id = select_match.group(1)
         append_log(f"codex instance switch {argv[0]} -> codex-select {instance_id}")
         return ["codex-select", instance_id, *argv[1:]], None, False
-    match = re.fullmatch(r"(ca|cr|cac)(\d+)", argv[0])
+    match = re.fullmatch(r"(ca|cx|cr|cac)(\d+)", argv[0])
     if not match:
         return argv, None, False
     family, instance_id = match.group(1), match.group(2)
@@ -2245,7 +2246,7 @@ def _normalize_codex_instance_argv(
         f"codex instance shortcut {argv[0]} -> {family} "
         f"{ACC_CODEX_INSTANCE_ENV}={instance_id}"
     )
-    return [family, *argv[1:]], instance_id, family == "ca"
+    return [family, *argv[1:]], instance_id, family in {"ca", "cx"}
 
 
 def apply_codex_instance_arg(args) -> None:
@@ -4284,7 +4285,7 @@ def _monitor_loop(runtime_guard: RuntimeSourceGuard) -> int:
         print(f"Stopped announcements this tick: {stopped_announced}")
         print(f"Titles rewritten this tick: {titles_fixed}")
         print("Shutdown request: codex-agents-shutdown-when-done")
-        print("Commands: ca | cca | cla | cr | ccr | clr | cra | ccra | clra | cac | ccc | clac | qa | qr | qra | qac | agent-command-center queue list")
+        print("Commands: ca | cx | cca | cla | cr | ccr | clr | cra | ccra | clra | cac | ccc | clac | qa | qr | qra | qac | agent-command-center queue list")
         sys.stdout.flush()
 
         if should_poweroff:
@@ -5250,13 +5251,13 @@ def cmd_copy_prompt(args) -> int:
 
 
 def cmd_launch_codex(args) -> int:
-    """Handle a Codex-family launch (``ca`` codex or ``oa`` openrouter).
+    """Handle a Codex-family launch (``ca``/``cx`` or ``oa`` openrouter).
 
     The runtime ``kind`` is carried on ``args`` (``set_defaults(kind=...)``) so
     the OpenRouter front-end reuses the exact same prompt-joining, default
     ``/goal`` and ``-l/-m/-h`` reasoning handling as ``ca`` instead of a
-    duplicated wrapper. ``ca instance …`` is reserved for ChatGPT account
-    management and is not sent as a prompt.
+    duplicated wrapper. ``ca instance …`` and ``cx instance …`` are reserved
+    for ChatGPT account management and are not sent as prompts.
     """
     kind = getattr(args, "kind", "codex")
     command_name = getattr(args, "command", "ca")
@@ -5268,7 +5269,7 @@ def cmd_launch_codex(args) -> int:
         return 2
     if (
         kind == "codex"
-        and command_name == "ca"
+        and command_name in {"ca", "cx"}
         and not getattr(args, "commit_mode", False)
         and args.prompt
         and args.prompt[0] == "instance"
@@ -7401,7 +7402,7 @@ def _build_parser():
     )
     copy_window.set_defaults(func=cmd_copy_window)
 
-    parser_ca = sub.add_parser("ca", add_help=False)
+    parser_ca = sub.add_parser("ca", aliases=["cx"], add_help=False)
     parser_ca.add_argument("--help", action="help")
     _add_image_flags(parser_ca)
     _add_goal_flags(parser_ca)

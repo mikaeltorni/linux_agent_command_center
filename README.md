@@ -17,7 +17,7 @@ lifecycle. ACC executes them without allocating a tracked session or emitting
 start/finish speech, including when an installer or health check inherits the
 environment of an already-running agent.
 
-Codex launchers (`codex`, `codex1`–`codex9`, and the `ca`/`cr`/`cac` families)
+Codex launchers (`codex`, `codex1`–`codex9`, and the `ca`/`cx`/`cr`/`cac` families)
 default to `tui.terminal_resize_reflow_max_rows=2147483647`, matching tmux's
 maximum. A positive budget also lets Codex fetch older history pages automatically
 (`0` disables that refill). Resume and resize retain history instead of a short
@@ -304,7 +304,8 @@ Shortcuts:
 
 Place shortcut flags immediately after the command name and before quoted prompts because the remaining words are treated as the AI prompt. Use `--` if a literal prompt must start with an option-looking word.
 
-- `ca/cr -l`, `-m`, `-h`, and `-xh` pass Codex reasoning effort separately from the prompt. Each effort also accepts its spelled-out `-low`/`--low`, `-medium`/`--medium`, `-high`/`--high`, and `-xhigh`/`--xhigh` aliases; provider-specific `max` and `ultra` options follow the same pattern where supported.
+- `ca/cx/cr -l`, `-m`, `-h`, and `-xh` pass Codex reasoning effort separately from the prompt. Each effort also accepts its spelled-out `-low`/`--low`, `-medium`/`--medium`, `-high`/`--high`, and `-xhigh`/`--xhigh` aliases; provider-specific `max` and `ultra` options follow the same pattern where supported.
+- `cx` and `cx1`…`cx9` are aliases for `ca` and `ca1`…`ca9`; they use the same shared dispatcher, account selection, model shortcuts, reasoning flags, and prompt handling. For example, `cx1 -luna -l "hi"` launches on Codex account 1 with the Luna model and low reasoning effort. Bare `cx` reuses the latest account selected by `caN` or `cxN`.
 - `cap "prompt"` applies the same default `/goal` prefix as `ca`, copies the final
   prompt to the desktop clipboard, and shows a confirmation notification without
   starting an agent. Use `cap -ng "prompt"` when Cursor or another client should
@@ -314,8 +315,8 @@ Place shortcut flags immediately after the command name and before quoted prompt
   running `codex login` against `~/.codex-account-N`. `acc ca instance list`
   shows every account; `acc ca instance remove N` drops extras (id 1 is the
   existing `~/.codex` and cannot be removed). Launch with `ca2 "prompt"` (or
-  `cr2` / `cac2`). A numbered fresh launch (`ca1`…`ca9`) changes the
-  default reused by later plain `ca` / `cr` / `cac`; numbered resume/commit
+  `cx2`, `cr2` / `cac2`). A numbered fresh launch (`ca1`…`ca9` or `cx1`…`cx9`) changes the
+  default reused by later plain `ca` / `cx` / `cr` / `cac`; numbered resume/commit
   commands override their own launch only. `ca1` is the original account.
   `ca3` works as soon as instance 3
   exists. `cat1`…`cat9` switch that default *without* launching anything (no
@@ -657,7 +658,7 @@ Common environment overrides:
 | `ACC_<PROJECT>_DIR` | set after visiting a project | project-specific path shorthand, such as `ACC_INSTALLATION_SCRIPTS_DIR` |
 | `ACC_PROJECT_SHORTCUT` | empty when unconfigured | current directory shortcut from the configured directory bindings, such as `kwad` |
 | `ACC_PROJECT_SHORTCUTS_FILE` | `~/projects/phrase_automation/default.json` | optional JSON directory-binding registry read by ACC |
-| `ACC_CODEX_INSTANCE` | `1` | ChatGPT Codex account instance for `ca`/`cr`/`cac` and bare `codex` (`ca2` sets this to 2; `1` is `~/.codex`) |
+| `ACC_CODEX_INSTANCE` | `1` | ChatGPT Codex account instance for `ca`/`cx`/`cr`/`cac` and bare `codex` (`ca2` or `cx2` sets this to 2; `1` is `~/.codex`) |
 | `AGENT_COMMAND_CENTER_USE_EXTERNAL_KITTY_DESCRIPTION` | `1` | use `kitty-terminal-description` for prompt title summaries when installed |
 | `PROGRAMMING_PROMPTS_DIR` | `~/projects/programming_prompts` | source tree used by `acc pp`; skills are discovered below the configured family roots |
 | `ACC_PP_DEFAULT_SKILLS` | `general-programming-guidelines,v2:commits,v2:worktree` | comma-separated skills enabled after provider setup; manually selected skills remain intact |
@@ -991,7 +992,7 @@ start it on demand as a fallback. An existing global install or package
 previously fetched with `npx pxpipe-proxy` is still detected as installed without
 downloading anything during detection. When detected, the Claude family (`cca`,
 `ccr`, `ccra`, and `ccc`) receives `ANTHROPIC_BASE_URL=http://127.0.0.1:47821`;
-the Codex family (`ca`, `cr`, `cra`, and `cac`) continues through Codex unchanged.
+the Codex family (`ca`, `cx`, `cr`, `cra`, and `cac`) continues through Codex unchanged.
 This significantly reduces Fable 5 / Opus usage when those models are enabled in
 the proxy dashboard.
 

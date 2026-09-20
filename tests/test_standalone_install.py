@@ -695,10 +695,10 @@ def test_shared_installer_generates_tracker_backed_helpers():
         encoding="utf-8"
     )
 
-    assert 'acc_front_ends=(ca cap cca cla qa ga oa na oca cr ccr clr qr gr nr ocr cra ccra clra qra gra ora nra fr acc cac ccc clac qac gac ocac oac nac)' in tracker_source
+    assert 'acc_front_ends=(ca cx cap cca cla qa ga oa na oca cr ccr clr qr gr nr ocr cra ccra clra qra gra ora nra fr acc cac ccc clac qac gac ocac oac nac)' in tracker_source
     # catN is a first-class front-end again: it switches the persisted Codex
     # login for later bare `codex` runs, so the installer must not delete it.
-    assert '"ca${instance_id}" "cr${instance_id}" "cac${instance_id}" "cat${instance_id}"' in tracker_source
+    assert '"ca${instance_id}" "cx${instance_id}" "cr${instance_id}" "cac${instance_id}" "cat${instance_id}"' in tracker_source
     assert 'rm -f "$bin_dir/cat${instance_id}"' not in tracker_source
     # The generated scripts must NOT freeze a default TTS speed/volume (which
     # would shadow `acc speed` / `acc volume`); they only re-export an ATTS_*
@@ -722,7 +722,7 @@ def test_shared_installer_generates_tracker_backed_helpers():
     assert '. "\\$ACC_RUNTIME_ENV_FILE" >/dev/null || true' in tracker_source
     assert "codex-agents-speed() {" in tracker_source
     assert "codex-agents-volume() {" in tracker_source
-    assert "ca|cap|cca|cla|qa|ga|oa|na|oca)" in tracker_source
+    assert "ca|cx|cap|cca|cla|qa|ga|oa|na|oca)" in tracker_source
     assert "cr|ccr|nr|ocr)" in tracker_source
     assert "cr|ccr|gr)" not in tracker_source
     assert 'exec "$command_center_script" "\\$cmd" "\\$@"' in tracker_source

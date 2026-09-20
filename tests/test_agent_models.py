@@ -120,6 +120,7 @@ def test_gpt56_short_aliases_parse_to_exact_ids():
     assert tracker.parse_args(["ca", "-sol", "fix"]).model == "gpt-5.6-sol"
     assert tracker.parse_args(["ca", "-terra", "fix"]).model == "gpt-5.6-terra"
     assert tracker.parse_args(["ca", "-luna", "fix"]).model == "gpt-5.6-luna"
+    assert tracker.parse_args(["cx", "-luna", "fix"]).model == "gpt-5.6-luna"
     # The OpenRouter alias (oa) shares the codex catalog.
     assert tracker.parse_args(["oa", "-terra", "fix"]).model == "gpt-5.6-terra"
     assert tracker.parse_args(["na", "-sol", "fix"]).model == "gpt-5.6-sol"
