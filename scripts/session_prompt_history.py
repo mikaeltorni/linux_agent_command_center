@@ -196,6 +196,7 @@ def prompts_for_session(entry: dict[str, Any]) -> list[str]:
     elif kind in CODEX_TRANSCRIPT_KINDS:
         event_prompts: list[str] = []
         response_prompts: list[str] = []
+        typed_user_prompts: list[str] = []
         for record in _records(_transcript_files(entry)):
             if text := _user_prompt(record, kind):
                 event_prompts.append(text)
@@ -207,10 +208,19 @@ def prompts_for_session(entry: dict[str, Any]) -> list[str]:
                 and payload.get("role") == "user"
             ):
                 if text := _text_content(payload.get("content")):
-                    response_prompts.append(text)
+                    metadata = payload.get("internal_chat_message_metadata_passthrough")
+                    kinds = metadata.get("content_item_kinds") if isinstance(metadata, dict) else None
+                    if isinstance(kinds, list):
+                        # Codex marks injected AGENTS, skills and environment
+                        # records as user-role messages. Only the user.* kinds
+                        # represent prompts actually submitted by the person.
+                        if any(isinstance(item, str) and item.startswith("user.") for item in kinds):
+                            typed_user_prompts.append(text)
+                    else:
+                        response_prompts.append(text)
         # Native Codex emits both forms for the same turn. Local/Qwen can emit
         # only response_item user messages, so use those when events are absent.
-        prompts = event_prompts or response_prompts
+        prompts = typed_user_prompts or event_prompts or response_prompts
     elif kind == "grok":
         prompts = []
         chunk_index: object = None
