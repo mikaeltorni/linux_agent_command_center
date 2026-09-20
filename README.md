@@ -791,6 +791,13 @@ Qwen shell snapshot, interrupts the Codex TUI, and returns to the normal
 `qwen follow-up>` prompt for that selected thread. If no selection is detected
 within `QWEN_CODEX_PICKER_HANDOFF_TIMEOUT`, Qwen remains in control.
 
+Agent window statuses are sampled independently of process scanning, log watching,
+and announcements, with a 200 ms target polling interval. Slow external probes
+can extend a tick. Saved sessions are checked against one live tmux inventory;
+closed bookmarks do not add individual tmux probes. Confirmed draft text updates
+on the next sample without waiting for the recent-output grace period. Visible
+in-flight work and stopped/interrupted states retain priority over a draft.
+
 ## Development
 
 ### Function Documentation

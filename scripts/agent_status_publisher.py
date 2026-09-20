@@ -1,8 +1,9 @@
 """Publish ACC-owned agent lifecycle status snapshots and drive Kitty outlines.
 
-The long-lived tracker monitor calls :func:`publish_agent_status_tick` each
-loop. Consumers (phrase_automation badges, other tools) read the on-disk
-snapshot under ``CODEX_AGENT_TRACKER_STATE_DIR`` and never own outline I/O.
+The tracker runs :func:`publish_agent_status_tick` in a dedicated polling
+worker so process scans, log watching, and TTS cannot delay input detection.
+Consumers (phrase_automation badges, other tools) read the on-disk snapshot
+under ``CODEX_AGENT_TRACKER_STATE_DIR`` and never own outline I/O.
 
 Snapshot shape (additive/forward-compatible)::
 
@@ -25,6 +26,9 @@ import os
 import re
 import shutil
 import subprocess
+import threading
+import time
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -753,18 +757,15 @@ def build_agent_status_entries(
     Returns:
         Status rows for live sessions (and linked non-live DONE when still tracked).
     """
-    from tracker_sessions import tmux_has_session as default_tmux_has_session
-
     reference = now or datetime.now(timezone.utc)
     if reference.tzinfo is None:
         reference = reference.replace(tzinfo=timezone.utc)
-    has_session = tmux_has_session or default_tmux_has_session
     capture = capture_pane or capture_pane_tail
     agents = state.get("agents") or {}
     if not isinstance(agents, dict):
         agents = {}
     by_feature = _agents_by_feature_key(agents)
-    live_names = list_live_acc_tmux_names(registry_rows, tmux_has_session=has_session)
+    live_names = list_live_acc_tmux_names(registry_rows, tmux_has_session=tmux_has_session)
     # One probe for every terminal's own start instant: the age of a restored
     # window must never predate the window (see agent_activity_age). Nothing
     # live means nothing to ask tmux about.
@@ -1284,3 +1285,44 @@ def publish_agent_status_tick(
             entries, outline_sync=outline_sync, registry_rows=registry_rows
         )
     return snapshot
+
+
+@contextmanager
+def background_status_publisher(
+    read_state: Callable[[], dict[str, Any]],
+    read_registry: Callable[[], list[dict[str, Any]]],
+):
+    """Publish input/status changes every 200 ms independently of slow scans.
+
+    Args:
+        read_state: Read an atomically saved tracker snapshot without acquiring
+            the scanner's long-held write lock. The worker never saves it.
+        read_registry: Read the current session registry, including new panes.
+
+    Yields:
+        The sole status-publishing thread owned by this monitor. The caller
+        must not also publish ticks while it is alive. Shutdown wakes its wait
+        immediately; a blocked external probe cannot prevent process exit.
+    """
+    stop = threading.Event()
+
+    def run() -> None:
+        """Keep polling after a recoverable read or publication failure."""
+        logger.info("background status publisher started interval=0.2s")
+        while not stop.is_set():
+            started = time.monotonic()
+            try:
+                publish_agent_status_tick(read_state(), read_registry())
+            except Exception as exc:  # best-effort display boundary
+                logger.warning("background status publish failed: %s", exc)
+            # Avoid busy-spinning when a tick itself takes longer than 200 ms.
+            stop.wait(max(0.02, 0.2 - (time.monotonic() - started)))
+        logger.info("background status publisher stopped")
+
+    worker = threading.Thread(target=run, name="acc-status-publisher", daemon=True)
+    worker.start()
+    try:
+        yield worker
+    finally:
+        stop.set()
+        worker.join(timeout=2.0)
