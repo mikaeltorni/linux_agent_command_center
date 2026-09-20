@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import select
+import secrets
 import socket
 import termios
 import tty
@@ -466,6 +467,7 @@ def programming_prompt_launch_args(kind: str) -> list[str]:
 # remaining interactive harnesses receive the same absolute paths in their
 # prompt so their built-in file/image readers can inspect the cached files.
 NATIVE_IMAGE_INPUT_KINDS = frozenset({"codex", "qwen", "openrouter", "nvidia"})
+MAX_CLIPBOARD_IMAGE_BYTES = 20 * 1024 * 1024
 IMAGE_CONTEXT_HEADER = (
     "The user-provided image attachments below are part of this task. Before solving it, "
     "inspect every path below with your image or file-reading tool:"
@@ -6810,6 +6812,88 @@ def existing_image_path(value: str) -> str:
     return str(resolved)
 
 
+def capture_clipboard_image() -> str:
+    """Save a PNG or JPEG clipboard image for one fresh agent launch.
+
+    The image lives in private tracker state so a queued agent can read it even
+    after the user copies something else. Returns its absolute path, or raises
+    ``ValueError`` with a user-facing reason before any agent starts.
+    """
+    if os.environ.get("WAYLAND_DISPLAY"):
+        backends = (
+            ("wl-paste", ("--list-types",), ("--no-newline", "--type")),
+            ("xclip", ("-selection", "clipboard", "-t", "TARGETS", "-o"), None),
+        )
+    else:
+        backends = (
+            ("xclip", ("-selection", "clipboard", "-t", "TARGETS", "-o"), None),
+            ("wl-paste", ("--list-types",), ("--no-newline", "--type")),
+        )
+    selected = None
+    for name, list_types, read_type in backends:
+        executable = shutil.which(name)
+        if executable:
+            selected = (executable, name, list_types, read_type)
+            break
+    if not selected:
+        raise ValueError("clipboard reader not found; install xclip or wl-clipboard")
+    executable, name, list_types, read_type = selected
+    try:
+        types_result = subprocess.run(
+            [executable, *list_types],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+            check=False,
+        )
+        if types_result.returncode != 0:
+            raise ValueError("could not read clipboard image types")
+        advertised = set(types_result.stdout.decode("ascii", "ignore").split())
+        image_type = next(
+            (mime for mime in ("image/png", "image/jpeg") if mime in advertised), None
+        )
+        if image_type is None:
+            raise ValueError("no PNG or JPEG image is on the clipboard")
+        if name == "xclip":
+            image_command = [
+                executable, "-selection", "clipboard", "-t", image_type, "-o"
+            ]
+        else:
+            image_command = [executable, *read_type, image_type]
+        image_result = subprocess.run(
+            image_command,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise ValueError("could not read the clipboard image") from exc
+    if image_result.returncode != 0:
+        raise ValueError("could not read the clipboard image")
+    payload = image_result.stdout
+    if not payload or len(payload) > MAX_CLIPBOARD_IMAGE_BYTES:
+        raise ValueError("clipboard image is empty or exceeds 20 MiB")
+    if image_type == "image/png" and not payload.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise ValueError("clipboard PNG data is invalid")
+    if image_type == "image/jpeg" and not payload.startswith(b"\xff\xd8\xff"):
+        raise ValueError("clipboard JPEG data is invalid")
+    extension = ".png" if image_type == "image/png" else ".jpg"
+    image_dir = STATE_DIR / "clipboard-images"
+    try:
+        image_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        image_path = image_dir / f"{secrets.token_hex(16)}{extension}"
+        file_descriptor = os.open(
+            image_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600
+        )
+        with os.fdopen(file_descriptor, "wb") as output:
+            output.write(payload)
+    except OSError as exc:
+        raise ValueError("could not save the clipboard image") from exc
+    append_log(f"clipboard image saved mime={image_type} bytes={len(payload)}")
+    return str(image_path)
+
+
 def apply_image_inputs(
     kind: str,
     command: list[str],
@@ -6846,7 +6930,7 @@ def apply_image_inputs(
 
 
 def _add_image_flags(parser) -> None:
-    """Register the shared repeatable cached-image option on a launcher parser."""
+    """Register local-file and clipboard image options on a launcher parser."""
     parser.add_argument(
         "--image",
         dest="images",
@@ -6855,6 +6939,11 @@ def _add_image_flags(parser) -> None:
         default=[],
         metavar="FILE",
         help="attach a local image (repeatable)",
+    )
+    parser.add_argument(
+        "--image-clipboard",
+        action="store_true",
+        help="attach a PNG or JPEG image from the desktop clipboard",
     )
 
 
@@ -7768,6 +7857,14 @@ def parse_args(argv=None):
 
 def run_cli(args_obj: argparse.Namespace) -> int:
     """Dispatch parsed command-line arguments."""
+    if getattr(args_obj, "image_clipboard", False):
+        try:
+            image_path = capture_clipboard_image()
+        except ValueError as exc:
+            append_log(f"clipboard image rejected reason={exc}")
+            print(f"acc: {exc}.", file=sys.stderr)
+            return 1
+        args_obj.images = [*args_obj.images, image_path]
     return args_obj.func(args_obj)
 
 
