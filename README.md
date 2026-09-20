@@ -26,6 +26,11 @@ running Codex processes pick this up on their next normal resume; use Ctrl+T
 inside Codex to read their full transcript meanwhile. This does not recreate
 deleted transcripts or expand tool output that the provider itself abbreviated.
 
+ACC sets tmux history to its maximum supported value, 2,147,483,647 lines,
+before creating each agent pane. The limit is capacity, not preallocated memory;
+actual memory use grows with retained output. Existing panes keep the capacity
+assigned when they were created, and discarded rows cannot be recovered from tmux.
+
 ## Repository dependencies
 
 ### Claude authentication persistence
