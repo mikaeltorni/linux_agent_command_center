@@ -1624,7 +1624,7 @@ def cmd_copy_window(args) -> int:
 
 
 def cmd_prompt_history(args) -> int:
-    """Open the full available user-prompt history for one registered session.
+    """Open or emit the user-prompt history for one registered session.
 
     A console can identify itself through its tmux session; desktop hotkeys can
     pass its exact published title. Neither path falls back to a recent session.
@@ -1641,11 +1641,14 @@ def cmd_prompt_history(args) -> int:
         print("prompt history: no matching ACC session", file=sys.stderr)
         append_log("prompt history refused: no matching ACC session")
         return 2
-    append_log(f"prompt history opened session={entry.get('id')}")
+    append_log(f"prompt history requested session={entry.get('id')}")
     label = str(entry.get("summary") or entry.get("project_name") or "Agent session")
-    return show_prompt_history_popup(
-        f"Prompt history — {label}", prompts_for_session(entry)
-    )
+    popup_title = f"Prompt history — {label}"
+    prompts = prompts_for_session(entry)
+    if getattr(args, "json", False):
+        print(json.dumps({"title": popup_title, "prompts": prompts}, ensure_ascii=False))
+        return 0
+    return show_prompt_history_popup(popup_title, prompts)
 
 
 def cmd_sessions_attach(args) -> int:
@@ -7434,6 +7437,10 @@ def _build_parser():
     prompt_history_source = prompt_history.add_mutually_exclusive_group()
     prompt_history_source.add_argument("--session-id", default="")
     prompt_history_source.add_argument("--title", default="")
+    prompt_history.add_argument(
+        "--json", action="store_true",
+        help="print the exact session title and prompts as JSON for desktop overlays",
+    )
     prompt_history.set_defaults(func=cmd_prompt_history)
 
     parser_ca = sub.add_parser("ca", aliases=["cx"], add_help=False)
