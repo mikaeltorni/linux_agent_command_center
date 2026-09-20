@@ -59,6 +59,27 @@ def test_codex_history_prefers_user_events_when_response_items_duplicate_them(tm
     assert session_prompt_history.prompts_for_session(entry) == ["one", "two"]
 
 
+def test_codex_history_uses_typed_user_content_and_excludes_injected_instructions(tmp_path):
+    home = tmp_path / "codex"
+    def user_record(text, kind):
+        return {"type": "response_item", "payload": {
+            "type": "message", "role": "user",
+            "content": [{"type": "input_text", "text": text}],
+            "internal_chat_message_metadata_passthrough": {"content_item_kinds": [kind]},
+        }}
+    _write(home / "sessions" / "rollout-codex-typed.jsonl", [
+        user_record("# AGENTS.md instructions for project", "agents_md.instructions"),
+        user_record("/goal build popup", "user.text"),
+        user_record("<skill>instructions</skill>", "skills.selected_skill_instructions"),
+        user_record("<environment_context>context</environment_context>", "environments.environment_context"),
+        user_record("continue", "user.text"),
+        user_record("<codex_internal_context>goal</codex_internal_context>", "goal.internal_context"),
+    ])
+    entry = {"kind": "codex", "runtime_session_id": "codex-typed",
+             "launch_env": {"CODEX_HOME": str(home)}}
+    assert session_prompt_history.prompts_for_session(entry) == ["/goal build popup", "continue"]
+
+
 def test_claude_history_excludes_tool_results(tmp_path):
     home = tmp_path / "claude"
     _write(home / "projects" / "-repo" / "claude-1.jsonl", [
