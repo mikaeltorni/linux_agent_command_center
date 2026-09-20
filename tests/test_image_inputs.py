@@ -7,6 +7,7 @@ import sys
 from contextlib import contextmanager
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -52,6 +53,104 @@ def test_fresh_harness_parsers_accept_repeated_images(tmp_path, command):
 
     assert args.images == [str(first.resolve()), str(second.resolve())]
     assert args.prompt == ["inspect", "both", "images"]
+
+
+@pytest.mark.parametrize("command", ("ca", "cca", "ga", "cla", "oa", "na", "qa", "oca"))
+def test_fresh_harness_parsers_accept_clipboard_image(command):
+    """The clipboard option shares every fresh launcher parser and keeps the prompt."""
+    tracker = load_tracker()
+    args = tracker.parse_args([command, "--image-clipboard", "inspect", "this", "image"])
+
+    assert args.image_clipboard is True
+    assert args.prompt == ["inspect", "this", "image"]
+    assert tracker.parse_args([command, "--image-clipboard"]).prompt == []
+
+
+@pytest.mark.parametrize(
+    ("wayland", "targets", "mime", "payload", "suffix"),
+    (
+        (False, b"UTF8_STRING\nimage/png\n", "image/png", b"\x89PNG\r\n\x1a\ncontent", ".png"),
+        (True, b"text/plain\nimage/jpeg\n", "image/jpeg", b"\xff\xd8\xffcontent", ".jpg"),
+    ),
+)
+def test_capture_clipboard_image_saves_private_file(
+    tmp_path, monkeypatch, wayland, targets, mime, payload, suffix
+):
+    """X11 and Wayland image payloads are captured as exact bytes with private mode."""
+    tracker = load_tracker()
+    calls = []
+    monkeypatch.setattr(tracker, "STATE_DIR", tmp_path)
+    if wayland:
+        monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-0")
+        backend = "wl-paste"
+    else:
+        monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+        backend = "xclip"
+    monkeypatch.setattr(tracker.shutil, "which", lambda name: f"/usr/bin/{name}" if name == backend else None)
+
+    def fake_run(argv, **kwargs):
+        calls.append(argv)
+        return SimpleNamespace(returncode=0, stdout=targets if len(calls) == 1 else payload)
+
+    monkeypatch.setattr(tracker.subprocess, "run", fake_run)
+    path = Path(tracker.capture_clipboard_image())
+
+    assert path.parent == tmp_path / "clipboard-images"
+    assert path.suffix == suffix
+    assert path.read_bytes() == payload
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert path.parent.stat().st_mode & 0o777 == 0o700
+    assert mime in " ".join(calls[1])
+
+
+def test_clipboard_image_failure_stops_dispatch_before_launch(monkeypatch, capsys):
+    """Non-image clipboard contents never launch an agent or write a queue row."""
+    tracker = load_tracker()
+    calls = []
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    monkeypatch.setattr(tracker.shutil, "which", lambda name: "/usr/bin/xclip" if name == "xclip" else None)
+    monkeypatch.setattr(
+        tracker.subprocess,
+        "run",
+        lambda argv, **kwargs: SimpleNamespace(returncode=0, stdout=b"UTF8_STRING\ntext/plain\n"),
+    )
+    args = tracker.parse_args(["qa", "--image-clipboard", "inspect", "clipboard"])
+    args.func = lambda _args: calls.append("launched") or 0
+
+    assert tracker.run_cli(args) == 1
+    assert calls == []
+    assert "no PNG or JPEG image" in capsys.readouterr().err
+
+
+def test_invalid_clipboard_image_is_not_saved(tmp_path, monkeypatch):
+    """Advertised image MIME alone cannot turn arbitrary clipboard bytes into a file."""
+    tracker = load_tracker()
+    calls = []
+    monkeypatch.setattr(tracker, "STATE_DIR", tmp_path)
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    monkeypatch.setattr(tracker.shutil, "which", lambda name: "/usr/bin/xclip" if name == "xclip" else None)
+
+    def fake_run(argv, **kwargs):
+        calls.append(argv)
+        return SimpleNamespace(returncode=0, stdout=b"image/png\n" if len(calls) == 1 else b"not an image")
+
+    monkeypatch.setattr(tracker.subprocess, "run", fake_run)
+
+    with pytest.raises(ValueError, match="PNG data is invalid"):
+        tracker.capture_clipboard_image()
+    assert not (tmp_path / "clipboard-images").exists()
+
+
+def test_clipboard_image_is_resolved_before_queued_launch(monkeypatch):
+    """The queued runtime receives a stable path even if the clipboard changes."""
+    tracker = load_tracker()
+    captured = []
+    monkeypatch.setattr(tracker, "capture_clipboard_image", lambda: "/cache/clipboard.png")
+    args = tracker.parse_args(["qa", "--image-clipboard", "inspect", "this", "image"])
+    args.func = lambda parsed: captured.append((parsed.images, parsed.prompt)) or 0
+
+    assert tracker.run_cli(args) == 0
+    assert captured == [(["/cache/clipboard.png"], ["inspect", "this", "image"])]
 
 
 def test_missing_image_is_rejected_before_an_agent_launch(tmp_path, capsys):

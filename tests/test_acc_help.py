@@ -219,7 +219,7 @@ def test_every_shared_flag_is_listed_on_its_own_line_per_command() -> None:
     text = acc_help.render_reference(tracker._build_parser(), tracker.AGENT_TYPES)
     block = _command_lines(text, "ca")
     labels = [line.split()[0] for line in block if line.strip().startswith("-")]
-    for flag in ("-g/--goal", "-ng/--no-goal", "-nn", "-sg/--supergoal", "--image"):
+    for flag in ("-g/--goal", "-ng/--no-goal", "-nn", "-sg/--supergoal", "--image", "--image-clipboard"):
         assert flag in labels, f"{flag} is not listed on its own line for `ca`"
 
 
@@ -249,7 +249,7 @@ def test_common_flags_section_lists_the_shared_launcher_flags() -> None:
     assert "COMMON LAUNCH FLAGS" in text
     section = text.split("COMMON LAUNCH FLAGS", 1)[1].split("HARNESS COMMANDS", 1)[0]
     labels = [line.split()[0] for line in section.splitlines() if line.strip().startswith("-")]
-    for flag in ("-g/--goal", "-ng/--no-goal", "-nn", "-sg/--supergoal", "--image", "--model"):
+    for flag in ("-g/--goal", "-ng/--no-goal", "-nn", "-sg/--supergoal", "--image", "--image-clipboard", "--model"):
         assert flag in labels
     assert "phrase automation" in section.lower()
 

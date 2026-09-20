@@ -256,6 +256,7 @@ ca ls                      # list supported Codex models
 ca -m "prompt with medium reasoning"  # -l/-low/--low, -m/-medium/--medium, -h/-high/--high, or -xh/-xhigh/--xhigh; default: -xh
 ca -g "ask the repo /goal question"
 ga --image /tmp/screenshot.png "inspect this screenshot before fixing the issue"
+ca --image-clipboard "inspect the image I copied"
 cca -opus-5 "run with Claude Opus 5"
 cca -sonnet-5 "run with Claude Sonnet 5"
 cca -fable-5 "run with Claude Fable 5"
@@ -405,10 +406,15 @@ Place shortcut flags immediately after the command name and before quoted prompt
   jumps, and window switching immediately. Tune the blend with
   `SELECTED_WHITEN` in `scripts/kitty_outline.py`.
 - Fresh `ca`, `oa`, `na`, `cca`, `cla`, `ga`, `qa`, and `oca` launches accept
-  repeatable `--image FILE` options before the prompt. Codex-derived runtimes
+  repeatable `--image FILE` options and `--image-clipboard` before the prompt.
+  The clipboard option reads a PNG or JPEG image and saves it under
+  `~/.local/state/codex-agent-tracker/clipboard-images/` with private file
+  permissions, so queued launches keep the image after the clipboard changes.
+  These saved images remain there until you remove them. Codex-derived runtimes
   receive native image attachments; the other harnesses receive the validated
   absolute paths with an instruction to inspect them through their built-in
-  image/file reader. Missing paths fail before any agent starts.
+  image/file reader. Missing paths or a clipboard without a PNG/JPEG image fail
+  before any agent starts.
 - `ca -<model>` and `cca -<model>` select an exact upstream model for that
   launch. Run `ca ls` or `cca ls` to print every supported flag and exact
   model ID. Bare `cca -opus`, `-sonnet`, and `-haiku` shorthands always target
