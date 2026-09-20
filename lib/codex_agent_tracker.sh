@@ -26,7 +26,7 @@ command -v acc_install_window_select_hotkeys >/dev/null 2>&1 \
 #     - lmstudio-log-runner wrapper script
 #     - tmux runner script with monitor/queue-worker/lmstudio/shell windows
 #     - systemd user services for both tracker and command center
-#     - Shell helpers: ca/cap/cca/cla, cr/ccr/clr, cra/ccra/clra, cac/ccc/clac, qa/qr/qra/qac, fr, acc
+#     - Shell helpers: ca/cx/cap/cca/cla, cr/ccr/clr, cra/ccra/clra, cac/ccc/clac, qa/qr/qra/qac, fr, acc
 #     - Environment file with exports and shell functions
 #     - .bashrc sourcing hook
 configure_codex_agent_tracker() {
@@ -357,13 +357,13 @@ EOF
   # Shell helper commands include Grok's distinct g-prefixed family.
   # All-repos resume pickers: cra, ccra, clra, qra, gra
   # Commit-mode aliases: cac, ccc, clac, qac, gac
-  # Codex account shortcuts ca1..ca9 persist a default; crN/cacN override once.
+  # Codex account shortcuts ca1/cx1..ca9/cx9 persist a default; crN/cacN override once.
   # cat1..cat9 switch the persisted login without launching anything, so a
   # following bare `codex` run (benchmarks, Harbor) bills the intended account.
-  local acc_front_ends=(ca cap cca cla qa ga oa na oca cr ccr clr qr gr nr ocr cra ccra clra qra gra ora nra fr acc cac ccc clac qac gac ocac oac nac)
+  local acc_front_ends=(ca cx cap cca cla qa ga oa na oca cr ccr clr qr gr nr ocr cra ccra clra qra gra ora nra fr acc cac ccc clac qac gac ocac oac nac)
   local instance_id
   for instance_id in 1 2 3 4 5 6 7 8 9; do
-    acc_front_ends+=("ca${instance_id}" "cr${instance_id}" "cac${instance_id}" "cat${instance_id}")
+    acc_front_ends+=("ca${instance_id}" "cx${instance_id}" "cr${instance_id}" "cac${instance_id}" "cat${instance_id}")
   done
   for command_name in "${acc_front_ends[@]}"; do
     run_as_target tee "$bin_dir/$command_name" >/dev/null <<EOF
@@ -399,7 +399,7 @@ fi
 
 if [ -n "\$cmd" ] && [ "\$#" -eq 0 ] && [ -t 0 ] && [ -t 1 ]; then
   case "\$cmd" in
-    ca|cap|cca|cla|qa|ga|oa|na|oca)
+    ca|cx|cap|cca|cla|qa|ga|oa|na|oca)
       printf '%s prompt> ' "\$cmd" >&2
       if prompt="\$(read_agent_command_prompt)"; then
         if [ -z "\$prompt" ]; then

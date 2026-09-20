@@ -246,6 +246,7 @@ MODEL_CATALOGS: dict[str, tuple[ModelSpec, ...]] = {
 # the ``acc help`` reference, so both always agree.
 MODEL_FLAG_COMMAND_KINDS: dict[str, str] = {
     "ca": "codex",
+    "cx": "codex",
     "cac": "codex",
     "oa": "codex",
     "na": "codex",
