@@ -87,7 +87,7 @@ from tracker_phrase_automation import (
     phrase_automation_linkage_from_env,
 )
 from stale_pane_monitor import update_stopped_agents_from_panes
-from agent_status_publisher import publish_agent_status_tick
+from agent_status_publisher import background_status_publisher, publish_agent_status_tick
 from tracker_sessions import (
     SESSION_KINDS,
     TITLE_RESCAN_INTERVAL_SECONDS,
@@ -1087,6 +1087,47 @@ def _tracker_executable_path() -> str:
     return resolved or "codex-agent-tracker"
 
 
+def terminal_history_command(
+    kind: str, command: list[str], env: dict[str, str],
+) -> list[str]:
+    """Apply native scrollback defaults at the final launch/resume boundary.
+
+    Return a new argv without changing prompt boundaries. ``env`` is the
+    caller's private child environment and receives Claude's renderer defaults.
+    Explicit renderer choices and noninteractive commands retain their behavior.
+    Codex account wrappers already supply the replay setting; Cline's default
+    console renderer already writes to native scrollback.
+    """
+    if not command or _is_informational_agent_command(command):
+        return command
+    args = command[1:]
+    options = args[:args.index("--")] if "--" in args else args
+    defaults: list[str] = []
+    if kind in {"qwen", "api", "openrouter", "nvidia"}:
+        defaults = ["-c", "tui.terminal_resize_reflow_max_rows=2147483647"]
+    elif kind == "grok" and not any(arg in options for arg in ("-p", "--print")):
+        if not any(arg in options for arg in ("--minimal", "--fullscreen")):
+            defaults.append("--minimal")
+        if "--no-alt-screen" not in options:
+            defaults.append("--no-alt-screen")
+    elif kind == "claude":
+        env.setdefault("CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN", "1")
+        env.setdefault("CLAUDE_CODE_DISABLE_VIRTUAL_SCROLL", "1")
+    elif kind == "opencode":
+        # Management/headless subcommands must not become interactive. Native
+        # --mini replays the entire session unless --replay-limit is supplied.
+        subcommands = {
+            "completion", "acp", "mcp", "run", "debug", "auth", "agent",
+            "upgrade", "uninstall", "serve", "web", "models", "stats",
+            "export", "import", "github", "pr", "session", "db", "plugin",
+        }
+        if args and args[0] in subcommands:
+            return command
+        if not any(arg == "--no-mini" or arg.startswith("--mini") for arg in options):
+            defaults.append("--mini")
+    return [command[0], *defaults, *args]
+
+
 def _exec_agent_command_impl(
     kind: str,
     project_path: str,
@@ -1096,6 +1137,8 @@ def _exec_agent_command_impl(
     """Run or replace the current process with an agent command."""
     merged_env = os.environ.copy()
     merged_env.update(env)
+    command = terminal_history_command(kind, command, merged_env)
+    append_log(f"terminal history defaults applied kind={kind}")
     if kind == "claude":
         # Resolve this after tmux/session restoration so the token never enters
         # the persisted launch metadata or the session-exec command line.
@@ -4194,6 +4237,12 @@ def cmd_monitor(_args) -> int:
     """Handle the monitor command."""
     runtime_guard = RuntimeSourceGuard(loaded_runtime_source_paths())
     print("Codex/Local tracker monitor. Detach tmux with Ctrl-b, then d.", flush=True)
+    with background_status_publisher(load_state, list_sessions):
+        return _monitor_loop(runtime_guard)
+
+
+def _monitor_loop(runtime_guard: RuntimeSourceGuard) -> int:
+    """Run scanning, announcements and queue management beside the publisher."""
     while True:
         if reexec_monitor_if_runtime_changed(runtime_guard):
             return 0
@@ -4213,10 +4262,6 @@ def cmd_monitor(_args) -> int:
                 agent_tts_available=agent_tts_available,
                 append_log=append_log,
             )
-            try:
-                publish_agent_status_tick(state, list_sessions())
-            except Exception as exc:  # pragma: no cover - defensive monitor boundary
-                append_log(f"agent status publish failed error={exc}")
             titles_fixed = _maybe_rescan_live_titles(state)
             agents = active_agents(state)
             counts = queue_counts(state)

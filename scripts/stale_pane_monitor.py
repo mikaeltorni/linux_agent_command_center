@@ -280,15 +280,24 @@ def parse_tmux_session_starts(output: str) -> dict[str, datetime]:
 def list_live_acc_tmux_names(
     registry_rows: list[dict[str, Any]],
     *,
-    tmux_has_session: Callable[[str], bool],
+    tmux_has_session: Callable[[str], bool] | None = None,
 ) -> list[str]:
-    """Return sorted live ``acc-*`` tmux session names from registry rows."""
-    names: set[str] = set()
-    for entry in registry_rows:
-        tmux_name = str(entry.get("tmux_name") or "").strip()
-        if tmux_name.startswith("acc-") and tmux_has_session(tmux_name):
-            names.add(tmux_name)
-    return sorted(names)
+    """Return live registered ACC sessions using one tmux inventory per call.
+
+    Closed bookmarks can number in the thousands. Querying each separately
+    delays every input/status update. The optional per-name probe is retained
+    for callers with an existing inventory and for isolated tests.
+    """
+    names = {
+        str(entry.get("tmux_name") or "").strip() for entry in registry_rows
+    }
+    names = {name for name in names if name.startswith("acc-")}
+    if not names:
+        return []
+    if tmux_has_session is None:
+        live = list_acc_tmux_session_starts()
+        return sorted(names.intersection(live))
+    return sorted(name for name in names if tmux_has_session(name))
 
 
 def _feature_key_for_registry_entry(entry: dict[str, Any]) -> str:
@@ -490,7 +499,7 @@ def update_stopped_agents_from_panes(
         registry_rows: ACC session registry rows with ``tmux_name`` and launch env.
         now: Reference clock; defaults to UTC now.
         capture_pane: Injectable tmux capture for tests.
-        tmux_has_session: Injectable tmux session probe; defaults to registry-only.
+        tmux_has_session: Injectable per-name probe; defaults to one live inventory.
         run_agent_tts: Injectable Kokoro ``agent-tts`` delegate for tests.
         agent_tts_available: Injectable install probe for tests.
         append_log: Optional tracker log sink.
@@ -500,18 +509,15 @@ def update_stopped_agents_from_panes(
     Returns:
         Count of newly announced STOPPED events this tick.
     """
-    from tracker_sessions import tmux_has_session as default_tmux_has_session
-
     reference = now or datetime.now(timezone.utc)
     if reference.tzinfo is None:
         reference = reference.replace(tzinfo=timezone.utc)
-    has_session = tmux_has_session or default_tmux_has_session
     capture = capture_pane or capture_pane_tail
     agents = state.get("agents") or {}
     if not isinstance(agents, dict):
         return 0
     by_feature = _agents_by_feature_key(agents)
-    live_names = list_live_acc_tmux_names(registry_rows, tmux_has_session=has_session)
+    live_names = list_live_acc_tmux_names(registry_rows, tmux_has_session=tmux_has_session)
     announced = 0
     blocked_or_unobserved_tokens: set[str] = set()
 

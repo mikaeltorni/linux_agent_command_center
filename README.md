@@ -18,8 +18,10 @@ start/finish speech, including when an installer or health check inherits the
 environment of an already-running agent.
 
 Codex launchers (`codex`, `codex1`–`codex9`, and the `ca`/`cr`/`cac` families)
-default to `tui.terminal_resize_reflow_max_rows=0`: resume and terminal resize
-replay all rendered history instead of replacing it with a short tail and an
+default to `tui.terminal_resize_reflow_max_rows=2147483647`, matching tmux's
+maximum. A positive budget also lets Codex fetch older history pages automatically
+(`0` disables that refill). Resume and resize retain history instead of a short
+tail and an
 “Earlier messages are available” banner. Explicit `-c` arguments still override
 the default. Install with `bash install.sh --select codex_wrapper`. Already
 running Codex processes pick this up on their next normal resume; use Ctrl+T
@@ -30,6 +32,18 @@ ACC sets tmux history to its maximum supported value, 2,147,483,647 lines,
 before creating each agent pane. The limit is capacity, not preallocated memory;
 actual memory use grows with retained output. Existing panes keep the capacity
 assigned when they were created, and discarded rows cannot be recovered from tmux.
+
+The shared launch/resume boundary also configures Local/Qwen, API, OpenRouter,
+and NVIDIA Codex with the same maximum replay budget. Grok defaults to its native
+scrollback renderer (`--minimal --no-alt-screen`); Claude uses its classic terminal renderer
+with virtual scrolling disabled; OpenCode defaults to `--mini` with no replay
+limit. These native modes change the screen layout so terminal/tmux scrolling can
+retain the output. Cline already defaults to console output. Explicit renderer
+flags, Claude renderer environment overrides, and headless OpenCode subcommands
+are preserved. Deploy with `bash install.sh --select agent_tracker`; running
+harnesses adopt these startup defaults on their next normal launch/resume.
+Provider-internal collapsed tool output and model context compaction are separate
+from terminal retention; their saved transcripts remain the source for details.
 
 ## Repository dependencies
 
@@ -795,6 +809,13 @@ current terminal. After a session is selected, the wrapper detects the new
 Qwen shell snapshot, interrupts the Codex TUI, and returns to the normal
 `qwen follow-up>` prompt for that selected thread. If no selection is detected
 within `QWEN_CODEX_PICKER_HANDOFF_TIMEOUT`, Qwen remains in control.
+
+Agent window statuses are sampled independently of process scanning, log watching,
+and announcements, with a 200 ms target polling interval. Slow external probes
+can extend a tick. Saved sessions are checked against one live tmux inventory;
+closed bookmarks do not add individual tmux probes. Confirmed draft text updates
+on the next sample without waiting for the recent-output grace period. Visible
+in-flight work and stopped/interrupted states retain priority over a draft.
 
 ## Development
 

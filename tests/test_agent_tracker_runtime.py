@@ -3456,3 +3456,48 @@ def test_finish_with_a_feature_key_never_reads_the_project_wide_label(monkeypatc
     )
 
     assert forwarded["completion_message"] == ""
+
+
+
+def test_monitor_runs_inside_independent_status_publisher(monkeypatch):
+    """The slow tracker loop must not own the cadence of status publication."""
+    tracker = load_tracker_module()
+    active = []
+
+    @contextmanager
+    def background(state_reader, registry_reader):
+        assert state_reader is tracker.load_state
+        assert registry_reader is tracker.list_sessions
+        active.append(True)
+        yield
+        active.pop()
+
+    def monitor_loop(guard):
+        assert active
+        return 0
+
+    monkeypatch.setattr(tracker, "background_status_publisher", background)
+    monkeypatch.setattr(tracker, "_monitor_loop", monitor_loop)
+    assert tracker.cmd_monitor(None) == 0
+    assert not active
+
+
+
+def test_status_registry_reads_do_not_lock_or_rewrite_saved_sessions(monkeypatch, tmp_path):
+    """Fast polling must neither block behind writers nor rewrite the registry."""
+    path = tracker_sessions.registry_path(tmp_path)
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"sessions": {
+        "old": {"id": "old", "last_opened_at": "2026-01-01"},
+        "new": {"id": "new", "last_opened_at": "2026-09-20"},
+    }}))
+    before = path.stat().st_mtime_ns
+
+    def forbidden_lock(*args):
+        raise AssertionError("read-only polling acquired a write lock")
+
+    monkeypatch.setattr(tracker_sessions, "locked_registry", forbidden_lock)
+    assert [row["id"] for row in tracker_sessions.list_sessions(tmp_path)] == ["new", "old"]
+    assert path.stat().st_mtime_ns == before
+    assert tracker_sessions.list_sessions(tmp_path / "missing") == []
+    assert not (tmp_path / "missing").exists()
