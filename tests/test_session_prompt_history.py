@@ -1,0 +1,119 @@
+"""Session-scoped prompt history extraction and popup dispatch tests."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import subprocess
+
+import session_prompt_history
+
+
+def _write(path, records):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(json.dumps(record) for record in records) + "\n", encoding="utf-8")
+
+
+def test_codex_history_reads_only_exact_runtime_session_and_skips_tool_records(tmp_path):
+    home = tmp_path / "codex"
+    wanted = "test-session-1"
+    _write(home / "sessions" / f"rollout-{wanted}.jsonl", [
+        {"type": "event_msg", "payload": {"type": "user_message", "message": "first prompt"}},
+        {"type": "response_item", "payload": {"type": "function_call_output", "output": "private tool output"}},
+        {"type": "event_msg", "payload": {"type": "user_message", "message": "follow up\nwith detail"}},
+    ])
+    _write(home / "sessions" / "rollout-test-session-2.jsonl", [
+        {"type": "event_msg", "payload": {"type": "user_message", "message": "other session"}},
+    ])
+    entry = {
+        "kind": "codex", "runtime_session_id": wanted,
+        "launch_env": {"CODEX_HOME": str(home)}, "copy_prompt": "first prompt",
+    }
+
+    assert session_prompt_history.prompts_for_session(entry) == [
+        "first prompt", "follow up\nwith detail",
+    ]
+
+
+def test_claude_history_excludes_tool_results(tmp_path):
+    home = tmp_path / "claude"
+    _write(home / "projects" / "-repo" / "claude-1.jsonl", [
+        {"type": "user", "message": {"role": "user", "content": "start"}},
+        {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "content": "tool output"}]}},
+        {"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": "continue"}]}},
+    ])
+    entry = {
+        "kind": "claude", "runtime_session_id": "claude-1",
+        "launch_env": {"CLAUDE_CONFIG_DIR": str(home)}, "copy_prompt": "start",
+    }
+
+    assert session_prompt_history.prompts_for_session(entry) == ["start", "continue"]
+
+
+def test_missing_transcript_keeps_original_prompt_without_cross_session_guess(tmp_path):
+    entry = {
+        "kind": "codex", "runtime_session_id": "missing",
+        "launch_env": {"CODEX_HOME": str(tmp_path)}, "copy_prompt": "original",
+    }
+    assert session_prompt_history.prompts_for_session(entry) == ["original"]
+
+
+def test_grok_history_joins_user_chunks_but_not_agent_chunks(tmp_path):
+    home = tmp_path / "grok"
+    _write(home / "sessions" / "launch" / "grok-1" / "updates.jsonl", [
+        {"params": {"update": {"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": "make "}, "_meta": {"promptIndex": 0}}}},
+        {"params": {"update": {"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": "it work"}, "_meta": {"promptIndex": 0}}}},
+        {"params": {"update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "assistant reply"}}}},
+        {"params": {"update": {"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": "again"}, "_meta": {"promptIndex": 1}}}},
+    ])
+    entry = {"kind": "grok", "runtime_session_id": "grok-1", "launch_env": {"GROK_HOME": str(home)}}
+    assert session_prompt_history.prompts_for_session(entry) == ["make it work", "again"]
+
+
+def test_cline_history_uses_exact_session_messages_document(tmp_path):
+    home = tmp_path / "cline"
+    path = home / "data" / "sessions" / "cline-1" / "cline-1.messages.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"messages": [
+        {"role": "user", "content": [{"type": "text", "text": "start"}]},
+        {"role": "assistant", "content": [{"type": "text", "text": "response"}]},
+        {"role": "user", "content": "follow up"},
+    ]}), encoding="utf-8")
+    entry = {"kind": "cline", "runtime_session_id": "cline-1", "launch_env": {"CLINE_HOME": str(home)}}
+    assert session_prompt_history.prompts_for_session(entry) == ["start", "follow up"]
+
+
+def test_opencode_history_uses_user_text_parts_in_one_session(tmp_path):
+    path = tmp_path / "opencode" / "opencode.db"
+    path.parent.mkdir(parents=True)
+    with sqlite3.connect(path) as database:
+        database.execute("CREATE TABLE message (id TEXT, session_id TEXT, time_created INT, data TEXT)")
+        database.execute("CREATE TABLE part (id TEXT, message_id TEXT, time_created INT, data TEXT)")
+        for message_id, session_id, role, text in [
+            ("m1", "session-1", "user", "first"),
+            ("m2", "session-1", "assistant", "assistant"),
+            ("m3", "session-1", "user", "second"),
+            ("m4", "session-2", "user", "other session"),
+        ]:
+            database.execute("INSERT INTO message VALUES (?, ?, 1, ?)", (message_id, session_id, json.dumps({"role": role})))
+            database.execute("INSERT INTO part VALUES (?, ?, 1, ?)", (message_id + "p", message_id, json.dumps({"type": "text", "text": text})))
+    entry = {"kind": "opencode", "runtime_session_id": "session-1", "launch_env": {"XDG_DATA_HOME": str(tmp_path)}}
+    assert session_prompt_history.prompts_for_session(entry) == ["first", "second"]
+
+
+def test_popup_passes_history_to_zenity_stdin_without_shell(monkeypatch):
+    calls = []
+    monkeypatch.setattr(session_prompt_history, "ensure_gui_session_env", lambda: None)
+    monkeypatch.setattr(session_prompt_history.shutil, "which", lambda name: "/usr/bin/zenity")
+    monkeypatch.setattr(
+        session_prompt_history.subprocess, "run",
+        lambda argv, **kwargs: calls.append((argv, kwargs)) or subprocess.CompletedProcess(argv, 0),
+    )
+
+    session_prompt_history.show_prompt_history_popup("A <title>", ["one", "two\nlines"])
+
+    argv, kwargs = calls[0]
+    assert argv[:2] == ["zenity", "--text-info"]
+    assert kwargs["input"] == "1. one\n\n2. two\nlines\n"
+    assert kwargs.get("shell", False) is False
+    assert "--title=A <title>" in argv

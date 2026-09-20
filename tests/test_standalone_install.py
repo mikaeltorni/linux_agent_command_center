@@ -86,6 +86,14 @@ def test_configure_installs_tracker_project_context_module():
     assert "tracker_project_context.py" in source
 
 
+def test_prompt_history_reader_is_copied_by_both_install_paths():
+    """Installed dispatchers need the provider transcript reader beside them."""
+    shared = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
+    standalone = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
+    assert '$scripts_source/session_prompt_history.py" "$bin_dir/session_prompt_history.py' in shared
+    assert '$SCRIPT_DIR/scripts/session_prompt_history.py" "$bin_dir/session_prompt_history.py' in standalone
+
+
 def test_configure_installs_acc_project_environment_helper():
     """Fresh ACC shells should receive the current-project environment helper."""
     source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
@@ -102,7 +110,7 @@ def test_configure_installs_workspace_monitor_runtime_dependencies():
     source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
 
     assert (
-        "apt_install tmux python3 ffmpeg xdotool libglib2.0-bin libxinerama1 xclip libnotify-bin wl-clipboard" in source
+        "apt_install tmux python3 ffmpeg xdotool libglib2.0-bin libxinerama1 xclip libnotify-bin wl-clipboard zenity" in source
     )
 
 

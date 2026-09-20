@@ -34,7 +34,7 @@ configure_codex_agent_tracker() {
 
   # libxinerama1: the outline helper reads the monitor layout through it so
   # the terminal badges are numbered one head at a time.
-  apt_install tmux python3 ffmpeg xdotool libglib2.0-bin libxinerama1 xclip libnotify-bin wl-clipboard
+  apt_install tmux python3 ffmpeg xdotool libglib2.0-bin libxinerama1 xclip libnotify-bin wl-clipboard zenity
 
   local bin_dir="$TARGET_HOME/.local/bin"
   local config_dir="$TARGET_HOME/.config/codex-agent-tracker"
@@ -121,6 +121,7 @@ configure_codex_agent_tracker() {
   run_as_target install -D -m 0644 "$scripts_source/tracker_research.py" "$bin_dir/tracker_research.py"
   run_as_target install -D -m 0644 "$scripts_source/session_worktree.py" "$bin_dir/session_worktree.py"
   run_as_target install -D -m 0644 "$scripts_source/tracker_sessions.py" "$bin_dir/tracker_sessions.py"
+  run_as_target install -D -m 0644 "$scripts_source/session_prompt_history.py" "$bin_dir/session_prompt_history.py"
   run_as_target install -D -m 0644 "$scripts_source/tracker_phrase_automation.py" "$bin_dir/tracker_phrase_automation.py"
   run_as_target install -D -m 0644 "$scripts_source/stale_pane_monitor.py" "$bin_dir/stale_pane_monitor.py"
   run_as_target install -D -m 0644 "$scripts_source/agent_phase_resolve.py" "$bin_dir/agent_phase_resolve.py"
