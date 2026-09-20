@@ -18,8 +18,10 @@ start/finish speech, including when an installer or health check inherits the
 environment of an already-running agent.
 
 Codex launchers (`codex`, `codex1`–`codex9`, and the `ca`/`cr`/`cac` families)
-default to `tui.terminal_resize_reflow_max_rows=0`: resume and terminal resize
-replay all rendered history instead of replacing it with a short tail and an
+default to `tui.terminal_resize_reflow_max_rows=2147483647`, matching tmux's
+maximum. A positive budget also lets Codex fetch older history pages automatically
+(`0` disables that refill). Resume and resize retain history instead of a short
+tail and an
 “Earlier messages are available” banner. Explicit `-c` arguments still override
 the default. Install with `bash install.sh --select codex_wrapper`. Already
 running Codex processes pick this up on their next normal resume; use Ctrl+T
