@@ -72,6 +72,8 @@ TRANSCRIPT_WORKTREE_KINDS = frozenset({"claude", "grok"})
 # times". Plain ``codex`` is intentionally excluded: its wrapper execs the raw
 # CLI with no injected model, so its resume argv must still carry ``-m``.
 LAUNCHER_MODEL_KINDS = frozenset({"qwen", "openrouter", "nvidia", "api"})
+# Only the compatibility project-wide label expires. A keyed label belongs to
+# one launch session and remains its authoritative initialization title.
 FEATURE_LABEL_TTL_SECONDS = 2 * 60 * 60
 # How often the monitor re-asserts full Kitty/tmux titles on live sessions.
 # Frequent enough to catch worktree moves; cheap when the composed title is
@@ -181,12 +183,14 @@ def read_feature_label(
     feature_key: str = "",
     root: Path | None = None,
 ) -> str:
-    """Read the cached OpenRouter feature label for a project/session scope."""
+    """Read a cached feature label, expiring only legacy project-wide rows."""
     try:
         path = _feature_label_path(root or state_dir(), project_path, feature_key)
         if not path.is_file():
             return ""
-        if (time.time() - path.stat().st_mtime) > FEATURE_LABEL_TTL_SECONDS:
+        if not feature_key and (
+            time.time() - path.stat().st_mtime
+        ) > FEATURE_LABEL_TTL_SECONDS:
             return ""
         return path.read_text(encoding="utf-8").strip()
     except OSError as exc:

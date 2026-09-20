@@ -4331,10 +4331,10 @@ def cmd_voice(args) -> int:
     return 0
 
 
-# How long a stored project/session feature label is reused before the finish
-# announcement falls back to summarizing the prompt itself. Long enough to
-# outlast any single agent turn (including goal-mode auto-continues), short
-# enough that a label never leaks into an unrelated task hours later.
+# How long a legacy project-wide feature label is reused before the finish
+# announcement falls back to summarizing the prompt itself. Session-scoped
+# labels do not expire: their unique launch key prevents cross-task leakage and
+# the initialization title must remain authoritative for that session.
 FEATURE_LABEL_TTL_SECONDS = 2 * 60 * 60
 
 
@@ -4393,8 +4393,10 @@ def store_project_feature_label(project_path: str, label: str, feature_key: str 
 def read_project_feature_label(project_path: str, feature_key: str = "") -> str:
     """Return the stored label for a project/runtime-session scope, or ``""``.
 
-    Returns empty when none is stored or the stored label is older than
-    :data:`FEATURE_LABEL_TTL_SECONDS`. Never raises.
+    Keyed labels remain valid for the lifetime of their session so long-running
+    agents keep the title chosen at initialization. Legacy project-wide labels
+    return empty once older than :data:`FEATURE_LABEL_TTL_SECONDS`, preventing
+    an unrelated later launch from inheriting an old task. Never raises.
 
     Args:
         project_path: Project whose summarized title is requested.
@@ -4407,7 +4409,9 @@ def read_project_feature_label(project_path: str, feature_key: str = "") -> str:
                 f"feature label miss project={project_path} session_scoped={bool(feature_key)}"
             )
             return ""
-        if (time.time() - path.stat().st_mtime) > FEATURE_LABEL_TTL_SECONDS:
+        if not feature_key and (
+            time.time() - path.stat().st_mtime
+        ) > FEATURE_LABEL_TTL_SECONDS:
             append_log(
                 f"feature label stale project={project_path} session_scoped={bool(feature_key)}"
             )
@@ -4491,18 +4495,20 @@ def summarized_completion_message(
 
     Returns a message like ``"Project agent command center done with persistent
     dark mode toggle"``. The feature label is the **exact** one the terminal
-    title already computed for this turn: the title hook stores it per runtime
-    session when one is available, and this reads it back so the Kitty title and
-    spoken feature are identical from a single OpenRouter call. Only when no
-    stored label exists (e.g. a runtime that never set a title, or it expired)
-    does this summarize the prompt itself as a fallback. On a billing failure
-    the matching warning sound is played and an empty string is returned so the
-    caller falls back to the generic wording; the same empty-string fallback
-    covers a missing key, network errors, and unusable responses.
+    title computed when the runtime session was initialized: the title hook
+    stores it per session, and this reads it back so the Kitty title and spoken
+    feature remain identical from a single OpenRouter call. A keyed session
+    never summarizes a later prompt when that stored title is unavailable; it
+    uses generic finish wording instead. Legacy unkeyed runtimes may summarize
+    the prompt as a compatibility fallback. On a billing failure the matching
+    warning sound is played and an empty string is returned so the caller falls
+    back to generic wording; the same empty-string fallback covers a missing
+    key, network errors, and unusable responses.
 
     Args:
         project_name: Human-readable project name spoken in the message.
-        task_description: The user's task prompt to summarize as a fallback.
+        task_description: The user's task prompt, summarized only for an
+            unkeyed compatibility fallback.
         codex_home: Config directory used for the TTS voice cache.
         project_path: Project path used to read the stored label and to recover a
             name when ``project_name`` is empty, so announcements never say a
@@ -4523,6 +4529,15 @@ def summarized_completion_message(
     stored = read_project_feature_label(project_path, feature_key)
     if stored:
         return f"Project {project_label} done with {stored}"
+    if feature_key:
+        # A keyed launch already had its one opportunity to create the title.
+        # Never replace that session identity by summarizing a later follow-up;
+        # a missing cache safely degrades to agent-tts's generic finish wording.
+        append_log(
+            "session feature label unavailable; finish summary not regenerated "
+            f"project={project_path}"
+        )
+        return ""
     task = " ".join((task_description or "").split())
     if not task:
         return ""

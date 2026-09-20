@@ -17,6 +17,7 @@ import io
 import json
 import os
 import sys
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -605,6 +606,65 @@ def test_summarized_completion_uses_its_session_label_after_concurrent_prompt(mo
 
     assert message == "Project Installation scripts done with Remove dock favourite apps"
     assert external_calls == []
+
+
+def test_finish_tts_reuses_session_title_after_legacy_cache_ttl(monkeypatch, tmp_path):
+    """A long-running session must keep speaking its initialization title."""
+    tracker = load_tracker_module()
+    monkeypatch.setattr(tracker, "STATE_DIR", tmp_path)
+    project = "/repo/installation_scripts"
+    feature_key = "long-running-session"
+    tracker.store_project_feature_label(
+        project,
+        "Keep the initialization title",
+        feature_key,
+    )
+    label_path = tracker._project_feature_label_path(project, feature_key)
+    expired = time.time() - tracker.FEATURE_LABEL_TTL_SECONDS - 1
+    os.utime(label_path, (expired, expired))
+    forwarded = {}
+
+    def fake_async(*args, **kwargs):
+        """Capture the completion message handed to the TTS subprocess."""
+        forwarded["completion_message"] = kwargs.get("completion_message", "")
+
+    monkeypatch.setattr(tracker, "announce_finish_async", fake_async)
+
+    tracker.announce_finish_once(
+        {"finish_announcements": {}},
+        "turn-2",
+        "Codex",
+        "af_test",
+        "/tmp/.codex",
+        project_name="Installation scripts",
+        current_project_path=project,
+        task_description="summarize this later follow-up instead",
+        feature_key=feature_key,
+    )
+
+    assert forwarded["completion_message"] == (
+        "Project Installation scripts done with Keep the initialization title"
+    )
+
+
+def test_keyed_finish_never_summarizes_a_later_prompt_when_title_is_missing(monkeypatch):
+    """Session TTS stays generic rather than generating a replacement title."""
+    tracker = load_tracker_module()
+
+    def _must_not_call(*args, **kwargs):
+        """Fail if finish TTS tries to summarize the current follow-up prompt."""
+        raise AssertionError("session finish must not generate a replacement title")
+
+    monkeypatch.setattr(tracker, "read_project_feature_label", lambda *args: "")
+    monkeypatch.setattr(tracker, "external_kitty_description", _must_not_call)
+
+    assert tracker.summarized_completion_message(
+        "Installation scripts",
+        "latest follow-up prompt",
+        Path("/tmp/.codex"),
+        "/repo/installation_scripts",
+        "long-running-session",
+    ) == ""
 
 
 def test_launch_agent_passes_project_metadata_for_qa_and_ca(monkeypatch):

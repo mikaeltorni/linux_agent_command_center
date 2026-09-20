@@ -9,6 +9,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
 from uuid import UUID
@@ -195,6 +196,27 @@ def test_resolve_summary_label_uses_feature_cache(tmp_path, monkeypatch):
         raw_prompt="raw prompt text",
         root=tmp_path,
     ) == "raw prompt text"
+
+
+def test_session_summary_label_does_not_expire_with_project_cache(tmp_path, monkeypatch):
+    """A keyed session keeps the title chosen when that session was created."""
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    project = "/repo"
+    session_path = tracker_sessions._feature_label_path(
+        tmp_path, project, "long-running-session"
+    )
+    project_path = tracker_sessions._feature_label_path(tmp_path, project)
+    session_path.parent.mkdir(parents=True, exist_ok=True)
+    session_path.write_text("Initialization title", encoding="utf-8")
+    project_path.write_text("Legacy project title", encoding="utf-8")
+    expired = time.time() - tracker_sessions.FEATURE_LABEL_TTL_SECONDS - 1
+    os.utime(session_path, (expired, expired))
+    os.utime(project_path, (expired, expired))
+
+    assert tracker_sessions.read_feature_label(
+        project, "long-running-session", root=tmp_path
+    ) == "Initialization title"
+    assert tracker_sessions.read_feature_label(project, root=tmp_path) == ""
 
 
 def test_resolve_summary_label_strips_goal_prefix_and_never_uses_raw_marker(
