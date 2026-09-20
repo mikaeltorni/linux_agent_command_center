@@ -64,6 +64,23 @@ def test_prompt_history_without_flags_uses_callers_tmux_session(monkeypatch):
     assert seen == ["caller"]
 
 
+def test_prompt_history_json_emits_exact_title_scoped_prompts(monkeypatch, capsys):
+    """The overlay bridge receives data without starting a second GUI."""
+    tracker = load_tracker_module()
+    chosen = {"id": "chosen", "summary": "Popup"}
+    monkeypatch.setattr(tracker, "resolve_transfer_session_by_window_title",
+                        lambda title: chosen if title == "exact title" else None)
+    monkeypatch.setattr(tracker, "prompts_for_session",
+                        lambda _entry: ["/goal one", "further\ntext"])
+    monkeypatch.setattr(tracker, "show_prompt_history_popup",
+                        lambda *_args: pytest.fail("JSON mode opened a window"))
+
+    assert tracker.cmd_prompt_history(argparse.Namespace(
+        title="exact title", session_id="", json=True)) == 0
+    assert json.loads(capsys.readouterr().out) == {
+        "title": "Prompt history — Popup", "prompts": ["/goal one", "further\ntext"]}
+
+
 def test_sessions_enabled_respects_env(monkeypatch):
     monkeypatch.delenv("AGENT_COMMAND_CENTER_SESSIONS", raising=False)
     assert tracker_sessions.sessions_enabled() is False

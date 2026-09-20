@@ -751,9 +751,11 @@ the shared CLI also supports `agent-command-center transfer --source-session ID 
 Run `agent-command-center prompt-history` from a wrapped ACC console to open a
 scrollable popup of that conversation's user prompts. `--session-id ID` selects a
 registered session explicitly, and `--title TITLE` selects the exact published
-Kitty title. Codex-based, Claude, Grok, Cline, and OpenCode transcript readers
-include follow-up prompts when the provider has written them; the original launch prompt remains
-available while a transcript is pending. Sessions never borrow prompts from a
+Kitty title. Add `--json` to print the title and prompt array for desktop
+overlays without opening a dialog. Codex-based, Claude, Grok, Cline, and OpenCode
+transcript readers include follow-up prompts when the provider has written them;
+the original launch prompt remains available while a transcript is pending.
+Sessions never borrow prompts from a
 different runtime id. Press **Esc** or the **Close** button to dismiss the popup.
 
 Every receiving session is stored with ACC's reserved `context-transfer`
