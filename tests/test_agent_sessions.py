@@ -288,8 +288,8 @@ def test_wrap_launch_in_tmux_creates_session_and_attaches(monkeypatch, tmp_path)
 
     def fake_run(argv, check=False, **_kwargs):
         calls.append(list(argv))
-        if argv[:3] == ["tmux", "new-session", "-d"]:
-            live_sessions.add(argv[4])
+        if argv[0] == "tmux" and "new-session" in argv:
+            live_sessions.add(argv[argv.index("-s") + 1])
         class Result:
             returncode = 0
             stdout = ""
@@ -321,9 +321,10 @@ def test_wrap_launch_in_tmux_creates_session_and_attaches(monkeypatch, tmp_path)
     ) == 0
     assert len(routed) == 1
     assert calls
-    assert calls[0][:4] == ["tmux", "new-session", "-d", "-s"]
-    assert calls[0][5:9] == ["-c", "/repo", "bash", "-lc"]
-    shell_cmd = calls[0][9]
+    assert calls[0][:6] == ["tmux", "set-option", "-g", "history-limit", "2147483647", ";"]
+    assert calls[0][6:9] == ["new-session", "-d", "-s"]
+    assert calls[0][10:14] == ["-c", "/repo", "bash", "-lc"]
+    shell_cmd = calls[0][14]
     assert "/bin/agent-command-center" in shell_cmd
     assert "session-exec" in shell_cmd
     assert "openrouter" in shell_cmd
@@ -2451,7 +2452,8 @@ def test_create_tmux_agent_session_chains_remain_on_exit(monkeypatch):
         ["/bin/agent-command-center", "session-exec", "--kind", "codex"],
     ) == 0
     assert calls
-    argv = calls[0]
+    assert calls[0][:6] == ["tmux", "set-option", "-g", "history-limit", "2147483647", ";"]
+    argv = ["tmux", *calls[0][6:]]
     assert argv[:4] == ["tmux", "new-session", "-d", "-s"]
     assert "remain-on-exit" in argv
     assert "on" in argv
@@ -2474,9 +2476,9 @@ def test_two_sequential_wraps_keep_first_session_live(monkeypatch, tmp_path):
     live_sessions: set[str] = set()
 
     def fake_run(argv, check=False, **_kwargs):
-        if argv[:3] == ["tmux", "new-session", "-d"]:
-            created.append(argv[4])
-            live_sessions.add(argv[4])
+        if argv[0] == "tmux" and "new-session" in argv:
+            created.append(argv[argv.index("-s") + 1])
+            live_sessions.add(argv[argv.index("-s") + 1])
         class Result:
             returncode = 0
             stdout = ""
@@ -2538,8 +2540,8 @@ def test_notes_wrap_attaches_in_place_even_with_other_live_sessions(monkeypatch,
     live_sessions = {"acc-codex-existing01"}
 
     def fake_run(argv, check=False, **_kwargs):
-        if argv[:3] == ["tmux", "new-session", "-d"]:
-            live_sessions.add(argv[4])
+        if argv[0] == "tmux" and "new-session" in argv:
+            live_sessions.add(argv[argv.index("-s") + 1])
         class Result:
             returncode = 0
             stdout = ""
@@ -2621,8 +2623,8 @@ def test_wrap_spawn_new_terminal_when_inside_tmux(monkeypatch, tmp_path):
     live_sessions: set[str] = set()
 
     def fake_run(argv, check=False, **_kwargs):
-        if argv[:3] == ["tmux", "new-session", "-d"]:
-            live_sessions.add(argv[4])
+        if argv[0] == "tmux" and "new-session" in argv:
+            live_sessions.add(argv[argv.index("-s") + 1])
         class Result:
             returncode = 0
             stdout = ""
@@ -2667,8 +2669,8 @@ def test_notes_wrap_attaches_in_place_for_first_session(monkeypatch, tmp_path, c
     live_sessions: set[str] = set()
 
     def fake_run(argv, check=False, **_kwargs):
-        if argv[:3] == ["tmux", "new-session", "-d"]:
-            live_sessions.add(argv[4])
+        if argv[0] == "tmux" and "new-session" in argv:
+            live_sessions.add(argv[argv.index("-s") + 1])
         class Result:
             returncode = 0
             stdout = ""
@@ -2910,8 +2912,8 @@ def test_wrap_launch_spawns_detached_runtime_session_capture(monkeypatch, tmp_pa
     live_sessions: set[str] = set()
 
     def fake_run(argv, check=False, **_kwargs):
-        if argv[:3] == ["tmux", "new-session", "-d"]:
-            live_sessions.add(argv[4])
+        if argv[0] == "tmux" and "new-session" in argv:
+            live_sessions.add(argv[argv.index("-s") + 1])
         class Result:
             returncode = 0
             stdout = ""
@@ -3324,3 +3326,47 @@ def test_rescan_places_newly_discovered_project(monkeypatch, assigned, window_id
     assert len(placements) == expected
     if expected:
         assert placements == [(window_id, {"workspace": 4, "monitor": None, "tile": None})]
+
+
+def test_new_tmux_pane_has_maximum_history_before_output(monkeypatch, tmp_path):
+    """A fresh server and later sessions retain output beyond tmux's default cap."""
+    import shutil
+    import time
+
+    if not shutil.which("tmux"):
+        pytest.skip("tmux is unavailable")
+    real_run = subprocess.run
+    socket = str(tmp_path / "tmux.sock")
+    config = tmp_path / "tmux.conf"
+    config.write_text("set -g history-limit 20\n", encoding="utf-8")
+
+    def isolated_run(argv, **kwargs):
+        assert argv[0] == "tmux"
+        return real_run(["tmux", "-S", socket, "-f", str(config), *argv[1:]], **kwargs)
+
+    monkeypatch.setattr(tracker_sessions.subprocess, "run", isolated_run)
+    try:
+        for name in ("first", "second"):
+            assert tracker_sessions.create_tmux_agent_session(
+                name, str(tmp_path),
+                ["bash", "--noprofile", "--norc", "-c",
+                 "printf 'BEGIN-HISTORY\\n'; seq 1 3000; printf 'END-HISTORY\\n'; sleep 30"],
+            ) == 0
+            deadline = time.monotonic() + 5
+            while True:
+                captured = isolated_run(
+                    ["tmux", "capture-pane", "-p", "-S", "-", "-t", name],
+                    capture_output=True, text=True, check=True,
+                ).stdout
+                if "END-HISTORY" in captured or time.monotonic() >= deadline:
+                    break
+                time.sleep(0.05)
+            assert "END-HISTORY" in captured
+            assert "BEGIN-HISTORY" in captured
+            limit = isolated_run(
+                ["tmux", "display-message", "-p", "-t", name, "#{history_limit}"],
+                capture_output=True, text=True, check=True,
+            ).stdout.strip()
+            assert limit == "2147483647"
+    finally:
+        real_run(["tmux", "-S", socket, "kill-server"], capture_output=True, check=False)

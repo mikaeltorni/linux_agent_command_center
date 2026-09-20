@@ -78,9 +78,9 @@ FEATURE_LABEL_TTL_SECONDS = 2 * 60 * 60
 # Frequent enough to catch worktree moves; cheap when the composed title is
 # unchanged (compare-then-skip).
 TITLE_RESCAN_INTERVAL_SECONDS = 5.0
-# Preserve enough scrollback for long cross-provider transfers. tmux's default
-# is too small for an agent thread that has accumulated many tool calls.
-SESSION_HISTORY_LIMIT = 250_000
+# tmux has no unlimited history value: use its maximum accepted line count.
+# Set this before pane creation, when tmux allocates the history buffer.
+SESSION_HISTORY_LIMIT = 2_147_483_647
 # Persisted only on a transfer receiver. The close tool reads it from the
 # caller's own registry row instead of accepting an arbitrary session argument.
 ACC_TRANSFER_SOURCE_TMUX_ENV = "ACC_TRANSFER_SOURCE_TMUX"
@@ -342,12 +342,17 @@ def create_tmux_agent_session(
     project_path: str,
     inner_argv: list[str],
 ) -> int:
-    """Create a detached tmux session that survives agent exit and Ctrl+C."""
+    """Create a persistent detached session with maximum history from its first row."""
     shell_cmd = build_persistent_shell_command(inner_argv)
     try:
         result = subprocess.run(
             [
                 "tmux",
+                "set-option",
+                "-g",
+                "history-limit",
+                str(SESSION_HISTORY_LIMIT),
+                ";",
                 "new-session",
                 "-d",
                 "-s",
