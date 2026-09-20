@@ -6967,6 +6967,7 @@ def _add_image_flags(parser) -> None:
         help="attach a local image (repeatable)",
     )
     parser.add_argument(
+        "-ic",
         "--image-clipboard",
         action="store_true",
         help="attach a PNG or JPEG image from the desktop clipboard",
