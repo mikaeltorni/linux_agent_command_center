@@ -33,6 +33,18 @@ before creating each agent pane. The limit is capacity, not preallocated memory;
 actual memory use grows with retained output. Existing panes keep the capacity
 assigned when they were created, and discarded rows cannot be recovered from tmux.
 
+The shared launch/resume boundary also configures Local/Qwen, API, OpenRouter,
+and NVIDIA Codex with the same maximum replay budget. Grok defaults to its native
+scrollback renderer (`--minimal --no-alt-screen`); Claude uses its classic terminal renderer
+with virtual scrolling disabled; OpenCode defaults to `--mini` with no replay
+limit. These native modes change the screen layout so terminal/tmux scrolling can
+retain the output. Cline already defaults to console output. Explicit renderer
+flags, Claude renderer environment overrides, and headless OpenCode subcommands
+are preserved. Deploy with `bash install.sh --select agent_tracker`; running
+harnesses adopt these startup defaults on their next normal launch/resume.
+Provider-internal collapsed tool output and model context compaction are separate
+from terminal retention; their saved transcripts remain the source for details.
+
 ## Repository dependencies
 
 ### Claude authentication persistence
