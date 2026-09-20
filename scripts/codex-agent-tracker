@@ -87,7 +87,7 @@ from tracker_phrase_automation import (
     phrase_automation_linkage_from_env,
 )
 from stale_pane_monitor import update_stopped_agents_from_panes
-from agent_status_publisher import publish_agent_status_tick
+from agent_status_publisher import background_status_publisher, publish_agent_status_tick
 from tracker_sessions import (
     SESSION_KINDS,
     TITLE_RESCAN_INTERVAL_SECONDS,
@@ -4194,6 +4194,12 @@ def cmd_monitor(_args) -> int:
     """Handle the monitor command."""
     runtime_guard = RuntimeSourceGuard(loaded_runtime_source_paths())
     print("Codex/Local tracker monitor. Detach tmux with Ctrl-b, then d.", flush=True)
+    with background_status_publisher(load_state, list_sessions):
+        return _monitor_loop(runtime_guard)
+
+
+def _monitor_loop(runtime_guard: RuntimeSourceGuard) -> int:
+    """Run scanning, announcements and queue management beside the publisher."""
     while True:
         if reexec_monitor_if_runtime_changed(runtime_guard):
             return 0
@@ -4213,10 +4219,6 @@ def cmd_monitor(_args) -> int:
                 agent_tts_available=agent_tts_available,
                 append_log=append_log,
             )
-            try:
-                publish_agent_status_tick(state, list_sessions())
-            except Exception as exc:  # pragma: no cover - defensive monitor boundary
-                append_log(f"agent status publish failed error={exc}")
             titles_fixed = _maybe_rescan_live_titles(state)
             agents = active_agents(state)
             counts = queue_counts(state)

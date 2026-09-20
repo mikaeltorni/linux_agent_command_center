@@ -693,3 +693,36 @@ def test_non_acc_and_unparsable_session_rows_are_skipped():
 def test_no_tmux_output_yields_no_starts():
     """An unavailable probe leaves every start unknown, not fresh."""
     assert parse_tmux_session_starts("") == {}
+
+
+
+def test_live_session_discovery_uses_one_probe_for_large_saved_registry(monkeypatch):
+    """Closed bookmarks must not each spawn a tmux process on every tick."""
+    from types import SimpleNamespace
+    import stale_pane_monitor as monitor
+
+    calls = []
+    def run(argv, **kwargs):
+        calls.append(argv)
+        return SimpleNamespace(returncode=0, stdout="acc-live\t1700000000\nother\t1700000000\n")
+
+    monkeypatch.setattr(monitor.shutil, "which", lambda _: "/usr/bin/tmux")
+    monkeypatch.setattr(monitor.subprocess, "run", run)
+    rows = [{"tmux_name": f"acc-closed-{i}"} for i in range(1200)]
+    rows += [{"tmux_name": "acc-live"}, {"tmux_name": "acc-live"}]
+    assert monitor.list_live_acc_tmux_names(rows) == ["acc-live"]
+    assert len(calls) == 1
+    assert calls[0][1] == "list-sessions"
+
+
+def test_live_session_discovery_preserves_injected_probe_and_deduplicates():
+    from stale_pane_monitor import list_live_acc_tmux_names
+
+    calls = []
+    def probe(name):
+        calls.append(name)
+        return name == "acc-live"
+
+    rows = [{"tmux_name": name} for name in ["acc-live", "acc-live", "acc-dead", "other"]]
+    assert list_live_acc_tmux_names(rows, tmux_has_session=probe) == ["acc-live"]
+    assert sorted(calls) == ["acc-dead", "acc-live"]

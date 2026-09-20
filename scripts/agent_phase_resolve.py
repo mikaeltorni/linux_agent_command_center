@@ -608,7 +608,7 @@ def resolve_lifecycle_decision(
 
     Precedence: dead → DONE; blocked INTERRUPTED/STOPPED; in-flight turn footer
     → RUNNING; unanswered ATTN (unless this terminal holds a typed draft);
-    fresh activity → RUNNING; idle draft → DRAFT; empty live prompt → DONE;
+    typed draft → DRAFT; fresh activity → RUNNING; empty live prompt → DONE;
     quiet active turn → RUNNING; otherwise DONE after inactive grace.
 
     The attention pulse deliberately sits below the two terminal-local signals:
@@ -687,10 +687,12 @@ def resolve_lifecycle_decision(
         )
     has_draft = live_text_box_has_draft(pane_text)
     box_present = live_text_box_present(pane_text)
-    if idle_seconds <= max(float(idle_done_threshold_seconds), 0.0):
-        return LifecycleDecision(PHASE_RUNNING, REASON_RECENT_PANE_ACTIVITY)
+    # Confirmed typing should not wait for a recent-output grace to expire.
+    # Actual in-flight footers and blocked states still win above this point.
     if has_draft:
         return LifecycleDecision(PHASE_DRAFT, "typed-draft")
+    if idle_seconds <= max(float(idle_done_threshold_seconds), 0.0):
+        return LifecycleDecision(PHASE_RUNNING, REASON_RECENT_PANE_ACTIVITY)
     if box_present:
         # The prompt box is on screen while the agent works too, so a single
         # quiet sample is not the end of a run. Require sustained quiet before

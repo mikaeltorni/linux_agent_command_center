@@ -2231,3 +2231,130 @@ def test_a_restore_that_resumes_into_a_run_is_still_timed_from_its_start(
     assert row["phase_reason"] == "in-flight-footer"
     assert row["run_started_at"][:19] == now.isoformat()[:19]
     assert row["last_worked_at"][:19] == now.isoformat()[:19]
+
+
+@pytest.mark.parametrize("active_turn", [False, True])
+def test_first_keystroke_does_not_wait_for_recent_activity_grace(active_turn):
+    """A settled composer with typed text wins over stale freshness evidence."""
+    decision = resolve_lifecycle_decision(
+        alive=True, active_turn=active_turn, pane_text="› x\n",
+        last_activity_at=_now(), pane_write_at=_now(), now=_now(),
+    )
+    assert (decision.phase, decision.reason) == (PHASE_DRAFT, "typed-draft")
+
+
+def test_background_status_publisher_keeps_polling_while_monitor_is_busy(monkeypatch):
+    """The main thread can wait on a slow scan while drafts publish and recover."""
+    import threading
+
+    observed = threading.Event()
+    calls = []
+    state = {"agents": {}}
+    rows = [{"tmux_name": "acc-test"}]
+
+    def publish(received_state, received_rows):
+        assert received_state is state
+        assert received_rows is rows
+        calls.append(1)
+        if len(calls) == 1:
+            raise OSError("temporary snapshot failure")
+        observed.set()
+
+    monkeypatch.setattr(publisher, "publish_agent_status_tick", publish)
+    with publisher.background_status_publisher(lambda: state, lambda: rows) as worker:
+        assert observed.wait(1.0), "status polling waited for the main monitor"
+        assert worker.is_alive()
+    assert not worker.is_alive()
+    assert len(calls) >= 2
+
+
+
+def test_draft_latency_through_isolated_tmux_and_publisher(monkeypatch, tmp_path):
+    """Real pane keystrokes reach snapshots and outline dispatch within a second."""
+    import shutil
+    import subprocess
+    import threading
+    import time
+    import stale_pane_monitor
+
+    if not shutil.which("tmux"):
+        pytest.skip("tmux required for isolated terminal integration")
+    socket = str(tmp_path / "tmux.sock")
+    editor = tmp_path / "editor.py"
+    editor.write_text(
+        "import os, tty\n"
+        "tty.setraw(0)\n"
+        "body = ''\n"
+        "while True:\n"
+        "    os.write(1, ('\\r\\x1b[2K› ' + (body or 'Ask Codex to do anything')).encode())\n"
+        "    key = os.read(0, 1)\n"
+        "    body = '' if key == b'\\x7f' else body + key.decode()\n"
+    )
+    run = subprocess.run
+
+    def isolated_run(argv, **kwargs):
+        """Route tmux probes only to this test's private background server."""
+        if argv[0] == "tmux":
+            argv = ["tmux", "-S", socket, *argv[1:]]
+        return run(argv, **kwargs)
+
+    monkeypatch.setattr(stale_pane_monitor.subprocess, "run", isolated_run)
+    ready = threading.Event()
+    expected = [PHASE_DONE]
+    observed = []
+
+    class Outline:
+        """Capture the final outline protocol input without opening windows."""
+        def sync(self, **kwargs):
+            """Signal only after the expected phase reaches the outline boundary."""
+            if kwargs["phases"].get("acc-latency") == expected[0]:
+                observed.append(expected[0])
+                ready.set()
+            return {}
+
+    original_publish = publisher.publish_agent_status_tick
+    def publish(state, registry):
+        """Exercise the real publisher with only its destination/GUI isolated."""
+        return original_publish(
+            state, registry, state_dir=tmp_path, outline_sync=Outline(),
+            activity_state=activity,
+        )
+
+    monkeypatch.setattr(publisher, "publish_agent_status_tick", publish)
+    activity = {}
+    registry = [{"tmux_name": f"acc-closed-{i}"} for i in range(1200)]
+    registry.append({"tmux_name": "acc-latency", "id": "latency"})
+    latencies = []
+    try:
+        isolated_run(
+            ["tmux", "-f", "/dev/null", "new-session", "-d", "-s", "acc-latency",
+             "-x", "80", "-y", "24", "python3", str(editor)], check=True,
+        )
+        # Seed only after the fake TUI is ready; its initial screen paint is
+        # genuine output and otherwise introduces an unrelated activity grace.
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline:
+            pane = isolated_run(
+                ["tmux", "capture-pane", "-p", "-t", "acc-latency"],
+                capture_output=True, text=True, check=True,
+            ).stdout
+            if "› Ask Codex to do anything" in pane:
+                break
+            time.sleep(0.01)
+        else:
+            pytest.fail("isolated composer did not start")
+        with publisher.background_status_publisher(lambda: {"agents": {}}, lambda: registry):
+            assert ready.wait(2), "initial empty composer was not published"
+            for key, phase in [("x", PHASE_DRAFT), ("BSpace", PHASE_DONE)]:
+                expected[0] = phase
+                ready.clear()
+                started = time.monotonic()
+                isolated_run(["tmux", "send-keys", "-t", "acc-latency", key], check=True)
+                assert ready.wait(1), "keystroke waited for a slow monitor scan"
+                latencies.append(time.monotonic() - started)
+                snapshot = read_status_snapshot(tmp_path / "agent_status_snapshot.json")
+                assert snapshot["by_tmux"]["acc-latency"]["phase"] == phase
+        assert observed[0] == PHASE_DONE
+        print("tmux input to snapshot/outline latency ms:", [round(v * 1000, 1) for v in latencies])
+    finally:
+        run(["tmux", "-S", socket, "kill-server"], capture_output=True, check=False)

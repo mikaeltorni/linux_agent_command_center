@@ -964,9 +964,20 @@ def touch_last_opened(session_id: str, root: Path | None = None) -> dict[str, An
 
 @log_call(logger)
 def list_sessions(root: Path | None = None) -> list[dict[str, Any]]:
-    """Return registry entries sorted by ``last_opened_at`` descending."""
-    with locked_registry(root) as data:
-        rows = [dict(item) for item in data.get("sessions", {}).values()]
+    """Read registry entries sorted by ``last_opened_at`` descending.
+
+    Writers replace the JSON atomically, so readers see a complete generation
+    without taking the write lock. Status polling must not wait on a launcher
+    holding that lock or rewrite thousands of unchanged bookmarks every tick.
+    Missing registries are empty; other read failures propagate to the caller.
+    """
+    try:
+        data = json.loads(registry_path(root).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return []
+    if not isinstance(data, dict):
+        data = _empty_registry()
+    rows = [dict(item) for item in data.get("sessions", {}).values()]
     rows.sort(key=lambda item: str(item.get("last_opened_at") or ""), reverse=True)
     return rows
 
