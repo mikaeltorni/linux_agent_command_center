@@ -50,7 +50,6 @@ from tracker_project_context import (
     clean_title_prompt,
     default_project_root,
     prompt_title_with_git_context,
-    worktree_merge_counts,
 )
 
 logger = get_logger(__name__)
@@ -1438,7 +1437,6 @@ def session_window_title(entry: dict[str, Any], *, max_length: int = 255) -> str
         summary,
         project_path,
         worktree_path=worktree_path,
-        merge_counts=worktree_merge_counts(worktree_path or project_path),
     )
     return _sanitize_window_title(title, max_length=max_length)
 
