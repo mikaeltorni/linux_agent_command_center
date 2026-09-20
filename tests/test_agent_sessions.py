@@ -1841,13 +1841,11 @@ def test_session_window_title_reuses_kitty_description_and_worktree(monkeypatch)
         prompt: str,
         project_path: str = "",
         worktree_path: str | None = None,
-        merge_counts: object = None,
     ) -> str:
         calls.append((prompt, project_path, worktree_path))
         return "Fix login bug - agent_command_center-wt-title"
 
     monkeypatch.setattr(tracker_sessions, "build_window_title", fake_title)
-    monkeypatch.setattr(tracker_sessions, "worktree_merge_counts", lambda path: None)
     monkeypatch.setattr(
         tracker_sessions,
         "latest_worktree_for_kind",
@@ -1880,13 +1878,11 @@ def test_session_window_title_falls_back_to_launch_repo(monkeypatch):
         prompt: str,
         project_path: str = "",
         worktree_path: str | None = None,
-        merge_counts: object = None,
     ) -> str:
         calls.append((prompt, project_path, worktree_path))
         return "Fix login bug - no worktree"
 
     monkeypatch.setattr(tracker_sessions, "build_window_title", fake_title)
-    monkeypatch.setattr(tracker_sessions, "worktree_merge_counts", lambda path: None)
 
     tracker_sessions.session_window_title(
         {
@@ -1907,13 +1903,11 @@ def test_session_window_title_resolves_grok_worktree(monkeypatch):
         prompt: str,
         project_path: str = "",
         worktree_path: str | None = None,
-        merge_counts: object = None,
     ) -> str:
         calls.append((prompt, project_path, worktree_path))
         return "Fix right arrow hold bug - phrase_automation - phrase_automation-wt-fix"
 
     monkeypatch.setattr(tracker_sessions, "build_window_title", fake_title)
-    monkeypatch.setattr(tracker_sessions, "worktree_merge_counts", lambda path: None)
     monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda _n: False)
     monkeypatch.setattr(
         tracker_sessions,
