@@ -257,6 +257,7 @@ def show_prompt_history_popup(title: str, prompts: list[str]) -> int:
         body = body.rstrip() + "\n"
     argv = [
         "zenity", "--text-info", f"--title={title}",
+        "--modal", "--ok-label=Close",
         "--width=900", "--height=650", "--font=Monospace 11",
     ]
     try:
@@ -267,5 +268,8 @@ def show_prompt_history_popup(title: str, prompts: list[str]) -> int:
     except OSError as exc:
         logger.error("prompt history popup failed: %s", exc)
         return 2
+    if result.returncode == 1:
+        logger.info("prompt history popup dismissed by Escape or window close")
+        return 0
     logger.info("prompt history popup closed status=%s", result.returncode)
-    return 0 if result.returncode in {0, 1} else result.returncode
+    return result.returncode
