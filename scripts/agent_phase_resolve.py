@@ -350,6 +350,8 @@ _EMPTY_BOX_PLACEHOLDERS = frozenset(
         # Codex TUI's rotating composer placeholders. Keep these exact: pane
         # capture drops their dim styling, making untouched hints otherwise
         # indistinguishable from a user draft.
+        # Default hint also shown by resumed sessions after a reboot.
+        "ask codex to do anything",
         "explain this codebase",
         "summarize recent commits",
         "implement {feature}",

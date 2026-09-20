@@ -843,6 +843,8 @@ def test_placeholder_text_typed_with_more_words_still_counts_as_draft():
 @pytest.mark.parametrize(
     "hint",
     [
+        "Ask Codex to do anything",
+        "Ask Codex to do\n  anything",
         "Explain this codebase",
         "Summarize recent commits",
         "Implement {feature}",
@@ -869,6 +871,41 @@ def test_codex_composer_placeholders_are_not_draft_text(hint):
     )
     assert decision.phase == PHASE_DONE
     assert decision.reason == "settled-empty-prompt"
+
+
+@pytest.mark.parametrize(
+    ("body", "attention", "spinner", "expected"),
+    [
+        ("Ask Codex to do anything", False, False, PHASE_DONE),
+        ("Ask Codex to do anything", True, False, PHASE_ATTN),
+        ("Ask Codex to do anything", True, True, PHASE_RUNNING),
+        ("x", False, False, PHASE_DRAFT),
+        ("Ask Codex to do anything useful", False, False, PHASE_DRAFT),
+        ("Ask Codex to do anything useful", True, False, PHASE_DRAFT),
+        ("Ask Codex to do anything useful", False, True, PHASE_RUNNING),
+        ("", False, False, PHASE_DONE),
+    ],
+)
+def test_restored_codex_input_preserves_lifecycle_precedence(
+    body, attention, spinner, expected
+):
+    """Cold-start detection separates idle hints, typing, attention and work."""
+    pane = "• Previous response.\n\n"
+    if spinner:
+        pane += "• Working (17s • esc to interrupt)\n\n"
+    pane += f"› {body}\n\n  gpt-6-astra high · Context 34% left\n"
+    decision = resolve_lifecycle_decision(
+        alive=True,
+        pane_text=pane,
+        attention=attention,
+        last_activity_at=None,
+        pane_write_at=None,
+        now=_now(),
+    )
+    assert decision.phase == expected
+    # Typing/clearing the composer must not create agent-output activity.
+    empty_pane = pane.replace(f"› {body}", "› ")
+    assert pane_write_fingerprint(pane) == pane_write_fingerprint(empty_pane)
 
 
 def test_codex_placeholder_prefix_with_real_typing_stays_a_draft():
