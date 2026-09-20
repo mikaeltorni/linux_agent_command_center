@@ -117,3 +117,19 @@ def test_popup_passes_history_to_zenity_stdin_without_shell(monkeypatch):
     assert kwargs["input"] == "1. one\n\n2. two\nlines\n"
     assert kwargs.get("shell", False) is False
     assert "--title=A <title>" in argv
+
+
+def test_escape_cancellation_closes_the_focused_popup_cleanly(monkeypatch):
+    """Zenity's Escape response must close a modal history dialog successfully."""
+    calls = []
+    monkeypatch.setattr(session_prompt_history, "ensure_gui_session_env", lambda: None)
+    monkeypatch.setattr(session_prompt_history.shutil, "which", lambda _name: "/usr/bin/zenity")
+    monkeypatch.setattr(
+        session_prompt_history.subprocess, "run",
+        lambda argv, **kwargs: calls.append((argv, kwargs)) or subprocess.CompletedProcess(argv, 1),
+    )
+
+    assert session_prompt_history.show_prompt_history_popup("History", ["prompt"]) == 0
+    argv, _kwargs = calls[0]
+    assert "--modal" in argv
+    assert "--ok-label=Close" in argv

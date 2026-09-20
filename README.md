@@ -754,7 +754,7 @@ registered session explicitly, and `--title TITLE` selects the exact published
 Kitty title. Codex-based, Claude, Grok, Cline, and OpenCode transcript readers
 include follow-up prompts when the provider has written them; the original launch prompt remains
 available while a transcript is pending. Sessions never borrow prompts from a
-different runtime id.
+different runtime id. Press **Esc** or the **Close** button to dismiss the popup.
 
 Every receiving session is stored with ACC's reserved `context-transfer`
 session tag and appears as `[#context-transfer]` in the session browser. Once
