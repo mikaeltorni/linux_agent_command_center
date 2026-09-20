@@ -164,7 +164,7 @@ def test_codex_launcher_preserves_full_history_and_argument_boundaries(tmp_path:
     binary = _fake_prefix(home)
     binary.write_text('#!/bin/sh\nprintf "%s\\0" "$@"\n', encoding="utf-8")
     assert _generate(home, binary).returncode == 0
-    defaults = ["-c", "tui.terminal_resize_reflow_max_rows=0"]
+    defaults = ["-c", "tui.terminal_resize_reflow_max_rows=2147483647"]
     cases = [
         [],
         ["a prompt with spaces and $literal characters"],
