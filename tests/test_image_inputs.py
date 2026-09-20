@@ -56,14 +56,15 @@ def test_fresh_harness_parsers_accept_repeated_images(tmp_path, command):
 
 
 @pytest.mark.parametrize("command", ("ca", "cca", "ga", "cla", "oa", "na", "qa", "oca"))
-def test_fresh_harness_parsers_accept_clipboard_image(command):
+@pytest.mark.parametrize("clipboard_flag", ("-ic", "--image-clipboard"))
+def test_fresh_harness_parsers_accept_clipboard_image(command, clipboard_flag):
     """The clipboard option shares every fresh launcher parser and keeps the prompt."""
     tracker = load_tracker()
-    args = tracker.parse_args([command, "--image-clipboard", "inspect", "this", "image"])
+    args = tracker.parse_args([command, clipboard_flag, "inspect", "this", "image"])
 
     assert args.image_clipboard is True
     assert args.prompt == ["inspect", "this", "image"]
-    assert tracker.parse_args([command, "--image-clipboard"]).prompt == []
+    assert tracker.parse_args([command, clipboard_flag]).prompt == []
 
 
 @pytest.mark.parametrize(

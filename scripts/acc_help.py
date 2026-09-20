@@ -271,7 +271,7 @@ for _pp_harness in ("CA", "CCA", "CLA", "QA", "OA", "NA", "OCA", "GA"):
 # string as registered on the dispatcher subparsers.
 FLAG_DOCS: dict[str, str] = {
     "--image": "attach an image file to the prompt (repeatable)",
-    "--image-clipboard": "attach a PNG or JPEG image from the desktop clipboard",
+    "-ic": "attach a PNG or JPEG image from the desktop clipboard",
     "-g": "force the default /goal prefix on",
     "-ng": "force the default /goal prefix off",
     "-nn": "do not create a Phrase Automation note for this launch",
