@@ -86,6 +86,7 @@ from tracker_phrase_automation import (
     maybe_mark_phrase_automation_note_done,
     phrase_automation_linkage_from_env,
 )
+from session_prompt_history import prompts_for_session, show_prompt_history_popup
 from stale_pane_monitor import update_stopped_agents_from_panes
 from agent_status_publisher import background_status_publisher, publish_agent_status_tick
 from tracker_sessions import (
@@ -1620,6 +1621,31 @@ def cmd_copy_window(args) -> int:
         append_log("focused prompt copy refused unmatched title")
         return 2
     return cmd_transfer(argparse.Namespace(source_session=source["id"], copy_only=True))
+
+
+def cmd_prompt_history(args) -> int:
+    """Open the full available user-prompt history for one registered session.
+
+    A console can identify itself through its tmux session; desktop hotkeys can
+    pass its exact published title. Neither path falls back to a recent session.
+    """
+    title = str(getattr(args, "title", "") or "").strip()
+    session_id = str(getattr(args, "session_id", "") or "").strip()
+    if title:
+        entry = resolve_transfer_session_by_window_title(title)
+    elif session_id:
+        entry = get_session(session_id)
+    else:
+        entry = get_session_by_tmux_name(current_tmux_session_name())
+    if entry is None:
+        print("prompt history: no matching ACC session", file=sys.stderr)
+        append_log("prompt history refused: no matching ACC session")
+        return 2
+    append_log(f"prompt history opened session={entry.get('id')}")
+    label = str(entry.get("summary") or entry.get("project_name") or "Agent session")
+    return show_prompt_history_popup(
+        f"Prompt history — {label}", prompts_for_session(entry)
+    )
 
 
 def cmd_sessions_attach(args) -> int:
@@ -7401,6 +7427,14 @@ def _build_parser():
         help="exact focused Kitty title published by the source ACC session",
     )
     copy_window.set_defaults(func=cmd_copy_window)
+
+    prompt_history = sub.add_parser(
+        "prompt-history", help="show this ACC session's user prompts in a popup",
+    )
+    prompt_history_source = prompt_history.add_mutually_exclusive_group()
+    prompt_history_source.add_argument("--session-id", default="")
+    prompt_history_source.add_argument("--title", default="")
+    prompt_history.set_defaults(func=cmd_prompt_history)
 
     parser_ca = sub.add_parser("ca", aliases=["cx"], add_help=False)
     parser_ca.add_argument("--help", action="help")

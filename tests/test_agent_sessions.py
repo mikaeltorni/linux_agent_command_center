@@ -34,6 +34,35 @@ def load_tracker_module():
     return module
 
 
+def test_prompt_history_title_selects_only_matching_registered_session(monkeypatch):
+    """The desktop bridge must never pick another session by recency."""
+    tracker = load_tracker_module()
+    chosen = {"id": "chosen", "summary": "Chosen", "copy_prompt": "one"}
+    seen = []
+    monkeypatch.setattr(tracker, "resolve_transfer_session_by_window_title", lambda title: chosen if title == "exact title" else None)
+    monkeypatch.setattr(tracker, "prompts_for_session", lambda entry: seen.append(entry["id"]) or ["one", "two"])
+    monkeypatch.setattr(tracker, "show_prompt_history_popup", lambda title, prompts: seen.append((title, prompts)) or 0)
+
+    assert tracker.cmd_prompt_history(argparse.Namespace(title="exact title", session_id="")) == 0
+    assert seen == ["chosen", ("Prompt history — Chosen", ["one", "two"])]
+    assert tracker.cmd_prompt_history(argparse.Namespace(title="different title", session_id="")) == 2
+    assert len(seen) == 2
+
+
+def test_prompt_history_without_flags_uses_callers_tmux_session(monkeypatch):
+    """The command typed in an ACC console must use that pane's registry row."""
+    tracker = load_tracker_module()
+    chosen = {"id": "caller", "summary": "Caller"}
+    seen = []
+    monkeypatch.setattr(tracker, "current_tmux_session_name", lambda: "acc-codex-caller")
+    monkeypatch.setattr(tracker, "get_session_by_tmux_name", lambda name: chosen if name == "acc-codex-caller" else None)
+    monkeypatch.setattr(tracker, "prompts_for_session", lambda entry: seen.append(entry["id"]) or ["hello"])
+    monkeypatch.setattr(tracker, "show_prompt_history_popup", lambda *_args: 0)
+
+    assert tracker.cmd_prompt_history(argparse.Namespace(title="", session_id="")) == 0
+    assert seen == ["caller"]
+
+
 def test_sessions_enabled_respects_env(monkeypatch):
     monkeypatch.delenv("AGENT_COMMAND_CENTER_SESSIONS", raising=False)
     assert tracker_sessions.sessions_enabled() is False
