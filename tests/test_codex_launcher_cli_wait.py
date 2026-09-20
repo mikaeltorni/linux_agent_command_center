@@ -155,3 +155,30 @@ def test_require_cli_wait_guard_rejects_a_missing_guard() -> None:
     assert result.returncode != 0
     assert "cli_wait.sh must be sourced" in result.stderr
     assert "UNEXPECTED" not in result.stdout
+
+
+def test_codex_launcher_preserves_full_history_and_argument_boundaries(tmp_path: Path) -> None:
+    """Every numbered account shares uncapped replay, including resume and fork."""
+    home = tmp_path / "home with spaces"
+    (home / ".local/bin").mkdir(parents=True)
+    binary = _fake_prefix(home)
+    binary.write_text('#!/bin/sh\nprintf "%s\\0" "$@"\n', encoding="utf-8")
+    assert _generate(home, binary).returncode == 0
+    defaults = ["-c", "tui.terminal_resize_reflow_max_rows=0"]
+    cases = [
+        [],
+        ["a prompt with spaces and $literal characters"],
+        ["resume", "thread-id", "follow up with spaces"],
+        ["fork", "--last"],
+        ["--model", "selected-model", "-c", 'model_reasoning_effort="high"', "prompt"],
+        ["--", "--help is prompt text"],
+    ]
+    for launcher in ["codex", *(f"codex{i}" for i in range(1, 10))]:
+        for args in cases:
+            result = subprocess.run(
+                [str(home / ".local/bin" / launcher), *args],
+                env={"HOME": str(home), "PATH": "/usr/bin:/bin", "AGENT_COMMAND_CENTER_RAW_LAUNCH": "1"},
+                capture_output=True, check=False,
+            )
+            assert result.returncode == 0, result.stderr
+            assert result.stdout.decode().rstrip("\0").split("\0") == defaults + args
