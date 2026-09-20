@@ -75,6 +75,12 @@ fi
 # finish - report the raw Codex process exit status without masking it.
 finish() { status=\$?; trap - EXIT; if [ "\$tracking_active" = 1 ] && [ -x "\$tracker" ]; then "\$tracker" finish --quiet --token "\$agent_run_id" --status "\$status" || true; fi; exit "\$status"; }
 trap finish EXIT
+# Codex otherwise trims resume/resize replay to a terminal-dependent tail even
+# when tmux retains the entire conversation. Zero explicitly keeps every row.
+# Inject before user arguments so explicit per-invocation overrides still work.
+if [ "\$acc_informational_probe" != 1 ]; then
+  set -- -c tui.terminal_resize_reflow_max_rows=0 "\$@"
+fi
 "$raw_codex" "\$@"
 EOF
 }

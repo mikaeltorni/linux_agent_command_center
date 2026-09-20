@@ -17,6 +17,15 @@ lifecycle. ACC executes them without allocating a tracked session or emitting
 start/finish speech, including when an installer or health check inherits the
 environment of an already-running agent.
 
+Codex launchers (`codex`, `codex1`–`codex9`, and the `ca`/`cr`/`cac` families)
+default to `tui.terminal_resize_reflow_max_rows=0`: resume and terminal resize
+replay all rendered history instead of replacing it with a short tail and an
+“Earlier messages are available” banner. Explicit `-c` arguments still override
+the default. Install with `bash install.sh --select codex_wrapper`. Already
+running Codex processes pick this up on their next normal resume; use Ctrl+T
+inside Codex to read their full transcript meanwhile. This does not recreate
+deleted transcripts or expand tool output that the provider itself abbreviated.
+
 ## Repository dependencies
 
 ### Claude authentication persistence
