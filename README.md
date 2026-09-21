@@ -96,6 +96,12 @@ below only enhance it and never block installation when absent.
   engine is absent the tracker stays fully functional but silent, so TTS is a
   soft dependency, never a hard one. (That repository's notify *hooks* in turn
   call back into `codex-agent-tracker` for announcement orchestration.)
+- **Window focus indicator (required for the white selection outline):**
+  `linux_window_selection_indicator` installs a lightweight GNOME Shell
+  extension that highlights the focused application window, whether it is an
+  ACC terminal, browser, editor, or another normal window. ACC installs this
+  repository from a sibling checkout during setup; its installer owns the
+  extension and ACC retains all agent state and colored Kitty outlines.
 
 See the full cross-repository map in
 [installation_scripts/DEPENDENCIES.md](https://github.com/mikaeltorni/installation_scripts/blob/master/DEPENDENCIES.md).
@@ -398,13 +404,12 @@ Place shortcut flags immediately after the command name and before quoted prompt
   tiling plus the maximize row from `linux_monitor_window_hotkeys`, and
   `Shift+Super+<arrow>` is GNOME's move-to-monitor/workspace used by
   `linux_workspaces_setup`.
-- The **focused** agent terminal is marked by a **whitened outline**: the same
-  phase/project color, blended toward white, so the status color still reads
-  while "this is the selected window" is obvious at a glance. The helper takes
-  the focus from X11 itself (`XGetInputFocus`, no subprocess) on the poll that
-  already places the strips, so the highlight follows clicks, `Ctrl+Super+N`
-  jumps, and window switching immediately. Tune the blend with
-  `SELECTED_WHITEN` in `scripts/kitty_outline.py`.
+- The **focused** window has a white, translucent outline from the separate
+  `linux_window_selection_indicator` GNOME Shell extension. It follows focus
+  on every normal application window, including ACC agent terminals. ACC also
+  brightens the selected agent terminal's phase/project outline so its state
+  remains readable; tune that blend with `SELECTED_WHITEN` in
+  `scripts/kitty_outline.py`.
 - Fresh `ca`, `oa`, `na`, `cca`, `cla`, `ga`, `qa`, and `oca` launches accept
   repeatable `--image FILE` options and `-ic`/`--image-clipboard` before the prompt.
   The clipboard option reads a PNG or JPEG image and saves it under

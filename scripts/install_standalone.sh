@@ -75,6 +75,11 @@ AGENT_COMMAND_CENTER_INSTALL_LMSTUDIO="${AGENT_COMMAND_CENTER_INSTALL_LMSTUDIO:-
 LINUX_KITTY_TERMINAL_DESCRIPTION_DIR="${LINUX_KITTY_TERMINAL_DESCRIPTION_DIR:-$TARGET_HOME/projects/linux_kitty_terminal_description}"
 KITTY_TERMINAL_DESCRIPTION_REPO_URL="${KITTY_TERMINAL_DESCRIPTION_REPO_URL:-https://github.com/mikaeltorni/linux_kitty_terminal_description.git}"
 
+# The separate GNOME Shell extension owns the white focus indicator for every
+# application window. ACC keeps agent state and its colored Kitty outlines.
+WINDOW_SELECTION_INDICATOR_DIR="${WINDOW_SELECTION_INDICATOR_DIR:-$TARGET_HOME/projects/linux_window_selection_indicator}"
+WINDOW_SELECTION_INDICATOR_REPO_URL="${WINDOW_SELECTION_INDICATOR_REPO_URL:-https://github.com/mikaeltorni/linux_window_selection_indicator.git}"
+
 # Refresh installed tracker runtime modules before delegated installers run.
 # Codex/Claude plugin setup can invoke existing notify hooks, which call the
 # installed tracker. Updating these files first makes reinstalls safe even when
@@ -249,6 +254,21 @@ install_codex_claude_setup_dependency() {
   # re-enabled by this required runtime preflight. The explicit ids preserve
   # that boundary with an older framework that emits only three list columns.
   bash "$CODEX_CLAUDE_SETUP_DIR/install.sh" --select "$selected"
+}
+
+# Install the focus renderer from its own repository; ACC supplies no agent
+# state to this extension and does not duplicate its window rendering code.
+install_window_selection_indicator_dependency() {
+  ensure_linked_repository \
+    "window selection indicator" \
+    "$WINDOW_SELECTION_INDICATOR_DIR" \
+    "$WINDOW_SELECTION_INDICATOR_REPO_URL" || return 1
+  if [[ ! -f "$WINDOW_SELECTION_INDICATOR_DIR/install.sh" ]]; then
+    log "error" "Window selection installer missing: $WINDOW_SELECTION_INDICATOR_DIR/install.sh"
+    return 1
+  fi
+  msg "Installing window selection indicator dependency"
+  bash "$WINDOW_SELECTION_INDICATOR_DIR/install.sh"
 }
 
 # Load the shared installer framework + shared install-time helpers (msg,
@@ -437,6 +457,7 @@ source "$SCRIPT_DIR/installer/components.sh"
 # Run the standalone installer entry point.
 main() {
   msg "Installing Agent Command Center for $TARGET_USER"
+  install_window_selection_indicator_dependency
   preinstall_agent_command_center_runtime
   # Backward-compatible standalone opt-in. The master installer now exposes
   # the TTS repository directly, so ACC no longer duplicates it as a component.
