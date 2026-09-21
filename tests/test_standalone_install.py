@@ -23,6 +23,16 @@ from pathlib import Path
 ROOT_DIR = Path(__file__).resolve().parent.parent
 
 
+def test_window_focus_renderer_is_a_linked_install_dependency():
+    """ACC installs the standalone focus renderer without owning its extension."""
+    installer = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
+    assert 'WINDOW_SELECTION_INDICATOR_DIR="${WINDOW_SELECTION_INDICATOR_DIR:-$TARGET_HOME/projects/linux_window_selection_indicator}"' in installer
+    assert 'bash "$WINDOW_SELECTION_INDICATOR_DIR/install.sh"' in installer
+    main = installer[installer.index("main() {"):]
+    assert main.index("install_window_selection_indicator_dependency") < main.index("preinstall_agent_command_center_runtime")
+    assert not list(ROOT_DIR.glob("**/window-selection-indicator@local/extension.js"))
+
+
 def _python_modules_installed_by_tracker_config(source: str) -> set[str]:
     """Return Python module names copied beside the installed tracker."""
     copied = set(
