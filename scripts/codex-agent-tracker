@@ -2450,7 +2450,7 @@ def default_model_for_kind(kind: str) -> str:
             return os.environ.get(AGENT_TYPES["opencode"]["model_env"], "opencode-go/glm-5.2")
         if model_env:
             # Prefer the env override; fall back to a shipped model when the
-            # runtime defines a no-flag default (e.g. Grok → grok-4.6).
+            # runtime defines a no-flag default (e.g. Grok → grok-4.7).
             return os.environ.get(model_env, DEFAULT_MODELS.get(kind, ""))
         if kind in DEFAULT_MODELS:
             return DEFAULT_MODELS[kind]
@@ -5112,8 +5112,8 @@ def launch_agent(
         )
     if reasoning_effort:
         if kind == "grok":
-            # Grok takes a native flag, but only reasoning models accept it and
-            # the tiers differ per model (4.6 adds xhigh), so clamp first.
+            # Grok takes a native flag, but only reasoning models accept it.
+            # Grok 4.6 and 4.7 support xhigh, so clamp to the selected model.
             effective_effort = resolve_effort(
                 kind, selected_model or DEFAULT_MODELS.get(kind, ""), reasoning_effort
             )
@@ -7178,9 +7178,9 @@ def _add_reasoning_effort_flags(
 def _add_grok_reasoning_flags(parser) -> None:
     """Register Grok's ``-l/-m/-h/-xh`` reasoning-effort selector.
 
-    Grok exposes reasoning effort natively on ``--reasoning-effort``. The tiers
-    a model accepts differ (4.6 adds ``xhigh``; Composer accepts none), so the
-    stronger ``-max``/``-ultra`` aliases are accepted here for parity with the
+    Grok exposes reasoning effort natively on ``--reasoning-effort``. Model
+    tiers differ: 4.6 and 4.7 accept ``xhigh``; Composer accepts no effort flag.
+    Stronger ``-max``/``-ultra`` aliases are accepted here for parity with the
     other launchers and clamped later by :func:`resolve_effort` rather than
     rejected at parse time.
 

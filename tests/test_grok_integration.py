@@ -67,11 +67,11 @@ def test_bare_grok_resume_opens_interactive_session_picker(monkeypatch) -> None:
     assert result == 127
     assert launched["kind"] == "grok"
     assert launched["project_path"] == "/repo"
-    # No-flag default injects -m grok-4.6 before the permission/resume args.
+    # No-flag default injects -m grok-4.7 before the permission/resume args.
     assert launched["command"] == [
         tracker.AGENT_TYPES["grok"]["command"],
         "-m",
-        "grok-4.6",
+        "grok-4.7",
         *tracker.AGENT_TYPES["grok"].get("args", []),
         "/resume",
     ]
@@ -160,13 +160,13 @@ def test_grok_metadata_preserves_configured_model_env(monkeypatch) -> None:
 
 
 def test_grok_metadata_defaults_model_env_when_unset(monkeypatch) -> None:
-    """Bare-wrapper forwarding gets grok-4.6 when GROK_CODEX_MODEL is unset."""
+    """Bare-wrapper forwarding gets grok-4.7 when GROK_CODEX_MODEL is unset."""
     monkeypatch.delenv("GROK_CODEX_MODEL", raising=False)
     tracker = load_tracker()
 
     env = tracker.agent_metadata_env("grok", "/repo", "Repo", 1)
 
-    assert env["GROK_CODEX_MODEL"] == "grok-4.6"
+    assert env["GROK_CODEX_MODEL"] == "grok-4.7"
 
 
 
@@ -174,19 +174,21 @@ def test_grok_model_shortcuts_parse_to_exact_ids() -> None:
     """Grok launchers resolve every supported shortcut to an exact model ID."""
     tracker = load_tracker()
     assert tracker.parse_args(["ga", "-comp", "task"]).model == "grok-composer-2.5-fast"
-    assert tracker.parse_args(["ga", "-grok", "task"]).model == "grok-4.6"
+    assert tracker.parse_args(["ga", "-grok", "task"]).model == "grok-4.7"
+    assert tracker.parse_args(["ga", "-grok47", "task"]).model == "grok-4.7"
+    assert tracker.parse_args(["ga", "-grok-4.7", "task"]).model == "grok-4.7"
     assert tracker.parse_args(["ga", "-grok46", "task"]).model == "grok-4.6"
     assert tracker.parse_args(["ga", "-grok-4.6", "task"]).model == "grok-4.6"
     assert tracker.parse_args(["ga", "-grok45", "task"]).model == "grok-4.5"
     assert tracker.parse_args(["ga", "-grok-4.5", "task"]).model == "grok-4.5"
-    assert tracker.parse_args(["gac", "-grok", "commit"]).model == "grok-4.6"
+    assert tracker.parse_args(["gac", "-grok", "commit"]).model == "grok-4.7"
     assert tracker.parse_args(["gac", "-grok-4.5", "commit"]).model == "grok-4.5"
     # Flags are consumed; multi-word remainder stays prompt text.
     parsed = tracker.parse_args(["ga", "-comp", "ship", "the", "fix"])
     assert parsed.model == "grok-composer-2.5-fast"
     assert parsed.prompt == ["ship", "the", "fix"]
     parsed = tracker.parse_args(["gr", "-grok", "keep", "going"])
-    assert parsed.model == "grok-4.6"
+    assert parsed.model == "grok-4.7"
     assert parsed.prompt == ["keep", "going"]
 
 
@@ -232,8 +234,8 @@ def test_grok_launch_uses_configured_model_env(monkeypatch) -> None:
     assert launched["model"] == "grok-4.5"
 
 
-def test_grok_launch_defaults_to_grok_46_when_env_unset(monkeypatch) -> None:
-    """No model flag and no GROK_CODEX_MODEL still launches with grok-4.6."""
+def test_grok_launch_defaults_to_grok_47_when_env_unset(monkeypatch) -> None:
+    """No model flag and no GROK_CODEX_MODEL still launches with grok-4.7."""
     tracker = load_tracker()
     launched: dict = {}
     monkeypatch.delenv("GROK_CODEX_MODEL", raising=False)
@@ -252,7 +254,7 @@ def test_grok_launch_defaults_to_grok_46_when_env_unset(monkeypatch) -> None:
     )
 
     assert tracker.cmd_launch_grok(tracker.parse_args(["ga", "-ng", "default", "model"])) == 0
-    assert launched["model"] == "grok-4.6"
+    assert launched["model"] == "grok-4.7"
 
 
 def test_grok_launch_forwards_comp_flag_model(monkeypatch) -> None:

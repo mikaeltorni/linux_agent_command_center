@@ -22,7 +22,7 @@ COMMIT_DEFAULT_MODELS = {
 # here keep an empty fallback so the native CLI can apply its own config.
 DEFAULT_MODELS = {
     "codex": "gpt-6-astra",
-    "grok": "grok-4.6",
+    "grok": "grok-4.7",
 }
 
 # Reasoning-effort ladder, weakest first. Used to clamp a requested effort down
@@ -48,11 +48,11 @@ MODEL_MAX_EFFORTS: dict[str, dict[str, str]] = {
     },
 }
 
-# Efforts each model accepts on ``--reasoning-effort``. Grok 4.6 adds the xhigh
-# tier on top of the 4.5 ladder; Composer is not a reasoning model and rejects
-# the flag entirely, so it maps to an empty tuple.
+# Efforts each model accepts on ``--reasoning-effort``. Grok 4.6 and 4.7 expose
+# xhigh; Composer is not a reasoning model and rejects the flag entirely.
 MODEL_EFFORTS: dict[str, dict[str, tuple[str, ...]]] = {
     "grok": {
+        "grok-4.7": ("low", "medium", "high", "xhigh"),
         "grok-4.6": ("low", "medium", "high", "xhigh"),
         "grok-4.5": ("low", "medium", "high"),
         "grok-composer-2.5-fast": (),
@@ -204,10 +204,16 @@ MODEL_CATALOGS: dict[str, tuple[ModelSpec, ...]] = {
         ),
         ModelSpec(
             "grok",
+            "grok-4.7",
+            "Grok 4.7",
+            "default xAI API coding model",
+            aliases=("grok47", "grok-4.7", "grok-47"),
+        ),
+        ModelSpec(
+            "grok46",
             "grok-4.6",
             "Grok 4.6",
-            "default xAI API coding model",
-            aliases=("grok46", "grok-4.6", "grok-46"),
+            aliases=("grok-4.6", "grok-46"),
         ),
         ModelSpec(
             "grok45",
