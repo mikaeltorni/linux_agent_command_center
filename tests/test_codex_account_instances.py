@@ -442,10 +442,10 @@ def test_cx2_persists_selection_and_bare_cx_reuses_it(isolated_home, monkeypatch
 
 
 @pytest.mark.parametrize("command, instance_id", [("ca", "1"), ("ca1", "1"), ("ca2", "2")])
-def test_bare_codex_launch_defaults_to_luna_xhigh(
+def test_bare_codex_launch_defers_model_to_account_rate_limit(
     isolated_home, monkeypatch, command, instance_id
 ):
-    """Bare Codex launches use Luna with xhigh on every account shortcut."""
+    """Bare Codex launches defer model selection while keeping xhigh effort."""
     tracker = load_tracker()
     if instance_id == "2":
         create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
@@ -476,7 +476,7 @@ def test_bare_codex_launch_defaults_to_luna_xhigh(
     assert captured == {
         "kind": "codex",
         "prompt": "hello world",
-        "model": "gpt-5.6-luna",
+        "model": None,
         "effort": "xhigh",
     }
     assert os.environ[INSTANCE_ENV] == instance_id

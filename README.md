@@ -249,7 +249,7 @@ acc help claude       # narrow it to one runtime
 ```
 
 ```bash
-ca "prompt for OpenAI Codex"  # defaults to GPT-5.6 Luna with xhigh reasoning
+ca "prompt for OpenAI Codex"  # uses native Codex config; rate-limited accounts fall back to Luna
 ca -gpt-6-astra "run with GPT-6 Astra (newest flagship; max reasoning + ultra)"
 ca -gpt-5.6-sol "run with GPT-5.6 Sol (max reasoning + ultra)"
 ca -gpt-5.6-terra "run with GPT-5.6 Terra"
