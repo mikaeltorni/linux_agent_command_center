@@ -135,6 +135,7 @@ from codex_account_instances import (
     run_instance_command,
     select_instance,
 )
+from rate_limit_timer import timer_for_kind
 
 # Prompt-to-label summarization lives entirely in the standalone
 # linux_kitty_terminal_description repository; the tracker consumes it through
@@ -144,7 +145,8 @@ from codex_account_instances import (
 STATUS_OK = "ok"
 STATUS_RATE_LIMITED = "rate_limited"
 STATUS_OUT_OF_CREDITS = "out_of_credits"
-RATE_LIMIT_PROBE_MODEL = "gpt-5.6-luna"
+LUNA_RESERVE_MODEL = "gpt-5.6-luna"
+RATE_LIMIT_PROBE_MODEL = LUNA_RESERVE_MODEL
 RATE_LIMIT_PROBE_PROMPT = "Do not think. Say nothing."
 RATE_LIMIT_PROBE_SKIP_SKILLS_ENV = "ACC_SKIP_PROGRAMMING_PROMPTS"
 CODEX_STYLE_KINDS = frozenset({"codex", "qwen", "openrouter", "nvidia", "api"})
@@ -2457,6 +2459,48 @@ def default_model_for_kind(kind: str) -> str:
         return match.group(1) if match else ""
     except Exception:
         return ""
+
+
+def resolve_codex_default_model(
+    model: str | None,
+    env: dict[str, str],
+) -> str | None:
+    """Select Luna only when the selected Codex account is rate limited.
+
+    A missing Codex model is intentional for an ordinary ``ca``/``cx`` launch:
+    the native runtime should use its configured model. The shared rate-limit
+    document is scoped to ``ACC_CODEX_INSTANCE`` so account 3 cannot trigger a
+    fallback based on account 1 or on ACC's project-local ``CODEX_AGENT_INSTANCE``.
+
+    Args:
+        model: Explicit model selection, or ``None`` for a no-flag launch.
+        env: Launch environment containing the selected Codex account id.
+
+    Returns:
+        The explicit model, the Luna reserve model when blocked, or ``None`` to
+        let the native Codex runtime keep its configured default.
+    """
+    if model:
+        return model
+    account = str(env.get(ACC_CODEX_INSTANCE_ENV, "")).strip()
+    if not account:
+        append_log("codex default model fallback skipped: selected account missing")
+        return None
+    try:
+        timer = timer_for_kind("codex", instance=account)
+    except (OSError, TypeError, ValueError, KeyError) as exc:
+        append_log(
+            "codex default model fallback status read failed "
+            f"instance={account} error={type(exc).__name__}"
+        )
+        return None
+    if timer is None:
+        return None
+    append_log(
+        "codex default model routed to Luna reserve "
+        f"instance={account} model={LUNA_RESERVE_MODEL}"
+    )
+    return LUNA_RESERVE_MODEL
 
 
 _LAUNCH_FEATURE_KEY = ""
@@ -5056,6 +5100,8 @@ def launch_agent(
         append_log(f"codex instance select failed: {exc}")
         print(f"acc: {exc}", file=sys.stderr)
         return 2
+    if kind == "codex":
+        selected_model = resolve_codex_default_model(selected_model, env)
     attach_phrase_automation_linkage(
         kind,
         project_path,
@@ -7646,7 +7692,7 @@ def _build_parser():
     _add_goal_flags(parser_ca)
     _add_note_flags(parser_ca)
     parser_ca.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
-    parser_ca.add_argument("--model", default="gpt-5.6-luna")
+    parser_ca.add_argument("--model", default="")
     _add_reasoning_effort_flags(
         parser_ca,
         default="xhigh",

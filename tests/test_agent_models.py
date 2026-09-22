@@ -132,6 +132,14 @@ def test_gpt56_short_aliases_parse_to_exact_ids():
     assert tracker.parse_args(["ca", "-gpt-5.6-luna", "fix"]).model == "gpt-5.6-luna"
 
 
+def test_bare_codex_keeps_native_default_until_account_is_rate_limited():
+    """No-flag Codex launches defer model selection to the account runtime."""
+    tracker = load_module("codex_agent_tracker_default_model_deferred", SCRIPTS / "codex-agent-tracker")
+
+    assert tracker.parse_args(["ca", "fix"]).model == ""
+    assert tracker.parse_args(["cx", "fix"]).model == ""
+
+
 def test_bare_claude_shorthands_select_current_flagships():
     """Bare -opus/-sonnet/-haiku map to the current Opus, Sonnet, and Haiku."""
     tracker = load_module("codex_agent_tracker_shorthands", SCRIPTS / "codex-agent-tracker")
@@ -193,6 +201,78 @@ def test_launch_agent_forwards_exact_model_flags(monkeypatch):
     assert commands[3][1][-1] == "probe"
     assert commands[4][1][3:5] == ["-m", "grok-4.5"]
     assert commands[4][1][-1] == "probe"
+
+
+def test_default_codex_launch_uses_luna_when_selected_account_is_exhausted(monkeypatch):
+    """A rate-limited selected account receives the Luna reserve model."""
+    tracker = load_module("codex_agent_tracker_luna_fallback", SCRIPTS / "codex-agent-tracker")
+    commands = []
+
+    @contextmanager
+    def fake_locked_state():
+        """Provide empty state for launch command construction."""
+        yield {"agents": {}}
+
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
+    monkeypatch.setattr(tracker, "active_project_instance_number", lambda *args: 1)
+    monkeypatch.setattr(
+        tracker,
+        "agent_metadata_env",
+        lambda *args: {tracker.ACC_CODEX_INSTANCE_ENV: "3"},
+    )
+    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(
+        tracker,
+        "timer_for_kind",
+        lambda kind, *, instance=None: object()
+        if (kind, instance) == ("codex", "3")
+        else None,
+    )
+    monkeypatch.setattr(
+        tracker,
+        "exec_agent_command",
+        lambda kind, path, env, command: commands.append((kind, env, command)),
+    )
+
+    tracker.launch_agent("codex", "fix the bug")
+
+    assert commands[0][1][tracker.ACC_CODEX_INSTANCE_ENV] == "3"
+    assert commands[0][2][1:3] == ["--yolo", "-m"]
+    assert commands[0][2][3] == "gpt-5.6-luna"
+    assert commands[0][2][-1] == "fix the bug"
+
+
+def test_default_codex_launch_keeps_native_model_when_account_has_capacity(monkeypatch):
+    """A healthy selected account does not receive a forced model flag."""
+    tracker = load_module("codex_agent_tracker_native_default", SCRIPTS / "codex-agent-tracker")
+    commands = []
+
+    @contextmanager
+    def fake_locked_state():
+        """Provide empty state for launch command construction."""
+        yield {"agents": {}}
+
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
+    monkeypatch.setattr(tracker, "active_project_instance_number", lambda *args: 1)
+    monkeypatch.setattr(
+        tracker,
+        "agent_metadata_env",
+        lambda *args: {tracker.ACC_CODEX_INSTANCE_ENV: "3"},
+    )
+    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "timer_for_kind", lambda *args, **kwargs: None)
+    monkeypatch.setattr(
+        tracker,
+        "exec_agent_command",
+        lambda kind, path, env, command: commands.append(command),
+    )
+
+    tracker.launch_agent("codex", "use native config")
+
+    assert "-m" not in commands[0]
+    assert commands[0][-1] == "use native config"
 
 
 def test_launcher_ls_prints_models_without_launching(monkeypatch):
