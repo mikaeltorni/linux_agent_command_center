@@ -329,6 +329,34 @@ def test_build_and_write_snapshot_publishes_phases_for_live_and_done(
     assert loaded["runtime"]["source_current"] is True
 
 
+@pytest.mark.parametrize("reverse", [False, True])
+def test_snapshot_note_index_keeps_live_run_when_dead_duplicate_follows(reverse):
+    """A dead tracker duplicate must not replace its live ACC terminal."""
+    now = _now()
+    live = AgentStatusEntry(
+        key="live",
+        note_id="note-shared",
+        tmux_name="acc-codex-live",
+        phase=PHASE_RUNNING,
+        last_activity_at=now,
+        run_started_at=now - timedelta(minutes=2),
+    )
+    dead = AgentStatusEntry(
+        key="dead",
+        note_id="note-shared",
+        phase=PHASE_DONE,
+        last_activity_at=now - timedelta(hours=1),
+    )
+    entries = [dead, live] if reverse else [live, dead]
+
+    snapshot = build_status_snapshot(entries, now=now)
+
+    assert len(snapshot["entries"]) == 2
+    assert snapshot["by_note_id"]["note-shared"]["phase"] == PHASE_RUNNING
+    assert snapshot["by_note_id"]["note-shared"]["run_started_at"] == live.run_started_at.isoformat()
+    assert snapshot["by_tmux"]["acc-codex-live"]["phase"] == PHASE_RUNNING
+
+
 def test_publish_tick_writes_snapshot_without_outlines(tmp_path: Path, monkeypatch):
     now = _now()
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))

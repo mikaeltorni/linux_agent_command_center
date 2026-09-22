@@ -46,6 +46,7 @@ from agent_note_tags import note_tags_for_entries
 from agent_phase_resolve import (
     DEFAULT_IDLE_DONE_THRESHOLD_SECONDS,
     DEFAULT_INACTIVE_DONE_SECONDS,
+    PHASE_RUNNING,
     live_text_box_present,
     pane_has_active_goal,
     resolve_last_activity_at,
@@ -1033,6 +1034,14 @@ def publisher_runtime_metadata() -> dict[str, Any]:
     }
 
 
+def _note_row_priority(row: dict[str, Any]) -> tuple[bool, bool]:
+    """Rank a live run above idle duplicates in the published note index."""
+    return (
+        bool(row.get("run_active")) or row.get("phase") == PHASE_RUNNING,
+        bool(str(row.get("tmux_name") or "").strip()),
+    )
+
+
 def build_status_snapshot(
     entries: list[AgentStatusEntry],
     *,
@@ -1046,6 +1055,8 @@ def build_status_snapshot(
 
     Returns:
         Additive JSON document with ``entries``, ``by_note_id``, ``by_tmux``.
+        When several entries link one note, the note index prefers a live run
+        over a dead tracker duplicate regardless of entry order.
     """
     reference = now or datetime.now(timezone.utc)
     if reference.tzinfo is None:
@@ -1057,7 +1068,9 @@ def build_status_snapshot(
         note_id = str(row.get("note_id") or "").strip()
         tmux_name = str(row.get("tmux_name") or "").strip()
         if note_id:
-            by_note[note_id] = row
+            previous = by_note.get(note_id)
+            if previous is None or _note_row_priority(row) > _note_row_priority(previous):
+                by_note[note_id] = row
         if tmux_name:
             by_tmux[tmux_name] = row
     return {
