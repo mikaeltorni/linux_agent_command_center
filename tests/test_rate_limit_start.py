@@ -73,7 +73,7 @@ def test_rate_limit_probe_uses_shared_ca_luna_low_argv(monkeypatch):
         "-nn",
         "-luna",
         "-l",
-        "ping",
+        "Do not think. Say nothing.",
     ]
 
 
