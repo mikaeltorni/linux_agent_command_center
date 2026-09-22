@@ -358,8 +358,8 @@ Place shortcut flags immediately after the command name and before quoted prompt
   the newest modification time among the files `git status` reports as dirty,
   otherwise the `HEAD` commit time — so a terminal that is merely open or
   redrawing never looks fresher than the work in it. Sessions whose worktree
-  cannot be read fall back to terminal activity; automatic Codex rate-limit
-  heads-up notices do not refresh that activity. It is right-aligned but
+  cannot be read fall back to terminal activity, including new Codex quota
+  notices in the pane. It is right-aligned but
   reserves the window controls' width, so it never sits under the
   minimize/maximize/close buttons; set `ACC_OUTLINE_BUTTON_ZONE_PX` when a
   theme's control cluster is wider or narrower than the default 132 px. Both
