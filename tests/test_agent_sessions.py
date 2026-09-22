@@ -2527,6 +2527,30 @@ def test_create_tmux_agent_session_chains_remain_on_exit(monkeypatch):
     ] == argv[-6:]
 
 
+def test_create_tmux_agent_session_quiet_suppresses_tmux_output(monkeypatch):
+    """Background probe sessions do not leak tmux errors to the caller."""
+    captured = {}
+
+    def fake_run(argv, **kwargs):
+        captured.update(argv=argv, kwargs=kwargs)
+
+        class Result:
+            returncode = 0
+
+        return Result()
+
+    monkeypatch.setattr(tracker_sessions.subprocess, "run", fake_run)
+
+    assert tracker_sessions.create_tmux_agent_session(
+        "acc-ratelimit-1-test",
+        "/repo",
+        ["/bin/agent-command-center", "ca"],
+        quiet=True,
+    ) == 0
+    assert captured["kwargs"]["stdout"] is tracker_sessions.subprocess.DEVNULL
+    assert captured["kwargs"]["stderr"] is tracker_sessions.subprocess.DEVNULL
+
+
 def test_two_sequential_wraps_keep_first_session_live(monkeypatch, tmp_path):
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.delenv("TMUX", raising=False)

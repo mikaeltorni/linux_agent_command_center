@@ -344,9 +344,22 @@ def create_tmux_agent_session(
     tmux_name: str,
     project_path: str,
     inner_argv: list[str],
+    *,
+    quiet: bool = False,
 ) -> int:
-    """Create a persistent detached session with maximum history from its first row."""
+    """Create a persistent detached session with maximum history from its first row.
+
+    Args:
+        tmux_name: Unique tmux session name to create.
+        project_path: Working directory for the new pane.
+        inner_argv: Command executed inside the persistent shell.
+        quiet: Suppress tmux's stdout/stderr for intentionally backgrounded
+            launches whose caller owns its own logging and user-facing output.
+    """
     shell_cmd = build_persistent_shell_command(inner_argv)
+    run_kwargs: dict[str, Any] = {"check": False}
+    if quiet:
+        run_kwargs.update(stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         result = subprocess.run(
             [
@@ -378,7 +391,7 @@ def create_tmux_agent_session(
                 "history-limit",
                 str(SESSION_HISTORY_LIMIT),
             ],
-            check=False,
+            **run_kwargs,
         )
     except OSError as exc:
         logger.warning("tmux new-session failed name=%s: %s", tmux_name, exc)

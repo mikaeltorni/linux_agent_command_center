@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import importlib.util
-import os
 import sys
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
@@ -80,33 +79,149 @@ def test_rate_limit_probe_uses_shared_ca_luna_low_argv(monkeypatch):
 def test_spawn_rate_limit_probe_is_quiet_and_pinned_to_instance(
     monkeypatch, tmp_path
 ):
-    """The first-stage child launch is detached and receives the account env."""
+    """The probe runs in a quiet tmux session and schedules exact cleanup."""
     tracker = load_tracker()
-    captured = {}
-
-    class Process:
-        """Minimal Popen result double."""
-
-        pid = 4321
-
+    captured: dict[str, object] = {}
+    monkeypatch.setattr(
+        tracker.shutil,
+        "which",
+        lambda name: "/usr/bin/tmux" if name == "tmux" else None,
+    )
+    monkeypatch.setattr(
+        tracker, "_rate_limit_probe_tmux_name", lambda _id: "acc-ratelimit-3-test"
+    )
     monkeypatch.setattr(tracker, "_rate_limit_probe_argv", lambda: ["acc", "ca"])
     monkeypatch.setattr(
-        tracker.subprocess,
-        "Popen",
-        lambda *args, **kwargs: captured.update(argv=args[0], kwargs=kwargs) or Process(),
+        tracker,
+        "create_tmux_agent_session",
+        lambda name, path, argv, quiet=False: captured.update(
+            tmux_name=name,
+            cwd=path,
+            argv=argv,
+            quiet=quiet,
+        )
+        or 0,
     )
-    monkeypatch.setenv("BASELINE", "kept")
+    monkeypatch.setattr(
+        tracker.subprocess,
+        "run",
+        lambda argv, **kwargs: captured.update(cleanup=argv, cleanup_kwargs=kwargs)
+        or type("Result", (), {"returncode": 0})(),
+    )
 
     assert tracker._spawn_rate_limit_probe(3, str(tmp_path)) is True
-    assert captured["argv"] == ["acc", "ca"]
-    assert captured["kwargs"]["cwd"] == str(tmp_path)
-    assert captured["kwargs"]["env"][tracker.ACC_CODEX_INSTANCE_ENV] == "3"
-    assert (
-        captured["kwargs"]["env"][tracker.RATE_LIMIT_PROBE_SKIP_SKILLS_ENV]
-        == "1"
+    assert captured["tmux_name"] == "acc-ratelimit-3-test"
+    assert captured["cwd"] == str(tmp_path)
+    assert captured["argv"] == [
+        "env",
+        "ACC_CODEX_INSTANCE=3",
+        "ACC_RATE_LIMIT_PROBE=1",
+        "AGENT_COMMAND_CENTER_SESSION_RUN=1",
+        "CODEX_AGENT_SKIP_TRACKER=1",
+        "ATTS_SUPPRESS_ANNOUNCEMENTS=1",
+        "acc",
+        "ca",
+    ]
+    assert captured["quiet"] is True
+    assert captured["cleanup"] == [
+        "tmux",
+        "run-shell",
+        "-b",
+        "sleep 60; tmux kill-session -t acc-ratelimit-3-test",
+    ]
+    assert captured["cleanup_kwargs"]["stdout"] is tracker.subprocess.DEVNULL
+    assert captured["cleanup_kwargs"]["stderr"] is tracker.subprocess.DEVNULL
+
+
+def test_rate_limit_probe_closes_its_session_if_cleanup_cannot_be_scheduled(
+    monkeypatch, tmp_path
+):
+    """A probe is not left behind when its one-minute cleanup cannot start."""
+    tracker = load_tracker()
+    calls = []
+    monkeypatch.setattr(tracker.shutil, "which", lambda name: "/usr/bin/tmux")
+    monkeypatch.setattr(
+        tracker, "_rate_limit_probe_tmux_name", lambda _id: "acc-ratelimit-3-test"
     )
-    assert captured["kwargs"]["stdin"] is tracker.subprocess.DEVNULL
-    assert captured["kwargs"]["stdout"] is tracker.subprocess.DEVNULL
-    assert captured["kwargs"]["stderr"] is tracker.subprocess.DEVNULL
-    assert captured["kwargs"]["start_new_session"] is True
-    assert os.environ["BASELINE"] == "kept"
+    monkeypatch.setattr(tracker, "_rate_limit_probe_argv", lambda: ["acc", "ca"])
+    monkeypatch.setattr(tracker, "create_tmux_agent_session", lambda *_args, **_kwargs: 0)
+
+    def fake_run(argv, **kwargs):
+        calls.append(argv)
+
+        class Result:
+            returncode = 1 if len(calls) == 1 else 0
+
+        return Result()
+
+    monkeypatch.setattr(tracker.subprocess, "run", fake_run)
+
+    assert tracker._spawn_rate_limit_probe(3, str(tmp_path)) is False
+    assert calls == [
+        [
+            "tmux",
+            "run-shell",
+            "-b",
+            "sleep 60; tmux kill-session -t acc-ratelimit-3-test",
+        ],
+        ["tmux", "kill-session", "-t", "acc-ratelimit-3-test"],
+    ]
+
+
+def test_rate_limit_probe_launch_skips_title_summarization(monkeypatch, tmp_path):
+    """Background probes avoid title API calls and preserve their exact prompt."""
+    tracker = load_tracker()
+    launched = {}
+
+    def fail_if_called(*_args, **_kwargs):
+        raise AssertionError("probe should not set or summarize a terminal title")
+
+    monkeypatch.setenv(tracker.RATE_LIMIT_PROBE_ENV, "1")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda: str(tmp_path))
+    monkeypatch.setattr(
+        tracker,
+        "summarized_prompt_title",
+        fail_if_called,
+    )
+    monkeypatch.setattr(
+        tracker,
+        "set_terminal_prompt_title",
+        fail_if_called,
+    )
+    monkeypatch.setattr(
+        tracker,
+        "launch_agent",
+        lambda kind, prompt, **kwargs: launched.update(
+            kind=kind, prompt=prompt, kwargs=kwargs
+        ) or 0,
+    )
+    monkeypatch.setattr(tracker, "should_prefix_goal", lambda *_args, **_kwargs: False)
+
+    args = tracker.parse_args(
+        ["ca", "-ng", "-nn", "-luna", "-l", tracker.RATE_LIMIT_PROBE_PROMPT]
+    )
+    assert tracker.cmd_launch_codex(args) == 0
+    assert launched["prompt"] == "Do not think. Say nothing."
+    assert launched["kwargs"]["model"] == tracker.RATE_LIMIT_PROBE_MODEL
+    assert launched["kwargs"]["reasoning_effort"] == "low"
+
+
+def test_rate_limit_probe_metadata_preserves_quiet_child_settings(
+    monkeypatch, tmp_path
+):
+    """Curated runtime metadata keeps probe suppression on the native CLI."""
+    tracker = load_tracker()
+    monkeypatch.setenv(tracker.RATE_LIMIT_PROBE_ENV, "1")
+    monkeypatch.setattr(
+        tracker,
+        "resolve_selected_instance",
+        lambda: {"id": 3, "home": str(tmp_path)},
+    )
+    monkeypatch.setattr(tracker, "launch_feature_key", lambda: "probe-test")
+
+    env = tracker.agent_metadata_env("codex", str(tmp_path), "project", 1)
+
+    assert env[tracker.RATE_LIMIT_PROBE_ENV] == "1"
+    assert env["CODEX_AGENT_SKIP_TRACKER"] == "1"
+    assert env["ATTS_SUPPRESS_ANNOUNCEMENTS"] == "1"

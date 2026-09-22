@@ -88,7 +88,7 @@ def test_launch_commands_forward_only_user_prompt(monkeypatch, tmp_path, command
 def test_rate_limit_probe_skips_skill_flags_and_prompt_annotations(monkeypatch):
     """Synthetic rate-limit probes bypass both programming-prompt paths."""
     tracker = _load_tracker_module()
-    monkeypatch.setenv(tracker.RATE_LIMIT_PROBE_SKIP_SKILLS_ENV, "1")
+    monkeypatch.setenv(tracker.RATE_LIMIT_PROBE_ENV, "1")
     monkeypatch.setattr(
         tracker,
         "codex_skill_config_override",
