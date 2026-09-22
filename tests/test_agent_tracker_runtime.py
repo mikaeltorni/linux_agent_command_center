@@ -2822,8 +2822,8 @@ def test_queued_qwen_resume_pins_default_project(monkeypatch):
     ]
 
 
-def test_default_model_for_kind_reads_runtime_configs(monkeypatch, tmp_path):
-    """Default models should come from each runtime's own config files."""
+def test_default_model_for_kind_uses_pinned_codex_and_runtime_configs(monkeypatch, tmp_path):
+    """Codex uses GPT-6 while other providers still read their own configs."""
     tracker = load_tracker_module()
 
     codex_home = tmp_path / "codex"
@@ -2837,7 +2837,7 @@ def test_default_model_for_kind_reads_runtime_configs(monkeypatch, tmp_path):
     monkeypatch.setenv("QWEN_CODEX_LMSTUDIO_MODEL", "qwen3-coder-30b")
     monkeypatch.setenv("CLAUDE_MODEL", "sonnet-5[1m]")
 
-    assert tracker.default_model_for_kind("codex") == "gpt-5.5"
+    assert tracker.default_model_for_kind("codex") == "gpt-6-astra"
     assert tracker.default_model_for_kind("claude") == "sonnet-5[1m]"
     assert tracker.default_model_for_kind("qwen") == "qwen3-coder-30b"
     monkeypatch.delenv("CLAUDE_MODEL")
@@ -2917,7 +2917,7 @@ def test_agent_metadata_env_includes_spoken_model_name(monkeypatch, tmp_path):
 
     env = tracker.agent_metadata_env("codex", "/repo", "Example Project", 1)
 
-    assert env["CODEX_AGENT_MODEL_NAME"] == "GPT 5 point 5"
+    assert env["CODEX_AGENT_MODEL_NAME"] == "GPT 6 Astra"
 
 
 def _write_lmstudio_selection(home, selected):

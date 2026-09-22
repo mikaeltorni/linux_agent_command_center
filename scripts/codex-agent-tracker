@@ -135,8 +135,6 @@ from codex_account_instances import (
     run_instance_command,
     select_instance,
 )
-from rate_limit_timer import timer_for_kind
-
 # Prompt-to-label summarization lives entirely in the standalone
 # linux_kitty_terminal_description repository; the tracker consumes it through
 # the `kitty-terminal-description` CLI (see external_kitty_description). Only the
@@ -145,8 +143,8 @@ from rate_limit_timer import timer_for_kind
 STATUS_OK = "ok"
 STATUS_RATE_LIMITED = "rate_limited"
 STATUS_OUT_OF_CREDITS = "out_of_credits"
-CODEX_RATE_LIMIT_FALLBACK_MODEL = "gpt-6-astra"
-RATE_LIMIT_PROBE_MODEL = CODEX_RATE_LIMIT_FALLBACK_MODEL
+CODEX_DEFAULT_MODEL = DEFAULT_MODELS["codex"]
+RATE_LIMIT_PROBE_MODEL = CODEX_DEFAULT_MODEL
 RATE_LIMIT_PROBE_PROMPT = "Do not think. Say nothing."
 RATE_LIMIT_PROBE_SKIP_SKILLS_ENV = "ACC_SKIP_PROGRAMMING_PROMPTS"
 CODEX_STYLE_KINDS = frozenset({"codex", "qwen", "openrouter", "nvidia", "api"})
@@ -2451,9 +2449,11 @@ def default_model_for_kind(kind: str) -> str:
         if kind == "opencode":
             return os.environ.get(AGENT_TYPES["opencode"]["model_env"], "opencode-go/glm-5.2")
         if model_env:
-            # Prefer the env override; fall back to catalog DEFAULT_MODELS when
-            # the kind ships a no-flag default (e.g. Grok → grok-4.6).
+            # Prefer the env override; fall back to a shipped model when the
+            # runtime defines a no-flag default (e.g. Grok → grok-4.6).
             return os.environ.get(model_env, DEFAULT_MODELS.get(kind, ""))
+        if kind in DEFAULT_MODELS:
+            return DEFAULT_MODELS[kind]
         config_path = Path(entry.get("codex_home", str(Path.home() / ".codex"))) / "config.toml"
         match = re.search(r'^\s*model\s*=\s*"([^"]+)"', config_path.read_text(encoding="utf-8"), re.MULTILINE)
         return match.group(1) if match else ""
@@ -2465,42 +2465,27 @@ def resolve_codex_default_model(
     model: str | None,
     env: dict[str, str],
 ) -> str | None:
-    """Select GPT-6 Astra only when the selected Codex account is rate limited.
+    """Resolve the no-flag Codex launch to the configured GPT-6 Astra default.
 
-    A missing Codex model is intentional for an ordinary ``ca``/``cx`` launch:
-    the native runtime should use its configured model. The shared rate-limit
-    document is scoped to ``ACC_CODEX_INSTANCE`` so account 3 cannot trigger a
-    fallback based on account 1 or on ACC's project-local ``CODEX_AGENT_INSTANCE``.
+    The selected account remains relevant to authentication and rate-limit
+    reporting, but no longer changes model selection. Explicit model choices
+    always take precedence over the shared default.
 
     Args:
         model: Explicit model selection, or ``None`` for a no-flag launch.
         env: Launch environment containing the selected Codex account id.
 
     Returns:
-        The explicit model, the GPT-6 Astra fallback when blocked, or ``None`` to
-        let the native Codex runtime keep its configured default.
+        The explicit model or GPT-6 Astra when no model was selected.
     """
     if model:
         return model
     account = str(env.get(ACC_CODEX_INSTANCE_ENV, "")).strip()
-    if not account:
-        append_log("codex default model fallback skipped: selected account missing")
-        return None
-    try:
-        timer = timer_for_kind("codex", instance=account)
-    except (OSError, TypeError, ValueError, KeyError) as exc:
-        append_log(
-            "codex default model fallback status read failed "
-            f"instance={account} error={type(exc).__name__}"
-        )
-        return None
-    if timer is None:
-        return None
     append_log(
-        "codex default model routed to GPT-6 Astra fallback "
-        f"instance={account} model={CODEX_RATE_LIMIT_FALLBACK_MODEL}"
+        "codex default model selected "
+        f"instance={account or 'default'} model={CODEX_DEFAULT_MODEL}"
     )
-    return CODEX_RATE_LIMIT_FALLBACK_MODEL
+    return CODEX_DEFAULT_MODEL
 
 
 _LAUNCH_FEATURE_KEY = ""

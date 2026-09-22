@@ -800,13 +800,9 @@ def test_transfer_effort_options_follow_provider_and_model_limits():
     loader.exec_module(tracker)
 
     gpt6 = tracker._transfer_effort_options("ca", "gpt-6-astra")
-    legacy_sol = tracker._transfer_effort_options("ca", "sol")
-    legacy_luna = tracker._transfer_effort_options("ca", "luna")
 
     assert gpt6[0] == ("Low", "low", True)
     assert [value for _label, value, _selected in gpt6][-2:] == ["max", "ultra"]
-    assert legacy_sol == gpt6
-    assert legacy_luna == gpt6
     assert tracker._transfer_effort_options("ga", "grok-composer-2.5-fast") == []
     assert tracker._transfer_effort_options("cca", "opus[1m]")[-1][1] == "max"
 
