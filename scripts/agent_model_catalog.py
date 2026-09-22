@@ -14,7 +14,7 @@ except ModuleNotFoundError:  # Imported as part of the ``scripts`` package.
 logger = get_logger(__name__)
 
 COMMIT_DEFAULT_MODELS = {
-    "codex": "gpt-5.6-luna",
+    "codex": "gpt-6-astra",
     "claude": "claude-haiku-4-5-20251001",
 }
 
@@ -45,9 +45,7 @@ KIND_EFFORTS: dict[str, tuple[str, ...]] = {
 MODEL_MAX_EFFORTS: dict[str, dict[str, str]] = {
     "codex": {
         "gpt-6-astra": "ultra",
-        "gpt-5.6-sol": "ultra",
         "gpt-5.6-terra": "ultra",
-        "gpt-5.6-luna": "max",
     },
 }
 
@@ -138,27 +136,13 @@ MODEL_CATALOGS: dict[str, tuple[ModelSpec, ...]] = {
             "gpt-6-astra",
             "GPT-6 Astra",
             "newest flagship; max reasoning + ultra",
-            aliases=("astra", "6", "gpt-6"),
-        ),
-        ModelSpec(
-            "gpt-5.6-sol",
-            "gpt-5.6-sol",
-            "GPT-5.6 Sol",
-            "max reasoning + ultra",
-            aliases=("sol",),
+            aliases=("astra", "6", "gpt-6", "sol", "luna", "lr"),
         ),
         ModelSpec(
             "gpt-5.6-terra",
             "gpt-5.6-terra",
             "GPT-5.6 Terra",
             aliases=("terra",),
-        ),
-        ModelSpec(
-            "lr",
-            "gpt-5.6-luna",
-            "GPT-5.6 Luna",
-            "Luna reserve; max reasoning",
-            aliases=("luna", "gpt-5.6-luna"),
         ),
         ModelSpec("gpt-5.5", "gpt-5.5", "GPT-5.5", "recommended"),
         ModelSpec("gpt-5.4", "gpt-5.4", "GPT-5.4"),

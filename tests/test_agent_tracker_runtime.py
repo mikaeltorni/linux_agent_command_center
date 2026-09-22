@@ -2892,10 +2892,10 @@ def test_claude_model_env_survives_tracked_launch_boundary(monkeypatch, tmp_path
 def test_default_model_for_kind_reads_openrouter_and_nvidia_env(monkeypatch, tmp_path):
     """OpenRouter/NVIDIA/Grok default models come from documented env vars."""
     tracker = load_tracker_module()
-    monkeypatch.setenv("OPENROUTER_CODEX_MODEL", "openai/gpt-5.6-sol")
+    monkeypatch.setenv("OPENROUTER_CODEX_MODEL", "openai/gpt-6-astra")
     monkeypatch.setenv("NVIDIA_CODEX_MODEL", "deepseek-ai/deepseek-v4-pro")
     monkeypatch.setenv("GROK_CODEX_MODEL", "grok-4.6")
-    assert tracker.default_model_for_kind("openrouter") == "openai/gpt-5.6-sol"
+    assert tracker.default_model_for_kind("openrouter") == "openai/gpt-6-astra"
     assert tracker.default_model_for_kind("nvidia") == "deepseek-ai/deepseek-v4-pro"
     assert tracker.default_model_for_kind("grok") == "grok-4.6"
     # Clearing OpenRouter/NVIDIA falls back to empty; Grok keeps its shipped default.

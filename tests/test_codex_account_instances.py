@@ -411,7 +411,7 @@ def test_cx1_matches_ca1_with_model_and_effort_flags(isolated_home):
 
     assert args.command == "cx"
     assert args.prompt == ["hi"]
-    assert args.model == "gpt-5.6-luna"
+    assert args.model == "gpt-6-astra"
     assert args.reasoning_effort == "low"
     assert args.codex_account_instance == "1"
     assert args.persist_codex_account_instance is True

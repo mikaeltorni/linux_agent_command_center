@@ -591,7 +591,7 @@ def test_source_transfer_discards_inherited_agent_identity(tmp_path, monkeypatch
                     "note_id": "",
                     "notes_file": "",
                     "effort": "medium",
-                    "model": "gpt-5.6-sol",
+                    "model": "gpt-6-astra",
                 },
             )(),
             "",
@@ -607,7 +607,7 @@ def test_source_transfer_discards_inherited_agent_identity(tmp_path, monkeypatch
         "CODEX_AGENT_SKIP_TRACKER": "1",
         "ATTS_SUPPRESS_ANNOUNCEMENTS": "1",
         "AGENT_COMMAND_CENTER_RAW_LAUNCH": "1",
-        "CODEX_AGENT_MODEL_NAME": "Luna",
+        "CODEX_AGENT_MODEL_NAME": "GPT 6 Astra",
         "CODEX_AGENT_LABEL": "source label",
         "CODEX_AGENT_PROJECT_PATH": "/source",
         "CODEX_AGENT_PROJECT_NAME": "Source",
@@ -636,7 +636,7 @@ def test_source_transfer_discards_inherited_agent_identity(tmp_path, monkeypatch
         compact=False,
         harness="ca",
         codex_instance=0,
-        model="gpt-5.6-sol",
+        model="gpt-6-astra",
         effort="medium",
         note_id="",
         notes_file="",
@@ -646,7 +646,7 @@ def test_source_transfer_discards_inherited_agent_identity(tmp_path, monkeypatch
 
     assert tracker.cmd_transfer(args) == 0
     assert seen["kind"] == "codex"
-    assert seen["model"] == "gpt-5.6-sol"
+    assert seen["model"] == "gpt-6-astra"
     assert seen["effort"] == "medium"
     assert seen["inherited"] == {name: None for name in inherited}
 
@@ -696,13 +696,13 @@ def test_transfer_menu_reuses_shared_harness_catalog(monkeypatch):
         seen["options"] = options
         seen["codex_instances"] = codex_instances
         seen["models_by_harness"] = models_by_harness
-        seen["efforts"] = efforts_for_selection("ca", "gpt-5.6-sol")
+        seen["efforts"] = efforts_for_selection("ca", "gpt-6-astra")
         return callback(
             source,
             "ca",
             "check the final migration",
             2,
-            "gpt-5.6-sol",
+            "gpt-6-astra",
             "max",
         )
 
@@ -715,7 +715,7 @@ def test_transfer_menu_reuses_shared_harness_catalog(monkeypatch):
     monkeypatch.setattr(
         tracker,
         "_transfer_model_options",
-        lambda: {"ca": [("GPT-5.6 Sol", "gpt-5.6-sol", True)]},
+        lambda: {"ca": [("GPT-6 Astra", "gpt-6-astra", True)]},
     )
 
     def transfer(args):
@@ -735,14 +735,14 @@ def test_transfer_menu_reuses_shared_harness_catalog(monkeypatch):
     assert ("Claude Code", "cca") in options
     assert seen["codex_instances"][-1] == ("CX2 — work", 2, True)
     assert seen["models_by_harness"]["ca"] == [
-        ("GPT-5.6 Sol", "gpt-5.6-sol", True)
+        ("GPT-6 Astra", "gpt-6-astra", True)
     ]
     assert ("Max", "max", False) in seen["efforts"]
     args = seen["args"]
     assert args.source_session == "source-id"
     assert args.harness == "ca"
     assert args.codex_instance == 2
-    assert args.model == "gpt-5.6-sol"
+    assert args.model == "gpt-6-astra"
     assert args.effort == "max"
     assert args.prompt == "check the final migration"
 
@@ -759,7 +759,7 @@ def test_transfer_model_options_use_shared_provider_catalogs(monkeypatch):
     tracker = importlib.util.module_from_spec(spec)
     loader.exec_module(tracker)
     configured = {
-        "codex": "gpt-5.6-sol",
+        "codex": "gpt-6-astra",
         "openrouter": "stealth/ox-alpha",
     }
     monkeypatch.setattr(
@@ -771,8 +771,8 @@ def test_transfer_model_options_use_shared_provider_catalogs(monkeypatch):
     options = tracker._transfer_model_options()
 
     assert (
-        "GPT-5.6 Sol — max reasoning + ultra",
-        "gpt-5.6-sol",
+        "GPT-6 Astra — max reasoning + ultra",
+        "gpt-6-astra",
         True,
     ) in options["ca"]
     assert options["oa"][0] == (
@@ -799,12 +799,14 @@ def test_transfer_effort_options_follow_provider_and_model_limits():
     tracker = importlib.util.module_from_spec(spec)
     loader.exec_module(tracker)
 
-    sol = tracker._transfer_effort_options("ca", "gpt-5.6-sol")
-    luna = tracker._transfer_effort_options("ca", "gpt-5.6-luna")
+    gpt6 = tracker._transfer_effort_options("ca", "gpt-6-astra")
+    legacy_sol = tracker._transfer_effort_options("ca", "sol")
+    legacy_luna = tracker._transfer_effort_options("ca", "luna")
 
-    assert sol[0] == ("Low", "low", True)
-    assert [value for _label, value, _selected in sol][-2:] == ["max", "ultra"]
-    assert "ultra" not in [value for _label, value, _selected in luna]
+    assert gpt6[0] == ("Low", "low", True)
+    assert [value for _label, value, _selected in gpt6][-2:] == ["max", "ultra"]
+    assert legacy_sol == gpt6
+    assert legacy_luna == gpt6
     assert tracker._transfer_effort_options("ga", "grok-composer-2.5-fast") == []
     assert tracker._transfer_effort_options("cca", "opus[1m]")[-1][1] == "max"
 

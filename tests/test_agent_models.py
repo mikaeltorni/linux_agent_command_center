@@ -33,9 +33,7 @@ def test_catalog_contains_current_exact_model_ids():
 
     assert [spec.model for spec in catalog.MODEL_CATALOGS["codex"]] == [
         "gpt-6-astra",
-        "gpt-5.6-sol",
         "gpt-5.6-terra",
-        "gpt-5.6-luna",
         "gpt-5.5",
         "gpt-5.4",
         "gpt-5.4-mini",
@@ -113,23 +111,22 @@ def test_gpt6_astra_aliases_parse_to_exact_id():
     ]
 
 
-def test_gpt56_short_aliases_parse_to_exact_ids():
-    """Short -sol/-terra/-luna/-lr aliases map to the GPT-5.6 tiers."""
+def test_legacy_sol_luna_aliases_resolve_to_gpt6():
+    """Legacy -sol/-luna/-lr aliases select GPT-6 while Terra remains available."""
     tracker = load_module("codex_agent_tracker_gpt56_short", SCRIPTS / "codex-agent-tracker")
 
-    assert tracker.parse_args(["ca", "-sol", "fix"]).model == "gpt-5.6-sol"
+    assert tracker.parse_args(["ca", "-sol", "fix"]).model == "gpt-6-astra"
     assert tracker.parse_args(["ca", "-terra", "fix"]).model == "gpt-5.6-terra"
-    assert tracker.parse_args(["ca", "-luna", "fix"]).model == "gpt-5.6-luna"
-    assert tracker.parse_args(["ca", "-lr", "fix"]).model == "gpt-5.6-luna"
-    assert tracker.parse_args(["cx", "-luna", "fix"]).model == "gpt-5.6-luna"
-    assert tracker.parse_args(["cx", "-lr", "fix"]).model == "gpt-5.6-luna"
+    assert tracker.parse_args(["ca", "-luna", "fix"]).model == "gpt-6-astra"
+    assert tracker.parse_args(["ca", "-lr", "fix"]).model == "gpt-6-astra"
+    assert tracker.parse_args(["cx", "-luna", "fix"]).model == "gpt-6-astra"
+    assert tracker.parse_args(["cx", "-lr", "fix"]).model == "gpt-6-astra"
     # The OpenRouter alias (oa) shares the codex catalog.
     assert tracker.parse_args(["oa", "-terra", "fix"]).model == "gpt-5.6-terra"
-    assert tracker.parse_args(["na", "-sol", "fix"]).model == "gpt-5.6-sol"
-    # Long forms still work alongside the short aliases.
-    assert tracker.parse_args(["ca", "-gpt-5.6-sol", "fix"]).model == "gpt-5.6-sol"
+    assert tracker.parse_args(["na", "-sol", "fix"]).model == "gpt-6-astra"
+    # GPT-6's canonical long form and Terra's separate long form remain valid.
+    assert tracker.parse_args(["ca", "-gpt-6-astra", "fix"]).model == "gpt-6-astra"
     assert tracker.parse_args(["ca", "-gpt-5.6-terra", "fix"]).model == "gpt-5.6-terra"
-    assert tracker.parse_args(["ca", "-gpt-5.6-luna", "fix"]).model == "gpt-5.6-luna"
 
 
 def test_bare_codex_keeps_native_default_until_account_is_rate_limited():
@@ -153,7 +150,7 @@ def test_commit_aliases_default_to_cheapest_models_and_allow_overrides():
     """Commit aliases should use the configured defaults unless overridden."""
     tracker = load_module("codex_agent_tracker_commit_models", SCRIPTS / "codex-agent-tracker")
 
-    assert tracker.parse_args(["cac"]).model == "gpt-5.6-luna"
+    assert tracker.parse_args(["cac"]).model == "gpt-6-astra"
     assert tracker.parse_args(["cac"]).reasoning_effort == "low"
     assert tracker.parse_args(["ccc"]).model == "claude-haiku-4-5-20251001"
     assert tracker.parse_args(["cac", "-gpt-5.5"]).model == "gpt-5.5"
@@ -203,9 +200,9 @@ def test_launch_agent_forwards_exact_model_flags(monkeypatch):
     assert commands[4][1][-1] == "probe"
 
 
-def test_default_codex_launch_uses_luna_when_selected_account_is_exhausted(monkeypatch):
-    """A rate-limited selected account receives the Luna reserve model."""
-    tracker = load_module("codex_agent_tracker_luna_fallback", SCRIPTS / "codex-agent-tracker")
+def test_default_codex_launch_uses_gpt6_when_selected_account_is_exhausted(monkeypatch):
+    """A rate-limited selected account receives the GPT-6 Astra fallback."""
+    tracker = load_module("codex_agent_tracker_gpt6_fallback", SCRIPTS / "codex-agent-tracker")
     commands = []
 
     @contextmanager
@@ -239,7 +236,7 @@ def test_default_codex_launch_uses_luna_when_selected_account_is_exhausted(monke
 
     assert commands[0][1][tracker.ACC_CODEX_INSTANCE_ENV] == "3"
     assert commands[0][2][1:3] == ["--yolo", "-m"]
-    assert commands[0][2][3] == "gpt-5.6-luna"
+    assert commands[0][2][3] == "gpt-6-astra"
     assert commands[0][2][-1] == "fix the bug"
 
 
