@@ -33,6 +33,7 @@ def test_catalog_contains_current_exact_model_ids():
 
     assert [spec.model for spec in catalog.MODEL_CATALOGS["codex"]] == [
         "gpt-6-astra",
+        "gpt-6-luna",
         "gpt-5.5",
         "gpt-5.4",
         "gpt-5.4-mini",
@@ -97,11 +98,21 @@ def test_model_shortcuts_parse_to_exact_ids():
 def test_gpt6_astra_aliases_parse_to_exact_id():
     """-astra, -6 and the long -gpt-6-astra flag all select GPT-6 Astra."""
     tracker = load_module("codex_agent_tracker_gpt6_astra", SCRIPTS / "codex-agent-tracker")
+    catalog = load_module("agent_model_catalog_gpt6_luna", SCRIPTS / "agent_model_catalog.py")
 
     assert tracker.parse_args(["ca", "-astra", "fix"]).model == "gpt-6-astra"
     assert tracker.parse_args(["ca", "-6", "fix"]).model == "gpt-6-astra"
     assert tracker.parse_args(["ca", "-gpt-6", "fix"]).model == "gpt-6-astra"
     assert tracker.parse_args(["ca", "-gpt-6-astra", "fix"]).model == "gpt-6-astra"
+    assert tracker.parse_args(["ca", "-luna", "fix"]).model == "gpt-6-luna"
+    assert tracker.parse_args(["ca", "-gpt-6-luna", "fix"]).model == "gpt-6-luna"
+    assert catalog.supported_efforts("codex", "gpt-6-luna") == (
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+    )
     # Every Codex-flag front-end shares the catalog, and the prompt survives.
     assert tracker.parse_args(["oa", "-astra", "fix"]).model == "gpt-6-astra"
     assert tracker.parse_args(["na", "-6", "fix"]).model == "gpt-6-astra"
