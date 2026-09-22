@@ -185,6 +185,7 @@ MANAGEMENT_COMMANDS: dict[str, str] = {
     "goal-default": "read or set whether prompts get the default /goal prefix",
     "pp": "enable, disable, or configure discovered skills per harness (including ORIGINAL+V2)",
     "codex-select": "switch the persisted Codex login (the `catN` front-end)",
+    "s": "start a low-effort Codex probe on every registered account",
     "voice": "read or set the announcement voice",
     "announce": "speak one announcement through the ACC TTS engine",
     "clarify": "speak the clarify prompt for a pending AskUserQuestion",
