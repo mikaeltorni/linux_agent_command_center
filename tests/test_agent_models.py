@@ -114,13 +114,15 @@ def test_gpt6_astra_aliases_parse_to_exact_id():
 
 
 def test_gpt56_short_aliases_parse_to_exact_ids():
-    """Short -sol/-terra/-luna aliases should map to the GPT-5.6 tiers."""
+    """Short -sol/-terra/-luna/-lr aliases map to the GPT-5.6 tiers."""
     tracker = load_module("codex_agent_tracker_gpt56_short", SCRIPTS / "codex-agent-tracker")
 
     assert tracker.parse_args(["ca", "-sol", "fix"]).model == "gpt-5.6-sol"
     assert tracker.parse_args(["ca", "-terra", "fix"]).model == "gpt-5.6-terra"
     assert tracker.parse_args(["ca", "-luna", "fix"]).model == "gpt-5.6-luna"
+    assert tracker.parse_args(["ca", "-lr", "fix"]).model == "gpt-5.6-luna"
     assert tracker.parse_args(["cx", "-luna", "fix"]).model == "gpt-5.6-luna"
+    assert tracker.parse_args(["cx", "-lr", "fix"]).model == "gpt-5.6-luna"
     # The OpenRouter alias (oa) shares the codex catalog.
     assert tracker.parse_args(["oa", "-terra", "fix"]).model == "gpt-5.6-terra"
     assert tracker.parse_args(["na", "-sol", "fix"]).model == "gpt-5.6-sol"
