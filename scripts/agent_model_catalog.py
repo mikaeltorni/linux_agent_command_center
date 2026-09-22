@@ -45,7 +45,6 @@ KIND_EFFORTS: dict[str, tuple[str, ...]] = {
 MODEL_MAX_EFFORTS: dict[str, dict[str, str]] = {
     "codex": {
         "gpt-6-astra": "ultra",
-        "gpt-5.6-terra": "ultra",
     },
 }
 
@@ -137,12 +136,6 @@ MODEL_CATALOGS: dict[str, tuple[ModelSpec, ...]] = {
             "GPT-6 Astra",
             "newest flagship; max reasoning + ultra",
             aliases=("astra", "6", "gpt-6"),
-        ),
-        ModelSpec(
-            "gpt-5.6-terra",
-            "gpt-5.6-terra",
-            "GPT-5.6 Terra",
-            aliases=("terra",),
         ),
         ModelSpec("gpt-5.5", "gpt-5.5", "GPT-5.5", "recommended"),
         ModelSpec("gpt-5.4", "gpt-5.4", "GPT-5.4"),

@@ -1157,19 +1157,19 @@ def test_transfer_agent_menu_selects_model_after_codex_instance(monkeypatch, cap
         models_by_harness={
             "ca": [
                 ("GPT-6 Astra", "gpt-6-astra", True),
-                ("GPT-5.6 Terra", "gpt-5.6-terra", False),
+                ("GPT-5.5", "gpt-5.5", False),
             ]
         },
     )
 
     assert result == 0
     assert launched == [
-        ("source-id", "ca", "xq", 1, "gpt-5.6-terra", None)
+        ("source-id", "ca", "xq", 1, "gpt-5.5", None)
     ]
     rendered = capsys.readouterr().out
     assert "Choose receiver model" in rendered
     assert "GPT-6 Astra" in rendered
-    assert "GPT-5.6 Terra" in rendered
+    assert "GPT-5.5" in rendered
 
 
 def test_transfer_agent_menu_selects_reasoning_after_model(monkeypatch, capsys):
@@ -1479,10 +1479,10 @@ def test_build_restore_command_codex_style_resume():
     assert command == ["/bin/codex", "--yolo", "resume", "sess-uuid-123"]
 
 
-def test_record_observed_model_repairs_codex_restore_command_without_model_flag(
+def test_record_observed_gpt6_repairs_codex_restore_command_without_model_flag(
     tmp_path, monkeypatch
 ):
-    """A pane-observed GPT-5.6 model becomes part of future session restores."""
+    """A pane-observed GPT-6 model becomes part of future session restores."""
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     tracker_sessions.record_session(
         kind="codex",
@@ -1503,18 +1503,18 @@ def test_record_observed_model_repairs_codex_restore_command_without_model_flag(
     )
 
     updated = tracker_sessions.record_observed_model(
-        "acc-codex-model01", "gpt-5.6-terra", root=tmp_path
+        "acc-codex-model01", "gpt-6-astra", root=tmp_path
     )
 
     assert updated is not None
-    assert updated["observed_model"] == "gpt-5.6-terra"
+    assert updated["observed_model"] == "gpt-6-astra"
     assert updated["launch_command"] == [
         "/bin/codex",
         "--yolo",
         "-c",
         'model_reasoning_effort="high"',
         "-m",
-        "gpt-5.6-terra",
+        "gpt-6-astra",
         "/goal original prompt",
     ]
     assert tracker_sessions.build_restore_command(
@@ -1525,7 +1525,7 @@ def test_record_observed_model_repairs_codex_restore_command_without_model_flag(
         "-c",
         'model_reasoning_effort="high"',
         "-m",
-        "gpt-5.6-terra",
+        "gpt-6-astra",
         "resume",
         "runtime-1",
     ]

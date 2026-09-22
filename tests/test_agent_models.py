@@ -33,7 +33,6 @@ def test_catalog_contains_current_exact_model_ids():
 
     assert [spec.model for spec in catalog.MODEL_CATALOGS["codex"]] == [
         "gpt-6-astra",
-        "gpt-5.6-terra",
         "gpt-5.5",
         "gpt-5.4",
         "gpt-5.4-mini",
@@ -109,18 +108,6 @@ def test_gpt6_astra_aliases_parse_to_exact_id():
         "the",
         "bug",
     ]
-
-
-def test_terra_alias_and_canonical_forms_remain_available():
-    """Terra remains selectable until its separate removal feature."""
-    tracker = load_module("codex_agent_tracker_terra_alias", SCRIPTS / "codex-agent-tracker")
-
-    assert tracker.parse_args(["ca", "-terra", "fix"]).model == "gpt-5.6-terra"
-    # The OpenRouter alias (oa) shares the codex catalog.
-    assert tracker.parse_args(["oa", "-terra", "fix"]).model == "gpt-5.6-terra"
-    # GPT-6's canonical long form and Terra's separate long form remain valid.
-    assert tracker.parse_args(["ca", "-gpt-6-astra", "fix"]).model == "gpt-6-astra"
-    assert tracker.parse_args(["ca", "-gpt-5.6-terra", "fix"]).model == "gpt-5.6-terra"
 
 
 def test_bare_codex_parser_leaves_default_resolution_to_launch():
