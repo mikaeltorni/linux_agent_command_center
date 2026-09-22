@@ -741,6 +741,7 @@ def test_attach_linkage_mints_a_note_inside_an_agent_session_shell(monkeypatch, 
         lambda text, **kwargs: calls.append({"text": text, **kwargs})
         or ("fresh-note", "/notes.json"),
     )
+    monkeypatch.setenv("CODEX_AGENT_LABEL", "Parent agent")
     monkeypatch.setenv("CODEX_AGENT_FEATURE_KEY", "launch-123-456")
     env = {
         "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "parent-note",
@@ -760,6 +761,38 @@ def test_attach_linkage_mints_a_note_inside_an_agent_session_shell(monkeypatch, 
     assert [call["text"] for call in calls] == ["fresh terminal prompt"]
     assert env["PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID"] == "fresh-note"
     assert env["PHRASE_AUTOMATION_NOTES_FILE"] == "/notes.json"
+
+
+def test_attach_linkage_keeps_notes_note_after_minting_launch_feature_key(
+    monkeypatch, tracker
+):
+    """A launch-local title key must not turn a Notes launch into a child agent."""
+    calls: list[str] = []
+    monkeypatch.setattr(
+        tracker,
+        "add_phrase_automation_in_progress_note",
+        lambda text, **kwargs: calls.append(text) or ("duplicate", "/notes.json"),
+    )
+    monkeypatch.delenv("CODEX_AGENT_LABEL", raising=False)
+    monkeypatch.delenv("CODEX_AGENT_FEATURE_KEY", raising=False)
+    tracker.launch_feature_key()
+    env = {
+        "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "scheduled-note",
+        "PHRASE_AUTOMATION_NOTES_FILE": "/notes.json",
+    }
+
+    tracker.attach_phrase_automation_linkage(
+        "codex",
+        "/repo",
+        env,
+        note_text="scheduled multi-word task",
+        model="gpt-6-sol",
+        reasoning_effort="high",
+        resume=False,
+    )
+
+    assert calls == []
+    assert env["PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID"] == "scheduled-note"
 
 
 def test_attach_linkage_keeps_a_notes_menu_launch_linkage(monkeypatch, tracker):
