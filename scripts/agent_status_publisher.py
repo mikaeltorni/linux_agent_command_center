@@ -115,6 +115,9 @@ _STATUS_LINE_RE = re.compile(
     r"^\s*✻\s+\w+\s+for\s+\d+[smhd]|"
     r"^\s*◎\s*/goal\s+active\s+\(|"
     r"^\s*•\s+You have \d+ usage limit reset available\.|"
+    # Codex quota notices are UI chrome, not agent output; ignore them so an
+    # idle terminal's last-worked age does not restart on each heads-up.
+    r"^\s*⚠\s+Heads up, you have less than \d+% of your (?:weekly|5h) limit left\. Run /status for a breakdown\.|"
     r"^\s*•\s+(?:Working|Waiting)\s+\("
     r")",
     re.MULTILINE | re.IGNORECASE,
