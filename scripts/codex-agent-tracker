@@ -145,7 +145,7 @@ STATUS_OK = "ok"
 STATUS_RATE_LIMITED = "rate_limited"
 STATUS_OUT_OF_CREDITS = "out_of_credits"
 RATE_LIMIT_PROBE_MODEL = "gpt-5.6-luna"
-RATE_LIMIT_PROBE_PROMPT = "ping"
+RATE_LIMIT_PROBE_PROMPT = "Do not think. Say nothing."
 RATE_LIMIT_PROBE_SKIP_SKILLS_ENV = "ACC_SKIP_PROGRAMMING_PROMPTS"
 CODEX_STYLE_KINDS = frozenset({"codex", "qwen", "openrouter", "nvidia", "api"})
 
