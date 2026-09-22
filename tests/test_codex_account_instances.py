@@ -407,7 +407,7 @@ def test_cx1_matches_ca1_with_model_and_effort_flags(isolated_home):
     tracker = load_tracker()
     list_instances()
 
-    args = tracker.parse_args(["cx1", "-luna", "-l", "hi"])
+    args = tracker.parse_args(["cx1", "-6", "-l", "hi"])
 
     assert args.command == "cx"
     assert args.prompt == ["hi"]

@@ -111,27 +111,21 @@ def test_gpt6_astra_aliases_parse_to_exact_id():
     ]
 
 
-def test_legacy_sol_luna_aliases_resolve_to_gpt6():
-    """Legacy -sol/-luna/-lr aliases select GPT-6 while Terra remains available."""
-    tracker = load_module("codex_agent_tracker_gpt56_short", SCRIPTS / "codex-agent-tracker")
+def test_terra_alias_and_canonical_forms_remain_available():
+    """Terra remains selectable until its separate removal feature."""
+    tracker = load_module("codex_agent_tracker_terra_alias", SCRIPTS / "codex-agent-tracker")
 
-    assert tracker.parse_args(["ca", "-sol", "fix"]).model == "gpt-6-astra"
     assert tracker.parse_args(["ca", "-terra", "fix"]).model == "gpt-5.6-terra"
-    assert tracker.parse_args(["ca", "-luna", "fix"]).model == "gpt-6-astra"
-    assert tracker.parse_args(["ca", "-lr", "fix"]).model == "gpt-6-astra"
-    assert tracker.parse_args(["cx", "-luna", "fix"]).model == "gpt-6-astra"
-    assert tracker.parse_args(["cx", "-lr", "fix"]).model == "gpt-6-astra"
     # The OpenRouter alias (oa) shares the codex catalog.
     assert tracker.parse_args(["oa", "-terra", "fix"]).model == "gpt-5.6-terra"
-    assert tracker.parse_args(["na", "-sol", "fix"]).model == "gpt-6-astra"
     # GPT-6's canonical long form and Terra's separate long form remain valid.
     assert tracker.parse_args(["ca", "-gpt-6-astra", "fix"]).model == "gpt-6-astra"
     assert tracker.parse_args(["ca", "-gpt-5.6-terra", "fix"]).model == "gpt-5.6-terra"
 
 
-def test_bare_codex_keeps_native_default_until_account_is_rate_limited():
-    """No-flag Codex launches defer model selection to the account runtime."""
-    tracker = load_module("codex_agent_tracker_default_model_deferred", SCRIPTS / "codex-agent-tracker")
+def test_bare_codex_parser_leaves_default_resolution_to_launch():
+    """The parser leaves no-flag model selection for the launch resolver."""
+    tracker = load_module("codex_agent_tracker_default_model_parse", SCRIPTS / "codex-agent-tracker")
 
     assert tracker.parse_args(["ca", "fix"]).model == ""
     assert tracker.parse_args(["cx", "fix"]).model == ""
@@ -200,9 +194,9 @@ def test_launch_agent_forwards_exact_model_flags(monkeypatch):
     assert commands[4][1][-1] == "probe"
 
 
-def test_default_codex_launch_uses_gpt6_when_selected_account_is_exhausted(monkeypatch):
-    """A rate-limited selected account receives the GPT-6 Astra fallback."""
-    tracker = load_module("codex_agent_tracker_gpt6_fallback", SCRIPTS / "codex-agent-tracker")
+def test_default_codex_launch_pins_gpt6_for_selected_account(monkeypatch):
+    """A selected Codex account launches with the GPT-6 Astra default."""
+    tracker = load_module("codex_agent_tracker_gpt6_default", SCRIPTS / "codex-agent-tracker")
     commands = []
 
     @contextmanager
@@ -219,13 +213,6 @@ def test_default_codex_launch_uses_gpt6_when_selected_account_is_exhausted(monke
         lambda *args: {tracker.ACC_CODEX_INSTANCE_ENV: "3"},
     )
     monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
-    monkeypatch.setattr(
-        tracker,
-        "timer_for_kind",
-        lambda kind, *, instance=None: object()
-        if (kind, instance) == ("codex", "3")
-        else None,
-    )
     monkeypatch.setattr(
         tracker,
         "exec_agent_command",
@@ -240,9 +227,9 @@ def test_default_codex_launch_uses_gpt6_when_selected_account_is_exhausted(monke
     assert commands[0][2][-1] == "fix the bug"
 
 
-def test_default_codex_launch_keeps_native_model_when_account_has_capacity(monkeypatch):
-    """A healthy selected account does not receive a forced model flag."""
-    tracker = load_module("codex_agent_tracker_native_default", SCRIPTS / "codex-agent-tracker")
+def test_default_codex_launch_uses_gpt6_when_account_has_capacity(monkeypatch):
+    """A healthy selected account uses the same GPT-6 Astra default."""
+    tracker = load_module("codex_agent_tracker_gpt6_healthy_default", SCRIPTS / "codex-agent-tracker")
     commands = []
 
     @contextmanager
@@ -259,17 +246,17 @@ def test_default_codex_launch_keeps_native_model_when_account_has_capacity(monke
         lambda *args: {tracker.ACC_CODEX_INSTANCE_ENV: "3"},
     )
     monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
-    monkeypatch.setattr(tracker, "timer_for_kind", lambda *args, **kwargs: None)
     monkeypatch.setattr(
         tracker,
         "exec_agent_command",
         lambda kind, path, env, command: commands.append(command),
     )
 
-    tracker.launch_agent("codex", "use native config")
+    tracker.launch_agent("codex", "use the configured default")
 
-    assert "-m" not in commands[0]
-    assert commands[0][-1] == "use native config"
+    assert commands[0][1:3] == ["--yolo", "-m"]
+    assert commands[0][3] == "gpt-6-astra"
+    assert commands[0][-1] == "use the configured default"
 
 
 def test_launcher_ls_prints_models_without_launching(monkeypatch):

@@ -18,10 +18,10 @@ COMMIT_DEFAULT_MODELS = {
     "claude": "claude-haiku-4-5-20251001",
 }
 
-# No-flag defaults when the runtime's model env var is unset. Only kinds that
-# must always launch with a concrete upstream id belong here; others keep an
-# empty fallback so the native CLI can apply its own config.
+# No-flag defaults when the runtime's model env var is unset. Kinds not listed
+# here keep an empty fallback so the native CLI can apply its own config.
 DEFAULT_MODELS = {
+    "codex": "gpt-6-astra",
     "grok": "grok-4.6",
 }
 
@@ -136,7 +136,7 @@ MODEL_CATALOGS: dict[str, tuple[ModelSpec, ...]] = {
             "gpt-6-astra",
             "GPT-6 Astra",
             "newest flagship; max reasoning + ultra",
-            aliases=("astra", "6", "gpt-6", "sol", "luna", "lr"),
+            aliases=("astra", "6", "gpt-6"),
         ),
         ModelSpec(
             "gpt-5.6-terra",
