@@ -4982,21 +4982,17 @@ def cmd_lmstudio_status(_args) -> int:
 def inside_tracked_agent_session() -> bool:
     """Report whether this process runs inside a tracked agent's own shell.
 
-    ACC exports ``CODEX_AGENT_*`` metadata only into the agent child it starts,
-    and keeps that kitty window alive with ``exec bash -l`` after the agent
-    exits. Any ``ca``/``cca``/… typed in that surviving shell therefore
-    inherits the finished agent's ``PHRASE_AUTOMATION_*`` linkage. The notes
-    menu, by contrast, passes the linkage to a plain ACC invocation without any
-    agent metadata, so these markers cleanly separate "the caller owns this
-    note" from "this is a leftover of the parent agent".
+    ACC exports ``CODEX_AGENT_LABEL`` into the agent child it starts, and keeps
+    that kitty window alive with ``exec bash -l`` after the agent exits. Any
+    ``ca``/``cca``/… typed in that surviving shell therefore inherits the
+    finished agent's ``PHRASE_AUTOMATION_*`` linkage. A Notes menu launch has
+    no inherited label, even though title generation mints and exports its own
+    ``CODEX_AGENT_FEATURE_KEY`` before this check.
 
     Returns:
-        ``True`` when agent-session metadata is present in the environment.
+        ``True`` when the parent agent's label is present in the environment.
     """
-    return any(
-        (os.environ.get(name) or "").strip()
-        for name in ("CODEX_AGENT_FEATURE_KEY", "CODEX_AGENT_LABEL")
-    )
+    return bool((os.environ.get("CODEX_AGENT_LABEL") or "").strip())
 
 
 def attach_phrase_automation_linkage(
