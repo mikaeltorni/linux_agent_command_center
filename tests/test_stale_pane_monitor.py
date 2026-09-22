@@ -30,7 +30,7 @@ def test_interrupted_pane_message_matches_banner_immediately_before_text_box():
         "■ Conversation interrupted - tell the model what to do differently. "
         "Something went wrong? Hit `/feedback` to report the issue."
     )
-    pane = f"{banner}\n\n\n› \n\n  gpt-5.6-sol high · Context 43% left"
+    pane = f"{banner}\n\n\n› \n\n  gpt-6-astra high · Context 43% left"
     assert interrupted_pane_message(pane) == banner
     assert stale_pane_message(pane) is None
 
@@ -48,7 +48,7 @@ def test_interrupted_pane_message_ignores_historical_banner_above_newer_content(
         "\n"
         "› Implement {feature}\n"
         "\n"
-        "  gpt-5.6-sol high · Context 43% left\n"
+        "  gpt-6-astra high · Context 43% left\n"
     )
     assert interrupted_pane_message(pane) is None
 
@@ -354,7 +354,7 @@ def test_update_stopped_agents_speaks_model_and_project_like_start_finish():
                 "feature_key": "feat-abc",
                 "voice": "af_bella",
                 "project_name": "mk",
-                "model_name": "GPT 5 point 6 Luna",
+                "model_name": "GPT 6 Astra",
                 "active_turn": True,
             }
         },
@@ -381,7 +381,7 @@ def test_update_stopped_agents_speaks_model_and_project_like_start_finish():
     assert announced == 1
     spoken = tts_calls[0][tts_calls[0].index("--text") + 1]
     # Model prefix first, exactly like "GPT 5 point 5. Project X started".
-    assert spoken.startswith("GPT 5 point 6 Luna. ")
+    assert spoken.startswith("GPT 6 Astra. ")
     assert "Project mk stopped" in spoken
     assert "capacity" in spoken.lower()
 
@@ -437,7 +437,7 @@ def test_update_stopped_agents_passes_resolved_workspace_to_tts():
                 "voice": "af_bella",
                 "project_name": "Agent command center",
                 "project_path": "/home/mk/projects/agent_command_center",
-                "model_name": "GPT 5 point 6 Luna",
+                "model_name": "GPT 6 Astra",
                 "active_turn": True,
             }
         },

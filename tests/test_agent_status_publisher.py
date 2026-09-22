@@ -876,7 +876,7 @@ def test_placeholder_text_typed_with_more_words_still_counts_as_draft():
 )
 def test_codex_composer_placeholders_are_not_draft_text(hint):
     """Codex's rotating dim hints are empty-box chrome after tmux capture."""
-    pane = f"─ Worked for 3m ─\n\n› {hint}\n\n  gpt-5.6-sol high · Context 25% left\n"
+    pane = f"─ Worked for 3m ─\n\n› {hint}\n\n  gpt-6-astra high · Context 25% left\n"
 
     assert live_text_box_present(pane) is True
     assert live_text_box_draft_text(pane) == ""
@@ -1119,7 +1119,7 @@ def _codex_working_pane(footer: str, body: str = "") -> str:
         "\n"
         f"› {body}".rstrip() + "\n"
         "\n"
-        "  gpt-5.6-luna high · Context 28% left · +54 -7 · 1.02M used\n"
+        "  gpt-6-astra high · Context 28% left · +54 -7 · 1.02M used\n"
     )
 
 

@@ -443,7 +443,7 @@ def stopped_announcement_text(agent: dict[str, Any], reason: str) -> str:
 
     Returns:
         The spoken message, e.g.
-        ``"GPT 5 point 6 Luna. Project mk stopped. Selected model is at capacity"``.
+        ``"GPT 6 Astra. Project mk stopped. Selected model is at capacity"``.
         The model prefix is omitted when the record has no model name.
     """
     model_name = str(agent.get("model_name") or "").strip()

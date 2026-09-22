@@ -136,7 +136,7 @@ def test_topic_filter_renders_only_the_requested_command() -> None:
     text = _reference(topic="cca")
     assert "cca" in text
     assert "Claude Opus 5" in text
-    assert "gpt-5.6-sol" not in text
+    assert "gpt-6-astra" not in text
 
 
 def test_topic_filter_accepts_a_runtime_family() -> None:
@@ -144,7 +144,7 @@ def test_topic_filter_accepts_a_runtime_family() -> None:
     assert "grok-4.6" in text
     assert "grok-4.5" in text
     assert "ga" in text
-    assert "gpt-5.6-sol" not in text
+    assert "gpt-6-astra" not in text
 
 
 def test_unknown_topic_reports_the_valid_topics() -> None:
@@ -160,7 +160,7 @@ def test_help_subcommand_prints_the_reference() -> None:
         assert tracker.run_cli(args) == 0
     output = buffer.getvalue()
     assert "HARNESS COMMANDS" in output
-    assert "gpt-5.6-sol" in output
+    assert "gpt-6-astra" in output
 
 
 def test_help_subcommand_accepts_a_topic() -> None:
@@ -171,7 +171,7 @@ def test_help_subcommand_accepts_a_topic() -> None:
     output = buffer.getvalue()
     assert "grok-4.6" in output
     assert "grok-4.5" in output
-    assert "gpt-5.6-sol" not in output
+    assert "gpt-6-astra" not in output
 
 
 def test_bare_invocation_shows_the_reference_instead_of_a_usage_error() -> None:

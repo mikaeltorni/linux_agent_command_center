@@ -38,7 +38,7 @@ def test_parser_exposes_acc_s_and_optional_no_note_flag():
 def test_rate_limit_start_spawns_one_probe_per_registered_codex_instance(
     monkeypatch, tmp_path
 ):
-    """Each registered account gets a low-effort Luna child with no skills."""
+    """Each registered account gets a low-effort GPT-6 Astra child with no skills."""
     tracker = load_tracker()
     spawned: list[tuple[int, str]] = []
 
@@ -60,7 +60,7 @@ def test_rate_limit_start_spawns_one_probe_per_registered_codex_instance(
     assert spawned == [(1, str(tmp_path)), (3, str(tmp_path))]
 
 
-def test_rate_limit_probe_uses_shared_ca_luna_low_argv(monkeypatch):
+def test_rate_limit_probe_uses_shared_ca_gpt6_low_argv(monkeypatch):
     """Probe construction keeps model and reasoning selection on ``ca``."""
     tracker = load_tracker()
     monkeypatch.setattr(tracker, "_tracker_executable_path", lambda: "/usr/bin/acc")
@@ -70,7 +70,7 @@ def test_rate_limit_probe_uses_shared_ca_luna_low_argv(monkeypatch):
         "ca",
         "-ng",
         "-nn",
-        "-luna",
+        "-6",
         "-l",
         "Do not think. Say nothing.",
     ]

@@ -249,17 +249,15 @@ acc help claude       # narrow it to one runtime
 ```
 
 ```bash
-ca "prompt for OpenAI Codex"  # uses native Codex config; rate-limited accounts fall back to Luna
+ca "prompt for OpenAI Codex"  # uses native Codex config; rate-limited accounts fall back to GPT-6 Astra
 ca -gpt-6-astra "run with GPT-6 Astra (newest flagship; max reasoning + ultra)"
-ca -gpt-5.6-sol "run with GPT-5.6 Sol (max reasoning + ultra)"
 ca -gpt-5.6-terra "run with GPT-5.6 Terra"
-ca -gpt-5.6-luna "run with GPT-5.6 Luna"
 ca -astra "short alias for GPT-6 Astra"
 ca -6 "shortest alias for GPT-6 Astra"
-ca -sol "short alias for GPT-5.6 Sol"
+ca -sol "compatibility alias for GPT-6 Astra"
 ca -terra "short alias for GPT-5.6 Terra"
-ca -lr "short alias for the GPT-5.6 Luna reserve"
-ca -luna "compatibility alias for the GPT-5.6 Luna reserve"
+ca -lr "compatibility alias for GPT-6 Astra"
+ca -luna "compatibility alias for GPT-6 Astra"
 ca -gpt-5.5 "run with GPT-5.5"
 ca ls                      # list supported Codex models
 ca -m "prompt with medium reasoning"  # -l/-low/--low, -m/-medium/--medium, -h/-high/--high, or -xh/-xhigh/--xhigh; default: -xh
@@ -315,7 +313,7 @@ Shortcuts:
 Place shortcut flags immediately after the command name and before quoted prompts because the remaining words are treated as the AI prompt. Use `--` if a literal prompt must start with an option-looking word.
 
 - `ca/cx/cr -l`, `-m`, `-h`, and `-xh` pass Codex reasoning effort separately from the prompt. Each effort also accepts its spelled-out `-low`/`--low`, `-medium`/`--medium`, `-high`/`--high`, and `-xhigh`/`--xhigh` aliases; provider-specific `max` and `ultra` options follow the same pattern where supported.
-- `cx` and `cx1`…`cx9` are aliases for `ca` and `ca1`…`ca9`; they use the same shared dispatcher, account selection, model shortcuts, reasoning flags, and prompt handling. For example, `cx1 -luna -l "hi"` launches on Codex account 1 with the Luna model and low reasoning effort. Bare `cx` reuses the latest account selected by `caN` or `cxN`.
+- `cx` and `cx1`…`cx9` are aliases for `ca` and `ca1`…`ca9`; they use the same shared dispatcher, account selection, model shortcuts, reasoning flags, and prompt handling. For example, `cx1 -luna -l "hi"` launches on Codex account 1 with GPT-6 Astra and low reasoning effort. Bare `cx` reuses the latest account selected by `caN` or `cxN`.
 - `cap "prompt"` applies the same default `/goal` prefix as `ca`, copies the final
   prompt to the desktop clipboard, and shows a confirmation notification without
   starting an agent. Use `cap -ng "prompt"` when Cursor or another client should

@@ -146,8 +146,8 @@ from rate_limit_timer import timer_for_kind
 STATUS_OK = "ok"
 STATUS_RATE_LIMITED = "rate_limited"
 STATUS_OUT_OF_CREDITS = "out_of_credits"
-LUNA_RESERVE_MODEL = "gpt-5.6-luna"
-RATE_LIMIT_PROBE_MODEL = LUNA_RESERVE_MODEL
+CODEX_RATE_LIMIT_FALLBACK_MODEL = "gpt-6-astra"
+RATE_LIMIT_PROBE_MODEL = CODEX_RATE_LIMIT_FALLBACK_MODEL
 RATE_LIMIT_PROBE_PROMPT = "Do not think. Say nothing."
 RATE_LIMIT_PROBE_ENV = "ACC_RATE_LIMIT_PROBE"
 RATE_LIMIT_PROBE_TMUX_PREFIX = "acc-ratelimit-"
@@ -2499,7 +2499,7 @@ def resolve_codex_default_model(
     model: str | None,
     env: dict[str, str],
 ) -> str | None:
-    """Select Luna only when the selected Codex account is rate limited.
+    """Select GPT-6 Astra only when the selected Codex account is rate limited.
 
     A missing Codex model is intentional for an ordinary ``ca``/``cx`` launch:
     the native runtime should use its configured model. The shared rate-limit
@@ -2511,7 +2511,7 @@ def resolve_codex_default_model(
         env: Launch environment containing the selected Codex account id.
 
     Returns:
-        The explicit model, the Luna reserve model when blocked, or ``None`` to
+        The explicit model, the GPT-6 Astra fallback when blocked, or ``None`` to
         let the native Codex runtime keep its configured default.
     """
     if model:
@@ -2531,10 +2531,10 @@ def resolve_codex_default_model(
     if timer is None:
         return None
     append_log(
-        "codex default model routed to Luna reserve "
-        f"instance={account} model={LUNA_RESERVE_MODEL}"
+        "codex default model routed to GPT-6 Astra fallback "
+        f"instance={account} model={CODEX_RATE_LIMIT_FALLBACK_MODEL}"
     )
-    return LUNA_RESERVE_MODEL
+    return CODEX_RATE_LIMIT_FALLBACK_MODEL
 
 
 _LAUNCH_FEATURE_KEY = ""
@@ -5336,7 +5336,7 @@ def cmd_select_codex_instance(args) -> int:
             "catN only switches the Codex login; it does not take flags or a prompt.",
             file=sys.stderr,
         )
-        print("Launch with ca2 -l -luna \"prompt\", or run ca after cat2.", file=sys.stderr)
+        print("Launch with ca2 -l -6 \"prompt\", or run ca after cat2.", file=sys.stderr)
         return 2
     try:
         instance_id = int(str(args.instance_id))
@@ -5359,7 +5359,7 @@ def _rate_limit_probe_argv() -> list[str]:
         "ca",
         "-ng",
         "-nn",
-        "-luna",
+        "-6",
         "-l",
         RATE_LIMIT_PROBE_PROMPT,
     ]

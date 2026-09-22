@@ -457,7 +457,7 @@ def test_transfer_wrap_registers_receiver_and_replaces_temporary_menu_window(
         command=[
             "codex",
             "-m",
-            "gpt-5.6-sol",
+            "gpt-6-astra",
             "-c",
             'model_reasoning_effort="medium"',
             "continue",
@@ -1021,7 +1021,7 @@ def test_transfer_receiver_wraps_when_source_session_marker_is_inherited(
             [
                 "codex",
                 "-m",
-                "gpt-5.6-sol",
+                "gpt-6-astra",
                 "-c",
                 'model_reasoning_effort="medium"',
                 "continue",
@@ -1243,19 +1243,19 @@ def test_transfer_agent_menu_selects_model_after_codex_instance(monkeypatch, cap
         models_by_harness={
             "ca": [
                 ("GPT-6 Astra", "gpt-6-astra", True),
-                ("GPT-5.6 Sol", "gpt-5.6-sol", False),
+                ("GPT-5.6 Terra", "gpt-5.6-terra", False),
             ]
         },
     )
 
     assert result == 0
     assert launched == [
-        ("source-id", "ca", "xq", 1, "gpt-5.6-sol", None)
+        ("source-id", "ca", "xq", 1, "gpt-5.6-terra", None)
     ]
     rendered = capsys.readouterr().out
     assert "Choose receiver model" in rendered
     assert "GPT-6 Astra" in rendered
-    assert "GPT-5.6 Sol" in rendered
+    assert "GPT-5.6 Terra" in rendered
 
 
 def test_transfer_agent_menu_selects_reasoning_after_model(monkeypatch, capsys):
@@ -1275,7 +1275,7 @@ def test_transfer_agent_menu_selects_reasoning_after_model(monkeypatch, capsys):
         ) or 0,
         codex_instances=[("CX1 — primary", 1, True)],
         models_by_harness={
-            "ca": [("GPT-5.6 Sol", "gpt-5.6-sol", True)]
+            "ca": [("GPT-6 Astra", "gpt-6-astra", True)]
         },
         efforts_for_selection=lambda harness, model: [
             ("High", "high", True),
@@ -1286,7 +1286,7 @@ def test_transfer_agent_menu_selects_reasoning_after_model(monkeypatch, capsys):
 
     assert result == 0
     assert launched == [
-        ("source-id", "ca", "xr", 1, "gpt-5.6-sol", "max")
+        ("source-id", "ca", "xr", 1, "gpt-6-astra", "max")
     ]
     rendered = capsys.readouterr().out
     assert "Choose reasoning effort" in rendered
@@ -1681,7 +1681,7 @@ def test_record_observed_model_keeps_model_flag_for_opencode(tmp_path, monkeypat
         ("openrouter", "/bin/openrouter", "stealth/ox-alpha"),
         ("nvidia", "/bin/nvidia", "deepseek-ai/deepseek-v4-pro"),
         ("qwen", "/bin/qwen", "qwen3-coder"),
-        ("api", "/bin/api", "gpt-5.6-luna"),
+        ("api", "/bin/api", "gpt-6-astra"),
     ],
 )
 def test_launcher_managed_kinds_do_not_duplicate_model_on_restore(
@@ -1760,24 +1760,24 @@ def test_bare_codex_launch_does_not_corrupt_executable_position():
     is observed, and rebuild a valid resume argv."""
     assert tracker_sessions._prompt_index_in_launch_command(["/bin/codex"]) == -1
     with_model = tracker_sessions._command_with_model(
-        "codex", ["/bin/codex"], "gpt-5.6-luna"
+        "codex", ["/bin/codex"], "gpt-6-astra"
     )
-    assert with_model == ["/bin/codex", "-m", "gpt-5.6-luna"]
+    assert with_model == ["/bin/codex", "-m", "gpt-6-astra"]
 
 
 def test_build_restore_command_repairs_misplaced_executable():
     """Registry rows corrupted by the old insert-before-argv0 bug still reopen."""
     entry = {
         "kind": "codex",
-        "launch_command": ["-m", "gpt-5.6-luna", "/bin/codex"],
-        "observed_model": "gpt-5.6-luna",
+        "launch_command": ["-m", "gpt-6-astra", "/bin/codex"],
+        "observed_model": "gpt-6-astra",
     }
     command = tracker_sessions.build_restore_command(
         entry, runtime_session_id="codex-runtime"
     )
     assert command[0] == "/bin/codex"
     assert command.count("-m") == 1
-    assert command == ["/bin/codex", "-m", "gpt-5.6-luna", "resume", "codex-runtime"]
+    assert command == ["/bin/codex", "-m", "gpt-6-astra", "resume", "codex-runtime"]
 
 
 def test_update_runtime_session_id_persists_to_registry(tmp_path, monkeypatch):
