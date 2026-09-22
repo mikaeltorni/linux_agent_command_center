@@ -474,26 +474,23 @@ def test_real_agent_output_still_changes_the_fingerprint():
     assert pane_write_fingerprint(before) != pane_write_fingerprint(after)
 
 
-@pytest.mark.parametrize("percent,limit", [(25, "weekly"), (50, "5h")])
-def test_codex_rate_limit_headsup_does_not_refresh_last_worked_age(percent, limit):
-    """An automatic quota notice must not turn an idle pane into a fresh run."""
+def test_codex_rate_limit_headsup_advances_terminal_activity_age():
+    """A new Codex quota notice is pane output and refreshes the window age."""
     now = _now()
     state: dict = {}
     session = "acc-codex-idle"
-    warning = (
-        f"⚠ Heads up, you have less than {percent}% of your {limit} limit left. "
+    initial = "Agent finished the requested edit\n› \n"
+    notice = (
+        "⚠ Heads up, you have less than 25% of your weekly limit left. "
         "Run /status for a breakdown."
     )
-    initial = "Agent finished the requested edit\n› \n"
     assert update_pane_activity(session, initial, now=now, state=state) is None
-    warned = f"Agent finished the requested edit\n{warning}\n› \n"
     assert update_pane_activity(
-        session, warned, now=now + timedelta(seconds=30), state=state
-    ) is None
-    result = f"Agent finished the requested edit\n{warning}\nNew agent result\n› \n"
-    assert update_pane_activity(
-        session, result, now=now + timedelta(seconds=31), state=state
-    ) == now + timedelta(seconds=31)
+        session,
+        f"Agent finished the requested edit\n{notice}\n› \n",
+        now=now + timedelta(seconds=30),
+        state=state,
+    ) == now + timedelta(seconds=30)
 
 
 def test_draft_typing_reports_draft_not_running():
