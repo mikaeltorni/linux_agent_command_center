@@ -144,6 +144,9 @@ from codex_account_instances import (
 STATUS_OK = "ok"
 STATUS_RATE_LIMITED = "rate_limited"
 STATUS_OUT_OF_CREDITS = "out_of_credits"
+RATE_LIMIT_PROBE_MODEL = "gpt-5.6-luna"
+RATE_LIMIT_PROBE_PROMPT = "ping"
+RATE_LIMIT_PROBE_SKIP_SKILLS_ENV = "ACC_SKIP_PROGRAMMING_PROMPTS"
 CODEX_STYLE_KINDS = frozenset({"codex", "qwen", "openrouter", "nvidia", "api"})
 
 DEFAULT_WARNING_VOICE = "af_nova"
@@ -454,6 +457,12 @@ def programming_prompt_launch_args(kind: str) -> list[str]:
     an unconfigured or enabled harness keeps the runtime's normal skill
     catalog and other harnesses remain unaffected.
     """
+    if os.environ.get(RATE_LIMIT_PROBE_SKIP_SKILLS_ENV, "").strip().lower() in TRUTHY:
+        append_log(
+            f"programming prompt skill filter skipped kind={kind} "
+            f"reason={RATE_LIMIT_PROBE_SKIP_SKILLS_ENV}"
+        )
+        return []
     harness_name = CODEX_PROGRAMMING_PROMPT_HARNESS_FOR_KIND.get(kind)
     if harness_name is None:
         return []
@@ -5147,6 +5156,12 @@ def launch_agent(
 
 def annotate_agent_prompt(kind: str, prompt: str) -> str:
     """Append selected skills with the runtime's native prompt protocol."""
+    if os.environ.get(RATE_LIMIT_PROBE_SKIP_SKILLS_ENV, "").strip().lower() in TRUTHY:
+        append_log(
+            f"programming prompt annotation skipped kind={kind} "
+            f"reason={RATE_LIMIT_PROBE_SKIP_SKILLS_ENV}"
+        )
+        return prompt
     harness_name = AGENT_HARNESS_FOR_KIND.get(kind) or CODEX_PROGRAMMING_PROMPT_HARNESS_FOR_KIND.get(kind)
     if not harness_name:
         return prompt
@@ -5246,6 +5261,83 @@ def cmd_select_codex_instance(args) -> int:
     suffix = f" label={label}" if label else ""
     print(f"selected Codex instance {row['id']} home={row['home']}{suffix}")
     append_log(f"codex-select id={row['id']} home={row['home']}")
+    return 0
+
+
+def _rate_limit_probe_argv() -> list[str]:
+    """Build the shared ``ca`` argv used by one Codex rate-limit probe."""
+    return [
+        _tracker_executable_path(),
+        "ca",
+        "-ng",
+        "-nn",
+        "-luna",
+        "-l",
+        RATE_LIMIT_PROBE_PROMPT,
+    ]
+
+
+def _spawn_rate_limit_probe(instance_id: int, project_path: str) -> bool:
+    """Start one quiet Codex probe pinned to ``instance_id``.
+
+    The child re-enters the normal ``ca`` parser so model selection, prompt
+    handling, and the provider wrapper remain shared with ordinary launches.
+    The environment marker only disables programming-prompt flags and prompt
+    annotations for this synthetic probe.
+    """
+    child_env = os.environ.copy()
+    child_env[ACC_CODEX_INSTANCE_ENV] = str(instance_id)
+    child_env[RATE_LIMIT_PROBE_SKIP_SKILLS_ENV] = "1"
+    try:
+        process = subprocess.Popen(
+            _rate_limit_probe_argv(),
+            cwd=project_path,
+            env=child_env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except OSError as exc:
+        append_log(
+            f"rate-limit probe spawn failed instance={instance_id} "
+            f"error={exc}"
+        )
+        return False
+    append_log(
+        f"rate-limit probe spawned instance={instance_id} pid={process.pid} "
+        f"model={RATE_LIMIT_PROBE_MODEL}"
+    )
+    return True
+
+
+def cmd_rate_limit_start(args) -> int:
+    """Start one background low-effort probe for every registered Codex account.
+
+    ``acc s`` deliberately uses the account registry rather than discovering
+    arbitrary ``.codex-*`` directories, because Local/OpenRouter/NVIDIA homes
+    use similar names but are not ChatGPT Codex logins.
+    """
+    del args
+    project_path = resolve_project_root()
+    try:
+        require_git_project_root(project_path)
+    except SystemExit:
+        return 2
+    rows = list_instances()
+    started = 0
+    for row in rows:
+        try:
+            instance_id = int(row.get("id"))
+        except (TypeError, ValueError):
+            append_log(f"rate-limit probe skipped malformed instance row={row!r}")
+            continue
+        if instance_id <= 0:
+            append_log(f"rate-limit probe skipped invalid instance={instance_id}")
+            continue
+        if _spawn_rate_limit_probe(instance_id, project_path):
+            started += 1
+    append_log(f"rate-limit probe launch complete requested={len(rows)} started={started}")
     return 0
 
 
@@ -7578,6 +7670,13 @@ def _build_parser():
     parser_codex_select.add_argument("instance_id")
     parser_codex_select.add_argument("extra", nargs=argparse.REMAINDER)
     parser_codex_select.set_defaults(func=cmd_select_codex_instance)
+
+    rate_limit_start = sub.add_parser(
+        "s",
+        help="start a low-effort Codex probe on every registered account",
+    )
+    _add_note_flags(rate_limit_start)
+    rate_limit_start.set_defaults(func=cmd_rate_limit_start)
 
     # ``oa`` — OpenRouter Codex, standardized on ``ca``: same goal flags, model
     # override, and ``-l/-m/-h/-xh`` reasoning selection. It reuses

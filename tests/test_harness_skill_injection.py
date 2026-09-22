@@ -83,3 +83,17 @@ def test_launch_commands_forward_only_user_prompt(monkeypatch, tmp_path, command
     assert captured["kind"] == kind
     assert captured["prompt"] == "fix tests"
     assert "general-programming-guidelines" not in captured["prompt"]
+
+
+def test_rate_limit_probe_skips_skill_flags_and_prompt_annotations(monkeypatch):
+    """Synthetic rate-limit probes bypass both programming-prompt paths."""
+    tracker = _load_tracker_module()
+    monkeypatch.setenv(tracker.RATE_LIMIT_PROBE_SKIP_SKILLS_ENV, "1")
+    monkeypatch.setattr(
+        tracker,
+        "codex_skill_config_override",
+        lambda *_args, **_kwargs: '-c skills="unexpected"',
+    )
+
+    assert tracker.programming_prompt_launch_args("codex") == []
+    assert tracker.annotate_agent_prompt("codex", "ping") == "ping"
