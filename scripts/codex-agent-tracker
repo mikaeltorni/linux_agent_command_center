@@ -99,6 +99,7 @@ from tracker_sessions import (
     browse_sessions_interactive,
     claimed_runtime_session_ids,
     close_transfer_source,
+    create_tmux_agent_session,
     current_tmux_session_name,
     format_plain_row,
     get_session,
@@ -148,7 +149,9 @@ STATUS_OUT_OF_CREDITS = "out_of_credits"
 LUNA_RESERVE_MODEL = "gpt-5.6-luna"
 RATE_LIMIT_PROBE_MODEL = LUNA_RESERVE_MODEL
 RATE_LIMIT_PROBE_PROMPT = "Do not think. Say nothing."
-RATE_LIMIT_PROBE_SKIP_SKILLS_ENV = "ACC_SKIP_PROGRAMMING_PROMPTS"
+RATE_LIMIT_PROBE_ENV = "ACC_RATE_LIMIT_PROBE"
+RATE_LIMIT_PROBE_TMUX_PREFIX = "acc-ratelimit-"
+RATE_LIMIT_PROBE_DURATION_SECONDS = 60
 CODEX_STYLE_KINDS = frozenset({"codex", "qwen", "openrouter", "nvidia", "api"})
 
 DEFAULT_WARNING_VOICE = "af_nova"
@@ -459,10 +462,10 @@ def programming_prompt_launch_args(kind: str) -> list[str]:
     an unconfigured or enabled harness keeps the runtime's normal skill
     catalog and other harnesses remain unaffected.
     """
-    if os.environ.get(RATE_LIMIT_PROBE_SKIP_SKILLS_ENV, "").strip().lower() in TRUTHY:
+    if os.environ.get(RATE_LIMIT_PROBE_ENV, "").strip().lower() in TRUTHY:
         append_log(
             f"programming prompt skill filter skipped kind={kind} "
-            f"reason={RATE_LIMIT_PROBE_SKIP_SKILLS_ENV}"
+            f"reason={RATE_LIMIT_PROBE_ENV}"
         )
         return []
     harness_name = CODEX_PROGRAMMING_PROMPT_HARNESS_FOR_KIND.get(kind)
@@ -2549,6 +2552,9 @@ def agent_metadata_env(
         completion_message: Optional spoken completion message for special commands.
     Returns:
         Environment variables consumed by wrappers and tracker start events.
+
+    Synthetic rate-limit probes carry their dedicated marker plus lifecycle
+    suppression through this curated environment into the native CLI wrapper.
     """
     label = f"{project_name} instance {instance_number}"
     env = {
@@ -2562,6 +2568,11 @@ def agent_metadata_env(
         "CODEX_AGENT_MODEL_NAME": spoken_model_name(kind, default_model_for_kind(kind)),
         "CODEX_HOME": AGENT_TYPES[kind].get("codex_home", str(Path.home() / ".codex")),
     }
+    if os.environ.get(RATE_LIMIT_PROBE_ENV, "").strip().lower() in TRUTHY:
+        env[RATE_LIMIT_PROBE_ENV] = "1"
+        env["CODEX_AGENT_SKIP_TRACKER"] = "1"
+        env["ATTS_SUPPRESS_ANNOUNCEMENTS"] = "1"
+        append_log("rate-limit probe metadata preserves quiet child settings")
     if kind == "codex":
         selected = resolve_selected_instance()
         env["CODEX_HOME"] = str(selected["home"])
@@ -5202,10 +5213,10 @@ def launch_agent(
 
 def annotate_agent_prompt(kind: str, prompt: str) -> str:
     """Append selected skills with the runtime's native prompt protocol."""
-    if os.environ.get(RATE_LIMIT_PROBE_SKIP_SKILLS_ENV, "").strip().lower() in TRUTHY:
+    if os.environ.get(RATE_LIMIT_PROBE_ENV, "").strip().lower() in TRUTHY:
         append_log(
             f"programming prompt annotation skipped kind={kind} "
-            f"reason={RATE_LIMIT_PROBE_SKIP_SKILLS_ENV}"
+            f"reason={RATE_LIMIT_PROBE_ENV}"
         )
         return prompt
     harness_name = AGENT_HARNESS_FOR_KIND.get(kind) or CODEX_PROGRAMMING_PROMPT_HARNESS_FOR_KIND.get(kind)
@@ -5323,38 +5334,105 @@ def _rate_limit_probe_argv() -> list[str]:
     ]
 
 
+def _rate_limit_probe_tmux_name(instance_id: int) -> str:
+    """Return a unique, narrowly scoped tmux name for one probe."""
+    return f"{RATE_LIMIT_PROBE_TMUX_PREFIX}{instance_id}-{secrets.token_hex(6)}"
+
+
 def _spawn_rate_limit_probe(instance_id: int, project_path: str) -> bool:
-    """Start one quiet Codex probe pinned to ``instance_id``.
+    """Start one quiet, self-cleaning tmux Codex probe.
 
     The child re-enters the normal ``ca`` parser so model selection, prompt
     handling, and the provider wrapper remain shared with ordinary launches.
-    The environment marker only disables programming-prompt flags and prompt
-    annotations for this synthetic probe.
+    The environment marker only disables programming-prompt flags,
+    annotations, title summarization, and wrapper announcements for this
+    synthetic probe. The cleanup command targets only the unique tmux session
+    created for this account and runs after one minute.
     """
-    child_env = os.environ.copy()
-    child_env[ACC_CODEX_INSTANCE_ENV] = str(instance_id)
-    child_env[RATE_LIMIT_PROBE_SKIP_SKILLS_ENV] = "1"
+    if not shutil.which("tmux"):
+        append_log(f"rate-limit probe skipped instance={instance_id} reason=tmux-missing")
+        return False
+    tmux_name = _rate_limit_probe_tmux_name(instance_id)
+    inner_argv = [
+        "env",
+        f"{ACC_CODEX_INSTANCE_ENV}={instance_id}",
+        f"{RATE_LIMIT_PROBE_ENV}=1",
+        "AGENT_COMMAND_CENTER_SESSION_RUN=1",
+        "CODEX_AGENT_SKIP_TRACKER=1",
+        "ATTS_SUPPRESS_ANNOUNCEMENTS=1",
+        *_rate_limit_probe_argv(),
+    ]
     try:
-        process = subprocess.Popen(
-            _rate_limit_probe_argv(),
-            cwd=project_path,
-            env=child_env,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
+        status = create_tmux_agent_session(
+            tmux_name,
+            project_path,
+            inner_argv,
+            quiet=True,
         )
     except OSError as exc:
         append_log(
-            f"rate-limit probe spawn failed instance={instance_id} "
+            f"rate-limit probe tmux creation failed instance={instance_id} "
             f"error={exc}"
         )
         return False
+    if status != 0:
+        append_log(
+            f"rate-limit probe tmux creation failed instance={instance_id} "
+            f"tmux={tmux_name} status={status}"
+        )
+        return False
+    cleanup = (
+        f"sleep {RATE_LIMIT_PROBE_DURATION_SECONDS}; "
+        f"tmux kill-session -t {shlex.quote(tmux_name)}"
+    )
+    try:
+        result = subprocess.run(
+            ["tmux", "run-shell", "-b", cleanup],
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except OSError as exc:
+        append_log(
+            f"rate-limit probe cleanup schedule failed instance={instance_id} "
+            f"tmux={tmux_name} error={exc}"
+        )
+        _close_rate_limit_probe_session(instance_id, tmux_name)
+        return False
+    if result.returncode != 0:
+        append_log(
+            f"rate-limit probe cleanup schedule failed instance={instance_id} "
+            f"tmux={tmux_name} status={result.returncode}"
+        )
+        _close_rate_limit_probe_session(instance_id, tmux_name)
+        return False
     append_log(
-        f"rate-limit probe spawned instance={instance_id} pid={process.pid} "
-        f"model={RATE_LIMIT_PROBE_MODEL}"
+        f"rate-limit probe spawned instance={instance_id} tmux={tmux_name} "
+        f"model={RATE_LIMIT_PROBE_MODEL} cleanup_seconds={RATE_LIMIT_PROBE_DURATION_SECONDS}"
     )
     return True
+
+
+def _close_rate_limit_probe_session(instance_id: int, tmux_name: str) -> None:
+    """Best-effort close a probe immediately if delayed cleanup cannot start."""
+    try:
+        result = subprocess.run(
+            ["tmux", "kill-session", "-t", tmux_name],
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except OSError as exc:
+        append_log(
+            f"rate-limit probe emergency cleanup failed instance={instance_id} "
+            f"tmux={tmux_name} error={exc}"
+        )
+        return
+    if result.returncode != 0:
+        append_log(
+            f"rate-limit probe emergency cleanup failed instance={instance_id} "
+            f"tmux={tmux_name} status={result.returncode}"
+        )
 
 
 def cmd_rate_limit_start(args) -> int:
@@ -5481,6 +5559,10 @@ def cmd_launch_codex(args) -> int:
         # Commit flows speak an explicit "commit complete" message, so keep the
         # raw prompt as the title rather than spending an OpenRouter call.
         set_terminal_prompt_title(build_window_title(raw_prompt, project_path))
+    elif os.environ.get(RATE_LIMIT_PROBE_ENV, "").strip().lower() in TRUTHY:
+        # Synthetic background probes must not make the title summarizer's
+        # external request; their caller already owns session identification.
+        append_log("rate-limit probe skipped terminal title summarization")
     else:
         # Normal launches summarize the prompt for the title and cache the label
         # so the finish announcement speaks the same feature (one API call).
