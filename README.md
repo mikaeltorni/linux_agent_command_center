@@ -101,7 +101,9 @@ below only enhance it and never block installation when absent.
   extension that highlights the focused application window, whether it is an
   ACC terminal, browser, editor, or another normal window. ACC installs this
   repository from a sibling checkout during setup; its installer owns the
-  extension and ACC retains all agent state and colored Kitty outlines.
+  extension and ACC retains all agent state and colored Kitty outlines. The
+  selector reads GNOME focus directly and never enters Phrase Automation's
+  note display or ACC's agent-status payload.
 
 See the full cross-repository map in
 [installation_scripts/DEPENDENCIES.md](https://github.com/mikaeltorni/installation_scripts/blob/master/DEPENDENCIES.md).
@@ -406,10 +408,9 @@ Place shortcut flags immediately after the command name and before quoted prompt
   `linux_workspaces_setup`.
 - The **focused** window has a white, translucent outline from the separate
   `linux_window_selection_indicator` GNOME Shell extension. It follows focus
-  on every normal application window, including ACC agent terminals. ACC also
-  brightens the selected agent terminal's phase/project outline so its state
-  remains readable; tune that blend with `SELECTED_WHITEN` in
-  `scripts/kitty_outline.py`.
+  on every normal application window, including ACC agent terminals. ACC's
+  phase/project outline keeps its lifecycle color; focus rendering is owned
+  only by the standalone extension and is not routed through Phrase Automation.
 - Fresh `ca`, `oa`, `na`, `cca`, `cla`, `ga`, `qa`, and `oca` launches accept
   repeatable `--image FILE` options and `-ic`/`--image-clipboard` before the prompt.
   The clipboard option reads a PNG or JPEG image and saves it under
