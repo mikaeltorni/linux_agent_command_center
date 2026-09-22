@@ -258,7 +258,8 @@ ca -astra "short alias for GPT-6 Astra"
 ca -6 "shortest alias for GPT-6 Astra"
 ca -sol "short alias for GPT-5.6 Sol"
 ca -terra "short alias for GPT-5.6 Terra"
-ca -luna "short alias for GPT-5.6 Luna"
+ca -lr "short alias for the GPT-5.6 Luna reserve"
+ca -luna "compatibility alias for the GPT-5.6 Luna reserve"
 ca -gpt-5.5 "run with GPT-5.5"
 ca ls                      # list supported Codex models
 ca -m "prompt with medium reasoning"  # -l/-low/--low, -m/-medium/--medium, -h/-high/--high, or -xh/-xhigh/--xhigh; default: -xh

@@ -154,10 +154,11 @@ MODEL_CATALOGS: dict[str, tuple[ModelSpec, ...]] = {
             aliases=("terra",),
         ),
         ModelSpec(
-            "gpt-5.6-luna",
+            "lr",
             "gpt-5.6-luna",
             "GPT-5.6 Luna",
-            aliases=("luna",),
+            "Luna reserve; max reasoning",
+            aliases=("luna", "gpt-5.6-luna"),
         ),
         ModelSpec("gpt-5.5", "gpt-5.5", "GPT-5.5", "recommended"),
         ModelSpec("gpt-5.4", "gpt-5.4", "GPT-5.4"),
