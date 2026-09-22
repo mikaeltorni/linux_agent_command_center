@@ -1305,6 +1305,32 @@ def _is_informational_agent_command(command: list[str]) -> bool:
     return False
 
 
+def _has_explicit_codex_model(command: list[str]) -> bool:
+    """Return whether raw Codex argv selects a model or model-bearing profile.
+
+    Args:
+        command: Native argv including its executable at position zero.
+
+    Returns:
+        True when model/profile flags or a ``model=`` config override occurs
+        before ``--``; prompt text after the separator is ignored.
+    """
+    args = command[1:]
+    for index, argument in enumerate(args):
+        if argument == "--":
+            break
+        if argument in {"-m", "--model", "--profile"}:
+            return True
+        if argument.startswith(("-m=", "--model=", "--profile=")):
+            return True
+        if argument in {"-c", "--config"} and index + 1 < len(args):
+            if re.match(r"^model\s*=", args[index + 1]):
+                return True
+        if argument.startswith(("-cmodel=", "--config=model=")):
+            return True
+    return False
+
+
 def cmd_raw_launch(args) -> int:
     """Route a native provider wrapper through ACC's normal tmux launch path.
 
@@ -1347,6 +1373,11 @@ def cmd_raw_launch(args) -> int:
         append_log(f"codex instance select failed: {exc}")
         print(f"acc: {exc}", file=sys.stderr)
         return 2
+    if kind == "codex" and not _has_explicit_codex_model(command):
+        selected_model = resolve_codex_default_model(None, env)
+        if selected_model:
+            command[1:1] = ["-m", selected_model]
+            env["CODEX_AGENT_MODEL_NAME"] = spoken_model_name(kind, selected_model)
     # This is inherited by the native wrapper after session-exec and also makes
     # the direct no-tmux fallback safe: it must execute its runtime, not invoke
     # raw-launch again.

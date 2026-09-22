@@ -10,6 +10,7 @@ import os
 import subprocess
 import sys
 import time
+from contextlib import nullcontext
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
 from uuid import UUID
@@ -720,6 +721,91 @@ def test_raw_launch_routes_a_native_wrapper_through_tmux(monkeypatch, tmp_path, 
     assert isinstance(env, dict)
     assert env["AGENT_COMMAND_CENTER_RAW_LAUNCH"] == "1"
     assert env["CODEX_AGENT_PROJECT_PATH"] == "/repo"
+
+
+@pytest.mark.parametrize("prompt_args", [("fix", "the", "bug"), ()])
+def test_raw_codex_default_launch_uses_luna_for_its_exhausted_account(
+    monkeypatch, tmp_path, prompt_args
+):
+    """Bare codex prompts share the selected-account Luna fallback."""
+    tracker = load_tracker_module()
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda _path=None: "/repo")
+    monkeypatch.setattr(tracker, "human_project_name", lambda _path: "repo")
+    monkeypatch.setattr(tracker, "active_project_instance_number", lambda *_args: 1)
+    monkeypatch.setattr(tracker, "locked_state", lambda: nullcontext({"agents": {}}))
+    monkeypatch.setattr(
+        tracker,
+        "agent_metadata_env",
+        lambda *_args: {tracker.ACC_CODEX_INSTANCE_ENV: "3"},
+    )
+    timer_accounts = []
+    monkeypatch.setattr(
+        tracker,
+        "timer_for_kind",
+        lambda kind, *, instance=None: timer_accounts.append((kind, instance)) or object(),
+    )
+    captured = {}
+    monkeypatch.setattr(
+        tracker,
+        "exec_agent_command",
+        lambda kind, path, env, command: captured.update(
+            kind=kind, path=path, env=env, command=command
+        ),
+    )
+
+    result = tracker.cmd_raw_launch(
+        argparse.Namespace(
+            kind="codex",
+            command=["--", "/home/test/.local/bin/codex", *prompt_args],
+        )
+    )
+
+    assert result == 127
+    assert timer_accounts == [("codex", "3")]
+    assert captured["command"] == [
+        "/home/test/.local/bin/codex",
+        "-m",
+        "gpt-5.6-luna",
+        *prompt_args,
+    ]
+    assert captured["env"]["CODEX_AGENT_MODEL_NAME"] == tracker.spoken_model_name(
+        "codex", "gpt-5.6-luna"
+    )
+
+
+def test_raw_codex_explicit_model_skips_rate_limit_fallback(monkeypatch, tmp_path):
+    """A raw Codex model selection remains byte-for-byte intact."""
+    tracker = load_tracker_module()
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda _path=None: "/repo")
+    monkeypatch.setattr(tracker, "human_project_name", lambda _path: "repo")
+    monkeypatch.setattr(tracker, "active_project_instance_number", lambda *_args: 1)
+    monkeypatch.setattr(tracker, "locked_state", lambda: nullcontext({"agents": {}}))
+    monkeypatch.setattr(
+        tracker,
+        "agent_metadata_env",
+        lambda *_args: {tracker.ACC_CODEX_INSTANCE_ENV: "3"},
+    )
+    monkeypatch.setattr(
+        tracker,
+        "timer_for_kind",
+        lambda *_args, **_kwargs: pytest.fail("explicit model must skip fallback lookup"),
+    )
+    captured = {}
+    monkeypatch.setattr(
+        tracker,
+        "exec_agent_command",
+        lambda kind, path, env, command: captured.update(command=command),
+    )
+
+    command = ["/home/test/.local/bin/codex", "--model", "gpt-6-astra", "fix", "the", "bug"]
+    result = tracker.cmd_raw_launch(
+        argparse.Namespace(kind="codex", command=["--", *command])
+    )
+
+    assert result == 127
+    assert captured["command"] == command
 
 
 @pytest.mark.parametrize("flag", ["--help", "-h", "--version", "-V"])
