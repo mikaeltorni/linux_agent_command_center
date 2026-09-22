@@ -2904,7 +2904,7 @@ def test_default_model_for_kind_reads_openrouter_and_nvidia_env(monkeypatch, tmp
     monkeypatch.delenv("GROK_CODEX_MODEL", raising=False)
     assert tracker.default_model_for_kind("openrouter") == ""
     assert tracker.default_model_for_kind("nvidia") == ""
-    assert tracker.default_model_for_kind("grok") == "grok-4.6"
+    assert tracker.default_model_for_kind("grok") == "grok-4.7"
 
 
 def test_agent_metadata_env_includes_spoken_model_name(monkeypatch, tmp_path):
