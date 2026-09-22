@@ -1757,8 +1757,8 @@ def test_qa_literal_goal_prompt_is_preserved(monkeypatch):
     assert queued == ["/goal fix tests"]
 
 
-def test_ca_parser_accepts_gpt56_max_and_ultra_effort():
-    """ca/na/nr/cr expose the GPT-5.6 -max/-ultra reasoning flags."""
+def test_ca_parser_accepts_gpt6_max_and_ultra_effort():
+    """ca/na/nr/cr expose the GPT-6 -max/-ultra reasoning flags."""
     tracker = load_tracker_module()
     for sub in ("ca", "na", "nr", "cr"):
         low = tracker.parse_args([sub, "-l", "fix"])

@@ -251,10 +251,8 @@ acc help claude       # narrow it to one runtime
 ```bash
 ca "prompt for OpenAI Codex"  # defaults to GPT-6 Astra
 ca -gpt-6-astra "run with GPT-6 Astra (newest flagship; max reasoning + ultra)"
-ca -gpt-5.6-terra "run with GPT-5.6 Terra"
 ca -astra "short alias for GPT-6 Astra"
 ca -6 "shortest alias for GPT-6 Astra"
-ca -terra "short alias for GPT-5.6 Terra"
 ca -gpt-5.5 "run with GPT-5.5"
 ca ls                      # list supported Codex models
 ca -m "prompt with medium reasoning"  # -l/-low/--low, -m/-medium/--medium, -h/-high/--high, or -xh/-xhigh/--xhigh; default: -xh
