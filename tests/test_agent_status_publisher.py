@@ -18,6 +18,7 @@ from agent_phase_resolve import (
     PHASE_INTERRUPTED,
     PHASE_RUNNING,
     PHASE_STOPPED,
+    codex_footer_elapsed_seconds,
     live_text_box_draft_text,
     live_text_box_has_draft,
     live_text_box_present,
@@ -1222,6 +1223,15 @@ def test_codex_waiting_footer_marks_a_turn_in_progress():
     assert pane_turn_in_progress(pane) is True
 
 
+def test_codex_footer_elapsed_uses_only_the_live_counter():
+    """The observed clock accepts hours and ignores transcript prose."""
+    pane = _codex_working_pane(
+        "◦ Waiting for background terminal (1h 2m 3s • esc to interrupt)"
+    )
+    assert codex_footer_elapsed_seconds(pane) == 3723
+    assert codex_footer_elapsed_seconds("Done in 1h 2m 3s") is None
+
+
 def test_grok_spinner_footer_marks_a_turn_in_progress():
     """Grok's braille spinner and elapsed counter mean a turn is in flight.
 
@@ -1843,6 +1853,72 @@ def test_codex_timer_follows_hooks_through_pane_phase_changes(tmp_path):
     finished = entries(now + timedelta(seconds=30), "• Working (30s · esc to interrupt)\n› \n")[0]
     assert finished.run_started_at is None
     assert history.get("acc-codex-run").working_since is None
+
+
+def test_codex_footer_progress_restores_terminal_and_summary_clocks(tmp_path):
+    """A progressing footer times a run even when Codex hooks missed its start."""
+    from acc_model_status_bar import build_model_status_payload, format_agent_phase_label
+
+    now = _now()
+    tracked = {
+        "token": "codex-run", "kind": "codex", "feature_key": "fk",
+        "active_turn": False, "active_started_at": "",
+    }
+    scan = {"token": "scan-run", "kind": "codex", "feature_key": "fk", "discovered": True}
+    state = {"agents": {"codex-run": tracked, "scan-run": scan}}
+    registry = [{
+        "id": "session", "kind": "codex", "tmux_name": "acc-codex-run",
+        "launch_env": {"CODEX_AGENT_FEATURE_KEY": "fk", "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "note-run"},
+    }]
+    history = WorkHistory(path=tmp_path / WORK_HISTORY_FILENAME)
+    activity_state = {}
+
+    def sample(at, seconds):
+        entries = build_agent_status_entries(
+            state, registry, now=at,
+            capture_pane=lambda _: f"• Working ({seconds}s • esc to interrupt)\n› \n",
+            tmux_has_session=lambda _: True, work_history=history,
+            activity_state=activity_state, tmux_session_starts=lambda: {},
+        )
+        return entries[0]
+
+    first = sample(now, 17)
+    assert first.key == "codex-run"
+    assert first.run_started_at is None
+
+    second_at = now + timedelta(seconds=6)
+    second = sample(second_at, 23)
+    assert second.run_started_at == now - timedelta(seconds=17)
+    row = build_status_snapshot([second], now=second_at)["entries"][0]
+    assert activity_ages_for_entries([row])["note-run"].text(second_at.timestamp()) == "0:23"
+    payload = build_model_status_payload([row], registry, now=second_at)
+    agent = payload["providers"][0]["agents"][0]
+    assert format_agent_phase_label(agent, now=second_at) == "0:23"
+
+
+def test_codex_finished_turn_does_not_restart_from_stale_footer(tmp_path):
+    """An unchanged post-completion spinner must leave the run clock stopped."""
+    now = _now()
+    completed = now - timedelta(seconds=6)
+    state = {"agents": {"codex-run": {
+        "token": "codex-run", "kind": "codex", "feature_key": "fk",
+        "active_turn": False, "active_started_at": (now - timedelta(seconds=36)).isoformat(),
+        "active_completed_at": completed.isoformat(),
+    }}}
+    registry = [{
+        "id": "session", "kind": "codex", "tmux_name": "acc-codex-run",
+        "launch_env": {"CODEX_AGENT_FEATURE_KEY": "fk"},
+    }]
+    history = WorkHistory(path=tmp_path / WORK_HISTORY_FILENAME)
+    activity_state = {}
+    for at in (now, now + timedelta(seconds=6)):
+        entry = build_agent_status_entries(
+            state, registry, now=at,
+            capture_pane=lambda _: "• Working (30s • esc to interrupt)\n› \n",
+            tmux_has_session=lambda _: True, work_history=history,
+            activity_state=activity_state, tmux_session_starts=lambda: {},
+        )[0]
+        assert entry.run_started_at is None
 
 
 def test_rate_limit_stops_the_timer_before_the_hook_finalizes(tmp_path):
