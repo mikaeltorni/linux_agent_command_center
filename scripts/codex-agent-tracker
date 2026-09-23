@@ -1492,8 +1492,7 @@ def _transfer_codex_instance_options() -> list[tuple[str, int, bool]]:
     for instance in list_instances():
         instance_id = int(instance["id"])
         label = str(instance.get("label") or "primary").strip()
-        account = str(instance.get("account") or "").strip()
-        login = account or ("logged in" if instance.get("logged_in") else "not logged in")
+        login = "logged in" if instance.get("logged_in") else "not logged in"
         rows.append(
             (
                 f"CX{instance_id} — {label} — {login}",
