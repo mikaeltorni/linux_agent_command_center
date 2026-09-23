@@ -18,6 +18,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import select
 import shlex
 import shutil
@@ -33,6 +34,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
 
 from acc_logging_utils import get_logger, log_call
+from agent_model_catalog import model_specs
 from acc_workspace_placement import (
     current_window_id,
     current_window_wm_class,
@@ -520,6 +522,25 @@ def _command_with_model(
     return updated
 
 
+def _canonical_observed_model(kind: str, model: str) -> str:
+    """Map a Codex pane's display label to its catalog model ID.
+
+    The pane may show ``GPT-6-Sol`` while the ChatGPT Codex API accepts only
+    ``gpt-6-sol``. Keep unknown values and other runtimes untouched.
+    """
+    observed = str(model or "").strip()
+    if kind != "codex" or not observed:
+        return observed
+    normalized = re.sub(r"[^a-z0-9]", "", observed.casefold())
+    for spec in model_specs("codex"):
+        if normalized in {
+            re.sub(r"[^a-z0-9]", "", spec.model.casefold()),
+            re.sub(r"[^a-z0-9]", "", spec.label.casefold()),
+        }:
+            return spec.model
+    return observed
+
+
 @log_call(logger)
 def record_observed_model(
     tmux_name: str,
@@ -544,14 +565,22 @@ def record_observed_model(
             kind = str(raw_entry.get("kind") or "").strip()
             if kind not in SESSION_KINDS:
                 return None
+            model_id = _canonical_observed_model(kind, observed_model)
+            if model_id != observed_model:
+                logger.info(
+                    "observed Codex model normalized tmux=%s display=%s model=%s",
+                    wanted_tmux,
+                    observed_model,
+                    model_id,
+                )
             updated_command = _command_with_model(
                 kind,
                 list(raw_entry.get("launch_command") or []),
-                observed_model,
+                model_id,
             )
             updated_entry = {
                 **raw_entry,
-                "observed_model": observed_model,
+                "observed_model": model_id,
                 "launch_command": updated_command,
             }
             data["sessions"][session_id] = updated_entry
@@ -559,7 +588,7 @@ def record_observed_model(
                 "observed model recorded tmux=%s kind=%s model=%s",
                 wanted_tmux,
                 kind,
-                observed_model,
+                model_id,
             )
             return dict(updated_entry)
     return None
@@ -664,7 +693,15 @@ def build_restore_command(
         )
     observed_model = str(entry.get("observed_model") or "").strip()
     if observed_model:
-        launch_command = _command_with_model(kind, launch_command, observed_model)
+        model_id = _canonical_observed_model(kind, observed_model)
+        if model_id != observed_model:
+            logger.info(
+                "session restore normalized saved Codex model id=%s display=%s model=%s",
+                entry.get("id"),
+                observed_model,
+                model_id,
+            )
+        launch_command = _command_with_model(kind, launch_command, model_id)
     prefix = launch_command_prefix(launch_command)
     # Launcher-managed kinds inject their own ``-m`` inside the wrapper, so a
     # model flag surviving in the resume argv would make ``codex`` see it twice.
