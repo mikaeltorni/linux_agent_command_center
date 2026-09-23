@@ -117,21 +117,17 @@ EOF
 install_nvidia_codex_cli() {
   msg "Installing isolated NVIDIA Codex CLI (${NVIDIA_CODEX_COMMAND}/${NVIDIA_CODEX_PLAIN_COMMAND})"
 
-  # Node.js 22 (with npm) is provided by earlier components (see qwen_codex.sh).
+  # Codex itself is built from the local fork; curl and Python support the
+  # provider config and model catalog steps below.
   apt_install curl python3
-  if ! run_as_target bash -lc 'command -v npm >/dev/null 2>&1'; then
-    log "error" "npm is unavailable; install the Node.js 22 runtime (linux_installations_setup 'nodejs' component) before the NVIDIA Codex CLI"
-    return 1
-  fi
   local model_catalog_script="$ACC_DIR/scripts/generate_model_catalog.py"
 
-  run_as_target rm -rf "$NVIDIA_CODEX_NPM_PREFIX" "$NVIDIA_CODEX_HOME"
   run_as_target mkdir -p \
     "$NVIDIA_CODEX_HOME" \
     "$NVIDIA_CODEX_NPM_PREFIX" \
     "$TARGET_HOME/.local/bin"
 
-  run_as_target npm install -g --prefix "$NVIDIA_CODEX_NPM_PREFIX" "@openai/codex@${CODEX_CLI_VERSION}"
+  acc_install_codex_fork_runtime "$NVIDIA_CODEX_NPM_PREFIX"
 
   # Generate model catalog for TUI reasoning shortcuts.
   run_as_target env \
