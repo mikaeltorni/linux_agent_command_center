@@ -106,6 +106,18 @@ def test_discussion_reports_elapsed_time_and_agent_message_count(tmp_path):
     ]
 
 
+def test_discussion_uses_singular_minute_for_short_work(tmp_path):
+    home = tmp_path / "codex"
+    _write(home / "sessions" / "rollout-short-1.jsonl", [
+        {"timestamp": "2026-09-23T08:00:00Z", "type": "event_msg", "payload": {"type": "user_message", "message": "start"}},
+        {"timestamp": "2026-09-23T08:01:00Z", "type": "response_item", "payload": {"type": "message", "role": "assistant", "phase": "final_answer", "content": [{"type": "output_text", "text": "done"}]}},
+    ])
+    entry = {"kind": "codex", "runtime_session_id": "short-1", "launch_env": {"CODEX_HOME": str(home)}}
+    assert session_prompt_history.discussion_for_session(entry)[1] == {
+        "role": "work", "text": "Agent worked for 1 minute with 1 message",
+    }
+
+
 def test_codex_style_history_falls_back_to_user_response_items_without_events(tmp_path):
     """Local/Qwen rollouts may record user turns only as response items."""
     home = tmp_path / "qwen"
