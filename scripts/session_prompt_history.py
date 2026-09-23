@@ -463,9 +463,15 @@ def conversation_for_session(
                 content = update.get("content")
                 if isinstance(content, dict) and content.get("type") == "text":
                     chunks.append(str(content.get("text") or ""))
+                    if include_metadata:
+                        chunk_stamp = _timestamp_text(record.get("timestamp") or record.get("time")) or chunk_stamp
                 continue
             flush_chunks()
             chunk_role, chunk_index = "", None
+            if update_type == "turn_completed" and turns and turns[-1]["role"] == "agent":
+                if include_metadata:
+                    turns[-1]["phase"] = "end_turn"
+                continue
             if update_type in {"user_message", "agent_message"}:
                 if text := _text_content(update.get("content") or update.get("text")):
                     turn = {"role": "user" if update_type == "user_message" else "agent", "text": text}
@@ -518,7 +524,7 @@ def discussion_for_session(entry: dict[str, Any]) -> list[dict[str, str]]:
         if agent_messages:
             final = agent_messages[-1]
             completed = (
-                next_user or kind not in {"codex", "claude"}
+                next_user or kind not in {"codex", "claude", "grok"}
                 or final.get("phase") in {"final_answer", "end_turn"}
             )
             if completed:
