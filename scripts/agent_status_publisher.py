@@ -68,7 +68,11 @@ from kitty_outline import (
     OutlineNoteInput,
     outline_notes_from_status_entries,
 )
-from rate_limit_timer import terminal_banners_for_entries
+from rate_limit_timer import (
+    read_status as read_rate_limit_status,
+    terminal_banners_for_entries,
+    timer_for_kind,
+)
 from stale_pane_monitor import (
     capture_pane_tail,
     list_acc_tmux_session_starts,
@@ -739,6 +743,7 @@ def build_agent_status_entries(
     inactive_done_seconds: float | None = DEFAULT_INACTIVE_DONE_SECONDS,
     work_history: WorkHistory | None = None,
     tmux_session_starts: Callable[[], dict[str, datetime]] | None = None,
+    rate_limit_status: dict[str, Any] | None = None,
 ) -> list[AgentStatusEntry]:
     """Derive lifecycle status for live ACC agent terminals.
 
@@ -757,6 +762,8 @@ def build_agent_status_entries(
             leaves ``last_worked_at`` unpublished (tests and one-shot callers).
         tmux_session_starts: Injectable probe for every live session's creation
             instant, called once per tick; defaults to the tmux probe.
+        rate_limit_status: Poller document for account-specific blocks. None
+            leaves one-shot direct builders independent of the live poller.
 
     Returns:
         Status rows for live sessions (and linked non-live DONE when still tracked).
@@ -844,6 +851,9 @@ def build_agent_status_entries(
             inactive_done_seconds=inactive_done_seconds,
         )
         kind = str((agent or {}).get("kind") or reg.get("kind") or "").strip()
+        codex_instance = _codex_instance_from_registry(reg) or _codex_instance_from_agent(
+            agent
+        )
         if kind == "codex" and active_turn and decision.phase not in {
             PHASE_RUNNING,
             PHASE_STOPPED,
@@ -852,6 +862,17 @@ def build_agent_status_entries(
             # A live Codex hook owns the run until Stop. Pane heuristics may
             # briefly call a quiet turn DONE or a queued draft DRAFT.
             decision = LifecycleDecision(PHASE_RUNNING, "active-turn-hook")
+        limited = (
+            rate_limit_status is not None
+            and timer_for_kind(
+                kind,
+                instance=codex_instance,
+                status=rate_limit_status,
+                now=reference.timestamp(),
+            ) is not None
+        )
+        if limited:
+            decision = LifecycleDecision(PHASE_STOPPED, "rate-limit-poller")
         run_token = ""
         if isinstance(agent, dict):
             run_token = str(agent.get("token") or agent.get("queue_id") or "").strip()
@@ -884,6 +905,8 @@ def build_agent_status_entries(
                     session_started_at=session_starts.get(tmux_name),
                     now=reference,
                 )
+            if limited:
+                observed_working = False
             work_record = work_history.observe(
                 tmux_name,
                 working=observed_working,
@@ -908,15 +931,16 @@ def build_agent_status_entries(
                 note_id=note_id,
                 active_turn=active_turn,
                 phase_reason=decision.reason,
-                codex_instance=(
-                    _codex_instance_from_registry(reg)
-                    or _codex_instance_from_agent(agent)
-                ),
+                codex_instance=codex_instance,
                 project_path=_project_path_for(reg, agent),
-                run_started_at=resolve_run_started_at(
-                    agent if isinstance(agent, dict) else None,
-                    active_turn=active_turn,
-                    working_since=working_since,
+                run_started_at=(
+                    None
+                    if limited
+                    else resolve_run_started_at(
+                        agent if isinstance(agent, dict) else None,
+                        active_turn=active_turn,
+                        working_since=working_since,
+                    )
                 ),
                 last_worked_at=last_worked_at,
                 session_started_at=session_starts.get(tmux_name),
@@ -1265,6 +1289,7 @@ def publish_agent_status_tick(
     outline_sync: KittyOutlineSync | None = None,
     activity_state: dict[str, dict[str, Any]] | None = None,
     work_history: WorkHistory | None = None,
+    rate_limit_status: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Derive, publish, and optionally outline agent lifecycle status.
 
@@ -1280,6 +1305,8 @@ def publish_agent_status_tick(
         activity_state: Injectable activity store for tests.
         work_history: Injectable work-history store for tests; the cached
             per-process store for this state directory is used otherwise.
+        rate_limit_status: Optional poller document for tests. Runtime reads
+            the same status file as the terminal's rate-limit banner.
 
     Returns:
         The snapshot document that was written.
@@ -1301,6 +1328,9 @@ def publish_agent_status_tick(
         attention_pulse_at=pulses,
         activity_state=activity_state,
         work_history=history,
+        rate_limit_status=(
+            read_rate_limit_status() if rate_limit_status is None else rate_limit_status
+        ),
     )
     history.flush(now=reference)
     log_phase_transitions(entries)

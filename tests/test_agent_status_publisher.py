@@ -51,6 +51,12 @@ from agent_status_publisher import (
 from stale_pane_monitor import INTERRUPTED_RUN_PHASE, STOPPED_RUN_PHASE
 
 
+@pytest.fixture(autouse=True)
+def _isolate_rate_limit_poller(monkeypatch):
+    """Keep status tests independent of whichever account is blocked live."""
+    monkeypatch.setattr(publisher, "read_rate_limit_status", lambda: {})
+
+
 def _now() -> datetime:
     return datetime(2026, 7, 23, 12, 0, 0, tzinfo=timezone.utc)
 
@@ -1836,6 +1842,43 @@ def test_codex_timer_follows_hooks_through_pane_phase_changes(tmp_path):
     agent["active_completed_at"] = (now + timedelta(seconds=30)).isoformat()
     finished = entries(now + timedelta(seconds=30), "• Working (30s · esc to interrupt)\n› \n")[0]
     assert finished.run_started_at is None
+    assert history.get("acc-codex-run").working_since is None
+
+
+def test_rate_limit_stops_the_timer_before_the_hook_finalizes(tmp_path):
+    """A blocked account stops ticking even if Codex still paints a spinner."""
+    now = _now()
+    started = now - timedelta(minutes=5)
+    agent = {
+        "token": "codex-run", "kind": "codex", "feature_key": "fk",
+        "codex_instance": "2", "active_turn": True,
+        "active_started_at": started.isoformat(),
+    }
+    registry = [{
+        "id": "session", "kind": "codex", "tmux_name": "acc-codex-run",
+        "launch_env": {"CODEX_AGENT_FEATURE_KEY": "fk", "ACC_CODEX_INSTANCE": "2"},
+    }]
+    status = {"clis": {"codex": {"enabled": True, "instances": [
+        {"id": 2, "selected": True, "windows": [{
+            "label": "week", "used_percent": 100.0,
+            "resets_at": now.timestamp() + 3600,
+        }]},
+    ]}}}
+    history = WorkHistory(path=tmp_path / WORK_HISTORY_FILENAME)
+    history.observe("acc-codex-run", working=True, turn_started_at=started, now=started)
+
+    row = build_agent_status_entries(
+        {"agents": {"codex-run": agent}}, registry, now=now,
+        capture_pane=lambda _: "• Working (5m · esc to interrupt)\n› \n",
+        tmux_has_session=lambda _: True, work_history=history,
+        activity_state={}, tmux_session_starts=lambda: {},
+        rate_limit_status=status,
+    )[0]
+
+    assert row.phase == PHASE_STOPPED
+    assert row.phase_reason == "rate-limit-poller"
+    assert row.run_started_at is None
+    assert build_status_snapshot([row], now=now)["entries"][0]["run_active"] is False
     assert history.get("acc-codex-run").working_since is None
 
 
