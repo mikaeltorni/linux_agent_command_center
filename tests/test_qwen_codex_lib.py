@@ -86,23 +86,69 @@ def test_no_stale_agent_scripts_dir_fallback():
     assert 'source "$ACC_LIB_DIR/qwen_terminal.sh"' in source
 
 
-def test_local_codex_install_does_not_apt_install_npm():
-    """install_qwen_codex_cli must not apt-install nodejs/npm.
-
-    Node.js 22 (with npm) comes from NodeSource via linux_installations_setup's
-    `nodejs` component and codex's ensure_nodejs_22 (run first by acc_preflight).
-    Ubuntu 24.04's apt `npm` package conflicts with that NodeSource runtime and
-    aborts the install with "held broken packages", so this step must rely on the
-    already-present npm rather than apt-installing it."""
+def test_local_codex_install_uses_the_shared_fork_builder():
+    """Qwen builds the local fork and leaves persistent instance data intact."""
     source = QWEN_CODEX_LIB.read_text(encoding="utf-8")
     body = source.split("install_qwen_codex_cli() {", 1)[1].split("\n}", 1)[0]
-    # The apt line must not pull nodejs/npm.
     assert "apt_install curl libportaudio2 python3" in body
     assert "apt_install curl nodejs npm" not in body
     for apt_line in (line for line in body.splitlines() if "apt_install" in line):
         assert " npm" not in apt_line and " nodejs" not in apt_line
-    # It still uses npm (from NodeSource) to install the isolated Codex CLI.
-    assert "npm install -g" in body
+    assert 'acc_install_codex_fork_runtime "$QWEN_CODEX_NPM_PREFIX"' in body
+    assert 'rm -rf "$QWEN_CODEX_NPM_PREFIX" "$QWEN_CODEX_HOME"' not in body
+
+
+def test_provider_instances_share_local_fork_provisioning():
+    """OpenRouter and NVIDIA use the shared fork helper rather than npm."""
+    for lib, installer, prefix in (
+        (
+            ROOT_DIR / "lib" / "openrouter_codex.sh",
+            "install_openrouter_codex_cli",
+            "OPENROUTER_CODEX_NPM_PREFIX",
+        ),
+        (
+            ROOT_DIR / "lib" / "nvidia_codex.sh",
+            "install_nvidia_codex_cli",
+            "NVIDIA_CODEX_NPM_PREFIX",
+        ),
+    ):
+        source = lib.read_text(encoding="utf-8")
+        body = source.split(f"{installer}() {{", 1)[1].split("\n}", 1)[0]
+        assert f'acc_install_codex_fork_runtime "${prefix}"' in body
+        assert "npm install -g" not in body
+        assert f'rm -rf "${prefix}"' not in body
+
+
+def test_shared_fork_runtime_loads_and_receives_the_provider_prefix():
+    """The ACC adapter loads the setup-owned helper and forwards its prefix."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        helper = root / "codex_fork_install.sh"
+        helper.write_text(
+            'codex_fork_install_to_prefix() { printf "%s" "$1" >"$TARGET_HOME/prefix"; }\n',
+            encoding="utf-8",
+        )
+        script = "\n".join(
+            [
+                "set -euo pipefail",
+                f'export TARGET_HOME={tmp!r}',
+                f'export CODEX_FORK_HELPER_PATH={str(helper)!r}',
+                "log() { printf '%s\\n' \"$*\" >&2; }",
+                f"source {str(ROOT_DIR / 'lib' / 'codex_fork_runtime.sh')!r}",
+                'acc_install_codex_fork_runtime "$TARGET_HOME/provider-prefix"',
+            ]
+        )
+        proc = subprocess.run(
+            ["bash", "-c", script],
+            cwd=ROOT_DIR,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stderr
+        assert (root / "prefix").read_text(encoding="utf-8") == str(
+            root / "provider-prefix"
+        )
 
 
 def test_qwen_config_uses_profile_file_layout():
