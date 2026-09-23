@@ -7781,7 +7781,7 @@ def _build_parser():
     prompt_history_source.add_argument("--title", default="")
     prompt_history.add_argument(
         "--json", action="store_true",
-        help="print the exact session title and prompts as JSON for desktop overlays",
+        help="print the exact session title, prompts, and conversation turns as JSON",
     )
     prompt_history.set_defaults(func=cmd_prompt_history)
 

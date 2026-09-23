@@ -169,7 +169,7 @@ MANAGEMENT_COMMANDS: dict[str, str] = {
     "monitor": "run the live monitor UI (the ACC tmux pane)",
     "reset": "clear all tracked notes and queue state",
     "sessions": "list, browse, attach, and reload wrapped agent tmux sessions",
-    "prompt-history": "show one ACC session's user prompts in a desktop popup",
+    "prompt-history": "show one ACC session's conversation in a desktop popup",
     "transfer": (
         "transfer a selected ACC session into a new agent while its source "
         "tmux session stays available"
