@@ -391,16 +391,21 @@ def conversation_for_session(
                 text = _user_prompt(record, kind)
             elif role == "assistant":
                 message = record.get("message")
+                text = _text_content(message.get("content")) if isinstance(message, dict) else ""
+                if not text:
+                    continue
                 identifier = str(message.get("id") or "") if isinstance(message, dict) else ""
                 if identifier and identifier in seen_assistant_ids:
                     continue
                 if identifier:
                     seen_assistant_ids.add(identifier)
-                text = _text_content(message.get("content")) if isinstance(message, dict) else ""
             else:
                 continue
             if text:
                 turn = {"role": "agent" if role == "assistant" else "user", "text": text}
+                if include_metadata and role == "assistant" and isinstance(message, dict):
+                    if stop_reason := message.get("stop_reason"):
+                        turn["phase"] = str(stop_reason)
                 if include_metadata and (stamp := _timestamp_text(record.get("timestamp"))):
                     turn["at"] = stamp
                 turns.append(turn)
@@ -512,7 +517,11 @@ def discussion_for_session(entry: dict[str, Any]) -> list[dict[str, str]]:
     def flush_agent_messages(*, next_user: bool) -> None:
         if agent_messages:
             final = agent_messages[-1]
-            if next_user or kind != "codex" or final.get("phase") == "final_answer":
+            completed = (
+                next_user or kind not in {"codex", "claude"}
+                or final.get("phase") in {"final_answer", "end_turn"}
+            )
+            if completed:
                 discussion.append({"role": "work", "text": work_summary(final.get("at", ""), len(agent_messages))})
                 discussion.append({"role": "agent", "text": final["text"]})
             agent_messages.clear()
