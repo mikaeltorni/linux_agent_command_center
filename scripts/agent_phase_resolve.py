@@ -118,7 +118,7 @@ _TURN_IN_PROGRESS_RES = (
     # The elapsed timer before the hint keeps prose that merely mentions the
     # key ("press esc to interrupt a run") from reading as busy.
     re.compile(
-        r"^\s*[•◦]\s+\S.*\((?:\d+\s*[hms]\s*)+[•·]\s*esc to interrupt",
+        r"^\s*[•◦]\s+\S.*\((?P<elapsed>(?:\d+\s*[hms]\s*)+)[•·]\s*esc to interrupt",
         re.IGNORECASE,
     ),
     # Claude Code: "✻ Lollygagging… (52s · ↓ 1.0k tokens · thinking …)" or
@@ -168,6 +168,23 @@ def pane_turn_in_progress(pane_text: str) -> bool:
         if any(pattern.search(stripped) for pattern in _TURN_IN_PROGRESS_RES):
             return True
     return False
+
+
+def codex_footer_elapsed_seconds(pane_text: str) -> int | None:
+    """Read the live Codex-family footer's elapsed counter, if present.
+
+    Only the same footer shape used by :func:`pane_turn_in_progress` qualifies;
+    transcript prose and a finished turn have no run counter to infer from.
+    """
+    for line in (pane_text or "").splitlines()[-_TURN_IN_PROGRESS_TAIL_LINES:]:
+        match = _TURN_IN_PROGRESS_RES[0].search(line.rstrip())
+        if match is None:
+            continue
+        units = re.findall(r"(\d+)\s*([hms])", match.group("elapsed"), re.IGNORECASE)
+        if units:
+            multipliers = {"h": 3600, "m": 60, "s": 1}
+            return sum(int(value) * multipliers[unit.lower()] for value, unit in units)
+    return None
 
 
 # Claude Code's session-goal status line, e.g. "◎ /goal active (19m)", painted

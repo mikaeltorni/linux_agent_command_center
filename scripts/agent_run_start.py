@@ -13,8 +13,8 @@ turn* — so only evidence about the **run** may start it:
   1. the tracker agent record's ``active_started_at`` while ``active_turn`` is
      set, which the turn-start hook writes for every harness;
   2. the monitor's own ``working_since`` from the durable work history, for the
-     terminals whose turns the tracker never recorded. Codex has lifecycle
-     hooks, so this fallback never starts a Codex timer.
+     terminals whose turns the tracker never recorded. Codex uses this fallback
+     only after its live footer counter advances across two monitor samples.
 
 Nothing else qualifies. Earlier versions fell back to the agent *process*
 start, the registry row's ``last_opened_at``, and the tmux session's creation
@@ -96,6 +96,7 @@ def resolve_run_started_at(
     *,
     active_turn: bool | None = None,
     working_since: datetime | None = None,
+    allow_observed_codex: bool = False,
 ) -> datetime | None:
     """Return when the run in flight started, or None when nothing is running.
 
@@ -104,7 +105,9 @@ def resolve_run_started_at(
         active_turn: Whether a turn is in flight; read from ``agent`` when None.
         working_since: The monitor's own observed start for this terminal's
             current working streak (the work history's ``working_since``), used
-            when the tracker recorded no turn for a non-Codex harness.
+            when the tracker recorded no turn.
+        allow_observed_codex: True only after successive live Codex footer
+            counters prove a run is advancing despite a missing start hook.
 
     Returns:
         The run's UTC start instant, or None so callers omit the timer. A
@@ -119,7 +122,7 @@ def resolve_run_started_at(
         started = parse_iso_instant(record.get("active_started_at"))
         if started is not None:
             return started
-    if str(record.get("kind") or "").strip().lower() == "codex":
+    if str(record.get("kind") or "").strip().lower() == "codex" and not allow_observed_codex:
         return None
     if working_since is not None:
         # Read through the shared parser so a naive instant means UTC, exactly

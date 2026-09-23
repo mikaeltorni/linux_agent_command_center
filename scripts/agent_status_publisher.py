@@ -30,7 +30,7 @@ import threading
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
@@ -50,6 +50,7 @@ from agent_phase_resolve import (
     PHASE_INTERRUPTED,
     PHASE_RUNNING,
     PHASE_STOPPED,
+    codex_footer_elapsed_seconds,
     live_text_box_present,
     pane_has_active_goal,
     resolve_last_activity_at,
@@ -212,13 +213,17 @@ def _note_id_from_registry(entry: dict[str, Any]) -> str:
 
 
 def _agents_by_feature_key(agents: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """Index tracker agents by their feature key, skipping malformed entries."""
+    """Index by feature key, preferring hook-aware records over process scans."""
     indexed: dict[str, dict[str, Any]] = {}
     for agent in agents.values():
         if not isinstance(agent, dict):
             continue
         feature_key = str(agent.get("feature_key") or "").strip()
-        if feature_key:
+        current = indexed.get(feature_key)
+        if feature_key and (
+            current is None
+            or (bool(current.get("discovered")) and not bool(agent.get("discovered")))
+        ):
             indexed[feature_key] = agent
     return indexed
 
@@ -818,12 +823,16 @@ def build_agent_status_entries(
         if not note_id:
             note_id = _note_id_from_registry(reg)
         pane_text = capture(tmux_name) or ""
+        pane_store = _pane_activity if activity_state is None else activity_state
+        previous_footer_elapsed = (pane_store.get(tmux_name) or {}).get("footer_elapsed_seconds")
+        footer_elapsed = codex_footer_elapsed_seconds(pane_text)
         pane_write_at = update_pane_activity(
             tmux_name,
             pane_text,
             now=reference,
             state=activity_state,
         )
+        pane_store.setdefault(tmux_name, {})["footer_elapsed_seconds"] = footer_elapsed
         record = agent if isinstance(agent, dict) else reg
         # Phase resolution gets the *known* instant only: an unknown one used to
         # default to now, which read as "active right now" and flashed RUNNING
@@ -889,13 +898,35 @@ def build_agent_status_entries(
         turn_ended_at = (agent or {}).get("active_completed_at")
         last_worked_at: datetime | None = None
         working_since: datetime | None = None
+        observed_codex_footer = False
         if work_history is not None:
             # A session restore repaints its resumed transcript into the fresh
             # pane, which reads as a pane change and therefore as RUNNING. That
             # is not work: trust only positive run evidence until the terminal
             # has settled, or every restored window claims it worked just now.
             if kind == "codex":
-                observed_working = active_turn
+                # Scanned Codex processes and missed hooks can still show a
+                # genuine turn. Require the footer clock to advance across two
+                # samples; a restored transcript or stale post-Stop spinner
+                # then cannot start a fresh timer.
+                inferred_start = (
+                    reference - timedelta(seconds=footer_elapsed)
+                    if decision.reason == "in-flight-footer"
+                    and isinstance(footer_elapsed, int)
+                    and isinstance(previous_footer_elapsed, int)
+                    and footer_elapsed > previous_footer_elapsed
+                    else None
+                )
+                completed_at = _parse_iso(turn_ended_at)
+                observed_codex_footer = (
+                    inferred_start is not None
+                    and (completed_at is None or inferred_start > completed_at)
+                )
+                observed_working = active_turn or observed_codex_footer
+                if observed_codex_footer and not active_turn:
+                    turn_started_at = inferred_start
+                    if work_history.get(tmux_name).working_since is None:
+                        logger.info("Codex run start inferred from advancing footer session=%s", tmux_name)
             else:
                 observed_working = run_phase_is_active(
                     decision.phase
@@ -940,6 +971,7 @@ def build_agent_status_entries(
                         agent if isinstance(agent, dict) else None,
                         active_turn=active_turn,
                         working_since=working_since,
+                        allow_observed_codex=observed_codex_footer,
                     )
                 ),
                 last_worked_at=last_worked_at,
