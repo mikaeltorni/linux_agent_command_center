@@ -747,6 +747,37 @@ def test_transfer_menu_reuses_shared_harness_catalog(monkeypatch):
     assert args.prompt == "check the final migration"
 
 
+def test_transfer_account_options_do_not_display_account_email(monkeypatch):
+    """Transfer account labels show login state without exposing its email."""
+    import importlib.util
+    from importlib.machinery import SourceFileLoader
+
+    tracker_path = Path(__file__).resolve().parents[1] / "scripts" / "codex-agent-tracker"
+    loader = SourceFileLoader("tracker_transfer_account_labels", str(tracker_path))
+    spec = importlib.util.spec_from_loader("tracker_transfer_account_labels", loader)
+    assert spec is not None and spec.loader is not None
+    tracker = importlib.util.module_from_spec(spec)
+    loader.exec_module(tracker)
+    monkeypatch.setattr(
+        tracker,
+        "list_instances",
+        lambda: [
+            {
+                "id": 2,
+                "label": "work",
+                "account": "work@example.com",
+                "logged_in": True,
+                "selected": True,
+            }
+        ],
+    )
+
+    options = tracker._transfer_codex_instance_options()
+
+    assert options == [("CX2 — work — logged in", 2, True)]
+    assert "work@example.com" not in options[0][0]
+
+
 def test_transfer_model_options_use_shared_provider_catalogs(monkeypatch):
     """Transfer rows retain catalog labels and safely highlight configured models."""
     import importlib.util
