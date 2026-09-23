@@ -310,11 +310,14 @@ def prompts_for_session(entry: dict[str, Any]) -> list[str]:
     return prompts
 
 
-def conversation_for_session(entry: dict[str, Any]) -> list[dict[str, str]]:
+def conversation_for_session(
+    entry: dict[str, Any], *, include_phase: bool = False,
+) -> list[dict[str, str]]:
     """Return ordered, human-readable user and agent turns for one runtime id.
 
     Prompt extraction remains the compatibility path for providers without a
     transcript. Tool calls, tool results, and injected Codex context are omitted.
+    ``include_phase`` retains Codex's assistant phase for summary selection.
     """
     kind = str(entry.get("kind") or "")
     records = list(_records(_transcript_files(entry))) if kind not in {"cline", "opencode"} else []
@@ -323,7 +326,7 @@ def conversation_for_session(entry: dict[str, Any]) -> list[dict[str, str]]:
         typed_users: list[tuple[int, str]] = []
         event_users: list[tuple[int, str]] = []
         plain_users: list[tuple[int, str]] = []
-        agents: list[tuple[int, str]] = []
+        agents: list[tuple[int, str, str]] = []
         for index, record in enumerate(records):
             payload = record.get("payload")
             if not isinstance(payload, dict):
@@ -338,7 +341,7 @@ def conversation_for_session(entry: dict[str, Any]) -> list[dict[str, str]]:
             if not text:
                 continue
             if role == "assistant":
-                agents.append((index, text))
+                agents.append((index, text, str(payload.get("phase") or "")))
             elif role == "user":
                 metadata = payload.get("internal_chat_message_metadata_passthrough")
                 kinds = metadata.get("content_item_kinds") if isinstance(metadata, dict) else None
@@ -348,9 +351,12 @@ def conversation_for_session(entry: dict[str, Any]) -> list[dict[str, str]]:
                 else:
                     plain_users.append((index, text))
         users = typed_users or event_users or plain_users
-        ordered = [(index, "user", text) for index, text in users]
-        ordered.extend((index, "agent", text) for index, text in agents)
-        turns = [{"role": role, "text": text} for _, role, text in sorted(ordered)]
+        ordered = [(index, "user", text, "") for index, text in users]
+        ordered.extend((index, "agent", text, phase) for index, text, phase in agents)
+        turns = [
+            {"role": role, "text": text, **({"phase": phase} if include_phase and phase else {})}
+            for _, role, text, phase in sorted(ordered)
+        ]
     elif kind == "claude":
         seen_assistant_ids: set[str] = set()
         for record in records:
@@ -440,22 +446,25 @@ def conversation_for_session(entry: dict[str, Any]) -> list[dict[str, str]]:
 
 
 def discussion_for_session(entry: dict[str, Any]) -> list[dict[str, str]]:
-    """Group each user turn with its following agent messages for a compact history."""
+    """Keep each user turn and the completed agent reply to that turn."""
     discussion: list[dict[str, str]] = []
-    agent_messages: list[str] = []
+    agent_messages: list[dict[str, str]] = []
+    kind = str(entry.get("kind") or "")
 
-    def flush_agent_messages() -> None:
+    def flush_agent_messages(*, next_user: bool) -> None:
         if agent_messages:
-            discussion.append({"role": "agent", "text": "\n\n".join(agent_messages)})
+            final = agent_messages[-1]
+            if next_user or kind != "codex" or final.get("phase") == "final_answer":
+                discussion.append({"role": "agent", "text": final["text"]})
             agent_messages.clear()
 
-    for turn in conversation_for_session(entry):
+    for turn in conversation_for_session(entry, include_phase=True):
         if turn["role"] == "user":
-            flush_agent_messages()
-            discussion.append(turn)
+            flush_agent_messages(next_user=True)
+            discussion.append({"role": "user", "text": turn["text"]})
         elif discussion:
-            agent_messages.append(turn["text"])
-    flush_agent_messages()
+            agent_messages.append(turn)
+    flush_agent_messages(next_user=False)
     logger.info("discussion grouped session=%s rows=%d", entry.get("id") or "(unknown)", len(discussion))
     return discussion
 
