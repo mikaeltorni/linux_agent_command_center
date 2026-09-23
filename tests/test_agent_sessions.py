@@ -73,13 +73,18 @@ def test_prompt_history_json_emits_exact_title_scoped_prompts(monkeypatch, capsy
                         lambda title: chosen if title == "exact title" else None)
     monkeypatch.setattr(tracker, "prompts_for_session",
                         lambda _entry: ["/goal one", "further\ntext"])
+    monkeypatch.setattr(tracker, "conversation_for_session",
+                        lambda _entry: [{"role": "user", "text": "/goal one"},
+                                        {"role": "agent", "text": "Done"}])
     monkeypatch.setattr(tracker, "show_prompt_history_popup",
                         lambda *_args: pytest.fail("JSON mode opened a window"))
 
     assert tracker.cmd_prompt_history(argparse.Namespace(
         title="exact title", session_id="", json=True)) == 0
     assert json.loads(capsys.readouterr().out) == {
-        "title": "Prompt history — Popup", "prompts": ["/goal one", "further\ntext"]}
+        "title": "Prompt history — Popup", "prompts": ["/goal one", "further\ntext"],
+        "turns": [{"role": "user", "text": "/goal one"},
+                  {"role": "agent", "text": "Done"}]}
 
 
 def test_sessions_enabled_respects_env(monkeypatch):

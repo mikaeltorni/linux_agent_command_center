@@ -35,6 +35,24 @@ def test_codex_history_reads_only_exact_runtime_session_and_skips_tool_records(t
     ]
 
 
+def test_conversation_preserves_order_and_skips_codex_tool_and_context_records(tmp_path):
+    home = tmp_path / "codex"
+    _write(home / "sessions" / "rollout-thread-1.jsonl", [
+        {"type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "hidden context"}], "internal_chat_message_metadata_passthrough": {"content_item_kinds": ["agents_md.instructions"]}}},
+        {"type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "hello"}], "internal_chat_message_metadata_passthrough": {"content_item_kinds": ["user.text"]}}},
+        {"type": "event_msg", "payload": {"type": "user_message", "message": "hello"}},
+        {"type": "response_item", "payload": {"type": "function_call_output", "output": "secret"}},
+        {"type": "response_item", "payload": {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "hi there"}]}},
+        {"type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "again"}], "internal_chat_message_metadata_passthrough": {"content_item_kinds": ["user.text"]}}},
+    ])
+    entry = {"kind": "codex", "runtime_session_id": "thread-1", "launch_env": {"CODEX_HOME": str(home)}}
+    assert session_prompt_history.conversation_for_session(entry) == [
+        {"role": "user", "text": "hello"},
+        {"role": "agent", "text": "hi there"},
+        {"role": "user", "text": "again"},
+    ]
+
+
 def test_codex_style_history_falls_back_to_user_response_items_without_events(tmp_path):
     """Local/Qwen rollouts may record user turns only as response items."""
     home = tmp_path / "qwen"
@@ -93,6 +111,9 @@ def test_claude_history_excludes_tool_results(tmp_path):
     }
 
     assert session_prompt_history.prompts_for_session(entry) == ["start", "continue"]
+    assert session_prompt_history.conversation_for_session(entry) == [
+        {"role": "user", "text": "start"}, {"role": "user", "text": "continue"},
+    ]
 
 
 def test_missing_transcript_keeps_original_prompt_without_cross_session_guess(tmp_path):
@@ -113,6 +134,11 @@ def test_grok_history_joins_user_chunks_but_not_agent_chunks(tmp_path):
     ])
     entry = {"kind": "grok", "runtime_session_id": "grok-1", "launch_env": {"GROK_HOME": str(home)}}
     assert session_prompt_history.prompts_for_session(entry) == ["make it work", "again"]
+    assert session_prompt_history.conversation_for_session(entry) == [
+        {"role": "user", "text": "make it work"},
+        {"role": "agent", "text": "assistant reply"},
+        {"role": "user", "text": "again"},
+    ]
 
 
 def test_cline_history_uses_exact_session_messages_document(tmp_path):
@@ -126,6 +152,10 @@ def test_cline_history_uses_exact_session_messages_document(tmp_path):
     ]}), encoding="utf-8")
     entry = {"kind": "cline", "runtime_session_id": "cline-1", "launch_env": {"CLINE_HOME": str(home)}}
     assert session_prompt_history.prompts_for_session(entry) == ["start", "follow up"]
+    assert session_prompt_history.conversation_for_session(entry) == [
+        {"role": "user", "text": "start"}, {"role": "agent", "text": "response"},
+        {"role": "user", "text": "follow up"},
+    ]
 
 
 def test_opencode_history_uses_user_text_parts_in_one_session(tmp_path):
@@ -144,6 +174,11 @@ def test_opencode_history_uses_user_text_parts_in_one_session(tmp_path):
             database.execute("INSERT INTO part VALUES (?, ?, 1, ?)", (message_id + "p", message_id, json.dumps({"type": "text", "text": text})))
     entry = {"kind": "opencode", "runtime_session_id": "session-1", "launch_env": {"XDG_DATA_HOME": str(tmp_path)}}
     assert session_prompt_history.prompts_for_session(entry) == ["first", "second"]
+    assert session_prompt_history.conversation_for_session(entry) == [
+        {"role": "user", "text": "first"},
+        {"role": "agent", "text": "assistant"},
+        {"role": "user", "text": "second"},
+    ]
 
 
 def test_popup_passes_history_to_zenity_stdin_without_shell(monkeypatch):
