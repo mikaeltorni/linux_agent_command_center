@@ -775,9 +775,10 @@ the shared CLI also supports `agent-command-center transfer --source-session ID 
 
 Run `agent-command-center prompt-history` from a wrapped ACC console to open a
 wide, scrollable popup with each user turn and its last completed agent reply.
-An activity line between them shows elapsed time from the prompt to the final
-reply and the number of agent messages; if timestamps are unavailable, it shows
-the count alone.
+An activity line between them shows the sum of completed Codex work intervals
+recorded by the native turn lifecycle events, excluding idle time, and the
+number of agent messages. When those intervals are unavailable (including for
+other providers), it shows the count alone.
 `--session-id ID` selects a registered session explicitly, and `--title TITLE`
 selects the exact published Kitty title. Add `--json` to print the title,
 prompt array, and ordered `user`/`agent` turns for desktop overlays without

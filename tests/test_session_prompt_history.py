@@ -91,17 +91,21 @@ def test_discussion_waits_for_codex_final_answer_on_active_turn(tmp_path):
     ]
 
 
-def test_discussion_reports_elapsed_time_and_agent_message_count(tmp_path):
+def test_discussion_sums_completed_work_intervals_without_idle_gap(tmp_path):
     home = tmp_path / "codex"
     _write(home / "sessions" / "rollout-timed-1.jsonl", [
+        {"timestamp": "2026-09-23T08:00:00Z", "type": "event_msg", "payload": {"type": "task_started"}},
         {"timestamp": "2026-09-23T08:00:00Z", "type": "event_msg", "payload": {"type": "user_message", "message": "start"}},
-        {"timestamp": "2026-09-23T08:20:00Z", "type": "response_item", "payload": {"type": "message", "role": "assistant", "phase": "commentary", "content": [{"type": "output_text", "text": "working"}]}},
-        {"timestamp": "2026-09-23T09:26:00Z", "type": "response_item", "payload": {"type": "message", "role": "assistant", "phase": "final_answer", "content": [{"type": "output_text", "text": "done"}]}},
+        {"timestamp": "2026-09-23T08:04:00Z", "type": "response_item", "payload": {"type": "message", "role": "assistant", "phase": "commentary", "content": [{"type": "output_text", "text": "working"}]}},
+        {"timestamp": "2026-09-23T08:05:00Z", "type": "event_msg", "payload": {"type": "task_complete"}},
+        {"timestamp": "2026-09-23T20:00:00Z", "type": "event_msg", "payload": {"type": "task_started"}},
+        {"timestamp": "2026-09-23T20:10:00Z", "type": "response_item", "payload": {"type": "message", "role": "assistant", "phase": "final_answer", "content": [{"type": "output_text", "text": "done"}]}},
+        {"timestamp": "2026-09-23T20:10:00Z", "type": "event_msg", "payload": {"type": "task_complete"}},
     ])
     entry = {"kind": "codex", "runtime_session_id": "timed-1", "launch_env": {"CODEX_HOME": str(home)}}
     assert session_prompt_history.discussion_for_session(entry) == [
         {"role": "user", "text": "start"},
-        {"role": "work", "text": "Agent worked for 1h 26 minutes with 2 messages"},
+        {"role": "work", "text": "Agent worked for 15 minutes with 2 messages"},
         {"role": "agent", "text": "done"},
     ]
 
@@ -109,12 +113,27 @@ def test_discussion_reports_elapsed_time_and_agent_message_count(tmp_path):
 def test_discussion_uses_singular_minute_for_short_work(tmp_path):
     home = tmp_path / "codex"
     _write(home / "sessions" / "rollout-short-1.jsonl", [
+        {"timestamp": "2026-09-23T08:00:00Z", "type": "event_msg", "payload": {"type": "task_started"}},
         {"timestamp": "2026-09-23T08:00:00Z", "type": "event_msg", "payload": {"type": "user_message", "message": "start"}},
         {"timestamp": "2026-09-23T08:01:00Z", "type": "response_item", "payload": {"type": "message", "role": "assistant", "phase": "final_answer", "content": [{"type": "output_text", "text": "done"}]}},
+        {"timestamp": "2026-09-23T08:01:00Z", "type": "event_msg", "payload": {"type": "task_complete"}},
     ])
     entry = {"kind": "codex", "runtime_session_id": "short-1", "launch_env": {"CODEX_HOME": str(home)}}
     assert session_prompt_history.discussion_for_session(entry)[1] == {
         "role": "work", "text": "Agent worked for 1 minute with 1 message",
+    }
+
+
+def test_discussion_does_not_infer_work_time_without_completed_interval(tmp_path):
+    home = tmp_path / "codex"
+    _write(home / "sessions" / "rollout-unfinished-1.jsonl", [
+        {"timestamp": "2026-09-23T08:00:00Z", "type": "event_msg", "payload": {"type": "user_message", "message": "start"}},
+        {"timestamp": "2026-09-23T08:01:00Z", "type": "event_msg", "payload": {"type": "task_started"}},
+        {"timestamp": "2026-09-23T20:10:00Z", "type": "response_item", "payload": {"type": "message", "role": "assistant", "phase": "final_answer", "content": [{"type": "output_text", "text": "done"}]}},
+    ])
+    entry = {"kind": "codex", "runtime_session_id": "unfinished-1", "launch_env": {"CODEX_HOME": str(home)}}
+    assert session_prompt_history.discussion_for_session(entry)[1] == {
+        "role": "work", "text": "Agent worked through 1 message",
     }
 
 
@@ -202,7 +221,7 @@ def test_claude_discussion_waits_for_end_turn_and_keeps_text_after_thinking(tmp_
     _write(path, records)
     assert session_prompt_history.discussion_for_session(entry) == [
         {"role": "user", "text": "start"},
-        {"role": "work", "text": "Agent worked for 1h 26 minutes with 2 messages"},
+        {"role": "work", "text": "Agent worked through 2 messages"},
         {"role": "agent", "text": "done"},
     ]
 
@@ -248,7 +267,7 @@ def test_grok_discussion_waits_for_turn_completed(tmp_path):
     _write(path, records)
     assert session_prompt_history.discussion_for_session(entry) == [
         {"role": "user", "text": "start"},
-        {"role": "work", "text": "Agent worked for 10 minutes with 1 message"},
+        {"role": "work", "text": "Agent worked through 1 message"},
         {"role": "agent", "text": "done"},
     ]
 
