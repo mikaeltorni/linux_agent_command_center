@@ -181,6 +181,32 @@ def test_claude_history_excludes_tool_results(tmp_path):
     ]
 
 
+def test_claude_discussion_waits_for_end_turn_and_keeps_text_after_thinking(tmp_path):
+    home = tmp_path / "claude"
+    path = home / "projects" / "-repo" / "claude-summary.jsonl"
+    records = [
+        {"timestamp": "2026-09-23T08:00:00Z", "type": "user", "message": {"role": "user", "content": "start"}},
+        {"timestamp": "2026-09-23T08:10:00Z", "type": "assistant", "message": {"id": "working", "role": "assistant", "stop_reason": "tool_use", "content": [{"type": "thinking", "thinking": "private"}]}},
+        {"timestamp": "2026-09-23T08:10:01Z", "type": "assistant", "message": {"id": "working", "role": "assistant", "stop_reason": "tool_use", "content": [{"type": "text", "text": "checking"}]}},
+    ]
+    _write(path, records)
+    entry = {"kind": "claude", "runtime_session_id": "claude-summary",
+             "launch_env": {"CLAUDE_CONFIG_DIR": str(home)}}
+    assert session_prompt_history.discussion_for_session(entry) == [
+        {"role": "user", "text": "start"},
+    ]
+    records.extend([
+        {"timestamp": "2026-09-23T09:26:00Z", "type": "assistant", "message": {"id": "final", "role": "assistant", "stop_reason": "end_turn", "content": [{"type": "thinking", "thinking": "private"}]}},
+        {"timestamp": "2026-09-23T09:26:01Z", "type": "assistant", "message": {"id": "final", "role": "assistant", "stop_reason": "end_turn", "content": [{"type": "text", "text": "done"}]}},
+    ])
+    _write(path, records)
+    assert session_prompt_history.discussion_for_session(entry) == [
+        {"role": "user", "text": "start"},
+        {"role": "work", "text": "Agent worked for 1h 26 minutes with 2 messages"},
+        {"role": "agent", "text": "done"},
+    ]
+
+
 def test_missing_transcript_keeps_original_prompt_without_cross_session_guess(tmp_path):
     entry = {
         "kind": "codex", "runtime_session_id": "missing",
