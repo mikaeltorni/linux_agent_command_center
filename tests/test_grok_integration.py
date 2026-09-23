@@ -67,11 +67,11 @@ def test_bare_grok_resume_opens_interactive_session_picker(monkeypatch) -> None:
     assert result == 127
     assert launched["kind"] == "grok"
     assert launched["project_path"] == "/repo"
-    # No-flag default injects -m grok-4.7 before the permission/resume args.
+    # No-flag default injects -m grok-4.6 before the permission/resume args.
     assert launched["command"] == [
         tracker.AGENT_TYPES["grok"]["command"],
         "-m",
-        "grok-4.7",
+        "grok-4.6",
         *tracker.AGENT_TYPES["grok"].get("args", []),
         "/resume",
     ]
@@ -160,13 +160,13 @@ def test_grok_metadata_preserves_configured_model_env(monkeypatch) -> None:
 
 
 def test_grok_metadata_defaults_model_env_when_unset(monkeypatch) -> None:
-    """Bare-wrapper forwarding gets grok-4.7 when GROK_CODEX_MODEL is unset."""
+    """Bare-wrapper forwarding gets grok-4.6 when GROK_CODEX_MODEL is unset."""
     monkeypatch.delenv("GROK_CODEX_MODEL", raising=False)
     tracker = load_tracker()
 
     env = tracker.agent_metadata_env("grok", "/repo", "Repo", 1)
 
-    assert env["GROK_CODEX_MODEL"] == "grok-4.7"
+    assert env["GROK_CODEX_MODEL"] == "grok-4.6"
 
 
 
@@ -234,8 +234,8 @@ def test_grok_launch_uses_configured_model_env(monkeypatch) -> None:
     assert launched["model"] == "grok-4.5"
 
 
-def test_grok_launch_defaults_to_grok_47_when_env_unset(monkeypatch) -> None:
-    """No model flag and no GROK_CODEX_MODEL still launches with grok-4.7."""
+def test_grok_launch_defaults_to_grok_46_and_accepts_grok_47_override(monkeypatch) -> None:
+    """No model flag defaults to Grok 4.6; ``-grok47`` selects Grok 4.7."""
     tracker = load_tracker()
     launched: dict = {}
     monkeypatch.delenv("GROK_CODEX_MODEL", raising=False)
@@ -254,7 +254,14 @@ def test_grok_launch_defaults_to_grok_47_when_env_unset(monkeypatch) -> None:
     )
 
     assert tracker.cmd_launch_grok(tracker.parse_args(["ga", "-ng", "default", "model"])) == 0
+    assert launched["model"] == "grok-4.6"
+
+    launched.clear()
+    assert tracker.cmd_launch_grok(
+        tracker.parse_args(["ga", "-grok47", "-ng", "use", "explicit", "model"])
+    ) == 0
     assert launched["model"] == "grok-4.7"
+    assert launched["prompt"] == "use explicit model"
 
 
 def test_grok_launch_forwards_comp_flag_model(monkeypatch) -> None:

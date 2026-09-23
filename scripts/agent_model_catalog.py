@@ -22,7 +22,7 @@ COMMIT_DEFAULT_MODELS = {
 # here keep an empty fallback so the native CLI can apply its own config.
 DEFAULT_MODELS = {
     "codex": "gpt-6-astra",
-    "grok": "grok-4.7",
+    "grok": "grok-4.6",
 }
 
 # Reasoning-effort ladder, weakest first. Used to clamp a requested effort down
@@ -222,13 +222,14 @@ MODEL_CATALOGS: dict[str, tuple[ModelSpec, ...]] = {
             "grok",
             "grok-4.7",
             "Grok 4.7",
-            "default xAI API coding model",
+            "xAI API coding model",
             aliases=("grok47", "grok-4.7", "grok-47"),
         ),
         ModelSpec(
             "grok46",
             "grok-4.6",
             "Grok 4.6",
+            "default xAI API coding model",
             aliases=("grok-4.6", "grok-46"),
         ),
         ModelSpec(
