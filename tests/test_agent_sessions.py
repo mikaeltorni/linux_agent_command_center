@@ -3166,6 +3166,37 @@ def test_cmd_capture_runtime_session_id_persists_new_upstream_id(monkeypatch, tm
     assert stored["runtime_session_id"] == "new-runtime-id"
 
 
+def test_codex_runtime_validation_rejects_other_parallel_launch(tmp_path):
+    """A same-project rollout must belong to the ACC launch that claims it."""
+    tracker = load_tracker_module()
+    home = tmp_path / "codex-home"
+    session_dir = home / "sessions" / "2026" / "09" / "23"
+    session_dir.mkdir(parents=True)
+    prompts = {"seagate": "/goal Mount Seagate disks", "backlog": "/goal Review backlog"}
+    entries = {}
+    for name, prompt in prompts.items():
+        (session_dir / f"rollout-{name}.jsonl").write_text(
+            "\n".join(json.dumps(item) for item in (
+                {"type": "session_meta", "payload": {"id": name, "cwd": "/repo"}},
+                {"type": "response_item", "payload": {"type": "message", "role": "user",
+                    "content": [{"type": "input_text", "text": "# AGENTS.md instructions"}]}},
+                {"type": "response_item", "payload": {"type": "message", "role": "user",
+                    "content": [{"type": "input_text", "text": prompt}]}},
+            )) + "\n"
+        )
+        entries[name] = tracker_sessions.record_session(
+            kind="codex", project_path="/repo", project_name="repo",
+            summary=name, tmux_name=f"acc-codex-{name}", session_id=name,
+            launch_env={"CODEX_HOME": str(home)}, launch_command=["codex", prompt],
+            copy_prompt=prompt, root=tmp_path,
+        )
+
+    assert tracker.runtime_session_id_exists(entries["seagate"], "seagate")
+    assert tracker.runtime_session_id_exists(entries["backlog"], "backlog")
+    assert not tracker.runtime_session_id_exists(entries["seagate"], "backlog")
+    assert not tracker.runtime_session_id_exists(entries["backlog"], "seagate")
+
+
 def test_cmd_sessions_prune_fails_when_no_current_session(monkeypatch, tmp_path):
     tracker = load_tracker_module()
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
