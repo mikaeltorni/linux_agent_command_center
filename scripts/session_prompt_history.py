@@ -28,7 +28,7 @@ def _text_content(content: Any) -> str:
     if isinstance(content, str):
         return content.strip()
     if isinstance(content, dict):
-        if content.get("type") in {"text", "input_text"}:
+        if content.get("type") in {"text", "input_text", "output_text"}:
             return str(content.get("text") or "").strip()
         return ""
     if not isinstance(content, list):
@@ -36,7 +36,7 @@ def _text_content(content: Any) -> str:
     parts = [
         str(part.get("text") or "")
         for part in content
-        if isinstance(part, dict) and part.get("type") in {"text", "input_text"}
+        if isinstance(part, dict) and part.get("type") in {"text", "input_text", "output_text"}
     ]
     return "\n".join(part for part in parts if part).strip()
 
@@ -162,6 +162,44 @@ def _opencode_prompts(runtime_id: str, env: dict[str, Any]) -> list[str]:
     return prompts
 
 
+def _opencode_conversation(runtime_id: str, env: dict[str, Any]) -> list[dict[str, str]]:
+    """Read both human and assistant text from one OpenCode SQLite session."""
+    data_home = Path(str(env.get("XDG_DATA_HOME") or Path.home() / ".local/share")).expanduser()
+    path = data_home / "opencode" / "opencode.db"
+    if not path.is_file():
+        return []
+    turns: list[dict[str, str]] = []
+    try:
+        with sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True) as database:
+            rows = database.execute(
+                "SELECT m.id, m.data, p.data FROM message AS m "
+                "JOIN part AS p ON p.message_id = m.id WHERE m.session_id = ? "
+                "ORDER BY m.time_created, m.rowid, p.time_created, p.rowid",
+                (runtime_id,),
+            )
+            current_id = ""
+            for message_id, message_data, part_data in rows:
+                try:
+                    message = json.loads(message_data)
+                    part = json.loads(part_data)
+                except (TypeError, json.JSONDecodeError):
+                    continue
+                role = message.get("role") if isinstance(message, dict) else None
+                if role not in {"user", "assistant"}:
+                    continue
+                text = _text_content(part)
+                if not text:
+                    continue
+                if message_id == current_id and turns:
+                    turns[-1]["text"] += "\n" + text
+                else:
+                    turns.append({"role": "agent" if role == "assistant" else "user", "text": text})
+                    current_id = message_id
+    except (OSError, sqlite3.Error) as error:
+        logger.warning("opencode conversation read failed id=%s error=%s", runtime_id, error)
+    return turns
+
+
 def _records(files: Iterable[Path]) -> Iterable[dict[str, Any]]:
     """Stream complete JSONL files without retaining assistant text in memory."""
     for path in files:
@@ -270,6 +308,135 @@ def prompts_for_session(entry: dict[str, Any]) -> list[str]:
         entry.get("id") or "(unknown)", kind, len(prompts),
     )
     return prompts
+
+
+def conversation_for_session(entry: dict[str, Any]) -> list[dict[str, str]]:
+    """Return ordered, human-readable user and agent turns for one runtime id.
+
+    Prompt extraction remains the compatibility path for providers without a
+    transcript. Tool calls, tool results, and injected Codex context are omitted.
+    """
+    kind = str(entry.get("kind") or "")
+    records = list(_records(_transcript_files(entry))) if kind not in {"cline", "opencode"} else []
+    turns: list[dict[str, str]] = []
+    if kind in CODEX_TRANSCRIPT_KINDS:
+        typed_users: list[tuple[int, str]] = []
+        event_users: list[tuple[int, str]] = []
+        plain_users: list[tuple[int, str]] = []
+        agents: list[tuple[int, str]] = []
+        for index, record in enumerate(records):
+            payload = record.get("payload")
+            if not isinstance(payload, dict):
+                continue
+            if record.get("type") == "event_msg" and payload.get("type") == "user_message":
+                if text := _text_content(payload.get("message")):
+                    event_users.append((index, text))
+            if record.get("type") != "response_item" or payload.get("type") != "message":
+                continue
+            role = payload.get("role")
+            text = _text_content(payload.get("content"))
+            if not text:
+                continue
+            if role == "assistant":
+                agents.append((index, text))
+            elif role == "user":
+                metadata = payload.get("internal_chat_message_metadata_passthrough")
+                kinds = metadata.get("content_item_kinds") if isinstance(metadata, dict) else None
+                if isinstance(kinds, list):
+                    if any(isinstance(item, str) and item.startswith("user.") for item in kinds):
+                        typed_users.append((index, text))
+                else:
+                    plain_users.append((index, text))
+        users = typed_users or event_users or plain_users
+        ordered = [(index, "user", text) for index, text in users]
+        ordered.extend((index, "agent", text) for index, text in agents)
+        turns = [{"role": role, "text": text} for _, role, text in sorted(ordered)]
+    elif kind == "claude":
+        seen_assistant_ids: set[str] = set()
+        for record in records:
+            role = record.get("type")
+            if role == "user":
+                text = _user_prompt(record, kind)
+            elif role == "assistant":
+                message = record.get("message")
+                identifier = str(message.get("id") or "") if isinstance(message, dict) else ""
+                if identifier and identifier in seen_assistant_ids:
+                    continue
+                if identifier:
+                    seen_assistant_ids.add(identifier)
+                text = _text_content(message.get("content")) if isinstance(message, dict) else ""
+            else:
+                continue
+            if text:
+                turns.append({"role": "agent" if role == "assistant" else "user", "text": text})
+    elif kind == "cline":
+        runtime_id = str(entry.get("runtime_session_id") or "")
+        env = entry.get("launch_env") or {}
+        if runtime_id and isinstance(env, dict):
+            home = Path(str(env.get("CLINE_HOME") or Path.home() / ".cline")).expanduser()
+            path = home / "data" / "sessions" / runtime_id / f"{runtime_id}.messages.json"
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+                messages = data.get("messages", []) if isinstance(data, dict) else []
+                for message in messages if isinstance(messages, list) else []:
+                    if isinstance(message, dict) and message.get("role") in {"user", "assistant"}:
+                        if text := _text_content(message.get("content")):
+                            turns.append({"role": "agent" if message["role"] == "assistant" else "user", "text": text})
+            except (OSError, json.JSONDecodeError) as error:
+                logger.debug("cline conversation unavailable id=%s error=%s", runtime_id, error)
+    elif kind == "opencode":
+        runtime_id = str(entry.get("runtime_session_id") or "")
+        env = entry.get("launch_env") or {}
+        if runtime_id and isinstance(env, dict):
+            turns = _opencode_conversation(runtime_id, env)
+    elif kind == "grok":
+        chunk_role = ""
+        chunk_index: object = None
+        chunks: list[str] = []
+
+        def flush_chunks() -> None:
+            if chunks:
+                if text := "".join(chunks).strip():
+                    turns.append({"role": chunk_role, "text": text})
+                chunks.clear()
+
+        for record in records:
+            params = record.get("params")
+            update = params.get("update") if isinstance(params, dict) else None
+            if not isinstance(update, dict):
+                continue
+            update_type = update.get("sessionUpdate")
+            if update_type in {"user_message_chunk", "agent_message_chunk"}:
+                role = "user" if update_type == "user_message_chunk" else "agent"
+                index = (update.get("_meta") or {}).get("promptIndex")
+                if role != chunk_role or index != chunk_index:
+                    flush_chunks()
+                chunk_role, chunk_index = role, index
+                content = update.get("content")
+                if isinstance(content, dict) and content.get("type") == "text":
+                    chunks.append(str(content.get("text") or ""))
+                continue
+            flush_chunks()
+            chunk_role, chunk_index = "", None
+            if update_type in {"user_message", "agent_message"}:
+                if text := _text_content(update.get("content") or update.get("text")):
+                    turns.append({"role": "user" if update_type == "user_message" else "agent", "text": text})
+        flush_chunks()
+    else:
+        turns = [{"role": "user", "text": text} for text in prompts_for_session(entry)]
+
+    initial = str(entry.get("copy_prompt") or "").strip()
+    first_user = next((turn for turn in turns if turn["role"] == "user"), None)
+    if initial and first_user is None:
+        turns.insert(0, {"role": "user", "text": initial})
+    elif initial and first_user is turns[0] and (
+        first_user["text"] == initial or first_user["text"].startswith(initial)
+    ):
+        first_user["text"] = initial
+    elif initial and first_user is not None and first_user["text"] != initial:
+        turns.insert(0, {"role": "user", "text": initial})
+    logger.info("conversation read session=%s kind=%s turns=%d", entry.get("id") or "(unknown)", kind, len(turns))
+    return turns
 
 
 def show_prompt_history_popup(title: str, prompts: list[str]) -> int:
