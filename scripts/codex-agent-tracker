@@ -7770,7 +7770,7 @@ def _build_parser():
     copy_window.set_defaults(func=cmd_copy_window)
 
     prompt_history = sub.add_parser(
-        "prompt-history", help="show this ACC session's user prompts in a popup",
+        "prompt-history", help="show this ACC session's conversation in a popup",
     )
     prompt_history_source = prompt_history.add_mutually_exclusive_group()
     prompt_history_source.add_argument("--session-id", default="")
