@@ -439,17 +439,24 @@ def conversation_for_session(entry: dict[str, Any]) -> list[dict[str, str]]:
     return turns
 
 
+def _popup_turn(index: int, turn: str | dict[str, str]) -> str:
+    """Format one numbered turn with user text on the right side of the popup."""
+    if isinstance(turn, str):
+        return f"{index}. {turn}\n\n"
+    user = turn["role"] == "user"
+    indent = "            " if user else ""
+    speaker = "User" if user else "Agent"
+    content = turn["text"].replace("\n", "\n" + indent)
+    return f"{indent}{index}. {speaker}: {content}\n\n"
+
+
 def show_prompt_history_popup(title: str, prompts: list[str | dict[str, str]]) -> int:
     """Show a scrollable conversation popup without logging message text."""
     ensure_gui_session_env()
     if shutil.which("zenity") is None:
         logger.error("prompt history popup unavailable: zenity is missing")
         return 2
-    body = "".join(
-        f"{index}. {('User' if turn['role'] == 'user' else 'Agent')}: {turn['text']}\n\n"
-        if isinstance(turn, dict) else f"{index}. {turn}\n\n"
-        for index, turn in enumerate(prompts, 1)
-    )
+    body = "".join(_popup_turn(index, turn) for index, turn in enumerate(prompts, 1))
     if not body:
         body = "No user prompts were found for this session.\n"
     else:
