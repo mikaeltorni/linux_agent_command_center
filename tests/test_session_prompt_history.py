@@ -232,6 +232,27 @@ def test_grok_history_joins_user_chunks_but_not_agent_chunks(tmp_path):
     ]
 
 
+def test_grok_discussion_waits_for_turn_completed(tmp_path):
+    home = tmp_path / "grok"
+    path = home / "sessions" / "launch" / "grok-summary" / "updates.jsonl"
+    records = [
+        {"timestamp": "2026-09-23T08:00:00Z", "params": {"update": {"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": "start"}}}},
+        {"timestamp": "2026-09-23T08:10:00Z", "params": {"update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "done"}}}},
+    ]
+    _write(path, records)
+    entry = {"kind": "grok", "runtime_session_id": "grok-summary", "launch_env": {"GROK_HOME": str(home)}}
+    assert session_prompt_history.discussion_for_session(entry) == [
+        {"role": "user", "text": "start"},
+    ]
+    records.append({"timestamp": "2026-09-23T08:10:00Z", "params": {"update": {"sessionUpdate": "turn_completed"}}})
+    _write(path, records)
+    assert session_prompt_history.discussion_for_session(entry) == [
+        {"role": "user", "text": "start"},
+        {"role": "work", "text": "Agent worked for 10 minutes with 1 message"},
+        {"role": "agent", "text": "done"},
+    ]
+
+
 def test_cline_history_uses_exact_session_messages_document(tmp_path):
     home = tmp_path / "cline"
     path = home / "data" / "sessions" / "cline-1" / "cline-1.messages.json"
