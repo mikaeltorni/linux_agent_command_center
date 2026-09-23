@@ -284,12 +284,12 @@ def test_launcher_ls_prints_models_without_launching(monkeypatch):
         assert output.getvalue() == expected
 
 
-def test_grok_no_flag_default_is_grok_47(monkeypatch):
-    """Unset GROK_CODEX_MODEL resolves the shipped Grok 4.7 default."""
+def test_grok_no_flag_default_is_grok_46(monkeypatch):
+    """Unset GROK_CODEX_MODEL resolves the shipped Grok 4.6 default."""
     tracker = load_module("codex_agent_tracker_grok_default", SCRIPTS / "codex-agent-tracker")
     monkeypatch.delenv("GROK_CODEX_MODEL", raising=False)
 
-    assert tracker.default_model_for_kind("grok") == "grok-4.7"
+    assert tracker.default_model_for_kind("grok") == "grok-4.6"
     # Explicit env still wins over the catalog default.
     monkeypatch.setenv("GROK_CODEX_MODEL", "grok-composer-2.5-fast")
     assert tracker.default_model_for_kind("grok") == "grok-composer-2.5-fast"
@@ -319,7 +319,7 @@ def test_catalog_resolve_grok_short_flags():
         "high",
         "xhigh",
     )
-    assert catalog.DEFAULT_MODELS.get("grok") == "grok-4.7"
+    assert catalog.DEFAULT_MODELS.get("grok") == "grok-4.6"
 
 
 def test_installer_copies_model_catalog_module():

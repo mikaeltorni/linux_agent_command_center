@@ -2488,7 +2488,7 @@ def default_model_for_kind(kind: str) -> str:
             return os.environ.get(AGENT_TYPES["opencode"]["model_env"], "opencode-go/glm-5.2")
         if model_env:
             # Prefer the env override; fall back to a shipped model when the
-            # runtime defines a no-flag default (e.g. Grok → grok-4.7).
+            # runtime defines a no-flag default (e.g. Grok → grok-4.6).
             return os.environ.get(model_env, DEFAULT_MODELS.get(kind, ""))
         if kind in DEFAULT_MODELS:
             return DEFAULT_MODELS[kind]
