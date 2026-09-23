@@ -1895,6 +1895,18 @@ def test_codex_footer_progress_restores_terminal_and_summary_clocks(tmp_path):
     agent = payload["providers"][0]["agents"][0]
     assert format_agent_phase_label(agent, now=second_at) == "0:23"
 
+    # The monitor can sample twice inside one footer-clock second. Keep the
+    # proven run start stable until that counter has had time to advance again.
+    third_at = second_at + timedelta(milliseconds=500)
+    third = sample(third_at, 23)
+    assert third.run_started_at == second.run_started_at
+    assert activity_ages_for_entries([third.as_dict(now=third_at)])["note-run"].text(
+        third_at.timestamp()
+    ) == "0:23"
+
+    frozen = sample(second_at + timedelta(seconds=16), 23)
+    assert frozen.run_started_at is None
+
 
 def test_codex_finished_turn_does_not_restart_from_stale_footer(tmp_path):
     """An unchanged post-completion spinner must leave the run clock stopped."""
