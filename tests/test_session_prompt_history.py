@@ -263,9 +263,9 @@ def test_popup_displays_agent_and_user_turns_in_order(monkeypatch):
     session_prompt_history.show_prompt_history_popup("History", [
         {"role": "user", "text": "hello"}, {"role": "agent", "text": "hi"},
     ])
-    assert calls == ["\tUser: hello\n\nAgent: hi\n"]
+    assert calls == ["\thello\n\nhi\n"]
     assert session_prompt_history._popup_turn({"role": "user", "text": "first\nsecond"}) == (
-        "\tUser: first\n\tsecond\n\n"
+        "\tfirst\n\tsecond\n\n"
     )
     assert session_prompt_history._popup_turn(
         {"role": "work", "text": "Agent worked for 1h 26 minutes with 2 messages"}
