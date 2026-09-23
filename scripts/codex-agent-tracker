@@ -2016,6 +2016,10 @@ def cmd_capture_runtime_session_id(args) -> int:
         refreshed = get_session_by_tmux_name(tmux_name)
         if refreshed:
             entry = refreshed
+    append_log(
+        f"runtime session id capture timed out tmux={tmux_name} "
+        f"kind={entry.get('kind') or args.kind or ''}"
+    )
     return 1
 
 
@@ -3112,6 +3116,53 @@ def latest_claude_session_id(project_path: str) -> str:
     return ""
 
 
+def _codex_session_id_for_launch(
+    entry: dict,
+    codex_home: str,
+    project_path: str,
+    *,
+    since_epoch: float | None,
+    exclude_ids: set[str],
+) -> str:
+    """Find one Codex rollout by its creation metadata and opening prompt.
+
+    Several launches can share a project and CODEX_HOME. A newest-file lookup
+    can silently attach a concurrent launch to the wrong conversation. Return
+    no id when the available evidence matches multiple rollouts.
+    """
+    root = session_root_for_kind("codex", codex_home)
+    if not root.is_dir():
+        return ""
+    try:
+        wanted_cwd = str(Path(project_path).resolve())
+        paths = root.rglob("*.jsonl")
+        matches = set()
+        for path in paths:
+            try:
+                with path.open("r", encoding="utf-8") as handle:
+                    item = json.loads(handle.readline())
+                if item.get("type") != "session_meta":
+                    continue
+                meta = item.get("payload") or {}
+                runtime_id = str(meta.get("id") or "").strip()
+                if not runtime_id or runtime_id in exclude_ids:
+                    continue
+                if str(Path(str(meta.get("cwd") or "")).resolve()) != wanted_cwd:
+                    continue
+                started = datetime.fromisoformat(
+                    str(meta.get("timestamp") or "").replace("Z", "+00:00")
+                ).timestamp()
+                if since_epoch is not None and started < since_epoch - 2.0:
+                    continue
+                if _codex_rollout_matches_launch(path, entry):
+                    matches.add(runtime_id)
+            except (OSError, ValueError, TypeError):
+                continue
+    except OSError:
+        return ""
+    return next(iter(matches)) if len(matches) == 1 else ""
+
+
 def lookup_runtime_session_id(
     kind: str,
     project_path: str,
@@ -3152,6 +3203,14 @@ def lookup_runtime_session_id(
         return latest_cline_session_id(project_path)
     if kind == "claude":
         return latest_claude_session_id(project_path)
+    if kind == "codex" and entry:
+        return _codex_session_id_for_launch(
+            entry,
+            codex_home,
+            project_path,
+            since_epoch=since_epoch,
+            exclude_ids=exclude_ids,
+        )
     if kind in {"codex", "qwen", "openrouter", "nvidia", "api"}:
         return latest_session_id(kind, project_path, codex_home)
     return ""
