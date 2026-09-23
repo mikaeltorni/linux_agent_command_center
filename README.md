@@ -96,14 +96,17 @@ below only enhance it and never block installation when absent.
   engine is absent the tracker stays fully functional but silent, so TTS is a
   soft dependency, never a hard one. (That repository's notify *hooks* in turn
   call back into `codex-agent-tracker` for announcement orchestration.)
-- **Window focus indicator (required for the white selection outline):**
+- **Window focus indicator (required for the teal selection outline):**
   `linux_window_selection_indicator` installs a lightweight GNOME Shell
   extension that highlights the focused application window, whether it is an
   ACC terminal, browser, editor, or another normal window. ACC installs this
   repository from a sibling checkout during setup; its installer owns the
-  extension and ACC retains all agent state and colored Kitty outlines. The
-  selector reads GNOME focus directly and never enters Phrase Automation's
-  note display or ACC's agent-status payload.
+  extension and ACC retains all agent state and colored Kitty outlines. ACC
+  hides only the focused terminal's colored border while the teal selector is
+  shown; the border returns when focus moves away. Status labels and borders
+  around other agent terminals remain visible. The selector reads GNOME focus
+  directly and never enters Phrase Automation's note display or ACC's
+  agent-status payload.
 
 See the full cross-repository map in
 [installation_scripts/DEPENDENCIES.md](https://github.com/mikaeltorni/installation_scripts/blob/master/DEPENDENCIES.md).

@@ -235,6 +235,12 @@ _X11.XChangeProperty.argtypes = [
     ctypes.c_void_p,
     ctypes.c_int,
 ]
+_X11.XGetInputFocus.argtypes = [
+    DisplayPtr,
+    ctypes.POINTER(Window),
+    ctypes.POINTER(ctypes.c_int),
+]
+_X11.XGetInputFocus.restype = ctypes.c_int
 _X11.XSetInputFocus.argtypes = [DisplayPtr, Window, ctypes.c_int, ctypes.c_ulong]
 _X11.XCloseDisplay.argtypes = [DisplayPtr]
 _X11.XSetErrorHandler.argtypes = [ctypes.c_void_p]
@@ -851,6 +857,24 @@ class X11Display:
         """Return the child-of-root frame ancestor of a client window."""
         return resolve_toplevel_ancestor(int(win), int(self.root), self.parent_of)
 
+    def focused_toplevel(self) -> int | None:
+        """Return the WM frame for the keyboard-focused X11 window.
+
+        Pointer-root focus, the root window, and failed lookups have no
+        comparable application frame; callers should preserve their outlines
+        when focus cannot be resolved.
+        """
+        focused = Window(0)
+        revert_to = ctypes.c_int(0)
+        if not _X11.XGetInputFocus(
+            self.dpy, ctypes.byref(focused), ctypes.byref(revert_to)
+        ):
+            return None
+        focused_id = int(focused.value)
+        if focused_id in (0, 1, int(self.root)):
+            return None
+        return self.toplevel_ancestor(focused_id)
+
     def window_geometry(self, win: int) -> tuple[int, int, int, int] | None:
         """Return ``win``'s (x, y, w, h) relative to its parent, or None."""
         root_ret = Window(0)
@@ -1202,6 +1226,8 @@ class OutlineFrameHost:
         # Full last-applied appearance (geometry + color + parent). Used to
         # skip X11 re-clear/raise on stable poll ticks (green DONE flash).
         self.last_place_key: OutlinePlaceKey | None = None
+        # Focus hides only these colored edge strips; status labels remain.
+        self._outline_visible = True
         self._warned_no_sibling = False
         self.index = TerminalBannerHost(display, spec.note_id, align="left")
         self.banner = TerminalBannerHost(display, spec.note_id, align="left")
@@ -1279,19 +1305,47 @@ class OutlineFrameHost:
         )
         return True
 
-    def place(self, x: int, y: int, width: int, height: int) -> None:
-        """Size and show the four edge strips for this frame.
+    def _set_outline_visible(self, visible: bool) -> None:
+        """Change colored-edge visibility without hiding the status labels."""
+        previous = getattr(self, "_outline_visible", True)
+        if previous == visible:
+            return
+        if not visible:
+            for win in self.wins.values():
+                _X11.XUnmapWindow(self.display.dpy, win)
+            _X11.XFlush(self.display.dpy)
+        self._outline_visible = visible
+        LOGGER.debug(
+            "outline border visibility changed note=%s visible=%s",
+            self.spec.note_id,
+            visible,
+        )
+
+    def place(
+        self,
+        x: int,
+        y: int,
+        width: int,
+        height: int,
+        *,
+        focused_toplevel: int | None = None,
+    ) -> None:
+        """Place the frame's colored edges and status labels.
 
         Skips X11 reparent/MoveResize/Clear/Map/Raise when the desired
         geometry, color, opacity, thickness, and parent match
         ``last_place_key`` (see :func:`outline_place_needed`). Re-places on
-        first show, hide recovery, phase color change, or real geometry move.
+        first show, focus return, hide recovery, phase color change, or real
+        geometry move.
 
         Args:
             x: Terminal frame left edge in root coordinates.
             y: Terminal frame top edge in root coordinates.
             width: Terminal frame width in pixels.
             height: Terminal frame height in pixels.
+            focused_toplevel: Current X11 focus frame. The colored edge strips
+                are hidden only when this matches the terminal's frame; ``None``
+                keeps the ACC outline visible if focus cannot be resolved.
         """
         # Inside the frame: Super+T packs windows edge-to-edge; outside strips
         # spill into neighbors and look like a broken double border.
@@ -1321,7 +1375,20 @@ class OutlineFrameHost:
             thickness=int(self.spec.thickness),
             parent=int(place_parent) if place_parent is not None else None,
         )
-        if not outline_place_needed(self.last_place_key, desired):
+        # Keep the focused ACC terminal's four colored edges out of the
+        # selector's focus outline. Its corner labels and every other ACC
+        # terminal's status outline remain visible.
+        outline_visible = focused_toplevel is None or parent != focused_toplevel
+        if not outline_visible:
+            self._set_outline_visible(False)
+            self.last_frame = desired.frame
+            self.last_place_key = desired
+            self._place_labels(x, y, width, parent, offset)
+            return
+        was_outline_visible = getattr(self, "_outline_visible", True)
+        if was_outline_visible and not outline_place_needed(
+            self.last_place_key, desired
+        ):
             # Stable DONE (etc.) poll tick: leave strips alone so the bottom
             # edge does not flash against the tmux status bar. The countdown
             # still ticks — it changes on its own clock, not the frame's.
@@ -1357,6 +1424,7 @@ class OutlineFrameHost:
             )
         self.last_frame = desired.frame
         self.last_place_key = desired
+        self._set_outline_visible(True)
         self._place_labels(x, y, width, parent, offset)
 
     def _place_labels(
@@ -1393,9 +1461,7 @@ class OutlineFrameHost:
 
     def hide(self) -> None:
         """Unmap all four strips (and every corner label) and forget placement state."""
-        for win in self.wins.values():
-            _X11.XUnmapWindow(self.display.dpy, win)
-        _X11.XFlush(self.display.dpy)
+        self._set_outline_visible(False)
         self.index.hide()
         self.banner.hide()
         self.age.hide()
@@ -1638,6 +1704,7 @@ class OutlineHelperApp:
         self.display = X11Display()
         self.frames: dict[str, OutlineFrameHost] = {}
         self._current_desktop_cache: int | None = None
+        self._focused_toplevel_cache: int | None = self.display.focused_toplevel()
         # Last per-workspace numbering, kept only to log real changes instead
         # of every poll.
         self._index_map: dict[str, int] = {}
@@ -1967,11 +2034,12 @@ class OutlineHelperApp:
         host: OutlineFrameHost,
         sample: tuple[int | None, tuple[int, int, int, int] | None] | None = None,
     ) -> bool:
-        """Show strips only when the terminal's workspace is the current one.
+        """Place this terminal's frame only on its current workspace.
 
         Override-redirect strips bypass the WM, so without this check they
         stay visible on every virtual desktop (and look like they "leaked" to
-        another workspace/monitor session).
+        another workspace/monitor session). The focused terminal keeps its
+        status labels while its colored edges yield to the selector.
 
         Args:
             host: Frame host to place.
@@ -1993,7 +2061,7 @@ class OutlineHelperApp:
             host.hide()
             return False
         jumped = geometry_delta_large(host.last_frame, geom)
-        host.place(*geom)
+        host.place(*geom, focused_toplevel=self._focused_toplevel_cache)
         return jumped
 
     def _place_all(self) -> bool:
@@ -2017,6 +2085,9 @@ class OutlineHelperApp:
         """Re-sample every frame's window geometry and re-place strips that moved."""
         # Refresh current desktop each poll so workspace switches hide strips.
         self._current_desktop_cache = read_current_desktop()
+        # ACC colored outlines yield to the selector only for the focused
+        # tracked terminal; an unresolved X11 focus fails open to ACC colors.
+        self._focused_toplevel_cache = self.display.focused_toplevel()
         # Super+T move_resize_frame batches: immediately re-sample once so
         # strips catch the settled frame without waiting another full poll.
         if self._place_all():
