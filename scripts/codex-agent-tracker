@@ -2504,7 +2504,7 @@ def resolve_codex_default_model(
     model: str | None,
     env: dict[str, str],
 ) -> str | None:
-    """Resolve the no-flag Codex launch to the configured GPT-6 Astra default.
+    """Resolve the no-flag Codex launch to the configured GPT-6 Luna default.
 
     The selected account remains relevant to authentication and rate-limit
     reporting, but no longer changes model selection. Explicit model choices
@@ -2515,7 +2515,7 @@ def resolve_codex_default_model(
         env: Launch environment containing the selected Codex account id.
 
     Returns:
-        The explicit model or GPT-6 Astra when no model was selected.
+        The explicit model or GPT-6 Luna when no model was selected.
     """
     if model:
         return model
@@ -7969,7 +7969,7 @@ def _build_parser():
     parser_ca.add_argument("--model", default="")
     _add_reasoning_effort_flags(
         parser_ca,
-        default="xhigh",
+        default=DEFAULT_EFFORTS.get("codex", "xhigh"),
         include_max=True,
         include_ultra=True,
     )

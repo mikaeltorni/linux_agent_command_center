@@ -72,7 +72,7 @@ The model selectors consumed by the shared dispatcher are:
 
 | Harness family | Runtime model variable |
 | --- | --- |
-| `ca` / Codex | GPT-6 Astra by default or explicit `--model` |
+| `ca` / Codex | GPT-6 Luna with xhigh reasoning by default, or explicit `--model` |
 | `qa` / Local | `QWEN_CODEX_LMSTUDIO_MODEL` |
 | `oa` / OpenRouter | `OPENROUTER_CODEX_MODEL` |
 | `ga` / Grok and bare `grok` | `GROK_CODEX_MODEL` |
