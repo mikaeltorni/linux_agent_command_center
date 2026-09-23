@@ -811,7 +811,10 @@ launch if the extension is unavailable.
 Phrase Automation's live monitor can also record a model selected after launch
 from any ACC runtime status row (Codex, Claude, OpenRouter, NVIDIA, Local/Qwen,
 Cline, Grok, or OpenCode). ACC stores that observed id in the registry and
-reuses the runtime's native model flag when recreating the tmux session.
+reuses the runtime's native model flag when recreating the tmux session. Codex
+display labels from the status row (for example, `GPT-6-Sol`) are resolved to
+their catalog model IDs (`gpt-6-sol`) before storage and on restore of older
+session records.
 
 Numbered `qwen1..qwen10` and `codex1..codex10` wrappers are retired.
 

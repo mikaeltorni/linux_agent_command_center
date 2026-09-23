@@ -1623,6 +1623,50 @@ def test_record_observed_gpt6_repairs_codex_restore_command_without_model_flag(
     ]
 
 
+def test_record_observed_codex_display_name_uses_model_id(tmp_path, monkeypatch):
+    """A pane's display label must never become the Codex API model ID."""
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    tracker_sessions.record_session(
+        kind="codex",
+        project_path="/repo",
+        project_name="repo",
+        summary="Display model restore",
+        tmux_name="acc-codex-display01",
+        session_id="display01",
+        launch_command=["/bin/codex", "-m", "gpt-6-astra", "/goal first turn"],
+        tracker_executable="/bin/agent-command-center",
+        root=tmp_path,
+    )
+
+    updated = tracker_sessions.record_observed_model(
+        "acc-codex-display01", "GPT-6-Sol", root=tmp_path
+    )
+
+    assert updated["observed_model"] == "gpt-6-sol"
+    assert updated["launch_command"] == [
+        "/bin/codex", "-m", "gpt-6-sol", "/goal first turn"
+    ]
+    assert tracker_sessions.build_restore_command(
+        updated, runtime_session_id="runtime-1"
+    ) == ["/bin/codex", "-m", "gpt-6-sol", "resume", "runtime-1"]
+
+
+def test_restore_repairs_legacy_codex_display_name_without_registry_rewrite():
+    """Existing sessions with bad saved labels resume with the model ID."""
+    entry = {
+        "kind": "codex",
+        "launch_command": [
+            "/bin/codex", "-m", "GPT-6-Sol", "/goal first turn"
+        ],
+        "observed_model": "GPT-6-Sol",
+    }
+
+    assert tracker_sessions.build_restore_command(
+        entry, runtime_session_id="runtime-2"
+    ) == ["/bin/codex", "-m", "gpt-6-sol", "resume", "runtime-2"]
+    assert entry["launch_command"][2] == "GPT-6-Sol"
+
+
 def test_record_observed_model_replaces_stale_claude_model_flag(tmp_path, monkeypatch):
     """A user model switch is reflected in Claude's next restore command."""
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
