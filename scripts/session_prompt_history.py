@@ -464,7 +464,7 @@ def show_prompt_history_popup(title: str, prompts: list[str | dict[str, str]]) -
     argv = [
         "zenity", "--text-info", f"--title={title}",
         "--modal", "--ok-label=Close",
-        "--width=900", "--height=650", "--font=Monospace 11",
+        "--width=1600", "--height=900", "--font=Monospace 11",
     ]
     try:
         result = subprocess.run(

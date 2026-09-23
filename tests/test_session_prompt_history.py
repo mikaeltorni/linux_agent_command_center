@@ -197,6 +197,8 @@ def test_popup_passes_history_to_zenity_stdin_without_shell(monkeypatch):
     assert kwargs["input"] == "one\n\ntwo\nlines\n"
     assert kwargs.get("shell", False) is False
     assert "--title=A <title>" in argv
+    assert "--width=1600" in argv
+    assert "--height=900" in argv
 
 
 def test_popup_displays_agent_and_user_turns_in_order(monkeypatch):
