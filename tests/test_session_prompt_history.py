@@ -53,6 +53,22 @@ def test_conversation_preserves_order_and_skips_codex_tool_and_context_records(t
     ]
 
 
+def test_discussion_groups_agent_messages_between_user_turns(tmp_path):
+    home = tmp_path / "codex"
+    _write(home / "sessions" / "rollout-summary-1.jsonl", [
+        {"type": "event_msg", "payload": {"type": "user_message", "message": "first"}},
+        {"type": "response_item", "payload": {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "checking"}]}},
+        {"type": "response_item", "payload": {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "done"}]}},
+        {"type": "event_msg", "payload": {"type": "user_message", "message": "second"}},
+    ])
+    entry = {"kind": "codex", "runtime_session_id": "summary-1", "launch_env": {"CODEX_HOME": str(home)}}
+    assert session_prompt_history.discussion_for_session(entry) == [
+        {"role": "user", "text": "first"},
+        {"role": "agent", "text": "checking\n\ndone"},
+        {"role": "user", "text": "second"},
+    ]
+
+
 def test_codex_style_history_falls_back_to_user_response_items_without_events(tmp_path):
     """Local/Qwen rollouts may record user turns only as response items."""
     home = tmp_path / "qwen"

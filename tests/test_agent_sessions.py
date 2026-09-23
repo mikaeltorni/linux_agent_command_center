@@ -43,7 +43,7 @@ def test_prompt_history_title_selects_only_matching_registered_session(monkeypat
     seen = []
     monkeypatch.setattr(tracker, "resolve_transfer_session_by_window_title", lambda title: chosen if title == "exact title" else None)
     turns = [{"role": "user", "text": "one"}, {"role": "agent", "text": "done"}]
-    monkeypatch.setattr(tracker, "conversation_for_session", lambda entry: seen.append(entry["id"]) or turns)
+    monkeypatch.setattr(tracker, "discussion_for_session", lambda entry: seen.append(entry["id"]) or turns)
     monkeypatch.setattr(tracker, "show_prompt_history_popup", lambda title, prompts: seen.append((title, prompts)) or 0)
 
     assert tracker.cmd_prompt_history(argparse.Namespace(title="exact title", session_id="")) == 0
@@ -59,7 +59,7 @@ def test_prompt_history_without_flags_uses_callers_tmux_session(monkeypatch):
     seen = []
     monkeypatch.setattr(tracker, "current_tmux_session_name", lambda: "acc-codex-caller")
     monkeypatch.setattr(tracker, "get_session_by_tmux_name", lambda name: chosen if name == "acc-codex-caller" else None)
-    monkeypatch.setattr(tracker, "conversation_for_session", lambda entry: seen.append(entry["id"]) or [{"role": "user", "text": "hello"}])
+    monkeypatch.setattr(tracker, "discussion_for_session", lambda entry: seen.append(entry["id"]) or [{"role": "user", "text": "hello"}])
     monkeypatch.setattr(tracker, "show_prompt_history_popup", lambda *_args: 0)
 
     assert tracker.cmd_prompt_history(argparse.Namespace(title="", session_id="")) == 0
@@ -74,7 +74,7 @@ def test_prompt_history_json_emits_exact_title_scoped_prompts(monkeypatch, capsy
                         lambda title: chosen if title == "exact title" else None)
     monkeypatch.setattr(tracker, "prompts_for_session",
                         lambda _entry: ["/goal one", "further\ntext"])
-    monkeypatch.setattr(tracker, "conversation_for_session",
+    monkeypatch.setattr(tracker, "discussion_for_session",
                         lambda _entry: [{"role": "user", "text": "/goal one"},
                                         {"role": "agent", "text": "Done"}])
     monkeypatch.setattr(tracker, "show_prompt_history_popup",
