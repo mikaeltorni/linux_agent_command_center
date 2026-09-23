@@ -3466,11 +3466,20 @@ def initialize_session_watch(state: dict) -> None:
 def best_agent_for_session(state: dict, path: Path, cwd: str | None) -> dict:
     """Choose the tracked agent matching a session event."""
     kind = session_kind(path)
+    bound_token = state.get("session_agent_tokens", {}).get(str(path), "")
+    bound = state.get("agents", {}).get(bound_token) if bound_token else None
+    if isinstance(bound, dict) and bound.get("kind") == kind:
+        return bound
     agents = [
         agent
         for agent in tracked_agents(state)
         if agent.get("kind") == kind
     ]
+    turn_id = state.get("session_context", {}).get(str(path), {}).get("turn_id", "")
+    if turn_id:
+        for agent in reversed(agents):
+            if agent.get("active_turn") and agent.get("active_turn_id") == turn_id:
+                return agent
     if cwd:
         exact = [agent for agent in agents if agent.get("cwd") == cwd]
         if exact:
@@ -3536,6 +3545,22 @@ def mark_agent_turn_started(state: dict, agent: dict, path: Path, context: dict)
             if turn_id and stored.get("active_turn") and stored.get("active_turn_id") == turn_id:
                 return False
             if turn_id and context.get("last_completed_turn_id") == turn_id:
+                return False
+            if (
+                stored.get("kind") == "codex"
+                and stored.get("active_turn")
+                and not stored.get("active_turn_id")
+            ):
+                # UserPromptSubmit arrived first; bind its existing timer to
+                # the JSONL turn without replacing the hook's start instant.
+                stored["active_turn_id"] = turn_id
+                state.setdefault("session_agent_tokens", {})[str(path)] = stored.get(
+                    "token", ""
+                )
+                append_log(
+                    f"Codex session turn bound to hook token={stored.get('token', '')} "
+                    f"turn_id={turn_id or '-'}"
+                )
                 return False
             if queue_item_status(state, stored.get("queue_id", "")) in {"done", "failed", "cancelled"}:
                 stored["queue_id"] = ""
