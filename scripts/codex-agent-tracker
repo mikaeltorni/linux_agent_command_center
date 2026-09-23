@@ -7292,6 +7292,8 @@ def apply_image_inputs(
     """Apply cached images to a runtime command without forking launch paths.
 
     Codex-derived runtimes receive their native repeatable ``--image`` option.
+    Their image option accepts multiple values, so ``--`` ends that option
+    before the launch path appends the positional prompt.
     Other harnesses receive an explicit prompt appendix directing their built-in
     file/image reader to each absolute cache path.
 
@@ -7310,6 +7312,7 @@ def apply_image_inputs(
     if kind in NATIVE_IMAGE_INPUT_KINDS:
         for image_path in image_paths:
             updated_command.extend(["--image", image_path])
+        updated_command.append("--")
         append_log(f"image inputs attached kind={kind} count={len(image_paths)} mode=native")
         return updated_command, prompt
     rendered_paths = "\n".join(f"- {json.dumps(path)}" for path in image_paths)

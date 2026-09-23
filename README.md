@@ -419,6 +419,8 @@ Place shortcut flags immediately after the command name and before quoted prompt
   The clipboard option reads a PNG or JPEG image and saves it under
   `~/.local/state/codex-agent-tracker/clipboard-images/` with private file
   permissions, so queued launches keep the image after the clipboard changes.
+  One `-ic` attaches exactly one saved image from the clipboard; the prompt
+  remains text even when it contains commas or multiple words.
   These saved images remain there until you remove them. Codex-derived runtimes
   receive native image attachments; the other harnesses receive the validated
   absolute paths with an instruction to inspect them through their built-in

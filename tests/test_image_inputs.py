@@ -174,7 +174,7 @@ def test_codex_family_gets_native_images_and_other_harnesses_get_context(tmp_pat
         command, prompt = tracker.apply_image_inputs(
             kind,
             [f"/{kind}"],
-            "inspect both images",
+            "inspect both images, then explain",
             [first, second],
         )
         assert command == [
@@ -183,8 +183,9 @@ def test_codex_family_gets_native_images_and_other_harnesses_get_context(tmp_pat
             first,
             "--image",
             second,
+            "--",
         ]
-        assert prompt == "inspect both images"
+        assert prompt == "inspect both images, then explain"
 
     for kind in ("claude", "cline", "grok", "opencode"):
         command, prompt = tracker.apply_image_inputs(
@@ -225,14 +226,14 @@ def test_launch_agent_applies_images_before_runtime_prompt(tmp_path, monkeypatch
     for kind in ("codex", "openrouter", "nvidia", "claude", "cline", "grok"):
         tracker.launch_agent(
             kind,
-            "inspect this screenshot",
+            "inspect this screenshot, then explain",
             interactive=kind in {"cline", "grok"},
             image_paths=[image],
         )
 
     native = {kind: command for kind, command in launches[:3]}
     for kind in ("codex", "openrouter", "nvidia"):
-        assert native[kind][-3:] == ["--image", image, "inspect this screenshot"]
+        assert native[kind][-4:] == ["--image", image, "--", "inspect this screenshot, then explain"]
     for kind, command in launches[3:]:
         assert "--image" not in command
         assert image in command[-1]
