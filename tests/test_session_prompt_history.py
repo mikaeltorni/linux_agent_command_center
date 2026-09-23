@@ -199,6 +199,18 @@ def test_popup_passes_history_to_zenity_stdin_without_shell(monkeypatch):
     assert "--title=A <title>" in argv
 
 
+def test_popup_displays_agent_and_user_turns_in_order(monkeypatch):
+    calls = []
+    monkeypatch.setattr(session_prompt_history, "ensure_gui_session_env", lambda: None)
+    monkeypatch.setattr(session_prompt_history.shutil, "which", lambda _name: "/usr/bin/zenity")
+    monkeypatch.setattr(session_prompt_history.subprocess, "run",
+                        lambda argv, **kwargs: calls.append(kwargs["input"]) or subprocess.CompletedProcess(argv, 0))
+    session_prompt_history.show_prompt_history_popup("History", [
+        {"role": "user", "text": "hello"}, {"role": "agent", "text": "hi"},
+    ])
+    assert calls == ["1. User: hello\n\n2. Agent: hi\n"]
+
+
 def test_escape_cancellation_closes_the_focused_popup_cleanly(monkeypatch):
     """Zenity's Escape response must close a modal history dialog successfully."""
     calls = []
