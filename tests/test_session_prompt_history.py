@@ -53,7 +53,7 @@ def test_conversation_preserves_order_and_skips_codex_tool_and_context_records(t
     ]
 
 
-def test_discussion_groups_agent_messages_between_user_turns(tmp_path):
+def test_discussion_keeps_last_agent_message_between_user_turns(tmp_path):
     home = tmp_path / "codex"
     _write(home / "sessions" / "rollout-summary-1.jsonl", [
         {"type": "event_msg", "payload": {"type": "user_message", "message": "first"}},
@@ -64,8 +64,28 @@ def test_discussion_groups_agent_messages_between_user_turns(tmp_path):
     entry = {"kind": "codex", "runtime_session_id": "summary-1", "launch_env": {"CODEX_HOME": str(home)}}
     assert session_prompt_history.discussion_for_session(entry) == [
         {"role": "user", "text": "first"},
-        {"role": "agent", "text": "checking\n\ndone"},
+        {"role": "agent", "text": "done"},
         {"role": "user", "text": "second"},
+    ]
+
+
+def test_discussion_waits_for_codex_final_answer_on_active_turn(tmp_path):
+    home = tmp_path / "codex"
+    path = home / "sessions" / "rollout-active-1.jsonl"
+    records = [
+        {"type": "event_msg", "payload": {"type": "user_message", "message": "build it"}},
+        {"type": "response_item", "payload": {"type": "message", "role": "assistant", "phase": "commentary", "content": [{"type": "output_text", "text": "working"}]}},
+    ]
+    _write(path, records)
+    entry = {"kind": "codex", "runtime_session_id": "active-1", "launch_env": {"CODEX_HOME": str(home)}}
+    assert session_prompt_history.discussion_for_session(entry) == [
+        {"role": "user", "text": "build it"},
+    ]
+    records.append({"type": "response_item", "payload": {"type": "message", "role": "assistant", "phase": "final_answer", "content": [{"type": "output_text", "text": "built"}]}})
+    _write(path, records)
+    assert session_prompt_history.discussion_for_session(entry) == [
+        {"role": "user", "text": "build it"},
+        {"role": "agent", "text": "built"},
     ]
 
 
