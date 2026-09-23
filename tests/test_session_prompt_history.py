@@ -208,7 +208,7 @@ def test_popup_displays_agent_and_user_turns_in_order(monkeypatch):
     session_prompt_history.show_prompt_history_popup("History", [
         {"role": "user", "text": "hello"}, {"role": "agent", "text": "hi"},
     ])
-    assert calls == ["1. User: hello\n\n2. Agent: hi\n"]
+    assert calls == ["            1. User: hello\n\n2. Agent: hi\n"]
 
 
 def test_escape_cancellation_closes_the_focused_popup_cleanly(monkeypatch):
