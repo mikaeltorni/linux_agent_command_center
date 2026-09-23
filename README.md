@@ -759,7 +759,7 @@ the clipboard write. The bridge is `agent-command-center copy-window --title TIT
 the shared CLI also supports `agent-command-center transfer --source-session ID --copy`.
 
 Run `agent-command-center prompt-history` from a wrapped ACC console to open a
-wide, scrollable popup of that conversation's user and agent turns.
+wide, scrollable popup that groups each user turn with its agent response.
 `--session-id ID` selects a registered session explicitly, and `--title TITLE`
 selects the exact published Kitty title. Add `--json` to print the title,
 prompt array, and ordered `user`/`agent` turns for desktop overlays without

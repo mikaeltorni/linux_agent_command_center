@@ -439,6 +439,27 @@ def conversation_for_session(entry: dict[str, Any]) -> list[dict[str, str]]:
     return turns
 
 
+def discussion_for_session(entry: dict[str, Any]) -> list[dict[str, str]]:
+    """Group each user turn with its following agent messages for a compact history."""
+    discussion: list[dict[str, str]] = []
+    agent_messages: list[str] = []
+
+    def flush_agent_messages() -> None:
+        if agent_messages:
+            discussion.append({"role": "agent", "text": "\n\n".join(agent_messages)})
+            agent_messages.clear()
+
+    for turn in conversation_for_session(entry):
+        if turn["role"] == "user":
+            flush_agent_messages()
+            discussion.append(turn)
+        elif discussion:
+            agent_messages.append(turn["text"])
+    flush_agent_messages()
+    logger.info("discussion grouped session=%s rows=%d", entry.get("id") or "(unknown)", len(discussion))
+    return discussion
+
+
 def _popup_turn(turn: str | dict[str, str]) -> str:
     """Format one turn without an ordinal, with user text on the right."""
     if isinstance(turn, str):

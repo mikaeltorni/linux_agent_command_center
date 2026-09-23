@@ -87,7 +87,7 @@ from tracker_phrase_automation import (
     maybe_mark_phrase_automation_note_done,
     phrase_automation_linkage_from_env,
 )
-from session_prompt_history import conversation_for_session, prompts_for_session, show_prompt_history_popup
+from session_prompt_history import discussion_for_session, prompts_for_session, show_prompt_history_popup
 from stale_pane_monitor import update_stopped_agents_from_panes
 from agent_status_publisher import background_status_publisher, publish_agent_status_tick
 from tracker_sessions import (
@@ -1691,9 +1691,9 @@ def cmd_prompt_history(args) -> int:
     if getattr(args, "json", False):
         prompts = prompts_for_session(entry)
         print(json.dumps({"title": popup_title, "prompts": prompts,
-                          "turns": conversation_for_session(entry)}, ensure_ascii=False))
+                          "turns": discussion_for_session(entry)}, ensure_ascii=False))
         return 0
-    return show_prompt_history_popup(popup_title, conversation_for_session(entry))
+    return show_prompt_history_popup(popup_title, discussion_for_session(entry))
 
 
 def cmd_sessions_attach(args) -> int:
