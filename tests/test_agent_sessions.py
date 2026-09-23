@@ -3197,6 +3197,34 @@ def test_codex_runtime_validation_rejects_other_parallel_launch(tmp_path):
     assert not tracker.runtime_session_id_exists(entries["backlog"], "seagate")
 
 
+def test_codex_runtime_validation_accepts_matching_image_launch(tmp_path):
+    """Codex image messages may replace the textual prompt with image content."""
+    tracker = load_tracker_module()
+    home = tmp_path / "codex-home"
+    session_dir = home / "sessions" / "2026" / "09" / "23"
+    session_dir.mkdir(parents=True)
+    image_path = str(tmp_path / "clipboard.png")
+    prompt = "/goal read this image\n\nBefore starting work"
+    (session_dir / "rollout-image.jsonl").write_text("\n".join(json.dumps(item) for item in (
+        {"type": "session_meta", "payload": {"id": "image", "cwd": "/repo"}},
+        {"type": "response_item", "payload": {"type": "message", "role": "user",
+            "content": [
+                {"type": "input_text", "text": f'<image path="{image_path}">'},
+                {"type": "input_image", "image_url": "data:image/png;base64,AAAA"},
+                {"type": "input_text", "text": "Codex could not read the textual prompt"},
+            ]}},
+    )) + "\n")
+    entry = tracker_sessions.record_session(
+        kind="codex", project_path="/repo", project_name="repo", summary="Image read",
+        tmux_name="acc-codex-image", session_id="image", launch_env={"CODEX_HOME": str(home)},
+        launch_command=["codex", "--image", image_path, prompt],
+        copy_prompt="/goal read this image", root=tmp_path,
+    )
+    assert tracker.runtime_session_id_exists(entry, "image")
+    entry["launch_command"][2] = str(tmp_path / "other.png")
+    assert not tracker.runtime_session_id_exists(entry, "image")
+
+
 def test_cmd_sessions_prune_fails_when_no_current_session(monkeypatch, tmp_path):
     tracker = load_tracker_module()
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
