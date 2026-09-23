@@ -194,7 +194,7 @@ def test_popup_passes_history_to_zenity_stdin_without_shell(monkeypatch):
 
     argv, kwargs = calls[0]
     assert argv[:2] == ["zenity", "--text-info"]
-    assert kwargs["input"] == "1. one\n\n2. two\nlines\n"
+    assert kwargs["input"] == "one\n\ntwo\nlines\n"
     assert kwargs.get("shell", False) is False
     assert "--title=A <title>" in argv
 
@@ -208,7 +208,7 @@ def test_popup_displays_agent_and_user_turns_in_order(monkeypatch):
     session_prompt_history.show_prompt_history_popup("History", [
         {"role": "user", "text": "hello"}, {"role": "agent", "text": "hi"},
     ])
-    assert calls == ["            1. User: hello\n\n2. Agent: hi\n"]
+    assert calls == ["            User: hello\n\nAgent: hi\n"]
 
 
 def test_escape_cancellation_closes_the_focused_popup_cleanly(monkeypatch):
