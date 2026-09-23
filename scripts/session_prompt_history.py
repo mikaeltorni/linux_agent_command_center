@@ -502,8 +502,9 @@ def discussion_for_session(entry: dict[str, Any]) -> list[dict[str, str]]:
                 minutes = max(1, round((finished - started).total_seconds() / 60))
                 hours, remainder = divmod(minutes, 60)
                 duration = (
-                    f"{hours}h {remainder} minutes" if hours and remainder
-                    else f"{hours}h" if hours else f"{minutes} minutes"
+                    f"{hours}h {remainder} minute{'s' if remainder != 1 else ''}"
+                    if hours and remainder else f"{hours}h" if hours
+                    else f"{minutes} minute{'s' if minutes != 1 else ''}"
                 )
                 return f"Agent worked for {duration} with {count_text}"
         return f"Agent worked through {count_text}"
