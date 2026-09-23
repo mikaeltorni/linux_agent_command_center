@@ -21,7 +21,7 @@ COMMIT_DEFAULT_MODELS = {
 # No-flag defaults when the runtime's model env var is unset. Kinds not listed
 # here keep an empty fallback so the native CLI can apply its own config.
 DEFAULT_MODELS = {
-    "codex": "gpt-6-astra",
+    "codex": "gpt-6-luna",
     "grok": "grok-4.6",
 }
 
@@ -63,6 +63,7 @@ MODEL_EFFORTS: dict[str, dict[str, tuple[str, ...]]] = {
 
 # Effort applied when the user passes no -l/-m/-h/-xh flag at all.
 DEFAULT_EFFORTS: dict[str, str] = {
+    "codex": "xhigh",
     "grok": "medium",
 }
 
@@ -150,7 +151,7 @@ MODEL_CATALOGS: dict[str, tuple[ModelSpec, ...]] = {
             "gpt-6-luna",
             "gpt-6-luna",
             "GPT-6 Luna",
-            "xhigh preset default; max reasoning",
+            "default model; xhigh by default, max supported",
             aliases=("luna",),
         ),
         ModelSpec("gpt-5.5", "gpt-5.5", "GPT-5.5", "recommended"),

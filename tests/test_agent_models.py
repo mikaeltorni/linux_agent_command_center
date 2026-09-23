@@ -135,6 +135,35 @@ def test_bare_codex_parser_leaves_default_resolution_to_launch():
     assert tracker.parse_args(["cx", "fix"]).model == ""
 
 
+def test_codex_account_launchers_share_luna_xhigh_defaults():
+    """Bare and numbered Codex launchers share the Luna/xhigh defaults."""
+    tracker = load_module(
+        "codex_agent_tracker_all_codex_defaults", SCRIPTS / "codex-agent-tracker"
+    )
+    commands = (
+        "ca",
+        "cx",
+        *(
+            f"{family}{instance}"
+            for family in ("ca", "cx")
+            for instance in range(1, 10)
+        ),
+    )
+
+    for command in commands:
+        args = tracker.parse_args([command, "finish", "the", "task"])
+
+        assert args.model == "", command
+        assert args.reasoning_effort == "xhigh", command
+        assert args.prompt == ["finish", "the", "task"], command
+
+    assert tracker.default_model_for_kind("codex") == "gpt-6-luna"
+    assert tracker.DEFAULT_EFFORTS["codex"] == "xhigh"
+    assert "gpt-6-luna [default model; xhigh by default, max supported]" in (
+        tracker.format_model_list("codex", "ca")
+    )
+
+
 def test_bare_claude_shorthands_select_current_flagships():
     """Bare -opus/-sonnet/-haiku map to the current Opus, Sonnet, and Haiku."""
     tracker = load_module("codex_agent_tracker_shorthands", SCRIPTS / "codex-agent-tracker")
@@ -155,7 +184,7 @@ def test_commit_aliases_default_to_cheapest_models_and_allow_overrides():
     assert tracker.parse_args(["ccc", "-opus-5"]).model == "opus[1m]"
 
 
-def test_launch_agent_forwards_exact_model_flags(monkeypatch):
+def test_launch_agent_uses_luna_default_model(monkeypatch):
     """Each runtime should receive its native model option and exact ID."""
     tracker = load_module("codex_agent_tracker_model_launch", SCRIPTS / "codex-agent-tracker")
     commands = []
@@ -199,7 +228,7 @@ def test_launch_agent_forwards_exact_model_flags(monkeypatch):
 
 
 def test_default_codex_launch_pins_gpt6_for_selected_account(monkeypatch):
-    """A selected Codex account launches with the GPT-6 Astra default."""
+    """A selected Codex account launches with the GPT-6 Luna default."""
     tracker = load_module("codex_agent_tracker_gpt6_default", SCRIPTS / "codex-agent-tracker")
     commands = []
 
@@ -227,12 +256,12 @@ def test_default_codex_launch_pins_gpt6_for_selected_account(monkeypatch):
 
     assert commands[0][1][tracker.ACC_CODEX_INSTANCE_ENV] == "3"
     assert commands[0][2][1:3] == ["--yolo", "-m"]
-    assert commands[0][2][3] == "gpt-6-astra"
+    assert commands[0][2][3] == "gpt-6-luna"
     assert commands[0][2][-1] == "fix the bug"
 
 
-def test_default_codex_launch_uses_gpt6_when_account_has_capacity(monkeypatch):
-    """A healthy selected account uses the same GPT-6 Astra default."""
+def test_default_codex_launch_uses_luna_when_account_has_capacity(monkeypatch):
+    """A healthy selected account uses the same GPT-6 Luna default."""
     tracker = load_module("codex_agent_tracker_gpt6_healthy_default", SCRIPTS / "codex-agent-tracker")
     commands = []
 
@@ -259,7 +288,7 @@ def test_default_codex_launch_uses_gpt6_when_account_has_capacity(monkeypatch):
     tracker.launch_agent("codex", "use the configured default")
 
     assert commands[0][1:3] == ["--yolo", "-m"]
-    assert commands[0][3] == "gpt-6-astra"
+    assert commands[0][3] == "gpt-6-luna"
     assert commands[0][-1] == "use the configured default"
 
 
