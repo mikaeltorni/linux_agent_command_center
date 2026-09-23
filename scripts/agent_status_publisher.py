@@ -228,6 +228,11 @@ def _agents_by_feature_key(agents: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return indexed
 
 
+# A monitor tick may arrive before the footer's next whole-second redraw. Keep
+# a proven run through that gap, but stop it if the counter stays frozen.
+CODEX_FOOTER_PROGRESS_HOLD_SECONDS = 15
+
+
 def _parse_iso(value: object) -> datetime | None:
     """Parse an ISO-8601 timestamp into a UTC datetime, or None when unparsable."""
     text = str(value or "").strip()
@@ -824,15 +829,27 @@ def build_agent_status_entries(
             note_id = _note_id_from_registry(reg)
         pane_text = capture(tmux_name) or ""
         pane_store = _pane_activity if activity_state is None else activity_state
-        previous_footer_elapsed = (pane_store.get(tmux_name) or {}).get("footer_elapsed_seconds")
+        previous_pane = pane_store.get(tmux_name) or {}
+        previous_footer_elapsed = previous_pane.get("footer_elapsed_seconds")
         footer_elapsed = codex_footer_elapsed_seconds(pane_text)
+        footer_advancing = (
+            isinstance(footer_elapsed, int)
+            and isinstance(previous_footer_elapsed, int)
+            and footer_elapsed > previous_footer_elapsed
+        )
+        footer_progress_at = (
+            reference if footer_advancing else _parse_iso(previous_pane.get("footer_progress_at"))
+        )
         pane_write_at = update_pane_activity(
             tmux_name,
             pane_text,
             now=reference,
             state=activity_state,
         )
-        pane_store.setdefault(tmux_name, {})["footer_elapsed_seconds"] = footer_elapsed
+        pane_store.setdefault(tmux_name, {}).update({
+            "footer_elapsed_seconds": footer_elapsed,
+            "footer_progress_at": footer_progress_at.isoformat() if footer_progress_at else "",
+        })
         record = agent if isinstance(agent, dict) else reg
         # Phase resolution gets the *known* instant only: an unknown one used to
         # default to now, which read as "active right now" and flashed RUNNING
@@ -907,26 +924,34 @@ def build_agent_status_entries(
             if kind == "codex":
                 # Scanned Codex processes and missed hooks can still show a
                 # genuine turn. Require the footer clock to advance across two
-                # samples; a restored transcript or stale post-Stop spinner
-                # then cannot start a fresh timer.
+                # samples; then hold that proof briefly across redraw gaps.
+                prior_start = work_history.get(tmux_name).working_since
                 inferred_start = (
                     reference - timedelta(seconds=footer_elapsed)
                     if decision.reason == "in-flight-footer"
-                    and isinstance(footer_elapsed, int)
-                    and isinstance(previous_footer_elapsed, int)
-                    and footer_elapsed > previous_footer_elapsed
+                    and footer_advancing
                     else None
                 )
                 completed_at = _parse_iso(turn_ended_at)
+                candidate_start = prior_start or inferred_start
+                recent_progress = (
+                    footer_progress_at is not None
+                    and (reference - footer_progress_at).total_seconds()
+                    <= CODEX_FOOTER_PROGRESS_HOLD_SECONDS
+                )
                 observed_codex_footer = (
-                    inferred_start is not None
-                    and (completed_at is None or inferred_start > completed_at)
+                    decision.reason == "in-flight-footer"
+                    and isinstance(footer_elapsed, int)
+                    and isinstance(previous_footer_elapsed, int)
+                    and footer_elapsed >= previous_footer_elapsed
+                    and recent_progress
+                    and candidate_start is not None
+                    and (completed_at is None or candidate_start > completed_at)
                 )
                 observed_working = active_turn or observed_codex_footer
-                if observed_codex_footer and not active_turn:
+                if observed_codex_footer and not active_turn and prior_start is None:
                     turn_started_at = inferred_start
-                    if work_history.get(tmux_name).working_since is None:
-                        logger.info("Codex run start inferred from advancing footer session=%s", tmux_name)
+                    logger.info("Codex run start inferred from advancing footer session=%s", tmux_name)
             else:
                 observed_working = run_phase_is_active(
                     decision.phase
