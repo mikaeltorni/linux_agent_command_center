@@ -536,9 +536,8 @@ def _popup_turn(turn: str | dict[str, str]) -> str:
         return f"{turn['text']}\n\n"
     user = turn["role"] == "user"
     indent = "\t" if user else ""
-    speaker = "User" if user else "Agent"
     content = turn["text"].replace("\n", "\n" + indent)
-    return f"{indent}{speaker}: {content}\n\n"
+    return f"{indent}{content}\n\n"
 
 
 def show_prompt_history_popup(title: str, prompts: list[str | dict[str, str]]) -> int:
