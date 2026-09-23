@@ -3225,6 +3225,47 @@ def test_codex_runtime_validation_accepts_matching_image_launch(tmp_path):
     assert not tracker.runtime_session_id_exists(entry, "image")
 
 
+def test_codex_runtime_lookup_matches_parallel_launch_prompts(tmp_path, monkeypatch):
+    """Two near-simultaneous launches select their own opening transcripts."""
+    tracker = load_tracker_module()
+    monkeypatch.setattr(tracker, "claimed_runtime_session_ids", lambda *_args, **_kwargs: set())
+    home = tmp_path / "codex-home"
+    session_dir = home / "sessions" / "2026" / "09" / "23"
+    session_dir.mkdir(parents=True)
+    entries = {}
+    for name, prompt, started in (
+        ("seagate", "/goal Mount Seagate disks", "2026-09-23T10:00:01Z"),
+        ("backlog", "/goal Review backlog", "2026-09-23T10:00:06Z"),
+    ):
+        path = session_dir / f"rollout-{name}.jsonl"
+        path.write_text("\n".join(json.dumps(item) for item in (
+            {"type": "session_meta", "payload": {
+                "id": name, "cwd": "/repo", "timestamp": started,
+            }},
+            {"type": "response_item", "payload": {"type": "message", "role": "user",
+                "content": [{"type": "input_text", "text": prompt}]}},
+        )) + "\n")
+        entries[name] = {
+            "id": name, "kind": "codex", "project_path": "/repo",
+            "created_at": "2026-09-23T10:00:00Z", "copy_prompt": prompt,
+            "launch_command": ["codex", prompt], "launch_env": {"CODEX_HOME": str(home)},
+        }
+
+    for name, entry in entries.items():
+        assert tracker.lookup_runtime_session_id(
+            "codex", "/repo", entry["launch_env"], entry=entry
+        ) == name
+
+    # Identical opening prompts cannot be assigned safely by recency alone.
+    backlog_path = session_dir / "rollout-backlog.jsonl"
+    backlog_items = [json.loads(line) for line in backlog_path.read_text().splitlines()]
+    backlog_items[1]["payload"]["content"][0]["text"] = entries["seagate"]["copy_prompt"]
+    backlog_path.write_text("\n".join(json.dumps(item) for item in backlog_items) + "\n")
+    assert tracker.lookup_runtime_session_id(
+        "codex", "/repo", entries["seagate"]["launch_env"], entry=entries["seagate"]
+    ) == ""
+
+
 def test_cmd_sessions_prune_fails_when_no_current_session(monkeypatch, tmp_path):
     tracker = load_tracker_module()
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
