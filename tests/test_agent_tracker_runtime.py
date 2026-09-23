@@ -1371,6 +1371,42 @@ def test_session_events_keep_their_bound_agent_when_cwds_match(tmp_path):
     assert tracker.best_agent_for_session(state, path, "/repo")["token"] == "first"
 
 
+def test_rate_limit_stops_only_the_blocked_codex_account(monkeypatch):
+    """A quota block ends the active turn once, without touching other logins."""
+    tracker = load_tracker_module()
+    agents = {
+        "healthy": {
+            "token": "healthy", "kind": "codex", "codex_instance": "1",
+            "active_turn": True, "active_turn_id": "turn-a",
+        },
+        "blocked": {
+            "token": "blocked", "kind": "codex", "codex_instance": "2",
+            "active_turn": True, "active_turn_id": "turn-b",
+        },
+    }
+    state = {"agents": agents}
+    events = []
+    monkeypatch.setattr(tracker, "append_log", events.append)
+    status = {
+        "clis": {"codex": {"enabled": True, "instances": [
+            {"id": 1, "selected": True, "windows": [{
+                "label": "5h", "used_percent": 40.0, "resets_at": 2_000_000,
+            }]},
+            {"id": 2, "windows": [{
+                "label": "5h", "used_percent": 100.0, "resets_at": 2_000_000,
+            }]},
+        ]}}
+    }
+
+    assert tracker.stop_rate_limited_turns(state, status=status, at=1_000_000) == 1
+    assert agents["healthy"]["active_turn"] is True
+    assert agents["blocked"]["active_turn"] is False
+    assert agents["blocked"]["active_turn_id"] == ""
+    assert agents["blocked"]["active_completed_at"]
+    assert tracker.stop_rate_limited_turns(state, status=status, at=1_000_001) == 0
+    assert len(events) == 1
+
+
 def test_turn_complete_announces_every_prompt_of_a_session(monkeypatch, tmp_path):
     """Interactive sessions key finish dedupe on the token, so a new turn must
     re-arm it: the 2nd and 3rd prompts of the same session announce again while

@@ -89,6 +89,7 @@ from tracker_phrase_automation import (
 )
 from session_prompt_history import discussion_for_session, prompts_for_session, show_prompt_history_popup
 from stale_pane_monitor import update_stopped_agents_from_panes
+from rate_limit_timer import read_status as read_rate_limit_status, timer_for_kind
 from agent_status_publisher import background_status_publisher, publish_agent_status_tick
 from tracker_sessions import (
     SESSION_KINDS,
@@ -3589,6 +3590,42 @@ def mark_agent_turn_completed(state: dict, agent: dict, path: Path, context: dic
     return False
 
 
+def stop_rate_limited_turns(
+    state: dict, *, status: dict | None = None, at: float | None = None
+) -> int:
+    """End active tracked turns whose own account has exhausted its quota.
+
+    The account-specific poller document is also used by the terminal's red
+    rate-limit banner. A blocked turn ends once here; a later fresh prompt hook
+    can start a new timer after the account becomes available again.
+    """
+    document = read_rate_limit_status() if status is None else status
+    moment = time.time() if at is None else float(at)
+    stopped = 0
+    for agent in state.get("agents", {}).values():
+        if not isinstance(agent, dict) or not agent.get("active_turn"):
+            continue
+        limited = timer_for_kind(
+            str(agent.get("kind") or ""),
+            instance=agent.get("codex_instance"),
+            status=document,
+            now=moment,
+        )
+        if limited is None:
+            continue
+        agent["active_turn"] = False
+        completed_at = now()
+        agent["active_completed_at"] = completed_at
+        agent["active_turn_id"] = ""
+        agent["show_until"] = completed_at
+        stopped += 1
+        append_log(
+            f"rate limit ended turn token={agent.get('token', '')} "
+            f"kind={agent.get('kind', '')} instance={agent.get('codex_instance', '')}"
+        )
+    return stopped
+
+
 def announce_finish_once(
     state: dict,
     key: str,
@@ -4456,6 +4493,7 @@ def cmd_watch_sessions_once(_args) -> int:
         clean_stale_agents(state)
         scan_live_agents(state)
         count = watch_session_logs_once(state)
+        stop_rate_limited_turns(state)
         process_pending_qwen_interrupts(state)
         stopped = update_stopped_agents_from_panes(
             state,
@@ -4504,6 +4542,7 @@ def _monitor_loop(runtime_guard: RuntimeSourceGuard) -> int:
             update_all_finished_announcement(state)
             update_lmstudio_process_state(state)
             prompt_starts = watch_session_logs_once(state)
+            stop_rate_limited_turns(state)
             process_pending_qwen_interrupts(state)
             stopped_announced = update_stopped_agents_from_panes(
                 state,

@@ -22,6 +22,9 @@ The Codex terminal run timer starts from the tracked turn's
 Pane activity may still mark a session RUNNING, but it cannot start or reset a
 Codex timer without a turn event. Repeated reports for the same turn keep its
 first start time, including when multiple Codex windows share one checkout.
+If the shared quota poller reports that the terminal's account is blocked,
+ACC stops the tracked turn and shows STOPPED in the published status. The next
+submitted turn starts a fresh timer after quota is available again.
 
 Codex launchers (`codex`, `codex1`–`codex9`, and the `ca`/`cx`/`cr`/`cac` families)
 default to `tui.terminal_resize_reflow_max_rows=2147483647`, matching tmux's
