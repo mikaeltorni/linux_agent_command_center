@@ -3180,6 +3180,11 @@ def _codex_rollout_matches_launch(path: Path, entry: dict) -> bool:
     expected = str(command[-1]) if command and copy_prompt else ""
     if not expected.startswith(copy_prompt) or not copy_prompt:
         return True
+    image_paths = [
+        str(command[index + 1])
+        for index, value in enumerate(command[:-1])
+        if value == "--image"
+    ]
     try:
         with path.open("r", encoding="utf-8") as handle:
             for line in handle:
@@ -3192,7 +3197,20 @@ def _codex_rollout_matches_launch(path: Path, entry: dict) -> bool:
                 if payload.get("role") == "assistant":
                     return False
                 if payload.get("role") == "user":
-                    for content in payload.get("content") or []:
+                    contents = [
+                        content for content in payload.get("content") or []
+                        if isinstance(content, dict)
+                    ]
+                    if image_paths and any(
+                        content.get("type") == "input_image" for content in contents
+                    ) and any(
+                        content.get("type") == "input_text"
+                        and any(f'path="{image_path}"' in str(content.get("text") or "")
+                                for image_path in image_paths)
+                        for content in contents
+                    ):
+                        return True
+                    for content in contents:
                         if content.get("type") == "input_text" and content.get("text") == expected:
                             return True
     except (OSError, ValueError, TypeError):
