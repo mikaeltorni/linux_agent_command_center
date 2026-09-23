@@ -759,7 +759,7 @@ the clipboard write. The bridge is `agent-command-center copy-window --title TIT
 the shared CLI also supports `agent-command-center transfer --source-session ID --copy`.
 
 Run `agent-command-center prompt-history` from a wrapped ACC console to open a
-scrollable popup of that conversation's user prompts. `--session-id ID` selects a
+scrollable popup of that conversation's user and agent turns. `--session-id ID` selects a
 registered session explicitly, and `--title TITLE` selects the exact published
 Kitty title. Add `--json` to print the title, prompt array, and ordered
 `user`/`agent` turns for desktop overlays without opening a dialog. Codex-based, Claude, Grok, Cline, and OpenCode

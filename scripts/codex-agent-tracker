@@ -1689,12 +1689,12 @@ def cmd_prompt_history(args) -> int:
     append_log(f"prompt history requested session={entry.get('id')}")
     label = str(entry.get("summary") or entry.get("project_name") or "Agent session")
     popup_title = f"Prompt history — {label}"
-    prompts = prompts_for_session(entry)
     if getattr(args, "json", False):
+        prompts = prompts_for_session(entry)
         print(json.dumps({"title": popup_title, "prompts": prompts,
                           "turns": conversation_for_session(entry)}, ensure_ascii=False))
         return 0
-    return show_prompt_history_popup(popup_title, prompts)
+    return show_prompt_history_popup(popup_title, conversation_for_session(entry))
 
 
 def cmd_sessions_attach(args) -> int:
