@@ -239,6 +239,31 @@ def _records(files: Iterable[Path]) -> Iterable[dict[str, Any]]:
             logger.warning("prompt history transcript read failed path=%s error=%s", path, exc)
 
 
+def _codex_work_intervals(entry: dict[str, Any]) -> list[tuple[datetime, datetime]]:
+    """Pair native turn lifecycle events, excluding unconfirmed or malformed runs."""
+    intervals: list[tuple[datetime, datetime]] = []
+    started: datetime | None = None
+    for record in _records(_transcript_files(entry)):
+        if record.get("type") != "event_msg":
+            continue
+        payload = record.get("payload")
+        event = payload.get("type") if isinstance(payload, dict) else None
+        if event not in {"task_started", "task_complete"}:
+            continue
+        stamp = _timestamp_text(record.get("timestamp"))
+        if not stamp:
+            continue
+        at = datetime.fromisoformat(stamp)
+        if event == "task_started":
+            started = at
+        elif started is not None:
+            if at >= started:
+                intervals.append((started, at))
+            started = None
+    logger.debug("completed work intervals session=%s count=%d", entry.get("id") or "(unknown)", len(intervals))
+    return intervals
+
+
 def prompts_for_session(entry: dict[str, Any]) -> list[str]:
     """Return all available human prompts for one ACC registry row, oldest first."""
     initial = str(entry.get("copy_prompt") or "").strip()
@@ -497,27 +522,34 @@ def conversation_for_session(
 
 
 def discussion_for_session(entry: dict[str, Any]) -> list[dict[str, str]]:
-    """Keep each user turn and the completed agent reply to that turn."""
+    """Keep completed replies and sum only confirmed active Codex work intervals."""
     discussion: list[dict[str, str]] = []
     agent_messages: list[dict[str, str]] = []
     kind = str(entry.get("kind") or "")
+    intervals = _codex_work_intervals(entry) if kind in CODEX_TRANSCRIPT_KINDS else []
     user_at = ""
 
     def work_summary(final_at: str, count: int) -> str:
         """Describe observed agent activity without inventing a missing duration."""
         count_text = f"{count} message{'s' if count != 1 else ''}"
-        if user_at and final_at:
+        if user_at and final_at and intervals:
             started = datetime.fromisoformat(user_at)
             finished = datetime.fromisoformat(final_at)
             if finished >= started:
-                minutes = max(1, round((finished - started).total_seconds() / 60))
-                hours, remainder = divmod(minutes, 60)
-                duration = (
-                    f"{hours}h {remainder} minute{'s' if remainder != 1 else ''}"
-                    if hours and remainder else f"{hours}h" if hours
-                    else f"{minutes} minute{'s' if minutes != 1 else ''}"
+                seconds = sum(
+                    (min(finished, end) - max(started, start)).total_seconds()
+                    for start, end in intervals
+                    if min(finished, end) > max(started, start)
                 )
-                return f"Agent worked for {duration} with {count_text}"
+                if seconds > 0:
+                    minutes = max(1, round(seconds / 60))
+                    hours, remainder = divmod(minutes, 60)
+                    duration = (
+                        f"{hours}h {remainder} minute{'s' if remainder != 1 else ''}"
+                        if hours and remainder else f"{hours}h" if hours
+                        else f"{minutes} minute{'s' if minutes != 1 else ''}"
+                    )
+                    return f"Agent worked for {duration} with {count_text}"
         return f"Agent worked through {count_text}"
 
     def flush_agent_messages(*, next_user: bool) -> None:
