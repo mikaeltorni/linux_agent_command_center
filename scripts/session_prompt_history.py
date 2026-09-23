@@ -444,7 +444,7 @@ def _popup_turn(turn: str | dict[str, str]) -> str:
     if isinstance(turn, str):
         return f"{turn}\n\n"
     user = turn["role"] == "user"
-    indent = "            " if user else ""
+    indent = "\t" if user else ""
     speaker = "User" if user else "Agent"
     content = turn["text"].replace("\n", "\n" + indent)
     return f"{indent}{speaker}: {content}\n\n"
