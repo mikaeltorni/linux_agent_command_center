@@ -17,6 +17,12 @@ lifecycle. ACC executes them without allocating a tracked session or emitting
 start/finish speech, including when an installer or health check inherits the
 environment of an already-running agent.
 
+The Codex terminal run timer starts from the tracked turn's
+`UserPromptSubmit`/`task_started` lifecycle event and ends at `Stop`/`task_complete`.
+Pane activity may still mark a session RUNNING, but it cannot start or reset a
+Codex timer without a turn event. Repeated reports for the same turn keep its
+first start time, including when multiple Codex windows share one checkout.
+
 Codex launchers (`codex`, `codex1`–`codex9`, and the `ca`/`cx`/`cr`/`cac` families)
 default to `tui.terminal_resize_reflow_max_rows=2147483647`, matching tmux's
 maximum. A positive budget also lets Codex fetch older history pages automatically

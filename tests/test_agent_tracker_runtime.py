@@ -1338,6 +1338,39 @@ def test_turn_complete_ignores_hook_before_prompt_start(monkeypatch):
     assert announcements == []
 
 
+def test_session_start_after_codex_hook_preserves_first_start(monkeypatch, tmp_path):
+    """The JSONL watcher may identify a hook-started turn without resetting it."""
+    tracker = load_tracker_module()
+    agent = {
+        "token": "codex-run",
+        "kind": "codex",
+        "active_turn": True,
+        "active_turn_id": "",
+        "active_started_at": "2026-07-23T12:05:00+00:00",
+    }
+    state = {"agents": {"codex-run": agent}, "session_agent_tokens": {}}
+    monkeypatch.setattr(tracker, "now", lambda: "2026-07-23T12:09:00+00:00")
+    path = tmp_path / "rollout.jsonl"
+
+    assert tracker.mark_agent_turn_started(state, agent, path, {"turn_id": "turn-1"}) is False
+    assert agent["active_started_at"] == "2026-07-23T12:05:00+00:00"
+    assert agent["active_turn_id"] == "turn-1"
+
+
+def test_session_events_keep_their_bound_agent_when_cwds_match(tmp_path):
+    """Two Codex windows in one checkout cannot stop each other's run."""
+    tracker = load_tracker_module()
+    path = tmp_path / "rollout.jsonl"
+    state = {
+        "agents": {
+            "first": {"token": "first", "kind": "codex", "cwd": "/repo"},
+            "second": {"token": "second", "kind": "codex", "cwd": "/repo"},
+        },
+        "session_agent_tokens": {str(path): "first"},
+    }
+    assert tracker.best_agent_for_session(state, path, "/repo")["token"] == "first"
+
+
 def test_turn_complete_announces_every_prompt_of_a_session(monkeypatch, tmp_path):
     """Interactive sessions key finish dedupe on the token, so a new turn must
     re-arm it: the 2nd and 3rd prompts of the same session announce again while

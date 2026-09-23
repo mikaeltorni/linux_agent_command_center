@@ -1799,6 +1799,46 @@ def test_published_rows_carry_the_live_run_start(monkeypatch, tmp_path):
     assert row["run_active"] is True
 
 
+def test_codex_timer_follows_hooks_through_pane_phase_changes(tmp_path):
+    """A Codex spinner cannot reset or resurrect a turn's hook-owned clock."""
+    now = _now()
+    started = now - timedelta(minutes=8)
+    agent = {
+        "token": "codex-run",
+        "kind": "codex",
+        "feature_key": "codex-feature",
+        "active_turn": True,
+        "active_started_at": started.isoformat(),
+    }
+    state = {"agents": {"codex-run": agent}}
+    registry = [{
+        "id": "codex-session",
+        "kind": "codex",
+        "tmux_name": "acc-codex-run",
+        "launch_env": {"CODEX_AGENT_FEATURE_KEY": "codex-feature"},
+    }]
+    history = WorkHistory(path=tmp_path / WORK_HISTORY_FILENAME)
+    quiet_pane = "Earlier output\n› drafted follow-up\n"
+
+    def entries(at, pane):
+        return build_agent_status_entries(
+            state, registry, now=at, capture_pane=lambda _: pane,
+            tmux_has_session=lambda _: True, work_history=history,
+            activity_state={}, tmux_session_starts=lambda: {},
+        )
+
+    first = entries(now, quiet_pane)[0]
+    assert first.phase == PHASE_RUNNING
+    assert first.run_started_at == started
+    assert history.get("acc-codex-run").working_since == started
+
+    agent["active_turn"] = False
+    agent["active_completed_at"] = (now + timedelta(seconds=30)).isoformat()
+    finished = entries(now + timedelta(seconds=30), "• Working (30s · esc to interrupt)\n› \n")[0]
+    assert finished.run_started_at is None
+    assert history.get("acc-codex-run").working_since is None
+
+
 def test_a_registry_only_session_invents_no_run_clock(monkeypatch, tmp_path):
     """Regression: opening a terminal started a timer for a run nobody ran.
 
@@ -2230,15 +2270,10 @@ def test_a_restored_transcript_repaint_is_not_recorded_as_work(
     assert banner.text(now.timestamp()) == "6h ago"
 
 
-def test_a_restore_that_resumes_into_a_run_is_still_timed_from_its_start(
+def test_a_codex_restore_waits_for_a_turn_start_hook_before_timing(
     tmp_path: Path, monkeypatch
 ):
-    """The startup settle must not blind us to a window that really is working.
-
-    Positive evidence — the CLI's in-flight footer — counts from the first tick,
-    so a session that resumes straight into a turn keeps its live run timer and
-    a fresh work instant instead of waiting out the settle window.
-    """
+    """A restored Codex spinner can show RUNNING but cannot invent a start."""
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     now = _now()
     opened = now - timedelta(seconds=20)
@@ -2276,8 +2311,8 @@ def test_a_restore_that_resumes_into_a_run_is_still_timed_from_its_start(
     row = snap["by_note_id"]["n1"]
     assert row["phase"] == PHASE_RUNNING
     assert row["phase_reason"] == "in-flight-footer"
-    assert row["run_started_at"][:19] == now.isoformat()[:19]
-    assert row["last_worked_at"][:19] == now.isoformat()[:19]
+    assert row["run_started_at"] == ""
+    assert row["last_worked_at"][:19] != now.isoformat()[:19]
 
 
 @pytest.mark.parametrize("active_turn", [False, True])

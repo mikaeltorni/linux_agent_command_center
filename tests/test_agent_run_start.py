@@ -35,6 +35,14 @@ def test_the_turn_in_flight_answers_the_run_clock():
     assert started == _instant(5)
 
 
+def test_codex_run_clock_never_restarts_from_monitor_work_history():
+    """Only Codex's turn lifecycle may establish a run start."""
+    agent = {"kind": "codex", "active_turn": False, "active_started_at": _instant(5).isoformat()}
+    assert resolve_run_started_at(agent, working_since=_instant(9)) is None
+    agent["active_turn"] = True
+    assert resolve_run_started_at(agent, working_since=_instant(9)) == _instant(5)
+
+
 def test_the_session_start_never_becomes_the_run_clock():
     """Regression: session-level clocks timed the terminal, not a run.
 

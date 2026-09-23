@@ -46,7 +46,10 @@ from agent_note_tags import note_tags_for_entries
 from agent_phase_resolve import (
     DEFAULT_IDLE_DONE_THRESHOLD_SECONDS,
     DEFAULT_INACTIVE_DONE_SECONDS,
+    LifecycleDecision,
+    PHASE_INTERRUPTED,
     PHASE_RUNNING,
+    PHASE_STOPPED,
     live_text_box_present,
     pane_has_active_goal,
     resolve_last_activity_at,
@@ -840,8 +843,16 @@ def build_agent_status_entries(
             idle_done_threshold_seconds=idle_done_threshold_seconds,
             inactive_done_seconds=inactive_done_seconds,
         )
+        kind = str((agent or {}).get("kind") or reg.get("kind") or "").strip()
+        if kind == "codex" and active_turn and decision.phase not in {
+            PHASE_RUNNING,
+            PHASE_STOPPED,
+            PHASE_INTERRUPTED,
+        }:
+            # A live Codex hook owns the run until Stop. Pane heuristics may
+            # briefly call a quiet turn DONE or a queued draft DRAFT.
+            decision = LifecycleDecision(PHASE_RUNNING, "active-turn-hook")
         run_token = ""
-        kind = str(reg.get("kind") or "").strip()
         if isinstance(agent, dict):
             run_token = str(agent.get("token") or agent.get("queue_id") or "").strip()
             kind = str(agent.get("kind") or kind).strip()
@@ -862,14 +873,17 @@ def build_agent_status_entries(
             # pane, which reads as a pane change and therefore as RUNNING. That
             # is not work: trust only positive run evidence until the terminal
             # has settled, or every restored window claims it worked just now.
-            observed_working = run_phase_is_active(
-                decision.phase
-            ) and run_evidence_survives_startup(
-                decision.reason,
-                active_turn=active_turn,
-                session_started_at=session_starts.get(tmux_name),
-                now=reference,
-            )
+            if kind == "codex":
+                observed_working = active_turn
+            else:
+                observed_working = run_phase_is_active(
+                    decision.phase
+                ) and run_evidence_survives_startup(
+                    decision.reason,
+                    active_turn=active_turn,
+                    session_started_at=session_starts.get(tmux_name),
+                    now=reference,
+                )
             work_record = work_history.observe(
                 tmux_name,
                 working=observed_working,
