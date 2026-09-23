@@ -64,6 +64,7 @@ def test_discussion_keeps_last_agent_message_between_user_turns(tmp_path):
     entry = {"kind": "codex", "runtime_session_id": "summary-1", "launch_env": {"CODEX_HOME": str(home)}}
     assert session_prompt_history.discussion_for_session(entry) == [
         {"role": "user", "text": "first"},
+        {"role": "work", "text": "Agent worked through 2 messages"},
         {"role": "agent", "text": "done"},
         {"role": "user", "text": "second"},
     ]
@@ -85,7 +86,23 @@ def test_discussion_waits_for_codex_final_answer_on_active_turn(tmp_path):
     _write(path, records)
     assert session_prompt_history.discussion_for_session(entry) == [
         {"role": "user", "text": "build it"},
+        {"role": "work", "text": "Agent worked through 2 messages"},
         {"role": "agent", "text": "built"},
+    ]
+
+
+def test_discussion_reports_elapsed_time_and_agent_message_count(tmp_path):
+    home = tmp_path / "codex"
+    _write(home / "sessions" / "rollout-timed-1.jsonl", [
+        {"timestamp": "2026-09-23T08:00:00Z", "type": "event_msg", "payload": {"type": "user_message", "message": "start"}},
+        {"timestamp": "2026-09-23T08:20:00Z", "type": "response_item", "payload": {"type": "message", "role": "assistant", "phase": "commentary", "content": [{"type": "output_text", "text": "working"}]}},
+        {"timestamp": "2026-09-23T09:26:00Z", "type": "response_item", "payload": {"type": "message", "role": "assistant", "phase": "final_answer", "content": [{"type": "output_text", "text": "done"}]}},
+    ])
+    entry = {"kind": "codex", "runtime_session_id": "timed-1", "launch_env": {"CODEX_HOME": str(home)}}
+    assert session_prompt_history.discussion_for_session(entry) == [
+        {"role": "user", "text": "start"},
+        {"role": "work", "text": "Agent worked for 1h 26 minutes with 2 messages"},
+        {"role": "agent", "text": "done"},
     ]
 
 
@@ -250,6 +267,9 @@ def test_popup_displays_agent_and_user_turns_in_order(monkeypatch):
     assert session_prompt_history._popup_turn({"role": "user", "text": "first\nsecond"}) == (
         "\tUser: first\n\tsecond\n\n"
     )
+    assert session_prompt_history._popup_turn(
+        {"role": "work", "text": "Agent worked for 1h 26 minutes with 2 messages"}
+    ) == "Agent worked for 1h 26 minutes with 2 messages\n\n"
 
 
 def test_escape_cancellation_closes_the_focused_popup_cleanly(monkeypatch):

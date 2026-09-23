@@ -12,6 +12,7 @@ import os
 import shutil
 import sqlite3
 import subprocess
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -21,6 +22,23 @@ from tracker_sessions import ensure_gui_session_env
 
 logger = get_logger(__name__)
 CODEX_TRANSCRIPT_KINDS = frozenset({"codex", "qwen", "openrouter", "nvidia", "api"})
+
+
+def _timestamp_text(value: Any) -> str:
+    """Normalize a transcript timestamp to UTC, or return empty if unavailable."""
+    try:
+        if isinstance(value, (int, float)):
+            seconds = value / 1000 if value > 10_000_000_000 else value
+            parsed = datetime.fromtimestamp(seconds, timezone.utc)
+        elif isinstance(value, str) and value.strip():
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        else:
+            return ""
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.astimezone(timezone.utc).isoformat()
+    except (OverflowError, ValueError, OSError):
+        return ""
 
 
 def _text_content(content: Any) -> str:
@@ -162,7 +180,9 @@ def _opencode_prompts(runtime_id: str, env: dict[str, Any]) -> list[str]:
     return prompts
 
 
-def _opencode_conversation(runtime_id: str, env: dict[str, Any]) -> list[dict[str, str]]:
+def _opencode_conversation(
+    runtime_id: str, env: dict[str, Any], *, include_metadata: bool = False,
+) -> list[dict[str, str]]:
     """Read both human and assistant text from one OpenCode SQLite session."""
     data_home = Path(str(env.get("XDG_DATA_HOME") or Path.home() / ".local/share")).expanduser()
     path = data_home / "opencode" / "opencode.db"
@@ -172,13 +192,13 @@ def _opencode_conversation(runtime_id: str, env: dict[str, Any]) -> list[dict[st
     try:
         with sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True) as database:
             rows = database.execute(
-                "SELECT m.id, m.data, p.data FROM message AS m "
+                "SELECT m.id, m.data, p.data, m.time_created FROM message AS m "
                 "JOIN part AS p ON p.message_id = m.id WHERE m.session_id = ? "
                 "ORDER BY m.time_created, m.rowid, p.time_created, p.rowid",
                 (runtime_id,),
             )
             current_id = ""
-            for message_id, message_data, part_data in rows:
+            for message_id, message_data, part_data, created_at in rows:
                 try:
                     message = json.loads(message_data)
                     part = json.loads(part_data)
@@ -193,7 +213,10 @@ def _opencode_conversation(runtime_id: str, env: dict[str, Any]) -> list[dict[st
                 if message_id == current_id and turns:
                     turns[-1]["text"] += "\n" + text
                 else:
-                    turns.append({"role": "agent" if role == "assistant" else "user", "text": text})
+                    turn = {"role": "agent" if role == "assistant" else "user", "text": text}
+                    if include_metadata and (stamp := _timestamp_text(created_at)):
+                        turn["at"] = stamp
+                    turns.append(turn)
                     current_id = message_id
     except (OSError, sqlite3.Error) as error:
         logger.warning("opencode conversation read failed id=%s error=%s", runtime_id, error)
@@ -311,29 +334,30 @@ def prompts_for_session(entry: dict[str, Any]) -> list[str]:
 
 
 def conversation_for_session(
-    entry: dict[str, Any], *, include_phase: bool = False,
+    entry: dict[str, Any], *, include_metadata: bool = False,
 ) -> list[dict[str, str]]:
     """Return ordered, human-readable user and agent turns for one runtime id.
 
     Prompt extraction remains the compatibility path for providers without a
     transcript. Tool calls, tool results, and injected Codex context are omitted.
-    ``include_phase`` retains Codex's assistant phase for summary selection.
+    ``include_metadata`` retains timestamps and Codex phases for the summary.
     """
     kind = str(entry.get("kind") or "")
     records = list(_records(_transcript_files(entry))) if kind not in {"cline", "opencode"} else []
     turns: list[dict[str, str]] = []
     if kind in CODEX_TRANSCRIPT_KINDS:
-        typed_users: list[tuple[int, str]] = []
-        event_users: list[tuple[int, str]] = []
-        plain_users: list[tuple[int, str]] = []
-        agents: list[tuple[int, str, str]] = []
+        typed_users: list[tuple[int, str, str]] = []
+        event_users: list[tuple[int, str, str]] = []
+        plain_users: list[tuple[int, str, str]] = []
+        agents: list[tuple[int, str, str, str]] = []
         for index, record in enumerate(records):
             payload = record.get("payload")
             if not isinstance(payload, dict):
                 continue
+            stamp = _timestamp_text(record.get("timestamp")) if include_metadata else ""
             if record.get("type") == "event_msg" and payload.get("type") == "user_message":
                 if text := _text_content(payload.get("message")):
-                    event_users.append((index, text))
+                    event_users.append((index, text, stamp))
             if record.get("type") != "response_item" or payload.get("type") != "message":
                 continue
             role = payload.get("role")
@@ -341,21 +365,23 @@ def conversation_for_session(
             if not text:
                 continue
             if role == "assistant":
-                agents.append((index, text, str(payload.get("phase") or "")))
+                agents.append((index, text, str(payload.get("phase") or ""), stamp))
             elif role == "user":
                 metadata = payload.get("internal_chat_message_metadata_passthrough")
                 kinds = metadata.get("content_item_kinds") if isinstance(metadata, dict) else None
                 if isinstance(kinds, list):
                     if any(isinstance(item, str) and item.startswith("user.") for item in kinds):
-                        typed_users.append((index, text))
+                        typed_users.append((index, text, stamp))
                 else:
-                    plain_users.append((index, text))
+                    plain_users.append((index, text, stamp))
         users = typed_users or event_users or plain_users
-        ordered = [(index, "user", text, "") for index, text in users]
-        ordered.extend((index, "agent", text, phase) for index, text, phase in agents)
+        ordered = [(index, "user", text, "", stamp) for index, text, stamp in users]
+        ordered.extend((index, "agent", text, phase, stamp) for index, text, phase, stamp in agents)
         turns = [
-            {"role": role, "text": text, **({"phase": phase} if include_phase and phase else {})}
-            for _, role, text, phase in sorted(ordered)
+            {"role": role, "text": text,
+             **({"phase": phase} if include_metadata and phase else {}),
+             **({"at": stamp} if include_metadata and stamp else {})}
+            for _, role, text, phase, stamp in sorted(ordered)
         ]
     elif kind == "claude":
         seen_assistant_ids: set[str] = set()
@@ -374,7 +400,10 @@ def conversation_for_session(
             else:
                 continue
             if text:
-                turns.append({"role": "agent" if role == "assistant" else "user", "text": text})
+                turn = {"role": "agent" if role == "assistant" else "user", "text": text}
+                if include_metadata and (stamp := _timestamp_text(record.get("timestamp"))):
+                    turn["at"] = stamp
+                turns.append(turn)
     elif kind == "cline":
         runtime_id = str(entry.get("runtime_session_id") or "")
         env = entry.get("launch_env") or {}
@@ -387,23 +416,30 @@ def conversation_for_session(
                 for message in messages if isinstance(messages, list) else []:
                     if isinstance(message, dict) and message.get("role") in {"user", "assistant"}:
                         if text := _text_content(message.get("content")):
-                            turns.append({"role": "agent" if message["role"] == "assistant" else "user", "text": text})
+                            turn = {"role": "agent" if message["role"] == "assistant" else "user", "text": text}
+                            if include_metadata and (stamp := _timestamp_text(message.get("timestamp") or message.get("createdAt") or message.get("ts"))):
+                                turn["at"] = stamp
+                            turns.append(turn)
             except (OSError, json.JSONDecodeError) as error:
                 logger.debug("cline conversation unavailable id=%s error=%s", runtime_id, error)
     elif kind == "opencode":
         runtime_id = str(entry.get("runtime_session_id") or "")
         env = entry.get("launch_env") or {}
         if runtime_id and isinstance(env, dict):
-            turns = _opencode_conversation(runtime_id, env)
+            turns = _opencode_conversation(runtime_id, env, include_metadata=include_metadata)
     elif kind == "grok":
         chunk_role = ""
         chunk_index: object = None
         chunks: list[str] = []
+        chunk_stamp = ""
 
         def flush_chunks() -> None:
             if chunks:
                 if text := "".join(chunks).strip():
-                    turns.append({"role": chunk_role, "text": text})
+                    turn = {"role": chunk_role, "text": text}
+                    if include_metadata and chunk_stamp:
+                        turn["at"] = chunk_stamp
+                    turns.append(turn)
                 chunks.clear()
 
         for record in records:
@@ -417,6 +453,7 @@ def conversation_for_session(
                 index = (update.get("_meta") or {}).get("promptIndex")
                 if role != chunk_role or index != chunk_index:
                     flush_chunks()
+                    chunk_stamp = _timestamp_text(record.get("timestamp") or record.get("time")) if include_metadata else ""
                 chunk_role, chunk_index = role, index
                 content = update.get("content")
                 if isinstance(content, dict) and content.get("type") == "text":
@@ -426,7 +463,10 @@ def conversation_for_session(
             chunk_role, chunk_index = "", None
             if update_type in {"user_message", "agent_message"}:
                 if text := _text_content(update.get("content") or update.get("text")):
-                    turns.append({"role": "user" if update_type == "user_message" else "agent", "text": text})
+                    turn = {"role": "user" if update_type == "user_message" else "agent", "text": text}
+                    if include_metadata and (stamp := _timestamp_text(record.get("timestamp") or record.get("time"))):
+                        turn["at"] = stamp
+                    turns.append(turn)
         flush_chunks()
     else:
         turns = [{"role": "user", "text": text} for text in prompts_for_session(entry)]
@@ -450,18 +490,37 @@ def discussion_for_session(entry: dict[str, Any]) -> list[dict[str, str]]:
     discussion: list[dict[str, str]] = []
     agent_messages: list[dict[str, str]] = []
     kind = str(entry.get("kind") or "")
+    user_at = ""
+
+    def work_summary(final_at: str, count: int) -> str:
+        """Describe observed agent activity without inventing a missing duration."""
+        count_text = f"{count} message{'s' if count != 1 else ''}"
+        if user_at and final_at:
+            started = datetime.fromisoformat(user_at)
+            finished = datetime.fromisoformat(final_at)
+            if finished >= started:
+                minutes = max(1, round((finished - started).total_seconds() / 60))
+                hours, remainder = divmod(minutes, 60)
+                duration = (
+                    f"{hours}h {remainder} minutes" if hours and remainder
+                    else f"{hours}h" if hours else f"{minutes} minutes"
+                )
+                return f"Agent worked for {duration} with {count_text}"
+        return f"Agent worked through {count_text}"
 
     def flush_agent_messages(*, next_user: bool) -> None:
         if agent_messages:
             final = agent_messages[-1]
             if next_user or kind != "codex" or final.get("phase") == "final_answer":
+                discussion.append({"role": "work", "text": work_summary(final.get("at", ""), len(agent_messages))})
                 discussion.append({"role": "agent", "text": final["text"]})
             agent_messages.clear()
 
-    for turn in conversation_for_session(entry, include_phase=True):
+    for turn in conversation_for_session(entry, include_metadata=True):
         if turn["role"] == "user":
             flush_agent_messages(next_user=True)
             discussion.append({"role": "user", "text": turn["text"]})
+            user_at = turn.get("at", "")
         elif discussion:
             agent_messages.append(turn)
     flush_agent_messages(next_user=False)
@@ -473,6 +532,8 @@ def _popup_turn(turn: str | dict[str, str]) -> str:
     """Format one turn without an ordinal, with user text on the right."""
     if isinstance(turn, str):
         return f"{turn}\n\n"
+    if turn["role"] == "work":
+        return f"{turn['text']}\n\n"
     user = turn["role"] == "user"
     indent = "\t" if user else ""
     speaker = "User" if user else "Agent"
