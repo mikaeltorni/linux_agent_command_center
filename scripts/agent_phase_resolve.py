@@ -84,7 +84,7 @@ _TRAILING_STATUS_CHROME_RE = re.compile(
     r"Shift\+Tab:mode|"
     r"Ctrl\+x:shortcuts|"
     r"for agents|"
-    r"^\?\s+for shortcuts$|"
+    r"^\?\s+for shortcuts(?:\s+⚠\s+\d+\s+warnings?\s+·\s+f2 to view)?$|"
     r"^\s*─{8,}\s*$|"
     r"^\s*━{8,}\s*$|"
     r"^\s*[╭╮╯╰┌┐┘└][─━═\-╭╮╯╰┌┐┘└\s]*$|"
@@ -148,6 +148,21 @@ _TURN_IN_PROGRESS_RES = (
 # Only the tail of a capture is the live footer; earlier lines are transcript
 # history that can quote a spinner verbatim.
 _TURN_IN_PROGRESS_TAIL_LINES = 15
+_CODEX_TURN_COMPLETED_RE = re.compile(r"^\s*[─━-]+\s*Worked for\b", re.IGNORECASE)
+
+
+def pane_turn_completed(pane_text: str) -> bool:
+    """Return whether the latest turn marker in the pane tail is Codex's final footer.
+
+    An earlier completion line in scrollback must not hide a newer spinner.
+    """
+    tail = (pane_text or "").splitlines()[-_TURN_IN_PROGRESS_TAIL_LINES:]
+    for line in reversed(tail):
+        if _CODEX_TURN_COMPLETED_RE.search(line):
+            return True
+        if any(pattern.search(line.rstrip()) for pattern in _TURN_IN_PROGRESS_RES):
+            return False
+    return False
 
 
 def pane_turn_in_progress(pane_text: str) -> bool:
@@ -161,10 +176,12 @@ def pane_turn_in_progress(pane_text: str) -> bool:
         visible in the captured footer.
     """
     lines = (pane_text or "").splitlines()
-    for line in lines[-_TURN_IN_PROGRESS_TAIL_LINES :]:
+    for line in reversed(lines[-_TURN_IN_PROGRESS_TAIL_LINES :]):
         stripped = line.rstrip()
         if not stripped:
             continue
+        if _CODEX_TURN_COMPLETED_RE.search(stripped):
+            return False
         if any(pattern.search(stripped) for pattern in _TURN_IN_PROGRESS_RES):
             return True
     return False
@@ -176,7 +193,10 @@ def codex_footer_elapsed_seconds(pane_text: str) -> int | None:
     Only the same footer shape used by :func:`pane_turn_in_progress` qualifies;
     transcript prose and a finished turn have no run counter to infer from.
     """
-    for line in (pane_text or "").splitlines()[-_TURN_IN_PROGRESS_TAIL_LINES:]:
+    tail = (pane_text or "").splitlines()[-_TURN_IN_PROGRESS_TAIL_LINES:]
+    for line in reversed(tail):
+        if _CODEX_TURN_COMPLETED_RE.search(line):
+            return None
         match = _TURN_IN_PROGRESS_RES[0].search(line.rstrip())
         if match is None:
             continue
@@ -669,10 +689,13 @@ def resolve_lifecycle_decision(
     # raises a pulse for every linked terminal of that project. It therefore
     # must never overrule this terminal's own on-screen state — otherwise a
     # whole workspace of siblings turns ATTN orange while they keep working.
+    completed_at = parse_iso_timestamp((agent or {}).get("active_completed_at"))
     attention_active = attention and not (
         attention_pulse_at is not None
-        and pane_write_at is not None
-        and pane_write_at > attention_pulse_at
+        and (
+            (pane_write_at is not None and pane_write_at > attention_pulse_at)
+            or (completed_at is not None and completed_at >= attention_pulse_at)
+        )
     )
     if pane_turn_in_progress(pane_text):
         # Positive on-screen evidence beats every change-inferred heuristic
@@ -691,6 +714,14 @@ def resolve_lifecycle_decision(
         attention_active = False
     if attention_active:
         return LifecycleDecision(PHASE_ATTN, "attention-pulse")
+    started_at = parse_iso_timestamp((agent or {}).get("active_started_at"))
+    fresh_start = (
+        started_at is not None
+        and (reference - started_at).total_seconds()
+        <= max(float(empty_prompt_done_grace_seconds), 0.0)
+    )
+    if active_turn and not fresh_start and pane_turn_completed(pane_text):
+        return LifecycleDecision(PHASE_DONE, "completed-footer")
     if last_activity_at is None:
         # Nothing has ever been observed on this terminal (a fresh monitor
         # process, or a session whose tracker record is gone). Silence is not
