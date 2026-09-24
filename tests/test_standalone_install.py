@@ -23,6 +23,15 @@ from pathlib import Path
 ROOT_DIR = Path(__file__).resolve().parent.parent
 
 
+def _sibling_checkout(name: str, marker: str) -> Path | None:
+    """Find a real sibling checkout while skipping nested worktree group dirs."""
+    for parent in ROOT_DIR.parents:
+        candidate = parent / name
+        if (candidate / marker).is_file():
+            return candidate
+    return None
+
+
 def test_window_focus_renderer_is_a_linked_install_dependency():
     """ACC installs the standalone focus renderer without owning its extension."""
     installer = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
@@ -242,6 +251,15 @@ def test_standalone_installer_sources_shared_library():
     assert 'source "$SCRIPT_DIR/lib/codex_agent_tracker.sh"' in source
     assert "configure_codex_agent_tracker" in components
     assert "sudo bash scripts/install_standalone.sh" in (ROOT_DIR / "README.md").read_text(encoding="utf-8")
+
+
+def test_standalone_framework_fallback_uses_private_git_clone():
+    """Standalone bootstrap must clone the private framework instead of raw-fetching it."""
+    source = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
+    assert "GIT_TERMINAL_PROMPT=0 git clone" in source
+    assert 'ISC_FUNCTIONS_DIR="${__isc_framework_loader%/*}"' in source
+    assert "framework-${__isc_framework_key}" in source
+    assert "raw.githubusercontent.com/mikaeltorni/linux_installation_scripts_functions" not in source
 
 
 def test_standalone_installer_sources_lmstudio_defaults():
@@ -468,17 +486,15 @@ def test_standalone_installer_delegates_lmstudio_serving():
     assert "lm_studio|LM Studio local-agent serving (optional delegated install)|off|" in components
     assert "qwen3_8_27b_model|" in components
     assert "install_qwen3_8_27b_model" in components
-    setup_candidates = (
-        parent / "linux_codex_claude_code_setup" for parent in ROOT_DIR.parents
+    setup_root = _sibling_checkout(
+        "linux_codex_claude_code_setup", "installer/components.sh"
     )
-    setup_root = next((candidate for candidate in setup_candidates if candidate.is_dir()), None)
     assert setup_root is not None, "sibling Codex/Claude setup checkout is required"
     codex_components = (setup_root / "installer" / "components.sh").read_text(encoding="utf-8")
     assert "qwen3_8_27b_model|" not in codex_components
-    model_owner_candidates = (
-        parent / "linux_lmstudio_local_agents" for parent in ROOT_DIR.parents
+    model_owner = _sibling_checkout(
+        "linux_lmstudio_local_agents", "configs/lmstudio/model-profiles.json"
     )
-    model_owner = next((candidate for candidate in model_owner_candidates if candidate.is_dir()), None)
     assert model_owner is not None, "sibling LM Studio owner checkout is required"
     model_catalog = json.loads(
         (model_owner / "configs" / "lmstudio" / "model-profiles.json").read_text(encoding="utf-8")
@@ -1093,8 +1109,10 @@ def _run_core_probe(tmp_path: Path, *args: str) -> list[str]:
     """
     marker = tmp_path / "marker.txt"
     marker.write_text("")
-    functions_dir = ROOT_DIR.parent / "linux_installation_scripts_functions"
-    if not functions_dir.is_dir():
+    functions_dir = _sibling_checkout(
+        "linux_installation_scripts_functions", "component_loader.sh"
+    )
+    if functions_dir is None:
         functions_dir = Path.home() / "projects/linux_installation_scripts_functions"
     subprocess.run(
         ["bash", "-c", _CORE_PROBE, "probe", str(ROOT_DIR), str(marker), *args],
