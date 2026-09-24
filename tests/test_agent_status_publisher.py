@@ -2596,3 +2596,30 @@ def test_outline_publisher_routes_each_project_workflow_to_its_terminal(tmp_path
         f"acc-codex-{index}": str(project)
         for index, project in enumerate(projects)
     }
+
+
+def test_outline_publisher_prefers_the_sessions_own_workflow_file(tmp_path):
+    """Two agents in one repository must not show each other's task status."""
+    syncer = MagicMock()
+    entry = AgentStatusEntry(
+        key="session-one", phase="RUNNING", last_activity_at=_now(),
+        kind="codex", tmux_name="acc-codex-one", project_path=str(tmp_path),
+    )
+    plan = tmp_path / "tmp/workflow/session-one.md"
+    registry = [{
+        "id": "session-one", "tmux_name": "acc-codex-one",
+        "launch_env": {"ACC_WORKFLOW_FILE": str(plan)},
+    }]
+
+    apply_outlines_from_entries([entry], outline_sync=syncer, registry_rows=registry)
+
+    assert syncer.sync.call_args.kwargs["workflow_projects"] == {
+        "acc-codex-one": str(plan)
+    }
+    registry[0]["launch_env"]["ACC_WORKFLOW_FILE"] = str(
+        tmp_path / "tmp/workflow/another-session.md"
+    )
+    apply_outlines_from_entries([entry], outline_sync=syncer, registry_rows=registry)
+    assert syncer.sync.call_args.kwargs["workflow_projects"] == {
+        "acc-codex-one": str(tmp_path)
+    }

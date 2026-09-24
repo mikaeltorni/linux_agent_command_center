@@ -2814,6 +2814,10 @@ def test_two_sequential_wraps_keep_first_session_live(monkeypatch, tmp_path):
     assert first_name in live_sessions
     rows = tracker_sessions.list_sessions(root=tmp_path)
     assert len(rows) == 2
+    workflow_files = {row["launch_env"]["ACC_WORKFLOW_FILE"] for row in rows}
+    assert len(workflow_files) == 2
+    assert all(path.startswith("/repo/tmp/workflow/") for path in workflow_files)
+    assert all(path.endswith(".md") for path in workflow_files)
     assert tracker_sessions.session_status(rows[0]) == "live"
     assert tracker_sessions.session_status(rows[1]) == "live"
 

@@ -20,7 +20,7 @@ Protocol (one UTF-8 command per line on stdin)::
     AGE <note_id> -
     TAGS <note_id> <r> <g> <b> <base64 names>
     TAGS <note_id> -
-    WORKFLOW <note_id> <base64 launch-project-path>
+    WORKFLOW <note_id> <base64 project-or-plan-path>
     WORKFLOW <note_id> -
     REMOVE <note_id>
     CLEAR
@@ -35,8 +35,8 @@ with the linked note's catalog display names; an empty/cleared spec takes
 no width. LABEL and AGE carry an absolute instant only: countdowns and
 ``N ago`` tokens are re-rendered on the helper's own poll, so the tracker
 does not push a new line every second.
-``WORKFLOW`` selects the project-local ``tmp/workflow.md``. The helper reads its
-current stage on its own poll and draws it below the titlebar controls.
+``WORKFLOW`` selects a project-local plan or one session's own plan file. The
+helper reads it on its own poll and draws the checklist below the controls.
 
 The workspace number badge in the top-left corner (its own box, left of the
 ``LABEL`` banner) has no protocol verb: the helper numbers its own frames
@@ -93,7 +93,11 @@ from acc_window_index import (  # type: ignore
     IndexedWindow,
     publish_window_index,
 )
-from agent_workflow_status import read_workflow_stage  # type: ignore
+from agent_workflow_status import (  # type: ignore
+    WorkflowTask,
+    read_workflow_tasks,
+    workflow_stage,
+)
 
 try:
     from acc_logging_utils import get_logger
@@ -600,16 +604,26 @@ class TagsSpec:
 
 
 @dataclass(frozen=True)
-class WorkflowStageSpec:
-    """One current-stage label in the terminal's upper-right content corner."""
+class WorkflowChecklistSpec:
+    """The agent's ordered plan shown as a compact multiline checkbox panel."""
 
-    stage: str
+    tasks: tuple[WorkflowTask, ...]
     rgb: tuple[int, int, int] = (0xE8, 0xEC, 0xF4)
 
     def text(self, now: float | None = None) -> str:
-        """Return a short stage label for the panel."""
+        """Render pending, active, completed, and skipped rows distinctly."""
         del now
-        return f"Workflow · {self.stage}" if self.stage else ""
+        if not self.tasks:
+            return ""
+        markers = {
+            "pending": "[ ]",
+            "in_progress": "[>]",
+            "complete": "[x]",
+            "skipped": "[-]",
+        }
+        lines = [f"Workflow · {workflow_stage(self.tasks)}"]
+        lines.extend(f"{markers[status]} {task}" for task, status in self.tasks)
+        return "\n".join(lines)
 
 
 class X11Display:
@@ -1003,13 +1017,14 @@ class X11Display:
 
 
 class TerminalBannerHost:
-    """One corner text strip on a terminal frame, drawn with Xft text.
+    """One corner text strip or multiline panel on a terminal frame.
 
     Owns a single override-redirect window reparented into the terminal frame
     exactly like the outline strips, so it moves, clips, and is occluded with
     the terminal. The string is re-rendered from the spec's absolute instant on
     every placement tick, which is what makes both the rate-limit countdown and
-    the ``N ago`` age live without per-second traffic.
+    the ``N ago`` age live without per-second traffic. Workflow panels reread
+    their local Markdown source separately and fit their rows in one Xft box.
 
     Four corners share this one host: the workspace number badge and the
     CX/rate-limit banner (both left-aligned, the banner indented past the
@@ -1050,7 +1065,8 @@ class TerminalBannerHost:
         self.indent = max(int(indent), 0)
         self.y_offset = max(int(y_offset), 0)
         self.spec: (
-            BannerSpec | AgeSpec | IndexSpec | TagsSpec | WorkflowStageSpec | None
+            BannerSpec | AgeSpec | IndexSpec | TagsSpec
+            | WorkflowChecklistSpec | None
         ) = None
         self.win = 0
         self._draw: Any = None
@@ -1060,10 +1076,14 @@ class TerminalBannerHost:
         self._last_rgb: tuple[int, int, int] | None = None
         self._last_draw = 0.0
         self._visible = False
+        self._line_height = 0
 
     def update_spec(
         self,
-        spec: BannerSpec | AgeSpec | IndexSpec | TagsSpec | WorkflowStageSpec | None,
+        spec: (
+            BannerSpec | AgeSpec | IndexSpec | TagsSpec
+            | WorkflowChecklistSpec | None
+        ),
     ) -> None:
         """Replace the banner content; ``None`` hides it on the next tick."""
         if spec == self.spec:
@@ -1134,15 +1154,18 @@ class TerminalBannerHost:
         if not text:
             self.hide()
             return 0
-        extents = self.display.text_extents(text)
-        if extents is None or not self._ensure_window():
+        lines = text.splitlines()
+        extents = [self.display.text_extents(line) for line in lines]
+        if not all(extents) or not self._ensure_window():
             self.hide()
             return 0
-        text_width, line_height, ascent = extents
+        text_width = max(item[0] for item in extents if item is not None)
+        line_height = max(item[1] for item in extents if item is not None)
+        ascent = max(item[2] for item in extents if item is not None)
         box_width = min(
             max(1, int(width) - 2 * thickness), text_width + 2 * BANNER_PAD_X
         )
-        box_height = line_height + 2 * BANNER_PAD_Y
+        box_height = line_height * len(lines) + 2 * BANNER_PAD_Y
         # Tucked just inside the outline; the right-aligned age additionally
         # stops short of the window controls (see ``banner_box_x``).
         box_x = banner_box_x(
@@ -1179,6 +1202,7 @@ class TerminalBannerHost:
             BANNER_OPACITY,
             parent=parent if offset is not None else None,
         )
+        self._line_height = line_height
         self._paint(text, ascent)
         self._last_text = text
         self._last_box = box
@@ -1189,10 +1213,10 @@ class TerminalBannerHost:
         return box_width
 
     def _paint(self, text: str, ascent: int) -> None:
-        """Draw the banner text onto the (already cleared) banner window.
+        """Draw each line onto the already cleared Xft banner window.
 
         Args:
-            text: Rendered countdown string.
+            text: Rendered banner or workflow checklist text.
             ascent: Font ascent used as the text baseline offset.
         """
         font = self.display.xft_font()
@@ -1201,16 +1225,17 @@ class TerminalBannerHost:
         color = self.display.xft_color(self.spec.rgb)
         if color is None:
             return
-        encoded = text.encode("utf-8")
-        _XFT.XftDrawStringUtf8(
-            self._draw,
-            ctypes.byref(color),
-            font,
-            BANNER_PAD_X,
-            BANNER_PAD_Y + ascent,
-            encoded,
-            len(encoded),
-        )
+        for index, line in enumerate(text.splitlines()):
+            encoded = line.encode("utf-8")
+            _XFT.XftDrawStringUtf8(
+                self._draw,
+                ctypes.byref(color),
+                font,
+                BANNER_PAD_X,
+                BANNER_PAD_Y + ascent + index * self._line_height,
+                encoded,
+                len(encoded),
+            )
         _X11.XFlush(self.display.dpy)
 
     def hide(self) -> None:
@@ -1310,7 +1335,7 @@ class OutlineFrameHost:
             LOGGER.info("tags refreshed note=%s count=%s", self.spec.note_id, count)
 
     def set_workflow_project(self, project_path: str) -> None:
-        """Select the launch repository whose workflow file this frame reads."""
+        """Select the launch repository or session plan this frame reads."""
         if project_path == self.workflow_project:
             return
         self.workflow_project = project_path
@@ -1323,10 +1348,15 @@ class OutlineFrameHost:
         if now - self._workflow_checked_at < 0.5:
             return
         self._workflow_checked_at = now
-        stage = read_workflow_stage(self.workflow_project) if self.workflow_project else ""
-        next_spec = WorkflowStageSpec(stage) if stage else None
+        tasks = read_workflow_tasks(self.workflow_project) if self.workflow_project else ()
+        next_spec = WorkflowChecklistSpec(tasks) if tasks else None
         if next_spec != self.workflow.spec:
-            LOGGER.info("workflow stage changed note=%s stage=%s", self.spec.note_id, stage)
+            LOGGER.info(
+                "workflow tasks changed note=%s stage=%s complete=%d",
+                self.spec.note_id,
+                workflow_stage(tasks),
+                sum(status == "complete" for _, status in tasks),
+            )
             self.workflow.update_spec(next_spec)
 
     def _recover_missing_strips(self) -> bool:

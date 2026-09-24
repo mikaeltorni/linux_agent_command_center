@@ -888,7 +888,7 @@ def test_workflow_stage_parser_reads_the_active_row(tmp_path):
         "| Order | Task | Status | Details |\n"
         "| --- | --- | --- | --- |\n"
         "| 1 | Plan | complete | ready |\n"
-        "| 2 | Establish worktree | complete | ready |\n"
+        "| 2 | Establish worktree | complete | ready \\| isolated |\n"
         "| 3 | Write code | in_progress | editing |\n"
         "| 4 | Write documentation | pending | later |\n"
     )
@@ -904,12 +904,12 @@ def test_workflow_stage_parser_reads_the_active_row(tmp_path):
 
 def test_workflow_stage_panel_is_below_the_titlebar_controls():
     """The stage follows the right edge inside the terminal content area."""
-    from kitty_outline_helper import WorkflowStageSpec
+    from kitty_outline_helper import WorkflowChecklistSpec
 
     display = MagicMock()
     display.text_extents.return_value = (120, 14, 11)
     banner = TerminalBannerHost(display, "n1", align="right", y_offset=42)
-    banner.spec = WorkflowStageSpec("Write code")
+    banner.spec = WorkflowChecklistSpec((("Write code", "in_progress"),))
     banner.win = 10
     banner._draw = object()
     banner._ensure_window = lambda: True  # type: ignore[method-assign]
@@ -944,3 +944,74 @@ def test_workflow_project_is_remembered_before_its_frame(tmp_path):
 
     app._handle_workflow(["WORKFLOW", "n1", "-"])
     assert app._workflows == {}
+
+
+def test_workflow_checklist_marks_completed_and_current_tasks(tmp_path):
+    """A session file becomes a live checkbox list in its terminal panel."""
+    from agent_workflow_status import read_workflow_tasks
+    from kitty_outline_helper import WorkflowChecklistSpec
+
+    plan = tmp_path / "tmp" / "workflow" / "session-1.md"
+    plan.parent.mkdir(parents=True)
+    plan.write_text(
+        "# Workflow\n\n## Tasks\n"
+        "| Order | Task | Status | Details |\n"
+        "| --- | --- | --- | --- |\n"
+        "| 1 | Plan | complete | ready |\n"
+        "| 2 | Establish worktree | complete | ready |\n"
+        "| 3 | Write code | in_progress | editing |\n"
+        "| 4 | Write documentation | pending | later |\n"
+    )
+    tasks = read_workflow_tasks(plan)
+    text = WorkflowChecklistSpec(tasks).text()
+    assert text.splitlines() == [
+        "Workflow · Write code",
+        "[x] Plan",
+        "[x] Establish worktree",
+        "[>] Write code",
+        "[ ] Write documentation",
+    ]
+
+
+def test_multiline_workflow_panel_reserves_height_for_all_rows():
+    """All checklist rows fit in the right-aligned panel below the controls."""
+    from kitty_outline_helper import WorkflowChecklistSpec
+
+    display = MagicMock()
+    display.text_extents.return_value = (120, 14, 11)
+    banner = TerminalBannerHost(display, "n1", align="right", y_offset=42)
+    banner.spec = WorkflowChecklistSpec((("Plan", "complete"), ("Write code", "in_progress")))
+    banner.win = 10
+    banner._draw = object()
+    banner._ensure_window = lambda: True  # type: ignore[method-assign]
+    banner._paint = lambda text, ascent: None  # type: ignore[method-assign]
+
+    banner.place(100, 200, 800, thickness=4, parent=None, offset=None, now=1)
+
+    assert display.place.call_args[0][4] >= 3 * 14
+
+
+def test_workflow_panel_reloads_the_agents_edited_plan(tmp_path, monkeypatch):
+    """The helper picks up checked rows without a tracker protocol resend."""
+    import kitty_outline_helper as helper
+
+    plan = tmp_path / "tmp/workflow.md"
+    plan.parent.mkdir()
+    content = (
+        "# Workflow\n\n## Tasks\n"
+        "| Order | Task | Status | Details |\n"
+        "| --- | --- | --- | --- |\n"
+        "| 1 | Plan | complete | ready |\n"
+        "| 2 | Establish worktree | in_progress | work |\n"
+    )
+    plan.write_text(content)
+    host, _ = _host_with_mock_display()
+    host.set_workflow_project(str(tmp_path))
+    monkeypatch.setattr(helper.time, "monotonic", lambda: 10.0)
+    host._refresh_workflow()
+    assert "[>] Establish worktree" in host.workflow.spec.text()
+
+    plan.write_text(content.replace("in_progress", "complete"))
+    monkeypatch.setattr(helper.time, "monotonic", lambda: 11.0)
+    host._refresh_workflow()
+    assert "[x] Establish worktree" in host.workflow.spec.text()

@@ -1259,7 +1259,7 @@ def apply_outlines_from_entries(
         entries: Latest status rows (live ones with tmux names get outlines).
         outline_sync: Injectable syncer for tests.
         registry_rows: Session registry rows used to locate notes documents
-            for the tags box (read-only).
+            for the tags box and each session's workflow file (read-only).
 
     Returns:
         Applied fingerprint map from the outline syncer.
@@ -1271,6 +1271,15 @@ def apply_outlines_from_entries(
     phases: dict[str, str] = {}
     note_tmux: dict[str, str] = {}
     workflow_projects: dict[str, str] = {}
+    workflow_by_tmux: dict[str, tuple[str, str]] = {}
+    for registry_row in registry_rows or ():
+        tmux_name = str(registry_row.get("tmux_name") or "").strip()
+        launch_env = registry_row.get("launch_env") or {}
+        if tmux_name and isinstance(launch_env, dict):
+            workflow_by_tmux[tmux_name] = (
+                str(registry_row.get("id") or "").strip(),
+                str(launch_env.get("ACC_WORKFLOW_FILE") or "").strip(),
+            )
     for entry in live:
         outline_id = (entry.note_id or entry.tmux_name or entry.key).strip()
         if not outline_id:
@@ -1279,7 +1288,21 @@ def apply_outlines_from_entries(
         if entry.tmux_name:
             note_tmux[outline_id] = entry.tmux_name
         if entry.project_path:
-            workflow_projects[outline_id] = entry.project_path
+            project = Path(entry.project_path)
+            session_id, workflow_file = workflow_by_tmux.get(
+                entry.tmux_name, ("", "")
+            )
+            candidate = Path(workflow_file)
+            expected_dir = project / "tmp" / "workflow"
+            if (
+                session_id
+                and candidate.is_absolute()
+                and candidate.parent == expected_dir
+                and candidate.name == f"{session_id}.md"
+            ):
+                workflow_projects[outline_id] = str(candidate)
+            else:
+                workflow_projects[outline_id] = entry.project_path
     try:
         banners = terminal_banners_for_entries(rows)
     except Exception as exc:  # pragma: no cover - defensive boundary
