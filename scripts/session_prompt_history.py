@@ -464,6 +464,7 @@ def conversation_for_session(
         chunk_stamp = ""
 
         def flush_chunks() -> None:
+            """Emit buffered Grok stream chunks as one conversation turn."""
             if chunks:
                 if text := "".join(chunks).strip():
                     turn = {"role": chunk_role, "text": text}
@@ -553,6 +554,7 @@ def discussion_for_session(entry: dict[str, Any]) -> list[dict[str, str]]:
         return f"Agent finished after {count_text}"
 
     def flush_agent_messages(*, next_user: bool) -> None:
+        """Move a completed agent-message batch into the rendered discussion."""
         if agent_messages:
             final = agent_messages[-1]
             completed = (

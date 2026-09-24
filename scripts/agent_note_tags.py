@@ -263,6 +263,7 @@ def _resolve_notes_files(
     seen: set[str] = set()
 
     def _add(value: object) -> None:
+        """Append a nonempty notes path once, preserving discovery order."""
         text = str(value or "").strip()
         if not text or text in seen:
             return

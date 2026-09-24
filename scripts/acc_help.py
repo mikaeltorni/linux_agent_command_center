@@ -183,6 +183,9 @@ MANAGEMENT_COMMANDS: dict[str, str] = {
     "transfer-stopped": (
         "pick one CX account and transfer all live STOPPED Codex windows pinned to secondary accounts"
     ),
+    "copy-window": (
+        "copy the handoff prompt for the ACC session behind a focused Kitty title"
+    ),
     "queue": "inspect the Local/Qwen launch queue (list, cancel, retry, clear-done)",
     "sg": "search tracked repos for a supergoal target",
     "goal-default": "read or set whether prompts get the default /goal prefix",
@@ -253,6 +256,10 @@ GLOBAL_ENVIRONMENT: dict[str, str] = {
     "AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT": "1 recreates wrapped panes at login; 0 keeps registry rows inactive",
     "CLAUDE_CODE_OAUTH_TOKEN_FILE": "private file containing an optional long-lived token for ACC Claude launches (default ~/.config/claude-code/oauth-token)",
     "ACC_CODEX_INSTANCE": "ChatGPT Codex account instance id (ca1/ca2 pin this; 1 is ~/.codex; extra homes from acc ca instance create)",
+    "ACC_PROJECT_SHORTCUTS_FILE": "JSON project-path shortcuts file (default ~/projects/phrase_automation/default.json)",
+    "ACC_PROJECT_SHORTCUT_PATH": "internal cache of the project path selected by the shortcut helper; do not set manually",
+    "ACC_PROJECT_SHORTCUT_FILE_CACHE": "internal cache of the shortcut file path used by the project helper; do not set manually",
+    "ACC_PROJECT_SHORTCUT_SIGNATURE": "internal shortcut-file change signature used to refresh cached project selection; do not set manually",
     "AGENT_COMMAND_CENTER_PASTE_CONTINUE_TIMEOUT": "seconds the prompt reader waits for additional pasted lines",
     "AGENT_COMMAND_CENTER_ANNOUNCE_DEDUP_SECONDS": "window that suppresses repeated TTS announcements",
     "AGENT_COMMAND_CENTER_LOG_DIR": "override for the repository .log directory",
@@ -450,7 +457,7 @@ def _flag_rows(
             marker = " (default)" if const is not None and const == default else ""
             note = EFFORT_DOCS.get(str(const), "")
             description = f"{const}{marker}" + (f" — {note}" if note else "")
-            efforts.append((joined, description))
+            efforts.extend((option, description) for option in action.option_strings)
             continue
         doc = FLAG_DOCS.get(action.option_strings[0], "") or (action.help or "")
         options.append((_option_label(action), doc))

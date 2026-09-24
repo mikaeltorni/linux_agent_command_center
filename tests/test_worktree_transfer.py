@@ -802,7 +802,7 @@ def test_transfer_model_options_use_shared_provider_catalogs(monkeypatch):
     options = tracker._transfer_model_options()
 
     assert (
-        "GPT-6 Astra — max reasoning + ultra",
+        "GPT-6 Astra — newest flagship; max reasoning + ultra",
         "gpt-6-astra",
         True,
     ) in options["ca"]
