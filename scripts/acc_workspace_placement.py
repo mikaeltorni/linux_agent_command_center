@@ -55,6 +55,8 @@ _TILE_HALF_METHODS = {
 MONITOR_WINDOW_HOTKEYS_BUS = "org.gnome.shell.extensions.MonitorWindowHotkeys"
 MONITOR_WINDOW_HOTKEYS_PATH = "/org/gnome/shell/extensions/monitor_window_hotkeys"
 MONITOR_WINDOW_HOTKEYS_INTERFACE = "org.gnome.shell.extensions.MonitorWindowHotkeys"
+AUTOMATIC_TILING_BUS = "org.gnome.shell.extensions.AutomaticWindowTiling"
+AUTOMATIC_TILING_PATH = "/org/gnome/shell/extensions/automatic_window_tiling"
 
 
 def _add_candidate(candidates: list[Path], seen: set[str], value: object) -> None:
@@ -613,6 +615,34 @@ def tile_half_method(tile: str) -> str:
 
 
 @log_call(logger)
+def tile_window_group(
+    window_id: str,
+    *,
+    gdbus: str,
+    run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+) -> bool:
+    """Apply the Super+T grid on an X11 window's workspace without focus changes."""
+    if not window_id or not gdbus:
+        logger.warning("automatic tiling unavailable window=%s gdbus=%s", window_id, bool(gdbus))
+        return False
+    try:
+        result = run(
+            [gdbus, "call", "--session", "--dest", AUTOMATIC_TILING_BUS,
+             "--object-path", AUTOMATIC_TILING_PATH, "--method",
+             f"{AUTOMATIC_TILING_BUS}.TileWindowGroup", window_id],
+            check=False, capture_output=True, text=True, timeout=5,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        logger.warning("automatic tiling failed window=%s: %s", window_id, exc)
+        return False
+    if result.returncode != 0:
+        logger.warning("automatic tiling rejected window=%s status=%s", window_id, result.returncode)
+        return False
+    logger.info("automatic tiling complete window=%s", window_id)
+    return True
+
+
+@log_call(logger)
 def _place_windows(
     lookup: Callable[[str, Callable[..., subprocess.CompletedProcess[str]]], list[str]],
     *,
@@ -620,6 +650,7 @@ def _place_windows(
     workspace: int | None = None,
     monitor: int | None = None,
     tile: str | None = None,
+    auto_grid: bool = False,
     which: Callable[[str], str | None] | None = None,
     run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
     sleep: Callable[[float], None] = time.sleep,
@@ -642,6 +673,7 @@ def _place_windows(
         workspace: 1-based target workspace, or ``None`` to leave the desktop.
         monitor: 1-based target monitor, or ``None`` to leave the monitor.
         tile: Half-screen tile mode, or ``None`` to leave the window untiled.
+        auto_grid: Retile the new window's application group after placement.
         which: Injectable executable lookup.
         run: Injectable subprocess runner.
         sleep: Injectable sleep used between workspace rescans.
@@ -654,8 +686,6 @@ def _place_windows(
     workspace = _normalized_workspace(workspace)
     monitor = _normalized_monitor(monitor)
     tile = _normalized_tile(tile)
-    if workspace is None and monitor is None and tile is None:
-        return False
     hotkey_methods: list[str] = []
     if monitor is not None:
         hotkey_methods.append(f"MoveToMonitor{monitor}")
@@ -663,7 +693,7 @@ def _place_windows(
         hotkey_methods.append(_TILE_HALF_METHODS[tile])
     executable_lookup = which or shutil.which
     xdotool = executable_lookup("xdotool")
-    gdbus = executable_lookup("gdbus") if hotkey_methods else ""
+    gdbus = executable_lookup("gdbus")
     if not xdotool or (hotkey_methods and not gdbus):
         logger.warning(
             "terminal placement unavailable %s workspace=%s monitor=%s "
@@ -691,7 +721,13 @@ def _place_windows(
             delay=delay,
         )
     else:
-        window_ids = lookup(xdotool, run)
+        window_ids = []
+        for attempt in range(attempts):
+            window_ids = lookup(xdotool, run)
+            if window_ids:
+                break
+            if attempt + 1 < attempts:
+                sleep(delay)
         workspace_verified = False
     placed = 0
     for window_id in window_ids:
@@ -708,6 +744,8 @@ def _place_windows(
                 )
                 or moved
             )
+        if auto_grid and (workspace is None or workspace_verified):
+            moved = tile_window_group(window_id, gdbus=gdbus, run=run) or moved
         if moved:
             placed += 1
     if placed:
@@ -907,6 +945,7 @@ def place_terminal_process(
         workspace=workspace,
         monitor=monitor,
         tile=tile,
+        auto_grid=True,
         which=which,
         run=run,
         sleep=sleep,
@@ -995,9 +1034,6 @@ def schedule_terminal_placement(
         monitor: 1-based target monitor, or ``None``.
         tile: Half-screen tile mode, or ``None``.
     """
-    if workspace is None and monitor is None and tile is None:
-        logger.debug("terminal placement skipped pid=%s: nothing to place", pid)
-        return
     try:
         subprocess.Popen(
             _placement_runner_argv(pid, workspace, monitor, tile),

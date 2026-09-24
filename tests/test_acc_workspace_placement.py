@@ -170,12 +170,13 @@ def test_place_terminal_process_on_monitor_targets_windows_without_activation():
         "--pid",
         "987",
     ]
-    assert len(calls) == 3
-    for call, window in zip(calls[1:], ["4101", "4102"]):
+    assert len(calls) == 5
+    for call, window in zip((calls[1], calls[3]), ["4101", "4102"]):
         assert call[-3:] == [
             "org.gnome.shell.extensions.MonitorWindowHotkeys.PerformWindowAction",
             window, "MoveToMonitor3",
         ]
+    assert [call[-1] for call in (calls[2], calls[4])] == ["4101", "4102"]
     assert not any("windowactivate" in call or "set_desktop" in call for call in calls)
 
 
@@ -186,6 +187,25 @@ def test_place_terminal_process_on_monitor_soft_fails_without_desktop_tools():
         2,
         which=lambda _name: None,
     ) is False
+
+
+def test_new_terminal_without_project_placement_grids_current_workspace():
+    calls: list[list[str]] = []
+
+    def fake_run(command, **_kwargs):
+        calls.append(list(command))
+        if command[1] == "search":
+            return subprocess.CompletedProcess(command, 0, "0x2a\n", "")
+        return subprocess.CompletedProcess(command, 0, "()", "")
+
+    assert place_terminal_process(
+        123, which=lambda name: f"/usr/bin/{name}", run=fake_run,
+        sleep=lambda _seconds: None,
+    )
+    assert calls[-1][-2:] == [
+        "org.gnome.shell.extensions.AutomaticWindowTiling.TileWindowGroup", "0x2a"
+    ]
+    assert not any("set_desktop_for_window" in command for command in calls)
 
 
 def test_resolve_project_placement_returns_workspace_and_monitor(tmp_path):
@@ -294,7 +314,7 @@ def test_place_terminal_process_without_monitor_still_moves_workspace():
         sleep=lambda _seconds: None,
     )
 
-    assert not [c for c in calls if c[0].endswith("gdbus")]
+    assert [c[-1] for c in calls if c[0].endswith("gdbus")] == ["222"]
     move = next(c for c in calls if c[1] == "set_desktop_for_window")
     assert move[2:] == ["222", "2"]
 
@@ -379,6 +399,7 @@ def test_place_terminal_process_tiles_after_the_monitor_move():
     assert methods == [
         "MoveToMonitor6",
         "TileLeftHalf",
+        "555",
     ]
 
 
@@ -399,7 +420,8 @@ def test_place_terminal_process_tiles_without_a_monitor():
     )
 
     assert methods == [
-        "TileBottomHalf"
+        "TileBottomHalf",
+        "556",
     ]
 
 
@@ -451,8 +473,8 @@ def test_schedule_terminal_placement_omits_unset_placement_fields(monkeypatch):
     assert spawned[0][2:] == ["--pid", "7", "--workspace", "3"]
 
 
-def test_schedule_terminal_placement_skips_an_empty_placement(monkeypatch):
-    """Nothing is spawned when no workspace, monitor, or tile was resolved."""
+def test_schedule_terminal_placement_grids_an_unassigned_window(monkeypatch):
+    """A new terminal still gets a grid on its current workspace."""
     spawned: list[list[str]] = []
     monkeypatch.setattr(
         acc_workspace_placement.subprocess,
@@ -462,7 +484,7 @@ def test_schedule_terminal_placement_skips_an_empty_placement(monkeypatch):
 
     acc_workspace_placement.schedule_terminal_placement(7)
 
-    assert spawned == []
+    assert spawned[0][2:] == ["--pid", "7"]
 
 
 def test_schedule_terminal_placement_falls_back_when_spawn_fails(monkeypatch):

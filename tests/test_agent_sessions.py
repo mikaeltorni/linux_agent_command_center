@@ -2577,14 +2577,14 @@ def test_spawn_terminal_routes_workspace_without_a_monitor_row(monkeypatch):
 
 
 def test_spawn_terminal_skips_placement_for_untagged_project(monkeypatch):
-    """An untagged project leaves the spawned window where the user launched it."""
+    """An untagged project retains location but still grids the new window."""
     placed = _stub_spawn_placement(monkeypatch, ProjectPlacement())
 
     assert tracker_sessions.spawn_terminal_with_command(
         "exec tmux attach -t acc-codex-test",
         project_path="/other",
     ) == 0
-    assert placed == []
+    assert placed == [(731, None, None, None)]
 
 
 def test_close_launching_kitty_window_targets_only_source_pane(monkeypatch):
