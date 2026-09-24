@@ -87,7 +87,9 @@ below only enhance it and never block installation when absent.
 
 - **Build-time (soft):** the shared installer component framework
   [`linux_installation_scripts_functions`](https://github.com/mikaeltorni/linux_installation_scripts_functions) —
-  loaded from a sibling checkout when present, otherwise downloaded on demand.
+  loaded from a sibling checkout when present, otherwise cloned from the private
+  framework repository into the user's cache. Standalone first use needs Git
+  access to that repository.
 - **Required setup preflight:**
   [`linux_codex_claude_code_setup`](https://github.com/mikaeltorni/linux_codex_claude_code_setup) —
   cloned and installed before any ACC component; it owns all three CLIs and consumes
@@ -108,9 +110,10 @@ below only enhance it and never block installation when absent.
 - **Window focus indicator (required for the teal selection outline):**
   `linux_window_selection_indicator` installs a lightweight GNOME Shell
   extension that highlights the focused application window, whether it is an
-  ACC terminal, browser, editor, or another normal window. ACC installs this
-  repository from a sibling checkout during setup; its installer owns the
-  extension and ACC retains all agent state and colored Kitty outlines. ACC
+  ACC terminal, browser, editor, or another normal window. The master setup
+  chain now clones and installs this repository directly; ACC retains its
+  standalone dependency install for users who run ACC by itself. Its installer
+  owns the extension and ACC retains all agent state and colored Kitty outlines. ACC
   hides only the focused terminal's colored border while the teal selector is
   shown; the border returns when focus moves away. Status labels and borders
   around other agent terminals remain visible. The selector reads GNOME focus
