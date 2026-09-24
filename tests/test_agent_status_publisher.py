@@ -235,6 +235,134 @@ def test_attention_pulse_still_wins_on_a_quiet_terminal():
     assert (decision.phase, decision.reason) == (PHASE_ATTN, "attention-pulse")
 
 
+def test_completed_turn_clears_an_older_attention_pulse():
+    """A project pulse cannot keep a finished turn orange after its Stop hook."""
+    now = _now()
+    agent = {"active_completed_at": (now - timedelta(seconds=2)).isoformat()}
+    decision = resolve_lifecycle_decision(
+        alive=True,
+        active_turn=False,
+        agent=agent,
+        pane_text="› Ask Codex to do anything\n",
+        last_activity_at=now - timedelta(minutes=2),
+        attention=True,
+        attention_pulse_at=now - timedelta(seconds=3),
+        now=now,
+    )
+    assert (decision.phase, decision.reason) == (PHASE_DONE, "settled-empty-prompt")
+
+    newer_pulse = resolve_lifecycle_decision(
+        alive=True,
+        active_turn=False,
+        agent=agent,
+        pane_text="› Ask Codex to do anything\n",
+        last_activity_at=now - timedelta(minutes=2),
+        attention=True,
+        attention_pulse_at=now - timedelta(seconds=1),
+        now=now,
+    )
+    assert newer_pulse.phase == PHASE_ATTN
+
+
+def test_finished_footer_supersedes_a_stale_spinner_and_active_hook():
+    """A final Codex footer wins if a prior Working line remains in the tail."""
+    pane = (
+        "• Working (3m 12s • esc to interrupt)\n"
+        "─ Worked for 3m ─\n\n"
+        "› Ask Codex to do anything\n"
+    )
+    assert pane_turn_in_progress(pane) is False
+    assert codex_footer_elapsed_seconds(pane) is None
+    decision = resolve_lifecycle_decision(
+        alive=True,
+        active_turn=True,
+        pane_text=pane,
+        last_activity_at=_now() - timedelta(minutes=5),
+        now=_now(),
+    )
+    assert (decision.phase, decision.reason) == (PHASE_DONE, "completed-footer")
+
+
+def test_a_new_turn_is_not_hidden_by_the_previous_completed_footer():
+    """A fresh prompt hook wins until the new turn has painted its own footer."""
+    pane = "─ Worked for 3m ─\n\n› Ask Codex to do anything\n"
+    decision = resolve_lifecycle_decision(
+        alive=True,
+        active_turn=True,
+        agent={"active_started_at": _now().isoformat()},
+        pane_text=pane,
+        last_activity_at=_now(),
+        now=_now(),
+    )
+    assert decision.phase == PHASE_RUNNING
+    assert pane_turn_in_progress(pane + "• Working (2s • esc to interrupt)\n")
+
+
+def test_codex_warning_footer_keeps_the_empty_composer_detectable():
+    """The right-aligned warning count is footer chrome, not a draft or output."""
+    pane = (
+        "─ Worked for 3m ─\n\n"
+        "› Ask Codex to do anything\n\n"
+        "  GPT-6-Luna xhigh · Context 25% left\n"
+        "  ? for shortcuts                  ⚠ 4 warnings · f2 to view\n"
+    )
+    assert live_text_box_present(pane) is True
+    assert live_text_box_draft_text(pane) == ""
+    decision = resolve_lifecycle_decision(
+        alive=True,
+        active_turn=False,
+        pane_text=pane,
+        last_activity_at=_now() - timedelta(minutes=5),
+        now=_now(),
+    )
+    assert (decision.phase, decision.reason) == (PHASE_DONE, "settled-empty-prompt")
+    assert pane_write_fingerprint(pane) == pane_write_fingerprint(
+        pane.replace("⚠ 4 warnings", "⚠ 5 warnings")
+    )
+
+
+def test_publisher_respects_completed_footer_when_stop_hook_was_missed():
+    """A stale active_turn flag cannot repaint an on-screen final footer yellow."""
+    now = _now()
+    pane = (
+        "• Working (3m 12s • esc to interrupt)\n"
+        "─ Worked for 3m ─\n\n"
+        "› Ask Codex to do anything\n\n"
+        "  GPT-6-Luna xhigh · Context 25% left\n"
+        "  ? for shortcuts                  ⚠ 4 warnings · f2 to view\n"
+    )
+    state = {
+        "agents": {
+            "tok": {
+                "token": "tok",
+                "kind": "codex",
+                "feature_key": "fk",
+                "active_turn": True,
+                "active_started_at": (now - timedelta(minutes=5)).isoformat(),
+            }
+        }
+    }
+    registry = [
+        {
+            "id": "session",
+            "kind": "codex",
+            "tmux_name": "acc-codex-final",
+            "launch_env": {"CODEX_AGENT_FEATURE_KEY": "fk"},
+        }
+    ]
+
+    entry = build_agent_status_entries(
+        state,
+        registry,
+        now=now,
+        capture_pane=lambda _: pane,
+        tmux_has_session=lambda _: True,
+        activity_state={},
+        tmux_session_starts=lambda: {},
+    )[0]
+    assert (entry.phase, entry.phase_reason) == (PHASE_DONE, "completed-footer")
+
+
 def test_lifecycle_decision_records_the_winning_running_evidence():
     """A yellow running phase must explain which current signal selected it."""
     decision = resolve_lifecycle_decision(

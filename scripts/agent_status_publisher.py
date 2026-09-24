@@ -124,7 +124,8 @@ _STATUS_LINE_RE = re.compile(
     r"^\s*✻\s+\w+\s+for\s+\d+[smhd]|"
     r"^\s*◎\s*/goal\s+active\s+\(|"
     r"^\s*•\s+You have \d+ usage limit reset available\.|"
-    r"^\s*•\s+(?:Working|Waiting)\s+\("
+    r"^\s*•\s+(?:Working|Waiting)\s+\(|"
+    r"^\s*\?\s+for shortcuts(?:\s+⚠\s+\d+\s+warnings?\s+·\s+f2 to view)?\s*$"
     r")",
     re.MULTILINE | re.IGNORECASE,
 )
@@ -880,11 +881,12 @@ def build_agent_status_entries(
         codex_instance = _codex_instance_from_registry(reg) or _codex_instance_from_agent(
             agent
         )
-        if kind == "codex" and active_turn and decision.phase not in {
-            PHASE_RUNNING,
-            PHASE_STOPPED,
-            PHASE_INTERRUPTED,
-        }:
+        if (
+            kind == "codex"
+            and active_turn
+            and decision.reason != "completed-footer"
+            and decision.phase not in {PHASE_RUNNING, PHASE_STOPPED, PHASE_INTERRUPTED}
+        ):
             # A live Codex hook owns the run until Stop. Pane heuristics may
             # briefly call a quiet turn DONE or a queued draft DRAFT.
             decision = LifecycleDecision(PHASE_RUNNING, "active-turn-hook")

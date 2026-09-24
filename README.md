@@ -26,6 +26,13 @@ If the shared quota poller reports that the terminal's account is blocked,
 ACC stops the tracked turn and shows STOPPED in the published status. The next
 submitted turn starts a fresh timer after quota is available again.
 
+The published phase becomes DONE when Codex paints its final "Worked for"
+footer, even if its Stop hook was missed or an earlier Working line remains
+visible. A freshly submitted turn still stays RUNNING while its new footer
+appears. Completed turn events also clear older attention pulses, and Codex's
+right-aligned warning count is treated as status chrome so it cannot make a
+finished pane look active.
+
 Codex launchers (`codex`, `codex1`–`codex9`, and the `ca`/`cx`/`cr`/`cac` families)
 default to `tui.terminal_resize_reflow_max_rows=2147483647`, matching tmux's
 maximum. A positive budget also lets Codex fetch older history pages automatically
