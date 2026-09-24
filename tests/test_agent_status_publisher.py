@@ -23,6 +23,7 @@ from agent_phase_resolve import (
     live_text_box_has_draft,
     live_text_box_present,
     pane_has_active_goal,
+    pane_turn_completed,
     pane_turn_in_progress,
     resolve_lifecycle_decision,
     resolve_lifecycle_phase,
@@ -276,6 +277,26 @@ def test_finished_footer_supersedes_a_stale_spinner_and_active_hook():
     decision = resolve_lifecycle_decision(
         alive=True,
         active_turn=True,
+        pane_text=pane,
+        last_activity_at=_now() - timedelta(minutes=5),
+        now=_now(),
+    )
+    assert (decision.phase, decision.reason) == (PHASE_DONE, "completed-footer")
+
+
+def test_current_codex_worked_for_footer_settles_a_missed_stop_hook():
+    """The newer plain Codex footer also ends a stale tracked turn."""
+    pane = (
+        "• Working (5m 40s • esc to interrupt)\n"
+        "  Worked for 5m 40s · 1:33 AM\n\n"
+        "› Ask Codex to do anything\n"
+    )
+    assert pane_turn_completed(pane)
+    assert not pane_turn_in_progress(pane)
+    decision = resolve_lifecycle_decision(
+        alive=True,
+        active_turn=True,
+        agent={"active_started_at": (_now() - timedelta(minutes=5)).isoformat()},
         pane_text=pane,
         last_activity_at=_now() - timedelta(minutes=5),
         now=_now(),
