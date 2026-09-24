@@ -2690,6 +2690,47 @@ def _read_key() -> str:
 
 
 @log_call(logger)
+def select_codex_transfer_destination(
+    options: Sequence[tuple[str, int, bool]], source_count: int
+) -> int | None:
+    """Pick one registered destination account for a STOPPED Codex batch.
+
+    Args:
+        options: Transfer-picker account rows (label, id, selected).
+        source_count: Number of eligible source terminals shown for confirmation.
+
+    Returns:
+        The selected account id, or ``None`` when cancelled or unavailable.
+    """
+    if not sys.stdin.isatty() or not options:
+        logger.warning("batch transfer picker unavailable tty=%s options=%s", sys.stdin.isatty(), len(options))
+        return None
+    selected = next((index for index, row in enumerate(options) if row[2]), 0)
+    while True:
+        sys.stdout.write("\033[2J\033[H")
+        print(f"Transfer {source_count} STOPPED Codex window(s) to account")
+        print("Choose Codex account (Up/Down CX, Enter transfer, Esc cancel)")
+        print()
+        for index, (label, _instance_id, _current) in enumerate(options):
+            print(f"{'>' if index == selected else ' '} {label}")
+        sys.stdout.flush()
+        try:
+            key = _read_key()
+        except KeyboardInterrupt:
+            return None
+        if key == "\x1b":
+            return None
+        if key == "\x1b[A":
+            selected = (selected - 1) % len(options)
+        elif key == "\x1b[B":
+            selected = (selected + 1) % len(options)
+        elif key in {"\n", "\r"}:
+            destination = options[selected][1]
+            logger.info("batch transfer destination selected instance=%s sources=%s", destination, source_count)
+            return destination
+
+
+@log_call(logger)
 def select_transfer_agent_interactive(
     source_session: str,
     options: Sequence[tuple[str, str]],
