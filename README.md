@@ -772,6 +772,14 @@ temporary transfer-menu window closes automatically. Linked Phrase Automation
 notes are retargeted in the same transfer operation to the selected receiver's
 harness, model, reasoning effort, CX account, and worktree.
 
+`agent-command-center transfer-stopped` opens a CX destination picker and then
+transfers each live Codex session pinned to a secondary account (`CX2`–`CX9`)
+whose published phase is `STOPPED`. It uses the same transcript and worktree
+transfer path as an individual transfer, checking the phase again before each
+launch. Sessions already tagged as transferred and sessions on the selected
+destination are skipped. The source remains available until its receiver closes
+it through the normal transfer workflow.
+
 Phrase Automation's global **§+8**, then **Enter**, copies the focused registered
 ACC session's **§+9 handoff prompt**, including the current transcript-file path,
 worktree instructions, and selected skills, for pasting into Cursor. It uses the

@@ -36,6 +36,84 @@ def load_tracker_module():
     return module
 
 
+def test_stopped_codex_batch_sources_use_published_phase_and_pinned_secondary_account(monkeypatch):
+    """A stopped label alone never selects primary, stale, or transferred windows."""
+    tracker = load_tracker_module()
+    monkeypatch.setattr(tracker, "tmux_has_session", lambda name: name != "dead")
+    rows = [
+        {"id": name, "tmux_name": name, "kind": kind,
+         "launch_env": {"ACC_CODEX_INSTANCE": pin}, "session_tags": tags}
+        for name, kind, pin, tags in [
+            ("chosen", "codex", "2", []), ("primary", "codex", "1", []),
+            ("running", "codex", "2", []), ("other", "claude", "2", []),
+            ("dead", "codex", "2", []), ("done", "codex", "2", ["trasfered"]),
+        ]
+    ]
+    by_tmux = {
+        row["tmux_name"]: {
+            "phase": "RUNNING" if row["id"] == "running" else "STOPPED",
+            "kind": row["kind"], "codex_instance": row["launch_env"]["ACC_CODEX_INSTANCE"],
+        }
+        for row in rows
+    }
+    assert [row["id"] for row in tracker._stopped_secondary_codex_sources(
+        {"by_tmux": by_tmux}, rows
+    )] == ["chosen"]
+
+
+def test_stopped_codex_batch_uses_existing_transfer_command_without_closing_picker(monkeypatch):
+    """One selected destination is forwarded to every eligible source."""
+    tracker = load_tracker_module()
+    sources = [
+        {"id": "first", "tmux_name": "acc-codex-first", "launch_env": {"ACC_CODEX_INSTANCE": "2"}},
+        {"id": "second", "tmux_name": "acc-codex-second", "launch_env": {"ACC_CODEX_INSTANCE": "3"}},
+    ]
+    monkeypatch.setattr(tracker, "_current_stopped_secondary_codex_sources", lambda: sources)
+    monkeypatch.setattr(tracker, "_transfer_codex_instance_options", lambda **_kwargs: [("CX1 — primary — logged in", 1, True)])
+    monkeypatch.setattr(tracker, "select_codex_transfer_destination", lambda options, count: 1)
+    monkeypatch.setattr(tracker, "resolve_instance", lambda instance: {"id": instance})
+    monkeypatch.setattr(tracker.sys, "stdin", type("TTY", (), {"isatty": lambda self: True})())
+    monkeypatch.setenv("KITTY_WINDOW_ID", "picker-window")
+    calls = []
+
+    def run(argv, **kwargs):
+        calls.append((argv, kwargs))
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(tracker.subprocess, "run", run)
+    assert tracker.cmd_transfer_stopped(tracker.parse_args(["transfer-stopped"])) == 0
+    assert [call[0][3] for call in calls] == ["first", "second"]
+    assert all(call[0][-2:] == ["--codex-instance", "1"] for call in calls)
+    assert all("KITTY_WINDOW_ID" not in call[1]["env"] for call in calls)
+
+
+def test_stopped_codex_batch_does_not_open_menu_when_no_sources(monkeypatch):
+    tracker = load_tracker_module()
+    monkeypatch.setattr(tracker, "_current_stopped_secondary_codex_sources", lambda: [])
+    monkeypatch.setattr(tracker, "spawn_terminal_with_command", lambda *a, **k: pytest.fail("unexpected popup"))
+    assert tracker.cmd_transfer_stopped(tracker.parse_args(["transfer-stopped"])) == 0
+
+
+def test_stopped_codex_batch_destination_picker_uses_arrow_and_enter(monkeypatch, capsys):
+    """The popup selects its CX destination before launching any transfers."""
+    monkeypatch.setattr(tracker_sessions.sys, "stdin", type("TTY", (), {"isatty": lambda self: True})())
+    keys = iter(["\x1b[B", "\n"])
+    monkeypatch.setattr(tracker_sessions, "_read_key", lambda: next(keys))
+    assert tracker_sessions.select_codex_transfer_destination(
+        [("CX1 — primary", 1, True), ("CX2 — secondary", 2, False)], 3
+    ) == 2
+    assert "3 STOPPED Codex window(s)" in capsys.readouterr().out
+
+
+def test_stopped_codex_batch_rejects_stale_status(monkeypatch):
+    tracker = load_tracker_module()
+    monkeypatch.setattr(tracker, "read_status_snapshot", lambda: {
+        "updated_at": "2020-01-01T00:00:00+00:00", "by_tmux": {"x": {"phase": "STOPPED"}},
+    })
+    monkeypatch.setattr(tracker, "list_sessions", lambda: pytest.fail("stale status cannot select sources"))
+    assert tracker._current_stopped_secondary_codex_sources() == []
+
+
 def test_prompt_history_title_selects_only_matching_registered_session(monkeypatch):
     """The desktop bridge must never pick another session by recency."""
     tracker = load_tracker_module()
