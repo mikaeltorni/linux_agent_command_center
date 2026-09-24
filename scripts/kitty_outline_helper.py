@@ -20,6 +20,8 @@ Protocol (one UTF-8 command per line on stdin)::
     AGE <note_id> -
     TAGS <note_id> <r> <g> <b> <base64 names>
     TAGS <note_id> -
+    WORKFLOW <note_id> <base64 launch-project-path>
+    WORKFLOW <note_id> -
     REMOVE <note_id>
     CLEAR
     QUIT
@@ -33,6 +35,8 @@ with the linked note's catalog display names; an empty/cleared spec takes
 no width. LABEL and AGE carry an absolute instant only: countdowns and
 ``N ago`` tokens are re-rendered on the helper's own poll, so the tracker
 does not push a new line every second.
+``WORKFLOW`` selects the project-local ``tmp/workflow.md``. The helper reads its
+current stage on its own poll and draws it below the titlebar controls.
 
 The workspace number badge in the top-left corner (its own box, left of the
 ``LABEL`` banner) has no protocol verb: the helper numbers its own frames
@@ -54,6 +58,7 @@ import subprocess
 import sys
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 # Flat script layout: installed next to kitty_outline.py under ACC bin_dir.
@@ -88,6 +93,7 @@ from acc_window_index import (  # type: ignore
     IndexedWindow,
     publish_window_index,
 )
+from agent_workflow_status import read_workflow_stage  # type: ignore
 
 try:
     from acc_logging_utils import get_logger
@@ -157,6 +163,7 @@ INDEX_BADGE_RGB = (0xE8, 0xEC, 0xF4)
 INDEX_BADGE_GAP_X = 6
 # Gap between the tags box and the age box so they read as two markers.
 TAGS_GAP_X = 6
+WORKFLOW_PANEL_TOP = 42
 # Repaint cadence for an unchanged banner: cheap insurance against losing
 # content to an expose (strips select no events) without redrawing at the
 # outline's monitor-refresh poll rate.
@@ -592,6 +599,19 @@ class TagsSpec:
         return " · ".join(str(name).strip() for name in self.names if str(name).strip())
 
 
+@dataclass(frozen=True)
+class WorkflowStageSpec:
+    """One current-stage label in the terminal's upper-right content corner."""
+
+    stage: str
+    rgb: tuple[int, int, int] = (0xE8, 0xEC, 0xF4)
+
+    def text(self, now: float | None = None) -> str:
+        """Return a short stage label for the panel."""
+        del now
+        return f"Workflow · {self.stage}" if self.stage else ""
+
+
 class X11Display:
     """Thin owner for the X connection + color cache."""
 
@@ -1007,6 +1027,7 @@ class TerminalBannerHost:
         align: str = "left",
         reserve: int = 0,
         indent: int = 0,
+        y_offset: int = 0,
     ) -> None:
         """Store the display, note id, and corner; the window opens on first paint.
 
@@ -1020,13 +1041,17 @@ class TerminalBannerHost:
             indent: Pixels kept free at the frame's left edge for a preceding
                 box; updated per placement by the frame host so the banner
                 clears the number badge.
+            y_offset: Extra vertical inset below the titlebar.
         """
         self.display = display
         self.note_id = note_id
         self.align = align
         self.reserve = max(int(reserve), 0)
         self.indent = max(int(indent), 0)
-        self.spec: BannerSpec | AgeSpec | IndexSpec | TagsSpec | None = None
+        self.y_offset = max(int(y_offset), 0)
+        self.spec: (
+            BannerSpec | AgeSpec | IndexSpec | TagsSpec | WorkflowStageSpec | None
+        ) = None
         self.win = 0
         self._draw: Any = None
         self._last_text = ""
@@ -1037,7 +1062,8 @@ class TerminalBannerHost:
         self._visible = False
 
     def update_spec(
-        self, spec: BannerSpec | AgeSpec | IndexSpec | TagsSpec | None
+        self,
+        spec: BannerSpec | AgeSpec | IndexSpec | TagsSpec | WorkflowStageSpec | None,
     ) -> None:
         """Replace the banner content; ``None`` hides it on the next tick."""
         if spec == self.spec:
@@ -1128,7 +1154,7 @@ class TerminalBannerHost:
             reserve=self.reserve,
             indent=self.indent,
         )
-        box_y = int(y) + thickness
+        box_y = int(y) + thickness + self.y_offset
         box = (box_x, box_y, box_width, box_height)
         stale = (moment - self._last_draw) >= BANNER_REDRAW_SECONDS
         if (
@@ -1243,6 +1269,11 @@ class OutlineFrameHost:
             align="right",
             reserve=titlebar_button_zone_px(),
         )
+        self.workflow = TerminalBannerHost(
+            display, spec.note_id, align="right", y_offset=WORKFLOW_PANEL_TOP
+        )
+        self.workflow_project = ""
+        self._workflow_checked_at = 0.0
 
     def update_spec(self, spec: FrameSpec) -> None:
         """Replace the frame's appearance spec; applied on the next ``place`` call."""
@@ -1277,6 +1308,26 @@ class OutlineFrameHost:
             LOGGER.info("tags cleared note=%s", self.spec.note_id)
         elif shown and previous != tags:
             LOGGER.info("tags refreshed note=%s count=%s", self.spec.note_id, count)
+
+    def set_workflow_project(self, project_path: str) -> None:
+        """Select the launch repository whose workflow file this frame reads."""
+        if project_path == self.workflow_project:
+            return
+        self.workflow_project = project_path
+        self._workflow_checked_at = 0.0
+        self.workflow.update_spec(None)
+
+    def _refresh_workflow(self) -> None:
+        """Read a changed plan at a low rate; avoid disk I/O on every frame."""
+        now = time.monotonic()
+        if now - self._workflow_checked_at < 0.5:
+            return
+        self._workflow_checked_at = now
+        stage = read_workflow_stage(self.workflow_project) if self.workflow_project else ""
+        next_spec = WorkflowStageSpec(stage) if stage else None
+        if next_spec != self.workflow.spec:
+            LOGGER.info("workflow stage changed note=%s stage=%s", self.spec.note_id, stage)
+            self.workflow.update_spec(next_spec)
 
     def _recover_missing_strips(self) -> bool:
         """Recreate strip windows discarded with an off-workspace WM frame.
@@ -1458,6 +1509,8 @@ class OutlineFrameHost:
         extra = age_width + TAGS_GAP_X if age_width else 0
         self.tags.reserve = self.age.reserve + extra
         self.tags.place(x, y, width, thickness, parent, offset)
+        self._refresh_workflow()
+        self.workflow.place(x, y, width, thickness, parent, offset)
 
     def hide(self) -> None:
         """Unmap all four strips (and every corner label) and forget placement state."""
@@ -1466,6 +1519,7 @@ class OutlineFrameHost:
         self.banner.hide()
         self.age.hide()
         self.tags.hide()
+        self.workflow.hide()
         self.last_frame = None
         self.last_place_key = None
 
@@ -1478,6 +1532,7 @@ class OutlineFrameHost:
         self.banner.destroy()
         self.age.destroy()
         self.tags.destroy()
+        self.workflow.destroy()
         self.last_frame = None
         self.last_place_key = None
 
@@ -1720,6 +1775,7 @@ class OutlineHelperApp:
         self._ages: dict[str, AgeSpec] = {}
         # And for the tags box left of that age label.
         self._tags: dict[str, TagsSpec] = {}
+        self._workflows: dict[str, str] = {}
 
     def run(self) -> int:
         """Block on stdin + geometry poll until QUIT/EOF."""
@@ -1765,12 +1821,14 @@ class OutlineHelperApp:
             self._banners.clear()
             self._ages.clear()
             self._tags.clear()
+            self._workflows.clear()
             return False
         if cmd == "REMOVE" and len(parts) >= 2:
             host = self.frames.pop(parts[1], None)
             self._banners.pop(parts[1], None)
             self._ages.pop(parts[1], None)
             self._tags.pop(parts[1], None)
+            self._workflows.pop(parts[1], None)
             if host is not None:
                 host.destroy()
             return False
@@ -1782,6 +1840,9 @@ class OutlineHelperApp:
             return False
         if cmd == "TAGS" and len(parts) >= 3:
             self._handle_tags(parts)
+            return False
+        if cmd == "WORKFLOW" and len(parts) >= 3:
+            self._handle_workflow(parts)
             return False
         if cmd == "UPSERT" and len(parts) >= 8:
             note_id = parts[1]
@@ -1810,8 +1871,29 @@ class OutlineHelperApp:
             host.set_banner(self._banners.get(note_id))
             host.set_age(self._ages.get(note_id))
             host.set_tags(self._tags.get(note_id))
+            host.set_workflow_project(self._workflows.get(note_id, ""))
             self._place_host(host)
         return False
+
+    def _handle_workflow(self, parts: list[str]) -> None:
+        """Remember the project path even when its frame has not arrived yet."""
+        note_id = parts[1]
+        project = ""
+        if parts[2] != "-":
+            try:
+                project = base64.b64decode(parts[2], validate=True).decode("utf-8")
+            except (ValueError, UnicodeError, binascii.Error):
+                return
+            if not Path(project).is_absolute():
+                return
+        if project:
+            self._workflows[note_id] = project
+        else:
+            self._workflows.pop(note_id, None)
+        host = self.frames.get(note_id)
+        if host is not None:
+            host.set_workflow_project(project)
+            self._place_host(host)
 
     def _handle_label(self, parts: list[str]) -> None:
         """Apply one ``LABEL`` protocol line.

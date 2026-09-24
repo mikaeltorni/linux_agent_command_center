@@ -532,6 +532,15 @@ def build_frame_tags_line(note_id: str, tags: Any | None) -> str:
     return f"TAGS {outline_id} {int(r)} {int(g)} {int(b)} {payload}"
 
 
+def build_frame_workflow_line(note_id: str, project_path: str) -> str:
+    """Tell the X11 helper which launch project owns this terminal's plan."""
+    outline_id = (note_id or "").strip()
+    project = (project_path or "").strip()
+    if not project or not Path(project).is_absolute():
+        return f"WORKFLOW {outline_id} -"
+    payload = base64.b64encode(project.encode("utf-8")).decode("ascii")
+    return f"WORKFLOW {outline_id} {payload}"
+
 
 @dataclass(frozen=True)
 class OutlineNoteInput:
@@ -1639,6 +1648,7 @@ class OutlineFrameController:
         self._ages: dict[str, str] = {}
         # note_id → last sent tags-box fingerprint.
         self._tags: dict[str, str] = {}
+        self._workflows: dict[str, str] = {}
 
     def _default_spawn(self) -> subprocess.Popen[Any]:
         """Spawn the X11 outline helper process with a pipe-connected stdin."""
@@ -1685,6 +1695,13 @@ class OutlineFrameController:
             if self._process is None or self._process.poll() is not None:
                 try:
                     self._process = self._spawn()
+                    # A new helper has no prior frame or label state. Send all
+                    # desired sources again on this sync, including workflow.
+                    self._active.clear()
+                    self._labels.clear()
+                    self._ages.clear()
+                    self._tags.clear()
+                    self._workflows.clear()
                 except Exception as error:
                     _log(
                         self._logger,
@@ -1820,6 +1837,21 @@ class OutlineFrameController:
                 )
         return ok
 
+    def workflow(self, note_id: str, project_path: str) -> bool:
+        """Set the plan source once; the helper watches file updates locally."""
+        if not note_id:
+            return False
+        project = (project_path or "").strip()
+        if self._workflows.get(note_id, "") == project:
+            return True
+        ok = self._write(build_frame_workflow_line(note_id, project))
+        if ok:
+            if project:
+                self._workflows[note_id] = project
+            else:
+                self._workflows.pop(note_id, None)
+        return ok
+
     def remove(self, note_id: str) -> bool:
         """Remove the edge frame for one note."""
         ok = self._write(build_frame_remove_line(note_id))
@@ -1828,6 +1860,7 @@ class OutlineFrameController:
             self._labels.pop(note_id, None)
             self._ages.pop(note_id, None)
             self._tags.pop(note_id, None)
+            self._workflows.pop(note_id, None)
         return ok
 
     def clear(self) -> bool:
@@ -1838,6 +1871,7 @@ class OutlineFrameController:
             self._labels.clear()
             self._ages.clear()
             self._tags.clear()
+            self._workflows.clear()
         return ok
 
     def sync_desired(
@@ -1846,6 +1880,7 @@ class OutlineFrameController:
         timers: Mapping[str, Any] | None = None,
         ages: Mapping[str, Any] | None = None,
         tags: Mapping[str, Any] | None = None,
+        workflow_projects: Mapping[str, str] | None = None,
     ) -> None:
         """Apply frames for desired note→(x11_id, color); remove the rest.
 
@@ -1857,12 +1892,15 @@ class OutlineFrameController:
                 top-right corner. Missing ids are cleared.
             tags: Optional note_id → catalog display-name box drawn immediately
                 left of the age label. Missing ids are cleared.
+            workflow_projects: Optional note_id → launch directory whose plan
+                the helper reads and renders. Missing ids clear the panel.
         """
         for note_id, (x11_id, color) in desired.items():
             self.upsert(note_id, x11_id, color)
             self.label(note_id, (timers or {}).get(note_id))
             self.age(note_id, (ages or {}).get(note_id))
             self.tags(note_id, (tags or {}).get(note_id))
+            self.workflow(note_id, (workflow_projects or {}).get(note_id, ""))
         for note_id in list(self._active - set(desired)):
             self.remove(note_id)
 
@@ -2095,6 +2133,7 @@ class KittyOutlineSync:
         rate_limit_timers: Mapping[str, Any] | None = None,
         activity_ages: Mapping[str, Any] | None = None,
         note_tags: Mapping[str, Any] | None = None,
+        workflow_projects: Mapping[str, str] | None = None,
     ) -> dict[str, str]:
         """Sync outlines to match the current In Progress notes and phases.
 
@@ -2113,6 +2152,8 @@ class KittyOutlineSync:
                 minimize/maximize/close buttons.
             note_tags: Optional note_id → catalog display-name box drawn
                 immediately left of the age label. Missing ids hide the box.
+            workflow_projects: Optional note_id → launch project directory whose
+                ``tmp/workflow.md`` is shown beneath the window controls.
 
         Returns:
             Updated applied fingerprint map (also stored on ``self``).
@@ -2184,7 +2225,8 @@ class KittyOutlineSync:
                 )
             )
             self._frames.sync_desired(
-                frame_desired, rate_limit_timers, activity_ages, note_tags
+                frame_desired, rate_limit_timers, activity_ages, note_tags,
+                workflow_projects,
             )
             if fingerprint != previous_frames:
                 self._frame_fingerprint = fingerprint

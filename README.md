@@ -461,6 +461,10 @@ Place shortcut flags immediately after the command name and before quoted prompt
 - `general-programming-guidelines`, V2 `commits`, V2 `worktree`, and V2
   `workflow` are enabled by default after installation. `workflow` runs only
   when explicitly invoked by a user.
+  For ACC agent terminals on X11, the active stage from the launch project's
+  `tmp/workflow.md` appears beneath the window controls at the upper right.
+  The label follows the agent's updates to that file and disappears when the
+  file is absent.
   Use `acc pp status` to inspect every discovered skill, `acc pp enable` or `acc pp disable` to update all
   skills in the ORIGINAL source tree, and `acc pp enable -v2` to update every
   current skill under `programming_prompt_rewritten_with_evals/prompts/programming-skills/`.
