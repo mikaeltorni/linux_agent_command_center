@@ -1548,7 +1548,7 @@ def _transfer_model_options() -> dict[str, list[tuple[str, str, bool]]]:
 
 
 _TRANSFER_DEFAULT_EFFORTS = {
-    "ca": "low",
+    "ca": DEFAULT_EFFORTS.get("codex", "xhigh"),
     "qa": "low",
     "oa": "high",
     "na": "high",
@@ -5388,7 +5388,9 @@ def launch_agent(
         kind: Agent runtime kind to launch.
         prompt: Prompt to pass to the agent command.
         resume: Whether to append the runtime's resume subcommand.
-        reasoning_effort: Optional Codex reasoning effort override.
+        reasoning_effort: Optional Codex reasoning effort override. A fresh
+            Codex launch with no explicit value uses ``DEFAULT_EFFORTS["codex"]``
+            so native catalog/config cannot replace the ACC default.
         model: Optional exact upstream model identifier. Claude resolves an
             omitted value from ``CLAUDE_MODEL`` and then ``settings.json`` so
             tracked tmux launches carry an explicit, stable model selection.
@@ -5427,6 +5429,12 @@ def launch_agent(
         return 2
     if kind == "codex":
         selected_model = resolve_codex_default_model(selected_model, env)
+        if not reasoning_effort and not resume:
+            reasoning_effort = DEFAULT_EFFORTS.get("codex", "xhigh")
+            append_log(
+                "codex default reasoning effort applied "
+                f"effort={reasoning_effort} model={selected_model or ''}"
+            )
     attach_phrase_automation_linkage(
         kind,
         project_path,
@@ -5476,6 +5484,12 @@ def launch_agent(
             command.extend(["--thinking", reasoning_effort])
         else:
             command.extend(["-c", f'model_reasoning_effort="{reasoning_effort}"'])
+            if kind == "codex":
+                append_log(
+                    "codex launch argv pinned "
+                    f"effort={reasoning_effort} resume={resume} "
+                    f"model={selected_model or ''}"
+                )
     copy_prompt = prompt
     prompt = annotate_agent_prompt(kind, prompt)
     command, prompt = apply_image_inputs(kind, command, prompt, image_paths or [])
