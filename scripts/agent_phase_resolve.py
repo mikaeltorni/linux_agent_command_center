@@ -148,7 +148,13 @@ _TURN_IN_PROGRESS_RES = (
 # Only the tail of a capture is the live footer; earlier lines are transcript
 # history that can quote a spinner verbatim.
 _TURN_IN_PROGRESS_TAIL_LINES = 15
-_CODEX_TURN_COMPLETED_RE = re.compile(r"^\s*[─━-]+\s*Worked for\b", re.IGNORECASE)
+# Codex has used both "─ Worked for 3m ─" and "Worked for 5m 40s · 1:33 AM".
+# Require duration units and footer punctuation so ordinary prose cannot end a run.
+_CODEX_TURN_COMPLETED_RE = re.compile(
+    r"^\s*(?:[─━-]+\s*)?Worked for\s+(?:\d+\s*[hms]\s*)+"
+    r"(?:[─━-]|·\s*\d{1,2}:\d{2}\s*[AP]M|$)",
+    re.IGNORECASE,
+)
 
 
 def pane_turn_completed(pane_text: str) -> bool:
