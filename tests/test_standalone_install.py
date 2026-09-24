@@ -424,15 +424,15 @@ def test_installer_postflight_configures_baseline_programming_skills():
     assert "acc_configure_programming_prompts || return 1" in components
 
 
-def test_installer_baseline_includes_workflow():
+def test_installer_baseline_includes_workflow_and_docs():
     """Both installer layers must preserve the complete default selector."""
     import subprocess
 
-    expected = "general-programming-guidelines,v2:commits,v2:worktree,v2:workflow"
+    expected = "general-programming-guidelines,v2:commits,v2:worktree,v2:workflow,v2:docs"
     installer = (ROOT_DIR / "scripts/install_standalone.sh").read_text()
     assignment = next(line for line in installer.splitlines()
                       if line.startswith("ACC_PP_DEFAULT_SKILLS="))
-    for override in ("", "v2:docs"):
+    for override in ("", "v2:workflow"):
         script = 'unset ACC_PP_DEFAULT_SKILLS\n'
         if override:
             script += f'ACC_PP_DEFAULT_SKILLS={override}\n'

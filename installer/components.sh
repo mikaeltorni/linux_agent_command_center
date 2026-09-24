@@ -78,7 +78,7 @@ acc_install_lmstudio() {
 # selected V2 or future skills.
 #
 # The baseline spans two families, so the call passes --both: ORIGINAL owns
-# general-programming-guidelines and V2 owns commits, worktree, and workflow. Family-qualified
+# general-programming-guidelines and V2 owns commits, worktree, workflow, and docs. Family-qualified
 # selectors (``v2:commits``) are required because --skill only resolves names
 # inside the selected families.
 acc_configure_programming_prompts() {
@@ -89,7 +89,7 @@ acc_configure_programming_prompts() {
   fi
   msg "Enabling configured baseline programming skills after provider setup"
   local prompts_dir="${PROGRAMMING_PROMPTS_DIR:-$TARGET_HOME/projects/programming_prompts}"
-  local default_skills="${ACC_PP_DEFAULT_SKILLS:-general-programming-guidelines,v2:commits,v2:worktree,v2:workflow}"
+  local default_skills="${ACC_PP_DEFAULT_SKILLS:-general-programming-guidelines,v2:commits,v2:worktree,v2:workflow,v2:docs}"
   local original_source="$prompts_dir/skills/general-programming-guidelines/SKILL.md"
   if [[ -f "$original_source" ]]; then
     run_as_target env \

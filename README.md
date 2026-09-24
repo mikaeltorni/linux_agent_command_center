@@ -461,9 +461,9 @@ Place shortcut flags immediately after the command name and before quoted prompt
   (`on`/`toggle`/`status` are also accepted). The setting persists across
   reboots and applies to the very next launch — no restart needed. Commit-mode
   aliases never auto-prefix; they only add `/goal` when `-g` is given.
-- `general-programming-guidelines`, V2 `commits`, V2 `worktree`, and V2
-  `workflow` are enabled by default after installation. `workflow` runs only
-  when explicitly invoked by a user.
+- `general-programming-guidelines`, V2 `commits`, V2 `worktree`, V2 `workflow`,
+  and V2 `docs` are enabled by default after installation. `workflow` runs only
+  when explicitly invoked by a user; `docs` supplies its documentation phase.
   For ACC agent terminals on X11, the four-row task list appears beneath the
   window controls at the upper right. ACC gives each wrapped session its own
   `tmp/workflow/<session-id>.md` inside the launch project, so two agents in one
@@ -704,7 +704,7 @@ Common environment overrides:
 | `AGENT_COMMAND_CENTER_USE_EXTERNAL_KITTY_DESCRIPTION` | `1` | use `kitty-terminal-description` for prompt title summaries when installed |
 | `PROGRAMMING_PROMPTS_DIR` | `~/projects/programming_prompts` | source tree used by `acc pp`; skills are discovered below the configured family roots |
 | `ACC_WORKFLOW_FILE` | per wrapped session | private workflow plan in the launch project's `tmp/workflow/`, passed to the agent and used by its terminal overlay |
-| `ACC_PP_DEFAULT_SKILLS` | `general-programming-guidelines,v2:commits,v2:worktree,v2:workflow` | comma-separated skills enabled after provider setup; manually selected skills remain intact |
+| `ACC_PP_DEFAULT_SKILLS` | `general-programming-guidelines,v2:commits,v2:worktree,v2:workflow,v2:docs` | comma-separated skills enabled after provider setup; manually selected skills remain intact |
 | `ACC_PP_<HARNESS>` | unset | ORIGINAL per-harness prompt action override; use `CA`, `CCA`, `CLA`, `QA`, `OA`, `NA`, `OCA`, or `GA` |
 | `ACC_PP_V2_<HARNESS>` | unset | V2 per-harness prompt action override using the same harness suffixes |
 | `LMSTUDIO_CODING_AGENT_MODEL` | `qwen3.8-27b` | Local/Qwen coding model key |
