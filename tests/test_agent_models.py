@@ -164,6 +164,97 @@ def test_codex_account_launchers_share_luna_xhigh_defaults():
     )
 
 
+def _assert_codex_argv_pins_luna_effort(command, effort: str) -> None:
+    """Require the shipped Codex argv to pin Luna and one reasoning effort."""
+    argv = list(command)
+    assert "-m" in argv
+    assert argv[argv.index("-m") + 1] == "gpt-6-luna"
+    assert (
+        "-c",
+        f'model_reasoning_effort="{effort}"',
+    ) in list(zip(argv, argv[1:]))
+
+
+def _stub_codex_launch_exec(tracker, monkeypatch, commands: list) -> None:
+    """Stub process spawn so ca/cx tests drive argv without tmux or Codex."""
+
+    @contextmanager
+    def fake_locked_state():
+        """Provide empty state for launch command construction."""
+        yield {"agents": {}}
+
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
+    monkeypatch.setattr(tracker, "active_project_instance_number", lambda *args: 1)
+    monkeypatch.setattr(tracker, "agent_metadata_env", lambda *args: {})
+    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda *a, **k: None)
+    monkeypatch.setattr(tracker, "summarized_prompt_title", lambda *a, **k: "title")
+    monkeypatch.setattr(tracker, "attach_phrase_automation_linkage", lambda *a, **k: None)
+    monkeypatch.setattr(tracker, "goal_default_enabled", lambda: False)
+    monkeypatch.setattr(
+        tracker,
+        "exec_agent_command",
+        lambda kind, path, env, command: commands.append(command),
+    )
+
+
+def test_no_flag_ca_and_cx_argv_pin_luna_xhigh(monkeypatch):
+    """No-flag ca/cx must put Luna and xhigh on the real Codex argv."""
+    tracker = load_module(
+        "codex_agent_tracker_ca_argv_xhigh", SCRIPTS / "codex-agent-tracker"
+    )
+    commands = []
+    _stub_codex_launch_exec(tracker, monkeypatch, commands)
+
+    for front_end in ("ca", "cx"):
+        commands.clear()
+        result = tracker.cmd_launch_codex(
+            tracker.parse_args([front_end, "probe", "the", "default"])
+        )
+        assert result == 127, front_end
+        _assert_codex_argv_pins_luna_effort(commands[0], "xhigh")
+        assert commands[0][-1] == "probe the default"
+
+
+def test_ca_explicit_effort_flags_override_xhigh_on_argv(monkeypatch):
+    """Explicit -l/-h still replace the Codex xhigh default on argv."""
+    tracker = load_module(
+        "codex_agent_tracker_ca_argv_effort_override", SCRIPTS / "codex-agent-tracker"
+    )
+    commands = []
+    _stub_codex_launch_exec(tracker, monkeypatch, commands)
+
+    for flag, effort in (("-l", "low"), ("-h", "high")):
+        commands.clear()
+        result = tracker.cmd_launch_codex(
+            tracker.parse_args(["ca", flag, "override", "effort"])
+        )
+        assert result == 127, flag
+        _assert_codex_argv_pins_luna_effort(commands[0], effort)
+        assert 'model_reasoning_effort="xhigh"' not in commands[0]
+
+
+def test_cac_argv_keeps_low_effort(monkeypatch):
+    """Commit-mode cac must keep low effort instead of the ca xhigh default."""
+    tracker = load_module(
+        "codex_agent_tracker_cac_argv_low", SCRIPTS / "codex-agent-tracker"
+    )
+    commands = []
+    _stub_codex_launch_exec(tracker, monkeypatch, commands)
+    monkeypatch.setattr(tracker, "apply_commit_skill", lambda prompt: prompt)
+    monkeypatch.setattr(
+        tracker, "completion_message_for_project", lambda name: "done"
+    )
+
+    result = tracker.cmd_launch_codex(tracker.parse_args(["cac", "ship", "it"]))
+
+    assert result == 127
+    argv = list(commands[0])
+    assert ("-c", 'model_reasoning_effort="low"') in list(zip(argv, argv[1:]))
+    assert 'model_reasoning_effort="xhigh"' not in argv
+
+
 def test_bare_claude_shorthands_select_current_flagships():
     """Bare -opus/-sonnet/-haiku map to the current Opus, Sonnet, and Haiku."""
     tracker = load_module("codex_agent_tracker_shorthands", SCRIPTS / "codex-agent-tracker")
@@ -257,6 +348,7 @@ def test_default_codex_launch_pins_gpt6_for_selected_account(monkeypatch):
     assert commands[0][1][tracker.ACC_CODEX_INSTANCE_ENV] == "3"
     assert commands[0][2][1:3] == ["--yolo", "-m"]
     assert commands[0][2][3] == "gpt-6-luna"
+    _assert_codex_argv_pins_luna_effort(commands[0][2], "xhigh")
     assert commands[0][2][-1] == "fix the bug"
 
 
@@ -289,6 +381,7 @@ def test_default_codex_launch_uses_luna_when_account_has_capacity(monkeypatch):
 
     assert commands[0][1:3] == ["--yolo", "-m"]
     assert commands[0][3] == "gpt-6-luna"
+    _assert_codex_argv_pins_luna_effort(commands[0], "xhigh")
     assert commands[0][-1] == "use the configured default"
 
 

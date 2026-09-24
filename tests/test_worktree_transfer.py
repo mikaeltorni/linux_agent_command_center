@@ -832,7 +832,8 @@ def test_transfer_effort_options_follow_provider_and_model_limits():
 
     gpt6 = tracker._transfer_effort_options("ca", "gpt-6-astra")
 
-    assert gpt6[0] == ("Low", "low", True)
+    assert gpt6[0] == ("Low", "low", False)
+    assert [value for _label, value, selected in gpt6 if selected] == ["xhigh"]
     assert [value for _label, value, _selected in gpt6][-2:] == ["max", "ultra"]
     assert tracker._transfer_effort_options("ga", "grok-composer-2.5-fast") == []
     assert tracker._transfer_effort_options("cca", "opus[1m]")[-1][1] == "max"

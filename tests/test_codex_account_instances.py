@@ -13,6 +13,7 @@ import importlib.util
 import json
 import os
 import subprocess
+from contextlib import contextmanager
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
 
@@ -480,6 +481,76 @@ def test_bare_codex_launch_defers_model_to_account_rate_limit(
         "effort": "xhigh",
     }
     assert os.environ[INSTANCE_ENV] == instance_id
+
+
+def test_no_flag_ca1_argv_pins_luna_xhigh(isolated_home, monkeypatch):
+    """``ca1`` must put Luna and xhigh on the shipped Codex argv."""
+    tracker = load_tracker()
+    list_instances()
+    commands = []
+
+    @contextmanager
+    def fake_locked_state():
+        """Provide empty state for launch command construction."""
+        yield {"agents": {}}
+
+    monkeypatch.setattr(tracker, "goal_default_enabled", lambda: False)
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
+    monkeypatch.setattr(tracker, "active_project_instance_number", lambda *args: 1)
+    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda *a, **k: None)
+    monkeypatch.setattr(tracker, "summarized_prompt_title", lambda *a, **k: "title")
+    monkeypatch.setattr(tracker, "attach_phrase_automation_linkage", lambda *a, **k: None)
+    monkeypatch.setattr(
+        tracker,
+        "exec_agent_command",
+        lambda kind, path, env, command: commands.append(command),
+    )
+
+    result = tracker.cmd_launch_codex(tracker.parse_args(["ca1", "probe"]))
+
+    assert result == 127
+    argv = list(commands[0])
+    assert argv[argv.index("-m") + 1] == "gpt-6-luna"
+    assert ("-c", 'model_reasoning_effort="xhigh"') in list(zip(argv, argv[1:]))
+    assert os.environ[INSTANCE_ENV] == "1"
+
+
+def test_ca1_medium_flag_overrides_xhigh_on_argv(isolated_home, monkeypatch):
+    """``ca1 -m`` still forwards medium instead of the xhigh default."""
+    tracker = load_tracker()
+    list_instances()
+    commands = []
+
+    @contextmanager
+    def fake_locked_state():
+        """Provide empty state for launch command construction."""
+        yield {"agents": {}}
+
+    monkeypatch.setattr(tracker, "goal_default_enabled", lambda: False)
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
+    monkeypatch.setattr(tracker, "active_project_instance_number", lambda *args: 1)
+    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda *a, **k: None)
+    monkeypatch.setattr(tracker, "summarized_prompt_title", lambda *a, **k: "title")
+    monkeypatch.setattr(tracker, "attach_phrase_automation_linkage", lambda *a, **k: None)
+    monkeypatch.setattr(
+        tracker,
+        "exec_agent_command",
+        lambda kind, path, env, command: commands.append(command),
+    )
+
+    result = tracker.cmd_launch_codex(
+        tracker.parse_args(["ca1", "-m", "override", "effort"])
+    )
+
+    assert result == 127
+    argv = list(commands[0])
+    assert argv[argv.index("-m") + 1] == "gpt-6-luna"
+    assert ("-c", 'model_reasoning_effort="medium"') in list(zip(argv, argv[1:]))
+    assert 'model_reasoning_effort="xhigh"' not in argv
 
 
 def test_codex_default_model_and_effort_allow_overrides():
