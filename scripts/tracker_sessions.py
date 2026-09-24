@@ -2141,12 +2141,12 @@ def spawn_terminal_with_command(
                 start_new_session=True,
             )
             pid = int(getattr(process, "pid", 0) or 0)
-            if placement and pid:
+            if pid:
                 schedule_terminal_placement(
                     pid,
-                    workspace=placement.workspace,
-                    monitor=placement.monitor,
-                    tile=placement.tile,
+                    workspace=placement.workspace if placement else None,
+                    monitor=placement.monitor if placement else None,
+                    tile=placement.tile if placement else None,
                 )
             return 0
         except OSError as exc:

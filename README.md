@@ -821,6 +821,12 @@ that opens a new terminal is identified by that terminal's process id; a launch
 that attaches in place — a Phrase-branded notes window, or an ACC provider
 window of the same kind — is identified by the launching window's own
 `WINDOWID`, so it is moved to the project workspace instead of staying put.
+Once a new terminal reaches its destination, ACC asks
+`automatic-window-tiling@local` to apply the Super+T application grid on that
+window's workspace and monitor without changing the active workspace or focus.
+New terminals without a project workspace are gridded where they open. The
+detached placement runner does this for `ca1` and the other provider commands;
+in-place attaches keep their existing placement behavior.
 A command-line launch from a generic Kitty still opens a new
 `kitty-acc-agent-<kind>` window even when the project has Phrase notes env
 vars, so Grok/Codex/Claude keep their own taskbar icons. The installer supplies both

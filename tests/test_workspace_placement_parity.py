@@ -162,11 +162,12 @@ def test_placement_applies_workspace_then_monitor_then_tile():
         sleep=lambda _seconds: None,
     )
 
-    # The workspace is settled (possibly over several verified rescans) before
-    # either D-Bus method runs.
+    # The workspace is settled before monitor/half tiling, and the new
+    # terminal's application grid is applied last on its destination desktop.
     deduped = [step for index, step in enumerate(steps) if index == 0 or step != steps[index - 1]]
     assert deduped == [
         "workspace",
         module.move_to_monitor_method(2),
         module.tile_half_method("top"),
+        "808",
     ]
