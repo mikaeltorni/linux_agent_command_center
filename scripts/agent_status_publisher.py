@@ -1270,6 +1270,7 @@ def apply_outlines_from_entries(
     notes = outline_notes_from_status_entries(rows)
     phases: dict[str, str] = {}
     note_tmux: dict[str, str] = {}
+    workflow_projects: dict[str, str] = {}
     for entry in live:
         outline_id = (entry.note_id or entry.tmux_name or entry.key).strip()
         if not outline_id:
@@ -1277,6 +1278,8 @@ def apply_outlines_from_entries(
         phases[outline_id] = entry.phase
         if entry.tmux_name:
             note_tmux[outline_id] = entry.tmux_name
+        if entry.project_path:
+            workflow_projects[outline_id] = entry.project_path
     try:
         banners = terminal_banners_for_entries(rows)
     except Exception as exc:  # pragma: no cover - defensive boundary
@@ -1300,6 +1303,7 @@ def apply_outlines_from_entries(
             rate_limit_timers=banners,
             activity_ages=ages,
             note_tags=tags,
+            workflow_projects=workflow_projects,
         )
     except Exception as exc:  # pragma: no cover - defensive boundary
         logger.warning("outline apply failed: %s", exc)

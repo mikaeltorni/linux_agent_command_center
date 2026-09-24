@@ -2571,3 +2571,28 @@ def test_draft_latency_through_isolated_tmux_and_publisher(monkeypatch, tmp_path
         print("tmux input to snapshot/outline latency ms:", [round(v * 1000, 1) for v in latencies])
     finally:
         run(["tmux", "-S", socket, "kill-server"], capture_output=True, check=False)
+
+
+def test_outline_publisher_routes_each_project_workflow_to_its_terminal(tmp_path):
+    """Two agents receive the workflow path for their own launch project."""
+    syncer = MagicMock()
+    syncer.sync.return_value = {}
+    projects = [tmp_path / "one", tmp_path / "two"]
+    entries = [
+        AgentStatusEntry(
+            key=f"session-{index}",
+            phase="RUNNING",
+            last_activity_at=_now(),
+            kind="codex",
+            tmux_name=f"acc-codex-{index}",
+            project_path=str(project),
+        )
+        for index, project in enumerate(projects)
+    ]
+
+    apply_outlines_from_entries(entries, outline_sync=syncer)
+
+    assert syncer.sync.call_args.kwargs["workflow_projects"] == {
+        f"acc-codex-{index}": str(project)
+        for index, project in enumerate(projects)
+    }

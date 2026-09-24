@@ -427,6 +427,13 @@ def test_installer_baseline_includes_workflow():
     assert "pp enable --both --skill" in components
 
 
+def test_workflow_overlay_reader_is_installed_with_the_outline_helper():
+    """The installed X11 helper must retain its project-local plan reader."""
+    source = (ROOT_DIR / "lib/codex_agent_tracker.sh").read_text()
+    assert '"$scripts_source/agent_workflow_status.py" "$bin_dir/agent_workflow_status.py"' in source
+    assert '"$scripts_source/kitty_outline_helper.py" "$bin_dir/kitty_outline_helper.py"' in source
+
+
 def test_all_isolated_harnesses_leave_prompt_lifecycle_to_acc_pp():
     """Provider refreshes must not silently re-enable programming prompts."""
     for name in ("openrouter_codex.sh", "nvidia_codex.sh"):
