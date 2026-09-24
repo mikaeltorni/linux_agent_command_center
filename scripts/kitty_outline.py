@@ -533,7 +533,7 @@ def build_frame_tags_line(note_id: str, tags: Any | None) -> str:
 
 
 def build_frame_workflow_line(note_id: str, project_path: str) -> str:
-    """Tell the X11 helper which launch project owns this terminal's plan."""
+    """Tell the X11 helper which launch project or session file owns the plan."""
     outline_id = (note_id or "").strip()
     project = (project_path or "").strip()
     if not project or not Path(project).is_absolute():
@@ -2152,8 +2152,8 @@ class KittyOutlineSync:
                 minimize/maximize/close buttons.
             note_tags: Optional note_id → catalog display-name box drawn
                 immediately left of the age label. Missing ids hide the box.
-            workflow_projects: Optional note_id → launch project directory whose
-                ``tmp/workflow.md`` is shown beneath the window controls.
+            workflow_projects: Optional note_id → launch project directory or
+                explicit session plan file shown beneath the window controls.
 
         Returns:
             Updated applied fingerprint map (also stored on ``self``).

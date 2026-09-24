@@ -3004,6 +3004,11 @@ def wrap_launch_in_tmux(
     while tmux_has_session(tmux_name):
         session_id = uuid.uuid4().hex
         tmux_name = build_tmux_session_name(kind, session_id)
+    env = dict(env)
+    env["ACC_WORKFLOW_FILE"] = str(
+        Path(project_path) / "tmp" / "workflow" / f"{session_id}.md"
+    )
+    logger.info("workflow file assigned session=%s project=%s", session_id, project_path)
     wrapped_command, runtime_session_id = prepare_wrapped_launch_command(kind, command)
     inner = session_exec_argv(
         tracker_executable, kind, project_path, env, wrapped_command

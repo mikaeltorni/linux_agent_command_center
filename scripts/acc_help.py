@@ -255,6 +255,7 @@ GLOBAL_ENVIRONMENT: dict[str, str] = {
     "AGENT_COMMAND_CENTER_LOG_DIR": "override for the repository .log directory",
     "AGENT_COMMAND_CENTER_USE_EXTERNAL_KITTY_DESCRIPTION": "use the external kitty window-title helper",
     "ACC_PP_DEFAULT_SKILLS": "comma-separated programming skills enabled after provider setup (default general-programming-guidelines,v2:commits,v2:worktree,v2:workflow)",
+    "ACC_WORKFLOW_FILE": "per-session Markdown workflow plan under the launch project's tmp/workflow directory",
     "AGENT_COMMAND_CENTER_RAW_LAUNCH": "set inside raw-launch runs so wrappers skip front-end parsing",
     "AGENT_COMMAND_CENTER_SESSION_RUN": "set inside a wrapped tmux pane run",
     "ATTS_NO_AUDIO": "generate TTS clips without playing them (used by tests)",
