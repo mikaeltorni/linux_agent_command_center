@@ -64,7 +64,7 @@ def test_discussion_keeps_last_agent_message_between_user_turns(tmp_path):
     entry = {"kind": "codex", "runtime_session_id": "summary-1", "launch_env": {"CODEX_HOME": str(home)}}
     assert session_prompt_history.discussion_for_session(entry) == [
         {"role": "user", "text": "first"},
-        {"role": "work", "text": "Agent worked through 2 messages"},
+        {"role": "work", "text": "Agent finished after 2 messages"},
         {"role": "agent", "text": "done"},
         {"role": "user", "text": "second"},
     ]
@@ -86,7 +86,7 @@ def test_discussion_waits_for_codex_final_answer_on_active_turn(tmp_path):
     _write(path, records)
     assert session_prompt_history.discussion_for_session(entry) == [
         {"role": "user", "text": "build it"},
-        {"role": "work", "text": "Agent worked through 2 messages"},
+        {"role": "work", "text": "Agent finished after 2 messages"},
         {"role": "agent", "text": "built"},
     ]
 
@@ -104,9 +104,9 @@ def test_discussion_sums_completed_work_intervals_without_idle_gap(tmp_path):
     ])
     entry = {"kind": "codex", "runtime_session_id": "timed-1", "launch_env": {"CODEX_HOME": str(home)}}
     assert session_prompt_history.discussion_for_session(entry) == [
-        {"role": "user", "text": "start"},
-        {"role": "work", "text": "Agent worked for 15 minutes with 2 messages"},
-        {"role": "agent", "text": "done"},
+        {"role": "user", "text": "start", "at": "2026-09-23T08:00:00+00:00"},
+        {"role": "work", "text": "Agent finished in 15 minutes with 2 messages", "at": "2026-09-23T20:10:00+00:00"},
+        {"role": "agent", "text": "done", "at": "2026-09-23T20:10:00+00:00"},
     ]
 
 
@@ -120,7 +120,8 @@ def test_discussion_uses_singular_minute_for_short_work(tmp_path):
     ])
     entry = {"kind": "codex", "runtime_session_id": "short-1", "launch_env": {"CODEX_HOME": str(home)}}
     assert session_prompt_history.discussion_for_session(entry)[1] == {
-        "role": "work", "text": "Agent worked for 1 minute with 1 message",
+        "role": "work", "text": "Agent finished in 1 minute with 1 message",
+        "at": "2026-09-23T08:01:00+00:00",
     }
 
 
@@ -133,7 +134,8 @@ def test_discussion_does_not_infer_work_time_without_completed_interval(tmp_path
     ])
     entry = {"kind": "codex", "runtime_session_id": "unfinished-1", "launch_env": {"CODEX_HOME": str(home)}}
     assert session_prompt_history.discussion_for_session(entry)[1] == {
-        "role": "work", "text": "Agent worked through 1 message",
+        "role": "work", "text": "Agent finished after 1 message",
+        "at": "2026-09-23T20:10:00+00:00",
     }
 
 
@@ -212,7 +214,7 @@ def test_claude_discussion_waits_for_end_turn_and_keeps_text_after_thinking(tmp_
     entry = {"kind": "claude", "runtime_session_id": "claude-summary",
              "launch_env": {"CLAUDE_CONFIG_DIR": str(home)}}
     assert session_prompt_history.discussion_for_session(entry) == [
-        {"role": "user", "text": "start"},
+        {"role": "user", "text": "start", "at": "2026-09-23T08:00:00+00:00"},
     ]
     records.extend([
         {"timestamp": "2026-09-23T09:26:00Z", "type": "assistant", "message": {"id": "final", "role": "assistant", "stop_reason": "end_turn", "content": [{"type": "thinking", "thinking": "private"}]}},
@@ -220,9 +222,9 @@ def test_claude_discussion_waits_for_end_turn_and_keeps_text_after_thinking(tmp_
     ])
     _write(path, records)
     assert session_prompt_history.discussion_for_session(entry) == [
-        {"role": "user", "text": "start"},
-        {"role": "work", "text": "Agent worked through 2 messages"},
-        {"role": "agent", "text": "done"},
+        {"role": "user", "text": "start", "at": "2026-09-23T08:00:00+00:00"},
+        {"role": "work", "text": "Agent finished after 2 messages", "at": "2026-09-23T09:26:01+00:00"},
+        {"role": "agent", "text": "done", "at": "2026-09-23T09:26:01+00:00"},
     ]
 
 
@@ -232,6 +234,17 @@ def test_missing_transcript_keeps_original_prompt_without_cross_session_guess(tm
         "launch_env": {"CODEX_HOME": str(tmp_path)}, "copy_prompt": "original",
     }
     assert session_prompt_history.prompts_for_session(entry) == ["original"]
+
+
+def test_discussion_uses_registry_creation_time_only_for_undated_initial_prompt(tmp_path):
+    entry = {
+        "kind": "codex", "runtime_session_id": "missing",
+        "launch_env": {"CODEX_HOME": str(tmp_path)}, "copy_prompt": "original",
+        "created_at": "2026-09-23T08:00:00Z",
+    }
+    assert session_prompt_history.discussion_for_session(entry) == [
+        {"role": "user", "text": "original", "at": "2026-09-23T08:00:00+00:00"},
+    ]
 
 
 def test_grok_history_joins_user_chunks_but_not_agent_chunks(tmp_path):
@@ -261,14 +274,14 @@ def test_grok_discussion_waits_for_turn_completed(tmp_path):
     _write(path, records)
     entry = {"kind": "grok", "runtime_session_id": "grok-summary", "launch_env": {"GROK_HOME": str(home)}}
     assert session_prompt_history.discussion_for_session(entry) == [
-        {"role": "user", "text": "start"},
+        {"role": "user", "text": "start", "at": "2026-09-23T08:00:00+00:00"},
     ]
     records.append({"timestamp": "2026-09-23T08:10:00Z", "params": {"update": {"sessionUpdate": "turn_completed"}}})
     _write(path, records)
     assert session_prompt_history.discussion_for_session(entry) == [
-        {"role": "user", "text": "start"},
-        {"role": "work", "text": "Agent worked through 1 message"},
-        {"role": "agent", "text": "done"},
+        {"role": "user", "text": "start", "at": "2026-09-23T08:00:00+00:00"},
+        {"role": "work", "text": "Agent finished after 1 message", "at": "2026-09-23T08:10:00+00:00"},
+        {"role": "agent", "text": "done", "at": "2026-09-23T08:10:00+00:00"},
     ]
 
 

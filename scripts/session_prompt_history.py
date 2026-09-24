@@ -522,7 +522,7 @@ def conversation_for_session(
 
 
 def discussion_for_session(entry: dict[str, Any]) -> list[dict[str, str]]:
-    """Keep completed replies and sum only confirmed active Codex work intervals."""
+    """Keep completed replies, recorded turn times, and confirmed work intervals."""
     discussion: list[dict[str, str]] = []
     agent_messages: list[dict[str, str]] = []
     kind = str(entry.get("kind") or "")
@@ -549,8 +549,8 @@ def discussion_for_session(entry: dict[str, Any]) -> list[dict[str, str]]:
                         if hours and remainder else f"{hours}h" if hours
                         else f"{minutes} minute{'s' if minutes != 1 else ''}"
                     )
-                    return f"Agent worked for {duration} with {count_text}"
-        return f"Agent worked through {count_text}"
+                    return f"Agent finished in {duration} with {count_text}"
+        return f"Agent finished after {count_text}"
 
     def flush_agent_messages(*, next_user: bool) -> None:
         if agent_messages:
@@ -560,15 +560,22 @@ def discussion_for_session(entry: dict[str, Any]) -> list[dict[str, str]]:
                 or final.get("phase") in {"final_answer", "end_turn"}
             )
             if completed:
-                discussion.append({"role": "work", "text": work_summary(final.get("at", ""), len(agent_messages))})
-                discussion.append({"role": "agent", "text": final["text"]})
+                stamp = final.get("at", "")
+                discussion.append({"role": "work", "text": work_summary(stamp, len(agent_messages)),
+                                   **({"at": stamp} if stamp else {})})
+                discussion.append({"role": "agent", "text": final["text"],
+                                   **({"at": stamp} if stamp else {})})
             agent_messages.clear()
 
     for turn in conversation_for_session(entry, include_metadata=True):
         if turn["role"] == "user":
             flush_agent_messages(next_user=True)
-            discussion.append({"role": "user", "text": turn["text"]})
-            user_at = turn.get("at", "")
+            stamp = turn.get("at", "")
+            if not discussion and not stamp:
+                stamp = _timestamp_text(entry.get("created_at"))
+            discussion.append({"role": "user", "text": turn["text"],
+                               **({"at": stamp} if stamp else {})})
+            user_at = stamp
         elif discussion:
             agent_messages.append(turn)
     flush_agent_messages(next_user=False)
