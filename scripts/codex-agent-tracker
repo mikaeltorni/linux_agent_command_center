@@ -407,6 +407,12 @@ class PromptLaunchCommand(list[str]):
     """
 
     def __init__(self, command: list[str], *, copy_prompt: str) -> None:
+        """Initialize argv and retain the original prompt for copy actions.
+
+        Args:
+            command: Runtime arguments including executable and annotated prompt.
+            copy_prompt: Original prompt before selected-skill annotations.
+        """
         super().__init__(command)
         self.copy_prompt = str(copy_prompt or "")
 

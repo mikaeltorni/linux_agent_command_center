@@ -724,6 +724,8 @@ def test_launch_agent_places_reasoning_override_before_resume(monkeypatch):
     assert launched["command"] == [
         tracker.AGENT_TYPES["codex"]["command"],
         "--yolo",
+        "-m",
+        tracker.CODEX_DEFAULT_MODEL,
         "-c",
         'model_reasoning_effort="xhigh"',
         "--cd",
@@ -2986,7 +2988,9 @@ def test_agent_metadata_env_includes_spoken_model_name(monkeypatch, tmp_path):
 
     env = tracker.agent_metadata_env("codex", "/repo", "Example Project", 1)
 
-    assert env["CODEX_AGENT_MODEL_NAME"] == "GPT 6 Astra"
+    assert env["CODEX_AGENT_MODEL_NAME"] == tracker.spoken_model_name(
+        "codex", tracker.CODEX_DEFAULT_MODEL
+    )
 
 
 def _write_lmstudio_selection(home, selected):

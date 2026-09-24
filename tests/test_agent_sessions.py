@@ -808,10 +808,10 @@ def test_raw_launch_routes_a_native_wrapper_through_tmux(monkeypatch, tmp_path, 
 
 
 @pytest.mark.parametrize("prompt_args", [("fix", "the", "bug"), ()])
-def test_raw_codex_default_launch_uses_luna_for_its_exhausted_account(
+def test_raw_codex_default_launch_uses_luna_for_selected_account(
     monkeypatch, tmp_path, prompt_args
 ):
-    """Bare codex prompts share the selected-account Luna fallback."""
+    """Bare raw Codex launches use Luna without consulting account quota state."""
     tracker = load_tracker_module()
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setattr(tracker, "resolve_project_root", lambda _path=None: "/repo")
@@ -823,11 +823,12 @@ def test_raw_codex_default_launch_uses_luna_for_its_exhausted_account(
         "agent_metadata_env",
         lambda *_args: {tracker.ACC_CODEX_INSTANCE_ENV: "3"},
     )
-    timer_accounts = []
     monkeypatch.setattr(
         tracker,
         "timer_for_kind",
-        lambda kind, *, instance=None: timer_accounts.append((kind, instance)) or object(),
+        lambda *_args, **_kwargs: pytest.fail(
+            "the pinned default model does not depend on rate-limit state"
+        ),
     )
     captured = {}
     monkeypatch.setattr(
@@ -846,16 +847,16 @@ def test_raw_codex_default_launch_uses_luna_for_its_exhausted_account(
     )
 
     assert result == 127
-    assert timer_accounts == [("codex", "3")]
     assert captured["command"] == [
         "/home/test/.local/bin/codex",
         "-m",
-        "gpt-5.6-luna",
+        tracker.CODEX_DEFAULT_MODEL,
         *prompt_args,
     ]
     assert captured["env"]["CODEX_AGENT_MODEL_NAME"] == tracker.spoken_model_name(
-        "codex", "gpt-5.6-luna"
+        "codex", tracker.CODEX_DEFAULT_MODEL
     )
+    assert captured["env"][tracker.ACC_CODEX_INSTANCE_ENV] == "3"
 
 
 def test_raw_codex_explicit_model_skips_rate_limit_fallback(monkeypatch, tmp_path):

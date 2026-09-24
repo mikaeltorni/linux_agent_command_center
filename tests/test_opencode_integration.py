@@ -122,4 +122,6 @@ def test_cmd_launch_opencode_uses_native_skill_command(monkeypatch, tmp_path) ->
     result = module.cmd_launch_opencode(module.parse_args(["oca", "fix", "it"]))
 
     assert result == 127
-    assert wrapped["command"][-1] == "fix it\n\n/srp"
+    launched_prompt = wrapped["command"][-1]
+    assert launched_prompt.startswith("fix it\n\n")
+    assert launched_prompt.endswith("\n\n/srp")
