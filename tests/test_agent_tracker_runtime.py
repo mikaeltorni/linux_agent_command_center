@@ -396,8 +396,8 @@ def test_launch_agent_attaches_completion_message_to_runtime_env(monkeypatch):
     assert launched_envs[0]["CODEX_AGENT_COMPLETION_MESSAGE"] == "Project X commit complete"
 
 
-def test_tracker_finish_uses_current_folder_and_stored_task(monkeypatch):
-    """Tracker finish events should carry project path and task description."""
+def test_tracker_finish_does_not_announce_on_wrapper_exit(monkeypatch):
+    """Closing a tracked terminal cannot stand in for an end message hook."""
     tracker = load_tracker_module()
     state = {
         "agents": {
@@ -417,43 +417,25 @@ def test_tracker_finish_uses_current_folder_and_stored_task(monkeypatch):
         "qwen_queue": [],
         "settings": {},
     }
-    captured = {}
+    announcements = []
 
     @contextmanager
     def fake_locked_state():
         """Provide the tracked agent state used by cmd_finish."""
         yield state
 
-    def fake_announce_finish_once(*args, **kwargs):
-        """Capture the finish announcement arguments."""
-        captured.update(
-            {
-                "key": args[0] if len(args) > 0 else kwargs.get("key"),
-                "label": args[2] if len(args) > 2 else "",
-                "voice": args[3] if len(args) > 3 else kwargs.get("voice"),
-                "codex_home": args[4] if len(args) > 4 else kwargs.get("codex_home"),
-                "project_name": args[5] if len(args) > 5 else "",
-                "current_project_path": args[6] if len(args) > 6 else "",
-                "task_description": args[7] if len(args) > 7 else "",
-            }
-        )
-        captured.update(kwargs)
-
     monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
-    monkeypatch.setattr(tracker, "announce_finish_once", fake_announce_finish_once)
+    monkeypatch.setattr(tracker, "announce_finish_once", lambda *a, **k: announcements.append(a))
 
     result = tracker.cmd_finish(type("Args", (), {"token": "run-1", "status": 0, "quiet": True})())
 
     assert result == 0
-    assert captured["label"] == "codex"
-    assert captured["voice"] == "af_test"
-    assert captured["project_name"] == "Agent Command Center"
-    assert captured["current_project_path"] == "/home/mk/projects/agent_command_center"
-    assert captured["task_description"] == "fix the tests"
+    assert state["agents"] == {}
+    assert announcements == []
 
 
-def test_tracker_finish_speaks_stored_completion_message(monkeypatch):
-    """Finish announcements should use stored completion text when present."""
+def test_tracker_finish_ignores_stored_completion_message_without_hook(monkeypatch):
+    """A saved completion message cannot make terminal exit speak."""
     tracker = load_tracker_module()
     state = {
         "agents": {
@@ -488,13 +470,66 @@ def test_tracker_finish_speaks_stored_completion_message(monkeypatch):
 
     result = tracker.cmd_finish(type("Args", (), {"token": "run-1", "status": 0, "quiet": True})())
 
-    expected = "Project X commit complete"
     assert result == 0
-    # The stored completion message is forwarded to the agent-tts announce verb.
-    engine_args = spawned[0]
-    assert engine_args[0] == "announce"
-    assert engine_args[engine_args.index("--event") + 1] == "finish"
-    assert engine_args[engine_args.index("--completion-message") + 1] == expected
+    assert spawned == []
+
+
+def test_end_hook_can_announce_after_wrapper_exit(monkeypatch):
+    """A background Stop worker may reach the tracker after the CLI exits."""
+    tracker = load_tracker_module()
+    agent = {
+        "token": "run-1", "kind": "codex", "label": "Project X instance 1",
+        "agent_display": "Codex Agent", "project_name": "Project X",
+        "active_turn": True, "active_turn_id": "turn-1", "voice": "af_test",
+        "codex_home": str(Path.home() / ".codex"),
+    }
+    state = {"agents": {"run-1": agent}, "qwen_queue": [], "settings": {}}
+    announcements = []
+
+    @contextmanager
+    def fake_locked_state():
+        """Share state across wrapper exit and the delayed hook."""
+        yield state
+
+    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "maybe_capture_wrapped_runtime_session_id", lambda *args: None)
+    monkeypatch.setattr(tracker, "announce_finish_once", lambda *args: announcements.append(args))
+
+    assert tracker.cmd_finish(argparse.Namespace(token="run-1", status=0)) == 0
+    assert announcements == []
+    assert state["agents"] == {}
+    args = argparse.Namespace(queue_id="", token="run-1", turn_id="turn-1", status=0)
+    assert tracker.cmd_turn_complete(args) == 0
+    assert len(announcements) == 1
+    assert tracker.cmd_turn_complete(args) == 0
+    assert len(announcements) == 1
+
+
+def test_expired_retired_turn_cannot_announce(monkeypatch):
+    """An absent background hook cannot leave an indefinitely speakable turn."""
+    tracker = load_tracker_module()
+    state = {
+        "agents": {}, "qwen_queue": [],
+        "retired_end_hook_agents": {
+            "old-run": {
+                "token": "old-run", "active_turn": True, "active_turn_id": "turn-1",
+                "retired_at": "2000-01-01T00:00:00+00:00", "voice": "af_test",
+            }
+        },
+    }
+    announcements = []
+
+    @contextmanager
+    def fake_locked_state():
+        """Supply an expired turn to the hook command."""
+        yield state
+
+    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "announce_finish_once", lambda *args: announcements.append(args))
+    args = argparse.Namespace(queue_id="", token="old-run", turn_id="turn-1", status=0)
+    assert tracker.cmd_turn_complete(args) == 0
+    assert state["retired_end_hook_agents"] == {}
+    assert announcements == []
 
 
 def test_announce_finish_once_reuses_stored_feature_label(monkeypatch):
@@ -1184,8 +1219,8 @@ def test_codex_followup_user_message_updates_captured_kitty_title(monkeypatch, t
     assert state["agents"]["codex-run"]["task_description"] == "fix the follow up"
 
 
-def test_codex_session_complete_uses_stored_task_description(monkeypatch, tmp_path):
-    """Native Codex session completions should announce the stored task."""
+def test_codex_session_complete_waits_for_end_hook(monkeypatch, tmp_path):
+    """The watcher ends timer state, then only Stop speaks the stored task."""
     tracker = load_tracker_module()
     path = tmp_path / "rollout.jsonl"
     state = {
@@ -1209,9 +1244,11 @@ def test_codex_session_complete_uses_stored_task_description(monkeypatch, tmp_pa
         "settings": {},
     }
     captured = {}
+    announcements = []
 
     def fake_announce_finish_once(*args, **kwargs):
         """Capture completion announcements."""
+        announcements.append(args)
         captured.update(
             {
                 "key": args[0] if len(args) > 0 else kwargs.get("key"),
@@ -1225,17 +1262,35 @@ def test_codex_session_complete_uses_stored_task_description(monkeypatch, tmp_pa
         )
         captured.update(kwargs)
 
+    @contextmanager
+    def fake_locked_state():
+        """Share the watched state with the hook command."""
+        yield state
+
     monkeypatch.setattr(tracker, "announce_finish_once", fake_announce_finish_once)
+    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
 
     tracker.process_session_line(state, path, json.dumps({"timestamp": "2026-06-10T11:59:59Z", "type": "turn_context", "payload": {"cwd": "/home/mk/projects/agent_command_center", "turn_id": "turn-1"}}))
     tracker.process_session_line(state, path, json.dumps({"timestamp": "2026-06-10T12:00:00Z", "type": "event_msg", "payload": {"type": "user_message", "message": "fix the tests"}}))
     tracker.process_session_line(state, path, json.dumps({"timestamp": "2026-06-10T12:00:01Z", "type": "event_msg", "payload": {"type": "task_started", "turn_id": "turn-1"}}))
     tracker.process_session_line(state, path, json.dumps({"timestamp": "2026-06-10T12:00:02Z", "type": "event_msg", "payload": {"type": "task_complete", "turn_id": "turn-1"}}))
 
+    assert captured == {}
+    assert state["agents"]["codex-run"]["active_turn"] is False
+    assert state["agents"]["codex-run"]["session_completion_pending_hook"] is True
+    stale_args = type("Args", (), {"queue_id": "", "token": "codex-run", "turn_id": "turn-old", "status": 0})()
+    assert tracker.cmd_turn_complete(stale_args) == 0
+    assert announcements == []
+    args = type("Args", (), {"queue_id": "", "token": "codex-run", "turn_id": "turn-1", "status": 0})()
+    assert tracker.cmd_turn_complete(args) == 0
+    assert len(announcements) == 1
     assert captured["label"] == "codex"
     assert captured["project_name"] == "Agent Command Center"
     assert captured["current_project_path"] == "/home/mk/projects/agent_command_center"
     assert captured["task_description"] == "fix the tests"
+    assert "session_completion_pending_hook" not in state["agents"]["codex-run"]
+    assert tracker.cmd_turn_complete(args) == 0
+    assert len(announcements) == 1
 
 
 def test_turn_complete_accepts_codex_agent_run_token(monkeypatch):
