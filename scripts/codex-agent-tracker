@@ -468,21 +468,34 @@ CODEX_PROGRAMMING_PROMPT_HARNESS_FOR_KIND = {
 }
 
 
-def programming_prompt_launch_args(kind: str) -> list[str]:
+def programming_prompt_launch_args(kind: str, *, no_skills: bool = False) -> list[str]:
     """Build per-harness Codex skill filtering arguments for one launch.
 
     The filter is intentionally added only for an explicit disabled state, so
     an unconfigured or enabled harness keeps the runtime's normal skill
     catalog and other harnesses remain unaffected.
+
+    Args:
+        kind: Agent runtime kind.
+        no_skills: Omit ACC's skill-filter override for this launch.
+
+    Returns:
+        Runtime arguments for an explicit disabled state, or an empty list.
     """
+    harness_name = CODEX_PROGRAMMING_PROMPT_HARNESS_FOR_KIND.get(kind)
+    if harness_name is None:
+        return []
+    if no_skills:
+        append_log(
+            f"programming prompt skill filter skipped kind={kind} "
+            "reason=no-skills"
+        )
+        return []
     if os.environ.get(RATE_LIMIT_PROBE_ENV, "").strip().lower() in TRUTHY:
         append_log(
             f"programming prompt skill filter skipped kind={kind} "
             f"reason={RATE_LIMIT_PROBE_ENV}"
         )
-        return []
-    harness_name = CODEX_PROGRAMMING_PROMPT_HARNESS_FOR_KIND.get(kind)
-    if harness_name is None:
         return []
     override = codex_skill_config_override(harness_name, settings_path=SETTINGS_FILE)
     if override is None:
@@ -5523,6 +5536,7 @@ def launch_agent(
     resume_all: bool = False,
     note_text: str | None = None,
     image_paths: list[str] | None = None,
+    no_skills: bool = False,
 ) -> int:
     """Launch an agent command in the current process.
 
@@ -5543,6 +5557,8 @@ def launch_agent(
             repository instead of only the current working directory.
         note_text: Original terminal prompt to store for Phrase Automation linkage.
         image_paths: Validated absolute image paths supplied by the launcher.
+        no_skills: Skip ACC-selected skill instructions and Codex skill filters.
+
     Returns:
         127 only if exec fails to replace the current process.
     """
@@ -5592,7 +5608,7 @@ def launch_agent(
         env["CODEX_AGENT_MODEL_NAME"] = spoken_model_name(kind, selected_model)
     executable = AGENT_TYPES[kind]["command"]
     command = [executable, *AGENT_TYPES[kind].get("args", [])]
-    command.extend(programming_prompt_launch_args(kind))
+    command.extend(programming_prompt_launch_args(kind, no_skills=no_skills))
     if selected_model:
         command.extend(
             [
@@ -5633,7 +5649,7 @@ def launch_agent(
                     f"model={selected_model or ''}"
                 )
     copy_prompt = prompt
-    prompt = annotate_agent_prompt(kind, prompt)
+    prompt = annotate_agent_prompt(kind, prompt, no_skills=no_skills)
     command, prompt = apply_image_inputs(kind, command, prompt, image_paths or [])
     if resume:
         if kind == "grok":
@@ -5681,8 +5697,23 @@ def launch_agent(
     return 127
 
 
-def annotate_agent_prompt(kind: str, prompt: str) -> str:
-    """Append selected skills with the runtime's native prompt protocol."""
+def annotate_agent_prompt(kind: str, prompt: str, *, no_skills: bool = False) -> str:
+    """Append selected skills with the runtime's native prompt protocol.
+
+    Args:
+        kind: Agent runtime kind.
+        prompt: User prompt, including any ACC goal prefix.
+        no_skills: Return the prompt unchanged without selected-skill text.
+
+    Returns:
+        The original prompt or its selected-skill annotation.
+    """
+    if no_skills:
+        append_log(
+            f"programming prompt annotation skipped kind={kind} "
+            "reason=no-skills"
+        )
+        return prompt
     if os.environ.get(RATE_LIMIT_PROBE_ENV, "").strip().lower() in TRUTHY:
         append_log(
             f"programming prompt annotation skipped kind={kind} "
@@ -6056,6 +6087,7 @@ def cmd_launch_codex(args) -> int:
         reasoning_effort=args.reasoning_effort,
         note_text=launch_note_text(args, raw_prompt, commit_mode=commit_mode),
         image_paths=getattr(args, "images", []),
+        no_skills=getattr(args, "no_skills", False),
         **kwargs,
     )
 
@@ -6110,6 +6142,7 @@ def cmd_launch_claude(args) -> int:
         reasoning_effort=args.reasoning_effort,
         note_text=launch_note_text(args, raw_prompt, commit_mode=commit_mode),
         image_paths=getattr(args, "images", []),
+        no_skills=getattr(args, "no_skills", False),
         **kwargs,
     )
 
@@ -6145,6 +6178,7 @@ def cmd_launch_cline(args) -> int:
         interactive=not commit_mode,
         note_text=launch_note_text(args, raw_prompt, commit_mode=commit_mode),
         image_paths=getattr(args, "images", []),
+        no_skills=getattr(args, "no_skills", False),
         **kwargs,
     )
 
@@ -6252,7 +6286,9 @@ def _launch_opencode_from_args(args, *, resume: bool = False) -> int:
         resume=resume,
     )
     copy_prompt = prompt
-    prompt = annotate_agent_prompt("opencode", prompt)
+    prompt = annotate_agent_prompt(
+        "opencode", prompt, no_skills=getattr(args, "no_skills", False)
+    )
     command = build_opencode_launch_command(
         prompt=prompt,
         resume=resume,
@@ -6313,6 +6349,7 @@ def cmd_launch_grok(args) -> int:
         interactive=not commit_mode,
         note_text=launch_note_text(args, raw_prompt, commit_mode=commit_mode),
         image_paths=getattr(args, "images", []),
+        no_skills=getattr(args, "no_skills", False),
         **kwargs,
     )
 
@@ -6350,7 +6387,14 @@ def cmd_resume_grok(args) -> int:
     model = args.model or default_model_for_kind("grok") or None
     if model and not args.model:
         append_log(f"grok model selected from GROK_CODEX_MODEL model={model}")
-    return launch_agent("grok", prompt, resume=True, model=model, interactive=True)
+    return launch_agent(
+        "grok",
+        prompt,
+        resume=True,
+        model=model,
+        interactive=True,
+        no_skills=getattr(args, "no_skills", False),
+    )
 
 
 def latest_cline_session_id(project_path: str) -> str:
@@ -6511,6 +6555,7 @@ def cmd_resume_cline(args) -> int:
         reasoning_effort=args.reasoning_effort,
         model=args.model or None,
         session_id=session_id,
+        no_skills=getattr(args, "no_skills", False),
     )
 
 
@@ -6566,7 +6611,12 @@ def cmd_resume_codex(args) -> int:
         return 0
     if not prompt:
         return launch_agent(
-            kind, "", resume=True, resume_all=resume_all, reasoning_effort=args.reasoning_effort
+            kind,
+            "",
+            resume=True,
+            resume_all=resume_all,
+            reasoning_effort=args.reasoning_effort,
+            no_skills=getattr(args, "no_skills", False),
         )
 
     if should_prefix_goal(args, supergoal_requested):
@@ -6581,6 +6631,7 @@ def cmd_resume_codex(args) -> int:
         resume=True,
         resume_all=resume_all,
         reasoning_effort=args.reasoning_effort,
+        no_skills=getattr(args, "no_skills", False),
     )
 
 
@@ -6593,7 +6644,13 @@ def cmd_resume_claude(args) -> int:
         print(fetch_supergoal_research(supergoal_repo))
         return 0
     if not prompt:
-        return launch_agent("claude", "", resume=True, reasoning_effort=args.reasoning_effort)
+        return launch_agent(
+            "claude",
+            "",
+            resume=True,
+            reasoning_effort=args.reasoning_effort,
+            no_skills=getattr(args, "no_skills", False),
+        )
     if should_prefix_goal(args, supergoal_requested):
         prompt = prefix_goal(prompt)
     if getattr(args, "recursive", False):
@@ -6602,7 +6659,13 @@ def cmd_resume_claude(args) -> int:
     if research:
         target = supergoal_repo or "the default repository"
         prompt = f"{prompt}\n\nSearch results for `{target}`:\n{research}\n"
-    return launch_agent("claude", prompt, resume=True, reasoning_effort=args.reasoning_effort)
+    return launch_agent(
+        "claude",
+        prompt,
+        resume=True,
+        reasoning_effort=args.reasoning_effort,
+        no_skills=getattr(args, "no_skills", False),
+    )
 
 
 def _claude_user_text(obj: dict) -> str:
@@ -6727,6 +6790,7 @@ def queue_qwen_turn(
     reasoning_effort: str | None = None,
     note_text: str | None = None,
     image_paths: list[str] | None = None,
+    no_skills: bool = False,
 ) -> int:
     """Queue a Qwen turn and carry fresh-note linkage through slot waiting.
 
@@ -6739,12 +6803,13 @@ def queue_qwen_turn(
         reasoning_effort: Effective effort stored on a fresh note.
         note_text: Original terminal prompt stored on a fresh note.
         image_paths: Validated absolute image paths retained with the queue item.
+        no_skills: Skip ACC-selected skill instructions for this queued turn.
     """
     if not prompt and not resume:
         print("qa requires a prompt.", file=sys.stderr)
         return 2
     copy_prompt = prompt
-    prompt = annotate_agent_prompt("qwen", prompt)
+    prompt = annotate_agent_prompt("qwen", prompt, no_skills=no_skills)
     project_path = (
         resolve_resume_project_root(os.getcwd())
         if resume and not resume_all
@@ -6841,6 +6906,7 @@ def cmd_queue_qwen(args) -> int:
             getattr(args, "reasoning_effort", None)
             or os.environ.get("QWEN_CODEX_REASONING_EFFORT", "high")
         ),
+        no_skills=getattr(args, "no_skills", False),
         **kwargs,
     )
 
@@ -6891,7 +6957,8 @@ def cmd_resume_qwen(args) -> int:
     if running_qwen_count(state) < parallelism:
         # Direct launch — same path as cr/launch_agent for codex.
         copy_prompt = prompt
-        prompt = annotate_agent_prompt("qwen", prompt)
+        no_skills = getattr(args, "no_skills", False)
+        prompt = annotate_agent_prompt("qwen", prompt, no_skills=no_skills)
         project_name = human_project_name(project_path)
         with locked_state() as state:
             instance = active_project_instance_number(state, project_path, "qwen")
@@ -6915,7 +6982,13 @@ def cmd_resume_qwen(args) -> int:
         )
         return 127
     # No slot available — fall back to the same queue path without prompt mutation.
-    return queue_qwen_turn(prompt, resume=True, session_id=args.session_id, resume_all=resume_all)
+    return queue_qwen_turn(
+        prompt,
+        resume=True,
+        session_id=args.session_id,
+        resume_all=resume_all,
+        no_skills=getattr(args, "no_skills", False),
+    )
 
 
 def cmd_queue_list(_args) -> int:
@@ -7701,12 +7774,30 @@ def _add_image_flags(parser) -> None:
     )
 
 
-def _add_goal_flags(parser, *, commit: bool = False) -> None:
+def _add_no_skills_flag(parser) -> None:
+    """Register the per-launch switch for bypassing ACC skill injection."""
+    parser.add_argument(
+        "-ns",
+        dest="no_skills",
+        action="store_true",
+        help="skip ACC-selected skill instructions for this run",
+    )
+
+
+def _add_goal_flags(
+    parser, *, commit: bool = False, include_no_skills: bool = True
+) -> None:
     """Register the mutually exclusive ``-g``/``-ng`` goal toggle on a parser.
 
     Auto-``/goal`` is on by default (see :func:`goal_default_enabled`); ``-g``
     forces it on for one run and ``-ng`` forces it off. The two cannot be
-    combined.
+    combined. The shared helper also registers ``-ns`` unless disabled for a
+    non-launch surface such as ``cap``.
+
+    Args:
+        parser: Launcher parser receiving the goal and optional skill flags.
+        commit: Whether the help text should mention commit mode.
+        include_no_skills: Whether to register the ``-ns`` option.
     """
     suffix = " before applying the commit skill" if commit else ""
     group = parser.add_mutually_exclusive_group()
@@ -7718,6 +7809,8 @@ def _add_goal_flags(parser, *, commit: bool = False) -> None:
         "-ng", "--no-goal", dest="no_goal", action="store_true",
         help="do not prefix the prompt with /goal for this run",
     )
+    if include_no_skills:
+        _add_no_skills_flag(parser)
 
 
 def _add_reasoning_effort_flags(
@@ -8280,7 +8373,7 @@ def _build_parser():
 
     parser_cap = sub.add_parser("cap", add_help=False)
     parser_cap.add_argument("--help", action="help")
-    _add_goal_flags(parser_cap)
+    _add_goal_flags(parser_cap, include_no_skills=False)
     parser_cap.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
     parser_cap.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_cap.set_defaults(func=cmd_copy_prompt)
@@ -8370,6 +8463,7 @@ def _build_parser():
     parser_cla = sub.add_parser("cla", add_help=False)
     parser_cla.add_argument("--help", action="help")
     _add_image_flags(parser_cla)
+    _add_no_skills_flag(parser_cla)
     parser_cla.add_argument("--model", default="")
     _add_reasoning_effort_flags(parser_cla, default="medium")
     parser_cla.add_argument("prompt", nargs=argparse.REMAINDER)
@@ -8377,6 +8471,7 @@ def _build_parser():
 
     parser_clr = sub.add_parser("clr", add_help=False)
     parser_clr.add_argument("--help", action="help")
+    _add_no_skills_flag(parser_clr)
     parser_clr.add_argument("--id", dest="session_id", default="")
     parser_clr.add_argument("--model", default="")
     _add_reasoning_effort_flags(parser_clr, default="medium")
@@ -8508,6 +8603,7 @@ def _build_parser():
 
     parser_commit_cline = sub.add_parser("clac", add_help=False)
     parser_commit_cline.add_argument("--help", action="help")
+    _add_no_skills_flag(parser_commit_cline)
     parser_commit_cline.add_argument("--model", default="")
     _add_reasoning_effort_flags(parser_commit_cline, default="medium")
     parser_commit_cline.add_argument("prompt", nargs=argparse.REMAINDER)

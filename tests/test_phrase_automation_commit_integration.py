@@ -425,6 +425,7 @@ def test_qwen_front_end_carries_raw_prompt_through_the_queue(monkeypatch, tracke
             prompt=["raw", "qa", "idea"],
             goal=False,
             no_goal=True,
+            no_skills=True,
             supergoal_repo="",
             command="qa",
             commit_mode=False,
@@ -436,6 +437,7 @@ def test_qwen_front_end_carries_raw_prompt_through_the_queue(monkeypatch, tracke
     assert captured["prompt"] == "raw qa idea"
     assert captured["note_text"] == "raw qa idea"
     assert captured["reasoning_effort"] == "high"
+    assert captured["no_skills"] is True
 
 
 def test_opencode_front_end_uses_raw_prompt_for_note_registration(

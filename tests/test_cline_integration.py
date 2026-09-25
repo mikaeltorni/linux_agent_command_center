@@ -235,6 +235,7 @@ def test_cline_resume_uses_latest_project_session(monkeypatch) -> None:
                 "reasoning_effort": "medium",
                 "model": None,
                 "session_id": "session-123",
+                "no_skills": False,
             },
         )
     ]

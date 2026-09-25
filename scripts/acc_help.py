@@ -286,6 +286,7 @@ FLAG_DOCS: dict[str, str] = {
     "-ic": "attach a PNG or JPEG image from the desktop clipboard",
     "-g": "force the default /goal prefix on",
     "-ng": "force the default /goal prefix off",
+    "-ns": "skip ACC-selected skill instructions for this run",
     "-nn": "do not create a Phrase Automation note for this launch",
     "-sg": "run as a supergoal across repos; optional REPO argument",
     "--model": "exact upstream model id passed to the runtime",
