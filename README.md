@@ -795,6 +795,8 @@ harness, model, reasoning effort, CX account, and worktree.
 `agent-command-center transfer-stopped` opens a CX destination picker and then
 starts transfers together for each live Codex session pinned to a secondary
 account (`CX2`–`CX9`) whose published phase is `STOPPED`. It uses the same
+Up/Down, Enter, and Esc controls as the individual transfer picker; Esc cancels.
+The batch uses the same
 transcript and worktree transfer path as an individual transfer, checking all
 phases again immediately before launching. Sessions already tagged as
 transferred and sessions on the selected destination are skipped. If an existing

@@ -2814,8 +2814,15 @@ def focus_attached_session_window(session_id: str, root: Path | None = None) -> 
     return False
 
 
+def _prepare_terminal_menu() -> None:
+    """Stop mouse reporting inherited from a prior TUI before reading keys."""
+    if sys.stdout.isatty():
+        sys.stdout.write("\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?25h")
+        sys.stdout.flush()
+
+
 def _read_key() -> str:
-    """Read a single key or escape sequence from the TTY."""
+    """Read one complete key, CSI/SS3 sequence, or mouse report from the TTY."""
     if not sys.stdin.isatty():
         return ""
     fd = sys.stdin.fileno()
@@ -2826,21 +2833,40 @@ def _read_key() -> str:
     try:
         tty.setraw(fd)
         ch = os.read(fd, 1)
+        if not ch:
+            return ""
         if ch == b"\x1b":
-            rest = b""
-            for _ in range(2):
+            readable, _, _ = select.select([fd], [], [], 0.05)
+            if not readable:
+                return "\x1b"
+            second = os.read(fd, 1)
+            if second not in {b"[", b"O"}:
+                return (ch + second).decode("utf-8", "replace")
+            sequence = bytearray(ch + second)
+            # CSI mouse reports contain coordinates and can be much longer
+            # than arrow keys. Consume through the final byte so their tail
+            # never becomes prompt text or masks a following Escape press.
+            for _ in range(64):
                 readable, _, _ = select.select([fd], [], [], 0.05)
                 if not readable:
                     break
-                rest += os.read(fd, 1)
-            return (ch + rest).decode("utf-8", "replace")
+                part = os.read(fd, 1)
+                if not part:
+                    break
+                sequence.extend(part)
+                if 0x40 <= part[0] <= 0x7e:
+                    break
+            return sequence.decode("utf-8", "replace")
         if ch in {b"\r", b"\n"}:
             return "\n"
         if ch == b"\x03":
             raise KeyboardInterrupt
         return ch.decode("utf-8", "replace")
     finally:
-        termios.tcsetattr(fd, termios.TCSADRAIN, old)
+        try:
+            termios.tcsetattr(fd, termios.TCSANOW, old)
+        except termios.error as exc:
+            logger.warning("terminal input settings could not be restored: %s", exc)
 
 
 @log_call(logger)
@@ -2859,6 +2885,7 @@ def select_codex_transfer_destination(
     if not sys.stdin.isatty() or not options:
         logger.warning("batch transfer picker unavailable tty=%s options=%s", sys.stdin.isatty(), len(options))
         return None
+    _prepare_terminal_menu()
     selected = next((index for index, row in enumerate(options) if row[2]), 0)
     while True:
         sys.stdout.write("\033[2J\033[H")
@@ -2871,6 +2898,9 @@ def select_codex_transfer_destination(
         try:
             key = _read_key()
         except KeyboardInterrupt:
+            return None
+        if not key:
+            logger.warning("batch transfer picker input closed")
             return None
         if key == "\x1b":
             return None
@@ -2931,6 +2961,7 @@ def select_transfer_agent_interactive(
             len(options),
         )
         return 0
+    _prepare_terminal_menu()
     model_rows_by_harness = models_by_harness or {}
     stage = "agent"
     selected = 0
@@ -2996,6 +3027,9 @@ def select_transfer_agent_interactive(
             key = _read_key()
         except KeyboardInterrupt:
             print()
+            return 0
+        if not key:
+            logger.warning("transfer agent picker input closed source=%s", source_session)
             return 0
         if key == "\x1b":
             if stage == "effort":
@@ -3139,6 +3173,7 @@ def browse_sessions_interactive(
         for entry in rows:
             print(format_plain_row(entry))
         return 0
+    _prepare_terminal_menu()
     attach = attach_fn or attach_session
     index = 0
     while True:
@@ -3153,6 +3188,9 @@ def browse_sessions_interactive(
             key = _read_key()
         except KeyboardInterrupt:
             print()
+            return 0
+        if not key:
+            logger.warning("session browser input closed")
             return 0
         if key in {"q", "Q", "\x1b"}:
             print()

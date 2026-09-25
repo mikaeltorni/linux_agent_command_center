@@ -7,6 +7,7 @@ import argparse
 import importlib.util
 import json
 import os
+import pty
 import subprocess
 import sys
 import threading
@@ -252,6 +253,65 @@ def test_stopped_codex_batch_destination_picker_uses_arrow_and_enter(monkeypatch
         [("CX1 — primary", 1, True), ("CX2 — secondary", 2, False)], 3
     ) == 2
     assert "3 STOPPED Codex window(s)" in capsys.readouterr().out
+
+
+def test_transfer_picker_consumes_complete_mouse_report_before_escape(monkeypatch):
+    """A terminal mouse event must not leave coordinates in the next key read."""
+    master, slave = pty.openpty()
+    try:
+        with os.fdopen(os.dup(slave), "rb", buffering=0) as input_stream:
+            monkeypatch.setattr(tracker_sessions.sys, "stdin", input_stream)
+
+            def send_keys():
+                time.sleep(0.02)
+                os.write(master, b"\x1b[<35;72;44M")
+                time.sleep(0.12)
+                os.write(master, b"\x1b")
+
+            writer = threading.Thread(target=send_keys)
+            writer.start()
+            try:
+                assert tracker_sessions._read_key() == "\x1b[<35;72;44M"
+                assert tracker_sessions._read_key() == "\x1b"
+            finally:
+                writer.join(timeout=2)
+    finally:
+        os.close(master)
+        os.close(slave)
+
+
+def test_transfer_picker_exits_when_tty_input_closes(monkeypatch):
+    """A closed terminal should not redraw the caret forever."""
+    monkeypatch.setattr(tracker_sessions.sys, "stdin", type("TTY", (), {"isatty": lambda self: True})())
+    reads = iter(["", "should not read again"])
+    monkeypatch.setattr(tracker_sessions, "_read_key", lambda: next(reads))
+    assert tracker_sessions.select_codex_transfer_destination([("CX2", 2, True)], 1) is None
+
+
+def test_batch_picker_ignores_mouse_report_then_esc_cancels(monkeypatch):
+    """The account popup remains cancellable after stray SGR mouse input."""
+    master, slave = pty.openpty()
+    try:
+        with os.fdopen(os.dup(slave), "rb", buffering=0) as input_stream:
+            monkeypatch.setattr(tracker_sessions.sys, "stdin", input_stream)
+
+            def send_keys():
+                time.sleep(0.02)
+                os.write(master, b"\x1b[<35;72;44M")
+                time.sleep(0.12)
+                os.write(master, b"\x1b")
+
+            writer = threading.Thread(target=send_keys)
+            writer.start()
+            try:
+                assert tracker_sessions.select_codex_transfer_destination(
+                    [("CX2", 2, True)], 1
+                ) is None
+            finally:
+                writer.join(timeout=2)
+    finally:
+        os.close(master)
+        os.close(slave)
 
 
 def test_stopped_codex_batch_rejects_stale_status(monkeypatch):
