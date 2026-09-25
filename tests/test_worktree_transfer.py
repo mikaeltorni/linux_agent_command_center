@@ -420,6 +420,12 @@ def test_source_transfer_exports_receiver_close_authorization(tmp_path, monkeypa
         raise SystemExit(0)  # The normal wrapped tmux launch path.
 
     monkeypatch.setattr(tracker, "launch_agent", launch)
+    registry_reads = iter([
+        [],
+        [{"id": "receiver", "launch_env": {"ACC_TRANSFER_SOURCE_TMUX": "acc-claude-source"}}],
+    ])
+    monkeypatch.setattr(tracker, "list_sessions", lambda: next(registry_reads))
+    monkeypatch.setattr(tracker, "transfer_receiver_health", lambda _id: "ready")
     monkeypatch.setattr(
         tracker,
         "resolve_instance",

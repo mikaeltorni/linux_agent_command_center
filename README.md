@@ -792,7 +792,9 @@ destination are skipped. The source remains available until its receiver closes
 it through the normal transfer workflow. The picker confirms each receiving
 tmux session exists, then brings the last receiver terminal into view on its
 project workspace. Other receivers remain available through Super+S. A launch
-that produces no receiver is reported as a failure instead of a silent success.
+that produces no receiver, no attached terminal, or a Codex usage-limit wait is
+reported as a failure. A failed receiver stays available for diagnosis; the
+source keeps its ACC note link and can be transferred again.
 When a receiver closes its old source, that handoff does not announce the old
 agent's task as newly finished.
 

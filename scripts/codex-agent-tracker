@@ -115,6 +115,7 @@ from tracker_sessions import (
     reassert_session_title,
     resolve_transfer_session,
     resolve_transfer_session_by_window_title,
+    restore_failed_transfer_source,
     rescan_live_session_titles,
     resolve_summary_label,
     reload_session,
@@ -128,6 +129,7 @@ from tracker_sessions import (
     spawn_terminal_with_command,
     select_transfer_agent_interactive,
     tmux_has_session,
+    transfer_receiver_health,
     TRANSFERRED_SOURCE_SESSION_TAG,
     wrap_launch_in_tmux,
     ACC_TRANSFER_SOURCE_TMUX_ENV,
@@ -2152,6 +2154,8 @@ def cmd_transfer(args) -> int:
         f"note_id={plan.note_id or ''}"
     )
     note_text = (getattr(args, "note_text", "") or "").strip() or None
+    known_receiver_ids = {str(row.get("id") or "") for row in list_sessions()} if session_id else set()
+    wrapped_exit = False
     try:
         launch_status = launch_agent(
             plan.kind,
@@ -2165,6 +2169,30 @@ def cmd_transfer(args) -> int:
         # Wrapped sessions exit their launcher after opening a new terminal.
         # Keep the transfer finalizer reachable for that normal success path.
         launch_status = int(exc.code) if isinstance(exc.code, int) else 1
+        wrapped_exit = True
+    receiver_id = ""
+    if wrapped_exit and session_id:
+        receiver = next(
+            (row for row in list_sessions()
+             if str(row.get("id") or "") not in known_receiver_ids
+             and str((row.get("launch_env") or {}).get(ACC_TRANSFER_SOURCE_TMUX_ENV) or "") == session_id),
+            None,
+        )
+        if receiver is None and launch_status == 0:
+            append_log(f"transfer receiver missing source={session_id}")
+            print("Transfer failed: receiving session was not registered.", file=sys.stderr)
+            return 1
+        if receiver is not None:
+            receiver_id = str(receiver.get("id") or "")
+            if launch_status != 0:
+                restore_failed_transfer_source(receiver_id)
+            else:
+                health = transfer_receiver_health(receiver_id)
+                if health != "ready":
+                    restore_failed_transfer_source(receiver_id)
+                    append_log(f"transfer receiver unusable source={session_id} receiver={receiver_id} reason={health}")
+                    print(f"Transfer failed: receiving session is {health.replace('_', ' ')}; source remains available.", file=sys.stderr)
+                    return 1
     if launch_status == 0 and plan.note_id and plan.notes_file:
         receiver_instance = requested_instance or None
         if plan.kind == "codex" and receiver_instance is None:
@@ -2172,7 +2200,7 @@ def cmd_transfer(args) -> int:
                 receiver_instance = int(resolve_selected_instance()["id"])
             except (CodexInstanceError, KeyError, TypeError, ValueError) as exc:
                 append_log(f"transfer receiver instance lookup failed: {exc}")
-        mark_phrase_automation_note_transferred(
+        marked = mark_phrase_automation_note_transferred(
             plan.note_id,
             notes_file=plan.notes_file,
             harness=plan.harness,
@@ -2182,6 +2210,12 @@ def cmd_transfer(args) -> int:
             worktree=plan.worktree,
             log=append_log,
         )
+        if not marked:
+            if receiver_id:
+                restore_failed_transfer_source(receiver_id)
+            append_log(f"transfer note retarget failed note_id={plan.note_id} receiver={receiver_id}")
+            print("Transfer failed: linked note could not be retargeted; source remains available.", file=sys.stderr)
+            return 1
     return launch_status
 
 

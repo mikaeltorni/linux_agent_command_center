@@ -1004,6 +1004,73 @@ def mark_transfer_source_session(
 
 
 @log_call(logger)
+def restore_failed_transfer_source(receiver_id: str, root: Path | None = None) -> bool:
+    """Return a failed receiver's note link and transfer eligibility to its source.
+
+    The receiver remains in the registry for diagnosis, but loses its direct
+    note link and authority to close the source. The source pane is untouched.
+    """
+    with locked_registry(root) as data:
+        receiver = data["sessions"].get(receiver_id)
+        if not isinstance(receiver, dict):
+            return False
+        receiver_env = dict(receiver.get("launch_env") or {})
+        source_tmux = str(receiver_env.get(ACC_TRANSFER_SOURCE_TMUX_ENV) or "").strip()
+        source = next(
+            (row for row in data["sessions"].values()
+             if isinstance(row, dict) and row.get("tmux_name") == source_tmux),
+            None,
+        )
+        if not source:
+            logger.warning("failed transfer source missing receiver=%s source=%s", receiver_id, source_tmux)
+            return False
+        source_env = dict(source.get("launch_env") or {})
+        for key in (PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID_ENV, PHRASE_AUTOMATION_NOTES_FILE_ENV):
+            value = receiver_env.pop(key, None)
+            if value:
+                source_env[key] = value
+        receiver_env.pop(ACC_TRANSFER_SOURCE_TMUX_ENV, None)
+        receiver["launch_env"] = receiver_env
+        source["launch_env"] = source_env
+        source["session_tags"] = [
+            tag for tag in (source.get("session_tags") or [])
+            if tag != TRANSFERRED_SOURCE_SESSION_TAG
+        ]
+    logger.warning("failed transfer restored source receiver=%s source=%s", receiver_id, source_tmux)
+    return True
+
+
+def transfer_receiver_health(receiver_id: str, root: Path | None = None, *, wait_seconds: float = 9.0) -> str:
+    """Check that a new receiver attached and did not enter a usage-limit wait."""
+    receiver = get_session(receiver_id, root=root)
+    if not receiver:
+        return "missing"
+    tmux_name = str(receiver.get("tmux_name") or "")
+    deadline = time.monotonic() + wait_seconds
+    attached = False
+    while True:
+        if not tmux_has_session(tmux_name):
+            return "missing"
+        attached = attached or bool(_tmux_clients_for_session(tmux_name))
+        try:
+            pane = subprocess.run(
+                ["tmux", "capture-pane", "-p", "-t", tmux_name, "-S", "-30"],
+                capture_output=True, text=True, check=False, timeout=2,
+            )
+            if pane.returncode == 0 and "Usage limit reached" in pane.stdout:
+                logger.warning("transfer receiver usage limited session=%s", receiver_id)
+                return "usage_limited"
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            logger.warning("transfer receiver pane unavailable session=%s error=%s", receiver_id, exc)
+        if time.monotonic() >= deadline:
+            break
+        time.sleep(min(0.5, max(0, deadline - time.monotonic())))
+    if not attached:
+        logger.warning("transfer receiver not attached session=%s", receiver_id)
+    return "ready" if attached else "detached"
+
+
+@log_call(logger)
 def touch_last_opened(session_id: str, root: Path | None = None) -> dict[str, Any] | None:
     """Update ``last_opened_at`` for one registry entry."""
     with locked_registry(root) as data:
