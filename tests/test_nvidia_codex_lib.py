@@ -103,6 +103,16 @@ def test_nvidia_component_registered():
     assert "uninstall_nvidia_notify_hook" in text
 
 
+def test_existing_nvidia_runtime_is_realigned_to_main_before_refresh():
+    """Existing NVIDIA installs should not keep an older Codex binary."""
+    source = NVIDIA_LIB.read_text(encoding="utf-8")
+    body = source.split("setup_nvidia_notify_hook() {", 1)[1].split("\n}", 1)[0]
+
+    install_call = 'acc_install_main_codex_runtime "$NVIDIA_CODEX_NPM_PREFIX"'
+    assert install_call in body
+    assert body.index(install_call) < body.index("refresh_nvidia_notify_hook")
+
+
 if __name__ == "__main__":
     test_nvidia_codex_lib_exists_with_expected_functions()
     test_nvidia_config_toml_targets_nvidia_provider()
