@@ -789,7 +789,10 @@ whose published phase is `STOPPED`. It uses the same transcript and worktree
 transfer path as an individual transfer, checking the phase again before each
 launch. Sessions already tagged as transferred and sessions on the selected
 destination are skipped. The source remains available until its receiver closes
-it through the normal transfer workflow.
+it through the normal transfer workflow. The picker confirms each receiving
+tmux session exists, then brings the last receiver terminal into view on its
+project workspace. Other receivers remain available through Super+S. A launch
+that produces no receiver is reported as a failure instead of a silent success.
 
 Phrase Automation's global **§+8**, then **Enter**, copies the focused registered
 ACC session's **§+9 handoff prompt**, including the current transcript-file path,
