@@ -259,6 +259,32 @@ def test_stopped_codex_batch_destination_picker_uses_arrow_and_enter(monkeypatch
     assert "3 STOPPED Codex window(s)" in capsys.readouterr().out
 
 
+def test_stopped_batch_and_individual_transfer_share_account_list_layout(monkeypatch, capsys):
+    """Both public pickers show the same selected CX row and account order."""
+    accounts = [("CX1 — primary", 1, True), ("CX2 — secondary", 2, False)]
+    monkeypatch.setattr(tracker_sessions.sys, "stdin", type("TTY", (), {"isatty": lambda self: True})())
+
+    monkeypatch.setattr(tracker_sessions, "_read_key", lambda: "\x1b")
+    assert tracker_sessions.select_codex_transfer_destination(accounts, 3) is None
+    batch_frame = capsys.readouterr().out.split("\033[2J\033[H")[1]
+
+    keys = iter(["\n", "\x1b", "\x1b"])
+    monkeypatch.setattr(tracker_sessions, "_read_key", lambda: next(keys))
+    assert tracker_sessions.select_transfer_agent_interactive(
+        "source-id", [("Codex", "ca")],
+        lambda *_args: pytest.fail("cancelled menu launched a transfer"),
+        codex_instances=accounts,
+    ) == 0
+    individual_frames = capsys.readouterr().out.split("\033[2J\033[H")
+    individual_account_frame = individual_frames[2]
+
+    account_rows = "> CX1 — primary\n  CX2 — secondary\n"
+    assert account_rows in batch_frame
+    assert account_rows in individual_account_frame
+    assert "Transfer 3 STOPPED Codex window(s) to account" in batch_frame
+    assert "Extra instructions: █" in individual_account_frame
+
+
 def test_transfer_picker_consumes_complete_mouse_report_before_escape(monkeypatch):
     """A terminal mouse event must not leave coordinates in the next key read."""
     master, slave = pty.openpty()

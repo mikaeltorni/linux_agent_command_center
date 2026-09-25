@@ -2869,6 +2869,31 @@ def _read_key() -> str:
             logger.warning("terminal input settings could not be restored: %s", exc)
 
 
+def _render_transfer_picker(
+    instruction: str,
+    rows: Sequence[tuple[str, Any]],
+    selected: int,
+    *,
+    heading: str = "",
+    extra_text: str | None = None,
+    caret: int = 0,
+) -> None:
+    """Draw the shared selection list for individual and STOPPED batch transfers."""
+    sys.stdout.write("\033[2J\033[H")
+    if heading:
+        print(heading)
+    print(instruction)
+    if extra_text is not None:
+        print("Type extra instructions; Left/Right edit text")
+    print()
+    for index, (label, _value) in enumerate(rows):
+        print(f"{'>' if index == selected else ' '} {label}")
+    if extra_text is not None:
+        print()
+        print(f"Extra instructions: {extra_text[:caret]}█{extra_text[caret:]}")
+    sys.stdout.flush()
+
+
 @log_call(logger)
 def select_codex_transfer_destination(
     options: Sequence[tuple[str, int, bool]], source_count: int
@@ -2888,13 +2913,12 @@ def select_codex_transfer_destination(
     _prepare_terminal_menu()
     selected = next((index for index, row in enumerate(options) if row[2]), 0)
     while True:
-        sys.stdout.write("\033[2J\033[H")
-        print(f"Transfer {source_count} STOPPED Codex window(s) to account")
-        print("Choose Codex account (Up/Down CX, Enter transfer, Esc cancel)")
-        print()
-        for index, (label, _instance_id, _current) in enumerate(options):
-            print(f"{'>' if index == selected else ' '} {label}")
-        sys.stdout.flush()
+        _render_transfer_picker(
+            "Choose Codex account (Up/Down CX, Enter transfer, Esc cancel)",
+            [(label, instance_id) for label, instance_id, _current in options],
+            selected,
+            heading=f"Transfer {source_count} STOPPED Codex window(s) to account",
+        )
         try:
             key = _read_key()
         except KeyboardInterrupt:
@@ -2976,7 +3000,6 @@ def select_transfer_agent_interactive(
     text = ""
     caret = 0
     while True:
-        sys.stdout.write("\033[2J\033[H")
         harness = options[selected][1]
         model_rows = model_rows_by_harness.get(harness, ())
         model = (
@@ -2995,34 +3018,30 @@ def select_transfer_agent_interactive(
                 (index for index, row in enumerate(effort_rows) if row[2]), 0
             )
         if stage == "effort":
-            print("Choose reasoning effort (Up/Down effort, Enter launch, Esc back)")
+            instruction = "Choose reasoning effort (Up/Down effort, Enter launch, Esc back)"
             active_rows = [
                 (label, effort) for label, effort, _ in effort_rows
             ]
             active_selected = effort_selected[effort_key]
         elif stage == "model":
-            print("Choose receiver model (Up/Down model, Enter select, Esc back)")
+            instruction = "Choose receiver model (Up/Down model, Enter select, Esc back)"
             active_rows = [(label, model) for label, model, _ in model_rows]
             active_selected = model_selected.get(harness, 0)
         elif stage == "instance":
-            print("Choose Codex account (Up/Down CX, Enter select, Esc back)")
+            instruction = "Choose Codex account (Up/Down CX, Enter select, Esc back)"
             active_rows = [
                 (label, instance_id)
                 for label, instance_id, _ in codex_instances
             ]
             active_selected = instance_selected
         else:
-            print("Transfer session to agent (Up/Down agent, Enter select, Esc cancel)")
+            instruction = "Transfer session to agent (Up/Down agent, Enter select, Esc cancel)"
             active_rows = list(options)
             active_selected = selected
-        print("Type extra instructions; Left/Right edit text")
-        print()
-        for index, (label, _value) in enumerate(active_rows):
-            marker = ">" if index == active_selected else " "
-            print(f"{marker} {label}")
-        print()
-        print(f"Extra instructions: {text[:caret]}█{text[caret:]}")
-        sys.stdout.flush()
+        _render_transfer_picker(
+            instruction, active_rows, active_selected,
+            extra_text=text, caret=caret,
+        )
         try:
             key = _read_key()
         except KeyboardInterrupt:
