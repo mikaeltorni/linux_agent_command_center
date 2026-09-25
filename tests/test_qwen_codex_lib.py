@@ -117,31 +117,19 @@ def test_provider_instances_share_main_version_provisioning():
 
 
 def test_shared_runtime_installs_the_exact_main_codex_version():
-    """The ACC runtime installs the npm version reported by main Codex."""
+    """The ACC runtime delegates to the setup-owned fork binary helper."""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        main_prefix = root / "main"
-        main_binary = main_prefix / "bin" / "codex"
-        main_binary.parent.mkdir(parents=True)
-        main_binary.write_text(
-            '#!/usr/bin/env bash\nprintf "codex-cli 1.2.3\\n"\n',
+        helper = root / ".local/share/linux_codex_claude_code_setup/codex_fork_install.sh"
+        helper.parent.mkdir(parents=True)
+        helper.write_text(
+            'codex_fork_install_to_prefix() { printf "%s" "$1" >"$TARGET_HOME/prefix"; }\n',
             encoding="utf-8",
         )
-        main_binary.chmod(0o755)
-        fake_bin = root / "fake-bin"
-        fake_bin.mkdir()
-        fake_npm = fake_bin / "npm"
-        fake_npm.write_text(
-            '#!/usr/bin/env bash\nprintf "%s\\n" "$*" >"$TARGET_HOME/npm-args"\n',
-            encoding="utf-8",
-        )
-        fake_npm.chmod(0o755)
         script = "\n".join(
             [
                 "set -euo pipefail",
                 f'export TARGET_HOME={tmp!r}',
-                f'export CODEX_MAIN_NPM_PREFIX={str(main_prefix)!r}',
-                f'export PATH={str(fake_bin)!r}:$PATH',
                 "log() { printf '%s\\n' \"$*\" >&2; }",
                 "run_as_target() { \"$@\"; }",
                 f"source {str(ROOT_DIR / 'lib' / 'codex_main_runtime.sh')!r}",
@@ -156,53 +144,9 @@ def test_shared_runtime_installs_the_exact_main_codex_version():
             check=False,
         )
         assert proc.returncode == 0, proc.stderr
-        assert (root / "npm-args").read_text(encoding="utf-8").strip() == (
-            f"install -g --prefix {root / 'provider-prefix'} @openai/codex@1.2.3"
+        assert (root / "prefix").read_text(encoding="utf-8") == str(
+            root / "provider-prefix"
         )
-
-
-def test_shared_runtime_refuses_broken_zero_main_version():
-    """ACC must never propagate the unusable 0.0.0 placeholder version."""
-    with tempfile.TemporaryDirectory() as tmp:
-        root = Path(tmp)
-        main_prefix = root / "main"
-        main_binary = main_prefix / "bin" / "codex"
-        main_binary.parent.mkdir(parents=True)
-        main_binary.write_text(
-            '#!/usr/bin/env bash\nprintf "codex-cli 0.0.0\\n"\n',
-            encoding="utf-8",
-        )
-        main_binary.chmod(0o755)
-        fake_bin = root / "fake-bin"
-        fake_bin.mkdir()
-        fake_npm = fake_bin / "npm"
-        fake_npm.write_text(
-            '#!/usr/bin/env bash\ntouch "$TARGET_HOME/npm-ran"\n',
-            encoding="utf-8",
-        )
-        fake_npm.chmod(0o755)
-        script = "\n".join(
-            [
-                "set -euo pipefail",
-                f'export TARGET_HOME={tmp!r}',
-                f'export CODEX_MAIN_NPM_PREFIX={str(main_prefix)!r}',
-                f'export PATH={str(fake_bin)!r}:$PATH',
-                "log() { printf '%s\\n' \"$*\" >&2; }",
-                "run_as_target() { \"$@\"; }",
-                f"source {str(ROOT_DIR / 'lib' / 'codex_main_runtime.sh')!r}",
-                'acc_install_main_codex_runtime "$TARGET_HOME/provider-prefix"',
-            ]
-        )
-        proc = subprocess.run(
-            ["bash", "-c", script],
-            cwd=ROOT_DIR,
-            text=True,
-            capture_output=True,
-            check=False,
-        )
-        assert proc.returncode != 0
-        assert "Refusing unsupported main Codex version 0.0.0" in proc.stderr
-        assert not (root / "npm-ran").exists()
 
 
 def test_qwen_config_uses_profile_file_layout():

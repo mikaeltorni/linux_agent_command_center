@@ -106,8 +106,8 @@ download_tts_models() {
 install_qwen_codex_cli() {
   msg "Installing isolated Local Codex CLI (${QWEN_CODEX_COMMAND})"
 
-  # Node.js 22 and npm are provided by the standalone setup dependency. Curl
-  # remains needed for TTS model downloads.
+  # The standalone setup builds Codex from the local fork. Curl remains needed
+  # for TTS model downloads.
   apt_install curl libportaudio2 python3
   local model_catalog_script="$ACC_DIR/scripts/generate_model_catalog.py"
 
