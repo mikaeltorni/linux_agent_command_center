@@ -3091,8 +3091,24 @@ def classify_process(proc: dict) -> dict | None:
     is_codex_vendor = "/.local/node/lib/node_modules/@openai/codex/" in exe and exe.endswith("/codex")
     is_qwen_vendor = "/.local/codex-qwen/lib/node_modules/@openai/codex/" in exe and exe.endswith("/codex")
     is_api_vendor = "/.local/codex-api/lib/node_modules/@openai/codex/" in exe and exe.endswith("/codex")
+    fork_bins = {
+        "codex": str(Path.home() / ".local/share/linux_codex_claude_code_setup/npm/bin/codex"),
+        "qwen": str(Path.home() / ".local/codex-qwen/bin/codex"),
+        "openrouter": str(Path.home() / ".local/codex-openrouter/bin/codex"),
+        "nvidia": str(Path.home() / ".local/codex-nvidia/bin/codex"),
+    }
+    fork_kind = next((kind for kind, binary in fork_bins.items() if exe == binary), None)
 
-    if not (wrapper_path or is_codex_node or is_qwen_node or is_api_node or is_codex_vendor or is_qwen_vendor or is_api_vendor):
+    if not (
+        wrapper_path
+        or is_codex_node
+        or is_qwen_node
+        or is_api_node
+        or is_codex_vendor
+        or is_qwen_vendor
+        or is_api_vendor
+        or fork_kind
+    ):
         return None
 
     env = read_environ(proc["pid"])
@@ -3107,6 +3123,7 @@ def classify_process(proc: dict) -> dict | None:
     elif (
         is_qwen_node
         or is_qwen_vendor
+        or fork_kind == "qwen"
         or (wrapper_path and Path(wrapper_path).name.startswith("qwen"))
         or env.get("CODEX_HOME", "").endswith(".codex-qwen")
         or "--profile qwen" in joined

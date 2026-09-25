@@ -635,7 +635,7 @@ EOF
 }
 
 # setup_qwen_notify_hook — Component entry point for the Local/Qwen tracking layer.
-#   Runtime provisioning (npm prefix, ~/.codex-qwen, plain `qwen`) is owned by
+#   Runtime provisioning (binary prefix, ~/.codex-qwen, plain `qwen`) is owned by
 #   linux_codex_claude_code_setup. ACC only refreshes config and the tracked
 #   launcher when the CLI-provisioned home already exists.
 setup_qwen_notify_hook() {
