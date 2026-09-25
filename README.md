@@ -578,6 +578,15 @@ codex-agents-shutdown-when-done
 codex-agents-cancel-shutdown
 ```
 
+### Finish announcements
+
+The runtime's end message hook triggers finish TTS. The tracker forwards that
+hook through `agent-command-center turn-complete`; its `finish` command only
+retires a wrapper when the process exits. Session log `task_complete` events
+still update the run timer and queue, but do not speak. Opening a background
+terminal or closing a saved session in Phrase Automation therefore cannot
+produce a finish announcement on its own.
+
 ### Silent mode
 
 `agent-command-center silent` mutes every TTS announcement (Codex, Claude,
