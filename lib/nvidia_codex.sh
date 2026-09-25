@@ -117,7 +117,7 @@ EOF
 install_nvidia_codex_cli() {
   msg "Installing isolated NVIDIA Codex CLI (${NVIDIA_CODEX_COMMAND}/${NVIDIA_CODEX_PLAIN_COMMAND})"
 
-  # Codex itself is built from the local fork; curl and Python support the
+  # Codex matches the main npm installation; curl and Python support the
   # provider config and model catalog steps below.
   apt_install curl python3
   local model_catalog_script="$ACC_DIR/scripts/generate_model_catalog.py"
@@ -127,7 +127,7 @@ install_nvidia_codex_cli() {
     "$NVIDIA_CODEX_NPM_PREFIX" \
     "$TARGET_HOME/.local/bin"
 
-  acc_install_codex_fork_runtime "$NVIDIA_CODEX_NPM_PREFIX"
+  acc_install_main_codex_runtime "$NVIDIA_CODEX_NPM_PREFIX"
 
   # Generate model catalog for TUI reasoning shortcuts.
   run_as_target env \

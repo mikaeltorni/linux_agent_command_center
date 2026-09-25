@@ -448,7 +448,7 @@ install_lmstudio_local_agents() {
 # shellcheck source=/dev/null
 source "$SCRIPT_DIR/lib/repo_paths.sh"
 # shellcheck source=/dev/null
-source "$SCRIPT_DIR/lib/codex_fork_runtime.sh"
+source "$SCRIPT_DIR/lib/codex_main_runtime.sh"
 # shellcheck source=/dev/null
 source "$SCRIPT_DIR/lib/status_bar_coordination.sh"
 # shellcheck source=/dev/null

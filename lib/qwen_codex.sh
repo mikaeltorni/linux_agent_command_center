@@ -106,8 +106,8 @@ download_tts_models() {
 install_qwen_codex_cli() {
   msg "Installing isolated Local Codex CLI (${QWEN_CODEX_COMMAND})"
 
-  # The shared helper builds Codex from ~/projects/codex with the Rust toolchain
-  # used by the source checkout. Curl remains needed for TTS model downloads.
+  # Node.js 22 and npm are provided by the standalone setup dependency. Curl
+  # remains needed for TTS model downloads.
   apt_install curl libportaudio2 python3
   local model_catalog_script="$ACC_DIR/scripts/generate_model_catalog.py"
 
@@ -117,7 +117,7 @@ install_qwen_codex_cli() {
     "$QWEN_CODEX_NPM_PREFIX" \
     "$TARGET_HOME/.local/bin"
 
-  acc_install_codex_fork_runtime "$QWEN_CODEX_NPM_PREFIX"
+  acc_install_main_codex_runtime "$QWEN_CODEX_NPM_PREFIX"
 
   # Generate model catalog with local model entry for TUI reasoning shortcuts.
   run_as_target env \

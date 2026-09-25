@@ -118,9 +118,6 @@ OPENROUTER_CODEX_PLAIN_COMMAND="openr"
 OPENROUTER_CODEX_MODEL="${OPENROUTER_CODEX_MODEL:-stealth/ox-alpha}"
 OPENROUTER_CODEX_PROVIDER="openrouter"
 
-# Legacy version setting retained for callers that still inspect it. Native
-# Codex provider installs now use the source revision built from ~/projects/codex.
-CODEX_CLI_VERSION="${CODEX_CLI_VERSION:-0.149.1}"
 OPENROUTER_CODEX_PROVIDER_NAME="OpenRouter"
 OPENROUTER_CODEX_BASE_URL="https://openrouter.ai/api/v1"
 OPENROUTER_CODEX_ENV_KEY="OPENROUTER_API_KEY"
