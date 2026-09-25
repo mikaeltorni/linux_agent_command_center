@@ -12,13 +12,10 @@
 
 # acc_wait_for_cli - block briefly until a CLI binary is executable.
 #
-# linux_codex_claude_code_setup installs and auto-updates the Codex npm prefix
-# by swapping it atomically, but on a filesystem or kernel without
-# RENAME_EXCHANGE the swap falls back to two renames, leaving a brief window in
-# which the path does not resolve. A launch landing in that window used to die
-# with bash's "No such file or directory" and exit 127. Waiting turns that race
-# into a barely noticeable pause, and a genuinely missing binary into a message
-# that says what to do.
+# linux_codex_claude_code_setup publishes the fork binary atomically, while
+# other CLI installers may briefly replace their paths during an update.
+# Waiting turns a launch that lands in that window into a small pause and a
+# genuinely missing binary into an actionable error.
 #
 # Args:
 #   $1 - path to the CLI binary to wait for.

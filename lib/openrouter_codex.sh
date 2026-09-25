@@ -400,7 +400,7 @@ EOF
 }
 
 # setup_openrouter_notify_hook — Component entry point for the OpenRouter tracking layer.
-#   Runtime provisioning (npm prefix, ~/.codex-openrouter, plain `openr`) is owned
+#   Runtime provisioning (binary prefix, ~/.codex-openrouter, plain `openr`) is owned
 #   by linux_codex_claude_code_setup. ACC only refreshes config and the tracked
 #   launcher when the CLI-provisioned home already exists.
 setup_openrouter_notify_hook() {

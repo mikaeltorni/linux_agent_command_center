@@ -57,6 +57,27 @@ def load_tracker_module():
     return module
 
 
+@pytest.mark.parametrize(
+    ("prefix", "expected_kind"),
+    [
+        (".local/share/linux_codex_claude_code_setup/npm", "codex"),
+        (".local/codex-qwen", "qwen"),
+        (".local/codex-openrouter", "codex"),
+        (".local/codex-nvidia", "codex"),
+    ],
+)
+def test_tracker_discovers_fork_binary_processes(monkeypatch, prefix, expected_kind):
+    """The process-discovery fallback recognizes every fork-backed runtime."""
+    tracker = load_tracker_module()
+    monkeypatch.setattr(tracker, "read_environ", lambda _pid: {})
+    binary = Path.home() / prefix / "bin/codex"
+
+    info = tracker.classify_process({"pid": os.getpid(), "cmdline": [str(binary), "--version"]})
+
+    assert info is not None
+    assert info["kind"] == expected_kind
+
+
 def test_loaded_runtime_sources_are_limited_to_the_dispatcher_directory(tmp_path):
     """The monitor watches ACC modules, not arbitrary imported dependencies."""
     tracker = load_tracker_module()
