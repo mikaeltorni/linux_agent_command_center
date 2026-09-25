@@ -1939,9 +1939,36 @@ def cmd_sessions_prune(_args) -> int:
     return 0
 
 
+def _mark_transfer_source_finish_suppression(source: dict, closing: bool) -> bool:
+    """Persist or roll back the finish-TTS guard for one transfer source.
+
+    The receiver may close its source after the old registry row is deleted,
+    so the launch feature key is stored in tracker state before tmux is killed.
+    ``cmd_finish`` consumes that key when the old wrapper exits.
+    """
+    launch_env = source.get("launch_env") or {}
+    feature_key = str(launch_env.get("CODEX_AGENT_FEATURE_KEY") or "").strip() if isinstance(launch_env, dict) else ""
+    if not feature_key:
+        append_log(f"transfer source finish suppression refused missing feature key session={source.get('id')}")
+        return False
+    with locked_state() as state:
+        markers = state.setdefault("transfer_source_finish_suppressed", {})
+        if closing:
+            cutoff = datetime.now(timezone.utc)
+            for key, timestamp in list(markers.items()):
+                parsed = parse_time(timestamp)
+                if not parsed or (cutoff - parsed).total_seconds() > 3600:
+                    markers.pop(key, None)
+            markers[feature_key] = now()
+        else:
+            markers.pop(feature_key, None)
+    append_log(f"transfer source finish suppression {'marked' if closing else 'rolled back'} session={source.get('id')}")
+    return True
+
+
 def cmd_sessions_close_transfer_source(_args) -> int:
     """Close the old session authorized on this transfer receiver."""
-    closed, reason = close_transfer_source()
+    closed, reason = close_transfer_source(before_close=_mark_transfer_source_finish_suppression)
     if not closed:
         print(f"Cannot close transferred source session: {reason}", file=sys.stderr)
         append_log(f"transfer source close refused reason={reason}")
@@ -4483,6 +4510,12 @@ def cmd_finish(args) -> int:
         should_poweroff = bool(state.get("shutdown_requested") and not state.get("agents"))
         if agent:
             append_log(f"finish {agent.get('kind')} {agent.get('label')} status={args.status}")
+            feature_key = str(agent.get("feature_key") or "").strip()
+            suppressed = bool(feature_key) and bool(
+                state.get("transfer_source_finish_suppressed", {}).pop(feature_key, None)
+            )
+            if suppressed:
+                append_log(f"finish announce suppressed for transferred source feature_key={feature_key}")
             maybe_capture_wrapped_runtime_session_id(
                 str(agent.get("kind") or ""),
                 str(agent.get("project_path") or agent.get("cwd") or ""),
@@ -4500,7 +4533,7 @@ def cmd_finish(args) -> int:
             voice = agent.get("voice", "")
             codex_home = agent.get("codex_home", "")
             finish_key = queue_id or agent.get("active_turn_id") or args.token
-            if label and voice:
+            if label and voice and not suppressed:
                 announce_finish_once(
                     state,
                     finish_key,

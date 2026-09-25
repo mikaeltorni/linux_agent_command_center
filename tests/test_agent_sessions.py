@@ -3489,22 +3489,34 @@ def test_close_transfer_source_kills_only_authorized_source(monkeypatch, tmp_pat
         root=tmp_path,
     )
     live = {"acc-claude-source", "acc-codex-receiver"}
-    killed: list[str] = []
+    events: list[str] = []
     monkeypatch.setattr(
         tracker_sessions, "current_tmux_session_name", lambda: "acc-codex-receiver"
     )
     monkeypatch.setattr(tracker_sessions, "tmux_has_session", live.__contains__)
 
     def kill(name):
-        killed.append(name)
-        live.discard(name)
+        events.append(f"kill:{name}")
+        if events.count(f"kill:{name}") > 1:
+            live.discard(name)
 
     monkeypatch.setattr(tracker_sessions, "kill_tmux_session", kill)
 
-    closed, reason = tracker_sessions.close_transfer_source(root=tmp_path)
+    def before_close(source, closing):
+        events.append(f"suppress:{source['id']}:{closing}")
+        return True
+
+    assert tracker_sessions.close_transfer_source(root=tmp_path, before_close=before_close) == (
+        False, "source_session_close_failed"
+    )
+    assert tracker_sessions.get_session("source", root=tmp_path) is not None
+    closed, reason = tracker_sessions.close_transfer_source(root=tmp_path, before_close=before_close)
 
     assert (closed, reason) == (True, "closed")
-    assert killed == ["acc-claude-source"]
+    assert events == [
+        "suppress:source:True", "kill:acc-claude-source", "suppress:source:False",
+        "suppress:source:True", "kill:acc-claude-source",
+    ]
     assert tracker_sessions.get_session("source", root=tmp_path) is None
     assert tracker_sessions.get_session("receiver", root=tmp_path) is not None
 
@@ -3547,10 +3559,39 @@ def test_close_transfer_source_refuses_unmarked_or_self_source(monkeypatch, tmp_
 def test_close_transfer_source_cli_reports_success(monkeypatch, tmp_path, capsys):
     tracker = load_tracker_module()
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
-    monkeypatch.setattr(tracker, "close_transfer_source", lambda: (True, "closed"))
+    monkeypatch.setattr(tracker, "close_transfer_source", lambda **_kwargs: (True, "closed"))
     args = tracker.parse_args(["sessions", "close-transfer-source"])
     assert tracker.run_cli(args) == 0
     assert "Closed transferred source session" in capsys.readouterr().out
+
+
+def test_transfer_source_close_does_not_announce_old_agent_finish(monkeypatch):
+    """A receiver takeover closes the old pane without speaking its old task."""
+    tracker = load_tracker_module()
+    state = {
+        "agents": {"old-token": {
+            "token": "old-token", "kind": "codex", "label": "Old wall tracking",
+            "feature_key": "launch-old-wall", "voice": "af_test",
+            "agent_display": "Codex Agent", "project_name": "webar-demo",
+        }},
+        "qwen_queue": [],
+    }
+    source = {"id": "old-source", "launch_env": {"CODEX_AGENT_FEATURE_KEY": "launch-old-wall"}}
+    monkeypatch.setattr(tracker, "locked_state", lambda: nullcontext(state))
+    monkeypatch.setattr(tracker, "clean_stale_agents", lambda _state: [])
+    monkeypatch.setattr(tracker, "maybe_capture_wrapped_runtime_session_id", lambda *_args: None)
+    monkeypatch.setattr(tracker, "update_all_finished_announcement", lambda _state: None)
+    announcements = []
+    monkeypatch.setattr(tracker, "announce_finish_once", lambda *_args: announcements.append(True))
+
+    def close(*, before_close):
+        assert before_close(source, True)
+        return True, "closed"
+
+    monkeypatch.setattr(tracker, "close_transfer_source", close)
+    assert tracker.cmd_sessions_close_transfer_source(None) == 0
+    assert tracker.cmd_finish(type("Args", (), {"token": "old-token", "status": 0})()) == 0
+    assert announcements == []
 
 
 def test_session_exec_strips_double_dash_before_agent_command(monkeypatch):

@@ -1304,7 +1304,11 @@ def delete_session(session_id: str, root: Path | None = None) -> bool:
 
 
 @log_call(logger)
-def close_transfer_source(root: Path | None = None) -> tuple[bool, str]:
+def close_transfer_source(
+    root: Path | None = None,
+    *,
+    before_close: Callable[[dict[str, Any], bool], bool] | None = None,
+) -> tuple[bool, str]:
     """Close the source authorized by the caller's transfer metadata.
 
     The command intentionally accepts no target argument. It resolves the
@@ -1314,6 +1318,9 @@ def close_transfer_source(root: Path | None = None) -> tuple[bool, str]:
 
     Args:
         root: Optional registry root used by tests and isolated installations.
+        before_close: Optional tracker callback to mark the source's process
+            exit as a transfer handoff. Called with ``True`` before killing
+            the source and ``False`` to undo the mark if the kill fails.
 
     Returns:
         ``(True, "closed")`` on success, otherwise ``(False, reason)``.
@@ -1334,8 +1341,13 @@ def close_transfer_source(root: Path | None = None) -> tuple[bool, str]:
     if source is None:
         return False, "source_session_not_registered"
     if tmux_has_session(source_tmux):
+        if before_close is not None and not before_close(source, True):
+            logger.warning("transfer source close refused; finish suppression failed tmux=%s", source_tmux)
+            return False, "source_finish_suppression_failed"
         kill_tmux_session(source_tmux)
         if tmux_has_session(source_tmux):
+            if before_close is not None:
+                before_close(source, False)
             logger.warning("transfer source remained live tmux=%s", source_tmux)
             return False, "source_session_close_failed"
     delete_session(str(source.get("id") or ""), root=root)
