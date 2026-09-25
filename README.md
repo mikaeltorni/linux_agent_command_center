@@ -150,7 +150,7 @@ agent_command_center/
 │   └── lmstudio/                  # LM Studio defaults, boot assets, and service docs
 ├── lib/
 │   ├── codex_agent_tracker.sh      # Shared setup helper used by standalone and installation_scripts
-│   ├── codex_fork_runtime.sh       # Adapter for the setup-owned Codex fork installer
+│   ├── codex_main_runtime.sh       # Exact-main-version installer for isolated providers
 │   ├── pxpipe_proxy.sh              # Optional Claude token-saving proxy component
 │   ├── lm_studio.sh                # LM Studio AppImage install and local service setup
 │   ├── qwen_terminal.sh            # Qwen terminal restoration and follow-up input helpers
@@ -198,10 +198,9 @@ The standalone installer:
 
 - Clones and runs `linux_codex_claude_code_setup` first, installing Codex,
   Claude Code, and its other configured components. The general programming
-  prompt is excluded from this automatic preflight. Codex provider instances
-  use the Rust CLI built from the local `~/projects/codex` fork; ACC's Qwen,
-  OpenRouter, and NVIDIA installs use the same build helper as the native Codex
-  installer.
+  prompt is excluded from this automatic preflight. ACC reads the version from
+  that main Codex binary and installs the exact same `@openai/codex` npm version
+  into the isolated Qwen, OpenRouter, and NVIDIA prefixes.
 - Installs runtime packages: `tmux`, `python3`, `ffmpeg`, `xdotool`, and
   `libglib2.0-bin` (which provides `gdbus` for monitor routing).
 - Copies `codex-agent-tracker`, `agent-command-center`, `programming_prompts.py`,

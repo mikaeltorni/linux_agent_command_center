@@ -86,20 +86,17 @@ def test_no_stale_agent_scripts_dir_fallback():
     assert 'source "$ACC_LIB_DIR/qwen_terminal.sh"' in source
 
 
-def test_local_codex_install_uses_the_shared_fork_builder():
-    """Qwen builds the local fork and leaves persistent instance data intact."""
+def test_local_codex_install_uses_the_main_codex_version():
+    """Qwen installs the main Codex version and leaves persistent data intact."""
     source = QWEN_CODEX_LIB.read_text(encoding="utf-8")
     body = source.split("install_qwen_codex_cli() {", 1)[1].split("\n}", 1)[0]
     assert "apt_install curl libportaudio2 python3" in body
-    assert "apt_install curl nodejs npm" not in body
-    for apt_line in (line for line in body.splitlines() if "apt_install" in line):
-        assert " npm" not in apt_line and " nodejs" not in apt_line
-    assert 'acc_install_codex_fork_runtime "$QWEN_CODEX_NPM_PREFIX"' in body
+    assert 'acc_install_main_codex_runtime "$QWEN_CODEX_NPM_PREFIX"' in body
     assert 'rm -rf "$QWEN_CODEX_NPM_PREFIX" "$QWEN_CODEX_HOME"' not in body
 
 
-def test_provider_instances_share_local_fork_provisioning():
-    """OpenRouter and NVIDIA use the shared fork helper rather than npm."""
+def test_provider_instances_share_main_version_provisioning():
+    """OpenRouter and NVIDIA use the shared exact-main-version installer."""
     for lib, installer, prefix in (
         (
             ROOT_DIR / "lib" / "openrouter_codex.sh",
@@ -114,28 +111,41 @@ def test_provider_instances_share_local_fork_provisioning():
     ):
         source = lib.read_text(encoding="utf-8")
         body = source.split(f"{installer}() {{", 1)[1].split("\n}", 1)[0]
-        assert f'acc_install_codex_fork_runtime "${prefix}"' in body
+        assert f'acc_install_main_codex_runtime "${prefix}"' in body
         assert "npm install -g" not in body
         assert f'rm -rf "${prefix}"' not in body
 
 
-def test_shared_fork_runtime_loads_and_receives_the_provider_prefix():
-    """The ACC adapter loads the setup-owned helper and forwards its prefix."""
+def test_shared_runtime_installs_the_exact_main_codex_version():
+    """The ACC runtime installs the npm version reported by main Codex."""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        helper = root / "codex_fork_install.sh"
-        helper.write_text(
-            'codex_fork_install_to_prefix() { printf "%s" "$1" >"$TARGET_HOME/prefix"; }\n',
+        main_prefix = root / "main"
+        main_binary = main_prefix / "bin" / "codex"
+        main_binary.parent.mkdir(parents=True)
+        main_binary.write_text(
+            '#!/usr/bin/env bash\nprintf "codex-cli 1.2.3\\n"\n',
             encoding="utf-8",
         )
+        main_binary.chmod(0o755)
+        fake_bin = root / "fake-bin"
+        fake_bin.mkdir()
+        fake_npm = fake_bin / "npm"
+        fake_npm.write_text(
+            '#!/usr/bin/env bash\nprintf "%s\\n" "$*" >"$TARGET_HOME/npm-args"\n',
+            encoding="utf-8",
+        )
+        fake_npm.chmod(0o755)
         script = "\n".join(
             [
                 "set -euo pipefail",
                 f'export TARGET_HOME={tmp!r}',
-                f'export CODEX_FORK_HELPER_PATH={str(helper)!r}',
+                f'export CODEX_MAIN_NPM_PREFIX={str(main_prefix)!r}',
+                f'export PATH={str(fake_bin)!r}:$PATH',
                 "log() { printf '%s\\n' \"$*\" >&2; }",
-                f"source {str(ROOT_DIR / 'lib' / 'codex_fork_runtime.sh')!r}",
-                'acc_install_codex_fork_runtime "$TARGET_HOME/provider-prefix"',
+                "run_as_target() { \"$@\"; }",
+                f"source {str(ROOT_DIR / 'lib' / 'codex_main_runtime.sh')!r}",
+                'acc_install_main_codex_runtime "$TARGET_HOME/provider-prefix"',
             ]
         )
         proc = subprocess.run(
@@ -146,8 +156,8 @@ def test_shared_fork_runtime_loads_and_receives_the_provider_prefix():
             check=False,
         )
         assert proc.returncode == 0, proc.stderr
-        assert (root / "prefix").read_text(encoding="utf-8") == str(
-            root / "provider-prefix"
+        assert (root / "npm-args").read_text(encoding="utf-8").strip() == (
+            f"install -g --prefix {root / 'provider-prefix'} @openai/codex@1.2.3"
         )
 
 
