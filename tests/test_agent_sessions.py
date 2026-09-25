@@ -9,6 +9,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 from contextlib import nullcontext
 from importlib.machinery import SourceFileLoader
@@ -76,6 +77,7 @@ def test_stopped_codex_batch_uses_existing_transfer_command_without_closing_pick
     monkeypatch.setenv("KITTY_WINDOW_ID", "picker-window")
     calls = []
     receivers = []
+    launched_together = threading.Barrier(2)
 
     monkeypatch.setattr(tracker, "list_sessions", lambda: receivers)
     monkeypatch.setattr(tracker, "tmux_has_session", lambda _name: True)
@@ -84,7 +86,8 @@ def test_stopped_codex_batch_uses_existing_transfer_command_without_closing_pick
 
     def run(argv, **kwargs):
         calls.append((argv, kwargs))
-        source = sources[len(calls) - 1]
+        launched_together.wait(timeout=2)
+        source = next(row for row in sources if row["id"] == argv[3])
         receivers.append({
             "id": f"receiver-{source['id']}",
             "tmux_name": f"acc-codex-receiver-{source['id']}",
@@ -97,7 +100,7 @@ def test_stopped_codex_batch_uses_existing_transfer_command_without_closing_pick
 
     monkeypatch.setattr(tracker.subprocess, "run", run)
     assert tracker.cmd_transfer_stopped(tracker.parse_args(["transfer-stopped"])) == 0
-    assert [call[0][3] for call in calls] == ["first", "second"]
+    assert {call[0][3] for call in calls} == {"first", "second"}
     assert all(call[0][-2:] == ["--codex-instance", "1"] for call in calls)
     assert all("KITTY_WINDOW_ID" not in call[1]["env"] for call in calls)
     assert focused == ["receiver-second"]
@@ -2784,6 +2787,29 @@ def test_spawn_terminal_skips_placement_for_untagged_project(monkeypatch):
         project_path="/other",
     ) == 0
     assert placed == [(731, None, None, None)]
+
+
+def test_transfer_source_workspace_reads_attached_x11_window(monkeypatch):
+    monkeypatch.setattr(tracker_sessions.shutil, "which", lambda _name: "/usr/bin/xdotool")
+    monkeypatch.setattr(tracker_sessions, "_tmux_clients_for_session", lambda _name: [(42, "/dev/pts/1")])
+    monkeypatch.setattr(tracker_sessions, "_environ_from_pid", lambda _pid: {"WINDOWID": "12345"})
+    commands = []
+    monkeypatch.setattr(tracker_sessions.subprocess, "run", lambda argv, **_kw: (
+        commands.append(argv) or subprocess.CompletedProcess(argv, 0, "3\n", "")
+    ))
+    assert tracker_sessions._transfer_source_workspace({"ACC_TRANSFER_SOURCE_TMUX": "acc-codex-old"}) == 4
+    assert commands == [["/usr/bin/xdotool", "get_desktop_for_window", "12345"]]
+
+
+def test_transfer_terminal_uses_source_workspace_when_project_is_untagged(monkeypatch):
+    placed = _stub_spawn_placement(monkeypatch, ProjectPlacement())
+    monkeypatch.setattr(tracker_sessions, "_transfer_source_workspace", lambda _env: 4)
+    assert tracker_sessions.spawn_terminal_with_command(
+        "exec tmux attach -t acc-codex-new",
+        project_path="/other",
+        launch_env={"ACC_TRANSFER_SOURCE_TMUX": "acc-codex-old"},
+    ) == 0
+    assert placed == [(731, 4, None, None)]
 
 
 def test_close_launching_kitty_window_targets_only_source_pane(monkeypatch):

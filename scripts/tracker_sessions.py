@@ -2156,6 +2156,32 @@ def place_current_window_for_project(
         )
 
 
+def _transfer_source_workspace(launch_env: Mapping[str, str] | None) -> int | None:
+    """Use the source window's X11 desktop when a transferred project has no assignment."""
+    source_tmux = str((launch_env or {}).get(ACC_TRANSFER_SOURCE_TMUX_ENV) or "").strip()
+    xdotool = shutil.which("xdotool")
+    if not source_tmux or not xdotool:
+        return None
+    for pid, _tty in _tmux_clients_for_session(source_tmux):
+        window_id = _environ_from_pid(pid).get("WINDOWID", "").strip()
+        if not window_id.isdigit():
+            continue
+        try:
+            result = subprocess.run(
+                [xdotool, "get_desktop_for_window", window_id],
+                capture_output=True, text=True, check=False, timeout=2,
+            )
+            if result.returncode == 0:
+                desktop = int(result.stdout.strip())
+                if desktop >= 0:
+                    workspace = desktop + 1
+                    logger.info("transfer source workspace tmux=%s workspace=%s", source_tmux, workspace)
+                    return workspace
+        except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+            logger.warning("transfer source workspace unavailable tmux=%s window=%s error=%s", source_tmux, window_id, exc)
+    return None
+
+
 @log_call(logger)
 def spawn_terminal_with_command(
     shell_command: str,
@@ -2185,6 +2211,9 @@ def spawn_terminal_with_command(
         if project_path
         else None
     )
+    workspace = placement.workspace if placement else None
+    if workspace is None:
+        workspace = _transfer_source_workspace(launch_env)
     launchers: list[list[str]] = []
     if shutil.which("kitty"):
         wm_class = ensure_provider_window_icon(kind)
@@ -2223,7 +2252,7 @@ def spawn_terminal_with_command(
             if pid:
                 schedule_terminal_placement(
                     pid,
-                    workspace=placement.workspace if placement else None,
+                    workspace=workspace,
                     monitor=placement.monitor if placement else None,
                     tile=placement.tile if placement else None,
                 )

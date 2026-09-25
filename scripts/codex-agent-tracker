@@ -17,6 +17,7 @@ import termios
 import tty
 import time
 import html as html_module
+from concurrent.futures import ThreadPoolExecutor
 from urllib import error, parse, request
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -1716,7 +1717,7 @@ def cmd_transfer_stopped(args) -> int:
     """Choose one CX destination, then reuse transfer for each eligible source.
 
     The same published STOPPED snapshot that drives the status UI is checked
-    before each launch. Child transfers open independent receiving terminals;
+    again before submitting the batch. Children open receiving terminals together;
     clearing the picker's Kitty id prevents a child from closing the menu.
     """
     sources = _current_stopped_secondary_codex_sources()
@@ -1754,25 +1755,41 @@ def cmd_transfer_stopped(args) -> int:
     failed = 0
     transferred = 0
     receiver_ids = []
+    current_ids = {
+        str(row.get("id") or "") for row in _current_stopped_secondary_codex_sources()
+        if str((row.get("launch_env") or {}).get(ACC_CODEX_INSTANCE_ENV) or "") != str(destination)
+    }
+    eligible = []
     for entry in sources:
         session_id = str(entry.get("id") or "").strip()
         tmux_name = str(entry.get("tmux_name") or "").strip()
-        if not session_id or not any(
-            row.get("id") == session_id
-            and str((row.get("launch_env") or {}).get(ACC_CODEX_INSTANCE_ENV) or "") != str(destination)
-            for row in _current_stopped_secondary_codex_sources()
-        ):
+        if not session_id or session_id not in current_ids:
             append_log(f"batch transfer source skipped changed session={session_id} tmux={tmux_name}")
             continue
+        eligible.append(entry)
+
+    def launch(entry: dict) -> subprocess.CompletedProcess[str] | OSError:
+        """Start one independent transfer; the pool submits every source first."""
+        session_id = str(entry.get("id") or "")
         argv = [
             "agent-command-center", "transfer", "--source-session", session_id,
             "--harness", "ca", "--codex-instance", str(destination),
         ]
         append_log(f"batch transfer launching source={session_id} destination={destination}")
         try:
-            result = subprocess.run(argv, env=child_env, capture_output=True, text=True, check=False)
+            return subprocess.run(argv, env=child_env, capture_output=True, text=True, check=False)
         except OSError as exc:
-            append_log(f"batch transfer launch failed source={session_id}: {exc}")
+            return exc
+
+    # Transfer children run in parallel; collect their results in source order.
+    with ThreadPoolExecutor(max_workers=max(1, len(eligible))) as pool:
+        results = list(pool.map(launch, eligible))
+    for entry, result in zip(eligible, results):
+        session_id = str(entry.get("id") or "")
+        tmux_name = str(entry.get("tmux_name") or "")
+        if isinstance(result, OSError):
+            append_log(f"batch transfer launch failed source={session_id}: {result}")
+            exc = result
             print(f"Could not transfer {entry.get('summary') or session_id}: {exc}", file=sys.stderr)
             failed += 1
             continue
