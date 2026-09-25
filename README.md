@@ -796,6 +796,7 @@ harness, model, reasoning effort, CX account, and worktree.
 starts transfers together for each live Codex session pinned to a secondary
 account (`CX2`–`CX9`) whose published phase is `STOPPED`. It uses the same
 Up/Down, Enter, and Esc controls as the individual transfer picker; Esc cancels.
+When the global hotkey finds no eligible windows, ACC shows a desktop notice.
 The batch uses the same
 transcript and worktree transfer path as an individual transfer, checking all
 phases again immediately before launching. Sessions already tagged as
