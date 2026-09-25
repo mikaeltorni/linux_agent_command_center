@@ -837,7 +837,14 @@ def test_launch_agent_appends_selected_skills_after_user_prompt(monkeypatch, tmp
     tracker = load_tracker_module()
     launched = {}
     prompts = tmp_path / "programming-prompts"
-    source = prompts / "programming_prompt_rewritten_with_evals" / "prompts" / "programming-skills" / "srp" / "SKILL.md"
+    source = (
+        prompts
+        / "programming_prompt_rewritten_with_evals"
+        / "prompts"
+        / "programming-skills"
+        / "srp"
+        / "SKILL.md"
+    )
     source.parent.mkdir(parents=True)
     source.write_text("---\nname: srp\n---\n# SRP\n", encoding="utf-8")
     settings = tmp_path / "settings.json"
@@ -863,11 +870,17 @@ def test_launch_agent_appends_selected_skills_after_user_prompt(monkeypatch, tmp
     monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
     monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
     monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
-    monkeypatch.setattr(tracker, "active_project_instance_number", lambda state, path, kind: 1)
+    monkeypatch.setattr(
+        tracker,
+        "active_project_instance_number",
+        lambda state, path, kind: 1,
+    )
     monkeypatch.setattr(
         tracker,
         "exec_agent_command",
-        lambda kind, project_path, env, command: launched.update({"command": command}),
+        lambda kind, project_path, env, command: launched.update(
+            {"command": command}
+        ),
     )
 
     tracker.launch_agent("codex", "/goal fix the bug")
@@ -876,6 +889,107 @@ def test_launch_agent_appends_selected_skills_after_user_prompt(monkeypatch, tmp
     assert prompt.startswith("/goal fix the bug\n\nBefore starting work, read every skill")
     assert "apply ALL of them" in prompt
     assert "edit and commit.\n\n$srp" in prompt
+
+
+def test_launch_agent_no_skills_preserves_vanilla_prompt_and_skill_config(
+    monkeypatch, tmp_path
+):
+    """The no-skills option bypasses ACC prompt and native skill adjustments."""
+    tracker = load_tracker_module()
+    launched = {}
+    prompts = tmp_path / "programming-prompts"
+    source = prompts / "programming_prompt_rewritten_with_evals" / "prompts" / "programming-skills" / "srp" / "SKILL.md"
+    source.parent.mkdir(parents=True)
+    source.write_text("---\nname: srp\n---\n# SRP\n", encoding="utf-8")
+    settings = tmp_path / "settings.json"
+    settings.write_text(
+        json.dumps(
+            {
+                "programming_prompts": {
+                    "ca": False,
+                    "skills": {"v2": {"srp": {"enabled": {"ca": True}}}},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    state = {"agents": {}, "qwen_queue": [], "settings": {}}
+
+    @contextmanager
+    def fake_locked_state():
+        """Provide isolated tracker state for command construction."""
+        yield state
+
+    monkeypatch.setattr(tracker, "SETTINGS_FILE", settings)
+    monkeypatch.setenv("PROGRAMMING_PROMPTS_DIR", str(prompts))
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
+    monkeypatch.setattr(tracker, "locked_state", fake_locked_state)
+    monkeypatch.setattr(tracker, "active_project_instance_number", lambda state, path, kind: 1)
+    monkeypatch.setattr(
+        tracker,
+        "exec_agent_command",
+        lambda kind, project_path, env, command: launched.update({"command": command}),
+    )
+
+    tracker.launch_agent("codex", "/goal fix the bug", no_skills=True)
+
+    command = launched["command"]
+    assert not any("skills.config=" in item for item in command)
+    assert command[-1] == "/goal fix the bug"
+
+
+@pytest.mark.parametrize(
+    "command",
+    (
+        "ca", "oa", "na", "nr", "cca", "cla", "clr", "ga", "gr",
+        "cr", "ccr", "cra", "qa", "qr", "qra", "cac", "ccc", "clac",
+        "gac", "oca", "ocr", "ocac", "qac",
+    ),
+)
+def test_no_skills_flag_is_available_across_harness_commands(command):
+    """Every prompt-bearing harness family accepts -ns before its prompt."""
+    tracker = load_tracker_module()
+
+    args = tracker.parse_args([command, "-ns", "fix", "the", "tests"])
+
+    assert args.no_skills is True
+    assert args.prompt == ["fix", "the", "tests"]
+
+
+@pytest.mark.parametrize(
+    ("goal_flags", "expected_prompt"),
+    (([], "/goal fix the bug"), (["-ng"], "fix the bug")),
+)
+def test_no_skills_keeps_default_goal_unless_no_goal_is_requested(
+    monkeypatch, goal_flags, expected_prompt
+):
+    """-ns is independent of the normal goal default and -ng override."""
+    tracker = load_tracker_module()
+    launched = {}
+    monkeypatch.setattr(tracker, "goal_default_enabled", lambda: True)
+    monkeypatch.setattr(tracker, "apply_codex_instance_arg", lambda _args: None)
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda: "/repo")
+    monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda _title: None)
+    monkeypatch.setattr(
+        tracker,
+        "summarized_prompt_title",
+        lambda prompt, *_args, **_kwargs: prompt,
+    )
+    monkeypatch.setattr(tracker, "launch_note_text", lambda *_args, **_kwargs: "")
+    monkeypatch.setattr(
+        tracker,
+        "launch_agent",
+        lambda kind, prompt, **kwargs: launched.update(
+            {"kind": kind, "prompt": prompt, "kwargs": kwargs}
+        ) or 0,
+    )
+
+    args = tracker.parse_args(["ca", "-ns", *goal_flags, "fix", "the", "bug"])
+    assert tracker.cmd_launch_codex(args) == 0
+
+    assert launched["prompt"] == expected_prompt
+    assert launched["kwargs"]["no_skills"] is True
 
 
 def test_launch_agent_keeps_clean_prompt_for_focused_copy(monkeypatch):
@@ -887,7 +1001,7 @@ def test_launch_agent_keeps_clean_prompt_for_focused_copy(monkeypatch):
     monkeypatch.setattr(
         tracker,
         "annotate_agent_prompt",
-        lambda _kind, prompt: f"{prompt}\n\nmanaged skill block",
+        lambda _kind, prompt, *, no_skills=False: f"{prompt}\n\nmanaged skill block",
     )
     monkeypatch.setattr(
         tracker,
@@ -2727,18 +2841,38 @@ def test_qr_without_prompt_queues_cwd_picker_when_slot_busy(monkeypatch):
     monkeypatch.setattr(tracker, "clean_stale_queue_items", lambda state: None)
     monkeypatch.setattr(tracker, "mark_running_queue_done", lambda state: None)
     monkeypatch.setattr(tracker, "running_qwen_count", lambda state: 1)
+
+    def fake_queue_qwen_turn(
+        prompt, resume=False, session_id="", resume_all=False, no_skills=False
+    ):
+        """Capture the picker queue options without starting a worker."""
+        queued.update(
+            {
+                "prompt": prompt,
+                "resume": resume,
+                "session_id": session_id,
+                "resume_all": resume_all,
+                "no_skills": no_skills,
+            }
+        )
+        return 127
+
     monkeypatch.setattr(
         tracker,
         "queue_qwen_turn",
-        lambda prompt, resume=False, session_id="", resume_all=False: queued.update(
-            {"prompt": prompt, "resume": resume, "session_id": session_id, "resume_all": resume_all}
-        ) or 127,
+        fake_queue_qwen_turn,
     )
 
     result = tracker.cmd_resume_qwen(type("Args", (), {"prompt": [], "session_id": ""})())
 
     assert result == 127
-    assert queued == {"prompt": "", "resume": True, "session_id": "", "resume_all": False}
+    assert queued == {
+        "prompt": "",
+        "resume": True,
+        "session_id": "",
+        "resume_all": False,
+        "no_skills": False,
+    }
 
 
 def test_all_repos_resume_commands_dispatch_and_default(monkeypatch):

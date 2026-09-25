@@ -217,17 +217,17 @@ def _command_lines(text: str, command: str) -> list[str]:
 
 def test_every_shared_flag_is_listed_on_its_own_line_per_command() -> None:
     # Flags must be scannable: buried inside a wrapped prose paragraph the
-    # operator cannot see that -ng or -nn exist at all.
+    # operator cannot see that -ng, -ns, or -nn exist at all.
     text = acc_help.render_reference(tracker._build_parser(), tracker.AGENT_TYPES)
     block = _command_lines(text, "ca")
     labels = [line.split()[0] for line in block if line.strip().startswith("-")]
-    for flag in ("-g/--goal", "-ng/--no-goal", "-nn", "-sg/--supergoal", "--image", "-ic/--image-clipboard"):
+    for flag in ("-g/--goal", "-ng/--no-goal", "-ns", "-nn", "-sg/--supergoal", "--image", "-ic/--image-clipboard"):
         assert flag in labels, f"{flag} is not listed on its own line for `ca`"
 
 
-def test_every_launcher_command_lists_the_note_and_goal_opt_outs() -> None:
-    # -ng and -nn are registered by the shared launcher helpers; every command
-    # that accepts them must show them.
+def test_every_launcher_command_lists_the_note_and_prompt_opt_outs() -> None:
+    # -ng, -ns, and -nn are registered by shared launcher helpers; every
+    # command that accepts them must show them.
     parser = tracker._build_parser()
     text = acc_help.render_reference(parser, tracker.AGENT_TYPES)
     subparsers = acc_help._subparsers(parser)
@@ -239,7 +239,7 @@ def test_every_launcher_command_lists_the_note_and_goal_opt_outs() -> None:
         }
         block = _command_lines(text, command)
         labels = [line.split()[0] for line in block if line.strip().startswith("-")]
-        for flag, label in (("-ng", "-ng/--no-goal"), ("-nn", "-nn")):
+        for flag, label in (("-ng", "-ng/--no-goal"), ("-ns", "-ns"), ("-nn", "-nn")):
             if flag in accepted:
                 assert label in labels, f"{command} accepts {flag} but does not list it"
 
@@ -251,7 +251,7 @@ def test_common_flags_section_lists_the_shared_launcher_flags() -> None:
     assert "COMMON LAUNCH FLAGS" in text
     section = text.split("COMMON LAUNCH FLAGS", 1)[1].split("HARNESS COMMANDS", 1)[0]
     labels = [line.split()[0] for line in section.splitlines() if line.strip().startswith("-")]
-    for flag in ("-g/--goal", "-ng/--no-goal", "-nn", "-sg/--supergoal", "--image", "-ic/--image-clipboard", "--model"):
+    for flag in ("-g/--goal", "-ng/--no-goal", "-ns", "-nn", "-sg/--supergoal", "--image", "-ic/--image-clipboard", "--model"):
         assert flag in labels
     assert "phrase automation" in section.lower()
 
