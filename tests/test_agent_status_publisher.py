@@ -2057,6 +2057,43 @@ def test_codex_footer_progress_restores_terminal_and_summary_clocks(tmp_path):
     assert frozen.run_started_at is None
 
 
+def test_codex_resumed_turn_without_start_hook_uses_its_working_counter(tmp_path):
+    """After a quota reset, a missing hook must not start timing at poll time."""
+    from acc_model_status_bar import build_model_status_payload, format_agent_phase_label
+
+    now = _now()
+    state = {"agents": {"codex-run": {
+        "token": "codex-run", "kind": "codex", "feature_key": "fk",
+        "active_turn": True, "active_started_at": "",
+        # The rate-limit stop was recorded, but the resumed console counter
+        # continues from the same turn and predates that stop timestamp.
+        "active_completed_at": (now - timedelta(seconds=10)).isoformat(),
+    }}}
+    registry = [{
+        "id": "session", "kind": "codex", "tmux_name": "acc-codex-run",
+        "launch_env": {"CODEX_AGENT_FEATURE_KEY": "fk"},
+    }]
+    history = WorkHistory(path=tmp_path / WORK_HISTORY_FILENAME)
+    activity_state = {}
+
+    def sample(at, seconds):
+        return build_agent_status_entries(
+            state, registry, now=at,
+            capture_pane=lambda _: f"• Working ({seconds}s • esc to interrupt)\n› \n",
+            tmux_has_session=lambda _: True, work_history=history,
+            activity_state=activity_state, tmux_session_starts=lambda: {},
+        )[0]
+
+    assert sample(now, 17).run_started_at is None
+    second_at = now + timedelta(seconds=6)
+    resumed = sample(second_at, 23)
+    assert resumed.phase == PHASE_RUNNING
+    assert resumed.run_started_at == now - timedelta(seconds=17)
+    row = build_status_snapshot([resumed], now=second_at)["entries"][0]
+    payload = build_model_status_payload([row], registry, now=second_at)
+    assert format_agent_phase_label(payload["providers"][0]["agents"][0], now=second_at) == "0:23"
+
+
 def test_codex_finished_turn_does_not_restart_from_stale_footer(tmp_path):
     """An unchanged post-completion spinner must leave the run clock stopped."""
     now = _now()

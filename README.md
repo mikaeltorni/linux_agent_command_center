@@ -19,12 +19,16 @@ environment of an already-running agent.
 
 The Codex terminal run timer starts from the tracked turn's
 `UserPromptSubmit`/`task_started` lifecycle event and ends at `Stop`/`task_complete`.
-Pane activity may still mark a session RUNNING, but it cannot start or reset a
-Codex timer without a turn event. Repeated reports for the same turn keep its
-first start time, including when multiple Codex windows share one checkout.
+When that start timestamp is missing, the status publisher reads the live
+`Working` elapsed counter from that session's tmux pane. It uses the counter
+only after it advances across monitor samples, then calculates the run start
+from that elapsed time. An unchanged footer after a restore cannot start a
+timer. Repeated reports for a tracked turn keep its first start time, including
+when multiple Codex windows share one checkout.
 If the shared quota poller reports that the terminal's account is blocked,
 ACC stops the tracked turn and shows STOPPED in the published status. The next
-submitted turn starts a fresh timer after quota is available again.
+submitted turn starts a fresh timer after quota is available again; if its
+start hook is missing, the advancing `Working` counter supplies that time.
 
 The published phase becomes DONE when Codex paints its final "Worked for"
 footer, even if its Stop hook was missed or an earlier Working line remains
