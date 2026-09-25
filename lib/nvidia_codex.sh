@@ -448,9 +448,11 @@ EOF
 }
 
 # setup_nvidia_notify_hook — Component entry point. Full install on a clean
-#   machine; lightweight non-destructive refresh afterwards.
+#   machine; existing installations realign their runtime to main before the
+#   non-destructive config and launcher refresh.
 setup_nvidia_notify_hook() {
   if [ -d "$NVIDIA_CODEX_HOME" ]; then
+    acc_install_main_codex_runtime "$NVIDIA_CODEX_NPM_PREFIX"
     refresh_nvidia_notify_hook
   else
     install_nvidia_codex_cli
