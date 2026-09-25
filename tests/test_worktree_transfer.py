@@ -417,7 +417,7 @@ def test_source_transfer_exports_receiver_close_authorization(tmp_path, monkeypa
         seen["source"] = os.environ[tracker.ACC_TRANSFER_SOURCE_TMUX_ENV]
         seen["instance"] = os.environ[tracker.ACC_CODEX_INSTANCE_ENV]
         seen["effort"] = _kwargs["reasoning_effort"]
-        return 0
+        raise SystemExit(0)  # The normal wrapped tmux launch path.
 
     monkeypatch.setattr(tracker, "launch_agent", launch)
     monkeypatch.setattr(

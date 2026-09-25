@@ -2152,14 +2152,19 @@ def cmd_transfer(args) -> int:
         f"note_id={plan.note_id or ''}"
     )
     note_text = (getattr(args, "note_text", "") or "").strip() or None
-    launch_status = launch_agent(
-        plan.kind,
-        prompt,
-        resume=False,
-        reasoning_effort=effort,
-        model=plan.model,
-        note_text=note_text,
-    )
+    try:
+        launch_status = launch_agent(
+            plan.kind,
+            prompt,
+            resume=False,
+            reasoning_effort=effort,
+            model=plan.model,
+            note_text=note_text,
+        )
+    except SystemExit as exc:
+        # Wrapped sessions exit their launcher after opening a new terminal.
+        # Keep the transfer finalizer reachable for that normal success path.
+        launch_status = int(exc.code) if isinstance(exc.code, int) else 1
     if launch_status == 0 and plan.note_id and plan.notes_file:
         receiver_instance = requested_instance or None
         if plan.kind == "codex" and receiver_instance is None:
