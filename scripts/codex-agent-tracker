@@ -1737,8 +1737,11 @@ def cmd_transfer_stopped(args) -> int:
     """
     sources = _current_stopped_secondary_codex_sources()
     if not sources:
-        print("No live STOPPED Codex windows on secondary accounts.")
+        message = "No live STOPPED Codex windows on secondary accounts."
+        print(message)
         append_log("batch transfer skipped: no eligible STOPPED Codex windows")
+        if not sys.stdin.isatty():
+            notify_message(message)
         return 0
     if not sys.stdin.isatty():
         append_log(f"batch transfer menu opening sources={len(sources)}")

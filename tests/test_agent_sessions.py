@@ -241,7 +241,11 @@ def test_stopped_codex_batch_does_not_open_menu_when_no_sources(monkeypatch):
     tracker = load_tracker_module()
     monkeypatch.setattr(tracker, "_current_stopped_secondary_codex_sources", lambda: [])
     monkeypatch.setattr(tracker, "spawn_terminal_with_command", lambda *a, **k: pytest.fail("unexpected popup"))
+    monkeypatch.setattr(tracker.sys, "stdin", type("NonTTY", (), {"isatty": lambda self: False})())
+    notices = []
+    monkeypatch.setattr(tracker, "notify_message", lambda message, **kwargs: notices.append((message, kwargs)))
     assert tracker.cmd_transfer_stopped(tracker.parse_args(["transfer-stopped"])) == 0
+    assert notices == [("No live STOPPED Codex windows on secondary accounts.", {})]
 
 
 def test_stopped_codex_batch_destination_picker_uses_arrow_and_enter(monkeypatch, capsys):
