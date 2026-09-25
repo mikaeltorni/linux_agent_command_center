@@ -784,14 +784,16 @@ notes are retargeted in the same transfer operation to the selected receiver's
 harness, model, reasoning effort, CX account, and worktree.
 
 `agent-command-center transfer-stopped` opens a CX destination picker and then
-transfers each live Codex session pinned to a secondary account (`CX2`–`CX9`)
-whose published phase is `STOPPED`. It uses the same transcript and worktree
-transfer path as an individual transfer, checking the phase again before each
-launch. Sessions already tagged as transferred and sessions on the selected
-destination are skipped. The source remains available until its receiver closes
+starts transfers together for each live Codex session pinned to a secondary
+account (`CX2`–`CX9`) whose published phase is `STOPPED`. It uses the same
+transcript and worktree transfer path as an individual transfer, checking all
+phases again immediately before launching. Sessions already tagged as
+transferred and sessions on the selected destination are skipped. The source
+remains available until its receiver closes
 it through the normal transfer workflow. The picker confirms each receiving
 tmux session exists, then brings the last receiver terminal into view on its
-project workspace. Other receivers remain available through Super+S. A launch
+project workspace, or on the source window's workspace when the project has no
+saved assignment. Other receivers remain available through Super+S. A launch
 that produces no receiver, no attached terminal, or a Codex usage-limit wait is
 reported as a failure. A failed receiver stays available for diagnosis; the
 source keeps its ACC note link and can be transferred again.
