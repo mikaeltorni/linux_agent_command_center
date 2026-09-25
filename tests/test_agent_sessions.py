@@ -75,9 +75,24 @@ def test_stopped_codex_batch_uses_existing_transfer_command_without_closing_pick
     monkeypatch.setattr(tracker.sys, "stdin", type("TTY", (), {"isatty": lambda self: True})())
     monkeypatch.setenv("KITTY_WINDOW_ID", "picker-window")
     calls = []
+    receivers = []
+
+    monkeypatch.setattr(tracker, "list_sessions", lambda: receivers)
+    monkeypatch.setattr(tracker, "tmux_has_session", lambda _name: True)
+    focused = []
+    monkeypatch.setattr(tracker, "focus_attached_session_window", lambda session_id: focused.append(session_id) or True)
 
     def run(argv, **kwargs):
         calls.append((argv, kwargs))
+        source = sources[len(calls) - 1]
+        receivers.append({
+            "id": f"receiver-{source['id']}",
+            "tmux_name": f"acc-codex-receiver-{source['id']}",
+            "launch_env": {
+                "ACC_TRANSFER_SOURCE_TMUX": source["tmux_name"],
+                "ACC_CODEX_INSTANCE": "1",
+            },
+        })
         return subprocess.CompletedProcess(argv, 0, "", "")
 
     monkeypatch.setattr(tracker.subprocess, "run", run)
@@ -85,6 +100,43 @@ def test_stopped_codex_batch_uses_existing_transfer_command_without_closing_pick
     assert [call[0][3] for call in calls] == ["first", "second"]
     assert all(call[0][-2:] == ["--codex-instance", "1"] for call in calls)
     assert all("KITTY_WINDOW_ID" not in call[1]["env"] for call in calls)
+    assert focused == ["receiver-second"]
+
+
+def test_stopped_codex_batch_reports_missing_receiver(monkeypatch, capsys):
+    """A successful child exit cannot hide a missing destination window."""
+    tracker = load_tracker_module()
+    source = {"id": "source", "tmux_name": "acc-codex-source", "launch_env": {"ACC_CODEX_INSTANCE": "2"}}
+    monkeypatch.setattr(tracker, "_current_stopped_secondary_codex_sources", lambda: [source])
+    monkeypatch.setattr(tracker, "_transfer_codex_instance_options", lambda **_kwargs: [("CX3", 3, True)])
+    monkeypatch.setattr(tracker, "select_codex_transfer_destination", lambda *_args: 3)
+    monkeypatch.setattr(tracker, "resolve_instance", lambda instance: {"id": instance})
+    monkeypatch.setattr(tracker, "list_sessions", lambda: [])
+    monkeypatch.setattr(tracker, "tmux_has_session", lambda _name: False)
+    notices = []
+    monkeypatch.setattr(tracker, "notify_message", lambda message, **kwargs: notices.append((message, kwargs)))
+    monkeypatch.setattr(tracker.subprocess, "run", lambda argv, **_kwargs: subprocess.CompletedProcess(argv, 0, "", ""))
+    monkeypatch.setattr(tracker.sys, "stdin", type("TTY", (), {"isatty": lambda self: True})())
+    assert tracker.cmd_transfer_stopped(tracker.parse_args(["transfer-stopped"])) == 1
+    assert "receiver window did not start" in capsys.readouterr().err
+    assert notices == [("Transferred 0 window(s) to CX3; 1 failed.", {"error": True})]
+
+
+def test_batch_transfer_focuses_receiving_tmux_client_window(monkeypatch):
+    """Focus follows the receiver's WINDOWID even if the picker is elsewhere."""
+    monkeypatch.setattr(tracker_sessions, "get_session", lambda _session_id, root=None: {"tmux_name": "acc-codex-receiver"})
+    monkeypatch.setattr(tracker_sessions, "_tmux_clients_for_session", lambda _name: [(1234, "/dev/pts/42")])
+    monkeypatch.setattr(tracker_sessions, "_environ_from_pid", lambda _pid: {"WINDOWID": "136314891"})
+    monkeypatch.setattr(tracker_sessions.shutil, "which", lambda _name: "/usr/bin/xdotool")
+    calls = []
+
+    def run(argv, **kwargs):
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(tracker_sessions.subprocess, "run", run)
+    assert tracker_sessions.focus_attached_session_window("receiver")
+    assert calls == [["/usr/bin/xdotool", "windowactivate", "--sync", "136314891"]]
 
 
 def test_stopped_codex_batch_does_not_open_menu_when_no_sources(monkeypatch):

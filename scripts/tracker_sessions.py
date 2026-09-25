@@ -2660,6 +2660,52 @@ def attach_session_in_new_terminal(
     return rc
 
 
+@log_call(logger)
+def focus_attached_session_window(session_id: str, root: Path | None = None) -> bool:
+    """Raise the terminal attached to a newly transferred ACC session.
+
+    The batch picker launches receivers on their project workspaces. Read the
+    attached tmux client's own WINDOWID so focus cannot land on the picker or
+    on another agent's terminal. A short wait covers asynchronous Kitty attach.
+
+    Args:
+        session_id: Registry id of the receiving ACC session.
+        root: Optional registry root for isolated tests.
+
+    Returns:
+        Whether a receiving terminal was found and activated.
+    """
+    entry = get_session(session_id, root=root)
+    tmux_name = str((entry or {}).get("tmux_name") or "").strip()
+    xdotool = shutil.which("xdotool")
+    if not tmux_name or not xdotool:
+        logger.warning("receiver focus unavailable session=%s tmux=%s", session_id, tmux_name)
+        return False
+    for attempt in range(20):
+        for pid, _tty in _tmux_clients_for_session(tmux_name):
+            window_id = _environ_from_pid(pid).get("WINDOWID", "").strip()
+            if not window_id.isdigit():
+                continue
+            try:
+                result = subprocess.run(
+                    [xdotool, "windowactivate", "--sync", window_id],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    timeout=5,
+                )
+            except (OSError, subprocess.SubprocessError) as exc:
+                logger.warning("receiver focus failed session=%s window=%s error=%s", session_id, window_id, exc)
+                return False
+            if result.returncode == 0:
+                logger.info("receiver focused session=%s tmux=%s window=%s", session_id, tmux_name, window_id)
+                return True
+        if attempt < 19:
+            time.sleep(0.1)
+    logger.warning("receiver focus timed out session=%s tmux=%s", session_id, tmux_name)
+    return False
+
+
 def _read_key() -> str:
     """Read a single key or escape sequence from the TTY."""
     if not sys.stdin.isatty():

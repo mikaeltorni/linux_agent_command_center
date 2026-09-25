@@ -102,10 +102,12 @@ from tracker_sessions import (
     close_transfer_source,
     create_tmux_agent_session,
     current_tmux_session_name,
+    focus_attached_session_window,
     format_plain_row,
     get_session,
     get_session_by_tmux_name,
     list_sessions,
+    notify_message,
     persist_runtime_session_id_for_entry,
     prune_greeting_harness_sessions,
     prune_sessions,
@@ -1746,8 +1748,10 @@ def cmd_transfer_stopped(args) -> int:
     child_env = dict(os.environ)
     child_env.pop("KITTY_WINDOW_ID", None)
     child_env.pop("KITTY_LISTEN_ON", None)
+    known_session_ids = {str(row.get("id") or "") for row in list_sessions()}
     failed = 0
     transferred = 0
+    receiver_ids = []
     for entry in sources:
         session_id = str(entry.get("id") or "").strip()
         tmux_name = str(entry.get("tmux_name") or "").strip()
@@ -1767,14 +1771,42 @@ def cmd_transfer_stopped(args) -> int:
             result = subprocess.run(argv, env=child_env, capture_output=True, text=True, check=False)
         except OSError as exc:
             append_log(f"batch transfer launch failed source={session_id}: {exc}")
+            print(f"Could not transfer {entry.get('summary') or session_id}: {exc}", file=sys.stderr)
             failed += 1
             continue
         if result.returncode:
             append_log(f"batch transfer failed source={session_id} exit={result.returncode} error={result.stderr.strip()[:300]}")
+            print(f"Could not transfer {entry.get('summary') or session_id}: {result.stderr.strip()[:300]}", file=sys.stderr)
             failed += 1
         else:
+            receiver = next(
+                (
+                    row for row in list_sessions()
+                    if str(row.get("id") or "") not in known_session_ids
+                    and str((row.get("launch_env") or {}).get(ACC_TRANSFER_SOURCE_TMUX_ENV) or "") == tmux_name
+                    and str((row.get("launch_env") or {}).get(ACC_CODEX_INSTANCE_ENV) or "") == str(destination)
+                    and tmux_has_session(str(row.get("tmux_name") or ""))
+                ),
+                None,
+            )
+            if receiver is None:
+                append_log(f"batch transfer missing receiver source={session_id} destination={destination}")
+                print(f"Could not transfer {entry.get('summary') or session_id}: receiver window did not start.", file=sys.stderr)
+                failed += 1
+                continue
+            receiver_id = str(receiver["id"])
+            known_session_ids.add(receiver_id)
+            receiver_ids.append(receiver_id)
             transferred += 1
-    print(f"Started {transferred} Codex transfer(s); {failed} failed.")
+            append_log(f"batch transfer receiver ready source={session_id} receiver={receiver_id} destination={destination}")
+    print(f"Started {transferred} Codex transfer(s) on CX{destination}; {failed} failed.")
+    if receiver_ids and not focus_attached_session_window(receiver_ids[-1]):
+        print("Receiver is available in Super+S, but its terminal could not be focused.", file=sys.stderr)
+        append_log(f"batch transfer receiver focus failed receiver={receiver_ids[-1]}")
+        notify_message(f"Transferred to CX{destination}. Open the receiver in Super+S.", error=True)
+        return 1
+    if failed:
+        notify_message(f"Transferred {transferred} window(s) to CX{destination}; {failed} failed.", error=True)
     append_log(f"batch transfer finished launched={transferred} failed={failed} destination={destination}")
     return 1 if failed else 0
 
