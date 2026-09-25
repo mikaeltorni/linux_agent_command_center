@@ -122,6 +122,74 @@ def test_stopped_codex_batch_reports_missing_receiver(monkeypatch, capsys):
     assert notices == [("Transferred 0 window(s) to CX3; 1 failed.", {"error": True})]
 
 
+def test_failed_transfer_restores_source_note_and_eligibility(tmp_path):
+    """A blocked receiver cannot own the note or close its source later."""
+    note_key = tracker_sessions.PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID_ENV
+    file_key = tracker_sessions.PHRASE_AUTOMATION_NOTES_FILE_ENV
+    source_key = tracker_sessions.ACC_TRANSFER_SOURCE_TMUX_ENV
+    with tracker_sessions.locked_registry(tmp_path) as data:
+        data["sessions"]["old"] = {
+            "id": "old", "tmux_name": "acc-codex-old",
+            "launch_env": {}, "session_tags": ["trasfered", "other"],
+        }
+        data["sessions"]["new"] = {
+            "id": "new", "tmux_name": "acc-codex-new",
+            "launch_env": {source_key: "acc-codex-old", note_key: "note-1", file_key: "/notes.json"},
+        }
+    assert tracker_sessions.restore_failed_transfer_source("new", root=tmp_path)
+    old = tracker_sessions.get_session("old", root=tmp_path)
+    new = tracker_sessions.get_session("new", root=tmp_path)
+    assert old["launch_env"][note_key] == "note-1"
+    assert old["launch_env"][file_key] == "/notes.json"
+    assert old["session_tags"] == ["other"]
+    assert source_key not in new["launch_env"]
+    assert note_key not in new["launch_env"]
+
+
+def test_transfer_receiver_health_rejects_usage_limit(tmp_path, monkeypatch):
+    with tracker_sessions.locked_registry(tmp_path) as data:
+        data["sessions"]["receiver"] = {"id": "receiver", "tmux_name": "acc-codex-new"}
+    monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda _name: True)
+    monkeypatch.setattr(tracker_sessions, "_tmux_clients_for_session", lambda _name: [(123, "/dev/pts/1")])
+    monkeypatch.setattr(tracker_sessions.subprocess, "run", lambda *_a, **_k: subprocess.CompletedProcess([], 0, "Usage limit reached\nResuming in 4d", ""))
+    assert tracker_sessions.transfer_receiver_health("receiver", root=tmp_path, wait_seconds=0) == "usage_limited"
+
+
+def test_transfer_does_not_retarget_note_when_receiver_is_usage_limited(tmp_path, monkeypatch, capsys):
+    """The public transfer command restores the source after a blocked launch."""
+    tracker = load_tracker_module()
+    monkeypatch.setattr(tracker, "resolve_transfer_session", lambda _ref: {
+        "tmux_name": "acc-codex-old", "transfer_worktree": str(tmp_path),
+        "launch_env": {
+            "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "note-1",
+            "PHRASE_AUTOMATION_NOTES_FILE": "/notes.json",
+        },
+    })
+    monkeypatch.setattr(tracker, "prepare_transfer_plan", lambda **_kw: (
+        argparse.Namespace(dry_run=False, prompt="continue", worktree=str(tmp_path),
+                           harness="ca", kind="codex", note_id="note-1",
+                           notes_file="/notes.json", effort="high", model=None), ""
+    ))
+    monkeypatch.setattr(tracker, "resolve_instance", lambda n: {"id": n})
+    monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda _title: None)
+    monkeypatch.setattr(tracker, "summarized_prompt_title", lambda *_a, **_k: "title")
+    monkeypatch.setattr(tracker, "launch_agent", lambda *_a, **_k: (_ for _ in ()).throw(SystemExit(0)))
+    reads = iter([[], [{"id": "new", "launch_env": {"ACC_TRANSFER_SOURCE_TMUX": "acc-codex-old"}}]])
+    monkeypatch.setattr(tracker, "list_sessions", lambda: next(reads))
+    monkeypatch.setattr(tracker, "transfer_receiver_health", lambda _id: "usage_limited")
+    restored = []
+    monkeypatch.setattr(tracker, "restore_failed_transfer_source", lambda session_id: restored.append(session_id))
+    monkeypatch.setattr(tracker, "mark_phrase_automation_note_transferred", lambda *_a, **_k: pytest.fail("note retargeted"))
+    monkeypatch.chdir(tmp_path)
+    args = argparse.Namespace(source_session="old", worktree="", session_id="", prompt="",
+                              harness="ca", codex_instance=1, note_id="", notes_file="",
+                              note_text="", model="", effort="", compact=False,
+                              dry_run=False, copy_only=False)
+    assert tracker.cmd_transfer(args) == 1
+    assert restored == ["new"]
+    assert "usage limited" in capsys.readouterr().err
+
+
 def test_batch_transfer_focuses_receiving_tmux_client_window(monkeypatch):
     """Focus follows the receiver's WINDOWID even if the picker is elsewhere."""
     monkeypatch.setattr(tracker_sessions, "get_session", lambda _session_id, root=None: {"tmux_name": "acc-codex-receiver"})
