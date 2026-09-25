@@ -1713,6 +1713,19 @@ def _current_stopped_secondary_codex_sources() -> list[dict]:
     return _stopped_secondary_codex_sources(snapshot, list_sessions())
 
 
+def _codex_destination_usage_limited(instance: int) -> bool:
+    """Refuse a batch before opening windows on an already blocked account."""
+    for row in list_sessions():
+        if (
+            row.get("kind") == "codex"
+            and str((row.get("launch_env") or {}).get(ACC_CODEX_INSTANCE_ENV) or "") == str(instance)
+            and tmux_has_session(str(row.get("tmux_name") or ""))
+            and transfer_receiver_health(str(row.get("id") or ""), wait_seconds=0) == "usage_limited"
+        ):
+            return True
+    return False
+
+
 def cmd_transfer_stopped(args) -> int:
     """Choose one CX destination, then reuse transfer for each eligible source.
 
@@ -1748,6 +1761,11 @@ def cmd_transfer_stopped(args) -> int:
         print(f"Batch transfer refused: {exc}", file=sys.stderr)
         append_log(f"batch transfer invalid destination: {exc}")
         return 2
+    if _codex_destination_usage_limited(destination):
+        message = f"CX{destination} is waiting on a usage limit; no source windows were changed."
+        print(message, file=sys.stderr)
+        append_log(f"batch transfer refused usage-limited destination={destination}")
+        return 1
     child_env = dict(os.environ)
     child_env.pop("KITTY_WINDOW_ID", None)
     child_env.pop("KITTY_LISTEN_ON", None)

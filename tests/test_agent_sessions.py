@@ -125,6 +125,32 @@ def test_stopped_codex_batch_reports_missing_receiver(monkeypatch, capsys):
     assert notices == [("Transferred 0 window(s) to CX3; 1 failed.", {"error": True})]
 
 
+def test_stopped_codex_batch_refuses_usage_limited_destination(monkeypatch, capsys):
+    tracker = load_tracker_module()
+    monkeypatch.setattr(tracker, "_current_stopped_secondary_codex_sources", lambda: [{"id": "old"}])
+    monkeypatch.setattr(tracker, "_transfer_codex_instance_options", lambda **_kw: [("CX1", 1, True)])
+    monkeypatch.setattr(tracker, "select_codex_transfer_destination", lambda *_args: 1)
+    monkeypatch.setattr(tracker, "resolve_instance", lambda n: {"id": n})
+    monkeypatch.setattr(tracker, "_codex_destination_usage_limited", lambda _n: True)
+    monkeypatch.setattr(tracker.sys, "stdin", type("TTY", (), {"isatty": lambda self: True})())
+    monkeypatch.setattr(tracker.subprocess, "run", lambda *_a, **_k: pytest.fail("launched blocked account"))
+    assert tracker.cmd_transfer_stopped(tracker.parse_args(["transfer-stopped"])) == 1
+    assert "no source windows were changed" in capsys.readouterr().err
+
+
+def test_destination_limit_probe_checks_only_selected_live_codex_account(monkeypatch):
+    tracker = load_tracker_module()
+    monkeypatch.setattr(tracker, "list_sessions", lambda: [
+        {"id": "other", "tmux_name": "other", "kind": "codex", "launch_env": {"ACC_CODEX_INSTANCE": "2"}},
+        {"id": "selected", "tmux_name": "selected", "kind": "codex", "launch_env": {"ACC_CODEX_INSTANCE": "1"}},
+    ])
+    monkeypatch.setattr(tracker, "tmux_has_session", lambda _name: True)
+    checked = []
+    monkeypatch.setattr(tracker, "transfer_receiver_health", lambda session_id, **_kw: checked.append(session_id) or "usage_limited")
+    assert tracker._codex_destination_usage_limited(1)
+    assert checked == ["selected"]
+
+
 def test_failed_transfer_restores_source_note_and_eligibility(tmp_path):
     """A blocked receiver cannot own the note or close its source later."""
     note_key = tracker_sessions.PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID_ENV
