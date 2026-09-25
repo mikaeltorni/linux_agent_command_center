@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -271,6 +273,20 @@ def test_write_transfer_transcript(tmp_path: Path):
     assert path is not None
     assert Path(path).is_file()
     assert "body text" in Path(path).read_text(encoding="utf-8")
+
+
+def test_concurrent_transfers_in_same_worktree_keep_distinct_transcripts(tmp_path: Path):
+    """A shared timestamp and directory cannot overwrite another source chat."""
+    stamp = datetime(2026, 9, 25, 12, 38, 1)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        paths = list(pool.map(
+            lambda body: write_transfer_transcript(str(tmp_path), body, now=stamp),
+            ("first source", "second source"),
+        ))
+    assert all(paths)
+    assert paths[0] != paths[1]
+    assert "first source" in Path(paths[0]).read_text(encoding="utf-8")
+    assert "second source" in Path(paths[1]).read_text(encoding="utf-8")
 
 
 def test_harness_kind_mapping():

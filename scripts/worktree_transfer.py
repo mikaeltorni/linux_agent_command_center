@@ -20,6 +20,7 @@ import json
 import os
 import shutil
 import subprocess
+import tempfile
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -313,7 +314,7 @@ def write_transfer_transcript(
     stamp = (now or datetime.now()).strftime("%Y%m%d-%H%M%S")
     kind = "compact" if compact else "full"
     tmp_dir = Path(launch_cwd) / TRANSFER_TRANSCRIPT_SUBDIR
-    path = tmp_dir / f"{TRANSFER_TRANSCRIPT_PREFIX}-{kind}-{stamp}.md"
+    path: Path | None = None
     title = (
         "# Compacted chat transfer instructions"
         if compact
@@ -322,10 +323,22 @@ def write_transfer_transcript(
     content = f"{title}\n\n{body}\n"
     try:
         tmp_dir.mkdir(parents=True, exist_ok=True)
-        path.write_text(content, encoding="utf-8")
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=tmp_dir,
+            prefix=f"{TRANSFER_TRANSCRIPT_PREFIX}-{kind}-{stamp}-",
+            suffix=".md", delete=False,
+        ) as transcript:
+            path = Path(transcript.name)
+            transcript.write(content)
     except OSError as exc:
         logger.warning("worktree_transfer write failed path=%s error=%s", path, exc)
+        if path is not None:
+            try:
+                path.unlink(missing_ok=True)
+            except OSError as cleanup_exc:
+                logger.warning("worktree_transfer cleanup failed path=%s error=%s", path, cleanup_exc)
         return None
+    assert path is not None
     return str(path.resolve())
 
 
