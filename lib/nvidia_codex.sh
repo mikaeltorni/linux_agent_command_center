@@ -117,7 +117,7 @@ EOF
 install_nvidia_codex_cli() {
   msg "Installing isolated NVIDIA Codex CLI (${NVIDIA_CODEX_COMMAND}/${NVIDIA_CODEX_PLAIN_COMMAND})"
 
-  # Codex matches the main npm installation; curl and Python support the
+  # Codex matches the local fork's main build; curl and Python support the
   # provider config and model catalog steps below.
   apt_install curl python3
   local model_catalog_script="$ACC_DIR/scripts/generate_model_catalog.py"
