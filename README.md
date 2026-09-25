@@ -200,7 +200,8 @@ The standalone installer:
   Claude Code, and its other configured components. The general programming
   prompt is excluded from this automatic preflight. ACC reads the version from
   that main Codex binary and installs the exact same `@openai/codex` npm version
-  into the isolated Qwen, OpenRouter, and NVIDIA prefixes.
+  into the isolated Qwen, OpenRouter, and NVIDIA prefixes. ACC refuses the
+  broken `0.0.0` placeholder instead of copying it into another instance.
 - Installs runtime packages: `tmux`, `python3`, `ffmpeg`, `xdotool`, and
   `libglib2.0-bin` (which provides `gdbus` for monitor routing).
 - Copies `codex-agent-tracker`, `agent-command-center`, `programming_prompts.py`,

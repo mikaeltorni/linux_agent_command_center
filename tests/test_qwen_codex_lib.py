@@ -161,6 +161,50 @@ def test_shared_runtime_installs_the_exact_main_codex_version():
         )
 
 
+def test_shared_runtime_refuses_broken_zero_main_version():
+    """ACC must never propagate the unusable 0.0.0 placeholder version."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        main_prefix = root / "main"
+        main_binary = main_prefix / "bin" / "codex"
+        main_binary.parent.mkdir(parents=True)
+        main_binary.write_text(
+            '#!/usr/bin/env bash\nprintf "codex-cli 0.0.0\\n"\n',
+            encoding="utf-8",
+        )
+        main_binary.chmod(0o755)
+        fake_bin = root / "fake-bin"
+        fake_bin.mkdir()
+        fake_npm = fake_bin / "npm"
+        fake_npm.write_text(
+            '#!/usr/bin/env bash\ntouch "$TARGET_HOME/npm-ran"\n',
+            encoding="utf-8",
+        )
+        fake_npm.chmod(0o755)
+        script = "\n".join(
+            [
+                "set -euo pipefail",
+                f'export TARGET_HOME={tmp!r}',
+                f'export CODEX_MAIN_NPM_PREFIX={str(main_prefix)!r}',
+                f'export PATH={str(fake_bin)!r}:$PATH',
+                "log() { printf '%s\\n' \"$*\" >&2; }",
+                "run_as_target() { \"$@\"; }",
+                f"source {str(ROOT_DIR / 'lib' / 'codex_main_runtime.sh')!r}",
+                'acc_install_main_codex_runtime "$TARGET_HOME/provider-prefix"',
+            ]
+        )
+        proc = subprocess.run(
+            ["bash", "-c", script],
+            cwd=ROOT_DIR,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        assert proc.returncode != 0
+        assert "Refusing unsupported main Codex version 0.0.0" in proc.stderr
+        assert not (root / "npm-ran").exists()
+
+
 def test_qwen_config_uses_profile_file_layout():
     """write_qwen_config_toml should avoid legacy [profiles.qwen] in config.toml."""
     with tempfile.TemporaryDirectory() as tmp:

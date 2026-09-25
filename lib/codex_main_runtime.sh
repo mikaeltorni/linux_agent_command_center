@@ -24,6 +24,10 @@ acc_main_codex_version() {
     log "error" "Main Codex returned an unrecognized version: $version_output"
     return 1
   fi
+  if [[ "$version" == "0.0.0" ]]; then
+    log "error" "Refusing unsupported main Codex version 0.0.0; rerun the standalone Codex setup to replace it from npm"
+    return 1
+  fi
   printf '%s\n' "$version"
 }
 
