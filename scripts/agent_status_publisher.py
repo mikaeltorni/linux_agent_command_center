@@ -918,6 +918,7 @@ def build_agent_status_entries(
         last_worked_at: datetime | None = None
         working_since: datetime | None = None
         observed_codex_footer = False
+        correct_observed_start = False
         if work_history is not None:
             # A session restore repaints its resumed transcript into the fresh
             # pane, which reads as a pane change and therefore as RUNNING. That
@@ -928,6 +929,7 @@ def build_agent_status_entries(
                 # genuine turn. Require the footer clock to advance across two
                 # samples; then hold that proof briefly across redraw gaps.
                 prior_start = work_history.get(tmux_name).working_since
+                recorded_start = _parse_iso(turn_started_at) if active_turn else None
                 inferred_start = (
                     reference - timedelta(seconds=footer_elapsed)
                     if decision.reason == "in-flight-footer"
@@ -935,7 +937,21 @@ def build_agent_status_entries(
                     else None
                 )
                 completed_at = _parse_iso(turn_ended_at)
-                candidate_start = prior_start or inferred_start
+                # A hook without its start timestamp can leave a provisional
+                # history start at the first poll. The live footer's elapsed
+                # counter corrects that start once its progress proves it live.
+                correct_observed_start = (
+                    inferred_start is not None
+                    and (
+                        prior_start is None
+                        or abs((prior_start - inferred_start).total_seconds()) > 2
+                    )
+                )
+                candidate_start = (
+                    inferred_start
+                    if correct_observed_start
+                    else prior_start or inferred_start
+                )
                 recent_progress = (
                     footer_progress_at is not None
                     and (reference - footer_progress_at).total_seconds()
@@ -948,12 +964,31 @@ def build_agent_status_entries(
                     and footer_elapsed >= previous_footer_elapsed
                     and recent_progress
                     and candidate_start is not None
-                    and (completed_at is None or candidate_start > completed_at)
+                    and (
+                        completed_at is None
+                        or candidate_start > completed_at
+                        or (
+                            footer_progress_at is not None
+                            and footer_progress_at > completed_at
+                        )
+                    )
                 )
-                observed_working = active_turn or observed_codex_footer
-                if observed_codex_footer and not active_turn and prior_start is None:
-                    turn_started_at = inferred_start
-                    logger.info("Codex run start inferred from advancing footer session=%s", tmux_name)
+                correct_observed_start = (
+                    correct_observed_start
+                    and observed_codex_footer
+                    and recorded_start is None
+                )
+                observed_working = (
+                    (active_turn and recorded_start is not None)
+                    or observed_codex_footer
+                )
+                if observed_codex_footer and recorded_start is None:
+                    turn_started_at = candidate_start
+                    if correct_observed_start:
+                        logger.info(
+                            "Codex run start inferred from advancing footer session=%s",
+                            tmux_name,
+                        )
             else:
                 observed_working = run_phase_is_active(
                     decision.phase
@@ -970,6 +1005,7 @@ def build_agent_status_entries(
                 working=observed_working,
                 turn_started_at=turn_started_at,
                 turn_ended_at=turn_ended_at,
+                correct_observed_start=correct_observed_start,
                 now=reference,
             )
             working_since = work_record.working_since

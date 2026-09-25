@@ -188,6 +188,7 @@ class WorkHistory:
         working: bool,
         turn_started_at: datetime | None = None,
         turn_ended_at: datetime | None = None,
+        correct_observed_start: bool = False,
         now: datetime | None = None,
     ) -> WorkRecord:
         """Fold one terminal's current work state into the store.
@@ -199,6 +200,8 @@ class WorkHistory:
                 turn, when the lifecycle hooks recorded one.
             turn_ended_at: Tracker ``active_completed_at`` — the instant the
                 end-of-turn hook recorded. Always raises ``last_worked_at``.
+            correct_observed_start: Replace a provisional monitor start with a
+                run start calculated from a proven, advancing console counter.
             now: Reference clock; defaults to UTC now.
 
         Returns:
@@ -229,8 +232,11 @@ class WorkHistory:
             if working_since is None:
                 working_since = started_at or reference
                 urgent = True
-            elif started_at is not None and started_at > working_since:
-                # A fresh turn began without an idle tick in between.
+            elif started_at is not None and (
+                started_at > working_since or correct_observed_start
+            ) and started_at != working_since:
+                # A fresh turn began without an idle tick, or a live console
+                # counter corrected the provisional first observation.
                 working_since = started_at
                 urgent = True
             last_worked_at = _newest(last_worked_at, reference)
