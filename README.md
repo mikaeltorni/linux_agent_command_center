@@ -797,9 +797,10 @@ starts transfers together for each live Codex session pinned to a secondary
 account (`CX2`–`CX9`) whose published phase is `STOPPED`. It uses the same
 transcript and worktree transfer path as an individual transfer, checking all
 phases again immediately before launching. Sessions already tagged as
-transferred and sessions on the selected destination are skipped. The source
-remains available until its receiver closes
-it through the normal transfer workflow. The picker confirms each receiving
+transferred and sessions on the selected destination are skipped. If an existing
+session on the destination shows a usage-limit wait, the batch refuses to start.
+The source remains available until its receiver closes it through the normal
+transfer workflow. The picker confirms each receiving
 tmux session exists, then brings the last receiver terminal into view on its
 project workspace, or on the source window's workspace when the project has no
 saved assignment. Other receivers remain available through Super+S. A launch
