@@ -260,10 +260,10 @@ def test_render_plain_lists_only_harnesses_with_minute_activity():
 
     text = render_plain(payload)
 
-    assert "Claude 0 tok/s 10/min" in text
-    assert "Qwen 12 tok/s 80/min" in text
+    assert "Claude 0/s 10/min" in text
+    assert "Qwen 12/s 80/min" in text
     assert "Grok" not in text.split("\n")[0]
-    assert "Codex 0 tok/s" not in text
+    assert "Codex 0/s" not in text
 
 
 def test_write_payload_is_atomic_and_stable(tmp_path):

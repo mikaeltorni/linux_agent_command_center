@@ -207,8 +207,27 @@ def _records(path: Path) -> Iterable[dict]:
         logger.warning("Cannot read token history %s: %s", path, error)
 
 
+def _codex_generated_tokens(info: dict) -> int | None:
+    """Return generated tokens from last_token_usage when Codex reports them.
+
+    ``total_token_usage.total_tokens`` is dominated by cached prompt context.
+    ``last_token_usage`` output plus reasoning is the work that turn produced.
+    """
+    last = info.get("last_token_usage") or {}
+    if not isinstance(last, dict):
+        return None
+    amount = 0
+    found = False
+    for field in ("output_tokens", "reasoning_output_tokens"):
+        value = last.get(field)
+        if isinstance(value, int) and value > 0:
+            amount += value
+            found = True
+    return amount if found else None
+
+
 def _codex_increments(path: Path, harness: str) -> tuple[TokenIncrement, ...]:
-    """Emit positive deltas of Codex's cumulative session counter."""
+    """Emit Codex generated-token increments, falling back to cumulative totals."""
     increments: list[TokenIncrement] = []
     previous = 0
     cwd = ""
@@ -219,26 +238,58 @@ def _codex_increments(path: Path, harness: str) -> tuple[TokenIncrement, ...]:
             cwd = payload.get("cwd") or cwd
         if event.get("type") != "event_msg" or payload.get("type") != "token_count":
             continue
-        usage = (payload.get("info") or {}).get("total_token_usage") or {}
-        current = usage.get("total_tokens")
-        if not isinstance(current, int) or current < 0:
+        info = payload.get("info") or {}
+        if not isinstance(info, dict):
             continue
         timestamp = parse_timestamp(event.get("timestamp"))
         if timestamp is None:
             continue
-        delta = current - previous if current >= previous else current
-        previous = current
-        if delta > 0:
+        generated = _codex_generated_tokens(info)
+        if generated is not None:
+            amount = generated
+        else:
+            usage = info.get("total_token_usage") or {}
+            current = usage.get("total_tokens")
+            if not isinstance(current, int) or current < 0:
+                continue
+            amount = current - previous if current >= previous else current
+            previous = current
+        if amount > 0:
             increments.append(
                 TokenIncrement(
                     timestamp=timestamp,
-                    tokens=delta,
+                    tokens=amount,
                     harness=harness,
                     project=project_key(cwd),
                     source=source,
                 )
             )
     return tuple(increments)
+
+
+def format_compact_tokens(value: object) -> str:
+    """Return a short token count such as ``12``, ``131k``, or ``6.8M``."""
+    if value is None or isinstance(value, bool):
+        return "n/a"
+    try:
+        amount = int(value)
+    except (TypeError, ValueError):
+        return "n/a"
+    if amount < 0:
+        return "n/a"
+    if amount < 1000:
+        return str(amount)
+    scaled = float(amount)
+    suffixes = ("k", "M", "B", "T")
+    index = -1
+    while scaled >= 1000 and index < len(suffixes) - 1:
+        scaled /= 1000
+        index += 1
+    if scaled >= 10:
+        text = f"{scaled:.0f}"
+    else:
+        text = f"{scaled:.1f}".replace(".0", "")
+    return f"{text}{suffixes[index]}"
 
 
 def _claude_increments(path: Path, harness: str) -> tuple[TokenIncrement, ...]:

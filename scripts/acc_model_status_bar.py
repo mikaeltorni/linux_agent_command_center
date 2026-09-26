@@ -38,7 +38,11 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 
 from acc_logging_utils import get_logger, log_call
-from acc_token_usage import active_harness_rates, build_published_harness_rates
+from acc_token_usage import (
+    active_harness_rates,
+    build_published_harness_rates,
+    format_compact_tokens,
+)
 from agent_activity_age import format_run_timer
 from agent_run_start import parse_iso_instant
 from session_worktree import (
@@ -723,9 +727,11 @@ def render_plain(payload: dict[str, Any], *, now: datetime | None = None) -> str
         label = str(row.get("label") or row.get("kind") or "?")
         per_min = row.get("tokens_per_minute")
         per_hour = row.get("tokens_per_hour")
-        minute = "n/a" if per_min is None else str(int(per_min))
-        hour = "n/a" if per_hour is None else str(int(per_hour))
-        rate_bits.append(f"{label} {int(value or 0)} tok/s {minute}/min {hour}/h")
+        minute = "n/a" if per_min is None else format_compact_tokens(per_min)
+        hour = "n/a" if per_hour is None else format_compact_tokens(per_hour)
+        rate_bits.append(
+            f"{label} {format_compact_tokens(value or 0)}/s {minute}/min {hour}/h"
+        )
     if rate_bits:
         lines.append("Rates: " + "  ".join(rate_bits))
     if not providers:
