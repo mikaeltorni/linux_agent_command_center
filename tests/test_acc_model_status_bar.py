@@ -249,6 +249,23 @@ def test_render_plain_lists_providers_and_agents():
     assert render_plain(empty_payload(NOW)) == "No agent terminals are running."
 
 
+def test_render_plain_lists_only_harnesses_with_minute_activity():
+    payload = build_model_status_payload(_status_rows(), _registry_rows(), now=NOW)
+    payload["harness_rates"] = [
+        {"kind": "claude", "label": "Claude", "tokens_per_second": 0, "tokens_per_minute": 10, "tokens_per_hour": 10},
+        {"kind": "codex", "label": "Codex", "tokens_per_second": 0, "tokens_per_minute": 0, "tokens_per_hour": 50},
+        {"kind": "grok", "label": "Grok", "tokens_per_second": None, "tokens_per_minute": None, "tokens_per_hour": None},
+        {"kind": "qwen", "label": "Qwen", "tokens_per_second": 12, "tokens_per_minute": 80, "tokens_per_hour": 80},
+    ]
+
+    text = render_plain(payload)
+
+    assert "Claude 0 tok/s 10/min" in text
+    assert "Qwen 12 tok/s 80/min" in text
+    assert "Grok" not in text.split("\n")[0]
+    assert "Codex 0 tok/s" not in text
+
+
 def test_write_payload_is_atomic_and_stable(tmp_path):
     target = tmp_path / "nested" / PAYLOAD_FILENAME
     payload = build_model_status_payload(_status_rows(), _registry_rows(), now=NOW)

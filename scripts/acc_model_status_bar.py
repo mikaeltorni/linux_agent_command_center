@@ -38,7 +38,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 
 from acc_logging_utils import get_logger, log_call
-from acc_token_usage import build_published_harness_rates
+from acc_token_usage import active_harness_rates, build_published_harness_rates
 from agent_activity_age import format_run_timer
 from agent_run_start import parse_iso_instant
 from session_worktree import (
@@ -718,17 +718,14 @@ def render_plain(payload: dict[str, Any], *, now: datetime | None = None) -> str
     providers = payload.get("providers") or []
     lines: list[str] = []
     rate_bits: list[str] = []
-    for row in payload.get("harness_rates") or []:
+    for row in active_harness_rates(payload.get("harness_rates") or []):
         value = row.get("tokens_per_second")
         label = str(row.get("label") or row.get("kind") or "?")
         per_min = row.get("tokens_per_minute")
         per_hour = row.get("tokens_per_hour")
-        if value is None:
-            rate_bits.append(f"{label} n/a")
-        else:
-            minute = "n/a" if per_min is None else str(int(per_min))
-            hour = "n/a" if per_hour is None else str(int(per_hour))
-            rate_bits.append(f"{label} {int(value)} tok/s {minute}/min {hour}/h")
+        minute = "n/a" if per_min is None else str(int(per_min))
+        hour = "n/a" if per_hour is None else str(int(per_hour))
+        rate_bits.append(f"{label} {int(value or 0)} tok/s {minute}/min {hour}/h")
     if rate_bits:
         lines.append("Rates: " + "  ".join(rate_bits))
     if not providers:

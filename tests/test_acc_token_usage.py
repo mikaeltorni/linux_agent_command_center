@@ -145,6 +145,11 @@ def test_harness_rates_report_tok_s_and_na_when_no_counters():
     assert rows["grok"]["tokens_per_minute"] is None
     assert rows["grok"]["tokens_per_hour"] is None
     assert "instance" not in rows["codex"]
+    from acc_token_usage import active_harness_rates
+
+    visible = [row["kind"] for row in active_harness_rates(list(rows.values()))]
+    assert visible == ["claude", "codex"]
+    assert "grok" not in visible
 
 
 def test_scan_does_not_import_phrase_automation():
