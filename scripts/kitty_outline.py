@@ -476,9 +476,9 @@ def build_frame_age_line(note_id: str, age: Any | None) -> str:
 
     Only the absolute instant crosses the pipe; the helper re-renders the token
     from it on its own poll, so an idle terminal costs no traffic. A live run
-    adds the trailing ``run`` mode so the helper ticks a ``12:34`` timer instead
-    of an ``N ago`` age; the token is omitted for age labels, which keeps the
-    line readable by an older helper.
+    adds the trailing ``run`` or ``wait`` mode so the helper ticks a run timer
+    or reset countdown instead of an ``N ago`` age. Age lines omit the token
+    for compatibility with older helpers.
 
     Args:
         note_id: Stable outline id the label belongs to.
@@ -495,6 +495,8 @@ def build_frame_age_line(note_id: str, age: Any | None) -> str:
     line = f"AGE {outline_id} {r} {g} {b} {int(age.since)}"
     if getattr(age, "running", False):
         line = f"{line} run"
+    elif getattr(age, "waiting_reset", False):
+        line = f"{line} wait"
     return line
 
 

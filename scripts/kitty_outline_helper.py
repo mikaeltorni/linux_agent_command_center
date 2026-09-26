@@ -128,6 +128,7 @@ try:
     from agent_activity_age import (  # type: ignore
         ACTIVITY_AGE_RGB,
         activity_age_text,
+        format_run_timer,
         run_timer_text,
     )
 except ImportError:  # pragma: no cover - age label disabled without the module
@@ -142,6 +143,10 @@ except ImportError:  # pragma: no cover - age label disabled without the module
         """Fallback run timer when the shared activity module is unavailable."""
         del since, now
         return ""
+
+    def format_run_timer(seconds: int) -> str:
+        """Fallback queued-reset timer when the shared module is unavailable."""
+        return "" if seconds < 0 else str(int(seconds))
 
 
 DEFAULT_THICKNESS = OUTLINE_THICKNESS
@@ -547,14 +552,19 @@ class AgeSpec:
             start while ``running``, else the last file change.
         rgb: Text color (the notes app's metadata grey, or RUNNING yellow).
         running: True renders the ``12:34`` run timer instead of ``5m ago``.
+        waiting_reset: True renders a negative countdown to ``since``.
     """
 
     since: int
     rgb: tuple[int, int, int] = ACTIVITY_AGE_RGB
     running: bool = False
+    waiting_reset: bool = False
 
     def text(self, now: float | None = None) -> str:
         """Return the rendered token (run timer or age) for the given moment."""
+        if self.waiting_reset:
+            moment = time.time() if now is None else float(now)
+            return f"-{format_run_timer(max(self.since - moment, 0))}"
         if self.running:
             return run_timer_text(self.since, now)
         return activity_age_text(self.since, now)
@@ -1964,9 +1974,8 @@ class OutlineHelperApp:
         """Apply one ``AGE`` protocol line.
 
         ``AGE <note_id> -`` clears the label; otherwise the line carries
-        ``<r> <g> <b> <since_epoch> [run]`` and the helper renders from that
-        instant on every placement tick — ``N ago`` by default, or the ticking
-        ``12:34`` run timer when the optional ``run`` mode is present.
+        ``<r> <g> <b> <since_epoch> [run|wait]`` and the helper renders from
+        that instant on every placement tick: age, run time, or reset wait.
 
         Args:
             parts: Whitespace-split protocol line.
@@ -1985,8 +1994,11 @@ class OutlineHelperApp:
                 since = int(float(parts[5]))
             except ValueError:
                 return
-            running = len(parts) > 6 and parts[6].strip().lower() == "run"
-            spec = AgeSpec(since=since, rgb=rgb, running=running)
+            mode = parts[6].strip().lower() if len(parts) > 6 else ""
+            spec = AgeSpec(
+                since=since, rgb=rgb, running=mode == "run",
+                waiting_reset=mode == "wait",
+            )
         if spec is None:
             self._ages.pop(note_id, None)
         else:
