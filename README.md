@@ -590,7 +590,10 @@ codex-agents-cancel-shutdown
 estimated tokens-per-second in `harness_rates`. ACC counts reported tokens from
 local Codex, Claude, OpenCode, and Gemini CLI histories itself; it does not
 call Phrase Automation. Numbered Codex accounts (`ca1` / `ca2`) share the Codex
-row. Missing counters render as `n/a`.
+row. Missing counters render as `n/a`. The same scan writes
+`$CODEX_AGENT_TRACKER_STATE_DIR/daily_token_usage.json` (`daily` and
+`by_project`) so Phrase Automation's tokens-per-day graph can consume ACC's
+totals, including retained sources after a history file disappears.
 
 ### Finish announcements
 

@@ -680,7 +680,7 @@ def publish_model_status(
         The payload document that was written.
     """
     reference = now or datetime.now(timezone.utc)
-    rates = build_published_harness_rates(home=home, now=reference)
+    rates = build_published_harness_rates(home=home, now=reference, state_dir=state_dir)
     payload = build_model_status_payload(
         entries,
         registry_rows,
