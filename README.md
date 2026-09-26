@@ -672,9 +672,9 @@ Terminal titles read `AI description - worktree`. The repository name is not a
 separate segment: worktree directories are already named `<repo>-wt-<task>`,
 and a main-checkout session shows the literal `no worktree`. When that session
 has established two or more distinct linked Git worktrees (typically by
-editing across sibling repositories), the title and the ACC model status bar
-append `·N` beside the worktree identity — for example `·2`. A session with
-fewer than two linked worktrees has no mark.
+editing across sibling repositories), the Kitty title appends `·N` beside the
+worktree identity — for example `·2`. A session with fewer than two linked
+worktrees has no mark. The GNOME agent status taskbar does not show this mark.
 
 `agent-command-center sessions worktrees` prints every repository identity
 together with its linked worktree name and path for those same roots. Phrase
