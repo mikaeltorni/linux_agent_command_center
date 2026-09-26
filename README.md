@@ -596,6 +596,15 @@ row. Missing counters render as `n/a`. The same scan writes
 `by_project`) so Phrase Automation's tokens-per-day graph can consume ACC's
 totals, including retained sources after a history file disappears.
 
+Cursor token rates are not published. The sibling taskbar poller already
+scrapes Cursor spending-pool percents from `/api/usage-summary` and
+`/api/dashboard/get-sand-usage-status` (included request units, not token
+throughput). Timestamped `inputTokens`/`outputTokens` exist on
+[cursor.com/dashboard/usage](https://cursor.com/dashboard/usage) and on the
+unofficial `get-filtered-usage-events` API, but those need a logged-in
+`WorkosCursorSessionToken` (or a saved Usage-tab payload) that this checkout
+does not have. Provide that page or cookie to add Cursor later.
+
 ### Finish announcements
 
 The runtime's end message hook triggers finish TTS. The tracker forwards that
