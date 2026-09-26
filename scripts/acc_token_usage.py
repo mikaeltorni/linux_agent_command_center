@@ -2,7 +2,8 @@
 """Count reported CLI tokens and estimate per-harness tokens-per-second.
 
 Agent Command Center owns this walk. It reads the same local Codex, Claude,
-OpenCode, and Gemini history shapes Phrase Automation used to scan, but it
+OpenCode, and Gemini history shapes Phrase Automation used to scan, plus Grok
+CLI ``inference_done`` records, but it
 does not import or call that project. Counters are reported values only —
 records without a usage field are skipped, never estimated from prompt text.
 
@@ -368,6 +369,51 @@ def _gemini_increments(path: Path) -> tuple[TokenIncrement, ...]:
     return tuple(increments)
 
 
+def _grok_increments(path: Path) -> tuple[TokenIncrement, ...]:
+    """Emit Grok CLI generated-token deltas from ``inference_done`` log records.
+
+    Each ``shell.turn.inference_done`` line reports prompt, cache, completion,
+    and reasoning counts for one model loop. The increment is uncached prompt
+    plus completion and reasoning — the tokens that loop actually processed.
+    """
+    increments: list[TokenIncrement] = []
+    source = str(path)
+    for event in _records(path):
+        if event.get("msg") != "shell.turn.inference_done":
+            continue
+        ctx = event.get("ctx") or {}
+        if not isinstance(ctx, dict):
+            continue
+        amount = 0
+        completion = ctx.get("completion_tokens")
+        reasoning = ctx.get("reasoning_tokens")
+        prompt = ctx.get("prompt_tokens")
+        cached = ctx.get("cached_prompt_tokens")
+        if isinstance(completion, int) and completion > 0:
+            amount += completion
+        if isinstance(reasoning, int) and reasoning > 0:
+            amount += reasoning
+        if isinstance(prompt, int) and isinstance(cached, int):
+            uncached = prompt - cached
+            if uncached > 0:
+                amount += uncached
+        elif isinstance(prompt, int) and prompt > 0:
+            amount += prompt
+        timestamp = parse_timestamp(event.get("ts") or event.get("timestamp"))
+        if amount <= 0 or timestamp is None:
+            continue
+        increments.append(
+            TokenIncrement(
+                timestamp=timestamp,
+                tokens=amount,
+                harness="grok",
+                project="",
+                source=source,
+            )
+        )
+    return tuple(increments)
+
+
 def _cached_file(
     path: Path, loader: Callable[[], tuple[TokenIncrement, ...]],
 ) -> tuple[TokenIncrement, ...]:
@@ -593,6 +639,9 @@ def collect_usage(
             gemini_files.update(gemini_root.rglob("*.json"))
     for path in sorted(gemini_files):
         remember(path, _cached_file(path, lambda current=path: _gemini_increments(current)), "gemini")
+
+    grok_log = root / ".grok" / "logs" / "unified.jsonl"
+    remember(grok_log, _cached_file(grok_log, lambda: _grok_increments(grok_log)), ".grok")
 
     unique_maps = _unique_project_maps(sources, identifiers)
     by_project = _merge_project_maps(unique_maps)

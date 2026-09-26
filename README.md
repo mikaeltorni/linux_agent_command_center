@@ -589,7 +589,8 @@ codex-agents-cancel-shutdown
 `model-status` (entrypoint `agent-command-center`) also publishes per-harness
 estimated tokens-per-second, tokens-per-minute, and tokens-per-hour in
 `harness_rates` (rolling 1s / 60s / 3600s windows over reported increments). ACC counts reported tokens from
-local Codex, Claude, OpenCode, and Gemini CLI histories itself; it does not
+local Codex, Claude, Grok (``~/.grok/logs/unified.jsonl`` ``inference_done``
+loops), OpenCode, and Gemini CLI histories itself; it does not
 call Phrase Automation. Numbered Codex accounts (`ca1` / `ca2`) share the Codex
 row. The status menu and ``model-status`` plain text list only harnesses
 with tokens in the last minute; idle 0 tok/s rows stay hidden. The same scan writes
