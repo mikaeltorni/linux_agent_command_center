@@ -1209,6 +1209,128 @@ def resolve_transfer_session_by_window_title(
     return None
 
 
+def worktree_list_text_for_entry(entry: dict[str, Any]) -> str:
+    """Return the linked-worktree list for one ACC registry row.
+
+    Args:
+        entry: Session registry row with runtime id and project path.
+
+    Returns:
+        Repo/worktree rows, or ``""`` when the session has no linked worktrees.
+    """
+    from session_worktree import session_worktree_list_text
+
+    session_id = str(entry.get("runtime_session_id") or "").strip()
+    session_project = str(entry.get("project_path") or "").strip()
+    if not session_id or not session_project:
+        return ""
+    env = dict(entry.get("launch_env") or {})
+    return session_worktree_list_text(
+        str(entry.get("kind") or "codex").strip() or "codex",
+        session_id,
+        session_project,
+        str(env.get("CODEX_HOME") or ""),
+    )
+
+
+def resolve_session_by_window_title(
+    title: str, root: Path | None = None
+) -> dict[str, Any] | None:
+    """Return the ACC session owning a focused Kitty title.
+
+    Tries the published transfer-title match first, then a prefix match so a
+    truncated window title still resolves to the selected session.
+
+    Args:
+        title: Focused Kitty window title.
+        root: Optional registry root used by tests.
+
+    Returns:
+        The matching registry row, or ``None``.
+    """
+    exact = resolve_transfer_session_by_window_title(title, root=root)
+    if exact is not None:
+        return exact
+    wanted = str(title or "").strip()
+    if not wanted:
+        return None
+    for entry in list_sessions(root=root):
+        composed = session_window_title(entry).strip()
+        if not composed:
+            continue
+        if wanted.startswith(composed) or composed.startswith(wanted):
+            return entry
+    return None
+
+
+def focused_kitty_window_title() -> str:
+    """Return the focused Kitty OS window title, or ``""``.
+
+    Uses ``xprop`` on the active window. Phrase's §tw path passes ``--title``
+    explicitly; this is the CLI fallback when that flag is omitted.
+    """
+    try:
+        root = subprocess.run(
+            ["xprop", "-root", "_NET_ACTIVE_WINDOW"],
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=False,
+        )
+    except OSError:
+        return ""
+    match = re.search(r"window id # (0x[0-9a-fA-F]+)", root.stdout or "")
+    if match is None or int(match.group(1), 16) == 0:
+        return ""
+    try:
+        window = subprocess.run(
+            ["xprop", "-id", match.group(1), "WM_CLASS", "_NET_WM_NAME"],
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=False,
+        )
+    except OSError:
+        return ""
+    class_match = re.search(r"WM_CLASS\(STRING\) = (.*)", window.stdout or "")
+    classes = [
+        value.lower()
+        for value in re.findall(r'"([^"]*)"', class_match.group(1) if class_match else "")
+    ]
+    if not any("kitty" in name for name in classes):
+        return ""
+    title_match = re.search(
+        r'_NET_WM_NAME\((?:UTF8_STRING|STRING)\) = "(.*)"',
+        window.stdout or "",
+    )
+    if title_match is None:
+        return ""
+    title = title_match.group(1).encode().decode("unicode_escape", errors="ignore").strip()
+    return title
+
+
+def worktree_list_text_for_title(title: str, root: Path | None = None) -> str:
+    """Return linked worktrees for the ACC session behind ``title``.
+
+    Args:
+        title: Focused Kitty window title.
+        root: Optional registry root used by tests.
+
+    Returns:
+        Repo/worktree rows for that session only, or a short notice when none
+        match or the session has no linked worktrees.
+    """
+    entry = resolve_session_by_window_title(title, root=root)
+    if entry is None:
+        return "No ACC session matches the focused window."
+    try:
+        body = worktree_list_text_for_entry(entry)
+    except OSError as exc:
+        logger.warning("focused worktree list failed title=%s: %s", title, exc)
+        return "Could not list worktrees."
+    return body.strip() or "No linked worktrees."
+
+
 @log_call(logger)
 def update_runtime_session_id(
     acc_session_id: str,

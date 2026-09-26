@@ -697,10 +697,10 @@ worktree identity — for example `·2`. A session with fewer than two linked
 worktrees has no mark. The GNOME agent status taskbar does not show this mark.
 
 `agent-command-center sessions worktrees` prints every repository identity
-together with its linked worktree name and path for those same roots. Phrase
-Automation's `§tw` (`§` then `T` then `W`, so it does not prefix-clash with
-`§tn`) shows that list in the Phrase § overlay. `agent-command-center sessions
-worktrees` writes the same list to stdout.
+together with its linked worktree name and path for the focused Kitty window's
+session. Phrase Automation's `§tw` (`§` then `T` then `W`, so it does not
+prefix-clash with `§tn`) shows that same focused-session list in the Phrase §
+overlay. `--all` lists every recorded session.
 
 The worktree segment of a live title prefers a pane already rooted in a linked
 worktree, then validated structured tool activity from that provider's session
