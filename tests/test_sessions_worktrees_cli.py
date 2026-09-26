@@ -9,6 +9,8 @@ from pathlib import Path
 
 import tracker_sessions
 from test_session_worktree import (
+    _add_worktree,
+    _git,
     _other_repo_with_worktree,
     _repo_with_worktree,
     _write_codex_workdir_rollout,
@@ -71,6 +73,61 @@ def test_sessions_worktrees_cli_one_worktree_does_not_invent_rows(tmp_path):
     assert result.returncode == 0, result.stderr
     assert worktree.name in result.stdout
     assert result.stdout.strip().count("\n") == 0
+
+
+def test_worktree_list_for_title_is_only_the_focused_session(tmp_path, monkeypatch):
+    repo, first = _repo_with_worktree(tmp_path)
+    _, second = _other_repo_with_worktree(tmp_path)
+    stray_repo = tmp_path / "stray_repo"
+    stray_repo.mkdir()
+    _git(stray_repo, "init", "--quiet")
+    _git(stray_repo, "config", "user.email", "tests@example.invalid")
+    _git(stray_repo, "config", "user.name", "Tests")
+    (stray_repo / "README.md").write_text("seed\n", encoding="utf-8")
+    _git(stray_repo, "add", "README.md")
+    _git(stray_repo, "commit", "--quiet", "-m", "seed")
+    stray = _add_worktree(stray_repo, "stray_task")
+    codex_home = tmp_path / "codex"
+    _write_codex_workdir_rollout(codex_home, "focus-a", first, second)
+    _write_codex_workdir_rollout(codex_home, "focus-b", stray)
+    tracker_sessions.record_session(
+        kind="codex",
+        project_path=str(repo),
+        project_name="installation_scripts",
+        summary="Focused agent",
+        tmux_name="acc-codex-a",
+        session_id="sess-a",
+        runtime_session_id="focus-a",
+        launch_env={"CODEX_HOME": str(codex_home)},
+        root=tmp_path,
+    )
+    tracker_sessions.record_session(
+        kind="codex",
+        project_path=str(stray_repo),
+        project_name="stray_repo",
+        summary="Other agent",
+        tmux_name="acc-codex-b",
+        session_id="sess-b",
+        runtime_session_id="focus-b",
+        launch_env={"CODEX_HOME": str(codex_home)},
+        root=tmp_path,
+    )
+    monkeypatch.setattr(
+        tracker_sessions,
+        "session_window_title",
+        lambda entry, **_kwargs: (
+            "Focused agent - three trees"
+            if entry.get("id") == "sess-a"
+            else "Other agent - stray"
+        ),
+    )
+    text = tracker_sessions.worktree_list_text_for_title(
+        "Focused agent - three trees", root=tmp_path
+    )
+    assert first.name in text
+    assert second.name in text
+    assert "stray_task" not in text
+    assert text.count("\n") == 1
 
 
 def test_worktree_list_overlay_runs_zenity(monkeypatch):

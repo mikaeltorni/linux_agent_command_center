@@ -1440,21 +1440,26 @@ def cmd_session_exec(args) -> int:
 
 
 def cmd_sessions_worktrees(args) -> int:
-    """Print linked Git worktrees for one session or every recorded session.
+    """Print linked Git worktrees for the focused session.
 
-    ``§`` then ``T`` (Phrase sequence ``tw``) launches this command with
-    ``--gui``. Tests and shells omit ``--gui`` so the same list lands on stdout.
+    ``§tw`` shows this list in the Phrase overlay. Default output is the
+    focused Kitty window's session. ``--runtime-id`` / ``--project`` select one
+    session for tests; ``--all`` lists every recorded session.
 
     Args:
-        args: Parsed CLI namespace. ``--runtime-id`` plus ``--project`` select
-            one session; otherwise every recorded session with linked
-            worktrees is listed.
+        args: Parsed CLI namespace.
 
     Returns:
         Process exit code (always 0).
     """
     from session_worktree import session_worktree_list_text
-    from tracker_sessions import list_sessions, show_worktree_list_overlay
+    from tracker_sessions import (
+        focused_kitty_window_title,
+        list_sessions,
+        show_worktree_list_overlay,
+        worktree_list_text_for_entry,
+        worktree_list_text_for_title,
+    )
 
     runtime_id = str(getattr(args, "runtime_id", "") or "").strip()
     project = str(getattr(args, "project", "") or "").strip()
@@ -1462,29 +1467,26 @@ def cmd_sessions_worktrees(args) -> int:
     codex_home = str(getattr(args, "codex_home", "") or "").strip()
     if runtime_id and project:
         text = session_worktree_list_text(kind, runtime_id, project, codex_home)
-    else:
+    elif getattr(args, "all", False):
         blocks: list[str] = []
         for entry in list_sessions():
-            session_id = str(entry.get("runtime_session_id") or "").strip()
-            session_project = str(entry.get("project_path") or "").strip()
-            if not session_id or not session_project:
-                continue
-            env = dict(entry.get("launch_env") or {})
             try:
-                body = session_worktree_list_text(
-                    str(entry.get("kind") or "codex").strip() or "codex",
-                    session_id,
-                    session_project,
-                    str(env.get("CODEX_HOME") or ""),
-                )
+                body = worktree_list_text_for_entry(entry)
             except OSError as exc:
-                append_log(f"session worktree list failed id={session_id}: {exc}")
+                append_log(
+                    f"session worktree list failed id={entry.get('runtime_session_id')}: {exc}"
+                )
                 continue
             if not body.strip():
                 continue
-            heading = str(entry.get("summary") or entry.get("id") or session_id)
-            blocks.append(f"{heading}\n{body}")
+            heading = str(entry.get("summary") or entry.get("id") or "")
+            blocks.append(f"{heading}\n{body}" if heading else body)
         text = "\n\n".join(blocks)
+    else:
+        title = str(getattr(args, "title", "") or "").strip()
+        if not title:
+            title = focused_kitty_window_title()
+        text = worktree_list_text_for_title(title)
     if not text.strip():
         text = "No linked worktrees."
     if getattr(args, "gui", False):
@@ -8264,9 +8266,19 @@ def _build_parser():
     sessions_worktrees.add_argument("--project", help="launch repository path")
     sessions_worktrees.add_argument("--codex-home", default="", help="Codex home for the session")
     sessions_worktrees.add_argument(
+        "--title",
+        default="",
+        help="focused Kitty window title; lists only that session's worktrees",
+    )
+    sessions_worktrees.add_argument(
+        "--all",
+        action="store_true",
+        help="list linked worktrees for every recorded session",
+    )
+    sessions_worktrees.add_argument(
         "--gui",
         action="store_true",
-        help="show the list in a zenity overlay (used by the § then T hotkey)",
+        help="show the list in a zenity overlay",
     )
     sessions_worktrees.set_defaults(func=cmd_sessions_worktrees)
     sessions_sub.add_parser("browse", help="arrow-key browser; Enter attaches").set_defaults(
