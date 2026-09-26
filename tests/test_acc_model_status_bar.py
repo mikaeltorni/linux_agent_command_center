@@ -100,11 +100,11 @@ def test_payload_marks_multiple_session_worktrees(tmp_path):
     payload = build_model_status_payload(rows, registry, now=NOW)
     agent = payload["providers"][0]["agents"][0]
     assert agent["worktree_count"] == 2
-    assert agent["worktree_mark"] == "·2"
     assert str(first.resolve()) in agent["worktrees"]
     assert str(second.resolve()) in agent["worktrees"]
+    assert "worktree_mark" not in agent
     text = render_plain(payload, now=NOW)
-    assert "·2" in text
+    assert "·" not in text
 
 
 def test_payload_omits_mark_for_one_worktree_session(tmp_path):
@@ -137,7 +137,7 @@ def test_payload_omits_mark_for_one_worktree_session(tmp_path):
     payload = build_model_status_payload(rows, registry, now=NOW)
     agent = payload["providers"][0]["agents"][0]
     assert agent["worktree_count"] == 1
-    assert agent["worktree_mark"] == ""
+    assert "worktree_mark" not in agent
     assert "·" not in render_plain(payload, now=NOW)
 
 

@@ -15,9 +15,7 @@ and publishes a small, provider-grouped document
   harness), and
 * one nested row per agent with its phase, live-run start (``run_started_at`` /
   ``run_active`` — the same instant the top-right ActivityAgeBanner uses),
-  summarized title, Phrase Automation project tag, linked worktree paths,
-  ``worktree_count`` / ``worktree_mark`` (``·N`` when a session used two or
-  more linked worktrees), active worktree path, git branch,
+  summarized title, Phrase Automation project tag, worktree path, git branch,
   model name, and tmux session name for the click-through menu. The visible
   ``RUNNING`` word is replaced by that compact clock when a timer exists.
 
@@ -41,12 +39,7 @@ from acc_logging_utils import get_logger, log_call
 from acc_token_usage import build_published_harness_rates
 from agent_activity_age import format_run_timer
 from agent_run_start import parse_iso_instant
-from session_worktree import (
-    linked_worktrees_for_kind,
-    linked_worktree_root,
-    worktree_count_mark,
-    with_worktree_count_mark,
-)
+from session_worktree import linked_worktrees_for_kind, linked_worktree_root
 
 logger = get_logger(__name__)
 
@@ -442,7 +435,6 @@ def _agent_row(
     if active_root and active_root not in linked_roots:
         linked_roots.append(active_root)
     linked_roots.sort()
-    mark = worktree_count_mark(len(linked_roots))
     run_started_at = _published_run_started_at(row.get("run_started_at"))
     phase = str(row.get("phase") or "").strip().upper()
     if "run_active" in row:
@@ -460,7 +452,6 @@ def _agent_row(
         "worktree": worktree,
         "worktrees": linked_roots,
         "worktree_count": len(linked_roots),
-        "worktree_mark": mark,
         "branch": git_branch(worktree),
         "model": str(env.get("CODEX_AGENT_MODEL_NAME") or "").strip(),
         "instance": str(env.get("CODEX_AGENT_INSTANCE") or "").strip(),
@@ -746,7 +737,5 @@ def render_plain(payload: dict[str, Any], *, now: datetime | None = None) -> str
             label = format_agent_phase_label(agent, now=now)
             lines.append(f"  {tag}{label:<12} {agent.get('title', '')}")
             if where:
-                identity = f"{where}{suffix}"
-                count = int(agent.get("worktree_count") or 0)
-                lines.append(f"               {with_worktree_count_mark(identity, count)}")
+                lines.append(f"               {where}{suffix}")
     return "\n".join(lines)
