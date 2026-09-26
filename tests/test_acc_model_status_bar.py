@@ -214,7 +214,9 @@ def test_git_branch_reads_worktree_pointer(tmp_path):
 
 
 def test_publish_and_read_round_trip(tmp_path):
-    payload = publish_model_status(_status_rows(), _registry_rows(), now=NOW, state_dir=tmp_path)
+    payload = publish_model_status(
+        _status_rows(), _registry_rows(), now=NOW, state_dir=tmp_path, home=tmp_path
+    )
     written = tmp_path / PAYLOAD_FILENAME
 
     assert written.exists()

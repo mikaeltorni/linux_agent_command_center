@@ -129,6 +129,7 @@ configure_codex_agent_tracker() {
   run_as_target install -D -m 0644 "$scripts_source/agent_work_history.py" "$bin_dir/agent_work_history.py"
   run_as_target install -D -m 0644 "$scripts_source/agent_status_publisher.py" "$bin_dir/agent_status_publisher.py"
   run_as_target install -D -m 0644 "$scripts_source/acc_model_status_bar.py" "$bin_dir/acc_model_status_bar.py"
+  run_as_target install -D -m 0644 "$scripts_source/acc_token_usage.py" "$bin_dir/acc_token_usage.py"
   run_as_target install -D -m 0644 "$scripts_source/acc_workspace_placement.py" "$bin_dir/acc_workspace_placement.py"
   run_as_target install -D -m 0644 "$scripts_source/codex_account_instances.py" "$bin_dir/codex_account_instances.py"
   run_as_target install -D -m 0644 "$scripts_source/rate_limit_timer.py" "$bin_dir/rate_limit_timer.py"
