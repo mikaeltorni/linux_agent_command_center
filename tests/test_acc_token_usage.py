@@ -325,6 +325,33 @@ def test_gemini_contributes_to_daily_totals_not_harness_rates(tmp_path):
     assert "gemini" not in rates
 
 
+def test_model_status_json_cli_twice_agrees_on_fixture_rates(tmp_path):
+    import os
+    import subprocess
+
+    from acc_model_status_bar import publish_model_status
+
+    _jsonl(tmp_path / ".codex/sessions/rollout.jsonl", [_codex_token_count(100)])
+    publish_model_status([], [], now=NOW, state_dir=tmp_path, home=tmp_path)
+    scripts = Path(__file__).resolve().parents[1] / "scripts"
+    env = os.environ.copy()
+    env["CODEX_AGENT_TRACKER_STATE_DIR"] = str(tmp_path)
+    env["HOME"] = str(tmp_path)
+    env["PYTHONPATH"] = str(scripts)
+    cmd = [sys.executable, str(scripts / "codex-agent-tracker"), "model-status", "--json"]
+    first = subprocess.run(cmd, cwd=str(scripts), env=env, capture_output=True, text=True, check=True)
+    second = subprocess.run(cmd, cwd=str(scripts), env=env, capture_output=True, text=True, check=True)
+    payload1 = json.loads(first.stdout)
+    payload2 = json.loads(second.stdout)
+    rates = {row["kind"]: row for row in payload1["harness_rates"]}
+
+    assert payload1["harness_rates"] == payload2["harness_rates"]
+    assert rates["codex"]["tokens_per_second"] == 100
+    assert rates["codex"]["tokens_per_minute"] == 100
+    assert rates["codex"]["tokens_per_hour"] == 100
+    assert "used_percent" not in first.stdout
+
+
 def test_installers_copy_the_token_usage_module():
     root = Path(__file__).resolve().parent.parent
     for relative in ("lib/codex_agent_tracker.sh", "scripts/install_standalone.sh"):
