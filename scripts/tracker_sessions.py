@@ -45,7 +45,9 @@ from acc_workspace_placement import (
 from acc_window_icons import ensure_provider_window_icon, window_can_attach_in_place
 from session_worktree import (
     latest_worktree_for_kind,
+    linked_worktrees_for_kind,
     linked_worktree_root,
+    with_worktree_count_mark,
 )
 from tracker_project_context import (
     build_window_title,
@@ -1547,7 +1549,9 @@ def session_window_title(entry: dict[str, Any], *, max_length: int = 255) -> str
     launch repository in ``project_path``. Reusing the shared
     :func:`build_window_title` formatter restores the worktree segment as well
     as the description; this keeps an Enter/reopen (session-picker) title
-    consistent with the first launch: ``AI description - worktree``.
+    consistent with the first launch: ``AI description - worktree``. Sessions
+    with two or more linked worktrees append `` ·N`` beside that worktree
+    identity.
 
     Codex-style sessions may have moved into a linked worktree after launch,
     so the worktree label is resolved from the session transcript exactly like
@@ -1571,6 +1575,19 @@ def session_window_title(entry: dict[str, Any], *, max_length: int = 255) -> str
         project_path,
         worktree_path=worktree_path,
     )
+    runtime_id = str(entry.get("runtime_session_id") or "").strip()
+    kind = str(entry.get("kind") or "").strip()
+    if runtime_id and kind in CODEX_STYLE_RESUME_KINDS | TRANSCRIPT_WORKTREE_KINDS:
+        launch_env = dict(entry.get("launch_env") or {})
+        roots = set(
+            linked_worktrees_for_kind(
+                kind, runtime_id, project_path, str(launch_env.get("CODEX_HOME") or "")
+            )
+        )
+        active_root = linked_worktree_root(worktree_path)
+        if active_root:
+            roots.add(active_root)
+        title = with_worktree_count_mark(title, len(roots))
     return _sanitize_window_title(title, max_length=max_length)
 
 

@@ -59,6 +59,88 @@ def _registry_rows() -> list[dict[str, object]]:
     ]
 
 
+def _codex_multi_worktree_rows(tmp_path, session_id: str):
+    """Build status/registry rows whose transcript names two sibling worktrees."""
+    from test_session_worktree import (
+        _other_repo_with_worktree,
+        _repo_with_worktree,
+        _write_codex_workdir_rollout,
+    )
+
+    repo, first = _repo_with_worktree(tmp_path)
+    _, second = _other_repo_with_worktree(tmp_path)
+    codex_home = tmp_path / "codex"
+    _write_codex_workdir_rollout(codex_home, session_id, first, second)
+    rows = [
+        {
+            "key": "1",
+            "kind": "codex",
+            "phase": "RUNNING",
+            "tmux_name": "acc-codex-1",
+            "active_turn": True,
+        }
+    ]
+    registry = [
+        {
+            "id": "s1",
+            "tmux_name": "acc-codex-1",
+            "kind": "codex",
+            "summary": "Edit two repos",
+            "project_name": "installation_scripts",
+            "project_path": str(repo),
+            "runtime_session_id": session_id,
+            "launch_env": {"CODEX_HOME": str(codex_home)},
+        }
+    ]
+    return rows, registry, first, second
+
+
+def test_payload_marks_multiple_session_worktrees(tmp_path):
+    rows, registry, first, second = _codex_multi_worktree_rows(tmp_path, "payload-multi")
+    payload = build_model_status_payload(rows, registry, now=NOW)
+    agent = payload["providers"][0]["agents"][0]
+    assert agent["worktree_count"] == 2
+    assert agent["worktree_mark"] == "·2"
+    assert str(first.resolve()) in agent["worktrees"]
+    assert str(second.resolve()) in agent["worktrees"]
+    text = render_plain(payload, now=NOW)
+    assert "·2" in text
+
+
+def test_payload_omits_mark_for_one_worktree_session(tmp_path):
+    from test_session_worktree import _repo_with_worktree, _write_codex_workdir_rollout
+
+    repo, worktree = _repo_with_worktree(tmp_path)
+    codex_home = tmp_path / "codex"
+    _write_codex_workdir_rollout(codex_home, "payload-one", worktree)
+    rows = [
+        {
+            "key": "1",
+            "kind": "codex",
+            "phase": "RUNNING",
+            "tmux_name": "acc-codex-1",
+            "active_turn": True,
+        }
+    ]
+    registry = [
+        {
+            "id": "s1",
+            "tmux_name": "acc-codex-1",
+            "kind": "codex",
+            "summary": "Edit one repo",
+            "project_name": "installation_scripts",
+            "project_path": str(repo),
+            "runtime_session_id": "payload-one",
+            "launch_env": {"CODEX_HOME": str(codex_home)},
+        }
+    ]
+    payload = build_model_status_payload(rows, registry, now=NOW)
+    agent = payload["providers"][0]["agents"][0]
+    assert agent["worktree_count"] == 1
+    assert agent["worktree_mark"] == ""
+    assert "·" not in render_plain(payload, now=NOW)
+
+
 def test_payload_groups_by_provider_and_counts_running():
     payload = build_model_status_payload(_status_rows(), _registry_rows(), now=NOW)
 
