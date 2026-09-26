@@ -724,6 +724,17 @@ def test_helper_reads_the_run_mode_from_an_age_line():
     assert app._ages["n1"].text(1_700_000_754) == "12m ago"
 
 
+def test_waiting_reset_age_protocol_ticks_negative_countdown():
+    spec = AgeSpec(since=1_700_000_082, rgb=(181, 215, 71), waiting_reset=True)
+    assert build_frame_age_line("n1", spec) == "AGE n1 181 215 71 1700000082 wait"
+    app = object.__new__(OutlineHelperApp)
+    app.frames = {}
+    app._banners = {}
+    app._ages = {}
+    app._handle_age(["AGE", "n1", "181", "215", "71", "1700000082", "wait"])
+    assert app._ages["n1"].text(1_700_000_000) == "-1:22"
+
+
 def test_helper_applies_an_age_line_that_arrives_before_its_frame():
     """An AGE pushed ahead of UPSERT is remembered and applied to the frame."""
     app = object.__new__(OutlineHelperApp)

@@ -68,6 +68,7 @@ RUN_TIMER_RGB = (0xE6, 0xC2, 0x00)
 # ``/goal`` swaps its yellow timer for this purple, so "the agent is chasing a
 # goal" reads the same on the terminal as it does in the notes menu.
 GOAL_TIMER_RGB = (0xA8, 0x55, 0xF7)
+QUEUED_RESET_RGB = (0xB5, 0xD7, 0x47)
 
 
 def format_duration_compact(seconds: int) -> str:
@@ -215,11 +216,13 @@ class ActivityAgeBanner:
             ``/goal``.
         running: True renders the live ``12:34`` run timer instead of the
             ``5m ago`` age token.
+        waiting_reset: True counts down to ``since`` with a leading minus sign.
     """
 
     since: int
     rgb: tuple[int, int, int] = ACTIVITY_AGE_RGB
     running: bool = False
+    waiting_reset: bool = False
 
     @classmethod
     def for_run(cls, since: int, *, goal: bool = False) -> "ActivityAgeBanner":
@@ -246,6 +249,9 @@ class ActivityAgeBanner:
         Returns:
             ``"12:34"`` for a live run, else the ``"5m ago"`` age token.
         """
+        if self.waiting_reset:
+            moment = time.time() if now is None else float(now)
+            return f"-{format_run_timer(max(self.since - moment, 0))}"
         if self.running:
             return run_timer_text(self.since, now)
         return activity_age_text(self.since, now)
@@ -257,7 +263,7 @@ class ActivityAgeBanner:
         the age token at the same instant, and that must still redraw.
         """
         r, g, b = self.rgb
-        mode = "run" if self.running else "ago"
+        mode = "wait" if self.waiting_reset else "run" if self.running else "ago"
         return f"{int(self.since)}|{r:02x}{g:02x}{b:02x}|{mode}"
 
 
@@ -299,7 +305,7 @@ def activity_ages_for_entries(entries: Any) -> dict[str, ActivityAgeBanner]:
         if banner is None:
             continue
         rank = (
-            1 if banner.running else 0,
+            1 if banner.running or banner.waiting_reset else 0,
             1 if str(entry.get("tmux_name") or "").strip() else 0,
             since,
         )
@@ -320,6 +326,11 @@ def _entry_banner(entry: Mapping) -> tuple[ActivityAgeBanner | None, float]:
         The row's banner and its instant, or ``(None, 0.0)`` when the row
         carries no usable instant at all.
     """
+    reset_at = parse_activity_epoch(entry.get("queued_reset_at"))
+    if reset_at > time.time():
+        return ActivityAgeBanner(
+            since=reset_at, rgb=QUEUED_RESET_RGB, waiting_reset=True
+        ), reset_at
     if entry.get("run_active"):
         run_since = parse_activity_epoch(entry.get("run_started_at"))
         if run_since > 0:

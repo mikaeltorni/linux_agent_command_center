@@ -9,6 +9,21 @@ import agent_activity_age as A
 NOW = 1_000_000.0
 
 
+def test_queued_reset_replaces_top_right_age_without_note(monkeypatch):
+    """ACC's deadline drives the terminal's negative yellow-green countdown."""
+    monkeypatch.setattr(A.time, "time", lambda: NOW)
+    banners = A.activity_ages_for_entries([{
+        "kind": "codex", "tmux_name": "acc-codex-queued", "note_id": "",
+        "queued_reset_at": _iso(int(NOW) + 82),
+        "last_activity_at": _iso(int(NOW) - 600),
+    }])
+    banner = banners["acc-codex-queued"]
+    assert banner.rgb == A.QUEUED_RESET_RGB
+    assert banner.waiting_reset
+    assert banner.text(NOW) == "-1:22"
+    assert banner.text(NOW + 2) == "-1:20"
+
+
 def _iso(epoch: int) -> str:
     """Render an epoch second as the ISO text published in a snapshot row."""
     return datetime.fromtimestamp(epoch, tz=timezone.utc).isoformat()
