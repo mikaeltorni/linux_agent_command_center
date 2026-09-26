@@ -594,6 +594,8 @@ For Codex panes on the visible auto-continue screen, `model-status` shows a
 negative countdown such as `-4:01:42` until the queued turn resumes. Its JSON
 row carries `queued_reset_at`, derived from Codex's pane countdown so workspace
 limits remain accurate even when the account-wide usage window differs. ACC
+keeps the earliest deadline observed while a detached pane's countdown is
+frozen and uses the rate-limit poller's reset when it closely agrees. ACC
 publishes this status for sessions without a Phrase Automation note as well.
 
 `model-status` (entrypoint `agent-command-center`) also publishes per-harness
