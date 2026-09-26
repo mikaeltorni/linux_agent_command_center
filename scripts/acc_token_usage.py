@@ -12,6 +12,7 @@ become their own rate rows.
 
 Components:
   - ``scan_token_increments``: walk CLI histories into timestamped deltas
+  - ``collect_usage``: retain missing sources and publish daily/project totals
   - ``tokens_in_window``: sum increments whose timestamps fall in a window
   - ``harness_rates``: per-harness tok/s rows for the model-status payload
 """
@@ -21,10 +22,11 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
-from dataclasses import dataclass
+import tempfile
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable, Iterable, Sequence
+from typing import Any, Callable, Iterable, Sequence
 
 from acc_logging_utils import get_logger, log_call
 
@@ -46,6 +48,10 @@ DEFAULT_RATE_HARNESSES: tuple[tuple[str, str], ...] = (
 
 _FILE_CACHE: dict[str, tuple[float, int, tuple["TokenIncrement", ...]]] = {}
 
+DAILY_PAYLOAD_FILENAME = "daily_token_usage.json"
+SOURCE_STATE_FILENAME = "token_usage_sources.json"
+SOURCE_IDS_FILENAME = "token_usage_source_ids.json"
+
 
 @dataclass(frozen=True)
 class TokenIncrement:
@@ -65,6 +71,43 @@ class TokenIncrement:
     harness: str
     project: str
     source: str
+
+
+@dataclass
+class UsageSnapshot:
+    """Live increments plus retained daily totals for Phrase Automation.
+
+    Attributes:
+        increments: Timestamped deltas from files that still exist.
+        daily: Workspace totals keyed by local calendar day.
+        by_project: Daily totals keyed by normalized project path.
+    """
+
+    increments: list[TokenIncrement] = field(default_factory=list)
+    daily: dict[str, int] = field(default_factory=dict)
+    by_project: dict[str, dict[str, int]] = field(default_factory=dict)
+
+
+def tracker_state_dir(state_dir: Path | None = None) -> Path:
+    """Return the ACC state directory that owns published token documents."""
+    if state_dir is not None:
+        return state_dir
+    override = os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR")
+    if override:
+        return Path(override)
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return Path("/nonexistent-acc-token-state")
+    return Path.home() / ".local" / "state" / "codex-agent-tracker"
+
+
+def daily_payload_path(state_dir: Path | None = None) -> Path:
+    """Return the JSON document Phrase Automation reads for daily totals."""
+    return tracker_state_dir(state_dir) / DAILY_PAYLOAD_FILENAME
+
+
+def calendar_day(timestamp: float) -> str:
+    """Return the local calendar day for a Unix epoch timestamp."""
+    return datetime.fromtimestamp(timestamp).date().isoformat()
 
 
 def harness_kind_for_root(name: str) -> str:
@@ -363,21 +406,144 @@ def _unique_codex_copies(
     return merged
 
 
-def scan_token_increments(home: Path | None = None) -> list[TokenIncrement]:
-    """Walk CLI histories under ``home`` into timestamped token increments.
+def _increments_to_projects(increments: Sequence[TokenIncrement]) -> dict[str, dict[str, int]]:
+    """Fold timestamped deltas into per-project local-day totals."""
+    totals: dict[str, dict[str, int]] = {}
+    for item in increments:
+        if item.tokens <= 0:
+            continue
+        day = calendar_day(item.timestamp)
+        project = item.project
+        days = totals.setdefault(project, {})
+        days[day] = days.get(day, 0) + item.tokens
+    return totals
+
+
+def _read_json_object(path: Path) -> dict[str, Any]:
+    """Read a JSON object, returning empty on missing or malformed files."""
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as error:
+        logger.warning("Cannot load token usage document %s: %s", path, error)
+        return {}
+    return raw if isinstance(raw, dict) else {}
+
+
+def _write_json_object(path: Path, document: dict[str, Any]) -> None:
+    """Atomically write a JSON object with user-only permissions on the file."""
+    try:
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        descriptor, name = tempfile.mkstemp(prefix=".token-usage-", dir=path.parent)
+        try:
+            with os.fdopen(descriptor, "w", encoding="utf-8") as output:
+                json.dump(document, output, separators=(",", ":"))
+            os.replace(name, path)
+            os.chmod(path, 0o600)
+        finally:
+            if os.path.exists(name):
+                os.unlink(name)
+    except OSError as error:
+        logger.warning("Cannot save token usage document %s: %s", path, error)
+
+
+def _read_source_state(path: Path) -> dict[str, dict[str, dict[str, int]]]:
+    """Read retained per-source daily aggregates."""
+    raw = _read_json_object(path)
+    sources: dict[str, dict[str, dict[str, int]]] = {}
+    for identifier, projects in raw.items():
+        if not isinstance(identifier, str) or not isinstance(projects, dict):
+            continue
+        valid = {
+            cwd: {
+                day: amount
+                for day, amount in days.items()
+                if isinstance(day, str) and isinstance(amount, int) and amount > 0
+            }
+            for cwd, days in projects.items()
+            if isinstance(cwd, str) and isinstance(days, dict)
+        }
+        sources[identifier] = valid
+    return sources
+
+
+def _unique_project_maps(
+    sources: dict[str, dict[str, dict[str, int]]],
+    identifiers: dict[str, str],
+) -> list[dict[str, dict[str, int]]]:
+    """Choose one most-complete snapshot for each copied Codex session ID."""
+    selected: dict[str, dict[str, dict[str, int]]] = {}
+    for path, projects in sources.items():
+        name = Path(path).name
+        account = identifiers.get(path, "")
+        harness = harness_kind_for_root(account) if account else ""
+        key = (
+            f"{harness}:{name}"
+            if harness == "codex" and name.startswith("rollout-")
+            else path
+        )
+        previous = selected.get(key)
+        total = sum(sum(days.values()) for days in projects.values())
+        previous_total = sum(sum(days.values()) for days in previous.values()) if previous else -1
+        if total > previous_total:
+            selected[key] = projects
+    return list(selected.values())
+
+
+def _merge_project_maps(
+    maps: Iterable[dict[str, dict[str, int]]],
+) -> dict[str, dict[str, int]]:
+    """Sum per-project daily totals from unique source snapshots."""
+    totals: dict[str, dict[str, int]] = {}
+    for projects in maps:
+        for cwd, days in projects.items():
+            bucket = totals.setdefault(cwd, {})
+            for day, amount in days.items():
+                if amount > 0:
+                    bucket[day] = bucket.get(day, 0) + amount
+    return totals
+
+
+def _daily_from_projects(by_project: dict[str, dict[str, int]]) -> dict[str, int]:
+    """Sum every project into workspace-level daily totals."""
+    totals: dict[str, int] = {}
+    for days in by_project.values():
+        for day, amount in days.items():
+            if amount > 0:
+                totals[day] = totals.get(day, 0) + amount
+    return totals
+
+
+def collect_usage(
+    home: Path | None = None,
+    *,
+    state_dir: Path | None = None,
+) -> UsageSnapshot:
+    """Walk CLI histories, retain missing sources, and publish daily totals.
 
     Args:
-        home: Directory containing ``.codex``, ``.claude``, and related trees.
+        home: Directory containing CLI history trees.
+        state_dir: ACC tracker state directory for retained sources and the
+            document Phrase Automation reads.
 
     Returns:
-        Increments with harness ids already applied. Empty when nothing
-        reported a counter.
+        Live increments plus aggregated daily/project totals.
     """
     root = resolve_usage_home(home)
+    base = tracker_state_dir(state_dir)
+    state_path = base / SOURCE_STATE_FILENAME
+    ids_path = base / SOURCE_IDS_FILENAME
+    sources = _read_source_state(state_path)
+    identifiers = {
+        key: value
+        for key, value in _read_json_object(ids_path).items()
+        if isinstance(key, str) and isinstance(value, str)
+    }
     by_source: dict[str, tuple[TokenIncrement, ...]] = {}
     seen: set[Path] = set()
 
-    def remember(path: Path, increments: tuple[TokenIncrement, ...]) -> None:
+    def remember(path: Path, increments: tuple[TokenIncrement, ...], account: str) -> None:
         try:
             resolved = path.resolve()
         except OSError:
@@ -385,8 +551,11 @@ def scan_token_increments(home: Path | None = None) -> list[TokenIncrement]:
         if resolved in seen:
             return
         seen.add(resolved)
+        identifier = str(resolved)
+        identifiers.setdefault(identifier, account)
         if increments:
-            by_source[str(resolved)] = increments
+            by_source[identifier] = increments
+            sources[identifier] = _increments_to_projects(increments)
 
     for cli_root in sorted(root.glob(".codex*")):
         harness = harness_kind_for_root(cli_root.name)
@@ -399,6 +568,7 @@ def scan_token_increments(home: Path | None = None) -> list[TokenIncrement]:
             remember(
                 path,
                 _cached_file(path, lambda current=path, kind=harness: _codex_increments(current, kind)),
+                cli_root.name,
             )
 
     for cli_root in sorted(root.glob(".claude*")):
@@ -410,10 +580,11 @@ def scan_token_increments(home: Path | None = None) -> list[TokenIncrement]:
             remember(
                 path,
                 _cached_file(path, lambda current=path, kind=harness: _claude_increments(current, kind)),
+                cli_root.name,
             )
 
     opencode_db = root / ".local" / "share" / "opencode" / "opencode.db"
-    remember(opencode_db, _cached_file(opencode_db, lambda: _opencode_increments(opencode_db)))
+    remember(opencode_db, _cached_file(opencode_db, lambda: _opencode_increments(opencode_db)), "opencode")
 
     gemini_files: set[Path] = set()
     for folder in ("tmp", "chats", "sessions"):
@@ -421,16 +592,43 @@ def scan_token_increments(home: Path | None = None) -> list[TokenIncrement]:
         if gemini_root.is_dir():
             gemini_files.update(gemini_root.rglob("*.json"))
     for path in sorted(gemini_files):
-        remember(path, _cached_file(path, lambda current=path: _gemini_increments(current)))
+        remember(path, _cached_file(path, lambda current=path: _gemini_increments(current)), "gemini")
 
+    unique_maps = _unique_project_maps(sources, identifiers)
+    by_project = _merge_project_maps(unique_maps)
+    daily = _daily_from_projects(by_project)
     increments = _unique_codex_copies(by_source)
+    _write_json_object(state_path, sources)
+    _write_json_object(ids_path, identifiers)
+    payload = {
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+        "daily": daily,
+        "by_project": by_project,
+    }
+    _write_json_object(base / DAILY_PAYLOAD_FILENAME, payload)
     logger.debug(
-        "token scan home=%s sources=%s increments=%s",
-        root,
-        len(by_source),
+        "Published daily token usage days=%s projects=%s sources=%s increments=%s path=%s",
+        len(daily),
+        len(by_project),
+        len(sources),
         len(increments),
+        base / DAILY_PAYLOAD_FILENAME,
     )
-    return increments
+    return UsageSnapshot(increments=increments, daily=daily, by_project=by_project)
+
+
+def scan_token_increments(home: Path | None = None, *, state_dir: Path | None = None) -> list[TokenIncrement]:
+    """Walk CLI histories under ``home`` into timestamped token increments.
+
+    Args:
+        home: Directory containing ``.codex``, ``.claude``, and related trees.
+        state_dir: ACC tracker state directory used to retain daily totals.
+
+    Returns:
+        Increments with harness ids already applied. Empty when nothing
+        reported a counter.
+    """
+    return collect_usage(home, state_dir=state_dir).increments
 
 
 def tokens_in_window(
@@ -502,23 +700,26 @@ def harness_rates(
 def build_published_harness_rates(
     home: Path | None = None,
     now: datetime | None = None,
+    state_dir: Path | None = None,
 ) -> list[dict[str, object]]:
-    """Scan CLI histories and return the tok/s rows published on the payload.
+    """Scan CLI histories, publish daily totals, and return tok/s rows.
 
     Args:
         home: CLI history root; defaults via :func:`resolve_usage_home`.
         now: Window end; defaults to UTC now.
+        state_dir: Tracker state directory for the daily document PA reads.
 
     Returns:
         Harness rate rows including ``tokens_per_second``.
     """
     reference = now or datetime.now(timezone.utc)
-    increments = scan_token_increments(home)
-    rows = harness_rates(increments, now=reference)
+    snapshot = collect_usage(home, state_dir=state_dir)
+    rows = harness_rates(snapshot.increments, now=reference)
     logger.debug(
-        "harness rates built home=%s rows=%s known=%s",
+        "harness rates built home=%s rows=%s known=%s daily_days=%s",
         home,
         len(rows),
         sum(1 for row in rows if row["tokens_per_second"] is not None),
+        len(snapshot.daily),
     )
     return rows

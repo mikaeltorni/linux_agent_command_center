@@ -63,7 +63,7 @@ def test_scan_aggregates_numbered_codex_accounts_into_one_harness(tmp_path):
         [_codex_token_count(70)],
     )
 
-    increments = scan_token_increments(tmp_path)
+    increments = scan_token_increments(tmp_path, state_dir=tmp_path)
     codex_tokens = sum(item.tokens for item in increments if item.harness == "codex")
     qwen_tokens = sum(item.tokens for item in increments if item.harness == "qwen")
 
@@ -78,7 +78,7 @@ def test_codex_cumulative_counters_contribute_deltas_not_raw_totals(tmp_path):
         [_codex_token_count(100), _codex_token_count(180)],
     )
 
-    increments = scan_token_increments(tmp_path)
+    increments = scan_token_increments(tmp_path, state_dir=tmp_path)
     amounts = [item.tokens for item in increments if item.harness == "codex"]
 
     assert amounts == [100, 80]
@@ -99,7 +99,7 @@ def test_records_without_counters_are_not_estimated(tmp_path):
         ],
     )
 
-    increments = scan_token_increments(tmp_path)
+    increments = scan_token_increments(tmp_path, state_dir=tmp_path)
 
     assert increments == []
 
@@ -111,7 +111,7 @@ def test_one_second_window_equals_tokens_that_fall_inside_it(tmp_path):
         tmp_path / ".codex/sessions/rollout.jsonl",
         [_codex_token_count(50, timestamp=outside), _codex_token_count(90, timestamp=inside)],
     )
-    increments = scan_token_increments(tmp_path)
+    increments = scan_token_increments(tmp_path, state_dir=tmp_path)
     in_window = tokens_in_window(
         increments, now=NOW_TS, window_seconds=1.0, harness="codex"
     )
@@ -178,7 +178,7 @@ def test_claude_and_opencode_reported_counters(tmp_path):
             (int(NOW_TS * 1000), json.dumps({"role": "assistant", "tokens": {"total": 70}})),
         )
 
-    increments = scan_token_increments(tmp_path)
+    increments = scan_token_increments(tmp_path, state_dir=tmp_path)
     claude_total = sum(item.tokens for item in increments if item.harness == "claude")
     opencode_total = sum(item.tokens for item in increments if item.harness == "opencode")
 
@@ -196,6 +196,84 @@ def test_publish_payload_includes_independent_tokens_per_second(tmp_path):
     assert rates["codex"]["tokens_per_second"] == 100
     assert rates["qwen"]["tokens_per_second"] is None
     assert payload["harness_rates"][0]["kind"] == "claude"
+
+
+def test_daily_totals_map_worktrees_to_live_checkout(tmp_path):
+    from acc_token_usage import calendar_day, collect_usage
+
+    project = tmp_path / "widget"
+    worktree = tmp_path / ".worktrees/widget/widget_feat-work"
+    _jsonl(
+        tmp_path / ".codex/sessions/rollout.jsonl",
+        [
+            {"type": "session_meta", "payload": {"cwd": str(worktree)}},
+            _codex_token_count(100),
+        ],
+    )
+    snapshot = collect_usage(tmp_path, state_dir=tmp_path)
+    day = calendar_day(NOW_TS)
+
+    assert snapshot.by_project[str(project)] == {day: 100}
+    assert snapshot.daily == {day: 100}
+
+
+def test_removed_source_stays_in_published_daily_totals(tmp_path):
+    from acc_token_usage import calendar_day, collect_usage, daily_payload_path
+
+    session = tmp_path / ".codex-account-9/sessions/rollout.jsonl"
+    _jsonl(session, [_codex_token_count(100)])
+    collect_usage(tmp_path, state_dir=tmp_path)
+    session.unlink()
+    snapshot = collect_usage(tmp_path, state_dir=tmp_path)
+    day = calendar_day(NOW_TS)
+    published = json.loads(daily_payload_path(tmp_path).read_text(encoding="utf-8"))
+
+    assert snapshot.daily == {day: 100}
+    assert published["daily"] == {day: 100}
+
+
+def test_rescanning_replaces_source_snapshot_without_double_count(tmp_path):
+    from acc_token_usage import calendar_day, collect_usage
+
+    session = tmp_path / ".codex/sessions/rollout.jsonl"
+    _jsonl(session, [_codex_token_count(100)])
+    collect_usage(tmp_path, state_dir=tmp_path)
+    _jsonl(session, [_codex_token_count(150)])
+    snapshot = collect_usage(tmp_path, state_dir=tmp_path)
+    day = calendar_day(NOW_TS)
+
+    assert snapshot.daily == {day: 150}
+
+
+def test_copied_codex_rollout_counts_only_most_complete_session(tmp_path):
+    from acc_token_usage import calendar_day, collect_usage
+
+    name = "rollout-2026-09-24T12-00-00-session-123.jsonl"
+    _jsonl(tmp_path / ".codex/sessions" / name, [_codex_token_count(100)])
+    _jsonl(tmp_path / ".codex-account-2/sessions" / name, [_codex_token_count(150)])
+    snapshot = collect_usage(tmp_path, state_dir=tmp_path)
+    day = calendar_day(NOW_TS)
+    (tmp_path / ".codex-account-2/sessions" / name).unlink()
+    retained = collect_usage(tmp_path, state_dir=tmp_path)
+
+    assert snapshot.daily == {day: 150}
+    assert retained.daily == {day: 150}
+
+
+def test_gemini_contributes_to_daily_totals_not_harness_rates(tmp_path):
+    from acc_token_usage import calendar_day, collect_usage, harness_rates
+
+    gemini = tmp_path / ".gemini/tmp/chat.json"
+    gemini.parent.mkdir(parents=True)
+    gemini.write_text(json.dumps({"messages": [{
+        "timestamp": STAMP, "usageMetadata": {"totalTokenCount": 50},
+    }]}), encoding="utf-8")
+    snapshot = collect_usage(tmp_path, state_dir=tmp_path)
+    rates = {row["kind"]: row for row in harness_rates(snapshot.increments, now=NOW)}
+    day = calendar_day(NOW_TS)
+
+    assert snapshot.daily == {day: 50}
+    assert "gemini" not in rates
 
 
 def test_installers_copy_the_token_usage_module():
