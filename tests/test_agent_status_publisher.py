@@ -11,6 +11,40 @@ from unittest.mock import MagicMock
 import pytest
 import agent_status_publisher as publisher
 
+
+def test_codex_auto_continue_publishes_reset_countdown_without_note():
+    """A visible queued resume keeps its own deadline and reaches the model row."""
+    from acc_model_status_bar import build_model_status_payload, format_agent_phase_label
+
+    now = datetime(2026, 9, 27, 10, 0, tzinfo=timezone.utc)
+    registry = [{
+        "id": "queued", "kind": "codex", "tmux_name": "acc-codex-queued",
+        "summary": "Say hello", "launch_env": {"CODEX_AGENT_INSTANCE": "2"},
+    }]
+    pane = (
+        "Personal usage limit reached (Auto-continue is enabled)\n"
+        "Your turn will resume automatically.\n"
+        "◦ Resuming in 4h 01m 42s • esc to interrupt\n"
+    )
+    entries = build_agent_status_entries(
+        {"agents": {}}, registry, now=now, capture_pane=lambda _: pane,
+        tmux_has_session=lambda _: True, tmux_session_starts=lambda: {},
+        rate_limit_status={},
+    )
+    row = entries[0].as_dict(now=now)
+    assert row["note_id"] == ""
+    assert row["phase_reason"] == "auto-continue-reset"
+    assert row["queued_reset_at"] == (now + timedelta(hours=4, minutes=1, seconds=42)).isoformat()
+    agent = build_model_status_payload([row], registry, now=now)["providers"][0]["agents"][0]
+    assert format_agent_phase_label(agent, now=now) == "-4:01:42"
+    assert agent["queued_reset_at"] == row["queued_reset_at"]
+
+
+def test_queued_reset_requires_visible_auto_continue():
+    now = datetime(2026, 9, 27, tzinfo=timezone.utc)
+    assert publisher.queued_reset_at("Resuming in 20m", now=now) is None
+    assert publisher.queued_reset_at("Auto-continue is enabled\nResuming in 20m", now=now) == now + timedelta(minutes=20)
+
 from agent_phase_resolve import (
     PHASE_ATTN,
     PHASE_DONE,
