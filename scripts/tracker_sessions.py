@@ -1238,8 +1238,9 @@ def resolve_session_by_window_title(
 ) -> dict[str, Any] | None:
     """Return the ACC session owning a focused Kitty title.
 
-    Tries the published transfer-title match first, then a prefix match so a
-    truncated window title still resolves to the selected session.
+    Matches the stored summary as a title prefix. This must not call
+    :func:`session_window_title`, which scans every session transcript and
+    froze the §tw overlay on ``Linked worktrees…``.
 
     Args:
         title: Focused Kitty window title.
@@ -1248,19 +1249,30 @@ def resolve_session_by_window_title(
     Returns:
         The matching registry row, or ``None``.
     """
-    exact = resolve_transfer_session_by_window_title(title, root=root)
-    if exact is not None:
-        return exact
     wanted = str(title or "").strip()
     if not wanted:
         return None
+    matches: list[dict[str, Any]] = []
     for entry in list_sessions(root=root):
-        composed = session_window_title(entry).strip()
-        if not composed:
-            continue
-        if wanted.startswith(composed) or composed.startswith(wanted):
-            return entry
-    return None
+        summary = " ".join(str(entry.get("summary") or "").split())
+        if summary and (wanted == summary or wanted.startswith(summary)):
+            matches.append(entry)
+    if not matches:
+        return None
+    if len(matches) == 1:
+        return matches[0]
+
+    def _score(entry: dict[str, Any]) -> int:
+        score = 0
+        project = Path(str(entry.get("project_path") or "")).name
+        if project and project in wanted:
+            score += 2
+        tmux_name = str(entry.get("tmux_name") or "").strip()
+        if tmux_name and tmux_name in wanted:
+            score += 1
+        return score
+
+    return max(matches, key=_score)
 
 
 def focused_kitty_window_title() -> str:
