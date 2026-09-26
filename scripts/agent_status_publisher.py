@@ -922,19 +922,34 @@ def build_agent_status_entries(
             # A live Codex hook owns the run until Stop. Pane heuristics may
             # briefly call a quiet turn DONE or a queued draft DRAFT.
             decision = LifecycleDecision(PHASE_RUNNING, "active-turn-hook")
-        limited = (
-            rate_limit_status is not None
-            and timer_for_kind(
+        limit_timer = (
+            timer_for_kind(
                 kind,
                 instance=codex_instance,
                 status=rate_limit_status,
                 now=reference.timestamp(),
-            ) is not None
+            )
+            if rate_limit_status is not None
+            else None
         )
+        limited = limit_timer is not None
         if limited:
             decision = LifecycleDecision(PHASE_STOPPED, "rate-limit-poller")
         if reset_at is not None:
+            # Detached Codex panes can freeze their displayed countdown. Keep
+            # the earliest deadline seen in this pane and prefer the poller's
+            # independently timed reset when it closely agrees with the UI.
+            prior_reset = _parse_iso(previous_pane.get("queued_reset_at"))
+            if prior_reset is not None:
+                reset_at = min(reset_at, prior_reset)
+            if limit_timer is not None and limit_timer.deadline > reference.timestamp():
+                polled_reset = datetime.fromtimestamp(limit_timer.deadline, timezone.utc)
+                if abs((reset_at - polled_reset).total_seconds()) <= 900:
+                    reset_at = min(reset_at, polled_reset)
+            pane_store.setdefault(tmux_name, {})["queued_reset_at"] = reset_at.isoformat()
             decision = LifecycleDecision(PHASE_STOPPED, "auto-continue-reset")
+        else:
+            pane_store.setdefault(tmux_name, {}).pop("queued_reset_at", None)
         run_token = ""
         if isinstance(agent, dict):
             run_token = str(agent.get("token") or agent.get("queue_id") or "").strip()

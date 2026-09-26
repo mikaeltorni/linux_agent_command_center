@@ -26,10 +26,11 @@ def test_codex_auto_continue_publishes_reset_countdown_without_note():
         "Your turn will resume automatically.\n"
         "◦ Resuming in 4h 01m 42s • esc to interrupt\n"
     )
+    activity_state = {}
     entries = build_agent_status_entries(
         {"agents": {}}, registry, now=now, capture_pane=lambda _: pane,
         tmux_has_session=lambda _: True, tmux_session_starts=lambda: {},
-        rate_limit_status={},
+        rate_limit_status={}, activity_state=activity_state,
     )
     row = entries[0].as_dict(now=now)
     assert row["note_id"] == ""
@@ -38,6 +39,13 @@ def test_codex_auto_continue_publishes_reset_countdown_without_note():
     agent = build_model_status_payload([row], registry, now=now)["providers"][0]["agents"][0]
     assert format_agent_phase_label(agent, now=now) == "-4:01:42"
     assert agent["queued_reset_at"] == row["queued_reset_at"]
+    later = build_agent_status_entries(
+        {"agents": {}}, registry, now=now + timedelta(seconds=30),
+        capture_pane=lambda _: pane, tmux_has_session=lambda _: True,
+        tmux_session_starts=lambda: {}, rate_limit_status={},
+        activity_state=activity_state,
+    )[0]
+    assert later.queued_reset_at == entries[0].queued_reset_at
 
 
 def test_queued_reset_requires_visible_auto_continue():
