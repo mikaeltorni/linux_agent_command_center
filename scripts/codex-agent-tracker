@@ -1470,12 +1470,16 @@ def cmd_sessions_worktrees(args) -> int:
             if not session_id or not session_project:
                 continue
             env = dict(entry.get("launch_env") or {})
-            body = session_worktree_list_text(
-                str(entry.get("kind") or "codex").strip() or "codex",
-                session_id,
-                session_project,
-                str(env.get("CODEX_HOME") or ""),
-            )
+            try:
+                body = session_worktree_list_text(
+                    str(entry.get("kind") or "codex").strip() or "codex",
+                    session_id,
+                    session_project,
+                    str(env.get("CODEX_HOME") or ""),
+                )
+            except OSError as exc:
+                append_log(f"session worktree list failed id={session_id}: {exc}")
+                continue
             if not body.strip():
                 continue
             heading = str(entry.get("summary") or entry.get("id") or session_id)
