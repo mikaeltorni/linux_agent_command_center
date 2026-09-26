@@ -137,8 +137,13 @@ def test_harness_rates_report_tok_s_and_na_when_no_counters():
     rows = {row["kind"]: row for row in harness_rates(increments, now=NOW)}
 
     assert rows["codex"]["tokens_per_second"] == 25
+    assert rows["codex"]["tokens_per_minute"] == 25
+    assert rows["codex"]["tokens_per_hour"] == 25
     assert rows["claude"]["tokens_per_second"] == 0
+    assert rows["claude"]["tokens_per_minute"] == 10
     assert rows["grok"]["tokens_per_second"] is None
+    assert rows["grok"]["tokens_per_minute"] is None
+    assert rows["grok"]["tokens_per_hour"] is None
     assert "instance" not in rows["codex"]
 
 
@@ -194,8 +199,52 @@ def test_publish_payload_includes_independent_tokens_per_second(tmp_path):
     rates = {row["kind"]: row for row in payload["harness_rates"]}
 
     assert rates["codex"]["tokens_per_second"] == 100
+    assert rates["codex"]["tokens_per_minute"] == 100
+    assert rates["codex"]["tokens_per_hour"] == 100
     assert rates["qwen"]["tokens_per_second"] is None
     assert payload["harness_rates"][0]["kind"] == "claude"
+
+
+def test_rate_windows_on_batched_turn_end_and_frequent_events():
+    from acc_token_usage import TokenIncrement
+
+    batched = (
+        TokenIncrement(timestamp=NOW_TS - 10, tokens=8000, harness="codex", project="", source="batch"),
+    )
+    at_event = {row["kind"]: row for row in harness_rates(batched, now=datetime.fromtimestamp(NOW_TS - 10, tz=timezone.utc))}
+    after_silence = {row["kind"]: row for row in harness_rates(batched, now=NOW)}
+    frequent = tuple(
+        TokenIncrement(
+            timestamp=NOW_TS - offset,
+            tokens=20,
+            harness="claude",
+            project="",
+            source="freq",
+        )
+        for offset in (0.1, 0.3, 0.5, 0.7, 0.9)
+    )
+    frequent_rows = {row["kind"]: row for row in harness_rates(frequent, now=NOW)}
+    expected_frequent = tokens_in_window(
+        frequent, now=NOW_TS, window_seconds=1.0, harness="claude"
+    )
+    expected_minute = tokens_in_window(
+        batched, now=NOW_TS, window_seconds=60.0, harness="codex"
+    )
+
+    assert at_event["codex"]["tokens_per_second"] == 8000
+    assert at_event["codex"]["tokens_per_minute"] == 8000
+    assert at_event["codex"]["tokens_per_hour"] == 8000
+    assert after_silence["codex"]["tokens_per_second"] == 0
+    assert after_silence["codex"]["tokens_per_minute"] == expected_minute == 8000
+    assert after_silence["codex"]["tokens_per_hour"] == 8000
+    assert frequent_rows["claude"]["tokens_per_second"] == expected_frequent == 100
+    assert frequent_rows["claude"]["tokens_per_minute"] == 100
+    assert frequent_rows["claude"]["tokens_per_hour"] == 100
+    source = Path(__file__).resolve().parents[1] / "scripts" / "acc_token_usage.py"
+    text = source.read_text(encoding="utf-8")
+    assert "used_percent" not in text
+    assert "autoPercentUsed" not in text
+    assert "tokens_in_window(" in text
 
 
 def test_daily_totals_map_worktrees_to_live_checkout(tmp_path):

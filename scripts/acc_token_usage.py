@@ -668,17 +668,20 @@ def harness_rates(
 ) -> list[dict[str, object]]:
     """Build per-harness rate rows for the model-status payload.
 
-    A harness that never reported a counter is ``tokens_per_second: None``
-    (render as n/a). A harness with counters but nothing in the window is 0.
+    A harness that never reported a counter is ``None`` for every window
+    (render as n/a). A harness with counters but nothing in a window is 0.
+    ``window_seconds`` still selects the tok/s window so callers can evaluate
+    1s vs longer windows with the same helper.
 
     Args:
         increments: Timestamped deltas.
         now: Window end.
-        window_seconds: Rolling window length in seconds.
+        window_seconds: Rolling window length in seconds for ``tokens_per_second``.
         harnesses: ``(kind, label)`` pairs to emit, in display order.
 
     Returns:
-        JSON-ready rows with ``kind``, ``label``, and ``tokens_per_second``.
+        JSON-ready rows with ``kind``, ``label``, ``tokens_per_second``,
+        ``tokens_per_minute``, and ``tokens_per_hour``.
     """
     if now.tzinfo is None:
         now = now.replace(tzinfo=timezone.utc)
@@ -687,12 +690,28 @@ def harness_rates(
     rows: list[dict[str, object]] = []
     for kind, label in harnesses:
         if kind not in known:
-            rate: int | None = None
+            per_second: int | None = None
+            per_minute: int | None = None
+            per_hour: int | None = None
         else:
-            rate = tokens_in_window(
+            per_second = tokens_in_window(
                 increments, now=now_ts, window_seconds=window_seconds, harness=kind
             )
-        rows.append({"kind": kind, "label": label, "tokens_per_second": rate})
+            per_minute = tokens_in_window(
+                increments, now=now_ts, window_seconds=60.0, harness=kind
+            )
+            per_hour = tokens_in_window(
+                increments, now=now_ts, window_seconds=3600.0, harness=kind
+            )
+        rows.append(
+            {
+                "kind": kind,
+                "label": label,
+                "tokens_per_second": per_second,
+                "tokens_per_minute": per_minute,
+                "tokens_per_hour": per_hour,
+            }
+        )
     return rows
 
 

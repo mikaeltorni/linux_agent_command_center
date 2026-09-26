@@ -712,10 +712,14 @@ def render_plain(payload: dict[str, Any], *, now: datetime | None = None) -> str
     for row in payload.get("harness_rates") or []:
         value = row.get("tokens_per_second")
         label = str(row.get("label") or row.get("kind") or "?")
+        per_min = row.get("tokens_per_minute")
+        per_hour = row.get("tokens_per_hour")
         if value is None:
             rate_bits.append(f"{label} n/a")
         else:
-            rate_bits.append(f"{label} {int(value)} tok/s")
+            minute = "n/a" if per_min is None else str(int(per_min))
+            hour = "n/a" if per_hour is None else str(int(per_hour))
+            rate_bits.append(f"{label} {int(value)} tok/s {minute}/min {hour}/h")
     if rate_bits:
         lines.append("Rates: " + "  ".join(rate_bits))
     if not providers:

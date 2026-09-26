@@ -587,7 +587,8 @@ codex-agents-cancel-shutdown
 ```
 
 `model-status` (entrypoint `agent-command-center`) also publishes per-harness
-estimated tokens-per-second in `harness_rates`. ACC counts reported tokens from
+estimated tokens-per-second, tokens-per-minute, and tokens-per-hour in
+`harness_rates` (rolling 1s / 60s / 3600s windows over reported increments). ACC counts reported tokens from
 local Codex, Claude, OpenCode, and Gemini CLI histories itself; it does not
 call Phrase Automation. Numbered Codex accounts (`ca1` / `ca2`) share the Codex
 row. Missing counters render as `n/a`. The same scan writes
