@@ -1,0 +1,205 @@
+"""Fixture-driven tests for independent ACC CLI token counting and tok/s rates."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+
+from acc_token_usage import (  # noqa: E402
+    harness_kind_for_root,
+    harness_rates,
+    scan_token_increments,
+    tokens_in_window,
+)
+
+NOW = datetime(2026, 9, 24, 12, 0, 0, tzinfo=timezone.utc)
+NOW_TS = NOW.timestamp()
+STAMP = "2026-09-24T12:00:00Z"
+
+
+def _jsonl(path: Path, rows: list[dict]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8")
+
+
+def _codex_token_count(total_tokens: int, timestamp: str = STAMP) -> dict:
+    return {
+        "type": "event_msg",
+        "timestamp": timestamp,
+        "payload": {
+            "type": "token_count",
+            "info": {"total_token_usage": {"total_tokens": total_tokens}},
+        },
+    }
+
+
+def test_harness_kind_maps_account_homes_to_codex_not_instance_numbers():
+    assert harness_kind_for_root(".codex") == "codex"
+    assert harness_kind_for_root(".codex-account-2") == "codex"
+    assert harness_kind_for_root(".codex-account-9") == "codex"
+    assert harness_kind_for_root(".codex-qwen") == "qwen"
+    assert harness_kind_for_root(".codex-openrouter") == "openrouter"
+    assert harness_kind_for_root(".codex-nvidia") == "nvidia"
+    assert harness_kind_for_root(".claude") == "claude"
+    assert harness_kind_for_root(".claude-work") == "claude"
+
+
+def test_scan_aggregates_numbered_codex_accounts_into_one_harness(tmp_path):
+    _jsonl(
+        tmp_path / ".codex/sessions/rollout.jsonl",
+        [_codex_token_count(100)],
+    )
+    _jsonl(
+        tmp_path / ".codex-account-2/sessions/rollout-b.jsonl",
+        [_codex_token_count(40)],
+    )
+    _jsonl(
+        tmp_path / ".codex-qwen/sessions/rollout.jsonl",
+        [_codex_token_count(70)],
+    )
+
+    increments = scan_token_increments(tmp_path)
+    codex_tokens = sum(item.tokens for item in increments if item.harness == "codex")
+    qwen_tokens = sum(item.tokens for item in increments if item.harness == "qwen")
+
+    assert codex_tokens == 100 + 40
+    assert qwen_tokens == 70
+    assert all(item.harness != ".codex-account-2" for item in increments)
+
+
+def test_codex_cumulative_counters_contribute_deltas_not_raw_totals(tmp_path):
+    _jsonl(
+        tmp_path / ".codex/sessions/rollout.jsonl",
+        [_codex_token_count(100), _codex_token_count(180)],
+    )
+
+    increments = scan_token_increments(tmp_path)
+    amounts = [item.tokens for item in increments if item.harness == "codex"]
+
+    assert amounts == [100, 80]
+    assert sum(amounts) == 180
+    assert 180 not in amounts
+
+
+def test_records_without_counters_are_not_estimated(tmp_path):
+    _jsonl(
+        tmp_path / ".codex/sessions/rollout.jsonl",
+        [
+            {"type": "session_meta", "timestamp": STAMP, "payload": {"cwd": "/tmp/p"}},
+            {
+                "type": "event_msg",
+                "timestamp": STAMP,
+                "payload": {"type": "agent_message", "message": "hello " * 50},
+            },
+        ],
+    )
+
+    increments = scan_token_increments(tmp_path)
+
+    assert increments == []
+
+
+def test_one_second_window_equals_tokens_that_fall_inside_it(tmp_path):
+    inside = "2026-09-24T12:00:00Z"
+    outside = "2026-09-24T11:59:58Z"
+    _jsonl(
+        tmp_path / ".codex/sessions/rollout.jsonl",
+        [_codex_token_count(50, timestamp=outside), _codex_token_count(90, timestamp=inside)],
+    )
+    increments = scan_token_increments(tmp_path)
+    in_window = tokens_in_window(
+        increments, now=NOW_TS, window_seconds=1.0, harness="codex"
+    )
+    expected = sum(
+        item.tokens
+        for item in increments
+        if item.harness == "codex" and NOW_TS - 1.0 < item.timestamp <= NOW_TS
+    )
+
+    assert in_window == expected
+    assert in_window == 40
+    assert in_window != 90
+
+
+def test_harness_rates_report_tok_s_and_na_when_no_counters():
+    from acc_token_usage import TokenIncrement
+
+    increments = (
+        TokenIncrement(timestamp=NOW_TS, tokens=25, harness="codex", project="", source="a"),
+        TokenIncrement(timestamp=NOW_TS - 5, tokens=10, harness="claude", project="", source="b"),
+    )
+
+    rows = {row["kind"]: row for row in harness_rates(increments, now=NOW)}
+
+    assert rows["codex"]["tokens_per_second"] == 25
+    assert rows["claude"]["tokens_per_second"] == 0
+    assert rows["grok"]["tokens_per_second"] is None
+    assert "instance" not in rows["codex"]
+
+
+def test_scan_does_not_import_phrase_automation():
+    import acc_token_usage
+    import sys as sys_mod
+
+    assert not any(name.startswith("phrase_automation") or name.startswith("src.notes") for name in sys_mod.modules)
+    assert "phrase_automation" not in acc_token_usage.__file__
+    source = Path(acc_token_usage.__file__).read_text(encoding="utf-8")
+    assert "phrase_automation" not in source
+    assert "from src.notes" not in source
+
+
+def test_claude_and_opencode_reported_counters(tmp_path):
+    claude = {
+        "timestamp": STAMP,
+        "sessionId": "a",
+        "cwd": str(tmp_path / "proj"),
+        "message": {
+            "id": "m1",
+            "usage": {
+                "input_tokens": 10,
+                "cache_creation_input_tokens": 20,
+                "cache_read_input_tokens": 30,
+                "output_tokens": 40,
+            },
+        },
+    }
+    _jsonl(tmp_path / ".claude/projects/a/s.jsonl", [claude, claude])
+    db_path = tmp_path / ".local/share/opencode/opencode.db"
+    db_path.parent.mkdir(parents=True)
+    with sqlite3.connect(db_path) as db:
+        db.execute("CREATE TABLE message (time_created INTEGER, data TEXT)")
+        db.execute(
+            "INSERT INTO message VALUES (?, ?)",
+            (int(NOW_TS * 1000), json.dumps({"role": "assistant", "tokens": {"total": 70}})),
+        )
+
+    increments = scan_token_increments(tmp_path)
+    claude_total = sum(item.tokens for item in increments if item.harness == "claude")
+    opencode_total = sum(item.tokens for item in increments if item.harness == "opencode")
+
+    assert claude_total == 100
+    assert opencode_total == 70
+
+
+def test_publish_payload_includes_independent_tokens_per_second(tmp_path):
+    from acc_model_status_bar import publish_model_status
+
+    _jsonl(tmp_path / ".codex/sessions/rollout.jsonl", [_codex_token_count(100)])
+    payload = publish_model_status([], [], now=NOW, state_dir=tmp_path, home=tmp_path)
+    rates = {row["kind"]: row for row in payload["harness_rates"]}
+
+    assert rates["codex"]["tokens_per_second"] == 100
+    assert rates["qwen"]["tokens_per_second"] is None
+    assert payload["harness_rates"][0]["kind"] == "claude"
+
+
+def test_installers_copy_the_token_usage_module():
+    root = Path(__file__).resolve().parent.parent
+    for relative in ("lib/codex_agent_tracker.sh", "scripts/install_standalone.sh"):
+        source = (root / relative).read_text(encoding="utf-8")
+        assert '"$bin_dir/acc_token_usage.py"' in source, relative

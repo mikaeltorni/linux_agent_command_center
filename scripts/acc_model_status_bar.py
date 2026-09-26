@@ -9,7 +9,10 @@ and publishes a small, provider-grouped document
 (``model_status_bar.json``) that a GNOME Shell extension can read directly:
 
 * one row per provider (Codex, Claude, Grok, Qwen, …) with the number of live
-  and currently running agents plus the symbolic icon name to render, and
+  and currently running agents plus the symbolic icon name to render,
+* ``harness_rates``: per-harness estimated tokens-per-second from local CLI
+  usage records (independent of Phrase Automation; numbered instances share a
+  harness), and
 * one nested row per agent with its phase, live-run start (``run_started_at`` /
   ``run_active`` — the same instant the top-right ActivityAgeBanner uses),
   summarized title, Phrase Automation project tag, linked worktree paths,
@@ -35,6 +38,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 
 from acc_logging_utils import get_logger, log_call
+from acc_token_usage import build_published_harness_rates
 from agent_activity_age import format_run_timer
 from agent_run_start import parse_iso_instant
 from session_worktree import (
@@ -516,6 +520,7 @@ def build_model_status_payload(
     *,
     now: datetime | None = None,
     worktree_for: Callable[[str], str] | None = None,
+    harness_rates: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Group live agent status rows by provider for the dock indicator.
 
@@ -525,10 +530,12 @@ def build_model_status_payload(
         now: Reference clock for ``updated_at``.
         worktree_for: Optional tmux-name → live pane cwd probe. When omitted the
             registry ``project_path`` is used (no subprocess in the monitor tick).
+        harness_rates: Optional per-harness tok/s rows from
+            :func:`acc_token_usage.build_published_harness_rates`.
 
     Returns:
         A JSON-ready document with ``providers`` (each holding ``agents``),
-        ``total_live``, and ``total_running``.
+        ``harness_rates``, ``total_live``, and ``total_running``.
     """
     reference = now or datetime.now(timezone.utc)
     if reference.tzinfo is None:
@@ -582,6 +589,7 @@ def build_model_status_payload(
     payload = {
         "updated_at": reference.astimezone(timezone.utc).isoformat(),
         "providers": providers,
+        "harness_rates": list(harness_rates or []),
         "total_live": total_live,
         "total_running": total_running,
     }
@@ -607,6 +615,7 @@ def empty_payload(now: datetime | None = None) -> dict[str, Any]:
     return {
         "updated_at": reference.isoformat(),
         "providers": [],
+        "harness_rates": [],
         "total_live": 0,
         "total_running": 0,
     }
@@ -649,6 +658,7 @@ def read_model_status_payload(path: Path | None = None) -> dict[str, Any]:
     if not isinstance(raw, dict):
         return empty_payload()
     raw.setdefault("providers", [])
+    raw.setdefault("harness_rates", [])
     raw.setdefault("total_live", 0)
     raw.setdefault("total_running", 0)
     return raw
@@ -662,6 +672,7 @@ def publish_model_status(
     now: datetime | None = None,
     state_dir: Path | None = None,
     worktree_for: Callable[[str], str] | None = None,
+    home: Path | None = None,
 ) -> dict[str, Any]:
     """Build and write the dock indicator payload for one monitor tick.
 
@@ -671,15 +682,20 @@ def publish_model_status(
         now: Reference clock.
         state_dir: Tracker state directory owning the payload file.
         worktree_for: Optional live pane-cwd probe (unused by the monitor tick).
+        home: CLI history root for per-harness tok/s; defaults via
+            :func:`acc_token_usage.resolve_usage_home`.
 
     Returns:
         The payload document that was written.
     """
+    reference = now or datetime.now(timezone.utc)
+    rates = build_published_harness_rates(home=home, now=reference)
     payload = build_model_status_payload(
         entries,
         registry_rows,
-        now=now,
+        now=reference,
         worktree_for=worktree_for,
+        harness_rates=rates,
     )
     write_model_status_payload(payload, path=payload_path(state_dir))
     return payload
@@ -700,9 +716,22 @@ def render_plain(payload: dict[str, Any], *, now: datetime | None = None) -> str
         rows, or a single "no agents" line.
     """
     providers = payload.get("providers") or []
-    if not providers:
-        return "No agent terminals are running."
     lines: list[str] = []
+    rate_bits: list[str] = []
+    for row in payload.get("harness_rates") or []:
+        value = row.get("tokens_per_second")
+        label = str(row.get("label") or row.get("kind") or "?")
+        if value is None:
+            rate_bits.append(f"{label} n/a")
+        else:
+            rate_bits.append(f"{label} {int(value)} tok/s")
+    if rate_bits:
+        lines.append("Rates: " + "  ".join(rate_bits))
+    if not providers:
+        if not lines:
+            return "No agent terminals are running."
+        lines.append("No agent terminals are running.")
+        return "\n".join(lines)
     for provider in providers:
         lines.append(
             f"{provider.get('label', '?')}: {provider.get('running', 0)} running "

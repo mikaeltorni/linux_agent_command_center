@@ -578,13 +578,19 @@ Useful status commands:
 
 ```bash
 agent-command-center status
-agent-command-center model-status        # per-provider running/live agents
+agent-command-center model-status        # per-provider running/live agents and tok/s
 agent-command-center model-status --json # payload the dock indicator renders
 agent-command-center queue list
 agent-command-center lmstudio-status
 codex-agents-shutdown-when-done
 codex-agents-cancel-shutdown
 ```
+
+`model-status` (entrypoint `agent-command-center`) also publishes per-harness
+estimated tokens-per-second in `harness_rates`. ACC counts reported tokens from
+local Codex, Claude, OpenCode, and Gemini CLI histories itself; it does not
+call Phrase Automation. Numbered Codex accounts (`ca1` / `ca2`) share the Codex
+row. Missing counters render as `n/a`.
 
 ### Finish announcements
 
