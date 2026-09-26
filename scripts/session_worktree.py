@@ -159,6 +159,30 @@ def _rollout_workdirs(
             logger.warning("session rollout read failed path=%s: %s", path, exc)
 
 
+def _path_is_dir(path: Path) -> bool:
+    """Return whether ``path`` is a directory, treating permission errors as no."""
+    try:
+        return path.is_dir()
+    except OSError as exc:
+        logger.debug("directory probe failed path=%s: %s", path, exc)
+        return False
+
+
+def _git_marker_kind(marker: Path) -> str:
+    """Return ``dir``, ``file``, or ``""`` for a ``.git`` marker.
+
+    Unreadable markers (``/var/lib/docker/.git``) must not abort a scan.
+    """
+    try:
+        if marker.is_dir():
+            return "dir"
+        if marker.is_file():
+            return "file"
+    except OSError as exc:
+        logger.debug("git marker unreadable path=%s: %s", marker, exc)
+    return ""
+
+
 def linked_worktree_root(path: str | Path) -> str:
     """Return the linked Git worktree root containing ``path``, or ``""``.
 
@@ -173,7 +197,7 @@ def linked_worktree_root(path: str | Path) -> str:
 
     Returns:
         The resolved linked-worktree root, or an empty string for main
-        checkouts, missing paths, and non-Git paths.
+        checkouts, missing paths, unreadable paths, and non-Git paths.
     """
     candidate = Path(path).expanduser()
     if not candidate.is_absolute():
@@ -181,13 +205,14 @@ def linked_worktree_root(path: str | Path) -> str:
     # Tool inputs often name a file that does not exist yet. Walk to the first
     # existing directory, then locate the nearest Git marker without spawning
     # one ``git`` process per repeated transcript path.
-    while not candidate.is_dir() and candidate != candidate.parent:
+    while not _path_is_dir(candidate) and candidate != candidate.parent:
         candidate = candidate.parent
     for root in (candidate, *candidate.parents):
         marker = root / ".git"
-        if marker.is_dir():
+        kind = _git_marker_kind(marker)
+        if kind == "dir":
             return ""
-        if not marker.is_file():
+        if kind != "file":
             continue
         try:
             marker_text = marker.read_text(encoding="utf-8").strip()
@@ -200,11 +225,12 @@ def linked_worktree_root(path: str | Path) -> str:
             # A linked worktree points directly to ``.git/worktrees/<name>``.
             # Submodules also use .git files, but point below ``modules`` and
             # must not become the session's outer worktree title.
-            if gitdir.parent.name != "worktrees" or not gitdir.is_dir():
+            if gitdir.parent.name != "worktrees" or not _path_is_dir(gitdir):
                 return ""
             return str(root.resolve())
-        except OSError:
-            return ""
+        except OSError as exc:
+            logger.debug("linked worktree marker failed path=%s: %s", marker, exc)
+            continue
     return ""
 
 
