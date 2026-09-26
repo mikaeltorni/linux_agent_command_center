@@ -112,14 +112,12 @@ def test_worktree_list_for_title_is_only_the_focused_session(tmp_path, monkeypat
         launch_env={"CODEX_HOME": str(codex_home)},
         root=tmp_path,
     )
+    def _forbid_title_scan(*_args, **_kwargs):
+        raise AssertionError("title match must not rescan session transcripts")
+
+    monkeypatch.setattr(tracker_sessions, "session_window_title", _forbid_title_scan)
     monkeypatch.setattr(
-        tracker_sessions,
-        "session_window_title",
-        lambda entry, **_kwargs: (
-            "Focused agent - three trees"
-            if entry.get("id") == "sess-a"
-            else "Other agent - stray"
-        ),
+        tracker_sessions, "resolve_transfer_session_by_window_title", _forbid_title_scan
     )
     text = tracker_sessions.worktree_list_text_for_title(
         "Focused agent - three trees", root=tmp_path
