@@ -593,7 +593,9 @@ local Codex, Claude, Grok (``~/.grok/logs/unified.jsonl`` ``inference_done``
 loops), OpenCode, and Gemini CLI histories itself; it does not
 call Phrase Automation. Numbered Codex accounts (`ca1` / `ca2`) share the Codex
 row. The status menu and ``model-status`` plain text list only harnesses
-with tokens in the last minute; idle 0 tok/s rows stay hidden. The same scan writes
+with tokens in the last minute; idle 0 tok/s rows stay hidden. Codex rates
+use generated output (not cached prompt context) and compact ``k``/``M``
+labels. The same scan writes
 `$CODEX_AGENT_TRACKER_STATE_DIR/daily_token_usage.json` (`daily` and
 `by_project`) so Phrase Automation's tokens-per-day graph can consume ACC's
 totals, including retained sources after a history file disappears.

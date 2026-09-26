@@ -72,6 +72,46 @@ def test_scan_aggregates_numbered_codex_accounts_into_one_harness(tmp_path):
     assert all(item.harness != ".codex-account-2" for item in increments)
 
 
+def test_format_compact_tokens_uses_k_and_m():
+    from acc_token_usage import format_compact_tokens
+
+    assert format_compact_tokens(12) == "12"
+    assert format_compact_tokens(130681) == "131k"
+    assert format_compact_tokens(945695) == "946k"
+    assert format_compact_tokens(6758015) == "6.8M"
+    assert format_compact_tokens(None) == "n/a"
+
+
+def test_codex_prefers_last_token_usage_generated_tokens(tmp_path):
+    _jsonl(
+        tmp_path / ".codex/sessions/rollout.jsonl",
+        [
+            {
+                "type": "event_msg",
+                "timestamp": STAMP,
+                "payload": {
+                    "type": "token_count",
+                    "info": {
+                        "total_token_usage": {"total_tokens": 139527},
+                        "last_token_usage": {
+                            "input_tokens": 139281,
+                            "cached_input_tokens": 134272,
+                            "output_tokens": 246,
+                            "reasoning_output_tokens": 44,
+                            "total_tokens": 139527,
+                        },
+                    },
+                },
+            }
+        ],
+    )
+    increments = scan_token_increments(tmp_path, state_dir=tmp_path)
+    amounts = [item.tokens for item in increments if item.harness == "codex"]
+
+    assert amounts == [290]
+    assert 139527 not in amounts
+
+
 def test_codex_cumulative_counters_contribute_deltas_not_raw_totals(tmp_path):
     _jsonl(
         tmp_path / ".codex/sessions/rollout.jsonl",
