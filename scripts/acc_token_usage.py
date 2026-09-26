@@ -715,6 +715,21 @@ def harness_rates(
     return rows
 
 
+def harness_has_minute_activity(row: dict[str, object]) -> bool:
+    """True when a published harness row reported tokens in the last minute."""
+    value = row.get("tokens_per_minute")
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0
+
+
+def active_harness_rates(rows: Sequence[dict[str, object]]) -> list[dict[str, object]]:
+    """Keep harness rows that have tokens-per-minute activity.
+
+    Idle 0 tok/s rows and missing counters are omitted from the status menu
+    and ``model-status`` plain text. Hour-only totals stay in the JSON payload.
+    """
+    return [row for row in rows if harness_has_minute_activity(row)]
+
+
 @log_call(logger)
 def build_published_harness_rates(
     home: Path | None = None,
