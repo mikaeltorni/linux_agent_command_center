@@ -4,8 +4,8 @@
 Codex, Claude, and Grok expose different transcript shapes while their native
 TUIs often keep the launch directory in status fields. This module scans each
 provider's structured tool records, validates standard linked-worktree roots
-across routed owner repositories, and retains the latest reliable selection
-for Agent Command Center titles and session restores.
+across routed owner repositories, and retains the latest selection plus the
+set of live worktrees used by each session for status surfaces.
 """
 
 from __future__ import annotations
@@ -35,6 +35,7 @@ _TAIL_BYTES = 262_144
 # sticky until another validated tool target appears or that worktree vanishes.
 _SCANNED_SESSIONS: set[tuple[str, str, str, str]] = set()
 _SESSION_WORKTREES: dict[tuple[str, str, str, str], str] = {}
+_SESSION_ALL_WORKTREES: dict[tuple[str, str, str, str], set[str]] = {}
 
 
 def _session_files(session_id: str, codex_home: str) -> list[Path]:
@@ -245,6 +246,105 @@ def _remember_worktree(
     return root
 
 
+def _remember_all_worktrees(key: tuple[str, str, str, str], roots: Iterable[str]) -> None:
+    """Retain validated tool targets across bounded transcript tail scans."""
+    known = _SESSION_ALL_WORKTREES.setdefault(key, set())
+    before = len(known)
+    known.update(root for root in roots if linked_worktree_root(root))
+    if len(known) != before:
+        logger.info("session worktree set changed kind=%s id=%s count=%s", key[0], key[1], len(known))
+
+
+def worktree_count_mark(count: int) -> str:
+    """Return the session mark ``·N`` when at least two linked worktrees exist.
+
+    Args:
+        count: Distinct live linked-worktree roots for one session.
+
+    Returns:
+        ``·N`` with no space between the center dot and the integer when
+        ``count >= 2``, otherwise an empty string.
+    """
+    if count < 2:
+        return ""
+    return f"·{count}"
+
+
+def with_worktree_count_mark(text: str, count: int) -> str:
+    """Append `` ·N`` to ``text`` when ``count`` is at least two.
+
+    Args:
+        text: Existing title or worktree identity.
+        count: Distinct live linked-worktree roots for one session.
+
+    Returns:
+        ``text`` unchanged when there are fewer than two worktrees, otherwise
+        ``text`` plus a space and :func:`worktree_count_mark`.
+    """
+    mark = worktree_count_mark(count)
+    if not mark:
+        return text
+    return f"{text} {mark}"
+
+
+def _provider_home_for_kind(kind: str, codex_home: str = "") -> str:
+    """Return the transcript home used as the scan-cache key for ``kind``."""
+    normalized = (kind or "").strip().lower()
+    if normalized == "claude":
+        return str(
+            Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude").expanduser()
+        )
+    if normalized == "grok":
+        return str(Path(os.environ.get("GROK_HOME") or Path.home() / ".grok").expanduser())
+    return codex_home or ""
+
+
+def _resolved_project_path(project_path: str) -> str:
+    """Return the expanded, resolved project path used as a cache key."""
+    fallback = Path(project_path).expanduser()
+    try:
+        return str(fallback.resolve())
+    except OSError:
+        return str(fallback)
+
+
+@log_call(logger)
+def linked_worktrees_for_kind(
+    kind: str, session_id: str, project_path: str, codex_home: str = ""
+) -> list[str]:
+    """Return every live linked worktree supported by a session's tool evidence.
+
+    The latest-worktree resolver performs the transcript scan and owns its
+    provider-specific validation. This view shares that scan and also includes
+    a linked worktree used as the launch directory.
+
+    Args:
+        kind: ACC agent kind (``codex``, ``claude``, ``grok``, ...).
+        session_id: Runtime session id recorded for the ACC launch.
+        project_path: Original repository root recorded for the ACC launch.
+        codex_home: Codex home for codex-style kinds; unused otherwise.
+
+    Returns:
+        Sorted absolute linked-worktree roots, empty when the session never
+        left a main checkout.
+    """
+    normalized = (kind or "").strip().lower()
+    latest_worktree_for_kind(normalized, session_id, project_path, codex_home)
+    project = _resolved_project_path(project_path)
+    cache_kind = normalized if normalized in {"claude", "grok"} else "codex"
+    key = _session_cache_key(
+        cache_kind,
+        session_id,
+        project,
+        _provider_home_for_kind(normalized, codex_home),
+    )
+    roots = {root for root in _SESSION_ALL_WORKTREES.get(key, ()) if linked_worktree_root(root)}
+    launch_root = linked_worktree_root(project)
+    if launch_root:
+        roots.add(launch_root)
+    return sorted(roots)
+
+
 def _scan_tail_only(key: tuple[str, str, str, str]) -> bool:
     """Mark ``key`` scanned and report whether only appended tails are needed."""
     if key in _SCANNED_SESSIONS:
@@ -282,6 +382,7 @@ def latest_worktree_for_session(
         pass
     key = _session_cache_key("codex", session_id, str(fallback), codex_home)
     selected_other = ""
+    found_roots: set[str] = set()
     session_files = _session_files(session_id, codex_home)
     # Runtime ids can reach the registry before their transcript file appears.
     # Preserve the cold full scan for the first lookup that has actual input.
@@ -293,6 +394,8 @@ def latest_worktree_for_session(
         candidate_root = linked_worktree_root(candidate)
         if candidate_root:
             selected_other = candidate_root
+            found_roots.add(candidate_root)
+    _remember_all_worktrees(key, found_roots)
     if selected_other:
         return _remember_worktree(key, selected_other, source="codex-tool-input")
     cached = _cached_worktree(key)
@@ -669,6 +772,8 @@ def latest_worktree_for_kind(
     counts, last_seen = _provider_worktree_evidence(
         normalized, files, tail_only=tail_only
     )
+    minimum_hits = 2 if normalized == "grok" else 1
+    _remember_all_worktrees(key, (root for root, hits in counts.items() if hits >= minimum_hits))
     # Claude tool records are sequenced and provider-owned, so the newest
     # linked target represents a deliberate move. Grok streams noisier tool
     # updates and retains the repeated/dominant-root requirement.
@@ -677,7 +782,6 @@ def latest_worktree_for_kind(
         if normalized == "claude"
         else _dominant_root(counts, last_seen)
     )
-    minimum_hits = 2 if normalized == "grok" else 1
     if selected and counts[selected] >= minimum_hits:
         source = f"{normalized}-structured-tool-log"
         if normalized == "grok":

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import subprocess
+from pathlib import Path
 
 import tracker_project_context
 
@@ -215,3 +216,53 @@ def test_session_title_has_no_commit_counters_or_history_queries(tmp_path, monke
         "summary": "Draft state detection", "project_path": str(worktree),
     }) == "Draft state detection - repo_fix-task"
     assert not any("cherry" in command for command in commands)
+
+
+def test_session_title_marks_multiple_linked_worktrees(tmp_path, monkeypatch):
+    from test_session_worktree import (
+        _other_repo_with_worktree,
+        _repo_with_worktree,
+        _write_codex_workdir_rollout,
+    )
+
+    import tracker_sessions
+
+    monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda _name: False)
+    repo, first = _repo_with_worktree(tmp_path)
+    _, second = _other_repo_with_worktree(tmp_path)
+    codex_home = tmp_path / "codex"
+    _write_codex_workdir_rollout(codex_home, "title-multi", first, second)
+    title = tracker_sessions.session_window_title(
+        {
+            "summary": "Task",
+            "project_path": str(repo),
+            "kind": "codex",
+            "runtime_session_id": "title-multi",
+            "launch_env": {"CODEX_HOME": str(codex_home)},
+        }
+    )
+    assert "·2" in title
+    assert title.endswith(" ·2")
+    assert Path(second).name in title
+
+
+def test_session_title_omits_mark_for_one_worktree(tmp_path, monkeypatch):
+    from test_session_worktree import _repo_with_worktree, _write_codex_workdir_rollout
+
+    import tracker_sessions
+
+    monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda _name: False)
+    repo, worktree = _repo_with_worktree(tmp_path)
+    codex_home = tmp_path / "codex"
+    _write_codex_workdir_rollout(codex_home, "title-one", worktree)
+    title = tracker_sessions.session_window_title(
+        {
+            "summary": "Task",
+            "project_path": str(repo),
+            "kind": "codex",
+            "runtime_session_id": "title-one",
+            "launch_env": {"CODEX_HOME": str(codex_home)},
+        }
+    )
+    assert "·" not in title
+    assert Path(worktree).name in title

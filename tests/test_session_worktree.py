@@ -38,6 +38,87 @@ def _add_worktree(repo: Path, name: str) -> Path:
     return worktree
 
 
+def _write_codex_workdir_rollout(codex_home: Path, session_id: str, *paths: Path) -> None:
+    """Write one Codex tool-input rollout naming each ``path`` as workdir."""
+    transcript = codex_home / "sessions" / f"rollout-{session_id}.jsonl"
+    transcript.parent.mkdir(parents=True, exist_ok=True)
+    lines = []
+    for path in paths:
+        lines.append(
+            json.dumps(
+                {
+                    "payload": {
+                        "type": "custom_tool_call",
+                        "input": f'tools.exec_command({{cmd: "pwd", workdir: "{path}"}})',
+                    }
+                }
+            )
+        )
+    transcript.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def _other_repo_with_worktree(tmp_path: Path, name: str = "other_task") -> tuple[Path, Path]:
+    """Create a second sibling repository with one linked worktree."""
+    other_repo = tmp_path / "other_repo"
+    other_repo.mkdir()
+    _git(other_repo, "init", "--quiet")
+    _git(other_repo, "config", "user.email", "tests@example.invalid")
+    _git(other_repo, "config", "user.name", "Tests")
+    (other_repo / "README.md").write_text("seed\n", encoding="utf-8")
+    _git(other_repo, "add", "README.md")
+    _git(other_repo, "commit", "--quiet", "-m", "seed")
+    return other_repo, _add_worktree(other_repo, name)
+
+
+def test_worktree_count_mark_requires_two_linked_roots():
+    assert session_worktree.worktree_count_mark(0) == ""
+    assert session_worktree.worktree_count_mark(1) == ""
+    assert session_worktree.worktree_count_mark(2) == "·2"
+    assert session_worktree.worktree_count_mark(3) == "·3"
+    assert session_worktree.with_worktree_count_mark("repo_feat-one", 1) == "repo_feat-one"
+    assert session_worktree.with_worktree_count_mark("repo_feat-one", 2) == "repo_feat-one ·2"
+
+
+def test_session_remembers_all_tool_worktrees_across_repositories(tmp_path):
+    repo, first = _repo_with_worktree(tmp_path)
+    _other_repo, second = _other_repo_with_worktree(tmp_path)
+    codex_home = tmp_path / "codex"
+    _write_codex_workdir_rollout(codex_home, "multi-repo", first, second)
+
+    roots = session_worktree.linked_worktrees_for_kind(
+        "codex", "multi-repo", str(repo), str(codex_home)
+    )
+    assert roots == sorted((str(first.resolve()), str(second.resolve())))
+    assert session_worktree.worktree_count_mark(len(roots)) == "·2"
+    assert session_worktree.latest_worktree_for_kind(
+        "codex", "multi-repo", str(repo), str(codex_home)
+    ) == str(second.resolve())
+
+
+def test_one_worktree_session_has_no_count_mark(tmp_path):
+    repo, worktree = _repo_with_worktree(tmp_path)
+    codex_home = tmp_path / "codex"
+    _write_codex_workdir_rollout(codex_home, "one-tree", worktree)
+
+    roots = session_worktree.linked_worktrees_for_kind(
+        "codex", "one-tree", str(repo), str(codex_home)
+    )
+    assert roots == [str(worktree.resolve())]
+    assert session_worktree.worktree_count_mark(len(roots)) == ""
+
+
+def test_main_checkout_session_has_no_count_mark(tmp_path):
+    repo, _worktree = _repo_with_worktree(tmp_path)
+    codex_home = tmp_path / "codex"
+    _write_codex_workdir_rollout(codex_home, "main-only", repo)
+
+    roots = session_worktree.linked_worktrees_for_kind(
+        "codex", "main-only", str(repo), str(codex_home)
+    )
+    assert roots == []
+    assert session_worktree.worktree_count_mark(len(roots)) == ""
+
+
 def test_latest_worktree_uses_latest_tool_call_directory(tmp_path):
     repo, worktree = _repo_with_worktree(tmp_path)
     codex_home = tmp_path / "codex"
