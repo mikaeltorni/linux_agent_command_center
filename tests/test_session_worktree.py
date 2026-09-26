@@ -119,6 +119,37 @@ def test_main_checkout_session_has_no_count_mark(tmp_path):
     assert session_worktree.worktree_count_mark(len(roots)) == ""
 
 
+def test_linked_worktree_list_names_each_repo_and_worktree(tmp_path):
+    repo, first = _repo_with_worktree(tmp_path)
+    other_repo, second = _other_repo_with_worktree(tmp_path)
+    codex_home = tmp_path / "codex"
+    _write_codex_workdir_rollout(codex_home, "list-multi", first, second)
+
+    text = session_worktree.session_worktree_list_text(
+        "codex", "list-multi", str(repo), str(codex_home)
+    )
+    assert repo.name in text
+    assert other_repo.name in text
+    assert first.name in text
+    assert second.name in text
+    assert str(first.resolve()) in text
+    assert str(second.resolve()) in text
+    assert text.count("\n") == 1
+
+
+def test_linked_worktree_list_does_not_invent_rows(tmp_path):
+    repo, worktree = _repo_with_worktree(tmp_path)
+    codex_home = tmp_path / "codex"
+    _write_codex_workdir_rollout(codex_home, "list-one", worktree)
+    text = session_worktree.session_worktree_list_text(
+        "codex", "list-one", str(repo), str(codex_home)
+    )
+    assert worktree.name in text
+    assert text.count("\n") == 0
+    empty = session_worktree.format_linked_worktree_list([])
+    assert empty == ""
+
+
 def test_latest_worktree_uses_latest_tool_call_directory(tmp_path):
     repo, worktree = _repo_with_worktree(tmp_path)
     codex_home = tmp_path / "codex"

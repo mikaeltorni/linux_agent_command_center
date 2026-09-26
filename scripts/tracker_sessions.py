@@ -2058,6 +2058,38 @@ def notify_message(message: str, *, error: bool = False) -> None:
 
 
 @log_call(logger)
+def show_worktree_list_overlay(text: str) -> None:
+    """Show linked worktrees in a zenity text dialog, else print them.
+
+    Args:
+        text: Already-formatted repo/worktree rows for the overlay body.
+    """
+    body = (text or "").strip() or "No linked worktrees."
+    if not gui_overlay_available():
+        print(body)
+        return
+    ensure_gui_session_env()
+    try:
+        subprocess.run(
+            [
+                "zenity",
+                "--text-info",
+                "--title=ACC Linked Worktrees",
+                "--width=720",
+                "--height=360",
+            ],
+            input=body,
+            text=True,
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except OSError as exc:
+        logger.warning("worktree list overlay failed: %s", exc)
+        print(body)
+
+
+@log_call(logger)
 def zenity_info(message: str) -> None:
     """Show a zenity info dialog (hotkey-friendly feedback)."""
     ensure_gui_session_env()

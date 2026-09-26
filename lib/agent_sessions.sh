@@ -55,6 +55,29 @@ exec "${HOME}/.local/bin/agent-command-center" sessions browse
 EOF
   run_as_target chmod +x "$bin_dir/acc-agent-sessions"
 
+  run_as_target tee "$bin_dir/acc-session-worktrees" >/dev/null <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Ensure the GUI environment (PATH, DISPLAY, D-Bus) for the zenity overlay.
+acc_sessions_ensure_gui_env() {
+  export PATH="${HOME}/.local/bin:/usr/local/bin:/usr/bin:/bin:${PATH:-}"
+  export DISPLAY="${DISPLAY:-:0}"
+  export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+  if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && [ -S "${XDG_RUNTIME_DIR}/bus" ]; then
+    export DBUS_SESSION_BUS_ADDRESS="unix:path=${XDG_RUNTIME_DIR}/bus"
+  fi
+}
+
+acc_sessions_ensure_gui_env
+if [ -f "$HOME/.config/codex-agent-tracker/env" ]; then
+  # shellcheck disable=SC1091
+  . "$HOME/.config/codex-agent-tracker/env"
+fi
+exec "${HOME}/.local/bin/agent-command-center" sessions worktrees --gui "$@"
+EOF
+  run_as_target chmod +x "$bin_dir/acc-session-worktrees"
+
   local systemd_dir="$TARGET_HOME/.config/systemd/user"
   local restore_service="$systemd_dir/acc-agent-sessions-restore.service"
   run_as_target mkdir -p "$systemd_dir"
@@ -115,7 +138,7 @@ uninstall_agent_sessions() {
   local bin_dir="$TARGET_HOME/.local/bin"
   local env_file="$TARGET_HOME/.config/codex-agent-tracker/env"
   msg "Removing agent session list hotkey and disabling session wrapping"
-  run_as_target rm -f "$bin_dir/acc-agent-sessions"
+  run_as_target rm -f "$bin_dir/acc-agent-sessions" "$bin_dir/acc-session-worktrees"
   run_as_target systemctl --user disable --now acc-agent-sessions-restore.service 2>/dev/null || true
   run_as_target rm -f "$TARGET_HOME/.config/systemd/user/acc-agent-sessions-restore.service"
   run_as_target systemctl --user daemon-reload 2>/dev/null || true

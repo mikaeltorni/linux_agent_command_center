@@ -1433,6 +1433,8 @@ def test_installer_wires_super_s_hotkey():
     assert "<Super>s" in source
     assert "custom-keybindings" in source
     assert "acc-agent-sessions" in source
+    assert "acc-session-worktrees" in source
+    assert "sessions worktrees --gui" in source
     assert "AGENT_COMMAND_CENTER_SESSIONS=1" in source
     assert "/bin/bash" in source
     assert "acc_sessions_ensure_gui_env" in source
