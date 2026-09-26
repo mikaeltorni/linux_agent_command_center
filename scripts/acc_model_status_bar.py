@@ -466,6 +466,7 @@ def _agent_row(
         "last_activity_at": str(row.get("last_activity_at") or ""),
         "run_started_at": run_started_at,
         "run_active": run_active,
+        "queued_reset_at": str(row.get("queued_reset_at") or "").strip(),
     }
 
 
@@ -496,6 +497,14 @@ def format_agent_phase_label(
         Compact run clock, or the uppercase phase word (``DONE``, ``ATTN``, …).
     """
     phase = str(agent.get("phase") or "").strip().upper() or "?"
+    reset_at = parse_iso_instant(agent.get("queued_reset_at"))
+    if reset_at is not None:
+        reference = now or datetime.now(timezone.utc)
+        if reference.tzinfo is None:
+            reference = reference.replace(tzinfo=timezone.utc)
+        remaining = int((reset_at - reference).total_seconds())
+        if remaining > 0:
+            return f"-{format_run_timer(remaining)}"
     if phase not in RUNNING_PHASES or not agent.get("run_active"):
         return phase
     started = parse_iso_instant(agent.get("run_started_at"))

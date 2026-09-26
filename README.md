@@ -586,6 +586,12 @@ codex-agents-shutdown-when-done
 codex-agents-cancel-shutdown
 ```
 
+For Codex panes on the visible auto-continue screen, `model-status` shows a
+negative countdown such as `-4:01:42` until the queued turn resumes. Its JSON
+row carries `queued_reset_at`, derived from Codex's pane countdown so workspace
+limits remain accurate even when the account-wide usage window differs. ACC
+publishes this status for sessions without a Phrase Automation note as well.
+
 `model-status` (entrypoint `agent-command-center`) also publishes per-harness
 estimated tokens-per-second, tokens-per-minute, and tokens-per-hour in
 `harness_rates` (rolling 1s / 60s / 3600s windows over reported increments). ACC counts reported tokens from

@@ -88,6 +88,28 @@ SNAPSHOT_FILENAME = "agent_status_snapshot.json"
 ATTENTION_PULSES_FILENAME = "attention_pulses.json"
 DEFAULT_ATTENTION_TTL_SECONDS = 120.0
 _RUNTIME_STARTED_AT = datetime.now(timezone.utc).isoformat()
+_AUTO_CONTINUE_RE = re.compile(r"Resuming in\s+((?:(?:\d+)\s*[dhms]\s*)+)")
+_DURATION_PART_RE = re.compile(r"(\d+)\s*([dhms])")
+
+
+def queued_reset_at(pane_text: str, *, now: datetime) -> datetime | None:
+    """Read Codex's visible auto-continue countdown as an absolute reset instant.
+
+    The pane itself owns this deadline. Its workspace limit can differ from the
+    account-wide 5h window published by the rate-limit poller.
+    """
+    tail = "\n".join(pane_text.splitlines()[-32:])
+    if "Auto-continue is enabled" not in tail:
+        return None
+    matches = list(_AUTO_CONTINUE_RE.finditer(tail))
+    if not matches:
+        return None
+    parts = _DURATION_PART_RE.findall(matches[-1].group(1))
+    seconds = sum(
+        int(value) * {"d": 86400, "h": 3600, "m": 60, "s": 1}[unit]
+        for value, unit in parts
+    )
+    return now + timedelta(seconds=seconds) if seconds > 0 else None
 
 
 def _source_digest(path: Path) -> str:
@@ -586,6 +608,7 @@ class AgentStatusEntry:
     last_worked_at: datetime | None = None
     session_started_at: datetime | None = None
     goal_active: bool = False
+    queued_reset_at: datetime | None = None
 
     def as_dict(self, *, now: datetime | None = None) -> dict[str, Any]:
         """JSON-friendly snapshot row.
@@ -641,6 +664,10 @@ class AgentStatusEntry:
             # A goal-driven run recolors its timer (see agent_activity_age), so
             # consumers read the flag instead of re-scanning the pane.
             "goal_active": bool(self.goal_active),
+            "queued_reset_at": (
+                self.queued_reset_at.astimezone(timezone.utc).isoformat()
+                if self.queued_reset_at is not None else ""
+            ),
         }
         if self.codex_instance:
             payload["codex_instance"] = self.codex_instance
@@ -829,6 +856,11 @@ def build_agent_status_entries(
         if not note_id:
             note_id = _note_id_from_registry(reg)
         pane_text = capture(tmux_name) or ""
+        reset_at = (
+            queued_reset_at(pane_text, now=reference)
+            if str(reg.get("kind") or (agent or {}).get("kind") or "") == "codex"
+            else None
+        )
         pane_store = _pane_activity if activity_state is None else activity_state
         previous_pane = pane_store.get(tmux_name) or {}
         previous_footer_elapsed = previous_pane.get("footer_elapsed_seconds")
@@ -901,6 +933,8 @@ def build_agent_status_entries(
         )
         if limited:
             decision = LifecycleDecision(PHASE_STOPPED, "rate-limit-poller")
+        if reset_at is not None:
+            decision = LifecycleDecision(PHASE_STOPPED, "auto-continue-reset")
         run_token = ""
         if isinstance(agent, dict):
             run_token = str(agent.get("token") or agent.get("queue_id") or "").strip()
@@ -1040,6 +1074,7 @@ def build_agent_status_entries(
                 last_worked_at=last_worked_at,
                 session_started_at=session_starts.get(tmux_name),
                 goal_active=pane_has_active_goal(pane_text),
+                queued_reset_at=reset_at,
             )
         )
 
