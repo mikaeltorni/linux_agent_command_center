@@ -670,7 +670,17 @@ Kitty prompt-title generation lives in the sibling [`linux_kitty_terminal_descri
 
 Terminal titles read `AI description - worktree`. The repository name is not a
 separate segment: worktree directories are already named `<repo>-wt-<task>`,
-and a main-checkout session shows the literal `no worktree`.
+and a main-checkout session shows the literal `no worktree`. When that session
+has established two or more distinct linked Git worktrees (typically by
+editing across sibling repositories), the title and the ACC model status bar
+append `·N` beside the worktree identity — for example `·2`. A session with
+fewer than two linked worktrees has no mark.
+
+`agent-command-center sessions worktrees` prints every repository identity
+together with its linked worktree name and path for those same roots. Phrase
+Automation's `§tw` (`§` then `T` then `W`, so it does not prefix-clash with
+`§tn`) and the `acc-session-worktrees` wrapper show that list in a zenity
+overlay. Without `--gui` the command writes the list to stdout.
 
 The worktree segment of a live title prefers a pane already rooted in a linked
 worktree, then validated structured tool activity from that provider's session
