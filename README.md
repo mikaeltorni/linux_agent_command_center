@@ -699,8 +699,8 @@ worktrees has no mark. The GNOME agent status taskbar does not show this mark.
 `agent-command-center sessions worktrees` prints every repository identity
 together with its linked worktree name and path for those same roots. Phrase
 Automation's `§tw` (`§` then `T` then `W`, so it does not prefix-clash with
-`§tn`) and the `acc-session-worktrees` wrapper show that list in a zenity
-overlay. Without `--gui` the command writes the list to stdout.
+`§tn`) shows that list in the Phrase § overlay. `agent-command-center sessions
+worktrees` writes the same list to stdout.
 
 The worktree segment of a live title prefers a pane already rooted in a linked
 worktree, then validated structured tool activity from that provider's session
