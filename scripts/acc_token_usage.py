@@ -372,9 +372,10 @@ def _gemini_increments(path: Path) -> tuple[TokenIncrement, ...]:
 def _grok_increments(path: Path) -> tuple[TokenIncrement, ...]:
     """Emit Grok CLI generated-token deltas from ``inference_done`` log records.
 
-    Each ``shell.turn.inference_done`` line reports prompt, cache, completion,
-    and reasoning counts for one model loop. The increment is uncached prompt
-    plus completion and reasoning — the tokens that loop actually processed.
+    Each ``shell.turn.inference_done`` line reports completion and reasoning
+    counts for one model loop. Those match Grok's own ``tokens_per_sec``
+    (generated tokens), not the multi-hundred-k prompt context repeated every
+    loop.
     """
     increments: list[TokenIncrement] = []
     source = str(path)
@@ -387,18 +388,10 @@ def _grok_increments(path: Path) -> tuple[TokenIncrement, ...]:
         amount = 0
         completion = ctx.get("completion_tokens")
         reasoning = ctx.get("reasoning_tokens")
-        prompt = ctx.get("prompt_tokens")
-        cached = ctx.get("cached_prompt_tokens")
         if isinstance(completion, int) and completion > 0:
             amount += completion
         if isinstance(reasoning, int) and reasoning > 0:
             amount += reasoning
-        if isinstance(prompt, int) and isinstance(cached, int):
-            uncached = prompt - cached
-            if uncached > 0:
-                amount += uncached
-        elif isinstance(prompt, int) and prompt > 0:
-            amount += prompt
         timestamp = parse_timestamp(event.get("ts") or event.get("timestamp"))
         if amount <= 0 or timestamp is None:
             continue

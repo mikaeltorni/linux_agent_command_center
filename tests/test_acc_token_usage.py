@@ -196,7 +196,7 @@ def test_claude_and_opencode_reported_counters(tmp_path):
     assert opencode_total == 70
 
 
-def test_grok_inference_done_counts_uncached_prompt_and_completion(tmp_path):
+def test_grok_inference_done_counts_completion_and_reasoning(tmp_path):
     log = tmp_path / ".grok/logs/unified.jsonl"
     log.parent.mkdir(parents=True)
     _jsonl(log, [
@@ -222,10 +222,10 @@ def test_grok_inference_done_counts_uncached_prompt_and_completion(tmp_path):
     grok = [item for item in increments if item.harness == "grok"]
     rows = {row["kind"]: row for row in harness_rates(increments, now=NOW)}
 
-    assert sorted(item.tokens for item in grok) == [25, 260]
-    assert rows["grok"]["tokens_per_second"] == 260
-    assert rows["grok"]["tokens_per_minute"] == 260
-    assert rows["grok"]["tokens_per_hour"] == 285
+    assert sorted(item.tokens for item in grok) == [25, 60]
+    assert rows["grok"]["tokens_per_second"] == 60
+    assert rows["grok"]["tokens_per_minute"] == 60
+    assert rows["grok"]["tokens_per_hour"] == 85
 
 
 def test_publish_payload_includes_independent_tokens_per_second(tmp_path):
