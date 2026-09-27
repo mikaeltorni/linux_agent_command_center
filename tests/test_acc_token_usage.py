@@ -108,8 +108,41 @@ def test_codex_prefers_last_token_usage_generated_tokens(tmp_path):
     increments = scan_token_increments(tmp_path, state_dir=tmp_path)
     amounts = [item.tokens for item in increments if item.harness == "codex"]
 
-    assert amounts == [290]
+    assert amounts == [246]
     assert 139527 not in amounts
+
+
+def test_codex_zero_last_output_does_not_fall_back_to_cumulative_context(tmp_path):
+    session = tmp_path / ".codex/sessions/rollout.jsonl"
+    _jsonl(session, [
+        {
+            "type": "event_msg", "timestamp": STAMP,
+            "payload": {"type": "token_count", "info": {
+                "total_token_usage": {"total_tokens": 9162935, "output_tokens": 66985},
+                "last_token_usage": {"output_tokens": 246, "reasoning_output_tokens": 44},
+            }},
+        },
+        {
+            "type": "event_msg", "timestamp": STAMP,
+            "payload": {"type": "token_count", "info": {
+                "total_token_usage": {"total_tokens": 9162935, "output_tokens": 66985},
+                "last_token_usage": {"output_tokens": 0, "reasoning_output_tokens": 0},
+            }},
+        },
+        {
+            "type": "event_msg", "timestamp": STAMP,
+            "payload": {"type": "token_count", "info": {
+                "total_token_usage": {"total_tokens": 9193196, "output_tokens": 67138},
+                "last_token_usage": {"input_tokens": 30108},
+            }},
+        },
+    ])
+
+    increments = scan_token_increments(tmp_path, state_dir=tmp_path)
+    amounts = [item.tokens for item in increments if item.harness == "codex"]
+
+    assert amounts == [246, 153]
+    assert 9162935 not in amounts
 
 
 def test_codex_cumulative_counters_contribute_deltas_not_raw_totals(tmp_path):
