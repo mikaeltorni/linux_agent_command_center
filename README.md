@@ -590,6 +590,12 @@ codex-agents-shutdown-when-done
 codex-agents-cancel-shutdown
 ```
 
+The optional ACC model-status taskbar menu shows each Codex agent's `CX1`,
+`CX2`, … account name immediately after its harness icon. The names use the
+same blue-to-purple account colors as the rate-limit taskbar. The JSON output
+includes each Codex agent's `codex_instance` and the registered
+`codex_instance_count` used for that color gradient.
+
 For Codex panes on the visible auto-continue screen, `model-status` shows a
 negative countdown such as `-4:01:42` until the queued turn resumes. Its JSON
 row carries `queued_reset_at`, derived from Codex's pane countdown so workspace

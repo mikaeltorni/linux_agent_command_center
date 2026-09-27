@@ -43,6 +43,7 @@ from acc_token_usage import (
 )
 from agent_activity_age import format_run_timer
 from agent_run_start import parse_iso_instant
+from codex_account_instances import REGISTRY_NAME
 from session_worktree import linked_worktrees_for_kind, linked_worktree_root
 
 logger = get_logger(__name__)
@@ -419,6 +420,11 @@ def _agent_row(
     kind = str(row.get("kind") or registry_entry.get("kind") or "").strip().lower()
     tmux_name = str(row.get("tmux_name") or "").strip()
     env = registry_entry.get("launch_env") if isinstance(registry_entry.get("launch_env"), dict) else {}
+    codex_instance = None
+    if kind == "codex":
+        raw_instance = str(row.get("codex_instance") or env.get("ACC_CODEX_INSTANCE") or "").strip()
+        if raw_instance.isdecimal() and int(raw_instance) > 0:
+            codex_instance = int(raw_instance)
     worktree = ""
     if worktree_for is not None and tmux_name:
         worktree = (worktree_for(tmux_name) or "").strip()
@@ -459,6 +465,7 @@ def _agent_row(
         "branch": git_branch(worktree),
         "model": str(env.get("CODEX_AGENT_MODEL_NAME") or "").strip(),
         "instance": str(env.get("CODEX_AGENT_INSTANCE") or "").strip(),
+        "codex_instance": codex_instance,
         "tmux_name": tmux_name,
         "session_id": str(registry_entry.get("id") or ""),
         "workspace": resolve_workspace(worktree, workspaces or {}) or 0,
@@ -525,6 +532,7 @@ def build_model_status_payload(
     now: datetime | None = None,
     worktree_for: Callable[[str], str] | None = None,
     harness_rates: list[dict[str, Any]] | None = None,
+    codex_instance_count: int = 1,
 ) -> dict[str, Any]:
     """Group live agent status rows by provider for the dock indicator.
 
@@ -536,6 +544,7 @@ def build_model_status_payload(
             registry ``project_path`` is used (no subprocess in the monitor tick).
         harness_rates: Optional per-harness tok/s rows from
             :func:`acc_token_usage.build_published_harness_rates`.
+        codex_instance_count: Registered ChatGPT account count for CX tag colors.
 
     Returns:
         A JSON-ready document with ``providers`` (each holding ``agents``),
@@ -594,6 +603,7 @@ def build_model_status_payload(
         "updated_at": reference.astimezone(timezone.utc).isoformat(),
         "providers": providers,
         "harness_rates": list(harness_rates or []),
+        "codex_instance_count": max(1, codex_instance_count),
         "total_live": total_live,
         "total_running": total_running,
     }
@@ -620,6 +630,7 @@ def empty_payload(now: datetime | None = None) -> dict[str, Any]:
         "updated_at": reference.isoformat(),
         "providers": [],
         "harness_rates": [],
+        "codex_instance_count": 1,
         "total_live": 0,
         "total_running": 0,
     }
@@ -663,9 +674,27 @@ def read_model_status_payload(path: Path | None = None) -> dict[str, Any]:
         return empty_payload()
     raw.setdefault("providers", [])
     raw.setdefault("harness_rates", [])
+    raw.setdefault("codex_instance_count", 1)
     raw.setdefault("total_live", 0)
     raw.setdefault("total_running", 0)
     return raw
+
+
+def registered_codex_instance_count(state_dir: Path | None = None) -> int:
+    """Read the shared account registry without creating or changing it.
+
+    The taskbar uses the number of registered accounts as the endpoint of its
+    blue-to-purple CX gradient. A missing or damaged registry means CX1 only.
+    """
+    path = (state_dir or payload_path().parent) / REGISTRY_NAME
+    try:
+        rows = json.loads(path.read_text(encoding="utf-8")).get("instances")
+    except (OSError, ValueError, AttributeError) as exc:
+        logger.debug("codex instance count unavailable path=%s: %s", path, exc)
+        return 1
+    if not isinstance(rows, list):
+        return 1
+    return max(1, sum(isinstance(row, dict) and str(row.get("id") or "").isdecimal() for row in rows))
 
 
 @log_call(logger)
@@ -700,6 +729,7 @@ def publish_model_status(
         now=reference,
         worktree_for=worktree_for,
         harness_rates=rates,
+        codex_instance_count=registered_codex_instance_count(state_dir),
     )
     write_model_status_payload(payload, path=payload_path(state_dir))
     return payload
