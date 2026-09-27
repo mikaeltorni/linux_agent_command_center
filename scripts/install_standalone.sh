@@ -75,7 +75,7 @@ AGENT_COMMAND_CENTER_INSTALL_LMSTUDIO="${AGENT_COMMAND_CENTER_INSTALL_LMSTUDIO:-
 LINUX_KITTY_TERMINAL_DESCRIPTION_DIR="${LINUX_KITTY_TERMINAL_DESCRIPTION_DIR:-$TARGET_HOME/projects/linux_kitty_terminal_description}"
 KITTY_TERMINAL_DESCRIPTION_REPO_URL="${KITTY_TERMINAL_DESCRIPTION_REPO_URL:-https://github.com/mikaeltorni/linux_kitty_terminal_description.git}"
 
-# The separate GNOME Shell extension owns the white focus indicator for every
+# The separate GNOME Shell extension owns the teal focus indicator for every
 # application window. ACC keeps agent state and its colored Kitty outlines.
 WINDOW_SELECTION_INDICATOR_DIR="${WINDOW_SELECTION_INDICATOR_DIR:-$TARGET_HOME/projects/linux_window_selection_indicator}"
 WINDOW_SELECTION_INDICATOR_REPO_URL="${WINDOW_SELECTION_INDICATOR_REPO_URL:-https://github.com/mikaeltorni/linux_window_selection_indicator.git}"

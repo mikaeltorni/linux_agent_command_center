@@ -129,12 +129,11 @@ below only enhance it and never block installation when absent.
   ACC terminal, browser, editor, or another normal window. The master setup
   chain now clones and installs this repository directly; ACC retains its
   standalone dependency install for users who run ACC by itself. Its installer
-  owns the extension and ACC retains all agent state and colored Kitty outlines. ACC
-  hides only the focused terminal's colored border while the teal selector is
-  shown; the border returns when focus moves away. Status labels and borders
-  around other agent terminals remain visible. The selector reads GNOME focus
-  directly and never enters Phrase Automation's note display or ACC's
-  agent-status payload.
+  owns the extension and ACC retains all agent state and colored Kitty outlines.
+  The currently focused in-progress Kitty window uses the same teal for its ACC
+  border; other agent terminals retain their phase or rate-limit colors. The
+  selector reads GNOME focus directly and never enters Phrase Automation's note
+  display or ACC's agent-status payload.
 
 See the full cross-repository map in
 [installation_scripts/DEPENDENCIES.md](https://github.com/mikaeltorni/installation_scripts/blob/master/DEPENDENCIES.md).
@@ -445,11 +444,11 @@ Place shortcut flags immediately after the command name and before quoted prompt
   tiling plus the maximize row from `linux_monitor_window_hotkeys`, and
   `Shift+Super+<arrow>` is GNOME's move-to-monitor/workspace used by
   `linux_workspaces_setup`.
-- The **focused** window has a white, translucent outline from the separate
+- The **focused** window has a teal, translucent outline from the separate
   `linux_window_selection_indicator` GNOME Shell extension. It follows focus
-  on every normal application window, including ACC agent terminals. ACC's
-  phase/project outline keeps its lifecycle color; focus rendering is owned
-  only by the standalone extension and is not routed through Phrase Automation.
+  on every normal application window, including ACC agent terminals. ACC also
+  colors the focused in-progress terminal's own phase border teal to match;
+  other terminal borders continue to show their phase or rate-limit colors.
 - Fresh `ca`, `oa`, `na`, `cca`, `cla`, `ga`, `qa`, and `oca` launches accept
   repeatable `--image FILE` options and `-ic`/`--image-clipboard` before the prompt.
   The clipboard option reads a PNG or JPEG image and saves it under

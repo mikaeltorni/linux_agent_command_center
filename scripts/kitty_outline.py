@@ -23,6 +23,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -49,6 +50,11 @@ AGENT_PHASE_BADGE_COLORS = {
 # distinct from the STOPPED phase red so a blocked terminal is not mistaken
 # for a dead one.
 RATE_LIMIT_OUTLINE_HEX = "ff0000"
+
+# Focus uses the same teal as linux_window_selection_indicator in
+# installation_scripts; it is a selection cue while the rate-limit banner
+# continues to show the account state.
+FOCUSED_OUTLINE_HEX = "00ffe6"
 
 # Outline opacity: semi-transparent but high enough to read on dark terminals.
 # (Pure 0.5 of a dark project color is effectively invisible; ~0.78 stays
@@ -92,8 +98,8 @@ class OutlineColor:
     Attributes:
         rgb: 0–255 RGB channels matching the notes identity color.
         opacity: Outline alpha in ``0..1`` (default ~0.5).
-        source: ``"rate-limit"`` when a blocked account forced the red
-            border, ``"project"`` when a project square color was used, else
+        source: ``"focused"`` for the active OS window, ``"rate-limit"`` for
+            a blocked account, ``"project"`` for a project color, else
             ``"phase"`` for the agent-phase badge palette.
     """
 
@@ -654,13 +660,17 @@ def resolve_outline_color(
     phase: str | None,
     *,
     rate_limited: bool = False,
+    focused: bool = False,
 ) -> OutlineColor:
     """Resolve the outline color for one In Progress note.
 
-    **Rate limit first:** a blocked account cannot take a turn at all, which
-    outranks whatever phase its terminals were left in, so every terminal on
-    that account gets the :data:`RATE_LIMIT_OUTLINE_HEX` border until the
-    limit lifts. The small corner banner alone was easy to miss.
+    **Focus first:** the active OS window receives the teal selection cue so it
+    matches the notes list. A rate-limit banner remains visible on that window.
+
+    **Rate limit next:** a blocked account cannot take a turn at all, which
+    outranks whatever phase its terminals were left in, so non-focused
+    terminals on that account get the :data:`RATE_LIMIT_OUTLINE_HEX` border
+    until the limit lifts. The small corner banner alone was easy to miss.
 
     **Then status:** when a monitor phase is present (``RUNNING``, ``ATTN``,
     ``DONE``, ``DRAFT``, ``STOPPED``, ``INTERRUPTED``, …), use the same
@@ -673,10 +683,17 @@ def resolve_outline_color(
             to project color, then UNKNOWN.
         rate_limited: True while this terminal's account is blocked by a rate
             limit or credit block (see :func:`rate_limited_outline_ids`).
+        focused: True when this Kitty OS window owns X11 focus. Teal takes
+            precedence over status colors while the rate-limit banner remains.
 
     Returns:
         An :class:`OutlineColor` with the shared outline opacity.
     """
+    if focused:
+        r = int(FOCUSED_OUTLINE_HEX[0:2], 16)
+        g = int(FOCUSED_OUTLINE_HEX[2:4], 16)
+        b = int(FOCUSED_OUTLINE_HEX[4:6], 16)
+        return OutlineColor(rgb=(r, g, b), opacity=OUTLINE_OPACITY, source="focused")
     if rate_limited:
         r = int(RATE_LIMIT_OUTLINE_HEX[0:2], 16)
         g = int(RATE_LIMIT_OUTLINE_HEX[2:4], 16)
@@ -1350,6 +1367,7 @@ def sync_kitty_outlines(
     applied: Mapping[str, str] | None = None,
     targets: Sequence[KittyOutlineTarget] | None = None,
     rate_limited: Collection[str] | None = None,
+    focused_note_ids: Collection[str] | None = None,
     run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
     which: Callable[[str], str | None] | None = None,
     listen_on: str | None = DEFAULT_KITTY_LISTEN_ON,
@@ -1369,6 +1387,8 @@ def sync_kitty_outlines(
             empty/None, falls back to env match on ``listen_on`` (tests).
         rate_limited: Optional note_ids whose account is blocked by a rate
             limit; those borders turn red regardless of phase.
+        focused_note_ids: Optional note ids with an X11-focused Kitty target;
+            their border uses the teal selection color.
         run: Injectable subprocess runner.
         which: Injectable executable lookup (defaults to :func:`shutil.which`).
         listen_on: Fallback kitty remote-control listen address.
@@ -1390,6 +1410,7 @@ def sync_kitty_outlines(
     # agent (present in ``phases``). Unlinked rows clear on the next plan.
     desired: dict[str, OutlineColor] = {}
     limited_ids = set(rate_limited or ())
+    focused_ids = set(focused_note_ids or ())
     for note in notes:
         note_id = (note.note_id or "").strip()
         if not note_id or note_id not in phases:
@@ -1398,6 +1419,7 @@ def sync_kitty_outlines(
             note.project_color,
             phases.get(note_id),
             rate_limited=note_id in limited_ids,
+            focused=note_id in focused_ids,
         )
 
     targets_by_note: dict[str, list[KittyOutlineTarget]] = {}
@@ -2081,6 +2103,40 @@ def _is_no_match_stderr(stderr: str) -> bool:
     )
 
 
+def active_x11_window_id(
+    *, run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run
+) -> int | None:
+    """Return the X11 window with keyboard focus, or ``None`` when unavailable.
+
+    Args:
+        run: Injectable subprocess runner used to query the EWMH active-window
+            property. Callers run this helper from ACC's monitor worker.
+    """
+    try:
+        result = run(
+            ["xprop", "-root", "_NET_ACTIVE_WINDOW"],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=2,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if getattr(result, "returncode", 1) != 0:
+        return None
+    match = re.search(
+        r"window id # (0x[0-9a-fA-F]+)",
+        str(getattr(result, "stdout", "") or ""),
+    )
+    if match is None:
+        return None
+    try:
+        window_id = int(match.group(1), 16)
+    except ValueError:
+        return None
+    return window_id or None
+
+
 class KittyOutlineSync:
     """Stateful continuous outline sync for the agent-monitor poll path.
 
@@ -2136,6 +2192,7 @@ class KittyOutlineSync:
         activity_ages: Mapping[str, Any] | None = None,
         note_tags: Mapping[str, Any] | None = None,
         workflow_projects: Mapping[str, str] | None = None,
+        focused_window_id: int | None = None,
     ) -> dict[str, str]:
         """Sync outlines to match the current In Progress notes and phases.
 
@@ -2156,6 +2213,9 @@ class KittyOutlineSync:
                 immediately left of the age label. Missing ids hide the box.
             workflow_projects: Optional note_id → launch project directory or
                 explicit session plan file shown beneath the window controls.
+            focused_window_id: Optional X11 focus id override for tests or
+                callers that already sampled the active window. When omitted,
+                this monitor worker probes the active X11 window itself.
 
         Returns:
             Updated applied fingerprint map (also stored on ``self``).
@@ -2195,9 +2255,18 @@ class KittyOutlineSync:
                 )
                 resolved_targets = []
 
-        # A blocked account outranks the phase palette on both outline
-        # surfaces, so resolve it once from the banners already published.
+        # Resolve account-limit banners once, then mark whichever live Kitty
+        # platform window currently owns X11 focus.
         limited_ids = rate_limited_outline_ids(rate_limit_timers)
+        if focused_window_id is None and resolved_targets:
+            focused_window_id = active_x11_window_id(run=self._run)
+        focused_note_ids = {
+            (target.note_id or "").strip()
+            for target in resolved_targets or ()
+            if focused_window_id
+            and int(target.platform_window_id or 0) == focused_window_id
+            and (target.note_id or "").strip()
+        }
 
         # Visible edge frames (true RGBA) — primary user-facing outline.
         frame_desired: dict[str, tuple[int, OutlineColor]] = {}
@@ -2216,6 +2285,7 @@ class KittyOutlineSync:
                 project_color,
                 phases.get(note_id),
                 rate_limited=note_id in limited_ids,
+                focused=note_id in focused_note_ids,
             )
             frame_desired[note_id] = (int(target.platform_window_id), color)
         try:
@@ -2239,6 +2309,8 @@ class KittyOutlineSync:
                     count=len(frame_desired),
                     note_ids=sorted(frame_desired),
                     rate_limited=sorted(limited_ids),
+                    focused_note_ids=sorted(focused_note_ids),
+                    focused_window_id=focused_window_id,
                     thickness=OUTLINE_THICKNESS,
                     opacity=OUTLINE_OPACITY,
                     platform_window_ids=[
@@ -2261,6 +2333,7 @@ class KittyOutlineSync:
             applied=self._applied,
             targets=resolved_targets if resolved_targets is not None else None,
             rate_limited=limited_ids,
+            focused_note_ids=focused_note_ids,
             run=self._run,
             which=self._which,
             listen_on=self._listen_on,
