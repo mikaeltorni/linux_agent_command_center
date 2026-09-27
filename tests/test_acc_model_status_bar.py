@@ -22,6 +22,7 @@ from acc_model_status_bar import (  # noqa: E402
     provider_meta,
     publish_model_status,
     read_model_status_payload,
+    registered_codex_instance_count,
     render_plain,
     write_model_status_payload,
 )
@@ -167,6 +168,34 @@ def test_agent_row_falls_back_to_project_name_and_registry_path():
     assert codex_agent["session_id"] == "s3"
 
 
+def test_codex_account_identity_is_published_only_for_codex():
+    rows = _status_rows()
+    rows[-1]["codex_instance"] = "3"
+    payload = build_model_status_payload(rows, _registry_rows(), now=NOW, codex_instance_count=3)
+
+    assert payload["codex_instance_count"] == 3
+    assert payload["providers"][1]["agents"][0]["codex_instance"] == 3
+    assert payload["providers"][0]["agents"][0]["codex_instance"] is None
+
+
+def test_codex_account_identity_uses_pinned_launch_env_when_status_lacks_it():
+    registry = _registry_rows()
+    registry[-1]["launch_env"] = {"ACC_CODEX_INSTANCE": "2"}
+    payload = build_model_status_payload(_status_rows(), registry, now=NOW)
+
+    assert payload["providers"][1]["agents"][0]["codex_instance"] == 2
+
+
+def test_codex_account_count_reads_registry_without_seeding(tmp_path):
+    registry = tmp_path / "codex-instances.json"
+    assert registered_codex_instance_count(tmp_path) == 1
+    assert not registry.exists()
+    registry.write_text(json.dumps({"instances": [{"id": 1}, {"id": 2}, {"id": 3}]}))
+    assert registered_codex_instance_count(tmp_path) == 3
+    registry.write_text("broken")
+    assert registered_codex_instance_count(tmp_path) == 1
+
+
 def test_worktree_probe_overrides_registry_path():
     payload = build_model_status_payload(
         _status_rows(),
@@ -214,14 +243,21 @@ def test_git_branch_reads_worktree_pointer(tmp_path):
 
 
 def test_publish_and_read_round_trip(tmp_path):
+    (tmp_path / "codex-instances.json").write_text(
+        json.dumps({"instances": [{"id": 1}, {"id": 2}, {"id": 3}]})
+    )
+    rows = _status_rows()
+    rows[-1]["codex_instance"] = "3"
     payload = publish_model_status(
-        _status_rows(), _registry_rows(), now=NOW, state_dir=tmp_path, home=tmp_path
+        rows, _registry_rows(), now=NOW, state_dir=tmp_path, home=tmp_path
     )
     written = tmp_path / PAYLOAD_FILENAME
 
     assert written.exists()
     assert json.loads(written.read_text(encoding="utf-8")) == payload
     assert read_model_status_payload(written)["total_running"] == 1
+    assert payload["codex_instance_count"] == 3
+    assert payload["providers"][1]["agents"][0]["codex_instance"] == 3
     assert not list(tmp_path.glob("*.tmp"))
 
 
