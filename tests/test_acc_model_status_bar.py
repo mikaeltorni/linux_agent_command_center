@@ -464,6 +464,16 @@ def test_live_row_publishes_run_started_at_and_plain_clock():
     assert "RUNNING" not in plain.split("\n", 1)[-1]
 
 
+def test_model_row_carries_goal_state_for_panel_timer():
+    """The panel receives ACC's goal flag without re-reading a goal store."""
+    row = {"key": "goal", "kind": "codex", "phase": "RUNNING",
+           "tmux_name": "acc-codex-goal", "run_active": True,
+           "run_started_at": NOW.isoformat(), "goal_active": True}
+    registry = [{"id": "goal", "kind": "codex", "tmux_name": "acc-codex-goal"}]
+    agent = build_model_status_payload([row], registry, now=NOW)["providers"][0]["agents"][0]
+    assert agent["goal_active"] is True
+
+
 def test_idle_row_plain_render_keeps_phase_word():
     """DONE/idle rows keep their phase word and never grow a ticking clock."""
     rows = [

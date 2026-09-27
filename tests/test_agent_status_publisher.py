@@ -1494,6 +1494,57 @@ def test_a_working_grok_terminal_publishes_a_running_run_clock(monkeypatch, tmp_
     assert row["run_active"] is True
 
 
+def test_codex_goal_store_marks_only_active_matching_thread(tmp_path):
+    """Codex goal state comes from the selected account and exact thread."""
+    import sqlite3
+
+    from agent_status_publisher import codex_thread_has_active_goal
+
+    home = tmp_path / "account"
+    home.mkdir()
+    with sqlite3.connect(home / "goals_1.sqlite") as db:
+        db.execute("CREATE TABLE thread_goals (thread_id TEXT PRIMARY KEY, status TEXT)")
+        db.executemany("INSERT INTO thread_goals VALUES (?, ?)", [
+            ("active-thread", "active"), ("paused-thread", "paused"),
+            ("complete-thread", "complete"),
+        ])
+    registry = {"kind": "codex", "runtime_session_id": "active-thread",
+                "launch_env": {"CODEX_HOME": str(home)}}
+    assert codex_thread_has_active_goal(registry) is True
+    registry["runtime_session_id"] = "paused-thread"
+    assert codex_thread_has_active_goal(registry) is False
+    registry["runtime_session_id"] = "complete-thread"
+    assert codex_thread_has_active_goal(registry) is False
+    registry["runtime_session_id"] = "unknown-thread"
+    assert codex_thread_has_active_goal(registry) is False
+    registry["launch_env"]["CODEX_HOME"] = str(tmp_path / "other")
+    assert codex_thread_has_active_goal(registry) is False
+
+
+def test_codex_goal_state_reaches_published_run(tmp_path):
+    """The exact account goal reaches ACC's published terminal row."""
+    import sqlite3
+
+    home = tmp_path / "account"
+    home.mkdir()
+    with sqlite3.connect(home / "goals_1.sqlite") as db:
+        db.execute("CREATE TABLE thread_goals (thread_id TEXT PRIMARY KEY, status TEXT)")
+        db.execute("INSERT INTO thread_goals VALUES (?, ?)", ("thread-1", "active"))
+    now = _now()
+    registry = [{"id": "session-1", "kind": "codex",
+                 "tmux_name": "acc-codex-goal", "runtime_session_id": "thread-1",
+                 "launch_env": {"CODEX_HOME": str(home)}}]
+    entries = build_agent_status_entries(
+        {"agents": {}}, registry, now=now,
+        capture_pane=lambda _: _codex_working_pane("Working (21s • esc to interrupt)"),
+        tmux_has_session=lambda _: True,
+        tmux_session_starts=lambda: {},
+        activity_state={},
+    )
+    row = entries[0].as_dict(now=now)
+    assert row["goal_active"] is True
+
+
 def test_the_goal_status_line_marks_a_run_as_goal_driven():
     """Claude's armed ``/goal`` hook paints its own right-aligned status line."""
     pane = _claude_working_pane(
