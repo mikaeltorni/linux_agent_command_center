@@ -208,28 +208,28 @@ def _records(path: Path) -> Iterable[dict]:
 
 
 def _codex_generated_tokens(info: dict) -> int | None:
-    """Return generated tokens from last_token_usage when Codex reports them.
+    """Return generated tokens from Codex's last usage, including a reported zero.
 
-    ``total_token_usage.total_tokens`` is dominated by cached prompt context.
-    ``last_token_usage`` output plus reasoning is the work that turn produced.
+    Codex includes reasoning in ``output_tokens``. A zero output record is a
+    valid no-generation event and must not fall back to cumulative context.
     """
-    last = info.get("last_token_usage") or {}
+    last = info.get("last_token_usage")
     if not isinstance(last, dict):
         return None
-    amount = 0
-    found = False
-    for field in ("output_tokens", "reasoning_output_tokens"):
-        value = last.get(field)
-        if isinstance(value, int) and value > 0:
-            amount += value
-            found = True
-    return amount if found else None
+    output = last.get("output_tokens")
+    if isinstance(output, int) and not isinstance(output, bool) and output >= 0:
+        return output
+    reasoning = last.get("reasoning_output_tokens")
+    if isinstance(reasoning, int) and not isinstance(reasoning, bool) and reasoning >= 0:
+        return reasoning
+    return None
 
 
 def _codex_increments(path: Path, harness: str) -> tuple[TokenIncrement, ...]:
-    """Emit Codex generated-token increments, falling back to cumulative totals."""
+    """Emit Codex generated-token increments, using output-counter deltas as fallback."""
     increments: list[TokenIncrement] = []
-    previous = 0
+    previous_total = 0
+    previous_output: int | None = None
     cwd = ""
     source = str(path)
     for event in _records(path):
@@ -244,16 +244,35 @@ def _codex_increments(path: Path, harness: str) -> tuple[TokenIncrement, ...]:
         timestamp = parse_timestamp(event.get("timestamp"))
         if timestamp is None:
             continue
+        usage = info.get("total_token_usage") or {}
+        if not isinstance(usage, dict):
+            usage = {}
+        current_total = usage.get("total_tokens")
+        current_output = usage.get("output_tokens")
+        if isinstance(current_total, int) and not isinstance(current_total, bool) and current_total >= 0:
+            total_delta = current_total - previous_total if current_total >= previous_total else current_total
+            previous_total = current_total
+        else:
+            total_delta = None
+        if isinstance(current_output, int) and not isinstance(current_output, bool) and current_output >= 0:
+            output_delta = (
+                current_output - previous_output
+                if previous_output is not None and current_output >= previous_output
+                else current_output
+            )
+            previous_output = current_output
+        else:
+            output_delta = None
         generated = _codex_generated_tokens(info)
         if generated is not None:
             amount = generated
+        elif output_delta is not None:
+            amount = output_delta
+        elif previous_output is None and total_delta is not None:
+            # Older rollouts expose only cumulative total_tokens.
+            amount = total_delta
         else:
-            usage = info.get("total_token_usage") or {}
-            current = usage.get("total_tokens")
-            if not isinstance(current, int) or current < 0:
-                continue
-            amount = current - previous if current >= previous else current
-            previous = current
+            continue
         if amount > 0:
             increments.append(
                 TokenIncrement(
