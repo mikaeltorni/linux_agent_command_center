@@ -25,10 +25,11 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -90,6 +91,41 @@ DEFAULT_ATTENTION_TTL_SECONDS = 120.0
 _RUNTIME_STARTED_AT = datetime.now(timezone.utc).isoformat()
 _AUTO_CONTINUE_RE = re.compile(r"Resuming in\s+((?:(?:\d+)\s*[dhms]\s*)+)")
 _DURATION_PART_RE = re.compile(r"(\d+)\s*([dhms])")
+
+
+def codex_thread_has_active_goal(registry_entry: dict[str, Any]) -> bool:
+    """Read the exact Codex thread's pursued goal from its selected account.
+
+    Args:
+        registry_entry: ACC session row containing ``runtime_session_id`` and
+            the launch-time ``CODEX_HOME``.
+
+    Returns:
+        True only for an active goal on that thread. Missing databases and
+        unknown threads leave the regular yellow timer in place.
+    """
+    kind = str(registry_entry.get("kind") or "").strip().lower()
+    if kind not in {"codex", "qwen", "openrouter", "nvidia", "api", "grok"}:
+        return False
+    thread_id = str(registry_entry.get("runtime_session_id") or "").strip()
+    env = registry_entry.get("launch_env")
+    home = str(env.get("CODEX_HOME") or "").strip() if isinstance(env, dict) else ""
+    if not thread_id or not home:
+        return False
+    database = Path(home) / "goals_1.sqlite"
+    if not database.is_file():
+        return False
+    try:
+        with closing(sqlite3.connect(
+            f"{database.as_uri()}?mode=ro", uri=True, timeout=0.1
+        )) as connection:
+            row = connection.execute(
+                "SELECT status FROM thread_goals WHERE thread_id = ?", (thread_id,)
+            ).fetchone()
+    except sqlite3.Error as exc:
+        logger.warning("Codex goal state unreadable home=%s: %s", home, exc)
+        return False
+    return row is not None and row[0] == "active"
 
 
 def queued_reset_at(pane_text: str, *, now: datetime) -> datetime | None:
@@ -1088,7 +1124,10 @@ def build_agent_status_entries(
                 ),
                 last_worked_at=last_worked_at,
                 session_started_at=session_starts.get(tmux_name),
-                goal_active=pane_has_active_goal(pane_text),
+                goal_active=(
+                    pane_has_active_goal(pane_text)
+                    or codex_thread_has_active_goal(reg)
+                ),
                 queued_reset_at=reset_at,
             )
         )

@@ -25,6 +25,11 @@ only after it advances across monitor samples, then calculates the run start
 from that elapsed time. An unchanged footer after a restore cannot start a
 timer. Repeated reports for a tracked turn keep its first start time, including
 when multiple Codex windows share one checkout.
+While that exact Codex thread has an active goal in its selected account, the
+CLI window timer turns purple; paused and completed goals keep the normal
+yellow timer. ACC publishes the same goal flag to Phrase Automation and the
+optional taskbar model status menu. Claude sessions use their visible
+`/goal active` status line for the same color.
 If the shared quota poller reports that the terminal's account is blocked,
 ACC stops the tracked turn and shows STOPPED in the published status. The next
 submitted turn starts a fresh timer after quota is available again; if its

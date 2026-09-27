@@ -466,6 +466,7 @@ def _agent_row(
         "last_activity_at": str(row.get("last_activity_at") or ""),
         "run_started_at": run_started_at,
         "run_active": run_active,
+        "goal_active": bool(row.get("goal_active")),
         "queued_reset_at": str(row.get("queued_reset_at") or "").strip(),
     }
 
