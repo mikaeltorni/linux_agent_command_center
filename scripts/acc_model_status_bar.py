@@ -15,6 +15,7 @@ and publishes a small, provider-grouped document
   harness), and
 * one nested row per agent with its phase, live-run start (``run_started_at`` /
   ``run_active`` — the same instant the top-right ActivityAgeBanner uses),
+  durable completion time (``last_worked_at``),
   summarized title, Phrase Automation project tag, worktree path, git branch,
   model name, and tmux session name for the click-through menu. The visible
   ``RUNNING`` word is replaced by that compact clock when a timer exists.
@@ -445,7 +446,7 @@ def _agent_row(
     if active_root and active_root not in linked_roots:
         linked_roots.append(active_root)
     linked_roots.sort()
-    run_started_at = _published_run_started_at(row.get("run_started_at"))
+    run_started_at = _published_timestamp(row.get("run_started_at"))
     phase = str(row.get("phase") or "").strip().upper()
     if "run_active" in row:
         run_active = bool(row.get("run_active"))
@@ -471,6 +472,7 @@ def _agent_row(
         "workspace": resolve_workspace(worktree, workspaces or {}) or 0,
         "project_tag": resolve_project_tag(worktree, project_tags or {}),
         "last_activity_at": str(row.get("last_activity_at") or ""),
+        "last_worked_at": _published_timestamp(row.get("last_worked_at")),
         "run_started_at": run_started_at,
         "run_active": run_active,
         "goal_active": bool(row.get("goal_active")),
@@ -478,8 +480,8 @@ def _agent_row(
     }
 
 
-def _published_run_started_at(value: Any) -> str:
-    """Return a published ISO start instant, or ``""`` when unknown."""
+def _published_timestamp(value: Any) -> str:
+    """Return a published ISO instant, or ``""`` when unknown."""
     if isinstance(value, datetime):
         moment = value if value.tzinfo else value.replace(tzinfo=timezone.utc)
         return moment.astimezone(timezone.utc).isoformat()

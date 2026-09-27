@@ -599,6 +599,10 @@ The optional ACC model-status taskbar menu shows each Codex agent's `CX1`,
 same blue-to-purple account colors as the rate-limit taskbar. The JSON output
 includes each Codex agent's `codex_instance` and the registered
 `codex_instance_count` used for that color gradient.
+Each agent row also includes `last_worked_at`, ACC's durable completion time.
+The optional taskbar indicator uses it to recognize a new finished turn even
+when its file watcher missed the brief RUNNING phase, while keeping an opened
+completion acknowledged if later pane activity changes.
 
 For Codex panes on the visible auto-continue screen, `model-status` shows a
 negative countdown such as `-4:01:42` until the queued turn resumes. Its JSON
