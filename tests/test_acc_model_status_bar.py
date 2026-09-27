@@ -168,6 +168,18 @@ def test_agent_row_falls_back_to_project_name_and_registry_path():
     assert codex_agent["session_id"] == "s3"
 
 
+def test_done_row_publishes_stable_completion_time():
+    """Pane activity after completion must not become a new completion id."""
+    rows = _status_rows()
+    finished = NOW - timedelta(minutes=5)
+    rows[-1]["last_worked_at"] = finished.isoformat()
+    rows[-1]["last_activity_at"] = NOW.isoformat()
+
+    payload = build_model_status_payload(rows, _registry_rows(), now=NOW)
+    codex_agent = payload["providers"][1]["agents"][0]
+    assert codex_agent["last_worked_at"] == finished.isoformat()
+
+
 def test_codex_account_identity_is_published_only_for_codex():
     rows = _status_rows()
     rows[-1]["codex_instance"] = "3"
