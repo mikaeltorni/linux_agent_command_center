@@ -1157,12 +1157,14 @@ def test_ready_glow_updates_opacity_without_remapping_and_restores_green(monkeyp
     monkeypatch.setattr(helper._X11, "XFlush", lambda _display: None)
     monkeypatch.setattr(helper._X11, "XUnmapWindow", lambda *_args: None)
     host.place(10, 20, 800, 600)
-    assert all(call.args[5] == (232, 237, 242) for call in display.place.call_args_list)
+    from kitty_outline import ready_glow_rgb
+    assert all(call.args[5] == ready_glow_rgb((34, 197, 94), 0.25)
+               for call in display.place.call_args_list)
     display.place.reset_mock()
     clock[0] = 1.3
     host.place(10, 20, 800, 600)
     assert display.place.call_count == 0
-    assert display._set_opacity.call_count == 4
+    assert display.repaint_strip.call_count == 4
     clock[0] = 2
     host.place(10, 20, 800, 600, focused_toplevel=0x100)
     clock[0] = 3
@@ -1198,3 +1200,24 @@ def test_helper_reads_completion_identity_from_optional_upsert_field(monkeypatch
     assert host.update_spec.call_args.args[0].completion_id == "2026-09-29T00:00:00+00:00"
     app._handle_line("UPSERT note 42 34 197 94 0.780 4")
     assert host.update_spec.call_args.args[0].completion_id == ""
+
+
+def test_glow_received_while_hidden_waits_for_first_visible_sample():
+    from kitty_outline import ReadyGlow
+    from datetime import datetime, timezone
+    stamp = datetime.fromtimestamp(1000, timezone.utc).isoformat()
+    pulse = ReadyGlow()
+    pulse.offer(stamp, wall_time=1001)
+    assert pulse.sample(stamp, focused=False, now=100, wall_time=1100) is not None
+    assert pulse.sample(stamp, focused=False, now=101.3, wall_time=1101.3) > 0.6
+    assert pulse.sample(stamp, focused=False, now=108, wall_time=1108) is None
+    assert pulse.sample(stamp, focused=False, now=109, wall_time=1109) is None
+
+
+def test_white_glow_is_blended_into_real_border_pixels():
+    from kitty_outline import ready_glow_rgb
+    base = (34, 197, 94)
+    low = ready_glow_rgb(base, 0.25)
+    high = ready_glow_rgb(base, 0.65)
+    assert all(b < low_c < high_c < 243 for b, low_c, high_c in zip(base, low, high))
+    assert ready_glow_rgb(base, 0) == base

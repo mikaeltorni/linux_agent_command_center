@@ -35,8 +35,10 @@ with the linked note's catalog display names; an empty/cleared spec takes
 no width. LABEL and AGE carry an absolute instant only: countdowns and
 ``N ago`` tokens are re-rendered on the helper's own poll, so the tracker
 does not push a new line every second.
-The optional UPSERT completion timestamp starts one eight-second white opacity
-glow. Focus consumes it; unchanged completion timestamps never replay it.
+The optional UPSERT completion timestamp queues one eight-second white glow
+for the first visible display. Its alpha is blended into the strip pixels because
+Mutter ignores opacity properties on child windows. Focus consumes the glow;
+unchanged completion timestamps never replay it.
 
 ``WORKFLOW`` selects a project-local plan or one session's own plan file. The
 helper reads it on its own poll and draws the checklist below the controls.
@@ -71,7 +73,7 @@ if _SCRIPT_DIR not in sys.path:
 from kitty_outline import (  # type: ignore
     OUTLINE_OPACITY,
     OUTLINE_THICKNESS,
-    READY_OUTLINE_RGB,
+    ready_glow_rgb,
     ReadyGlow,
     OutlinePlaceKey,
     banner_box_x,
@@ -1022,6 +1024,12 @@ class X11Display:
         _X11.XRaiseWindow(self.dpy, win)  # top among the frame's own children
         _X11.XFlush(self.dpy)
 
+    def repaint_strip(self, win: int, rgb: tuple[int, int, int], opacity: float) -> None:
+        """Update border pixels without remapping, moving, or raising the strip."""
+        _X11.XSetWindowBackground(self.dpy, win, self.pixel_for(rgb))
+        _X11.XClearWindow(self.dpy, win)
+        self._set_opacity(win, opacity)
+
     def destroy(self, win: int) -> None:
         """Destroy one strip window and flush the X11 connection."""
         _X11.XDestroyWindow(self.dpy, win)
@@ -1287,6 +1295,7 @@ class OutlineFrameHost:
         self.display = display
         self.spec = spec
         self.ready_glow = ReadyGlow()
+        self.ready_glow.offer(spec.completion_id, wall_time=time.time())
         self.wins: dict[str, int] = {
             name: display.create_strip(spec.rgb, spec.opacity) for name in self.EDGES
         }
@@ -1320,6 +1329,7 @@ class OutlineFrameHost:
     def update_spec(self, spec: FrameSpec) -> None:
         """Replace the frame's appearance spec; applied on the next ``place`` call."""
         self.spec = spec
+        self.ready_glow.offer(spec.completion_id, wall_time=time.time())
 
     def set_banner(self, banner: BannerSpec | None) -> None:
         """Set (or clear) the countdown shown at the frame's top-left corner."""
@@ -1482,8 +1492,9 @@ class OutlineFrameHost:
             )
         desired = OutlinePlaceKey(
             frame=(int(x), int(y), int(width), int(height)),
-            rgb=READY_OUTLINE_RGB if glow_opacity is not None else tuple(self.spec.rgb),
-            opacity=glow_opacity if glow_opacity is not None else float(self.spec.opacity),
+            rgb=ready_glow_rgb(tuple(self.spec.rgb), glow_opacity)
+                if glow_opacity is not None else tuple(self.spec.rgb),
+            opacity=float(self.spec.opacity),
             thickness=int(self.spec.thickness),
             parent=int(place_parent) if place_parent is not None else None,
         )
@@ -1508,13 +1519,15 @@ class OutlineFrameHost:
             return
         if (
             was_outline_visible and self.last_place_key is not None
+            and (glow_opacity is not None or previous_start is not None)
             and not outline_place_needed(
-                replace(self.last_place_key, opacity=desired.opacity), desired
+                replace(self.last_place_key, rgb=desired.rgb, opacity=desired.opacity), desired
             )
         ):
-            # Fade via the compositor property only; avoid reparent/map flicker.
+            # Paint the white alpha blend directly; child opacity properties
+            # are ignored by Mutter. Keep geometry, mapping, and stacking stable.
             for win in self.wins.values():
-                self.display._set_opacity(win, desired.opacity)
+                self.display.repaint_strip(win, desired.rgb, desired.opacity)
             _X11.XFlush(self.display.dpy)
             self.last_place_key = desired
             self._place_labels(x, y, width, parent, offset)
