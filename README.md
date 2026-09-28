@@ -37,7 +37,10 @@ start hook is missing, the advancing `Working` counter supplies that time.
 
 The published phase becomes DONE when Codex paints its final "Worked for"
 footer, even if its Stop hook was missed or an earlier Working line remains
-visible. A freshly submitted turn still stays RUNNING while its new footer
+visible, including restored footers with a date such as `Sep 27 at 10:39 AM`.
+Browsing older messages in a completed session keeps it DONE even when the
+viewport changes; a tracked active turn continues to show RUNNING.
+A freshly submitted turn still stays RUNNING while its new footer
 appears. Completed turn events also clear older attention pulses, and Codex's
 right-aligned warning count is treated as status chrome so it cannot make a
 finished pane look active.

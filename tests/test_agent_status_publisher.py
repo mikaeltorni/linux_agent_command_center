@@ -384,12 +384,13 @@ def test_codex_warning_footer_keeps_the_empty_composer_detectable():
     )
 
 
-def test_publisher_respects_completed_footer_when_stop_hook_was_missed():
+@pytest.mark.parametrize("footer", ["─ Worked for 3m ─", "Worked for 6m 17s · Sep 27 at 10:39 AM"])
+def test_publisher_respects_completed_footer_when_stop_hook_was_missed(footer):
     """A stale active_turn flag cannot repaint an on-screen final footer yellow."""
     now = _now()
     pane = (
         "• Working (3m 12s • esc to interrupt)\n"
-        "─ Worked for 3m ─\n\n"
+        f"{footer}\n\n"
         "› Ask Codex to do anything\n\n"
         "  GPT-6-Luna xhigh · Context 25% left\n"
         "  ? for shortcuts                  ⚠ 4 warnings · f2 to view\n"
@@ -2902,3 +2903,32 @@ def test_outline_publisher_prefers_the_sessions_own_workflow_file(tmp_path):
     assert syncer.sync.call_args.kwargs["workflow_projects"] == {
         "acc-codex-one": str(tmp_path)
     }
+
+
+@pytest.mark.parametrize("date", ["Sep 27 at 10:39 AM", "Yesterday at 10:39 AM", "1:33 AM"])
+def test_dated_completion_footer_ends_stale_codex_hook(date):
+    """Restored Codex footers include the completion date before its time."""
+    pane = f"Worked for 6m 17s · {date}\n› Ask Codex to do anything\n"
+    assert pane_turn_completed(pane)
+    decision = resolve_lifecycle_decision(
+        alive=True, active_turn=True,
+        agent={"active_started_at": (_now() - timedelta(minutes=2)).isoformat()},
+        pane_text=pane, last_activity_at=_now(), now=_now(),
+    )
+    assert (decision.phase, decision.reason) == (PHASE_DONE, "completed-footer")
+
+
+@pytest.mark.parametrize("active_turn", [False, True])
+def test_codex_history_browsing_is_not_new_agent_work(active_turn):
+    """Changing the historical viewport cannot start an inactive turn."""
+    pane = (
+        "• Reviewing the benchmark results\n"
+        "↓ Back to bottom · esc\n› Ask Codex to do anything\n"
+        "GPT-6-Sol high · Goal achieved (2h 9m)\n"
+        "Earlier messages available. enter/esc latest · ? shortcuts\n"
+    )
+    decision = resolve_lifecycle_decision(
+        alive=True, active_turn=active_turn, pane_text=pane,
+        last_activity_at=_now(), pane_write_at=_now(), now=_now(),
+    )
+    assert decision.phase == (PHASE_RUNNING if active_turn else PHASE_DONE)
