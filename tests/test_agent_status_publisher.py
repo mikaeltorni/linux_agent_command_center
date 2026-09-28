@@ -2938,6 +2938,7 @@ def test_outline_publisher_sends_completion_identity_only_for_done():
     syncer = MagicMock()
     ready = AgentStatusEntry(
         key="ready", phase="DONE", last_activity_at=_now(), last_worked_at=_now(),
+        ready_completed_at=_now(),
         tmux_name="acc-ready",
     )
     running = AgentStatusEntry(
@@ -2971,3 +2972,53 @@ def test_completed_footer_freezes_work_history_despite_stale_active_hook(tmp_pat
         assert history.get("acc-finished").working_since is None
         stamps.append(entry.last_worked_at)
     assert stamps == [now, now, now]
+
+
+def test_ready_glow_ignores_startup_and_quiet_redraw_until_final_footer(tmp_path):
+    now = _now()
+    registry = [{"id": "session", "kind": "codex", "tmux_name": "acc-glow"}]
+    history = WorkHistory(path=tmp_path / WORK_HISTORY_FILENAME)
+    activity = {}
+    syncer = MagicMock()
+
+    def sample(seconds, pane):
+        entries = build_agent_status_entries(
+            {"agents": {}}, registry, now=now + timedelta(seconds=seconds),
+            capture_pane=lambda _: pane, tmux_has_session=lambda _: True,
+            work_history=history, activity_state=activity, tmux_session_starts=lambda: {},
+        )
+        apply_outlines_from_entries(entries, outline_sync=syncer)
+        return syncer.sync.call_args.kwargs["completion_ids"]
+
+    # Restored idle transcript is not a newly finished task.
+    assert sample(0, "Worked for 2m · 1:33 AM\n› Ask Codex to do anything\n") == {}
+    assert sample(1, "• Working (1s • esc to interrupt)\n› \n") == {}
+    assert sample(3, "• Working (3s • esc to interrupt)\n› \n") == {}
+    # The start/redraw gap that reproduced the user's false glow.
+    assert sample(15, "› Ask Codex to do anything\n") == {}
+    assert sample(16, "• Working (16s • esc to interrupt)\n› \n") == {}
+    assert sample(18, "• Working (18s • esc to interrupt)\n› \n") == {}
+    final = "Worked for 18s · 1:34 AM\n› Ask Codex to do anything\n"
+    completion = (now + timedelta(seconds=20)).isoformat()
+    assert sample(20, final) == {"acc-glow": completion}
+    assert sample(24, final) == {"acc-glow": completion}
+    assert sample(30, final) == {"acc-glow": completion}
+    assert sample(31, final.replace("Ask Codex to do anything", "please run the next task")) == {}
+
+
+def test_native_completion_hook_triggers_glow_without_a_final_footer(tmp_path):
+    now = _now()
+    state = {"agents": {"tok": {
+        "token": "tok", "kind": "codex", "feature_key": "fk", "active_turn": False,
+        "active_started_at": (now - timedelta(seconds=2)).isoformat(),
+        "active_completed_at": now.isoformat(),
+    }}}
+    registry = [{"id": "session", "kind": "codex", "tmux_name": "acc-hook",
+                 "launch_env": {"CODEX_AGENT_FEATURE_KEY": "fk"}}]
+    entry = build_agent_status_entries(
+        state, registry, now=now, capture_pane=lambda _: "› Ask Codex to do anything\n",
+        tmux_has_session=lambda _: True, work_history=WorkHistory(path=tmp_path / WORK_HISTORY_FILENAME),
+        activity_state={}, tmux_session_starts=lambda: {},
+    )[0]
+    assert entry.phase == "DONE"
+    assert entry.ready_completed_at == now

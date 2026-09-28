@@ -46,6 +46,8 @@ from agent_activity_age import (
 from agent_note_tags import note_tags_for_entries
 from agent_phase_resolve import (
     PHASE_DONE,
+    PHASE_DRAFT,
+    PHASE_ATTN,
     DEFAULT_IDLE_DONE_THRESHOLD_SECONDS,
     DEFAULT_INACTIVE_DONE_SECONDS,
     LifecycleDecision,
@@ -55,6 +57,7 @@ from agent_phase_resolve import (
     codex_footer_elapsed_seconds,
     live_text_box_present,
     pane_has_active_goal,
+    pane_turn_completed,
     resolve_last_activity_at,
     resolve_lifecycle_decision,
     strip_live_text_box_draft,
@@ -627,6 +630,8 @@ class AgentStatusEntry:
     ``session_started_at`` is when this terminal itself was created, which is
     the floor for its age: a window restored minutes ago cannot report the
     hours-old checkout it happens to sit in as its last activity.
+    ``ready_completed_at`` requires positive completion proof and drives the
+    once-only border glow; quiet-pane DONE estimates never set it.
     """
 
     key: str
@@ -646,6 +651,8 @@ class AgentStatusEntry:
     session_started_at: datetime | None = None
     goal_active: bool = False
     queued_reset_at: datetime | None = None
+    # A confirmed end event, distinct from quiet-pane DONE estimates.
+    ready_completed_at: datetime | None = None
 
     def as_dict(self, *, now: datetime | None = None) -> dict[str, Any]:
         """JSON-friendly snapshot row.
@@ -680,6 +687,9 @@ class AgentStatusEntry:
             "tmux_name": self.tmux_name,
             "note_id": self.note_id,
             "active_turn": bool(self.active_turn),
+            "ready_completed_at": (
+                self.ready_completed_at.isoformat() if self.ready_completed_at else ""
+            ),
             "phase_reason": self.phase_reason,
             "run_started_at": (
                 self.run_started_at.astimezone(timezone.utc).isoformat()
@@ -959,6 +969,28 @@ def build_agent_status_entries(
             # A live Codex hook owns the run until Stop. Pane heuristics may
             # briefly call a quiet turn DONE or a queued draft DRAFT.
             decision = LifecycleDecision(PHASE_RUNNING, "active-turn-hook")
+        if (
+            not active_turn
+            and (previous_pane.get("ready_run_seen") or previous_pane.get("ready_completed_at"))
+            and pane_turn_completed(pane_text)
+            and decision.phase not in {PHASE_STOPPED, PHASE_INTERRUPTED, PHASE_DRAFT, PHASE_ATTN}
+        ):
+            # A real final footer ends a proven run without waiting for the
+            # quiet-input grace when this harness missed its lifecycle hook.
+            decision = LifecycleDecision(PHASE_DONE, "completed-footer")
+        hook_end = _parse_iso((agent or {}).get("active_completed_at"))
+        hook_start = _parse_iso((agent or {}).get("active_started_at"))
+        if (
+            not active_turn and hook_end is not None
+            and (hook_start is None or hook_end >= hook_start)
+            and 0 <= (reference - hook_end).total_seconds() <= 10
+            and decision.reason in {
+                "recent-pane-activity", "empty-prompt-grace", "inactive-shell-grace",
+            }
+        ):
+            # A native end event supersedes inferred activity grace, while
+            # current spinners, drafts, attention, and blocked states still win.
+            decision = LifecycleDecision(PHASE_DONE, "completed-hook")
         limit_timer = (
             timer_for_kind(
                 kind,
@@ -1102,6 +1134,34 @@ def build_agent_status_entries(
                 turn_started_at=turn_started_at if active_turn else None,
                 turn_ended_at=turn_ended_at,
             )
+        # A quiet prompt can briefly look DONE during launch or redraw. Only
+        # an actual end hook or final footer after a proven run earns a glow.
+        ready_run_seen = bool(previous_pane.get("ready_run_seen"))
+        ready_stamp = _parse_iso(previous_pane.get("ready_completed_at"))
+        run_proven = observed_codex_footer or (
+            active_turn and decision.phase == PHASE_RUNNING
+            and _parse_iso(turn_started_at) is not None
+        )
+        if run_proven:
+            ready_run_seen = True
+            ready_stamp = None
+        ready_completed_at = None
+        if decision.phase == PHASE_DONE:
+            hook_end = _parse_iso(turn_ended_at)
+            hook_start = _parse_iso(turn_started_at)
+            if pane_turn_completed(pane_text):
+                if ready_run_seen:
+                    ready_stamp = reference
+                    ready_run_seen = False
+                    logger.info("ready completion confirmed by footer session=%s", tmux_name)
+                ready_completed_at = ready_stamp
+            if ready_completed_at is None and not active_turn and hook_end is not None:
+                if hook_start is None or hook_end >= hook_start:
+                    ready_completed_at = hook_end
+        pane_store.setdefault(tmux_name, {}).update({
+            "ready_run_seen": ready_run_seen,
+            "ready_completed_at": ready_stamp.isoformat() if ready_stamp else "",
+        })
         entries.append(
             AgentStatusEntry(
                 key=key,
@@ -1126,6 +1186,7 @@ def build_agent_status_entries(
                     )
                 ),
                 last_worked_at=last_worked_at,
+                ready_completed_at=ready_completed_at,
                 session_started_at=session_starts.get(tmux_name),
                 goal_active=(
                     pane_has_active_goal(pane_text)
@@ -1458,8 +1519,8 @@ def apply_outlines_from_entries(
             note_tags=tags,
             workflow_projects=workflow_projects,
             completion_ids={
-                (e.note_id or e.tmux_name or e.key).strip(): e.last_worked_at.isoformat()
-                for e in live if e.phase == PHASE_DONE and e.last_worked_at is not None
+                (e.note_id or e.tmux_name or e.key).strip(): e.ready_completed_at.isoformat()
+                for e in live if e.phase == PHASE_DONE and e.ready_completed_at is not None
             },
         )
     except Exception as exc:  # pragma: no cover - defensive boundary
