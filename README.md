@@ -439,8 +439,11 @@ Place shortcut flags immediately after the command name and before quoted prompt
   prevents repeat selection before its refresh. You can type another prompt
   in the focused terminal. Tasks on the current workspace are selected by
   ascending published badge number, matching the existing monitor and position
-  ordering. With no eligible task on this workspace, nothing
-  moves (exit status 1). Running agents and input-waiting agents are skipped.
+  ordering. Once this workspace is clear, the next press activates the lowest
+  unread badge on the next workspace with pending completions, wrapping after
+  the last workspace. Empty workspaces are skipped. With no eligible task
+  anywhere, nothing moves (exit status 1). Running agents and input-waiting
+  agents are skipped.
 - **`Ctrl+Super+<arrow>` moves the selection one terminal at a time.** From the
   focused agent terminal, `Left`/`Right` step along its row and `Up`/`Down` to
   the nearest terminal in the row above or below — on `5` of a `1 2 3` / `4 5 6`

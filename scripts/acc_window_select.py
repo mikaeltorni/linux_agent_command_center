@@ -16,6 +16,12 @@ exactly like clicking into the terminal to type in it.
 Nothing is re-derived here. The helper publishes its live numbering (see
 :mod:`acc_window_index`) and this CLI resolves the pressed number against that
 file, so the window that gets focus is always the one whose badge was pressed.
+``Ctrl+Super+N`` selects a finished task whose result has not been viewed,
+using the taskbar's completion acknowledgements. It clears the current workspace
+in badge-number order, then moves to the next workspace with unread tasks,
+wrapping after the last workspace. Activation gives the terminal keyboard focus
+so the operator can enter another prompt.
+
 The arrow steps run on the published boxes through the shared grid rule in
 :mod:`acc_window_grid`, so keyboard movement matches the badges on screen.
 
@@ -35,7 +41,7 @@ import sys
 from collections.abc import Callable, Sequence
 
 from acc_logging_utils import get_logger, log_call
-from acc_unviewed_tasks import remember_viewed_task, unviewed_tasks
+from acc_unviewed_tasks import next_unviewed_task, remember_viewed_task, unviewed_tasks
 from acc_window_grid import DIRECTIONS, GridWindow, neighbor_key
 from acc_window_index import IndexedWindow, read_window_index, select_window_number
 
@@ -303,7 +309,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--next-unviewed",
         action="store_true",
-        help="focus the next finished, unopened task on this workspace",
+        help="focus the next finished, unopened task, clearing this workspace first",
     )
     parser.add_argument(
         "--list",
@@ -328,7 +334,8 @@ def main(
 
     Returns:
         Process exit status: 0 on success, 1 when the number is not on screen,
-        the step leaves the grid, or the window could not be focused, 2 on a
+        the step leaves the grid, no unread completion remains, or the window
+        could not be focused, 2 on a
         usage error.
     """
     parser = build_parser()
@@ -356,14 +363,14 @@ def main(
             logger.warning("cannot cycle without a known focused window")
             return 1
         tasks = unviewed_tasks(windows, active_id)
-        task = min(
-            (item for item in tasks if item.window.desktop == desktop),
-            key=lambda item: (item.window.number, item.window.x11_id),
-            default=None,
-        )
+        task = next_unviewed_task(tasks, desktop)
         if task is None:
-            logger.info("no unviewed completed tasks on workspace=%s", desktop)
+            logger.info("no unviewed completed tasks on any workspace")
             return 1
+        logger.info(
+            "next unviewed task from_workspace=%s to_workspace=%s number=%s",
+            desktop, task.window.desktop, task.window.number,
+        )
         if not focus_window(task.window, which=which, run=run):
             return 1
         remember_viewed_task(task)

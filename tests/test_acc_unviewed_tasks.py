@@ -122,13 +122,13 @@ def test_unknown_workspace_does_not_guess(tmp_path, monkeypatch):
     assert focused(calls) == []
 
 
-def test_first_feature_stays_on_current_workspace(tmp_path, monkeypatch):
+def test_cleared_workspace_advances_to_next_workspace(tmp_path, monkeypatch):
     windows = seed(tmp_path, monkeypatch)
     publish_window_index([replace(w, desktop=3) for w in windows],
                          tmp_path / 'outline_window_index.json')
     calls, run = runner(desktop=0)
-    assert invoke(run) == 1
-    assert focused(calls) == []
+    assert invoke(run) == 0
+    assert focused(calls) == [101]
 
 
 @pytest.mark.parametrize('args', [('--next-unviewed', '1'),
@@ -188,3 +188,52 @@ def test_cycle_uses_published_badges_not_file_or_geometry_order(tmp_path, monkey
     assert invoke(run) == 0
     assert invoke(run) == 0
     assert focused(calls) == [103, 102, 101]
+
+
+def test_current_workspace_clears_before_advancing_and_wraps(tmp_path, monkeypatch):
+    windows = seed(tmp_path, monkeypatch, phases=("DONE",) * 5, unread=(True,) * 5)
+    windows = [replace(windows[0], desktop=4, number=2),
+               replace(windows[1], desktop=4, number=1),
+               replace(windows[2], desktop=7, number=1),
+               replace(windows[3], desktop=1, number=1),
+               replace(windows[4], desktop=5, number=1)]
+    publish_window_index(windows, tmp_path / "outline_window_index.json")
+    calls, run = runner(desktop=4)
+    assert invoke(run) == 0
+    assert invoke(run) == 0
+    # Changing desktop probe simulates windowactivate switching workspaces.
+    assert focused(calls) == [102, 101]
+    calls2, run = runner(desktop=4)
+    assert invoke(run) == 0
+    assert focused(calls2) == [105]
+    calls3, run = runner(desktop=5)
+    assert invoke(run) == 0
+    assert focused(calls3) == [103]
+    calls4, run = runner(desktop=7)
+    assert invoke(run) == 0
+    assert invoke(run) == 1
+    assert focused(calls4) == [104]
+
+
+def test_no_unread_tasks_anywhere_keeps_focus_and_workspace(tmp_path, monkeypatch):
+    windows = seed(tmp_path, monkeypatch, unread=(False, False))
+    publish_window_index([windows[0], replace(windows[1], desktop=5)],
+                         tmp_path / "outline_window_index.json")
+    calls, run = runner(desktop=4)
+    assert invoke(run) == 1
+    assert focused(calls) == []
+    assert all(call[1] in ("get_desktop", "getactivewindow") for call in calls)
+
+
+def test_real_workspace_from_index_outranks_taskbar_catalog(tmp_path, monkeypatch):
+    windows = seed(tmp_path, monkeypatch)
+    publish_window_index([replace(windows[0], desktop=7), replace(windows[1], desktop=5)],
+                         tmp_path / "outline_window_index.json")
+    payload = tmp_path / "model_status_bar.json"
+    data = json.loads(payload.read_text())
+    for agent in data["providers"][0]["agents"]:
+        agent["workspace"] = 1
+    payload.write_text(json.dumps(data))
+    calls, run = runner(desktop=4)
+    assert invoke(run) == 0
+    assert focused(calls) == [102]
