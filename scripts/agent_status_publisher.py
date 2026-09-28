@@ -1084,7 +1084,9 @@ def build_agent_status_entries(
                     session_started_at=session_starts.get(tmux_name),
                     now=reference,
                 )
-            if limited:
+            if limited or decision.reason == "completed-footer":
+                # A missed Stop hook must not keep advancing the completion
+                # identity and rearm every consumer's ready cue on each poll.
                 observed_working = False
             work_record = work_history.observe(
                 tmux_name,
