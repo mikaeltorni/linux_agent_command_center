@@ -663,6 +663,37 @@ unofficial `get-filtered-usage-events` API, but those need a logged-in
 `WorkosCursorSessionToken` (or a saved Usage-tab payload) that this checkout
 does not have. Provide that page or cookie to add Cursor later.
 
+### Super shortcut audit for the unread task cycle
+
+The desktop audit checked live custom shortcuts, GNOME/Mutter keybinding
+schemas, installed extension schemas, and the sibling desktop hotkey owners.
+`Ctrl+Super+N` was available and now runs `acc-window-select --next-unviewed`.
+Existing assignments explain why the cycle uses that modifier family:
+
+| Shortcut | Existing action on the audited desktop |
+| --- | --- |
+| Super+S / Super+U / Super+T | ACC sessions / workspace send mode / tile focused application |
+| Super+Z, X, C, A, Q, W, E, R | Select workspaces 1–8; Shift moves the window |
+| Super+1–9 | GNOME dock application selection; Phrase Automation uses Super+digits within Notes mode |
+| Ctrl+Super+1–0 / Shift+Ctrl+Super+1–0 | ACC window badges 1–10 / 11–20 |
+| Ctrl+Super+arrows | ACC window selection through the existing grid |
+| Super+arrows / Shift+Super+arrows | Window placement / move to monitor or workspace |
+| Ctrl+Super+C, W, X | Left, bottom, and top half tiling |
+| Alt+Super+Z, X, C / Alt+Super+W, E | Move to monitor / pointer-driven move and resize |
+| Super+N / Super+V, M | Focus active notification / show notification tray |
+| Super+L, O, P, Space, Tab / Shift+Super+S | Lock, rotation lock, displays, input language, overview/application switching / screenshot |
+| Super+less / Super+keypad 1, 3, 5, 7, 9 | Open and sort Kitty / quarter tiling and maximize |
+| Ctrl+Super+N | Next finished, unviewed task (new) |
+
+The cycle uses actual workspace placement from the published window index,
+which can differ from a taskbar project's configured workspace. It selects
+only `DONE` completions that remain unread; a new completion timestamp makes
+that terminal eligible again. The console entrypoint also accepts `<number>`,
+`--move left|right|up|down`, and `--list`; these modes are mutually exclusive.
+It returns 0 after activation, 1 for an empty queue or unavailable window/state,
+and 2 for invalid arguments. The installer registers the binding live through
+GSettings and removes it when the window selector is uninstalled.
+
 ### Finish announcements
 
 The runtime's end message hook triggers finish TTS. The tracker forwards that
