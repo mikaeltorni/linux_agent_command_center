@@ -449,6 +449,9 @@ Place shortcut flags immediately after the command name and before quoted prompt
   `linux_workspaces_setup`.
 - **Ready (DONE) CLI windows** briefly glow white: the border gently pulses
   in opacity for eight seconds, fades, then returns to its normal green.
+  The glow requires a native completion event or a final “Worked for” footer
+  after an observed run. Session startup, restoring an idle transcript, and
+  temporary quiet/redraw gaps cannot trigger it.
   Each completion gets one glow. Selecting the window ends it immediately;
   clicking away afterward does not replay it. A completion while the window
   is selected, or an old completion restored later, does not start a glow.
