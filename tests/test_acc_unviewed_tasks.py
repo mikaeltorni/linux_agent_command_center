@@ -172,3 +172,19 @@ def test_new_completion_rearms_local_cycle_acknowledgement(tmp_path, monkeypatch
     payload.write_text(json.dumps(data))
     assert invoke(run) == 0
     assert focused(calls) == [101, 101]
+
+
+def test_cycle_uses_published_badges_not_file_or_geometry_order(tmp_path, monkeypatch):
+    windows = seed(tmp_path, monkeypatch, phases=("DONE", "DONE", "DONE"),
+                   unread=(True, True, True))
+    # Published badges outrank JSON insertion order and raw root coordinates.
+    windows = [replace(windows[2], number=1, x=4000),
+               replace(windows[0], number=3, x=0),
+               replace(windows[1], number=2, x=2000)]
+    publish_window_index([windows[1], windows[2], windows[0]],
+                         tmp_path / "outline_window_index.json")
+    calls, run = runner()
+    assert invoke(run) == 0
+    assert invoke(run) == 0
+    assert invoke(run) == 0
+    assert focused(calls) == [103, 102, 101]
