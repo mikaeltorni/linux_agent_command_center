@@ -188,7 +188,7 @@ class ReadyGlow:
         # Three gentle breaths, then fade out during the final two seconds.
         wave = (1 - math.cos(2 * math.pi * elapsed / 2.6)) / 2
         fade = min(1.0, max(0.0, (READY_GLOW_SECONDS - elapsed) / 2.0))
-        return round((0.25 + 0.4 * wave) * fade, 2)
+        return round((0.35 + 0.6 * wave) * fade, 2)
 
 
 def ready_glow_rgb(base: tuple[int, int, int], opacity: float) -> tuple[int, int, int]:
@@ -200,6 +200,19 @@ def ready_glow_rgb(base: tuple[int, int, int], opacity: float) -> tuple[int, int
     alpha = max(0.0, min(1.0, opacity))
     return tuple(round(channel + (white - channel) * alpha)
                  for channel, white in zip(base, READY_OUTLINE_RGB))
+
+
+def ready_glow_profile(
+    base: tuple[int, int, int], opacity: float, thickness: int,
+) -> tuple[tuple[int, int, int], ...]:
+    """Return white-to-green pixels from the outer edge toward the terminal.
+
+    A bright white core falls off smoothly across the existing border width;
+    painting this gradient avoids turning the whole outline into a flat tint.
+    """
+    width = max(1, thickness)
+    return tuple(ready_glow_rgb(base, opacity * (1 - depth / width) ** 1.5)
+                 for depth in range(width))
 
 
 def edge_strip_rects(

@@ -74,6 +74,7 @@ from kitty_outline import (  # type: ignore
     OUTLINE_OPACITY,
     OUTLINE_THICKNESS,
     ready_glow_rgb,
+    ready_glow_profile,
     ReadyGlow,
     OutlinePlaceKey,
     banner_box_x,
@@ -354,6 +355,15 @@ XA_ATOM = 4
 
 _X11.XDefaultVisual.argtypes = [DisplayPtr, ctypes.c_int]
 _X11.XDefaultVisual.restype = ctypes.c_void_p
+
+_X11.XCreateGC.argtypes = [DisplayPtr, Window, ctypes.c_ulong, ctypes.c_void_p]
+_X11.XCreateGC.restype = ctypes.c_void_p
+_X11.XSetForeground.argtypes = [DisplayPtr, ctypes.c_void_p, ctypes.c_ulong]
+_X11.XFillRectangle.argtypes = [
+    DisplayPtr, Window, ctypes.c_void_p, ctypes.c_int, ctypes.c_int,
+    ctypes.c_uint, ctypes.c_uint,
+]
+_X11.XFreeGC.argtypes = [DisplayPtr, ctypes.c_void_p]
 
 
 # --- optional Xft text bindings (rate-limit banner) --------------------------
@@ -1030,6 +1040,30 @@ class X11Display:
         _X11.XClearWindow(self.dpy, win)
         self._set_opacity(win, opacity)
 
+    def paint_ready_glow(
+        self, win: int, edge: str, width: int, height: int,
+        base: tuple[int, int, int], intensity: float,
+    ) -> None:
+        """Paint a breathing white core with soft falloff into the green border.
+
+        Draw directly into the existing child strip, without moving, mapping,
+        or raising it. Child-window opacity is ignored by the compositor, so
+        every gradient pixel carries its own white alpha blend instead.
+        """
+        gc = getattr(self, "_glow_gc", None)
+        if gc is None:
+            gc = self._glow_gc = _X11.XCreateGC(self.dpy, self.root, 0, None)
+        horizontal = edge in ("top", "bottom")
+        thickness = height if horizontal else width
+        for depth, rgb in enumerate(ready_glow_profile(base, intensity, thickness)):
+            position = thickness - 1 - depth if edge in ("bottom", "right") else depth
+            _X11.XSetForeground(self.dpy, gc, self.pixel_for(rgb))
+            _X11.XFillRectangle(
+                self.dpy, win, gc,
+                0 if horizontal else position, position if horizontal else 0,
+                width if horizontal else 1, 1 if horizontal else height,
+            )
+
     def destroy(self, win: int) -> None:
         """Destroy one strip window and flush the X11 connection."""
         _X11.XDestroyWindow(self.dpy, win)
@@ -1037,6 +1071,9 @@ class X11Display:
 
     def close(self) -> None:
         """Close the X11 display connection."""
+        gc = getattr(self, "_glow_gc", None)
+        if gc is not None:
+            _X11.XFreeGC(self.dpy, gc)
         _X11.XCloseDisplay(self.dpy)
 
 
@@ -1526,8 +1563,11 @@ class OutlineFrameHost:
         ):
             # Paint the white alpha blend directly; child opacity properties
             # are ignored by Mutter. Keep geometry, mapping, and stacking stable.
-            for win in self.wins.values():
-                self.display.repaint_strip(win, desired.rgb, desired.opacity)
+            if glow_opacity is not None:
+                self._paint_ready_glow(rects, glow_opacity)
+            else:
+                for win in self.wins.values():
+                    self.display.repaint_strip(win, desired.rgb, desired.opacity)
             _X11.XFlush(self.display.dpy)
             self.last_place_key = desired
             self._place_labels(x, y, width, parent, offset)
@@ -1563,7 +1603,19 @@ class OutlineFrameHost:
         self.last_frame = desired.frame
         self.last_place_key = desired
         self._set_outline_visible(True)
+        if glow_opacity is not None:
+            self._paint_ready_glow(rects, glow_opacity)
+            _X11.XFlush(self.display.dpy)
         self._place_labels(x, y, width, parent, offset)
+
+    def _paint_ready_glow(
+        self, rects: dict[str, tuple[int, int, int, int]], intensity: float,
+    ) -> None:
+        """Apply the same pulse and inward falloff to all four existing strips."""
+        for edge, (_, _, width, height) in rects.items():
+            self.display.paint_ready_glow(
+                self.wins[edge], edge, width, height, self.spec.rgb, intensity,
+            )
 
     def _place_labels(
         self,
