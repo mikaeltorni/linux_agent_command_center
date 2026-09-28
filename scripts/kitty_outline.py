@@ -3,7 +3,7 @@
 Owned by Agent Command Center so phrase_automation reloads cannot clear or
 stop refreshing outlines. Phase colors match the notes UI agent badge palette
 (RUNNING/ATTN/DRAFT/STOPPED/INTERRUPTED/UNKNOWN); DONE windows receive a
-soft white readiness shine. Optional project RGB is
+brief white readiness glow. Optional project RGB is
 only used when no lifecycle phase is available.
 
 Implementation notes:
@@ -23,13 +23,15 @@ from __future__ import annotations
 
 import base64
 import json
+import math
 import os
 import re
 import shutil
 import subprocess
 import threading
 from collections.abc import Callable, Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import datetime
 from pathlib import Path
 from typing import Any, TextIO
 
@@ -61,10 +63,10 @@ FOCUSED_OUTLINE_HEX = "00ffe6"
 # (Pure 0.5 of a dark project color is effectively invisible; ~0.78 stays
 # translucent while remaining clearly present.)
 OUTLINE_OPACITY = 0.78
-# Ready terminals shine gently white; phase badges remain green. A stable
-# color avoids pulsing and cached placement prevents redraw flicker.
+# Ready terminals briefly breathe white over their green phase border.
+# Only the helper animates opacity; the publisher sends completion identity.
 READY_OUTLINE_RGB = (232, 237, 242)
-READY_OUTLINE_OPACITY = 0.68
+READY_GLOW_SECONDS = 8.0
 # Minimum opacity the visibility contract accepts (unit tests lock this).
 MIN_VISIBLE_OPACITY = 0.65
 # Outside-edge strip thickness in pixels. Does not change Kitty OS geometry —
@@ -106,11 +108,14 @@ class OutlineColor:
         source: ``"focused"`` for the active OS window, ``"rate-limit"`` for
             a blocked account, ``"project"`` for a project color, else
             ``"phase"`` for the agent-phase badge palette.
+        completion_id: Durable DONE timestamp used to consume its glow once.
     """
 
     rgb: tuple[int, int, int]
     opacity: float = OUTLINE_OPACITY
     source: str = "phase"
+    # Durable DONE identity; empty for every other state.
+    completion_id: str = ""
 
     @property
     def hex_rgb(self) -> str:
@@ -131,7 +136,45 @@ class OutlineColor:
 
     def fingerprint(self) -> str:
         """Stable identity for sync diffing (source + RGB + opacity bucket)."""
-        return f"{self.source}:{self.hex_rgb}:{self.opacity:.2f}:{self.css_hex}"
+        identity = f"{self.source}:{self.hex_rgb}:{self.opacity:.2f}:{self.css_hex}"
+        return f"{identity}:{self.completion_id}" if self.completion_id else identity
+
+
+@dataclass
+class ReadyGlow:
+    """One short white opacity pulse per durable completion, consumed by focus.
+
+    The wall clock rejects old completions after reload or workspace return;
+    the monotonic clock drives animation without depending on clock changes.
+    """
+
+    seen: str = ""
+    started: float | None = None
+
+    def sample(
+        self, completion_id: str, *, focused: bool, now: float, wall_time: float,
+    ) -> float | None:
+        """Return glow opacity, or None for the normal phase border."""
+        if completion_id and completion_id != self.seen:
+            self.seen = completion_id
+            try:
+                completed = datetime.fromisoformat(completion_id).timestamp()
+            except ValueError:
+                completed = float("-inf")
+            age = wall_time - completed
+            self.started = now - max(age, 0.0) if 0 <= age < READY_GLOW_SECONDS else None
+        if focused or not completion_id:
+            self.started = None
+        if self.started is None:
+            return None
+        elapsed = now - self.started
+        if elapsed >= READY_GLOW_SECONDS:
+            self.started = None
+            return None
+        # Three gentle breaths, then fade out during the final two seconds.
+        wave = (1 - math.cos(2 * math.pi * elapsed / 2.6)) / 2
+        fade = min(1.0, max(0.0, (READY_GLOW_SECONDS - elapsed) / 2.0))
+        return round((0.25 + 0.4 * wave) * fade, 2)
 
 
 def edge_strip_rects(
@@ -380,6 +423,7 @@ def build_frame_upsert_line(
     return (
         f"UPSERT {note_id} {int(x11_window_id)} {r} {g} {b} "
         f"{float(color.opacity):.3f} {int(thickness)}"
+        + (f" {color.completion_id}" if color.completion_id else "")
     )
 
 
@@ -680,8 +724,8 @@ def resolve_outline_color(
     **Then status:** when a monitor phase is present (``RUNNING``, ``ATTN``,
     ``DONE``, ``DRAFT``, ``STOPPED``, ``INTERRUPTED``, …), use the same
     :data:`AGENT_PHASE_BADGE_COLORS` palette as the notes UI so the border
-    tracks agent status. DONE uses a softer white readiness outline. Project
-    RGB is only used when no phase is available.
+    tracks agent status. DONE keeps its green base beneath a short white
+    readiness glow. Project RGB is only used when no phase is available.
 
     Args:
         project_color: Optional ``(r, g, b)`` from the note's project tag.
@@ -708,10 +752,6 @@ def resolve_outline_color(
             rgb=(r, g, b), opacity=OUTLINE_OPACITY, source="rate-limit"
         )
     phase_key = (phase or "").strip().upper()
-    if phase_key == "DONE":
-        return OutlineColor(
-            rgb=READY_OUTLINE_RGB, opacity=READY_OUTLINE_OPACITY, source="phase"
-        )
     if phase_key:
         hex_color = AGENT_PHASE_BADGE_COLORS.get(
             phase_key, AGENT_PHASE_BADGE_COLORS["UNKNOWN"]
@@ -2203,6 +2243,7 @@ class KittyOutlineSync:
         note_tags: Mapping[str, Any] | None = None,
         workflow_projects: Mapping[str, str] | None = None,
         focused_window_id: int | None = None,
+        completion_ids: Mapping[str, str] | None = None,
     ) -> dict[str, str]:
         """Sync outlines to match the current In Progress notes and phases.
 
@@ -2223,6 +2264,7 @@ class KittyOutlineSync:
                 immediately left of the age label. Missing ids hide the box.
             workflow_projects: Optional note_id → launch project directory or
                 explicit session plan file shown beneath the window controls.
+            completion_ids: Durable DONE timestamps for the once-only glow.
             focused_window_id: Optional X11 focus id override for tests or
                 callers that already sampled the active window. When omitted,
                 this monitor worker probes the active X11 window itself.
@@ -2297,6 +2339,8 @@ class KittyOutlineSync:
                 rate_limited=note_id in limited_ids,
                 focused=note_id in focused_note_ids,
             )
+            if note_id not in limited_ids:
+                color = replace(color, completion_id=(completion_ids or {}).get(note_id, ""))
             frame_desired[note_id] = (int(target.platform_window_id), color)
         try:
             previous_frames = getattr(self, "_frame_fingerprint", None)

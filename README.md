@@ -447,11 +447,14 @@ Place shortcut flags immediately after the command name and before quoted prompt
   tiling plus the maximize row from `linux_monitor_window_hotkeys`, and
   `Shift+Super+<arrow>` is GNOME's move-to-monitor/workspace used by
   `linux_workspaces_setup`.
-- **Ready (DONE) CLI windows** show a steady soft white outline at 68%
-  opacity, providing a subtle shine around the window border. Running,
-  blocked, and attention states retain their existing colors; the focused
-  window retains its teal selection cue. This applies automatically through
-  the `agent-command-center` tracker; no new command or setting is required.
+- **Ready (DONE) CLI windows** briefly glow white: the border gently pulses
+  in opacity for eight seconds, fades, then returns to its normal green.
+  Each completion gets one glow. Selecting the window ends it immediately;
+  clicking away afterward does not replay it. A completion while the window
+  is selected, or an old completion restored later, does not start a glow.
+  Running, blocked, and attention states retain their existing colors, and
+  the focused window retains its teal selection cue. This applies through
+  the `agent-command-center` tracker without a new command or setting.
 - The **focused** window has a teal, translucent outline from the separate
   `linux_window_selection_indicator` GNOME Shell extension. It follows focus
   on every normal application window, including ACC agent terminals. ACC also
