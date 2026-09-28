@@ -432,7 +432,7 @@ Place shortcut flags immediately after the command name and before quoted prompt
   --sync`. Run `acc-window-select --list` to print the current numbering.
   The installer disables GNOME's conflicting "open a new window of dash app
   N" (`Ctrl+Super+<number>`) bindings and restores them on uninstall.
-- **`Ctrl+Super+N` focuses a finished, unviewed task.** The shared
+- **`Super+the key above Tab` (Super+§ on Nordic keyboards) focuses a finished, unviewed task.** The shared
   `acc-window-select --next-unviewed` command reads the taskbar's completion
   acknowledgements and the outline helper's window index. Focusing marks that
   completion viewed through the taskbar; a small selector acknowledgement file
@@ -670,8 +670,15 @@ does not have. Provide that page or cookie to add Cursor later.
 
 The desktop audit checked live custom shortcuts, GNOME/Mutter keybinding
 schemas, installed extension schemas, and the sibling desktop hotkey owners.
-`Ctrl+Super+N` was available and now runs `acc-window-select --next-unviewed`.
-Existing assignments explain why the cycle uses that modifier family:
+`Super+Above_Tab` now runs `acc-window-select --next-unviewed`; Mutter maps
+`Above_Tab` to the physical key above Tab regardless of keyboard layout.
+The installer removes only the matching Super shortcut from GNOME's
+`switch-group` array, retaining Alt+Above_Tab and other alternatives. It saves
+that array once and restores the reserved shortcut on uninstall while preserving
+subsequent user additions. Phrase Automation passes the section key through
+while either Super key is held, so this chord does not start its prefix capture.
+The former Ctrl+Super+N assignment is replaced in the same custom-shortcut slot.
+The remaining desktop assignments are:
 
 | Shortcut | Existing action on the audited desktop |
 | --- | --- |
@@ -686,7 +693,7 @@ Existing assignments explain why the cycle uses that modifier family:
 | Super+N / Super+V, M | Focus active notification / show notification tray |
 | Super+L, O, P, Space, Tab / Shift+Super+S | Lock, rotation lock, displays, input language, overview/application switching / screenshot |
 | Super+less / Super+keypad 1, 3, 5, 7, 9 | Open and sort Kitty / quarter tiling and maximize |
-| Ctrl+Super+N | Next finished, unviewed task (new) |
+| Super+key above Tab (Super+§ on Nordic layouts) | Next finished, unviewed task |
 
 The cycle uses actual workspace placement from the published window index,
 which can differ from a taskbar project's configured workspace. It selects

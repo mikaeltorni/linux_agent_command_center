@@ -20,7 +20,7 @@
 #
 # Components:
 #   - acc_install_window_select_hotkeys(bin_dir): wrapper + 20 number bindings
-#     + the 4 arrow bindings.
+#     + the 4 arrow bindings and Super+Above_Tab unread cycle.
 #   - acc_uninstall_window_select_hotkeys(bin_dir): drop both and restore GNOME.
 #
 # Sourced by lib/codex_agent_tracker.sh (install) and lib/lifecycle.sh
@@ -50,6 +50,67 @@ ACC_WINDOW_SELECT_GNOME_KEY_PREFIX="open-new-window-application"
 #   $1: badge number (1..20) or "move-<direction>" for an arrow step.
 acc_window_select_slot() {
   acc_hotkey_key_path "acc-window-select-$1"
+}
+
+# acc_window_select_group_binding — reserve/restore GNOME's overlapping chord.
+#
+# Args:
+#   $1: "install" to remove Super+Above_Tab, "restore" to hand it back.
+#   $2: target ~/.local/bin directory (for the corresponding state directory).
+#
+# Save the original array once; reinstalling cannot overwrite that backup.
+# Alt and custom alternatives remain available. Restoration merges any user
+# additions made while ACC owned the key, instead of resetting the whole key.
+acc_window_select_group_binding() {
+  local action="$1" bin_dir="$2"
+  command -v gsettings >/dev/null 2>&1 || return 1
+  local state_dir="${AGENT_COMMAND_CENTER_STATE_DIR:-${CODEX_AGENT_TRACKER_STATE_DIR:-${bin_dir%/bin}/state/codex-agent-tracker}}"
+  local backup="$state_dir/window-select-switch-group.txt"
+  local schema="org.gnome.desktop.wm.keybindings" key="switch-group"
+  local current original replacement
+  current="$(run_as_target gsettings get "$schema" "$key")" || return 1
+  original="$current"
+  if [[ "$action" == restore ]]; then
+    run_as_target test -f "$backup" || return 0
+    original="$(run_as_target cat "$backup")" || return 1
+  fi
+  replacement="$(run_as_target python3 - "$action" "$current" "$original" <<'PYCODE'
+import ast
+import sys
+
+def array(value):
+    result = ast.literal_eval(value.removeprefix('@as '))
+    if not isinstance(result, list) or not all(isinstance(item, str) for item in result):
+        raise ValueError('invalid GNOME switch-group array')
+    return result
+
+# Above_Tab is Mutter's layout-independent physical key; named variants can
+# refer to the same key on Nordic/US layouts. Modified Shift/Alt chords stay.
+reserved = {'<super>above_tab', '<super>section', '<super>grave', '<super>0x31'}
+action, raw_current, raw_original = sys.argv[1:]
+current, original = array(raw_current), array(raw_original)
+filtered = [item for item in original if item.lower() not in reserved]
+if action == 'install':
+    result = [item for item in current if item.lower() not in reserved]
+elif current == filtered:
+    result = original
+else:
+    result = current + [item for item in original
+                        if item.lower() in reserved and item not in current]
+print(repr(result))
+PYCODE
+)" || { msg "Could not reserve/restore Super+Above_Tab; leaving GNOME settings intact"; return 1; }
+  if [[ "$current" != "$replacement" && ! ( "$current" == '@as []' && "$replacement" == '[]' ) ]]; then
+    if [[ "$action" == install ]] && ! run_as_target test -f "$backup"; then
+      run_as_target mkdir -p "$state_dir" || return 1
+      printf '%s\n' "$current" | run_as_target tee "$backup" >/dev/null || return 1
+    fi
+    run_as_target gsettings set "$schema" "$key" "$replacement" || return 1
+    msg "Updated GNOME switch-group alternatives for Super+Above_Tab ($action)"
+  fi
+  if [[ "$action" == restore ]]; then
+    run_as_target rm -f "$backup"
+  fi
 }
 
 # acc_install_window_select_hotkeys — install the wrapper, the 20 number
@@ -104,11 +165,13 @@ EOF
       "$bin_dir/acc-window-select --move $direction" || true
   done
 
-  # Ctrl+Super+N is free in the desktop audit and shares the selector family.
-  # Plain Super+N belongs to GNOME's active-notification focus.
-  acc_hotkey_register "$(acc_window_select_slot "next-unviewed")" \
-    "ACC Next Unviewed Finished Task" "<Control><Super>n" \
-    "$bin_dir/acc-window-select --next-unviewed" || true
+  # Mutter resolves Above_Tab to the physical key above Tab on every layout.
+  # Phrase Automation forwards the same key while Super is held.
+  if acc_window_select_group_binding install "$bin_dir"; then
+    acc_hotkey_register "$(acc_window_select_slot "next-unviewed")" \
+      "ACC Next Unviewed Finished Task" "<Super>Above_Tab" \
+      "$bin_dir/acc-window-select --next-unviewed" || true
+  fi
 
   # Free the row from GNOME's dash "open new window of application N".
   if command -v gsettings >/dev/null 2>&1; then
@@ -136,6 +199,7 @@ acc_uninstall_window_select_hotkeys() {
     acc_hotkey_unregister "$(acc_window_select_slot "move-$direction")"
   done
   acc_hotkey_unregister "$(acc_window_select_slot "next-unviewed")"
+  acc_window_select_group_binding restore "$bin_dir" || true
   run_as_target rm -f "$bin_dir/acc-window-select"
   if command -v gsettings >/dev/null 2>&1; then
     local app

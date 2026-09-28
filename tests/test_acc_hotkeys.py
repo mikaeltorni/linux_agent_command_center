@@ -350,9 +350,62 @@ def test_unviewed_cycle_binding_install_and_uninstall(tmp_path):
           tmp_path, extra_lib=WINDOW_SELECT)
     slot = _select_slot("next-unviewed")
     assert slot in _list_file(tmp_path)
-    assert _slot_file(tmp_path, slot, "binding").read_text() == "<Control><Super>n"
+    assert _slot_file(tmp_path, slot, "binding").read_text() == "<Super>Above_Tab"
     assert _slot_file(tmp_path, slot, "command").read_text() == (
         f"{tmp_path}/bin/acc-window-select --next-unviewed")
     _bash(f'acc_uninstall_window_select_hotkeys "{tmp_path}/bin"',
           tmp_path, extra_lib=WINDOW_SELECT)
     assert slot not in _list_file(tmp_path)
+
+
+def test_unread_chord_preserves_and_restores_gnome_group_alternatives(tmp_path):
+    """Reserve only the matching Super chord, without losing custom alternatives."""
+    (tmp_path / "bin").mkdir(exist_ok=True)
+    original = "['<Super>Above_Tab', '<Alt>Above_Tab', '<Control>F6']"
+    group_file = tmp_path / "org.gnome.desktop.wm.keybindings.switch-group"
+    group_file.write_text(original)
+    # A repeated install must preserve the pre-ACC restoration value.
+    _bash(f'acc_install_window_select_hotkeys "{tmp_path}/bin"\n'
+          f'acc_install_window_select_hotkeys "{tmp_path}/bin"',
+          tmp_path, extra_lib=WINDOW_SELECT)
+    assert group_file.read_text() == "['<Alt>Above_Tab', '<Control>F6']"
+    _bash(f'acc_uninstall_window_select_hotkeys "{tmp_path}/bin"',
+          tmp_path, extra_lib=WINDOW_SELECT)
+    assert group_file.read_text() == original
+
+
+def test_unread_chord_uninstall_preserves_new_user_group_shortcuts(tmp_path):
+    (tmp_path / "bin").mkdir(exist_ok=True)
+    group_file = tmp_path / "org.gnome.desktop.wm.keybindings.switch-group"
+    group_file.write_text("['<Super>Above_Tab', '<Alt>Above_Tab']")
+    _bash(f'acc_install_window_select_hotkeys "{tmp_path}/bin"',
+          tmp_path, extra_lib=WINDOW_SELECT)
+    group_file.write_text("['<Alt>Above_Tab', '<Control>F7']")
+    _bash(f'acc_uninstall_window_select_hotkeys "{tmp_path}/bin"',
+          tmp_path, extra_lib=WINDOW_SELECT)
+    assert group_file.read_text() == "['<Alt>Above_Tab', '<Control>F7', '<Super>Above_Tab']"
+
+
+def test_unread_chord_migrates_the_existing_slot_and_preserves_shift_switching(tmp_path):
+    (tmp_path / "bin").mkdir(exist_ok=True)
+    backwards = tmp_path / "org.gnome.desktop.wm.keybindings.switch-group-backward"
+    original = "['<Shift><Super>Above_Tab', '<Shift><Alt>Above_Tab']"
+    backwards.write_text(original)
+    _bash('acc_hotkey_register "$(acc_window_select_slot next-unviewed)" '
+          '\'ACC old cycle\' \'<Control><Super>n\' \'old-command\'\n'
+          f'acc_install_window_select_hotkeys "{tmp_path}/bin"',
+          tmp_path, extra_lib=WINDOW_SELECT)
+    slot = _select_slot("next-unviewed")
+    assert _list_file(tmp_path).count(slot) == 1
+    assert _slot_file(tmp_path, slot, "binding").read_text() == "<Super>Above_Tab"
+    assert backwards.read_text() == original
+
+
+def test_invalid_gnome_group_array_is_not_overwritten(tmp_path):
+    (tmp_path / "bin").mkdir(exist_ok=True)
+    group_file = tmp_path / "org.gnome.desktop.wm.keybindings.switch-group"
+    group_file.write_text("invalid-array")
+    _bash(f'acc_install_window_select_hotkeys "{tmp_path}/bin"',
+          tmp_path, extra_lib=WINDOW_SELECT)
+    assert group_file.read_text() == "invalid-array"
+    assert _select_slot("next-unviewed") not in _list_file(tmp_path)

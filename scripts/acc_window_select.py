@@ -16,7 +16,7 @@ exactly like clicking into the terminal to type in it.
 Nothing is re-derived here. The helper publishes its live numbering (see
 :mod:`acc_window_index`) and this CLI resolves the pressed number against that
 file, so the window that gets focus is always the one whose badge was pressed.
-``Ctrl+Super+N`` selects a finished task whose result has not been viewed,
+``Super+Above_Tab`` (Super+§ on Nordic keyboards) selects a finished task whose result has not been viewed,
 using the taskbar's completion acknowledgements. It clears the current workspace
 in badge-number order, then moves to the next workspace with unread tasks,
 wrapping after the last workspace. Activation gives the terminal keyboard focus
