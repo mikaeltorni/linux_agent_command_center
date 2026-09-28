@@ -2946,3 +2946,28 @@ def test_outline_publisher_sends_completion_identity_only_for_done():
     )
     apply_outlines_from_entries([ready, running], outline_sync=syncer)
     assert syncer.sync.call_args.kwargs["completion_ids"] == {"acc-ready": _now().isoformat()}
+
+
+def test_completed_footer_freezes_work_history_despite_stale_active_hook(tmp_path):
+    now = _now()
+    state = {"agents": {"tok": {
+        "token": "tok", "kind": "codex", "feature_key": "fk",
+        "active_turn": True, "active_started_at": (now - timedelta(minutes=5)).isoformat(),
+    }}}
+    registry = [{"id": "session", "kind": "codex", "tmux_name": "acc-finished",
+                 "launch_env": {"CODEX_AGENT_FEATURE_KEY": "fk"}}]
+    history = WorkHistory(path=tmp_path / WORK_HISTORY_FILENAME)
+    history.observe("acc-finished", working=True, now=now - timedelta(seconds=1))
+    activity = {}
+    stamps = []
+    for at in (now, now + timedelta(seconds=1), now + timedelta(seconds=12)):
+        entry = build_agent_status_entries(
+            state, registry, now=at,
+            capture_pane=lambda _: "Worked for 6m 17s · Sep 27 at 10:39 AM\n› Ask Codex to do anything\n",
+            tmux_has_session=lambda _: True, work_history=history,
+            activity_state=activity, tmux_session_starts=lambda: {},
+        )[0]
+        assert entry.phase == "DONE"
+        assert history.get("acc-finished").working_since is None
+        stamps.append(entry.last_worked_at)
+    assert stamps == [now, now, now]
