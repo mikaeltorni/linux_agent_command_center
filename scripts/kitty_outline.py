@@ -144,27 +144,41 @@ class OutlineColor:
 class ReadyGlow:
     """One short white opacity pulse per durable completion, consumed by focus.
 
-    The wall clock rejects old completions after reload or workspace return;
-    the monotonic clock drives animation without depending on clock changes.
+    Offers are validated when delivered, then wait for the window to become
+    visible. The monotonic clock measures eight seconds from its first display.
     """
 
     seen: str = ""
     started: float | None = None
+    pending: bool = False
+
+    def offer(self, completion_id: str, *, wall_time: float) -> None:
+        """Queue a newly delivered completion even while its window is hidden."""
+        if not completion_id:
+            self.pending = False
+            self.started = None
+        elif completion_id != self.seen:
+            self.seen = completion_id
+            self.started = None
+            try:
+                age = wall_time - datetime.fromisoformat(completion_id).timestamp()
+            except ValueError:
+                age = float("inf")
+            # Delivery can take several monitor samples; reject restored old
+            # hook records, then retain accepted events across workspace waits.
+            self.pending = -1 <= age < 30
 
     def sample(
         self, completion_id: str, *, focused: bool, now: float, wall_time: float,
     ) -> float | None:
         """Return glow opacity, or None for the normal phase border."""
-        if completion_id and completion_id != self.seen:
-            self.seen = completion_id
-            try:
-                completed = datetime.fromisoformat(completion_id).timestamp()
-            except ValueError:
-                completed = float("-inf")
-            age = wall_time - completed
-            self.started = now - max(age, 0.0) if 0 <= age < READY_GLOW_SECONDS else None
+        self.offer(completion_id, wall_time=wall_time)
         if focused or not completion_id:
+            self.pending = False
             self.started = None
+        elif self.pending:
+            self.pending = False
+            self.started = now
         if self.started is None:
             return None
         elapsed = now - self.started
@@ -175,6 +189,17 @@ class ReadyGlow:
         wave = (1 - math.cos(2 * math.pi * elapsed / 2.6)) / 2
         fade = min(1.0, max(0.0, (READY_GLOW_SECONDS - elapsed) / 2.0))
         return round((0.25 + 0.4 * wave) * fade, 2)
+
+
+def ready_glow_rgb(base: tuple[int, int, int], opacity: float) -> tuple[int, int, int]:
+    """Composite a translucent white glow onto the normal border color.
+
+    Mutter ignores window-opacity properties on reparented child strips.
+    Blending pixels directly makes the same opacity pulse visible there.
+    """
+    alpha = max(0.0, min(1.0, opacity))
+    return tuple(round(channel + (white - channel) * alpha)
+                 for channel, white in zip(base, READY_OUTLINE_RGB))
 
 
 def edge_strip_rects(
