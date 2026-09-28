@@ -109,6 +109,33 @@ def unviewed_tasks(
     return tasks
 
 
+def next_unviewed_task(
+    tasks: Sequence[UnviewedTask], desktop: int
+) -> UnviewedTask | None:
+    """Choose the lowest unread badge here, then on the next workspace.
+
+    Args:
+        tasks: Eligible tasks joined to the outline helper's actual placement.
+        desktop: Current zero-based X11 workspace.
+
+    Returns:
+        One task, or None when every workspace is clear. Workspaces greater
+        than the current one come next in numeric order, followed by earlier
+        workspaces after wrapping. Empty workspaces are skipped.
+    """
+    return min(
+        tasks,
+        key=lambda task: (
+            task.window.desktop != desktop,
+            task.window.desktop < desktop,
+            task.window.desktop,
+            task.window.number,
+            task.window.x11_id,
+        ),
+        default=None,
+    )
+
+
 @log_call(logger)
 def remember_viewed_task(task: UnviewedTask) -> bool:
     """Remember a successfully focused completion until taskbar refresh.
