@@ -622,7 +622,13 @@ publishes this status for sessions without a Phrase Automation note as well.
 
 `model-status` (entrypoint `agent-command-center`) also publishes per-harness
 estimated tokens-per-second, tokens-per-minute, and tokens-per-hour in
-`harness_rates` (rolling 1s / 60s / 3600s windows over reported increments). ACC counts reported tokens from
+`harness_rates`. Tokens/s is the rolling 60-second token count divided by 60;
+tokens/min and tokens/hour are totals from rolling 60s / 3600s windows. CLI
+usage is often reported once per response, so assigning an entire response to
+one second produced false throughput spikes. The panel now uses the same
+one-minute average between reports and at response completion. These rates
+sum all sessions of a harness, so simultaneous agents can raise the total.
+ACC counts reported tokens from
 local Codex, Claude, Grok (``~/.grok/logs/unified.jsonl`` ``inference_done``
 loops), OpenCode, and Gemini CLI histories itself; it does not
 call Phrase Automation. Numbered Codex accounts (`ca1` / `ca2`) share the Codex

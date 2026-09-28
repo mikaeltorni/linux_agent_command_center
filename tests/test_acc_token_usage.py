@@ -8,6 +8,8 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from acc_token_usage import (  # noqa: E402
@@ -209,10 +211,10 @@ def test_harness_rates_report_tok_s_and_na_when_no_counters():
 
     rows = {row["kind"]: row for row in harness_rates(increments, now=NOW)}
 
-    assert rows["codex"]["tokens_per_second"] == 25
+    assert rows["codex"]["tokens_per_second"] == pytest.approx(25 / 60)
     assert rows["codex"]["tokens_per_minute"] == 25
     assert rows["codex"]["tokens_per_hour"] == 25
-    assert rows["claude"]["tokens_per_second"] == 0
+    assert rows["claude"]["tokens_per_second"] == pytest.approx(10 / 60)
     assert rows["claude"]["tokens_per_minute"] == 10
     assert rows["grok"]["tokens_per_second"] is None
     assert rows["grok"]["tokens_per_minute"] is None
@@ -296,7 +298,7 @@ def test_grok_inference_done_counts_completion_and_reasoning(tmp_path):
     rows = {row["kind"]: row for row in harness_rates(increments, now=NOW)}
 
     assert sorted(item.tokens for item in grok) == [25, 60]
-    assert rows["grok"]["tokens_per_second"] == 60
+    assert rows["grok"]["tokens_per_second"] == 1
     assert rows["grok"]["tokens_per_minute"] == 60
     assert rows["grok"]["tokens_per_hour"] == 85
 
@@ -308,53 +310,60 @@ def test_publish_payload_includes_independent_tokens_per_second(tmp_path):
     payload = publish_model_status([], [], now=NOW, state_dir=tmp_path, home=tmp_path)
     rates = {row["kind"]: row for row in payload["harness_rates"]}
 
-    assert rates["codex"]["tokens_per_second"] == 100
+    assert rates["codex"]["tokens_per_second"] == pytest.approx(100 / 60)
     assert rates["codex"]["tokens_per_minute"] == 100
     assert rates["codex"]["tokens_per_hour"] == 100
     assert rates["qwen"]["tokens_per_second"] is None
     assert payload["harness_rates"][0]["kind"] == "claude"
 
 
-def test_rate_windows_on_batched_turn_end_and_frequent_events():
+def test_rates_are_independent_of_usage_report_batching():
     from acc_token_usage import TokenIncrement
 
-    batched = (
-        TokenIncrement(timestamp=NOW_TS - 10, tokens=8000, harness="codex", project="", source="batch"),
+    # Six 900-token reports over a minute must not flash 900 tok/s at each
+    # completion. A stream reporting the same work more often has the same rate.
+    batched = tuple(
+        TokenIncrement(NOW_TS - offset, 900, "codex", "", "batch")
+        for offset in (0, 10, 20, 30, 40, 50)
     )
-    at_event = {row["kind"]: row for row in harness_rates(batched, now=datetime.fromtimestamp(NOW_TS - 10, tz=timezone.utc))}
-    after_silence = {row["kind"]: row for row in harness_rates(batched, now=NOW)}
     frequent = tuple(
-        TokenIncrement(
-            timestamp=NOW_TS - offset,
-            tokens=20,
-            harness="claude",
-            project="",
-            source="freq",
-        )
-        for offset in (0.1, 0.3, 0.5, 0.7, 0.9)
+        TokenIncrement(NOW_TS - offset, 90, "codex", "", "stream")
+        for offset in range(60)
     )
-    frequent_rows = {row["kind"]: row for row in harness_rates(frequent, now=NOW)}
-    expected_frequent = tokens_in_window(
-        frequent, now=NOW_TS, window_seconds=1.0, harness="claude"
-    )
-    expected_minute = tokens_in_window(
-        batched, now=NOW_TS, window_seconds=60.0, harness="codex"
-    )
+    for increments in (batched, frequent):
+        rows = harness_rates(increments, now=NOW)
+        row = next(row for row in rows if row["kind"] == "codex")
+        assert row["tokens_per_second"] == 90
+        assert row["tokens_per_minute"] == 5400
+        assert row["tokens_per_hour"] == 5400
 
-    assert at_event["codex"]["tokens_per_second"] == 8000
-    assert at_event["codex"]["tokens_per_minute"] == 8000
-    assert at_event["codex"]["tokens_per_hour"] == 8000
-    assert after_silence["codex"]["tokens_per_second"] == 0
-    assert after_silence["codex"]["tokens_per_minute"] == expected_minute == 8000
-    assert after_silence["codex"]["tokens_per_hour"] == 8000
-    assert frequent_rows["claude"]["tokens_per_second"] == expected_frequent == 100
-    assert frequent_rows["claude"]["tokens_per_minute"] == 100
-    assert frequent_rows["claude"]["tokens_per_hour"] == 100
-    source = Path(__file__).resolve().parents[1] / "scripts" / "acc_token_usage.py"
-    text = source.read_text(encoding="utf-8")
-    assert "used_percent" not in text
-    assert "autoPercentUsed" not in text
-    assert "tokens_in_window(" in text
+    # Counts stay visible between usage reports, rather than switching from a
+    # one-second completion burst to a different denominator on the next poll.
+    later = datetime.fromtimestamp(NOW_TS + 1, tz=timezone.utc)
+    row = next(row for row in harness_rates(batched, now=later) if row["kind"] == "codex")
+    assert row["tokens_per_second"] == 90
+    idle = datetime.fromtimestamp(NOW_TS + 61, tz=timezone.utc)
+    row = next(row for row in harness_rates(batched, now=idle) if row["kind"] == "codex")
+    assert row["tokens_per_second"] == 0
+    assert row["tokens_per_minute"] == 0
+    assert row["tokens_per_hour"] == 5400
+
+
+def test_custom_rate_window_divides_count_by_elapsed_seconds():
+    from acc_token_usage import TokenIncrement
+
+    increments = (TokenIncrement(NOW_TS, 900, "codex", "", "batch"),)
+    rows = harness_rates(increments, now=NOW, window_seconds=10)
+    row = next(row for row in rows if row["kind"] == "codex")
+    assert row["tokens_per_second"] == 90
+    assert row["tokens_per_minute"] == 900
+    assert row["tokens_per_hour"] == 900
+
+
+@pytest.mark.parametrize("window", [0, -1, float("nan"), float("inf")])
+def test_rate_window_requires_finite_positive_duration(window):
+    with pytest.raises(ValueError, match="positive finite"):
+        harness_rates([], now=NOW, window_seconds=window)
 
 
 def test_daily_totals_map_worktrees_to_live_checkout(tmp_path):
@@ -456,7 +465,7 @@ def test_model_status_json_cli_twice_agrees_on_fixture_rates(tmp_path):
     rates = {row["kind"]: row for row in payload1["harness_rates"]}
 
     assert payload1["harness_rates"] == payload2["harness_rates"]
-    assert rates["codex"]["tokens_per_second"] == 100
+    assert rates["codex"]["tokens_per_second"] == pytest.approx(100 / 60)
     assert rates["codex"]["tokens_per_minute"] == 100
     assert rates["codex"]["tokens_per_hour"] == 100
     assert "used_percent" not in first.stdout
