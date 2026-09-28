@@ -2995,6 +2995,7 @@ def test_ready_glow_ignores_startup_and_quiet_redraw_until_final_footer(tmp_path
     assert sample(1, "• Working (1s • esc to interrupt)\n› \n") == {}
     assert sample(3, "• Working (3s • esc to interrupt)\n› \n") == {}
     # The start/redraw gap that reproduced the user's false glow.
+    assert sample(14, "Worked for 2m · 1:33 AM\n› Ask Codex to do anything\n") == {}
     assert sample(15, "› Ask Codex to do anything\n") == {}
     assert sample(16, "• Working (16s • esc to interrupt)\n› \n") == {}
     assert sample(18, "• Working (18s • esc to interrupt)\n› \n") == {}

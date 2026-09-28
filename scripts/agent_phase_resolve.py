@@ -159,18 +159,24 @@ _CODEX_TURN_COMPLETED_RE = re.compile(
 )
 
 
-def pane_turn_completed(pane_text: str) -> bool:
-    """Return whether the latest turn marker in the pane tail is Codex's final footer.
+def pane_completed_footer(pane_text: str) -> str:
+    """Return the latest final footer text, or empty if a newer spinner wins.
 
-    An earlier completion line in scrollback must not hide a newer spinner.
+    The marker identifies a completed turn across redraws, so replaying an old
+    footer while starting another turn cannot signal a new completion.
     """
     tail = (pane_text or "").splitlines()[-_TURN_IN_PROGRESS_TAIL_LINES:]
     for line in reversed(tail):
         if _CODEX_TURN_COMPLETED_RE.search(line):
-            return True
+            return line.strip()
         if any(pattern.search(line.rstrip()) for pattern in _TURN_IN_PROGRESS_RES):
-            return False
-    return False
+            return ""
+    return ""
+
+
+def pane_turn_completed(pane_text: str) -> bool:
+    """Return whether the latest turn marker is Codex's final footer."""
+    return bool(pane_completed_footer(pane_text))
 
 
 def pane_turn_in_progress(pane_text: str) -> bool:
