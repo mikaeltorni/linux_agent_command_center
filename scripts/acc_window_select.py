@@ -22,6 +22,7 @@ The arrow steps run on the published boxes through the shared grid rule in
 Usage:
     acc_window_select.py <number>     # focus window <number> of this workspace
     acc_window_select.py --move left  # step the selection to the left neighbour
+    acc_window_select.py --next-unviewed  # focus a finished unopened task
     acc_window_select.py --list       # print the published numbering (debug)
 """
 
@@ -34,6 +35,7 @@ import sys
 from collections.abc import Callable, Sequence
 
 from acc_logging_utils import get_logger, log_call
+from acc_unviewed_tasks import remember_viewed_task, unviewed_tasks
 from acc_window_grid import DIRECTIONS, GridWindow, neighbor_key
 from acc_window_index import IndexedWindow, read_window_index, select_window_number
 
@@ -299,6 +301,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="move the selection one step from the focused terminal",
     )
     parser.add_argument(
+        "--next-unviewed",
+        action="store_true",
+        help="focus the next finished, unopened task on this workspace",
+    )
+    parser.add_argument(
         "--list",
         action="store_true",
         help="print the published numbering (number, window id, workspace)",
@@ -326,20 +333,37 @@ def main(
     """
     parser = build_parser()
     args = parser.parse_args(argv)
-    if args.move and args.number is not None:
-        parser.error("give a window number or --move, not both")
+    if sum((args.number is not None, bool(args.move), args.next_unviewed, args.list)) > 1:
+        parser.error("give only one of a window number, --move, --next-unviewed, --list")
     windows = read_window_index()
     if args.list:
         for window in sorted(windows, key=lambda item: (item.desktop or 0, item.number)):
             # Documented machine-readable output: keep it on stdout.
             print(f"{window.number}\t{window.x11_id}\t{window.desktop}\t{window.note_id}")
         return 0
-    if args.move is None and args.number is None:
-        parser.error("a window number or --move <direction> is required")
+    if args.move is None and args.number is None and not args.next_unviewed:
+        parser.error("a window number, --move <direction>, or --next-unviewed is required")
     if not windows:
         logger.warning("no published window numbering; is the outline helper running?")
         return 1
     desktop = current_desktop(which=which, run=run)
+    if args.next_unviewed:
+        if desktop is None:
+            logger.warning("cannot cycle without a known current workspace")
+            return 1
+        active_id = active_window_id(which=which, run=run)
+        if active_id is None:
+            logger.warning("cannot cycle without a known focused window")
+            return 1
+        tasks = unviewed_tasks(windows, active_id)
+        task = next((item for item in tasks if item.window.desktop == desktop), None)
+        if task is None:
+            logger.info("no unviewed completed tasks on workspace=%s", desktop)
+            return 1
+        if not focus_window(task.window, which=which, run=run):
+            return 1
+        remember_viewed_task(task)
+        return 0
     if args.move:
         window = select_direction(
             windows, args.move, active_window_id(which=which, run=run), desktop

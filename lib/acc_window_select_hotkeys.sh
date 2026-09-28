@@ -104,6 +104,12 @@ EOF
       "$bin_dir/acc-window-select --move $direction" || true
   done
 
+  # Ctrl+Super+N is free in the desktop audit and shares the selector family.
+  # Plain Super+N belongs to GNOME's active-notification focus.
+  acc_hotkey_register "$(acc_window_select_slot "next-unviewed")" \
+    "ACC Next Unviewed Finished Task" "<Control><Super>n" \
+    "$bin_dir/acc-window-select --next-unviewed" || true
+
   # Free the row from GNOME's dash "open new window of application N".
   if command -v gsettings >/dev/null 2>&1; then
     local app
@@ -129,6 +135,7 @@ acc_uninstall_window_select_hotkeys() {
   for direction in "${ACC_WINDOW_SELECT_DIRECTIONS[@]}"; do
     acc_hotkey_unregister "$(acc_window_select_slot "move-$direction")"
   done
+  acc_hotkey_unregister "$(acc_window_select_slot "next-unviewed")"
   run_as_target rm -f "$bin_dir/acc-window-select"
   if command -v gsettings >/dev/null 2>&1; then
     local app
