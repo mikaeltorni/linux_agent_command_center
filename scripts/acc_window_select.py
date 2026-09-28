@@ -359,9 +359,8 @@ def main(
             logger.warning("cannot cycle without a known current workspace")
             return 1
         active_id = active_window_id(which=which, run=run)
-        if active_id is None:
-            logger.warning("cannot cycle without a known focused window")
-            return 1
+        # Desktop/overview focus can have no X11 application window. The
+        # published unread queue still tells us which terminal to enter.
         tasks = unviewed_tasks(windows, active_id)
         task = next_unviewed_task(tasks, desktop)
         if task is None:

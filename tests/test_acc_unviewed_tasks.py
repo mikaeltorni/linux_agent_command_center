@@ -237,3 +237,11 @@ def test_real_workspace_from_index_outranks_taskbar_catalog(tmp_path, monkeypatc
     calls, run = runner(desktop=4)
     assert invoke(run) == 0
     assert focused(calls) == [102]
+
+
+def test_cycle_enters_queue_when_no_application_window_is_focused(tmp_path, monkeypatch):
+    """Desktop/overview focus has no application id but still has a workspace."""
+    seed(tmp_path, monkeypatch)
+    calls, run = runner(active="no-active-window")
+    assert invoke(run) == 0
+    assert focused(calls) == [101]
