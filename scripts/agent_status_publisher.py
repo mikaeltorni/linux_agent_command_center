@@ -57,7 +57,7 @@ from agent_phase_resolve import (
     codex_footer_elapsed_seconds,
     live_text_box_present,
     pane_has_active_goal,
-    pane_turn_completed,
+    pane_completed_footer,
     resolve_last_activity_at,
     resolve_lifecycle_decision,
     strip_live_text_box_draft,
@@ -969,10 +969,15 @@ def build_agent_status_entries(
             # A live Codex hook owns the run until Stop. Pane heuristics may
             # briefly call a quiet turn DONE or a queued draft DRAFT.
             decision = LifecycleDecision(PHASE_RUNNING, "active-turn-hook")
+        completed_footer = pane_completed_footer(pane_text)
+        new_footer = bool(completed_footer) and completed_footer != previous_pane.get("ready_footer_last")
         if (
             not active_turn
-            and (previous_pane.get("ready_run_seen") or previous_pane.get("ready_completed_at"))
-            and pane_turn_completed(pane_text)
+            and (
+                (previous_pane.get("ready_run_seen") and new_footer)
+                or previous_pane.get("ready_completed_at")
+            )
+            and completed_footer
             and decision.phase not in {PHASE_STOPPED, PHASE_INTERRUPTED, PHASE_DRAFT, PHASE_ATTN}
         ):
             # A real final footer ends a proven run without waiting for the
@@ -1149,8 +1154,8 @@ def build_agent_status_entries(
         if decision.phase == PHASE_DONE:
             hook_end = _parse_iso(turn_ended_at)
             hook_start = _parse_iso(turn_started_at)
-            if pane_turn_completed(pane_text):
-                if ready_run_seen:
+            if completed_footer:
+                if ready_run_seen and new_footer:
                     ready_stamp = reference
                     ready_run_seen = False
                     logger.info("ready completion confirmed by footer session=%s", tmux_name)
@@ -1161,6 +1166,7 @@ def build_agent_status_entries(
         pane_store.setdefault(tmux_name, {}).update({
             "ready_run_seen": ready_run_seen,
             "ready_completed_at": ready_stamp.isoformat() if ready_stamp else "",
+            "ready_footer_last": completed_footer or previous_pane.get("ready_footer_last", ""),
         })
         entries.append(
             AgentStatusEntry(
