@@ -88,6 +88,7 @@ _TRAILING_STATUS_CHROME_RE = re.compile(
     r"^\s*─{8,}\s*$|"
     r"^\s*━{8,}\s*$|"
     r"^\s*[╭╮╯╰┌┐┘└][─━═\-╭╮╯╰┌┐┘└\s]*$|"
+    r"^Earlier messages available\.|"
     r"^→:expand\b"
     r")",
     re.IGNORECASE,
@@ -152,7 +153,8 @@ _TURN_IN_PROGRESS_TAIL_LINES = 15
 # Require duration units and footer punctuation so ordinary prose cannot end a run.
 _CODEX_TURN_COMPLETED_RE = re.compile(
     r"^\s*(?:[─━-]+\s*)?Worked for\s+(?:\d+\s*[hms]\s*)+"
-    r"(?:[─━-]|·\s*\d{1,2}:\d{2}\s*[AP]M|$)",
+    r"(?:[─━-]|·\s*(?:(?:[A-Za-z]+\s+\d{1,2}|Yesterday|Today)\s+at\s+)?"
+    r"\d{1,2}:\d{2}\s*[AP]M|$)",
     re.IGNORECASE,
 )
 
@@ -703,6 +705,14 @@ def resolve_lifecycle_decision(
             or (completed_at is not None and completed_at >= attention_pulse_at)
         )
     )
+    # Codex keeps the live composer below a historical viewport. Its text
+    # and old spinners are browsing evidence, not current agent output.
+    if (
+        not active_turn
+        and re.search(r"^\s*↓ Back to bottom · esc\s*$", pane_text, re.MULTILINE)
+        and not live_text_box_has_draft(pane_text)
+    ):
+        return LifecycleDecision(PHASE_DONE, "history-viewport")
     if pane_turn_in_progress(pane_text):
         # Positive on-screen evidence beats every change-inferred heuristic
         # below: the CLI only paints this footer while a turn is in flight, and
