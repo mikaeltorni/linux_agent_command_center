@@ -356,7 +356,11 @@ def main(
             logger.warning("cannot cycle without a known focused window")
             return 1
         tasks = unviewed_tasks(windows, active_id)
-        task = next((item for item in tasks if item.window.desktop == desktop), None)
+        task = min(
+            (item for item in tasks if item.window.desktop == desktop),
+            key=lambda item: (item.window.number, item.window.x11_id),
+            default=None,
+        )
         if task is None:
             logger.info("no unviewed completed tasks on workspace=%s", desktop)
             return 1

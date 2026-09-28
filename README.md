@@ -437,7 +437,9 @@ Place shortcut flags immediately after the command name and before quoted prompt
   acknowledgements and the outline helper's window index. Focusing marks that
   completion viewed through the taskbar; a small selector acknowledgement file
   prevents repeat selection before its refresh. You can type another prompt
-  in the focused terminal. With no eligible task on this workspace, nothing
+  in the focused terminal. Tasks on the current workspace are selected by
+  ascending published badge number, matching the existing monitor and position
+  ordering. With no eligible task on this workspace, nothing
   moves (exit status 1). Running agents and input-waiting agents are skipped.
 - **`Ctrl+Super+<arrow>` moves the selection one terminal at a time.** From the
   focused agent terminal, `Left`/`Right` step along its row and `Up`/`Down` to
