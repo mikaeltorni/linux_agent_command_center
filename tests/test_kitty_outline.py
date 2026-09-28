@@ -1112,16 +1112,89 @@ def test_workflow_panel_reloads_the_agents_edited_plan(tmp_path, monkeypatch):
     assert "[x] Establish worktree" in host.workflow.spec.text()
 
 
-def test_ready_cli_border_is_soft_white_and_stable():
-    """DONE uses a translucent white outline without changing badge colors."""
-    ready = resolve_outline_color((10, 20, 30), "DONE")
-    assert ready.rgb == (232, 237, 242)
-    assert ready.opacity == 0.68
-    assert AGENT_PHASE_BADGE_COLORS["DONE"] == "22c55e"
-    assert ready.fingerprint() == resolve_outline_color(None, "DONE").fingerprint()
+def test_ready_glow_is_once_per_completion_and_acknowledged_by_focus():
+    from kitty_outline import ReadyGlow
+    from datetime import datetime, timezone
+    stamp = datetime.fromtimestamp(1000, timezone.utc).isoformat()
+    pulse = ReadyGlow()
+    assert pulse.sample(stamp, focused=False, now=0, wall_time=1000) is not None
+    low = pulse.sample(stamp, focused=False, now=0, wall_time=1000)
+    high = pulse.sample(stamp, focused=False, now=1.3, wall_time=1001.3)
+    assert 0.2 <= low < high <= 0.65
+    assert pulse.sample(stamp, focused=True, now=2, wall_time=1002) is None
+    assert pulse.sample(stamp, focused=False, now=3, wall_time=1003) is None
+    # The publisher can repaint teal and green on focus changes; those
+    # spec changes do not replay an already acknowledged completion.
+    assert pulse.sample("", focused=True, now=4, wall_time=1004) is None
+    assert pulse.sample(stamp, focused=False, now=5, wall_time=1005) is None
+    newer = datetime.fromtimestamp(1006, timezone.utc).isoformat()
+    assert pulse.sample(newer, focused=False, now=6, wall_time=1006) is not None
+    assert pulse.sample(newer, focused=False, now=14, wall_time=1014) is None
+    assert pulse.sample(newer, focused=False, now=15, wall_time=1015) is None
+
+
+def test_old_or_selected_completion_does_not_start_glowing():
+    from kitty_outline import ReadyGlow
+    from datetime import datetime, timezone
+    stamp = datetime.fromtimestamp(1000, timezone.utc).isoformat()
+    assert ReadyGlow().sample(stamp, focused=False, now=0, wall_time=1100) is None
+    pulse = ReadyGlow()
+    assert pulse.sample(stamp, focused=True, now=0, wall_time=1000) is None
+    assert pulse.sample(stamp, focused=False, now=1, wall_time=1001) is None
+    assert ReadyGlow().sample("bad timestamp", focused=False, now=0, wall_time=1000) is None
+    assert resolve_outline_color(None, "DONE").hex_rgb == "22c55e"
+
+
+def test_ready_glow_updates_opacity_without_remapping_and_restores_green(monkeypatch):
+    import kitty_outline_helper as helper
+    from datetime import datetime, timezone
+    stamp = datetime.fromtimestamp(1000, timezone.utc).isoformat()
+    host, display = _host_with_mock_display()
+    host.spec.completion_id = stamp
+    clock = [0.0]
+    monkeypatch.setattr(helper.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(helper.time, "time", lambda: 1000 + clock[0])
+    monkeypatch.setattr(helper._X11, "XFlush", lambda _display: None)
+    monkeypatch.setattr(helper._X11, "XUnmapWindow", lambda *_args: None)
+    host.place(10, 20, 800, 600)
+    assert all(call.args[5] == (232, 237, 242) for call in display.place.call_args_list)
+    display.place.reset_mock()
+    clock[0] = 1.3
+    host.place(10, 20, 800, 600)
+    assert display.place.call_count == 0
+    assert display._set_opacity.call_count == 4
+    clock[0] = 2
+    host.place(10, 20, 800, 600, focused_toplevel=0x100)
+    clock[0] = 3
+    host.place(10, 20, 800, 600)
+    assert host.last_place_key.rgb == (34, 197, 94)
+    assert host.ready_glow.started is None
+    display.place.reset_mock()
+    clock[0] = 4
+    host.place(10, 20, 800, 600)
+    assert display.place.call_count == 0
+
+
+def test_completion_identity_is_carried_by_frame_protocol_and_fingerprint():
+    from dataclasses import replace
     from kitty_outline import build_frame_upsert_line
-    assert build_frame_upsert_line("ready", 42, ready) == (
-        "UPSERT ready 42 232 237 242 0.680 4"
-    )
-    assert resolve_outline_color(None, "DONE", focused=True).hex_rgb == FOCUSED_OUTLINE_HEX
-    assert resolve_outline_color(None, "DONE", rate_limited=True).hex_rgb == RATE_LIMIT_OUTLINE_HEX
+    ready = replace(resolve_outline_color(None, "DONE"), completion_id="2026-09-29T00:00:00+00:00")
+    assert build_frame_upsert_line("note", 42, ready).endswith(ready.completion_id)
+    assert ready.fingerprint() != resolve_outline_color(None, "DONE").fingerprint()
+
+
+def test_helper_reads_completion_identity_from_optional_upsert_field(monkeypatch):
+    import kitty_outline_helper as helper
+    app = object.__new__(OutlineHelperApp)
+    app.display = MagicMock()
+    app.frames = {}
+    app._banners, app._ages, app._tags, app._workflows = {}, {}, {}, {}
+    app._place_host = MagicMock()
+    host = MagicMock()
+    monkeypatch.setattr(helper, "OutlineFrameHost", lambda _display, spec: host)
+    app._handle_line("UPSERT note 42 34 197 94 0.780 4 2026-09-29T00:00:00+00:00")
+    # Updating the existing host uses the parsed FrameSpec.
+    app._handle_line("UPSERT note 42 34 197 94 0.780 4 2026-09-29T00:00:00+00:00")
+    assert host.update_spec.call_args.args[0].completion_id == "2026-09-29T00:00:00+00:00"
+    app._handle_line("UPSERT note 42 34 197 94 0.780 4")
+    assert host.update_spec.call_args.args[0].completion_id == ""

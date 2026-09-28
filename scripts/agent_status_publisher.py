@@ -45,6 +45,7 @@ from agent_activity_age import (
 )
 from agent_note_tags import note_tags_for_entries
 from agent_phase_resolve import (
+    PHASE_DONE,
     DEFAULT_IDLE_DONE_THRESHOLD_SECONDS,
     DEFAULT_INACTIVE_DONE_SECONDS,
     LifecycleDecision,
@@ -1454,6 +1455,10 @@ def apply_outlines_from_entries(
             activity_ages=ages,
             note_tags=tags,
             workflow_projects=workflow_projects,
+            completion_ids={
+                (e.note_id or e.tmux_name or e.key).strip(): e.last_worked_at.isoformat()
+                for e in live if e.phase == PHASE_DONE and e.last_worked_at is not None
+            },
         )
     except Exception as exc:  # pragma: no cover - defensive boundary
         logger.warning("outline apply failed: %s", exc)

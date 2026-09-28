@@ -2932,3 +2932,17 @@ def test_codex_history_browsing_is_not_new_agent_work(active_turn):
         last_activity_at=_now(), pane_write_at=_now(), now=_now(),
     )
     assert decision.phase == (PHASE_RUNNING if active_turn else PHASE_DONE)
+
+
+def test_outline_publisher_sends_completion_identity_only_for_done():
+    syncer = MagicMock()
+    ready = AgentStatusEntry(
+        key="ready", phase="DONE", last_activity_at=_now(), last_worked_at=_now(),
+        tmux_name="acc-ready",
+    )
+    running = AgentStatusEntry(
+        key="running", phase="RUNNING", last_activity_at=_now(), last_worked_at=_now(),
+        tmux_name="acc-running",
+    )
+    apply_outlines_from_entries([ready, running], outline_sync=syncer)
+    assert syncer.sync.call_args.kwargs["completion_ids"] == {"acc-ready": _now().isoformat()}

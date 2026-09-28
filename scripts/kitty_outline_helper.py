@@ -13,7 +13,7 @@ resize the Kitty OS window.
 
 Protocol (one UTF-8 command per line on stdin)::
 
-    UPSERT <note_id> <x11_window_id> <r> <g> <b> <opacity> <thickness>
+    UPSERT <note_id> <x11_window_id> <r> <g> <b> <opacity> <thickness> [completion_iso]
     LABEL <note_id> <r> <g> <b> <deadline_epoch> <base64 prefix>
     LABEL <note_id> -
     AGE <note_id> <r> <g> <b> <since_epoch>
@@ -35,6 +35,9 @@ with the linked note's catalog display names; an empty/cleared spec takes
 no width. LABEL and AGE carry an absolute instant only: countdowns and
 ``N ago`` tokens are re-rendered on the helper's own poll, so the tracker
 does not push a new line every second.
+The optional UPSERT completion timestamp starts one eight-second white opacity
+glow. Focus consumes it; unchanged completion timestamps never replay it.
+
 ``WORKFLOW`` selects a project-local plan or one session's own plan file. The
 helper reads it on its own poll and draws the checklist below the controls.
 
@@ -57,7 +60,7 @@ import shutil
 import subprocess
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -68,6 +71,8 @@ if _SCRIPT_DIR not in sys.path:
 from kitty_outline import (  # type: ignore
     OUTLINE_OPACITY,
     OUTLINE_THICKNESS,
+    READY_OUTLINE_RGB,
+    ReadyGlow,
     OutlinePlaceKey,
     banner_box_x,
     edge_strip_rects,
@@ -515,6 +520,7 @@ class FrameSpec:
     rgb: tuple[int, int, int]
     opacity: float
     thickness: int
+    completion_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -1280,6 +1286,7 @@ class OutlineFrameHost:
         """
         self.display = display
         self.spec = spec
+        self.ready_glow = ReadyGlow()
         self.wins: dict[str, int] = {
             name: display.create_strip(spec.rgb, spec.opacity) for name in self.EDGES
         }
@@ -1459,10 +1466,24 @@ class OutlineFrameHost:
             self.display.window_geometry(parent) if parent is not None else None
         )
         place_parent = parent if offset is not None else None
+        pulse = getattr(self, "ready_glow", None)
+        if pulse is None:
+            pulse = self.ready_glow = ReadyGlow()
+        previous_start = pulse.started
+        glow_opacity = pulse.sample(
+            self.spec.completion_id,
+            focused=focused_toplevel is not None and parent == focused_toplevel,
+            now=time.monotonic(), wall_time=time.time(),
+        )
+        if pulse.started != previous_start:
+            LOGGER.info(
+                "ready glow changed note=%s active=%s",
+                self.spec.note_id, pulse.started is not None,
+            )
         desired = OutlinePlaceKey(
             frame=(int(x), int(y), int(width), int(height)),
-            rgb=tuple(self.spec.rgb),  # type: ignore[arg-type]
-            opacity=float(self.spec.opacity),
+            rgb=READY_OUTLINE_RGB if glow_opacity is not None else tuple(self.spec.rgb),
+            opacity=glow_opacity if glow_opacity is not None else float(self.spec.opacity),
             thickness=int(self.spec.thickness),
             parent=int(place_parent) if place_parent is not None else None,
         )
@@ -1483,6 +1504,19 @@ class OutlineFrameHost:
             # Stable DONE (etc.) poll tick: leave strips alone so the bottom
             # edge does not flash against the tmux status bar. The countdown
             # still ticks — it changes on its own clock, not the frame's.
+            self._place_labels(x, y, width, parent, offset)
+            return
+        if (
+            was_outline_visible and self.last_place_key is not None
+            and not outline_place_needed(
+                replace(self.last_place_key, opacity=desired.opacity), desired
+            )
+        ):
+            # Fade via the compositor property only; avoid reparent/map flicker.
+            for win in self.wins.values():
+                self.display._set_opacity(win, desired.opacity)
+            _X11.XFlush(self.display.dpy)
+            self.last_place_key = desired
             self._place_labels(x, y, width, parent, offset)
             return
         if parent is None and not self._warned_no_sibling:
@@ -1510,7 +1544,7 @@ class OutlineFrameHost:
                 sw,
                 sh,
                 desired.rgb,
-                self.spec.opacity,
+                desired.opacity,
                 parent=place_parent,
             )
         self.last_frame = desired.frame
@@ -1901,6 +1935,7 @@ class OutlineHelperApp:
                 rgb=(r, g, b),
                 opacity=opacity,
                 thickness=thickness,
+                completion_id=parts[8] if len(parts) > 8 else "",
             )
             host = self.frames.get(note_id)
             if host is None:
