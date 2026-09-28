@@ -21,6 +21,7 @@ Components:
 from __future__ import annotations
 
 import json
+import math
 import os
 import sqlite3
 import tempfile
@@ -755,7 +756,7 @@ def tokens_in_window(
     Args:
         increments: Timestamped deltas from :func:`scan_token_increments`.
         now: Window end as Unix epoch seconds.
-        window_seconds: Window length (1 for tok/s, 60 for tok/min, …).
+        window_seconds: Window length in seconds; this helper returns counts, not rates.
         harness: When set, only this harness is summed.
 
     Returns:
@@ -775,26 +776,31 @@ def harness_rates(
     increments: Sequence[TokenIncrement],
     *,
     now: datetime,
-    window_seconds: float = 1.0,
+    window_seconds: float = 60.0,
     harnesses: Iterable[tuple[str, str]] = DEFAULT_RATE_HARNESSES,
 ) -> list[dict[str, object]]:
     """Build per-harness rate rows for the model-status payload.
 
-    A harness that never reported a counter is ``None`` for every window
-    (render as n/a). A harness with counters but nothing in a window is 0.
-    ``window_seconds`` still selects the tok/s window so callers can evaluate
-    1s vs longer windows with the same helper.
+    CLI usage often arrives once per response, so a one-second count produces
+    completion-sized spikes. Publish the rolling minute count divided by 60
+    as tok/s by default. Minute/hour fields remain reported token counts.
+    A harness without any counters is ``None``; an empty window is zero.
 
     Args:
         increments: Timestamped deltas.
         now: Window end.
-        window_seconds: Rolling window length in seconds for ``tokens_per_second``.
+        window_seconds: Positive finite averaging interval for ``tokens_per_second``.
         harnesses: ``(kind, label)`` pairs to emit, in display order.
 
     Returns:
         JSON-ready rows with ``kind``, ``label``, ``tokens_per_second``,
         ``tokens_per_minute``, and ``tokens_per_hour``.
+
+    Raises:
+        ValueError: When the averaging interval is not positive and finite.
     """
+    if not math.isfinite(window_seconds) or window_seconds <= 0:
+        raise ValueError("Rate window must be positive finite seconds")
     if now.tzinfo is None:
         now = now.replace(tzinfo=timezone.utc)
     now_ts = now.timestamp()
@@ -802,13 +808,13 @@ def harness_rates(
     rows: list[dict[str, object]] = []
     for kind, label in harnesses:
         if kind not in known:
-            per_second: int | None = None
+            per_second: float | None = None
             per_minute: int | None = None
             per_hour: int | None = None
         else:
             per_second = tokens_in_window(
                 increments, now=now_ts, window_seconds=window_seconds, harness=kind
-            )
+            ) / window_seconds
             per_minute = tokens_in_window(
                 increments, now=now_ts, window_seconds=60.0, harness=kind
             )
