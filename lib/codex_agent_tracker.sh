@@ -142,6 +142,7 @@ configure_codex_agent_tracker() {
   run_as_target install -D -m 0644 "$scripts_source/acc_window_grid.py" "$bin_dir/acc_window_grid.py"
   run_as_target install -D -m 0644 "$scripts_source/acc_window_index.py" "$bin_dir/acc_window_index.py"
   run_as_target install -D -m 0644 "$scripts_source/acc_window_select.py" "$bin_dir/acc_window_select.py"
+  run_as_target install -D -m 0644 "$scripts_source/acc_unviewed_tasks.py" "$bin_dir/acc_unviewed_tasks.py"
   acc_install_window_select_hotkeys "$bin_dir"
   run_as_target install -D -m 0644 "$scripts_source/kitty_outline.py" "$bin_dir/kitty_outline.py"
   run_as_target install -D -m 0644 "$scripts_source/kitty_session_title.py" "$bin_dir/kitty_session_title.py"

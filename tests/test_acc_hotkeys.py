@@ -336,8 +336,23 @@ def test_tracker_installs_the_number_focus_hotkeys_and_modules():
     tracker = (ROOT / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
     assert 'source "$ACC_TRACKER_LIB_DIR/acc_window_select_hotkeys.sh"' in tracker
     assert 'acc_install_window_select_hotkeys "$bin_dir"' in tracker
-    for module in ("acc_window_index.py", "acc_window_select.py"):
+    for module in ("acc_window_index.py", "acc_window_select.py", "acc_unviewed_tasks.py"):
         assert f'"$bin_dir/{module}"' in tracker, module
 
     lifecycle = (ROOT / "lib" / "lifecycle.sh").read_text(encoding="utf-8")
     assert "acc_uninstall_window_select_hotkeys" in lifecycle
+
+
+def test_unviewed_cycle_binding_install_and_uninstall(tmp_path):
+    """The cycle shares the selector wrapper and is removed with its component."""
+    (tmp_path / "bin").mkdir(exist_ok=True)
+    _bash(f'acc_install_window_select_hotkeys "{tmp_path}/bin"',
+          tmp_path, extra_lib=WINDOW_SELECT)
+    slot = _select_slot("next-unviewed")
+    assert slot in _list_file(tmp_path)
+    assert _slot_file(tmp_path, slot, "binding").read_text() == "<Control><Super>n"
+    assert _slot_file(tmp_path, slot, "command").read_text() == (
+        f"{tmp_path}/bin/acc-window-select --next-unviewed")
+    _bash(f'acc_uninstall_window_select_hotkeys "{tmp_path}/bin"',
+          tmp_path, extra_lib=WINDOW_SELECT)
+    assert slot not in _list_file(tmp_path)

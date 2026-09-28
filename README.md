@@ -432,6 +432,13 @@ Place shortcut flags immediately after the command name and before quoted prompt
   --sync`. Run `acc-window-select --list` to print the current numbering.
   The installer disables GNOME's conflicting "open a new window of dash app
   N" (`Ctrl+Super+<number>`) bindings and restores them on uninstall.
+- **`Ctrl+Super+N` focuses a finished, unviewed task.** The shared
+  `acc-window-select --next-unviewed` command reads the taskbar's completion
+  acknowledgements and the outline helper's window index. Focusing marks that
+  completion viewed through the taskbar; a small selector acknowledgement file
+  prevents repeat selection before its refresh. You can type another prompt
+  in the focused terminal. With no eligible task on this workspace, nothing
+  moves (exit status 1). Running agents and input-waiting agents are skipped.
 - **`Ctrl+Super+<arrow>` moves the selection one terminal at a time.** From the
   focused agent terminal, `Left`/`Right` step along its row and `Up`/`Down` to
   the nearest terminal in the row above or below — on `5` of a `1 2 3` / `4 5 6`
