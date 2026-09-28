@@ -442,7 +442,8 @@ Place shortcut flags immediately after the command name and before quoted prompt
   ordering. Once this workspace is clear, the next press activates the lowest
   unread badge on the next workspace with pending completions, wrapping after
   the last workspace. Empty workspaces are skipped. With no eligible task
-  anywhere, nothing moves (exit status 1). Running agents and input-waiting
+  anywhere, nothing moves (exit status 1). The cycle also enters the queue
+  when the desktop or overview has focus. Running agents and input-waiting
   agents are skipped.
 - **`Ctrl+Super+<arrow>` moves the selection one terminal at a time.** From the
   focused agent terminal, `Left`/`Right` step along its row and `Up`/`Down` to
