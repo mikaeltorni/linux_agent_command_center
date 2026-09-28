@@ -268,7 +268,7 @@ def _done_place_key(
     *,
     parent: int | None = 0x100,
 ) -> OutlinePlaceKey:
-    """Build a DONE-green place key matching the live phase palette."""
+    """Build a ready-window place key using the live outline resolver."""
     done = resolve_outline_color(None, "DONE")
     return OutlinePlaceKey(
         frame=frame,
@@ -1110,3 +1110,18 @@ def test_workflow_panel_reloads_the_agents_edited_plan(tmp_path, monkeypatch):
     monkeypatch.setattr(helper.time, "monotonic", lambda: 11.0)
     host._refresh_workflow()
     assert "[x] Establish worktree" in host.workflow.spec.text()
+
+
+def test_ready_cli_border_is_soft_white_and_stable():
+    """DONE uses a translucent white outline without changing badge colors."""
+    ready = resolve_outline_color((10, 20, 30), "DONE")
+    assert ready.rgb == (232, 237, 242)
+    assert ready.opacity == 0.68
+    assert AGENT_PHASE_BADGE_COLORS["DONE"] == "22c55e"
+    assert ready.fingerprint() == resolve_outline_color(None, "DONE").fingerprint()
+    from kitty_outline import build_frame_upsert_line
+    assert build_frame_upsert_line("ready", 42, ready) == (
+        "UPSERT ready 42 232 237 242 0.680 4"
+    )
+    assert resolve_outline_color(None, "DONE", focused=True).hex_rgb == FOCUSED_OUTLINE_HEX
+    assert resolve_outline_color(None, "DONE", rate_limited=True).hex_rgb == RATE_LIMIT_OUTLINE_HEX

@@ -2,7 +2,8 @@
 
 Owned by Agent Command Center so phrase_automation reloads cannot clear or
 stop refreshing outlines. Phase colors match the notes UI agent badge palette
-(RUNNING/ATTN/DONE/DRAFT/STOPPED/INTERRUPTED/UNKNOWN). Optional project RGB is
+(RUNNING/ATTN/DRAFT/STOPPED/INTERRUPTED/UNKNOWN); DONE windows receive a
+soft white readiness shine. Optional project RGB is
 only used when no lifecycle phase is available.
 
 Implementation notes:
@@ -60,6 +61,10 @@ FOCUSED_OUTLINE_HEX = "00ffe6"
 # (Pure 0.5 of a dark project color is effectively invisible; ~0.78 stays
 # translucent while remaining clearly present.)
 OUTLINE_OPACITY = 0.78
+# Ready terminals shine gently white; phase badges remain green. A stable
+# color avoids pulsing and cached placement prevents redraw flicker.
+READY_OUTLINE_RGB = (232, 237, 242)
+READY_OUTLINE_OPACITY = 0.68
 # Minimum opacity the visibility contract accepts (unit tests lock this).
 MIN_VISIBLE_OPACITY = 0.65
 # Outside-edge strip thickness in pixels. Does not change Kitty OS geometry —
@@ -675,7 +680,8 @@ def resolve_outline_color(
     **Then status:** when a monitor phase is present (``RUNNING``, ``ATTN``,
     ``DONE``, ``DRAFT``, ``STOPPED``, ``INTERRUPTED``, …), use the same
     :data:`AGENT_PHASE_BADGE_COLORS` palette as the notes UI so the border
-    tracks agent status. Project RGB is only used when no phase is available.
+    tracks agent status. DONE uses a softer white readiness outline. Project
+    RGB is only used when no phase is available.
 
     Args:
         project_color: Optional ``(r, g, b)`` from the note's project tag.
@@ -702,6 +708,10 @@ def resolve_outline_color(
             rgb=(r, g, b), opacity=OUTLINE_OPACITY, source="rate-limit"
         )
     phase_key = (phase or "").strip().upper()
+    if phase_key == "DONE":
+        return OutlineColor(
+            rgb=READY_OUTLINE_RGB, opacity=READY_OUTLINE_OPACITY, source="phase"
+        )
     if phase_key:
         hex_color = AGENT_PHASE_BADGE_COLORS.get(
             phase_key, AGENT_PHASE_BADGE_COLORS["UNKNOWN"]
