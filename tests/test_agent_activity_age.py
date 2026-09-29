@@ -441,3 +441,20 @@ def test_the_session_bound_duplicate_wins_when_neither_runs():
     ages = A.activity_ages_for_entries(rows)
 
     assert ages["note-dup"].text(now) == "10m ago"
+
+
+def test_behind_prefix_precedes_age_and_fingerprint_tracks_it():
+    rows = [{"tmux_name": "acc-one", "last_change_at": _iso(int(NOW)-125), "worktree_behind": 3}]
+    banner = A.activity_ages_for_entries(rows)["acc-one"]
+    assert banner.text(NOW) == "↓3 · 2m ago"
+    assert banner.fingerprint() != A.ActivityAgeBanner(since=int(NOW)-125).fingerprint()
+    rows[0]["worktree_behind"] = 0
+    assert A.activity_ages_for_entries(rows)["acc-one"].text(NOW) == "2m ago"
+
+
+def test_behind_prefix_preserves_live_timer():
+    banner = A.activity_ages_for_entries([{
+        "tmux_name": "acc-one", "run_active": True,
+        "run_started_at": _iso(int(NOW)-7), "worktree_behind": 4,
+    }])["acc-one"]
+    assert banner.text(NOW) == "↓4 · 0:07"

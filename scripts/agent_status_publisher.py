@@ -86,6 +86,9 @@ from stale_pane_monitor import (
 )
 from codex_account_instances import selected_instance_id
 from worktree_activity import newest_change_epochs
+from worktree_behind import WorktreeBehindCache
+
+_worktree_behind_cache = WorktreeBehindCache()
 
 logger = get_logger(__name__)
 
@@ -769,7 +772,8 @@ def annotate_worktree_changes(
 
     Returns:
         The same rows, each with ``last_change_at`` (ISO or ``""``) and
-        ``last_change_ago`` (``"5m ago"`` or ``""``) set.
+        ``last_change_ago`` (``"5m ago"`` or ``""``) and ``worktree_behind``
+        (a cached non-negative count, or None while unavailable) set.
     """
     reference = now or datetime.now(timezone.utc)
     if reference.tzinfo is None:
@@ -777,7 +781,9 @@ def annotate_worktree_changes(
     epochs = newest_change_epochs(
         str(row.get("project_path") or "") for row in rows
     )
+    _worktree_behind_cache.prime(row.get("project_path") for row in rows)
     for row in rows:
+        row["worktree_behind"] = _worktree_behind_cache.peek(row.get("project_path"))
         epoch = epochs.get(str(row.get("project_path") or "").strip(), 0)
         if epoch > 0:
             row["last_change_at"] = datetime.fromtimestamp(

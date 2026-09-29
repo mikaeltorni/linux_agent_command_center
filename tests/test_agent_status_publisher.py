@@ -3076,3 +3076,18 @@ def test_confirmed_completion_outlives_stale_active_hook_when_footer_hidden(tmp_
     )[0]
     assert row.phase == "DONE"
     assert row.ready_completed_at == now
+
+
+def test_worktree_annotation_uses_background_behind_cache(monkeypatch):
+    import agent_status_publisher as publisher
+    from worktree_behind import WorktreeBehindCache
+    workers = []
+    cache = WorktreeBehindCache(thread_factory=workers.append)
+    cache.put("/tmp/cached-worktree", 3)
+    monkeypatch.setattr(publisher, "_worktree_behind_cache", cache)
+    monkeypatch.setattr(publisher, "newest_change_epochs", lambda paths: {})
+    rows = [{"project_path": "/tmp/cached-worktree"}, {"project_path": "/tmp/cold-worktree"}]
+    publisher.annotate_worktree_changes(rows)
+    assert rows[0]["worktree_behind"] == 3
+    assert rows[1]["worktree_behind"] is None
+    assert len(workers) == 1

@@ -1456,3 +1456,21 @@ def test_x11_glow_paints_inward_on_each_edge_without_remapping(monkeypatch):
                                else (depth, 0, 1, 100) for depth in depths]
     assert create_gc.call_count == 1
     map_window.assert_not_called()
+
+
+def test_behind_age_protocol_roundtrip_and_legacy_support():
+    from agent_activity_age import ActivityAgeBanner
+    banner = ActivityAgeBanner(since=1_000_000, behind=3)
+    line = build_frame_age_line("n1", banner)
+    assert line == "AGE n1 125 130 140 1000000 ago 3"
+    app = object.__new__(OutlineHelperApp)
+    app.frames = {}
+    app._ages = {}
+    app._handle_age(line.split())
+    assert app._ages["n1"].text(1_000_125) == "↓3 · 2m ago"
+    app._handle_age("AGE n1 125 130 140 1000000".split())
+    assert app._ages["n1"].text(1_000_125) == "2m ago"
+    app._handle_age("AGE n1 230 194 0 1000000 run 3".split())
+    assert app._ages["n1"].text(1_000_007) == "↓3 · 0:07"
+    app._handle_age("AGE n1 125 130 140 1000000 ago invalid".split())
+    assert app._ages["n1"].text(1_000_007) == "7s ago"

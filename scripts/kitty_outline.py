@@ -622,6 +622,11 @@ def build_frame_age_line(note_id: str, age: Any | None) -> str:
         line = f"{line} run"
     elif getattr(age, "waiting_reset", False):
         line = f"{line} wait"
+    behind = getattr(age, "behind", None)
+    if behind and behind > 0:
+        if not (getattr(age, "running", False) or getattr(age, "waiting_reset", False)):
+            line = f"{line} ago"
+        line = f"{line} {int(behind)}"
     return line
 
 

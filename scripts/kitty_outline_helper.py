@@ -572,6 +572,7 @@ class AgeSpec:
             start while ``running``, else the last file change.
         rgb: Text color (the notes app's metadata grey, or RUNNING yellow).
         running: True renders the ``12:34`` run timer instead of ``5m ago``.
+        behind: Optional local commits-behind count, displayed left of the time.
         waiting_reset: True renders a negative countdown to ``since``.
     """
 
@@ -579,15 +580,18 @@ class AgeSpec:
     rgb: tuple[int, int, int] = ACTIVITY_AGE_RGB
     running: bool = False
     waiting_reset: bool = False
+    behind: int | None = None
 
     def text(self, now: float | None = None) -> str:
         """Return the rendered token (run timer or age) for the given moment."""
         if self.waiting_reset:
             moment = time.time() if now is None else float(now)
-            return f"-{format_run_timer(max(self.since - moment, 0))}"
-        if self.running:
-            return run_timer_text(self.since, now)
-        return activity_age_text(self.since, now)
+            token = f"-{format_run_timer(max(self.since - moment, 0))}"
+        elif self.running:
+            token = run_timer_text(self.since, now)
+        else:
+            token = activity_age_text(self.since, now)
+        return f"↓{self.behind} · {token}" if self.behind and self.behind > 0 and token else token
 
 
 @dataclass(frozen=True)
@@ -2173,7 +2177,7 @@ class OutlineHelperApp:
         """Apply one ``AGE`` protocol line.
 
         ``AGE <note_id> -`` clears the label; otherwise the line carries
-        ``<r> <g> <b> <since_epoch> [run|wait]`` and the helper renders from
+        ``<r> <g> <b> <since_epoch> [run|wait|ago] [behind]`` and the helper renders from
         that instant on every placement tick: age, run time, or reset wait.
 
         Args:
@@ -2194,8 +2198,12 @@ class OutlineHelperApp:
             except ValueError:
                 return
             mode = parts[6].strip().lower() if len(parts) > 6 else ""
+            try:
+                behind = max(int(parts[7]), 0) if len(parts) > 7 else None
+            except ValueError:
+                behind = None
             spec = AgeSpec(
-                since=since, rgb=rgb, running=mode == "run",
+                behind=behind, since=since, rgb=rgb, running=mode == "run",
                 waiting_reset=mode == "wait",
             )
         if spec is None:
