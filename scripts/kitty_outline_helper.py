@@ -1564,8 +1564,9 @@ class OutlineFrameHost:
             y: Terminal frame top edge in root coordinates.
             width: Terminal frame width in pixels.
             height: Terminal frame height in pixels.
-            focused_toplevel: Current X11 focus frame. The colored edge strips
-                are hidden only when this matches the terminal's frame; ``None``
+            focused_toplevel: Current X11 focus frame. A matching terminal
+                hides its normal strips beneath the teal focus border; a new
+                completion briefly pulses in an inner lane beside it. ``None``
                 keeps the ACC outline visible if focus cannot be resolved.
         """
         # Inside the frame: Super+T packs windows edge-to-edge; outside strips
@@ -1592,18 +1593,37 @@ class OutlineFrameHost:
         pulse = getattr(self, "ready_glow", None)
         if pulse is None:
             pulse = self.ready_glow = ReadyGlow()
-        previous_start = pulse.started
+        previous_mode = (
+            "focused" if pulse.focus_started is not None
+            else "unread" if pulse.started is not None else "off"
+        )
         glow_opacity = pulse.sample(
             self.spec.completion_id,
             focused=focused_toplevel is not None and parent == focused_toplevel,
             now=time.monotonic(), wall_time=time.time(),
         )
         self._remember_ready_glow()
-        if pulse.started != previous_start:
+        current_mode = (
+            "focused" if pulse.focus_started is not None
+            else "unread" if pulse.started is not None else "off"
+        )
+        if current_mode != previous_mode:
             LOGGER.info(
-                "ready glow changed note=%s active=%s",
-                self.spec.note_id, pulse.started is not None,
+                "ready glow changed note=%s mode=%s",
+                self.spec.note_id, current_mode,
             )
+        focused = focused_toplevel is not None and parent == focused_toplevel
+        if focused and glow_opacity is not None:
+            # The separate GNOME focus indicator is a compositor actor above
+            # the client. Its four-pixel teal border covers ACC's outer strip;
+            # this inner lane keeps the white completion pulse visible.
+            inset = max(4, int(self.spec.thickness))
+            inner = edge_strip_rects(
+                x + inset, y + inset, width - 2 * inset,
+                height - 2 * inset, self.spec.thickness, outside=False,
+            )
+            if inner:
+                rects = inner
         desired = OutlinePlaceKey(
             frame=(int(x), int(y), int(width), int(height)),
             rgb=ready_glow_rgb(tuple(self.spec.rgb), glow_opacity)
@@ -1612,10 +1632,9 @@ class OutlineFrameHost:
             thickness=int(self.spec.thickness),
             parent=int(place_parent) if place_parent is not None else None,
         )
-        # Keep the focused ACC terminal's four colored edges out of the
-        # selector's focus outline. Its corner labels and every other ACC
-        # terminal's status outline remain visible.
-        outline_visible = focused_toplevel is None or parent != focused_toplevel
+        # The focus selector owns the normal teal outline. A just-acknowledged
+        # completion briefly keeps ACC's white pulse visible inside that frame.
+        outline_visible = not focused or glow_opacity is not None
         if not outline_visible:
             self._set_outline_visible(False)
             self.last_frame = desired.frame
@@ -1623,7 +1642,7 @@ class OutlineFrameHost:
             self._place_labels(x, y, width, parent, offset)
             return
         was_outline_visible = getattr(self, "_outline_visible", True)
-        if was_outline_visible and not outline_place_needed(
+        if was_outline_visible and current_mode == previous_mode and not outline_place_needed(
             self.last_place_key, desired
         ):
             # Stable DONE (etc.) poll tick: leave strips alone so the bottom
@@ -1633,7 +1652,8 @@ class OutlineFrameHost:
             return
         if (
             was_outline_visible and self.last_place_key is not None
-            and (glow_opacity is not None or previous_start is not None)
+            and current_mode == previous_mode
+            and (glow_opacity is not None or previous_mode != "off")
             and not outline_place_needed(
                 replace(self.last_place_key, rgb=desired.rgb, opacity=desired.opacity), desired
             )
