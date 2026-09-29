@@ -1202,11 +1202,13 @@ def test_ready_glow_is_once_per_completion_and_acknowledged_by_focus():
     pulse = ReadyGlow()
     assert pulse.sample(stamp, focused=False, now=0, wall_time=1000) is not None
     low = pulse.sample(stamp, focused=False, now=0, wall_time=1000)
-    high = pulse.sample(stamp, focused=False, now=1.3, wall_time=1001.3)
-    assert 0.8 <= low < high <= 0.98
+    high = pulse.sample(stamp, focused=False, now=1.8, wall_time=1001.8)
+    assert 0.35 <= low < high <= 0.98
+    assert high - low >= 0.6
+    assert pulse.sample(stamp, focused=False, now=3.6, wall_time=1003.6) == low
+    assert pulse.sample(stamp, focused=False, now=5.4, wall_time=1005.4) == high
     # The old peak blended green into mint, so it never read as white.
     from kitty_outline import ready_glow_rgb
-    assert min(ready_glow_rgb((34, 197, 94), low)) >= 190
     assert min(ready_glow_rgb((34, 197, 94), high)) >= 220
     assert pulse.sample(stamp, focused=True, now=2, wall_time=1002) is not None
     assert pulse.sample(stamp, focused=True, now=3.3, wall_time=1003.3) > 0.6
@@ -1250,7 +1252,7 @@ def test_ready_glow_updates_opacity_without_remapping_and_restores_green(monkeyp
     monkeypatch.setattr(helper._X11, "XUnmapWindow", lambda *_args: None)
     host.place(10, 20, 800, 600)
     from kitty_outline import ready_glow_profile
-    assert all(call.args[5] == ready_glow_profile((34, 197, 94), 0.8, 4)[0]
+    assert all(call.args[5] == ready_glow_profile((34, 197, 94), 0.35, 4)[0]
                for call in display.place.call_args_list)
     assert display.paint_ready_glow.call_count == 4
     display.paint_ready_glow.reset_mock()

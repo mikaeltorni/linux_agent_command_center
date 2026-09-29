@@ -67,8 +67,9 @@ OUTLINE_OPACITY = 0.78
 # Only the helper animates the white blend; the publisher sends completion identity.
 READY_OUTLINE_RGB = (232, 237, 242)
 READY_GLOW_BACKGROUND_RGB = (32, 32, 32)
-READY_GLOW_MIN_OPACITY = 0.8
-READY_GLOW_VARIATION = 0.18
+READY_GLOW_MIN_OPACITY = 0.35
+READY_GLOW_VARIATION = 0.63
+READY_GLOW_PERIOD_SECONDS = 3.6
 # Minimum opacity the visibility contract accepts (unit tests lock this).
 MIN_VISIBLE_OPACITY = 0.65
 # Outside-edge strip thickness in pixels. Does not change Kitty OS geometry —
@@ -197,7 +198,7 @@ class ReadyGlow:
             if elapsed >= 8.0:
                 self.focus_started = None
                 return None
-            wave = (1 - math.cos(2 * math.pi * elapsed / 2.6)) / 2
+            wave = (1 - math.cos(2 * math.pi * elapsed / READY_GLOW_PERIOD_SECONDS)) / 2
             fade = min(1.0, max(0.0, (8.0 - elapsed) / 2.0))
             return round((READY_GLOW_MIN_OPACITY + READY_GLOW_VARIATION * wave) * fade, 2)
         self.focus_started = None
@@ -210,7 +211,7 @@ class ReadyGlow:
             return None
         elapsed = now - self.started
         # An unread cue must not expire before the user can select it.
-        wave = (1 - math.cos(2 * math.pi * elapsed / 2.6)) / 2
+        wave = (1 - math.cos(2 * math.pi * elapsed / READY_GLOW_PERIOD_SECONDS)) / 2
         return round(READY_GLOW_MIN_OPACITY + READY_GLOW_VARIATION * wave, 2)
 
 
@@ -230,7 +231,7 @@ def ready_glow_profile(
 ) -> tuple[tuple[int, int, int], ...]:
     """Return white-to-neutral pixels, replacing the phase outline while active.
 
-    Two bright core pixels stay legible throughout the small breathing cycle;
+    Two white core pixels brighten and dim over the breathing cycle;
     the remaining pixels fade into neutral gray rather than a second green
     DONE indicator. ``base`` remains a compatibility parameter; the caller
     restores that phase color when the pulse ends.
