@@ -54,6 +54,7 @@ from tracker_project_context import (
     clean_title_prompt,
     default_project_root,
     prompt_title_with_git_context,
+    window_title_description,
 )
 
 logger = get_logger(__name__)
@@ -1171,7 +1172,9 @@ def resolve_transfer_session_by_window_title(
     ACC publishes each managed terminal title through
     :func:`session_window_title`. Matching that same value keeps the global
     hotkey title-scoped and prevents an unrelated terminal from becoming a
-    transfer source.
+    transfer source. Registry descriptions are checked first so unrelated
+    transcripts are never scanned. The changing `` ·N`` worktree-count badge
+    is decoration; the description and worktree still must match exactly.
 
     Args:
         title: Focused Kitty window title reported by Phrase Automation.
@@ -1184,7 +1187,18 @@ def resolve_transfer_session_by_window_title(
     wanted = str(title or "").strip()
     if not wanted:
         return None
+    wanted_identity = re.sub(r" ·[0-9]+$", "", wanted)
     for entry in list_sessions(root=root):
+        summary = " ".join(str(entry.get("summary") or "(no summary)").split())
+        description = _sanitize_window_title(window_title_description(summary), max_length=255)
+        # Include the truncated publisher form for descriptions that alone
+        # exceed its 120-character cap. Full title validation still follows.
+        prefixes = {description, _sanitize_window_title(description)}
+        if not any(
+            wanted_identity == prefix or wanted_identity.startswith(prefix + " - ")
+            for prefix in prefixes
+        ):
+            continue
         composed = session_window_title(entry).strip()
         # Fresh terminal launch allows 200 characters, while the recurring
         # title reassertion uses ACC's conservative 120-character publisher.
@@ -1195,7 +1209,7 @@ def resolve_transfer_session_by_window_title(
             _sanitize_window_title(composed),
             _sanitize_window_title(composed, max_length=200),
         }
-        if wanted not in published_titles:
+        if wanted_identity not in {re.sub(r" ·[0-9]+$", "", value) for value in published_titles}:
             continue
         resolved = dict(entry)
         resolved["transfer_worktree"] = _session_worktree_path(entry)
