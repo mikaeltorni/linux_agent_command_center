@@ -2316,6 +2316,77 @@ def test_rate_limited_draft_starts_after_one_nonspace_character(
     )
 
 
+def test_draft_status_stays_on_its_console_among_same_workspace_windows(monkeypatch):
+    """Only the System Lag console with typed text gets the DRAFT outline."""
+    now = _now()
+    workspace = "/workspace/installation_scripts"
+    names = [
+        "acc-codex-system-lag",
+        "acc-codex-sibling-one",
+        "acc-codex-sibling-two",
+    ]
+    note_ids = ["note-system-lag", "note-sibling-one", "note-sibling-two"]
+    registry = [
+        {
+            "id": f"session-{index}",
+            "kind": "codex",
+            "tmux_name": name,
+            "summary": (
+                "System lag investigation" if index == 0 else f"Sibling {index}"
+            ),
+            "project_path": workspace,
+            "launch_env": {
+                "ACC_CODEX_INSTANCE": "2",
+                "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": note_ids[index],
+            },
+        }
+        for index, name in enumerate(names)
+    ]
+    panes = {
+        names[0]: "› x\n",
+        names[1]: "› Ask Codex to do anything\n",
+        names[2]: "› \n",
+    }
+    status = {"clis": {"codex": {"enabled": True, "instances": [
+        {"id": 2, "selected": True, "windows": [{
+            "label": "week", "used_percent": 100.0,
+            "resets_at": now.timestamp() + 3600,
+        }]},
+    ]}}}
+
+    entries = build_agent_status_entries(
+        {"agents": {}}, registry, now=now,
+        capture_pane=lambda name: panes[name],
+        tmux_has_session=lambda name: name in panes,
+        tmux_session_starts=lambda: {}, rate_limit_status=status,
+        activity_state={},
+    )
+
+    phases_by_name = {entry.tmux_name: entry.phase for entry in entries}
+    assert phases_by_name == {
+        names[0]: PHASE_DRAFT,
+        names[1]: PHASE_STOPPED,
+        names[2]: PHASE_STOPPED,
+    }
+
+    monkeypatch.setattr(publisher, "newest_change_epochs", lambda _paths: {})
+    monkeypatch.setattr(publisher, "terminal_banners_for_entries", lambda _rows: {})
+    monkeypatch.setattr(publisher, "activity_ages_for_entries", lambda _rows: {})
+    monkeypatch.setattr(
+        publisher, "note_tags_for_entries", lambda _rows, registry_rows=None: {}
+    )
+    syncer = MagicMock()
+    syncer.sync.return_value = {}
+    apply_outlines_from_entries(entries, outline_sync=syncer, registry_rows=registry)
+
+    assert syncer.sync.call_args.kwargs["phases"] == {
+        note_ids[0]: PHASE_DRAFT,
+        note_ids[1]: PHASE_STOPPED,
+        note_ids[2]: PHASE_STOPPED,
+    }
+    assert syncer.sync.call_args.kwargs["note_tmux"] == dict(zip(note_ids, names))
+
+
 def test_a_registry_only_session_invents_no_run_clock(monkeypatch, tmp_path):
     """Regression: opening a terminal started a timer for a run nobody ran.
 
