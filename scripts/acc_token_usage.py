@@ -654,6 +654,7 @@ def collect_usage(
     seen: set[Path] = set()
 
     def remember(path: Path, increments: tuple[TokenIncrement, ...], account: str) -> None:
+        """Record a distinct token source and its latest project increments."""
         try:
             resolved = path.resolve()
         except OSError:
