@@ -15,7 +15,8 @@ and publishes a small, provider-grouped document
   harness), and
 * one nested row per agent with its phase, live-run start (``run_started_at`` /
   ``run_active`` — the same instant the top-right ActivityAgeBanner uses),
-  durable completion time (``last_worked_at``),
+  work-history time (``last_worked_at``) and confirmed completion identity
+  (``ready_completed_at`` — empty until a turn really finishes),
   summarized title, Phrase Automation project tag, worktree path, git branch,
   model name, and tmux session name for the click-through menu. The visible
   ``RUNNING`` word is replaced by that compact clock when a timer exists.
@@ -473,6 +474,7 @@ def _agent_row(
         "project_tag": resolve_project_tag(worktree, project_tags or {}),
         "last_activity_at": str(row.get("last_activity_at") or ""),
         "last_worked_at": _published_timestamp(row.get("last_worked_at")),
+        "ready_completed_at": _published_timestamp(row.get("ready_completed_at")),
         "run_started_at": run_started_at,
         "run_active": run_active,
         "goal_active": bool(row.get("goal_active")),
