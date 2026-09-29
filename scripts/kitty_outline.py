@@ -177,10 +177,12 @@ class ReadyGlow:
         """Return glow opacity, or None for the normal phase border."""
         self.offer(completion_id, wall_time=wall_time)
         if focused:
-            if not completion_id:
+            # The publisher may omit the timestamp during a focus/phase
+            # repaint. Once acknowledged, the finale owns its duration rather
+            # than the transient spec; only focus loss or its deadline ends it.
+            if not completion_id and self.focus_started is None:
                 self.pending = False
                 self.started = None
-                self.focus_started = None
                 return None
             if self.pending or self.started is not None:
                 self.focus_started = now
