@@ -469,12 +469,14 @@ Place shortcut flags immediately after the command name and before quoted prompt
   The glow requires a native completion event or a final “Worked for” footer
   after an observed run. Session startup, restoring an idle transcript, and
   temporary quiet/redraw gaps cannot trigger it.
-  Each completion gets one glow. Selecting the window ends it immediately;
-  clicking away afterward does not replay it. A completion while the window
-  is selected, or an old completion restored later, does not start a glow.
-  Running, blocked, and attention states retain their existing colors, and
-  the focused window retains its teal selection cue. This applies through
-  the `agent-command-center` tracker without a new command or setting.
+  Each completion gets one glow. Selecting the window changes it to a short
+  white pulse just inside the teal focus outline, then clears it after eight
+  seconds. A completion that arrives while the window is selected gets the
+  same short pulse. Clicking away ends that pulse early; returning does not
+  replay it. An old completion restored later does not start a glow. Running,
+  blocked, and attention states retain their existing colors, and the focused
+  window retains its teal selection cue. This applies through the
+  `agent-command-center` tracker without a new command or setting.
 - The **focused** window has a teal, translucent outline from the separate
   `linux_window_selection_indicator` GNOME Shell extension. It follows focus
   on every normal application window, including ACC agent terminals. ACC also
