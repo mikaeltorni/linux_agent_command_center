@@ -224,6 +224,56 @@ def test_sync_marks_only_the_focused_in_progress_window_teal():
     )
 
 
+def test_sync_hides_native_done_border_but_keeps_primary_green_outline():
+    frames = MagicMock()
+    remote_calls = []
+
+    def run(argv, **_kwargs):
+        remote_calls.append(list(argv))
+        return SimpleNamespace(stdout="", stderr="", returncode=0)
+
+    syncer = KittyOutlineSync(
+        run=run,
+        which=lambda _name: "kitty",
+        frame_controller=frames,
+    )
+    target = KittyOutlineTarget(
+        note_id="n-done",
+        listen_on="unix:@done",
+        window_id="1",
+        platform_window_id=111,
+    )
+
+    syncer.sync(
+        notes=[OutlineNoteInput(note_id="n-done")],
+        phases={"n-done": "DONE"},
+        targets=[target],
+        focused_window_id=999,
+    )
+
+    primary = frames.sync_desired.call_args.args[0]["n-done"][1]
+    assert primary.source == "phase"
+    assert primary.hex_rgb == AGENT_PHASE_BADGE_COLORS["DONE"]
+    assert any("active_border_color=none" in argv for argv in remote_calls)
+    assert not any(
+        f"active_border_color=#{AGENT_PHASE_BADGE_COLORS['DONE']}" in argv
+        for argv in remote_calls
+    )
+    assert not any("set-spacing" in argv for argv in remote_calls)
+
+    remote_calls.clear()
+    syncer.sync(
+        notes=[OutlineNoteInput(note_id="n-done")],
+        phases={"n-done": "RUNNING"},
+        targets=[target],
+        focused_window_id=999,
+    )
+    assert any(
+        f"active_border_color=#{AGENT_PHASE_BADGE_COLORS['RUNNING']}" in argv
+        for argv in remote_calls
+    )
+
+
 def test_build_outline_commands_edge_only_no_geometry():
     color = resolve_outline_color(project_color=(0, 128, 255), phase="RUNNING")
     spec = build_outline_spec("note-1", color)
@@ -237,6 +287,17 @@ def test_build_outline_commands_edge_only_no_geometry():
         assert "resize" not in joined
         assert "windowmove" not in joined
         assert "windowsize" not in joined
+
+
+def test_hide_outline_commands_clear_only_native_border_color():
+    spec = build_outline_spec("note-1", None, preserve_spacing=True)
+    commands = build_outline_commands(spec, kitty="kitty", listen_on="unix:@test")
+
+    assert spec.action == "hide"
+    assert len(commands) == 1
+    assert commands[0].action == "clear_colors"
+    assert "active_border_color=none" in commands[0].argv
+    assert "set-spacing" not in commands[0].argv
 
 
 def test_plan_outline_sync_phase_update_and_clear():

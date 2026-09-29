@@ -463,8 +463,10 @@ Place shortcut flags immediately after the command name and before quoted prompt
 - **Ready (DONE) CLI windows** glow white until selected: a bright two-pixel
   white core softly fades inward to neutral gray and gently breathes between
   80% and 98% white intensity while the completion is unread. The white glow
-  replaces the green DONE outline while active; green returns after the glow
-  ends on an unselected window. The core remains visible throughout the cycle.
+  replaces the helper's green DONE edge while active; the helper restores its
+  green edge after the glow ends on an unselected window. For managed DONE
+  windows, Kitty's native border is suppressed so a second green line cannot
+  remain beside the white pulse. The core remains visible throughout the cycle.
   The helper paints the gradient directly because the desktop compositor
   ignores opacity changes on these child borders. A completion on
   another workspace waits until its window is visible; restarting the tracker
