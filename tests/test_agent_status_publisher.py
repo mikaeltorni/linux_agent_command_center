@@ -2250,6 +2250,33 @@ def test_rate_limit_stops_the_timer_before_the_hook_finalizes(tmp_path):
     assert history.get("acc-codex-run").working_since is None
 
 
+def test_rate_limit_poller_preserves_a_typed_console_draft():
+    """A live unsent prompt stays visible when the account is rate-limited."""
+    now = _now()
+    registry = [{
+        "id": "session",
+        "kind": "codex",
+        "tmux_name": "acc-codex-draft",
+        "launch_env": {"ACC_CODEX_INSTANCE": "2"},
+    }]
+    status = {"clis": {"codex": {"enabled": True, "instances": [
+        {"id": 2, "selected": True, "windows": [{
+            "label": "week", "used_percent": 100.0,
+            "resets_at": now.timestamp() + 3600,
+        }]},
+    ]}}}
+
+    row = build_agent_status_entries(
+        {"agents": {}}, registry, now=now,
+        capture_pane=lambda _: "› continue the system lag investigation\n",
+        tmux_has_session=lambda _: True, tmux_session_starts=lambda: {},
+        rate_limit_status=status, activity_state={},
+    )[0]
+
+    assert (row.phase, row.phase_reason) == (PHASE_DRAFT, "typed-draft")
+    assert row.run_started_at is None
+
+
 def test_a_registry_only_session_invents_no_run_clock(monkeypatch, tmp_path):
     """Regression: opening a terminal started a timer for a run nobody ran.
 

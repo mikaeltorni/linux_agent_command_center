@@ -1019,7 +1019,9 @@ def build_agent_status_entries(
             else None
         )
         limited = limit_timer is not None
-        if limited:
+        # A typed prompt is terminal-local evidence and remains visible even
+        # while the account-level poller reports a rate limit.
+        if limited and decision.phase != PHASE_DRAFT:
             decision = LifecycleDecision(PHASE_STOPPED, "rate-limit-poller")
         if reset_at is not None:
             # Detached Codex panes can freeze their displayed countdown. Keep
