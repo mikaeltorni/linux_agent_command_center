@@ -1002,7 +1002,10 @@ and the number of agent messages. When those intervals are unavailable
 recorded UTC timestamps for dated prompts, finish lines, and replies; the
 focused Phrase Automation overlay displays them in local time.
 `--session-id ID` selects a registered session explicitly, and `--title TITLE`
-selects the exact published Kitty title. Add `--json` to print the title,
+selects the exact published Kitty title. Focused-title lookup first compares the
+published task description, then checks only matching sessions' worktree titles;
+the changing `·N` worktree-count suffix does not prevent a match. Add `--json` to
+print the title,
 prompt array, and ordered `user`/`agent` turns for desktop overlays without
 opening a dialog. Codex-based, Claude, Grok, Cline, and OpenCode
 transcript readers include follow-up prompts when the provider has written them;
