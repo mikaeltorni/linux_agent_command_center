@@ -460,12 +460,12 @@ Place shortcut flags immediately after the command name and before quoted prompt
   tiling plus the maximize row from `linux_monitor_window_hotkeys`, and
   `Shift+Super+<arrow>` is GNOME's move-to-monitor/workspace used by
   `linux_workspaces_setup`.
-- **Ready (DONE) CLI windows** briefly glow white: a bright white edge softly
-  fades inward to green and breathes three times over eight seconds before
-  returning to normal green. The helper paints the gradient directly because
-  the desktop compositor ignores opacity changes on these child borders.
-  If the window is on another workspace, the confirmed glow
-  waits until it becomes visible instead of expiring unseen.
+- **Ready (DONE) CLI windows** glow white until selected: a bright white edge
+  softly fades inward to green and gently breathes while the completion is
+  unread. The helper paints the gradient directly because the desktop
+  compositor ignores opacity changes on these child borders. A completion on
+  another workspace waits until its window is visible; restarting the tracker
+  preserves confirmed unread completions and already selected ones.
   The glow requires a native completion event or a final “Worked for” footer
   after an observed run. Session startup, restoring an idle transcript, and
   temporary quiet/redraw gaps cannot trigger it.
