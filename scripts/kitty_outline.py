@@ -3,7 +3,7 @@
 Owned by Agent Command Center so phrase_automation reloads cannot clear or
 stop refreshing outlines. Phase colors match the notes UI agent badge palette
 (RUNNING/ATTN/DRAFT/STOPPED/INTERRUPTED/UNKNOWN); DONE windows receive a
-brief white readiness glow. Optional project RGB is
+white readiness glow until selected. Optional project RGB is
 only used when no lifecycle phase is available.
 
 Implementation notes:
@@ -63,10 +63,9 @@ FOCUSED_OUTLINE_HEX = "00ffe6"
 # (Pure 0.5 of a dark project color is effectively invisible; ~0.78 stays
 # translucent while remaining clearly present.)
 OUTLINE_OPACITY = 0.78
-# Ready terminals briefly breathe white over their green phase border.
-# Only the helper animates opacity; the publisher sends completion identity.
+# Unread ready terminals breathe white over their green phase border.
+# Only the helper animates the white blend; the publisher sends completion identity.
 READY_OUTLINE_RGB = (232, 237, 242)
-READY_GLOW_SECONDS = 8.0
 # Minimum opacity the visibility contract accepts (unit tests lock this).
 MIN_VISIBLE_OPACITY = 0.65
 # Outside-edge strip thickness in pixels. Does not change Kitty OS geometry —
@@ -142,10 +141,10 @@ class OutlineColor:
 
 @dataclass
 class ReadyGlow:
-    """One short white opacity pulse per durable completion, consumed by focus.
+    """One breathing white glow per durable completion, consumed by focus.
 
     Offers are validated when delivered, then wait for the window to become
-    visible. The monotonic clock measures eight seconds from its first display.
+    visible. The glow stays unread until focus acknowledges that completion.
     """
 
     seen: str = ""
@@ -155,7 +154,8 @@ class ReadyGlow:
     def offer(self, completion_id: str, *, wall_time: float) -> None:
         """Queue a newly delivered completion even while its window is hidden."""
         if not completion_id:
-            self.pending = False
+            # Pause on temporary phase/marker gaps without losing unread state.
+            self.pending = self.pending or self.started is not None
             self.started = None
         elif completion_id != self.seen:
             self.seen = completion_id
@@ -173,22 +173,20 @@ class ReadyGlow:
     ) -> float | None:
         """Return glow opacity, or None for the normal phase border."""
         self.offer(completion_id, wall_time=wall_time)
-        if focused or not completion_id:
+        if focused:
             self.pending = False
             self.started = None
+        elif not completion_id:
+            return None
         elif self.pending:
             self.pending = False
             self.started = now
         if self.started is None:
             return None
         elapsed = now - self.started
-        if elapsed >= READY_GLOW_SECONDS:
-            self.started = None
-            return None
-        # Three gentle breaths, then fade out during the final two seconds.
+        # An unread cue must not expire before the user can select it.
         wave = (1 - math.cos(2 * math.pi * elapsed / 2.6)) / 2
-        fade = min(1.0, max(0.0, (READY_GLOW_SECONDS - elapsed) / 2.0))
-        return round((0.35 + 0.6 * wave) * fade, 2)
+        return round(0.35 + 0.6 * wave, 2)
 
 
 def ready_glow_rgb(base: tuple[int, int, int], opacity: float) -> tuple[int, int, int]:

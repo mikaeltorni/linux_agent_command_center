@@ -1132,8 +1132,10 @@ def test_ready_glow_is_once_per_completion_and_acknowledged_by_focus():
     assert pulse.sample(stamp, focused=False, now=5, wall_time=1005) is None
     newer = datetime.fromtimestamp(1006, timezone.utc).isoformat()
     assert pulse.sample(newer, focused=False, now=6, wall_time=1006) is not None
-    assert pulse.sample(newer, focused=False, now=14, wall_time=1014) is None
-    assert pulse.sample(newer, focused=False, now=15, wall_time=1015) is None
+    assert pulse.sample(newer, focused=False, now=14, wall_time=1014) is not None
+    assert pulse.sample(newer, focused=False, now=120, wall_time=1120) is not None
+    assert pulse.sample(newer, focused=True, now=121, wall_time=1121) is None
+    assert pulse.sample(newer, focused=False, now=122, wall_time=1122) is None
 
 
 def test_old_or_selected_completion_does_not_start_glowing():
@@ -1198,7 +1200,7 @@ def test_helper_reads_completion_identity_from_optional_upsert_field(monkeypatch
     app._banners, app._ages, app._tags, app._workflows = {}, {}, {}, {}
     app._place_host = MagicMock()
     host = MagicMock()
-    monkeypatch.setattr(helper, "OutlineFrameHost", lambda _display, spec: host)
+    monkeypatch.setattr(helper, "OutlineFrameHost", lambda _display, spec, **_kwargs: host)
     app._handle_line("UPSERT note 42 34 197 94 0.780 4 2026-09-29T00:00:00+00:00")
     # Updating the existing host uses the parsed FrameSpec.
     app._handle_line("UPSERT note 42 34 197 94 0.780 4 2026-09-29T00:00:00+00:00")
@@ -1215,8 +1217,55 @@ def test_glow_received_while_hidden_waits_for_first_visible_sample():
     pulse.offer(stamp, wall_time=1001)
     assert pulse.sample(stamp, focused=False, now=100, wall_time=1100) is not None
     assert pulse.sample(stamp, focused=False, now=101.3, wall_time=1101.3) > 0.6
-    assert pulse.sample(stamp, focused=False, now=108, wall_time=1108) is None
-    assert pulse.sample(stamp, focused=False, now=109, wall_time=1109) is None
+    assert pulse.sample(stamp, focused=False, now=108, wall_time=1108) is not None
+    assert pulse.sample(stamp, focused=True, now=109, wall_time=1109) is None
+
+
+def test_unread_glow_and_focus_acknowledgement_survive_helper_restart(tmp_path):
+    from datetime import datetime, timezone
+    from kitty_outline_helper import ReadyGlowJournal
+    path = tmp_path / "ready-outline-state.json"
+    journal = ReadyGlowJournal(path)
+    stamp = datetime.fromtimestamp(1000, timezone.utc).isoformat()
+    pulse = journal.restore("note")
+    pulse.offer(stamp, wall_time=1000)
+    journal.remember("note", pulse)
+    # A completion queued off-workspace must not expire on restart.
+    pulse = ReadyGlowJournal(path).restore("note")
+    pulse.offer(stamp, wall_time=2000)
+    assert pulse.sample(stamp, focused=False, now=100, wall_time=2000) is not None
+    journal.remember("note", pulse)
+    # A transient missing marker pauses delivery without forgetting unread.
+    assert pulse.sample("", focused=False, now=101, wall_time=2001) is None
+    journal.remember("note", pulse)
+    pulse = ReadyGlowJournal(path).restore("note")
+    assert pulse.sample(stamp, focused=False, now=200, wall_time=3000) is not None
+    assert pulse.sample(stamp, focused=True, now=201, wall_time=3001) is None
+    journal.remember("note", pulse)
+    pulse = ReadyGlowJournal(path).restore("note")
+    pulse.offer(stamp, wall_time=4000)
+    assert pulse.sample(stamp, focused=False, now=300, wall_time=4000) is None
+
+
+def test_ready_glow_journal_writes_only_on_state_transitions(tmp_path):
+    from datetime import datetime, timezone
+    from kitty_outline_helper import ReadyGlowJournal
+    path = tmp_path / "ready-outline-state.json"
+    journal = ReadyGlowJournal(path)
+    stamp = datetime.fromtimestamp(1000, timezone.utc).isoformat()
+    pulse = journal.restore("note")
+    pulse.offer(stamp, wall_time=1000)
+    journal.remember("note", pulse)
+    first = path.stat().st_mtime_ns
+    pulse.sample(stamp, focused=False, now=0, wall_time=1000)
+    journal.remember("note", pulse)
+    pulse.sample(stamp, focused=False, now=100, wall_time=1100)
+    journal.remember("note", pulse)
+    assert path.stat().st_mtime_ns == first
+    pulse.sample(stamp, focused=True, now=101, wall_time=1101)
+    journal.remember("note", pulse)
+    assert path.stat().st_mtime_ns >= first
+    assert ReadyGlowJournal(path).records["note"]["unread"] is False
 
 
 def test_white_glow_is_blended_into_real_border_pixels():
