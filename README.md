@@ -458,9 +458,11 @@ Place shortcut flags immediately after the command name and before quoted prompt
   temporary quiet/redraw gaps cannot trigger it.
   Each completion gets one glow. Selecting the window changes it to a short
   white pulse just inside the teal focus outline, then clears it after eight
-  seconds. A completion that arrives while the window is selected gets the
-  same short pulse. Clicking away ends that pulse early; returning does not
-  replay it. An old completion restored later does not start a glow. Running,
+  seconds. Transient tracker redraws that omit the completion timestamp do
+  not shorten an already-started pulse. A completion that arrives while the
+  window is selected gets the same short pulse. Clicking away ends it early;
+  returning does not replay it. An old completion restored later does not
+  start a glow. Running,
   blocked, and attention states retain their existing colors, and the focused
   window retains its teal selection cue. This applies through the
   `agent-command-center` tracker without a new command or setting.
