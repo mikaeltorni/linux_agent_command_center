@@ -288,6 +288,18 @@ def git_worktree_root_name(path: str | None = "") -> str | None:
     return Path(top).resolve().name or None
 
 
+def window_title_description(prompt: str) -> str:
+    """Return the normalized, length-limited description shared by title lookup.
+
+    This pure formatter lets focused actions exclude unrelated registry rows
+    before reading transcripts or probing tmux for worktree context.
+    """
+    ai = normalize_task_description(prompt).strip() or (prompt or "").strip()
+    if not ai:
+        return "Agent"
+    return ai[:120].rstrip() + "..." if len(ai) > 120 else ai
+
+
 def build_window_title(
     prompt: str,
     project_path: str | None = "",
@@ -322,11 +334,7 @@ def build_window_title(
     Returns:
         A ``" - "``-delimited title containing the description and worktree.
     """
-    ai = normalize_task_description(prompt).strip() or (prompt or "").strip()
-    if not ai:
-        ai = "Agent"
-    elif len(ai) > 120:
-        ai = ai[:120].rstrip() + "..."
+    ai = window_title_description(prompt)
     # Prefer the supplied worktree/project path (a real directory inside the
     # worktree) for the Git lookups; fall back to the current directory only
     # when nothing was provided.

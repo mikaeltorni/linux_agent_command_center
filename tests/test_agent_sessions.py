@@ -1676,7 +1676,7 @@ def test_resolve_transfer_session_by_window_title_uses_published_title(
     monkeypatch.setattr(
         tracker_sessions,
         "session_window_title",
-        lambda selected: "AI - Demo - transfer branch",
+        lambda selected: "Continue provider switch - transfer branch",
     )
     monkeypatch.setattr(
         tracker_sessions,
@@ -1685,7 +1685,7 @@ def test_resolve_transfer_session_by_window_title_uses_published_title(
     )
 
     resolved = tracker_sessions.resolve_transfer_session_by_window_title(
-        "AI - Demo - transfer branch", root=tmp_path
+        "Continue provider switch - transfer branch", root=tmp_path
     )
 
     assert resolved is not None
@@ -1709,7 +1709,7 @@ def test_resolve_transfer_session_by_window_title_accepts_published_truncation(
         session_id="long-title-id",
         root=tmp_path,
     )
-    composed = "A" * 240
+    composed = "Long transfer - " + "A" * 240
     monkeypatch.setattr(
         tracker_sessions, "session_window_title", lambda _entry: composed
     )
@@ -4153,3 +4153,37 @@ def test_history_defaults_preserve_explicit_modes_and_headless_commands():
     assert set(env.values()) == {"0"}
     for argv in (["qwen"], ["qwen", "resume", "id"], ["qwen", "-c", "tui.terminal_resize_reflow_max_rows=50", "two words"]):
         assert tracker.terminal_history_command("qwen", argv, {}) == [argv[0], "-c", "tui.terminal_resize_reflow_max_rows=2147483647", *argv[1:]]
+
+
+def test_focused_title_lookup_reads_only_matching_summary_transcripts(monkeypatch):
+    """A large bookmark registry must not delay a focused history request."""
+    rows = [dict(id=str(i), summary=f"Unrelated task {i}") for i in range(1200)]
+    chosen = dict(id="chosen", summary="Workspace highlight boundary")
+    rows.append(chosen)
+    monkeypatch.setattr(tracker_sessions, "list_sessions", lambda root=None: rows)
+    seen = []
+
+    def title(entry):
+        seen.append(entry["id"])
+        assert entry["id"] == "chosen", "unrelated transcript scanned"
+        return "Workspace highlight boundary - acc_fix-boundary ·2"
+
+    monkeypatch.setattr(tracker_sessions, "session_window_title", title)
+    monkeypatch.setattr(tracker_sessions, "_session_worktree_path", lambda entry: "/worktree")
+    resolved = tracker_sessions.resolve_transfer_session_by_window_title(
+        "Workspace highlight boundary - acc_fix-boundary ·2")
+    assert resolved["id"] == "chosen"
+    assert seen == ["chosen"]
+    seen.clear()
+    assert tracker_sessions.resolve_transfer_session_by_window_title("Unregistered window") is None
+    assert seen == []
+
+
+def test_focused_title_lookup_accepts_changed_count_but_checks_worktree(monkeypatch):
+    """The dynamic count badge is decoration; the worktree remains identity."""
+    chosen = dict(id="chosen", summary="Task")
+    monkeypatch.setattr(tracker_sessions, "list_sessions", lambda root=None: [chosen])
+    monkeypatch.setattr(tracker_sessions, "session_window_title", lambda entry: "Task - wt ·3")
+    monkeypatch.setattr(tracker_sessions, "_session_worktree_path", lambda entry: "/wt")
+    assert tracker_sessions.resolve_transfer_session_by_window_title("Task - wt ·2")["id"] == "chosen"
+    assert tracker_sessions.resolve_transfer_session_by_window_title("Task - other ·3") is None
