@@ -1,8 +1,9 @@
-"""Read user prompts from one ACC conversation and display them in a scrollable dialog.
+"""Read one ACC conversation and show prompts with their per-turn model settings.
 
 Only the registry row's exact runtime id is used. The launch prompt is retained
 when a provider has not written its transcript yet; unrelated recent sessions
-are never used as a fallback.
+are never used as a fallback. Codex-family ``turn_context`` records preserve
+model and effort changes made during a session.
 """
 
 from __future__ import annotations
@@ -39,6 +40,11 @@ def _timestamp_text(value: Any) -> str:
         return parsed.astimezone(timezone.utc).isoformat()
     except (OverflowError, ValueError, OSError):
         return ""
+
+
+def _metadata_text(value: Any) -> str:
+    """Normalize one transcript metadata value to a safe single display line."""
+    return " ".join(str(value or "").split())
 
 
 def _text_content(content: Any) -> str:
@@ -365,24 +371,34 @@ def conversation_for_session(
 
     Prompt extraction remains the compatibility path for providers without a
     transcript. Tool calls, tool results, and injected Codex context are omitted.
-    ``include_metadata`` retains timestamps and Codex phases for the summary.
+    ``include_metadata`` retains timestamps, phases, model ids, and reasoning
+    effort from each Codex-family ``turn_context`` for its prompt and reply.
     """
     kind = str(entry.get("kind") or "")
     records = list(_records(_transcript_files(entry))) if kind not in {"cline", "opencode"} else []
     turns: list[dict[str, str]] = []
     if kind in CODEX_TRANSCRIPT_KINDS:
-        typed_users: list[tuple[int, str, str]] = []
-        event_users: list[tuple[int, str, str]] = []
-        plain_users: list[tuple[int, str, str]] = []
-        agents: list[tuple[int, str, str, str]] = []
+        typed_users: list[tuple[int, str, str, str, str]] = []
+        event_users: list[tuple[int, str, str, str, str]] = []
+        plain_users: list[tuple[int, str, str, str, str]] = []
+        agents: list[tuple[int, str, str, str, str, str]] = []
+        current_model = ""
+        current_effort = ""
         for index, record in enumerate(records):
             payload = record.get("payload")
+            if record.get("type") == "turn_context":
+                if isinstance(payload, dict):
+                    if "model" in payload:
+                        current_model = _metadata_text(payload.get("model"))
+                    if "effort" in payload:
+                        current_effort = _metadata_text(payload.get("effort"))
+                continue
             if not isinstance(payload, dict):
                 continue
             stamp = _timestamp_text(record.get("timestamp")) if include_metadata else ""
             if record.get("type") == "event_msg" and payload.get("type") == "user_message":
                 if text := _text_content(payload.get("message")):
-                    event_users.append((index, text, stamp))
+                    event_users.append((index, text, stamp, current_model, current_effort))
             if record.get("type") != "response_item" or payload.get("type") != "message":
                 continue
             role = payload.get("role")
@@ -390,24 +406,39 @@ def conversation_for_session(
             if not text:
                 continue
             if role == "assistant":
-                agents.append((index, text, str(payload.get("phase") or ""), stamp))
+                agents.append((
+                    index, text, str(payload.get("phase") or ""), stamp,
+                    current_model, current_effort,
+                ))
             elif role == "user":
                 metadata = payload.get("internal_chat_message_metadata_passthrough")
                 kinds = metadata.get("content_item_kinds") if isinstance(metadata, dict) else None
                 if isinstance(kinds, list):
                     if any(isinstance(item, str) and item.startswith("user.") for item in kinds):
-                        typed_users.append((index, text, stamp))
+                        typed_users.append((index, text, stamp, current_model, current_effort))
                 else:
-                    plain_users.append((index, text, stamp))
+                    plain_users.append((index, text, stamp, current_model, current_effort))
         users = typed_users or event_users or plain_users
-        ordered = [(index, "user", text, "", stamp) for index, text, stamp in users]
-        ordered.extend((index, "agent", text, phase, stamp) for index, text, phase, stamp in agents)
-        turns = [
-            {"role": role, "text": text,
-             **({"phase": phase} if include_metadata and phase else {}),
-             **({"at": stamp} if include_metadata and stamp else {})}
-            for _, role, text, phase, stamp in sorted(ordered)
+        ordered = [
+            (index, "user", text, "", stamp, model, effort)
+            for index, text, stamp, model, effort in users
         ]
+        ordered.extend(
+            (index, "agent", text, phase, stamp, model, effort)
+            for index, text, phase, stamp, model, effort in agents
+        )
+        for _, role, text, phase, stamp, model, effort in sorted(ordered):
+            turn = {"role": role, "text": text}
+            if include_metadata:
+                if phase:
+                    turn["phase"] = phase
+                if stamp:
+                    turn["at"] = stamp
+                if model:
+                    turn["model"] = model
+                if effort:
+                    turn["effort"] = effort
+            turns.append(turn)
     elif kind == "claude":
         seen_assistant_ids: set[str] = set()
         for record in records:
@@ -523,7 +554,10 @@ def conversation_for_session(
 
 
 def discussion_for_session(entry: dict[str, Any]) -> list[dict[str, str]]:
-    """Keep completed replies, recorded turn times, and confirmed work intervals."""
+    """Keep completed replies, turn times, model settings, and confirmed work.
+
+    Model and effort values follow each recorded Codex-family turn context.
+    """
     discussion: list[dict[str, str]] = []
     agent_messages: list[dict[str, str]] = []
     kind = str(entry.get("kind") or "")
@@ -565,8 +599,11 @@ def discussion_for_session(entry: dict[str, Any]) -> list[dict[str, str]]:
                 stamp = final.get("at", "")
                 discussion.append({"role": "work", "text": work_summary(stamp, len(agent_messages)),
                                    **({"at": stamp} if stamp else {})})
+                model_metadata = {
+                    key: final[key] for key in ("model", "effort") if final.get(key)
+                }
                 discussion.append({"role": "agent", "text": final["text"],
-                                   **({"at": stamp} if stamp else {})})
+                                   **model_metadata, **({"at": stamp} if stamp else {})})
             agent_messages.clear()
 
     for turn in conversation_for_session(entry, include_metadata=True):
@@ -575,8 +612,11 @@ def discussion_for_session(entry: dict[str, Any]) -> list[dict[str, str]]:
             stamp = turn.get("at", "")
             if not discussion and not stamp:
                 stamp = _timestamp_text(entry.get("created_at"))
+            model_metadata = {
+                key: turn[key] for key in ("model", "effort") if turn.get(key)
+            }
             discussion.append({"role": "user", "text": turn["text"],
-                               **({"at": stamp} if stamp else {})})
+                               **model_metadata, **({"at": stamp} if stamp else {})})
             user_at = stamp
         elif discussion:
             agent_messages.append(turn)
@@ -594,6 +634,14 @@ def _popup_turn(turn: str | dict[str, str]) -> str:
     user = turn["role"] == "user"
     indent = "\t" if user else ""
     content = turn["text"].replace("\n", "\n" + indent)
+    if user:
+        metadata = []
+        if model := _metadata_text(turn.get("model")):
+            metadata.append(f"Model: {model}")
+        if effort := _metadata_text(turn.get("effort")):
+            metadata.append(f"Reasoning effort: {effort}")
+        if metadata:
+            return f"{indent}{' | '.join(metadata)}\n{indent}{content}\n\n"
     return f"{indent}{content}\n\n"
 
 
