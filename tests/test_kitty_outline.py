@@ -1166,8 +1166,8 @@ def test_ready_glow_updates_opacity_without_remapping_and_restores_green(monkeyp
     monkeypatch.setattr(helper._X11, "XFlush", lambda _display: None)
     monkeypatch.setattr(helper._X11, "XUnmapWindow", lambda *_args: None)
     host.place(10, 20, 800, 600)
-    from kitty_outline import ready_glow_rgb
-    assert all(call.args[5] == ready_glow_rgb((34, 197, 94), 0.8)
+    from kitty_outline import ready_glow_profile
+    assert all(call.args[5] == ready_glow_profile((34, 197, 94), 0.8, 4)[0]
                for call in display.place.call_args_list)
     assert display.paint_ready_glow.call_count == 4
     display.paint_ready_glow.reset_mock()
@@ -1326,7 +1326,7 @@ def test_white_glow_is_blended_into_real_border_pixels():
     assert ready_glow_rgb(base, 0) == base
 
 
-def test_ready_glow_profile_has_white_core_and_soft_green_falloff():
+def test_ready_glow_replaces_phase_color_with_white_and_neutral_falloff():
     from kitty_outline import ready_glow_profile
     base = (34, 197, 94)
     colors = ready_glow_profile(base, 0.95, 4)
@@ -1335,7 +1335,12 @@ def test_ready_glow_profile_has_white_core_and_soft_green_falloff():
     assert colors[1] == colors[0]
     assert all(a[0] > b[0] for a, b in zip(colors[1:], colors[2:]))
     assert colors[-1][0] < 65
-    assert ready_glow_profile(base, 0, 4) == (base,) * 4
+    for color in (base, (0, 255, 230)):
+        for intensity in (0, 0.2, 0.8, 0.98):
+            pixels = ready_glow_profile(color, intensity, 4)
+            # No green DONE edge or teal phase tint beneath the white pulse,
+            # including at the inner falloff and during its final fade.
+            assert all(max(pixel) - min(pixel) <= 10 for pixel in pixels)
     assert len(ready_glow_profile(base, 0.95, 1)) == 1
 
 

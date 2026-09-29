@@ -63,9 +63,10 @@ FOCUSED_OUTLINE_HEX = "00ffe6"
 # (Pure 0.5 of a dark project color is effectively invisible; ~0.78 stays
 # translucent while remaining clearly present.)
 OUTLINE_OPACITY = 0.78
-# Unread ready terminals breathe white over their green phase border.
+# Unread ready terminals replace their phase border with a white glow.
 # Only the helper animates the white blend; the publisher sends completion identity.
 READY_OUTLINE_RGB = (232, 237, 242)
+READY_GLOW_BACKGROUND_RGB = (32, 32, 32)
 READY_GLOW_MIN_OPACITY = 0.8
 READY_GLOW_VARIATION = 0.18
 # Minimum opacity the visibility contract accepts (unit tests lock this).
@@ -227,14 +228,20 @@ def ready_glow_rgb(base: tuple[int, int, int], opacity: float) -> tuple[int, int
 def ready_glow_profile(
     base: tuple[int, int, int], opacity: float, thickness: int,
 ) -> tuple[tuple[int, int, int], ...]:
-    """Return white-to-green pixels from the outer edge toward the terminal.
+    """Return white-to-neutral pixels, replacing the phase outline while active.
 
     Two bright core pixels stay legible throughout the small breathing cycle;
-    the remaining pixels fall off inward across the existing border width.
+    the remaining pixels fade into neutral gray rather than a second green
+    DONE indicator. ``base`` remains a compatibility parameter; the caller
+    restores that phase color when the pulse ends.
     """
+    del base
     width = max(1, thickness)
     return tuple(
-        ready_glow_rgb(base, opacity * (1 - max(0, depth - 1) / max(1, width - 2)) ** 1.5)
+        ready_glow_rgb(
+            READY_GLOW_BACKGROUND_RGB,
+            opacity * (1 - max(0, depth - 1) / max(1, width - 2)) ** 1.5,
+        )
         for depth in range(width)
     )
 

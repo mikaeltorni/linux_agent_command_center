@@ -75,7 +75,6 @@ if _SCRIPT_DIR not in sys.path:
 from kitty_outline import (  # type: ignore
     OUTLINE_OPACITY,
     OUTLINE_THICKNESS,
-    ready_glow_rgb,
     ready_glow_profile,
     ReadyGlow,
     OutlinePlaceKey,
@@ -1047,7 +1046,7 @@ class X11Display:
         self, win: int, edge: str, width: int, height: int,
         base: tuple[int, int, int], intensity: float,
     ) -> None:
-        """Paint a breathing white core with soft falloff into the green border.
+        """Replace the phase border with a white core and neutral inward falloff.
 
         Draw directly into the existing child strip, without moving, mapping,
         or raising it. Child-window opacity is ignored by the compositor, so
@@ -1626,7 +1625,7 @@ class OutlineFrameHost:
                 rects = inner
         desired = OutlinePlaceKey(
             frame=(int(x), int(y), int(width), int(height)),
-            rgb=ready_glow_rgb(tuple(self.spec.rgb), glow_opacity)
+            rgb=ready_glow_profile(tuple(self.spec.rgb), glow_opacity, self.spec.thickness)[0]
                 if glow_opacity is not None else tuple(self.spec.rgb),
             opacity=float(self.spec.opacity),
             thickness=int(self.spec.thickness),
