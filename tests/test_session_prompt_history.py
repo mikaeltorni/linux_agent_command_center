@@ -53,6 +53,64 @@ def test_conversation_preserves_order_and_skips_codex_tool_and_context_records(t
     ]
 
 
+def test_codex_discussion_tracks_model_and_effort_for_each_prompt(tmp_path):
+    home = tmp_path / "codex"
+    _write(home / "sessions" / "rollout-model-history.jsonl", [
+        {"type": "event_msg", "payload": {"type": "task_started", "turn_id": "turn-one"}},
+        {"type": "turn_context", "payload": {
+            "turn_id": "turn-one", "model": "gpt-6-luna", "effort": "xhigh",
+        }},
+        {"type": "event_msg", "payload": {"type": "user_message", "message": "first prompt"}},
+        {"type": "response_item", "payload": {
+            "type": "message", "role": "assistant", "phase": "final_answer",
+            "content": [{"type": "output_text", "text": "first answer"}],
+        }},
+        {"type": "event_msg", "payload": {"type": "task_complete", "turn_id": "turn-one"}},
+        {"type": "event_msg", "payload": {"type": "task_started", "turn_id": "turn-two"}},
+        {"type": "turn_context", "payload": {
+            "turn_id": "turn-two", "model": "gpt-6-sol", "effort": "low",
+        }},
+        {"type": "event_msg", "payload": {"type": "user_message", "message": "second prompt"}},
+        {"type": "response_item", "payload": {
+            "type": "message", "role": "assistant", "phase": "final_answer",
+            "content": [{"type": "output_text", "text": "second answer"}],
+        }},
+        {"type": "event_msg", "payload": {"type": "task_complete", "turn_id": "turn-two"}},
+    ])
+    entry = {
+        "kind": "codex", "runtime_session_id": "model-history",
+        "launch_env": {"CODEX_HOME": str(home)},
+    }
+
+    conversation_users = [
+        turn for turn in session_prompt_history.conversation_for_session(
+            entry, include_metadata=True,
+        ) if turn["role"] == "user"
+    ]
+    discussion_users = [
+        turn for turn in session_prompt_history.discussion_for_session(entry)
+        if turn["role"] == "user"
+    ]
+    expected = [
+        {"model": "gpt-6-luna", "effort": "xhigh"},
+        {"model": "gpt-6-sol", "effort": "low"},
+    ]
+    assert [
+        {key: turn[key] for key in ("model", "effort")}
+        for turn in conversation_users
+    ] == expected
+    assert [
+        {key: turn[key] for key in ("model", "effort")}
+        for turn in discussion_users
+    ] == expected
+
+
+def test_popup_shows_model_and_reasoning_effort_with_its_prompt():
+    assert session_prompt_history._popup_turn({
+        "role": "user", "text": "update this", "model": "gpt-6-luna", "effort": "xhigh",
+    }) == "\tModel: gpt-6-luna | Reasoning effort: xhigh\n\tupdate this\n\n"
+
+
 def test_discussion_keeps_last_agent_message_between_user_turns(tmp_path):
     home = tmp_path / "codex"
     _write(home / "sessions" / "rollout-summary-1.jsonl", [
