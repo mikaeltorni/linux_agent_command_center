@@ -180,6 +180,19 @@ def test_done_row_publishes_stable_completion_time():
     assert codex_agent["last_worked_at"] == finished.isoformat()
 
 
+def test_agent_row_publishes_only_confirmed_ready_identity():
+    """Work-history timestamps cannot manufacture an unread completion."""
+    rows = _status_rows()
+    rows[-1]["last_worked_at"] = NOW.isoformat()
+    payload = build_model_status_payload(rows, _registry_rows(), now=NOW)
+    assert payload["providers"][1]["agents"][0]["ready_completed_at"] == ""
+
+    finished = NOW - timedelta(seconds=5)
+    rows[-1]["ready_completed_at"] = finished
+    payload = build_model_status_payload(rows, _registry_rows(), now=NOW)
+    assert payload["providers"][1]["agents"][0]["ready_completed_at"] == finished.isoformat()
+
+
 def test_codex_account_identity_is_published_only_for_codex():
     rows = _status_rows()
     rows[-1]["codex_instance"] = "3"
