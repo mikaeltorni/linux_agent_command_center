@@ -1197,6 +1197,41 @@ def test_ready_glow_updates_opacity_without_remapping_and_restores_green(monkeyp
     assert display.place.call_count == 0
 
 
+def test_focused_pulse_survives_upsert_without_completion_marker(monkeypatch):
+    """A focus redraw must not turn an eight-second pulse into a brief flash."""
+    import kitty_outline_helper as helper
+    from dataclasses import replace
+    from datetime import datetime, timezone
+
+    host, display = _host_with_mock_display()
+    host.spec.completion_id = datetime.fromtimestamp(1000, timezone.utc).isoformat()
+    clock = [0.0]
+    monkeypatch.setattr(helper.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(helper.time, "time", lambda: 1000 + clock[0])
+    monkeypatch.setattr(helper._X11, "XFlush", lambda *_args: None)
+    monkeypatch.setattr(helper._X11, "XUnmapWindow", lambda *_args: None)
+    host.place(10, 20, 800, 600, focused_toplevel=0x100)
+    assert host.ready_glow.focus_started == 0
+
+    clock[0] = 0.2
+    host.update_spec(replace(host.spec, rgb=(0, 255, 230), completion_id=""))
+    host.place(10, 20, 800, 600, focused_toplevel=0x100)
+    assert getattr(host, "_outline_visible", True) is True
+    assert host.ready_glow.focus_started == 0
+    clock[0] = 1.3
+    display.paint_ready_glow.reset_mock()
+    host.place(10, 20, 800, 600, focused_toplevel=0x100)
+    assert display.paint_ready_glow.call_count == 4
+    assert display.paint_ready_glow.call_args.args[-1] > 0.6
+    clock[0] = 8
+    host.place(10, 20, 800, 600, focused_toplevel=0x100)
+    assert host._outline_visible is False
+    clock[0] = 9
+    host.place(10, 20, 800, 600)
+    assert host.ready_glow.sample(host.ready_glow.seen, focused=False,
+                                  now=9, wall_time=1009) is None
+
+
 def test_completion_identity_is_carried_by_frame_protocol_and_fingerprint():
     from dataclasses import replace
     from kitty_outline import build_frame_upsert_line
