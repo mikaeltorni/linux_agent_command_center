@@ -708,11 +708,12 @@ class OutlineSpec:
     Attributes:
         note_id: In-progress note id used for kitty ``env:`` matching.
         color: Resolved outline color, or ``None`` when clearing.
-        action: ``"apply"`` or ``"clear"``.
+        action: ``"apply"``, ``"clear"``, or ``"hide"``. ``hide`` clears
+            Kitty's native border color while retaining its spacing.
         opacity: Target opacity (informative; encoded into color CSS on apply).
         edge_only: Always True — outline is borders/margin only.
         changes_geometry: Always False — never resize/move the OS window.
-        margin: Internal margin used so borders draw (apply only).
+        margin: Internal margin used so borders draw (apply/hide only).
     """
 
     note_id: str
@@ -1048,26 +1049,34 @@ def parse_xrandr_max_refresh_hz(xrandr_text: str) -> float:
     return max(rates) if rates else 60.0
 
 
-def build_outline_spec(note_id: str, color: OutlineColor | None) -> OutlineSpec:
+def build_outline_spec(
+    note_id: str,
+    color: OutlineColor | None,
+    *,
+    preserve_spacing: bool = False,
+) -> OutlineSpec:
     """Build an edge-only outline apply/clear description.
 
     Args:
         note_id: Stable in-progress note id.
         color: Color to apply, or ``None`` to clear the outline.
+        preserve_spacing: Clear only Kitty's native border color, retaining the
+            margin used by the helper's primary edge frame.
 
     Returns:
         An :class:`OutlineSpec` that never requests geometry changes.
     """
     normalized = (note_id or "").strip()
     if color is None:
+        action = "hide" if preserve_spacing else "clear"
         return OutlineSpec(
             note_id=normalized,
             color=None,
-            action="clear",
+            action=action,
             opacity=OUTLINE_OPACITY,
             edge_only=True,
             changes_geometry=False,
-            margin=0,
+            margin=OUTLINE_MARGIN if preserve_spacing else 0,
         )
     return OutlineSpec(
         note_id=normalized,
@@ -1112,7 +1121,7 @@ def build_outline_commands(
     listen_on: str | None = DEFAULT_KITTY_LISTEN_ON,
     window_id: str | None = None,
 ) -> list[OutlineCommand]:
-    """Build kitty remote-control commands for one outline apply/clear.
+    """Build kitty remote-control commands for one outline apply/clear/hide.
 
     Commands only set border colors and a tiny internal margin. They never
     include resize/move verbs.
@@ -1132,20 +1141,21 @@ def build_outline_commands(
     base = _kitty_base(kitty, listen_on)
     match = _match_clause(note_id, window_id=window_id)
     commands: list[OutlineCommand] = []
-    if spec.action == "clear" or spec.color is None:
-        commands.append(
-            OutlineCommand(
-                argv=[
-                    *base,
-                    "set-spacing",
-                    "--match",
-                    match,
-                    "margin=0",
-                ],
-                action="clear_margin",
-                changes_geometry=False,
+    if spec.action in {"clear", "hide"} or spec.color is None:
+        if spec.action != "hide":
+            commands.append(
+                OutlineCommand(
+                    argv=[
+                        *base,
+                        "set-spacing",
+                        "--match",
+                        match,
+                        "margin=0",
+                    ],
+                    action="clear_margin",
+                    changes_geometry=False,
+                )
             )
-        )
         commands.append(
             OutlineCommand(
                 argv=[
@@ -1441,6 +1451,7 @@ def plan_outline_sync(
     *,
     desired: Mapping[str, OutlineColor],
     applied: Mapping[str, str],
+    border_hidden_ids: Collection[str] | None = None,
 ) -> OutlineSyncPlan:
     """Diff desired note→color map against applied fingerprints.
 
@@ -1449,17 +1460,22 @@ def plan_outline_sync(
             notes that should show an outline.
         applied: note_id → :meth:`OutlineColor.fingerprint` last successfully
             applied.
+        border_hidden_ids: Note ids whose native Kitty border color is hidden
+            while the helper paints the primary DONE outline.
 
     Returns:
         :class:`OutlineSyncPlan` with applies (new or changed) and clears
         (previously applied notes no longer desired).
     """
     to_apply: dict[str, OutlineColor] = {}
+    hidden_ids = set(border_hidden_ids or ())
     for note_id, color in desired.items():
         key = (note_id or "").strip()
         if not key:
             continue
         fingerprint = color.fingerprint()
+        if key in hidden_ids:
+            fingerprint = f"{fingerprint}:native-hidden"
         if applied.get(key) != fingerprint:
             to_apply[key] = color
     # Clear anything previously applied that is no longer desired.
@@ -1487,6 +1503,7 @@ def sync_kitty_outlines(
     targets: Sequence[KittyOutlineTarget] | None = None,
     rate_limited: Collection[str] | None = None,
     focused_note_ids: Collection[str] | None = None,
+    border_hidden_ids: Collection[str] | None = None,
     run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
     which: Callable[[str], str | None] | None = None,
     listen_on: str | None = DEFAULT_KITTY_LISTEN_ON,
@@ -1508,6 +1525,8 @@ def sync_kitty_outlines(
             limit; those borders turn red regardless of phase.
         focused_note_ids: Optional note ids with an X11-focused Kitty target;
             their border uses the teal selection color.
+        border_hidden_ids: Optional note ids whose redundant native Kitty
+            border should be hidden while the helper owns the primary outline.
         run: Injectable subprocess runner.
         which: Injectable executable lookup (defaults to :func:`shutil.which`).
         listen_on: Fallback kitty remote-control listen address.
@@ -1530,6 +1549,7 @@ def sync_kitty_outlines(
     desired: dict[str, OutlineColor] = {}
     limited_ids = set(rate_limited or ())
     focused_ids = set(focused_note_ids or ())
+    hidden_ids = set(border_hidden_ids or ())
     for note in notes:
         note_id = (note.note_id or "").strip()
         if not note_id or note_id not in phases:
@@ -1545,7 +1565,9 @@ def sync_kitty_outlines(
     for target in targets or ():
         targets_by_note.setdefault(target.note_id, []).append(target)
 
-    plan = plan_outline_sync(desired=desired, applied=previous)
+    plan = plan_outline_sync(
+        desired=desired, applied=previous, border_hidden_ids=hidden_ids
+    )
     next_applied = dict(previous)
     # Live callers pass ``targets`` (possibly empty). Only use the env-match
     # fallback when targets was omitted entirely (unit tests / direct harness).
@@ -1600,7 +1622,11 @@ def sync_kitty_outlines(
             )
 
     for note_id, color in plan.to_apply.items():
-        spec = build_outline_spec(note_id, color)
+        hidden = note_id in hidden_ids
+        spec = (
+            build_outline_spec(note_id, None, preserve_spacing=True)
+            if hidden else build_outline_spec(note_id, color)
+        )
         note_targets = list(targets_by_note.get(note_id) or [])
         if not note_targets:
             if allow_env_fallback:
@@ -1641,7 +1667,10 @@ def sync_kitty_outlines(
             logger=logger,
         )
         if ok:
-            next_applied[note_id] = color.fingerprint()
+            fingerprint = color.fingerprint()
+            if hidden:
+                fingerprint = f"{fingerprint}:native-hidden"
+            next_applied[note_id] = fingerprint
             _log(
                 logger,
                 "info",
@@ -1651,6 +1680,7 @@ def sync_kitty_outlines(
                 hex_rgb=color.hex_rgb,
                 css_hex=color.css_hex,
                 opacity=color.opacity,
+                native_border_hidden=hidden,
                 target_count=len(note_targets),
                 platform_window_ids=[
                     t.platform_window_id for t in note_targets if t.platform_window_id
@@ -2449,7 +2479,15 @@ class KittyOutlineSync:
             )
 
         # Secondary: kitty border colors only when real per-process listen
-        # targets exist (never spam the shared dead default socket).
+        # targets exist (never spam the shared dead default socket). For DONE,
+        # the helper owns the visible edge so Kitty's native green line cannot
+        # remain alongside its white completion pulse.
+        hidden_border_ids = {
+            note_id
+            for note_id, (_, color) in frame_desired.items()
+            if color.source == "phase"
+            and (phases.get(note_id) or "").strip().upper() == "DONE"
+        }
         self._applied = sync_kitty_outlines(
             notes=resolved_notes,
             phases=phases,
@@ -2457,6 +2495,7 @@ class KittyOutlineSync:
             targets=resolved_targets if resolved_targets is not None else None,
             rate_limited=limited_ids,
             focused_note_ids=focused_note_ids,
+            border_hidden_ids=hidden_border_ids,
             run=self._run,
             which=self._which,
             listen_on=self._listen_on,
