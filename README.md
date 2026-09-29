@@ -447,10 +447,11 @@ Place shortcut flags immediately after the command name and before quoted prompt
   tiling plus the maximize row from `linux_monitor_window_hotkeys`, and
   `Shift+Super+<arrow>` is GNOME's move-to-monitor/workspace used by
   `linux_workspaces_setup`.
-- **Ready (DONE) CLI windows** glow white until selected: a bright white edge
-  softly fades inward to green and gently breathes while the completion is
-  unread. The helper paints the gradient directly because the desktop
-  compositor ignores opacity changes on these child borders. A completion on
+- **Ready (DONE) CLI windows** glow white until selected: a bright two-pixel
+  white core softly fades inward to green and gently breathes between 80% and
+  98% white intensity while the completion is unread. The core remains visible
+  throughout the cycle. The helper paints the gradient directly because the
+  desktop compositor ignores opacity changes on these child borders. A completion on
   another workspace waits until its window is visible; restarting the tracker
   preserves confirmed unread completions and already selected ones.
   The glow requires a native completion event or a final “Worked for” footer
@@ -462,9 +463,8 @@ Place shortcut flags immediately after the command name and before quoted prompt
   not shorten an already-started pulse. A completion that arrives while the
   window is selected gets the same short pulse. Clicking away ends it early;
   returning does not replay it. An old completion restored later does not
-  start a glow. Running,
-  blocked, and attention states retain their existing colors, and the focused
-  window retains its teal selection cue. This applies through the
+  start a glow. Running, blocked, and attention states retain their existing
+  colors, and the focused window retains its teal selection cue. This applies through the
   `agent-command-center` tracker without a new command or setting.
 - The **focused** window has a teal, translucent outline from the separate
   `linux_window_selection_indicator` GNOME Shell extension. It follows focus
