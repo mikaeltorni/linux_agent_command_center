@@ -2277,6 +2277,45 @@ def test_rate_limit_poller_preserves_a_typed_console_draft():
     assert row.run_started_at is None
 
 
+@pytest.mark.parametrize(
+    ("composer_line", "expected_phase"),
+    [
+        ("› Ask Codex to do anything", PHASE_STOPPED),
+        ("› x", PHASE_DRAFT),
+        ("›  ", PHASE_STOPPED),
+    ],
+)
+def test_rate_limited_draft_starts_after_one_nonspace_character(
+    composer_line, expected_phase
+):
+    """One real typed character activates DRAFT; empty composer chrome does not."""
+    now = _now()
+    registry = [{
+        "id": "session",
+        "kind": "codex",
+        "tmux_name": "acc-codex-draft",
+        "launch_env": {"ACC_CODEX_INSTANCE": "2"},
+    }]
+    status = {"clis": {"codex": {"enabled": True, "instances": [
+        {"id": 2, "selected": True, "windows": [{
+            "label": "week", "used_percent": 100.0,
+            "resets_at": now.timestamp() + 3600,
+        }]},
+    ]}}}
+
+    row = build_agent_status_entries(
+        {"agents": {}}, registry, now=now,
+        capture_pane=lambda _: f"{composer_line}\n",
+        tmux_has_session=lambda _: True, tmux_session_starts=lambda: {},
+        rate_limit_status=status, activity_state={},
+    )[0]
+
+    assert row.phase == expected_phase
+    assert row.phase_reason == (
+        "typed-draft" if expected_phase == PHASE_DRAFT else "rate-limit-poller"
+    )
+
+
 def test_a_registry_only_session_invents_no_run_clock(monkeypatch, tmp_path):
     """Regression: opening a terminal started a timer for a run nobody ran.
 
