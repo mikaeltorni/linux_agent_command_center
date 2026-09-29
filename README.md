@@ -1093,9 +1093,13 @@ within `QWEN_CODEX_PICKER_HANDOFF_TIMEOUT`, Qwen remains in control.
 Agent window statuses are sampled independently of process scanning, log watching,
 and announcements, with a 200 ms target polling interval. Slow external probes
 can extend a tick. Saved sessions are checked against one live tmux inventory;
-closed bookmarks do not add individual tmux probes. Confirmed draft text updates
-on the next sample without waiting for the recent-output grace period. Visible
-in-flight work and stopped/interrupted states retain priority over a draft.
+closed bookmarks do not add individual tmux probes. Draft status appears on its
+own console once the live composer contains one non-whitespace character;
+untouched placeholders and whitespace-only input do not count. The account
+rate-limit poller cannot hide a typed draft, while active in-flight work and
+other blocked or queued-reset states keep their existing phase. Draft status is
+per console, so typing in one terminal does not change sibling windows in the
+same workspace.
 
 ## Development
 
