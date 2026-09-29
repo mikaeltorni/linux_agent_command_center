@@ -141,15 +141,17 @@ class OutlineColor:
 
 @dataclass
 class ReadyGlow:
-    """One breathing white glow per durable completion, consumed by focus.
+    """One breathing white glow per durable completion, with a focused finale.
 
     Offers are validated when delivered, then wait for the window to become
-    visible. The glow stays unread until focus acknowledges that completion.
+    visible. Focus acknowledges unread state but shows the selected window a
+    brief final pulse; leaving focus or finishing that pulse prevents replay.
     """
 
     seen: str = ""
     started: float | None = None
     pending: bool = False
+    focus_started: float | None = None
 
     def offer(self, completion_id: str, *, wall_time: float) -> None:
         """Queue a newly delivered completion even while its window is hidden."""
@@ -160,6 +162,7 @@ class ReadyGlow:
         elif completion_id != self.seen:
             self.seen = completion_id
             self.started = None
+            self.focus_started = None
             try:
                 age = wall_time - datetime.fromisoformat(completion_id).timestamp()
             except ValueError:
@@ -174,11 +177,28 @@ class ReadyGlow:
         """Return glow opacity, or None for the normal phase border."""
         self.offer(completion_id, wall_time=wall_time)
         if focused:
+            if not completion_id:
+                self.pending = False
+                self.started = None
+                self.focus_started = None
+                return None
+            if self.pending or self.started is not None:
+                self.focus_started = now
             self.pending = False
             self.started = None
-        elif not completion_id:
+            if self.focus_started is None:
+                return None
+            elapsed = now - self.focus_started
+            if elapsed >= 8.0:
+                self.focus_started = None
+                return None
+            wave = (1 - math.cos(2 * math.pi * elapsed / 2.6)) / 2
+            fade = min(1.0, max(0.0, (8.0 - elapsed) / 2.0))
+            return round((0.35 + 0.6 * wave) * fade, 2)
+        self.focus_started = None
+        if not completion_id:
             return None
-        elif self.pending:
+        if self.pending:
             self.pending = False
             self.started = now
         if self.started is None:

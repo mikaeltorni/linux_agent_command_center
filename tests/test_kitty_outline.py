@@ -1124,17 +1124,18 @@ def test_ready_glow_is_once_per_completion_and_acknowledged_by_focus():
     # The old peak blended green into mint, so it never read as white.
     from kitty_outline import ready_glow_rgb
     assert min(ready_glow_rgb((34, 197, 94), high)) >= 220
-    assert pulse.sample(stamp, focused=True, now=2, wall_time=1002) is None
-    assert pulse.sample(stamp, focused=False, now=3, wall_time=1003) is None
+    assert pulse.sample(stamp, focused=True, now=2, wall_time=1002) is not None
+    assert pulse.sample(stamp, focused=True, now=3.3, wall_time=1003.3) > 0.6
+    assert pulse.sample(stamp, focused=False, now=4, wall_time=1004) is None
     # The publisher can repaint teal and green on focus changes; those
     # spec changes do not replay an already acknowledged completion.
-    assert pulse.sample("", focused=True, now=4, wall_time=1004) is None
+    assert pulse.sample("", focused=True, now=4.5, wall_time=1004.5) is None
     assert pulse.sample(stamp, focused=False, now=5, wall_time=1005) is None
     newer = datetime.fromtimestamp(1006, timezone.utc).isoformat()
     assert pulse.sample(newer, focused=False, now=6, wall_time=1006) is not None
     assert pulse.sample(newer, focused=False, now=14, wall_time=1014) is not None
     assert pulse.sample(newer, focused=False, now=120, wall_time=1120) is not None
-    assert pulse.sample(newer, focused=True, now=121, wall_time=1121) is None
+    assert pulse.sample(newer, focused=True, now=121, wall_time=1121) is not None
     assert pulse.sample(newer, focused=False, now=122, wall_time=1122) is None
 
 
@@ -1144,8 +1145,10 @@ def test_old_or_selected_completion_does_not_start_glowing():
     stamp = datetime.fromtimestamp(1000, timezone.utc).isoformat()
     assert ReadyGlow().sample(stamp, focused=False, now=0, wall_time=1100) is None
     pulse = ReadyGlow()
-    assert pulse.sample(stamp, focused=True, now=0, wall_time=1000) is None
-    assert pulse.sample(stamp, focused=False, now=1, wall_time=1001) is None
+    assert pulse.sample(stamp, focused=True, now=0, wall_time=1000) is not None
+    assert pulse.sample(stamp, focused=True, now=1.3, wall_time=1001.3) > 0.6
+    assert pulse.sample(stamp, focused=True, now=8, wall_time=1008) is None
+    assert pulse.sample(stamp, focused=False, now=9, wall_time=1009) is None
     assert ReadyGlow().sample("bad timestamp", focused=False, now=0, wall_time=1000) is None
     assert resolve_outline_color(None, "DONE").hex_rgb == "22c55e"
 
@@ -1173,13 +1176,23 @@ def test_ready_glow_updates_opacity_without_remapping_and_restores_green(monkeyp
     assert display.place.call_count == 0
     assert display.paint_ready_glow.call_count == 4
     clock[0] = 2
+    display.place.reset_mock()
     host.place(10, 20, 800, 600, focused_toplevel=0x100)
-    clock[0] = 3
+    assert getattr(host, "_outline_visible", True) is True
+    assert host.ready_glow.focus_started == 2
+    # GNOME's teal focus indicator covers the outer four frame pixels.
+    # The white pulse needs its own inner lane or it disappears underneath.
+    assert display.place.call_count == 4
+    assert display.place.call_args_list[0].args[1:3] == (4, 4)
+    clock[0] = 10
+    host.place(10, 20, 800, 600, focused_toplevel=0x100)
+    assert host._outline_visible is False
+    clock[0] = 11
     host.place(10, 20, 800, 600)
     assert host.last_place_key.rgb == (34, 197, 94)
     assert host.ready_glow.started is None
     display.place.reset_mock()
-    clock[0] = 4
+    clock[0] = 12
     host.place(10, 20, 800, 600)
     assert display.place.call_count == 0
 
@@ -1218,7 +1231,7 @@ def test_glow_received_while_hidden_waits_for_first_visible_sample():
     assert pulse.sample(stamp, focused=False, now=100, wall_time=1100) is not None
     assert pulse.sample(stamp, focused=False, now=101.3, wall_time=1101.3) > 0.6
     assert pulse.sample(stamp, focused=False, now=108, wall_time=1108) is not None
-    assert pulse.sample(stamp, focused=True, now=109, wall_time=1109) is None
+    assert pulse.sample(stamp, focused=True, now=109, wall_time=1109) is not None
 
 
 def test_unread_glow_and_focus_acknowledgement_survive_helper_restart(tmp_path):
@@ -1240,7 +1253,7 @@ def test_unread_glow_and_focus_acknowledgement_survive_helper_restart(tmp_path):
     journal.remember("note", pulse)
     pulse = ReadyGlowJournal(path).restore("note")
     assert pulse.sample(stamp, focused=False, now=200, wall_time=3000) is not None
-    assert pulse.sample(stamp, focused=True, now=201, wall_time=3001) is None
+    assert pulse.sample(stamp, focused=True, now=201, wall_time=3001) is not None
     journal.remember("note", pulse)
     pulse = ReadyGlowJournal(path).restore("note")
     pulse.offer(stamp, wall_time=4000)
