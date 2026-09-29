@@ -1263,6 +1263,7 @@ def resolve_session_by_window_title(
         return matches[0]
 
     def _score(entry: dict[str, Any]) -> int:
+        """Rank a session by project and tmux-title matches."""
         score = 0
         project = Path(str(entry.get("project_path") or "")).name
         if project and project in wanted:
