@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 
 import acc_window_select
 from acc_window_index import (
@@ -120,6 +121,7 @@ def test_cli_focuses_the_numbered_window(tmp_path, monkeypatch):
 
     assert acc_window_select.main(["2"], which=lambda _n: "/usr/bin/xdotool", run=run) == 0
     assert calls[-1] == ["/usr/bin/xdotool", "windowactivate", "--sync", str(0x22)]
+    assert not any(call[1] == "mousemove" for call in calls)
 
 
 def test_cli_reports_a_number_that_is_not_on_screen(tmp_path, monkeypatch):
@@ -188,6 +190,107 @@ def test_cli_reports_a_failed_activation(tmp_path, monkeypatch):
         return subprocess.CompletedProcess(args=argv, returncode=1, stdout="", stderr="no")
 
     assert acc_window_select.main(["1"], which=lambda _n: "/usr/bin/xdotool", run=run) == 1
+
+
+def _install_next_unviewed_task(monkeypatch, tmp_path):
+    """Stub the taskbar join with a window whose center is easy to check."""
+    window = IndexedWindow(
+        note_id="unread",
+        number=3,
+        x11_id=0x33,
+        desktop=1,
+        x=100,
+        y=200,
+        width=640,
+        height=480,
+    )
+    task = SimpleNamespace(window=window)
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
+    monkeypatch.setattr(acc_window_select, "read_window_index", lambda: [window])
+    monkeypatch.setattr(acc_window_select, "unviewed_tasks", lambda *_args: [task])
+    monkeypatch.setattr(acc_window_select, "next_unviewed_task", lambda *_args: task)
+    return task
+
+
+def test_next_unviewed_moves_pointer_to_the_window_center(tmp_path, monkeypatch):
+    """The Super+§ picker centers the pointer after activating its target."""
+    task = _install_next_unviewed_task(monkeypatch, tmp_path)
+    calls: list[list[str]] = []
+    viewed = []
+
+    def run(argv, **_kwargs):
+        calls.append(list(argv))
+        if argv[1] == "get_desktop":
+            stdout = "1\n"
+        elif argv[1] == "getactivewindow":
+            stdout = "0x99\n"
+        else:
+            stdout = ""
+        return subprocess.CompletedProcess(
+            args=argv, returncode=0, stdout=stdout, stderr=""
+        )
+
+    monkeypatch.setattr(
+        acc_window_select,
+        "remember_viewed_task",
+        lambda selected: viewed.append(selected) or True,
+    )
+
+    assert acc_window_select.main(
+        ["--next-unviewed"], which=lambda _name: "/usr/bin/xdotool", run=run
+    ) == 0
+    assert calls[-2:] == [
+        ["/usr/bin/xdotool", "windowactivate", "--sync", str(task.window.x11_id)],
+        ["/usr/bin/xdotool", "mousemove", "--sync", "420", "440"],
+    ]
+    assert viewed == [task]
+
+
+def test_next_unviewed_does_not_acknowledge_when_pointer_move_fails(
+    tmp_path, monkeypatch
+):
+    """A failed center move leaves the completion eligible for another try."""
+    task = _install_next_unviewed_task(monkeypatch, tmp_path)
+    calls: list[list[str]] = []
+    viewed = []
+
+    def run(argv, **_kwargs):
+        calls.append(list(argv))
+        if argv[1] == "get_desktop":
+            stdout = "1\n"
+        elif argv[1] == "getactivewindow":
+            stdout = "0x99\n"
+        else:
+            stdout = ""
+        status = 1 if argv[1] == "mousemove" else 0
+        return subprocess.CompletedProcess(
+            args=argv, returncode=status, stdout=stdout, stderr="failed"
+        )
+
+    monkeypatch.setattr(
+        acc_window_select,
+        "remember_viewed_task",
+        lambda selected: viewed.append(selected) or True,
+    )
+
+    assert acc_window_select.main(
+        ["--next-unviewed"], which=lambda _name: "/usr/bin/xdotool", run=run
+    ) == 1
+    assert calls[-1] == ["/usr/bin/xdotool", "mousemove", "--sync", "420", "440"]
+    assert viewed == []
+
+
+def test_center_pointer_rejects_invalid_window_geometry():
+    """A window without positive dimensions has no center to target."""
+    window = IndexedWindow("n1", 1, 0x11, 0, 100, 200, 0, 480)
+    calls = []
+
+    assert not acc_window_select.move_pointer_to_window_center(
+        window,
+        which=lambda _name: "/usr/bin/xdotool",
+        run=lambda argv, **_kwargs: calls.append(argv),
+    )
+    assert calls == []
 
 
 def test_cli_without_xdotool_never_pretends_to_focus(tmp_path, monkeypatch):

@@ -151,6 +151,77 @@ def focus_window(
 
 
 @log_call(logger)
+def move_pointer_to_window_center(
+    window: IndexedWindow,
+    *,
+    which: Callable[[str], str | None] = shutil.which,
+    run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+) -> bool:
+    """Move the pointer to the center of one published window.
+
+    Args:
+        window: The published terminal whose center should receive the pointer.
+        which: Injectable executable lookup.
+        run: Injectable subprocess runner.
+
+    Returns:
+        True when ``xdotool`` moved the pointer, False on invalid geometry or
+        when the command is unavailable or fails.
+    """
+    if window.width <= 0 or window.height <= 0:
+        logger.warning(
+            "cannot center pointer on window with invalid geometry number=%d "
+            "window=%s width=%d height=%d",
+            window.number,
+            window.x11_id,
+            window.width,
+            window.height,
+        )
+        return False
+    xdotool = which("xdotool")
+    if not xdotool:
+        logger.warning(
+            "xdotool unavailable; cannot center pointer on window number=%d",
+            window.number,
+        )
+        return False
+    x = window.x + window.width // 2
+    y = window.y + window.height // 2
+    try:
+        result = run(
+            [xdotool, "mousemove", "--sync", str(x), str(y)],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        logger.warning(
+            "pointer move failed number=%d window=%s error=%s",
+            window.number,
+            window.x11_id,
+            exc,
+        )
+        return False
+    if result.returncode != 0:
+        logger.warning(
+            "pointer move rejected number=%d window=%s status=%s",
+            window.number,
+            window.x11_id,
+            result.returncode,
+        )
+        return False
+    logger.info(
+        "moved pointer to window center number=%d window=%s x=%d y=%d",
+        window.number,
+        window.x11_id,
+        x,
+        y,
+    )
+    return True
+
+
+@log_call(logger)
 def active_window_id(
     *,
     which: Callable[[str], str | None] = shutil.which,
@@ -371,6 +442,8 @@ def main(
             desktop, task.window.desktop, task.window.number,
         )
         if not focus_window(task.window, which=which, run=run):
+            return 1
+        if not move_pointer_to_window_center(task.window, which=which, run=run):
             return 1
         remember_viewed_task(task)
         return 0

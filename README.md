@@ -445,7 +445,8 @@ Place shortcut flags immediately after the command name and before quoted prompt
   N" (`Ctrl+Super+<number>`) bindings and restores them on uninstall.
 - **`Super+the key above Tab` (Super+§ on Nordic keyboards) focuses a finished, unviewed task.** The shared
   `acc-window-select --next-unviewed` command reads the taskbar's completion
-  acknowledgements and the outline helper's window index. Focusing marks that
+  acknowledgements and the outline helper's window index. After activation, the
+  pointer moves to the center of the selected window. Focusing marks that
   completion viewed through the taskbar; a small selector acknowledgement file
   prevents repeat selection before its refresh. You can type another prompt
   in the focused terminal. Tasks on the current workspace are selected by
