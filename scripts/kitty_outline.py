@@ -66,6 +66,8 @@ OUTLINE_OPACITY = 0.78
 # Unread ready terminals breathe white over their green phase border.
 # Only the helper animates the white blend; the publisher sends completion identity.
 READY_OUTLINE_RGB = (232, 237, 242)
+READY_GLOW_MIN_OPACITY = 0.8
+READY_GLOW_VARIATION = 0.18
 # Minimum opacity the visibility contract accepts (unit tests lock this).
 MIN_VISIBLE_OPACITY = 0.65
 # Outside-edge strip thickness in pixels. Does not change Kitty OS geometry —
@@ -196,7 +198,7 @@ class ReadyGlow:
                 return None
             wave = (1 - math.cos(2 * math.pi * elapsed / 2.6)) / 2
             fade = min(1.0, max(0.0, (8.0 - elapsed) / 2.0))
-            return round((0.35 + 0.6 * wave) * fade, 2)
+            return round((READY_GLOW_MIN_OPACITY + READY_GLOW_VARIATION * wave) * fade, 2)
         self.focus_started = None
         if not completion_id:
             return None
@@ -208,7 +210,7 @@ class ReadyGlow:
         elapsed = now - self.started
         # An unread cue must not expire before the user can select it.
         wave = (1 - math.cos(2 * math.pi * elapsed / 2.6)) / 2
-        return round(0.35 + 0.6 * wave, 2)
+        return round(READY_GLOW_MIN_OPACITY + READY_GLOW_VARIATION * wave, 2)
 
 
 def ready_glow_rgb(base: tuple[int, int, int], opacity: float) -> tuple[int, int, int]:
@@ -227,12 +229,14 @@ def ready_glow_profile(
 ) -> tuple[tuple[int, int, int], ...]:
     """Return white-to-green pixels from the outer edge toward the terminal.
 
-    A bright white core falls off smoothly across the existing border width;
-    painting this gradient avoids turning the whole outline into a flat tint.
+    Two bright core pixels stay legible throughout the small breathing cycle;
+    the remaining pixels fall off inward across the existing border width.
     """
     width = max(1, thickness)
-    return tuple(ready_glow_rgb(base, opacity * (1 - depth / width) ** 1.5)
-                 for depth in range(width))
+    return tuple(
+        ready_glow_rgb(base, opacity * (1 - max(0, depth - 1) / max(1, width - 2)) ** 1.5)
+        for depth in range(width)
+    )
 
 
 def edge_strip_rects(

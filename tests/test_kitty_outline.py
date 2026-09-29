@@ -1120,9 +1120,10 @@ def test_ready_glow_is_once_per_completion_and_acknowledged_by_focus():
     assert pulse.sample(stamp, focused=False, now=0, wall_time=1000) is not None
     low = pulse.sample(stamp, focused=False, now=0, wall_time=1000)
     high = pulse.sample(stamp, focused=False, now=1.3, wall_time=1001.3)
-    assert 0.3 <= low < high <= 0.95
+    assert 0.8 <= low < high <= 0.98
     # The old peak blended green into mint, so it never read as white.
     from kitty_outline import ready_glow_rgb
+    assert min(ready_glow_rgb((34, 197, 94), low)) >= 190
     assert min(ready_glow_rgb((34, 197, 94), high)) >= 220
     assert pulse.sample(stamp, focused=True, now=2, wall_time=1002) is not None
     assert pulse.sample(stamp, focused=True, now=3.3, wall_time=1003.3) > 0.6
@@ -1166,7 +1167,7 @@ def test_ready_glow_updates_opacity_without_remapping_and_restores_green(monkeyp
     monkeypatch.setattr(helper._X11, "XUnmapWindow", lambda *_args: None)
     host.place(10, 20, 800, 600)
     from kitty_outline import ready_glow_rgb
-    assert all(call.args[5] == ready_glow_rgb((34, 197, 94), 0.35)
+    assert all(call.args[5] == ready_glow_rgb((34, 197, 94), 0.8)
                for call in display.place.call_args_list)
     assert display.paint_ready_glow.call_count == 4
     display.paint_ready_glow.reset_mock()
@@ -1331,7 +1332,8 @@ def test_ready_glow_profile_has_white_core_and_soft_green_falloff():
     colors = ready_glow_profile(base, 0.95, 4)
     assert len(colors) == 4
     assert min(colors[0]) >= 220
-    assert all(a[0] > b[0] for a, b in zip(colors, colors[1:]))
+    assert colors[1] == colors[0]
+    assert all(a[0] > b[0] for a, b in zip(colors[1:], colors[2:]))
     assert colors[-1][0] < 65
     assert ready_glow_profile(base, 0, 4) == (base,) * 4
     assert len(ready_glow_profile(base, 0.95, 1)) == 1
