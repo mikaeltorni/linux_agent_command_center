@@ -388,6 +388,17 @@ Place shortcut flags immediately after the command name and before quoted prompt
   that account is blocked, the same strip adds the limit reason/countdown and
   uses the rate-limit color. `instance` as the first `ca` word is reserved;
   quote a prompt that must start with that word.
+- ACC owns worktree lag calculation in `scripts/worktree_behind.py`, installed
+  as `~/.local/bin/worktree_behind.py`. Its public Python entrypoints are
+  `compute_behind_count(path)` and `WorktreeBehindCache` (`prime(paths)`,
+  `peek(path)`, `put(path, count)`). It uses local Git only and counts commits
+  from the main checkout's branch that the worktree lacks; no fetch or merge
+  runs. Refreshes run in background threads with a 60-second cache lifetime.
+  Terminal status publishes `worktree_behind` (an integer, or `null` while
+  unknown). A positive count appears immediately left of the top-right time,
+  for example `↓3 · 5m ago` or `↓3 · 0:07` during a run. Zero and unknown
+  counts show no badge. Existing launch commands (`ca`, `cx`, and the other
+  harnesses) display it automatically; no new CLI command is required.
 - Every outlined agent terminal also shows a grey `5m ago` label at the
   **top-right** of its titlebar, in the same style the notes app uses for its
   row ages. It measures when the session's **worktree files last changed** —

@@ -139,6 +139,7 @@ configure_codex_agent_tracker() {
   run_as_target install -D -m 0644 "$scripts_source/agent_workflow_status.py" "$bin_dir/agent_workflow_status.py"
   run_as_target install -D -m 0644 "$scripts_source/agent_note_tags.py" "$bin_dir/agent_note_tags.py"
   run_as_target install -D -m 0644 "$scripts_source/worktree_activity.py" "$bin_dir/worktree_activity.py"
+  run_as_target install -D -m 0644 "$scripts_source/worktree_behind.py" "$bin_dir/worktree_behind.py"
   run_as_target install -D -m 0644 "$scripts_source/acc_window_grid.py" "$bin_dir/acc_window_grid.py"
   run_as_target install -D -m 0644 "$scripts_source/acc_window_index.py" "$bin_dir/acc_window_index.py"
   run_as_target install -D -m 0644 "$scripts_source/acc_window_select.py" "$bin_dir/acc_window_select.py"

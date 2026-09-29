@@ -47,7 +47,7 @@ and the callers that own real decisions log around it.
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import Any, Mapping
 
@@ -216,6 +216,7 @@ class ActivityAgeBanner:
             ``/goal``.
         running: True renders the live ``12:34`` run timer instead of the
             ``5m ago`` age token.
+        behind: Optional local commits-behind count, displayed left of the time.
         waiting_reset: True counts down to ``since`` with a leading minus sign.
     """
 
@@ -223,6 +224,7 @@ class ActivityAgeBanner:
     rgb: tuple[int, int, int] = ACTIVITY_AGE_RGB
     running: bool = False
     waiting_reset: bool = False
+    behind: int | None = None
 
     @classmethod
     def for_run(cls, since: int, *, goal: bool = False) -> "ActivityAgeBanner":
@@ -251,10 +253,12 @@ class ActivityAgeBanner:
         """
         if self.waiting_reset:
             moment = time.time() if now is None else float(now)
-            return f"-{format_run_timer(max(self.since - moment, 0))}"
-        if self.running:
-            return run_timer_text(self.since, now)
-        return activity_age_text(self.since, now)
+            token = f"-{format_run_timer(max(self.since - moment, 0))}"
+        elif self.running:
+            token = run_timer_text(self.since, now)
+        else:
+            token = activity_age_text(self.since, now)
+        return f"↓{self.behind} · {token}" if self.behind and self.behind > 0 and token else token
 
     def fingerprint(self) -> str:
         """Return the stable render identity used to skip redundant writes.
@@ -264,7 +268,7 @@ class ActivityAgeBanner:
         """
         r, g, b = self.rgb
         mode = "wait" if self.waiting_reset else "run" if self.running else "ago"
-        return f"{int(self.since)}|{r:02x}{g:02x}{b:02x}|{mode}"
+        return f"{int(self.since)}|{r:02x}{g:02x}{b:02x}|{mode}|{self.behind or 0}"
 
 
 def activity_ages_for_entries(entries: Any) -> dict[str, ActivityAgeBanner]:
@@ -311,6 +315,9 @@ def activity_ages_for_entries(entries: Any) -> dict[str, ActivityAgeBanner]:
         )
         if outline_id in ranks and ranks[outline_id] >= rank:
             continue
+        behind = entry.get("worktree_behind")
+        if isinstance(behind, int) and not isinstance(behind, bool) and behind > 0:
+            banner = replace(banner, behind=behind)
         ages[outline_id] = banner
         ranks[outline_id] = rank
     return ages
