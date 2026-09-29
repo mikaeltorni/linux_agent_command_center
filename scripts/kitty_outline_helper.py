@@ -35,7 +35,7 @@ with the linked note's catalog display names; an empty/cleared spec takes
 no width. LABEL and AGE carry an absolute instant only: countdowns and
 ``N ago`` tokens are re-rendered on the helper's own poll, so the tracker
 does not push a new line every second.
-The optional UPSERT completion timestamp queues one eight-second white glow
+The optional UPSERT completion timestamp queues one white breathing glow
 for the first visible display. Its alpha is blended into the strip pixels because
 Mutter ignores opacity properties on child windows. Focus consumes the glow;
 unchanged completion timestamps never replay it.
@@ -56,11 +56,13 @@ import base64
 import binascii
 import ctypes
 import ctypes.util
+import json
 import os
 import select
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -100,6 +102,7 @@ from acc_window_grid import (  # type: ignore
 from acc_window_index import (  # type: ignore
     IndexedWindow,
     publish_window_index,
+    window_index_path,
 )
 from agent_workflow_status import (  # type: ignore
     WorkflowTask,
@@ -1317,22 +1320,88 @@ class TerminalBannerHost:
         self._visible = False
 
 
+class ReadyGlowJournal:
+    """Persist accepted completion identities and focus acknowledgement.
+
+    The helper writes only on a new completion or acknowledgement; geometry
+    and animation ticks leave the state file untouched. Replacing the helper
+    preserves unread completions without replaying already selected ones.
+    """
+
+    def __init__(self, path: Path | None = None) -> None:
+        """Load state from the tracker directory, or an isolated test path."""
+        self.path = path or window_index_path().with_name("ready-outline-state.json")
+        self.records: dict[str, dict[str, Any]] = {}
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                self.records = {
+                    note: row for note, row in data.items()
+                    if isinstance(row, dict) and isinstance(row.get("completion_id"), str)
+                    and isinstance(row.get("unread"), bool)
+                }
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError) as exc:
+            LOGGER.warning("ready glow state read failed path=%s: %s", self.path, exc)
+
+    def restore(self, note_id: str) -> ReadyGlow:
+        """Restore a queued unread glow or an acknowledged completion identity."""
+        row = self.records.get(note_id, {})
+        return ReadyGlow(seen=row.get("completion_id", ""), pending=row.get("unread", False))
+
+    def remember(self, note_id: str, pulse: ReadyGlow) -> None:
+        """Atomically save a changed completion or focus acknowledgement."""
+        if not pulse.seen:
+            return
+        row = {"completion_id": pulse.seen,
+               "unread": pulse.pending or pulse.started is not None}
+        if self.records.get(note_id) == row:
+            return
+        self.records[note_id] = row
+        temporary = None
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(
+                "w", encoding="utf-8", dir=self.path.parent,
+                prefix=f".{self.path.name}.", delete=False,
+            ) as handle:
+                temporary = Path(handle.name)
+                json.dump(self.records, handle)
+            os.replace(temporary, self.path)
+            LOGGER.info("ready glow state changed note=%s unread=%s", note_id, row["unread"])
+        except OSError as exc:
+            LOGGER.warning("ready glow state write failed path=%s: %s", self.path, exc)
+        finally:
+            if temporary is not None:
+                try:
+                    temporary.unlink(missing_ok=True)
+                except OSError as exc:
+                    LOGGER.debug("ready glow temporary state cleanup failed: %s", exc)
+
+
 class OutlineFrameHost:
     """Four solid X11 strips for one note."""
 
     EDGES = ("top", "bottom", "left", "right")
 
-    def __init__(self, display: X11Display, spec: FrameSpec) -> None:
+    def __init__(
+        self, display: X11Display, spec: FrameSpec,
+        *, ready_journal: ReadyGlowJournal | None = None,
+    ) -> None:
         """Create the four edge strip windows for one note's frame.
 
         Args:
             display: Shared X11 display wrapper.
             spec: Initial color, opacity, and thickness for the frame.
+            ready_journal: Durable completion/acknowledgement store, when installed.
         """
         self.display = display
         self.spec = spec
-        self.ready_glow = ReadyGlow()
+        self.ready_journal = ready_journal
+        self.ready_glow = ready_journal.restore(spec.note_id) if ready_journal else ReadyGlow()
         self.ready_glow.offer(spec.completion_id, wall_time=time.time())
+        self._remember_ready_glow()
         self.wins: dict[str, int] = {
             name: display.create_strip(spec.rgb, spec.opacity) for name in self.EDGES
         }
@@ -1367,6 +1436,13 @@ class OutlineFrameHost:
         """Replace the frame's appearance spec; applied on the next ``place`` call."""
         self.spec = spec
         self.ready_glow.offer(spec.completion_id, wall_time=time.time())
+        self._remember_ready_glow()
+
+    def _remember_ready_glow(self) -> None:
+        """Save transition state only; the journal skips unchanged poll samples."""
+        journal = getattr(self, "ready_journal", None)
+        if journal is not None:
+            journal.remember(self.spec.note_id, self.ready_glow)
 
     def set_banner(self, banner: BannerSpec | None) -> None:
         """Set (or clear) the countdown shown at the frame's top-left corner."""
@@ -1522,6 +1598,7 @@ class OutlineFrameHost:
             focused=focused_toplevel is not None and parent == focused_toplevel,
             now=time.monotonic(), wall_time=time.time(),
         )
+        self._remember_ready_glow()
         if pulse.started != previous_start:
             LOGGER.info(
                 "ready glow changed note=%s active=%s",
@@ -1896,6 +1973,7 @@ class OutlineHelperApp:
     def __init__(self) -> None:
         """Open the X11 display and start with no frames and no cached desktop."""
         self.display = X11Display()
+        self.ready_journal = ReadyGlowJournal()
         self.frames: dict[str, OutlineFrameHost] = {}
         self._current_desktop_cache: int | None = None
         self._focused_toplevel_cache: int | None = self.display.focused_toplevel()
@@ -2004,7 +2082,9 @@ class OutlineHelperApp:
             )
             host = self.frames.get(note_id)
             if host is None:
-                host = OutlineFrameHost(self.display, spec)
+                host = OutlineFrameHost(
+                    self.display, spec, ready_journal=getattr(self, "ready_journal", None),
+                )
                 self.frames[note_id] = host
             else:
                 host.update_spec(spec)

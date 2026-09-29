@@ -3023,3 +3023,56 @@ def test_native_completion_hook_triggers_glow_without_a_final_footer(tmp_path):
     )[0]
     assert entry.phase == "DONE"
     assert entry.ready_completed_at == now
+
+
+def test_confirmed_completion_survives_publisher_restart_and_footer_scroll(tmp_path):
+    now = _now()
+    registry = [{"id": "session", "kind": "codex", "tmux_name": "acc-durable"}]
+    activity = {}
+    syncer = MagicMock()
+
+    def sample(seconds, pane):
+        result = publisher.publish_agent_status_tick(
+            {"agents": {}}, registry, now=now + timedelta(seconds=seconds),
+            capture_pane=lambda _: pane, tmux_has_session=lambda _: True,
+            state_dir=tmp_path, activity_state=activity, outline_sync=syncer,
+            rate_limit_status={},
+        )
+        return result["entries"][0]
+
+    assert sample(0, "• Working (1s • esc to interrupt)\n› \n")["ready_completed_at"] == ""
+    sample(2, "• Working (3s • esc to interrupt)\n› \n")
+    final = "Worked for 3s · 1:34 AM\n› Ask Codex to do anything\n"
+    stamp = sample(4, final)["ready_completed_at"]
+    assert stamp == (now + timedelta(seconds=4)).isoformat()
+    activity.clear()  # The restarted publisher has no pane cache.
+    assert sample(40, final)["ready_completed_at"] == stamp
+    # View changes can hide the final marker without starting another turn.
+    row = sample(42, "› Ask Codex to do anything\n")
+    assert row["phase"] == "DONE"
+    assert row["ready_completed_at"] == stamp
+    assert syncer.sync.call_args.kwargs["completion_ids"] == {"acc-durable": stamp}
+    # A real new run still suppresses the previous completion.
+    assert sample(44, "• Working (1s • esc to interrupt)\n› \n")["phase"] == "RUNNING"
+    assert sample(45, "› Ask Codex to do anything\n")["ready_completed_at"] == ""
+    assert sample(46, "• Working (3s • esc to interrupt)\n› \n")["ready_completed_at"] == ""
+
+
+def test_confirmed_completion_outlives_stale_active_hook_when_footer_hidden(tmp_path):
+    now = _now()
+    state = {"agents": {"tok": {
+        "token": "tok", "kind": "codex", "feature_key": "fk", "active_turn": True,
+        "active_started_at": (now - timedelta(minutes=5)).isoformat(),
+    }}}
+    registry = [{"id": "session", "kind": "codex", "tmux_name": "acc-ready",
+                 "launch_env": {"CODEX_AGENT_FEATURE_KEY": "fk"}}]
+    activity = {"acc-ready": {"ready_completed_at": now.isoformat()}}
+    row = build_agent_status_entries(
+        state, registry, now=now + timedelta(seconds=40),
+        capture_pane=lambda _: "› Ask Codex to do anything\n",
+        tmux_has_session=lambda _: True, activity_state=activity,
+        work_history=WorkHistory(path=tmp_path / WORK_HISTORY_FILENAME),
+        tmux_session_starts=lambda: {},
+    )[0]
+    assert row.phase == "DONE"
+    assert row.ready_completed_at == now

@@ -970,21 +970,27 @@ def build_agent_status_entries(
             # briefly call a quiet turn DONE or a queued draft DRAFT.
             decision = LifecycleDecision(PHASE_RUNNING, "active-turn-hook")
         completed_footer = pane_completed_footer(pane_text)
+        confirmed_completion = _parse_iso(previous_pane.get("ready_completed_at"))
+        hook_start = _parse_iso((agent or {}).get("active_started_at"))
+        completed_stale_hook = (
+            confirmed_completion is not None and hook_start is not None
+            and hook_start <= confirmed_completion
+        )
         new_footer = bool(completed_footer) and completed_footer != previous_pane.get("ready_footer_last")
         if (
-            not active_turn
+            (not active_turn or completed_stale_hook)
             and (
                 (previous_pane.get("ready_run_seen") and new_footer)
                 or previous_pane.get("ready_completed_at")
             )
-            and completed_footer
+            and (completed_footer or confirmed_completion)
             and decision.phase not in {PHASE_STOPPED, PHASE_INTERRUPTED, PHASE_DRAFT, PHASE_ATTN}
+            and decision.reason != "in-flight-footer"
         ):
-            # A real final footer ends a proven run without waiting for the
-            # quiet-input grace when this harness missed its lifecycle hook.
+            # A proven finish survives a scrolled-away footer and idle redraws;
+            # a real spinner, new hook, draft, or attention still takes priority.
             decision = LifecycleDecision(PHASE_DONE, "completed-footer")
         hook_end = _parse_iso((agent or {}).get("active_completed_at"))
-        hook_start = _parse_iso((agent or {}).get("active_started_at"))
         if (
             not active_turn and hook_end is not None
             and (hook_start is None or hook_end >= hook_start)
@@ -1147,6 +1153,10 @@ def build_agent_status_entries(
             active_turn and decision.phase == PHASE_RUNNING
             and _parse_iso(turn_started_at) is not None
         )
+        if decision.reason == "in-flight-footer":
+            # The first spinner invalidates the prior finish immediately;
+            # a fresh completion still needs advancing-clock proof below.
+            ready_stamp = None
         if run_proven:
             ready_run_seen = True
             ready_stamp = None
@@ -1159,7 +1169,7 @@ def build_agent_status_entries(
                     ready_stamp = reference
                     ready_run_seen = False
                     logger.info("ready completion confirmed by footer session=%s", tmux_name)
-                ready_completed_at = ready_stamp
+            ready_completed_at = ready_stamp
             if ready_completed_at is None and not active_turn and hook_end is not None:
                 if hook_start is None or hook_end >= hook_start:
                     ready_completed_at = hook_end
@@ -1604,6 +1614,26 @@ def publish_agent_status_tick(
     history = work_history if work_history is not None else load_work_history(
         state_dir=base
     )
+    pane_store = _pane_activity if activity_state is None else activity_state
+    missing = {str(row.get("tmux_name") or "") for row in registry_rows} - pane_store.keys() - {""}
+    if missing:
+        previous = read_status_snapshot(snapshot_path(base))
+        saved = previous.get("readiness") or {}
+        for name in missing:
+            row = saved.get(name) if isinstance(saved, dict) else None
+            if isinstance(row, dict):
+                pane_store[name] = {key: row.get(key) for key in (
+                    "ready_completed_at", "ready_run_seen", "ready_footer_last",
+                )}
+            else:
+                # Earlier snapshots already distinguish proven completions
+                # from idle estimates; do not infer readiness from work age.
+                entry = (previous.get("by_tmux") or {}).get(name) or {}
+                if _parse_iso(entry.get("ready_completed_at")) is not None:
+                    pane_store[name] = {"ready_completed_at": entry["ready_completed_at"]}
+        if any(name in pane_store for name in missing):
+            logger.info("restored confirmed readiness state sessions=%d",
+                        sum(name in pane_store for name in missing))
     entries = build_agent_status_entries(
         state,
         registry_rows,
@@ -1620,6 +1650,14 @@ def publish_agent_status_tick(
     history.flush(now=reference)
     log_phase_transitions(entries)
     snapshot = build_status_snapshot(entries, now=reference)
+    # Persist positive completion proof and the final-footer identity, not
+    # viewport fingerprints or activity timestamps that could fake a new run.
+    snapshot["readiness"] = {
+        entry.tmux_name: {key: pane_store.get(entry.tmux_name, {}).get(key) for key in (
+            "ready_completed_at", "ready_run_seen", "ready_footer_last",
+        )}
+        for entry in entries if entry.tmux_name
+    }
     write_status_snapshot(snapshot, path=snapshot_path(base))
     publish_model_status_bar(entries, registry_rows, now=reference, state_dir=base)
     if apply_outlines:
