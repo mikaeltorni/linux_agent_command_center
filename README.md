@@ -462,7 +462,8 @@ Place shortcut flags immediately after the command name and before quoted prompt
   `linux_workspaces_setup`.
 - **Ready (DONE) CLI windows** glow white until selected: a bright two-pixel
   white core softly fades inward to neutral gray and gently breathes between
-  80% and 98% white intensity while the completion is unread. The white glow
+  35% and 98% white intensity on a smooth 3.6-second cycle while the completion
+  is unread. The white glow
   replaces the helper's green DONE edge while active; the helper restores its
   green edge after the glow ends on an unselected window. For managed DONE
   windows, Kitty's native border is suppressed so a second green line cannot
@@ -638,10 +639,13 @@ The optional ACC model-status taskbar menu shows each Codex agent's `CX1`,
 same blue-to-purple account colors as the rate-limit taskbar. The JSON output
 includes each Codex agent's `codex_instance` and the registered
 `codex_instance_count` used for that color gradient.
-Each agent row also includes `last_worked_at`, ACC's durable completion time.
-The optional taskbar indicator uses it to recognize a new finished turn even
-when its file watcher missed the brief RUNNING phase, while keeping an opened
-completion acknowledged if later pane activity changes.
+Each agent row includes `last_worked_at` for work history and
+`ready_completed_at` for a confirmed finished turn (empty without completion
+proof). The optional taskbar indicator uses the confirmed identity to keep
+opened turns acknowledged through transient RUNNING states and history
+updates. If its saved state is missing, old completions start acknowledged;
+only a confirmed finish within 30 seconds can create an initial unread mark.
+Saved unread turns continue glowing until selected across Shell reloads.
 
 For Codex panes on the visible auto-continue screen, `model-status` shows a
 negative countdown such as `-4:01:42` until the queued turn resumes. Its JSON
