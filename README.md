@@ -1139,6 +1139,9 @@ ps aux | grep codex-agent-tracker | grep -v grep
 - Voice logs: `cat ~/projects/agent_command_center/.log/voice.log`
 - Service status: `systemctl --user status agent-command-center-tmux.service`
 - Restart monitor: `systemctl --user restart agent-command-center-tmux.service`
+- If `agent_status_publisher.log` repeatedly reports a Kitty border color
+  error, refresh the `agent_tracker` component with
+  `bash install.sh --select agent_tracker` and restart the monitor service.
 - Attach monitor: `tmux attach -t agent_command_center`
 - The monitor service should show `active (running)` and `tmux list-sessions`
   should include `agent_command_center`; the service runner recreates that tmux

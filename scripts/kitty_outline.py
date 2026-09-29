@@ -1166,9 +1166,9 @@ def build_outline_commands(
                     "--configured",
                     "--match",
                     match,
+                    # Kitty accepts none only for the active border. Its
+                    # inactive and bell borders require actual colors.
                     "active_border_color=none",
-                    "inactive_border_color=none",
-                    "bell_border_color=none",
                 ],
                 action="clear_colors",
                 changes_geometry=False,

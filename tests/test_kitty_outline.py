@@ -230,6 +230,13 @@ def test_sync_hides_native_done_border_but_keeps_primary_green_outline():
 
     def run(argv, **_kwargs):
         remote_calls.append(list(argv))
+        if any(
+            arg in {"inactive_border_color=none", "bell_border_color=none"}
+            for arg in argv
+        ):
+            return SimpleNamespace(
+                stdout="", stderr="Error: inactive_border_color cannot be set to none", returncode=1
+            )
         return SimpleNamespace(stdout="", stderr="", returncode=0)
 
     syncer = KittyOutlineSync(
@@ -256,10 +263,23 @@ def test_sync_hides_native_done_border_but_keeps_primary_green_outline():
     assert primary.hex_rgb == AGENT_PHASE_BADGE_COLORS["DONE"]
     assert any("active_border_color=none" in argv for argv in remote_calls)
     assert not any(
+        arg in {"inactive_border_color=none", "bell_border_color=none"}
+        for argv in remote_calls for arg in argv
+    )
+    assert not any(
         f"active_border_color=#{AGENT_PHASE_BADGE_COLORS['DONE']}" in argv
         for argv in remote_calls
     )
     assert not any("set-spacing" in argv for argv in remote_calls)
+
+    remote_calls.clear()
+    syncer.sync(
+        notes=[OutlineNoteInput(note_id="n-done")],
+        phases={"n-done": "DONE"},
+        targets=[target],
+        focused_window_id=999,
+    )
+    assert remote_calls == []
 
     remote_calls.clear()
     syncer.sync(
@@ -297,6 +317,8 @@ def test_hide_outline_commands_clear_only_native_border_color():
     assert len(commands) == 1
     assert commands[0].action == "clear_colors"
     assert "active_border_color=none" in commands[0].argv
+    assert "inactive_border_color=none" not in commands[0].argv
+    assert "bell_border_color=none" not in commands[0].argv
     assert "set-spacing" not in commands[0].argv
 
 
