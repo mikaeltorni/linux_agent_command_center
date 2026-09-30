@@ -882,3 +882,16 @@ def test_retired_cleanup_preserves_modified_native_skill(tmp_path):
                     environ={"PROGRAMMING_PROMPTS_DIR": str(tmp_path / "gone")},
                     skill_selectors=(pp.SKILL_NAME,))
     assert installed.read_text() == "User customized skill"
+
+
+def test_explicit_v2_baseline_does_not_require_an_original_selection(tmp_path):
+    """A qualified baseline can select only V2 even when both families are allowed."""
+    root = tmp_path / "prompts"
+    _write_dynamic_v2_sources(root, names=("testing", "docs"))
+    home = tmp_path / "home"
+    result = pp.apply_action("enable", home=home, settings_path=home / "settings.json",
+                             environ={"PROGRAMMING_PROMPTS_DIR": str(root)},
+                             both=True, skill_selectors=("v2:testing", "v2:docs"))
+    assert all(result.skill_statuses("v2")["testing"].values())
+    assert all(result.skill_statuses("v2")["docs"].values())
+    assert not result.skills_by_family["original"]

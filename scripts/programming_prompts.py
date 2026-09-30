@@ -1798,7 +1798,7 @@ def apply_action(
             skills_by_family,
         )
     missing_families = [family for family in selected_families if not selected_skills.get(family)]
-    if normalized_action == "enable" and missing_families:
+    if normalized_action == "enable" and missing_families and not normalized_skill_selectors:
         family = missing_families[0]
         prompt = prompt_spec(family)
         root = prompts_root(target_home, env)
