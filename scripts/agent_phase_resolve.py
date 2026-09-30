@@ -75,6 +75,11 @@ DEFAULT_EMPTY_PROMPT_DONE_GRACE_SECONDS = 10.0
 DEFAULT_INACTIVE_DONE_SECONDS = 120.0
 
 _TEXT_BOX_LINE_RE = re.compile(r"^(?:[│┃]\s*)?([›❯>])\s*")
+_CODEX_MODEL_STATUS_LINE_RE = re.compile(
+    r"^gpt[-\w. ]+\s+(?:low|medium|high|xhigh|max)\s+·\s+"
+    r"\+\d+\s+-\d+(?:\s+·.*)?$",
+    re.IGNORECASE,
+)
 _TRAILING_STATUS_CHROME_RE = re.compile(
     r"(?:"
     r"Context\s+\d+%\s+left|"
@@ -346,6 +351,52 @@ def _looks_like_agent_output_line(line: str) -> bool:
     return False
 
 
+def _is_codex_post_composer_footer_line(line: str) -> bool:
+    """Return whether a line belongs to Codex's compact footer below the composer.
+
+    Args:
+        line: One captured pane line.
+
+    Returns:
+        True for the GPT model/diff summary or its warning row.
+    """
+    stripped = line.strip()
+    return bool(
+        _CODEX_MODEL_STATUS_LINE_RE.fullmatch(stripped)
+        or stripped.startswith("⚠")
+    )
+
+
+def _codex_composer_region_before_footer(
+    lines: list[str], *, prompt_index: int, bottom: int
+) -> tuple[int, int] | None:
+    """Find a composer block separated from Codex's compact footer by a blank.
+
+    Args:
+        lines: Captured pane lines, top to bottom.
+        prompt_index: Candidate live prompt line.
+        bottom: Last meaningful pane line.
+
+    Returns:
+        The composer bounds when a blank separates it from a recognized footer.
+    """
+    for separator in range(prompt_index + 1, bottom + 1):
+        if lines[separator].strip():
+            continue
+        footer = [
+            line.strip()
+            for line in lines[separator + 1 : bottom + 1]
+            if line.strip()
+        ]
+        has_model_status = any(
+            _CODEX_MODEL_STATUS_LINE_RE.fullmatch(line) for line in footer
+        )
+        if footer and has_model_status:
+            if all(_is_codex_post_composer_footer_line(line) for line in footer):
+                return prompt_index, separator - 1
+    return None
+
+
 def _live_text_box_line_indices(lines: list[str]) -> tuple[int, int] | None:
     """Locate the live input box within a captured pane.
 
@@ -380,7 +431,29 @@ def _live_text_box_line_indices(lines: list[str]) -> tuple[int, int] | None:
             return None
         continue
     if prompt_index is None:
-        return None
+        # Newer Codex panes place a compact model/diff footer and optional
+        # warning row below a blank separator after the live composer. Search
+        # only that recognizable short tail, then keep the footer out of the
+        # draft region so a one-character composer is still the threshold.
+        search_floor = max(0, bottom - 8)
+        for index in range(bottom, search_floor - 1, -1):
+            stripped = lines[index].strip()
+            if not stripped or _is_codex_post_composer_footer_line(stripped):
+                continue
+            if _TEXT_BOX_LINE_RE.match(stripped):
+                prompt_index = index
+                break
+            if _looks_like_agent_output_line(stripped):
+                return None
+            break
+        if prompt_index is None:
+            return None
+        region = _codex_composer_region_before_footer(
+            lines, prompt_index=prompt_index, bottom=bottom
+        )
+        if region is None:
+            return None
+        return region
 
     for index in range(prompt_index + 1, bottom + 1):
         if _looks_like_agent_output_line(lines[index]):

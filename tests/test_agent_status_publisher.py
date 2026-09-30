@@ -1120,6 +1120,38 @@ def test_codex_composer_placeholders_are_not_draft_text(hint):
 
 
 @pytest.mark.parametrize(
+    ("body", "expected_phase"),
+    [
+        ("x", PHASE_DRAFT),
+        ("", PHASE_DONE),
+        (" ", PHASE_DONE),
+    ],
+)
+def test_codex_compact_footer_below_composer_keeps_one_character_threshold(
+    body, expected_phase
+):
+    """A separated Codex model footer must not hide or invent composer text."""
+    pane = (
+        "• Previous response.\n\n"
+        f"› {body}\n\n"
+        "  gpt-6.1-sol high · +4 -2\n"
+        "⚠ 1 update available\n"
+    )
+
+    assert live_text_box_present(pane) is True
+    has_draft = live_text_box_has_draft(pane)
+    assert has_draft is (expected_phase == PHASE_DRAFT)
+    assert resolve_lifecycle_decision(
+        alive=True,
+        active_turn=False,
+        pane_text=pane,
+        last_activity_at=_now() - timedelta(minutes=5),
+        pane_write_at=_now() - timedelta(minutes=5),
+        now=_now(),
+    ).phase == expected_phase
+
+
+@pytest.mark.parametrize(
     ("body", "attention", "spinner", "expected"),
     [
         ("Ask Codex to do anything", False, False, PHASE_DONE),
