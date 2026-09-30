@@ -169,6 +169,43 @@ the same change set, and keep the slug plus its short display label in sync:
 After editing, run each repo's tests, then follow the install/reload order
 below (ACC and setup installers, service restart, Phrase Automation respawn).
 
+## Changing the GPT-6 Sol model — ACC and Phrase Automation
+
+The GPT-6 Sol choice appears in both the Agent Command Center transfer menu
+and Phrase Automation Notes model picker. Upgrade both catalogs together so
+they expose the same model id (`gpt-6.1-sol`), launcher flag
+(`-gpt-6.1-sol`), and display label (`GPT-6.1 Sol`). Keep the supported
+reasoning ceiling at `max`; legacy saved Notes assignments using `ultra` must
+be clamped when launched. Preserve GPT-6 Luna's xhigh default slot.
+
+Update these locations in the same change:
+
+1. `agent_command_center`
+   - `scripts/agent_model_catalog.py` — canonical model id, flag, label,
+     supported effort, and legacy alias used by the transfer menu.
+   - `scripts/tracker_sessions.py` — normalize previously observed Sol model
+     labels to the canonical id.
+   - `README.md` and `tests/test_agent_models.py`,
+     `tests/test_agent_sessions.py`, `tests/test_agent_status_publisher.py`,
+     `tests/test_phrase_automation_commit_integration.py`, and
+     `tests/test_session_prompt_history.py` — public model names and fixtures.
+2. `phrase_automation` (Notes mode)
+   - `src/hotkey/model_catalog.py` — Notes picker id, flag, label, supported
+     efforts, and aliases.
+   - `src/hotkey/notes_mode_agent_config.py` — launch effort compatibility for
+     saved assignments.
+   - `src/notes/worktree_transfer.py` — context-window metadata for transcript
+     compaction (`272_000` tokens for the Codex runtime).
+   - `README.md` and `tests/test_model_catalog.py`, `tests/test_notes_mode.py`,
+     and `tests/test_worktree_transfer.py` — public names and fixtures.
+
+Keep `gpt-6-sol` as a compatibility alias so existing commands and saved Notes
+assignments resolve to GPT-6.1 Sol. Normalize old observed session labels when
+reading them, and do not rewrite the user's saved `notes.json` as part of a
+model upgrade. The Phrase Automation app must be reloaded from the merged live
+checkout; follow its `AGENTS.md` **Runtime Verification** procedure to respawn
+`phrase_automation:app`, then check the pane and `.log/phrase_automation.log`.
+
 ## Cross-repository install and reload order
 
 When changing a raw CLI, its setup-time model configuration, or the ACC wrapper
