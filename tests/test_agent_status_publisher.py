@@ -3374,3 +3374,33 @@ def test_resolved_worktree_behind_count_reaches_the_cli_time_banner(monkeypatch)
     banner = activity_ages_for_entries(rows)["acc-codex-five"]
 
     assert banner.text(_now().timestamp()) == "↓3 · 0:07"
+
+
+def test_native_codex_turn_keeps_status_and_clock_through_redraws(tmp_path):
+    """A proven JSONL turn outlives quiet panes and old completion footers."""
+    now = _now()
+    started = now - timedelta(minutes=30)
+    agent = {"token": "run", "kind": "codex", "feature_key": "fk",
+             "active_turn": True, "active_turn_id": "native-turn",
+             "active_started_at": started.isoformat()}
+    registry = [{"id": "session", "kind": "codex", "tmux_name": "acc-codex-run",
+                 "launch_env": {"CODEX_AGENT_FEATURE_KEY": "fk"}}]
+    history = WorkHistory(path=tmp_path / WORK_HISTORY_FILENAME)
+    activity = {}
+    for seconds, pane in enumerate([
+        "• Working (30m • esc to interrupt)\n› \n",
+        "─ Worked for 5s ─\nCurrent commentary\n› \n",
+        "Current commentary\n› \n",
+        "Current tool output\n› \n",
+        "› queued follow-up\n",
+    ]):
+        entry = build_agent_status_entries(
+            {"agents": {"run": agent}}, registry,
+            now=now + timedelta(seconds=seconds * 30), capture_pane=lambda _: pane,
+            tmux_has_session=lambda _: True, work_history=history,
+            activity_state=activity, tmux_session_starts=lambda: {},
+        )[0]
+        assert entry.phase == PHASE_RUNNING
+        assert entry.run_started_at == started
+        assert entry.ready_completed_at is None
+        assert history.get("acc-codex-run").working_since == started
