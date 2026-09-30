@@ -124,6 +124,43 @@ def test_cli_focuses_the_numbered_window(tmp_path, monkeypatch):
     assert not any(call[1] == "mousemove" for call in calls)
 
 
+def test_cli_focuses_note_id_across_workspaces_and_centers_pointer(tmp_path, monkeypatch):
+    """The status menu enters the selected agent and centers the pointer."""
+    path = tmp_path / "outline_window_index.json"
+    publish_window_index([_window(1, 0x11), _window(2, 0x22, desktop=3)], path)
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
+    calls: list[list[str]] = []
+
+    def run(argv, **_kwargs):
+        calls.append(list(argv))
+        return subprocess.CompletedProcess(args=argv, returncode=0, stdout="", stderr="")
+
+    assert acc_window_select.main(
+        ["--note-id", "n2"], which=lambda _name: "/usr/bin/xdotool", run=run
+    ) == 0
+    assert calls == [
+        ["/usr/bin/xdotool", "windowactivate", "--sync", str(0x22)],
+        ["/usr/bin/xdotool", "mousemove", "--sync", "520", "240"],
+    ]
+
+
+def test_cli_does_not_guess_when_note_id_is_not_published(tmp_path, monkeypatch):
+    """A stale menu row never focuses an unrelated terminal."""
+    path = tmp_path / "outline_window_index.json"
+    publish_window_index([_window(1, 0x11)], path)
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
+    calls: list[list[str]] = []
+
+    def run(argv, **_kwargs):
+        calls.append(list(argv))
+        return _ok()
+
+    assert acc_window_select.main(
+        ["--note-id", "missing"], which=lambda _name: "/usr/bin/xdotool", run=run
+    ) == 1
+    assert calls == []
+
+
 def test_cli_reports_a_number_that_is_not_on_screen(tmp_path, monkeypatch):
     """Pressing 7 with three terminals open focuses nothing and exits 1."""
     path = tmp_path / "outline_window_index.json"
