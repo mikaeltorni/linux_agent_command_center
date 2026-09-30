@@ -1202,16 +1202,17 @@ def test_ready_glow_is_once_per_completion_and_acknowledged_by_focus():
     pulse = ReadyGlow()
     assert pulse.sample(stamp, focused=False, now=0, wall_time=1000) is not None
     low = pulse.sample(stamp, focused=False, now=0, wall_time=1000)
-    high = pulse.sample(stamp, focused=False, now=1.8, wall_time=1001.8)
-    assert 0.35 <= low < high <= 0.98
-    assert high - low >= 0.6
-    assert pulse.sample(stamp, focused=False, now=3.6, wall_time=1003.6) == low
-    assert pulse.sample(stamp, focused=False, now=5.4, wall_time=1005.4) == high
-    # The old peak blended green into mint, so it never read as white.
+    high = pulse.sample(stamp, focused=False, now=0.8, wall_time=1000.8)
+    assert low == 0
+    assert high == 1
+    assert pulse.sample(stamp, focused=False, now=1.6, wall_time=1001.6) == low
+    assert pulse.sample(stamp, focused=False, now=2.4, wall_time=1002.4) == high
     from kitty_outline import ready_glow_rgb
-    assert min(ready_glow_rgb((34, 197, 94), high)) >= 220
+    peak = ready_glow_rgb((34, 197, 94), high)
+    assert peak == (72, 255, 128)
+    assert peak[1] > peak[0] and peak[1] > peak[2]
     assert pulse.sample(stamp, focused=True, now=2, wall_time=1002) is not None
-    assert pulse.sample(stamp, focused=True, now=3.3, wall_time=1003.3) > 0.6
+    assert pulse.sample(stamp, focused=True, now=2.8, wall_time=1002.8) > 0.98
     assert pulse.sample(stamp, focused=False, now=4, wall_time=1004) is None
     # The publisher can repaint teal and green on focus changes; those
     # spec changes do not replay an already acknowledged completion.
@@ -1232,7 +1233,7 @@ def test_old_or_selected_completion_does_not_start_glowing():
     assert ReadyGlow().sample(stamp, focused=False, now=0, wall_time=1100) is None
     pulse = ReadyGlow()
     assert pulse.sample(stamp, focused=True, now=0, wall_time=1000) is not None
-    assert pulse.sample(stamp, focused=True, now=1.3, wall_time=1001.3) > 0.6
+    assert pulse.sample(stamp, focused=True, now=0.8, wall_time=1000.8) > 0.98
     assert pulse.sample(stamp, focused=True, now=8, wall_time=1008) is None
     assert pulse.sample(stamp, focused=False, now=9, wall_time=1009) is None
     assert ReadyGlow().sample("bad timestamp", focused=False, now=0, wall_time=1000) is None
@@ -1252,7 +1253,7 @@ def test_ready_glow_updates_opacity_without_remapping_and_restores_green(monkeyp
     monkeypatch.setattr(helper._X11, "XUnmapWindow", lambda *_args: None)
     host.place(10, 20, 800, 600)
     from kitty_outline import ready_glow_profile
-    assert all(call.args[5] == ready_glow_profile((34, 197, 94), 0.35, 4)[0]
+    assert all(call.args[5] == ready_glow_profile((34, 197, 94), 0, 4)[0]
                for call in display.place.call_args_list)
     assert display.paint_ready_glow.call_count == 4
     display.paint_ready_glow.reset_mock()
@@ -1267,7 +1268,7 @@ def test_ready_glow_updates_opacity_without_remapping_and_restores_green(monkeyp
     assert getattr(host, "_outline_visible", True) is True
     assert host.ready_glow.focus_started == 2
     # GNOME's teal focus indicator covers the outer four frame pixels.
-    # The white pulse needs its own inner lane or it disappears underneath.
+    # The green pulse needs its own inner lane or it disappears underneath.
     assert display.place.call_count == 4
     assert display.place.call_args_list[0].args[1:3] == (4, 4)
     clock[0] = 10
@@ -1304,11 +1305,11 @@ def test_focused_pulse_survives_upsert_without_completion_marker(monkeypatch):
     host.place(10, 20, 800, 600, focused_toplevel=0x100)
     assert getattr(host, "_outline_visible", True) is True
     assert host.ready_glow.focus_started == 0
-    clock[0] = 1.3
+    clock[0] = 0.8
     display.paint_ready_glow.reset_mock()
     host.place(10, 20, 800, 600, focused_toplevel=0x100)
     assert display.paint_ready_glow.call_count == 4
-    assert display.paint_ready_glow.call_args.args[-1] > 0.6
+    assert display.paint_ready_glow.call_args.args[-1] > 0.98
     clock[0] = 8
     host.place(10, 20, 800, 600, focused_toplevel=0x100)
     assert host._outline_visible is False
@@ -1350,7 +1351,7 @@ def test_glow_received_while_hidden_waits_for_first_visible_sample():
     pulse = ReadyGlow()
     pulse.offer(stamp, wall_time=1001)
     assert pulse.sample(stamp, focused=False, now=100, wall_time=1100) is not None
-    assert pulse.sample(stamp, focused=False, now=101.3, wall_time=1101.3) > 0.6
+    assert pulse.sample(stamp, focused=False, now=100.8, wall_time=1100.8) > 0.98
     assert pulse.sample(stamp, focused=False, now=108, wall_time=1108) is not None
     assert pulse.sample(stamp, focused=True, now=109, wall_time=1109) is not None
 
@@ -1402,30 +1403,33 @@ def test_ready_glow_journal_writes_only_on_state_transitions(tmp_path):
     assert ReadyGlowJournal(path).records["note"]["unread"] is False
 
 
-def test_white_glow_is_blended_into_real_border_pixels():
+def test_green_glow_is_blended_into_real_border_pixels():
     from kitty_outline import ready_glow_rgb
     base = (34, 197, 94)
     low = ready_glow_rgb(base, 0.25)
     high = ready_glow_rgb(base, 0.65)
-    assert all(b < low_c < high_c < 243 for b, low_c, high_c in zip(base, low, high))
+    assert all(b < low_c < high_c for b, low_c, high_c in zip(base, low, high))
+    assert all(pixel[1] > pixel[0] and pixel[1] > pixel[2]
+               for pixel in (low, high))
     assert ready_glow_rgb(base, 0) == base
+    assert ready_glow_rgb(base, 1) == (72, 255, 128)
+    assert ready_glow_rgb((0, 255, 230), 0) == base
 
 
-def test_ready_glow_replaces_phase_color_with_white_and_neutral_falloff():
+def test_ready_glow_pulses_from_done_green_to_bright_green():
     from kitty_outline import ready_glow_profile
     base = (34, 197, 94)
-    colors = ready_glow_profile(base, 0.95, 4)
+    colors = ready_glow_profile(base, 1, 4)
     assert len(colors) == 4
-    assert min(colors[0]) >= 220
+    assert colors[0] == (72, 255, 128)
     assert colors[1] == colors[0]
-    assert all(a[0] > b[0] for a, b in zip(colors[1:], colors[2:]))
-    assert colors[-1][0] < 65
-    for color in (base, (0, 255, 230)):
-        for intensity in (0, 0.2, 0.8, 0.98):
-            pixels = ready_glow_profile(color, intensity, 4)
-            # No green DONE edge or teal phase tint beneath the white pulse,
-            # including at the inner falloff and during its final fade.
-            assert all(max(pixel) - min(pixel) <= 10 for pixel in pixels)
+    assert colors[2][1] < colors[1][1]
+    assert colors[-1] == base
+    assert ready_glow_profile((0, 255, 230), 1, 4) == colors
+    for intensity in (0, 0.2, 0.8, 1):
+        pixels = ready_glow_profile(base, intensity, 4)
+        assert all(pixel[1] >= pixel[0] and pixel[1] >= pixel[2]
+                   for pixel in pixels)
     assert len(ready_glow_profile(base, 0.95, 1)) == 1
 
 

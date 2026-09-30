@@ -3,7 +3,7 @@
 Owned by Agent Command Center so phrase_automation reloads cannot clear or
 stop refreshing outlines. Phase colors match the notes UI agent badge palette
 (RUNNING/ATTN/DRAFT/STOPPED/INTERRUPTED/UNKNOWN); DONE windows receive a
-white readiness glow until selected. Optional project RGB is
+bright green readiness pulse until selected. Optional project RGB is
 only used when no lifecycle phase is available.
 
 Implementation notes:
@@ -63,13 +63,13 @@ FOCUSED_OUTLINE_HEX = "00ffe6"
 # (Pure 0.5 of a dark project color is effectively invisible; ~0.78 stays
 # translucent while remaining clearly present.)
 OUTLINE_OPACITY = 0.78
-# Unread ready terminals replace their phase border with a white glow.
-# Only the helper animates the white blend; the publisher sends completion identity.
-READY_OUTLINE_RGB = (232, 237, 242)
-READY_GLOW_BACKGROUND_RGB = (32, 32, 32)
-READY_GLOW_MIN_OPACITY = 0.35
-READY_GLOW_VARIATION = 0.63
-READY_GLOW_PERIOD_SECONDS = 3.6
+# Unread ready terminals pulse from the standard DONE green to vivid green.
+# The helper animates this RGB blend; the publisher sends completion identity.
+READY_GLOW_PEAK_RGB = (72, 255, 128)
+READY_GLOW_BASE_RGB = tuple(bytes.fromhex(AGENT_PHASE_BADGE_COLORS["DONE"]))
+READY_GLOW_MIN_OPACITY = 0.0
+READY_GLOW_VARIATION = 1.0
+READY_GLOW_PERIOD_SECONDS = 1.6
 # Minimum opacity the visibility contract accepts (unit tests lock this).
 MIN_VISIBLE_OPACITY = 0.65
 # Outside-edge strip thickness in pixels. Does not change Kitty OS geometry —
@@ -145,7 +145,7 @@ class OutlineColor:
 
 @dataclass
 class ReadyGlow:
-    """One breathing white glow per durable completion, with a focused finale.
+    """One green pulse per durable completion, with a focused finale.
 
     Offers are validated when delivered, then wait for the window to become
     visible. Focus acknowledges unread state but shows the selected window a
@@ -216,31 +216,32 @@ class ReadyGlow:
 
 
 def ready_glow_rgb(base: tuple[int, int, int], opacity: float) -> tuple[int, int, int]:
-    """Composite a translucent white glow onto the normal border color.
+    """Blend the normal DONE green toward the vivid green pulse peak.
 
     Mutter ignores window-opacity properties on reparented child strips.
-    Blending pixels directly makes the same opacity pulse visible there.
+    Blending pixels directly makes the same opacity pulse visible there. The
+    DONE palette remains the baseline even when a focused spec carries teal.
     """
+    del base
     alpha = max(0.0, min(1.0, opacity))
-    return tuple(round(channel + (white - channel) * alpha)
-                 for channel, white in zip(base, READY_OUTLINE_RGB))
+    return tuple(round(channel + (peak - channel) * alpha)
+                 for channel, peak in zip(READY_GLOW_BASE_RGB, READY_GLOW_PEAK_RGB))
 
 
 def ready_glow_profile(
     base: tuple[int, int, int], opacity: float, thickness: int,
 ) -> tuple[tuple[int, int, int], ...]:
-    """Return white-to-neutral pixels, replacing the phase outline while active.
+    """Return a green falloff from vivid core to the normal DONE edge.
 
-    Two white core pixels brighten and dim over the breathing cycle;
-    the remaining pixels fade into neutral gray rather than a second green
-    DONE indicator. ``base`` remains a compatibility parameter; the caller
-    restores that phase color when the pulse ends.
+    Two inner pixels brighten and dim over the breathing cycle; outer pixels
+    fade into the standard DONE green so the completion cue never turns white.
+    The caller restores the phase color when the pulse ends. ``base`` stays in
+    the signature for compatibility; a focus tint cannot change this palette.
     """
-    del base
     width = max(1, thickness)
     return tuple(
         ready_glow_rgb(
-            READY_GLOW_BACKGROUND_RGB,
+            READY_GLOW_BASE_RGB,
             opacity * (1 - max(0, depth - 1) / max(1, width - 2)) ** 1.5,
         )
         for depth in range(width)
@@ -800,7 +801,7 @@ def resolve_outline_color(
     **Then status:** when a monitor phase is present (``RUNNING``, ``ATTN``,
     ``DONE``, ``DRAFT``, ``STOPPED``, ``INTERRUPTED``, …), use the same
     :data:`AGENT_PHASE_BADGE_COLORS` palette as the notes UI so the border
-    tracks agent status. DONE keeps its green base beneath a short white
+    tracks agent status. DONE keeps its green base beneath a short vivid-green
     readiness glow. Project RGB is only used when no phase is available.
 
     Args:
@@ -2487,7 +2488,7 @@ class KittyOutlineSync:
         # Secondary: kitty border colors only when real per-process listen
         # targets exist (never spam the shared dead default socket). For DONE,
         # the helper owns the visible edge so Kitty's native green line cannot
-        # remain alongside its white completion pulse.
+        # remain alongside its green completion pulse.
         hidden_border_ids = {
             note_id
             for note_id, (_, color) in frame_desired.items()
