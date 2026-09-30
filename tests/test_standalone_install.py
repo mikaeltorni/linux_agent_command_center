@@ -420,7 +420,7 @@ def test_installer_postflight_configures_baseline_programming_skills():
     assert "acc_configure_programming_prompts" in components
     assert '"$command_path" pp enable --both --skill "$default_skills"' in components
     assert "ACC_PP_DEFAULT_SKILLS" in components
-    assert "ORIGINAL programming prompt source not detected" in components
+    assert "pp disable --skill general-programming-guidelines" in components
     assert "acc_configure_programming_prompts || return 1" in components
 
 
@@ -428,7 +428,7 @@ def test_installer_baseline_includes_workflow_and_docs():
     """Both installer layers must preserve the complete default selector."""
     import subprocess
 
-    expected = "general-programming-guidelines,v2:commits,v2:worktree,v2:workflow,v2:docs"
+    expected = "v2:commits,v2:worktree,v2:workflow,v2:docs,v2:testing"
     installer = (ROOT_DIR / "scripts/install_standalone.sh").read_text()
     assignment = next(line for line in installer.splitlines()
                       if line.startswith("ACC_PP_DEFAULT_SKILLS="))
@@ -1247,3 +1247,32 @@ def test_tracker_uninstall_cleans_up_an_otherwise_empty_config_dir(tmp_path):
     )
 
     assert not config_dir.exists()
+
+
+def test_prompt_postflight_retires_generic_before_selecting_independent_skills(tmp_path):
+    """Cleanup must run with deleted source and must not reset other skills."""
+    import subprocess
+
+    components = (ROOT_DIR / "installer/components.sh").read_text()
+    function = _extract_bash_function(components, "acc_configure_programming_prompts")
+    command = tmp_path / ".local/bin/acc"
+    command.parent.mkdir(parents=True)
+    command.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$HOME/calls"\n')
+    command.chmod(0o755)
+    script = f'''
+set -euo pipefail
+TARGET_HOME="{tmp_path}"
+AGENT_COMMAND_CENTER_COMMAND=acc
+PROGRAMMING_PROMPTS_DIR="{tmp_path}/absent-source"
+unset ACC_PP_DEFAULT_SKILLS
+msg() {{ :; }}
+log() {{ :; }}
+run_as_target() {{ "$@"; }}
+{function}
+acc_configure_programming_prompts
+'''
+    subprocess.run(["bash", "-c", script], check=True, capture_output=True)
+    assert (tmp_path / "calls").read_text().splitlines() == [
+        "pp disable --skill general-programming-guidelines",
+        "pp enable --both --skill v2:commits,v2:worktree,v2:workflow,v2:docs,v2:testing",
+    ]
