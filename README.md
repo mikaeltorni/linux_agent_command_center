@@ -475,14 +475,12 @@ Place shortcut flags immediately after the command name and before quoted prompt
   tiling plus the maximize row from `linux_monitor_window_hotkeys`, and
   `Shift+Super+<arrow>` is GNOME's move-to-monitor/workspace used by
   `linux_workspaces_setup`.
-- **Ready (DONE) CLI windows** glow white until selected: a bright two-pixel
-  white core softly fades inward to neutral gray and gently breathes between
-  35% and 98% white intensity on a smooth 3.6-second cycle while the completion
-  is unread. The white glow
-  replaces the helper's green DONE edge while active; the helper restores its
-  green edge after the glow ends on an unselected window. For managed DONE
+- **Ready (DONE) CLI windows** pulse green until selected: a bright two-pixel
+  core fades outward to the standard DONE green (`#22c55e`) and reaches vivid
+  green (`#48ff80`) every 1.6 seconds. The glow stays green throughout and
+  returns to the normal DONE outline after acknowledgement. For managed DONE
   windows, Kitty's native border is suppressed so a second green line cannot
-  remain beside the white pulse. The core remains visible throughout the cycle.
+  remain beside the pulse. The green core remains visible throughout the cycle.
   The helper paints the gradient directly because the desktop compositor
   ignores opacity changes on these child borders. A completion on
   another workspace waits until its window is visible; restarting the tracker
@@ -491,7 +489,7 @@ Place shortcut flags immediately after the command name and before quoted prompt
   after an observed run. Session startup, restoring an idle transcript, and
   temporary quiet/redraw gaps cannot trigger it.
   Each completion gets one glow. Selecting the window changes it to a short
-  white pulse just inside the teal focus outline, then clears it after eight
+  green pulse just inside the teal focus outline, then clears it after eight
   seconds. Transient tracker redraws that omit the completion timestamp do
   not shorten an already-started pulse. A completion that arrives while the
   window is selected gets the same short pulse. Clicking away ends it early;
