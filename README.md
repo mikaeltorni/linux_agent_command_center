@@ -288,8 +288,9 @@ acc help claude       # narrow it to one runtime
 ```bash
 ca "prompt for OpenAI Codex"  # defaults to GPT-6 Luna with xhigh reasoning
 ca -gpt-6-astra "run with GPT-6 Astra (newest flagship; max reasoning + ultra)"
-ca -gpt-6-sol "run with GPT-6 Sol (max reasoning + ultra)"
-ca -sol "short alias for GPT-6 Sol"
+ca -gpt-6.1-sol "run with GPT-6.1 Sol (max reasoning)"
+ca -sol "short alias for GPT-6.1 Sol"
+# The earlier long Sol spelling remains a compatibility alias and now selects GPT-6.1 Sol.
 ca -gpt-6-luna "run with GPT-6 Luna (default model; xhigh by default, max supported)"
 ca -luna "short alias for GPT-6 Luna"
 ca -astra "short alias for GPT-6 Astra"
@@ -1062,8 +1063,8 @@ Phrase Automation's live monitor can also record a model selected after launch
 from any ACC runtime status row (Codex, Claude, OpenRouter, NVIDIA, Local/Qwen,
 Cline, Grok, or OpenCode). ACC stores that observed id in the registry and
 reuses the runtime's native model flag when recreating the tmux session. Codex
-display labels from the status row (for example, `GPT-6-Sol`) are resolved to
-their catalog model IDs (`gpt-6-sol`) before storage and on restore of older
+display labels from the status row (for example, `GPT-6.1-Sol`) are resolved to
+their catalog model IDs (`gpt-6.1-sol`) before storage and on restore of older
 session records.
 
 Numbered `qwen1..qwen10` and `codex1..codex10` wrappers are retired.

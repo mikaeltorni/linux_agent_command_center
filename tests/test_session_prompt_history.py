@@ -68,7 +68,7 @@ def test_codex_discussion_tracks_model_and_effort_for_each_prompt(tmp_path):
         {"type": "event_msg", "payload": {"type": "task_complete", "turn_id": "turn-one"}},
         {"type": "event_msg", "payload": {"type": "task_started", "turn_id": "turn-two"}},
         {"type": "turn_context", "payload": {
-            "turn_id": "turn-two", "model": "gpt-6-sol", "effort": "low",
+            "turn_id": "turn-two", "model": "gpt-6.1-sol", "effort": "low",
         }},
         {"type": "event_msg", "payload": {"type": "user_message", "message": "second prompt"}},
         {"type": "response_item", "payload": {
@@ -93,7 +93,7 @@ def test_codex_discussion_tracks_model_and_effort_for_each_prompt(tmp_path):
     ]
     expected = [
         {"model": "gpt-6-luna", "effort": "xhigh"},
-        {"model": "gpt-6-sol", "effort": "low"},
+        {"model": "gpt-6.1-sol", "effort": "low"},
     ]
     assert [
         {key: turn[key] for key in ("model", "effort")}

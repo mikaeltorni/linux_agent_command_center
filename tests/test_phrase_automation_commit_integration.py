@@ -788,7 +788,7 @@ def test_attach_linkage_keeps_notes_note_after_minting_launch_feature_key(
         "/repo",
         env,
         note_text="scheduled multi-word task",
-        model="gpt-6-sol",
+        model="gpt-6.1-sol",
         reasoning_effort="high",
         resume=False,
     )

@@ -528,17 +528,19 @@ def _command_with_model(
 def _canonical_observed_model(kind: str, model: str) -> str:
     """Map a Codex pane's display label to its catalog model ID.
 
-    The pane may show ``GPT-6-Sol`` while the ChatGPT Codex API accepts only
-    ``gpt-6-sol``. Keep unknown values and other runtimes untouched.
+    The pane may show ``GPT-6.1-Sol`` while the ChatGPT Codex API accepts only
+    ``gpt-6.1-sol``. Legacy Sol labels resolve through the catalog alias. Keep
+    unknown values and other runtimes untouched.
     """
     observed = str(model or "").strip()
     if kind != "codex" or not observed:
         return observed
     normalized = re.sub(r"[^a-z0-9]", "", observed.casefold())
     for spec in model_specs("codex"):
+        catalog_spellings = (spec.model, spec.label, *spec.aliases)
         if normalized in {
-            re.sub(r"[^a-z0-9]", "", spec.model.casefold()),
-            re.sub(r"[^a-z0-9]", "", spec.label.casefold()),
+            re.sub(r"[^a-z0-9]", "", spelling.casefold())
+            for spelling in catalog_spellings
         }:
             return spec.model
     return observed
