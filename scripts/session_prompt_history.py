@@ -597,11 +597,12 @@ def discussion_for_session(entry: dict[str, Any]) -> list[dict[str, str]]:
             )
             if completed:
                 stamp = final.get("at", "")
-                discussion.append({"role": "work", "text": work_summary(stamp, len(agent_messages)),
-                                   **({"at": stamp} if stamp else {})})
                 model_metadata = {
                     key: final[key] for key in ("model", "effort") if final.get(key)
                 }
+                discussion.append({"role": "work", "text": work_summary(stamp, len(agent_messages)),
+                                   **model_metadata,
+                                   **({"at": stamp} if stamp else {})})
                 discussion.append({"role": "agent", "text": final["text"],
                                    **model_metadata, **({"at": stamp} if stamp else {})})
             agent_messages.clear()
@@ -629,19 +630,27 @@ def _popup_turn(turn: str | dict[str, str]) -> str:
     """Format one turn without an ordinal, with user text on the right."""
     if isinstance(turn, str):
         return f"{turn}\n\n"
-    if turn["role"] == "work":
-        return f"{turn['text']}\n\n"
-    user = turn["role"] == "user"
-    indent = "\t" if user else ""
-    content = turn["text"].replace("\n", "\n" + indent)
-    if user:
+
+    def model_effort_label() -> str:
+        """Format model settings shared by prompt and completed-work rows."""
         metadata = []
         if model := _metadata_text(turn.get("model")):
             metadata.append(f"Model: {model}")
         if effort := _metadata_text(turn.get("effort")):
             metadata.append(f"Reasoning effort: {effort}")
+        return " | ".join(metadata)
+
+    if turn["role"] == "work":
+        metadata = model_effort_label()
+        suffix = f" | {metadata}" if metadata else ""
+        return f"{turn['text']}{suffix}\n\n"
+    user = turn["role"] == "user"
+    indent = "\t" if user else ""
+    content = turn["text"].replace("\n", "\n" + indent)
+    if user:
+        metadata = model_effort_label()
         if metadata:
-            return f"{indent}{' | '.join(metadata)}\n{indent}{content}\n\n"
+            return f"{indent}{metadata}\n{indent}{content}\n\n"
     return f"{indent}{content}\n\n"
 
 
