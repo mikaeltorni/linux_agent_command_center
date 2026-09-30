@@ -1125,22 +1125,41 @@ def test_codex_composer_placeholders_are_not_draft_text(hint):
         ("x", PHASE_DRAFT),
         ("", PHASE_DONE),
         (" ", PHASE_DONE),
+        ("Ask Codex to do anything", PHASE_DONE),
     ],
 )
-def test_codex_compact_footer_below_composer_keeps_one_character_threshold(
-    body, expected_phase
+@pytest.mark.parametrize(
+    ("footer", "notice"),
+    [
+        ("gpt-6.1-sol high · +4 -2", "⚠ 1 update available"),
+        ("gpt-6.1-sol high · +4 -2", "⚠ 1 warning · f2 to view"),
+        (
+            "gpt-6-astra xhigh · Context 34% left · +104 -32 · 100k used",
+            " " * 60 + "⚠ 1 warning · f2 to view",
+        ),
+        (
+            "gpt-6-astra xhigh · Context 34% left · +104 -32 · 100k used",
+            " " * 60 + "⚠ 2 warnings · f2 to view",
+        ),
+    ],
+)
+def test_codex_status_footer_below_composer_keeps_one_character_threshold(
+    body, expected_phase, footer, notice
 ):
-    """A separated Codex model footer must not hide or invent composer text."""
+    """Full and compact footer warnings must not hide or invent composer text."""
     pane = (
         "• Previous response.\n\n"
         f"› {body}\n\n"
-        "  gpt-6.1-sol high · +4 -2\n"
-        "⚠ 1 update available\n"
+        f"  {footer}\n"
+        f"{notice}\n"
     )
 
     assert live_text_box_present(pane) is True
     has_draft = live_text_box_has_draft(pane)
     assert has_draft is (expected_phase == PHASE_DRAFT)
+    assert pane_write_fingerprint(pane) == pane_write_fingerprint(
+        pane.replace(f"› {body}\n", "› \n", 1)
+    )
     assert resolve_lifecycle_decision(
         alive=True,
         active_turn=False,
