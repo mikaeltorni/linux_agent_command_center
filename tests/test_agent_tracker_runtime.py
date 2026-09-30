@@ -57,6 +57,55 @@ def load_tracker_module():
     return module
 
 
+@pytest.mark.parametrize("agent_env", [
+    {"TMUX": "/tmp/test-tmux/default,10,0", "TMUX_PANE": "%7", "WINDOWID": "200", "DISPLAY": ":1"},
+    {"WINDOWID": "200", "DISPLAY": ":1"},
+    {},
+])
+def test_async_speech_uses_agent_terminal_context_not_monitor(monkeypatch, agent_env):
+    """The monitor's pane/window must never be passed as the agent's identity."""
+    tracker = load_tracker_module()
+    monkeypatch.setenv("TMUX", "/tmp/monitor/default,20,0")
+    monkeypatch.setenv("TMUX_PANE", "%99")
+    monkeypatch.setenv("WINDOWID", "100")
+    monkeypatch.setattr(tracker, "read_environ", lambda pid: dict(agent_env, PRIVATE_TOKEN="secret"))
+    monkeypatch.setattr(tracker, "agent_tts_available", lambda: True)
+    calls = []
+    monkeypatch.setattr(tracker.subprocess, "Popen", lambda argv, **kwargs: calls.append((argv, kwargs)))
+
+    tracker.spawn_agent_tts(["announce", "--event", "start"], terminal_pid=123)
+
+    env = calls[0][1]["env"]
+    assert env.get("WINDOWID") == agent_env.get("WINDOWID")
+    assert env.get("TMUX_PANE") == agent_env.get("TMUX_PANE")
+    if agent_env.get("TMUX"):
+        assert env["TMUX"] == agent_env["TMUX"]
+    elif not agent_env.get("WINDOWID"):
+        assert env.get("TMUX")  # a missing target must resolve as unknown
+    else:
+        assert "TMUX" not in env
+    assert "PRIVATE_TOKEN" not in env
+
+
+def test_prompt_start_speech_carries_tracked_agent_pid(monkeypatch):
+    """A monitor-detected start resolves the tracked process's terminal."""
+    tracker = load_tracker_module()
+    calls = []
+    monkeypatch.setattr(tracker, "spawn_agent_tts", lambda argv, **kwargs: calls.append(kwargs))
+    tracker.announce_prompt_start_async({"pid": 123, "voice": "af_test", "kind": "codex", "label": "Codex"})
+    assert calls == [{"terminal_pid": 123}]
+
+
+def test_finish_speech_carries_tracked_agent_pid(monkeypatch):
+    """The async finish boundary preserves the agent rather than monitor context."""
+    tracker = load_tracker_module()
+    calls = []
+    monkeypatch.setattr(tracker, "spawn_agent_tts", lambda argv, **kwargs: calls.append(kwargs))
+    monkeypatch.setattr(tracker, "stored_completion_message", lambda *args: "Project demo done")
+    tracker.announce_finish_once({}, "token", "Codex", "af_test", "/private/codex", terminal_pid=123)
+    assert calls == [{"terminal_pid": 123}]
+
+
 @pytest.mark.parametrize(
     ("prefix", "expected_kind"),
     [
