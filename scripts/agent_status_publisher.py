@@ -10,7 +10,7 @@ Snapshot shape (additive/forward-compatible)::
     {
       "updated_at": "<iso>",
       "entries": [ {key, phase, last_activity_at, last_activity_ago,
-                    project_path, last_change_at, last_change_ago,
+                    project_path, worktree_path, last_change_at, last_change_ago,
                     run_started_at, run_active,
                     run_token, kind, tmux_name, note_id, active_turn}, ... ],
       "by_note_id": { "<note_id>": {phase, last_activity_at, ...} },
@@ -87,8 +87,12 @@ from stale_pane_monitor import (
 from codex_account_instances import selected_instance_id
 from worktree_activity import newest_change_epochs
 from worktree_behind import WorktreeBehindCache
+from session_worktree import latest_worktree_for_kind
 
 _worktree_behind_cache = WorktreeBehindCache()
+_SESSION_WORKTREE_KINDS = frozenset(
+    {"api", "claude", "codex", "grok", "nvidia", "openrouter", "qwen"}
+)
 
 logger = get_logger(__name__)
 
@@ -635,6 +639,8 @@ class AgentStatusEntry:
     hours-old checkout it happens to sit in as its last activity.
     ``ready_completed_at`` requires positive completion proof and drives the
     once-only border glow; quiet-pane DONE estimates never set it.
+    ``project_path`` preserves the launch checkout while ``worktree_path``
+    tracks the linked checkout found in validated provider tool activity.
     """
 
     key: str
@@ -649,6 +655,7 @@ class AgentStatusEntry:
     project_color: tuple[int, int, int] | None = None
     codex_instance: str = ""
     project_path: str = ""
+    worktree_path: str = ""
     run_started_at: datetime | None = None
     last_worked_at: datetime | None = None
     session_started_at: datetime | None = None
@@ -685,6 +692,7 @@ class AgentStatusEntry:
                 int(activity.timestamp()), reference.timestamp()
             ),
             "project_path": self.project_path,
+            "worktree_path": self.worktree_path or self.project_path,
             "run_token": self.run_token,
             "kind": self.kind,
             "tmux_name": self.tmux_name,
@@ -730,7 +738,7 @@ def _project_path_for(
     registry_row: dict[str, Any] | None,
     agent: dict[str, Any] | None,
 ) -> str:
-    """Return the worktree directory an agent session works in.
+    """Return the checkout recorded when the agent session was launched.
 
     The launch registry records the session's checkout (a shared-store
     worktree for worktree launches, otherwise the plain project). The live
@@ -742,7 +750,7 @@ def _project_path_for(
         agent: Tracker agent record, or ``None``.
 
     Returns:
-        An absolute directory path, or ``""`` when neither source knows one.
+        A directory path, or ``""`` when neither source knows one.
     """
     for source in (registry_row or {}, agent or {}):
         if not isinstance(source, dict):
@@ -752,6 +760,45 @@ def _project_path_for(
             if value:
                 return value
     return ""
+
+
+def _worktree_path_for(
+    registry_row: dict[str, Any] | None,
+    agent: dict[str, Any] | None,
+) -> str:
+    """Resolve the linked worktree used by the session's latest tool activity.
+
+    ACC launch metadata often points at a shared main checkout even when the
+    agent's tools operate in a linked worktree. The provider transcript resolver
+    validates those tool paths against live Git worktrees and falls back to the
+    recorded launch checkout when no linked worktree is known.
+    """
+    row = registry_row if isinstance(registry_row, dict) else {}
+    live_agent = agent if isinstance(agent, dict) else {}
+    project_path = _project_path_for(row, live_agent)
+    kind = str(row.get("kind") or live_agent.get("kind") or "").strip().lower()
+    runtime_id = str(
+        row.get("runtime_session_id") or live_agent.get("runtime_session_id") or ""
+    ).strip()
+    if not project_path or not runtime_id or kind not in _SESSION_WORKTREE_KINDS:
+        return project_path
+
+    launch_env = row.get("launch_env") or live_agent.get("launch_env") or {}
+    codex_home = (
+        str(launch_env.get("CODEX_HOME") or "")
+        if isinstance(launch_env, dict)
+        else ""
+    )
+    try:
+        return latest_worktree_for_kind(kind, runtime_id, project_path, codex_home)
+    except Exception as exc:  # noqa: BLE001 - keep the published status best effort
+        logger.warning(
+            "session worktree resolution failed kind=%s session=%s: %s",
+            kind,
+            runtime_id,
+            exc,
+        )
+        return project_path
 
 
 @log_call(logger)
@@ -767,7 +814,7 @@ def annotate_worktree_changes(
     activity, which also moves when a terminal is merely opened or redrawn.
 
     Args:
-        rows: Published status rows carrying ``project_path``.
+        rows: Published status rows carrying ``worktree_path`` or ``project_path``.
         now: Reference clock for the rendered ``N ago`` token.
 
     Returns:
@@ -778,13 +825,18 @@ def annotate_worktree_changes(
     reference = now or datetime.now(timezone.utc)
     if reference.tzinfo is None:
         reference = reference.replace(tzinfo=timezone.utc)
-    epochs = newest_change_epochs(
-        str(row.get("project_path") or "") for row in rows
-    )
-    _worktree_behind_cache.prime(row.get("project_path") for row in rows)
+    worktree_paths = [
+        str(row.get("worktree_path") or row.get("project_path") or "")
+        for row in rows
+    ]
+    epochs = newest_change_epochs(worktree_paths)
+    _worktree_behind_cache.prime(worktree_paths)
     for row in rows:
-        row["worktree_behind"] = _worktree_behind_cache.peek(row.get("project_path"))
-        epoch = epochs.get(str(row.get("project_path") or "").strip(), 0)
+        worktree_path = str(
+            row.get("worktree_path") or row.get("project_path") or ""
+        ).strip()
+        row["worktree_behind"] = _worktree_behind_cache.peek(worktree_path)
+        epoch = epochs.get(worktree_path, 0)
         if epoch > 0:
             row["last_change_at"] = datetime.fromtimestamp(
                 epoch, timezone.utc
@@ -1199,6 +1251,7 @@ def build_agent_status_entries(
                 phase_reason=decision.reason,
                 codex_instance=codex_instance,
                 project_path=_project_path_for(reg, agent),
+                worktree_path=_worktree_path_for(reg, agent),
                 run_started_at=(
                     None
                     if limited
@@ -1252,6 +1305,7 @@ def build_agent_status_entries(
                 phase_reason=decision.reason,
                 codex_instance=_codex_instance_from_agent(agent),
                 project_path=_project_path_for({}, agent),
+                worktree_path=_worktree_path_for({}, agent),
             )
         )
         seen_keys.add(token)

@@ -395,8 +395,10 @@ Place shortcut flags immediately after the command name and before quoted prompt
   `peek(path)`, `put(path, count)`). It uses local Git only and counts commits
   from the main checkout's branch that the worktree lacks; no fetch or merge
   runs. Refreshes run in background threads with a 60-second cache lifetime.
-  Terminal status publishes `worktree_behind` (an integer, or `null` while
-  unknown). A positive count appears immediately left of the top-right time,
+  Terminal status resolves the linked worktree from validated provider tool
+  activity, publishes it as `worktree_path`, and calculates `worktree_behind`
+  there (an integer, or `null` while unknown). A positive count appears
+  immediately left of the top-right time,
   for example `↓3 · 5m ago` or `↓3 · 0:07` during a run. Zero and unknown
   counts show no badge. Existing launch commands (`ca`, `cx`, and the other
   harnesses) display it automatically; no new CLI command is required.

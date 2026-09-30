@@ -2008,6 +2008,76 @@ def test_live_entries_learn_their_worktree_from_the_registry():
     assert [e.project_path for e in entries] == [
         "/home/mk/projects/.worktrees/repo-wt-feat-x"
     ]
+    assert [e.worktree_path for e in entries] == [
+        "/home/mk/projects/.worktrees/repo-wt-feat-x"
+    ]
+
+
+def test_live_entries_resolve_tool_worktree_separately_from_launch_checkout(
+    monkeypatch,
+):
+    """A CLI status row uses transcript worktree evidence for lag probes."""
+    calls = []
+
+    def resolve(kind, session_id, project_path, codex_home):
+        calls.append((kind, session_id, project_path, codex_home))
+        return "/repo/.worktrees/task"
+
+    monkeypatch.setattr(publisher, "latest_worktree_for_kind", resolve)
+    registry = [{
+        "id": "session-5",
+        "kind": "codex",
+        "tmux_name": "acc-codex-five",
+        "project_path": "/repo",
+        "runtime_session_id": "thread-5",
+        "launch_env": {"CODEX_HOME": "/codex-account-2"},
+    }]
+
+    entries = build_agent_status_entries(
+        {"agents": {}}, registry, now=_now(), capture_pane=lambda _name: "",
+        tmux_has_session=lambda _name: True, tmux_session_starts=lambda: {},
+    )
+
+    assert calls == [("codex", "thread-5", "/repo", "/codex-account-2")]
+    assert entries[0].project_path == "/repo"
+    assert entries[0].worktree_path == "/repo/.worktrees/task"
+    assert entries[0].as_dict(now=_now())["worktree_path"] == "/repo/.worktrees/task"
+
+
+def test_session_worktree_resolution_failure_falls_back_and_logs(monkeypatch):
+    """A transcript probe failure leaves status publishing on the launch path."""
+    warnings = []
+
+    def fail(*_args):
+        raise OSError("transcript unavailable")
+
+    monkeypatch.setattr(publisher, "latest_worktree_for_kind", fail)
+    monkeypatch.setattr(
+        publisher.logger, "warning", lambda *args: warnings.append(args)
+    )
+
+    assert publisher._worktree_path_for(
+        {
+            "kind": "codex",
+            "project_path": "/repo",
+            "runtime_session_id": "thread-5",
+        },
+        None,
+    ) == "/repo"
+    assert warnings and "session worktree resolution failed" in warnings[0][0]
+
+
+def test_status_publisher_import_dependencies_are_installed():
+    """The publisher's local session-worktree import reaches installed runtime."""
+    install_source = (
+        Path(__file__).resolve().parents[1] / "scripts" / "install_standalone.sh"
+    ).read_text(encoding="utf-8")
+
+    for module in ("session_worktree", "agent_status_publisher"):
+        assert (
+            f'"$SCRIPT_DIR/scripts/{module}.py" "$bin_dir/{module}.py"'
+            in install_source
+        )
 
 
 def test_published_rows_carry_the_live_run_start(monkeypatch, tmp_path):
@@ -3223,8 +3293,33 @@ def test_worktree_annotation_uses_background_behind_cache(monkeypatch):
     cache.put("/tmp/cached-worktree", 3)
     monkeypatch.setattr(publisher, "_worktree_behind_cache", cache)
     monkeypatch.setattr(publisher, "newest_change_epochs", lambda paths: {})
-    rows = [{"project_path": "/tmp/cached-worktree"}, {"project_path": "/tmp/cold-worktree"}]
+    rows = [
+        {"project_path": "/tmp/main-checkout", "worktree_path": "/tmp/cached-worktree"},
+        {"project_path": "/tmp/other-checkout", "worktree_path": "/tmp/cold-worktree"},
+    ]
     publisher.annotate_worktree_changes(rows)
     assert rows[0]["worktree_behind"] == 3
     assert rows[1]["worktree_behind"] is None
     assert len(workers) == 1
+
+
+def test_resolved_worktree_behind_count_reaches_the_cli_time_banner(monkeypatch):
+    """The actual linked worktree's count appears before the CLI time token."""
+    from agent_activity_age import activity_ages_for_entries
+    from worktree_behind import WorktreeBehindCache
+
+    worktree = "/repo/.worktrees/task"
+    cache = WorktreeBehindCache(thread_factory=lambda _target: None)
+    cache.put(worktree, 3)
+    monkeypatch.setattr(publisher, "_worktree_behind_cache", cache)
+    monkeypatch.setattr(publisher, "newest_change_epochs", lambda _paths: {})
+    entries = [AgentStatusEntry(
+        key="session-5", phase=PHASE_RUNNING, last_activity_at=_now(),
+        tmux_name="acc-codex-five", project_path="/repo",
+        worktree_path=worktree, run_started_at=_now() - timedelta(seconds=7),
+    )]
+
+    rows = publisher.worktree_annotated_rows(entries, now=_now())
+    banner = activity_ages_for_entries(rows)["acc-codex-five"]
+
+    assert banner.text(_now().timestamp()) == "↓3 · 0:07"
