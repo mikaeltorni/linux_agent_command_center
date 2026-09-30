@@ -994,9 +994,10 @@ wide, scrollable popup with each user turn and its last completed agent reply.
 Codex-family turns show the model and reasoning effort recorded for that prompt;
 these values follow model or effort changes made during the session. JSON `turns`
 include the per-turn `model` and `effort` fields when the transcript records them.
-An “Agent finished in …” line between them shows the sum of completed Codex
-work intervals recorded by native turn lifecycle events, excluding idle time,
-and the number of agent messages. When those intervals are unavailable
+An “Agent finished in …” line between them repeats the model and effort recorded
+for the completed reply, and shows the sum of completed Codex work intervals
+recorded by native turn lifecycle events, excluding idle time, plus the number
+of agent messages. When those intervals are unavailable
 (including for other providers), it shows the count alone. JSON turns carry
 recorded UTC timestamps for dated prompts, finish lines, and replies; the
 focused Phrase Automation overlay displays them in local time.
