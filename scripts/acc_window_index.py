@@ -219,3 +219,24 @@ def select_window_number(
         if desktop is None or window.desktop is None or window.desktop == desktop:
             return window
     return None
+
+
+def select_window_note_id(
+    windows: Sequence[IndexedWindow], note_id: str
+) -> IndexedWindow | None:
+    """Return the published terminal linked to one exact agent note.
+
+    Unlike badge numbers, note ids are unique across workspaces and can be
+    supplied by the status menu without consulting the currently visible one.
+
+    Args:
+        windows: Published terminals (see :func:`read_window_index`).
+        note_id: Exact ACC note id to select.
+
+    Returns:
+        The first matching terminal with a usable X11 id, or None.
+    """
+    for window in windows:
+        if window.note_id == note_id and window.x11_id:
+            return window
+    return None

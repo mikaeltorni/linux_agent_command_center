@@ -455,6 +455,9 @@ Place shortcut flags immediately after the command name and before quoted prompt
   runs `acc-window-select <number>` (`scripts/acc_window_select.py`), which
   resolves that file and activates the window with `xdotool windowactivate
   --sync`. Run `acc-window-select --list` to print the current numbering.
+  The agent status menu uses `acc-window-select --note-id <id>` to resolve an
+  exact published agent across workspaces, activate it, and center the pointer
+  without acknowledging its completion.
   The installer disables GNOME's conflicting "open a new window of dash app
   N" (`Ctrl+Super+<number>`) bindings and restores them on uninstall.
 - **`Super+the key above Tab` (Super+§ on Nordic keyboards) focuses a finished, unviewed task.** The shared
