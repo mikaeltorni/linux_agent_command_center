@@ -90,6 +90,8 @@ _TRAILING_STATUS_CHROME_RE = re.compile(
     r"Ctrl\+x:shortcuts|"
     r"for agents|"
     r"^\?\s+for shortcuts(?:\s+⚠\s+\d+\s+warnings?\s+·\s+f2 to view)?$|"
+    # Codex can omit the shortcuts hint and leave only this right-aligned row.
+    r"^⚠\s+\d+\s+warnings?\s+·\s+f2 to view$|"
     r"^\s*─{8,}\s*$|"
     r"^\s*━{8,}\s*$|"
     r"^\s*[╭╮╯╰┌┐┘└][─━═\-╭╮╯╰┌┐┘└\s]*$|"
@@ -303,7 +305,10 @@ def _is_trailing_status_chrome(line: str) -> bool:
     stripped = line.strip()
     if not stripped:
         return True
-    if _TRAILING_STATUS_CHROME_RE.search(stripped):
+    if (
+        _TRAILING_STATUS_CHROME_RE.search(stripped)
+        or _CODEX_MODEL_STATUS_LINE_RE.fullmatch(stripped)
+    ):
         return True
     if _is_box_border_line(stripped):
         return True
