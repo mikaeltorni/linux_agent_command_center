@@ -1021,11 +1021,12 @@ def build_agent_status_entries(
         if (
             kind == "codex"
             and active_turn
-            and decision.reason != "completed-footer"
+            and (decision.reason != "completed-footer" or (agent or {}).get("active_turn_id"))
             and decision.phase not in {PHASE_RUNNING, PHASE_STOPPED, PHASE_INTERRUPTED}
         ):
-            # A live Codex hook owns the run until Stop. Pane heuristics may
-            # briefly call a quiet turn DONE or a queued draft DRAFT.
+            # A native JSONL turn owns the run through task_complete/abort;
+            # historical footers and redraws cannot end it. Without a bound
+            # turn id, retain the final-footer fallback for missed Stop hooks.
             decision = LifecycleDecision(PHASE_RUNNING, "active-turn-hook")
         completed_footer = pane_completed_footer(pane_text)
         confirmed_completion = _parse_iso(previous_pane.get("ready_completed_at"))

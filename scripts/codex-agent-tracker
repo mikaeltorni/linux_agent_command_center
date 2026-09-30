@@ -3299,11 +3299,13 @@ def scan_live_agents(state: dict) -> list[str]:
 
 def session_roots() -> list[Path]:
     """Return session-log roots for supported runtimes."""
-    return [
+    roots = [
         Path.home() / ".codex" / "sessions",
         Path.home() / ".codex-qwen" / "sessions",
         Path.home() / ".codex-api" / "sessions",
     ]
+    roots.extend(Path(row["home"]).expanduser() / "sessions" for row in list_instances())
+    return list(dict.fromkeys(roots))
 
 
 def session_root_for_kind(kind: str, codex_home: str | None = None) -> Path:
@@ -3838,6 +3840,10 @@ def best_agent_for_session(state: dict, path: Path, cwd: str | None) -> dict:
         for agent in reversed(agents):
             if agent.get("active_turn") and agent.get("active_turn_id") == turn_id:
                 return agent
+    if state.get("session_context", {}).get(str(path), {}).get("session_id"):
+        # A known conversation must never fall back to a sibling in the same
+        # checkout. Registry reconciliation binds its exact launcher token.
+        return {}
     if cwd:
         exact = [agent for agent in agents if agent.get("cwd") == cwd]
         if exact:
@@ -3923,7 +3929,8 @@ def mark_agent_turn_started(state: dict, agent: dict, path: Path, context: dict)
             if queue_item_status(state, stored.get("queue_id", "")) in {"done", "failed", "cancelled"}:
                 stored["queue_id"] = ""
             stored["active_turn"] = True
-            stored["active_started_at"] = now()
+            started = parse_time(context.get("task_started_at"))
+            stored["active_started_at"] = started.isoformat() if started else now()
             stored["active_turn_id"] = turn_id
             stored.pop("session_completion_pending_hook", None)
             stored.pop("session_completion_turn_id", None)
@@ -4258,6 +4265,11 @@ def process_session_line(state: dict, path: Path, line: str) -> bool:
     context_by_path = state.setdefault("session_context", {})
     context = context_by_path.setdefault(path_key, {})
 
+    if item.get("type") == "session_meta":
+        context["session_id"] = payload.get("id") or ""
+        context["cwd"] = payload.get("cwd") or context.get("cwd", "")
+        return False
+
     if item.get("type") == "turn_context":
         previous_cwd = context.get("cwd", "")
         context["cwd"] = payload.get("cwd") or context.get("cwd", "")
@@ -4287,6 +4299,7 @@ def process_session_line(state: dict, path: Path, line: str) -> bool:
         return False
 
     if payload_type == "task_started":
+        context["task_started_at"] = item.get("timestamp", "")
         context["turn_id"] = payload.get("turn_id") or context.get("turn_id", "")
         context["pending_task_started"] = True
         if context.get("cwd") and context.get("turn_context_turn_id") == context.get("turn_id"):
@@ -4295,7 +4308,10 @@ def process_session_line(state: dict, path: Path, line: str) -> bool:
             return True
         return False
 
-    if payload_type == "task_complete":
+    if payload_type in {"task_complete", "turn_aborted"}:
+        if payload.get("turn_id") and context.get("turn_id") and payload["turn_id"] != context["turn_id"]:
+            append_log(f"stale session end ignored path={path} turn_id={payload['turn_id']}")
+            return False
         if payload.get("turn_id") and payload.get("turn_id") == context.get("last_completed_turn_id"):
             return False
         context["last_completed_turn_id"] = payload.get("turn_id") or context.get("turn_id", "")
@@ -4331,12 +4347,108 @@ def process_session_line(state: dict, path: Path, line: str) -> bool:
     return False
 
 
+def recover_registered_session_turns(state: dict, files: list[Path]) -> None:
+    """Recover exact live conversations once per launcher token, without replay.
+
+    Registry thread ids and account homes identify the rollout; cwd alone is
+    ambiguous when several agents share a project. Only lifecycle records are
+    read during recovery, so old prompts, titles, queue work, and speech are
+    never replayed. The original task timestamp survives monitor restarts.
+    """
+    agents = tracked_agents(state)
+    contexts = state.setdefault("session_context", {})
+    bindings = state.setdefault("session_agent_tokens", {})
+    offsets = state.setdefault("session_offsets", {})
+    for row in list_sessions():
+        runtime_id = row.get("runtime_session_id") or ""
+        env = row.get("launch_env") or {}
+        feature_key = env.get("CODEX_AGENT_FEATURE_KEY") or ""
+        home = env.get("CODEX_HOME") or ""
+        if not runtime_id or not feature_key or not home:
+            continue
+        candidates = [a for a in agents if a.get("feature_key") == feature_key
+                      and a.get("kind") == row.get("kind")]
+        if not candidates:
+            continue
+        agent = next((a for a in candidates if not a.get("discovered")), candidates[-1])
+        root = Path(home).expanduser() / "sessions"
+        for path in files:
+            if not path.is_relative_to(root) or not path.name.endswith(f"{runtime_id}.jsonl"):
+                continue
+            key = str(path)
+            context = contexts.setdefault(key, {})
+            if context.get("lifecycle_agent_token") == agent.get("token"):
+                continue
+            latest_start = None
+            latest_end = None
+            cwd = ""
+            try:
+                with path.open(encoding="utf-8") as stream:
+                    for line in stream:
+                        try:
+                            item = json.loads(line)
+                        except ValueError:
+                            continue
+                        payload = item.get("payload") or {}
+                        if not isinstance(payload, dict):
+                            continue
+                        if item.get("type") in {"session_meta", "turn_context"}:
+                            cwd = payload.get("cwd") or cwd
+                        if item.get("type") != "event_msg":
+                            continue
+                        if payload.get("type") == "task_started":
+                            latest_start = (payload.get("turn_id") or "", item.get("timestamp", ""))
+                            latest_end = None
+                        elif payload.get("type") in {"task_complete", "turn_aborted"}:
+                            if latest_start and payload.get("turn_id") in {None, "", latest_start[0]}:
+                                latest_end = item.get("timestamp", "")
+                    offset = stream.tell()
+            except OSError as exc:
+                append_log(f"session lifecycle recovery failed path={path}: {exc}")
+                continue
+            bindings[key] = agent.get("token", "")
+            context.update({"session_id": runtime_id, "cwd": cwd,
+                            "lifecycle_agent_token": agent.get("token", "")})
+            if latest_start:
+                started = parse_time(latest_start[1])
+                registered = parse_time(agent.get("started_at"))
+                if (latest_end is None and started and registered
+                        and (registered - started).total_seconds() > 3
+                        and agent.get("active_turn_id") != latest_start[0]):
+                    # A newly restored terminal may replay a turn interrupted
+                    # before its wrapper existed. That is historical work,
+                    # not proof that the reopened CLI resumed execution.
+                    append_log(f"historical open turn ignored token={agent.get('token', '')} "
+                               f"turn_id={latest_start[0]}")
+                    offsets[key] = offset
+                    continue
+                context.update({"turn_id": latest_start[0], "task_started_at": latest_start[1],
+                                "turn_context_turn_id": latest_start[0]})
+                if latest_end is None:
+                    mark_agent_turn_started(state, agent, path, context)
+                else:
+                    context["last_completed_turn_id"] = latest_start[0]
+                    agent["active_turn"] = False
+                    agent["active_turn_id"] = ""
+                    started = parse_time(latest_start[1])
+                    ended = parse_time(latest_end)
+                    if started:
+                        agent["active_started_at"] = started.isoformat()
+                    if ended:
+                        agent["active_completed_at"] = ended.isoformat()
+                append_log(f"session lifecycle recovered token={agent.get('token', '')} "
+                           f"turn_id={latest_start[0]} active={latest_end is None}")
+            offsets[key] = offset
+
+
 def watch_session_logs_once(state: dict) -> int:
     """Consume newly appended events from session logs."""
     initialize_session_watch(state)
     offsets = state.setdefault("session_offsets", {})
     announced = 0
-    for path in list_session_files():
+    files = list_session_files()
+    recover_registered_session_turns(state, files)
+    for path in files:
         path_key = str(path)
         try:
             size = path.stat().st_size

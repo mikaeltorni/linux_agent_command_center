@@ -3844,3 +3844,101 @@ def test_status_registry_reads_do_not_lock_or_rewrite_saved_sessions(monkeypatch
     assert path.stat().st_mtime_ns == before
     assert tracker_sessions.list_sessions(tmp_path / "missing") == []
     assert not (tmp_path / "missing").exists()
+
+
+def test_session_roots_include_registered_codex_accounts(monkeypatch, tmp_path):
+    """Account-two turns must reach the same watcher as default-account turns."""
+    tracker = load_tracker_module()
+    monkeypatch.setattr(tracker.Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(tracker, "list_instances", lambda: [
+        {"home": str(tmp_path / ".codex")},
+        {"home": str(tmp_path / ".codex-account-2")},
+    ])
+    roots = tracker.session_roots()
+    assert tmp_path / ".codex-account-2/sessions" in roots
+    assert len(roots) == len(set(roots))
+
+
+@pytest.mark.parametrize("finished", [False, True])
+def test_watch_recovers_exact_account_turn_without_replaying_history(monkeypatch, tmp_path, finished):
+    """Restart recovery binds by conversation, preserving its native start."""
+    tracker = load_tracker_module()
+    home = tmp_path / ".codex-account-2"
+    path = home / "sessions/rollout-thread-a.jsonl"
+    path.parent.mkdir(parents=True)
+    records = [
+        {"type": "session_meta", "payload": {"id": "thread-a", "cwd": "/repo"}},
+        {"timestamp": "2026-09-30T12:00:00Z", "type": "event_msg", "payload": {"type": "task_started", "turn_id": "turn-a"}},
+        {"type": "turn_context", "payload": {"turn_id": "turn-a", "cwd": "/repo"}},
+        {"type": "event_msg", "payload": {"type": "user_message", "message": "historical prompt"}},
+    ]
+    if finished:
+        records.append({"timestamp": "2026-09-30T12:10:00Z", "type": "event_msg", "payload": {"type": "task_complete", "turn_id": "turn-a"}})
+    path.write_text("".join(json.dumps(r) + "\n" for r in records))
+    agents = {
+        "a": {"token": "a", "kind": "codex", "feature_key": "feature-a", "codex_home": str(home), "cwd": "/repo", "active_turn": False},
+        "b": {"token": "b", "kind": "codex", "feature_key": "feature-b", "codex_home": str(home), "cwd": "/repo", "active_turn": True, "active_turn_id": "turn-b", "active_started_at": "keep"},
+    }
+    state = {"agents": agents, "session_watch_initialized": True, "session_offsets": {str(path): path.stat().st_size}}
+    monkeypatch.setattr(tracker, "list_session_files", lambda: [path])
+    monkeypatch.setattr(tracker, "list_sessions", lambda: [{
+        "kind": "codex", "runtime_session_id": "thread-a",
+        "launch_env": {"CODEX_HOME": str(home), "CODEX_AGENT_FEATURE_KEY": "feature-a"},
+    }])
+    monkeypatch.setattr(tracker, "append_log", lambda _: None)
+    monkeypatch.setattr(tracker, "refresh_agent_window_title", lambda *_: pytest.fail("history title replay"))
+    monkeypatch.setattr(tracker, "announce_prompt_start_async", lambda *_: pytest.fail("history speech replay"))
+    monkeypatch.setattr(tracker, "update_all_finished_announcement", lambda *_: None)
+    tracker.watch_session_logs_once(state)
+    assert agents["a"]["active_turn"] is not finished
+    assert agents["a"]["active_turn_id"] == ("" if finished else "turn-a")
+    if finished:
+        assert tracker.parse_time(agents["a"]["active_completed_at"]) == tracker.parse_time("2026-09-30T12:10:00Z")
+    assert tracker.parse_time(agents["a"]["active_started_at"]) == tracker.parse_time("2026-09-30T12:00:00Z")
+    assert agents["b"]["active_started_at"] == "keep"
+    tracker.watch_session_logs_once(state)
+    assert agents["a"]["active_started_at"].startswith("2026-09-30T12:00:00")
+    with path.open("a") as stream:
+        stream.write(json.dumps({"type": "event_msg", "payload": {"type": "task_complete", "turn_id": "turn-a"}}) + "\n")
+    tracker.watch_session_logs_once(state)
+    assert agents["a"]["active_turn"] is False
+    assert agents["b"]["active_turn"] is True
+
+
+@pytest.mark.parametrize("end_type", ["task_complete", "turn_aborted"])
+def test_stale_session_end_cannot_complete_a_newer_turn(monkeypatch, tmp_path, end_type):
+    """Delayed end records are scoped to their turn; aborts end only that turn."""
+    tracker = load_tracker_module()
+    path = tmp_path / "rollout.jsonl"
+    agent = {"token": "a", "kind": "codex", "active_turn": True,
+             "active_turn_id": "new", "active_started_at": "keep"}
+    state = {"agents": {"a": agent}, "session_agent_tokens": {str(path): "a"},
+             "session_context": {str(path): {"turn_id": "new"}}}
+    monkeypatch.setattr(tracker, "append_log", lambda _: None)
+    monkeypatch.setattr(tracker, "update_all_finished_announcement", lambda *_: None)
+    for turn in ("old", "new"):
+        tracker.process_session_line(state, path, json.dumps({
+            "type": "event_msg", "payload": {"type": end_type, "turn_id": turn},
+        }))
+        assert agent["active_turn"] is (turn == "old")
+    assert agent["active_started_at"] == "keep"
+
+
+def test_reopened_historical_unfinished_turn_does_not_restart_timer(monkeypatch, tmp_path):
+    """A pre-restore task start alone cannot prove current work."""
+    tracker = load_tracker_module()
+    path = tmp_path / "sessions/rollout-thread-old.jsonl"
+    path.parent.mkdir()
+    path.write_text(json.dumps({"timestamp": "2026-09-29T12:00:00Z", "type": "event_msg",
+                               "payload": {"type": "task_started", "turn_id": "old"}}) + "\n")
+    agent = {"token": "restored", "kind": "codex", "feature_key": "fk",
+             "started_at": "2026-09-30T12:00:00Z", "active_turn": False}
+    state = {"agents": {"restored": agent}}
+    monkeypatch.setattr(tracker, "list_sessions", lambda: [{
+        "kind": "codex", "runtime_session_id": "thread-old",
+        "launch_env": {"CODEX_HOME": str(tmp_path), "CODEX_AGENT_FEATURE_KEY": "fk"},
+    }])
+    monkeypatch.setattr(tracker, "append_log", lambda _: None)
+    tracker.recover_registered_session_turns(state, [path])
+    assert agent["active_turn"] is False
+    assert not agent.get("active_started_at")
