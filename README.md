@@ -1099,10 +1099,11 @@ closed bookmarks do not add individual tmux probes. Draft status appears on its
 own console once the live composer contains one non-whitespace character;
 untouched placeholders and whitespace-only input do not count. The account
 rate-limit poller cannot hide a typed draft, while active in-flight work and
-other blocked or queued-reset states keep their existing phase. Codex's compact
-model/diff and warning rows beneath the composer remain status chrome even when
-a blank line separates them. Draft status is per console, so typing in one
-terminal does not change sibling windows in the same workspace.
+other blocked or queued-reset states keep their existing phase. Both compact
+and full Codex status footers, including standalone warning hints, are excluded
+from draft text even when a blank line separates them from the composer. Draft
+status is per console, so typing in one terminal does not change sibling windows
+in the same workspace.
 
 ## Development
 
