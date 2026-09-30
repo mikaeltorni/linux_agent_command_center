@@ -24,7 +24,16 @@ When that start timestamp is missing, the status publisher reads the live
 only after it advances across monitor samples, then calculates the run start
 from that elapsed time. An unchanged footer after a restore cannot start a
 timer. Repeated reports for a tracked turn keep its first start time, including
-when multiple Codex windows share one checkout.
+when multiple Codex windows share one checkout. The watcher reads every
+registered Codex account's session directory and binds each conversation by
+its runtime session id, account home, and launcher feature key. Commentary,
+tool output, quiet periods, and queued drafts keep a confirmed turn RUNNING
+with the same timer. Tracker recovery restores the native turn's original
+start without replaying old prompts or announcements; reopening a historical
+unfinished conversation alone does not restart its timer.
+
+`agent-command-center monitor` continuously tracks these sessions;
+`agent-command-center watch-sessions-once` runs one scan and publishes status.
 While that exact Codex thread has an active goal in its selected account, the
 CLI window timer turns purple; paused and completed goals keep the normal
 yellow timer. ACC publishes the same goal flag to Phrase Automation and the
@@ -35,9 +44,11 @@ ACC stops the tracked turn and shows STOPPED in the published status. The next
 submitted turn starts a fresh timer after quota is available again; if its
 start hook is missing, the advancing `Working` counter supplies that time.
 
-The published phase becomes DONE when Codex paints its final "Worked for"
-footer, even if its Stop hook was missed or an earlier Working line remains
-visible, including restored footers with a date such as `Sep 27 at 10:39 AM`.
+A conversation bound to a native turn id ends on `Stop`, `task_complete`, or
+`turn_aborted`; an old "Worked for" footer cannot end that active turn. Without
+native turn evidence, the published phase can still become DONE from a final
+"Worked for" footer when the Stop hook was missed, including restored footers
+with a date such as `Sep 27 at 10:39 AM`.
 Browsing older messages in a completed session keeps it DONE even when the
 viewport changes; a tracked active turn continues to show RUNNING.
 A freshly submitted turn still stays RUNNING while its new footer
