@@ -1383,12 +1383,26 @@ def _remove_skills(
     source: Path | None,
     version: str = "original",
     skill_name: str | None = None,
+    previous_bodies: tuple[str, ...] = (),
 ) -> bool:
-    """Remove only matching managed skill paths for one harness."""
+    """Remove managed paths, using their prior block when source was retired.
+
+    Parameters: spec/home - harness target; source - optional canonical file;
+    version/skill_name - selected skill; previous_bodies - owned block payloads.
+    Returns: whether any managed path was removed.
+    """
     changed = False
     for target in spec.skill_paths(home, version, skill_name):
-        if not _skill_matches(target, source, version, skill_name):
+        matches = _skill_matches(target, source, version, skill_name)
+        if not matches and source is None and target.is_dir() and not target.is_symlink():
+            installed = target / "SKILL.md"
+            try:
+                matches = installed.read_text(encoding="utf-8").strip() in previous_bodies
+            except OSError:
+                matches = False
+        if not matches:
             continue
+        logger.info("removing managed skill path=%s source_present=%s", target, source is not None)
         if target.is_symlink() or target.is_file():
             target.unlink()
         else:
@@ -1759,7 +1773,19 @@ def apply_action(
             source=explicit_source,
             environ=env,
         )
-    selected_skills = _select_skills(skills_by_family, selected_families, skill_selectors)
+    normalized_skill_selectors = _normalize_skill_selectors(skill_selectors)
+    # Explicit retirement remains possible after deleting the generic source.
+    # Keep the tombstone out of normal discovery and enable operations.
+    if (normalized_action == "disable" and "original" in selected_families
+            and any(name in {SKILL_NAME, f"original:{SKILL_NAME}"}
+                    for name in normalized_skill_selectors)
+            and not any(skill.skill_name == SKILL_NAME
+                        for skill in skills_by_family["original"])):
+        root = prompts_root(target_home, env)
+        retired = _make_skill_spec("original", root / prompt_spec().source_relative, root)
+        skills_by_family["original"] += (retired,)
+        logger.info("using retired generic skill descriptor for cleanup")
+    selected_skills = _select_skills(skills_by_family, selected_families, normalized_skill_selectors)
     if normalized_action == "status":
         return _build_result(
             normalized_action,
@@ -1835,7 +1861,13 @@ def apply_action(
                         _set_configured_status(settings, family, harness_name, True)
                     message = f"programming skill enabled family={family} skill={skill.skill_name} harness={harness_name}"
                 else:
+                    previous_bodies = []
                     for instruction in harness.instruction_paths(target_home):
+                        if instruction.is_file():
+                            current = instruction.read_text(encoding="utf-8")
+                            start, end = _skill_markers(family, skill)
+                            if start in current and end in current:
+                                previous_bodies.append(current.split(start, 1)[1].split(end, 1)[0].strip())
                         _remove_instruction(instruction, family, skill)
                     _remove_skills(
                         harness,
@@ -1843,6 +1875,7 @@ def apply_action(
                         skill_source if skill_source.is_file() else None,
                         family,
                         skill.skill_name,
+                        tuple(previous_bodies),
                     )
                     _set_configured_skill_status(settings, skill, harness_name, False)
                     if not skill_selectors:

@@ -77,28 +77,26 @@ acc_install_lmstudio() {
 # this step only ensures the baseline skills and does not disable manually
 # selected V2 or future skills.
 #
-# The baseline spans two families, so the call passes --both: ORIGINAL owns
-# general-programming-guidelines and V2 owns commits, worktree, workflow, and docs. Family-qualified
-# selectors (``v2:commits``) are required because --skill only resolves names
-# inside the selected families.
+# Explicit selectors preserve unrelated choices. Retire the generic skill even
+# when its source has been deleted; ACC's managed-block cleanup owns migration.
 acc_configure_programming_prompts() {
   local command_path="$TARGET_HOME/.local/bin/$AGENT_COMMAND_CENTER_COMMAND"
   if [[ ! -x "$command_path" ]]; then
     log "error" "Programming-prompt configuration command missing: $command_path"
     return 1
   fi
-  msg "Enabling configured baseline programming skills after provider setup"
   local prompts_dir="${PROGRAMMING_PROMPTS_DIR:-$TARGET_HOME/projects/programming_prompts}"
-  local default_skills="${ACC_PP_DEFAULT_SKILLS:-general-programming-guidelines,v2:commits,v2:worktree,v2:workflow,v2:docs}"
-  local original_source="$prompts_dir/skills/general-programming-guidelines/SKILL.md"
-  if [[ -f "$original_source" ]]; then
-    run_as_target env \
-      HOME="$TARGET_HOME" \
-      PROGRAMMING_PROMPTS_DIR="$prompts_dir" \
-      "$command_path" pp enable --both --skill "$default_skills"
-  else
-    msg "WARNING: ORIGINAL programming prompt source not detected at $original_source; skipping cleanup"
-  fi
+  local default_skills="${ACC_PP_DEFAULT_SKILLS:-v2:commits,v2:worktree,v2:workflow,v2:docs,v2:testing}"
+  msg "Retiring generic programming instructions after provider setup"
+  run_as_target env \
+    HOME="$TARGET_HOME" \
+    PROGRAMMING_PROMPTS_DIR="$prompts_dir" \
+    "$command_path" pp disable --skill general-programming-guidelines || return 1
+  msg "Enabling configured independent programming skills"
+  run_as_target env \
+    HOME="$TARGET_HOME" \
+    PROGRAMMING_PROMPTS_DIR="$prompts_dir" \
+    "$command_path" pp enable --both --skill "$default_skills"
 }
 
 # acc_postflight - retire obsolete numbered wrappers and report skipped root
