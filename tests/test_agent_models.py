@@ -33,7 +33,7 @@ def test_catalog_contains_current_exact_model_ids():
 
     assert [spec.model for spec in catalog.MODEL_CATALOGS["codex"]] == [
         "gpt-6-astra",
-        "gpt-6-sol",
+        "gpt-6.1-sol",
         "gpt-6-luna",
         "gpt-5.5",
         "gpt-5.4",
@@ -107,8 +107,9 @@ def test_gpt6_astra_aliases_parse_to_exact_id():
     assert tracker.parse_args(["ca", "-gpt-6-astra", "fix"]).model == "gpt-6-astra"
     assert tracker.parse_args(["ca", "-luna", "fix"]).model == "gpt-6-luna"
     assert tracker.parse_args(["ca", "-gpt-6-luna", "fix"]).model == "gpt-6-luna"
-    assert tracker.parse_args(["ca", "-sol", "fix"]).model == "gpt-6-sol"
-    assert tracker.parse_args(["ca", "-gpt-6-sol", "fix"]).model == "gpt-6-sol"
+    assert tracker.parse_args(["ca", "-sol", "fix"]).model == "gpt-6.1-sol"
+    assert tracker.parse_args(["ca", "-gpt-6.1-sol", "fix"]).model == "gpt-6.1-sol"
+    assert tracker.parse_args(["ca", "-gpt-6-sol", "fix"]).model == "gpt-6.1-sol"
     assert catalog.supported_efforts("codex", "gpt-6-luna") == (
         "low",
         "medium",

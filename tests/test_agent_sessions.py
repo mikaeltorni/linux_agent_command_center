@@ -1962,13 +1962,13 @@ def test_record_observed_codex_display_name_uses_model_id(tmp_path, monkeypatch)
         "acc-codex-display01", "GPT-6-Sol", root=tmp_path
     )
 
-    assert updated["observed_model"] == "gpt-6-sol"
+    assert updated["observed_model"] == "gpt-6.1-sol"
     assert updated["launch_command"] == [
-        "/bin/codex", "-m", "gpt-6-sol", "/goal first turn"
+        "/bin/codex", "-m", "gpt-6.1-sol", "/goal first turn"
     ]
     assert tracker_sessions.build_restore_command(
         updated, runtime_session_id="runtime-1"
-    ) == ["/bin/codex", "-m", "gpt-6-sol", "resume", "runtime-1"]
+    ) == ["/bin/codex", "-m", "gpt-6.1-sol", "resume", "runtime-1"]
 
 
 def test_restore_repairs_legacy_codex_display_name_without_registry_rewrite():
@@ -1983,7 +1983,7 @@ def test_restore_repairs_legacy_codex_display_name_without_registry_rewrite():
 
     assert tracker_sessions.build_restore_command(
         entry, runtime_session_id="runtime-2"
-    ) == ["/bin/codex", "-m", "gpt-6-sol", "resume", "runtime-2"]
+    ) == ["/bin/codex", "-m", "gpt-6.1-sol", "resume", "runtime-2"]
     assert entry["launch_command"][2] == "GPT-6-Sol"
 
 

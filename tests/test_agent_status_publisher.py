@@ -3061,7 +3061,7 @@ def test_codex_history_browsing_is_not_new_agent_work(active_turn):
     pane = (
         "• Reviewing the benchmark results\n"
         "↓ Back to bottom · esc\n› Ask Codex to do anything\n"
-        "GPT-6-Sol high · Goal achieved (2h 9m)\n"
+        "GPT-6.1-Sol high · Goal achieved (2h 9m)\n"
         "Earlier messages available. enter/esc latest · ? shortcuts\n"
     )
     decision = resolve_lifecycle_decision(
