@@ -1203,7 +1203,7 @@ def test_ready_glow_is_once_per_completion_and_acknowledged_by_focus():
     assert pulse.sample(stamp, focused=False, now=0, wall_time=1000) is not None
     low = pulse.sample(stamp, focused=False, now=0, wall_time=1000)
     high = pulse.sample(stamp, focused=False, now=0.8, wall_time=1000.8)
-    assert low == 0
+    assert low == 0.4
     assert high == 1
     assert pulse.sample(stamp, focused=False, now=1.6, wall_time=1001.6) == low
     assert pulse.sample(stamp, focused=False, now=2.4, wall_time=1002.4) == high
@@ -1211,6 +1211,9 @@ def test_ready_glow_is_once_per_completion_and_acknowledged_by_focus():
     peak = ready_glow_rgb((34, 197, 94), high)
     assert peak == (72, 255, 128)
     assert peak[1] > peak[0] and peak[1] > peak[2]
+    trough = ready_glow_rgb((34, 197, 94), low)
+    assert trough == (49, 220, 108)
+    assert trough[1] > trough[0] and trough[1] > trough[2]
     assert pulse.sample(stamp, focused=True, now=2, wall_time=1002) is not None
     assert pulse.sample(stamp, focused=True, now=2.8, wall_time=1002.8) > 0.98
     assert pulse.sample(stamp, focused=False, now=4, wall_time=1004) is None
@@ -1253,7 +1256,7 @@ def test_ready_glow_updates_opacity_without_remapping_and_restores_green(monkeyp
     monkeypatch.setattr(helper._X11, "XUnmapWindow", lambda *_args: None)
     host.place(10, 20, 800, 600)
     from kitty_outline import ready_glow_profile
-    assert all(call.args[5] == ready_glow_profile((34, 197, 94), 0, 4)[0]
+    assert all(call.args[5] == ready_glow_profile((34, 197, 94), 0.4, 4)[0]
                for call in display.place.call_args_list)
     assert display.paint_ready_glow.call_count == 4
     display.paint_ready_glow.reset_mock()

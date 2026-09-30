@@ -67,8 +67,8 @@ OUTLINE_OPACITY = 0.78
 # The helper animates this RGB blend; the publisher sends completion identity.
 READY_GLOW_PEAK_RGB = (72, 255, 128)
 READY_GLOW_BASE_RGB = tuple(bytes.fromhex(AGENT_PHASE_BADGE_COLORS["DONE"]))
-READY_GLOW_MIN_OPACITY = 0.0
-READY_GLOW_VARIATION = 1.0
+READY_GLOW_MIN_OPACITY = 0.4
+READY_GLOW_VARIATION = 0.6
 READY_GLOW_PERIOD_SECONDS = 1.6
 # Minimum opacity the visibility contract accepts (unit tests lock this).
 MIN_VISIBLE_OPACITY = 0.65
