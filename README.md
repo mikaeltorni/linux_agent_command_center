@@ -754,6 +754,21 @@ GSettings and removes it when the window selector is uninstalled.
 
 ### Finish announcements
 
+ACC delegates speech to `agent-tts`. On X11, start, finish, and input-request
+announcements use the agent terminal's current workspace, numbered from 1.
+For tmux agents, the engine resolves the terminal attached to that agent's
+session instead of trusting a stale inherited `WINDOWID` or desktop focus.
+Tracker-generated announcements pass the tracked process's terminal context
+so the monitor's own workspace cannot be substituted. Moving a terminal is
+reflected in later announcements; detached or unresolvable terminals and
+sessions attached on multiple workspaces announce "on an unknown workspace".
+
+The public orchestration commands are
+`agent-command-center announce --event <event> --voice <voice> --project-name <name>`
+(where `<event>` is `start` or `finish`) and
+`agent-command-center clarify --voice <voice> --project-name <name>`.
+`ATTS_ANNOUNCE_WORKSPACE=0` disables the workspace suffix.
+
 The runtime's end message hook triggers finish TTS. The tracker forwards that
 hook through `agent-command-center turn-complete`; its `finish` command only
 retires a wrapper when the process exits. Session log `task_complete` events
