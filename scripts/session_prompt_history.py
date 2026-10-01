@@ -10,12 +10,11 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import sqlite3
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
 from acc_logging_utils import get_logger
 from session_worktree import _claude_session_files, _grok_session_files, _session_files
@@ -654,32 +653,111 @@ def _popup_turn(turn: str | dict[str, str]) -> str:
     return f"{indent}{content}\n\n"
 
 
-def show_prompt_history_popup(title: str, prompts: list[str | dict[str, str]]) -> int:
-    """Show a scrollable conversation popup without logging message text."""
-    ensure_gui_session_env()
-    if shutil.which("zenity") is None:
-        logger.error("prompt history popup unavailable: zenity is missing")
-        return 2
-    body = "".join(_popup_turn(turn) for turn in prompts)
-    if not body:
-        body = "No user prompts were found for this session.\n"
-    else:
-        body = body.rstrip() + "\n"
-    argv = [
-        "zenity", "--text-info", f"--title={title}",
-        "--modal", "--ok-label=Close",
-        "--width=1600", "--height=900", "--font=Monospace 11",
-    ]
-    try:
-        result = subprocess.run(
-            argv, input=body, text=True, check=False,
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+def _popup_message_layout(prompts: list[str | dict[str, str]]) -> tuple[str, list[int]]:
+    """Build popup text and the character offset at which each turn starts."""
+    chunks = [_popup_turn(turn) for turn in prompts]
+    if not chunks:
+        return "No user prompts were found for this session.\n", []
+
+    starts = []
+    offset = 0
+    for chunk in chunks:
+        starts.append(offset)
+        offset += len(chunk)
+    return "".join(chunks).rstrip() + "\n", starts
+
+
+def _handle_history_navigation(
+    key_name: str | None,
+    control_down: bool,
+    cursor_offset: int,
+    message_starts: list[int],
+    move_cursor: Callable[[int], None],
+) -> bool:
+    """Move to the adjacent turn for Ctrl+Up/Down, consuming both keys."""
+    if not control_down or key_name not in {"Up", "Down"}:
+        return False
+
+    current_index = max(
+        (index for index, offset in enumerate(message_starts) if offset <= cursor_offset),
+        default=None,
+    )
+    if current_index is not None:
+        target_index = current_index - 1 if key_name == "Up" else current_index + 1
+        if 0 <= target_index < len(message_starts):
+            move_cursor(message_starts[target_index])
+    return True
+
+
+def _popup_response_status(response: int, close_responses: Iterable[int]) -> int:
+    """Treat dialog close and Escape responses as a successful dismissal."""
+    return 0 if response in close_responses else int(response)
+
+
+def _run_history_popup(title: str, body: str, message_starts: list[int]) -> int:
+    """Show the conversation in a GTK text view with message navigation."""
+    import gi
+
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import Gdk, Gtk, Pango
+
+    dialog = Gtk.Dialog(title=title, flags=Gtk.DialogFlags.MODAL)
+    dialog.set_default_size(1600, 900)
+    dialog.set_position(Gtk.WindowPosition.CENTER)
+    dialog.add_button("Close", Gtk.ResponseType.CLOSE)
+
+    scrolled = Gtk.ScrolledWindow()
+    scrolled.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+    scrolled.set_shadow_type(Gtk.ShadowType.IN)
+    text_view = Gtk.TextView()
+    text_view.set_editable(False)
+    text_view.set_cursor_visible(True)
+    text_view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+    text_view.set_left_margin(12)
+    text_view.set_right_margin(12)
+    text_view.modify_font(Pango.FontDescription("Monospace 11"))
+    buffer = text_view.get_buffer()
+    buffer.set_text(body)
+    scrolled.add(text_view)
+    dialog.get_content_area().pack_start(scrolled, True, True, 0)
+    dialog.set_focus(text_view)
+
+    def move_cursor(offset: int) -> None:
+        """Move the insertion point and scroll its turn into view."""
+        target = buffer.get_iter_at_offset(offset)
+        buffer.place_cursor(target)
+        text_view.scroll_to_iter(target, 0.0, False, 0.0, 0.0)
+
+    def on_key_press(_view: object, event: object) -> bool:
+        """Handle message navigation before Gtk's default key binding."""
+        return _handle_history_navigation(
+            Gdk.keyval_name(event.keyval),
+            bool(event.state & Gdk.ModifierType.CONTROL_MASK),
+            buffer.get_iter_at_mark(buffer.get_insert()).get_offset(),
+            message_starts,
+            move_cursor,
         )
-    except OSError as exc:
+
+    text_view.connect("key-press-event", on_key_press)
+    dialog.show_all()
+    response = dialog.run()
+    dialog.destroy()
+    return _popup_response_status(response, (
+        Gtk.ResponseType.CLOSE,
+        Gtk.ResponseType.DELETE_EVENT,
+        Gtk.ResponseType.CANCEL,
+        Gtk.ResponseType.NONE,
+    ))
+
+
+def show_prompt_history_popup(title: str, prompts: list[str | dict[str, str]]) -> int:
+    """Show a conversation popup whose Ctrl+Up/Down keys move by turn."""
+    ensure_gui_session_env()
+    body, message_starts = _popup_message_layout(prompts)
+    try:
+        status = _run_history_popup(title, body, message_starts)
+    except Exception as exc:
         logger.error("prompt history popup failed: %s", exc)
         return 2
-    if result.returncode == 1:
-        logger.info("prompt history popup dismissed by Escape or window close")
-        return 0
-    logger.info("prompt history popup closed status=%s", result.returncode)
-    return result.returncode
+    logger.info("prompt history popup closed status=%s", status)
+    return status
