@@ -3434,3 +3434,56 @@ def test_active_task_draft_never_replaces_running(kind, attention, tmp_path):
     assert row.phase == PHASE_RUNNING
     assert row.run_started_at == start
     assert row.as_dict(now=now)["run_active"] is True
+
+
+@pytest.mark.parametrize("kind", ["codex", "grok", "claude", "cline", "opencode", "qwen", "openrouter", "nvidia", "api"])
+def test_completion_exposes_queued_draft_and_stops_clock(kind, tmp_path):
+    """The same typed input is RUNNING before end, DRAFT after end."""
+    now = _now()
+    started = now - timedelta(minutes=12)
+    agent = {"token": "run", "kind": kind, "feature_key": "fk", "active_turn": True,
+             "active_started_at": started.isoformat()}
+    registry = [{"id": "session", "kind": kind, "tmux_name": f"acc-{kind}-run",
+                 "launch_env": {"CODEX_AGENT_FEATURE_KEY": "fk"}}]
+    history = WorkHistory(path=tmp_path / WORK_HISTORY_FILENAME)
+    activity = {}
+    pane = "• Working (12s • esc to interrupt)\n❯ queued follow-up\n"
+    def sample(at):
+        return build_agent_status_entries(
+            {"agents": {"run": agent}}, registry, now=at, capture_pane=lambda _: pane,
+            tmux_has_session=lambda _: True, tmux_session_starts=lambda: {},
+            activity_state=activity, work_history=history,
+        )[0]
+    working = sample(now)
+    assert working.phase == PHASE_RUNNING
+    assert working.run_started_at == started
+    ended = now + timedelta(seconds=5)
+    agent.update(active_turn=False, active_completed_at=ended.isoformat())
+    for at in (ended, ended + timedelta(seconds=30)):
+        finished = sample(at)
+        assert finished.phase == PHASE_DRAFT
+        assert finished.run_started_at is None
+        assert finished.as_dict(now=at)["run_active"] is False
+        assert history.get(f"acc-{kind}-run").working_since is None
+
+
+def test_advancing_new_run_keeps_running_with_draft_after_previous_completion(tmp_path):
+    """Fresh output proof still beats a draft when a new start hook is missing."""
+    now = _now()
+    agent = {"token": "run", "kind": "codex", "feature_key": "fk", "active_turn": False,
+             "active_started_at": (now - timedelta(minutes=12)).isoformat(),
+             "active_completed_at": (now - timedelta(minutes=1)).isoformat()}
+    registry = [{"id": "session", "kind": "codex", "tmux_name": "acc-codex-run",
+                 "launch_env": {"CODEX_AGENT_FEATURE_KEY": "fk"}}]
+    history = WorkHistory(path=tmp_path / WORK_HISTORY_FILENAME)
+    activity = {}
+    for at, seconds in ((now, 12), (now + timedelta(seconds=2), 14), (now + timedelta(seconds=2.5), 14)):
+        row = build_agent_status_entries(
+            {"agents": {"run": agent}}, registry, now=at,
+            capture_pane=lambda _: f"• Working ({seconds}s • esc to interrupt)\n› queued follow-up\n",
+            tmux_has_session=lambda _: True, tmux_session_starts=lambda: {},
+            activity_state=activity, work_history=history,
+        )[0]
+        if at > now:
+            assert row.phase == PHASE_RUNNING
+            assert row.run_started_at == now - timedelta(seconds=12)
