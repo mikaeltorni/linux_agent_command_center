@@ -26,7 +26,10 @@ from that elapsed time. An unchanged footer after a restore cannot start a
 timer. Repeated reports for a tracked turn keep its first start time, including
 when multiple Codex windows share one checkout. The watcher reads every
 registered Codex account's session directory and binds each conversation by
-its runtime session id, account home, and launcher feature key. Commentary,
+its runtime session id, account home, and launcher feature key. Once that
+identity is known, `task_started` immediately marks the turn RUNNING and starts
+its timer; it does not wait for `turn_context` or the first response. Delayed
+turn context preserves this same start time. Commentary,
 tool output, quiet periods, and queued drafts keep a confirmed turn RUNNING
 with the same timer. Tracker recovery restores the native turn's original
 start without replaying old prompts or announcements; reopening a historical
