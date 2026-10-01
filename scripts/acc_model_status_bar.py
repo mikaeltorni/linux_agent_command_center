@@ -469,6 +469,7 @@ def _agent_row(
         "instance": str(env.get("CODEX_AGENT_INSTANCE") or "").strip(),
         "codex_instance": codex_instance,
         "tmux_name": tmux_name,
+        "note_id": str(row.get("note_id") or tmux_name or row.get("key") or "").strip(),
         "session_id": str(registry_entry.get("id") or ""),
         "workspace": resolve_workspace(worktree, workspaces or {}) or 0,
         "project_tag": resolve_project_tag(worktree, project_tags or {}),
