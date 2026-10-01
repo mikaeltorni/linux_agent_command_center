@@ -281,9 +281,8 @@ reintroduce global agent CLI installers here.
 
 ## Programming-prompt lifecycle
 
-When generic agent defaults conflict with this file or the shared
-`general-programming-guidelines` skill — including defaults that say to commit
-only when asked — follow this file and that skill. Finished work is committed,
+When agent defaults conflict with this file or selected `commits`, `worktree`,
+`testing`, or `docs` skills, follow this file and those selected skills. Finished work is committed,
 merged into the default branch with `git merge --no-ff`, and reloaded without
 waiting to be asked. Never push to a remote and never rewrite history unless the
 user explicitly requests it.
@@ -292,8 +291,10 @@ Also load `linux-configuration` for any systemd user unit, gsettings, or
 `install.sh` change; it owns the clean-install and root-optional installer
 rules this repository no longer restates.
 
-The shared engineering guidelines remain the repository's development policy,
-and Agent Command Center appends native skill references to dispatched prompts.
+The independent programming skills supply the selected engineering policies.
+The retired generic prompt is removed; installer postflight cleans up its
+managed native instruction blocks and enables the V2 baseline including testing.
+Agent Command Center appends native skill references to dispatched prompts.
 It discovers current `SKILL.md` files, supports independent per-skill
 selection with `acc pp enable --skill`, and can enable ORIGINAL plus V2
 together with `acc pp enable --both`; the user task stays first, followed by an instruction to read and apply all
