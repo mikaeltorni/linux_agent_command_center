@@ -476,3 +476,75 @@ def test_installers_copy_the_token_usage_module():
     for relative in ("lib/codex_agent_tracker.sh", "scripts/install_standalone.sh"):
         source = (root / relative).read_text(encoding="utf-8")
         assert '"$bin_dir/acc_token_usage.py"' in source, relative
+
+
+def _reported_codex_usage(total, output, stamp=STAMP):
+    return {"type": "event_msg", "timestamp": stamp,
+            "payload": {"type": "token_count", "info": {
+                "total_token_usage": {"total_tokens": total},
+                "last_token_usage": {"output_tokens": output, "reasoning_output_tokens": output // 2},
+            }}}
+
+
+def test_daily_codex_counts_processed_context_without_changing_generated_rates(tmp_path):
+    from acc_token_usage import collect_usage, calendar_day, daily_payload_path
+    project = tmp_path / "widget"
+    rows = [{"type": "session_meta", "payload": {"cwd": str(project)}},
+            _reported_codex_usage(10_000, 100),
+            _reported_codex_usage(10_000, 0),
+            _reported_codex_usage(13_000, 0)]
+    _jsonl(tmp_path / ".codex/sessions/rollout.jsonl", rows)
+    snapshot = collect_usage(tmp_path, state_dir=tmp_path)
+    day = calendar_day(NOW_TS)
+    assert snapshot.daily == {day: 13_000}
+    assert snapshot.by_project[str(project)] == {day: 13_000}
+    assert [item.tokens for item in snapshot.increments] == [100]
+    codex = next(row for row in harness_rates(snapshot.increments, now=NOW) if row["kind"] == "codex")
+    assert codex["tokens_per_minute"] == 100
+    published = json.loads(daily_payload_path(tmp_path).read_text())
+    assert published["daily"] == {day: 13_000}
+
+
+def test_processed_codex_totals_are_deltas_per_day_and_copied_once(tmp_path):
+    from acc_token_usage import collect_usage, calendar_day
+    name = "rollout-2026-09-24T12-00-00-total-test.jsonl"
+    first = _reported_codex_usage(10_000, 100)
+    second = _reported_codex_usage(18_000, 80, "2026-09-25T12:00:00Z")
+    _jsonl(tmp_path / ".codex/sessions" / name, [first])
+    copy = tmp_path / ".codex-account-2/sessions" / name
+    _jsonl(copy, [first, second])
+    snapshot = collect_usage(tmp_path, state_dir=tmp_path)
+    day1 = calendar_day(NOW_TS)
+    day2 = calendar_day(NOW_TS + 86400)
+    assert snapshot.daily == {day1: 10_000, day2: 8_000}
+    assert sum(item.tokens for item in snapshot.increments) == 180
+    copy.unlink()
+    assert collect_usage(tmp_path, state_dir=tmp_path).daily == snapshot.daily
+
+
+def test_processed_rescan_replaces_old_output_snapshot_and_keeps_missing_sources(tmp_path):
+    from acc_token_usage import collect_usage, calendar_day, SOURCE_STATE_FILENAME, SOURCE_IDS_FILENAME
+    day = calendar_day(NOW_TS)
+    session = tmp_path / ".codex/sessions/rollout.jsonl"
+    _jsonl(session, [_reported_codex_usage(10_000, 100)])
+    missing = tmp_path / ".claude/projects/p/removed.jsonl"
+    (tmp_path / SOURCE_STATE_FILENAME).write_text(json.dumps({
+        str(session): {"": {day: 100}}, str(missing): {"": {day: 5000}},
+    }))
+    (tmp_path / SOURCE_IDS_FILENAME).write_text(json.dumps({str(session): ".codex", str(missing): ".claude"}))
+    assert collect_usage(tmp_path, state_dir=tmp_path).daily == {day: 15_000}
+    assert collect_usage(tmp_path, state_dir=tmp_path).daily == {day: 15_000}
+
+
+def test_daily_grok_counts_prompt_once_and_preserves_generated_throughput(tmp_path):
+    from acc_token_usage import collect_usage, calendar_day
+    _jsonl(tmp_path / ".grok/logs/unified.jsonl", [{
+        "ts": STAMP, "msg": "shell.turn.inference_done",
+        "ctx": {"prompt_tokens": 1000, "cached_prompt_tokens": 900,
+                "completion_tokens": 40, "reasoning_tokens": 20},
+    }])
+    snapshot = collect_usage(tmp_path, state_dir=tmp_path)
+    assert snapshot.daily == {calendar_day(NOW_TS): 1060}
+    assert [item.tokens for item in snapshot.increments] == [60]
+    grok = next(row for row in harness_rates(snapshot.increments, now=NOW) if row["kind"] == "grok")
+    assert grok["tokens_per_minute"] == 60

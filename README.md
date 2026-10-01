@@ -714,7 +714,16 @@ record lacks last-turn output. They exclude cached prompt context and use
 compact ``k``/``M`` labels. The same scan writes
 `$CODEX_AGENT_TRACKER_STATE_DIR/daily_token_usage.json` (`daily` and
 `by_project`) so Phrase Automation's tokens-per-day graph can consume ACC's
-totals, including retained sources after a history file disappears.
+totals, including retained sources after a history file disappears. Daily and
+weekly graphs count **all processed tokens**: input (including reused cached
+context) plus output. Codex uses deltas of cumulative `total_tokens`, while
+Grok adds reported prompt tokens to completion and reasoning tokens. Cached
+input is already included in their prompt counters and is counted once.
+These daily totals are separate from generated-token throughput; switching
+between Claude and Codex therefore does not change the graph's token metric.
+The publisher marks this as `token_metric: "processed"` and refreshes existing
+per-source aggregates from available histories without discarding missing
+sources or counting copied Codex sessions twice.
 
 Cursor token rates are not published. The sibling taskbar poller already
 scrapes Cursor spending-pool percents from `/api/usage-summary` and
@@ -1044,6 +1053,8 @@ of agent messages. When those intervals are unavailable
 (including for other providers), it shows the count alone. JSON turns carry
 recorded UTC timestamps for dated prompts, finish lines, and replies; the
 focused Phrase Automation overlay displays them in local time.
+The popup keeps live counters for logical transcript lines above and below
+the visible region; each counter reaches zero at its end of the history.
 `--session-id ID` selects a registered session explicitly, and `--title TITLE`
 selects the exact published Kitty title. Focused-title lookup first compares the
 published task description, then checks only matching sessions' worktree titles;
@@ -1055,6 +1066,8 @@ transcript readers include follow-up prompts when the provider has written them;
 the original launch prompt remains available while a transcript is pending.
 Sessions never borrow prompts from a
 different runtime id. Press **Esc** or the **Close** button to dismiss the popup.
+Within the popup, **Ctrl+Up** and **Ctrl+Down** jump directly to the previous or
+next message; unmodified arrow keys continue moving line by line.
 
 Every receiving session is stored with ACC's reserved `context-transfer`
 session tag and appears as `[#context-transfer]` in the session browser. Once

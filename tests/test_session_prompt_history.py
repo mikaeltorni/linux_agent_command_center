@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import sqlite3
-import subprocess
 
 import session_prompt_history
 
@@ -383,36 +382,30 @@ def test_opencode_history_uses_user_text_parts_in_one_session(tmp_path):
     ]
 
 
-def test_popup_passes_history_to_zenity_stdin_without_shell(monkeypatch):
+def test_popup_passes_formatted_history_and_message_offsets_to_dialog(monkeypatch):
     calls = []
     monkeypatch.setattr(session_prompt_history, "ensure_gui_session_env", lambda: None)
-    monkeypatch.setattr(session_prompt_history.shutil, "which", lambda name: "/usr/bin/zenity")
     monkeypatch.setattr(
-        session_prompt_history.subprocess, "run",
-        lambda argv, **kwargs: calls.append((argv, kwargs)) or subprocess.CompletedProcess(argv, 0),
+        session_prompt_history, "_run_history_popup",
+        lambda title, body, starts: calls.append((title, body, starts)) or 0,
     )
 
     session_prompt_history.show_prompt_history_popup("A <title>", ["one", "two\nlines"])
 
-    argv, kwargs = calls[0]
-    assert argv[:2] == ["zenity", "--text-info"]
-    assert kwargs["input"] == "one\n\ntwo\nlines\n"
-    assert kwargs.get("shell", False) is False
-    assert "--title=A <title>" in argv
-    assert "--width=1600" in argv
-    assert "--height=900" in argv
+    assert calls == [("A <title>", "one\n\ntwo\nlines\n", [0, 5])]
 
 
 def test_popup_displays_agent_and_user_turns_in_order(monkeypatch):
     calls = []
     monkeypatch.setattr(session_prompt_history, "ensure_gui_session_env", lambda: None)
-    monkeypatch.setattr(session_prompt_history.shutil, "which", lambda _name: "/usr/bin/zenity")
-    monkeypatch.setattr(session_prompt_history.subprocess, "run",
-                        lambda argv, **kwargs: calls.append(kwargs["input"]) or subprocess.CompletedProcess(argv, 0))
+    monkeypatch.setattr(
+        session_prompt_history, "_run_history_popup",
+        lambda title, body, starts: calls.append((body, starts)) or 0,
+    )
     session_prompt_history.show_prompt_history_popup("History", [
         {"role": "user", "text": "hello"}, {"role": "agent", "text": "hi"},
     ])
-    assert calls == ["\thello\n\nhi\n"]
+    assert calls == [("\thello\n\nhi\n", [0, 8])]
     assert session_prompt_history._popup_turn({"role": "user", "text": "first\nsecond"}) == (
         "\tfirst\n\tsecond\n\n"
     )
@@ -421,17 +414,117 @@ def test_popup_displays_agent_and_user_turns_in_order(monkeypatch):
     ) == "Agent worked for 1h 26 minutes with 2 messages\n\n"
 
 
-def test_escape_cancellation_closes_the_focused_popup_cleanly(monkeypatch):
-    """Zenity's Escape response must close a modal history dialog successfully."""
-    calls = []
-    monkeypatch.setattr(session_prompt_history, "ensure_gui_session_env", lambda: None)
-    monkeypatch.setattr(session_prompt_history.shutil, "which", lambda _name: "/usr/bin/zenity")
-    monkeypatch.setattr(
-        session_prompt_history.subprocess, "run",
-        lambda argv, **kwargs: calls.append((argv, kwargs)) or subprocess.CompletedProcess(argv, 1),
+def test_escape_and_close_responses_dismiss_the_history_popup_successfully():
+    assert session_prompt_history._popup_response_status(-4, (-4, -6, -7)) == 0
+    assert session_prompt_history._popup_response_status(0, (-4, -6, -7)) == 0
+
+def test_popup_message_layout_keeps_multiline_turns_as_one_navigation_unit():
+    body, message_starts = session_prompt_history._popup_message_layout([
+        {"role": "user", "text": "first line\ncontinued"},
+        {"role": "agent", "text": "answer"},
+        "last prompt",
+    ])
+
+    first = "\tfirst line\n\tcontinued\n\n"
+    second = "answer\n\n"
+    third = "last prompt\n"
+    assert body == first + second + third
+    assert message_starts == [0, len(first), len(first + second)]
+
+
+def test_ctrl_arrows_jump_to_adjacent_messages_and_stop_at_boundaries():
+    body, message_starts = session_prompt_history._popup_message_layout([
+        {"role": "user", "text": "first line\ncontinued"},
+        {"role": "agent", "text": "answer"},
+    ])
+    moved = []
+
+    assert session_prompt_history._handle_history_navigation(
+        "Down", True, body.index("continued") + 2, message_starts, moved.append,
+    ) is True
+    assert moved == [message_starts[1]]
+
+    moved.clear()
+    assert session_prompt_history._handle_history_navigation(
+        "Up", True, message_starts[1] + 2, message_starts, moved.append,
+    ) is True
+    assert moved == [message_starts[0]]
+
+    moved.clear()
+    assert session_prompt_history._handle_history_navigation(
+        "Up", True, message_starts[0], message_starts, moved.append,
+    ) is True
+    assert moved == []
+    assert session_prompt_history._handle_history_navigation(
+        "Down", False, message_starts[0], message_starts, moved.append,
+    ) is False
+    assert moved == []
+
+
+def test_prompt_history_scroll_indicators_count_lines_outside_visible_region():
+    assert session_prompt_history._history_navigation_labels(
+        total_lines=12, first_visible_line=3, last_visible_line=8,
+    ) == (
+        "… 3 lines available above",
+        "… 3 lines below",
     )
 
-    assert session_prompt_history.show_prompt_history_popup("History", ["prompt"]) == 0
-    argv, _kwargs = calls[0]
-    assert "--modal" in argv
-    assert "--ok-label=Close" in argv
+
+def test_prompt_history_scroll_indicators_report_zero_at_both_edges():
+    assert session_prompt_history._history_navigation_labels(
+        total_lines=5, first_visible_line=0, last_visible_line=4,
+    ) == (
+        "… 0 lines available above",
+        "… 0 lines below",
+    )
+
+
+def test_prompt_history_scroll_indicators_pluralize_single_remaining_line():
+    assert session_prompt_history._history_navigation_labels(
+        total_lines=6, first_visible_line=1, last_visible_line=4,
+    ) == (
+        "… 1 line available above",
+        "… 1 line below",
+    )
+
+
+def test_prompt_history_popup_refreshes_indicators_from_scroll_position():
+    class Iter:
+        def __init__(self, line):
+            self._line = line
+
+        def get_line(self):
+            return self._line
+
+    class Buffer:
+        def get_line_count(self):
+            return 12
+
+    class TextView:
+        def get_buffer(self):
+            return Buffer()
+
+        def get_line_at_y(self, y):
+            return Iter(min(y // 10, 11)), (y // 10) * 10
+
+    class Adjustment:
+        def get_value(self):
+            return 30
+
+        def get_page_size(self):
+            return 60
+
+    class Label:
+        def __init__(self):
+            self.text = ""
+
+        def set_text(self, text):
+            self.text = text
+
+    above = Label()
+    below = Label()
+    session_prompt_history._update_prompt_history_navigation(
+        TextView(), Adjustment(), above, below,
+    )
+    assert above.text == "… 3 lines available above"
+    assert below.text == "… 3 lines below"
