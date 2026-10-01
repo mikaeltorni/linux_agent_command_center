@@ -694,8 +694,63 @@ def _popup_response_status(response: int, close_responses: Iterable[int]) -> int
     return 0 if response in close_responses else int(response)
 
 
+def _history_navigation_labels(
+    total_lines: int,
+    first_visible_line: int,
+    last_visible_line: int,
+) -> tuple[str, str]:
+    """Describe logical transcript lines outside the visible text range."""
+    total_lines = max(0, total_lines)
+    if total_lines == 0:
+        return "… 0 lines available above", "… 0 lines below"
+
+    first_visible_line = min(max(0, first_visible_line), total_lines - 1)
+    last_visible_line = min(
+        max(first_visible_line, last_visible_line),
+        total_lines - 1,
+    )
+    lines_above = first_visible_line
+    lines_below = total_lines - last_visible_line - 1
+    above_unit = "line" if lines_above == 1 else "lines"
+    below_unit = "line" if lines_below == 1 else "lines"
+    return (
+        f"… {lines_above} {above_unit} available above",
+        f"… {lines_below} {below_unit} below",
+    )
+
+
+def _update_prompt_history_navigation(
+    text_view,
+    adjustment,
+    above_label,
+    below_label,
+) -> None:
+    """Refresh sticky line counts from the text view's current scroll range."""
+    buffer = text_view.get_buffer()
+    total_lines = buffer.get_line_count()
+    if total_lines <= 0:
+        above_label.set_text("… 0 lines available above")
+        below_label.set_text("… 0 lines below")
+        return
+
+    scroll_top = max(0, int(adjustment.get_value()))
+    scroll_bottom = max(
+        scroll_top,
+        int(adjustment.get_value() + adjustment.get_page_size()) - 1,
+    )
+    first_iter, _ = text_view.get_line_at_y(scroll_top)
+    last_iter, _ = text_view.get_line_at_y(scroll_bottom)
+    above_text, below_text = _history_navigation_labels(
+        total_lines,
+        first_iter.get_line(),
+        last_iter.get_line(),
+    )
+    above_label.set_text(above_text)
+    below_label.set_text(below_text)
+
+
 def _run_history_popup(title: str, body: str, message_starts: list[int]) -> int:
-    """Show the conversation in a GTK text view with message navigation."""
+    """Show conversation with live line counts and message navigation."""
     import gi
 
     gi.require_version("Gtk", "3.0")
@@ -717,10 +772,32 @@ def _run_history_popup(title: str, body: str, message_starts: list[int]) -> int:
     text_view.set_right_margin(12)
     text_view.modify_font(Pango.FontDescription("Monospace 11"))
     buffer = text_view.get_buffer()
-    buffer.set_text(body)
+    buffer.set_text(body.rstrip("\n"))
     scrolled.add(text_view)
-    dialog.get_content_area().pack_start(scrolled, True, True, 0)
+
+    above_label = Gtk.Label()
+    above_label.set_xalign(0.0)
+    above_label.set_margin_start(12)
+    below_label = Gtk.Label()
+    below_label.set_xalign(0.0)
+    below_label.set_margin_start(12)
+    content = dialog.get_content_area()
+    content.pack_start(above_label, False, False, 0)
+    content.pack_start(scrolled, True, True, 0)
+    content.pack_start(below_label, False, False, 0)
     dialog.set_focus(text_view)
+
+    adjustment = scrolled.get_vadjustment()
+
+    def refresh(*_args) -> None:
+        """Update the edge counters when scrolling or resizing the popup."""
+        _update_prompt_history_navigation(
+            text_view, adjustment, above_label, below_label,
+        )
+
+    adjustment.connect("value-changed", refresh)
+    adjustment.connect("changed", refresh)
+    text_view.connect("size-allocate", refresh)
 
     def move_cursor(offset: int) -> None:
         """Move the insertion point and scroll its turn into view."""
@@ -740,6 +817,7 @@ def _run_history_popup(title: str, body: str, message_starts: list[int]) -> int:
 
     text_view.connect("key-press-event", on_key_press)
     dialog.show_all()
+    refresh()
     response = dialog.run()
     dialog.destroy()
     return _popup_response_status(response, (
@@ -751,7 +829,7 @@ def _run_history_popup(title: str, body: str, message_starts: list[int]) -> int:
 
 
 def show_prompt_history_popup(title: str, prompts: list[str | dict[str, str]]) -> int:
-    """Show a conversation popup whose Ctrl+Up/Down keys move by turn."""
+    """Show live line counts and Ctrl+Up/Down conversation navigation."""
     ensure_gui_session_env()
     body, message_starts = _popup_message_layout(prompts)
     try:

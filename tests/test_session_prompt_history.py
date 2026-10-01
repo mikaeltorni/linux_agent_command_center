@@ -459,3 +459,72 @@ def test_ctrl_arrows_jump_to_adjacent_messages_and_stop_at_boundaries():
         "Down", False, message_starts[0], message_starts, moved.append,
     ) is False
     assert moved == []
+
+
+def test_prompt_history_scroll_indicators_count_lines_outside_visible_region():
+    assert session_prompt_history._history_navigation_labels(
+        total_lines=12, first_visible_line=3, last_visible_line=8,
+    ) == (
+        "… 3 lines available above",
+        "… 3 lines below",
+    )
+
+
+def test_prompt_history_scroll_indicators_report_zero_at_both_edges():
+    assert session_prompt_history._history_navigation_labels(
+        total_lines=5, first_visible_line=0, last_visible_line=4,
+    ) == (
+        "… 0 lines available above",
+        "… 0 lines below",
+    )
+
+
+def test_prompt_history_scroll_indicators_pluralize_single_remaining_line():
+    assert session_prompt_history._history_navigation_labels(
+        total_lines=6, first_visible_line=1, last_visible_line=4,
+    ) == (
+        "… 1 line available above",
+        "… 1 line below",
+    )
+
+
+def test_prompt_history_popup_refreshes_indicators_from_scroll_position():
+    class Iter:
+        def __init__(self, line):
+            self._line = line
+
+        def get_line(self):
+            return self._line
+
+    class Buffer:
+        def get_line_count(self):
+            return 12
+
+    class TextView:
+        def get_buffer(self):
+            return Buffer()
+
+        def get_line_at_y(self, y):
+            return Iter(min(y // 10, 11)), (y // 10) * 10
+
+    class Adjustment:
+        def get_value(self):
+            return 30
+
+        def get_page_size(self):
+            return 60
+
+    class Label:
+        def __init__(self):
+            self.text = ""
+
+        def set_text(self, text):
+            self.text = text
+
+    above = Label()
+    below = Label()
+    session_prompt_history._update_prompt_history_navigation(
+        TextView(), Adjustment(), above, below,
+    )
+    assert above.text == "… 3 lines available above"
+    assert below.text == "… 3 lines below"

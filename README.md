@@ -1053,6 +1053,8 @@ of agent messages. When those intervals are unavailable
 (including for other providers), it shows the count alone. JSON turns carry
 recorded UTC timestamps for dated prompts, finish lines, and replies; the
 focused Phrase Automation overlay displays them in local time.
+The popup keeps live counters for logical transcript lines above and below
+the visible region; each counter reaches zero at its end of the history.
 `--session-id ID` selects a registered session explicitly, and `--title TITLE`
 selects the exact published Kitty title. Focused-title lookup first compares the
 published task description, then checks only matching sessions' worktree titles;
