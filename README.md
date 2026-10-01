@@ -681,6 +681,11 @@ The optional ACC model-status taskbar menu shows each Codex agent's `CX1`,
 same blue-to-purple account colors as the rate-limit taskbar. The JSON output
 includes each Codex agent's `codex_instance` and the registered
 `codex_instance_count` used for that color gradient.
+Each agent row also publishes its `note_id`, so the menu can select that exact
+terminal across workspaces with `acc-window-select --note-id <id>`. For sessions
+without a note, this matches the outline helper's tmux-name or status-key
+identity. This uses the same window activation and pointer-centering functions
+as Super+§ while letting you choose the agent individually.
 Each agent row includes `last_worked_at` for work history and
 `ready_completed_at` for a confirmed finished turn (empty without completion
 proof). The optional taskbar indicator uses the confirmed identity to keep
