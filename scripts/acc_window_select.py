@@ -27,6 +27,7 @@ The arrow steps run on the published boxes through the shared grid rule in
 
 Usage:
     acc_window_select.py <number>     # focus window <number> of this workspace
+    acc_window_select.py --note-id <id>  # focus the terminal for one exact agent
     acc_window_select.py --move left  # step the selection to the left neighbour
     acc_window_select.py --next-unviewed  # focus a finished unopened task
     acc_window_select.py --list       # print the published numbering (debug)
@@ -43,7 +44,12 @@ from collections.abc import Callable, Sequence
 from acc_logging_utils import get_logger, log_call
 from acc_unviewed_tasks import next_unviewed_task, remember_viewed_task, unviewed_tasks
 from acc_window_grid import DIRECTIONS, GridWindow, neighbor_key
-from acc_window_index import IndexedWindow, read_window_index, select_window_number
+from acc_window_index import (
+    IndexedWindow,
+    read_window_index,
+    select_window_note_id,
+    select_window_number,
+)
 
 LOGGER_NAME = "acc_window_select"
 logger = get_logger(LOGGER_NAME)
@@ -378,6 +384,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="move the selection one step from the focused terminal",
     )
     parser.add_argument(
+        "--note-id",
+        help="focus the published terminal linked to this exact ACC note id",
+    )
+    parser.add_argument(
         "--next-unviewed",
         action="store_true",
         help="focus the next finished, unopened task, clearing this workspace first",
@@ -411,19 +421,33 @@ def main(
     """
     parser = build_parser()
     args = parser.parse_args(argv)
-    if sum((args.number is not None, bool(args.move), args.next_unviewed, args.list)) > 1:
-        parser.error("give only one of a window number, --move, --next-unviewed, --list")
+    if sum((args.number is not None, bool(args.move), bool(args.note_id), args.next_unviewed, args.list)) > 1:
+        parser.error(
+            "give only one of a window number, --move, --note-id, "
+            "--next-unviewed, --list"
+        )
     windows = read_window_index()
     if args.list:
         for window in sorted(windows, key=lambda item: (item.desktop or 0, item.number)):
             # Documented machine-readable output: keep it on stdout.
             print(f"{window.number}\t{window.x11_id}\t{window.desktop}\t{window.note_id}")
         return 0
-    if args.move is None and args.number is None and not args.next_unviewed:
-        parser.error("a window number, --move <direction>, or --next-unviewed is required")
+    if args.move is None and args.number is None and not args.note_id and not args.next_unviewed:
+        parser.error(
+            "a window number, --move <direction>, --note-id <id>, "
+            "or --next-unviewed is required"
+        )
     if not windows:
         logger.warning("no published window numbering; is the outline helper running?")
         return 1
+    if args.note_id:
+        window = select_window_note_id(windows, args.note_id)
+        if window is None:
+            logger.warning("no published agent terminal matches note_id=%s", args.note_id)
+            return 1
+        if not focus_window(window, which=which, run=run):
+            return 1
+        return 0 if move_pointer_to_window_center(window, which=which, run=run) else 1
     desktop = current_desktop(which=which, run=run)
     if args.next_unviewed:
         if desktop is None:

@@ -70,6 +70,10 @@ READY_GLOW_BASE_RGB = tuple(bytes.fromhex(AGENT_PHASE_BADGE_COLORS["DONE"]))
 READY_GLOW_MIN_OPACITY = 0.4
 READY_GLOW_VARIATION = 0.6
 READY_GLOW_PERIOD_SECONDS = 1.6
+# RGB blending alone only changes green from 220 to 255 at the raised floor.
+# Modulate the entire gradient's brightness as well, since child-window
+# opacity is ignored by Mutter. At the normal 0.4 trough this yields 55%.
+READY_GLOW_BRIGHTNESS_FLOOR = 0.25
 # Minimum opacity the visibility contract accepts (unit tests lock this).
 MIN_VISIBLE_OPACITY = 0.65
 # Outside-edge strip thickness in pixels. Does not change Kitty OS geometry —
@@ -231,18 +235,26 @@ def ready_glow_rgb(base: tuple[int, int, int], opacity: float) -> tuple[int, int
 def ready_glow_profile(
     base: tuple[int, int, int], opacity: float, thickness: int,
 ) -> tuple[tuple[int, int, int], ...]:
-    """Return a green falloff from vivid core to the normal DONE edge.
+    """Return a green gradient with a visible brightness pulse.
 
     Two inner pixels brighten and dim over the breathing cycle; outer pixels
-    fade into the standard DONE green so the completion cue never turns white.
+    fade toward DONE green. The whole gradient also dims in pixel values so
+    the raised blend floor cannot make the animation look like a solid line.
     The caller restores the phase color when the pulse ends. ``base`` stays in
     the signature for compatibility; a focus tint cannot change this palette.
     """
     width = max(1, thickness)
+    intensity = max(0.0, min(1.0, opacity))
+    brightness = (
+        READY_GLOW_BRIGHTNESS_FLOOR + (1 - READY_GLOW_BRIGHTNESS_FLOOR) * intensity
+    )
     return tuple(
-        ready_glow_rgb(
-            READY_GLOW_BASE_RGB,
-            opacity * (1 - max(0, depth - 1) / max(1, width - 2)) ** 1.5,
+        tuple(
+            round(channel * brightness)
+            for channel in ready_glow_rgb(
+                READY_GLOW_BASE_RGB,
+                intensity * (1 - max(0, depth - 1) / max(1, width - 2)) ** 1.5,
+            )
         )
         for depth in range(width)
     )

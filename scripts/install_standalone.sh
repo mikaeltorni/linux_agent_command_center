@@ -49,7 +49,7 @@ PROGRAMMING_PROMPTS_DIR="${PROGRAMMING_PROMPTS_DIR:-$TARGET_HOME/projects/progra
 export PROGRAMMING_PROMPTS_DIR
 # Comma-separated skill names enabled after provider setup. The lifecycle is
 # dynamic; this is only the configurable baseline, not a catalog of skills.
-ACC_PP_DEFAULT_SKILLS="${ACC_PP_DEFAULT_SKILLS:-general-programming-guidelines,v2:commits,v2:worktree,v2:workflow,v2:docs}"
+ACC_PP_DEFAULT_SKILLS="${ACC_PP_DEFAULT_SKILLS:-v2:commits,v2:worktree,v2:workflow,v2:docs,v2:testing}"
 export ACC_PP_DEFAULT_SKILLS
 LM_STUDIO_VERSION="${LM_STUDIO_VERSION:-0.4.16-2}"
 agent_command_center_apply_target_defaults

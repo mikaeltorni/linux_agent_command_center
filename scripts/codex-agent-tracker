@@ -709,11 +709,36 @@ def run_agent_tts(args: list[str], *, inherit_output: bool = False) -> int:
     return result.returncode
 
 
-def spawn_agent_tts(args: list[str]) -> None:
-    """Fire-and-forget an `agent-tts` invocation in a detached process."""
+def spawn_agent_tts(args: list[str], *, terminal_pid: int | None = None) -> None:
+    """Detach speech, optionally using a tracked process's terminal context.
+
+    Args:
+        args: Arguments for the standalone engine.
+        terminal_pid: Agent process supplying window/tmux/display identity.
+            None preserves caller context (native hooks); a missing process
+            resolves as unknown rather than borrowing the monitor's terminal.
+            Only desktop identity fields are forwarded, never credentials.
+    """
     if not agent_tts_available():
         append_log("agent-tts not installed; skipping async speech delegation")
         return
+    context = {}
+    if terminal_pid is not None:
+        env = dict(os.environ)
+        for name in ("TMUX", "TMUX_PANE", "WINDOWID"):
+            env.pop(name, None)
+        terminal_env = read_environ(terminal_pid)
+        for name in ("TMUX", "TMUX_PANE", "WINDOWID", "DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY"):
+            if terminal_env.get(name):
+                env[name] = terminal_env[name]
+        if not env.get("TMUX") and not env.get("WINDOWID"):
+            # The engine treats a tmux context without a pane as unknown.
+            env["TMUX"] = "unresolved"
+        context["env"] = env
+        append_log(
+            f"speech terminal context pid={terminal_pid} "
+            f"pane={env.get('TMUX_PANE', '')} window={env.get('WINDOWID', '')}"
+        )
     try:
         subprocess.Popen(
             [agent_tts_bin(), *args],
@@ -721,6 +746,7 @@ def spawn_agent_tts(args: list[str]) -> None:
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             start_new_session=True,
+            **context,
         )
     except Exception as exc:
         append_log(f"agent-tts async launch failed: {exc}")
@@ -4008,6 +4034,7 @@ def announce_finish_once(
     completion_message: str = "",
     model_name: str = "",
     feature_key: str = "",
+    terminal_pid: int | None = None,
 ) -> None:
     """Queue one completion announcement per agent turn.
 
@@ -4015,6 +4042,7 @@ def announce_finish_once(
         feature_key: The agent's launch session key; scopes the spoken feature
             label lookup to this session so a concurrent launch in the same
             project cannot substitute its own task into this announcement.
+        terminal_pid: Tracked process whose terminal owns this announcement.
     """
     if not key or not label or not voice:
         return
@@ -4028,6 +4056,8 @@ def announce_finish_once(
         return
     announcements[key] = now()
     kwargs = {}
+    if terminal_pid is not None:
+        kwargs["terminal_pid"] = terminal_pid
     if completion_message.strip():
         kwargs["completion_message"] = completion_message.strip()
     else:
@@ -4160,7 +4190,8 @@ def announce_prompt_start_async(agent: dict) -> None:
             agent.get("project_name", ""),
             "--model-name",
             agent.get("model_name", ""),
-        ]
+        ],
+        terminal_pid=int(agent.get("child_pid") or agent.get("pid") or 0),
     )
     append_log(f"queued prompt start announce label={label} project={agent.get('project_name', '')}")
 
@@ -4628,8 +4659,9 @@ def announce_finish_async(
     task_description: str = "",
     completion_message: str = "",
     model_name: str = "",
+    terminal_pid: int | None = None,
 ) -> None:
-    """Queue an asynchronous agent-finish announcement via the agent-tts engine."""
+    """Queue finish speech using ``terminal_pid`` when the tracker sends it."""
     if not voice:
         return
     spawn_agent_tts(
@@ -4653,7 +4685,8 @@ def announce_finish_async(
             completion_message,
             "--model-name",
             model_name,
-        ]
+        ],
+        **({"terminal_pid": terminal_pid} if terminal_pid is not None else {}),
     )
     append_log(f"queued finish announce label={label} project={project_name} voice={voice}")
 
@@ -7496,6 +7529,7 @@ def cmd_turn_complete(args) -> int:
                 completed_agent.get("completion_message", "").strip(),
                 completed_agent.get("model_name", ""),
                 completed_agent.get("feature_key", ""),
+                int(completed_agent.get("child_pid") or completed_agent.get("pid") or 0),
             )
             if completed_agent.get("kind") == "qwen":
                 queue_qwen_interrupt(state, completed_agent, "notify-turn-complete")

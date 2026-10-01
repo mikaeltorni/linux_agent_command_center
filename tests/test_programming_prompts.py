@@ -826,3 +826,72 @@ def test_prompt_activation_leaves_unselected_and_empty_prompts_unchanged(tmp_pat
     assert pp.annotate_prompt_with_selected_skills(
         prompt, "ca", home=home, settings_path=home / "settings.json",
     ) == prompt
+
+
+def test_retired_generic_cleanup_survives_deleted_source(tmp_path):
+    """Retire all managed harness payloads after the source is removed."""
+    root = tmp_path / "prompts"
+    source = _write_source(root)
+    home = tmp_path / "home"
+    settings = home / "settings.json"
+    env = {"PROGRAMMING_PROMPTS_DIR": str(root)}
+    pp.apply_action("enable", home=home, settings_path=settings, environ=env,
+                    skill_selectors=("general-programming-guidelines",))
+    source.unlink()
+    result = pp.apply_action("disable", home=home, settings_path=settings,
+                             environ=env,
+                             skill_selectors=("general-programming-guidelines",))
+    assert result.changed == pp.HARNESS_NAMES
+    for harness in pp.HARNESS_SPECS:
+        for path in harness.skill_paths(home):
+            assert not path.exists() and not path.is_symlink()
+        for path in harness.instruction_paths(home):
+            assert not path.exists() or pp.MARKER_START not in path.read_text()
+    assert all(not value for value in result.skill_statuses("original")[pp.SKILL_NAME].values())
+
+
+def test_retired_generic_cleanup_without_source_or_settings(tmp_path):
+    """A fresh installer can request retirement even with no skill catalog."""
+    home = tmp_path / "home"
+    home.mkdir()
+    instruction = home / ".claude/CLAUDE.md"
+    instruction.parent.mkdir()
+    body = "---\nname: general-programming-guidelines\n---\nOld managed rules"
+    instruction.write_text(f"Keep this\n{pp.MARKER_START}\n{body}\n{pp.MARKER_END}\n")
+    installed = home / ".claude/skills/general-programming-guidelines"
+    installed.mkdir(parents=True)
+    (installed / "SKILL.md").write_text(body)
+    env = {"PROGRAMMING_PROMPTS_DIR": str(tmp_path / "deleted-checkout")}
+    for _ in range(2):
+        pp.apply_action("disable", home=home, settings_path=home / "settings.json",
+                        environ=env, skill_selectors=(pp.SKILL_NAME,))
+    assert instruction.read_text().strip() == "Keep this"
+    assert not installed.exists()
+
+
+def test_retired_cleanup_preserves_modified_native_skill(tmp_path):
+    """A stale managed block cannot authorize deletion of custom skill content."""
+    home = tmp_path / "home"
+    instruction = home / ".claude/CLAUDE.md"
+    instruction.parent.mkdir(parents=True)
+    instruction.write_text(f"{pp.MARKER_START}\nOriginal body\n{pp.MARKER_END}\n")
+    installed = home / ".claude/skills/general-programming-guidelines/SKILL.md"
+    installed.parent.mkdir(parents=True)
+    installed.write_text("User customized skill")
+    pp.apply_action("disable", home=home, settings_path=home / "settings.json",
+                    environ={"PROGRAMMING_PROMPTS_DIR": str(tmp_path / "gone")},
+                    skill_selectors=(pp.SKILL_NAME,))
+    assert installed.read_text() == "User customized skill"
+
+
+def test_explicit_v2_baseline_does_not_require_an_original_selection(tmp_path):
+    """A qualified baseline can select only V2 even when both families are allowed."""
+    root = tmp_path / "prompts"
+    _write_dynamic_v2_sources(root, names=("testing", "docs"))
+    home = tmp_path / "home"
+    result = pp.apply_action("enable", home=home, settings_path=home / "settings.json",
+                             environ={"PROGRAMMING_PROMPTS_DIR": str(root)},
+                             both=True, skill_selectors=("v2:testing", "v2:docs"))
+    assert all(result.skill_statuses("v2")["testing"].values())
+    assert all(result.skill_statuses("v2")["docs"].values())
+    assert not result.skills_by_family["original"]

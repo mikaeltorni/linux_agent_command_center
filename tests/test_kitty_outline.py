@@ -1287,6 +1287,37 @@ def test_ready_glow_updates_opacity_without_remapping_and_restores_green(monkeyp
     assert display.place.call_count == 0
 
 
+def test_ready_glow_has_visible_pixel_contrast_without_remapping(monkeypatch):
+    """A green pulse needs a real brightness swing, not nearly equal colors."""
+    import kitty_outline_helper as helper
+    from datetime import datetime, timezone
+    from kitty_outline import ready_glow_profile
+
+    host, display = _host_with_mock_display()
+    host.spec.completion_id = datetime.fromtimestamp(1000, timezone.utc).isoformat()
+    clock = [0.0]
+    monkeypatch.setattr(helper.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(helper.time, "time", lambda: 1000 + clock[0])
+    monkeypatch.setattr(helper._X11, "XFlush", lambda *_args: None)
+    profiles = []
+    for elapsed in (0, 0.4, 0.8, 1.2, 1.6):
+        clock[0] = elapsed
+        display.paint_ready_glow.reset_mock()
+        host.place(10, 20, 800, 600)
+        assert display.paint_ready_glow.call_count == 4
+        intensity = display.paint_ready_glow.call_args.args[-1]
+        profiles.append(ready_glow_profile(host.spec.rgb, intensity, 4))
+
+    trough, peak = profiles[0], profiles[2]
+    # At least an 80% green-channel rise makes the four-pixel cue noticeable
+    # against a dark terminal; testing the final pixels catches tiny RGB blends.
+    assert peak[0][1] >= 1.8 * trough[0][1]
+    assert profiles[-1] == trough
+    assert len(set(profiles)) >= 3
+    assert all(g > r and g > b for profile in profiles for r, g, b in profile)
+    assert display.place.call_count == 4  # Initial placement only.
+
+
 def test_focused_pulse_survives_upsert_without_completion_marker(monkeypatch):
     """A focus redraw must not turn an eight-second pulse into a brief flash."""
     import kitty_outline_helper as helper
