@@ -1244,7 +1244,7 @@ def test_grok_real_draft_still_reports_draft():
     now = datetime(2026, 8, 5, 12, 0, 0, tzinfo=timezone.utc)
     phase = resolve_lifecycle_phase(
         alive=True,
-        active_turn=True,
+        active_turn=False,
         pane_text=pane,
         last_activity_at=now - timedelta(hours=3),
         pane_write_at=now - timedelta(hours=3),
@@ -1718,11 +1718,11 @@ def test_working_codex_pane_with_placeholder_stays_running():
 
 
 def test_finished_claude_pane_with_draft_still_reports_draft():
-    """Without a spinner the existing draft precedence is unchanged."""
+    """After the active turn ends, typed text can show as a draft."""
     now = _now()
     phase = resolve_lifecycle_phase(
         alive=True,
-        active_turn=True,
+        active_turn=False,
         pane_text=_claude_working_pane(
             "✻ Churned for 14m 28s",
             draft="yes, add the filter and --json to acc help env",
@@ -2986,12 +2986,15 @@ def test_a_codex_restore_waits_for_a_turn_start_hook_before_timing(
 
 @pytest.mark.parametrize("active_turn", [False, True])
 def test_first_keystroke_does_not_wait_for_recent_activity_grace(active_turn):
-    """A settled composer with typed text wins over stale freshness evidence."""
+    """Idle typing shows a draft immediately; an active task keeps running."""
     decision = resolve_lifecycle_decision(
         alive=True, active_turn=active_turn, pane_text="› x\n",
         last_activity_at=_now(), pane_write_at=_now(), now=_now(),
     )
-    assert (decision.phase, decision.reason) == (PHASE_DRAFT, "typed-draft")
+    assert (decision.phase, decision.reason) == (
+        (PHASE_RUNNING, "active-turn-with-draft") if active_turn
+        else (PHASE_DRAFT, "typed-draft")
+    )
 
 
 def test_background_status_publisher_keeps_polling_while_monitor_is_busy(monkeypatch):
@@ -3404,3 +3407,30 @@ def test_native_codex_turn_keeps_status_and_clock_through_redraws(tmp_path):
         assert entry.run_started_at == started
         assert entry.ready_completed_at is None
         assert history.get("acc-codex-run").working_since == started
+
+
+@pytest.mark.parametrize("kind", ["codex", "grok", "claude", "cline", "opencode", "qwen", "openrouter", "nvidia", "api"])
+@pytest.mark.parametrize("attention", [False, True])
+def test_active_task_draft_never_replaces_running(kind, attention, tmp_path):
+    """Typing through a spinner redraw keeps every harness on the same clock."""
+    now = _now()
+    start = now - timedelta(minutes=12)
+    agent = {"token": "run", "kind": kind, "feature_key": "fk", "active_turn": True,
+             "active_started_at": start.isoformat()}
+    pane = "Tool still running\n❯ keep working on the logo\n"
+    decision = resolve_lifecycle_decision(
+        alive=True, active_turn=True, agent=agent, pane_text=pane,
+        attention=attention, last_activity_at=now - timedelta(minutes=2), now=now,
+    )
+    assert decision.phase == PHASE_RUNNING
+    registry = [{"id": "session", "kind": kind, "tmux_name": f"acc-{kind}-run",
+                 "launch_env": {"CODEX_AGENT_FEATURE_KEY": "fk"}}]
+    history = WorkHistory(path=tmp_path / WORK_HISTORY_FILENAME)
+    row = build_agent_status_entries(
+        {"agents": {"run": agent}}, registry, now=now, capture_pane=lambda _: pane,
+        tmux_has_session=lambda _: True, tmux_session_starts=lambda: {},
+        activity_state={}, work_history=history,
+    )[0]
+    assert row.phase == PHASE_RUNNING
+    assert row.run_started_at == start
+    assert row.as_dict(now=now)["run_active"] is True

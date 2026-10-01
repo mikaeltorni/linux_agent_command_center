@@ -736,8 +736,9 @@ def resolve_lifecycle_decision(
     """Resolve one agent terminal's lifecycle phase and winning evidence.
 
     Precedence: dead → DONE; blocked INTERRUPTED/STOPPED; in-flight turn footer
-    → RUNNING; unanswered ATTN (unless this terminal holds a typed draft);
-    typed draft → DRAFT; fresh activity → RUNNING; empty live prompt → DONE;
+    → RUNNING; active turn with unsent composer text → RUNNING;
+    unanswered ATTN (unless this terminal holds a typed draft);
+    idle typed draft → DRAFT; fresh activity → RUNNING; empty live prompt → DONE;
     quiet active turn → RUNNING; otherwise DONE after inactive grace.
 
     The attention pulse deliberately sits below the two terminal-local signals:
@@ -806,6 +807,12 @@ def resolve_lifecycle_decision(
             "pane footer shows an in-flight turn; forcing %s", PHASE_RUNNING
         )
         return LifecycleDecision(PHASE_RUNNING, REASON_IN_FLIGHT_FOOTER)
+    if active_turn and live_text_box_has_draft(pane_text):
+        # The composer remains editable during tools, thinking, and redraws.
+        # Unsent follow-up text is subordinate to the current turn for every
+        # harness; it becomes a draft phase only after that turn ends.
+        logger.debug("active turn keeps running with unsent composer text")
+        return LifecycleDecision(PHASE_RUNNING, "active-turn-with-draft")
     if attention_active and live_text_box_has_draft(pane_text):
         # Unsent text in this terminal's input box means the user is already
         # here composing; a sibling's question must not repaint it as an
