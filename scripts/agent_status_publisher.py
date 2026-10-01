@@ -56,6 +56,7 @@ from agent_phase_resolve import (
     PHASE_STOPPED,
     codex_footer_elapsed_seconds,
     live_text_box_present,
+    live_text_box_has_draft,
     pane_has_active_goal,
     pane_completed_footer,
     resolve_last_activity_at,
@@ -1061,6 +1062,23 @@ def build_agent_status_entries(
             # A native end event supersedes inferred activity grace, while
             # current spinners, drafts, attention, and blocked states still win.
             decision = LifecycleDecision(PHASE_DONE, "completed-hook")
+        progress_after_end = (
+            hook_end is not None and footer_progress_at is not None
+            and footer_progress_at > hook_end
+            and 0 <= (reference - footer_progress_at).total_seconds()
+            <= CODEX_FOOTER_PROGRESS_HOLD_SECONDS
+        )
+        if (
+            not active_turn and hook_end is not None
+            and (hook_start is None or hook_end >= hook_start)
+            and decision.reason == "in-flight-footer"
+            and live_text_box_has_draft(pane_text)
+            and not progress_after_end
+        ):
+            # A finished turn can leave its last spinner frame on screen.
+            # The authoritative end exposes the queued draft and stops its
+            # clock; fresh counter progress still proves an unhooked new run.
+            decision = LifecycleDecision(PHASE_DRAFT, "completed-hook-with-draft")
         limit_timer = (
             timer_for_kind(
                 kind,

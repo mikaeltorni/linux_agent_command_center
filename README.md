@@ -30,7 +30,15 @@ its runtime session id, account home, and launcher feature key. Commentary,
 tool output, quiet periods, and queued drafts keep a confirmed turn RUNNING
 with the same timer. Tracker recovery restores the native turn's original
 start without replaying old prompts or announcements; reopening a historical
-unfinished conversation alone does not restart its timer.
+unfinished conversation alone does not restart its timer. Rollout copies in
+another account's directory cannot fall back to matching by project, even if
+an older tracker cached a binding for that copy.
+
+For every harness, including Grok and Claude, typing an unsent follow-up while
+a task runs keeps RUNNING and its original timer. After a confirmed task end,
+that text becomes DRAFT and the run timer stops. A leftover spinner frame
+cannot hide this draft; an advancing counter can still prove a new active run
+when its start hook is missing.
 
 `agent-command-center monitor` continuously tracks these sessions;
 `agent-command-center watch-sessions-once` runs one scan and publishes status.
@@ -490,8 +498,10 @@ Place shortcut flags immediately after the command name and before quoted prompt
   `Shift+Super+<arrow>` is GNOME's move-to-monitor/workspace used by
   `linux_workspaces_setup`.
 - **Ready (DONE) CLI windows** pulse green until selected: a bright two-pixel
-  core fades outward to the standard DONE green (`#22c55e`) and cycles from a
-  raised dim point (`#31dc6c`) to vivid green (`#48ff80`) every 1.6 seconds.
+  core with an outward falloff cycles from dim green (`#1b793b`) to vivid
+  green (`#48ff80`) every 1.6 seconds. The entire gradient changes brightness
+  in its pixels, giving the core more than twice the green-channel brightness
+  at the peak; a small color blend alone can look like a steady line.
   The glow stays green throughout and
   returns to the normal DONE outline after acknowledgement. For managed DONE
   windows, Kitty's native border is suppressed so a second green line cannot
@@ -704,7 +714,16 @@ record lacks last-turn output. They exclude cached prompt context and use
 compact ``k``/``M`` labels. The same scan writes
 `$CODEX_AGENT_TRACKER_STATE_DIR/daily_token_usage.json` (`daily` and
 `by_project`) so Phrase Automation's tokens-per-day graph can consume ACC's
-totals, including retained sources after a history file disappears.
+totals, including retained sources after a history file disappears. Daily and
+weekly graphs count **all processed tokens**: input (including reused cached
+context) plus output. Codex uses deltas of cumulative `total_tokens`, while
+Grok adds reported prompt tokens to completion and reasoning tokens. Cached
+input is already included in their prompt counters and is counted once.
+These daily totals are separate from generated-token throughput; switching
+between Claude and Codex therefore does not change the graph's token metric.
+The publisher marks this as `token_metric: "processed"` and refreshes existing
+per-source aggregates from available histories without discarding missing
+sources or counting copied Codex sessions twice.
 
 Cursor token rates are not published. The sibling taskbar poller already
 scrapes Cursor spending-pool percents from `/api/usage-summary` and
@@ -1047,6 +1066,8 @@ transcript readers include follow-up prompts when the provider has written them;
 the original launch prompt remains available while a transcript is pending.
 Sessions never borrow prompts from a
 different runtime id. Press **Esc** or the **Close** button to dismiss the popup.
+Within the popup, **Ctrl+Up** and **Ctrl+Down** jump directly to the previous or
+next message; unmodified arrow keys continue moving line by line.
 
 Every receiving session is stored with ACC's reserved `context-transfer`
 session tag and appears as `[#context-transfer]` in the session browser. Once

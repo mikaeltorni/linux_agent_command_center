@@ -129,7 +129,9 @@ def test_configure_installs_workspace_monitor_runtime_dependencies():
     source = (ROOT_DIR / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
 
     assert (
-        "apt_install tmux python3 python3-gi gir1.2-gtk-3.0 ffmpeg xdotool libglib2.0-bin libxinerama1 xclip libnotify-bin wl-clipboard zenity" in source
+        "apt_install tmux python3 python3-gi gir1.2-gtk-3.0 \\\n"
+        "    ffmpeg xdotool libglib2.0-bin libxinerama1 xclip libnotify-bin "
+        "wl-clipboard zenity" in source
     )
 
 

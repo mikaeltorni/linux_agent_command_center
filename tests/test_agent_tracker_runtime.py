@@ -3909,7 +3909,8 @@ def test_session_roots_include_registered_codex_accounts(monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize("finished", [False, True])
-def test_watch_recovers_exact_account_turn_without_replaying_history(monkeypatch, tmp_path, finished):
+@pytest.mark.parametrize("old_binding", [False, True])
+def test_watch_recovers_exact_account_turn_without_replaying_history(monkeypatch, tmp_path, finished, old_binding):
     """Restart recovery binds by conversation, preserving its native start."""
     tracker = load_tracker_module()
     home = tmp_path / ".codex-account-2"
@@ -3929,6 +3930,8 @@ def test_watch_recovers_exact_account_turn_without_replaying_history(monkeypatch
         "b": {"token": "b", "kind": "codex", "feature_key": "feature-b", "codex_home": str(home), "cwd": "/repo", "active_turn": True, "active_turn_id": "turn-b", "active_started_at": "keep"},
     }
     state = {"agents": agents, "session_watch_initialized": True, "session_offsets": {str(path): path.stat().st_size}}
+    if old_binding:
+        state["session_context"] = {str(path): {"lifecycle_agent_token": "a"}}
     monkeypatch.setattr(tracker, "list_session_files", lambda: [path])
     monkeypatch.setattr(tracker, "list_sessions", lambda: [{
         "kind": "codex", "runtime_session_id": "thread-a",
@@ -3991,3 +3994,32 @@ def test_reopened_historical_unfinished_turn_does_not_restart_timer(monkeypatch,
     tracker.recover_registered_session_turns(state, [path])
     assert agent["active_turn"] is False
     assert not agent.get("active_started_at")
+
+
+@pytest.mark.parametrize("stale_binding", [False, True])
+def test_foreign_account_rollout_cannot_end_another_project_turn(monkeypatch, tmp_path, stale_binding):
+    """A linked old-account copy never owns the current account's events."""
+    tracker = load_tracker_module()
+    thread = "01a0e294-78d4-7883-9de4-907c965cb673"
+    path = tmp_path / ".codex/sessions" / f"rollout-2026-10-01T12-00-00-{thread}.jsonl"
+    agent = {"token": "shortcut", "kind": "codex", "cwd": "/repo",
+             "feature_key": "shortcut-key", "active_turn": True,
+             "active_turn_id": "shortcut-turn", "active_started_at": "keep"}
+    state = {"agents": {"shortcut": agent}, "session_context": {str(path): {
+        "cwd": "/repo", "turn_id": "foreign-turn",
+    }}}
+    if stale_binding:
+        state["session_agent_tokens"] = {str(path): "shortcut"}
+    monkeypatch.setattr(tracker, "list_sessions", lambda: [{
+        "kind": "codex", "runtime_session_id": thread,
+        "launch_env": {"CODEX_HOME": str(tmp_path / ".codex-account-2"),
+                       "CODEX_AGENT_FEATURE_KEY": "shortcut-key"},
+    }])
+    monkeypatch.setattr(tracker, "append_log", lambda _: None)
+    monkeypatch.setattr(tracker, "update_all_finished_announcement", lambda *_: None)
+    tracker.process_session_line(state, path, json.dumps({
+        "type": "event_msg", "payload": {"type": "task_complete", "turn_id": "foreign-turn"},
+    }))
+    assert agent["active_turn"] is True
+    assert agent["active_turn_id"] == "shortcut-turn"
+    assert agent["active_started_at"] == "keep"

@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import json
 import sqlite3
-import sys
-from types import ModuleType, SimpleNamespace
 
 import session_prompt_history
 
@@ -384,213 +382,30 @@ def test_opencode_history_uses_user_text_parts_in_one_session(tmp_path):
     ]
 
 
-def _fake_gtk(monkeypatch):
-    state = {}
-
-    class Adjustment:
-        def __init__(self):
-            self.value = 0
-            self.page_size = 10
-            self.callbacks = {}
-
-        def get_value(self):
-            return self.value
-
-        def get_page_size(self):
-            return self.page_size
-
-        def connect(self, signal, callback):
-            self.callbacks.setdefault(signal, []).append(callback)
-
-        def set_value(self, value):
-            self.value = value
-            for callback in self.callbacks.get("value-changed", []):
-                callback(self)
-
-    class TextIter:
-        def __init__(self, line):
-            self.line = line
-
-        def get_line(self):
-            return self.line
-
-    class Buffer:
-        def __init__(self):
-            self.text = ""
-
-        def set_text(self, text):
-            self.text = text
-
-        def get_line_count(self):
-            return max(1, len(self.text.splitlines()))
-
-    class TextView:
-        def __init__(self):
-            self.buffer = Buffer()
-            self.callbacks = []
-            state["text_view"] = self
-
-        def get_buffer(self):
-            return self.buffer
-
-        def get_line_at_y(self, y):
-            line = min(max(y // 10, 0), self.buffer.get_line_count() - 1)
-            return TextIter(line), line * 10
-
-        def set_editable(self, _editable):
-            pass
-
-        def set_cursor_visible(self, _visible):
-            pass
-
-        def set_monospace(self, _monospace):
-            pass
-
-        def set_wrap_mode(self, _mode):
-            pass
-
-        def override_font(self, _font):
-            pass
-
-        def connect(self, signal, callback):
-            self.callbacks.append((signal, callback))
-
-    class Label:
-        def __init__(self):
-            self.text = ""
-            state.setdefault("labels", []).append(self)
-
-        def set_xalign(self, _align):
-            pass
-
-        def set_margin_start(self, _margin):
-            pass
-
-        def set_text(self, text):
-            self.text = text
-
-    class Box:
-        def set_spacing(self, _spacing):
-            pass
-
-        def set_margin_start(self, _margin):
-            pass
-
-        def set_margin_end(self, _margin):
-            pass
-
-        def set_margin_top(self, _margin):
-            pass
-
-        def set_margin_bottom(self, _margin):
-            pass
-
-        def pack_start(self, *_args):
-            pass
-
-    class ScrolledWindow:
-        def __init__(self):
-            self.adjustment = Adjustment()
-            state["adjustment"] = self.adjustment
-
-        def set_policy(self, *_args):
-            pass
-
-        def set_shadow_type(self, _shadow):
-            pass
-
-        def set_hexpand(self, _expand):
-            pass
-
-        def set_vexpand(self, _expand):
-            pass
-
-        def add(self, child):
-            state["scrolled_child"] = child
-
-        def get_vadjustment(self):
-            return self.adjustment
-
-    class Dialog:
-        def __init__(self, title):
-            self.title = title
-            self.content = Box()
-            self.modal = False
-            self.destroyed = False
-            state["dialog"] = self
-
-        def set_modal(self, modal):
-            self.modal = modal
-
-        def set_default_size(self, *_size):
-            pass
-
-        def add_button(self, *_args):
-            pass
-
-        def set_default_response(self, _response):
-            pass
-
-        def get_content_area(self):
-            return self.content
-
-        def show_all(self):
-            pass
-
-        def run(self):
-            if "scroll_to" in state:
-                state["adjustment"].set_value(state["scroll_to"])
-            return state.get("response", 0)
-
-        def destroy(self):
-            self.destroyed = True
-
-    gtk = SimpleNamespace(
-        Dialog=Dialog,
-        Label=Label,
-        TextView=TextView,
-        ScrolledWindow=ScrolledWindow,
-        ResponseType=SimpleNamespace(CLOSE=0, CANCEL=-6),
-        WrapMode=SimpleNamespace(WORD_CHAR=1),
-        PolicyType=SimpleNamespace(AUTOMATIC=1),
-        ShadowType=SimpleNamespace(IN=1),
-        init_check=lambda _argv: (True, []),
-    )
-    fake_gi = ModuleType("gi")
-    fake_gi.require_version = lambda *_args: None
-    fake_repository = ModuleType("gi.repository")
-    fake_repository.Gtk = gtk
-    fake_repository.Pango = SimpleNamespace(FontDescription=lambda description: description)
-    monkeypatch.setitem(sys.modules, "gi", fake_gi)
-    monkeypatch.setitem(sys.modules, "gi.repository", fake_repository)
+def test_popup_passes_formatted_history_and_message_offsets_to_dialog(monkeypatch):
+    calls = []
     monkeypatch.setattr(session_prompt_history, "ensure_gui_session_env", lambda: None)
-    return state, gtk
+    monkeypatch.setattr(
+        session_prompt_history, "_run_history_popup",
+        lambda title, body, starts: calls.append((title, body, starts)) or 0,
+    )
 
+    session_prompt_history.show_prompt_history_popup("A <title>", ["one", "two\nlines"])
 
-def test_popup_displays_history_and_updates_line_counts_when_scrolled(monkeypatch):
-    state, _gtk = _fake_gtk(monkeypatch)
-    state["scroll_to"] = 20
-
-    assert session_prompt_history.show_prompt_history_popup(
-        "A <title>", ["one", "two\nlines"],
-    ) == 0
-
-    assert state["dialog"].title == "A <title>"
-    assert state["dialog"].modal
-    assert state["dialog"].destroyed
-    assert state["text_view"].buffer.text == "one\n\ntwo\nlines"
-    above, below = state["labels"]
-    assert above.text == "… 2 lines available above"
-    assert below.text == "… 1 line below"
+    assert calls == [("A <title>", "one\n\ntwo\nlines\n", [0, 5])]
 
 
 def test_popup_displays_agent_and_user_turns_in_order(monkeypatch):
-    state, _gtk = _fake_gtk(monkeypatch)
-    assert session_prompt_history.show_prompt_history_popup("History", [
+    calls = []
+    monkeypatch.setattr(session_prompt_history, "ensure_gui_session_env", lambda: None)
+    monkeypatch.setattr(
+        session_prompt_history, "_run_history_popup",
+        lambda title, body, starts: calls.append((body, starts)) or 0,
+    )
+    session_prompt_history.show_prompt_history_popup("History", [
         {"role": "user", "text": "hello"}, {"role": "agent", "text": "hi"},
-    ]) == 0
-    assert state["text_view"].buffer.text == "\thello\n\nhi"
-    assert state["text_view"].buffer.text.index("hello") < state["text_view"].buffer.text.index("hi")
+    ])
+    assert calls == [("\thello\n\nhi\n", [0, 8])]
     assert session_prompt_history._popup_turn({"role": "user", "text": "first\nsecond"}) == (
         "\tfirst\n\tsecond\n\n"
     )
@@ -599,14 +414,51 @@ def test_popup_displays_agent_and_user_turns_in_order(monkeypatch):
     ) == "Agent worked for 1h 26 minutes with 2 messages\n\n"
 
 
-def test_escape_cancellation_closes_the_focused_popup_cleanly(monkeypatch):
-    """Escape cancellation must close the modal history dialog cleanly."""
-    state, gtk = _fake_gtk(monkeypatch)
-    state["response"] = gtk.ResponseType.CANCEL
+def test_escape_and_close_responses_dismiss_the_history_popup_successfully():
+    assert session_prompt_history._popup_response_status(-4, (-4, -6, -7)) == 0
+    assert session_prompt_history._popup_response_status(0, (-4, -6, -7)) == 0
 
-    assert session_prompt_history.show_prompt_history_popup("History", ["prompt"]) == 0
-    assert state["dialog"].modal
-    assert state["dialog"].destroyed
+def test_popup_message_layout_keeps_multiline_turns_as_one_navigation_unit():
+    body, message_starts = session_prompt_history._popup_message_layout([
+        {"role": "user", "text": "first line\ncontinued"},
+        {"role": "agent", "text": "answer"},
+        "last prompt",
+    ])
+
+    first = "\tfirst line\n\tcontinued\n\n"
+    second = "answer\n\n"
+    third = "last prompt\n"
+    assert body == first + second + third
+    assert message_starts == [0, len(first), len(first + second)]
+
+
+def test_ctrl_arrows_jump_to_adjacent_messages_and_stop_at_boundaries():
+    body, message_starts = session_prompt_history._popup_message_layout([
+        {"role": "user", "text": "first line\ncontinued"},
+        {"role": "agent", "text": "answer"},
+    ])
+    moved = []
+
+    assert session_prompt_history._handle_history_navigation(
+        "Down", True, body.index("continued") + 2, message_starts, moved.append,
+    ) is True
+    assert moved == [message_starts[1]]
+
+    moved.clear()
+    assert session_prompt_history._handle_history_navigation(
+        "Up", True, message_starts[1] + 2, message_starts, moved.append,
+    ) is True
+    assert moved == [message_starts[0]]
+
+    moved.clear()
+    assert session_prompt_history._handle_history_navigation(
+        "Up", True, message_starts[0], message_starts, moved.append,
+    ) is True
+    assert moved == []
+    assert session_prompt_history._handle_history_navigation(
+        "Down", False, message_starts[0], message_starts, moved.append,
+    ) is False
+    assert moved == []
 
 
 def test_prompt_history_scroll_indicators_count_lines_outside_visible_region():
