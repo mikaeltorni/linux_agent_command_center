@@ -490,8 +490,10 @@ Place shortcut flags immediately after the command name and before quoted prompt
   `Shift+Super+<arrow>` is GNOME's move-to-monitor/workspace used by
   `linux_workspaces_setup`.
 - **Ready (DONE) CLI windows** pulse green until selected: a bright two-pixel
-  core fades outward to the standard DONE green (`#22c55e`) and cycles from a
-  raised dim point (`#31dc6c`) to vivid green (`#48ff80`) every 1.6 seconds.
+  core with an outward falloff cycles from dim green (`#1b793b`) to vivid
+  green (`#48ff80`) every 1.6 seconds. The entire gradient changes brightness
+  in its pixels, giving the core more than twice the green-channel brightness
+  at the peak; a small color blend alone can look like a steady line.
   The glow stays green throughout and
   returns to the normal DONE outline after acknowledgement. For managed DONE
   windows, Kitty's native border is suppressed so a second green line cannot
