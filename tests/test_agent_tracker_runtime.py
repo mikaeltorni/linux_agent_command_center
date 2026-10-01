@@ -4023,3 +4023,100 @@ def test_foreign_account_rollout_cannot_end_another_project_turn(monkeypatch, tm
     assert agent["active_turn"] is True
     assert agent["active_turn_id"] == "shortcut-turn"
     assert agent["active_started_at"] == "keep"
+
+
+@pytest.mark.parametrize("previous_context", [False, True])
+@pytest.mark.parametrize("end_type", ["task_complete", "turn_aborted"])
+def test_registered_task_starts_before_delayed_turn_context(monkeypatch, tmp_path, previous_context, end_type):
+    """Native start owns startup, even while the previous completed footer remains."""
+    import agent_status_publisher as publisher
+    from datetime import timedelta
+    from agent_work_history import WorkHistory
+
+    tracker = load_tracker_module()
+    thread = "01a0f6cc-3331-7161-a961-d8023e2100d8"
+    home = tmp_path / ".codex-account-2"
+    path = home / "sessions" / f"rollout-{thread}.jsonl"
+    old_start = "2026-10-01T13:49:14.119+00:00"
+    started = "2026-10-01T13:49:36.029+00:00"
+    agent = {"token": "navigation", "kind": "codex", "feature_key": "fk",
+             "active_turn": False, "active_started_at": old_start,
+             "active_completed_at": "2026-10-01T13:49:33.531+00:00"}
+    sibling = {"token": "sibling", "kind": "codex", "feature_key": "other",
+               "cwd": "/repo", "active_turn": False}
+    state = {"agents": {"navigation": agent, "sibling": sibling}}
+    if previous_context:
+        state["session_context"] = {str(path): {"session_id": thread, "cwd": "/repo",
+            "turn_id": "previous", "turn_context_turn_id": "previous",
+            "last_completed_turn_id": "previous"}}
+    registry = {"id": "navigation", "kind": "codex", "tmux_name": "acc-navigation",
+                "runtime_session_id": thread,
+                "launch_env": {"CODEX_HOME": str(home), "CODEX_AGENT_FEATURE_KEY": "fk"}}
+    monkeypatch.setattr(tracker, "list_sessions", lambda: [registry])
+    monkeypatch.setattr(tracker, "append_log", lambda _: None)
+    monkeypatch.setattr(tracker, "refresh_agent_window_title", lambda *_: None)
+    monkeypatch.setattr(tracker, "update_all_finished_announcement", lambda *_: None)
+    monkeypatch.setattr(tracker, "announce_prompt_start_async", lambda *_: pytest.fail("native start speech belongs to the hook"))
+    tracker.process_session_line(state, path, json.dumps({"timestamp": started,
+        "type": "event_msg", "payload": {"type": "task_started", "turn_id": "new"}}))
+    assert agent["active_turn"] is True
+    assert tracker.parse_time(agent["active_started_at"]) == tracker.parse_time(started)
+    assert agent["active_turn_id"] == "new"
+    assert sibling["active_turn"] is False
+
+    history = {}
+    work_history = WorkHistory(path=tmp_path / "work-history.json")
+    pane = "Worked for 19s\n› Ask Codex to do anything\n"
+    reference = tracker.parse_time(started)
+    for seconds in (0, 3, 15, 155):
+        entry = publisher.build_agent_status_entries(
+            state, [registry], now=reference + timedelta(seconds=seconds),
+            capture_pane=lambda _: pane, tmux_has_session=lambda _: True,
+            tmux_session_starts=lambda: {}, activity_state=history,
+            work_history=work_history,
+        )[0]
+        assert entry.phase == "RUNNING"
+        assert entry.run_started_at == reference
+        assert entry.as_dict(now=reference + timedelta(seconds=seconds))["run_active"] is True
+    tracker.process_session_line(state, path, json.dumps({"type": "turn_context",
+        "payload": {"cwd": "/repo", "turn_id": "new"}}))
+    assert tracker.parse_time(agent["active_started_at"]) == tracker.parse_time(started)
+    tracker.process_session_line(state, path, json.dumps({"type": "event_msg",
+        "payload": {"type": end_type, "turn_id": "new"}}))
+    assert agent["active_turn"] is False
+    assert tracker.parse_time(agent["active_started_at"]) == tracker.parse_time(started)
+
+
+def test_startup_waits_for_exact_registry_identity_then_recovers(monkeypatch, tmp_path):
+    """Late runtime-id capture recovers the original start without cwd guessing."""
+    tracker = load_tracker_module()
+    thread = "01a0f6cc-3331-7161-a961-d8023e2100d8"
+    home = tmp_path / ".codex-account-2"
+    path = home / "sessions" / f"rollout-{thread}.jsonl"
+    path.parent.mkdir(parents=True)
+    started = "2026-10-01T13:49:36.029Z"
+    record = {"timestamp": started, "type": "event_msg",
+              "payload": {"type": "task_started", "turn_id": "new"}}
+    path.write_text(json.dumps(record) + "\n")
+    agent = {"token": "navigation", "kind": "codex", "cwd": "/repo",
+             "feature_key": "fk", "active_turn": False}
+    sibling = {"token": "sibling", "kind": "codex", "cwd": "/repo",
+               "feature_key": "other", "active_turn": True,
+               "active_turn_id": "sibling-turn", "active_started_at": "keep"}
+    state = {"agents": {"navigation": agent, "sibling": sibling},
+             "session_context": {str(path): {"cwd": "/repo"}}}
+    rows = []
+    monkeypatch.setattr(tracker, "list_sessions", lambda: rows)
+    monkeypatch.setattr(tracker, "append_log", lambda _: None)
+    tracker.process_session_line(state, path, json.dumps(record))
+    assert agent["active_turn"] is False
+    assert sibling["active_turn_id"] == "sibling-turn"
+    assert sibling["active_started_at"] == "keep"
+    rows.append({"kind": "codex", "runtime_session_id": thread,
+                 "launch_env": {"CODEX_HOME": str(home), "CODEX_AGENT_FEATURE_KEY": "fk"}})
+    tracker.recover_registered_session_turns(state, [path])
+    assert agent["active_turn"] is True
+    assert agent["active_turn_id"] == "new"
+    assert tracker.parse_time(agent["active_started_at"]) == tracker.parse_time(started)
+    assert sibling["active_turn_id"] == "sibling-turn"
+    assert sibling["active_started_at"] == "keep"

@@ -4354,6 +4354,17 @@ def process_session_line(state: dict, path: Path, line: str) -> bool:
         context["task_started_at"] = item.get("timestamp", "")
         context["turn_id"] = payload.get("turn_id") or context.get("turn_id", "")
         context["pending_task_started"] = True
+        # Native task_started precedes turn_context, sometimes by minutes
+        # while the first response waits. Registry identity already proves
+        # ownership without cwd; start its clock before pane heuristics can
+        # mistake the previous turn's footer for the new turn's completion.
+        native_session = context.get("session_id") or re.search(
+            r"([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.jsonl$", path.name
+        )
+        if native_session and best_agent_for_session(state, path, context.get("cwd")).get("token"):
+            context["pending_task_started"] = False
+            announce_prompt_started(state, path, context)
+            return True
         if context.get("cwd") and context.get("turn_context_turn_id") == context.get("turn_id"):
             context["pending_task_started"] = False
             announce_prompt_started(state, path, context)
