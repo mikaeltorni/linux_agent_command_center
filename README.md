@@ -30,7 +30,15 @@ its runtime session id, account home, and launcher feature key. Commentary,
 tool output, quiet periods, and queued drafts keep a confirmed turn RUNNING
 with the same timer. Tracker recovery restores the native turn's original
 start without replaying old prompts or announcements; reopening a historical
-unfinished conversation alone does not restart its timer.
+unfinished conversation alone does not restart its timer. Rollout copies in
+another account's directory cannot fall back to matching by project, even if
+an older tracker cached a binding for that copy.
+
+For every harness, including Grok and Claude, typing an unsent follow-up while
+a task runs keeps RUNNING and its original timer. After a confirmed task end,
+that text becomes DRAFT and the run timer stops. A leftover spinner frame
+cannot hide this draft; an advancing counter can still prove a new active run
+when its start hook is missing.
 
 `agent-command-center monitor` continuously tracks these sessions;
 `agent-command-center watch-sessions-once` runs one scan and publishes status.
