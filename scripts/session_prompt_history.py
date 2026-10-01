@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import sqlite3
 import subprocess
 from datetime import datetime, timezone
@@ -654,32 +653,140 @@ def _popup_turn(turn: str | dict[str, str]) -> str:
     return f"{indent}{content}\n\n"
 
 
+def _history_navigation_labels(
+    total_lines: int,
+    first_visible_line: int,
+    last_visible_line: int,
+) -> tuple[str, str]:
+    """Describe logical transcript lines outside the visible text range."""
+    total_lines = max(0, total_lines)
+    if total_lines == 0:
+        return "… 0 lines available above", "… 0 lines below"
+
+    first_visible_line = min(max(0, first_visible_line), total_lines - 1)
+    last_visible_line = min(
+        max(first_visible_line, last_visible_line),
+        total_lines - 1,
+    )
+    lines_above = first_visible_line
+    lines_below = total_lines - last_visible_line - 1
+    above_unit = "line" if lines_above == 1 else "lines"
+    below_unit = "line" if lines_below == 1 else "lines"
+    return (
+        f"… {lines_above} {above_unit} available above",
+        f"… {lines_below} {below_unit} below",
+    )
+
+
+def _update_prompt_history_navigation(
+    text_view,
+    adjustment,
+    above_label,
+    below_label,
+) -> None:
+    """Refresh sticky line counts from the text view's current scroll range."""
+    buffer = text_view.get_buffer()
+    total_lines = buffer.get_line_count()
+    if total_lines <= 0:
+        above_label.set_text("… 0 lines available above")
+        below_label.set_text("… 0 lines below")
+        return
+
+    scroll_top = max(0, int(adjustment.get_value()))
+    scroll_bottom = max(
+        scroll_top,
+        int(adjustment.get_value() + adjustment.get_page_size()) - 1,
+    )
+    first_iter, _ = text_view.get_line_at_y(scroll_top)
+    last_iter, _ = text_view.get_line_at_y(scroll_bottom)
+    above_text, below_text = _history_navigation_labels(
+        total_lines,
+        first_iter.get_line(),
+        last_iter.get_line(),
+    )
+    above_label.set_text(above_text)
+    below_label.set_text(below_text)
+
+
 def show_prompt_history_popup(title: str, prompts: list[str | dict[str, str]]) -> int:
-    """Show a scrollable conversation popup without logging message text."""
+    """Show a scrollable conversation popup with live lines above and below."""
     ensure_gui_session_env()
-    if shutil.which("zenity") is None:
-        logger.error("prompt history popup unavailable: zenity is missing")
+    try:
+        import gi
+        gi.require_version("Gtk", "3.0")
+        from gi.repository import Gtk, Pango
+    except (ImportError, ValueError) as exc:
+        logger.error("prompt history popup unavailable: GTK 3 bindings are missing: %s", exc)
         return 2
+
+    initialized, _ = Gtk.init_check([])
+    if not initialized:
+        logger.error("prompt history popup unavailable: GTK could not connect to a display")
+        return 2
+
     body = "".join(_popup_turn(turn) for turn in prompts)
     if not body:
         body = "No user prompts were found for this session.\n"
     else:
         body = body.rstrip() + "\n"
-    argv = [
-        "zenity", "--text-info", f"--title={title}",
-        "--modal", "--ok-label=Close",
-        "--width=1600", "--height=900", "--font=Monospace 11",
-    ]
-    try:
-        result = subprocess.run(
-            argv, input=body, text=True, check=False,
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+
+    dialog = Gtk.Dialog(title=title)
+    dialog.set_modal(True)
+    dialog.set_default_size(1600, 900)
+    dialog.add_button("Close", Gtk.ResponseType.CLOSE)
+    dialog.set_default_response(Gtk.ResponseType.CLOSE)
+
+    content = dialog.get_content_area()
+    content.set_spacing(6)
+    content.set_margin_start(10)
+    content.set_margin_end(10)
+    content.set_margin_top(8)
+    content.set_margin_bottom(8)
+
+    above_label = Gtk.Label()
+    above_label.set_xalign(0.0)
+    above_label.set_margin_start(6)
+    below_label = Gtk.Label()
+    below_label.set_xalign(0.0)
+    below_label.set_margin_start(6)
+
+    text_view = Gtk.TextView()
+    text_view.set_editable(False)
+    text_view.set_cursor_visible(False)
+    text_view.set_monospace(True)
+    text_view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+    text_view.override_font(Pango.FontDescription("Monospace 11"))
+    text_view.get_buffer().set_text(body.rstrip("\n"))
+
+    scrolled = Gtk.ScrolledWindow()
+    scrolled.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+    scrolled.set_shadow_type(Gtk.ShadowType.IN)
+    scrolled.set_hexpand(True)
+    scrolled.set_vexpand(True)
+    scrolled.add(text_view)
+
+    content.pack_start(above_label, False, False, 0)
+    content.pack_start(scrolled, True, True, 0)
+    content.pack_start(below_label, False, False, 0)
+
+    adjustment = scrolled.get_vadjustment()
+    def refresh(*_args) -> None:
+        """Update the edge counters when scrolling or resizing the popup."""
+        _update_prompt_history_navigation(
+            text_view, adjustment, above_label, below_label,
         )
-    except OSError as exc:
+    adjustment.connect("value-changed", refresh)
+    adjustment.connect("changed", refresh)
+    text_view.connect("size-allocate", refresh)
+
+    dialog.show_all()
+    refresh()
+    try:
+        dialog.run()
+    except Exception as exc:
         logger.error("prompt history popup failed: %s", exc)
+        dialog.destroy()
         return 2
-    if result.returncode == 1:
-        logger.info("prompt history popup dismissed by Escape or window close")
-        return 0
-    logger.info("prompt history popup closed status=%s", result.returncode)
-    return result.returncode
+    dialog.destroy()
+    logger.info("prompt history popup closed")
+    return 0

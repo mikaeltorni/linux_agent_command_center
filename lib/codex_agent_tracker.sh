@@ -34,7 +34,7 @@ configure_codex_agent_tracker() {
 
   # libxinerama1: the outline helper reads the monitor layout through it so
   # the terminal badges are numbered one head at a time.
-  apt_install tmux python3 ffmpeg xdotool libglib2.0-bin libxinerama1 xclip libnotify-bin wl-clipboard zenity
+  apt_install tmux python3 python3-gi gir1.2-gtk-3.0 ffmpeg xdotool libglib2.0-bin libxinerama1 xclip libnotify-bin wl-clipboard zenity
 
   local bin_dir="$TARGET_HOME/.local/bin"
   local config_dir="$TARGET_HOME/.config/codex-agent-tracker"
