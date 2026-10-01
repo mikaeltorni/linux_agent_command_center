@@ -706,7 +706,16 @@ record lacks last-turn output. They exclude cached prompt context and use
 compact ``k``/``M`` labels. The same scan writes
 `$CODEX_AGENT_TRACKER_STATE_DIR/daily_token_usage.json` (`daily` and
 `by_project`) so Phrase Automation's tokens-per-day graph can consume ACC's
-totals, including retained sources after a history file disappears.
+totals, including retained sources after a history file disappears. Daily and
+weekly graphs count **all processed tokens**: input (including reused cached
+context) plus output. Codex uses deltas of cumulative `total_tokens`, while
+Grok adds reported prompt tokens to completion and reasoning tokens. Cached
+input is already included in their prompt counters and is counted once.
+These daily totals are separate from generated-token throughput; switching
+between Claude and Codex therefore does not change the graph's token metric.
+The publisher marks this as `token_metric: "processed"` and refreshes existing
+per-source aggregates from available histories without discarding missing
+sources or counting copied Codex sessions twice.
 
 Cursor token rates are not published. The sibling taskbar poller already
 scrapes Cursor spending-pool percents from `/api/usage-summary` and

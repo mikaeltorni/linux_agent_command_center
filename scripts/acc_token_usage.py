@@ -66,6 +66,8 @@ class TokenIncrement:
         harness: ACC provider kind (``codex``, ``claude``, ``qwen``, …).
         project: Normalized session cwd, or empty when the record has none.
         source: Absolute history file that produced this increment.
+        processed_tokens: Input/context/output usage for daily graphs. When
+            absent, the provider's existing reported total is used.
     """
 
     timestamp: float
@@ -73,6 +75,7 @@ class TokenIncrement:
     harness: str
     project: str
     source: str
+    processed_tokens: int | None = None
 
 
 @dataclass
@@ -227,7 +230,7 @@ def _codex_generated_tokens(info: dict) -> int | None:
 
 
 def _codex_increments(path: Path, harness: str) -> tuple[TokenIncrement, ...]:
-    """Emit Codex generated-token increments, using output-counter deltas as fallback."""
+    """Keep generated-token rates and processed-token daily deltas separately."""
     increments: list[TokenIncrement] = []
     previous_total = 0
     previous_output: int | None = None
@@ -273,8 +276,12 @@ def _codex_increments(path: Path, harness: str) -> tuple[TokenIncrement, ...]:
             # Older rollouts expose only cumulative total_tokens.
             amount = total_delta
         else:
-            continue
-        if amount > 0:
+            amount = 0
+        # Rates measure generation, while the daily graph measures all processed
+        # usage. Input-only events still belong in the daily total, and repeated
+        # cumulative reports must not count the same context again.
+        processed = total_delta if total_delta is not None else amount
+        if amount > 0 or processed > 0:
             increments.append(
                 TokenIncrement(
                     timestamp=timestamp,
@@ -282,6 +289,7 @@ def _codex_increments(path: Path, harness: str) -> tuple[TokenIncrement, ...]:
                     harness=harness,
                     project=project_key(cwd),
                     source=source,
+                    processed_tokens=processed,
                 )
             )
     return tuple(increments)
@@ -463,8 +471,12 @@ def _grok_increments(path: Path) -> tuple[TokenIncrement, ...]:
             amount += completion
         if isinstance(reasoning, int) and reasoning > 0:
             amount += reasoning
+        prompt = ctx.get("prompt_tokens")
+        # cached_prompt_tokens is already part of prompt_tokens, so adding it
+        # again would double-count the reused context.
+        processed = amount + (prompt if isinstance(prompt, int) and not isinstance(prompt, bool) and prompt > 0 else 0)
         timestamp = parse_timestamp(event.get("ts") or event.get("timestamp"))
-        if amount <= 0 or timestamp is None:
+        if processed <= 0 or timestamp is None:
             continue
         increments.append(
             TokenIncrement(
@@ -473,6 +485,7 @@ def _grok_increments(path: Path) -> tuple[TokenIncrement, ...]:
                 harness="grok",
                 project="",
                 source=source,
+                processed_tokens=processed,
             )
         )
     return tuple(increments)
@@ -512,20 +525,21 @@ def _unique_codex_copies(
             selected[key] = increments
     merged: list[TokenIncrement] = []
     for increments in selected.values():
-        merged.extend(increments)
+        merged.extend(item for item in increments if item.tokens > 0)
     return merged
 
 
 def _increments_to_projects(increments: Sequence[TokenIncrement]) -> dict[str, dict[str, int]]:
-    """Fold timestamped deltas into per-project local-day totals."""
+    """Fold processed usage into per-project local-day totals."""
     totals: dict[str, dict[str, int]] = {}
     for item in increments:
-        if item.tokens <= 0:
+        amount = item.processed_tokens if item.processed_tokens is not None else item.tokens
+        if amount <= 0:
             continue
         day = calendar_day(item.timestamp)
         project = item.project
         days = totals.setdefault(project, {})
-        days[day] = days.get(day, 0) + item.tokens
+        days[day] = days.get(day, 0) + amount
     return totals
 
 
@@ -716,6 +730,7 @@ def collect_usage(
     _write_json_object(ids_path, identifiers)
     payload = {
         "updated_at": datetime.now(timezone.utc).isoformat(),
+        "token_metric": "processed",
         "daily": daily,
         "by_project": by_project,
     }
