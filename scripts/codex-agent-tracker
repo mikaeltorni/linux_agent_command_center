@@ -3850,8 +3850,33 @@ def initialize_session_watch(state: dict) -> None:
 
 
 def best_agent_for_session(state: dict, path: Path, cwd: str | None) -> dict:
-    """Choose the tracked agent matching a session event."""
+    """Match native conversations by thread and selected account, never cwd.
+
+    Non-native legacy log paths retain explicit-token and cwd compatibility.
+    """
     kind = session_kind(path)
+    context = state.get("session_context", {}).get(str(path), {})
+    native_id = re.search(r"([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.jsonl$", path.name)
+    session_id = context.get("session_id") or (native_id.group(1) if native_id else "")
+    if session_id:
+        # Retargeted rollout copies can share an inode across account homes.
+        # Validate the selected account path, not its resolved inode or cwd,
+        # even when an older watcher already cached a binding for this copy.
+        feature_keys = set()
+        for row in list_sessions():
+            env = row.get("launch_env") or {}
+            home = env.get("CODEX_HOME") or ""
+            if (row.get("runtime_session_id") == session_id and home
+                    and path.is_relative_to(Path(home).expanduser() / "sessions")):
+                feature_keys.add(env.get("CODEX_AGENT_FEATURE_KEY") or "")
+        candidates = [a for a in tracked_agents(state)
+                      if a.get("feature_key") and a.get("feature_key") in feature_keys]
+        if candidates:
+            return next((a for a in candidates if not a.get("discovered")), candidates[-1])
+        stale = state.get("session_agent_tokens", {}).pop(str(path), None)
+        if stale:
+            append_log(f"foreign session binding discarded token={stale} path={path}")
+        return {}
     bound_token = state.get("session_agent_tokens", {}).get(str(path), "")
     bound = state.get("agents", {}).get(bound_token) if bound_token else None
     if isinstance(bound, dict) and bound.get("kind") == kind:
@@ -3866,10 +3891,6 @@ def best_agent_for_session(state: dict, path: Path, cwd: str | None) -> dict:
         for agent in reversed(agents):
             if agent.get("active_turn") and agent.get("active_turn_id") == turn_id:
                 return agent
-    if state.get("session_context", {}).get(str(path), {}).get("session_id"):
-        # A known conversation must never fall back to a sibling in the same
-        # checkout. Registry reconciliation binds its exact launcher token.
-        return {}
     if cwd:
         exact = [agent for agent in agents if agent.get("cwd") == cwd]
         if exact:
@@ -4408,7 +4429,8 @@ def recover_registered_session_turns(state: dict, files: list[Path]) -> None:
                 continue
             key = str(path)
             context = contexts.setdefault(key, {})
-            if context.get("lifecycle_agent_token") == agent.get("token"):
+            if (context.get("lifecycle_agent_token") == agent.get("token")
+                    and context.get("lifecycle_binding_version") == 2):
                 continue
             latest_start = None
             latest_end = None
@@ -4439,7 +4461,8 @@ def recover_registered_session_turns(state: dict, files: list[Path]) -> None:
                 continue
             bindings[key] = agent.get("token", "")
             context.update({"session_id": runtime_id, "cwd": cwd,
-                            "lifecycle_agent_token": agent.get("token", "")})
+                            "lifecycle_agent_token": agent.get("token", ""),
+                            "lifecycle_binding_version": 2})
             if latest_start:
                 started = parse_time(latest_start[1])
                 registered = parse_time(agent.get("started_at"))
