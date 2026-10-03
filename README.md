@@ -1414,3 +1414,12 @@ assembler is owned by `programming_prompts/scripts/global_instructions.py`.
 Fresh and queued launch prompts now retain the user text without automatic
 skill lists or read-first preambles. Global instruction loading supplies
 selected policies independently of the launch directory.
+
+`bash install.sh --instructions-only` installs the shared `acc-build-instructions`
+tool and ACC runtime modules, reapplies persisted selections to every harness
+and registered Codex instance, and restarts the ACC tracker service. It performs
+no provider CLI build and launches no agent. Normal installs package the same
+tool. Codex homes receive a document budget of at least 1 MiB; custom
+`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, and `GROK_HOME` are included when configured.
+Fresh sessions load the generated files; existing conversations retain their
+startup context until resumed or relaunched.

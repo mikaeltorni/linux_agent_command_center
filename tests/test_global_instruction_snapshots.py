@@ -37,3 +37,20 @@ def test_configuration_rebuilds_global_file_without_prompt_annotation(tmp_path):
     pp.apply_action("disable", **kwargs)
     assert not target.exists()
     assert pp.annotate_prompt_with_selected_skills("Fix a quoted input", "cca") == "Fix a quoted input"
+
+
+def test_snapshot_updates_all_registered_accounts_and_their_budget(tmp_path):
+    import json
+    import tomllib
+
+    root = Path.home() / "projects/programming_prompts"
+    env = {"PROGRAMMING_PROMPTS_DIR": str(root)}
+    registry = tmp_path / ".local/state/codex-agent-tracker/codex-instances.json"
+    registry.parent.mkdir(parents=True)
+    homes = [tmp_path / ".codex", tmp_path / ".codex-account-2", tmp_path / ".codex-account-3"]
+    registry.write_text(json.dumps({"instances": [{"id": index, "home": str(home)} for index, home in enumerate(homes, 1)]}))
+    pp.apply_action("enable", home=tmp_path, settings_path=tmp_path / "settings.json", environ=env,
+                    selectors=["ca"], version="v2", skill_selectors=["docs"])
+    for home in homes:
+        assert "## Policy: v2:docs" in (home / "AGENTS.md").read_text()
+        assert tomllib.loads((home / "config.toml").read_text())["project_doc_max_bytes"] >= 1048576

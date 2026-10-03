@@ -80,6 +80,7 @@ acc_install_lmstudio() {
 # Explicit selectors preserve unrelated choices. Retire the generic skill even
 # when its source has been deleted; ACC's managed-block cleanup owns migration.
 acc_configure_programming_prompts() {
+  install_global_instruction_tool || return 1
   local command_path="$TARGET_HOME/.local/bin/$AGENT_COMMAND_CENTER_COMMAND"
   if [[ ! -x "$command_path" ]]; then
     log "error" "Programming-prompt configuration command missing: $command_path"
