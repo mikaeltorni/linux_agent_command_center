@@ -122,9 +122,10 @@ EOF
 }
 
 # install_qwen3_8_27b_model - configure ACC coding models through their owner.
-# Interactive runs open the repeatable model screen; automated runs add Qwen3.8-27B
-# without prompting. The owner profile installs Qwen3.8-27B as the named main model
-# with startup enabled, while preserving any separately selected custom models.
+# Interactive runs open the repeatable model screen; when this optional component
+# is explicitly selected, automated runs add Qwen3.8-27B as the main model while
+# preserving separately selected custom models. The owner catalog keeps Qwen off
+# by default and available for this opt-in path.
 install_qwen3_8_27b_model() {
   msg "Configuring Agent Command Center models through linux_lmstudio_local_agents"
   if [ ! -f "$LMSTUDIO_LOCAL_AGENTS_DIR/install.sh" ]; then
