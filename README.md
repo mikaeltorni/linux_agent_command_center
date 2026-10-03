@@ -1411,3 +1411,7 @@ require reapplication with `acc pp enable --skill v2:worktree`.
 assembling the persisted harness selection into its native global instruction
 file. Codex snapshots cover every account registered with ACC. The canonical
 assembler is owned by `programming_prompts/scripts/global_instructions.py`.
+
+Fresh and queued launch prompts now retain the user text without automatic
+skill lists or read-first preambles. Global instruction loading supplies
+selected policies independently of the launch directory.
