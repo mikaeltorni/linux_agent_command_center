@@ -23,3 +23,17 @@ def test_snapshot_preserves_selection_and_user_content(tmp_path):
     assert "Document the program" in text
     assert "programming-prompts:v2:docs:start" in text
     assert "programming-prompts:v2:commits:start" not in text
+
+
+def test_configuration_rebuilds_global_file_without_prompt_annotation(tmp_path):
+    root = Path.home() / "projects/programming_prompts"
+    env = {"PROGRAMMING_PROMPTS_DIR": str(root)}
+    kwargs = dict(home=tmp_path, settings_path=tmp_path / "settings.json", environ=env,
+                  selectors=["cca"], version="v2", skill_selectors=["docs"])
+    pp.apply_action("enable", **kwargs)
+    target = tmp_path / ".claude/CLAUDE.md"
+    assert "# Global agent instructions" in target.read_text()
+    assert "## Policy: v2:docs" in target.read_text()
+    pp.apply_action("disable", **kwargs)
+    assert not target.exists()
+    assert pp.annotate_prompt_with_selected_skills("Fix a quoted input", "cca") == "Fix a quoted input"

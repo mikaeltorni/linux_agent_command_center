@@ -8338,7 +8338,7 @@ def _build_parser():
     programming_prompt_actions = programming_prompts.add_subparsers(
         dest="pp_action", required=False
     )
-    for pp_action in ("enable", "disable", "status"):
+    for pp_action in ("enable", "disable", "status", "rebuild"):
         pp_parser = programming_prompt_actions.add_parser(
             pp_action,
             help=f"{pp_action} programming prompts for selected harnesses",
