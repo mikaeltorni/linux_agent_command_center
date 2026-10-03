@@ -53,7 +53,7 @@ DEFAULT_PROMPTS_DIR_NAME = "programming_prompts"
 SETTINGS_KEY = "programming_prompts"
 TRUTHY = frozenset({"1", "true", "yes", "y", "on", "enable", "enabled"})
 FALSY = frozenset({"0", "false", "no", "n", "off", "disable", "disabled"})
-ACTION_NAMES = frozenset({"enable", "disable", "status"})
+ACTION_NAMES = frozenset({"enable", "disable", "status", "rebuild"})
 SKILLS_CONFIG_KEY = "skills"
 # These are source-layout contracts, not a list of skills. Each directory is
 # scanned for immediate child ``SKILL.md`` files, so adding a skill to the
@@ -266,6 +266,11 @@ class HarnessSpec:
         paths = tuple(home / relative for relative in self.instruction_files)
         if self.name == "ca":
             paths += tuple(path / "AGENTS.md" for path in _codex_account_homes(home))
+        if home == Path.home():
+            if self.name == "cca" and os.environ.get("CLAUDE_CONFIG_DIR"):
+                paths += (Path(os.environ["CLAUDE_CONFIG_DIR"]).expanduser() / "CLAUDE.md",)
+            if self.name == "ca" and os.environ.get("CODEX_HOME"):
+                paths += (Path(os.environ["CODEX_HOME"]).expanduser() / "AGENTS.md",)
         return tuple(dict.fromkeys(paths))
 
 
@@ -1006,7 +1011,11 @@ def _skill_deployment_current(
     """
     try:
         source_text = source.read_text(encoding="utf-8")
-        block = _managed_block(source_text.strip(), skill.family, skill)
+        builder = _instruction_builder(prompts_root(home))
+        key = skill.marker_start.removeprefix("<!-- programming-prompts:").removesuffix(":start -->")
+        start, end = builder.Instruction(key, "").markers()
+        section = builder.policy_section(builder.Instruction(key, source_text, str(source.resolve())))
+        block = f"{start}\n{section}\n{end}"
         for path in harness.instruction_paths(home):
             if block not in path.read_text(encoding="utf-8"):
                 logger.warning("stale skill instruction skill=%s path=%s", skill.key, path)
@@ -1283,6 +1292,16 @@ def _skill_matches(
         return False
 
 
+def _previous_source_matches(installed: Path, source: Path, version: str, skill_name: str | None, previous_bodies: tuple[str, ...]) -> bool:
+    """Prove ownership from legacy raw blocks or formatted snapshots."""
+    text = installed.read_text(encoding="utf-8").strip()
+    if text in previous_bodies:
+        return True
+    builder = _instruction_builder(prompts_root())
+    key = f"v2:{skill_name}" if version == "v2" else skill_name or prompt_spec(version).skill_name
+    return builder.policy_section(builder.Instruction(key, text, str(source.resolve()))) in previous_bodies
+
+
 def _install_skills(
     spec: HarnessSpec,
     home: Path,
@@ -1305,7 +1324,7 @@ def _install_skills(
                 installed = target / "SKILL.md"
                 if (target.is_dir() and not target.is_symlink()
                         and installed.is_file()
-                        and installed.read_text(encoding="utf-8").strip() in previous_bodies):
+                        and _previous_source_matches(installed, source, version, skill_name, previous_bodies)):
                     installed.write_bytes(source.read_bytes())
                     logger.info("refreshed managed skill copy path=%s", target)
                     changed = True
@@ -1600,6 +1619,10 @@ def _instruction_builder(root: Path):
     """Load the canonical assembler from the selected content checkout."""
     source = root / "scripts/global_instructions.py"
     if not source.is_file():
+        source = Path(__file__).with_name("global_instructions.py")
+    if not source.is_file():
+        source = Path.home() / "projects/programming_prompts/scripts/global_instructions.py"
+    if not source.is_file():
         raise ProgrammingPromptError(f"global instruction builder missing: {source}")
     spec = importlib.util.spec_from_file_location("acc_global_instructions", source)
     module = importlib.util.module_from_spec(spec)
@@ -1626,10 +1649,14 @@ def save_instruction_snapshot(
             key = skill.marker_start.removeprefix("<!-- programming-prompts:").removesuffix(":start -->")
             owned_keys.append(key)
             if _effective_skill_status(home, settings, {}, harness, skill):
-                instructions.append(builder.Instruction(key, _source_body(_skill_source_path(skill, root))))
+                source = _skill_source_path(skill, root)
+                instructions.append(builder.Instruction(key, _source_body(source), str(source.resolve())))
     changed = []
     for path in harness.instruction_paths(home):
         if builder.write_instructions(path, instructions, owned_keys=owned_keys):
+            if path.exists() and (not path.read_text(encoding="utf-8").strip()
+                                  or _is_managed_leftover(path, path.read_text(encoding="utf-8"))):
+                path.unlink()
             changed.append(path)
     return tuple(changed)
 
@@ -1779,6 +1806,12 @@ def apply_action(
             selected_families[-1],
             skills_by_family,
         )
+    if normalized_action == "rebuild":
+        targets = cli_selectors or HARNESS_NAMES
+        for name in targets:
+            save_instruction_snapshot(HARNESS_BY_NAME[name], target_home, settings, skills_by_family, environ=env)
+        return _build_result(normalized_action, targets, env_overrides, target_home, settings,
+                             controls_by_version, selected_families[-1], skills_by_family)
     missing_families = [family for family in selected_families if not selected_skills.get(family)]
     if normalized_action == "enable" and missing_families and not normalized_skill_selectors:
         family = missing_families[0]
@@ -1868,6 +1901,8 @@ def apply_action(
                 logger.info(message)
                 append_log(message)
 
+    for name in changed:
+        save_instruction_snapshot(HARNESS_BY_NAME[name], target_home, settings, skills_by_family, environ=env)
     _write_settings(settings_file, settings)
     return _build_result(
         normalized_action,

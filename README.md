@@ -613,14 +613,13 @@ Place shortcut flags immediately after the command name and before quoted prompt
   names are accepted as compatibility aliases. For Codex-derived harnesses,
   an explicit disabled state also filters globally discovered programming
   skills at launch, so plugin files outside the harness home cannot re-enable
-  the prompt. At launch, the dispatcher keeps `/goal <user prompt>` first and
-  adds an instruction to read and apply every listed skill before starting work,
-  including establishing the required worktree before repository edits. It then
-  appends one selected-skill reference per line using the provider's native
-  syntax: `$skill-name` for Codex-family runtimes and `/skill-name` for Claude,
-  Grok, and OpenCode. Cline exposes selected skills through its native skills
-  tool, while Cursor receives an always-apply global rule; ACC does not append
-  unsupported text markers for either.
+  the prompt. Selected policies are assembled into the native global instruction
+  file whenever `acc pp enable`, `acc pp disable`, or the configuration menu
+  changes a selection. Launch prompts contain the user task without automatic
+  skill lists. `acc pp rebuild` reapplies saved choices to every harness and
+  registered Codex account without changing selection. Installer defaults are
+  recorded in ACC settings and initialize an unconfigured setup.
+
 - `ca/cr/qa/qr -g` forces a `/goal` prefix even when the default is off, and
   `-ng` forces it off even when the default is on (the two are mutually
   exclusive). Use them before prompt text, for example

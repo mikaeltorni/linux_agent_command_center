@@ -230,3 +230,6 @@ agent_command_center_apply_target_defaults() {
   LMSTUDIO_USER_SERVICE_NAME="${LMSTUDIO_USER_SERVICE_NAME:-lmstudio-serve.service}"
   LMSTUDIO_SERVER_START_EXTRA="${LMSTUDIO_SERVER_START_EXTRA:-}"
 }
+
+# Initial programming policy selection, persisted by installer postflight.
+ACC_PP_DEFAULT_SKILLS="${ACC_PP_DEFAULT_SKILLS:-v2:commits,v2:worktree,v2:workflow,v2:docs,v2:testing}"

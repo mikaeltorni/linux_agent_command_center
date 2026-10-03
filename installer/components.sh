@@ -87,16 +87,42 @@ acc_configure_programming_prompts() {
   fi
   local prompts_dir="${PROGRAMMING_PROMPTS_DIR:-$TARGET_HOME/projects/programming_prompts}"
   local default_skills="${ACC_PP_DEFAULT_SKILLS:-v2:commits,v2:worktree,v2:workflow,v2:docs,v2:testing}"
+  # Preserve defaults and subsequent choices in ACC's own settings.
+  local pp_settings="$TARGET_HOME/.local/state/codex-agent-tracker/settings.json"
+  local initialize
+  initialize="$(run_as_target python3 - "$pp_settings" "$default_skills" <<'PYDEFAULTS'
+import json
+import os
+import sys
+import tempfile
+from pathlib import Path
+path = Path(sys.argv[1])
+settings = json.loads(path.read_text()) if path.is_file() else {}
+pp = settings.setdefault("programming_prompts", {})
+initialize = not bool(pp.get("skills") or pp.get("versions"))
+pp.setdefault("default_skills", [name.strip() for name in sys.argv[2].split(",") if name.strip()])
+path.parent.mkdir(parents=True, exist_ok=True)
+fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=".pp-settings-")
+with os.fdopen(fd, "w") as stream:
+    json.dump(settings, stream, indent=2)
+    stream.write("\n")
+os.replace(temporary, path)
+print("1" if initialize else "0")
+PYDEFAULTS
+)" || return 1
   msg "Retiring generic programming instructions after provider setup"
   run_as_target env \
     HOME="$TARGET_HOME" \
     PROGRAMMING_PROMPTS_DIR="$prompts_dir" \
     "$command_path" pp disable --skill general-programming-guidelines || return 1
-  msg "Enabling configured independent programming skills"
-  run_as_target env \
-    HOME="$TARGET_HOME" \
-    PROGRAMMING_PROMPTS_DIR="$prompts_dir" \
-    "$command_path" pp enable --both --skill "$default_skills"
+  if [[ "$initialize" == "1" ]]; then
+    msg "Enabling initial programming policy defaults"
+    run_as_target env HOME="$TARGET_HOME" PROGRAMMING_PROMPTS_DIR="$prompts_dir" \
+      "$command_path" pp enable --both --skill "$default_skills" || return 1
+  fi
+  msg "Rebuilding configured global instructions for every harness"
+  run_as_target env HOME="$TARGET_HOME" PROGRAMMING_PROMPTS_DIR="$prompts_dir" \
+    "$command_path" pp rebuild
 }
 
 # acc_postflight - retire obsolete numbered wrappers and report skipped root
