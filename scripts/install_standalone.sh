@@ -97,6 +97,10 @@ preinstall_agent_command_center_runtime() {
   run_as_target install -D -m 0755 "$SCRIPT_DIR/scripts/codex-agent-tracker" "$bin_dir/$CODEX_AGENT_TRACKER_COMMAND"
   run_as_target install -D -m 0755 "$SCRIPT_DIR/scripts/claude-auth-token" "$bin_dir/claude-auth-token"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/programming_prompts.py" "$bin_dir/programming_prompts.py"
+  # The setup dependency may supply the content checkout later on a clean host.
+  if [[ -f "$PROGRAMMING_PROMPTS_DIR/scripts/global_instructions.py" ]]; then
+    install_global_instruction_tool
+  fi
   run_as_target rm -f "$bin_dir/agent_command_center_activation.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/agent_model_catalog.py" "$bin_dir/agent_model_catalog.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/acc_help.py" "$bin_dir/acc_help.py"
@@ -508,6 +512,16 @@ main() {
 # Listing/help must print only their own output (the master installer parses
 # --list-components); bypass the surrounding messages for those.
 case "${1:-}" in
+  --instructions-only)
+    # Deploy instruction/runtime files without rebuilding native provider CLIs.
+    preinstall_agent_command_center_runtime
+    install_global_instruction_tool
+    acc_configure_programming_prompts
+    run_as_target env DBUS_SESSION_BUS_ADDRESS="$USER_BUS" XDG_RUNTIME_DIR="$RUNTIME_DIR" \
+      systemctl --user restart "$AGENT_COMMAND_CENTER_SERVICE_NAME"
+    msg "Global instructions applied; start a fresh agent session to load them."
+    exit 0
+    ;;
   --refresh-harnesses)
     refresh_harnesses_from_source
     exit 0

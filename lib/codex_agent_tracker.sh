@@ -29,6 +29,17 @@ command -v acc_install_window_select_hotkeys >/dev/null 2>&1 \
 #     - Shell helpers: ca/cx/cap/cca/cla, cr/ccr/clr, cra/ccra/clra, cac/ccc/clac, qa/qr/qra/qac, fr, acc
 #     - Environment file with exports and shell functions
 #     - .bashrc sourcing hook
+install_global_instruction_tool() {
+  local prompts_dir="${PROGRAMMING_PROMPTS_DIR:-$TARGET_HOME/projects/programming_prompts}"
+  local builder="$prompts_dir/scripts/global_instructions.py"
+  if [[ ! -f "$builder" ]]; then
+    msg "Global instruction builder missing: $builder (install programming_prompts content first)"
+    return 1
+  fi
+  run_as_target install -D -m 0644 "$builder" "$TARGET_HOME/.local/bin/global_instructions.py"
+  run_as_target install -D -m 0755 "$builder" "$TARGET_HOME/.local/bin/acc-build-instructions"
+}
+
 configure_codex_agent_tracker() {
   msg "Configuring Agent Command Center"
 
@@ -110,6 +121,7 @@ configure_codex_agent_tracker() {
   fi
   run_as_target install -D -m 0755 "$scripts_source/agent-command-center" "$command_center_script"
   run_as_target install -D -m 0644 "$scripts_source/programming_prompts.py" "$bin_dir/programming_prompts.py"
+  install_global_instruction_tool
   # Retire the old prompt-injection helper; no harness should receive a skill
   # command from an installed ACC runtime.
   run_as_target rm -f "$bin_dir/agent_command_center_activation.py"

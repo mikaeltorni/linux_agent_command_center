@@ -271,6 +271,8 @@ class HarnessSpec:
                 paths += (Path(os.environ["CLAUDE_CONFIG_DIR"]).expanduser() / "CLAUDE.md",)
             if self.name == "ca" and os.environ.get("CODEX_HOME"):
                 paths += (Path(os.environ["CODEX_HOME"]).expanduser() / "AGENTS.md",)
+            if self.name == "ga" and os.environ.get("GROK_HOME"):
+                paths += (Path(os.environ["GROK_HOME"]).expanduser() / "AGENTS.md",)
         return tuple(dict.fromkeys(paths))
 
 
@@ -1653,11 +1655,17 @@ def save_instruction_snapshot(
                 instructions.append(builder.Instruction(key, _source_body(source), str(source.resolve())))
     changed = []
     for path in harness.instruction_paths(home):
+        if instructions and path.suffix == ".mdc" and not path.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(_instruction_header(path), encoding="utf-8")
         if builder.write_instructions(path, instructions, owned_keys=owned_keys):
             if path.exists() and (not path.read_text(encoding="utf-8").strip()
                                   or _is_managed_leftover(path, path.read_text(encoding="utf-8"))):
                 path.unlink()
             changed.append(path)
+        if harness.name in {"ca", "qa", "oa", "na"}:
+            budget = max(1048576, (path.stat().st_size if path.exists() else 0) + 65536)
+            builder.ensure_codex_instruction_budget(path.parent, budget)
     return tuple(changed)
 
 
