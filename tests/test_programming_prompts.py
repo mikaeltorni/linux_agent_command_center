@@ -246,122 +246,13 @@ def test_manual_skill_registration_is_loaded_from_settings(tmp_path: Path):
     ) == ("review",)
 
 
-def test_prompt_annotation_appends_selected_skills_after_user_prompt(tmp_path: Path):
-    """Launch text keeps the goal prompt first and appends native skill refs."""
-    prompts = tmp_path / "prompts"
-    _write_source(prompts)
-    _write_dynamic_v2_sources(prompts, names=("srp", "logging"))
-    home = tmp_path / "home"
-    settings = home / "settings.json"
-    _apply(
-        "enable",
-        home,
-        None,
-        selectors=["ca"],
-        both=True,
-        environ={"PROGRAMMING_PROMPTS_DIR": str(prompts)},
-    )
-
-    annotated = pp.annotate_prompt_with_selected_skills(
-        "/goal fix the bug",
-        "ca",
-        home=home,
-        settings_path=settings,
-        environ={"PROGRAMMING_PROMPTS_DIR": str(prompts)},
-    )
-    assert annotated == (
-        "/goal fix the bug\n\n"
-        "Before starting work, read every skill listed below and apply ALL of them "
-        "throughout this task. Follow their required order: read the project "
-        "instructions and skills first, then establish the required worktree "
-        "before editing repository files. For required worktree isolation, follow "
-        "the skill's exact project/task layout. Derive the project name from the "
-        "physical live repository basename for the project component of both the "
-        "worktree directory and task branch; never substitute an agent, model, or account "
-        "name. Verify the physical worktree path and task branch before each "
-        "edit and commit.\n\n"
-        "$general-programming-guidelines\n"
-        "$logging\n"
-        "$srp"
-    )
-
-
-def test_prompt_annotation_moves_multiline_goal_text_onto_goal_line(tmp_path: Path):
-    """A pasted goal command does not leave the task text in a second block."""
-    source = _write_source(tmp_path / "prompts")
-    home = tmp_path / "home"
-    _apply("enable", home, source, selectors=["ca"])
-
-    annotated = pp.annotate_prompt_with_selected_skills(
-        "/goal\nfix the bug\nthen run the tests",
-        "ca",
-        home=home,
-        settings_path=home / "settings.json",
-    )
-
-    assert annotated == (
-        "/goal fix the bug\n"
-        "then run the tests\n\n"
-        "Before starting work, read every skill listed below and apply ALL of them "
-        "throughout this task. Follow their required order: read the project "
-        "instructions and skills first, then establish the required worktree "
-        "before editing repository files. For required worktree isolation, follow "
-        "the skill's exact project/task layout. Derive the project name from the "
-        "physical live repository basename for the project component of both the "
-        "worktree directory and task branch; never substitute an agent, model, or account "
-        "name. Verify the physical worktree path and task branch before each "
-        "edit and commit.\n\n"
-        "$general-programming-guidelines"
-    )
-
-
-@pytest.mark.parametrize(
-    ("harness_name", "skill_prefix"),
-    [
-        ("ca", "$"),
-        ("qa", "$"),
-        ("oa", "$"),
-        ("na", "$"),
-        ("cca", "/"),
-        ("cla", None),
-        ("oca", "/"),
-        ("ga", "/"),
-        ("cu", None),
-    ],
-)
-def test_prompt_annotation_uses_each_harness_native_skill_protocol(
-    tmp_path: Path, harness_name: str, skill_prefix: str | None
-):
-    """Every harness gets its native explicit syntax or native-tool behavior."""
-    source = _write_source(tmp_path / "prompts")
-    home = tmp_path / "home"
-    _apply("enable", home, source, selectors=[harness_name])
-
-    annotated = pp.annotate_prompt_with_selected_skills(
-        "/goal inspect the repository",
-        harness_name,
-        home=home,
-        settings_path=home / "settings.json",
-    )
-
-    if skill_prefix is None:
-        # Cline discovers skills through its native tool and Cursor receives an
-        # always-apply rule; neither has a text marker ACC can safely append.
-        assert annotated == "/goal inspect the repository"
-    else:
-        assert annotated == (
-            "/goal inspect the repository\n\n"
-            "Before starting work, read every skill listed below and apply ALL of them "
-            "throughout this task. Follow their required order: read the project "
-            "instructions and skills first, then establish the required worktree "
-            "before editing repository files. For required worktree isolation, follow "
-            "the skill's exact project/task layout. Derive the project name from the "
-            "physical live repository basename for the project component of both the "
-            "worktree directory and task branch; never substitute an agent, model, or account "
-            "name. Verify the physical worktree path and task branch before each "
-            "edit and commit.\n\n"
-            f"{skill_prefix}general-programming-guidelines"
-        )
+@pytest.mark.parametrize("harness_name", pp.HARNESS_NAMES)
+@pytest.mark.parametrize("prompt", ["", "  ", "/goal inspect the repository", "/goal\nfix the bug\nkeep the details"])
+def test_prompt_annotation_preserves_user_text_for_every_harness(tmp_path, harness_name, prompt):
+    """Global policy loading never adds skill commands or rewrites user text."""
+    assert pp.annotate_prompt_with_selected_skills(
+        prompt, harness_name, home=tmp_path, settings_path=tmp_path / "settings.json",
+    ) == prompt
 
 
 def test_v2_source_resolution_uses_explicit_checkout_without_fallback(tmp_path: Path):

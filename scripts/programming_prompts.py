@@ -1030,66 +1030,8 @@ def annotate_prompt_with_selected_skills(
     settings_path: Path | None = None,
     environ: Mapping[str, str] | None = None,
 ) -> str:
-    """Append selected skills after the user prompt using native syntax.
-
-    Args:
-        prompt: Prompt text that will be sent to the agent.
-        harness_name: ACC harness family receiving the prompt.
-        home: Target home used for skill selection.
-        settings_path: Persistent ACC settings file.
-        environ: Optional environment mapping containing the checkout override.
-
-    Returns:
-        Prompt text whose first content is the user's prompt (normally
-        ``/goal <user prompt>``), followed by an explicit read-and-apply
-        instruction and one native skill reference per line. Cline and Cursor
-        return the prompt unchanged because their
-        selected content is supplied through native configuration, not a
-        documented text marker.
-    """
-    if not prompt or not prompt.strip():
-        return prompt
-    names = selected_skill_names(
-        harness_name,
-        home=home,
-        settings_path=settings_path,
-        environ=environ,
-    )
-    if not names:
-        return prompt
-    harness = HARNESS_BY_NAME[harness_name.strip().lower()]
-    prefix = harness.skill_invocation_prefix
-    if prefix is None:
-        logger.info(
-            "programming skills available through native tool harness=%s skills=%s",
-            harness.name,
-            ",".join(names),
-        )
-        return prompt
-
-    references = "\n".join(
-        f"{prefix}{_native_skill_reference_name(name)}" for name in names
-    )
-    normalized_prompt = _normalize_goal_prompt(prompt)
-    logger.info(
-        "programming skill read-first instruction and references appended harness=%s prefix=%s skills=%s",
-        harness.name,
-        prefix,
-        ",".join(names),
-    )
-    prompt_body = normalized_prompt.rstrip("\n")
-    activation = (
-        "Before starting work, read every skill listed below and apply ALL of them "
-        "throughout this task. Follow their required order: read the project "
-        "instructions and skills first, then establish the required worktree "
-        "before editing repository files. For required worktree isolation, follow "
-        "the skill's exact project/task layout. Derive the project name from the "
-        "physical live repository basename for the project component of both the "
-        "worktree directory and task branch; never substitute an agent, model, or account "
-        "name. Verify the physical worktree path and task branch before each "
-        "edit and commit."
-    )
-    return f"{prompt_body}\n\n{activation}\n\n{references}"
+    """Return the user prompt unchanged; policies are global instance files."""
+    return prompt
 
 
 def _native_skill_reference_name(selected_name: str) -> str:
