@@ -501,6 +501,10 @@ def test_standalone_installer_delegates_lmstudio_serving():
     assert "lm_studio|LM Studio local-agent serving (optional delegated install)|off|" in components
     assert "qwen3_8_27b_model|" in components
     assert "install_qwen3_8_27b_model" in components
+    default_preset = json.loads(
+        (ROOT_DIR / "installation_configs" / "default.json").read_text(encoding="utf-8")
+    )
+    assert default_preset["components"]["qwen3_8_27b_model"]["on"] == 0
     component_listing = subprocess.run(
         ["bash", str(ROOT_DIR / "install.sh"), "--list-components"],
         capture_output=True, text=True, check=False,
