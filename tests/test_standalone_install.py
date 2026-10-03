@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import ast
 import json
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -25,6 +26,11 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 
 def _sibling_checkout(name: str, marker: str) -> Path | None:
     """Find a real sibling checkout while skipping nested worktree group dirs."""
+    override = os.environ.get(f"ACC_TEST_{name.upper()}_DIR")
+    if override:
+        candidate = Path(override)
+        if (candidate / marker).is_file():
+            return candidate
     for parent in ROOT_DIR.parents:
         candidate = parent / name
         if (candidate / marker).is_file():
@@ -486,7 +492,7 @@ def test_acc_does_not_install_programming_prompt_skills():
 
 
 def test_standalone_installer_delegates_lmstudio_serving():
-    """LM Studio serving is delegated to linux_lmstudio_local_agents, not bundled."""
+    """LM Studio owns Qwen model installation, which ACC leaves optional by default."""
     source = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
     components = (ROOT_DIR / "installer" / "components.sh").read_text(encoding="utf-8")
 
@@ -495,6 +501,16 @@ def test_standalone_installer_delegates_lmstudio_serving():
     assert "lm_studio|LM Studio local-agent serving (optional delegated install)|off|" in components
     assert "qwen3_8_27b_model|" in components
     assert "install_qwen3_8_27b_model" in components
+    component_listing = subprocess.run(
+        ["bash", str(ROOT_DIR / "install.sh"), "--list-components"],
+        capture_output=True, text=True, check=False,
+    )
+    assert component_listing.returncode == 0, component_listing.stderr
+    qwen_component = next(
+        line.split("\t") for line in component_listing.stdout.splitlines()
+        if line.startswith("qwen3_8_27b_model\t")
+    )
+    assert qwen_component[2] == "off"
     setup_root = _sibling_checkout(
         "linux_codex_claude_code_setup", "installer/components.sh"
     )
@@ -509,7 +525,9 @@ def test_standalone_installer_delegates_lmstudio_serving():
         (model_owner / "configs" / "lmstudio" / "model-profiles.json").read_text(encoding="utf-8")
     )
     qwen_profile = next(profile for profile in model_catalog["profiles"] if profile["id"] == "qwen3.8-27b")
-    assert qwen_profile["default_startup"] is True
+    assert qwen_profile["default_install"] is False
+    assert qwen_profile["default_main"] is True
+    assert qwen_profile["default_startup"] is False
     assert qwen_profile["load_key"] == "qwen3.8-27b@q3_k_xl"
     # ACC no longer bundles its own LM Studio serving implementation.
     assert 'source "$SCRIPT_DIR/lib/lm_studio.sh"' not in source
@@ -517,7 +535,7 @@ def test_standalone_installer_delegates_lmstudio_serving():
 
 
 def test_acc_owns_interactive_repeatable_coding_model_configuration():
-    """ACC should offer interactive additions and a noninteractive Qwen3.8-27B default."""
+    """ACC keeps Qwen3.8-27B available as an explicit model opt-in."""
     source = (ROOT_DIR / "lib" / "codex_wrapper.sh").read_text(encoding="utf-8")
     components = (ROOT_DIR / "installer" / "components.sh").read_text(encoding="utf-8")
     assert "configure_acc_models" in source
