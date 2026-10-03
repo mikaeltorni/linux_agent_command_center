@@ -294,25 +294,28 @@ rules this repository no longer restates.
 The independent programming skills supply the selected engineering policies.
 The retired generic prompt is removed; installer postflight cleans up its
 managed native instruction blocks and enables the V2 baseline including testing.
-Agent Command Center appends native skill references to dispatched prompts.
-It discovers current `SKILL.md` files, supports independent per-skill
-selection with `acc pp enable --skill`, and can enable ORIGINAL plus V2
-together with `acc pp enable --both`; the user task stays first, followed by an instruction to read and apply all
-selected skills before work, then the native skill references. Use `acc pp enable`, `acc pp
-disable`, or `acc pp status` to manage native programming-prompt files per
-harness; use `-ca`,
-`-cca`, and the other harness selectors when a single harness is in scope.
+Agent Command Center compiles the selected policies into each harness's native
+global instruction file using the shared `programming_prompts/scripts/global_instructions.py`
+builder. Dispatched prompts contain the user task without an automatic skill list
+or read-first preamble. It discovers current `SKILL.md` files, supports independent
+per-skill selection with `acc pp enable --skill`, and can enable ORIGINAL plus V2
+together with `acc pp enable --both`. Use `acc pp enable`, `acc pp disable`,
+`acc pp configure`, or `acc pp rebuild` to regenerate native files; `rebuild`
+preserves every saved selection. Use `acc pp status` to inspect them and `-ca`,
+`-cca`, or another harness selector to limit the operation. Selecting workflow
+in the generated global instruction file explicitly invokes that policy.
 Manual skill registrations live in the persistent tracker settings. Feature commits belong to the selected `commits` skill; isolation and branch
 policy belong to the selected `worktree` skill. The general programming
 guidelines retain engineering checks without duplicating those policies.
 
 ## Skills apply only when the command runs
 
-Skill files are installed into a harness **only** by an `acc pp enable` run.
-Nothing re-reads the checkout afterwards: there is no watcher, no timer, and no
-per-launch refresh. `acc pp` copies the managed instruction block and links the
-skill directory once, and the harness keeps serving that copy until the command
-runs again. So editing a `SKILL.md` in `PROGRAMMING_PROMPTS_DIR` changes what
+Skill files and consolidated instructions are refreshed when `acc pp enable`,
+`disable`, menu configuration, or `rebuild` runs. Nothing re-reads the checkout
+afterwards: there is no watcher, timer, or per-launch refresh. The command
+assembles the saved selection into the native global document and maintains
+owned native skill registrations; the harness keeps that snapshot until the
+command runs again. So editing a `SKILL.md` in `PROGRAMMING_PROMPTS_DIR` changes what
 *would* be installed, never what a live agent is currently reading. After
 improving a skill, reapply it — `acc pp enable -v2 --skill <name>` — or the
 change stays invisible to every running harness.
@@ -341,7 +344,9 @@ fi
 Which skills a fresh machine gets is data, not code: `ACC_PP_DEFAULT_SKILLS` in
 the installer baseline owns that list. Add a skill there when it should be
 enabled by default after installation, and reapply on this machine with the
-same `acc pp enable` command.
+same `acc pp enable` command. The installer saves the baseline as
+`programming_prompts.default_skills` in tracker settings and preserves configured
+selections on subsequent installs.
 
 ## Mirroring one harness's skill set onto another
 

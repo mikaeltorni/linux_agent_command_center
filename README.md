@@ -561,14 +561,15 @@ Place shortcut flags immediately after the command name and before quoted prompt
   (`on`/`toggle`/`status` are also accepted). The setting persists across
   reboots and applies to the very next launch — no restart needed. Commit-mode
   aliases never auto-prefix; they only add `/goal` when `-g` is given.
-- Place `-ns` before the prompt to skip ACC-selected skill instructions and
-  references for one launch. Codex-derived runtimes also omit ACC's skill-filter
-  override; installed/provider-native skills remain untouched. `-ns` does not
+- Place `-ns` before the prompt to omit ACC's skill-filter override for one
+  launch. Native global instructions still load from the instance home. Change
+  their selection with `acc pp disable` or `acc pp configure`. `-ns` does not
   disable the default `/goal` prefix, so combine it with `-ng` to omit both.
 - V2 `commits`, `worktree`, `workflow`, `docs`, and `testing` are enabled by
   default after installation. Installer postflight disables the retired generic
-  programming prompt across all harnesses and registered Codex accounts. `workflow` runs only
-  when explicitly invoked by a user; `docs` supplies its documentation phase.
+  programming prompt across all harnesses and registered Codex accounts. Selecting
+  `workflow` in the generated global instructions explicitly enables its ordered
+  workflow; `docs` supplies its documentation phase.
   For ACC agent terminals on X11, the four-row task list appears beneath the
   window controls at the upper right. ACC gives each wrapped session its own
   `tmp/workflow/<session-id>.md` inside the launch project, so two agents in one
@@ -1404,7 +1405,8 @@ logs a placement failure without falling back to a workspace-changing activation
 and native skill files in every registered Codex account. A saved enabled
 selection alone does not pass: missing files, broken links, and stale copies
 require reapplication with `acc pp enable --skill v2:worktree`.
-# Global instruction snapshots
+
+## Global instruction snapshots
 
 `scripts/programming_prompts.py` exposes `save_instruction_snapshot` for
 assembling the persisted harness selection into its native global instruction
@@ -1421,5 +1423,23 @@ and registered Codex instance, and restarts the ACC tracker service. It performs
 no provider CLI build and launches no agent. Normal installs package the same
 tool. Codex homes receive a document budget of at least 1 MiB; custom
 `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, and `GROK_HOME` are included when configured.
-Fresh sessions load the generated files; existing conversations retain their
-startup context until resumed or relaunched.
+Start a fresh session to load the regenerated files; an existing conversation
+may retain its earlier startup context.
+
+Use `acc pp configure` for the menu, `acc pp enable -v2 --skill commits,docs`
+or `acc pp disable -v2 --skill docs` to change selections, and `acc pp rebuild`
+to regenerate all snapshots without changing any selection. Harness selectors
+(such as `-ca -cca`) narrow these operations. Defaults and selections are
+persisted in `~/.local/state/codex-agent-tracker/settings.json` under
+`programming_prompts`; `default_skills` records the installation baseline from
+`ACC_PP_DEFAULT_SKILLS`. Reinstallation preserves configured choices.
+
+For an explicit instance destination, the standalone builder accepts the same
+policy names, for example:
+
+```bash
+acc-build-instructions --skills v2:commits,v2:worktree,v2:docs --runtime claude --config-home ~/.claude
+```
+
+Use `acc pp` to keep ACC's saved selection and generated files in sync. The
+standalone builder writes only the requested destination.
