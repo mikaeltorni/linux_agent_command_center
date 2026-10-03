@@ -1,12 +1,15 @@
 # Agent Command Center
 
-The default `qwen3_8_27b_model` component now owns the coding-model choice. In its
-standalone or master submenu, press `→` on that row to open the model configurator provided by
-`linux_lmstudio_local_agents`; Qwen3.8-27B remains selected for startup, while `A`
-can add any number of Hugging Face URLs or `owner/model@quant` entries. Model
-downloads and runtime group/environment behavior remain centralized in that
-owner repository. A standalone ACC checkout clones that public owner on first
-model configuration/install when no sibling checkout exists.
+The `qwen3_8_27b_model` component is optional and off by default. Select it with
+`bash install.sh --select qwen3_8_27b_model`, or enable it in the standalone or
+master component menu. It delegates Qwen3.8-27B model installation to
+`linux_lmstudio_local_agents`, where the model is also not installed or loaded
+at startup by default. In the model configurator, press `A` to add Hugging Face
+URLs or `owner/model@quant` entries. Model downloads and runtime
+group/environment behavior remain centralized in the owner repository. A
+standalone ACC checkout clones that public owner on first model
+configuration/install when no sibling checkout exists. This component controls
+the LM Studio model; the separate Qwen Codex CLI harness remains available.
 
 > Part of [installation_scripts](https://github.com/mikaeltorni/installation_scripts) — the master installer that orchestrates a productivity-focused Ubuntu 24.04 desktop setup (workspaces, hotkeys, window tiling, programming tools, and more). Tested on Ubuntu 24.04.4 LTS.
 
@@ -906,9 +909,10 @@ OS window title through a silent Kitty helper, including windows already open
 with an older fixed title; no terminal restart is required.
 
 `linux_lmstudio_local_agents` owns the LM Studio AppImage, model registry,
-downloads, boot script, and serving service. ACC retains only an optional
-delegated `lm_studio` component for standalone fallback and does not expose or
-silently install model components.
+downloads, boot script, and serving service. ACC retains an optional delegated
+`lm_studio` component for standalone fallback and exposes
+`qwen3_8_27b_model` as a separate opt-in component. The Qwen model component is
+off by default, so default installs do not download model weights.
 
 `configs/lmstudio/defaults.sh` is the source of truth for Agent Command Center
 defaults, including Local/Qwen homes, Codex status-line entries, TTS URLs, LM
@@ -950,8 +954,8 @@ Common environment overrides:
 | `ACC_PP_DEFAULT_SKILLS` | `v2:commits,v2:worktree,v2:workflow,v2:docs,v2:testing` | comma-separated skills enabled after provider setup; manually selected skills remain intact |
 | `ACC_PP_<HARNESS>` | unset | ORIGINAL per-harness prompt action override; use `CA`, `CCA`, `CLA`, `QA`, `OA`, `NA`, `OCA`, or `GA` |
 | `ACC_PP_V2_<HARNESS>` | unset | V2 per-harness prompt action override using the same harness suffixes |
-| `LMSTUDIO_CODING_AGENT_MODEL` | `qwen3.8-27b` | Local/Qwen coding model key |
-| `LMSTUDIO_DOWNLOAD_MODELS` | `1` | download all cataloged coding models during installation |
+| `LMSTUDIO_CODING_AGENT_MODEL` | `qwen3.8-27b` | Local/Qwen coding model key used when the optional model component is selected |
+| `LMSTUDIO_DOWNLOAD_MODELS` | `1` | allow downloads of selected catalog models when the optional model component runs |
 | `LMSTUDIO_DAEMON_SETTLE_SECONDS` | `8` | wait after `lms daemon up` before loading models |
 | `LMSTUDIO_LLM_RUNTIME_ALIAS` | CUDA llama.cpp runtime alias | optional LM Studio runtime selection |
 | `QWEN_CODEX_AUTO_COMPACT_TOKEN_LIMIT` | `86016` | Local/Qwen token count that triggers automatic context compaction |
@@ -1265,6 +1269,7 @@ bash install.sh                 # interactive component selection (TTY), else de
 bash install.sh --default       # install all default-on components, no prompts
 bash install.sh --all           # install every component, no prompts
 bash install.sh --select a,b    # install exactly these component ids
+bash install.sh --select qwen3_8_27b_model  # opt in to the LM Studio Qwen model
 bash install.sh --list-components  # print: id<TAB>label<TAB>default
 ```
 
@@ -1274,6 +1279,7 @@ or none, and **Enter** installs the selection. Components:
 | Component id | Description | Default |
 |---|---|---|
 | `lm_studio` | LM Studio local-agent serving (optional delegated install; the master installer exposes `linux_lmstudio_local_agents` directly) | off |
+| `qwen3_8_27b_model` | Local LM Studio Qwen3.8-27B model and catalog configurator | off |
 | `qwen_notify_hook` | Qwen notify hook refresh | on |
 | `openrouter_notify_hook` | OpenRouter Codex (`oa`/`openr`) CLI install/refresh | on |
 | `claude_integration` | Claude Code ACC project-instruction hook | on |
