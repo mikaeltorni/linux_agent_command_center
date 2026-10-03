@@ -22,9 +22,11 @@ text marker.
 from __future__ import annotations
 
 import json
+import importlib.util
 import os
 import re
 import shutil
+import sys
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -1650,6 +1652,44 @@ def _effective_skill_status(
     if family_configured is not None:
         return family_configured
     return _skill_has_managed_content(harness, home, skill)
+
+
+def _instruction_builder(root: Path):
+    """Load the canonical assembler from the selected content checkout."""
+    source = root / "scripts/global_instructions.py"
+    if not source.is_file():
+        raise ProgrammingPromptError(f"global instruction builder missing: {source}")
+    spec = importlib.util.spec_from_file_location("acc_global_instructions", source)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def save_instruction_snapshot(
+    harness: HarnessSpec,
+    home: Path,
+    settings: dict,
+    skills_by_family: Mapping[str, tuple[SkillSpec, ...]],
+    *,
+    environ: Mapping[str, str] | None = None,
+) -> tuple[Path, ...]:
+    """Save the harness selection to every registered native instance home."""
+    root = prompts_root(home, environ)
+    builder = _instruction_builder(root)
+    instructions = []
+    owned_keys = []
+    for skills in skills_by_family.values():
+        for skill in skills:
+            key = skill.marker_start.removeprefix("<!-- programming-prompts:").removesuffix(":start -->")
+            owned_keys.append(key)
+            if _effective_skill_status(home, settings, {}, harness, skill):
+                instructions.append(builder.Instruction(key, _source_body(_skill_source_path(skill, root))))
+    changed = []
+    for path in harness.instruction_paths(home):
+        if builder.write_instructions(path, instructions, owned_keys=owned_keys):
+            changed.append(path)
+    return tuple(changed)
 
 
 def _build_result(

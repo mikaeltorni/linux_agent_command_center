@@ -1405,3 +1405,9 @@ logs a placement failure without falling back to a workspace-changing activation
 and native skill files in every registered Codex account. A saved enabled
 selection alone does not pass: missing files, broken links, and stale copies
 require reapplication with `acc pp enable --skill v2:worktree`.
+# Global instruction snapshots
+
+`scripts/programming_prompts.py` exposes `save_instruction_snapshot` for
+assembling the persisted harness selection into its native global instruction
+file. Codex snapshots cover every account registered with ACC. The canonical
+assembler is owned by `programming_prompts/scripts/global_instructions.py`.
