@@ -1082,12 +1082,13 @@ def test_workflow_stage_parser_reads_the_active_row(tmp_path):
 
 def test_workflow_stage_panel_is_below_the_titlebar_controls():
     """The stage follows the right edge inside the terminal content area."""
-    from kitty_outline_helper import WorkflowChecklistSpec
+    import kitty_outline_helper as helper
+    from kitty_outline_helper import WorkflowProgressSpec
 
     display = MagicMock()
     display.text_extents.return_value = (120, 14, 11)
     banner = TerminalBannerHost(display, "n1", align="right", y_offset=42)
-    banner.spec = WorkflowChecklistSpec((("Write code", "in_progress"),))
+    banner.spec = WorkflowProgressSpec((("Write code", "in_progress"),))
     banner.win = 10
     banner._draw = object()
     banner._ensure_window = lambda: True  # type: ignore[method-assign]
@@ -1124,10 +1125,10 @@ def test_workflow_project_is_remembered_before_its_frame(tmp_path):
     assert app._workflows == {}
 
 
-def test_workflow_checklist_marks_completed_and_current_tasks(tmp_path):
-    """A session file becomes a live checkbox list in its terminal panel."""
+def test_workflow_progress_colors_completed_active_and_pending_phases(tmp_path):
+    """A session file becomes four colored phase segments without checkbox text."""
     from agent_workflow_status import read_workflow_tasks
-    from kitty_outline_helper import WorkflowChecklistSpec
+    from kitty_outline_helper import WorkflowProgressSpec
 
     plan = tmp_path / "tmp" / "workflow" / "session-1.md"
     plan.parent.mkdir(parents=True)
@@ -1141,24 +1142,26 @@ def test_workflow_checklist_marks_completed_and_current_tasks(tmp_path):
         "| 4 | Write documentation | pending | later |\n"
     )
     tasks = read_workflow_tasks(plan)
-    text = WorkflowChecklistSpec(tasks).text()
-    assert text.splitlines() == [
-        "Workflow · Write code",
-        "[x] Plan",
-        "[x] Establish worktree",
-        "[>] Write code",
-        "[ ] Write documentation",
-    ]
+    spec = WorkflowProgressSpec(tasks)
+    assert spec.text() == "Workflow"
+    rectangles = spec.rectangles(280)
+    assert len(rectangles) == 4
+    assert [item[1] for item in rectangles] == [67, 67, 67, 67]
+    assert rectangles[0][2] == (92, 168, 255)
+    assert rectangles[1][2] == (174, 129, 255)
+    assert rectangles[2][2] == (255, 198, 79)
+    assert rectangles[3][2] == (48, 52, 64)
+    assert "[" not in spec.text()
 
-
-def test_multiline_workflow_panel_reserves_height_for_all_rows():
-    """All checklist rows fit in the right-aligned panel below the controls."""
-    from kitty_outline_helper import WorkflowChecklistSpec
+def test_workflow_bar_has_compact_height_instead_of_a_checklist():
+    """The bar occupies one slim strip at the same top-right position."""
+    import kitty_outline_helper as helper
+    from kitty_outline_helper import WorkflowProgressSpec
 
     display = MagicMock()
     display.text_extents.return_value = (120, 14, 11)
     banner = TerminalBannerHost(display, "n1", align="right", y_offset=42)
-    banner.spec = WorkflowChecklistSpec((("Plan", "complete"), ("Write code", "in_progress")))
+    banner.spec = WorkflowProgressSpec((("Plan", "complete"), ("Write code", "in_progress")))
     banner.win = 10
     banner._draw = object()
     banner._ensure_window = lambda: True  # type: ignore[method-assign]
@@ -1166,7 +1169,7 @@ def test_multiline_workflow_panel_reserves_height_for_all_rows():
 
     banner.place(100, 200, 800, thickness=4, parent=None, offset=None, now=1)
 
-    assert display.place.call_args[0][4] >= 3 * 14
+    assert display.place.call_args[0][4] == 8 + 2 * helper.BANNER_PAD_Y
 
 
 def test_workflow_panel_reloads_the_agents_edited_plan(tmp_path, monkeypatch):
@@ -1187,12 +1190,12 @@ def test_workflow_panel_reloads_the_agents_edited_plan(tmp_path, monkeypatch):
     host.set_workflow_project(str(tmp_path))
     monkeypatch.setattr(helper.time, "monotonic", lambda: 10.0)
     host._refresh_workflow()
-    assert "[>] Establish worktree" in host.workflow.spec.text()
+    assert host.workflow.spec.tasks[-1] == ("Establish worktree", "in_progress")
 
     plan.write_text(content.replace("in_progress", "complete"))
     monkeypatch.setattr(helper.time, "monotonic", lambda: 11.0)
     host._refresh_workflow()
-    assert "[x] Establish worktree" in host.workflow.spec.text()
+    assert host.workflow.spec.tasks[-1] == ("Establish worktree", "complete")
 
 
 def test_ready_glow_is_once_per_completion_and_acknowledged_by_focus():
@@ -1512,3 +1515,23 @@ def test_behind_age_protocol_roundtrip_and_legacy_support():
     assert app._ages["n1"].text(1_000_007) == "↓3 · 0:07"
     app._handle_age("AGE n1 125 130 140 1000000 ago invalid".split())
     assert app._ages["n1"].text(1_000_007) == "7s ago"
+
+
+def test_workflow_progress_paints_real_colored_rectangles(monkeypatch):
+    import kitty_outline_helper as helper
+    display = MagicMock()
+    display.text_extents.return_value = (120, 14, 11)
+    banner = TerminalBannerHost(display, "n1", align="right", y_offset=42)
+    banner.spec = helper.WorkflowProgressSpec((("Plan", "complete"), ("Write code", "in_progress")))
+    banner.win = 10
+    banner._ensure_window = lambda: True
+    banner.place(100, 200, 800, 4, None, None, now=1)
+    assert display.paint_progress.call_count == 1
+    rectangles = display.paint_progress.call_args.args[1]
+    assert len(rectangles) == 2
+    assert all(rect[3] == 8 for rect in rectangles)
+    assert rectangles[0][-1] != rectangles[1][-1]
+    assert display.place.call_args.args[4] < 30
+    display.paint_progress.reset_mock()
+    banner.place(100, 200, 800, 4, None, None, now=1.1)
+    display.paint_progress.assert_not_called()

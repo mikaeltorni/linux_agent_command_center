@@ -638,26 +638,34 @@ class TagsSpec:
 
 
 @dataclass(frozen=True)
-class WorkflowChecklistSpec:
-    """The agent's ordered plan shown as a compact multiline checkbox panel."""
+class WorkflowProgressSpec:
+    """A slim colored phase bar, anchored below the top-right titlebar."""
 
     tasks: tuple[WorkflowTask, ...]
     rgb: tuple[int, int, int] = (0xE8, 0xEC, 0xF4)
 
     def text(self, now: float | None = None) -> str:
-        """Render pending, active, completed, and skipped rows distinctly."""
-        del now
-        if not self.tasks:
-            return ""
-        markers = {
-            "pending": "[ ]",
-            "in_progress": "[>]",
-            "complete": "[x]",
-            "skipped": "[-]",
-        }
-        lines = [f"Workflow · {workflow_stage(self.tasks)}"]
-        lines.extend(f"{markers[status]} {task}" for task, status in self.tasks)
-        return "\n".join(lines)
+        """Supply a stable geometry key; this revision paints only the bar."""
+        return "Workflow" if self.tasks else ""
+
+    def rectangles(self, width: int) -> tuple[tuple[int, int, tuple[int, int, int]], ...]:
+        """Return disjoint segment offsets, widths and colors within the bar."""
+        palette = ((92, 168, 255), (174, 129, 255), (55, 211, 190), (238, 171, 87))
+        count = len(self.tasks)
+        if not count:
+            return ()
+        gap = min(4, max(0, (width - count) // max(1, count - 1)))
+        usable = max(0, width - gap * (count - 1))
+        rects = []
+        for index, (_, status) in enumerate(self.tasks):
+            left = usable * index // count + gap * index
+            right = usable * (index + 1) // count + gap * index
+            color = palette[index % len(palette)] if status == "complete" else (
+                (255, 198, 79) if status == "in_progress" else (
+                    (72, 77, 89) if status == "skipped" else (48, 52, 64)))
+            if right > left:
+                rects.append((left, right - left, color))
+        return tuple(rects)
 
 
 class X11Display:
@@ -1046,6 +1054,19 @@ class X11Display:
         _X11.XClearWindow(self.dpy, win)
         self._set_opacity(win, opacity)
 
+    def paint_progress(
+        self, win: int,
+        rectangles: tuple[tuple[int, int, int, int, tuple[int, int, int]], ...],
+    ) -> None:
+        """Paint solid colored segments with the display's reusable graphics context."""
+        gc = getattr(self, "_glow_gc", None)
+        if gc is None:
+            gc = self._glow_gc = _X11.XCreateGC(self.dpy, self.root, 0, None)
+        for x, y, width, height, rgb in rectangles:
+            _X11.XSetForeground(self.dpy, gc, self.pixel_for(rgb))
+            _X11.XFillRectangle(self.dpy, win, gc, x, y, width, height)
+        _X11.XFlush(self.dpy)
+
     def paint_ready_glow(
         self, win: int, edge: str, width: int, height: int,
         base: tuple[int, int, int], intensity: float,
@@ -1133,7 +1154,7 @@ class TerminalBannerHost:
         self.y_offset = max(int(y_offset), 0)
         self.spec: (
             BannerSpec | AgeSpec | IndexSpec | TagsSpec
-            | WorkflowChecklistSpec | None
+            | WorkflowProgressSpec | None
         ) = None
         self.win = 0
         self._draw: Any = None
@@ -1149,7 +1170,7 @@ class TerminalBannerHost:
         self,
         spec: (
             BannerSpec | AgeSpec | IndexSpec | TagsSpec
-            | WorkflowChecklistSpec | None
+            | WorkflowProgressSpec | None
         ),
     ) -> None:
         """Replace the banner content; ``None`` hides it on the next tick."""
@@ -1232,7 +1253,11 @@ class TerminalBannerHost:
         box_width = min(
             max(1, int(width) - 2 * thickness), text_width + 2 * BANNER_PAD_X
         )
-        box_height = line_height * len(lines) + 2 * BANNER_PAD_Y
+        if isinstance(self.spec, WorkflowProgressSpec):
+            box_width = min(max(1, int(width) - 2 * thickness), 280)
+            box_height = 8 + 2 * BANNER_PAD_Y
+        else:
+            box_height = line_height * len(lines) + 2 * BANNER_PAD_Y
         # Tucked just inside the outline; the right-aligned age additionally
         # stops short of the window controls (see ``banner_box_x``).
         box_x = banner_box_x(
@@ -1270,6 +1295,7 @@ class TerminalBannerHost:
             parent=parent if offset is not None else None,
         )
         self._line_height = line_height
+        self._last_box = box
         self._paint(text, ascent)
         self._last_text = text
         self._last_box = box
@@ -1286,6 +1312,12 @@ class TerminalBannerHost:
             text: Rendered banner or workflow checklist text.
             ascent: Font ascent used as the text baseline offset.
         """
+        if isinstance(self.spec, WorkflowProgressSpec) and self._last_box:
+            bar_width = max(1, self._last_box[2] - 2 * BANNER_PAD_X)
+            self.display.paint_progress(self.win, tuple(
+                (BANNER_PAD_X + left, BANNER_PAD_Y, length, 8, rgb)
+                for left, length, rgb in self.spec.rectangles(bar_width)))
+            return
         font = self.display.xft_font()
         if font is None or self._draw is None or _XFT is None or self.spec is None:
             return
@@ -1492,7 +1524,7 @@ class OutlineFrameHost:
             return
         self._workflow_checked_at = now
         tasks = read_workflow_tasks(self.workflow_project) if self.workflow_project else ()
-        next_spec = WorkflowChecklistSpec(tasks) if tasks else None
+        next_spec = WorkflowProgressSpec(tasks) if tasks else None
         if next_spec != self.workflow.spec:
             LOGGER.info(
                 "workflow tasks changed note=%s stage=%s complete=%d",
