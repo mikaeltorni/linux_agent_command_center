@@ -105,7 +105,9 @@ from acc_window_index import (  # type: ignore
 )
 from agent_workflow_status import (  # type: ignore
     WorkflowTask,
-    read_workflow_tasks,
+    WorkflowMicrostep,
+    WorkflowProgress,
+    read_workflow_progress,
     workflow_stage,
 )
 
@@ -642,11 +644,12 @@ class WorkflowProgressSpec:
     """A slim colored phase bar, anchored below the top-right titlebar."""
 
     tasks: tuple[WorkflowTask, ...]
+    microsteps: tuple[WorkflowMicrostep, ...] = ()
     rgb: tuple[int, int, int] = (0xE8, 0xEC, 0xF4)
 
     def text(self, now: float | None = None) -> str:
-        """Supply a stable geometry key; this revision paints only the bar."""
-        return "Workflow" if self.tasks else ""
+        """Show the current phase and completed/total count below the bar."""
+        return WorkflowProgress(self.tasks, self.microsteps).label
 
     def rectangles(self, width: int) -> tuple[tuple[int, int, tuple[int, int, int]], ...]:
         """Return disjoint segment offsets, widths and colors within the bar."""
@@ -1254,8 +1257,8 @@ class TerminalBannerHost:
             max(1, int(width) - 2 * thickness), text_width + 2 * BANNER_PAD_X
         )
         if isinstance(self.spec, WorkflowProgressSpec):
-            box_width = min(max(1, int(width) - 2 * thickness), 280)
-            box_height = 8 + 2 * BANNER_PAD_Y
+            box_width = min(max(1, int(width) - 2 * thickness), max(280, text_width + 2 * BANNER_PAD_X))
+            box_height = 8 + 6 + line_height + 2 * BANNER_PAD_Y
         else:
             box_height = line_height * len(lines) + 2 * BANNER_PAD_Y
         # Tucked just inside the outline; the right-aligned age additionally
@@ -1317,7 +1320,6 @@ class TerminalBannerHost:
             self.display.paint_progress(self.win, tuple(
                 (BANNER_PAD_X + left, BANNER_PAD_Y, length, 8, rgb)
                 for left, length, rgb in self.spec.rectangles(bar_width)))
-            return
         font = self.display.xft_font()
         if font is None or self._draw is None or _XFT is None or self.spec is None:
             return
@@ -1331,7 +1333,8 @@ class TerminalBannerHost:
                 ctypes.byref(color),
                 font,
                 BANNER_PAD_X,
-                BANNER_PAD_Y + ascent + index * self._line_height,
+                BANNER_PAD_Y + ascent + index * self._line_height
+                + (14 if isinstance(self.spec, WorkflowProgressSpec) else 0),
                 encoded,
                 len(encoded),
             )
@@ -1523,8 +1526,9 @@ class OutlineFrameHost:
         if now - self._workflow_checked_at < 0.5:
             return
         self._workflow_checked_at = now
-        tasks = read_workflow_tasks(self.workflow_project) if self.workflow_project else ()
-        next_spec = WorkflowProgressSpec(tasks) if tasks else None
+        progress = read_workflow_progress(self.workflow_project) if self.workflow_project else WorkflowProgress()
+        tasks = progress.tasks
+        next_spec = WorkflowProgressSpec(tasks, progress.microsteps) if tasks else None
         if next_spec != self.workflow.spec:
             LOGGER.info(
                 "workflow tasks changed note=%s stage=%s complete=%d",

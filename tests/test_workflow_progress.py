@@ -1,0 +1,129 @@
+"""Public plan reader checks. Run: uv run --extra test pytest tests/test_workflow_progress.py."""
+
+import pytest
+from agent_workflow_status import read_workflow_progress, read_workflow_tasks, read_workflow_stage
+from kitty_outline_helper import WorkflowProgressSpec
+
+PHASES = '''## Tasks
+| Order | Task | Status | Details |
+| --- | --- | --- | --- |
+| 1 | Plan | complete | scope |
+| 2 | Establish worktree | complete | isolated |
+| 3 | Write code | in_progress | editing |
+| 4 | Write documentation | pending | README |
+'''
+MICRO = '''## Microsteps
+| Step | Phase | Action | Status | Evidence |
+| --- | --- | --- | --- | --- |
+| 1 | Write code | Edit parser | complete | saved |
+| 2 | Write code | Test quoted \\| input | complete | passed |
+| 3 | Write code | Integrate consumer | in_progress | editing |
+| 4 | Write code | Deliver installer | pending | later |
+| 5 | Write code | Unselected helper | skipped | unavailable |
+| 6 | Write documentation | Describe interface | pending | later |
+'''
+
+
+def plan(tmp_path, content=PHASES + MICRO):
+    p = tmp_path / 'tmp/workflow/session.md'
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(content)
+    return p
+
+
+def test_current_phase_counts_and_caption(tmp_path):
+    progress = read_workflow_progress(plan(tmp_path))
+    assert progress.stage == 'Write code'
+    assert progress.phase_counts('Write code') == (2, 4)
+    assert progress.label == 'Write code 2 out of 4'
+    assert progress.microsteps[1].action == 'Test quoted | input'
+    spec = WorkflowProgressSpec(progress.tasks, progress.microsteps)
+    assert spec.text() == 'Write code 2 out of 4'
+
+
+def test_legacy_plan_retains_phase_without_invented_counts(tmp_path):
+    p = plan(tmp_path, PHASES)
+    assert read_workflow_stage(p) == 'Write code'
+    assert len(read_workflow_tasks(p)) == 4
+    assert read_workflow_progress(p).label == 'Write code'
+    assert read_workflow_progress(p).phase_counts('Write code') == (0, 0)
+
+
+@pytest.mark.parametrize('source', ['', 'relative/path.md', 'relative-project'])
+def test_relative_or_empty_source_hides_progress(source):
+    assert read_workflow_progress(source).tasks == ()
+    assert read_workflow_progress(source).label == ''
+
+
+@pytest.mark.parametrize('content', ['', 'missing tables', 'x' * 64001])
+def test_empty_malformed_or_oversized_plan_hides_progress(tmp_path, content):
+    assert read_workflow_progress(plan(tmp_path, content)).label == ''
+
+
+def test_missing_and_non_utf8_plan_hides_progress(tmp_path):
+    assert read_workflow_progress(tmp_path / 'missing.md').tasks == ()
+    p = plan(tmp_path)
+    p.write_bytes(b'\xff')
+    assert read_workflow_progress(p).tasks == ()
+
+
+def test_invalid_microstep_rows_do_not_corrupt_phase_table(tmp_path):
+    bad = '''## Microsteps
+| word | Write code | Bad number | complete | evidence |
+| 0 | Write code | Nonpositive | complete | evidence |
+| 1 | Unknown phase | Wrong phase | complete | evidence |
+| 2 | Write code | Unknown status | done | evidence |
+| 3 | Write code | Missing column | complete |
+| 4 | Write code | Valid | complete | evidence |
+| 4 | Write code | Duplicate | pending | evidence |
+| 5 | Write code | Next | pending | evidence |
+## Feature ledger
+| 6 | Write code | Not a step | complete | hash |
+'''
+    progress = read_workflow_progress(plan(tmp_path, PHASES + bad))
+    assert progress.phase_counts('Write code') == (1, 2)
+    assert [step.action for step in progress.microsteps] == ['Valid', 'Next']
+
+
+def test_session_files_and_live_edits_stay_independent(tmp_path):
+    first = plan(tmp_path)
+    second = first.with_name('other.md')
+    second.write_text(PHASES + MICRO.replace('| complete | saved |', '| pending | later |'))
+    for _ in range(2):
+        assert read_workflow_progress(first).label == 'Write code 2 out of 4'
+        assert read_workflow_progress(second).label == 'Write code 1 out of 4'
+    first.write_text(PHASES + MICRO.replace('| 3 | Write code | Integrate consumer | in_progress | editing |', '| 3 | Write code | Integrate consumer | complete | tested |'))
+    assert read_workflow_progress(first).label == 'Write code 3 out of 4'
+    assert read_workflow_progress(second).label == 'Write code 1 out of 4'
+
+
+def test_all_complete_and_all_skipped_phases(tmp_path):
+    assert read_workflow_progress(plan(tmp_path, PHASES.replace('in_progress', 'complete').replace('pending', 'complete'))).label == 'Complete'
+    assert read_workflow_progress(plan(tmp_path, PHASES.replace('complete', 'skipped').replace('in_progress', 'skipped').replace('pending', 'skipped'))).label == ''
+
+
+@pytest.mark.parametrize('token', ['²', '9' * 5000])
+def test_invalid_step_conversion_is_ignored(tmp_path, token):
+    content = PHASES + '## Microsteps\n| ' + token + ' | Write code | Bad step | complete | evidence |\n'
+    assert read_workflow_progress(plan(tmp_path, content)).microsteps == ()
+
+
+def test_caption_is_painted_below_the_bar(monkeypatch):
+    from unittest.mock import MagicMock
+    import kitty_outline_helper as helper
+    display = MagicMock()
+    display.text_extents.return_value = (120, 14, 11)
+    display.xft_color.return_value = helper.XftColor()
+    banner = helper.TerminalBannerHost(display, 'n1', align='right', y_offset=42)
+    banner.spec = WorkflowProgressSpec((('Write code', 'in_progress'),))
+    banner.win, banner._draw = 10, object()
+    banner._ensure_window = lambda: True
+    xft = MagicMock()
+    monkeypatch.setattr(helper, '_XFT', xft)
+    monkeypatch.setattr(helper, '_X11', MagicMock())
+    banner.place(100, 200, 800, 4, None, None, now=1)
+    display.paint_progress.assert_called_once()
+    args = xft.XftDrawStringUtf8.call_args.args
+    assert args[4] == helper.BANNER_PAD_Y + 11 + 14
+    assert args[5] == b'Write code'
+    assert display.place.call_args.args[1] + display.place.call_args.args[3] == 896
