@@ -1291,6 +1291,7 @@ PROGRAMMING_PROMPTS_DIR="{tmp_path}/absent-source"
 unset ACC_PP_DEFAULT_SKILLS
 msg() {{ :; }}
 log() {{ :; }}
+install_global_instruction_tool() {{ :; }}
 run_as_target() {{ "$@"; }}
 {function}
 acc_configure_programming_prompts
@@ -1299,4 +1300,5 @@ acc_configure_programming_prompts
     assert (tmp_path / "calls").read_text().splitlines() == [
         "pp disable --skill general-programming-guidelines",
         "pp enable --both --skill v2:commits,v2:worktree,v2:workflow,v2:docs,v2:testing",
+        "pp rebuild",
     ]
