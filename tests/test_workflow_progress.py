@@ -127,3 +127,47 @@ def test_caption_is_painted_below_the_bar(monkeypatch):
     assert args[4] == helper.BANNER_PAD_Y + 11 + 14
     assert args[5] == b'Write code'
     assert display.place.call_args.args[1] + display.place.call_args.args[3] == 896
+
+
+def test_code_microsteps_expand_between_phase_boundaries(tmp_path):
+    progress = read_workflow_progress(plan(tmp_path))
+    spec = WorkflowProgressSpec(progress.tasks, progress.microsteps)
+    rects = spec.rectangles(280)
+    assert len(rects) == 7  # plan, worktree, four actionable code steps, docs
+    assert [r[2] for r in rects] == [
+        (92, 168, 255), (174, 129, 255), (55, 211, 190), (55, 211, 190),
+        (255, 198, 79), (48, 52, 64), (48, 52, 64),
+    ]
+    gaps = [rects[i + 1][0] - rects[i][0] - rects[i][1] for i in range(6)]
+    assert gaps == [7, 7, 2, 2, 2, 7]
+    assert rects[-1][0] + rects[-1][1] == 280
+    assert all(r[1] > 0 for r in rects)
+    assert spec.text() == 'Write code 2 out of 4'
+
+
+def test_segments_resize_safely_with_many_actions(tmp_path):
+    rows = ''.join(f'| {i} | Write code | Edit target {i} | pending | later |\n' for i in range(1, 101))
+    p = plan(tmp_path, PHASES + '## Microsteps\n' + rows)
+    progress = read_workflow_progress(p)
+    spec = WorkflowProgressSpec(progress.tasks, progress.microsteps)
+    for width in (1, 20, 120, 280):
+        rects = spec.rectangles(width)
+        assert all(left >= 0 and size > 0 and left + size <= width for left, size, _ in rects)
+        assert all(rects[i][0] + rects[i][1] <= rects[i + 1][0] for i in range(len(rects) - 1))
+    assert len(spec.rectangles(280)) == 103
+
+
+def test_microstep_changes_refresh_bar_even_when_caption_is_unchanged(tmp_path, monkeypatch):
+    import kitty_outline_helper as helper
+    from test_kitty_outline import _host_with_mock_display
+    p = plan(tmp_path)
+    host, _ = _host_with_mock_display()
+    host.set_workflow_project(str(p))
+    monkeypatch.setattr(helper.time, 'monotonic', lambda: 10)
+    host._refresh_workflow()
+    before = host.workflow.spec.rectangles(280)
+    p.write_text((PHASES + MICRO).replace('| in_progress | editing |', '| pending | waiting |'))
+    monkeypatch.setattr(helper.time, 'monotonic', lambda: 11)
+    host._refresh_workflow()
+    assert host.workflow.spec.text() == 'Write code 2 out of 4'
+    assert host.workflow.spec.rectangles(280) != before

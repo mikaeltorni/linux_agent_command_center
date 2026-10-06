@@ -1146,7 +1146,7 @@ def test_workflow_progress_colors_completed_active_and_pending_phases(tmp_path):
     assert spec.text() == "Write code"
     rectangles = spec.rectangles(280)
     assert len(rectangles) == 4
-    assert [item[1] for item in rectangles] == [67, 67, 67, 67]
+    assert [item[1] for item in rectangles] == [64, 65, 65, 65]
     assert rectangles[0][2] == (92, 168, 255)
     assert rectangles[1][2] == (174, 129, 255)
     assert rectangles[2][2] == (255, 198, 79)
