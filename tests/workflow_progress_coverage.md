@@ -1,14 +1,28 @@
 # Workflow progress checks
 
-Runner: `uv run --extra test pytest tests/test_kitty_outline.py`.
+Runner: `uv run --extra test pytest tests/test_kitty_outline.py tests/test_workflow_progress.py tests/test_standalone_install.py`.
 
 | Contract | Executable case and independently expected result |
 | --- | --- |
 | Absolute project and per-session plan sources | Existing workflow parser/protocol tests; correct source, no missing-plan stage. |
 | Colored phase bar replaces checkboxes | test_workflow_progress_colors_completed_active_and_pending_phases: four rectangles; bright phase colors, amber active, dark pending. |
-| Same top-right position and compact height | test_workflow_stage_panel_is_below_the_titlebar_controls and test_workflow_bar_has_compact_height_instead_of_a_checklist: right edge 896, y 246, 8px bar plus padding. |
+| Same top-right position and compact height | test_workflow_stage_panel_is_below_the_titlebar_controls and test_workflow_bar_has_compact_height_instead_of_a_checklist: right edge 896, y 246, 8px bar, label and padding. |
 | Actual drawing, no steady-tick remap | test_workflow_progress_paints_real_colored_rectangles: colored rectangle painting, no repaint at unchanged next tick. |
 | Live edits | test_workflow_panel_reloads_the_agents_edited_plan: active row becomes complete without a protocol resend. |
 
 Rendering uses existing mock X11 displays; no desktop actions run in tests.
 No command operands or numeric-token conversions are added in this revision.
+
+Caption and plan reader revision: include `tests/test_workflow_progress.py` in the runner.
+
+| Plan input / contract | Saved assertion |
+| --- | --- |
+| Four code actions, two complete, one active, one pending, one skipped | test_current_phase_counts_and_caption: `Write code 2 out of 4`; skipped excluded. |
+| Escaped pipes and quoted action names | Same case: `Test quoted \| input` is read as `Test quoted | input`. |
+| Legacy phase-only plans | test_legacy_plan_retains_phase_without_invented_counts: phase label, no fabricated count. |
+| Missing/empty/relative source; malformed/oversized/non-UTF8 document | Parameterized rejection tests: no displayed progress, no file writes. |
+| Invalid step number, phase, status, missing cells, duplicate number | test_invalid_microstep_rows_do_not_corrupt_phase_table: only two valid rows counted. |
+| Per-session isolation and live edits | test_session_files_and_live_edits_stay_independent: independent 2/4 and 1/4; edit changes only first to 3/4. |
+| Complete and skipped phase fallback | test_all_complete_and_all_skipped_phases: Complete or hidden respectively. |
+
+Caption pixels: test_caption_is_painted_below_the_bar asserts the Xft text baseline lies below the bar. Invalid decimal conversion: test_invalid_step_conversion_is_ignored covers Unicode nondecimal and excessive digits without crashing the reader.

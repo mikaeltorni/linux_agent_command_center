@@ -1143,7 +1143,7 @@ def test_workflow_progress_colors_completed_active_and_pending_phases(tmp_path):
     )
     tasks = read_workflow_tasks(plan)
     spec = WorkflowProgressSpec(tasks)
-    assert spec.text() == "Workflow"
+    assert spec.text() == "Write code"
     rectangles = spec.rectangles(280)
     assert len(rectangles) == 4
     assert [item[1] for item in rectangles] == [67, 67, 67, 67]
@@ -1169,7 +1169,7 @@ def test_workflow_bar_has_compact_height_instead_of_a_checklist():
 
     banner.place(100, 200, 800, thickness=4, parent=None, offset=None, now=1)
 
-    assert display.place.call_args[0][4] == 8 + 2 * helper.BANNER_PAD_Y
+    assert display.place.call_args[0][4] == 8 + 6 + 14 + 2 * helper.BANNER_PAD_Y
 
 
 def test_workflow_panel_reloads_the_agents_edited_plan(tmp_path, monkeypatch):
@@ -1531,7 +1531,7 @@ def test_workflow_progress_paints_real_colored_rectangles(monkeypatch):
     assert len(rectangles) == 2
     assert all(rect[3] == 8 for rect in rectangles)
     assert rectangles[0][-1] != rectangles[1][-1]
-    assert display.place.call_args.args[4] < 30
+    assert display.place.call_args.args[4] < 50
     display.paint_progress.reset_mock()
     banner.place(100, 200, 800, 4, None, None, now=1.1)
     display.paint_progress.assert_not_called()
