@@ -26,3 +26,10 @@ Caption and plan reader revision: include `tests/test_workflow_progress.py` in t
 | Complete and skipped phase fallback | test_all_complete_and_all_skipped_phases: Complete or hidden respectively. |
 
 Caption pixels: test_caption_is_painted_below_the_bar asserts the Xft text baseline lies below the bar. Invalid decimal conversion: test_invalid_step_conversion_is_ignored covers Unicode nondecimal and excessive digits without crashing the reader.
+
+Subdivision revision: `test_code_microsteps_expand_between_phase_boundaries`
+checks two completed code actions among four, seven total blocks and wide phase
+separators. `test_segments_resize_safely_with_many_actions` checks 1/20/120/280px
+widths and 100 code actions for bounded, disjoint rectangles.
+`test_microstep_changes_refresh_bar_even_when_caption_is_unchanged` checks a
+status-only live edit with the same 2/4 count repaints the active block.

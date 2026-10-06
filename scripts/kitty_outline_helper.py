@@ -654,20 +654,35 @@ class WorkflowProgressSpec:
     def rectangles(self, width: int) -> tuple[tuple[int, int, tuple[int, int, int]], ...]:
         """Return disjoint segment offsets, widths and colors within the bar."""
         palette = ((92, 168, 255), (174, 129, 255), (55, 211, 190), (238, 171, 87))
-        count = len(self.tasks)
-        if not count:
+        segments = []
+        for index, (phase, phase_status) in enumerate(self.tasks):
+            steps = [s for s in self.microsteps if s.phase == phase and s.status != "skipped"]
+            statuses = [s.status for s in steps] if steps and phase_status != "skipped" else [phase_status]
+            for status in statuses:
+                color = palette[index % len(palette)] if status == "complete" else (
+                    (255, 198, 79) if status == "in_progress" else (
+                        (72, 77, 89) if status == "skipped" else (48, 52, 64)))
+                segments.append((phase, color))
+        count = len(segments)
+        if not count or width <= 0:
             return ()
-        gap = min(4, max(0, (width - count) // max(1, count - 1)))
-        usable = max(0, width - gap * (count - 1))
+        gaps = [7 if segments[i][0] != segments[i + 1][0] else 2 for i in range(count - 1)]
+        # Collapse gaps before blocks become too narrow; every pixel remains
+        # bounded even when a large plan is shown in a small terminal.
+        if width < count * 3 + sum(gaps):
+            gaps = [min(1, gap) for gap in gaps]
+        if width < count + sum(gaps):
+            gaps = [0 for gap in gaps]
+        usable = width - sum(gaps)
         rects = []
-        for index, (_, status) in enumerate(self.tasks):
-            left = usable * index // count + gap * index
-            right = usable * (index + 1) // count + gap * index
-            color = palette[index % len(palette)] if status == "complete" else (
-                (255, 198, 79) if status == "in_progress" else (
-                    (72, 77, 89) if status == "skipped" else (48, 52, 64)))
+        inset = 0
+        for index, (_, color) in enumerate(segments):
+            left = usable * index // count + inset
+            right = usable * (index + 1) // count + inset
             if right > left:
                 rects.append((left, right - left, color))
+            if index < len(gaps):
+                inset += gaps[index]
         return tuple(rects)
 
 
