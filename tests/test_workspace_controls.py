@@ -22,6 +22,9 @@ def settings(tmp_path, monkeypatch):
     path = tmp_path / "projects.json"
     monkeypatch.setenv("ACC_PROJECTS_FILE", str(path))
     monkeypatch.delenv("ACC_DEFAULT_WORKSPACE", raising=False)
+    empty_notes = tmp_path / "empty-notes.json"
+    empty_notes.write_text(json.dumps({"projects": []}))
+    monkeypatch.setenv("PHRASE_AUTOMATION_NOTES_FILE", str(empty_notes))
     print(path)
     return path
 
@@ -54,18 +57,21 @@ def test_default_workspace_cli(settings):
     print(None)
 
 
-def test_default_workspace_rejections(settings):
+def test_default_workspace_rejections(settings, known_repo):
     """Reject bad operands without changing an existing selection.
 
-    Parameters: settings - isolated settings file.
+    Parameters: settings - isolated settings file; known_repo - registered repository fixture.
     Returns: None.
     """
-    print(f"settings={settings}")
+    print(f"settings={settings} known_repo={known_repo}")
+    assert cli("projects", "add").returncode == 0
     assert cli("dws", "4").returncode == 0
+    catalog = json.loads(cli("projects").stdout)
     for argv in (("dws", "0"), ("dws", "-1"), ("dws", "11"), ("dws", "12"),
                  ("dws", "bad"), ("dws", "2", "extra"), ("unknown-workspace-command",)):
         assert cli(*argv).returncode != 0
         assert "default_workspace=4" in cli("dws").stdout
+        assert json.loads(cli("projects").stdout) == catalog
     print(None)
 
 
@@ -179,10 +185,13 @@ def test_repo_workspace_rejections(known_repo, monkeypatch, tmp_path):
     """
     print(f"known_repo={known_repo} monkeypatch={monkeypatch} tmp_path={tmp_path}")
     repo, notes = known_repo
+    assert cli("projects", "add").returncode == 0
     assert cli("ws", "3").returncode == 0
+    catalog = json.loads(cli("projects").stdout)
     for argv in (("ws", "0"), ("ws", "-1"), ("ws", "11"), ("ws", "12"), ("ws", "bad"), ("ws", "3", "extra"), ("ws", "3", "--clear")):
         assert cli(*argv).returncode != 0
         assert "workspace=3" in cli("ws").stdout
+        assert json.loads(cli("projects").stdout) == catalog
     other = tmp_path / "unknown"
     other.mkdir()
     subprocess.run(["git", "init", "-q", str(other)], check=True)
@@ -192,4 +201,164 @@ def test_repo_workspace_rejections(known_repo, monkeypatch, tmp_path):
         assert result.returncode != 0
         monkeypatch.chdir(repo)
         assert "workspace=3" in cli("ws").stdout
+        assert json.loads(cli("projects").stdout) == catalog
+    print(None)
+
+
+def test_project_registration(known_repo, settings, monkeypatch, tmp_path):
+    """Adopt legacy ids and register paths with stable project metadata.
+
+    Parameters: known_repo - existing project fixture; settings - shared metadata; monkeypatch - directory fixture; tmp_path - repository parent.
+    Returns: None.
+    """
+    print(f"known_repo={known_repo} settings={settings} monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    repo, notes = known_repo
+    before = notes.read_bytes()
+    rows = json.loads(cli("projects", "list").stdout)
+    assert rows[0]["id"] == "project-one"
+    assert rows[0]["future"] == "kept"
+    assert not settings.exists()
+    other = tmp_path / "second repo"
+    other.mkdir()
+    subprocess.run(["git", "init", "-q", str(other)], check=True)
+    result = cli("projects", "add", str(other), "--name", "Second Project", "--color", "1,2,255", "--label", "SP")
+    assert result.returncode == 0, result.stderr
+    added = json.loads(result.stdout)
+    assert (added["name"], added["color"], added["label"]) == ("Second Project", [1, 2, 255], "SP")
+    assert added["path"] == str(other)
+    assert json.loads(cli("projects", "add", str(other)).stdout)["id"] == added["id"]
+    assert json.loads(cli("projects").stdout)[0] == rows[0]
+    assert notes.read_bytes() == before
+    monkeypatch.chdir(other)
+    assert cli("ws", "7").returncode == 0
+    assert "workspace=7" in cli("ws").stdout
+    print(None)
+
+
+def test_projects_without_phrase(settings, tmp_path, monkeypatch):
+    """Register and place a repository when no Phrase Automation store exists.
+
+    Parameters: settings - shared metadata; tmp_path - repository directory; monkeypatch - environment and cwd fixture.
+    Returns: None.
+    """
+    print(f"settings={settings} tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    monkeypatch.setenv("PHRASE_AUTOMATION_NOTES_FILE", str(tmp_path / "missing-notes.json"))
+    monkeypatch.chdir(tmp_path)
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    assert cli("projects", "add").returncode == 0
+    assert cli("ws", "7").returncode == 0
+    assert placement.resolve_project_placement(str(tmp_path), notes_files=[]).workspace == 7
+    assert not (tmp_path / "missing-notes.json").exists()
+    print(None)
+
+
+def test_project_registration_rejections(known_repo, settings, tmp_path):
+    """Preserve the complete catalog after each malformed registration.
+
+    Parameters: known_repo - registered repository; settings - metadata file; tmp_path - nonrepository path.
+    Returns: None.
+    """
+    print(f"known_repo={known_repo} settings={settings} tmp_path={tmp_path}")
+    repo, notes = known_repo
+    assert cli("projects", "add").returncode == 0
+    before = json.loads(cli("projects").stdout)
+    for argv in (("projects", "add", str(tmp_path / "missing")), ("projects", "add", str(tmp_path)),
+                 ("projects", "add", str(repo), "extra"), ("projects", "add", "--name"),
+                 ("projects", "add", "--name", " "), ("projects", "add", "--color", "bad,2,3"),
+                 ("projects", "add", "--color", "1,2"), ("projects", "add", "--color", "1,2,3,4"),
+                 ("projects", "add", "--color=-1,2,3"), ("projects", "add", "--color", "1,2,256"),
+                 ("projects", "list", "extra")):
+        assert cli(*argv).returncode != 0, argv
+        assert json.loads(cli("projects").stdout) == before
+    stored = json.loads(settings.read_text())
+    stored["projects"] = "broken"
+    settings.write_text(json.dumps(stored))
+    snapshot = settings.read_bytes()
+    assert cli("projects", "add").returncode != 0
+    assert settings.read_bytes() == snapshot
+    print(None)
+
+
+def test_project_capacity(settings, tmp_path, monkeypatch):
+    """Retain the existing fifty-project capacity without partial writes.
+
+    Parameters: settings - metadata file; tmp_path - repository parent; monkeypatch - current-directory fixture.
+    Returns: None.
+    """
+    print(f"settings={settings} tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    rows = [{"id": str(i), "name": str(i), "color": [1, 2, 3]} for i in range(50)]
+    settings.write_text(json.dumps({"projects": rows}))
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    monkeypatch.chdir(tmp_path)
+    assert cli("projects", "add").returncode != 0
+    assert json.loads(cli("projects").stdout) == rows
+    print(None)
+
+
+def test_concurrent_registration(settings, tmp_path, monkeypatch):
+    """Keep both additions from independent concurrent CLI processes.
+
+    Parameters: settings - metadata file; tmp_path - repository parent; monkeypatch - notes-source fixture.
+    Returns: None.
+    """
+    print(f"settings={settings} tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    monkeypatch.setenv("PHRASE_AUTOMATION_NOTES_FILE", str(tmp_path / "absent.json"))
+    repos = [tmp_path / name for name in ("first", "second")]
+    for repo in repos:
+        repo.mkdir()
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    processes = [subprocess.Popen([str(ROOT / "scripts/agent-command-center"), "projects", "add", str(repo)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for repo in repos]
+    for process in processes:
+        out, err = process.communicate(timeout=20)
+        assert process.returncode == 0, err
+    assert {row["path"] for row in json.loads(cli("projects").stdout)} == {str(repo) for repo in repos}
+    print(None)
+
+
+def test_project_metadata_merge(settings):
+    """Preserve concurrent metadata and reject stale edits to the same field.
+
+    Parameters: settings - shared project metadata path.
+    Returns: None.
+    """
+    print(f"settings={settings}")
+    import acc_project_registry as shared
+    before = [{"id": "one", "name": "Web", "color": [1, 2, 3], "future": "kept"}]
+    settings.write_text(json.dumps({"projects": [{**before[0], "label": "NEW"}]}))
+    shared.merge_projects(before, [{**before[0], "name": "Renamed"}], legacy=before, source=None)
+    assert json.loads(cli("projects").stdout) == [{**before[0], "name": "Renamed", "label": "NEW"}]
+    with pytest.raises(ValueError):
+        shared.merge_projects(before, [{**before[0], "name": "Stale rename"}], legacy=before, source=None)
+    assert json.loads(cli("projects").stdout)[0]["name"] == "Renamed"
+    print(None)
+
+
+def test_catalog_status_maps_update_without_notes(settings):
+    """Refresh project workspace and tag maps from independent ACC metadata.
+
+    Parameters: settings - shared project metadata file.
+    Returns: None.
+    """
+    print(f"settings={settings}")
+    from acc_model_status_bar import project_maps_for_registry
+    row = {"id": "web", "name": "Web", "path": "/projects/web", "color": [1, 2, 3], "label": "WEB"}
+    settings.write_text(json.dumps({"projects": [row], "workspace_overrides": {"/projects/web": 3}}))
+    assert project_maps_for_registry([]) == ({"/projects/web": 3}, {"/projects/web": "WEB"})
+    settings.write_text(json.dumps({"projects": [{**row, "label": "NEW"}], "workspace_overrides": {"/projects/web": 4}}))
+    assert project_maps_for_registry([]) == ({"/projects/web": 4}, {"/projects/web": "NEW"})
+    print(None)
+
+
+def test_placement_trace_redacts_credentials(settings, capsys, caplog):
+    """Keep provider credentials out of placement diagnostics.
+
+    Parameters: settings - isolated metadata file; capsys - captured output fixture; caplog - captured diagnostic records.
+    Returns: None.
+    """
+    print(f"settings={settings} capsys={capsys} caplog={caplog}")
+    caplog.set_level("DEBUG", logger=placement.LOGGER_NAME)
+    placement.resolve_project_placement("/projects/absent", launch_env={"OPENROUTER_API_KEY": "credential-sentinel"}, notes_files=[])
+    captured = capsys.readouterr()
+    assert "credential-sentinel" not in captured.out + captured.err
+    assert "credential-sentinel" not in caplog.text
     print(None)
