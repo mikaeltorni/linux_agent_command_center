@@ -64,13 +64,17 @@ def _seconds_label(seconds: float) -> str:
 class TaskTimeHistory:
     """Persist independent completed-task samples and live timing observations."""
 
-    def __init__(self, state_dir: Path):
+    def __init__(self, state_dir: Path, *, timeout: float = 0.2):
+        self.timeout = timeout
         self.path = Path(state_dir) / HISTORY_FILENAME
 
     def _connect(self) -> sqlite3.Connection:
         """Open a short transaction; concurrent backfill never owns poller state."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        connection = sqlite3.connect(self.path, timeout=0.2)
+        connection = sqlite3.connect(self.path, timeout=self.timeout)
+        # Calibration writes must commit while the poller reads its snapshot.
+        # WAL lets readers and writers coexist without extending poller waits.
+        connection.execute('PRAGMA journal_mode=WAL')
         connection.row_factory = sqlite3.Row
         connection.executescript('''
             CREATE TABLE IF NOT EXISTS samples (
