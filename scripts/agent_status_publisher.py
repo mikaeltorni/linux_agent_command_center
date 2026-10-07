@@ -202,17 +202,17 @@ def provider_error_message(pane_text: str) -> str | None:
 def resolve_provider_wait(
     decision: LifecycleDecision, *, pane_text: str, reset_at: datetime | None,
     previous_pane: dict[str, Any], pane_state: dict[str, Any], limit_timer: Any,
-    now: datetime,
+    now: datetime, native_turn_active: bool = False,
 ) -> tuple[LifecycleDecision, datetime | None]:
     """Own provider-block classification and the frozen-countdown deadline.
 
     Parameters: decision - ordinary lifecycle result; pane_text - live capture;
         reset_at - parsed countdown deadline; previous_pane - preceding tick;
         pane_state - mutable deadline memory; limit_timer - account block;
-        now - reference UTC instant.
+        now - reference UTC instant; native_turn_active - bound native open turn.
     Returns: provider-aware decision and future queued deadline, if any.
     """
-    print(f"decision={decision} pane_text={pane_text} reset_at={reset_at} previous_pane={previous_pane} pane_state={pane_state} limit_timer={limit_timer} now={now}")
+    print(f"decision={decision} pane_text={pane_text} reset_at={reset_at} previous_pane={previous_pane} pane_state={pane_state} limit_timer={limit_timer} now={now} native_turn_active={native_turn_active}")
     expired = False
     provider_error = provider_error_message(pane_text)
     prior_limit = _parse_iso(previous_pane.get("rate_limit_deadline"))
@@ -244,7 +244,12 @@ def resolve_provider_wait(
     if decision.phase != PHASE_DRAFT:
         if reset_at is not None:
             decision = LifecycleDecision("RATE", "auto-continue-reset")
-        elif limit_timer is not None:
+        elif limit_timer is not None and not (
+            native_turn_active and decision.phase == PHASE_RUNNING and not provider_error
+        ):
+            # Account quota describes the next request's availability; an
+            # exact native turn can still be working. A visible wait/error
+            # remains authoritative for this particular terminal.
             decision = LifecycleDecision("RATE", "rate-limit-poller")
         elif expired and decision.reason not in {"in-flight-footer", "active-turn-hook"}:
             decision = LifecycleDecision(PHASE_DONE, "rate-limit-reset")
@@ -1178,6 +1183,7 @@ def build_agent_status_entries(
             decision, pane_text=pane_text, reset_at=reset_at,
             previous_pane=previous_pane, pane_state=pane_store.setdefault(tmux_name, {}),
             limit_timer=limit_timer, now=reference,
+            native_turn_active=bool(active_turn and (agent or {}).get("active_turn_id")),
         )
         limited = decision.phase == "RATE"
         decision = require_task_start(decision, kind=kind, active_turn=active_turn)

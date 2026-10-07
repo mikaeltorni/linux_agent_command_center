@@ -4066,17 +4066,24 @@ def mark_agent_turn_completed(state: dict, agent: dict, path: Path, context: dic
 def stop_rate_limited_turns(
     state: dict, *, status: dict | None = None, at: float | None = None
 ) -> int:
-    """End active tracked turns whose own account has exhausted its quota.
+    """End unbound tracked turns whose own account has exhausted its quota.
 
-    The account-specific poller document is also used by the terminal's red
-    rate-limit banner. A blocked turn ends once here; a later fresh prompt hook
-    can start a new timer after the account becomes available again.
+    Native conversation turns end only through their own lifecycle events.
+    Account quota can change while a request still runs or automatically
+    resumes; the publisher owns the temporary RATE presentation.
+
+    Parameters: state - mutable tracker state; status - optional quota document;
+        at - optional reference epoch seconds.
+    Returns: number of unbound turns ended by account quota.
     """
+    print(f"state={object.__repr__(state)} status={status} at={at}")
     document = read_rate_limit_status() if status is None else status
     moment = time.time() if at is None else float(at)
     stopped = 0
     for agent in state.get("agents", {}).values():
         if not isinstance(agent, dict) or not agent.get("active_turn"):
+            continue
+        if agent.get("active_turn_id"):
             continue
         limited = timer_for_kind(
             str(agent.get("kind") or ""),
@@ -4096,6 +4103,7 @@ def stop_rate_limited_turns(
             f"rate limit ended turn token={agent.get('token', '')} "
             f"kind={agent.get('kind', '')} instance={agent.get('codex_instance', '')}"
         )
+    print(stopped)
     return stopped
 
 
@@ -4473,7 +4481,11 @@ def recover_registered_session_turns(state: dict, files: list[Path]) -> None:
     ambiguous when several agents share a project. Only lifecycle records are
     read during recovery, so old prompts, titles, queue work, and speech are
     never replayed. The original task timestamp survives monitor restarts.
+
+    Parameters: state - mutable tracker state; files - available rollout paths.
+    Returns: None.
     """
+    print(f"state={object.__repr__(state)} files={files}")
     agents = tracked_agents(state)
     contexts = state.setdefault("session_context", {})
     bindings = state.setdefault("session_agent_tokens", {})
@@ -4497,7 +4509,7 @@ def recover_registered_session_turns(state: dict, files: list[Path]) -> None:
             key = str(path)
             context = contexts.setdefault(key, {})
             if (context.get("lifecycle_agent_token") == agent.get("token")
-                    and context.get("lifecycle_binding_version") == 2):
+                    and context.get("lifecycle_binding_version") == 3):
                 continue
             latest_start = None
             latest_end = None
@@ -4529,7 +4541,7 @@ def recover_registered_session_turns(state: dict, files: list[Path]) -> None:
             bindings[key] = agent.get("token", "")
             context.update({"session_id": runtime_id, "cwd": cwd,
                             "lifecycle_agent_token": agent.get("token", ""),
-                            "lifecycle_binding_version": 2})
+                            "lifecycle_binding_version": 3})
             if latest_start:
                 started = parse_time(latest_start[1])
                 registered = parse_time(agent.get("started_at"))
@@ -4546,6 +4558,10 @@ def recover_registered_session_turns(state: dict, files: list[Path]) -> None:
                 context.update({"turn_id": latest_start[0], "task_started_at": latest_start[1],
                                 "turn_context_turn_id": latest_start[0]})
                 if latest_end is None:
+                    # Version 2 could synthesize an end from quota polling
+                    # while this exact native turn remained open. Re-read it
+                    # once on upgrade and discard that synthetic end.
+                    agent.pop("active_completed_at", None)
                     mark_agent_turn_started(state, agent, path, context)
                 else:
                     context["last_completed_turn_id"] = latest_start[0]
@@ -4560,6 +4576,7 @@ def recover_registered_session_turns(state: dict, files: list[Path]) -> None:
                 append_log(f"session lifecycle recovered token={agent.get('token', '')} "
                            f"turn_id={latest_start[0]} active={latest_end is None}")
             offsets[key] = offset
+    print(None)
 
 
 def watch_session_logs_once(state: dict) -> int:

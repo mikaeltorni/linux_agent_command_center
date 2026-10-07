@@ -1613,7 +1613,12 @@ def test_session_events_keep_their_bound_agent_when_cwds_match(tmp_path):
 
 
 def test_rate_limit_stops_only_the_blocked_codex_account(monkeypatch):
-    """A quota block ends the active turn once, without touching other logins."""
+    """A quota block ends an unbound turn once without touching other logins.
+
+    Parameters: monkeypatch - injected dependency overrides.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
     tracker = load_tracker_module()
     agents = {
         "healthy": {
@@ -1622,7 +1627,7 @@ def test_rate_limit_stops_only_the_blocked_codex_account(monkeypatch):
         },
         "blocked": {
             "token": "blocked", "kind": "codex", "codex_instance": "2",
-            "active_turn": True, "active_turn_id": "turn-b",
+            "active_turn": True, "active_turn_id": "",
         },
     }
     state = {"agents": agents}
@@ -1646,6 +1651,7 @@ def test_rate_limit_stops_only_the_blocked_codex_account(monkeypatch):
     assert agents["blocked"]["active_completed_at"]
     assert tracker.stop_rate_limited_turns(state, status=status, at=1_000_001) == 0
     assert len(events) == 1
+    print(None)
 
 
 def test_turn_complete_announces_every_prompt_of_a_session(monkeypatch, tmp_path):
