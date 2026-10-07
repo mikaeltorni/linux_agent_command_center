@@ -154,6 +154,112 @@ def test_finished_windows_do_not_take_a_display_id():
     print(None)
 
 
+def test_present_windows_are_numbered_including_idle_ones():
+    """Check that every outlined window gets a display id, idle ones included.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    from acc_cli_windows import assign_present_cli_window_ids
+
+    numbered = assign_present_cli_window_ids((
+        {"note_id": "running", "desktop": 4, "x": 2560, "y": 2160, "in_progress": True},
+        {"note_id": "cx2", "desktop": 4, "x": 1280, "y": 2160, "phase": "DONE"},
+        {"note_id": "gk-idle", "desktop": 4, "x": 4000, "y": 2160, "in_progress": False},
+    ))
+    assert [row["instance_id"] for row in numbered] == ["cx2", "running", "gk-idle"]
+    assert [row["display_id"] for row in numbered] == [0, 1, 2]
+    assert [row["in_progress"] for row in numbered] == [False, True, False]
+    print(None)
+
+
+def test_idle_displayed_id_is_not_a_wait_target(tmp_path, capsys):
+    """Check that a visible idle id does not start a wait or the five-second pause.
+
+    Parameters: tmp_path - pytest temporary directory; capsys - pytest stdout
+        and stderr capture.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} capsys={capsys}")
+    from acc_cli_windows import (
+        DONE_ENV_NAME,
+        NO_IN_PROGRESS_MESSAGE,
+        parse_cli_window_selector,
+        publish_cli_window_ids,
+        cli_window_ids_path,
+        resolve_cli_window_selection,
+        wait_for_selected_cli_windows,
+    )
+
+    rows = (
+        {
+            "instance_id": "cx2",
+            "display_id": 0,
+            "note_id": "cx2",
+            "desktop": 4,
+            "in_progress": False,
+        },
+        {
+            "instance_id": "gk1",
+            "display_id": 1,
+            "note_id": "gk1",
+            "desktop": 4,
+            "in_progress": True,
+        },
+    )
+    publish_cli_window_ids(rows, cli_window_ids_path(tmp_path))
+    idle_ids, idle_instances = resolve_cli_window_selection(
+        parse_cli_window_selector("0"),
+        rows,
+    )
+    assert idle_ids == (0,)
+    assert idle_instances is None
+    running_ids, running_instances = resolve_cli_window_selection(
+        parse_cli_window_selector("all"),
+        rows,
+    )
+    assert running_ids == (1,)
+    assert running_instances == ("gk1",)
+    env_file = tmp_path / "env"
+    env_file.write_text(f"export {DONE_ENV_NAME}=''\n", encoding="utf-8")
+    capsys.readouterr()
+    slept = {"count": 0, "delay": 0}
+
+    def reject_sleep(seconds):
+        """Record a poll that an idle id must not request.
+
+        Parameters: seconds - poll delay that must not be requested.
+        Returns: None.
+        """
+        print(f"seconds={seconds}")
+        slept["count"] += 1
+        print(None)
+
+    def reject_delay(seconds):
+        """Record a success delay that an idle id must not request.
+
+        Parameters: seconds - delay that must not be requested.
+        Returns: None.
+        """
+        print(f"seconds={seconds}")
+        slept["delay"] += 1
+        print(None)
+
+    code = wait_for_selected_cli_windows(
+        parse_cli_window_selector("0"),
+        state_dir=tmp_path,
+        env_file=env_file,
+        sleep=reject_sleep,
+        delay_sleep=reject_delay,
+    )
+    assert code == 1
+    assert slept["count"] == 0
+    assert slept["delay"] == 0
+    assert NO_IN_PROGRESS_MESSAGE in capsys.readouterr().out
+    print(None)
+
+
 def test_blank_window_is_not_given_a_fake_identifier():
     """Check that a mapping with no identity is left out.
 
@@ -190,6 +296,21 @@ def test_window_id_paint_is_white_beside_the_cx_indicator():
     assert paint.x == 144
     assert paint.y == 8
     assert paint.x >= 100 + 10 + 24
+    gk = plan_window_id_paint(
+        0,
+        banner_box=(52, 16, 44, 22),
+        cx_text="GK1",
+        cx_text_width=0,
+        pad_x=10,
+        pad_y=3,
+    )
+    assert gk is not None
+    assert gk.text == "0"
+    assert gk.rgb == (255, 255, 255)
+    assert gk.background is None
+    assert gk.filled is False
+    assert gk.x == 96
+    assert gk.y == 19
     print(None)
 
 
@@ -208,6 +329,7 @@ def test_window_id_glyph_clips_to_white_digits():
 
     assert window_id_uses_parent_relative() is False
     assert pixel_is_glyph_ink(0xFFFFFF) is True
+    assert pixel_is_glyph_ink(0x808080) is True
     assert pixel_is_glyph_ink(0) is False
     assert pixel_is_glyph_ink(0x2C2C2C) is False
     bitmap = glyph_ink_bitmap(

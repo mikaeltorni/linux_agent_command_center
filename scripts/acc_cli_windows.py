@@ -111,6 +111,32 @@ def assign_in_progress_ids(
     return result
 
 
+def assign_present_cli_window_ids(
+    windows: Iterable[Mapping[str, Any]] | None,
+) -> tuple[dict[str, Any], ...]:
+    """Number every CLI window that is currently on screen, from 0.
+
+    Parameters: windows - outlined CLI windows, including ones whose turn is
+        already finished.
+
+    Returns: those windows in display order, each with display_id and
+        in_progress.
+    """
+    print(f"windows={windows}")
+    identified = identify_cli_windows(windows)
+    ordered = list(enumerate(identified))
+    ordered.sort(key=_display_sort_key)
+    numbered = []
+    for display_id, (_index, row) in enumerate(ordered):
+        record = dict(row)
+        record["display_id"] = display_id
+        record["in_progress"] = _is_in_progress(record)
+        numbered.append(record)
+    result = tuple(numbered)
+    print(result)
+    return result
+
+
 def _is_in_progress(window: Mapping[str, Any]) -> bool:
     """Return whether one identified window still counts as in progress.
 
@@ -189,20 +215,23 @@ def paint_cli_window_id(
     cx_text: str | None = "",
     cx_text_width: int = 0,
     pad_x: int = 0,
+    pad_y: int = 0,
 ) -> WindowIdPaint | None:
-    """Place one white window id just outside the CX indicator's black chip.
+    """Place one white window id just outside the identity indicator's chip.
 
-    Parameters: display_id - contiguous in-progress id, or None when the
-        window is not numbered; banner_box - left, top, width, and height of
-        the chip the number sits beside; cx_text - banner text that may start
-        with CXn; cx_text_width - pixel width of that CX token; pad_x -
-        horizontal padding inside the chip, which the digits must not cover.
+    Parameters: display_id - contiguous window id, or None when the window is
+        not numbered; banner_box - left, top, width, and height of the chip
+        the number sits beside; cx_text - banner text that may start with
+        CXn; cx_text_width - pixel width of that CX token; pad_x - horizontal
+        padding inside the chip, which the digits must not cover; pad_y -
+        vertical padding that lines the digits up with the indicator text.
 
     Returns: the unfilled white paint, or None when there is nothing to show.
     """
     print(
         f"display_id={display_id} banner_box={banner_box} "
-        f"cx_text={cx_text} cx_text_width={cx_text_width} pad_x={pad_x}"
+        f"cx_text={cx_text} cx_text_width={cx_text_width} pad_x={pad_x} "
+        f"pad_y={pad_y}"
     )
     if isinstance(display_id, bool) or banner_box is None:
         print(None)
@@ -214,6 +243,7 @@ def paint_cli_window_id(
         box_width = int(banner_box[2])
         token_width = int(cx_text_width or 0)
         padding = int(pad_x or 0)
+        padding_y = int(pad_y or 0)
     except (TypeError, ValueError, IndexError):
         print(None)
         return None
@@ -232,7 +262,7 @@ def paint_cli_window_id(
         background=None,
         filled=False,
         x=origin_x,
-        y=box_y,
+        y=box_y + padding_y,
     )
     print(paint)
     return paint
@@ -274,6 +304,11 @@ def publish_cli_window_ids(
                 "desktop": row.get("desktop"),
                 "x": row.get("x"),
                 "y": row.get("y"),
+                **(
+                    {"in_progress": bool(row.get("in_progress"))}
+                    if "in_progress" in row and row.get("in_progress") is not None
+                    else {}
+                ),
             }
             for row in windows or ()
             if isinstance(row, Mapping)
@@ -943,6 +978,22 @@ def format_selected_cli_window_details(
     return text
 
 
+def published_window_is_in_progress(row: Mapping[str, Any]) -> bool:
+    """Return whether one published window is still a wait target.
+
+    Parameters: row - one published CLI window row.
+
+    Returns: False when the row explicitly says the window is not in progress.
+    """
+    print(f"row={row}")
+    if "in_progress" in row and row.get("in_progress") is not None:
+        result = bool(row.get("in_progress"))
+        print(result)
+        return result
+    print(True)
+    return True
+
+
 def resolve_cli_window_selection(
     selection: tuple[str, tuple[int, ...]] | None,
     windows: Iterable[Mapping[str, Any]] | None,
@@ -977,7 +1028,7 @@ def resolve_cli_window_selection(
         for number in display_ids:
             row = by_display.get(number)
             instance_id = str((row or {}).get("instance_id") or "").strip()
-            if not instance_id:
+            if row is None or not instance_id or not published_window_is_in_progress(row):
                 print((display_ids, None))
                 return display_ids, None
             found.append(instance_id)
@@ -987,6 +1038,8 @@ def resolve_cli_window_selection(
     start, end = values if kind == "workspaces" and len(values) == 2 else (1, 10**9)
     matched: list[tuple[int, str]] = []
     for number, row in by_display.items():
+        if not published_window_is_in_progress(row):
+            continue
         if kind == "workspaces":
             desktop = row.get("desktop")
             if isinstance(desktop, bool):
