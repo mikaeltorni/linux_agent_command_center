@@ -92,7 +92,7 @@ WORKTREE_NAME_SEPARATOR = "-wt-"
 # notes_file path → (mtime, project path → workspace, project path → label).
 # Keeps the monitor tick free of repeated JSON reads of a document that changes
 # rarely while sharing one parse between workspace and tag lookups.
-_PROJECT_CACHE: dict[str, tuple[float, dict[str, int], dict[str, str]]] = {}
+_PROJECT_CACHE: dict[str, tuple[object, dict[str, int], dict[str, str]]] = {}
 
 
 def provider_meta(kind: str) -> dict[str, str]:
@@ -158,43 +158,45 @@ def git_branch(worktree: str) -> str:
 
 
 def _project_maps(notes_file: str) -> tuple[dict[str, int], dict[str, str]]:
-    """Return workspace and project-tag maps from a notes document.
+    """Cache effective workspace and tag maps from the shared project catalog.
 
-    The phrase_automation notes document owns the project catalog, including
-    the GNOME workspace and compact ``label`` assigned to each project. Both
-    maps are cached per file and invalidated by mtime so the monitor tick
-    re-reads the document only after the user edits a project.
-
-    Args:
-        notes_file: Absolute path of a phrase_automation ``notes.json``.
-
-    Returns:
-        A ``(workspaces, tags)`` pair keyed by absolute project path. Either
-        map may be empty when its metadata is absent; both are empty when the
-        document is missing or unreadable.
+    Parameters: notes_file - optional legacy notes document.
+    Returns: workspace and tag maps invalidated by either metadata file changing.
     """
+    print(f"notes_file={notes_file}")
+    from acc_project_registry import project_rows, registry_path
+
     path = (notes_file or "").strip()
-    if not path:
-        return {}, {}
+    shared_path = registry_path()
+    tokens = []
+    for candidate in (Path(path) if path else None, shared_path):
+        try:
+            stat = candidate.stat() if candidate is not None else None
+            tokens.append((stat.st_mtime_ns, stat.st_size, stat.st_ino) if stat else None)
+        except OSError:
+            tokens.append(None)
+    token = tuple(tokens)
+    key = f"{path}\0{shared_path}"
+    cached = _PROJECT_CACHE.get(key)
+    if cached is not None and cached[0] == token:
+        result = (cached[1], cached[2])
+        print(result)
+        return result
     try:
-        mtime = os.stat(path).st_mtime
-    except OSError as exc:
-        logger.debug("notes document unavailable path=%s: %s", path, exc)
-        return {}, {}
-    cached = _PROJECT_CACHE.get(path)
-    if cached is not None and cached[0] == mtime:
-        return cached[1], cached[2]
+        document = json.loads(Path(path).read_text(encoding="utf-8")) if path else {}
+    except (OSError, ValueError):
+        document = {}
+    legacy = document.get("projects", []) if isinstance(document, dict) else []
+    if not isinstance(legacy, list):
+        legacy = []
+    legacy = [project for project in legacy if isinstance(project, dict)]
     try:
-        document = json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        logger.debug("notes document unreadable path=%s: %s", path, exc)
-        return {}, {}
+        projects = project_rows(legacy)
+    except (OSError, ValueError):
+        projects = legacy
     workspaces: dict[str, int] = {}
     tags: dict[str, str] = {}
-    projects = document.get("projects") if isinstance(document, dict) else None
-    for project in projects or []:
-        if not isinstance(project, dict):
-            continue
+    for project in projects:
         workspace = project.get("workspace")
         tag = str(project.get("label") or "").strip()
         project_path = str(project.get("path") or "").strip().rstrip("/")
@@ -204,14 +206,10 @@ def _project_maps(notes_file: str) -> tuple[dict[str, int], dict[str, str]]:
             workspaces[project_path] = workspace
         if tag:
             tags[project_path] = tag
-    _PROJECT_CACHE[path] = (mtime, workspaces, tags)
-    logger.debug(
-        "project maps loaded path=%s workspaces=%s tags=%s",
-        path,
-        len(workspaces),
-        len(tags),
-    )
-    return workspaces, tags
+    _PROJECT_CACHE[key] = (token, workspaces, tags)
+    result = (workspaces, tags)
+    print(result)
+    return result
 
 
 def _workspace_map(notes_file: str) -> dict[str, int]:
@@ -311,11 +309,14 @@ def project_maps_for_registry(
 
     Returns:
         Combined ``(workspaces, tags)`` maps (first document wins per field).
+    Parameters: registry_rows - tracked session records.
+    Returns: combined workspace and tag maps with shared ACC metadata priority.
     """
+    print(f"registry_rows={object.__repr__(registry_rows)}")
     merged_workspaces: dict[str, int] = {}
     merged_tags: dict[str, str] = {}
     seen: set[str] = set()
-    candidates: list[str] = []
+    candidates: list[str] = [""]
     ambient = (os.environ.get(NOTES_FILE_ENV) or "").strip()
     if ambient:
         candidates.append(ambient)
@@ -337,6 +338,7 @@ def project_maps_for_registry(
             merged_workspaces.setdefault(project_path, workspace)
         for project_path, tag in tags.items():
             merged_tags.setdefault(project_path, tag)
+    print((merged_workspaces, merged_tags))
     return merged_workspaces, merged_tags
 
 

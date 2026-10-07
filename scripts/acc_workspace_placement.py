@@ -265,7 +265,7 @@ def resolve_project_placement(
     Parameters: project_path - project or worktree path; launch_env - saved notes linkage; registry_rows - legacy notes links; notes_files - explicit candidate paths.
     Returns: the workspace, monitor, and tile requested for the window.
     """
-    print(f"project_path={project_path} launch_env={launch_env} registry_rows={registry_rows} notes_files={notes_files}", file=sys.stderr)
+    print(f"project_path={project_path} launch_env={ {key: '<redacted>' if any(marker in key.upper() for marker in ('KEY', 'TOKEN', 'SECRET', 'PASSWORD')) else value for key, value in (launch_env or {}).items()} } registry_rows={object.__repr__(registry_rows)} notes_files={notes_files}", file=sys.stderr)
     from acc_project_registry import default_workspace, project_rows, repository_root
 
     if Path(project_path).is_dir():
@@ -274,9 +274,16 @@ def resolve_project_placement(
         except (OSError, ValueError):
             pass
 
+    placement_env = {NOTES_FILE_ENV: (launch_env or {}).get(NOTES_FILE_ENV, "")}
+    placement_rows = [
+        {"launch_env": {NOTES_FILE_ENV: row.get("launch_env", {}).get(NOTES_FILE_ENV, "")}}
+        for row in registry_rows if isinstance(row, dict) and isinstance(row.get("launch_env"), dict)
+    ]
     documents = list(_iter_placement_documents(
-        project_path, launch_env=launch_env, registry_rows=registry_rows, notes_files=notes_files,
+        project_path, launch_env=placement_env, registry_rows=placement_rows, notes_files=notes_files,
     ))
+    if not documents:
+        documents = [(None, {"projects": []})]
     for path, document in documents:
         if isinstance(document, dict):
             document = {**document, "projects": project_rows(document.get("projects", []))}

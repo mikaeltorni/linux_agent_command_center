@@ -1341,8 +1341,8 @@ Phrase Automation's internal transfer marker; the note's reserved
 
 Every project tagged in Phrase Automation's Projects menu carries a desktop
 workspace, and a workspace can additionally be pinned to a monitor (Left Ctrl +
-Left Alt + `1`–`6`) and a half-screen tile. ACC reads that same shared document
-for every tracked launch, so an agent started from the command line (`ca`,
+Left Alt + `1`–`6`) and a half-screen tile. ACC reads its shared project catalog
+and Phrase's workspace placement settings for every tracked launch, so an agent started from the command line (`ca`,
 `cca`, `cla`, …) and an ACC-owned window reopened from Super+S / In Progress
 both land on the project's workspace instead of staying on the workspace the
 command was typed in. Phrase-owned In Progress windows keep using Phrase
@@ -1356,7 +1356,19 @@ selected by `ACC_PROJECTS_FILE`. Explicit project assignments take priority.
 
 Use `acc ws N` from a registered repository (or any subdirectory/linked
 worktree) to assign it to workspace N. `acc ws` reports its effective assignment;
-`acc ws --clear` returns it to the default. Unknown repositories are rejected.
+`acc ws --clear` returns it to the default. Unknown repositories are rejected; register them with `acc projects add [path]` first.
+`acc projects` / `acc projects list` prints the catalog as JSON. `acc projects
+add [path]` registers the current repository by default, with optional
+`--name "Project Name"`, `--label TAG`, and `--color R,G,B`. Repeated registration
+keeps the existing id and metadata. Subdirectories and linked worktrees resolve
+to the primary checkout. The existing 50-project limit applies.
+
+ACC owns the shared catalog independently of Phrase Automation. Existing
+Phrase project ids, colors, ordering, and extra fields are adopted on the first
+project edit, and its menus keep managing the same metadata. Listing and ACC
+registration never rewrite the notes document. The catalog records its original
+notes path so unrelated exported notes documents keep their own project metadata.
+
 Terminal assignments and Phrase Automation's existing workspace menu share
 ACC metadata; reading or assigning from ACC does not rewrite notes. If such a session later gains
 its first linked worktree, the title monitor places its attached terminal using
@@ -1373,7 +1385,7 @@ window of the same kind — is identified by the launching window's own
 Once a new terminal reaches its destination, ACC asks
 `automatic-window-tiling@local` to apply the Super+T application grid on that
 window's workspace and monitor without changing the active workspace or focus.
-New terminals without a project workspace are gridded where they open. The
+New terminals with an inherited assignment are placed and gridded on the default workspace. The
 detached placement runner does this for `ca1` and the other provider commands;
 in-place attaches keep their existing placement behavior.
 A command-line launch from a generic Kitty still opens a new
