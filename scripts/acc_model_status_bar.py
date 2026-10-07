@@ -416,8 +416,13 @@ def agent_workflow_payload(registry_entry: dict[str, Any]) -> dict[str, Any] | N
     completed, total = progress.counts
     if not total:
         return None
+    segments = []
+    for phase, status in progress.tasks:
+        steps = [s for s in progress.microsteps if s.phase == phase and s.status != "skipped"]
+        statuses = [s.status for s in steps] if steps and status != "skipped" else [status]
+        segments.extend({"phase": phase, "status": value} for value in statuses)
     return {"label": progress.label, "completed": completed, "total": total,
-            "fraction": completed / total}
+            "fraction": completed / total, "segments": segments}
 
 
 def _agent_row(

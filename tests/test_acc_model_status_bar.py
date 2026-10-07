@@ -669,7 +669,8 @@ def test_task_progress_uses_each_sessions_launch_plan(tmp_path):
         payload = build_model_status_payload(rows, registry, now=NOW)
         agents = payload['providers'][0]['agents']
         workflows = {agent['session_id']: agent['workflow'] for agent in agents}
-        assert workflows['first'] == {'label': 'Write code 2 out of 4', 'completed': 4, 'total': 7, 'fraction': 4 / 7}
+        assert {k: workflows['first'][k] for k in ('label', 'completed', 'total', 'fraction')} == {'label': 'Write code 2 out of 4', 'completed': 4, 'total': 7, 'fraction': 4 / 7}
+        assert len(workflows['first']['segments']) == 7
         assert workflows['second']['fraction'] == 3 / 7
     second.write_text(PHASES + MICRO)
     assert build_model_status_payload(rows, registry, now=NOW)['providers'][0]['agents'][1]['workflow']['fraction'] == 4 / 7
@@ -704,9 +705,35 @@ def test_invalid_session_plan_path_uses_legacy_launch_project(tmp_path, path):
     row = {'kind': 'codex', 'phase': 'RUNNING', 'tmux_name': 'acc-first'}
     registry = [{'id': 'first', 'tmux_name': 'acc-first', 'project_path': str(tmp_path), 'launch_env': {'ACC_WORKFLOW_FILE': env_path}}]
     progress = build_model_status_payload([row], registry, now=NOW)['providers'][0]['agents'][0]['workflow']
-    assert progress == {'label': 'Write code', 'completed': 2, 'total': 4, 'fraction': 0.5}
+    assert {k: progress[k] for k in ('label', 'completed', 'total', 'fraction')} == {'label': 'Write code', 'completed': 2, 'total': 4, 'fraction': 0.5}
+    assert len(progress['segments']) == 4
 
 
 def test_missing_plan_never_invents_task_progress():
     payload = build_model_status_payload(_status_rows(), _registry_rows(), now=NOW)
     assert all(agent['workflow'] is None for provider in payload['providers'] for agent in provider['agents'])
+
+
+def test_task_menu_segments_follow_measured_phase_actions(tmp_path):
+    from test_workflow_progress import PHASES, MICRO
+    from acc_model_status_bar import agent_workflow_payload
+    p = tmp_path / 'tmp/workflow.md'
+    p.parent.mkdir()
+    p.write_text(PHASES + MICRO)
+    result = agent_workflow_payload({'project_path': str(tmp_path)})
+    assert result['segments'] == [
+        {'phase': 'Plan', 'status': 'complete'},
+        {'phase': 'Establish worktree', 'status': 'complete'},
+        {'phase': 'Write code', 'status': 'complete'},
+        {'phase': 'Write code', 'status': 'complete'},
+        {'phase': 'Write code', 'status': 'in_progress'},
+        {'phase': 'Write code', 'status': 'pending'},
+        {'phase': 'Write documentation', 'status': 'pending'},
+    ]
+    p.write_text(PHASES.replace('| complete | isolated |', '| skipped | unused |'))
+    assert agent_workflow_payload({'project_path': str(tmp_path)})['segments'] == [
+        {'phase': 'Plan', 'status': 'complete'},
+        {'phase': 'Establish worktree', 'status': 'skipped'},
+        {'phase': 'Write code', 'status': 'in_progress'},
+        {'phase': 'Write documentation', 'status': 'pending'},
+    ]
