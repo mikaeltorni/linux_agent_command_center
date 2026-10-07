@@ -115,6 +115,7 @@ configure_codex_agent_tracker() {
   fi
   run_as_target install -D -m 0755 "$scripts_source/codex-agent-tracker" "$tracker_script"
   run_as_target install -D -m 0755 "$scripts_source/claude-auth-token" "$claude_auth_token_script"
+  run_as_target install -D -m 0755 "$ISC_COMPONENT_LIB_DIR/tmux_background_output.py" "$bin_dir/tmux-background-output"
   if [[ -f "${ISC_COMPONENT_LIB_DIR:-}/safe_system_action.sh" ]]; then
     run_as_target install -D -m 0755 "$ISC_COMPONENT_LIB_DIR/safe_system_action.sh" "$safe_action_script"
   else
@@ -228,6 +229,7 @@ set -euo pipefail
 
 session="${AGENT_COMMAND_CENTER_TMUX_SESSION}"
 tracker="${tracker_script}"
+background_output="${bin_dir}/tmux-background-output"
 ACC_RUNTIME_ENV_FILE="${config_dir}/env"
 if [ -f "\$ACC_RUNTIME_ENV_FILE" ]; then
   . "\$ACC_RUNTIME_ENV_FILE" >/dev/null || true
@@ -269,21 +271,37 @@ agent_command_center_window_exists() {
   tmux list-windows -t "\$session" -F '#W' 2>/dev/null | grep -Fx -- "\$window_name" >/dev/null
 }
 
+# Preserve complete monitor output and allocate a bounded background grid.
+# Parameters: none. Returns: shared launch status.
+start_recorded_monitor() {
+  printf 'parameters=none\n'
+  local status=0
+  "\$background_output" start --target "\$session:monitor" \
+    --archive-dir "\$CODEX_AGENT_TRACKER_STATE_DIR/scrollback/monitor" \
+    -- "\$tracker" monitor || status="\$?"
+  printf '%s\n' "\$status"
+  return "\$status"
+}
+
 # Create the command-center tmux session and its worker windows when missing.
 # Sets monitor_started_now=1 when this pass launched a fresh monitor process.
+# Parameters: none. Returns: None.
 start_agent_command_center_session() {
+  printf 'parameters=none\n'
   monitor_started_now=0
   if ! agent_command_center_session_exists; then
-    tmux new-session -d -s "\$session" -n monitor "\$tracker monitor" || return 0
+    tmux new-session -d -s "\$session" -n monitor "sleep infinity" || { printf '0\n'; return 0; }
+    start_recorded_monitor || { printf '0\n'; return 0; }
     monitor_started_now=1
     sleep 0.2
   fi
   if ! agent_command_center_session_exists; then
+    printf '0\n'
     return 0
   fi
   if ! agent_command_center_window_exists monitor; then
-    tmux new-window -t "\$session:" -n monitor "\$tracker monitor" || true
-    monitor_started_now=1
+    tmux new-window -t "\$session:" -n monitor "sleep infinity" || { printf '0\n'; return 0; }
+    if start_recorded_monitor; then monitor_started_now=1; fi
   fi
   if ! agent_command_center_window_exists qwen-queue; then
     tmux new-window -t "\$session:" -n qwen-queue "\$tracker queue-worker" || true
@@ -295,6 +313,7 @@ start_agent_command_center_session() {
     tmux new-window -t "\$session:" -n shell "\${SHELL:-/bin/bash}" || true
   fi
   tmux select-window -t "\$session:monitor" 2>/dev/null || true
+  printf '0\n'
 }
 
 # Respawn the long-lived monitor window once per runner start.
@@ -304,13 +323,16 @@ start_agent_command_center_session() {
 # after every upgrade. Restarting the service is the documented reapply step,
 # so reload the monitor here. The queue worker is left alone on purpose: it may
 # be mid-job and restarting it would drop queued work.
+# Parameters: none. Returns: None.
 reload_agent_command_center_monitor() {
-  agent_command_center_window_exists monitor || return 0
-  if tmux respawn-window -k -t "\$session:monitor" "\$tracker monitor" 2>/dev/null; then
-    echo "Reloaded the monitor window so it runs the installed tracker code." >&2
+  printf 'parameters=none\n'
+  if ! agent_command_center_window_exists monitor; then printf '0\n'; return 0; fi
+  if start_recorded_monitor; then
+    echo "Reloaded the monitor with preserved output and bounded history." >&2
   else
-    echo "Could not respawn the monitor window; it keeps running its previous code." >&2
+    echo "Could not reload the monitor; its previous pane is retained." >&2
   fi
+  printf '0\n'
 }
 
 monitor_reloaded=0
