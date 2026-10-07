@@ -8398,6 +8398,9 @@ def _build_parser():
     finish.add_argument("--quiet", action="store_true")
     finish.set_defaults(func=cmd_finish)
 
+    from acc_project_commands import add_project_parsers
+    add_project_parsers(sub)
+
     sub.add_parser("status").set_defaults(func=cmd_status)
     window_wait = sub.add_parser(
         "w",
