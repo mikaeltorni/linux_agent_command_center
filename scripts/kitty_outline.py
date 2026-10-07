@@ -42,17 +42,13 @@ AGENT_PHASE_BADGE_COLORS = {
     "DONE": "22c55e",
     "DRAFT": "84c32f",
     "STOPPED": "ef4444",
+    "RATE": "f472b6",
     "INTERRUPTED": "c084fc",
     "UNKNOWN": "7f8ea3",
 }
 
-# Border color for a terminal whose account is rate limited. Pure red, the
-# same value the rate-limit banner uses for an exhausted budget
-# (``rate_limit_timer.EMPTY_RGB``), so the corner label and the border of a
-# blocked terminal read as one state instead of two unrelated colors. Kept
-# distinct from the STOPPED phase red so a blocked terminal is not mistaken
-# for a dead one.
-RATE_LIMIT_OUTLINE_HEX = "ff0000"
+# Provider-block borders share RATE's pink badge, distinct from STOPPED red.
+RATE_LIMIT_OUTLINE_HEX = AGENT_PHASE_BADGE_COLORS["RATE"]
 
 # Focus uses the same teal as linux_window_selection_indicator in
 # installation_scripts; it is a selection cue while the rate-limit banner

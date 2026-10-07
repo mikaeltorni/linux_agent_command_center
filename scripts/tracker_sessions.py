@@ -407,12 +407,22 @@ def create_tmux_agent_session(
 
 
 def _prompt_index_in_launch_command(command: list[str]) -> int:
-    """Return the index of the user prompt in a fresh-launch argv, or -1."""
+    """Find the initial prompt boundary in a saved fresh-launch command.
+
+    Parameters: command - executable, options and original positional prompt.
+    Returns: prompt or prompt-separator index, or -1 without a prompt.
+    """
+    print(f"command={command}")
+    if "--" in command[1:]:
+        result = command.index("--", 1)
+        print(result)
+        return result
     for index in range(len(command) - 1, -1, -1):
         part = command[index]
         if not part or part.startswith("-") or part in _LAUNCH_ARG_SKIP:
             continue
         if index > 0 and command[index - 1] == "--prompt":
+            print(index - 1)
             return index - 1
         if index > 0 and command[index - 1] in {
             "--model",
@@ -433,7 +443,9 @@ def _prompt_index_in_launch_command(command: list[str]) -> int:
         # command minus its prompt.
         if index == 0:
             continue
+        print(index)
         return index
+    print(-1)
     return -1
 
 
@@ -681,12 +693,12 @@ def build_restore_command(
 ) -> list[str]:
     """Build agent argv that resumes in the session's default project.
 
-    Args:
-        entry: Persisted ACC session metadata.
-        runtime_session_id: Native provider session identifier to resume.
-        resume_path: Primary checkout to pass explicitly to Codex-style CLIs.
-            The explicit option suppresses Codex's session/current cwd chooser.
+    Parameters: entry - persisted ACC session metadata;
+        runtime_session_id - native provider conversation identifier;
+        resume_path - primary checkout explicitly selected for Codex-style CLIs.
+    Returns: native resume argv without the initial prompt or its attachments.
     """
+    print(f"entry={entry}, runtime_session_id={runtime_session_id}, resume_path={resume_path}")
     kind = str(entry.get("kind") or "")
     raw_launch_command = list(entry.get("launch_command") or [])
     launch_command = _repair_launch_command_order(raw_launch_command)
@@ -708,6 +720,9 @@ def build_restore_command(
             )
         launch_command = _command_with_model(kind, launch_command, model_id)
     prefix = launch_command_prefix(launch_command)
+    if kind in CODEX_STYLE_RESUME_KINDS:
+        # Initial attachments already belong to the saved conversation.
+        prefix = _strip_flag_values(prefix, frozenset({"--image", "-i"}))
     # Launcher-managed kinds inject their own ``-m`` inside the wrapper, so a
     # model flag surviving in the resume argv would make ``codex`` see it twice.
     if kind in LAUNCHER_MODEL_KINDS:
@@ -717,6 +732,7 @@ def build_restore_command(
         # identity selected by ``--resume`` below.
         prefix = _strip_flag_values(prefix, frozenset({"--session-id"}))
     if not prefix:
+        print([])
         return []
     runtime_id = str(runtime_session_id or "").strip()
     command = list(prefix)
@@ -748,6 +764,7 @@ def build_restore_command(
         command.append("resume")
         if runtime_id:
             command.append(runtime_id)
+    print(command)
     return command
 
 

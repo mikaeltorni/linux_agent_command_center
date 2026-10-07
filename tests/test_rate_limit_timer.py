@@ -140,15 +140,68 @@ def test_codex_instance_and_rate_limit_share_one_top_left_banner():
     assert banners["n2"].limited is True
 
 
-def test_non_codex_terminal_without_a_limit_gets_no_identity_banner():
-    """The permanent CXn chrome is Codex-only; other healthy agents stay clean."""
+def test_lone_grok_terminal_keeps_gk1_identity_banner():
+    """A published Grok agent stays numbered GK1 even when it is the only Grok.
+
+    Parameters: none
+
+    Returns: None.
+    """
+    print("parameters=none")
     entries = [{"kind": "grok", "note_id": "g1"}]
     status = _status(
         "grok",
         [{"label": "week", "used_percent": 20.0, "resets_at": NOW + 600}],
     )
 
+    banners = R.terminal_banners_for_entries(entries, status=status, now=NOW)
+
+    assert set(banners) == {"g1"}
+    assert banners["g1"].prefix == "GK1"
+    assert banners["g1"].deadline == 0
+    assert banners["g1"].rgb == R.CODEX_INSTANCE_RGB
+    assert banners["g1"].limited is False
+    print(None)
+
+
+def test_lone_grok_rate_limit_follows_gk1_in_the_same_banner():
+    """A blocked Grok terminal keeps GK1 in front of the reset countdown.
+
+    Parameters: none
+
+    Returns: None.
+    """
+    print("parameters=none")
+    status = _status(
+        "grok",
+        [{"label": "week", "used_percent": 100.0, "resets_at": NOW + 600}],
+    )
+    entries = [{"kind": "grok", "note_id": "g1"}]
+
+    banners = R.terminal_banners_for_entries(entries, status=status, now=NOW)
+
+    assert banners["g1"].prefix == "GK1 · reset"
+    assert banners["g1"].deadline == NOW + 600
+    assert banners["g1"].limited is True
+    print(None)
+
+
+def test_healthy_claude_terminal_has_no_identity_banner_yet():
+    """Claude identity numbering is a later Feature; GK1 must not spill onto it.
+
+    Parameters: none
+
+    Returns: None.
+    """
+    print("parameters=none")
+    entries = [{"kind": "claude", "note_id": "c1"}]
+    status = _status(
+        "claude_code",
+        [{"label": "week", "used_percent": 20.0, "resets_at": NOW + 600}],
+    )
+
     assert R.terminal_banners_for_entries(entries, status=status, now=NOW) == {}
+    print(None)
 
 
 def test_timer_text_ticks_down_between_renders():

@@ -716,9 +716,20 @@ def test_invalid_session_plan_path_uses_legacy_launch_project(tmp_path, path):
     assert len(progress['segments']) == 4
 
 
-def test_missing_plan_never_invents_task_progress():
+def test_missing_plan_shows_awaiting_track_without_inventing_progress():
+    """Keep a pending track while completion counts remain unknown.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
     payload = build_model_status_payload(_status_rows(), _registry_rows(), now=NOW)
-    assert all(agent['workflow'] is None for provider in payload['providers'] for agent in provider['agents'])
+    for provider in payload['providers']:
+        for agent in provider['agents']:
+            assert agent['workflow']['label'] == 'Awaiting plan'
+            assert agent['workflow']['available'] is False
+            assert agent['workflow']['total'] == 0
+    print(None)
 
 
 def test_task_menu_segments_follow_measured_phase_actions(tmp_path):

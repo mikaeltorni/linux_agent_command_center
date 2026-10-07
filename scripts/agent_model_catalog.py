@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import re
+import sys
+import os
 from dataclasses import dataclass
 
 try:
@@ -25,9 +27,37 @@ DEFAULT_MODELS = {
     "grok": "grok-4.6",
 }
 
-# Reasoning-effort ladder, weakest first. Used to clamp a requested effort down
-# to the strongest tier a model actually accepts.
-EFFORT_LADDER: tuple[str, ...] = ("low", "medium", "high", "xhigh", "max", "ultra")
+@dataclass(frozen=True)
+class ReasoningEffort:
+    """Own one effort name, compositional suffix, and operator description."""
+
+    name: str
+    suffix: str
+    description: str
+
+    @property
+    def flags(self) -> tuple[str, ...]:
+        """Return the compatible short and long option spellings.
+
+        Parameters: self - effort specification.
+        Returns: deduplicated single-dash and double-dash flags.
+        """
+        print(f"self={object.__repr__(self)}", file=sys.stderr)
+        result = tuple(dict.fromkeys((f"-{self.suffix}", f"-{self.name}", f"--{self.name}")))
+        print(result, file=sys.stderr)
+        return result
+
+
+# Weakest first: consumers derive ordering and syntax from these definitions.
+REASONING_EFFORTS = (
+    ReasoningEffort("low", "l", "fastest, least reasoning"),
+    ReasoningEffort("medium", "m", "balanced speed and depth"),
+    ReasoningEffort("high", "h", "deeper reasoning"),
+    ReasoningEffort("xhigh", "xh", "very deep reasoning"),
+    ReasoningEffort("max", "max", "maximum reasoning tier"),
+    ReasoningEffort("ultra", "ultra", "strongest reasoning tier"),
+)
+EFFORT_LADDER = tuple(effort.name for effort in REASONING_EFFORTS)
 
 # Provider-wide effort ladders used when a model has no narrower override.
 # Runtimes omitted here do not expose reasoning through ``launch_agent``.
@@ -38,27 +68,8 @@ KIND_EFFORTS: dict[str, tuple[str, ...]] = {
     "nvidia": EFFORT_LADDER,
     "claude": EFFORT_LADDER[:5],
     "cline": EFFORT_LADDER[:4],
-}
-
-# Codex models above the common xhigh ceiling. Models absent here use the
-# provider-wide ladder, keeping newly introduced model ids conservative.
-MODEL_MAX_EFFORTS: dict[str, dict[str, str]] = {
-    "codex": {
-        "gpt-6-astra": "ultra",
-        "gpt-6.1-sol": "max",
-        "gpt-6-luna": "max",
-    },
-}
-
-# Efforts each model accepts on ``--reasoning-effort``. Grok 4.6 and 4.7 expose
-# xhigh; Composer is not a reasoning model and rejects the flag entirely.
-MODEL_EFFORTS: dict[str, dict[str, tuple[str, ...]]] = {
-    "grok": {
-        "grok-4.7": ("low", "medium", "high", "xhigh"),
-        "grok-4.6": ("low", "medium", "high", "xhigh"),
-        "grok-4.5": ("low", "medium", "high"),
-        "grok-composer-2.5-fast": (),
-    },
+    "grok": EFFORT_LADDER[:4],
+    "opencode": ("high", "max"),
 }
 
 # Effort applied when the user passes no -l/-m/-h/-xh flag at all.
@@ -71,26 +82,19 @@ DEFAULT_EFFORTS: dict[str, str] = {
 def supported_efforts(kind: str, model: str) -> tuple[str, ...]:
     """Return the reasoning efforts ``model`` accepts under ``kind``.
 
-    Args:
-        kind: Agent kind key, e.g. ``"grok"``.
-        model: Resolved upstream model id, or an alias from the catalog.
-
-    Returns:
-        Ordered efforts weakest-first. Empty when the model takes no effort
-        flag; unknown models fall back to the kind's default ladder so a new
-        upstream id does not silently lose the flag.
+    Parameters: kind - runtime key; model - upstream model id or catalog alias.
+    Returns: supported tiers weakest first, empty for nonreasoning runtimes/models.
     """
+    print(f"kind={kind} model={model}", file=sys.stderr)
     resolved = resolve_model_flag(kind, model) or model
-    table = MODEL_EFFORTS.get(kind, {})
-    if resolved in table:
-        return table[resolved]
-    maximum = MODEL_MAX_EFFORTS.get(kind, {}).get(resolved)
-    if maximum:
-        return EFFORT_LADDER[: EFFORT_LADDER.index(maximum) + 1]
-    default = DEFAULT_MODELS.get(kind, "")
-    if default in table:
-        return table[default]
-    return KIND_EFFORTS.get(kind, ())
+    specs = model_specs(kind)
+    for spec in specs:
+        if spec.model == resolved and spec.efforts is not None:
+            print(spec.efforts, file=sys.stderr)
+            return spec.efforts
+    result = KIND_EFFORTS.get(kind, ())
+    print(result, file=sys.stderr)
+    return result
 
 
 def resolve_effort(kind: str, model: str, effort: str) -> str:
@@ -129,9 +133,15 @@ class ModelSpec:
     label: str
     note: str = ""
     aliases: tuple[str, ...] = ()
+    # None inherits provider support; () explicitly disables reasoning.
+    efforts: tuple[str, ...] | None = None
+    model_env: str = ""
 
 
 MODEL_CATALOGS: dict[str, tuple[ModelSpec, ...]] = {
+    "qwen": (ModelSpec("local", "", "Configured Local model", aliases=("qwen",), model_env="QWEN_CODEX_LMSTUDIO_MODEL"),),
+    "cline": (ModelSpec("cline", "", "Configured Cline model", model_env="CLINE_MODEL"),),
+    "opencode": (ModelSpec("opencode", "", "Configured OpenCode model", model_env="OPENCODE_MODEL"),),
     "codex": (
         ModelSpec(
             "gpt-6-astra",
@@ -139,6 +149,7 @@ MODEL_CATALOGS: dict[str, tuple[ModelSpec, ...]] = {
             "GPT-6 Astra",
             "newest flagship; max reasoning + ultra",
             aliases=("astra", "6", "gpt-6"),
+            efforts=EFFORT_LADDER,
         ),
         ModelSpec(
             "gpt-6.1-sol",
@@ -146,6 +157,7 @@ MODEL_CATALOGS: dict[str, tuple[ModelSpec, ...]] = {
             "GPT-6.1 Sol",
             "max reasoning",
             aliases=("sol", "gpt-6-sol"),
+            efforts=EFFORT_LADDER[:5],
         ),
         ModelSpec(
             "gpt-6-luna",
@@ -153,6 +165,7 @@ MODEL_CATALOGS: dict[str, tuple[ModelSpec, ...]] = {
             "GPT-6 Luna",
             "default model; xhigh by default, max supported",
             aliases=("luna",),
+            efforts=EFFORT_LADDER[:5],
         ),
         ModelSpec("gpt-5.5", "gpt-5.5", "GPT-5.5", "recommended"),
         ModelSpec("gpt-5.4", "gpt-5.4", "GPT-5.4"),
@@ -218,6 +231,7 @@ MODEL_CATALOGS: dict[str, tuple[ModelSpec, ...]] = {
             "grok-composer-2.5-fast",
             "Grok Composer 2.5",
             "Fast coding model",
+            efforts=(),
         ),
         ModelSpec(
             "grok",
@@ -225,6 +239,7 @@ MODEL_CATALOGS: dict[str, tuple[ModelSpec, ...]] = {
             "Grok 4.7",
             "xAI API coding model",
             aliases=("grok47", "grok-4.7", "grok-47"),
+            efforts=EFFORT_LADDER[:4],
         ),
         ModelSpec(
             "grok46",
@@ -232,12 +247,14 @@ MODEL_CATALOGS: dict[str, tuple[ModelSpec, ...]] = {
             "Grok 4.6",
             "default xAI API coding model",
             aliases=("grok-4.6", "grok-46"),
+            efforts=EFFORT_LADDER[:4],
         ),
         ModelSpec(
             "grok45",
             "grok-4.5",
             "Grok 4.5",
             aliases=("grok-4.5", "grok-45"),
+            efforts=EFFORT_LADDER[:3],
         ),
     ),
 }
@@ -250,10 +267,30 @@ MODEL_FLAG_COMMAND_KINDS: dict[str, str] = {
     "ca": "codex",
     "cx": "codex",
     "cac": "codex",
+    "cr": "codex",
+    "cra": "codex",
     "oa": "codex",
+    "ora": "codex",
+    "oac": "codex",
     "na": "codex",
+    "nr": "codex",
+    "nra": "codex",
+    "nac": "codex",
     "cca": "claude",
+    "ccr": "claude",
+    "ccra": "claude",
     "ccc": "claude",
+    "qa": "qwen",
+    "qr": "qwen",
+    "qra": "qwen",
+    "qac": "qwen",
+    "cla": "cline",
+    "clr": "cline",
+    "clra": "cline",
+    "clac": "cline",
+    "oca": "opencode",
+    "ocr": "opencode",
+    "ocac": "opencode",
     "ga": "grok",
     "gr": "grok",
     "gra": "grok",
@@ -271,12 +308,42 @@ def model_specs(kind: str) -> tuple[ModelSpec, ...]:
 
 
 def resolve_model_flag(kind: str, value: str) -> str | None:
-    """Resolve a friendly single-dash flag to an exact upstream model ID."""
+    """Resolve a model spelling through its catalog and optional runtime selector.
+
+    Parameters: kind - catalog key; value - model id, flag or alias.
+    Returns: model id (empty for the native configured default), or None if unknown.
+    """
+    print(f"kind={kind} value={value}", file=sys.stderr)
     normalized = value.lstrip("-")
     for spec in model_specs(kind):
-        if normalized in {spec.flag, *spec.aliases}:
-            return spec.model
-    logger.debug("No %s model matched flag %r", kind, value)
+        if normalized in {spec.flag, spec.model, *spec.aliases}:
+            result = os.environ.get(spec.model_env, spec.model).strip() if spec.model_env else spec.model
+            print(result, file=sys.stderr)
+            return result
+    print(None, file=sys.stderr)
+    return None
+
+
+def resolve_model_effort_flag(kind: str, value: str) -> tuple[str, str] | None:
+    """Compose an existing model spelling with a reasoning suffix.
+
+    Parameters: kind - model catalog key; value - bare or single-dash selector.
+    Returns: exact model and effort, or None for a non-selector.
+    """
+    print(f"kind={kind} value={value}", file=sys.stderr)
+    normalized = value.removeprefix("-")
+    # Exact model spellings win over a possible suffix interpretation.
+    if resolve_model_flag(kind, normalized) is not None:
+        print(None, file=sys.stderr)
+        return None
+    for effort in sorted(REASONING_EFFORTS, key=lambda item: len(item.suffix), reverse=True):
+        if normalized.endswith(effort.suffix):
+            model = resolve_model_flag(kind, normalized[:-len(effort.suffix)])
+            if model is not None:
+                result = model, effort.name
+                print(result, file=sys.stderr)
+                return result
+    print(None, file=sys.stderr)
     return None
 
 

@@ -37,11 +37,13 @@ from agent_model_catalog import (
     COMMIT_DEFAULT_MODELS,
     DEFAULT_MODELS,
     DEFAULT_EFFORTS,
+    REASONING_EFFORTS,
     MODEL_FLAG_COMMAND_KINDS,
     format_model_list,
     model_specs,
     resolve_effort,
     resolve_model_flag,
+    resolve_model_effort_flag,
     spoken_model_name,
     supported_efforts,
 )
@@ -1769,9 +1771,15 @@ def cmd_transfer_window(args) -> int:
 def _stopped_secondary_codex_sources(
     snapshot: dict, registry_rows: list[dict]
 ) -> list[dict]:
-    """Match published STOPPED phases to live, pinned secondary Codex sessions."""
+    """Match provider-blocked and stopped secondary-account sessions.
+
+    Parameters: snapshot - published phase index; registry_rows - session metadata.
+    Returns: eligible live session records.
+    """
+    print(f"snapshot={object.__repr__(snapshot)} registry_rows={object.__repr__(registry_rows)}")
     by_tmux = snapshot.get("by_tmux") or {}
     if not isinstance(by_tmux, dict):
+        print([])
         return []
     sources = []
     for entry in registry_rows:
@@ -1783,7 +1791,7 @@ def _stopped_secondary_codex_sources(
         pin = str(launch_env.get(ACC_CODEX_INSTANCE_ENV) or "").strip()
         if (
             entry.get("kind") != "codex"
-            or phase.get("phase") != "STOPPED"
+            or phase.get("phase") not in {"STOPPED", "RATE"}
             or str(phase.get("kind") or "") != "codex"
             or str(phase.get("codex_instance") or "") != pin
             or not pin.isdigit()
@@ -1794,6 +1802,7 @@ def _stopped_secondary_codex_sources(
         ):
             continue
         sources.append(entry)
+    print(sources)
     return sources
 
 
@@ -2744,25 +2753,73 @@ def _normalize_goal_argv(argv: list[str]) -> list[str]:
     return normalized
 
 
-def _normalize_model_argv(argv: list[str]) -> list[str]:
-    """Translate launcher model shortcuts into the shared --model option."""
+def _normalize_model_argv(argv: list[str], parser=None) -> list[str]:
+    """Translate leading selectors without consuming prompt or option operands.
+
+    Parameters: argv - dispatcher arguments; parser - root parser, built if absent.
+    Returns: arguments with composed selectors expanded to native ACC options.
+    """
+    print(f"argv={argv} parser={parser}", file=sys.stderr)
     if not argv:
+        print(argv, file=sys.stderr)
         return argv
     kind = MODEL_FLAG_COMMAND_KINDS.get(argv[0])
     if not kind:
+        print(argv, file=sys.stderr)
         return argv
-
-    normalized = list(argv)
-    for index, value in enumerate(normalized[1:], start=1):
+    parser = parser if parser is not None else _build_parser()
+    subparsers = next(action for action in parser._actions if isinstance(action, argparse._SubParsersAction))
+    command_parser = subparsers.choices[argv[0]]
+    normalized = [argv[0]]
+    index = 1
+    while index < len(argv):
+        value = argv[index]
         if value == "--":
+            normalized.extend(argv[index:])
             break
-        if not value.startswith("-"):
+        option = value.split("=", 1)[0]
+        action = command_parser._option_string_actions.get(option)
+        if action:
+            normalized.append(value)
+            index += 1
+            if action.nargs != 0 and "=" not in value and index < len(argv):
+                # All harness value options take one operand (or an optional
+                # supergoal operand). Never reinterpret their contents.
+                if not argv[index].startswith("-"):
+                    normalized.append(argv[index])
+                    index += 1
+            continue
+        combined = resolve_model_effort_flag(kind, value)
+        model = resolve_model_flag(kind, value) if value.startswith("-") else None
+        if combined:
+            model, effort = combined
+            normalized.extend(["--model", model, f"--{effort}"])
+        elif model is not None:
+            normalized.extend(["--model", model])
+        else:
+            normalized.extend(argv[index:])
             break
-        model = resolve_model_flag(kind, value)
-        if model:
-            normalized[index:index + 1] = ["--model", model]
-            break
+        index += 1
+    print(normalized, file=sys.stderr)
     return normalized
+
+
+def runtime_selector_args(kind: str, model: str | None, effort: str | None) -> list[str]:
+    """Build provider-native model and supported effort options.
+
+    Parameters: kind - runtime key; model - selected upstream id; effort - requested tier.
+    Returns: native selector arguments, omitting unsupported reasoning.
+    """
+    print(f"kind={kind} model={model} effort={effort}", file=sys.stderr)
+    result = []
+    if model:
+        result.extend(["--model" if kind in {"claude", "cline", "opencode"} else "-m", model])
+    effective = resolve_effort(kind, model or default_model_for_kind(kind), effort or "")
+    if effective:
+        flag = {"claude": "--effort", "cline": "--thinking", "grok": "--reasoning-effort", "opencode": "--variant"}.get(kind)
+        result.extend([flag, effective] if flag else ["-c", f'model_reasoning_effort="{effective}"'])
+    print(result, file=sys.stderr)
+    return result
 
 
 def cmd_help(args) -> int:
@@ -5793,28 +5850,10 @@ def launch_agent(
 ) -> int:
     """Launch an agent command in the current process.
 
-    Args:
-        kind: Agent runtime kind to launch.
-        prompt: Prompt to pass to the agent command.
-        resume: Whether to append the runtime's resume subcommand.
-        reasoning_effort: Optional Codex reasoning effort override. A fresh
-            Codex launch with no explicit value uses ``DEFAULT_EFFORTS["codex"]``
-            so native catalog/config cannot replace the ACC default.
-        model: Optional exact upstream model identifier. Claude resolves an
-            omitted value from ``CLAUDE_MODEL`` and then ``settings.json`` so
-            tracked tmux launches carry an explicit, stable model selection.
-        session_id: Existing Cline session id used with ``--id`` on resume.
-        interactive: For Cline or Grok, open the interactive TUI seeded with the
-            prompt instead of the runtime's one-shot/headless mode.
-        resume_all: For Codex resume, append ``--all`` so the picker spans every
-            repository instead of only the current working directory.
-        note_text: Original terminal prompt to store for Phrase Automation linkage.
-        image_paths: Validated absolute image paths supplied by the launcher.
-        no_skills: Skip ACC-selected skill instructions and Codex skill filters.
-
-    Returns:
-        127 only if exec fails to replace the current process.
+    Parameters: kind - runtime key; prompt - task prompt; resume - whether to continue a session; reasoning_effort - requested reasoning tier; completion_message - completion announcement; model - explicit model identifier; session_id - conversation identifier; interactive - whether to open the native TUI; resume_all - whether to browse all repositories; note_text - original note prompt; image_paths - validated attached images; no_skills - whether to skip instruction injection.
+    Returns: runtime status code, including validation or cancellation results.
     """
+    print(f"kind={kind} prompt={prompt} resume={resume} reasoning_effort={reasoning_effort} completion_message={completion_message} model={model} session_id={session_id} interactive={interactive} resume_all={resume_all} note_text={note_text} image_paths={image_paths} no_skills={no_skills}", file=sys.stderr)
     selected_model = model
     if kind == "claude" and not selected_model:
         selected_model = default_model_for_kind(kind) or None
@@ -5837,7 +5876,9 @@ def launch_agent(
     except CodexInstanceError as exc:
         append_log(f"codex instance select failed: {exc}")
         print(f"acc: {exc}", file=sys.stderr)
-        return 2
+        _selector_result = 2
+        print(_selector_result, file=sys.stderr)
+        return _selector_result
     if kind == "codex":
         selected_model = resolve_codex_default_model(selected_model, env)
         if not reasoning_effort and not resume:
@@ -5846,6 +5887,8 @@ def launch_agent(
                 "codex default reasoning effort applied "
                 f"effort={reasoning_effort} model={selected_model or ''}"
             )
+    if reasoning_effort:
+        reasoning_effort = resolve_effort(kind, selected_model or default_model_for_kind(kind), reasoning_effort) or None
     attach_phrase_automation_linkage(
         kind,
         project_path,
@@ -5862,45 +5905,7 @@ def launch_agent(
     executable = AGENT_TYPES[kind]["command"]
     command = [executable, *AGENT_TYPES[kind].get("args", [])]
     command.extend(programming_prompt_launch_args(kind, no_skills=no_skills))
-    if selected_model:
-        command.extend(
-            [
-                "--model" if kind in {"claude", "cline"} else "-m",
-                selected_model,
-            ]
-        )
-    if reasoning_effort:
-        if kind == "grok":
-            # Grok takes a native flag, but only reasoning models accept it.
-            # Grok 4.6 and 4.7 support xhigh, so clamp to the selected model.
-            effective_effort = resolve_effort(
-                kind, selected_model or DEFAULT_MODELS.get(kind, ""), reasoning_effort
-            )
-            if effective_effort:
-                if effective_effort != reasoning_effort:
-                    append_log(
-                        f"grok effort {reasoning_effort} unsupported on "
-                        f"{selected_model or DEFAULT_MODELS.get(kind, '')}; "
-                        f"using {effective_effort}"
-                    )
-                command.extend(["--reasoning-effort", effective_effort])
-            else:
-                append_log(
-                    f"grok model {selected_model} takes no reasoning effort; "
-                    f"dropping {reasoning_effort}"
-                )
-        elif kind == "claude":
-            command.extend(["--effort", reasoning_effort])
-        elif kind == "cline":
-            command.extend(["--thinking", reasoning_effort])
-        else:
-            command.extend(["-c", f'model_reasoning_effort="{reasoning_effort}"'])
-            if kind == "codex":
-                append_log(
-                    "codex launch argv pinned "
-                    f"effort={reasoning_effort} resume={resume} "
-                    f"model={selected_model or ''}"
-                )
+    command.extend(runtime_selector_args(kind, selected_model, reasoning_effort))
     copy_prompt = prompt
     prompt = annotate_agent_prompt(kind, prompt, no_skills=no_skills)
     command, prompt = apply_image_inputs(kind, command, prompt, image_paths or [])
@@ -5947,7 +5952,9 @@ def launch_agent(
         env,
         PromptLaunchCommand(command, copy_prompt=copy_prompt),
     )
-    return 127
+    _selector_result = 127
+    print(_selector_result, file=sys.stderr)
+    return _selector_result
 
 
 def annotate_agent_prompt(kind: str, prompt: str, *, no_skills: bool = False) -> str:
@@ -6451,16 +6458,10 @@ def build_opencode_launch_command(
 ) -> list[str]:
     """Build an OpenCode argv, including tool-readable cached image context.
 
-    Args:
-        prompt: Enriched task prompt.
-        resume: Whether to continue the most recent OpenCode session.
-        variant_override: Optional reasoning variant selected by the front-end.
-        model: Optional explicit OpenCode model identifier.
-        image_paths: Validated absolute image paths supplied by ``--image``.
-
-    Returns:
-        Complete OpenCode command argument vector.
+    Parameters: prompt - task prompt; resume - whether to continue a session; variant_override - explicit OpenCode variant; model - explicit model identifier; image_paths - validated attached images.
+    Returns: the complete OpenCode argument vector.
     """
+    print(f"prompt={prompt} resume={resume} variant_override={variant_override} model={model} image_paths={image_paths}", file=sys.stderr)
     executable = AGENT_TYPES["opencode"]["command"]
     _unused_command, prompt = apply_image_inputs(
         "opencode", [], prompt, image_paths or []
@@ -6486,14 +6487,20 @@ def build_opencode_launch_command(
         if resume:
             command.append("--continue")
         command.append(prompt)
-        return command
+        _selector_result = command
+        print(_selector_result, file=sys.stderr)
+        return _selector_result
     command = [executable, *AGENT_TYPES["opencode"].get("args", [])]
     if resume:
         command.append("--continue")
     command.extend(["--model", model_id])
+    if variant_changed:
+        command.extend(["--variant", selected_variant])
     if prompt.strip():
         command.extend(["--prompt", prompt])
-    return command
+    _selector_result = command
+    print(_selector_result, file=sys.stderr)
+    return _selector_result
 
 
 def _launch_opencode_from_args(args, *, resume: bool = False) -> int:
@@ -6569,16 +6576,25 @@ def cmd_resume_opencode(args) -> int:
 
 
 def cmd_launch_grok(args) -> int:
-    """Launch Grok with ACC project context and g-prefixed conventions."""
+    """Launch Grok with ACC project context and g-prefixed conventions.
+
+    Parameters: args - parsed frontend options.
+    Returns: runtime status code, including validation or cancellation results.
+    """
+    print(f"args={args}", file=sys.stderr)
     if args.prompt == ["ls"] and model_specs("grok"):
         print(format_model_list("grok", getattr(args, "command", "ga")))
-        return 0
+        _selector_result = 0
+        print(_selector_result, file=sys.stderr)
+        return _selector_result
     project_path = resolve_project_root()
     commit_mode = getattr(args, "commit_mode", False)
     raw_prompt = prompt_from_args_or_stdin(args.prompt, allow_empty=commit_mode)
     if not raw_prompt and not commit_mode:
         print("ga requires a prompt.", file=sys.stderr)
-        return 2
+        _selector_result = 2
+        print(_selector_result, file=sys.stderr)
+        return _selector_result
     prompt = prefix_goal(raw_prompt) if should_prefix_goal(args) else raw_prompt
     if commit_mode:
         set_terminal_prompt_title(build_window_title(raw_prompt, project_path))
@@ -6595,16 +6611,19 @@ def cmd_launch_grok(args) -> int:
     model = args.model or default_model_for_kind("grok") or None
     if model and not args.model:
         append_log(f"grok model selected from GROK_CODEX_MODEL model={model}")
-    return launch_agent(
+    _selector_result = launch_agent(
         "grok",
         prompt,
         model=model,
+        reasoning_effort=args.reasoning_effort,
         interactive=not commit_mode,
         note_text=launch_note_text(args, raw_prompt, commit_mode=commit_mode),
         image_paths=getattr(args, "images", []),
         no_skills=getattr(args, "no_skills", False),
         **kwargs,
     )
+    print(_selector_result, file=sys.stderr)
+    return _selector_result
 
 
 def cmd_resume_grok(args) -> int:
@@ -6613,7 +6632,11 @@ def cmd_resume_grok(args) -> int:
     A bare interactive ``gr`` starts Grok's TUI with its ``/resume`` history
     picker open and resumes the selected session inside the full interface.
     Supplying a prompt preserves the direct ``--continue`` workflow.
+
+    Parameters: args - parsed frontend options.
+    Returns: runtime status code, including validation or cancellation results.
     """
+    print(f"args={args}", file=sys.stderr)
     project_path = resolve_project_root()
     if not args.prompt and sys.stdin.isatty():
         project_name = human_project_name(project_path)
@@ -6630,9 +6653,13 @@ def cmd_resume_grok(args) -> int:
             command[1:1] = ["-m", model]
             if not args.model:
                 append_log(f"grok model selected from GROK_CODEX_MODEL model={model}")
+        if args.model:
+            command[1:1] = runtime_selector_args("grok", None, args.reasoning_effort)
         append_log("grok interactive resume picker requested")
         exec_agent_command("grok", project_path, env, command)
-        return 127
+        _selector_result = 127
+        print(_selector_result, file=sys.stderr)
+        return _selector_result
     prompt = prompt_from_args_or_stdin(args.prompt) or ""
     if prompt:
         if should_prefix_goal(args):
@@ -6640,14 +6667,17 @@ def cmd_resume_grok(args) -> int:
     model = args.model or default_model_for_kind("grok") or None
     if model and not args.model:
         append_log(f"grok model selected from GROK_CODEX_MODEL model={model}")
-    return launch_agent(
+    _selector_result = launch_agent(
         "grok",
         prompt,
         resume=True,
         model=model,
+        reasoning_effort=args.reasoning_effort,
         interactive=True,
         no_skills=getattr(args, "no_skills", False),
     )
+    print(_selector_result, file=sys.stderr)
+    return _selector_result
 
 
 def latest_cline_session_id(project_path: str) -> str:
@@ -6817,15 +6847,21 @@ def cmd_resume_cline_all(args) -> int:
 
     ``cline history`` lists all workspaces and offers Enter-to-resume, which is
     exactly the all-repos picker, so ``clra`` simply hands off to it.
+
+    Parameters: args - parsed frontend options.
+    Returns: runtime status code, including validation or cancellation results.
     """
+    print(f"args={args}", file=sys.stderr)
     project_path = resolve_project_root()
     project_name = human_project_name(project_path)
     with locked_state() as state:
         instance = active_project_instance_number(state, project_path, "cline")
     env = agent_metadata_env("cline", project_path, project_name, instance)
-    command = [AGENT_TYPES["cline"]["command"], "history"]
+    command = [AGENT_TYPES["cline"]["command"], *runtime_selector_args("cline", getattr(args, "model", None), getattr(args, "reasoning_effort", None)), "history"]
     exec_agent_command("cline", project_path, env, command)
-    return 127
+    _selector_result = 127
+    print(_selector_result, file=sys.stderr)
+    return _selector_result
 
 
 def cmd_resume_codex(args) -> int:
@@ -6838,14 +6874,20 @@ def cmd_resume_codex(args) -> int:
     The runtime ``kind`` is carried on ``args`` (``set_defaults(kind=...)``) so
     the NVIDIA ``nr`` front-end reuses the exact same picker/prompt/``/goal``
     handling as ``cr`` against the isolated ``nvidia`` launcher.
+
+    Parameters: args - parsed frontend options.
+    Returns: runtime status code, including validation or cancellation results.
     """
+    print(f"args={args}", file=sys.stderr)
     kind = getattr(args, "kind", "codex")
     try:
         apply_codex_instance_arg(args)
     except CodexInstanceError as exc:
         append_log(f"codex instance select failed: {exc}")
         print(f"acc: {exc}", file=sys.stderr)
-        return 2
+        _selector_result = 2
+        print(_selector_result, file=sys.stderr)
+        return _selector_result
     resume_all = getattr(args, "resume_all", False)
     project_path = (
         resolve_project_root() if resume_all else resolve_resume_project_root()
@@ -6861,16 +6903,21 @@ def cmd_resume_codex(args) -> int:
     research = fetch_supergoal_research(supergoal_repo) if prompt and supergoal_requested else ""
     if not prompt and supergoal_requested:
         print(research)
-        return 0
+        _selector_result = 0
+        print(_selector_result, file=sys.stderr)
+        return _selector_result
     if not prompt:
-        return launch_agent(
+        _selector_result = launch_agent(
             kind,
             "",
             resume=True,
             resume_all=resume_all,
             reasoning_effort=args.reasoning_effort,
+            model=getattr(args, "model", None) or None,
             no_skills=getattr(args, "no_skills", False),
         )
+        print(_selector_result, file=sys.stderr)
+        return _selector_result
 
     if should_prefix_goal(args, supergoal_requested):
         prompt = prefix_goal(prompt)
@@ -6878,32 +6925,45 @@ def cmd_resume_codex(args) -> int:
         search_target = supergoal_repo or "the default repository"
         prompt = f"{prompt}\n\nSearch results for `{search_target}`:\n{research}\n"
 
-    return launch_agent(
+    _selector_result = launch_agent(
         kind,
         prompt,
         resume=True,
         resume_all=resume_all,
         reasoning_effort=args.reasoning_effort,
+        model=getattr(args, "model", None) or None,
         no_skills=getattr(args, "no_skills", False),
     )
+    print(_selector_result, file=sys.stderr)
+    return _selector_result
 
 
 def cmd_resume_claude(args) -> int:
-    """Resume a Claude Code session with optional ACC prompt conventions."""
+    """Resume a Claude Code session with optional ACC prompt conventions.
+
+    Parameters: args - parsed frontend options.
+    Returns: runtime status code, including validation or cancellation results.
+    """
+    print(f"args={args}", file=sys.stderr)
     project_path = resolve_project_root()
     prompt = "" if not args.prompt and sys.stdin.isatty() else (prompt_from_args_or_stdin(args.prompt) or "")
     supergoal_repo, supergoal_requested = _supergoal_args(args)
     if not prompt and supergoal_requested:
         print(fetch_supergoal_research(supergoal_repo))
-        return 0
+        _selector_result = 0
+        print(_selector_result, file=sys.stderr)
+        return _selector_result
     if not prompt:
-        return launch_agent(
+        _selector_result = launch_agent(
             "claude",
             "",
             resume=True,
             reasoning_effort=args.reasoning_effort,
+            model=getattr(args, "model", None) or None,
             no_skills=getattr(args, "no_skills", False),
         )
+        print(_selector_result, file=sys.stderr)
+        return _selector_result
     if should_prefix_goal(args, supergoal_requested):
         prompt = prefix_goal(prompt)
     if getattr(args, "recursive", False):
@@ -6912,13 +6972,16 @@ def cmd_resume_claude(args) -> int:
     if research:
         target = supergoal_repo or "the default repository"
         prompt = f"{prompt}\n\nSearch results for `{target}`:\n{research}\n"
-    return launch_agent(
+    _selector_result = launch_agent(
         "claude",
         prompt,
         resume=True,
         reasoning_effort=args.reasoning_effort,
+        model=getattr(args, "model", None) or None,
         no_skills=getattr(args, "no_skills", False),
     )
+    print(_selector_result, file=sys.stderr)
+    return _selector_result
 
 
 def _claude_user_text(obj: dict) -> str:
@@ -6996,14 +7059,22 @@ def cmd_resume_claude_all(args) -> int:
     Claude's ``--resume`` picker only shows the current project, so ``ccra``
     scans every repo's transcripts, lets the user pick, then launches
     ``claude --resume <id>`` from that session's directory.
+
+    Parameters: args - parsed frontend options.
+    Returns: runtime status code, including validation or cancellation results.
     """
+    print(f"args={args}", file=sys.stderr)
     if not sys.stdin.isatty():
         print("ccra needs an interactive terminal.", file=sys.stderr)
-        return 2
+        _selector_result = 2
+        print(_selector_result, file=sys.stderr)
+        return _selector_result
     sessions = claude_all_sessions()
     if not sessions:
         print("ccra found no Claude sessions.", file=sys.stderr)
-        return 2
+        _selector_result = 2
+        print(_selector_result, file=sys.stderr)
+        return _selector_result
     rows = []
     for entry in sessions:
         when = time.strftime("%Y-%m-%d %H:%M", time.localtime(entry["mtime"]))
@@ -7016,16 +7087,20 @@ def cmd_resume_claude_all(args) -> int:
         )
     selected = pick_from_menu("Claude sessions (all repos):", rows)
     if not selected:
-        return 0
+        _selector_result = 0
+        print(_selector_result, file=sys.stderr)
+        return _selector_result
     session_id, _, cwd = selected.partition("\t")
     project_path = resolve_project_root(cwd)
     project_name = human_project_name(project_path)
     with locked_state() as state:
         instance = active_project_instance_number(state, project_path, "claude")
     env = agent_metadata_env("claude", project_path, project_name, instance)
-    command = [AGENT_TYPES["claude"]["command"], "--resume", session_id]
+    command = [AGENT_TYPES["claude"]["command"], *runtime_selector_args("claude", getattr(args, "model", None), getattr(args, "reasoning_effort", None)), "--resume", session_id]
     exec_agent_command("claude", project_path, env, command)
-    return 127
+    _selector_result = 127
+    print(_selector_result, file=sys.stderr)
+    return _selector_result
 
 
 def cmd_supergoal_search(args) -> int:
@@ -7044,23 +7119,19 @@ def queue_qwen_turn(
     note_text: str | None = None,
     image_paths: list[str] | None = None,
     no_skills: bool = False,
+    model: str | None = None,
 ) -> int:
     """Queue a Qwen turn and carry fresh-note linkage through slot waiting.
 
-    Args:
-        prompt: Enriched prompt passed to the local runtime.
-        resume: Whether the queue item continues an existing session.
-        session_id: Optional runtime session id.
-        resume_all: Whether the resume picker spans every repository.
-        completion_message: Optional spoken completion message.
-        reasoning_effort: Effective effort stored on a fresh note.
-        note_text: Original terminal prompt stored on a fresh note.
-        image_paths: Validated absolute image paths retained with the queue item.
-        no_skills: Skip ACC-selected skill instructions for this queued turn.
+    Parameters: prompt - task prompt; resume - whether to continue a session; session_id - conversation identifier; resume_all - whether to browse all repositories; completion_message - completion announcement; reasoning_effort - requested reasoning tier; note_text - original note prompt; image_paths - validated attached images; no_skills - whether to skip instruction injection; model - explicit model identifier.
+    Returns: runtime status code, including validation or cancellation results.
     """
+    print(f"prompt={prompt} resume={resume} session_id={session_id} resume_all={resume_all} completion_message={completion_message} reasoning_effort={reasoning_effort} note_text={note_text} image_paths={image_paths} no_skills={no_skills} model={model}", file=sys.stderr)
     if not prompt and not resume:
         print("qa requires a prompt.", file=sys.stderr)
-        return 2
+        _selector_result = 2
+        print(_selector_result, file=sys.stderr)
+        return _selector_result
     copy_prompt = prompt
     prompt = annotate_agent_prompt("qwen", prompt, no_skills=no_skills)
     project_path = (
@@ -7071,7 +7142,7 @@ def queue_qwen_turn(
     project_name = human_project_name(project_path)
     prefix = "qr" if resume else "qa"
     item_id = f"{prefix}-{int(time.time())}-{os.getpid()}"
-    lmstudio_model = os.environ.get("CODEX_AGENT_LMSTUDIO_MODEL", "").strip()
+    lmstudio_model = model or os.environ.get("CODEX_AGENT_LMSTUDIO_MODEL", "").strip()
     if not lmstudio_model:
         lmstudio_model = persisted_lmstudio_model()
     phrase_link_env: dict[str, str] = {}
@@ -7098,6 +7169,7 @@ def queue_qwen_turn(
             "session_id": session_id,
             "resume_all": resume_all,
             "lmstudio_model": lmstudio_model,
+            "reasoning_effort": reasoning_effort,
             "created_at": now(),
             "status": "queued",
             "owner_pid": os.getpid(),
@@ -7110,21 +7182,32 @@ def queue_qwen_turn(
         })
     append_log(f"queue qwen {'resume ' if resume else ''}{item_id} {project_path}")
     print(f"Queued Local {item_id} for {project_name}. Waiting for local GPU slot.", flush=True)
-    return wait_for_qwen_slot_and_exec(item_id)
+    _selector_result = wait_for_qwen_slot_and_exec(item_id)
+    print(_selector_result, file=sys.stderr)
+    return _selector_result
 
 
 def cmd_queue_qwen(args) -> int:
-    """Handle the queue qwen command."""
+    """Handle the queue qwen command.
+
+    Parameters: args - parsed frontend options.
+    Returns: runtime status code, including validation or cancellation results.
+    """
+    print(f"args={args}", file=sys.stderr)
     project_path = resolve_project_root()
     raw_prompt = prompt_from_args_or_stdin(args.prompt, allow_empty=getattr(args, "commit_mode", False))
     supergoal_repo, supergoal_requested = _supergoal_args(args)
     if not raw_prompt and supergoal_requested:
         print(fetch_supergoal_research(supergoal_repo))
-        return 0
+        _selector_result = 0
+        print(_selector_result, file=sys.stderr)
+        return _selector_result
     commit_mode = getattr(args, "commit_mode", False)
     if not raw_prompt and not commit_mode:
         print(f"{getattr(args, 'command', 'qa')} requires a prompt.", file=sys.stderr)
-        return 2
+        _selector_result = 2
+        print(_selector_result, file=sys.stderr)
+        return _selector_result
     project_name = human_project_name(project_path)
     prompt = raw_prompt
     if should_prefix_goal(args, supergoal_requested):
@@ -7150,8 +7233,9 @@ def cmd_queue_qwen(args) -> int:
     kwargs = {}
     if commit_mode:
         kwargs["completion_message"] = completion_message_for_project(project_name)
-    return queue_qwen_turn(
+    _selector_result = queue_qwen_turn(
         prompt,
+        model=getattr(args, "model", None) or None,
         resume=False,
         note_text=launch_note_text(args, raw_prompt, commit_mode=commit_mode),
         image_paths=getattr(args, "images", []),
@@ -7162,6 +7246,8 @@ def cmd_queue_qwen(args) -> int:
         no_skills=getattr(args, "no_skills", False),
         **kwargs,
     )
+    print(_selector_result, file=sys.stderr)
+    return _selector_result
 
 
 def cmd_resume_qwen(args) -> int:
@@ -7172,7 +7258,11 @@ def cmd_resume_qwen(args) -> int:
     resume``); ``qra`` sets ``resume_all`` so it spans every repo (``qwen resume
     --all``). Checks parallelism before launching to avoid running two qwen
     agents at once.
+
+    Parameters: args - parsed frontend options.
+    Returns: runtime status code, including validation or cancellation results.
     """
+    print(f"args={args}", file=sys.stderr)
     resume_all = getattr(args, "resume_all", False)
     project_path = (
         resolve_project_root() if resume_all else resolve_resume_project_root()
@@ -7189,10 +7279,14 @@ def cmd_resume_qwen(args) -> int:
     supergoal_repo, supergoal_requested = _supergoal_args(args)
     if not prompt and supergoal_requested:
         print(fetch_supergoal_research(supergoal_repo))
-        return 0
+        _selector_result = 0
+        print(_selector_result, file=sys.stderr)
+        return _selector_result
     if not prompt and not args.session_id and not picker_requested:
         print("qr requires a prompt.", file=sys.stderr)
-        return 2
+        _selector_result = 2
+        print(_selector_result, file=sys.stderr)
+        return _selector_result
     if prompt and should_prefix_goal(args, supergoal_requested):
         prompt = prefix_goal(prompt)
     research = fetch_supergoal_research(supergoal_repo) if prompt and supergoal_requested else ""
@@ -7220,6 +7314,7 @@ def cmd_resume_qwen(args) -> int:
         command = [AGENT_TYPES["qwen"]["command"], *AGENT_TYPES["qwen"].get("args", [])]
         if not resume_all:
             command.extend(["--cd", project_path])
+        command.extend(runtime_selector_args("qwen", getattr(args, "model", None), getattr(args, "reasoning_effort", None)))
         command.append("resume")
         if resume_all:
             command.append("--all")
@@ -7233,15 +7328,21 @@ def cmd_resume_qwen(args) -> int:
             env,
             PromptLaunchCommand(command, copy_prompt=copy_prompt),
         )
-        return 127
+        _selector_result = 127
+        print(_selector_result, file=sys.stderr)
+        return _selector_result
     # No slot available — fall back to the same queue path without prompt mutation.
-    return queue_qwen_turn(
+    _selector_result = queue_qwen_turn(
         prompt,
         resume=True,
+        model=getattr(args, "model", None) or None,
+        reasoning_effort=getattr(args, "reasoning_effort", None),
         session_id=args.session_id,
         resume_all=resume_all,
         no_skills=getattr(args, "no_skills", False),
     )
+    print(_selector_result, file=sys.stderr)
+    return _selector_result
 
 
 def cmd_queue_list(_args) -> int:
@@ -7309,7 +7410,12 @@ def running_qwen_count(state: dict) -> int:
 
 
 def wait_for_qwen_slot_and_exec(item_id: str) -> int:
-    """Wait for Qwen capacity, then execute the queued item."""
+    """Wait for Qwen capacity, then execute the queued item.
+
+    Parameters: item_id - queued turn identifier.
+    Returns: runtime status code, including validation or cancellation results.
+    """
+    print(f"item_id={item_id}", file=sys.stderr)
     while True:
         exec_payload = None
         with locked_state() as state:
@@ -7322,10 +7428,14 @@ def wait_for_qwen_slot_and_exec(item_id: str) -> int:
             item = next((entry for entry in state.get("qwen_queue", []) if entry.get("id") == item_id), None)
             if not item:
                 print(f"Queue item {item_id} disappeared.", file=sys.stderr)
-                return 1
+                _selector_result = 1
+                print(_selector_result, file=sys.stderr)
+                return _selector_result
             if item.get("status") == "cancelled":
                 print(f"Queue item {item_id} was cancelled.", file=sys.stderr)
-                return 1
+                _selector_result = 1
+                print(_selector_result, file=sys.stderr)
+                return _selector_result
             queued_before = [
                 entry for entry in state.get("qwen_queue", [])
                 if entry.get("status") == "queued"
@@ -7360,6 +7470,7 @@ def wait_for_qwen_slot_and_exec(item_id: str) -> int:
                     if item.get(field):
                         env[env_name] = item[field]
                 command = [AGENT_TYPES["qwen"]["command"], *AGENT_TYPES["qwen"].get("args", [])]
+                command.extend(runtime_selector_args("qwen", item.get("lmstudio_model"), item.get("reasoning_effort")))
                 command, queued_prompt = apply_image_inputs(
                     "qwen",
                     command,
@@ -7386,8 +7497,11 @@ def wait_for_qwen_slot_and_exec(item_id: str) -> int:
             time.sleep(float(os.environ.get("AGENT_COMMAND_CENTER_QWEN_HANDOFF_DELAY", "6")))
             project_path, env, command = exec_payload
             exec_agent_command("qwen", project_path, env, command)
-            return 127
+            _selector_result = 127
+            print(_selector_result, file=sys.stderr)
+            return _selector_result
         time.sleep(2)
+    print(None, file=sys.stderr)
 
 
 def queue_worker_tick() -> int:
@@ -8071,21 +8185,15 @@ def _add_reasoning_effort_flags(
     parser,
     *,
     default: str,
-    include_max: bool = False,
-    include_ultra: bool = False,
+    include_max: bool = True,
+    include_ultra: bool = True,
 ) -> None:
     """Register shared short and long reasoning-effort aliases.
 
-    Args:
-        parser: Subparser receiving the mutually exclusive flag group.
-        default: Effort used when no explicit selector is supplied.
-        include_max: Whether to expose the ``max`` effort aliases.
-        include_ultra: Whether to expose the ``ultra`` effort aliases.
-
-    The single-dash long spellings (for example ``-medium``) are retained for
-    compatibility with existing ACC commands; conventional ``--medium``
-    spellings are accepted alongside them.
+    Parameters: parser - command parser; default - default effort; include_max - whether max aliases are registered; include_ultra - whether ultra aliases are registered.
+    Returns: None.
     """
+    print(f"parser={parser} default={default} include_max={include_max} include_ultra={include_ultra}", file=sys.stderr)
     group = parser.add_mutually_exclusive_group()
     effort_aliases = [
         (("-l", "-low", "--low"), "low"),
@@ -8106,6 +8214,7 @@ def _add_reasoning_effort_flags(
             help=f"use {effort} reasoning effort",
         )
     parser.set_defaults(reasoning_effort=default)
+    print(None, file=sys.stderr)
 
 
 def _add_grok_reasoning_flags(parser) -> None:
@@ -8152,6 +8261,33 @@ def _add_opencode_variant_flags(parser) -> None:
         const="max",
         help="use the max OpenCode variant",
     )
+
+
+def _complete_harness_selector_parsers(subparsers) -> None:
+    """Complete model and effort options on every shared harness frontend.
+
+    Parameters: subparsers - dispatcher command parsers.
+    Returns: None.
+    """
+    print(f"subparsers={object.__repr__(subparsers)}", file=sys.stderr)
+    for command, kind in MODEL_FLAG_COMMAND_KINDS.items():
+        parser = subparsers.choices[command]
+        if "--model" not in parser._option_string_actions:
+            parser.add_argument("--model", default="")
+        destination = "opencode_variant" if kind == "opencode" else "reasoning_effort"
+        group = next((group for group in parser._mutually_exclusive_groups if any(action.dest == destination for action in group._group_actions)), None)
+        if group is None:
+            group = parser.add_mutually_exclusive_group()
+        for effort in REASONING_EFFORTS:
+            missing = tuple(flag for flag in effort.flags if flag not in parser._option_string_actions)
+            if missing:
+                value = effort.name
+                if kind == "opencode":
+                    value = "max" if effort.name == "xhigh" else resolve_effort(kind, "", effort.name)
+                group.add_argument(*missing, dest=destination, action="store_const", const=value, help=f"use {effort.name} reasoning")
+        if destination not in parser._defaults:
+            parser.set_defaults(**{destination: None})
+    print(None, file=sys.stderr)
 
 
 def _add_note_flags(parser) -> None:
@@ -8201,7 +8337,12 @@ def launch_note_text(
 
 
 def _build_parser():
-    """Build the command-line argument parser."""
+    """Build the command-line argument parser.
+
+    Parameters: none.
+    Returns: the root dispatcher argument parser.
+    """
+    print("parameters=none", file=sys.stderr)
     parser = argparse.ArgumentParser(description="Track Codex and Local sessions and optionally shut down when they finish.")
     # Not required: a bare `agent-command-center` prints the full reference
     # instead of an argparse usage error (see the ``help`` subcommand below).
@@ -8833,7 +8974,8 @@ def _build_parser():
     parser_ccra.set_defaults(func=cmd_resume_claude_all)
 
 
-    parser_qa = sub.add_parser("qa")
+    parser_qa = sub.add_parser("qa", add_help=False)
+    parser_qa.add_argument("--help", action="help")
     _add_image_flags(parser_qa)
     _add_goal_flags(parser_qa)
     _add_note_flags(parser_qa)
@@ -8841,7 +8983,8 @@ def _build_parser():
     parser_qa.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_qa.set_defaults(func=cmd_queue_qwen)
 
-    parser_qr = sub.add_parser("qr")
+    parser_qr = sub.add_parser("qr", add_help=False)
+    parser_qr.add_argument("--help", action="help")
     parser_qr.add_argument("--session-id", default="")
     _add_goal_flags(parser_qr)
     _add_note_flags(parser_qr)
@@ -8849,7 +8992,8 @@ def _build_parser():
     parser_qr.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_qr.set_defaults(func=cmd_resume_qwen)
 
-    parser_qra = sub.add_parser("qra")
+    parser_qra = sub.add_parser("qra", add_help=False)
+    parser_qra.add_argument("--help", action="help")
     parser_qra.add_argument("--session-id", default="")
     _add_goal_flags(parser_qra)
     _add_note_flags(parser_qra)
@@ -8936,6 +9080,21 @@ def _build_parser():
     parser_qac.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_qac.set_defaults(func=cmd_queue_qwen, commit_mode=True)
 
+    for command_name, runtime_kind, mode in (
+        ("ora", "openrouter", "resume"), ("nra", "nvidia", "resume"),
+        ("oac", "openrouter", "commit"), ("nac", "nvidia", "commit"),
+    ):
+        provider_parser = sub.add_parser(command_name, add_help=False)
+        provider_parser.add_argument("--help", action="help")
+        _add_goal_flags(provider_parser, commit=mode == "commit")
+        _add_note_flags(provider_parser)
+        provider_parser.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
+        provider_parser.add_argument("prompt", nargs=argparse.REMAINDER)
+        provider_parser.set_defaults(
+            func=cmd_resume_codex if mode == "resume" else cmd_launch_codex,
+            kind=runtime_kind, resume_all=mode == "resume", commit_mode=mode == "commit",
+        )
+
     parser_help = sub.add_parser(
         "help", help="print the full parameter, model, and runtime reference"
     )
@@ -8990,20 +9149,30 @@ def _build_parser():
     queue_retry.add_argument("id")
     queue_retry.set_defaults(func=cmd_queue_retry)
     queue_sub.add_parser("clear-done").set_defaults(func=cmd_queue_clear_done)
-    return parser
+    _complete_harness_selector_parsers(sub)
+    _selector_result = parser
+    print(_selector_result, file=sys.stderr)
+    return _selector_result
 
 
 def parse_args(argv=None):
-    """Parse tracker command-line arguments."""
+    """Parse tracker arguments through the shared normalization helpers.
+
+    Parameters: argv - explicit arguments, or None to use the process arguments.
+    Returns: parsed command namespace including account selection metadata.
+    """
+    print(f"argv={argv}", file=sys.stderr)
+    parser = _build_parser()
     parsed_argv, instance_id, persist_instance = _normalize_codex_instance_argv(
         argv if argv is not None else sys.argv[1:]
     )
-    parsed_argv = _normalize_model_argv(parsed_argv)
+    parsed_argv = _normalize_model_argv(parsed_argv, parser)
     parsed_argv = _normalize_goal_argv(parsed_argv)
-    args = _build_parser().parse_args(parsed_argv)
+    args = parser.parse_args(parsed_argv)
     if instance_id is not None:
         args.codex_account_instance = instance_id
         args.persist_codex_account_instance = persist_instance
+    print(args, file=sys.stderr)
     return args
 
 

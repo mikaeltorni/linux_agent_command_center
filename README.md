@@ -57,8 +57,19 @@ turn clock for workflow estimates. Active window outlines stay yellow. Active
 labels always show elapsed time; older payloads with an unknown start show
 `--:--` instead of the lifecycle word RUNNING. Claude sessions use their visible
 `/goal active` status line for the same color.
+Live spinner detection trims unused trailing tmux screen rows before reading
+the last 15 footer lines. Compact Grok displays remain RUNNING while thinking,
+calling tools, or waiting for a subagent, even in tall terminal windows. This
+keeps the taskbar running count and shared elapsed timer active during quiet
+work. Interior blank rows and the bounded footer window are preserved so old
+transcript markers do not become current run evidence.
 If the shared quota poller reports that the terminal's account is blocked,
-ACC stops the tracked turn and shows STOPPED in the published status. The next
+ACC stops the tracked turn and shows `RATE` in the published status.
+`RATE` uses a distinct pink (`#f472b6`) badge and terminal border.
+`RATE` also identifies terminal provider errors and queued auto-continue waits;
+ordinary stops retain `STOPPED`. The saved reset deadline expires even when a
+detached pane freezes its countdown: an idle expired wait becomes `DONE`, while
+a resumed turn returns to its normal lifecycle state. The next
 submitted turn starts a fresh timer after quota is available again; if its
 start timestamp is missing after the event, the provisional clock supplies time
 until the advancing `Working` counter recovers it.
@@ -320,6 +331,8 @@ ca "prompt for OpenAI Codex"  # defaults to GPT-6 Luna with xhigh reasoning
 ca -gpt-6-astra "run with GPT-6 Astra (newest flagship; max reasoning + ultra)"
 ca -gpt-6.1-sol "run with GPT-6.1 Sol (max reasoning)"
 ca -sol "short alias for GPT-6.1 Sol"
+ca solh "use GPT-6.1 Sol with high reasoning"
+ca -solm "use GPT-6.1 Sol with medium reasoning"
 # The earlier long Sol spelling remains a compatibility alias and now selects GPT-6.1 Sol.
 ca -gpt-6-luna "run with GPT-6 Luna (default model; xhigh by default, max supported)"
 ca -luna "short alias for GPT-6 Luna"
@@ -368,6 +381,38 @@ qr -g "resume Local/Qwen with a /goal follow-up"
 acc
 ```
 
+Combined model/effort selectors are composed from `ModelSpec` aliases and
+`ReasoningEffort` suffixes in `scripts/agent_model_catalog.py`; there is no
+separate list of combined commands. Model-specific supported effort tiers
+live on `ModelSpec.efforts`, with provider defaults for unspecified support.
+
+Use a bare selector or a single-dash selector before the prompt; for example,
+`ca solh "fix the bug"` or `ca -solm "fix the bug"`. Suffixes are `l`, `m`,
+`h`, `xh`, `max`, and `ultra`. Separate flags such as `-sol -h` and explicit
+`--model ID` still work. Conflicting effort selections are rejected. Words
+after the first prompt token or `--` stay literal.
+
+All launch, resume, all-repository resume, and commit frontends share this
+syntax, including numbered `caN`, `cxN`, `crN`, and `cacN` commands. Select
+a model available to the runtime/provider:
+
+| Harness | Example | Model selection |
+| --- | --- | --- |
+| Codex | `ca solh "task"`, `cr solm "continue"` | Codex catalog |
+| Claude | `cca opush "task"`, `ccra opush` | Claude catalog |
+| Grok | `ga grokm "task"`, `gr grokh` | Grok catalog |
+| OpenRouter | `oa solh "task"`, `ora solm`, `oac solh` | Existing Codex-style catalog flags or explicit provider id |
+| NVIDIA | `na solh "task"`, `nr solm`, `nra solm`, `nac solh` | Existing Codex-style catalog flags or explicit provider id |
+| Local/Qwen | `qa localh "task"`, `qr localm "continue"` | `QWEN_CODEX_LMSTUDIO_MODEL`; explicit model/effort survives queueing |
+| Cline | `cla clineh "task"`, `clr clineh`, `clra clineh` | `CLINE_MODEL` or native configured default |
+| OpenCode | `oca opencodexh "task"`, `ocr opencodemax` | `OPENCODE_MODEL` or native configured default; xhigh maps to max |
+
+Local, Cline and OpenCode use configured-model aliases; add named models to
+their catalog to expose additional combined selectors automatically. ACC
+clamps effort to model support and omits it for nonreasoning models such as
+Grok Composer. Sol's highest supported tier is max. OpenCode retains its
+native high/max variants. The runtime/provider must offer the selected model.
+
 Codex-family resumes scoped to the current repository (`cr`, `qr`, and the
 OpenRouter/NVIDIA equivalents) explicitly use that repository's primary
 checkout. A saved session cwd from an older linked worktree is ignored, so the
@@ -375,6 +420,13 @@ native session/current-directory chooser does not reopen and restored ACC tmux
 sessions do not become pinned to an old task branch. Cross-repository `--all`
 pickers remain interactive because the selected session may belong to another
 project.
+
+Reopening a saved ACC conversation removes the original prompt's `--` separator
+and initial `--image` / `-i` attachments from the native resume command. The
+conversation history retains those attachments; model and configuration flags
+remain selected. To reload an exited agent in its existing tmux pane, use
+`agent-command-center sessions reload <id>`. The reload retains the saved
+conversation ID and account.
 
 Shortcuts:
 
@@ -652,13 +704,16 @@ Place shortcut flags immediately after the command name and before quoted prompt
   badge shows a compact count before its live timer, for example `[1/4] 2:05`,
   without the phase name. `workflow.phase_completed` and `workflow.phase_total`
   measure the active phase's actionable microsteps; legacy phase-only plans
-  use completed/enabled phase counts. Missing plans omit the bracketed count.
+  use completed/enabled phase counts. Missing, empty or malformed plans show an
+  “Awaiting plan” track immediately, even before a worktree exists; they omit
+  the bracketed count because no measured actions are available.
   Progress updates while the menu is open without replacing its click targets.
   A confirmed finish removes the fill in the same update that applies the
   existing green unread-completion glow; quiet-pane DONE estimates do not
   prematurely discard progress. `acc model-status --json` exposes each task's
-  `workflow` label, completed/total counts and fraction, or `null` when absent
-  or finished. Deploy the taskbar consumer from its owning repository with
+  `workflow` label, completed/total counts, fraction and `available` flag.
+  Awaiting plans have zero counters and `available: false`; confirmed finishes
+  expose `null` to preserve the completion glow. Deploy the taskbar consumer from its owning repository with
   `bash install.sh --select model_status_bar`. Edited GNOME extension code loads
   at the next login on Wayland; the terminal overlay only needs the tracker
   restart below.
@@ -672,7 +727,16 @@ Place shortcut flags immediately after the command name and before quoted prompt
   for every harness. Selectors such as `acc pp disable -ca -cca` still limit
   the operation to Codex and Claude.
   Codex selection covers registered account homes and the shared `.agents/skills`
-  directory as well as the primary home. Reapplication refreshes an owned skill
+  directory as well as the primary home. After updating the workflow/worktree
+  sources in `programming_prompts`, run `acc pp rebuild` to refresh every saved
+  selection across all harnesses and registered Codex accounts; verify with
+  `acc pp status --skill v2:workflow,v2:worktree --check`. No harness flag means
+  all harnesses. Notes launches append the explicit checkout-before-planning
+  instruction from Phrase Automation, including reuse of assigned checkouts
+  and the read-only exception. Reload its app after source changes; native
+  policy snapshots are loaded on the next normal launch/resume.
+
+  Reapplication refreshes an owned skill
   copy when it matches its prior managed block; user-modified copies are preserved.
   New `acc ca instance create` homes inherit every valid user-installed native
   skill from the primary Codex home while leaving Codex's per-account `.system`
@@ -1288,6 +1352,20 @@ python3 tests/test_lm_studio_lib.py
 python3 tests/test_activation_module.py
 python3 tests/test_standalone_install.py
 bash -n scripts/install_standalone.sh lib/codex_agent_tracker.sh lib/lm_studio.sh scripts/agent-command-center
+```
+
+The compact-pane regression checks cover Grok subagent waits, taskbar counts,
+running timers, completed output, and historical markers:
+
+```bash
+env -u ACC_CODEX_INSTANCE .venv/bin/python -m pytest -q tests/test_padded_pane_status.py
+```
+
+Saved image-session resumes, the native argument-parser reproducer, and related
+session behavior are checked with:
+
+```bash
+.venv/bin/python -m pytest -q tests/test_session_image_resume.py tests/test_agent_sessions.py tests/test_padded_pane_status.py
 ```
 
 The pytest session hook suppresses production tracker audio for the duration of
