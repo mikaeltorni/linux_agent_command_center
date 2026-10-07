@@ -168,7 +168,7 @@ if [ "\${AGENT_COMMAND_CENTER_SESSION_RUN:-0}" != 1 ] && [ "\${AGENT_COMMAND_CEN
   exec "\$acc_dispatcher" raw-launch --kind qwen -- "\$0" "\$@"
 fi
 
-export CODEX_HOME="${CODEX_HOME:-$QWEN_CODEX_HOME}"
+export CODEX_HOME="${QWEN_CODEX_HOME}"
 export CODEX_AGENT_LABEL="\${CODEX_AGENT_LABEL:-Local}"
 export CODEX__TTS_VOICE="\${CODEX__TTS_VOICE:-$QWEN_CODEX_TTS_VOICE}"
 # Record whether the model was pinned by the caller (e.g. the queue worker
