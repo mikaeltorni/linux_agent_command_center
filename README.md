@@ -380,6 +380,11 @@ qr -g "resume Local/Qwen with a /goal follow-up"
 acc
 ```
 
+Combined model/effort selectors are composed from `ModelSpec` aliases and
+`ReasoningEffort` suffixes in `scripts/agent_model_catalog.py`; there is no
+separate list of combined commands. Model-specific supported effort tiers
+live on `ModelSpec.efforts`, with provider defaults for unspecified support.
+
 Codex-family resumes scoped to the current repository (`cr`, `qr`, and the
 OpenRouter/NVIDIA equivalents) explicitly use that repository's primary
 checkout. A saved session cwd from an older linked worktree is ignored, so the

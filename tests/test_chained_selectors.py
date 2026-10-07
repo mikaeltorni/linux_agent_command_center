@@ -86,3 +86,25 @@ def test_parser_rejections(tracker, argv):
         tracker.parse_args(argv)
     assert error.value.code == 2
     print(None, file=sys.stderr)
+
+
+def test_catalog_class_support(tracker):
+    """Resolve class-owned effort support for aliases and exact model ids.
+
+    Parameters: tracker - isolated dispatcher.
+    Returns: None.
+    """
+    print(f"tracker={tracker}", file=sys.stderr)
+    import agent_model_catalog as catalog
+    assert catalog.REASONING_EFFORTS[3].flags == ("-xh", "-xhigh", "--xhigh")
+    assert catalog.REASONING_EFFORTS[4].flags == ("-max", "--max")
+    assert catalog.supported_efforts("codex", "sol") == ("low", "medium", "high", "xhigh", "max")
+    assert catalog.resolve_effort("codex", "sol", "ultra") == "max"
+    assert catalog.resolve_effort("grok", "grok45", "xhigh") == "high"
+    assert catalog.resolve_effort("grok", "comp", "high") == ""
+    assert catalog.supported_efforts("codex", "custom-model") == ("low", "medium", "high", "xhigh")
+    assert catalog.supported_efforts("missing", "custom-model") == ()
+    assert catalog.resolve_model_effort_flag("codex", "solxh") == ("gpt-6.1-sol", "xhigh")
+    assert catalog.resolve_model_effort_flag("codex", "solultra") == ("gpt-6.1-sol", "ultra")
+    assert catalog.resolve_model_effort_flag("codex", "solinvalid") is None
+    print(None, file=sys.stderr)
