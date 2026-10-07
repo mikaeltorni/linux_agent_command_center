@@ -1016,6 +1016,7 @@ def resolve_cli_window_selection(
 NO_IN_PROGRESS_MESSAGE = (
     "no instances detected that are in progress with these ids, or at all"
 )
+SUCCESS_DELAY_SECONDS = 5
 
 
 def refuse_when_no_cli_windows_match() -> int:
@@ -1038,19 +1039,21 @@ def wait_for_selected_cli_windows(
     env_file: Path | str | None = None,
     poll_seconds: float = 0.2,
     sleep: Any = time.sleep,
+    delay_sleep: Any = time.sleep,
 ) -> int:
     """Wait until the selected CLI instances are recorded done.
 
     Parameters: selection - parsed id list, all, or workspace range, or None
         when the selector is unsupported; state_dir - tracker state directory;
         env_file - optional env file override; poll_seconds - delay between
-        env reads; sleep - sleeper used between reads.
+        env reads; sleep - sleeper used between reads; delay_sleep - sleeper
+        used for the five-second pause after success.
 
     Returns: 0 when every snapshotted instance is recorded done, otherwise 1.
     """
     print(
         f"selection={selection} state_dir={state_dir} env_file={env_file} "
-        f"poll_seconds={poll_seconds} sleep={sleep}"
+        f"poll_seconds={poll_seconds} sleep={sleep} delay_sleep={delay_sleep}"
     )
     if not isinstance(selection, tuple):
         code = refuse_when_no_cli_windows_match()
@@ -1072,6 +1075,7 @@ def wait_for_selected_cli_windows(
             instance_ids,
             read_done_instance_ids(env_file),
         ):
+            delay_sleep(SUCCESS_DELAY_SECONDS)
             print(0)
             return 0
         sleep(poll_seconds)
