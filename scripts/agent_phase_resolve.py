@@ -169,7 +169,8 @@ _TURN_IN_PROGRESS_RES = (
 )
 
 # Only the tail of a capture is the live footer; earlier lines are transcript
-# history that can quote a spinner verbatim.
+# history that can quote a spinner verbatim. tmux includes unused screen rows
+# after compact TUIs, so trim trailing whitespace before measuring this tail.
 _TURN_IN_PROGRESS_TAIL_LINES = 15
 # Codex has used both "─ Worked for 3m ─" and "Worked for 5m 40s · 1:33 AM".
 # Require duration units and footer punctuation so ordinary prose cannot end a run.
@@ -181,18 +182,38 @@ _CODEX_TURN_COMPLETED_RE = re.compile(
 )
 
 
+def _pane_footer_lines(pane_text: str) -> list[str]:
+    """Return the bounded footer above unused trailing tmux screen rows.
+
+    Parameters: pane_text - raw pane capture including blank screen padding.
+    Returns: at most fifteen footer lines, preserving interior blank rows.
+    """
+    print(f"pane_text={pane_text}")
+    result = (pane_text or "").rstrip().splitlines()[-_TURN_IN_PROGRESS_TAIL_LINES:]
+    print(result)
+    return result
+
+
 def pane_completed_footer(pane_text: str) -> str:
     """Return the latest final footer text, or empty if a newer spinner wins.
 
     The marker identifies a completed turn across redraws, so replaying an old
     footer while starting another turn cannot signal a new completion.
+
+    Parameters: pane_text - raw pane capture with its live footer.
+    Returns: latest completion marker, or empty text if no current finish exists.
     """
-    tail = (pane_text or "").splitlines()[-_TURN_IN_PROGRESS_TAIL_LINES:]
+    print(f"pane_text={pane_text}")
+    tail = _pane_footer_lines(pane_text)
     for line in reversed(tail):
         if _CODEX_TURN_COMPLETED_RE.search(line):
-            return line.strip()
+            result = line.strip()
+            print(result)
+            return result
         if any(pattern.search(line.rstrip()) for pattern in _TURN_IN_PROGRESS_RES):
+            print("")
             return ""
+    print("")
     return ""
 
 
@@ -204,22 +225,22 @@ def pane_turn_completed(pane_text: str) -> bool:
 def pane_turn_in_progress(pane_text: str) -> bool:
     """Return whether the pane footer shows an in-flight agent turn.
 
-    Args:
-        pane_text: Live pane capture, footer included.
-
-    Returns:
-        ``True`` when a spinner/interrupt-hint line for a running turn is
+    Parameters: pane_text - live pane capture, footer and blank padding included.
+    Returns: ``True`` when a spinner/interrupt-hint line for a running turn is
         visible in the captured footer.
     """
-    lines = (pane_text or "").splitlines()
-    for line in reversed(lines[-_TURN_IN_PROGRESS_TAIL_LINES :]):
+    print(f"pane_text={pane_text}")
+    for line in reversed(_pane_footer_lines(pane_text)):
         stripped = line.rstrip()
         if not stripped:
             continue
         if _CODEX_TURN_COMPLETED_RE.search(stripped):
+            print(False)
             return False
         if any(pattern.search(stripped) for pattern in _TURN_IN_PROGRESS_RES):
+            print(True)
             return True
+    print(False)
     return False
 
 
@@ -228,10 +249,15 @@ def codex_footer_elapsed_seconds(pane_text: str) -> int | None:
 
     Only the same footer shape used by :func:`pane_turn_in_progress` qualifies;
     transcript prose and a finished turn have no run counter to infer from.
+
+    Parameters: pane_text - raw pane capture with its live footer.
+    Returns: live Codex footer elapsed seconds, or None without a running marker.
     """
-    tail = (pane_text or "").splitlines()[-_TURN_IN_PROGRESS_TAIL_LINES:]
+    print(f"pane_text={pane_text}")
+    tail = _pane_footer_lines(pane_text)
     for line in reversed(tail):
         if _CODEX_TURN_COMPLETED_RE.search(line):
+            print(None)
             return None
         match = _TURN_IN_PROGRESS_RES[0].search(line.rstrip())
         if match is None:
@@ -239,7 +265,10 @@ def codex_footer_elapsed_seconds(pane_text: str) -> int | None:
         units = re.findall(r"(\d+)\s*([hms])", match.group("elapsed"), re.IGNORECASE)
         if units:
             multipliers = {"h": 3600, "m": 60, "s": 1}
-            return sum(int(value) * multipliers[unit.lower()] for value, unit in units)
+            result = sum(int(value) * multipliers[unit.lower()] for value, unit in units)
+            print(result)
+            return result
+    print(None)
     return None
 
 
