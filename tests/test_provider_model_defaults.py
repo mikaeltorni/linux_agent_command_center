@@ -32,14 +32,14 @@ def test_generated_provider_model_default(tmp_path, provider, writer, command, e
     bin_dir.mkdir(parents=True)
     native = tmp_path / "native/bin/codex"
     native.parent.mkdir(parents=True)
-    native.write_text("#!/usr/bin/python3\nimport json, sys\nprint(json.dumps(sys.argv[1:]))\n")
+    native.write_text("#!/usr/bin/python3\nimport json, os, sys\nprint(json.dumps({'argv': sys.argv[1:], 'home': os.environ.get('CODEX_HOME')}))\n")
     native.chmod(0o755)
     service = bin_dir / "systemctl"
     service.write_text("#!/bin/sh\nexit 0\n")
     service.chmod(0o755)
     script = "\n".join([
         "set -euo pipefail",
-        "unset CODEX_HOME",
+        f"CODEX_HOME={shlex.quote(str(tmp_path / 'foreign-provider'))}",
         f"TARGET_HOME={shlex.quote(str(home))}",
         f"source {shlex.quote(str(ROOT / 'configs/lmstudio/defaults.sh'))}",
         "agent_command_center_apply_target_defaults",
@@ -64,7 +64,9 @@ def test_generated_provider_model_default(tmp_path, provider, writer, command, e
     result = subprocess.run([str(bin_dir / command), *args, "completion", "bash"],
                             cwd=tmp_path, env=env, text=True, capture_output=True, timeout=10)
     assert result.returncode == 0, result.stderr
-    argv = json.loads(result.stdout)
+    captured = json.loads(result.stdout)
+    assert captured["home"] == str(home / (".codex-" + provider))
+    argv = captured["argv"]
     assert argv.count("-m") == int(explicit)
     assert 'model="fixture-default"' in argv
     if explicit:
