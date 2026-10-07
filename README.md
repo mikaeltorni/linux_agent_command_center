@@ -382,6 +382,13 @@ sessions do not become pinned to an old task branch. Cross-repository `--all`
 pickers remain interactive because the selected session may belong to another
 project.
 
+Reopening a saved ACC conversation removes the original prompt's `--` separator
+and initial `--image` / `-i` attachments from the native resume command. The
+conversation history retains those attachments; model and configuration flags
+remain selected. To reload an exited agent in its existing tmux pane, use
+`agent-command-center sessions reload <id>`. The reload retains the saved
+conversation ID and account.
+
 Shortcuts:
 
 Place shortcut flags immediately after the command name and before quoted prompts because the remaining words are treated as the AI prompt. Use `--` if a literal prompt must start with an option-looking word.
@@ -1301,6 +1308,13 @@ running timers, completed output, and historical markers:
 
 ```bash
 env -u ACC_CODEX_INSTANCE .venv/bin/python -m pytest -q tests/test_padded_pane_status.py
+```
+
+Saved image-session resumes, the native argument-parser reproducer, and related
+session behavior are checked with:
+
+```bash
+.venv/bin/python -m pytest -q tests/test_session_image_resume.py tests/test_agent_sessions.py tests/test_padded_pane_status.py
 ```
 
 The pytest session hook suppresses production tracker audio for the duration of
