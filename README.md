@@ -411,7 +411,22 @@ Local, Cline and OpenCode use configured-model aliases; add named models to
 their catalog to expose additional combined selectors automatically. ACC
 clamps effort to model support and omits it for nonreasoning models such as
 Grok Composer. Sol's highest supported tier is max. OpenCode retains its
-native high/max variants. The runtime/provider must offer the selected model.
+native high/max variants. The runtime/provider must offer the selected model. Provider wrappers apply
+their default model through config, allowing an explicit model selection to
+override it without duplicating native `--model` arguments.
+
+To add a model, add one `ModelSpec` to the harness catalog in
+`scripts/agent_model_catalog.py`, with its exact runtime id, aliases, and
+optional `efforts` tuple. Its aliases and exact id immediately gain combined
+selectors and appear in `acc help`; generated shell commands need no changes.
+`HarnessSelectors` owns each runtime's native flags and effort mapping, and
+`ReasoningEffort` owns standalone flags, suffixes, transfer aliases and help
+descriptions. Restart/deploy the tracker after changing these definitions.
+
+Verify the cumulative selector checks from the project root with
+`ACC_CODEX_INSTANCE=1 python3 -m pytest -q tests/test_chained_selectors.py tests/test_agent_models.py tests/test_acc_help.py`.
+See [the coverage inventory](tests/chained_selectors_coverage.md) for the
+installed-runtime invocation and fixture-isolation repeat.
 
 Codex-family resumes scoped to the current repository (`cr`, `qr`, and the
 OpenRouter/NVIDIA equivalents) explicitly use that repository's primary

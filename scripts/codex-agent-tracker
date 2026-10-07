@@ -37,7 +37,9 @@ from agent_model_catalog import (
     COMMIT_DEFAULT_MODELS,
     DEFAULT_MODELS,
     DEFAULT_EFFORTS,
-    REASONING_EFFORTS,
+    HARNESS_SELECTORS,
+    effort_specs,
+    normalize_reasoning_effort,
     MODEL_FLAG_COMMAND_KINDS,
     format_model_list,
     model_specs,
@@ -1625,7 +1627,12 @@ def _transfer_codex_instance_options(*, logged_in_only: bool = False) -> list[tu
 
 
 def _transfer_model_options() -> dict[str, list[tuple[str, str, bool]]]:
-    """Return provider-specific transfer rows from ACC's shared model catalog."""
+    """Return provider-specific transfer rows from the shared model definitions.
+
+    Parameters: none.
+    Returns: model choices and selected state for each available harness catalog.
+    """
+    print("parameters=none", file=sys.stderr)
     options: dict[str, list[tuple[str, str, bool]]] = {}
     for _label, harness in _transfer_agent_options():
         catalog_kind = MODEL_FLAG_COMMAND_KINDS.get(harness, "")
@@ -1640,8 +1647,8 @@ def _transfer_model_options() -> dict[str, list[tuple[str, str, bool]]]:
         rows = [
             (
                 f"{spec.label} — {spec.note}" if spec.note else spec.label,
-                spec.model,
-                spec.model == selected_model,
+                spec.resolved_id,
+                spec.resolved_id == selected_model,
             )
             for spec in specs
         ]
@@ -1655,6 +1662,7 @@ def _transfer_model_options() -> dict[str, list[tuple[str, str, bool]]]:
                 ),
             )
         options[harness] = rows
+    print(options, file=sys.stderr)
     return options
 
 
@@ -2126,20 +2134,6 @@ def cmd_sessions_close_transfer_source(_args) -> int:
     return 0
 
 
-# Short effort flags used by notes-side launchers → ACC reasoning_effort names.
-_TRANSFER_EFFORT_MAP = {
-    "-l": "low",
-    "-m": "medium",
-    "-h": "high",
-    "-xh": "xhigh",
-    "-max": "max",
-    "low": "low",
-    "medium": "medium",
-    "high": "high",
-    "xhigh": "xhigh",
-    "max": "max",
-}
-
 # Process-scoped identity inherited from the source agent must never identify
 # the transfer receiver. Launch metadata is rebuilt by ``launch_agent`` after
 # these guards are removed; Phrase Automation linkage and transfer-source
@@ -2158,11 +2152,15 @@ _TRANSFER_INHERITED_IDENTITY_VARS = (
 
 
 def _normalize_transfer_effort(raw: str | None) -> str | None:
-    """Map a notes effort flag or name to a launch_agent reasoning_effort value."""
-    key = (raw or "").strip()
-    if not key:
-        return None
-    return _TRANSFER_EFFORT_MAP.get(key, key)
+    """Resolve notes-side effort spellings through the shared effort registry.
+
+    Parameters: raw - effort name, suffix, flag or None.
+    Returns: canonical effort or None for empty input.
+    """
+    print(f"raw={raw}", file=sys.stderr)
+    result = normalize_reasoning_effort(raw)
+    print(result, file=sys.stderr)
+    return result
 
 
 def _clear_inherited_transfer_identity() -> None:
@@ -2805,19 +2803,20 @@ def _normalize_model_argv(argv: list[str], parser=None) -> list[str]:
 
 
 def runtime_selector_args(kind: str, model: str | None, effort: str | None) -> list[str]:
-    """Build provider-native model and supported effort options.
+    """Build provider-native selectors from the shared harness and model policies.
 
     Parameters: kind - runtime key; model - selected upstream id; effort - requested tier.
-    Returns: native selector arguments, omitting unsupported reasoning.
+    Returns: native model and supported effort options.
     """
     print(f"kind={kind} model={model} effort={effort}", file=sys.stderr)
+    profile = HARNESS_SELECTORS.get(kind)
     result = []
     if model:
-        result.extend(["--model" if kind in {"claude", "cline", "opencode"} else "-m", model])
+        result.extend([profile.model_flag if profile else "-m", model])
     effective = resolve_effort(kind, model or default_model_for_kind(kind), effort or "")
-    if effective:
-        flag = {"claude": "--effort", "cline": "--thinking", "grok": "--reasoning-effort", "opencode": "--variant"}.get(kind)
-        result.extend([flag, effective] if flag else ["-c", f'model_reasoning_effort="{effective}"'])
+    if effective and profile:
+        value = f'model_reasoning_effort="{effective}"' if profile.effort_flag == "-c" else effective
+        result.extend([profile.effort_flag, value])
     print(result, file=sys.stderr)
     return result
 
@@ -7332,14 +7331,18 @@ def cmd_resume_qwen(args) -> int:
         print(_selector_result, file=sys.stderr)
         return _selector_result
     # No slot available — fall back to the same queue path without prompt mutation.
+    selector_options = {}
+    if getattr(args, "model", None):
+        selector_options["model"] = args.model
+    if getattr(args, "reasoning_effort", None) is not None:
+        selector_options["reasoning_effort"] = args.reasoning_effort
     _selector_result = queue_qwen_turn(
         prompt,
         resume=True,
-        model=getattr(args, "model", None) or None,
-        reasoning_effort=getattr(args, "reasoning_effort", None),
         session_id=args.session_id,
         resume_all=resume_all,
         no_skills=getattr(args, "no_skills", False),
+        **selector_options,
     )
     print(_selector_result, file=sys.stderr)
     return _selector_result
@@ -8195,23 +8198,17 @@ def _add_reasoning_effort_flags(
     """
     print(f"parser={parser} default={default} include_max={include_max} include_ultra={include_ultra}", file=sys.stderr)
     group = parser.add_mutually_exclusive_group()
-    effort_aliases = [
-        (("-l", "-low", "--low"), "low"),
-        (("-m", "-medium", "--medium"), "medium"),
-        (("-h", "-high", "--high"), "high"),
-        (("-xh", "-xhigh", "--xhigh"), "xhigh"),
-    ]
-    if include_max:
-        effort_aliases.append((("-max", "--max"), "max"))
-    if include_ultra:
-        effort_aliases.append((("-ultra", "--ultra"), "ultra"))
-    for option_strings, effort in effort_aliases:
+    for effort in effort_specs():
+        if effort.name == "max" and not include_max:
+            continue
+        if effort.name == "ultra" and not include_ultra:
+            continue
         group.add_argument(
-            *option_strings,
+            *effort.flags,
             dest="reasoning_effort",
             action="store_const",
-            const=effort,
-            help=f"use {effort} reasoning effort",
+            const=effort.name,
+            help=f"use {effort.name} reasoning effort",
         )
     parser.set_defaults(reasoning_effort=default)
     print(None, file=sys.stderr)
@@ -8238,29 +8235,19 @@ def _add_grok_reasoning_flags(parser) -> None:
 
 
 def _add_opencode_variant_flags(parser) -> None:
-    """Register OpenCode's high, xhigh, and max variant aliases."""
+    """Register OpenCode variants using the shared effort and harness policies.
+
+    Parameters: parser - OpenCode frontend parser.
+    Returns: None.
+    """
+    print(f"parser={parser}", file=sys.stderr)
+    profile = HARNESS_SELECTORS["opencode"]
     group = parser.add_mutually_exclusive_group()
-    group.add_argument(
-        "-h", "-high", "--high",
-        dest="opencode_variant",
-        action="store_const",
-        const="high",
-        help="use the high OpenCode variant",
-    )
-    group.add_argument(
-        "-xh", "-xhigh", "--xhigh",
-        dest="opencode_variant",
-        action="store_const",
-        const="max",
-        help="use the xhigh/max OpenCode variant",
-    )
-    group.add_argument(
-        "-max", "--max",
-        dest="opencode_variant",
-        action="store_const",
-        const="max",
-        help="use the max OpenCode variant",
-    )
+    for effort in effort_specs():
+        group.add_argument(*effort.flags, dest=profile.effort_destination, action="store_const",
+                           const=resolve_effort("opencode", "", effort.name),
+                           help=f"use {effort.name} OpenCode reasoning variant")
+    print(None, file=sys.stderr)
 
 
 def _complete_harness_selector_parsers(subparsers) -> None:
@@ -8270,23 +8257,20 @@ def _complete_harness_selector_parsers(subparsers) -> None:
     Returns: None.
     """
     print(f"subparsers={object.__repr__(subparsers)}", file=sys.stderr)
-    for command, kind in MODEL_FLAG_COMMAND_KINDS.items():
-        parser = subparsers.choices[command]
-        if "--model" not in parser._option_string_actions:
-            parser.add_argument("--model", default="")
-        destination = "opencode_variant" if kind == "opencode" else "reasoning_effort"
-        group = next((group for group in parser._mutually_exclusive_groups if any(action.dest == destination for action in group._group_actions)), None)
-        if group is None:
-            group = parser.add_mutually_exclusive_group()
-        for effort in REASONING_EFFORTS:
-            missing = tuple(flag for flag in effort.flags if flag not in parser._option_string_actions)
-            if missing:
-                value = effort.name
-                if kind == "opencode":
-                    value = "max" if effort.name == "xhigh" else resolve_effort(kind, "", effort.name)
-                group.add_argument(*missing, dest=destination, action="store_const", const=value, help=f"use {effort.name} reasoning")
-        if destination not in parser._defaults:
-            parser.set_defaults(**{destination: None})
+    for profile in HARNESS_SELECTORS.values():
+        for command in profile.commands:
+            parser = subparsers.choices[command]
+            parser.set_defaults(model_catalog=profile.catalog)
+            if "--model" not in parser._option_string_actions:
+                parser.add_argument("--model", default="")
+            destination = profile.effort_destination
+            if not any(action.dest == destination for action in parser._actions):
+                if destination == "opencode_variant":
+                    _add_opencode_variant_flags(parser)
+                else:
+                    _add_reasoning_effort_flags(parser, default=parser.get_default(destination))
+            if destination not in parser._defaults:
+                parser.set_defaults(**{destination: None})
     print(None, file=sys.stderr)
 
 
