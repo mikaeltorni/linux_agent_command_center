@@ -643,7 +643,11 @@ Place shortcut flags immediately after the command name and before quoted prompt
   actions use their phase color, the active action is gold, and pending actions
   are charcoal; wider gaps separate phases. Legacy plans show one block per
   phase. `agent-command-center model-status --json` exposes the measured
-  `workflow.segments` alongside completed/total actions and fraction.
+  `workflow.segments` alongside completed/total actions and fraction. The task
+  badge shows a compact count before its live timer, for example `[1/4] 2:05`,
+  without the phase name. `workflow.phase_completed` and `workflow.phase_total`
+  measure the active phase's actionable microsteps; legacy phase-only plans
+  use completed/enabled phase counts. Missing plans omit the bracketed count.
   Progress updates while the menu is open without replacing its click targets.
   A confirmed finish removes the fill in the same update that applies the
   existing green unread-completion glow; quiet-pane DONE estimates do not
