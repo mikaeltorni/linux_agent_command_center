@@ -43,6 +43,7 @@ model_reasoning_effort = "${QWEN_CODEX_REASONING_EFFORT}"
 model_catalog_json = "${dest_dir}/model-catalog.json"
 
 [features]
+luna_reserve_auto_switch = false
 multi_agent = false
 apps = false
 enable_mcp_apps = false
@@ -67,6 +68,7 @@ model_reasoning_effort = "${QWEN_CODEX_REASONING_EFFORT}"
 model_catalog_json = "${dest_dir}/model-catalog.json"
 
 [features]
+luna_reserve_auto_switch = false
 multi_agent = false
 apps = false
 enable_mcp_apps = false

@@ -93,6 +93,7 @@ stream_max_retries = ${OPENROUTER_CODEX_STREAM_MAX_RETRIES}
 stream_idle_timeout_ms = ${OPENROUTER_CODEX_STREAM_IDLE_TIMEOUT_MS}
 
 [features]
+luna_reserve_auto_switch = false
 multi_agent = false
 apps = false
 enable_mcp_apps = false

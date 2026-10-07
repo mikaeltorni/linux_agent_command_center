@@ -98,6 +98,7 @@ env_key = "${NVIDIA_CODEX_ENV_KEY}"
 wire_api = "${NVIDIA_CODEX_WIRE_API}"
 
 [features]
+luna_reserve_auto_switch = false
 multi_agent = false
 apps = false
 enable_mcp_apps = false
