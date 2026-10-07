@@ -11,9 +11,11 @@ each agent console agrees with the top bar instead of re-deriving usage.
 
 A rate-limit message appears only while the harness is actually blocked. Codex
 terminals also keep a compact ``CXn`` identity in that same top-left banner so
-the ChatGPT subscription bound to the running terminal is always visible. When
-a limit is hit the single strip becomes ``CXn · reset …``; no second window is
-layered over it. Other healthy harnesses show no permanent chrome.
+the ChatGPT subscription bound to the running terminal is always visible. A
+Grok terminal keeps ``GK1`` on that same strip even when it is the only Grok.
+When a limit is hit the single strip becomes ``CXn · reset …`` or
+``GK1 · reset …``; no second window is layered over it. Other healthy
+harnesses show no permanent chrome.
 
 Components:
 Codex is the one harness with several *independent* logins: ACC registers extra
@@ -55,6 +57,13 @@ KIND_TO_CLI: dict[str, str] = {
     "grok": "grok",
     "opencode": "opencode_go",
     "openrouter": "openrouter",
+}
+
+# Two-letter identity prefixes painted on the top-left banner. Codex uses the
+# registered ChatGPT account id; Grok has no extra homes and defaults to 1.
+KIND_IDENTITY_TAGS: dict[str, str] = {
+    "codex": "CX",
+    "grok": "GK",
 }
 
 # Window labels the terminal banner may show, most meaningful first. The user
@@ -562,23 +571,39 @@ def timers_for_entries(
     return timers
 
 
-def _codex_instance_tag(entry: Mapping[str, Any]) -> str:
-    """Return a validated ``CXn`` tag for one published Codex terminal.
+def _identity_instance_id(kind: str, entry: Mapping[str, Any]) -> int:
+    """Return the numbered identity for one published agent row.
 
-    Args:
-        entry: Published agent status row carrying ``kind`` and
-            ``codex_instance``.
+    Parameters: kind - normalized agent kind; entry - published status row.
 
-    Returns:
-        ``CXn`` for a positive bound instance id, otherwise ``""``.
+    Returns: positive instance id, or 0 when this kind has no identity.
     """
-    if str(entry.get("kind") or "").strip().lower() != "codex":
-        return ""
+    raw = str(entry.get("codex_instance") or "").strip()
     try:
-        instance_id = int(str(entry.get("codex_instance") or "").strip())
+        instance_id = int(raw) if raw else 0
     except (TypeError, ValueError):
+        instance_id = 0
+    if instance_id > 0:
+        return instance_id
+    if kind == "grok":
+        return 1
+    return 0
+
+
+def _instance_tag(entry: Mapping[str, Any]) -> str:
+    """Return a validated two-letter identity tag for one published terminal.
+
+    Parameters: entry - published agent status row carrying ``kind`` and
+        optional ``codex_instance``.
+
+    Returns: ``CXn`` or ``GK1`` for a numbered identity, otherwise ``""``.
+    """
+    kind = str(entry.get("kind") or "").strip().lower()
+    prefix = KIND_IDENTITY_TAGS.get(kind)
+    if not prefix:
         return ""
-    return f"CX{instance_id}" if instance_id > 0 else ""
+    instance_id = _identity_instance_id(kind, entry)
+    return f"{prefix}{instance_id}" if instance_id > 0 else ""
 
 
 def terminal_banners_for_entries(
@@ -587,12 +612,13 @@ def terminal_banners_for_entries(
     status: Mapping[str, Any] | None = None,
     now: float | None = None,
 ) -> dict[str, TerminalBanner]:
-    """Compose permanent Codex identity and transient limits into one banner.
+    """Compose permanent identity tags and transient limits into one banner.
 
     This is the sole producer for the existing top-left rate-limit label host.
-    A healthy bound Codex terminal gets a static purple ``CXn`` label. If the
-    same account is blocked, its rate-limit text follows the tag in the same
-    label and keeps the limit color. Non-Codex behavior is unchanged.
+    A healthy bound Codex terminal gets a static purple ``CXn`` label. A
+    healthy Grok terminal gets ``GK1``. If the same account is blocked, its
+    rate-limit text follows the tag in the same label and keeps the limit
+    color.
 
     Args:
         entries: Published status rows keyed by ``note_id`` or ``tmux_name``.
@@ -618,7 +644,7 @@ def terminal_banners_for_entries(
         if not outline_id:
             continue
         timer = timers.get(outline_id)
-        instance_tag = _codex_instance_tag(entry)
+        instance_tag = _instance_tag(entry)
         if timer is None and not instance_tag:
             continue
         prefix = " · ".join(
