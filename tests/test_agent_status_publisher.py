@@ -445,6 +445,12 @@ def test_lifecycle_decision_records_the_winning_running_evidence():
 def test_build_and_write_snapshot_publishes_phases_for_live_and_done(
     tmp_path: Path, monkeypatch
 ):
+    """Publish retained running, provider-blocked and finished phases.
+
+    Parameters: tmp_path - temporary snapshot directory; monkeypatch - isolated environment.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
     now = _now()
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     state = {
@@ -513,7 +519,7 @@ def test_build_and_write_snapshot_publishes_phases_for_live_and_done(
     by_note = {e.note_id: e for e in entries}
     assert by_note["note-live"].phase == PHASE_RUNNING
     assert by_note["note-live"].phase_reason == "recent-pane-activity"
-    assert by_note["note-stopped"].phase == PHASE_STOPPED
+    assert by_note["note-stopped"].phase == "RATE"
     assert by_note["note-done"].phase == PHASE_DONE
     assert by_note["note-live"].last_activity_at is not None
 
@@ -522,10 +528,11 @@ def test_build_and_write_snapshot_publishes_phases_for_live_and_done(
     loaded = read_status_snapshot(path)
     assert loaded["by_note_id"]["note-live"]["phase"] == PHASE_RUNNING
     assert loaded["by_note_id"]["note-live"]["phase_reason"] == "recent-pane-activity"
-    assert loaded["by_note_id"]["note-stopped"]["phase"] == PHASE_STOPPED
+    assert loaded["by_note_id"]["note-stopped"]["phase"] == "RATE"
     assert loaded["by_note_id"]["note-done"]["phase"] == PHASE_DONE
     assert "last_activity_at" in loaded["by_note_id"]["note-live"]
     assert loaded["runtime"]["source_current"] is True
+    print(None)
 
 
 @pytest.mark.parametrize("reverse", [False, True])
@@ -2370,7 +2377,12 @@ def test_codex_finished_turn_does_not_restart_from_stale_footer(tmp_path):
 
 
 def test_rate_limit_stops_the_timer_before_the_hook_finalizes(tmp_path):
-    """A blocked account stops ticking even if Codex still paints a spinner."""
+    """A blocked account stops ticking even if Codex still paints a spinner.
+
+    Parameters: tmp_path - injected test input.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
     now = _now()
     started = now - timedelta(minutes=5)
     agent = {
@@ -2399,11 +2411,12 @@ def test_rate_limit_stops_the_timer_before_the_hook_finalizes(tmp_path):
         rate_limit_status=status,
     )[0]
 
-    assert row.phase == PHASE_STOPPED
+    assert row.phase == "RATE"
     assert row.phase_reason == "rate-limit-poller"
     assert row.run_started_at is None
     assert build_status_snapshot([row], now=now)["entries"][0]["run_active"] is False
     assert history.get("acc-codex-run").working_since is None
+    print(None)
 
 
 def test_rate_limit_poller_preserves_a_typed_console_draft():
@@ -2436,15 +2449,20 @@ def test_rate_limit_poller_preserves_a_typed_console_draft():
 @pytest.mark.parametrize(
     ("composer_line", "expected_phase"),
     [
-        ("› Ask Codex to do anything", PHASE_STOPPED),
+        ("› Ask Codex to do anything", "RATE"),
         ("› x", PHASE_DRAFT),
-        ("›  ", PHASE_STOPPED),
+        ("›  ", "RATE"),
     ],
 )
 def test_rate_limited_draft_starts_after_one_nonspace_character(
     composer_line, expected_phase
 ):
-    """One real typed character activates DRAFT; empty composer chrome does not."""
+    """One real typed character activates DRAFT; empty composer chrome does not.
+
+    Parameters: composer_line - injected test input; expected_phase - injected test input.
+    Returns: None.
+    """
+    print(f"composer_line={composer_line} expected_phase={expected_phase}")
     now = _now()
     registry = [{
         "id": "session",
@@ -2470,10 +2488,16 @@ def test_rate_limited_draft_starts_after_one_nonspace_character(
     assert row.phase_reason == (
         "typed-draft" if expected_phase == PHASE_DRAFT else "rate-limit-poller"
     )
+    print(None)
 
 
 def test_draft_status_stays_on_its_console_among_same_workspace_windows(monkeypatch):
-    """Only the System Lag console with typed text gets the DRAFT outline."""
+    """Only the System Lag console with typed text gets the DRAFT outline.
+
+    Parameters: monkeypatch - injected test input.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
     now = _now()
     workspace = "/workspace/installation_scripts"
     names = [
@@ -2521,8 +2545,8 @@ def test_draft_status_stays_on_its_console_among_same_workspace_windows(monkeypa
     phases_by_name = {entry.tmux_name: entry.phase for entry in entries}
     assert phases_by_name == {
         names[0]: PHASE_DRAFT,
-        names[1]: PHASE_STOPPED,
-        names[2]: PHASE_STOPPED,
+        names[1]: "RATE",
+        names[2]: "RATE",
     }
 
     monkeypatch.setattr(publisher, "newest_change_epochs", lambda _paths: {})
@@ -2537,10 +2561,11 @@ def test_draft_status_stays_on_its_console_among_same_workspace_windows(monkeypa
 
     assert syncer.sync.call_args.kwargs["phases"] == {
         note_ids[0]: PHASE_DRAFT,
-        note_ids[1]: PHASE_STOPPED,
-        note_ids[2]: PHASE_STOPPED,
+        note_ids[1]: "RATE",
+        note_ids[2]: "RATE",
     }
     assert syncer.sync.call_args.kwargs["note_tmux"] == dict(zip(note_ids, names))
+    print(None)
 
 
 def test_a_registry_only_session_invents_no_run_clock(monkeypatch, tmp_path):
@@ -2917,6 +2942,7 @@ def test_a_restored_transcript_repaint_is_not_recorded_as_work(
     Returns: None.
     """
     print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    now = _now()
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     now = _now()
     worked = now - timedelta(hours=6)
@@ -2989,6 +3015,7 @@ def test_a_codex_restore_stays_idle_until_task_start(
     Returns: None.
     """
     print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    now = _now()
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     now = _now()
     opened = now - timedelta(seconds=20)

@@ -64,7 +64,11 @@ keeps the taskbar running count and shared elapsed timer active during quiet
 work. Interior blank rows and the bounded footer window are preserved so old
 transcript markers do not become current run evidence.
 If the shared quota poller reports that the terminal's account is blocked,
-ACC stops the tracked turn and shows STOPPED in the published status. The next
+ACC stops the tracked turn and shows `RATE` in the published status.
+`RATE` also identifies terminal provider errors and queued auto-continue waits;
+ordinary stops retain `STOPPED`. The saved reset deadline expires even when a
+detached pane freezes its countdown: an idle expired wait becomes `DONE`, while
+a resumed turn returns to its normal lifecycle state. The next
 submitted turn starts a fresh timer after quota is available again; if its
 start timestamp is missing after the event, the provisional clock supplies time
 until the advancing `Working` counter recovers it.
