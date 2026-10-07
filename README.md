@@ -57,6 +57,12 @@ turn clock for workflow estimates. Active window outlines stay yellow. Active
 labels always show elapsed time; older payloads with an unknown start show
 `--:--` instead of the lifecycle word RUNNING. Claude sessions use their visible
 `/goal active` status line for the same color.
+Live spinner detection trims unused trailing tmux screen rows before reading
+the last 15 footer lines. Compact Grok displays remain RUNNING while thinking,
+calling tools, or waiting for a subagent, even in tall terminal windows. This
+keeps the taskbar running count and shared elapsed timer active during quiet
+work. Interior blank rows and the bounded footer window are preserved so old
+transcript markers do not become current run evidence.
 If the shared quota poller reports that the terminal's account is blocked,
 ACC stops the tracked turn and shows STOPPED in the published status. The next
 submitted turn starts a fresh timer after quota is available again; if its
@@ -1288,6 +1294,13 @@ python3 tests/test_lm_studio_lib.py
 python3 tests/test_activation_module.py
 python3 tests/test_standalone_install.py
 bash -n scripts/install_standalone.sh lib/codex_agent_tracker.sh lib/lm_studio.sh scripts/agent-command-center
+```
+
+The compact-pane regression checks cover Grok subagent waits, taskbar counts,
+running timers, completed output, and historical markers:
+
+```bash
+env -u ACC_CODEX_INSTANCE .venv/bin/python -m pytest -q tests/test_padded_pane_status.py
 ```
 
 The pytest session hook suppresses production tracker audio for the duration of
