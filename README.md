@@ -573,13 +573,33 @@ Place shortcut flags immediately after the command name and before quoted prompt
   programming prompt across all harnesses and registered Codex accounts. Selecting
   `workflow` in the generated global instructions explicitly enables its ordered
   workflow; `docs` supplies its documentation phase.
-  For ACC agent terminals on X11, the four-row task list appears beneath the
-  window controls at the upper right. ACC gives each wrapped session its own
-  `tmp/workflow/<session-id>.md` inside the launch project, so two agents in one
-  repository keep separate plans. The agent updates that file as phases change;
-  the overlay renders `[x]` completed, `[>]` active, `[ ]` pending, and `[-]`
-  skipped rows. Older sessions read `tmp/workflow.md`. The panel disappears when
-  no workflow file exists.
+  For ACC agent terminals using X11 (including XWayland), a slim segmented
+  progress bar sits beneath the window controls at the upper right, with the
+  current phase below it. Completed blocks use blue, purple, teal and amber
+  phase colors; the current action is gold and remaining actions are charcoal.
+  Wider gaps separate phases; each concrete code microstep gets its own block.
+  The caption shows measured phase counts such as `Write code 2 out of 4`.
+  ACC gives each wrapped session its own `tmp/workflow/<session-id>.md` inside
+  the launch project, so simultaneous tasks keep separate plans. The initial
+  plan retains the four-row `## Tasks` table and adds `## Microsteps` with
+  `Step`, `Phase`, `Action`, `Status`, and `Evidence`. Agents update that same
+  file after each action. Skipped actions do not count toward progress. Older
+  phase-only plans at `tmp/workflow.md` still show a phase bar and caption.
+  Missing or unreadable plans hide the display.
+
+  The optional ACC taskbar menu uses the same plan to put a quiet blue-to-teal
+  fill behind each task's text. The fill measures completed actions across all
+  enabled phases, with one block per phase when a legacy plan has no microsteps.
+  Progress updates while the menu is open without replacing its click targets.
+  A confirmed finish removes the fill in the same update that applies the
+  existing green unread-completion glow; quiet-pane DONE estimates do not
+  prematurely discard progress. `acc model-status --json` exposes each task's
+  `workflow` label, completed/total counts and fraction, or `null` when absent
+  or finished. Deploy the taskbar consumer from its owning repository with
+  `bash install.sh --select model_status_bar`. Edited GNOME extension code loads
+  at the next login on Wayland; the terminal overlay only needs the tracker
+  restart below.
+
   Use `acc pp status` to inspect every discovered skill, `acc pp enable` or `acc pp disable` to update all
   skills in the ORIGINAL source tree, and `acc pp enable -v2` to update every
   current skill under `programming_prompt_rewritten_with_evals/prompts/programming-skills/`.
