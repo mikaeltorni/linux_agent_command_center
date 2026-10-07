@@ -433,7 +433,12 @@ def test_installer_postflight_configures_baseline_programming_skills():
 
 
 def test_installer_baseline_includes_evaluation_verified_skills():
-    """Both installer layers default to the positively evaluated real V2 policies."""
+    """Both installer layers default to the positively evaluated real V2 policies.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
     import subprocess
 
     expected = (
@@ -456,6 +461,7 @@ def test_installer_baseline_includes_evaluation_verified_skills():
     components = (ROOT_DIR / "installer/components.sh").read_text()
     assert f"ACC_PP_DEFAULT_SKILLS:-{expected}" in components
     assert "pp enable --both --skill" in components
+    print(None)
 
 
 def test_workflow_overlay_reader_is_installed_with_the_outline_helper():
@@ -1279,7 +1285,12 @@ def test_tracker_uninstall_cleans_up_an_otherwise_empty_config_dir(tmp_path):
 
 
 def test_prompt_postflight_retires_generic_before_selecting_independent_skills(tmp_path):
-    """Cleanup must run with deleted source and must not reset other skills."""
+    """Check the postflight selection command with its source unavailable.
+
+    Parameters: tmp_path - temporary home used to capture the selection command.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path!r}")
     import subprocess
 
     components = (ROOT_DIR / "installer/components.sh").read_text()
@@ -1308,3 +1319,4 @@ acc_configure_programming_prompts
         "v2:testing,v2:srp,v2:commenting,v2:logging,v2:debug",
         "pp rebuild",
     ]
+    print(None)
