@@ -11,7 +11,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-DEFAULT_WORKSPACE = None
+DEFAULT_WORKSPACE = 6
 
 
 def registry_path() -> Path:

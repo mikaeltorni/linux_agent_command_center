@@ -25,7 +25,12 @@ def _isolated_summary_cache(tmp_path, monkeypatch):
     previous run (which would skip a mocked API call) and never read or pollute
     the real tracker state dir (e.g. the hook-announcement dedup ledger), which
     would otherwise make state-touching paths order-dependent.
+    Parameters: tmp_path - temporary test directory; monkeypatch - environment fixture.
+    Returns: None.
     """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    monkeypatch.setenv("ACC_PROJECTS_FILE", str(tmp_path / "acc-projects.json"))
+    monkeypatch.delenv("ACC_DEFAULT_WORKSPACE", raising=False)
     monkeypatch.setenv("OPENROUTER_SUMMARY_CACHE_DIR", str(tmp_path / "summary-cache"))
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path / "tracker-state"))
     # Skill discovery is intentionally filesystem-backed. Keep unrelated
@@ -45,6 +50,7 @@ def _isolated_summary_cache(tmp_path, monkeypatch):
     ):
         monkeypatch.delenv(name, raising=False)
 
+    print(None)
 
 def pytest_sessionstart(session) -> None:
     """Mute tracker audio for the whole test session.

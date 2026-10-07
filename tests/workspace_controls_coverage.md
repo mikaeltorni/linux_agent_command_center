@@ -17,3 +17,6 @@ All files/homes are temporary; commands run through scripts/agent-command-center
 Later ledger rows will extend this inventory before their application edits.
 
 Baseline limitations: `test_acc_help.py::test_shell_overridable_env_vars_are_all_documented` fails on the unchanged live tree for undocumented `ACC_HARNESS_REFRESH_ONLY`. The function-documentation suite also reports the existing `scripts/agent_task_estimation.py:__init__` docstring omission. Neither belongs to workspace controls. The remaining selected checks pass.
+
+## Visible default (row 2)
+Fresh ACC settings now report 6 (replaces unassigned at 9fcaeb3); explicit W2 remains W2. ACC resolver tests assert fallback W6. Phrase checks in tests/test_acc_projects.py assert inherited W6 (default), explicit W4 labels, shared dws changes appearing on next render, inherited launch env and W6 monitor/tile.
