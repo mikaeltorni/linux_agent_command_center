@@ -61,6 +61,66 @@ def _seconds_label(seconds: float) -> str:
     return f'{hours}h {rest}m' if hours and rest else f'{hours}h' if hours else f'{minutes}m'
 
 
+def task_time_dimensions(row: dict[str, Any]) -> tuple[str, str]:
+    """Read explicit raw launch selectors; never infer them from prompt text."""
+    env = row.get('launch_env')
+    env = env if isinstance(env, dict) else {}
+    model = str(row.get('observed_model') or env.get('CODEX_AGENT_MODEL_NAME') or '').strip()
+    effort = str(row.get('reasoning_effort') or env.get('CODEX_AGENT_REASONING_EFFORT') or '').strip().lower()
+    command = row.get('launch_command')
+    if not isinstance(command, list):
+        return model, effort
+    values = {'-m', '--model', '-c', '--config', '--effort', '--thinking', '--reasoning-effort', '--variant',
+              '--id', '--session-id', '--session', '--permission-mode'}
+    index = 1
+    while index < len(command):
+        token = command[index]
+        if not isinstance(token, str) or token == '--' or token == '--prompt':
+            break
+        flag, separator, value = token.partition('=')
+        if flag in values:
+            if not separator:
+                index += 1
+                if index >= len(command) or not isinstance(command[index], str) or command[index].startswith('-'):
+                    break
+                value = command[index]
+            if flag in {'-m', '--model'} and not row.get('observed_model'):
+                model = value.strip()
+            elif flag in {'--effort', '--thinking', '--reasoning-effort', '--variant'}:
+                effort = value.strip().lower()
+            elif flag in {'-c', '--config'}:
+                key, equals, setting = value.partition('=')
+                if key.strip() == 'model_reasoning_effort' and equals:
+                    effort = setting.strip().strip('"\'').lower()
+        elif not token.startswith('-'):
+            break
+        index += 1
+    return model, effort
+
+
+def _historical_dimensions(row: dict[str, Any], started: datetime,
+                           cutoff: datetime) -> tuple[str, str] | None:
+    """Use exact transcript turn contexts; exclude mixed-model/effort tasks."""
+    from session_prompt_history import _records, _transcript_files
+    recorded = set()
+    for record in _records(_transcript_files(row)):
+        if record.get('type') != 'turn_context' or not isinstance(record.get('payload'), dict):
+            continue
+        try:
+            at = datetime.fromisoformat(str(record.get('timestamp') or '').replace('Z', '+00:00'))
+            at = at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+        except ValueError:
+            continue
+        if not started <= at <= cutoff:
+            continue
+        payload = record['payload']
+        if isinstance(payload.get('model'), str) and isinstance(payload.get('effort'), str):
+            recorded.add((payload['model'].strip(), payload['effort'].strip().lower()))
+    if len(recorded) > 1:
+        return None
+    return next(iter(recorded)) if recorded else task_time_dimensions(row)
+
+
 class TaskTimeHistory:
     """Persist independent completed-task samples and live timing observations."""
 
@@ -84,29 +144,43 @@ class TaskTimeHistory:
                 session TEXT PRIMARY KEY, scope TEXT, last_at REAL, working INTEGER,
                 active REAL, step_active REAL, done INTEGER, covered INTEGER);
         ''')
+        # Add fields without replacing an older local database or its measurements.
+        for table, column in (('samples', 'effort'), ('observations', 'dimension_key')):
+            if column not in {r['name'] for r in connection.execute(f'PRAGMA table_info({table})')}:
+                try:
+                    connection.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
+                except sqlite3.OperationalError:
+                    # A concurrent calibration connection may have added it first.
+                    if column not in {r['name'] for r in connection.execute(f'PRAGMA table_info({table})')}:
+                        raise
         return connection
 
     def record_completed(self, key: str, *, seconds: float, units: int,
-                         project: str = '', kind: str = '', model: str = '', per_task: bool = False) -> bool:
+                         project: str = '', kind: str = '', model: str = '', effort: str = '', per_task: bool = False) -> bool:
         """Add one unique measured sample; invalid measurements leave history intact."""
         if not key.strip() or not math.isfinite(seconds) or seconds <= 0 or units <= 0:
             raise ValueError('A sample needs an id, positive finite seconds and action count')
         with closing(self._connect()) as db, db:
-            cursor = db.execute('INSERT OR IGNORE INTO samples VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+            cursor = db.execute('INSERT OR IGNORE INTO samples '
+                                '(sample_key, project, kind, model, seconds, units, recorded_at, per_task, effort) '
+                                'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
                                 (key, project, kind, model, seconds, units,
-                                 datetime.now(timezone.utc).timestamp(), int(per_task)))
+                                 datetime.now(timezone.utc).timestamp(), int(per_task), effort.strip().lower()))
             # Keep a bounded recent calibration cohort, not an unbounded task archive.
             db.execute('DELETE FROM samples WHERE sample_key NOT IN '
                        '(SELECT sample_key FROM samples ORDER BY recorded_at DESC LIMIT 2000)')
             return bool(cursor.rowcount)
 
     def estimate(self, progress: WorkflowProgress, *, project: str = '', kind: str = '',
-                 model: str = '', current_step_seconds: float = 0) -> dict[str, Any]:
+                 model: str = '', effort: str = '', current_step_seconds: float = 0) -> dict[str, Any]:
         """Use median seconds/action from the narrowest sufficiently sized cohort."""
         done, total = progress.counts
+        effort = effort.strip().lower()
         base = {'remaining_seconds': None, 'estimated_active_seconds': None,
                 'lower_seconds': None, 'upper_seconds': None,
-                'sample_count': 0, 'basis': '', 'history_kind': '', 'status': 'unavailable', 'label': ''}
+                'sample_count': 0, 'basis': '', 'history_kind': '', 'status': 'unavailable', 'label': '',
+                'model': model, 'reasoning_effort': effort, 'remaining_steps': max(total - done, 0),
+                'total_steps': total, 'method': 'historical median'}
         if not total or not progress.microsteps:
             return base
         if _finished(progress):
@@ -118,21 +192,25 @@ class TaskTimeHistory:
         cohort = []
         basis = ''
         per_task = False
+        partial_count = 0
         for per_task in (False, True):
-            eligible = [r for r in rows if bool(r['per_task']) == per_task]
+            # Never borrow another model or effort level for a known selector.
+            eligible = [r for r in rows if bool(r['per_task']) == per_task
+                        and r['effort'] == effort and (not model or r['model'] == model)
+                        and (not kind or r['kind'] == kind)]
+            suffix = '/effort' if effort else ''
             groups = (
-                ('project/model', [r for r in eligible if (r['project'], r['kind'], r['model']) == (project, kind, model)]),
-                ('model', [r for r in eligible if (r['kind'], r['model']) == (kind, model)]),
-                ('harness', [r for r in eligible if r['kind'] == kind]),
-                ('all tasks', eligible),
+                ('project/model' + suffix, [r for r in eligible if r['project'] == project]),
+                ('model' + suffix if model else 'harness' if kind else 'all tasks', eligible),
             )
+            partial_count = max(partial_count, len(eligible))
             for basis, cohort in groups:
                 if len(cohort) >= MIN_SAMPLES:
                     break
             if len(cohort) >= MIN_SAMPLES:
                 break
         if len(cohort) < MIN_SAMPLES:
-            return {**base, 'status': 'learning', 'sample_count': len(rows),
+            return {**base, 'status': 'learning', 'sample_count': partial_count,
                     'label': 'learning time estimates'}
         rates = [r['seconds'] if per_task else r['seconds'] / r['units'] for r in cohort]
         rate = median(rates)
@@ -152,21 +230,25 @@ class TaskTimeHistory:
                 'label': f'~{_seconds_label(seconds)} left'}
 
     def observe(self, session: str, progress: WorkflowProgress, *, working: bool,
-                now: datetime, project: str = '', kind: str = '', model: str = '', sample_id: str = '',
+                now: datetime, project: str = '', kind: str = '', model: str = '', effort: str = '', sample_id: str = '',
                 run_started_at: datetime | None = None) -> dict[str, Any]:
         """Accumulate observed active time, excluding waits and unobserved long gaps."""
         done, total = progress.counts
         if not session or not total or not progress.microsteps:
-            return self.estimate(progress, project=project, kind=kind, model=model)
+            return self.estimate(progress, project=project, kind=kind, model=model, effort=effort)
         stamp = now.timestamp()
         scope = _identity(progress)
+        dimension_key = repr((kind, model, effort.strip().lower()))
         with closing(self._connect()) as db, db:
             previous = db.execute('SELECT * FROM observations WHERE session=?', (session,)).fetchone()
-            if previous is None or previous['scope'] != scope or done < previous['done']:
+            if previous is None or previous['scope'] != scope or previous['dimension_key'] != dimension_key or done < previous['done']:
                 # A first action may finish before the agent writes its initial plan.
                 covered = working and (done == 0 or (done <= 1 and run_started_at is not None))
                 active = max(0, stamp - run_started_at.timestamp()) if covered and run_started_at else 0.0
                 step_active = 0.0
+                if previous is not None and previous['dimension_key'] != dimension_key:
+                    # Never attribute time already spent under another model/effort.
+                    covered, active = False, 0.0
             else:
                 gap = stamp - previous['last_at']
                 covered = bool(previous['covered']) and 0 <= gap <= MAX_OBSERVATION_GAP
@@ -180,12 +262,14 @@ class TaskTimeHistory:
                 # Idle gaps are known idle, even when the monitor restarted.
                 if not previous['working'] and gap >= 0:
                     covered = bool(previous['covered'])
-            db.execute('INSERT OR REPLACE INTO observations VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-                       (session, scope, stamp, int(working), active, step_active, done, int(covered)))
+            db.execute('INSERT OR REPLACE INTO observations '
+                       '(session, scope, last_at, working, active, step_active, done, covered, dimension_key) '
+                       'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                       (session, scope, stamp, int(working), active, step_active, done, int(covered), dimension_key))
         if _finished(progress) and covered and active > 0:
             self.record_completed(f"history:{sample_id or session}:{scope}", seconds=active, units=total,
-                                  project=project, kind=kind, model=model)
-        return {**self.estimate(progress, project=project, kind=kind, model=model,
+                                  project=project, kind=kind, model=model, effort=effort)
+        return {**self.estimate(progress, project=project, kind=kind, model=model, effort=effort,
                                 current_step_seconds=step_active),
                 'observed_active_seconds': active}
 
@@ -222,13 +306,23 @@ class TaskTimeHistory:
                 continue
             key = f"history:{row.get('runtime_session_id') or row.get('id')}:{_identity(progress)}"
             with closing(self._connect()) as db:
-                if db.execute('SELECT 1 FROM samples WHERE sample_key=?', (key,)).fetchone():
-                    continue
+                existing = db.execute('SELECT * FROM samples WHERE sample_key=?', (key,)).fetchone()
+            if existing is not None and existing['effort']:
+                continue
             try:
                 cutoff = datetime.fromtimestamp(source.stat().st_mtime, timezone.utc)
                 started = datetime.fromisoformat(str(row.get('created_at') or '').replace('Z', '+00:00'))
                 if started.tzinfo is None:
                     started = started.replace(tzinfo=timezone.utc)
+                dimensions = _historical_dimensions(row, started, cutoff)
+                if dimensions is None:
+                    continue
+                model, effort = dimensions
+                if existing is not None:
+                    if effort:
+                        with closing(self._connect()) as db, db:
+                            db.execute('UPDATE samples SET model=?, effort=? WHERE sample_key=?', (model, effort, key))
+                    continue
                 intervals = interval_reader(row)
                 # Merge overlapping evidence; restored transcripts can repeat turns.
                 spans = sorted((max(a, started), min(b, cutoff)) for a, b in intervals
@@ -242,11 +336,10 @@ class TaskTimeHistory:
                 seconds = sum((b - a).total_seconds() for a, b in merged)
                 if seconds <= 0:
                     continue
-                env = row.get('launch_env') or {}
                 imported += self.record_completed(key, seconds=seconds, units=progress.counts[1] if progress.microsteps else 1,
                            per_task=not bool(progress.microsteps),
                            project=str(row.get('project_path') or ''), kind=str(row.get('kind') or ''),
-                           model=str(env.get('CODEX_AGENT_MODEL_NAME') or '') if isinstance(env, dict) else '')
+                           model=model, effort=effort)
             except (OSError, ValueError, TypeError):
                 continue
         return imported
@@ -291,14 +384,14 @@ def attach_task_estimates(snapshot: dict[str, Any], registry: list[dict[str, Any
         if not progress.tasks:
             continue
         scope = _identity(progress)
-        identity = (scope, progress.counts, progress.stage, bool(status.get('run_active')))
+        model, effort = task_time_dimensions(row)
+        identity = (scope, progress.counts, progress.stage, bool(status.get('run_active')), model, effort)
         saved = cached.get(name)
         if not refresh and saved and saved[0] == identity:
             result = saved[1]
         else:
-            env = row.get('launch_env') or {}
             fields = dict(project=str(row.get('project_path') or ''), kind=str(row.get('kind') or ''),
-                          model=str(env.get('CODEX_AGENT_MODEL_NAME') or '') if isinstance(env, dict) else '')
+                          model=model, effort=effort)
             start = status.get('run_started_at')
             try:
                 started = datetime.fromisoformat(start.replace('Z', '+00:00')) if start else None

@@ -85,7 +85,8 @@ def test_matching_and_robust_median(tmp_path):
     history.record_completed("outlier", seconds=40000, units=4, project="/project", kind="codex", model="model")
     assert estimate(history)["remaining_seconds"] == 450
     assert estimate(history, project="/new")["basis"] == "model"
-    assert estimate(history, kind="unseen")["basis"] == "all tasks"
+    assert estimate(history, kind="unseen")["status"] == "learning"
+    assert estimate(history, kind="unseen")["sample_count"] == 0
 
 
 def test_finished_and_unavailable_plans(tmp_path):
@@ -121,7 +122,7 @@ def test_backfill_reads_confirmed_intervals_once(tmp_path):
     assert history.backfill([row], interval_reader=reader) == 0
     assert reader.call_count == 1
     for i in range(2):
-        history.record_completed(str(i), seconds=360, units=2)
+        history.record_completed(str(i), seconds=360, units=2, kind="codex", model="model")
     result = estimate(history)
     assert result["remaining_seconds"] == 540
     assert result["sample_count"] == 3
@@ -145,14 +146,14 @@ def test_backfill_rejects_unowned_or_unfinished_plans(tmp_path):
 def test_live_history_excludes_waits_and_survives_restart(tmp_path):
     history = TaskTimeHistory(tmp_path)
     plan = progress(0, 2)
-    history.observe("session", plan, working=True, now=NOW, project="/project", kind="claude")
+    history.observe("session", plan, working=True, now=NOW, project="/project", kind="codex", model="model")
     history.observe("other", plan, working=False, now=NOW)
-    history.observe("session", plan, working=False, now=NOW + timedelta(seconds=20))
+    history.observe("session", plan, working=False, now=NOW + timedelta(seconds=20), kind="codex", model="model")
     restored = TaskTimeHistory(tmp_path)
-    restored.observe("session", plan, working=True, now=NOW + timedelta(hours=1))
-    restored.observe("session", progress(2, 2), working=False, now=NOW + timedelta(hours=1, seconds=20))
+    restored.observe("session", plan, working=True, now=NOW + timedelta(hours=1), kind="codex", model="model")
+    restored.observe("session", progress(2, 2), working=False, now=NOW + timedelta(hours=1, seconds=20), kind="codex", model="model")
     for i in range(2):
-        restored.record_completed(f"seed-{i}", seconds=40, units=2)
+        restored.record_completed(f"seed-{i}", seconds=40, units=2, kind="codex", model="model")
     result = estimate(restored)
     assert result["remaining_seconds"] == 60
     assert result["sample_count"] == 3
@@ -249,7 +250,7 @@ def test_backfill_clips_idle_overlap_and_followup_time(tmp_path):
                  (NOW + timedelta(hours=1), NOW + timedelta(hours=1, seconds=90))]
     assert history.backfill([row], interval_reader=lambda _: intervals) == 1
     for i in range(2):
-        history.record_completed(str(i), seconds=250, units=2)
+        history.record_completed(str(i), seconds=250, units=2, kind="codex", model="model")
     assert estimate(history)['remaining_seconds'] == 375
 
 
@@ -269,7 +270,7 @@ def test_backfill_uses_real_temporary_transcript(tmp_path):
     path.write_text('\n'.join(json.dumps(record) for record in records))
     assert history.backfill([row]) == 1
     for i in range(2):
-        history.record_completed(f'other-{i}', seconds=100, units=2)
+        history.record_completed(f'other-{i}', seconds=100, units=2, kind="codex", model="model")
     assert estimate(history)['remaining_seconds'] == 150
 
 
