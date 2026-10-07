@@ -184,9 +184,87 @@ BANNER_BG_RGB = (0x14, 0x14, 0x18)
 BANNER_OPACITY = 0.92
 BANNER_PAD_X = 10
 BANNER_PAD_Y = 3
-# X11 ParentRelative. The window id glyph uses this pixmap instead of a
-# filled background so the digits have no black box behind them.
+# X11 ParentRelative. A 24-bit glyph with this pixmap cannot reparent into
+# the 32-bit terminal frame (BadMatch), so the window-id path must not use it.
 PARENT_RELATIVE_PIXMAP = 1
+# A channel above this value is the white digit. Titlebar gray stays outside.
+GLYPH_INK_MIN_CHANNEL = 140
+Z_PIXMAP = 2
+ALL_PLANES = (1 << 32) - 1
+SHAPE_BOUNDING = 0
+SHAPE_SET = 0
+
+
+def window_id_uses_parent_relative() -> bool:
+    """Say whether the window-id glyph may use a ParentRelative background.
+
+    Parameters: none.
+
+    Returns: False. That pixmap keeps the digits on the root instead of the frame.
+    """
+    print("parameters=none")
+    print(False)
+    return False
+
+
+def pixel_is_glyph_ink(pixel: int) -> bool:
+    """Return whether one X pixel belongs to the white window-id digit.
+
+    Parameters: pixel - packed X pixel value.
+
+    Returns: True when any channel is bright enough to be the digit.
+    """
+    print(f"pixel={pixel}")
+    if isinstance(pixel, bool):
+        print(False)
+        return False
+    try:
+        value = int(pixel)
+    except (TypeError, ValueError):
+        print(False)
+        return False
+    bright = (
+        ((value >> 16) & 255) > GLYPH_INK_MIN_CHANNEL
+        or ((value >> 8) & 255) > GLYPH_INK_MIN_CHANNEL
+        or (value & 255) > GLYPH_INK_MIN_CHANNEL
+    )
+    print(bright)
+    return bright
+
+
+def glyph_ink_bitmap(width: int, height: int, bright: Any) -> bytes:
+    """Pack digit pixels into an LSB-first X bitmap.
+
+    Parameters: width - bitmap width in pixels; height - bitmap height in
+        pixels; bright - row-major truth values, True where the digit shows.
+
+    Returns: packed bitmap bytes for XCreateBitmapFromData, or empty bytes
+        when the size is not a real bitmap.
+    """
+    print(f"width={width} height={height} bright={bright}")
+    if isinstance(width, bool) or isinstance(height, bool):
+        print(b"")
+        return b""
+    try:
+        columns = int(width)
+        rows = int(height)
+    except (TypeError, ValueError):
+        print(b"")
+        return b""
+    if columns <= 0 or rows <= 0:
+        print(b"")
+        return b""
+    stride = (columns + 7) // 8
+    bits = bytearray(stride * rows)
+    row_values = list(bright) if bright is not None else []
+    for y in range(rows):
+        for x in range(columns):
+            index = y * columns + x
+            if index < len(row_values) and row_values[index]:
+                bits[y * stride + (x // 8)] |= 1 << (x % 8)
+    result = bytes(bits)
+    print(result)
+    return result
 # Workspace number badge: its own box in the same top-left corner, drawn left
 # of the CX/rate-limit banner with a small gap so the two read as two separate
 # markers instead of one run-on strip.
@@ -411,6 +489,26 @@ _X11.XFillRectangle.argtypes = [
     ctypes.c_uint, ctypes.c_uint,
 ]
 _X11.XFreeGC.argtypes = [DisplayPtr, ctypes.c_void_p]
+_X11.XDefaultDepth.argtypes = [DisplayPtr, ctypes.c_int]
+_X11.XDefaultDepth.restype = ctypes.c_int
+_X11.XCreatePixmap.argtypes = [
+    DisplayPtr, Window, ctypes.c_uint, ctypes.c_uint, ctypes.c_uint,
+]
+_X11.XCreatePixmap.restype = Window
+_X11.XFreePixmap.argtypes = [DisplayPtr, Window]
+_X11.XGetImage.argtypes = [
+    DisplayPtr, Window, ctypes.c_int, ctypes.c_int, ctypes.c_uint,
+    ctypes.c_uint, ctypes.c_ulong, ctypes.c_int,
+]
+_X11.XGetImage.restype = ctypes.c_void_p
+_X11.XGetPixel.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int]
+_X11.XGetPixel.restype = ctypes.c_ulong
+_X11.XDestroyImage.argtypes = [ctypes.c_void_p]
+_X11.XDestroyImage.restype = ctypes.c_int
+_X11.XCreateBitmapFromData.argtypes = [
+    DisplayPtr, Window, ctypes.c_void_p, ctypes.c_uint, ctypes.c_uint,
+]
+_X11.XCreateBitmapFromData.restype = Window
 
 
 # --- optional Xft text bindings (rate-limit banner) --------------------------
@@ -553,7 +651,57 @@ def _load_xft() -> Any:
     return xft
 
 
+def _load_xext() -> Any:
+    """Return libXext with the shape calls the window-id glyph needs.
+
+    Parameters: none.
+
+    Returns: the configured library, or None when shape support is missing.
+    """
+    print("parameters=none")
+    name = ctypes.util.find_library("Xext")
+    if not name:
+        print(None)
+        return None
+    try:
+        xext = ctypes.CDLL(name)
+    except OSError:
+        print(None)
+        return None
+    try:
+        xext.XShapeCombineMask.argtypes = [
+            DisplayPtr,
+            Window,
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_int,
+            Window,
+            ctypes.c_int,
+        ]
+        xext.XShapeQueryExtents.argtypes = [
+            DisplayPtr,
+            Window,
+            ctypes.POINTER(ctypes.c_int),
+            ctypes.POINTER(ctypes.c_int),
+            ctypes.POINTER(ctypes.c_int),
+            ctypes.POINTER(ctypes.c_uint),
+            ctypes.POINTER(ctypes.c_uint),
+            ctypes.POINTER(ctypes.c_int),
+            ctypes.POINTER(ctypes.c_int),
+            ctypes.POINTER(ctypes.c_int),
+            ctypes.POINTER(ctypes.c_uint),
+            ctypes.POINTER(ctypes.c_uint),
+        ]
+        xext.XShapeQueryExtents.restype = ctypes.c_int
+    except AttributeError:
+        print(None)
+        return None
+    print(xext)
+    return xext
+
+
 _XFT = _load_xft()
+_XEXT = _load_xext()
 _XINERAMA = _load_xinerama()
 # The heads move only when the operator replugs or rearranges a monitor, so the
 # layout is cached between reads instead of costing a round trip per poll.
@@ -1159,7 +1307,7 @@ class X11Display:
             )
 
     def create_glyph_window(self) -> int:
-        """Create an unmapped window whose background is its parent.
+        """Create an unmapped glyph window that can join a 32-bit frame.
 
         Parameters: self - the X11 display.
 
@@ -1184,9 +1332,9 @@ class X11Display:
         )
         _X11.XStoreName(self.dpy, win, b"phrase-outline-window-id")
         self._set_skip_hints(win)
-        # ParentRelative, and no opacity property: a filled or translucent
-        # window would read as a black box behind the white digits.
-        _X11.XSetWindowBackgroundPixmap(self.dpy, win, PARENT_RELATIVE_PIXMAP)
+        # A plain pixel, never ParentRelative: that pixmap makes reparent
+        # into the frame fail, and the digits stay on the root.
+        _X11.XSetWindowBackground(self.dpy, win, 0)
         _X11.XFlush(self.dpy)
         result = int(win)
         print(result)
@@ -1201,7 +1349,7 @@ class X11Display:
         h: int,
         parent: int | None = None,
     ) -> None:
-        """Move one parent-relative glyph window without painting a fill.
+        """Reparent one glyph window and leave it unmapped until the digits exist.
 
         Parameters: self - the X11 display; win - glyph window id; x - left
             edge; y - top edge; w - width in pixels; h - height in pixels;
@@ -1213,7 +1361,10 @@ class X11Display:
             f"self={object.__repr__(self)} win={win} x={x} y={y} "
             f"w={w} h={h} parent={parent}"
         )
-        _X11.XSetWindowBackgroundPixmap(self.dpy, win, PARENT_RELATIVE_PIXMAP)
+        if window_id_uses_parent_relative():
+            _X11.XSetWindowBackgroundPixmap(self.dpy, win, PARENT_RELATIVE_PIXMAP)
+        else:
+            _X11.XSetWindowBackground(self.dpy, win, 0)
         if parent is not None:
             self.reparent(win, parent, x, y)
         _X11.XMoveResizeWindow(
@@ -1224,12 +1375,193 @@ class X11Display:
             max(1, int(w)),
             max(1, int(h)),
         )
-        _X11.XClearWindow(self.dpy, win)
         self._set_skip_hints(win)
-        _X11.XMapWindow(self.dpy, win)
-        _X11.XRaiseWindow(self.dpy, win)
         _X11.XFlush(self.dpy)
         print(None)
+
+    def _draw_glyph_pixmap(
+        self, win: int, text: str, ascent: int, width: int, height: int,
+    ) -> int:
+        """Draw white digits on a black pixmap the size of the glyph window.
+
+        Parameters: self - the X11 display; win - glyph window used as the
+            pixmap drawable; text - the display id digits; ascent - font
+            baseline; width - pixmap width; height - pixmap height.
+
+        Returns: the pixmap id, or 0 when the digits cannot be drawn.
+        """
+        print(
+            f"self={object.__repr__(self)} win={win} text={text} "
+            f"ascent={ascent} width={width} height={height}"
+        )
+        font = self.xft_font()
+        color = self.xft_color((255, 255, 255))
+        if _XFT is None or font is None or color is None or not text:
+            print(0)
+            return 0
+        depth = int(_X11.XDefaultDepth(self.dpy, self.screen))
+        pixmap = int(_X11.XCreatePixmap(
+            self.dpy, Window(int(win)), int(width), int(height), depth,
+        ))
+        if not pixmap:
+            print(0)
+            return 0
+        gc = _X11.XCreateGC(self.dpy, Window(pixmap), 0, None)
+        _X11.XSetForeground(self.dpy, gc, 0)
+        _X11.XFillRectangle(
+            self.dpy, Window(pixmap), gc, 0, 0, int(width), int(height),
+        )
+        _X11.XFreeGC(self.dpy, gc)
+        draw = _XFT.XftDrawCreate(
+            self.dpy, Window(pixmap), self.visual, self.cmap,
+        )
+        if not draw:
+            _X11.XFreePixmap(self.dpy, Window(pixmap))
+            print(0)
+            return 0
+        encoded = str(text).encode("utf-8")
+        _XFT.XftDrawStringUtf8(
+            draw, ctypes.byref(color), font, 0, int(ascent), encoded, len(encoded),
+        )
+        _XFT.XftDrawDestroy(draw)
+        print(pixmap)
+        return pixmap
+
+    def _ink_bitmap_from_pixmap(self, pixmap: int, width: int, height: int) -> bytes:
+        """Read a glyph pixmap and pack only its bright digit pixels.
+
+        Parameters: self - the X11 display; pixmap - drawn digit pixmap;
+            width - pixmap width; height - pixmap height.
+
+        Returns: the LSB ink bitmap, or empty bytes when the image is unreadable.
+        """
+        print(
+            f"self={object.__repr__(self)} pixmap={pixmap} "
+            f"width={width} height={height}"
+        )
+        image = _X11.XGetImage(
+            self.dpy,
+            Window(int(pixmap)),
+            0,
+            0,
+            int(width),
+            int(height),
+            ALL_PLANES,
+            Z_PIXMAP,
+        )
+        if not image:
+            print(b"")
+            return b""
+        bright = []
+        for y in range(int(height)):
+            for x in range(int(width)):
+                bright.append(pixel_is_glyph_ink(int(_X11.XGetPixel(image, x, y))))
+        _X11.XDestroyImage(image)
+        bitmap = glyph_ink_bitmap(width, height, bright)
+        print(bitmap)
+        return bitmap
+
+    def _clip_glyph_window(
+        self, win: int, bitmap: bytes, width: int, height: int,
+    ) -> bool:
+        """Clip one glyph window to the bright pixels in an ink bitmap.
+
+        Parameters: self - the X11 display; win - glyph window; bitmap -
+            LSB-first ink mask; width - mask width; height - mask height.
+
+        Returns: True when the window's bounding region is shaped.
+        """
+        print(
+            f"self={object.__repr__(self)} win={win} bitmap={bitmap} "
+            f"width={width} height={height}"
+        )
+        if _XEXT is None or not bitmap or not any(bitmap):
+            print(False)
+            return False
+        raw = (ctypes.c_char * len(bitmap)).from_buffer_copy(bitmap)
+        mask = int(_X11.XCreateBitmapFromData(
+            self.dpy,
+            Window(int(win)),
+            ctypes.cast(raw, ctypes.c_void_p),
+            int(width),
+            int(height),
+        ))
+        if not mask:
+            print(False)
+            return False
+        _XEXT.XShapeCombineMask(
+            self.dpy, Window(int(win)), SHAPE_BOUNDING, 0, 0, Window(mask), SHAPE_SET,
+        )
+        _X11.XFreePixmap(self.dpy, Window(mask))
+        shaped = ctypes.c_int(0)
+        box_x = ctypes.c_int(0)
+        box_y = ctypes.c_int(0)
+        box_w = ctypes.c_uint(0)
+        box_h = ctypes.c_uint(0)
+        clip_shaped = ctypes.c_int(0)
+        clip_x = ctypes.c_int(0)
+        clip_y = ctypes.c_int(0)
+        clip_w = ctypes.c_uint(0)
+        clip_h = ctypes.c_uint(0)
+        queried = _XEXT.XShapeQueryExtents(
+            self.dpy,
+            Window(int(win)),
+            ctypes.byref(shaped),
+            ctypes.byref(box_x),
+            ctypes.byref(box_y),
+            ctypes.byref(box_w),
+            ctypes.byref(box_h),
+            ctypes.byref(clip_shaped),
+            ctypes.byref(clip_x),
+            ctypes.byref(clip_y),
+            ctypes.byref(clip_w),
+            ctypes.byref(clip_h),
+        )
+        result = bool(queried) and bool(shaped.value)
+        print(result)
+        return result
+
+    def show_ink_glyph(
+        self,
+        win: int,
+        text: str,
+        ascent: int,
+        width: int,
+        height: int,
+        previous_pixmap: int,
+    ) -> int:
+        """Shape a glyph to its white digits and map it only after that clip.
+
+        Parameters: self - the X11 display; win - glyph window; text - digits
+            to draw; ascent - font baseline; width - glyph width; height -
+            glyph height; previous_pixmap - pixmap to release after the new
+            one is installed, or 0.
+
+        Returns: the live text pixmap id, or 0 when the glyph stays unmapped.
+        """
+        print(
+            f"self={object.__repr__(self)} win={win} text={text} "
+            f"ascent={ascent} width={width} height={height} "
+            f"previous_pixmap={previous_pixmap}"
+        )
+        pixmap = self._draw_glyph_pixmap(win, text, ascent, width, height)
+        if not pixmap:
+            print(0)
+            return 0
+        bitmap = self._ink_bitmap_from_pixmap(pixmap, width, height)
+        if not self._clip_glyph_window(win, bitmap, width, height):
+            _X11.XFreePixmap(self.dpy, Window(pixmap))
+            print(0)
+            return 0
+        _X11.XSetWindowBackgroundPixmap(self.dpy, Window(int(win)), pixmap)
+        _X11.XClearWindow(self.dpy, Window(int(win)))
+        _X11.XMapWindow(self.dpy, Window(int(win)))
+        _X11.XRaiseWindow(self.dpy, Window(int(win)))
+        if previous_pixmap and int(previous_pixmap) != pixmap:
+            _X11.XFreePixmap(self.dpy, Window(int(previous_pixmap)))
+        _X11.XFlush(self.dpy)
+        print(pixmap)
+        return pixmap
 
     def destroy(self, win: int) -> None:
         """Destroy one strip window and flush the X11 connection."""
@@ -1571,13 +1903,14 @@ class WindowIdGlyphHost:
         self.note_id = note_id
         self.win = 0
         self._draw: Any = None
+        self._ink_pixmap = 0
         self._visible = False
         self._last_paint: Any = None
         self._last_parent: int | None = None
         print(None)
 
     def _ensure_window(self) -> bool:
-        """Create the parent-relative glyph window when it is missing.
+        """Create the shaped glyph window when it is missing.
 
         Parameters: self - the glyph host.
 
@@ -1659,43 +1992,24 @@ class WindowIdGlyphHost:
                 max(1, line_height),
                 parent=parent if offset is not None else None,
             )
-            self._paint_text(paint.text, ascent)
+            pixmap = self.display.show_ink_glyph(
+                self.win,
+                paint.text,
+                ascent,
+                max(1, text_width),
+                max(1, line_height),
+                self._ink_pixmap,
+            )
+            if not pixmap:
+                self.hide()
+                print(None)
+                return None
+            self._ink_pixmap = pixmap
             self._last_paint = paint
             self._last_parent = parent
             self._visible = True
         print(paint)
         return paint
-
-    def _paint_text(self, text: str, ascent: int) -> None:
-        """Draw white digits at the window origin with no padding.
-
-        Parameters: self - the glyph host; text - the display id digits;
-            ascent - font ascent used as the baseline.
-
-        Returns: None.
-        """
-        print(f"self={object.__repr__(self)} text={text} ascent={ascent}")
-        font = self.display.xft_font()
-        if font is None or self._draw is None or _XFT is None:
-            print(None)
-            return None
-        color = self.display.xft_color((255, 255, 255))
-        if color is None:
-            print(None)
-            return None
-        encoded = text.encode("utf-8")
-        _XFT.XftDrawStringUtf8(
-            self._draw,
-            ctypes.byref(color),
-            font,
-            0,
-            int(ascent),
-            encoded,
-            len(encoded),
-        )
-        _X11.XFlush(self.display.dpy)
-        print(None)
-        return None
 
     def hide(self) -> None:
         """Unmap the glyph window.
@@ -1722,6 +2036,9 @@ class WindowIdGlyphHost:
         """
         print(f"self={object.__repr__(self)}")
         self._destroy_draw()
+        if self._ink_pixmap:
+            _X11.XFreePixmap(self.display.dpy, Window(int(self._ink_pixmap)))
+            self._ink_pixmap = 0
         if self.win:
             self.display.destroy(self.win)
         self.win = 0
