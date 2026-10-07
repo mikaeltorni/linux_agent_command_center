@@ -13,9 +13,10 @@ A rate-limit message appears only while the harness is actually blocked. Codex
 terminals also keep a compact ``CXn`` identity in that same top-left banner so
 the ChatGPT subscription bound to the running terminal is always visible. A
 Grok terminal keeps ``GK1`` on that same strip even when it is the only Grok,
-and a Claude Code terminal keeps ``CC1``. When a limit is hit the single strip
-becomes ``CXn · reset …``, ``GK1 · reset …``, or ``CC1 · reset …``; no second
-window is layered over it. Other healthy harnesses show no permanent chrome.
+and a Claude Code terminal keeps ``CC1``. Other live ACC kinds keep a numbered
+two-letter tag the same way (``QA1``, ``OA1``, ``NA1``, ``OC1``, ``CL1``,
+``AP1``). When a limit is hit the single strip becomes ``CXn · reset …`` or
+``GK1 · reset …``; no second window is layered over it.
 
 Components:
 Codex is the one harness with several *independent* logins: ACC registers extra
@@ -60,12 +61,18 @@ KIND_TO_CLI: dict[str, str] = {
 }
 
 # Two-letter identity prefixes painted on the top-left banner. Codex uses the
-# registered ChatGPT account id; Grok and Claude have no extra homes and
+# registered ChatGPT account id; other live ACC kinds have no extra homes and
 # default to 1.
 KIND_IDENTITY_TAGS: dict[str, str] = {
+    "api": "AP",
     "claude": "CC",
+    "cline": "CL",
     "codex": "CX",
     "grok": "GK",
+    "nvidia": "NA",
+    "opencode": "OC",
+    "openrouter": "OA",
+    "qwen": "QA",
 }
 
 # Window labels the terminal banner may show, most meaningful first. The user
@@ -598,7 +605,7 @@ def _instance_tag(entry: Mapping[str, Any]) -> str:
     Parameters: entry - published agent status row carrying ``kind`` and
         optional ``codex_instance``.
 
-    Returns: ``CXn``, ``GK1``, or ``CC1`` for a numbered identity, otherwise ``""``.
+    Returns: a numbered tag such as ``CXn``, ``GK1``, or ``QA1``, otherwise ``""``.
     """
     kind = str(entry.get("kind") or "").strip().lower()
     prefix = KIND_IDENTITY_TAGS.get(kind)
@@ -617,10 +624,10 @@ def terminal_banners_for_entries(
     """Compose permanent identity tags and transient limits into one banner.
 
     This is the sole producer for the existing top-left rate-limit label host.
-    A healthy bound Codex terminal gets a static purple ``CXn`` label. A
-    healthy Grok terminal gets ``GK1`` and a healthy Claude terminal gets
-    ``CC1``. If the same account is blocked, its rate-limit text follows the
-    tag in the same label and keeps the limit color.
+    A healthy bound Codex terminal gets a static purple ``CXn`` label. Other
+    live ACC kinds get a numbered two-letter tag such as ``GK1`` or ``CC1``.
+    If the same account is blocked, its rate-limit text follows the tag in
+    the same label and keeps the limit color.
 
     Args:
         entries: Published status rows keyed by ``note_id`` or ``tmux_name``.

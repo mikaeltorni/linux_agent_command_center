@@ -232,17 +232,28 @@ def test_lone_claude_rate_limit_follows_cc1_in_the_same_banner():
     print(None)
 
 
-def test_healthy_qwen_terminal_has_no_identity_banner_yet():
-    """Remaining harness numbering is a later Feature; CC1 must not spill onto Qwen.
+def test_other_harnesses_keep_numbered_identity_banners():
+    """Live ACC kinds without extra logins still get a numbered two-letter tag.
 
     Parameters: none
 
     Returns: None.
     """
     print("parameters=none")
-    entries = [{"kind": "qwen", "note_id": "q1"}]
-
-    assert R.terminal_banners_for_entries(entries, status={}, now=NOW) == {}
+    cases = (
+        ("qwen", "QA1"),
+        ("openrouter", "OA1"),
+        ("nvidia", "NA1"),
+        ("opencode", "OC1"),
+        ("cline", "CL1"),
+        ("api", "AP1"),
+    )
+    for kind, tag in cases:
+        entries = [{"kind": kind, "note_id": f"n-{kind}"}]
+        banners = R.terminal_banners_for_entries(entries, status={}, now=NOW)
+        assert set(banners) == {f"n-{kind}"}
+        assert banners[f"n-{kind}"].prefix == tag
+        assert banners[f"n-{kind}"].limited is False
     print(None)
 
 
