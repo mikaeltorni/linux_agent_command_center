@@ -9,6 +9,9 @@ Coverage inventory:
 - success: in-progress windows, including the current one, are numbered 0..N-1
 - rejection: a finished window does not consume a display id
 - success: the helper paint path places a white unfilled number at the CX banner's right edge
+- success: the window-id glyph does not use a ParentRelative background
+- success: glyph ink packs only bright digit pixels, LSB first
+- rejection: black and titlebar gray are not treated as digit ink
 - rejection: a missing or negative display id is not painted
 - success: the per-workspace badge stays 1-based while display ids are global
 - success: published cli window ids match the assigned numbers
@@ -187,6 +190,34 @@ def test_window_id_paint_is_white_beside_the_cx_indicator():
     assert paint.x == 144
     assert paint.y == 8
     assert paint.x >= 100 + 10 + 24
+    print(None)
+
+
+def test_window_id_glyph_clips_to_white_digits():
+    """Check that the glyph mask is the white digit and not a parent-relative box.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    from kitty_outline_helper import (
+        glyph_ink_bitmap,
+        pixel_is_glyph_ink,
+        window_id_uses_parent_relative,
+    )
+
+    assert window_id_uses_parent_relative() is False
+    assert pixel_is_glyph_ink(0xFFFFFF) is True
+    assert pixel_is_glyph_ink(0) is False
+    assert pixel_is_glyph_ink(0x2C2C2C) is False
+    bitmap = glyph_ink_bitmap(
+        9,
+        1,
+        (True, True, False, False, False, False, False, False, True),
+    )
+    assert bitmap == bytes((0x03, 0x01))
+    assert glyph_ink_bitmap(8, 1, (False,) * 8) == bytes(1)
+    assert glyph_ink_bitmap(0, 1, (True,)) == b""
     print(None)
 
 
