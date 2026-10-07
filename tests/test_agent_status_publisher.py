@@ -597,6 +597,90 @@ def test_publish_tick_writes_snapshot_without_outlines(tmp_path: Path, monkeypat
     assert snapshot_path(tmp_path).is_file()
 
 
+def test_publish_tick_records_a_finished_instance_and_skips_a_running_one(
+    tmp_path: Path, monkeypatch,
+):
+    """Record the finished note and leave the running sibling out of the env file.
+
+    Parameters: tmp_path - pytest temporary directory; monkeypatch - pytest
+        environment patcher.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    from acc_cli_windows import DONE_ENV_NAME, parse_done_instance_ids
+
+    now = _now()
+    env_file = tmp_path / "env"
+    env_file.write_text("export ACC_KEEP='stay'\n", encoding="utf-8")
+    monkeypatch.setenv("ACC_CLI_WINDOW_ENV_FILE", str(env_file))
+    monkeypatch.setenv(DONE_ENV_NAME, "")
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    state = {
+        "agents": {
+            "tok": {
+                "token": "tok",
+                "kind": "codex",
+                "feature_key": "fk",
+                "active_turn": False,
+                "started_at": (now - timedelta(seconds=30)).isoformat(),
+                "phrase_automation_note_id": "n1",
+            }
+        }
+    }
+    registry = [
+        {
+            "id": "s1",
+            "kind": "codex",
+            "tmux_name": "acc-codex-s1",
+            "launch_env": {
+                "CODEX_AGENT_FEATURE_KEY": "fk",
+                "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "n1",
+            },
+        },
+        {
+            "id": "sess-grok",
+            "kind": "grok",
+            "tmux_name": "acc-grok-live",
+            "created_at": (now - timedelta(days=3)).isoformat(),
+            "launch_env": {"PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": "note-grok"},
+        },
+    ]
+    pane = _grok_working_pane(
+        "     ⠸ Thinking… 15s                          5m5s ⇣79.7k [stop]"
+    )
+
+    def capture(name):
+        """Return the running Grok pane or the settled Codex prompt.
+
+        Parameters: name - tmux session name being captured.
+        Returns: pane text for that session.
+        """
+        print(f"name={name}")
+        if name == "acc-grok-live":
+            print(pane)
+            return pane
+        print("› \n")
+        return "› \n"
+
+    snap = publish_agent_status_tick(
+        state,
+        registry,
+        now=now,
+        capture_pane=capture,
+        tmux_has_session=lambda name: name in {"acc-codex-s1", "acc-grok-live"},
+        state_dir=tmp_path,
+        apply_outlines=False,
+        activity_state={},
+    )
+    assert snap["by_note_id"]["n1"]["phase"] == PHASE_DONE
+    assert snap["by_note_id"]["note-grok"]["phase"] == PHASE_RUNNING
+    text = env_file.read_text(encoding="utf-8")
+    assert "export ACC_KEEP='stay'" in text
+    done = parse_done_instance_ids(text)
+    assert done == ("n1",)
+    print(None)
+
+
 def test_phase_transition_tracking_is_stable_and_prunes_missing_entries():
     """Only actual phase changes are transitions; disappeared rows are forgotten."""
     now = _now()

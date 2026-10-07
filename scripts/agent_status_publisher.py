@@ -37,6 +37,7 @@ from typing import Any, Callable
 
 import agent_phase_resolve as _agent_phase_resolve_module
 import kitty_outline as _kitty_outline_module
+from acc_cli_windows import remember_finished_cli_windows
 from acc_logging_utils import get_logger, log_call
 from agent_activity_age import (
     ActivityAgeBanner,
@@ -1765,6 +1766,10 @@ def publish_agent_status_tick(
         apply_outlines_from_entries(
             entries, outline_sync=outline_sync, registry_rows=registry_rows
         )
+    try:
+        remember_finished_cli_windows(entries, state_dir=base)
+    except OSError as exc:
+        logger.warning("finished CLI window record failed: %s", exc)
     print(snapshot)
     return snapshot
 

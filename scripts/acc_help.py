@@ -270,6 +270,8 @@ GLOBAL_ENVIRONMENT: dict[str, str] = {
     "AGENT_COMMAND_CENTER_SESSION_RUN": "set inside a wrapped tmux pane run",
     "ATTS_NO_AUDIO": "generate TTS clips without playing them (used by tests)",
     "ATTS_LIFECYCLE_TRACKED": "marks a runtime as lifecycle-tracked for announcements",
+    "ACC_CLI_WINDOW_DONE": "comma-separated stable ids of CLI instances that have finished, sourced from the tracker env file",
+    "ACC_CLI_WINDOW_ENV_FILE": "override path for the env file that stores ACC_CLI_WINDOW_DONE",
 }
 
 for _pp_harness in ("CA", "CCA", "CLA", "QA", "OA", "NA", "OCA", "GA"):
