@@ -1639,3 +1639,18 @@ acc-build-instructions --skills v2:commits,v2:worktree,v2:docs --runtime claude 
 
 Use `acc pp` to keep ACC's saved selection and generated files in sync. The
 standalone builder writes only the requested destination.
+
+## GPT Reserve automatic-switch default
+
+ACC's Qwen, OpenRouter and NVIDIA config writers set
+`[features] luna_reserve_auto_switch = false`, including the separate Qwen
+profile. Regenerating provider configuration keeps automatic Reserve switching
+disabled. The native CLI installer also disables the flag in every existing
+Codex account home; the runtime needs the patched 0.160.1 fork.
+
+Reapply ACC wrappers/configuration with `bash install.sh --select
+codex_wrapper,openrouter_notify_hook,qwen_notify_hook,nvidia_notify_hook,agent_tracker`,
+then run `systemctl --user restart agent-command-center-tmux.service`. Resume
+existing conversations using `agent-command-center sessions reload <id>`.
+The saved template checks run with
+`python3 -m unittest discover -s tests -p test_reserve_provider_defaults.py -v`.
