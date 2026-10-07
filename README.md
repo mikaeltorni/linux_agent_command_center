@@ -326,6 +326,8 @@ ca "prompt for OpenAI Codex"  # defaults to GPT-6 Luna with xhigh reasoning
 ca -gpt-6-astra "run with GPT-6 Astra (newest flagship; max reasoning + ultra)"
 ca -gpt-6.1-sol "run with GPT-6.1 Sol (max reasoning)"
 ca -sol "short alias for GPT-6.1 Sol"
+ca solh "use GPT-6.1 Sol with high reasoning"
+ca -solm "use GPT-6.1 Sol with medium reasoning"
 # The earlier long Sol spelling remains a compatibility alias and now selects GPT-6.1 Sol.
 ca -gpt-6-luna "run with GPT-6 Luna (default model; xhigh by default, max supported)"
 ca -luna "short alias for GPT-6 Luna"
