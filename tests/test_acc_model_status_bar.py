@@ -654,3 +654,59 @@ def test_idle_row_plain_render_keeps_phase_word():
     assert "DONE" in plain
     assert "12:34" not in plain
     assert "RUNNING" not in plain.split("\n", 1)[-1]
+
+
+def test_task_progress_uses_each_sessions_launch_plan(tmp_path):
+    from test_workflow_progress import PHASES, MICRO
+    plans = tmp_path / 'tmp/workflow'
+    plans.mkdir(parents=True)
+    first, second = plans / 'first.md', plans / 'second.md'
+    first.write_text(PHASES + MICRO)
+    second.write_text(PHASES + MICRO.replace('| complete | saved |', '| pending | later |'))
+    rows = [{'key': s, 'kind': 'codex', 'phase': 'RUNNING', 'tmux_name': 'acc-' + s} for s in ('first', 'second')]
+    registry = [{'id': s, 'tmux_name': 'acc-' + s, 'project_path': str(tmp_path), 'launch_env': {'ACC_WORKFLOW_FILE': str(plans / (s + '.md'))}} for s in ('first', 'second')]
+    for _ in range(2):
+        payload = build_model_status_payload(rows, registry, now=NOW)
+        agents = payload['providers'][0]['agents']
+        workflows = {agent['session_id']: agent['workflow'] for agent in agents}
+        assert workflows['first'] == {'label': 'Write code 2 out of 4', 'completed': 4, 'total': 7, 'fraction': 4 / 7}
+        assert workflows['second']['fraction'] == 3 / 7
+    second.write_text(PHASES + MICRO)
+    assert build_model_status_payload(rows, registry, now=NOW)['providers'][0]['agents'][1]['workflow']['fraction'] == 4 / 7
+
+
+def test_progress_survives_quiet_done_estimate_then_disappears_on_confirmed_finish(tmp_path):
+    from test_workflow_progress import PHASES, MICRO
+    plans = tmp_path / 'tmp/workflow'
+    plans.mkdir(parents=True)
+    p = plans / 'first.md'
+    p.write_text(PHASES + MICRO)
+    row = {'key': 'first', 'kind': 'codex', 'phase': 'DONE', 'tmux_name': 'acc-first'}
+    registry = [{'id': 'first', 'tmux_name': 'acc-first', 'project_path': str(tmp_path), 'launch_env': {'ACC_WORKFLOW_FILE': str(p)}}]
+    def agent():
+        return build_model_status_payload([row], registry, now=NOW)['providers'][0]['agents'][0]
+    assert agent()['workflow']['fraction'] == 4 / 7
+    row['ready_completed_at'] = NOW.isoformat()
+    assert agent()['workflow'] is None
+    assert agent()['ready_completed_at'] == NOW.isoformat()
+    row['phase'] = 'RUNNING'
+    row['ready_completed_at'] = ''
+    assert agent()['workflow']['fraction'] == 4 / 7
+
+
+@pytest.mark.parametrize('path', ['', 'relative.md', '/unrelated/first.md', 'other'])
+def test_invalid_session_plan_path_uses_legacy_launch_project(tmp_path, path):
+    from test_workflow_progress import PHASES
+    legacy = tmp_path / 'tmp/workflow.md'
+    legacy.parent.mkdir()
+    legacy.write_text(PHASES)
+    env_path = str(tmp_path / 'tmp/workflow/other.md') if path == 'other' else path
+    row = {'kind': 'codex', 'phase': 'RUNNING', 'tmux_name': 'acc-first'}
+    registry = [{'id': 'first', 'tmux_name': 'acc-first', 'project_path': str(tmp_path), 'launch_env': {'ACC_WORKFLOW_FILE': env_path}}]
+    progress = build_model_status_payload([row], registry, now=NOW)['providers'][0]['agents'][0]['workflow']
+    assert progress == {'label': 'Write code', 'completed': 2, 'total': 4, 'fraction': 0.5}
+
+
+def test_missing_plan_never_invents_task_progress():
+    payload = build_model_status_payload(_status_rows(), _registry_rows(), now=NOW)
+    assert all(agent['workflow'] is None for provider in payload['providers'] for agent in provider['agents'])

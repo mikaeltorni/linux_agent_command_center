@@ -44,6 +44,21 @@ class WorkflowProgress:
         return sum(s.status == 'complete' for s in steps), len(steps)
 
     @property
+    def counts(self) -> tuple[int, int]:
+        """Count completed/total actions across enabled phases; legacy rows count once."""
+        completed = total = 0
+        for phase, status in self.tasks:
+            if status == 'skipped':
+                continue
+            if any(s.phase == phase for s in self.microsteps):
+                done, count = self.phase_counts(phase)
+            else:
+                done, count = int(status == 'complete'), 1
+            completed += done
+            total += count
+        return completed, total
+
+    @property
     def label(self) -> str:
         """Show the current phase and its real completed/total microstep count."""
         stage = self.stage
