@@ -46,7 +46,7 @@ def test_default_workspace_cli(settings):
     Returns: None.
     """
     print(f"settings={settings}")
-    assert "default_workspace=unassigned" in cli("dws").stdout
+    assert "default_workspace=6" in cli("dws").stdout
     for number in ("1", "10", "4"):
         result = cli("dws", number)
         assert result.returncode == 0, result.stderr

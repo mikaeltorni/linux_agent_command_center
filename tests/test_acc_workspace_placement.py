@@ -248,8 +248,13 @@ def test_resolve_project_placement_keeps_workspace_without_monitor(tmp_path):
     assert bool(placement) is True
 
 
-def test_resolve_project_placement_unassigned_project_is_falsy(tmp_path):
-    """An untagged project yields an empty placement that skips all moves."""
+def test_resolve_project_placement_unassigned_project_uses_default(tmp_path):
+    """Route an untagged project to the shared default workspace.
+
+    Parameters: tmp_path - temporary notes directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
     notes = tmp_path / "notes.json"
     notes.write_text(
         json.dumps({"projects": [], "workspace_placements": {}}), encoding="utf-8"
@@ -260,8 +265,9 @@ def test_resolve_project_placement_unassigned_project_is_falsy(tmp_path):
         launch_env={"PHRASE_AUTOMATION_NOTES_FILE": str(notes)},
     )
 
-    assert placement.workspace is None
-    assert bool(placement) is False
+    assert placement.workspace == 6
+    assert bool(placement) is True
+    print(None)
 
 
 def test_place_terminal_process_moves_window_to_workspace_before_monitor():
