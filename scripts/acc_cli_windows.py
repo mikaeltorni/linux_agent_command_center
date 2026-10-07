@@ -1013,6 +1013,24 @@ def resolve_cli_window_selection(
     return result
 
 
+NO_IN_PROGRESS_MESSAGE = (
+    "no instances detected that are in progress with these ids, or at all"
+)
+
+
+def refuse_when_no_cli_windows_match() -> int:
+    """Stop the chain when the selector matches no in-progress CLI window.
+
+    Parameters: none.
+
+    Returns: the non-zero status that stops a chained command.
+    """
+    print("parameters=none")
+    print(NO_IN_PROGRESS_MESSAGE)
+    print(1)
+    return 1
+
+
 def wait_for_selected_cli_windows(
     selection: tuple[str, tuple[int, ...]] | None,
     *,
@@ -1035,8 +1053,9 @@ def wait_for_selected_cli_windows(
         f"poll_seconds={poll_seconds} sleep={sleep}"
     )
     if not isinstance(selection, tuple):
-        print(1)
-        return 1
+        code = refuse_when_no_cli_windows_match()
+        print(code)
+        return code
     windows = load_published_cli_windows(state_dir)
     display_ids, instance_ids = resolve_cli_window_selection(selection, windows)
     format_selected_cli_window_details(
@@ -1045,8 +1064,9 @@ def wait_for_selected_cli_windows(
         load_status_snapshot(state_dir),
     )
     if instance_ids is None:
-        print(1)
-        return 1
+        code = refuse_when_no_cli_windows_match()
+        print(code)
+        return code
     while True:
         if selected_instances_are_recorded(
             instance_ids,

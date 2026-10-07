@@ -583,17 +583,17 @@ def test_wait_follows_the_snapshotted_instance_not_a_reused_display_id(tmp_path)
     print(None)
 
 
-def test_all_and_workspace_range_wait_for_matching_in_progress_windows(tmp_path):
+def test_all_and_workspace_range_wait_for_matching_in_progress_windows(tmp_path, capsys):
     """Wait for every in-progress window, or only the windows on a workspace range.
 
-    Parameters: tmp_path - pytest temporary directory.
+    Parameters: tmp_path - pytest temporary directory; capsys - pytest stdout
+        and stderr capture.
     Returns: None.
     """
-    print(f"tmp_path={tmp_path}")
-    import time
-
+    print(f"tmp_path={tmp_path} capsys={capsys}")
     from acc_cli_windows import (
         DONE_ENV_NAME,
+        NO_IN_PROGRESS_MESSAGE,
         parse_cli_window_selector,
         publish_cli_window_ids,
         cli_window_ids_path,
@@ -607,13 +607,29 @@ def test_all_and_workspace_range_wait_for_matching_in_progress_windows(tmp_path)
         {"instance_id": "desk-7", "display_id": 1, "note_id": "desk-7", "desktop": 7},
         {"instance_id": "desk-8", "display_id": 2, "note_id": "desk-8", "desktop": 8},
     ), cli_window_ids_path(tmp_path))
+    slept = {"count": 0}
+
+    def reject_sleep(seconds):
+        """Record a poll that an empty selection must not request.
+
+        Parameters: seconds - poll delay that must not be requested.
+        Returns: None.
+        """
+        print(f"seconds={seconds}")
+        slept["count"] += 1
+        print(None)
+
+    capsys.readouterr()
     empty = wait_for_selected_cli_windows(
         parse_cli_window_selector("all"),
         state_dir=tmp_path / "missing",
         env_file=env_file,
-        sleep=time.sleep,
+        sleep=reject_sleep,
     )
+    empty_out = capsys.readouterr().out
     assert empty == 1
+    assert slept["count"] == 0
+    assert NO_IN_PROGRESS_MESSAGE in empty_out
     calls = {"count": 0}
 
     def release(seconds):
@@ -774,4 +790,46 @@ def test_acc_w_command_continues_only_for_finished_ids(tmp_path):
     )
     assert missing.returncode != 0
     assert extra.returncode != 0
+    refusal = "no instances detected that are in progress with these ids, or at all"
+    empty_dir = tmp_path / "empty"
+    empty_dir.mkdir()
+    empty_env = child_env.copy()
+    empty_env["CODEX_AGENT_TRACKER_STATE_DIR"] = str(empty_dir)
+    empty_env["AGENT_COMMAND_CENTER_STATE_DIR"] = str(empty_dir)
+    started = time.monotonic()
+    none_at_all = subprocess.run(
+        [sys.executable, str(script), "w", "all"],
+        cwd=empty_dir,
+        env=empty_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert none_at_all.returncode != 0
+    assert refusal in none_at_all.stdout
+    assert time.monotonic() - started < 2
+    started = time.monotonic()
+    missing_id = subprocess.run(
+        [sys.executable, str(script), "w", "9"],
+        cwd=tmp_path,
+        env=child_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert missing_id.returncode != 0
+    assert refusal in missing_id.stdout
+    assert time.monotonic() - started < 2
+    started = time.monotonic()
+    outside = subprocess.run(
+        [sys.executable, str(script), "w", "WS8-8"],
+        cwd=tmp_path,
+        env=child_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert outside.returncode != 0
+    assert refusal in outside.stdout
+    assert time.monotonic() - started < 2
     print(None)
