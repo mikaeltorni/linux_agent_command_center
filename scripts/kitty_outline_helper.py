@@ -104,7 +104,7 @@ from acc_window_index import (  # type: ignore
     window_index_path,
 )
 from acc_cli_windows import (  # type: ignore
-    assign_in_progress_ids,
+    assign_present_cli_window_ids,
     cx_indicator_token,
     paint_cli_window_id,
     publish_cli_window_ids,
@@ -188,7 +188,7 @@ BANNER_PAD_Y = 3
 # the 32-bit terminal frame (BadMatch), so the window-id path must not use it.
 PARENT_RELATIVE_PIXMAP = 1
 # A channel above this value is the white digit. Titlebar gray stays outside.
-GLYPH_INK_MIN_CHANNEL = 140
+GLYPH_INK_MIN_CHANNEL = 64
 Z_PIXMAP = 2
 ALL_PLANES = (1 << 32) - 1
 SHAPE_BOUNDING = 0
@@ -286,19 +286,21 @@ def plan_window_id_paint(
     cx_text: str | None,
     cx_text_width: int,
     pad_x: int,
+    pad_y: int = 0,
 ):
-    """Plan the white window-id digits beside one CX indicator.
+    """Plan the white window-id digits beside one identity indicator.
 
-    Parameters: display_id - contiguous in-progress id, or None; banner_box -
-        chip or badge-edge box the digits sit against; cx_text - banner text
-        that may start with CXn; cx_text_width - pixel width of that token;
-        pad_x - horizontal padding that must stay behind the digits.
+    Parameters: display_id - contiguous window id, or None; banner_box - chip
+        or badge-edge box the digits sit against; cx_text - banner text that
+        may start with CXn; cx_text_width - pixel width of that token; pad_x -
+        horizontal padding that must stay behind the digits; pad_y - vertical
+        padding that lines the digits up with the indicator text.
 
     Returns: the unfilled white paint, or None when the window has no id.
     """
     print(
         f"display_id={display_id} banner_box={banner_box} cx_text={cx_text} "
-        f"cx_text_width={cx_text_width} pad_x={pad_x}"
+        f"cx_text_width={cx_text_width} pad_x={pad_x} pad_y={pad_y}"
     )
     paint = paint_cli_window_id(
         display_id,
@@ -306,6 +308,7 @@ def plan_window_id_paint(
         cx_text=cx_text,
         cx_text_width=cx_text_width,
         pad_x=pad_x,
+        pad_y=pad_y,
     )
     print(paint)
     return paint
@@ -2484,7 +2487,7 @@ class OutlineFrameHost:
         parent: int | None,
         offset: tuple[int, int, int, int] | None,
     ) -> None:
-        """Paint this frame's display id as white digits beside CX.
+        """Paint this frame's display id as white digits beside its identity tag.
 
         Parameters: self - the frame host; parent - frame window, or None;
             offset - parent geometry for parent-relative coordinates.
@@ -2503,6 +2506,7 @@ class OutlineFrameHost:
             cx_text=token,
             cx_text_width=token_width,
             pad_x=BANNER_PAD_X,
+            pad_y=BANNER_PAD_Y,
         )
         glyph.place(paint, parent, offset)
         print(None)
@@ -3196,7 +3200,7 @@ class OutlineHelperApp:
         self,
         samples: dict[str, tuple[int | None, tuple[int, int, int, int] | None]],
     ) -> tuple[tuple[str, int], ...]:
-        """Number in-progress frames and store each display id on its host.
+        """Number every outlined frame and store each display id on its host.
 
         Parameters: self - the outline helper; samples - per-note desktop and
             geometry from the current poll.
@@ -3220,7 +3224,7 @@ class OutlineHelperApp:
                 "y": y,
                 "in_progress": in_progress,
             })
-        numbered = assign_in_progress_ids(rows)
+        numbered = assign_present_cli_window_ids(rows)
         by_id = {
             str(row["instance_id"]): int(row["display_id"])
             for row in numbered
