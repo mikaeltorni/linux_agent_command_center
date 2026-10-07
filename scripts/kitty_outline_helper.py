@@ -576,6 +576,7 @@ class AgeSpec:
         rgb: Text color (the notes app's metadata grey, or RUNNING yellow).
         running: True renders the ``12:34`` run timer instead of ``5m ago``.
         behind: Optional local commits-behind count, displayed left of the time.
+        estimate_label: ACC local remaining-work forecast shown beside timed tasks.
         waiting_reset: True renders a negative countdown to ``since``.
     """
 
@@ -584,6 +585,7 @@ class AgeSpec:
     running: bool = False
     waiting_reset: bool = False
     behind: int | None = None
+    estimate_label: str = ""
 
     def text(self, now: float | None = None) -> str:
         """Return the rendered token (run timer or age) for the given moment."""
@@ -594,6 +596,8 @@ class AgeSpec:
             token = run_timer_text(self.since, now)
         else:
             token = activity_age_text(self.since, now)
+        if token and self.estimate_label and (self.running or self.waiting_reset):
+            token = f"{token} · {self.estimate_label}"
         return f"↓{self.behind} · {token}" if self.behind and self.behind > 0 and token else token
 
 
@@ -2258,7 +2262,14 @@ class OutlineHelperApp:
                 behind = max(int(parts[7]), 0) if len(parts) > 7 else None
             except ValueError:
                 behind = None
+            estimate_label = ""
+            if len(parts) > 8:
+                try:
+                    estimate_label = base64.b64decode(parts[8], validate=True).decode("utf-8")
+                except (ValueError, UnicodeError):
+                    return
             spec = AgeSpec(
+                estimate_label=estimate_label,
                 behind=behind, since=since, rgb=rgb, running=mode == "run",
                 waiting_reset=mode == "wait",
             )

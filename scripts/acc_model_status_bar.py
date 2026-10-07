@@ -43,7 +43,7 @@ from acc_token_usage import (
     build_published_harness_rates,
     format_compact_tokens,
 )
-from agent_activity_age import format_run_timer
+from agent_activity_age import format_run_timer, task_estimate_label
 from agent_run_start import parse_iso_instant
 from agent_workflow_status import read_workflow_progress
 from codex_account_instances import REGISTRY_NAME
@@ -549,7 +549,9 @@ def format_agent_phase_label(
             reference = reference.replace(tzinfo=timezone.utc)
         remaining = int((reset_at - reference).total_seconds())
         if remaining > 0:
-            return f"-{format_run_timer(remaining)}"
+            timer = f"-{format_run_timer(remaining)}"
+            label = task_estimate_label(agent)
+            return f"{timer} · {label}" if label else timer
     if phase not in RUNNING_PHASES or not agent.get("run_active"):
         return phase
     started = parse_iso_instant(agent.get("run_started_at"))
@@ -559,7 +561,9 @@ def format_agent_phase_label(
     if reference.tzinfo is None:
         reference = reference.replace(tzinfo=timezone.utc)
     elapsed = int(max((reference - started).total_seconds(), 0))
-    return format_run_timer(elapsed)
+    timer = format_run_timer(elapsed)
+    label = task_estimate_label(agent)
+    return f"{timer} · {label}" if label else timer
 
 
 @log_call(logger)
