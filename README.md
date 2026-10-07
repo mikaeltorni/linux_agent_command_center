@@ -727,7 +727,16 @@ Place shortcut flags immediately after the command name and before quoted prompt
   for every harness. Selectors such as `acc pp disable -ca -cca` still limit
   the operation to Codex and Claude.
   Codex selection covers registered account homes and the shared `.agents/skills`
-  directory as well as the primary home. Reapplication refreshes an owned skill
+  directory as well as the primary home. After updating the workflow/worktree
+  sources in `programming_prompts`, run `acc pp rebuild` to refresh every saved
+  selection across all harnesses and registered Codex accounts; verify with
+  `acc pp status --skill v2:workflow,v2:worktree --check`. No harness flag means
+  all harnesses. Notes launches append the explicit checkout-before-planning
+  instruction from Phrase Automation, including reuse of assigned checkouts
+  and the read-only exception. Reload its app after source changes; native
+  policy snapshots are loaded on the next normal launch/resume.
+
+  Reapplication refreshes an owned skill
   copy when it matches its prior managed block; user-modified copies are preserved.
   New `acc ca instance create` homes inherit every valid user-installed native
   skill from the primary Codex home while leaving Codex's per-account `.system`
