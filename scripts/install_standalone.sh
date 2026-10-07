@@ -179,7 +179,10 @@ refresh_installed_agent_tracker_runtime() {
 # that test and would otherwise be skipped by every future refresh - permanently
 # disabling the repair for the one file that needs it, while still shadowing the
 # real CLI on PATH.
+# Parameters: none.
+# Returns: 0 after regenerating installed launchers.
 refresh_installed_agent_wrappers() {
+  printf 'parameters=none\n'
   local refreshed=0
   if detect_codex_wrapper ||
       detect_broken_generated_launcher "$TARGET_HOME/.local/bin/codex"; then
@@ -200,12 +203,20 @@ refresh_installed_agent_wrappers() {
     refreshed=1
   fi
   if [[ -x "$TARGET_HOME/.local/bin/${NVIDIA_CODEX_LAUNCHER_COMMAND:-nvidia}" ]]; then
-    setup_nvidia_notify_hook
+    # Login only regenerates ACC's configuration and launchers. Native runtime
+    # updates may compile the local Codex fork and belong to explicit installs.
+    if [[ "${ACC_HARNESS_REFRESH_ONLY:-0}" == "1" ]]; then
+      refresh_nvidia_notify_hook
+    else
+      setup_nvidia_notify_hook
+    fi
     refreshed=1
   fi
   if (( refreshed == 1 )); then
     msg "Refreshed installed Agent Command Center provider wrappers"
   fi
+  printf '0\n'
+  return 0
 }
 
 # Refresh the generated ACC runtime at login/reboot without re-running the
@@ -213,13 +224,17 @@ refresh_installed_agent_wrappers() {
 # build artifacts: they must be rebuilt from this checkout whenever the
 # machine starts, otherwise a source update (especially an oa model/template
 # change) can leave ~/.local/bin running an older copy indefinitely.
+# Parameters: none.
+# Returns: 0 after refreshing installed harness files without native builds.
 refresh_harnesses_from_source() {
+  printf 'parameters=none\n'
   msg "Refreshing Agent Command Center harnesses from $SCRIPT_DIR"
 
   # The refresh service runs before the monitor service is started. Avoid
   # trying to start that service from inside the refresh transaction; systemd
   # will start it after this oneshot completes.
   export ACC_SKIP_SERVICE_START=1
+  export ACC_HARNESS_REFRESH_ONLY=1
   preinstall_agent_command_center_runtime
   refresh_installed_agent_wrappers
   refresh_installed_agent_tracker_runtime
@@ -231,7 +246,9 @@ refresh_harnesses_from_source() {
       && detect_agent_sessions; then
     configure_agent_sessions
   fi
-  unset ACC_SKIP_SERVICE_START
+  unset ACC_SKIP_SERVICE_START ACC_HARNESS_REFRESH_ONLY
+  printf '0\n'
+  return 0
 }
 
 # Install the standalone Codex/Claude/Cline/Grok setup dependency before ACC.
