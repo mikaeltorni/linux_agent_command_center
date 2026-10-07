@@ -114,6 +114,29 @@ before creating each agent pane. The limit is capacity, not preallocated memory;
 actual memory use grows with retained output. Existing panes keep the capacity
 assigned when they were created, and discarded rows cannot be recovered from tmux.
 
+Background diagnostics use a separate memory policy. The ACC `monitor` and
+Phrase Automation `app` keep 2,000 lines in tmux while the shared
+`tmux-background-output` recorder saves all subsequent console output in
+compressed disk archives. Agent conversation panes retain their maximum history
+limit. Before a background reload, the recorder saves the existing visible
+screen and scrollback; startup after login applies the same policy. Archives
+are private and never automatically deleted. Snapshot and live-output files can
+overlap around a reload.
+
+ACC archives are under `$CODEX_AGENT_TRACKER_STATE_DIR/scrollback/monitor`
+(default `~/.local/state/codex-agent-tracker/scrollback/monitor`). Read the complete
+retained diagnostics in a scrollable viewer:
+
+```sh
+gzip -cd ~/.local/state/codex-agent-tracker/scrollback/monitor/*.gz | less -R
+```
+
+The installer copies this shared helper from `linux_installation_scripts_functions`
+into `~/.local/bin/tmux-background-output`. Its `start --target SESSION:WINDOW
+--archive-dir DIR [--cwd DIR] -- COMMAND...` command manages dedicated background
+windows; `record --file FILE` records raw stdin bytes for tmux's output pipe.
+Conversation launch/resume commands remain owned by the ACC dispatcher.
+
 The shared launch/resume boundary also configures Local/Qwen, API, OpenRouter,
 and NVIDIA Codex with the same maximum replay budget. Grok defaults to its native
 scrollback renderer (`--minimal --no-alt-screen`); Claude uses its classic terminal renderer
