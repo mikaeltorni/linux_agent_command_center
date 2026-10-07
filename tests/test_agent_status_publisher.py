@@ -2220,7 +2220,7 @@ def test_codex_timer_follows_hooks_through_pane_phase_changes(tmp_path):
 
 
 def test_codex_footer_progress_restores_terminal_and_summary_clocks(tmp_path):
-    """A progressing footer times a run even when Codex hooks missed its start.
+    """A progressing footer times a run after a confirmed start with a missing timestamp.
 
     Parameters: tmp_path - isolated test directory.
     Returns: None.
@@ -2231,7 +2231,7 @@ def test_codex_footer_progress_restores_terminal_and_summary_clocks(tmp_path):
     now = _now()
     tracked = {
         "token": "codex-run", "kind": "codex", "feature_key": "fk",
-        "active_turn": False, "active_started_at": "",
+        "active_turn": True, "active_started_at": "",
     }
     scan = {"token": "scan-run", "kind": "codex", "feature_key": "fk", "discovered": True}
     state = {"agents": {"codex-run": tracked, "scan-run": scan}}
@@ -2338,7 +2338,12 @@ def test_codex_resumed_turn_without_start_hook_uses_its_working_counter(tmp_path
 
 
 def test_codex_finished_turn_does_not_restart_from_stale_footer(tmp_path):
-    """An unchanged post-completion spinner must leave the run clock stopped."""
+    """Keep a completed turn idle through arbitrarily old spinner frames.
+
+    Parameters: tmp_path - isolated work-history directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
     now = _now()
     completed = now - timedelta(seconds=6)
     state = {"agents": {"codex-run": {
@@ -2352,14 +2357,16 @@ def test_codex_finished_turn_does_not_restart_from_stale_footer(tmp_path):
     }]
     history = WorkHistory(path=tmp_path / WORK_HISTORY_FILENAME)
     activity_state = {}
-    for at in (now, now + timedelta(seconds=6)):
+    for at in (now, now + timedelta(seconds=6), now + timedelta(seconds=90)):
         entry = build_agent_status_entries(
             state, registry, now=at,
             capture_pane=lambda _: "• Working (30s • esc to interrupt)\n› \n",
             tmux_has_session=lambda _: True, work_history=history,
             activity_state=activity_state, tmux_session_starts=lambda: {},
         )[0]
+        assert entry.phase == PHASE_DONE
         assert entry.run_started_at is None
+    print(None)
 
 
 def test_rate_limit_stops_the_timer_before_the_hook_finalizes(tmp_path):
@@ -2963,20 +2970,20 @@ def test_a_restored_transcript_repaint_is_not_recorded_as_work(
 
     row = snap["by_note_id"]["n1"]
     # The bug's own evidence path: RUNNING inferred purely from the repaint.
-    assert row["phase"] == PHASE_RUNNING
-    assert row["phase_reason"] == "recent-pane-activity"
+    assert row["phase"] == PHASE_DONE
+    assert row["phase_reason"] == "awaiting-task-start"
     # ... which must not touch the one fact that outlives the reboot.
     assert row["last_worked_at"][:19] == worked.isoformat()[:19]
-    assert row["run_started_at"] == (opened + timedelta(seconds=5)).isoformat()
+    assert row["run_started_at"] == ""
     banner = activity_ages_for_entries([row])["n1"]
-    assert banner.text(now.timestamp()) == "0:15"
+    assert banner.text(now.timestamp()) == "6h ago"
     print(None)
 
 
-def test_a_codex_restore_displays_a_clock_without_marking_work_proven(
+def test_a_codex_restore_stays_idle_until_task_start(
     tmp_path: Path, monkeypatch
 ):
-    """A restored active display starts a clock without inventing work history.
+    """A restored spinner stays idle until a native task-start event.
 
     Parameters: tmp_path - isolated test directory; monkeypatch - dependency patch fixture.
     Returns: None.
@@ -3017,9 +3024,9 @@ def test_a_codex_restore_displays_a_clock_without_marking_work_proven(
     )
 
     row = snap["by_note_id"]["n1"]
-    assert row["phase"] == PHASE_RUNNING
-    assert row["phase_reason"] == "in-flight-footer"
-    assert row["run_started_at"] == now.isoformat()
+    assert row["phase"] == PHASE_DONE
+    assert row["phase_reason"] == "awaiting-task-start"
+    assert row["run_started_at"] == ""
     assert row["last_worked_at"][:19] != now.isoformat()[:19]
     print(None)
 
@@ -3276,20 +3283,41 @@ def test_completed_footer_freezes_work_history_despite_stale_active_hook(tmp_pat
 
 
 def test_ready_glow_ignores_startup_and_quiet_redraw_until_final_footer(tmp_path):
+    """Verify lifecycle and completion through the public publisher.
+
+    Parameters: tmp_path - isolated tracker directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
     now = _now()
     registry = [{"id": "session", "kind": "codex", "tmux_name": "acc-glow"}]
     history = WorkHistory(path=tmp_path / WORK_HISTORY_FILENAME)
+    state = {"agents": {"run": {"token": "run", "kind": "codex", "feature_key": "clock",
+        "active_turn": False, "active_started_at": ""}}}
+    registry[0]["launch_env"] = {"CODEX_AGENT_FEATURE_KEY": "clock"}
     activity = {}
     syncer = MagicMock()
 
     def sample(seconds, pane):
+        """Verify lifecycle and completion through the public publisher.
+
+        Parameters: seconds - elapsed fixture seconds; pane - captured terminal output.
+        Returns: public status result.
+        """
+        print(f"seconds={seconds} pane={pane}")
+        if seconds in (1, 16):
+            state["agents"]["run"]["active_turn"] = True
+        if seconds in (14, 20):
+            state["agents"]["run"]["active_turn"] = False
         entries = build_agent_status_entries(
-            {"agents": {}}, registry, now=now + timedelta(seconds=seconds),
+            state, registry, now=now + timedelta(seconds=seconds),
             capture_pane=lambda _: pane, tmux_has_session=lambda _: True,
             work_history=history, activity_state=activity, tmux_session_starts=lambda: {},
         )
         apply_outlines_from_entries(entries, outline_sync=syncer)
-        return syncer.sync.call_args.kwargs["completion_ids"]
+        output = syncer.sync.call_args.kwargs["completion_ids"]
+        print(output)
+        return output
 
     # Restored idle transcript is not a newly finished task.
     assert sample(0, "Worked for 2m · 1:33 AM\n› Ask Codex to do anything\n") == {}
@@ -3306,6 +3334,7 @@ def test_ready_glow_ignores_startup_and_quiet_redraw_until_final_footer(tmp_path
     assert sample(24, final) == {"acc-glow": completion}
     assert sample(30, final) == {"acc-glow": completion}
     assert sample(31, final.replace("Ask Codex to do anything", "please run the next task")) == {}
+    print(None)
 
 
 def test_native_completion_hook_triggers_glow_without_a_final_footer(tmp_path):
@@ -3327,19 +3356,40 @@ def test_native_completion_hook_triggers_glow_without_a_final_footer(tmp_path):
 
 
 def test_confirmed_completion_survives_publisher_restart_and_footer_scroll(tmp_path):
+    """Verify lifecycle and completion through the public publisher.
+
+    Parameters: tmp_path - isolated tracker directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
     now = _now()
     registry = [{"id": "session", "kind": "codex", "tmux_name": "acc-durable"}]
+    state = {"agents": {"run": {"token": "run", "kind": "codex", "feature_key": "clock",
+        "active_turn": False, "active_started_at": ""}}}
+    registry[0]["launch_env"] = {"CODEX_AGENT_FEATURE_KEY": "clock"}
     activity = {}
     syncer = MagicMock()
 
     def sample(seconds, pane):
+        """Verify lifecycle and completion through the public publisher.
+
+        Parameters: seconds - elapsed fixture seconds; pane - captured terminal output.
+        Returns: public status result.
+        """
+        print(f"seconds={seconds} pane={pane}")
+        if seconds in (0, 44):
+            state["agents"]["run"]["active_turn"] = True
+        if seconds == 4:
+            state["agents"]["run"]["active_turn"] = False
         result = publisher.publish_agent_status_tick(
-            {"agents": {}}, registry, now=now + timedelta(seconds=seconds),
+            state, registry, now=now + timedelta(seconds=seconds),
             capture_pane=lambda _: pane, tmux_has_session=lambda _: True,
             state_dir=tmp_path, activity_state=activity, outline_sync=syncer,
             rate_limit_status={},
         )
-        return result["entries"][0]
+        output = result["entries"][0]
+        print(output)
+        return output
 
     assert sample(0, "• Working (1s • esc to interrupt)\n› \n")["ready_completed_at"] == ""
     sample(2, "• Working (3s • esc to interrupt)\n› \n")
@@ -3357,6 +3407,7 @@ def test_confirmed_completion_survives_publisher_restart_and_footer_scroll(tmp_p
     assert sample(44, "• Working (1s • esc to interrupt)\n› \n")["phase"] == "RUNNING"
     assert sample(45, "› Ask Codex to do anything\n")["ready_completed_at"] == ""
     assert sample(46, "• Working (3s • esc to interrupt)\n› \n")["ready_completed_at"] == ""
+    print(None)
 
 
 def test_confirmed_completion_outlives_stale_active_hook_when_footer_hidden(tmp_path):
@@ -3507,8 +3558,13 @@ def test_completion_exposes_queued_draft_and_stops_clock(kind, tmp_path):
         assert history.get(f"acc-{kind}-run").working_since is None
 
 
-def test_advancing_new_run_keeps_running_with_draft_after_previous_completion(tmp_path):
-    """Fresh output proof still beats a draft when a new start hook is missing."""
+def test_advancing_footer_without_task_start_preserves_draft(tmp_path):
+    """An advancing stale footer cannot activate a queued draft without a start.
+
+    Parameters: tmp_path - isolated tracker directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
     now = _now()
     agent = {"token": "run", "kind": "codex", "feature_key": "fk", "active_turn": False,
              "active_started_at": (now - timedelta(minutes=12)).isoformat(),
@@ -3525,5 +3581,6 @@ def test_advancing_new_run_keeps_running_with_draft_after_previous_completion(tm
             activity_state=activity, work_history=history,
         )[0]
         if at > now:
-            assert row.phase == PHASE_RUNNING
-            assert row.run_started_at == now - timedelta(seconds=12)
+            assert row.phase == PHASE_DRAFT
+            assert row.run_started_at is None
+    print(None)
