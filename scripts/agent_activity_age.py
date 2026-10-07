@@ -203,6 +203,15 @@ def parse_activity_epoch(value: Any) -> int:
     return int(parsed.astimezone(timezone.utc).timestamp())
 
 
+def task_estimate_label(row: Mapping) -> str:
+    """Return ACC's unfinished-work forecast label, ignoring malformed metadata."""
+    estimate = row.get("task_time_estimate")
+    if not isinstance(estimate, Mapping) or estimate.get("status") not in ("estimated", "learning", "overrun"):
+        return ""
+    label = estimate.get("label")
+    return " ".join(label.split()) if isinstance(label, str) else ""
+
+
 @dataclass(frozen=True)
 class ActivityAgeBanner:
     """One metadata label pinned to a terminal's top-right corner.
@@ -217,6 +226,7 @@ class ActivityAgeBanner:
         running: True renders the live ``12:34`` run timer instead of the
             ``5m ago`` age token.
         behind: Optional local commits-behind count, displayed left of the time.
+        estimate_label: ACC local remaining-work forecast shown beside timed tasks.
         waiting_reset: True counts down to ``since`` with a leading minus sign.
     """
 
@@ -225,6 +235,7 @@ class ActivityAgeBanner:
     running: bool = False
     waiting_reset: bool = False
     behind: int | None = None
+    estimate_label: str = ""
 
     @classmethod
     def for_run(cls, since: int, *, goal: bool = False) -> "ActivityAgeBanner":
@@ -258,6 +269,8 @@ class ActivityAgeBanner:
             token = run_timer_text(self.since, now)
         else:
             token = activity_age_text(self.since, now)
+        if token and self.estimate_label and (self.running or self.waiting_reset):
+            token = f"{token} · {self.estimate_label}"
         return f"↓{self.behind} · {token}" if self.behind and self.behind > 0 and token else token
 
     def fingerprint(self) -> str:
@@ -268,7 +281,7 @@ class ActivityAgeBanner:
         """
         r, g, b = self.rgb
         mode = "wait" if self.waiting_reset else "run" if self.running else "ago"
-        return f"{int(self.since)}|{r:02x}{g:02x}{b:02x}|{mode}|{self.behind or 0}"
+        return f"{int(self.since)}|{r:02x}{g:02x}{b:02x}|{mode}|{self.behind or 0}|{self.estimate_label}"
 
 
 def activity_ages_for_entries(entries: Any) -> dict[str, ActivityAgeBanner]:
@@ -336,7 +349,8 @@ def _entry_banner(entry: Mapping) -> tuple[ActivityAgeBanner | None, float]:
     reset_at = parse_activity_epoch(entry.get("queued_reset_at"))
     if reset_at > time.time():
         return ActivityAgeBanner(
-            since=reset_at, rgb=QUEUED_RESET_RGB, waiting_reset=True
+            since=reset_at, rgb=QUEUED_RESET_RGB, waiting_reset=True,
+            estimate_label=task_estimate_label(entry)
         ), reset_at
     if entry.get("run_active"):
         run_since = parse_activity_epoch(entry.get("run_started_at"))
@@ -344,7 +358,7 @@ def _entry_banner(entry: Mapping) -> tuple[ActivityAgeBanner | None, float]:
             banner = ActivityAgeBanner.for_run(
                 run_since, goal=bool(entry.get("goal_active"))
             )
-            return banner, run_since
+            return replace(banner, estimate_label=task_estimate_label(entry)), run_since
     worked = parse_activity_epoch(entry.get("last_worked_at"))
     since = max(worked, parse_activity_epoch(entry.get("last_change_at")))
     if since <= 0:
