@@ -266,12 +266,20 @@ def resolve_project_placement(
     Returns: the workspace, monitor, and tile requested for the window.
     """
     print(f"project_path={project_path} launch_env={launch_env} registry_rows={registry_rows} notes_files={notes_files}", file=sys.stderr)
-    from acc_project_registry import default_workspace
+    from acc_project_registry import default_workspace, project_rows, repository_root
+
+    if Path(project_path).is_dir():
+        try:
+            project_path = str(repository_root(project_path))
+        except (OSError, ValueError):
+            pass
 
     documents = list(_iter_placement_documents(
         project_path, launch_env=launch_env, registry_rows=registry_rows, notes_files=notes_files,
     ))
     for path, document in documents:
+        if isinstance(document, dict):
+            document = {**document, "projects": project_rows(document.get("projects", []))}
         placement = _placement_from_document(document, project_path)
         if placement:
             print(placement, file=sys.stderr)
