@@ -40,6 +40,18 @@ unfinished conversation alone does not restart its timer. Rollout copies in
 another account's directory cannot fall back to matching by project, even if
 an older tracker cached a binding for that copy.
 
+Account quota polling preserves a conversation's confirmed native turn and
+original start time. A working native turn stays RUNNING even if the account
+poller reports exhausted quota; a visible provider error or auto-continue
+countdown still publishes RATE and pauses its displayed run timer. Work can
+resume under the same native turn without another task-start event. On upgrade,
+the tracker rechecks previously bound conversations once to recover turns that
+older quota polling incorrectly ended, while respecting native completion and
+abort records. `agent-command-center watch-sessions-once` scans and publishes
+this state; `agent-command-center status` shows tracked active turns.
+The saved detection checks and isolated runner are documented in
+[tests/running_instance_detection_coverage.md](tests/running_instance_detection_coverage.md).
+
 For every harness, including Grok and Claude, typing an unsent follow-up while
 a task runs keeps RUNNING and its original timer. After a confirmed task end,
 that text becomes DRAFT and the run timer stops. A leftover spinner frame
