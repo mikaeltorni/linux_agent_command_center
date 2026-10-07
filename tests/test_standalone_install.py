@@ -432,11 +432,16 @@ def test_installer_postflight_configures_baseline_programming_skills():
     assert "acc_configure_programming_prompts || return 1" in components
 
 
-def test_installer_baseline_includes_workflow_and_docs():
-    """Both installer layers must preserve the complete default selector."""
+def test_installer_baseline_includes_evaluation_verified_skills():
+    """Both installer layers default to the positively evaluated real V2 policies."""
     import subprocess
 
-    expected = "v2:commits,v2:worktree,v2:workflow,v2:docs,v2:testing"
+    expected = (
+        "v2:commits,v2:worktree,v2:workflow,v2:docs,v2:testing,"
+        "v2:srp,v2:commenting,v2:logging,v2:debug"
+    )
+    assert "logging-vague" not in expected
+    assert "v2:debug_logs" not in expected
     installer = (ROOT_DIR / "scripts/install_standalone.sh").read_text()
     assignment = next(line for line in installer.splitlines()
                       if line.startswith("ACC_PP_DEFAULT_SKILLS="))
@@ -1299,6 +1304,7 @@ acc_configure_programming_prompts
     subprocess.run(["bash", "-c", script], check=True, capture_output=True)
     assert (tmp_path / "calls").read_text().splitlines() == [
         "pp disable --skill general-programming-guidelines",
-        "pp enable --both --skill v2:commits,v2:worktree,v2:workflow,v2:docs,v2:testing",
+        "pp enable --both --skill v2:commits,v2:worktree,v2:workflow,v2:docs,"
+        "v2:testing,v2:srp,v2:commenting,v2:logging,v2:debug",
         "pp rebuild",
     ]
