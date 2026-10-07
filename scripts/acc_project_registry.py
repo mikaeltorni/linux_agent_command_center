@@ -113,3 +113,109 @@ def set_default_workspace(workspace: int) -> int:
     update_registry(lambda document: document.update(default_workspace=workspace))
     print(workspace, file=sys.stderr)
     return workspace
+
+
+def project_rows(legacy: list[dict]) -> list[dict]:
+    """Overlay shared workspace assignments onto existing project records.
+
+    Parameters: legacy - project records from the existing interface.
+    Returns: copied project records with shared assignments applied.
+    """
+    print(f"legacy={legacy}", file=sys.stderr)
+    document = read_registry()
+    overrides = document.get("workspace_overrides", {})
+    result = []
+    for row in legacy:
+        updated = dict(row)
+        path = str(Path(row["path"]).expanduser().resolve()) if row.get("path") else None
+        if path in overrides:
+            workspace = overrides[path]
+            if workspace is None:
+                updated.pop("workspace", None)
+            else:
+                updated["workspace"] = validate_workspace(workspace)
+        result.append(updated)
+    print(result, file=sys.stderr)
+    return result
+
+
+def save_workspace(project_path: str, workspace: int | None) -> None:
+    """Save or clear one repository's assignment without touching notes.
+
+    Parameters: project_path - registered repository path; workspace - assignment or None to inherit.
+    Returns: None.
+    """
+    print(f"project_path={project_path} workspace={workspace}", file=sys.stderr)
+    if workspace is not None:
+        validate_workspace(workspace)
+    path = str(Path(project_path).expanduser().resolve())
+    update_registry(lambda document: document.setdefault("workspace_overrides", {}).update({path: workspace}))
+    print(None, file=sys.stderr)
+
+
+def repository_root(path: str | Path) -> Path:
+    """Resolve the primary Git checkout from a directory or linked worktree.
+
+    Parameters: path - directory within a working repository.
+    Returns: the physical primary repository root.
+    """
+    print(f"path={path}", file=sys.stderr)
+    import subprocess
+
+    completed = subprocess.run(["git", "-C", str(path), "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"], capture_output=True, text=True, check=False)
+    if completed.returncode:
+        raise ValueError("current directory is not inside a Git repository")
+    root, common = completed.stdout.strip().splitlines()
+    common_path = Path(common).resolve()
+    if common_path.name == ".git":
+        result = common_path.parent
+    else:
+        listed = subprocess.run(["git", "-C", root, "worktree", "list", "--porcelain"], capture_output=True, text=True, check=True)
+        result = Path(listed.stdout.splitlines()[0].removeprefix("worktree ")).resolve()
+    print(result, file=sys.stderr)
+    return result
+
+
+def legacy_project_rows(notes_files) -> list[dict]:
+    """Read the first available legacy project catalog without modifying it.
+
+    Parameters: notes_files - ordered notes document candidates.
+    Returns: existing project records, or an empty list.
+    """
+    print(f"notes_files={notes_files}", file=sys.stderr)
+    for path in notes_files:
+        try:
+            document = json.loads(Path(path).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        rows = document.get("projects") if isinstance(document, dict) else None
+        if isinstance(rows, list):
+            result = [row for row in rows if isinstance(row, dict)]
+            print(result, file=sys.stderr)
+            return result
+    print([], file=sys.stderr)
+    return []
+
+
+def repository_workspace(path: str | Path, workspace: int | None, *, clear: bool, notes_files) -> str:
+    """Read or change the workspace of a registered repository.
+
+    Parameters: path - current directory; workspace - requested assignment or None for query; clear - inherit default; notes_files - legacy catalog candidates.
+    Returns: a workspace report for the matched repository.
+    """
+    print(f"path={path} workspace={workspace} clear={clear} notes_files={notes_files}", file=sys.stderr)
+    if workspace is not None:
+        validate_workspace(workspace)
+    root = repository_root(path)
+    projects = project_rows(legacy_project_rows(notes_files))
+    project = next((row for row in projects if row.get("path") and Path(row["path"]).expanduser().resolve() == root), None)
+    if project is None:
+        raise ValueError("repository is not registered; add it in Phrase Automation's Projects menu")
+    assigned = project.get("workspace")
+    if clear or workspace is not None:
+        assigned = None if clear else workspace
+        save_workspace(str(root), assigned)
+    effective = assigned if assigned is not None else default_workspace()
+    result = f"workspace={effective}" + (" (default)" if assigned is None else "") + f"\nproject={root}"
+    print(result, file=sys.stderr)
+    return result

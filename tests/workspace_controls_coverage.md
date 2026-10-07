@@ -20,3 +20,16 @@ Baseline limitations: `test_acc_help.py::test_shell_overridable_env_vars_are_all
 
 ## Visible default (row 2)
 Fresh ACC settings now report 6 (replaces unassigned at 9fcaeb3); explicit W2 remains W2. ACC resolver tests assert fallback W6. Phrase checks in tests/test_acc_projects.py assert inherited W6 (default), explicit W4 labels, shared dws changes appearing on next render, inherited launch env and W6 monitor/tile.
+
+## Repository assignment (row 3)
+
+| Path / rejection | Concrete input and independent observation | Case |
+| --- | --- | --- |
+| current repository | ws 3 => assigned 3 in fresh ws query and resolver; original notes bytes unchanged | test_repo_workspace_cli |
+| nested path | ws 4 from repo/src => same project W4 | test_repo_workspace_cli |
+| linked worktree | ws 5 from arbitrary registered worktree => canonical repository W5 | test_repo_workspace_cli |
+| clear | ws --clear => effective default 6, without reviving legacy W2 | test_repo_workspace_cli |
+| shape / conversion / domain | bad, extra, 0, -1, 11, 12 reject; public ws query immediately still W3 | test_repo_workspace_rejections |
+| lookup | unregistered Git repo and nonrepo reject; original known project's ws immediately still W3 | test_repo_workspace_rejections |
+| metadata priority | ACC override wins over legacy workspace; retains monitor/tile of effective W3 | test_repo_workspace_cli |
+| no operand | ws is a query; missing numeric operand therefore inapplicable | test_repo_workspace_cli |

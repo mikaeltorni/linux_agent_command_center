@@ -1329,7 +1329,13 @@ use workspace **6** by default, editable with `acc dws N` (workspace numbers 1â€
 Phrase Automation shows inherited assignments as `W6 (default)`. `acc dws`
 shows the effective choice; `ACC_DEFAULT_WORKSPACE=N` overrides it for a process.
 Settings live in `~/.config/agent-command-center/projects.json`, or the path
-selected by `ACC_PROJECTS_FILE`. Explicit project assignments take priority. If such a session later gains
+selected by `ACC_PROJECTS_FILE`. Explicit project assignments take priority.
+
+Use `acc ws N` from a registered repository (or any subdirectory/linked
+worktree) to assign it to workspace N. `acc ws` reports its effective assignment;
+`acc ws --clear` returns it to the default. Unknown repositories are rejected.
+Terminal assignments and Phrase Automation's existing workspace menu share
+ACC metadata; reading or assigning from ACC does not rewrite notes. If such a session later gains
 its first linked worktree, the title monitor places its attached terminal using
 that project's assignment. Later title updates leave manual window moves alone.
 

@@ -175,6 +175,7 @@ HARNESS_FAMILIES: tuple[HarnessFamily, ...] = (
 MANAGEMENT_COMMANDS: dict[str, str] = {
     "help": "print this reference; pass a command or runtime to narrow it",
     "status": "print the tracked agent table",
+    "ws": "read or assign the current registered repository workspace; --clear inherits the default",
     "dws": "read or set the fallback workspace for unassigned projects",
     "monitor": "run the live monitor UI (the ACC tmux pane)",
     "reset": "clear all tracked notes and queue state",
