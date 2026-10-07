@@ -11,5 +11,6 @@ The autouse project fixtures isolate tracker state and prevent audio; the tracke
 | Prompt boundary | after first prompt token or --; unknown bare token | `test_selector_boundaries`: literal prompt preserved |
 | Option operand boundary | --model solh, -nn before selector | `test_selector_boundaries`: literal explicit model and parsed selector |
 | Compatibility | -sol -h, no-argument launch and root invocation | `test_selector_boundaries`: unchanged result; root accepts an absent command |
+| Typed catalog | exact suffix precedence; Sol max, Grok 4.5 high, Composer no effort, unknown runtime/model fallbacks | `test_catalog_class_support`: independent effort tuples and clamping results |
 
 Model operands are strings, so numeric conversion and domain ranges are inapplicable. REMAINDER prompts accept extra words; they are not extra-operand errors. No application state query is exposed by argument parsing; rejected parsing has no external effects.
