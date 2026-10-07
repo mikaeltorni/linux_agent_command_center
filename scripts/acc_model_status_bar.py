@@ -45,6 +45,7 @@ from acc_token_usage import (
 )
 from agent_activity_age import format_run_timer
 from agent_run_start import parse_iso_instant
+from agent_workflow_status import read_workflow_progress
 from codex_account_instances import REGISTRY_NAME
 from session_worktree import linked_worktrees_for_kind, linked_worktree_root
 
@@ -400,6 +401,25 @@ def agent_title(registry_entry: dict[str, Any], kind: str) -> str:
     return f"({kind or 'agent'})"
 
 
+def agent_workflow_payload(registry_entry: dict[str, Any]) -> dict[str, Any] | None:
+    """Read a session's own launch plan, falling back to the legacy project plan."""
+    project = Path(str(registry_entry.get("project_path") or ""))
+    if not project.is_absolute():
+        return None
+    env = registry_entry.get("launch_env") or {}
+    candidate = Path(str(env.get("ACC_WORKFLOW_FILE") or "")) if isinstance(env, dict) else Path()
+    session_id = str(registry_entry.get("id") or "")
+    source = candidate if (session_id and candidate.is_absolute()
+        and candidate.parent == project / "tmp" / "workflow"
+        and candidate.name == f"{session_id}.md") else project
+    progress = read_workflow_progress(source)
+    completed, total = progress.counts
+    if not total:
+        return None
+    return {"label": progress.label, "completed": completed, "total": total,
+            "fraction": completed / total}
+
+
 def _agent_row(
     row: dict[str, Any],
     registry_entry: dict[str, Any],
@@ -478,6 +498,8 @@ def _agent_row(
         "ready_completed_at": _published_timestamp(row.get("ready_completed_at")),
         "run_started_at": run_started_at,
         "run_active": run_active,
+        "workflow": None if phase == "DONE" and row.get("ready_completed_at")
+            else agent_workflow_payload(registry_entry),
         "goal_active": bool(row.get("goal_active")),
         "queued_reset_at": str(row.get("queued_reset_at") or "").strip(),
     }

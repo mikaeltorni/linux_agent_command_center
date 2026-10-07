@@ -33,3 +33,11 @@ separators. `test_segments_resize_safely_with_many_actions` checks 1/20/120/280p
 widths and 100 code actions for bounded, disjoint rectangles.
 `test_microstep_changes_refresh_bar_even_when_caption_is_unchanged` checks a
 status-only live edit with the same 2/4 count repaints the active block.
+
+Menu payload revision adds `tests/test_acc_model_status_bar.py` to the runner.
+`test_task_progress_uses_each_sessions_launch_plan` verifies independent fractions
+4/7 and 3/7 in one project, repeated reads and updates. Confirmed finish removes
+workflow in the same payload as `ready_completed_at`; a quiet DONE estimate
+retains it and the next running turn reuses live progress. Invalid relative,
+outside-project and other-session paths fall back to the launch project's legacy
+plan. Missing plans produce null progress, never an estimate.
