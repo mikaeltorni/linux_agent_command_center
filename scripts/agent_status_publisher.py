@@ -86,6 +86,7 @@ from stale_pane_monitor import (
     capture_pane_tail,
     list_acc_tmux_session_starts,
     list_live_acc_tmux_names,
+    stale_pane_message,
 )
 from codex_account_instances import selected_instance_id
 from worktree_activity import newest_change_epochs
@@ -172,6 +173,72 @@ def queued_reset_at(pane_text: str, *, now: datetime) -> datetime | None:
         for value, unit in parts
     )
     return now + timedelta(seconds=seconds) if seconds > 0 else None
+
+
+
+def provider_error_message(pane_text: str) -> str | None:
+    """Read an actual provider error notice without matching task prose.
+
+    Parameters: pane_text - captured terminal output.
+    Returns: matching error notice, or None.
+    """
+    print(f"pane_text={pane_text}")
+    result = stale_pane_message(pane_text)
+    if result is None:
+        for line in pane_text.splitlines()[-32:]:
+            if re.match(
+                r"^\s*(?:■\s*|Error:\s*)(?:API Error|unexpected status|rate limit|"
+                r"usage limit|insufficient (?:quota|credits)|quota exceeded|"
+                r"error communicating with (?:the )?(?:API|server)|"
+                r"stream disconnected|request failed|HTTP\s+[45]\d\d)",
+                line, re.IGNORECASE,
+            ):
+                result = line.strip()
+    print(result)
+    return result
+
+
+def resolve_provider_wait(
+    decision: LifecycleDecision, *, pane_text: str, reset_at: datetime | None,
+    previous_pane: dict[str, Any], pane_state: dict[str, Any], limit_timer: Any,
+    now: datetime,
+) -> tuple[LifecycleDecision, datetime | None]:
+    """Own provider-block classification and the frozen-countdown deadline.
+
+    Parameters: decision - ordinary lifecycle result; pane_text - live capture;
+        reset_at - parsed countdown deadline; previous_pane - preceding tick;
+        pane_state - mutable deadline memory; limit_timer - account block;
+        now - reference UTC instant.
+    Returns: provider-aware decision and future queued deadline, if any.
+    """
+    print(f"decision={decision} pane_text={pane_text} reset_at={reset_at} previous_pane={previous_pane} pane_state={pane_state} limit_timer={limit_timer} now={now}")
+    expired = False
+    if reset_at is not None:
+        prior_reset = _parse_iso(previous_pane.get("queued_reset_at"))
+        if prior_reset is not None:
+            reset_at = min(reset_at, prior_reset)
+        if limit_timer is not None and limit_timer.deadline > now.timestamp():
+            polled_reset = datetime.fromtimestamp(limit_timer.deadline, timezone.utc)
+            if abs((reset_at - polled_reset).total_seconds()) <= 900:
+                reset_at = min(reset_at, polled_reset)
+        pane_state["queued_reset_at"] = reset_at.isoformat()
+        expired = reset_at <= now
+        if expired:
+            reset_at = None
+    else:
+        pane_state.pop("queued_reset_at", None)
+    if decision.phase != PHASE_DRAFT:
+        if reset_at is not None:
+            decision = LifecycleDecision("RATE", "auto-continue-reset")
+        elif limit_timer is not None:
+            decision = LifecycleDecision("RATE", "rate-limit-poller")
+        elif expired:
+            decision = LifecycleDecision(PHASE_DONE, "rate-limit-reset")
+        elif provider_error_message(pane_text) and decision.reason != "completed-footer":
+            decision = LifecycleDecision("RATE", "provider-error")
+    result = decision, reset_at
+    print(result)
+    return result
 
 
 def _source_digest(path: Path) -> str:
@@ -1093,25 +1160,12 @@ def build_agent_status_entries(
             else None
         )
         limited = limit_timer is not None
-        # A typed prompt is terminal-local evidence and remains visible even
-        # while the account-level poller reports a rate limit.
-        if limited and decision.phase != PHASE_DRAFT:
-            decision = LifecycleDecision(PHASE_STOPPED, "rate-limit-poller")
-        if reset_at is not None:
-            # Detached Codex panes can freeze their displayed countdown. Keep
-            # the earliest deadline seen in this pane and prefer the poller's
-            # independently timed reset when it closely agrees with the UI.
-            prior_reset = _parse_iso(previous_pane.get("queued_reset_at"))
-            if prior_reset is not None:
-                reset_at = min(reset_at, prior_reset)
-            if limit_timer is not None and limit_timer.deadline > reference.timestamp():
-                polled_reset = datetime.fromtimestamp(limit_timer.deadline, timezone.utc)
-                if abs((reset_at - polled_reset).total_seconds()) <= 900:
-                    reset_at = min(reset_at, polled_reset)
-            pane_store.setdefault(tmux_name, {})["queued_reset_at"] = reset_at.isoformat()
-            decision = LifecycleDecision(PHASE_STOPPED, "auto-continue-reset")
-        else:
-            pane_store.setdefault(tmux_name, {}).pop("queued_reset_at", None)
+        decision, reset_at = resolve_provider_wait(
+            decision, pane_text=pane_text, reset_at=reset_at,
+            previous_pane=previous_pane, pane_state=pane_store.setdefault(tmux_name, {}),
+            limit_timer=limit_timer, now=reference,
+        )
+        limited = decision.phase == "RATE"
         decision = require_task_start(decision, kind=kind, active_turn=active_turn)
         run_token = ""
         if isinstance(agent, dict):

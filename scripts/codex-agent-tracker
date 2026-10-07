@@ -1769,9 +1769,15 @@ def cmd_transfer_window(args) -> int:
 def _stopped_secondary_codex_sources(
     snapshot: dict, registry_rows: list[dict]
 ) -> list[dict]:
-    """Match published STOPPED phases to live, pinned secondary Codex sessions."""
+    """Match provider-blocked and stopped secondary-account sessions.
+
+    Parameters: snapshot - published phase index; registry_rows - session metadata.
+    Returns: eligible live session records.
+    """
+    print(f"snapshot={object.__repr__(snapshot)} registry_rows={object.__repr__(registry_rows)}")
     by_tmux = snapshot.get("by_tmux") or {}
     if not isinstance(by_tmux, dict):
+        print([])
         return []
     sources = []
     for entry in registry_rows:
@@ -1783,7 +1789,7 @@ def _stopped_secondary_codex_sources(
         pin = str(launch_env.get(ACC_CODEX_INSTANCE_ENV) or "").strip()
         if (
             entry.get("kind") != "codex"
-            or phase.get("phase") != "STOPPED"
+            or phase.get("phase") not in {"STOPPED", "RATE"}
             or str(phase.get("kind") or "") != "codex"
             or str(phase.get("codex_instance") or "") != pin
             or not pin.isdigit()
@@ -1794,6 +1800,7 @@ def _stopped_secondary_codex_sources(
         ):
             continue
         sources.append(entry)
+    print(sources)
     return sources
 
 
