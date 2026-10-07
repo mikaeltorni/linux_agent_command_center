@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import re
 import sys
+import os
 from dataclasses import dataclass
 
 try:
@@ -68,6 +69,7 @@ KIND_EFFORTS: dict[str, tuple[str, ...]] = {
     "claude": EFFORT_LADDER[:5],
     "cline": EFFORT_LADDER[:4],
     "grok": EFFORT_LADDER[:4],
+    "opencode": ("high", "max"),
 }
 
 # Effort applied when the user passes no -l/-m/-h/-xh flag at all.
@@ -133,9 +135,13 @@ class ModelSpec:
     aliases: tuple[str, ...] = ()
     # None inherits provider support; () explicitly disables reasoning.
     efforts: tuple[str, ...] | None = None
+    model_env: str = ""
 
 
 MODEL_CATALOGS: dict[str, tuple[ModelSpec, ...]] = {
+    "qwen": (ModelSpec("local", "", "Configured Local model", aliases=("qwen",), model_env="QWEN_CODEX_LMSTUDIO_MODEL"),),
+    "cline": (ModelSpec("cline", "", "Configured Cline model", model_env="CLINE_MODEL"),),
+    "opencode": (ModelSpec("opencode", "", "Configured OpenCode model", model_env="OPENCODE_MODEL"),),
     "codex": (
         ModelSpec(
             "gpt-6-astra",
@@ -261,10 +267,30 @@ MODEL_FLAG_COMMAND_KINDS: dict[str, str] = {
     "ca": "codex",
     "cx": "codex",
     "cac": "codex",
+    "cr": "codex",
+    "cra": "codex",
     "oa": "codex",
+    "ora": "codex",
+    "oac": "codex",
     "na": "codex",
+    "nr": "codex",
+    "nra": "codex",
+    "nac": "codex",
     "cca": "claude",
+    "ccr": "claude",
+    "ccra": "claude",
     "ccc": "claude",
+    "qa": "qwen",
+    "qr": "qwen",
+    "qra": "qwen",
+    "qac": "qwen",
+    "cla": "cline",
+    "clr": "cline",
+    "clra": "cline",
+    "clac": "cline",
+    "oca": "opencode",
+    "ocr": "opencode",
+    "ocac": "opencode",
     "ga": "grok",
     "gr": "grok",
     "gra": "grok",
@@ -282,12 +308,19 @@ def model_specs(kind: str) -> tuple[ModelSpec, ...]:
 
 
 def resolve_model_flag(kind: str, value: str) -> str | None:
-    """Resolve a friendly single-dash flag to an exact upstream model ID."""
+    """Resolve a model spelling through its catalog and optional runtime selector.
+
+    Parameters: kind - catalog key; value - model id, flag or alias.
+    Returns: model id (empty for the native configured default), or None if unknown.
+    """
+    print(f"kind={kind} value={value}", file=sys.stderr)
     normalized = value.lstrip("-")
     for spec in model_specs(kind):
-        if normalized in {spec.flag, *spec.aliases}:
-            return spec.model
-    logger.debug("No %s model matched flag %r", kind, value)
+        if normalized in {spec.flag, spec.model, *spec.aliases}:
+            result = os.environ.get(spec.model_env, spec.model).strip() if spec.model_env else spec.model
+            print(result, file=sys.stderr)
+            return result
+    print(None, file=sys.stderr)
     return None
 
 
@@ -300,13 +333,13 @@ def resolve_model_effort_flag(kind: str, value: str) -> tuple[str, str] | None:
     print(f"kind={kind} value={value}", file=sys.stderr)
     normalized = value.removeprefix("-")
     # Exact model spellings win over a possible suffix interpretation.
-    if resolve_model_flag(kind, normalized):
+    if resolve_model_flag(kind, normalized) is not None:
         print(None, file=sys.stderr)
         return None
     for effort in sorted(REASONING_EFFORTS, key=lambda item: len(item.suffix), reverse=True):
         if normalized.endswith(effort.suffix):
             model = resolve_model_flag(kind, normalized[:-len(effort.suffix)])
-            if model:
+            if model is not None:
                 result = model, effort.name
                 print(result, file=sys.stderr)
                 return result
