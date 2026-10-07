@@ -93,6 +93,7 @@ stream_max_retries = ${OPENROUTER_CODEX_STREAM_MAX_RETRIES}
 stream_idle_timeout_ms = ${OPENROUTER_CODEX_STREAM_IDLE_TIMEOUT_MS}
 
 [features]
+luna_reserve_auto_switch = false
 multi_agent = false
 apps = false
 enable_mcp_apps = false
@@ -157,6 +158,7 @@ openrouter_api_key_notice() {
 #   That mirrors the `qa` -> `qwen` split so prompt joining, default `/goal`, and
 #   `-l/-m/-h` reasoning selection are handled once by the dispatcher rather than
 #   duplicated here. Idempotent and non-destructive: only (re)writes the launcher.
+# Native model defaults use config so an explicit CLI --model can override them.
 write_openrouter_wrapper() {
   local env_file
   env_file="$(_openrouter_env_file)"
@@ -313,7 +315,7 @@ run_openrouter_codex() {
       -c model_providers.$OPENROUTER_CODEX_PROVIDER.request_max_retries=$OPENROUTER_CODEX_REQUEST_MAX_RETRIES \\
       -c model_providers.$OPENROUTER_CODEX_PROVIDER.stream_max_retries=$OPENROUTER_CODEX_STREAM_MAX_RETRIES \\
       -c model_providers.$OPENROUTER_CODEX_PROVIDER.stream_idle_timeout_ms=$OPENROUTER_CODEX_STREAM_IDLE_TIMEOUT_MS \\
-      -m "$OPENROUTER_CODEX_MODEL" \\
+      -c 'model="$OPENROUTER_CODEX_MODEL"' \\
       --disable multi_agent \\
       --disable apps \\
       --disable enable_mcp_apps \\
@@ -369,6 +371,7 @@ if [ "\${AGENT_COMMAND_CENTER_SESSION_RUN:-0}" != 1 ] && [ "\${AGENT_COMMAND_CEN
 fi
 
 export CODEX_HOME="${OPENROUTER_CODEX_HOME}"
+$(declare -f ensure_openrouter_cwd_trusted)
 
 openrouter_env_file="\${OPENROUTER_CODEX_ENV_FILE:-$env_file}"
 if [ -z "\${OPENROUTER_API_KEY:-}" ] && [ -f "\$openrouter_env_file" ]; then
@@ -392,7 +395,7 @@ exec "$OPENROUTER_CODEX_NPM_PREFIX/bin/codex" \\
   -c model_providers.$OPENROUTER_CODEX_PROVIDER.request_max_retries=$OPENROUTER_CODEX_REQUEST_MAX_RETRIES \\
   -c model_providers.$OPENROUTER_CODEX_PROVIDER.stream_max_retries=$OPENROUTER_CODEX_STREAM_MAX_RETRIES \\
   -c model_providers.$OPENROUTER_CODEX_PROVIDER.stream_idle_timeout_ms=$OPENROUTER_CODEX_STREAM_IDLE_TIMEOUT_MS \\
-  -m "$OPENROUTER_CODEX_MODEL" \
+  -c 'model="$OPENROUTER_CODEX_MODEL"' \
   --yolo \
   "\$@"
 EOF

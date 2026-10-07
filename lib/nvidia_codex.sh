@@ -98,6 +98,7 @@ env_key = "${NVIDIA_CODEX_ENV_KEY}"
 wire_api = "${NVIDIA_CODEX_WIRE_API}"
 
 [features]
+luna_reserve_auto_switch = false
 multi_agent = false
 apps = false
 enable_mcp_apps = false
@@ -205,6 +206,7 @@ nvidia_api_key_notice() {
 #   That mirrors the `qa` -> `qwen` split so prompt joining, default `/goal`, and
 #   `-l/-m/-h` reasoning selection are handled once by the dispatcher rather than
 #   duplicated here. Idempotent and non-destructive: only (re)writes the launcher.
+# Native model defaults use config so an explicit CLI --model can override them.
 write_nvidia_wrapper() {
   local env_file
   env_file="$(_nvidia_env_file)"
@@ -362,7 +364,7 @@ run_nvidia_codex() {
     trap - INT
     exec "$NVIDIA_CODEX_NPM_PREFIX/bin/codex" \\
       -c model_provider="$NVIDIA_CODEX_PROVIDER" \\
-      -m "$NVIDIA_CODEX_MODEL" \\
+      -c 'model="$NVIDIA_CODEX_MODEL"' \\
       --disable multi_agent \\
       --disable apps \\
       --disable enable_mcp_apps \\
@@ -415,6 +417,7 @@ if [ "\${AGENT_COMMAND_CENTER_SESSION_RUN:-0}" != 1 ] && [ "\${AGENT_COMMAND_CEN
 fi
 
 export CODEX_HOME="${NVIDIA_CODEX_HOME}"
+$(declare -f ensure_nvidia_cwd_trusted)
 
 # Ensure the Responses->Chat proxy is up before launching (see the tracked
 # launcher for why). Starting an already-active unit is a harmless no-op.
@@ -441,7 +444,7 @@ fi
 ensure_nvidia_cwd_trusted
 exec "$NVIDIA_CODEX_NPM_PREFIX/bin/codex" \\
   -c model_provider="$NVIDIA_CODEX_PROVIDER" \\
-  -m "$NVIDIA_CODEX_MODEL" \\
+  -c 'model="$NVIDIA_CODEX_MODEL"' \\
   "\$@"
 EOF
   run_as_target chmod +x "$TARGET_HOME/.local/bin/$NVIDIA_CODEX_PLAIN_COMMAND"

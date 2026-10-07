@@ -43,6 +43,7 @@ model_reasoning_effort = "${QWEN_CODEX_REASONING_EFFORT}"
 model_catalog_json = "${dest_dir}/model-catalog.json"
 
 [features]
+luna_reserve_auto_switch = false
 multi_agent = false
 apps = false
 enable_mcp_apps = false
@@ -67,6 +68,7 @@ model_reasoning_effort = "${QWEN_CODEX_REASONING_EFFORT}"
 model_catalog_json = "${dest_dir}/model-catalog.json"
 
 [features]
+luna_reserve_auto_switch = false
 multi_agent = false
 apps = false
 enable_mcp_apps = false
@@ -143,6 +145,7 @@ install_qwen_codex_cli() {
 #   the retired numbered wrappers, so both the full install and the lightweight
 #   refresh path can deploy wrapper changes without touching user state.
 #   Depends on the QWEN_CODEX_* config variables being set by the caller.
+# Native model defaults use config so an explicit CLI --model can override them.
 write_qwen_wrapper() {
   run_as_target tee "$TARGET_HOME/.local/bin/$QWEN_CODEX_LAUNCHER_COMMAND" >/dev/null <<EOF
 #!/usr/bin/env bash
@@ -167,7 +170,7 @@ if [ "\${AGENT_COMMAND_CENTER_SESSION_RUN:-0}" != 1 ] && [ "\${AGENT_COMMAND_CEN
   exec "\$acc_dispatcher" raw-launch --kind qwen -- "\$0" "\$@"
 fi
 
-export CODEX_HOME="${CODEX_HOME:-$QWEN_CODEX_HOME}"
+export CODEX_HOME="${QWEN_CODEX_HOME}"
 export CODEX_AGENT_LABEL="\${CODEX_AGENT_LABEL:-Local}"
 export CODEX__TTS_VOICE="\${CODEX__TTS_VOICE:-$QWEN_CODEX_TTS_VOICE}"
 # Record whether the model was pinned by the caller (e.g. the queue worker
@@ -488,7 +491,7 @@ run_qwen_codex() {
         --oss \\
         --local-provider "$QWEN_CODEX_LOCAL_PROVIDER" \\
         --profile qwen \\
-        -m "\$qwen_model_arg" \\
+        -c "model=\"\$qwen_model_arg\"" \\
         -c model_reasoning_effort="$QWEN_CODEX_REASONING_EFFORT" \\
         --disable multi_agent \\
         --disable apps \\
@@ -516,7 +519,7 @@ run_qwen_codex() {
         --oss \\
         --local-provider "$QWEN_CODEX_LOCAL_PROVIDER" \\
         --profile qwen \\
-        -m "\$qwen_model_arg" \\
+        -c "model=\"\$qwen_model_arg\"" \\
         -c model_reasoning_effort="$QWEN_CODEX_REASONING_EFFORT" \\
         --disable multi_agent \\
         --disable apps \\
@@ -556,7 +559,7 @@ run_qwen_codex() {
         --oss \\
         --local-provider "$QWEN_CODEX_LOCAL_PROVIDER" \\
         --profile qwen \\
-        -m "\$qwen_model_arg" \\
+        -c "model=\"\$qwen_model_arg\"" \\
         -c model_reasoning_effort="$QWEN_CODEX_REASONING_EFFORT" \\
         --disable multi_agent \\
         --disable apps \\
@@ -581,7 +584,7 @@ run_qwen_codex() {
       --oss \\
       --local-provider "$QWEN_CODEX_LOCAL_PROVIDER" \\
       --profile qwen \\
-      -m "\$qwen_model_arg" \\
+      -c "model=\"\$qwen_model_arg\"" \\
       -c model_reasoning_effort="$QWEN_CODEX_REASONING_EFFORT" \\
       --disable multi_agent \\
       --disable apps \\

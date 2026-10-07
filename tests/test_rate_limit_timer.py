@@ -186,8 +186,8 @@ def test_lone_grok_rate_limit_follows_gk1_in_the_same_banner():
     print(None)
 
 
-def test_healthy_claude_terminal_has_no_identity_banner_yet():
-    """Claude identity numbering is a later Feature; GK1 must not spill onto it.
+def test_lone_claude_terminal_keeps_cc1_identity_banner():
+    """A published Claude Code agent stays numbered CC1 even when it is the only Claude.
 
     Parameters: none
 
@@ -200,7 +200,60 @@ def test_healthy_claude_terminal_has_no_identity_banner_yet():
         [{"label": "week", "used_percent": 20.0, "resets_at": NOW + 600}],
     )
 
-    assert R.terminal_banners_for_entries(entries, status=status, now=NOW) == {}
+    banners = R.terminal_banners_for_entries(entries, status=status, now=NOW)
+
+    assert set(banners) == {"c1"}
+    assert banners["c1"].prefix == "CC1"
+    assert banners["c1"].deadline == 0
+    assert banners["c1"].rgb == R.CODEX_INSTANCE_RGB
+    assert banners["c1"].limited is False
+    print(None)
+
+
+def test_lone_claude_rate_limit_follows_cc1_in_the_same_banner():
+    """A blocked Claude terminal keeps CC1 in front of the reset countdown.
+
+    Parameters: none
+
+    Returns: None.
+    """
+    print("parameters=none")
+    status = _status(
+        "claude_code",
+        [{"label": "week", "used_percent": 100.0, "resets_at": NOW + 600}],
+    )
+    entries = [{"kind": "claude", "note_id": "c1"}]
+
+    banners = R.terminal_banners_for_entries(entries, status=status, now=NOW)
+
+    assert banners["c1"].prefix == "CC1 · reset"
+    assert banners["c1"].deadline == NOW + 600
+    assert banners["c1"].limited is True
+    print(None)
+
+
+def test_other_harnesses_keep_numbered_identity_banners():
+    """Live ACC kinds without extra logins still get a numbered two-letter tag.
+
+    Parameters: none
+
+    Returns: None.
+    """
+    print("parameters=none")
+    cases = (
+        ("qwen", "QA1"),
+        ("openrouter", "OA1"),
+        ("nvidia", "NA1"),
+        ("opencode", "OC1"),
+        ("cline", "CL1"),
+        ("api", "AP1"),
+    )
+    for kind, tag in cases:
+        entries = [{"kind": kind, "note_id": f"n-{kind}"}]
+        banners = R.terminal_banners_for_entries(entries, status={}, now=NOW)
+        assert set(banners) == {f"n-{kind}"}
+        assert banners[f"n-{kind}"].prefix == tag
+        assert banners[f"n-{kind}"].limited is False
     print(None)
 
 

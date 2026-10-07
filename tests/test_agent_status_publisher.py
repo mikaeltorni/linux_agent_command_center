@@ -3156,7 +3156,12 @@ def test_first_keystroke_does_not_wait_for_recent_activity_grace(active_turn):
 
 
 def test_background_status_publisher_keeps_polling_while_monitor_is_busy(monkeypatch):
-    """The main thread can wait on a slow scan while drafts publish and recover."""
+    """The main thread can wait on a slow scan while drafts publish and recover.
+
+    Parameters: monkeypatch - replace the public tick with a recovery observer.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
     import threading
 
     observed = threading.Event()
@@ -3164,13 +3169,21 @@ def test_background_status_publisher_keeps_polling_while_monitor_is_busy(monkeyp
     state = {"agents": {}}
     rows = [{"tmux_name": "acc-test"}]
 
-    def publish(received_state, received_rows):
+    def publish(received_state, received_rows, **options):
+        """Observe continued ticks after a transient failure.
+
+        Parameters: received_state - fixture state; received_rows - registry;
+            options - cached optional rates passed by the worker.
+        Returns: None.
+        """
+        print(f"received_state={object.__repr__(received_state)} received_rows={object.__repr__(received_rows)} options={options}")
         assert received_state is state
         assert received_rows is rows
         calls.append(1)
         if len(calls) == 1:
             raise OSError("temporary snapshot failure")
         observed.set()
+        print(None)
 
     monkeypatch.setattr(publisher, "publish_agent_status_tick", publish)
     with publisher.background_status_publisher(lambda: state, lambda: rows) as worker:
@@ -3178,11 +3191,17 @@ def test_background_status_publisher_keeps_polling_while_monitor_is_busy(monkeyp
         assert worker.is_alive()
     assert not worker.is_alive()
     assert len(calls) >= 2
+    print(None)
 
 
 
 def test_draft_latency_through_isolated_tmux_and_publisher(monkeypatch, tmp_path):
-    """Real pane keystrokes reach snapshots and outline dispatch within a second."""
+    """Real pane keystrokes reach snapshots and outline dispatch within a second.
+
+    Parameters: monkeypatch - isolate external dependencies; tmp_path - fixture files.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
     import shutil
     import subprocess
     import threading
@@ -3225,12 +3244,20 @@ def test_draft_latency_through_isolated_tmux_and_publisher(monkeypatch, tmp_path
             return {}
 
     original_publish = publisher.publish_agent_status_tick
-    def publish(state, registry):
-        """Exercise the real publisher with only its destination/GUI isolated."""
-        return original_publish(
+    def publish(state, registry, **options):
+        """Exercise the real publisher with its destination and GUI isolated.
+
+        Parameters: state - tracker state; registry - live fixture rows;
+            options - optional cached rate rows forwarded by the worker.
+        Returns: the written status snapshot.
+        """
+        print(f"state={object.__repr__(state)} registry={object.__repr__(registry)} options={options}")
+        result = original_publish(
             state, registry, state_dir=tmp_path, outline_sync=Outline(),
-            activity_state=activity,
+            activity_state=activity, **options,
         )
+        print(result)
+        return result
 
     monkeypatch.setattr(publisher, "publish_agent_status_tick", publish)
     activity = {}
@@ -3270,6 +3297,7 @@ def test_draft_latency_through_isolated_tmux_and_publisher(monkeypatch, tmp_path
         print("tmux input to snapshot/outline latency ms:", [round(v * 1000, 1) for v in latencies])
     finally:
         run(["tmux", "-S", socket, "kill-server"], capture_output=True, check=False)
+    print(None)
 
 
 def test_outline_publisher_routes_each_project_workflow_to_its_terminal(tmp_path):

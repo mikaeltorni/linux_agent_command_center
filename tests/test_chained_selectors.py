@@ -3,6 +3,7 @@
 import importlib.util
 import sys
 import io
+import os
 from contextlib import contextmanager
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
@@ -11,14 +12,16 @@ import pytest
 
 
 @pytest.fixture
-def tracker():
+def tracker(monkeypatch):
     """Load a fresh dispatcher without launching a runtime.
 
-    Parameters: none.
+    Parameters: monkeypatch - scoped module search path updates.
     Returns: an isolated dispatcher module.
     """
-    print("parameters=none", file=sys.stderr)
-    path = Path(__file__).resolve().parents[1] / "scripts" / "codex-agent-tracker"
+    print(f"monkeypatch={monkeypatch}", file=sys.stderr)
+    source = Path(__file__).resolve().parents[1] / "scripts" / "codex-agent-tracker"
+    path = Path(os.environ.get("ACC_SELECTOR_SCRIPT", str(source)))
+    monkeypatch.syspath_prepend(str(path.parent))
     loader = SourceFileLoader("chained_selector_tracker", str(path))
     spec = importlib.util.spec_from_loader(loader.name, loader)
     module = importlib.util.module_from_spec(spec)
@@ -301,4 +304,84 @@ def test_runtime_support_limits(tracker, launch_spy, selector, expected):
         assert "--reasoning-effort" not in argv
     else:
         assert argv[argv.index("--reasoning-effort") + 1] == expected
+    print(None, file=sys.stderr)
+
+
+@pytest.mark.parametrize("catalog_kind,command", [("codex", "ca"), ("claude", "cca"),
+    ("grok", "ga"), ("qwen", "qa"), ("cline", "cla"), ("opencode", "oca")])
+@pytest.mark.parametrize("spelling", ["futureh", "-future-modelh", "-provider/future-v2h"])
+def test_future_model_needs_only_catalog_entry(tracker, launch_spy, monkeypatch, catalog_kind, command, spelling):
+    """Add a model once and expose every spelling through parsing, help and launch.
+
+    Parameters: tracker - dispatcher; launch_spy - captured effects; monkeypatch - scoped patching;
+        catalog_kind - model catalog key; command - runtime frontend; spelling - selector form.
+    Returns: None.
+    """
+    print(f"tracker={tracker} launch_spy={launch_spy} monkeypatch={monkeypatch} catalog_kind={catalog_kind} command={command} spelling={spelling}", file=sys.stderr)
+    import agent_model_catalog as catalog
+    from acc_help import render_reference
+    spec = catalog.ModelSpec("future-model", "provider/future-v2", "Future Model", aliases=("future",), efforts=("high",))
+    monkeypatch.setitem(catalog.MODEL_CATALOGS, catalog_kind, (*catalog.MODEL_CATALOGS[catalog_kind], spec))
+    args = tracker.parse_args([command, spelling, "future", "probe"])
+    assert args.model == "provider/future-v2"
+    assert args.prompt == ["future", "probe"]
+    assert args.func(args) == 127
+    assert "provider/future-v2" in launch_spy[0][-1][1]
+    reference = render_reference(tracker._build_parser(), tracker.AGENT_TYPES, topic=command)
+    assert "future-model" in reference and "Future Model" in reference
+    assert catalog.supported_efforts(catalog_kind, "future") == ("high",)
+    print(None, file=sys.stderr)
+
+
+def test_future_effort_needs_only_effort_definition(tracker, monkeypatch):
+    """Derive future effort parsing, transfer aliases and help from one definition.
+
+    Parameters: tracker - dispatcher; monkeypatch - scoped catalog updates.
+    Returns: None.
+    """
+    print(f"tracker={tracker} monkeypatch={monkeypatch}", file=sys.stderr)
+    import agent_model_catalog as catalog
+    from acc_help import render_reference
+    effort = catalog.ReasoningEffort("deep", "d", "future fixture depth")
+    monkeypatch.setattr(catalog, "REASONING_EFFORTS", (*catalog.REASONING_EFFORTS, effort))
+    args = tracker.parse_args(["ca", "sold", "probe"])
+    assert args.model == "gpt-6.1-sol" and args.reasoning_effort == "deep"
+    assert tracker.parse_args(["ca", "-d", "probe"]).reasoning_effort == "deep"
+    assert tracker._normalize_transfer_effort("-d") == "deep"
+    assert "future fixture depth" in render_reference(tracker._build_parser(), tracker.AGENT_TYPES, topic="ca")
+    print(None, file=sys.stderr)
+
+
+def test_model_spelling_wins_suffix_collision(tracker, monkeypatch):
+    """Resolve an exact model alias before interpreting its last letters as effort.
+
+    Parameters: tracker - dispatcher; monkeypatch - scoped catalog update.
+    Returns: None.
+    """
+    print(f"tracker={tracker} monkeypatch={monkeypatch}", file=sys.stderr)
+    import agent_model_catalog as catalog
+    spec = catalog.ModelSpec("solh", "fixture/solar-h", "Solar H")
+    monkeypatch.setitem(catalog.MODEL_CATALOGS, "codex", (*catalog.MODEL_CATALOGS["codex"], spec))
+    args = tracker.parse_args(["ca", "-solh", "probe"])
+    assert args.model == "fixture/solar-h" and args.reasoning_effort == "xhigh"
+    assert tracker.parse_args(["ca", "solh", "probe"]).prompt == ["solh", "probe"]
+    print(None, file=sys.stderr)
+
+
+def test_retained_defaults_and_busy_queue(tracker, launch_spy, monkeypatch):
+    """Preserve commit defaults and forward explicit selections through a busy queue.
+
+    Parameters: tracker - dispatcher; launch_spy - isolated state; monkeypatch - scoped queue stub.
+    Returns: None.
+    """
+    print(f"tracker={tracker} launch_spy={launch_spy} monkeypatch={monkeypatch}", file=sys.stderr)
+    assert tracker.parse_args(["qac", "probe"]).reasoning_effort == "low"
+    monkeypatch.setattr(tracker, "running_qwen_count", lambda state: 1)
+    queued = []
+    monkeypatch.setattr(tracker, "queue_qwen_turn", lambda prompt, **kwargs: queued.append((prompt, kwargs)) or 127)
+    args = tracker.parse_args(["qr", "localm", "probe"])
+    assert args.func(args) == 127
+    assert queued[0][1]["model"] == "local-fixture"
+    assert queued[0][1]["reasoning_effort"] == "medium"
+    assert launch_spy[0] == []
     print(None, file=sys.stderr)

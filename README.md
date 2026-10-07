@@ -411,7 +411,22 @@ Local, Cline and OpenCode use configured-model aliases; add named models to
 their catalog to expose additional combined selectors automatically. ACC
 clamps effort to model support and omits it for nonreasoning models such as
 Grok Composer. Sol's highest supported tier is max. OpenCode retains its
-native high/max variants. The runtime/provider must offer the selected model.
+native high/max variants. The runtime/provider must offer the selected model. Provider wrappers apply
+their default model through config, allowing an explicit model selection to
+override it without duplicating native `--model` arguments.
+
+To add a model, add one `ModelSpec` to the harness catalog in
+`scripts/agent_model_catalog.py`, with its exact runtime id, aliases, and
+optional `efforts` tuple. Its aliases and exact id immediately gain combined
+selectors and appear in `acc help`; generated shell commands need no changes.
+`HarnessSelectors` owns each runtime's native flags and effort mapping, and
+`ReasoningEffort` owns standalone flags, suffixes, transfer aliases and help
+descriptions. Restart/deploy the tracker after changing these definitions.
+
+Verify the cumulative selector checks from the project root with
+`ACC_CODEX_INSTANCE=1 python3 -m pytest -q tests/test_chained_selectors.py tests/test_agent_models.py tests/test_acc_help.py`.
+See [the coverage inventory](tests/chained_selectors_coverage.md) for the
+installed-runtime invocation and fixture-isolation repeat.
 
 Codex-family resumes scoped to the current repository (`cr`, `qr`, and the
 OpenRouter/NVIDIA equivalents) explicitly use that repository's primary
@@ -467,9 +482,11 @@ Place shortcut flags immediately after the command name and before quoted prompt
   changing the default. The registry is
   `~/.local/state/codex-agent-tracker/codex-instances.json` so the status bar
   can poll each account independently. Every wrapped Codex terminal shows its
-  bound account as a purple `CXn` label in the top-left rate-limit banner. If
-  that account is blocked, the same strip adds the limit reason/countdown and
-  uses the rate-limit color. `instance` as the first `ca` word is reserved;
+  bound account as a purple `CXn` label in the top-left rate-limit banner.
+  Other live ACC kinds keep a numbered two-letter identity on that same strip
+  even when only one of that kind is open (`GK1`, `CC1`, `QA1`, `OA1`, `NA1`,
+  `OC1`, `CL1`, `AP1`). If that account is blocked, the same strip adds the
+  limit reason/countdown and uses the rate-limit color. `instance` as the first `ca` word is reserved;
   quote a prompt that must start with that word.
 - ACC owns worktree lag calculation in `scripts/worktree_behind.py`, installed
   as `~/.local/bin/worktree_behind.py`. Its public Python entrypoints are
@@ -506,7 +523,7 @@ Place shortcut flags immediately after the command name and before quoted prompt
   It works for note-less `cx1` and `cx2` sessions because ACC owns the pane
   state and publishes the reset instant; no Phrase Automation note is needed.
 - Every outlined agent terminal also carries a **workspace number badge** in
-  its own small box at the **top-left**, just left of the `CXn` marker. The
+  its own small box at the **top-left**, just left of the identity marker. The
   terminals of one workspace are numbered row by row exactly as they sit on
   screen — `1 2 3` across the top row, `4 5 6` across the next — and each
   workspace starts again at `1`. Numbering follows the **monitor layout** the
@@ -708,6 +725,11 @@ Place shortcut flags immediately after the command name and before quoted prompt
   “Awaiting plan” track immediately, even before a worktree exists; they omit
   the bracketed count because no measured actions are available.
   Progress updates while the menu is open without replacing its click targets.
+  The background status publisher collects optional harness token rates in a
+  separate worker. A slow history scan cannot delay a native task-start clock,
+  completion update or the task menu JSON. Rates are absent until the collector
+  has its first result, then refresh independently about every five seconds;
+  synchronous standalone `publish_model_status` calls retain their token scan.
   A confirmed finish removes the fill in the same update that applies the
   existing green unread-completion glow; quiet-pane DONE estimates do not
   prematurely discard progress. `acc model-status --json` exposes each task's
@@ -826,11 +848,13 @@ codex-agents-shutdown-when-done
 codex-agents-cancel-shutdown
 ```
 
-The optional ACC model-status taskbar menu shows each Codex agent's `CX1`,
-`CX2`, … account name immediately after its harness icon. The names use the
-same blue-to-purple account colors as the rate-limit taskbar. The JSON output
-includes each Codex agent's `codex_instance` and the registered
-`codex_instance_count` used for that color gradient.
+The optional ACC model-status taskbar menu shows each agent's numbered
+identity immediately after its harness icon: Codex `CX1`, `CX2`, … from the
+registered ChatGPT accounts, and `GK1`, `CC1`, `QA1`, `OA1`, `NA1`, `OC1`,
+`CL1`, or `AP1` for the other live kinds even when only one of that kind is
+open. The names use the same blue-to-purple account colors as the rate-limit
+taskbar. The JSON output includes each Codex agent's `codex_instance` and the
+registered `codex_instance_count` used for that color gradient.
 Each agent row also publishes its `note_id`, so the menu can select that exact
 terminal across workspaces with `acc-window-select --note-id <id>`. For sessions
 without a note, this matches the outline helper's tmux-name or status-key
@@ -1615,3 +1639,18 @@ acc-build-instructions --skills v2:commits,v2:worktree,v2:docs --runtime claude 
 
 Use `acc pp` to keep ACC's saved selection and generated files in sync. The
 standalone builder writes only the requested destination.
+
+## GPT Reserve automatic-switch default
+
+ACC's Qwen, OpenRouter and NVIDIA config writers set
+`[features] luna_reserve_auto_switch = false`, including the separate Qwen
+profile. Regenerating provider configuration keeps automatic Reserve switching
+disabled. The native CLI installer also disables the flag in every existing
+Codex account home; the runtime needs the patched 0.160.1 fork.
+
+Reapply ACC wrappers/configuration with `bash install.sh --select
+codex_wrapper,openrouter_notify_hook,qwen_notify_hook,nvidia_notify_hook,agent_tracker`,
+then run `systemctl --user restart agent-command-center-tmux.service`. Resume
+existing conversations using `agent-command-center sessions reload <id>`.
+The saved template checks run with
+`python3 -m unittest discover -s tests -p test_reserve_provider_defaults.py -v`.
