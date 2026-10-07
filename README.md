@@ -467,9 +467,11 @@ Place shortcut flags immediately after the command name and before quoted prompt
   changing the default. The registry is
   `~/.local/state/codex-agent-tracker/codex-instances.json` so the status bar
   can poll each account independently. Every wrapped Codex terminal shows its
-  bound account as a purple `CXn` label in the top-left rate-limit banner. If
-  that account is blocked, the same strip adds the limit reason/countdown and
-  uses the rate-limit color. `instance` as the first `ca` word is reserved;
+  bound account as a purple `CXn` label in the top-left rate-limit banner.
+  Other live ACC kinds keep a numbered two-letter identity on that same strip
+  even when only one of that kind is open (`GK1`, `CC1`, `QA1`, `OA1`, `NA1`,
+  `OC1`, `CL1`, `AP1`). If that account is blocked, the same strip adds the
+  limit reason/countdown and uses the rate-limit color. `instance` as the first `ca` word is reserved;
   quote a prompt that must start with that word.
 - ACC owns worktree lag calculation in `scripts/worktree_behind.py`, installed
   as `~/.local/bin/worktree_behind.py`. Its public Python entrypoints are
@@ -506,7 +508,7 @@ Place shortcut flags immediately after the command name and before quoted prompt
   It works for note-less `cx1` and `cx2` sessions because ACC owns the pane
   state and publishes the reset instant; no Phrase Automation note is needed.
 - Every outlined agent terminal also carries a **workspace number badge** in
-  its own small box at the **top-left**, just left of the `CXn` marker. The
+  its own small box at the **top-left**, just left of the identity marker. The
   terminals of one workspace are numbered row by row exactly as they sit on
   screen — `1 2 3` across the top row, `4 5 6` across the next — and each
   workspace starts again at `1`. Numbering follows the **monitor layout** the
@@ -817,11 +819,13 @@ codex-agents-shutdown-when-done
 codex-agents-cancel-shutdown
 ```
 
-The optional ACC model-status taskbar menu shows each Codex agent's `CX1`,
-`CX2`, … account name immediately after its harness icon. The names use the
-same blue-to-purple account colors as the rate-limit taskbar. The JSON output
-includes each Codex agent's `codex_instance` and the registered
-`codex_instance_count` used for that color gradient.
+The optional ACC model-status taskbar menu shows each agent's numbered
+identity immediately after its harness icon: Codex `CX1`, `CX2`, … from the
+registered ChatGPT accounts, and `GK1`, `CC1`, `QA1`, `OA1`, `NA1`, `OC1`,
+`CL1`, or `AP1` for the other live kinds even when only one of that kind is
+open. The names use the same blue-to-purple account colors as the rate-limit
+taskbar. The JSON output includes each Codex agent's `codex_instance` and the
+registered `codex_instance_count` used for that color gradient.
 Each agent row also publishes its `note_id`, so the menu can select that exact
 terminal across workspaces with `acc-window-select --note-id <id>`. For sessions
 without a note, this matches the outline helper's tmux-name or status-key
