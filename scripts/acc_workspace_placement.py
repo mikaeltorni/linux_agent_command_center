@@ -260,43 +260,36 @@ def resolve_project_placement(
     registry_rows: Iterable[dict[str, Any]] = (),
     notes_files: Sequence[Path] | None = None,
 ) -> ProjectPlacement:
-    """Return the workspace/monitor Phrase Automation assigns to a project.
+    """Resolve explicit project placement before the configured fallback.
 
-    The first readable notes document that claims ``project_path`` wins, so a
-    session's own linked document outranks the canonical store. A project with
-    a workspace but no monitor row still returns a truthy placement: the window
-    belongs on that desktop even when no monitor is pinned.
-
-    Args:
-        project_path: Project checkout or linked worktree being launched.
-        launch_env: Persisted launch metadata containing the exact notes file.
-        registry_rows: Other ACC rows used to find legacy notes documents.
-        notes_files: Explicit candidate override for tests.
-
-    Returns:
-        The resolved placement, falsy when no document claims the project.
+    Parameters: project_path - project or worktree path; launch_env - saved notes linkage; registry_rows - legacy notes links; notes_files - explicit candidate paths.
+    Returns: the workspace, monitor, and tile requested for the window.
     """
-    for path, document in _iter_placement_documents(
-        project_path,
-        launch_env=launch_env,
-        registry_rows=registry_rows,
-        notes_files=notes_files,
-    ):
+    print(f"project_path={project_path} launch_env={launch_env} registry_rows={registry_rows} notes_files={notes_files}", file=sys.stderr)
+    from acc_project_registry import default_workspace
+
+    documents = list(_iter_placement_documents(
+        project_path, launch_env=launch_env, registry_rows=registry_rows, notes_files=notes_files,
+    ))
+    for path, document in documents:
         placement = _placement_from_document(document, project_path)
-        if not placement:
-            continue
-        logger.info(
-            "workspace placement resolved project=%s workspace=%s monitor=%s "
-            "tile=%s notes=%s",
-            project_path,
-            placement.workspace,
-            placement.monitor,
-            placement.tile,
-            path,
-        )
-        return placement
-    logger.debug("workspace placement unassigned project=%s", project_path)
-    return ProjectPlacement()
+        if placement:
+            print(placement, file=sys.stderr)
+            return placement
+    try:
+        workspace = default_workspace()
+    except (OSError, ValueError):
+        workspace = None
+    placement = ProjectPlacement(workspace=workspace)
+    if workspace is not None:
+        for path, document in documents:
+            configured = document.get("workspace_placements", {}) if isinstance(document, dict) else {}
+            value = configured.get(str(workspace), {}) if isinstance(configured, dict) else {}
+            if isinstance(value, dict) and value:
+                placement = ProjectPlacement(workspace, _normalized_monitor(value.get("monitor")), _normalized_tile(value.get("tile")))
+                break
+    print(placement, file=sys.stderr)
+    return placement
 
 
 def resolve_project_monitor(

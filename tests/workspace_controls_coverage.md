@@ -1,0 +1,19 @@
+# Workspace controls coverage
+
+Runner (ACC task checkout): `/home/mk/projects/agent_command_center/.venv/bin/python -m pytest -q tests/test_workspace_controls.py tests/test_acc_workspace_placement.py tests/test_workspace_placement_parity.py tests/test_acc_help.py tests/test_standalone_install.py`.
+All files/homes are temporary; commands run through scripts/agent-command-center.
+
+| Command / rule | Concrete case and independent expectation | Saved assertion |
+| --- | --- | --- |
+| dws no operand | fresh settings reports unassigned; set 4 then fresh process reports 4 | test_default_workspace_cli |
+| dws bounds | 1 and 10 accepted; 0, -1, 11, 12 rejected; query after each remains 4 | test_default_workspace_rejections |
+| dws shape / conversion | extra operand and nonnumeric operand reject; query remains 4 | test_default_workspace_rejections |
+| dispatcher | unknown command rejects without changing saved 4; bare ACC remains help | test_default_workspace_rejections, existing test_acc_help.py |
+| environment priority | ACC_DEFAULT_WORKSPACE=7 overrides saved 4; missing override returns 4 | test_default_workspace_environment |
+| assignment priority | existing project W2 stays W2; unassigned project uses default W4 and W4 monitor/tile | test_default_placement |
+| storage | unknown JSON fields survive updates; broken JSON rejects without overwriting | test_default_storage_preserves_metadata |
+| no GUI | placement resolution only; no window mutation or launches | test_default_placement |
+
+Later ledger rows will extend this inventory before their application edits.
+
+Baseline limitations: `test_acc_help.py::test_shell_overridable_env_vars_are_all_documented` fails on the unchanged live tree for undocumented `ACC_HARNESS_REFRESH_ONLY`. The function-documentation suite also reports the existing `scripts/agent_task_estimation.py:__init__` docstring omission. Neither belongs to workspace controls. The remaining selected checks pass.

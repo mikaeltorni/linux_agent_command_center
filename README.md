@@ -1325,7 +1325,10 @@ both land on the project's workspace instead of staying on the workspace the
 command was typed in. Phrase-owned In Progress windows keep using Phrase
 Automation's equivalent placement path, and the two paths are drift-guarded by
 `tests/test_workspace_placement_parity.py`. Projects without a workspace tag
-retain the desktop's normal placement behavior. If such a session later gains
+use the fallback configured by `acc dws N` (workspace numbers 1–10). `acc dws`
+shows the effective choice; `ACC_DEFAULT_WORKSPACE=N` overrides it for a process.
+Settings live in `~/.config/agent-command-center/projects.json`, or the path
+selected by `ACC_PROJECTS_FILE`. Explicit project assignments take priority. If such a session later gains
 its first linked worktree, the title monitor places its attached terminal using
 that project's assignment. Later title updates leave manual window moves alone.
 

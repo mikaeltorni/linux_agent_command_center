@@ -40,7 +40,9 @@ install_global_instruction_tool() {
   run_as_target install -D -m 0755 "$builder" "$TARGET_HOME/.local/bin/acc-build-instructions"
 }
 
+# Parameters: none. Returns: successful runtime configuration, or failure.
 configure_codex_agent_tracker() {
+  printf 'parameters=none\n'
   msg "Configuring Agent Command Center"
 
   # libxinerama1 supports monitor-aware badges; the GTK introspection packages
@@ -145,6 +147,8 @@ configure_codex_agent_tracker() {
   run_as_target install -D -m 0644 "$scripts_source/acc_model_status_bar.py" "$bin_dir/acc_model_status_bar.py"
   run_as_target install -D -m 0644 "$scripts_source/acc_token_usage.py" "$bin_dir/acc_token_usage.py"
   run_as_target install -D -m 0644 "$scripts_source/acc_workspace_placement.py" "$bin_dir/acc_workspace_placement.py"
+  run_as_target install -D -m 0644 "$scripts_source/acc_project_registry.py" "$bin_dir/acc_project_registry.py"
+  run_as_target install -D -m 0644 "$scripts_source/acc_project_commands.py" "$bin_dir/acc_project_commands.py"
   run_as_target install -D -m 0644 "$scripts_source/codex_account_instances.py" "$bin_dir/codex_account_instances.py"
   run_as_target install -D -m 0644 "$scripts_source/rate_limit_timer.py" "$bin_dir/rate_limit_timer.py"
   run_as_target install -D -m 0644 "$scripts_source/acc_rate_limit_windows.py" "$bin_dir/acc_rate_limit_windows.py"
@@ -561,6 +565,7 @@ EOF
   fi
   loginctl enable-linger "$TARGET_USER" || true
   ACC_TRACKER_RUNTIME_CONFIGURED_THIS_RUN=1
+  printf 'None\n'
 }
 
 # install_kitty_terminal_description_integration ACC_DIR — link Agent Command

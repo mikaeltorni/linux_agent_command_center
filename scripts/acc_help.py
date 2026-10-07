@@ -175,6 +175,7 @@ HARNESS_FAMILIES: tuple[HarnessFamily, ...] = (
 MANAGEMENT_COMMANDS: dict[str, str] = {
     "help": "print this reference; pass a command or runtime to narrow it",
     "status": "print the tracked agent table",
+    "dws": "read or set the fallback workspace for unassigned projects",
     "monitor": "run the live monitor UI (the ACC tmux pane)",
     "reset": "clear all tracked notes and queue state",
     "sessions": "list, browse, attach, and reload wrapped agent tmux sessions",
@@ -240,6 +241,8 @@ INACTIVE_WRAPPERS: dict[str, str] = {
 
 # Cross-cutting environment variables read by the dispatcher and its wrappers.
 GLOBAL_ENVIRONMENT: dict[str, str] = {
+    "ACC_DEFAULT_WORKSPACE": "override the saved fallback workspace (1–10); explicit projects still win",
+    "ACC_PROJECTS_FILE": "shared project metadata path (default ~/.config/agent-command-center/projects.json)",
     "CODEX_AGENT_TRACKER_STATE_DIR": "state root for notes, queue, and the session registry (default ~/.local/state/codex-agent-tracker)",
     "AGENT_COMMAND_CENTER_STATE_DIR": "preferred name for the state root; falls back to CODEX_AGENT_TRACKER_STATE_DIR",
     "AGENT_COMMAND_CENTER_DIR": "repository checkout the installed wrappers and service run from",
