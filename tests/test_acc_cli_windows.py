@@ -487,11 +487,7 @@ def test_acc_w_exits_zero_only_when_selected_instances_are_done(tmp_path, monkey
     print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
     import time
 
-    from acc_cli_windows import (
-        DONE_ENV_NAME,
-        finish_selected_cli_windows,
-        parse_cli_window_selector,
-    )
+    from acc_cli_windows import DONE_ENV_NAME, finish_selected_cli_windows
 
     monkeypatch.setenv(DONE_ENV_NAME, "")
     env_file = tmp_path / "env"
@@ -503,7 +499,7 @@ def test_acc_w_exits_zero_only_when_selected_instances_are_done(tmp_path, monkey
     ))
     started = time.monotonic()
     waiting = finish_selected_cli_windows(
-        parse_cli_window_selector("2,4"),
+        (2, 4),
         state_dir=tmp_path,
         env_file=env_file,
     )
@@ -511,13 +507,13 @@ def test_acc_w_exits_zero_only_when_selected_instances_are_done(tmp_path, monkey
     assert time.monotonic() - started < 1
     env_file.write_text(f"export {DONE_ENV_NAME}='id-2,id-4'\n", encoding="utf-8")
     finished = finish_selected_cli_windows(
-        parse_cli_window_selector("2,4"),
+        (2, 4),
         state_dir=tmp_path,
         env_file=env_file,
     )
     assert finished == 0
     missing = finish_selected_cli_windows(
-        parse_cli_window_selector("2,9"),
+        (2, 9),
         state_dir=tmp_path,
         env_file=env_file,
     )
@@ -592,6 +588,7 @@ def test_acc_w_command_continues_only_for_finished_ids(tmp_path):
     Returns: None.
     """
     print(f"tmp_path={tmp_path}")
+    import json
     import os
     import subprocess
     import sys
@@ -604,9 +601,36 @@ def test_acc_w_command_continues_only_for_finished_ids(tmp_path):
     env_file = tmp_path / "env"
     env_file.write_text("export ACC_CLI_WINDOW_DONE='id-2,id-4'\n", encoding="utf-8")
     publish_cli_window_ids((
-        {"instance_id": "id-2", "display_id": 2, "note_id": "id-2"},
-        {"instance_id": "id-4", "display_id": 4, "note_id": "id-4"},
+        {"instance_id": "id-2", "display_id": 2, "note_id": "id-2", "desktop": 0, "x": 1, "y": 2},
+        {"instance_id": "id-4", "display_id": 4, "note_id": "id-4", "desktop": 1, "x": 3, "y": 4},
     ), cli_window_ids_path(tmp_path))
+    snapshot = {
+        "by_note_id": {
+            "id-2": {
+                "phase": "RUNNING",
+                "phase_reason": "in-flight-footer",
+                "tmux_name": "acc-codex-2",
+                "project_path": "/tmp/demo",
+                "task_time_estimate": {
+                    "status": "learning",
+                    "label": "learning time estimates",
+                    "remaining_seconds": None,
+                },
+            },
+            "id-4": {
+                "phase": "RUNNING",
+                "task_time_estimate": {
+                    "status": "unavailable",
+                    "label": "",
+                    "remaining_seconds": None,
+                },
+            },
+        }
+    }
+    (tmp_path / "agent_status_snapshot.json").write_text(
+        json.dumps(snapshot),
+        encoding="utf-8",
+    )
     child_env = os.environ.copy()
     child_env["CODEX_AGENT_TRACKER_STATE_DIR"] = str(tmp_path)
     child_env["AGENT_COMMAND_CENTER_STATE_DIR"] = str(tmp_path)
@@ -622,6 +646,11 @@ def test_acc_w_command_continues_only_for_finished_ids(tmp_path):
         check=False,
     )
     assert done.returncode == 0
+    assert "id=2" in done.stdout
+    assert "estimate=learning" in done.stdout
+    assert "label=learning time estimates" in done.stdout
+    assert "id=4" in done.stdout
+    assert "estimate=unavailable" in done.stdout
     assert "no instances detected" not in done.stdout
     assert "no instances detected" not in done.stderr
     env_file.write_text("export ACC_CLI_WINDOW_DONE='id-2'\n", encoding="utf-8")
