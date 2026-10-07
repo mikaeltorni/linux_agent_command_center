@@ -87,7 +87,7 @@ acc_configure_programming_prompts() {
     return 1
   fi
   local prompts_dir="${PROGRAMMING_PROMPTS_DIR:-$TARGET_HOME/projects/programming_prompts}"
-  local default_skills="${ACC_PP_DEFAULT_SKILLS:-v2:commits,v2:worktree,v2:workflow,v2:docs,v2:testing}"
+  local default_skills="${ACC_PP_DEFAULT_SKILLS:-v2:commits,v2:worktree,v2:workflow,v2:docs,v2:testing,v2:srp,v2:commenting,v2:logging,v2:debug}"
   # Preserve defaults and subsequent choices in ACC's own settings.
   local pp_settings="$TARGET_HOME/.local/state/codex-agent-tracker/settings.json"
   local initialize
