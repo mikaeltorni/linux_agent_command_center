@@ -22,11 +22,11 @@ environment of an already-running agent.
 
 The Codex terminal run timer starts from the tracked turn's
 `UserPromptSubmit`/`task_started` lifecycle event and ends at `Stop`/`task_complete`.
-When that start timestamp is missing, the status publisher reads the live
-`Working` elapsed counter from that session's tmux pane. It uses the counter
-only after it advances across monitor samples, then calculates the run start
-from that elapsed time. An unchanged footer after a restore cannot start a
-timer. Repeated reports for a tracked turn keep its first start time, including
+A Codex project becomes active only after a recorded task-start event;
+restored output, pane redraws, and advancing `Working` counters cannot activate
+it on their own. If a confirmed start lacks its timestamp, a stable provisional
+clock starts at its first observation and survives redraws and monitor restarts.
+An advancing `Working` counter can then recover the precise turn start. Repeated reports for a tracked turn keep its first start time, including
 when multiple Codex windows share one checkout. The watcher reads every
 registered Codex account's session directory and binds each conversation by
 its runtime session id, account home, and launcher feature key. Once that
@@ -43,20 +43,25 @@ an older tracker cached a binding for that copy.
 For every harness, including Grok and Claude, typing an unsent follow-up while
 a task runs keeps RUNNING and its original timer. After a confirmed task end,
 that text becomes DRAFT and the run timer stops. A leftover spinner frame
-cannot hide this draft; an advancing counter can still prove a new active run
-when its start hook is missing.
+cannot hide this draft. A Codex follow-up requires its own task-start event.
 
 `agent-command-center monitor` continuously tracks these sessions;
 `agent-command-center watch-sessions-once` runs one scan and publishes status.
 While that exact Codex thread has an active goal in its selected account, the
-CLI window timer turns purple; paused and completed goals keep the normal
-yellow timer. ACC publishes the same goal flag to Phrase Automation and the
-optional taskbar model status menu. Claude sessions use their visible
+elapsed display follows that goal's native creation timestamp across Working
+turns and turns purple. Paused and completed goals use the current task's normal
+yellow timer. An active goal alone cannot activate an idle project. ACC publishes
+one display start (`run_started_at`) to terminal banners, Phrase Automation and
+the optional taskbar model status menu, while `task_started_at` preserves the
+turn clock for workflow estimates. Active window outlines stay yellow. Active
+labels always show elapsed time; older payloads with an unknown start show
+`--:--` instead of the lifecycle word RUNNING. Claude sessions use their visible
 `/goal active` status line for the same color.
 If the shared quota poller reports that the terminal's account is blocked,
 ACC stops the tracked turn and shows STOPPED in the published status. The next
 submitted turn starts a fresh timer after quota is available again; if its
-start hook is missing, the advancing `Working` counter supplies that time.
+start timestamp is missing after the event, the provisional clock supplies time
+until the advancing `Working` counter recovers it.
 
 A conversation bound to a native turn id ends on `Stop`, `task_complete`, or
 `turn_aborted`; an old "Worked for" footer cannot end that active turn. Without
