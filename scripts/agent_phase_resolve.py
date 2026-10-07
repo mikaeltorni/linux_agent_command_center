@@ -52,6 +52,21 @@ class LifecycleDecision:
     reason: str
 
 
+def require_task_start(decision: LifecycleDecision, *, kind: str, active_turn: bool) -> LifecycleDecision:
+    """Require native task-start evidence before activating a Codex project.
+
+    Parameters: decision - resolved pane lifecycle; kind - agent runtime;
+        active_turn - tracker flag set by the task-start event.
+    Returns: confirmed lifecycle or an idle decision awaiting a start event.
+    """
+    print(f"decision={decision} kind={kind} active_turn={active_turn}")
+    result = (LifecycleDecision(PHASE_DONE, "awaiting-task-start")
+              if kind == "codex" and decision.phase == PHASE_RUNNING and not active_turn
+              else decision)
+    print(result)
+    return result
+
+
 DEFAULT_IDLE_DONE_THRESHOLD_SECONDS = 0.75
 
 # How long an idle run with a visible empty prompt must stay quiet before it is

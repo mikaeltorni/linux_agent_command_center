@@ -62,6 +62,7 @@ from agent_phase_resolve import (
     pane_completed_footer,
     resolve_last_activity_at,
     resolve_lifecycle_decision,
+    require_task_start,
     strip_live_text_box_draft,
 )
 from agent_run_start import resolve_display_run_started_at, resolve_run_started_at, run_phase_is_active
@@ -1065,22 +1066,15 @@ def build_agent_status_entries(
             # A native end event supersedes inferred activity grace, while
             # current spinners, drafts, attention, and blocked states still win.
             decision = LifecycleDecision(PHASE_DONE, "completed-hook")
-        progress_after_end = (
-            hook_end is not None and footer_progress_at is not None
-            and footer_progress_at > hook_end
-            and 0 <= (reference - footer_progress_at).total_seconds()
-            <= CODEX_FOOTER_PROGRESS_HOLD_SECONDS
-        )
         if (
             not active_turn and hook_end is not None
             and (hook_start is None or hook_end >= hook_start)
             and decision.reason == "in-flight-footer"
             and live_text_box_has_draft(pane_text)
-            and not progress_after_end
         ):
             # A finished turn can leave its last spinner frame on screen.
             # The authoritative end exposes the queued draft and stops its
-            # clock; fresh counter progress still proves an unhooked new run.
+            # clock until another native task-start event arrives.
             decision = LifecycleDecision(PHASE_DRAFT, "completed-hook-with-draft")
         limit_timer = (
             timer_for_kind(
@@ -1112,6 +1106,7 @@ def build_agent_status_entries(
             decision = LifecycleDecision(PHASE_STOPPED, "auto-continue-reset")
         else:
             pane_store.setdefault(tmux_name, {}).pop("queued_reset_at", None)
+        decision = require_task_start(decision, kind=kind, active_turn=active_turn)
         run_token = ""
         if isinstance(agent, dict):
             run_token = str(agent.get("token") or agent.get("queue_id") or "").strip()
@@ -1136,8 +1131,8 @@ def build_agent_status_entries(
             # is not work: trust only positive run evidence until the terminal
             # has settled, or every restored window claims it worked just now.
             if kind == "codex":
-                # Scanned Codex processes and missed hooks can still show a
-                # genuine turn. Require the footer clock to advance across two
+                # After a confirmed start, a missing timestamp can be recovered
+                # from the footer clock advancing across two
                 # samples; then hold that proof briefly across redraw gaps.
                 prior_start = work_history.get(tmux_name).working_since
                 recorded_start = _parse_iso(turn_started_at) if active_turn else None
@@ -1227,16 +1222,6 @@ def build_agent_status_entries(
                 turn_started_at=turn_started_at if active_turn else None,
                 turn_ended_at=turn_ended_at,
             )
-        # An end hook outranks the unchanged spinner of that completed turn.
-        # New advancing footer evidence can still establish the next task.
-        hook_end = _parse_iso(turn_ended_at)
-        if (
-            kind == "codex" and not active_turn and not observed_codex_footer
-            and decision.reason == "in-flight-footer"
-            and hook_end is not None and isinstance(footer_elapsed, int)
-            and reference - timedelta(seconds=footer_elapsed) <= hook_end
-        ):
-            decision = LifecycleDecision(PHASE_DONE, "completed-turn-stale-footer")
         # A quiet prompt can briefly look DONE during launch or redraw. Only
         # an actual end hook or final footer after a proven run earns a glow.
         ready_run_seen = bool(previous_pane.get("ready_run_seen"))
