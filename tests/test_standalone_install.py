@@ -922,6 +922,59 @@ def test_harness_refresh_is_ordered_before_the_monitor_on_boot():
     assert 'ACC_SKIP_SERVICE_START-0' in tracker
 
 
+def test_login_refresh_skips_native_provider_builds(tmp_path):
+    """Keep login refresh independent of native provider builds.
+
+    Parameters: tmp_path - isolated home and marker directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    installer = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(
+        encoding="utf-8"
+    )
+    definitions = "\n".join(
+        _extract_bash_function(installer, name)
+        for name in ("refresh_installed_agent_wrappers", "refresh_harnesses_from_source")
+    )
+    shell = r'''
+set -euo pipefail
+TARGET_HOME="$1"
+SCRIPT_DIR="$2"
+mkdir -p "$TARGET_HOME/.local/bin"
+touch "$TARGET_HOME/.local/bin/nvidia"
+chmod +x "$TARGET_HOME/.local/bin/nvidia"
+msg() { :; }
+detect_codex_wrapper() { return 1; }
+detect_grok_wrapper() { return 1; }
+detect_broken_generated_launcher() { return 1; }
+detect_agent_sessions() { return 1; }
+preinstall_agent_command_center_runtime() { echo dispatcher >> "$TARGET_HOME/calls"; }
+refresh_installed_agent_tracker_runtime() { echo tracker >> "$TARGET_HOME/calls"; }
+setup_nvidia_notify_hook() { echo native-setup >> "$TARGET_HOME/calls"; }
+refresh_nvidia_notify_hook() { echo nvidia-config >> "$TARGET_HOME/calls"; }
+'''
+    script = shell + definitions + r'''
+refresh_harnesses_from_source
+test "${ACC_HARNESS_REFRESH_ONLY-unset}" = unset
+test "${ACC_SKIP_SERVICE_START-unset}" = unset
+echo explicit >> "$TARGET_HOME/calls"
+refresh_installed_agent_wrappers
+rm "$TARGET_HOME/.local/bin/nvidia"
+echo absent >> "$TARGET_HOME/calls"
+refresh_harnesses_from_source
+'''
+    proc = subprocess.run(
+        ["bash", "-c", script, "refresh-probe", str(tmp_path), str(ROOT_DIR)],
+        capture_output=True, text=True, check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert (tmp_path / "calls").read_text(encoding="utf-8").splitlines() == [
+        "dispatcher", "nvidia-config", "tracker", "explicit", "native-setup",
+        "absent", "dispatcher", "tracker",
+    ]
+    print(None)
+
+
 def test_graphify_component_keeps_claude_and_removes_codex_registration(tmp_path):
     """Graphify stays on Claude; leftover Codex/shared-agents/other platforms are removed."""
     components = (ROOT_DIR / "installer" / "components.sh").read_text(encoding="utf-8")
