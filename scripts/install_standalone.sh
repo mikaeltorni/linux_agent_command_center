@@ -118,6 +118,8 @@ preinstall_agent_command_center_runtime() {
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/agent_phase_resolve.py" "$bin_dir/agent_phase_resolve.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/agent_run_start.py" "$bin_dir/agent_run_start.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/agent_work_history.py" "$bin_dir/agent_work_history.py"
+  run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/agent_task_estimation.py" "$bin_dir/agent_task_estimation.py"
+  run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/agent_workflow_status.py" "$bin_dir/agent_workflow_status.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/agent_status_publisher.py" "$bin_dir/agent_status_publisher.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/acc_model_status_bar.py" "$bin_dir/acc_model_status_bar.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/acc_token_usage.py" "$bin_dir/acc_token_usage.py"

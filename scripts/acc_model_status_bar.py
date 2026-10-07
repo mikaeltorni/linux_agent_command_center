@@ -500,6 +500,7 @@ def _agent_row(
         "run_active": run_active,
         "workflow": None if phase == "DONE" and row.get("ready_completed_at")
             else agent_workflow_payload(registry_entry),
+        "task_time_estimate": row.get("task_time_estimate"),
         "goal_active": bool(row.get("goal_active")),
         "queued_reset_at": str(row.get("queued_reset_at") or "").strip(),
     }
