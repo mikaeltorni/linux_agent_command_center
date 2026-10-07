@@ -103,6 +103,12 @@ from acc_window_index import (  # type: ignore
     publish_window_index,
     window_index_path,
 )
+from acc_cli_windows import (  # type: ignore
+    assign_in_progress_ids,
+    cx_indicator_token,
+    paint_cli_window_id,
+    publish_cli_window_ids,
+)
 from agent_task_estimation import read_plan_estimate
 from agent_workflow_status import (  # type: ignore
     WorkflowTask,
@@ -178,6 +184,9 @@ BANNER_BG_RGB = (0x14, 0x14, 0x18)
 BANNER_OPACITY = 0.92
 BANNER_PAD_X = 10
 BANNER_PAD_Y = 3
+# X11 ParentRelative. The window id glyph uses this pixmap instead of a
+# filled background so the digits have no black box behind them.
+PARENT_RELATIVE_PIXMAP = 1
 # Workspace number badge: its own box in the same top-left corner, drawn left
 # of the CX/rate-limit banner with a small gap so the two read as two separate
 # markers instead of one run-on strip.
@@ -190,6 +199,38 @@ WORKFLOW_PANEL_TOP = 42
 # content to an expose (strips select no events) without redrawing at the
 # outline's monitor-refresh poll rate.
 BANNER_REDRAW_SECONDS = 1.0
+
+
+def plan_window_id_paint(
+    display_id: int | None,
+    *,
+    banner_box: tuple[int, int, int, int] | None,
+    cx_text: str | None,
+    cx_text_width: int,
+    pad_x: int,
+):
+    """Plan the white window-id digits beside one CX indicator.
+
+    Parameters: display_id - contiguous in-progress id, or None; banner_box -
+        chip or badge-edge box the digits sit against; cx_text - banner text
+        that may start with CXn; cx_text_width - pixel width of that token;
+        pad_x - horizontal padding that must stay behind the digits.
+
+    Returns: the unfilled white paint, or None when the window has no id.
+    """
+    print(
+        f"display_id={display_id} banner_box={banner_box} cx_text={cx_text} "
+        f"cx_text_width={cx_text_width} pad_x={pad_x}"
+    )
+    paint = paint_cli_window_id(
+        display_id,
+        banner_box=banner_box,
+        cx_text=cx_text,
+        cx_text_width=cx_text_width,
+        pad_x=pad_x,
+    )
+    print(paint)
+    return paint
 
 
 def detect_poll_seconds() -> float:
@@ -277,6 +318,7 @@ _X11.XSetErrorHandler.restype = ctypes.c_void_p
 _X11.XSelectInput.argtypes = [DisplayPtr, Window, ctypes.c_long]
 _X11.XClearWindow.argtypes = [DisplayPtr, Window]
 _X11.XSetWindowBackground.argtypes = [DisplayPtr, Window, ctypes.c_ulong]
+_X11.XSetWindowBackgroundPixmap.argtypes = [DisplayPtr, Window, ctypes.c_ulong]
 _X11.XQueryTree.argtypes = [
     DisplayPtr,
     Window,
@@ -1116,6 +1158,79 @@ class X11Display:
                 width if horizontal else 1, 1 if horizontal else height,
             )
 
+    def create_glyph_window(self) -> int:
+        """Create an unmapped window whose background is its parent.
+
+        Parameters: self - the X11 display.
+
+        Returns: the new window id.
+        """
+        print(f"self={object.__repr__(self)}")
+        win = _X11.XCreateSimpleWindow(
+            self.dpy,
+            self.root,
+            0,
+            0,
+            1,
+            1,
+            0,
+            0,
+            0,
+        )
+        attrs = XSetWindowAttributes()
+        attrs.override_redirect = 1
+        _X11.XChangeWindowAttributes(
+            self.dpy, win, CWOverrideRedirect, ctypes.byref(attrs)
+        )
+        _X11.XStoreName(self.dpy, win, b"phrase-outline-window-id")
+        self._set_skip_hints(win)
+        # ParentRelative, and no opacity property: a filled or translucent
+        # window would read as a black box behind the white digits.
+        _X11.XSetWindowBackgroundPixmap(self.dpy, win, PARENT_RELATIVE_PIXMAP)
+        _X11.XFlush(self.dpy)
+        result = int(win)
+        print(result)
+        return result
+
+    def place_glyph(
+        self,
+        win: int,
+        x: int,
+        y: int,
+        w: int,
+        h: int,
+        parent: int | None = None,
+    ) -> None:
+        """Move one parent-relative glyph window without painting a fill.
+
+        Parameters: self - the X11 display; win - glyph window id; x - left
+            edge; y - top edge; w - width in pixels; h - height in pixels;
+            parent - frame window to adopt, or None.
+
+        Returns: None.
+        """
+        print(
+            f"self={object.__repr__(self)} win={win} x={x} y={y} "
+            f"w={w} h={h} parent={parent}"
+        )
+        _X11.XSetWindowBackgroundPixmap(self.dpy, win, PARENT_RELATIVE_PIXMAP)
+        if parent is not None:
+            self.reparent(win, parent, x, y)
+        _X11.XMoveResizeWindow(
+            self.dpy,
+            win,
+            int(x),
+            int(y),
+            max(1, int(w)),
+            max(1, int(h)),
+        )
+        _X11.XClearWindow(self.dpy, win)
+        self._set_skip_hints(win)
+        _X11.XMapWindow(self.dpy, win)
+        _X11.XRaiseWindow(self.dpy, win)
+        _X11.XFlush(self.dpy)
+        print(None)
+
     def destroy(self, win: int) -> None:
         """Destroy one strip window and flush the X11 connection."""
         _X11.XDestroyWindow(self.dpy, win)
@@ -1440,6 +1555,181 @@ class ReadyGlowJournal:
                     LOGGER.debug("ready glow temporary state cleanup failed: %s", exc)
 
 
+class WindowIdGlyphHost:
+    """White window-id digits with no filled background."""
+
+    def __init__(self, display: X11Display, note_id: str) -> None:
+        """Create a glyph host that opens its window on the first paint.
+
+        Parameters: self - the glyph host; display - shared X11 display;
+            note_id - outline id this number belongs to.
+
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)} display={display} note_id={note_id}")
+        self.display = display
+        self.note_id = note_id
+        self.win = 0
+        self._draw: Any = None
+        self._visible = False
+        self._last_paint: Any = None
+        self._last_parent: int | None = None
+        print(None)
+
+    def _ensure_window(self) -> bool:
+        """Create the parent-relative glyph window when it is missing.
+
+        Parameters: self - the glyph host.
+
+        Returns: True when a usable window exists.
+        """
+        print(f"self={object.__repr__(self)}")
+        if self.win and self.display.window_exists(self.win):
+            print(True)
+            return True
+        if _XFT is None or self.display.xft_font() is None:
+            print(False)
+            return False
+        self._destroy_draw()
+        self.win = self.display.create_glyph_window()
+        self._draw = _XFT.XftDrawCreate(
+            self.display.dpy, Window(self.win), self.display.visual, self.display.cmap
+        )
+        self._visible = False
+        self._last_paint = None
+        result = bool(self._draw)
+        print(result)
+        return result
+
+    def _destroy_draw(self) -> None:
+        """Release the Xft draw context if one exists.
+
+        Parameters: self - the glyph host.
+
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)}")
+        if self._draw and _XFT is not None:
+            _XFT.XftDrawDestroy(self._draw)
+        self._draw = None
+        print(None)
+
+    def place(
+        self,
+        paint: Any,
+        parent: int | None,
+        offset: tuple[int, int, int, int] | None,
+    ) -> Any:
+        """Draw the white digits at the paint origin, or hide them.
+
+        Parameters: self - the glyph host; paint - unfilled white paint, or
+            None; parent - frame window to adopt; offset - parent geometry
+            for parent-relative coordinates.
+
+        Returns: the paint that was drawn, or None when nothing is shown.
+        """
+        print(
+            f"self={object.__repr__(self)} paint={paint} "
+            f"parent={parent} offset={offset}"
+        )
+        if paint is None or not self._ensure_window():
+            self.hide()
+            print(None)
+            return None
+        extents = self.display.text_extents(paint.text)
+        if not extents:
+            self.hide()
+            print(None)
+            return None
+        text_width, line_height, ascent = extents
+        place_x, place_y = int(paint.x), int(paint.y)
+        if parent is not None and offset is not None:
+            place_x, place_y = place_x - offset[0], place_y - offset[1]
+        same = (
+            self._visible
+            and self._last_paint == paint
+            and self._last_parent == parent
+        )
+        if not same:
+            self.display.place_glyph(
+                self.win,
+                place_x,
+                place_y,
+                max(1, text_width),
+                max(1, line_height),
+                parent=parent if offset is not None else None,
+            )
+            self._paint_text(paint.text, ascent)
+            self._last_paint = paint
+            self._last_parent = parent
+            self._visible = True
+        print(paint)
+        return paint
+
+    def _paint_text(self, text: str, ascent: int) -> None:
+        """Draw white digits at the window origin with no padding.
+
+        Parameters: self - the glyph host; text - the display id digits;
+            ascent - font ascent used as the baseline.
+
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)} text={text} ascent={ascent}")
+        font = self.display.xft_font()
+        if font is None or self._draw is None or _XFT is None:
+            print(None)
+            return None
+        color = self.display.xft_color((255, 255, 255))
+        if color is None:
+            print(None)
+            return None
+        encoded = text.encode("utf-8")
+        _XFT.XftDrawStringUtf8(
+            self._draw,
+            ctypes.byref(color),
+            font,
+            0,
+            int(ascent),
+            encoded,
+            len(encoded),
+        )
+        _X11.XFlush(self.display.dpy)
+        print(None)
+        return None
+
+    def hide(self) -> None:
+        """Unmap the glyph window.
+
+        Parameters: self - the glyph host.
+
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)}")
+        if self.win and self._visible:
+            _X11.XUnmapWindow(self.display.dpy, self.win)
+            _X11.XFlush(self.display.dpy)
+        self._visible = False
+        self._last_paint = None
+        self._last_parent = None
+        print(None)
+
+    def destroy(self) -> None:
+        """Destroy the glyph window and release its draw context.
+
+        Parameters: self - the glyph host.
+
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)}")
+        self._destroy_draw()
+        if self.win:
+            self.display.destroy(self.win)
+        self.win = 0
+        self._visible = False
+        self._last_paint = None
+        print(None)
+
+
 class OutlineFrameHost:
     """Four solid X11 strips for one note."""
 
@@ -1451,11 +1741,16 @@ class OutlineFrameHost:
     ) -> None:
         """Create the four edge strip windows for one note's frame.
 
-        Args:
-            display: Shared X11 display wrapper.
-            spec: Initial color, opacity, and thickness for the frame.
-            ready_journal: Durable completion/acknowledgement store, when installed.
+        Parameters: self - the frame host; display - shared X11 display;
+            spec - initial color, opacity, and thickness; ready_journal -
+            durable completion store, or None.
+
+        Returns: None.
         """
+        print(
+            f"self={object.__repr__(self)} display={display} spec={spec} "
+            f"ready_journal={ready_journal}"
+        )
         self.display = display
         self.spec = spec
         self.ready_journal = ready_journal
@@ -1491,6 +1786,9 @@ class OutlineFrameHost:
         )
         self.workflow_project = ""
         self._workflow_checked_at = 0.0
+        self.display_id: int | None = None
+        self.window_id = WindowIdGlyphHost(display, spec.note_id)
+        print(None)
 
     def update_spec(self, spec: FrameSpec) -> None:
         """Replace the frame's appearance spec; applied on the next ``place`` call."""
@@ -1789,41 +2087,138 @@ class OutlineFrameHost:
 
         The number badge is placed first because its rendered width decides how
         far the CX/rate-limit banner is indented; the gap between them keeps the
-        two boxes visually separate. Age is placed next so its width can reserve
-        the tags box immediately to its left; a zero-width tags place leaves
-        the age x unchanged.
+        two boxes visually separate. The window id is then drawn just outside
+        that banner. Age is placed next so its width can reserve the tags box
+        immediately to its left; a zero-width tags place leaves the age x
+        unchanged.
 
-        Args:
-            x: Terminal frame left edge in root coordinates.
-            y: Terminal frame top edge in root coordinates.
-            width: Terminal frame width in pixels.
-            parent: Terminal frame window to reparent into, or None.
-            offset: ``parent`` geometry for parent-relative coordinates.
+        Parameters: self - the frame host; x - frame left edge; y - frame top
+            edge; width - frame width; parent - frame window, or None;
+            offset - parent geometry for parent-relative coordinates.
+
+        Returns: None.
         """
+        print(
+            f"self={object.__repr__(self)} x={x} y={y} width={width} "
+            f"parent={parent} offset={offset}"
+        )
         thickness = self.spec.thickness
         badge_width = self.index.place(x, y, width, thickness, parent, offset)
         self.banner.indent = badge_width + INDEX_BADGE_GAP_X if badge_width else 0
         self.banner.place(x, y, width, thickness, parent, offset)
+        self._place_window_id(parent, offset)
         age_width = self.age.place(x, y, width, thickness, parent, offset)
         extra = age_width + TAGS_GAP_X if age_width else 0
         self.tags.reserve = self.age.reserve + extra
         self.tags.place(x, y, width, thickness, parent, offset)
         self._refresh_workflow()
         self.workflow.place(x, y, width, thickness, parent, offset)
+        print(None)
+
+    def _cx_token_width(self) -> tuple[str, int]:
+        """Measure the leading CXn token on this frame's banner.
+
+        Parameters: self - the frame host.
+
+        Returns: the token and its pixel width, or an empty token and zero.
+        """
+        print(f"self={object.__repr__(self)}")
+        spec = self.banner.spec
+        if spec is None:
+            print(("", 0))
+            return "", 0
+        try:
+            text = str(spec.text(time.time()) or "")
+        except Exception:
+            text = ""
+        first = text.splitlines()[0] if text else ""
+        token = cx_indicator_token(first)
+        if not token:
+            print(("", 0))
+            return "", 0
+        extents = self.display.text_extents(token)
+        width = int(extents[0]) if extents else 0
+        print((token, width))
+        return token, width
+
+    def _window_id_box(self) -> tuple[int, int, int, int] | None:
+        """Choose the box whose right edge anchors the window id.
+
+        Parameters: self - the frame host.
+
+        Returns: the banner box, or a zero-width box at the badge's right edge.
+        """
+        print(f"self={object.__repr__(self)}")
+        banner_box = self.banner._last_box if self.banner._visible else None
+        if banner_box is not None:
+            print(banner_box)
+            return banner_box
+        index_box = self.index._last_box if self.index._visible else None
+        if index_box is None:
+            print(None)
+            return None
+        box_x, box_y, box_width, box_height = index_box
+        box = (box_x + box_width, box_y, 0, box_height)
+        print(box)
+        return box
+
+    def _place_window_id(
+        self,
+        parent: int | None,
+        offset: tuple[int, int, int, int] | None,
+    ) -> None:
+        """Paint this frame's display id as white digits beside CX.
+
+        Parameters: self - the frame host; parent - frame window, or None;
+            offset - parent geometry for parent-relative coordinates.
+
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)} parent={parent} offset={offset}")
+        glyph = getattr(self, "window_id", None)
+        if glyph is None:
+            print(None)
+            return None
+        token, token_width = self._cx_token_width()
+        paint = plan_window_id_paint(
+            getattr(self, "display_id", None),
+            banner_box=self._window_id_box(),
+            cx_text=token,
+            cx_text_width=token_width,
+            pad_x=BANNER_PAD_X,
+        )
+        glyph.place(paint, parent, offset)
+        print(None)
 
     def hide(self) -> None:
-        """Unmap all four strips (and every corner label) and forget placement state."""
+        """Unmap all four strips, the corner labels, and the window id.
+
+        Parameters: self - the frame host.
+
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)}")
         self._set_outline_visible(False)
         self.index.hide()
         self.banner.hide()
         self.age.hide()
         self.tags.hide()
         self.workflow.hide()
+        glyph = getattr(self, "window_id", None)
+        if glyph is not None:
+            glyph.hide()
         self.last_frame = None
         self.last_place_key = None
+        print(None)
 
     def destroy(self) -> None:
-        """Destroy all four strips and every corner label, and clear cached state."""
+        """Destroy the strips, the corner labels, and the window id.
+
+        Parameters: self - the frame host.
+
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)}")
         for win in self.wins.values():
             self.display.destroy(win)
         self.wins.clear()
@@ -1832,8 +2227,12 @@ class OutlineFrameHost:
         self.age.destroy()
         self.tags.destroy()
         self.workflow.destroy()
+        glyph = getattr(self, "window_id", None)
+        if glyph is not None:
+            glyph.destroy()
         self.last_frame = None
         self.last_place_key = None
+        print(None)
 
 
 def read_window_geometry(x11_id: int) -> tuple[int, int, int, int] | None:
@@ -2054,7 +2453,13 @@ class OutlineHelperApp:
     """Stdin protocol loop (no GTK)."""
 
     def __init__(self) -> None:
-        """Open the X11 display and start with no frames and no cached desktop."""
+        """Open the X11 display and start with no frames and no cached desktop.
+
+        Parameters: self - the outline helper.
+
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)}")
         self.display = X11Display()
         self.ready_journal = ReadyGlowJournal()
         self.frames: dict[str, OutlineFrameHost] = {}
@@ -2076,6 +2481,10 @@ class OutlineHelperApp:
         # And for the tags box left of that age label.
         self._tags: dict[str, TagsSpec] = {}
         self._workflows: dict[str, str] = {}
+        self._in_progress: dict[str, bool] = {}
+        self._progress_seen: set[str] = set()
+        self._published_cli_signature: tuple[tuple[str, int], ...] = ()
+        print(None)
 
     def run(self) -> int:
         """Block on stdin + geometry poll until QUIT/EOF."""
@@ -2107,12 +2516,20 @@ class OutlineHelperApp:
         return 0
 
     def _handle_line(self, line: str) -> bool:
-        """Handle one protocol line. Return True to quit."""
+        """Handle one protocol line.
+
+        Parameters: self - the outline helper; line - one stdin protocol line.
+
+        Returns: True when the helper should quit.
+        """
+        print(f"self={object.__repr__(self)} line={line}")
         parts = line.strip().split()
         if not parts:
+            print(False)
             return False
         cmd = parts[0].upper()
         if cmd == "QUIT":
+            print(True)
             return True
         if cmd == "CLEAR":
             for host in list(self.frames.values()):
@@ -2122,6 +2539,9 @@ class OutlineHelperApp:
             self._ages.clear()
             self._tags.clear()
             self._workflows.clear()
+            self._in_progress.clear()
+            self._progress_seen.clear()
+            print(False)
             return False
         if cmd == "REMOVE" and len(parts) >= 2:
             host = self.frames.pop(parts[1], None)
@@ -2129,20 +2549,31 @@ class OutlineHelperApp:
             self._ages.pop(parts[1], None)
             self._tags.pop(parts[1], None)
             self._workflows.pop(parts[1], None)
+            self._in_progress.pop(parts[1], None)
+            self._progress_seen.discard(parts[1])
             if host is not None:
                 host.destroy()
+            print(False)
+            return False
+        if cmd == "PROGRESS" and len(parts) >= 3:
+            self._handle_progress(parts)
+            print(False)
             return False
         if cmd == "LABEL" and len(parts) >= 3:
             self._handle_label(parts)
+            print(False)
             return False
         if cmd == "AGE" and len(parts) >= 3:
             self._handle_age(parts)
+            print(False)
             return False
         if cmd == "TAGS" and len(parts) >= 3:
             self._handle_tags(parts)
+            print(False)
             return False
         if cmd == "WORKFLOW" and len(parts) >= 3:
             self._handle_workflow(parts)
+            print(False)
             return False
         if cmd == "UPSERT" and len(parts) >= 8:
             note_id = parts[1]
@@ -2154,6 +2585,7 @@ class OutlineHelperApp:
                 opacity = max(0.2, min(1.0, float(parts[6])))
                 thickness = max(1, min(24, int(parts[7])))
             except ValueError:
+                print(False)
                 return False
             spec = FrameSpec(
                 note_id=note_id,
@@ -2176,7 +2608,23 @@ class OutlineHelperApp:
             host.set_tags(self._tags.get(note_id))
             host.set_workflow_project(self._workflows.get(note_id, ""))
             self._place_host(host)
+        print(False)
         return False
+
+    def _handle_progress(self, parts: list[str]) -> None:
+        """Remember whether one outlined window is still in progress.
+
+        Parameters: self - the outline helper; parts - whitespace-split
+            PROGRESS line.
+
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)} parts={parts}")
+        note_id = parts[1]
+        flag = parts[2] == "1"
+        self._progress_seen.add(note_id)
+        self._in_progress[note_id] = flag
+        print(None)
 
     def _handle_workflow(self, parts: list[str]) -> None:
         """Remember the project path even when its frame has not arrived yet."""
@@ -2427,6 +2875,48 @@ class OutlineHelperApp:
         else:
             LOGGER.warning("window numbering publish failed count=%d", len(published))
 
+    def _apply_cli_ids(
+        self,
+        samples: dict[str, tuple[int | None, tuple[int, int, int, int] | None]],
+    ) -> tuple[tuple[str, int], ...]:
+        """Number in-progress frames and store each display id on its host.
+
+        Parameters: self - the outline helper; samples - per-note desktop and
+            geometry from the current poll.
+
+        Returns: the published (instance id, display id) pairs.
+        """
+        print(f"self={object.__repr__(self)} samples={samples}")
+        rows = []
+        for note_id, host in self.frames.items():
+            desktop, geom = samples.get(note_id, (None, None))
+            if geom is None:
+                host.display_id = None
+                continue
+            seen = note_id in self._progress_seen
+            in_progress = self._in_progress[note_id] if seen else True
+            x, y, _width, _height = geom
+            rows.append({
+                "note_id": note_id,
+                "desktop": desktop,
+                "x": x,
+                "y": y,
+                "in_progress": in_progress,
+            })
+        numbered = assign_in_progress_ids(rows)
+        by_id = {
+            str(row["instance_id"]): int(row["display_id"])
+            for row in numbered
+        }
+        for note_id, host in self.frames.items():
+            host.display_id = by_id.get(note_id)
+        signature = tuple(sorted(by_id.items()))
+        if signature != self._published_cli_signature:
+            self._published_cli_signature = signature
+            publish_cli_window_ids(numbered)
+        print(signature)
+        return signature
+
     def _place_host(
         self,
         host: OutlineFrameHost,
@@ -2465,18 +2955,22 @@ class OutlineHelperApp:
     def _place_all(self) -> bool:
         """Sample every frame once, renumber the badges, and place the strips.
 
-        Returns:
-            True when any frame's geometry jumped (Super+T-sized retile).
+        Parameters: self - the outline helper.
+
+        Returns: True when any frame's geometry jumped.
         """
+        print(f"self={object.__repr__(self)}")
         samples = {
             note_id: self._sample_host(host)
             for note_id, host in list(self.frames.items())
         }
         self._apply_indexes(samples)
+        self._apply_cli_ids(samples)
         jumped = False
         for note_id, host in list(self.frames.items()):
             if self._place_host(host, samples.get(note_id)):
                 jumped = True
+        print(jumped)
         return jumped
 
     def _poll_geometries(self) -> None:

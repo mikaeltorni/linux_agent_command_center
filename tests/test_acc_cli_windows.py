@@ -8,6 +8,11 @@ Coverage inventory:
 - rejection: a mapping with no note, tmux, or key is not given a fake id
 - success: in-progress windows, including the current one, are numbered 0..N-1
 - rejection: a finished window does not consume a display id
+- success: the helper paint path places a white unfilled number at the CX banner's right edge
+- rejection: a missing or negative display id is not painted
+- success: the per-workspace badge stays 1-based while display ids are global
+- success: published cli window ids match the assigned numbers
+- success: a DONE outline is marked not in progress and a running one is
 """
 
 from __future__ import annotations
@@ -147,4 +152,169 @@ def test_blank_window_is_not_given_a_fake_identifier():
     print("parameters=none")
     identified = identify_cli_windows(({"note_id": "  ", "tmux_name": ""},))
     assert identified == ()
+    print(None)
+
+
+def test_window_id_paint_is_white_beside_the_cx_indicator():
+    """Check that the helper paints a white number outside the CX chip.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    from kitty_outline_helper import plan_window_id_paint
+
+    paint = plan_window_id_paint(
+        2,
+        banner_box=(100, 8, 44, 20),
+        cx_text="CX3",
+        cx_text_width=24,
+        pad_x=10,
+    )
+    assert paint is not None
+    assert paint.text == "2"
+    assert paint.rgb == (255, 255, 255)
+    assert paint.background is None
+    assert paint.filled is False
+    assert paint.x == 144
+    assert paint.y == 8
+    assert paint.x >= 100 + 10 + 24
+    print(None)
+
+
+def test_missing_display_id_is_not_painted():
+    """Check that a window without a display id gets no number.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    from kitty_outline_helper import plan_window_id_paint
+
+    assert plan_window_id_paint(
+        None,
+        banner_box=(100, 8, 44, 20),
+        cx_text="CX1",
+        cx_text_width=20,
+        pad_x=10,
+    ) is None
+    assert plan_window_id_paint(
+        -1,
+        banner_box=(100, 8, 44, 20),
+        cx_text="CX1",
+        cx_text_width=20,
+        pad_x=10,
+    ) is None
+    print(None)
+
+
+def test_workspace_badge_stays_separate_from_global_display_ids():
+    """Check that workspace badges still restart at 1 on each desktop.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    from acc_window_grid import GridWindow, assign_workspace_indexes
+
+    badges = assign_workspace_indexes((
+        GridWindow("a", 0, 0, 0, 10, 10),
+        GridWindow("b", 0, 20, 0, 10, 10),
+        GridWindow("c", 1, 0, 0, 10, 10),
+    ))
+    assert badges == {"a": 1, "b": 2, "c": 1}
+    numbered = assign_in_progress_ids((
+        {"note_id": "a", "desktop": 0, "x": 0, "y": 0, "in_progress": True},
+        {"note_id": "b", "desktop": 0, "x": 20, "y": 0, "in_progress": True},
+        {
+            "note_id": "c",
+            "desktop": 1,
+            "x": 0,
+            "y": 0,
+            "in_progress": True,
+            "current": True,
+        },
+    ))
+    assert [row["display_id"] for row in numbered] == [0, 1, 2]
+    assert numbered[2]["current"] is True
+    print(None)
+
+
+def test_published_ids_match_the_assigned_numbers(tmp_path):
+    """Check that the published id file keeps the assigned display ids.
+
+    Parameters: tmp_path - pytest temporary directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    import json
+
+    from acc_cli_windows import publish_cli_window_ids
+
+    numbered = assign_in_progress_ids((
+        {"note_id": "current", "desktop": 0, "x": 0, "y": 0, "in_progress": True, "current": True},
+        {"note_id": "other", "desktop": 0, "x": 40, "y": 0, "in_progress": True},
+    ))
+    path = tmp_path / "cli_window_ids.json"
+    assert publish_cli_window_ids(numbered, path) is True
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    assert [row["display_id"] for row in payload["windows"]] == [0, 1]
+    assert payload["windows"][0]["instance_id"] == "current"
+    print(None)
+
+
+def test_done_outline_is_excluded_from_the_progress_map():
+    """Check that a DONE window is not marked in progress for the outline.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    from unittest.mock import MagicMock
+
+    from kitty_outline import KittyOutlineSync, KittyOutlineTarget, OutlineNoteInput
+
+    frames = MagicMock()
+    syncer = KittyOutlineSync(which=lambda _name: None, frame_controller=frames)
+    syncer.sync(
+        notes=[
+            OutlineNoteInput(note_id="live"),
+            OutlineNoteInput(note_id="done"),
+        ],
+        phases={"live": "RUNNING", "done": "DONE"},
+        targets=[
+            KittyOutlineTarget(
+                note_id="live",
+                listen_on="unix:@live",
+                window_id="1",
+                platform_window_id=11,
+            ),
+            KittyOutlineTarget(
+                note_id="done",
+                listen_on="unix:@done",
+                window_id="2",
+                platform_window_id=22,
+            ),
+        ],
+        focused_window_id=1,
+    )
+    progress = frames.sync_desired.call_args.kwargs["progress"]
+    assert progress["live"] is True
+    assert progress["done"] is False
+    print(None)
+
+
+def test_installers_copy_the_cli_window_module():
+    """Check that both installers deploy the module the outline helper imports.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    for relative in ("lib/codex_agent_tracker.sh", "scripts/install_standalone.sh"):
+        source = (root / relative).read_text(encoding="utf-8")
+        assert '"$bin_dir/acc_cli_windows.py"' in source, relative
     print(None)

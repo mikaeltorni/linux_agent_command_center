@@ -605,6 +605,20 @@ def build_frame_label_line(note_id: str, timer: Any | None) -> str:
     return f"LABEL {outline_id} {r} {g} {b} {int(timer.deadline)} {prefix}"
 
 
+def build_frame_progress_line(note_id: str, in_progress: bool) -> str:
+    """Build one PROGRESS line for an outlined CLI window.
+
+    Parameters: note_id - stable outline id; in_progress - whether that
+        window still counts toward the 0..N-1 display ids.
+
+    Returns: a single protocol line without a trailing newline.
+    """
+    print(f"note_id={note_id} in_progress={in_progress}")
+    line = f"PROGRESS {(note_id or '').strip()} {1 if in_progress else 0}"
+    print(line)
+    return line
+
+
 def build_frame_age_line(note_id: str, age: Any | None) -> str:
     """Build one AGE line for the top-right activity/run-timer label.
 
@@ -1830,7 +1844,14 @@ class OutlineFrameController:
         spawn: Callable[[], subprocess.Popen[Any]] | None = None,
         logger: Any = None,
     ) -> None:
-        """Store the spawn factory and logger; the helper starts lazily on first write."""
+        """Store the spawn factory and logger; the helper starts lazily on first write.
+
+        Parameters: self - the frame controller; spawn - optional helper
+            process factory; logger - project logger.
+
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)} spawn={spawn} logger={logger}")
         self._logger = logger
         self._spawn = spawn or self._default_spawn
         self._process: subprocess.Popen[Any] | None = None
@@ -1843,6 +1864,8 @@ class OutlineFrameController:
         # note_id → last sent tags-box fingerprint.
         self._tags: dict[str, str] = {}
         self._workflows: dict[str, str] = {}
+        self._progress: dict[str, str] = {}
+        print(None)
 
     def _default_spawn(self) -> subprocess.Popen[Any]:
         """Spawn the X11 outline helper process with a pipe-connected stdin."""
@@ -1884,7 +1907,13 @@ class OutlineFrameController:
         )
 
     def _ensure(self) -> TextIO | None:
-        """Return the helper's stdin, restarting the helper when it is not running."""
+        """Return the helper's stdin, restarting the helper when it is not running.
+
+        Parameters: self - the frame controller.
+
+        Returns: the helper stdin, or None when the helper cannot start.
+        """
+        print(f"self={object.__repr__(self)}")
         with self._lock:
             if self._process is None or self._process.poll() is not None:
                 try:
@@ -1896,6 +1925,7 @@ class OutlineFrameController:
                     self._ages.clear()
                     self._tags.clear()
                     self._workflows.clear()
+                    self._progress.clear()
                 except Exception as error:
                     _log(
                         self._logger,
@@ -1904,8 +1934,10 @@ class OutlineFrameController:
                         error=str(error),
                     )
                     self._process = None
+                    print(None)
                     return None
             stdin = self._process.stdin
+            print(stdin)
             return stdin
 
     def upsert(
@@ -2046,8 +2078,39 @@ class OutlineFrameController:
                 self._workflows.pop(note_id, None)
         return ok
 
+    def progress(self, note_id: str, in_progress: bool) -> bool:
+        """Tell the helper whether one window still receives a display id.
+
+        Parameters: self - the frame controller; note_id - stable outline id;
+            in_progress - False for a finished window.
+
+        Returns: True when the line was written or was already current.
+        """
+        print(
+            f"self={object.__repr__(self)} note_id={note_id} "
+            f"in_progress={in_progress}"
+        )
+        if not note_id:
+            print(False)
+            return False
+        token = "1" if in_progress else "0"
+        if self._progress.get(note_id) == token:
+            print(True)
+            return True
+        ok = self._write(build_frame_progress_line(note_id, in_progress))
+        if ok:
+            self._progress[note_id] = token
+        print(ok)
+        return ok
+
     def remove(self, note_id: str) -> bool:
-        """Remove the edge frame for one note."""
+        """Remove the edge frame for one note.
+
+        Parameters: self - the frame controller; note_id - stable outline id.
+
+        Returns: True when the remove line was written.
+        """
+        print(f"self={object.__repr__(self)} note_id={note_id}")
         ok = self._write(build_frame_remove_line(note_id))
         if ok:
             self._active.discard(note_id)
@@ -2055,10 +2118,18 @@ class OutlineFrameController:
             self._ages.pop(note_id, None)
             self._tags.pop(note_id, None)
             self._workflows.pop(note_id, None)
+            self._progress.pop(note_id, None)
+        print(ok)
         return ok
 
     def clear(self) -> bool:
-        """Remove every edge frame."""
+        """Remove every edge frame.
+
+        Parameters: self - the frame controller.
+
+        Returns: True when the clear line was written.
+        """
+        print(f"self={object.__repr__(self)}")
         ok = self._write("CLEAR")
         if ok:
             self._active.clear()
@@ -2066,6 +2137,8 @@ class OutlineFrameController:
             self._ages.clear()
             self._tags.clear()
             self._workflows.clear()
+            self._progress.clear()
+        print(ok)
         return ok
 
     def sync_desired(
@@ -2075,6 +2148,7 @@ class OutlineFrameController:
         ages: Mapping[str, Any] | None = None,
         tags: Mapping[str, Any] | None = None,
         workflow_projects: Mapping[str, str] | None = None,
+        progress: Mapping[str, bool] | None = None,
     ) -> None:
         """Apply frames for desired note→(x11_id, color); remove the rest.
 
@@ -2088,8 +2162,25 @@ class OutlineFrameController:
                 left of the age label. Missing ids are cleared.
             workflow_projects: Optional note_id → launch directory whose plan
                 the helper reads and renders. Missing ids clear the panel.
+            progress: Optional note_id → whether the window is still in
+                progress. Sent before the frame so a finished window is not
+                numbered. Missing maps leave the helper's previous flag.
+
+        Parameters: self - the frame controller; desired - note id to window
+            and color; timers - CX banners; ages - activity labels; tags -
+            tag boxes; workflow_projects - plan paths; progress - in-progress
+            flags.
+
+        Returns: None.
         """
+        print(
+            f"self={object.__repr__(self)} desired={desired} timers={timers} "
+            f"ages={ages} tags={tags} workflow_projects={workflow_projects} "
+            f"progress={progress}"
+        )
         for note_id, (x11_id, color) in desired.items():
+            if progress is not None:
+                self.progress(note_id, bool(progress.get(note_id, False)))
             self.upsert(note_id, x11_id, color)
             self.label(note_id, (timers or {}).get(note_id))
             self.age(note_id, (ages or {}).get(note_id))
@@ -2097,6 +2188,7 @@ class OutlineFrameController:
             self.workflow(note_id, (workflow_projects or {}).get(note_id, ""))
         for note_id in list(self._active - set(desired)):
             self.remove(note_id)
+        print(None)
 
     def _write(self, line: str) -> bool:
         """Write one helper command line, returning False when the pipe is unusable."""
@@ -2391,7 +2483,23 @@ class KittyOutlineSync:
 
         Returns:
             Updated applied fingerprint map (also stored on ``self``).
+
+        Parameters: self - the outline syncer; notes - in-progress notes;
+            phases - note id to phase; note_tmux - note id to tmux name;
+            targets - resolved kitty windows; rate_limit_timers - CX banners;
+            activity_ages - age labels; note_tags - tag boxes;
+            workflow_projects - plan paths; focused_window_id - focused X11
+            window; completion_ids - done timestamps.
+
+        Returns: the applied fingerprint map.
         """
+        print(
+            f"self={object.__repr__(self)} notes={notes} phases={phases} "
+            f"note_tmux={note_tmux} targets={targets} "
+            f"rate_limit_timers={rate_limit_timers} activity_ages={activity_ages} "
+            f"note_tags={note_tags} workflow_projects={workflow_projects} "
+            f"focused_window_id={focused_window_id} completion_ids={completion_ids}"
+        )
         resolved_notes: Sequence[OutlineNoteInput]
         if notes is not None:
             resolved_notes = notes
@@ -2470,9 +2578,14 @@ class KittyOutlineSync:
                     for note_id, (x11, color) in frame_desired.items()
                 )
             )
+            progress_flags = {
+                note_id: str(phases.get(note_id) or "").strip().upper() != "DONE"
+                for note_id in frame_desired
+            }
             self._frames.sync_desired(
                 frame_desired, rate_limit_timers, activity_ages, note_tags,
                 workflow_projects,
+                progress=progress_flags,
             )
             if fingerprint != previous_frames:
                 self._frame_fingerprint = fingerprint
@@ -2522,7 +2635,9 @@ class KittyOutlineSync:
             listen_on=self._listen_on,
             logger=self._logger,
         )
-        return self.applied
+        result = self.applied
+        print(result)
+        return result
 
 
 def outline_notes_from_status_entries(

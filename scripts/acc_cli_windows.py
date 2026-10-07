@@ -6,8 +6,19 @@ when a display number is reused.
 
 from __future__ import annotations
 
+import json
+import os
+import re
+import tempfile
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
+
+from acc_window_index import window_index_path
+
+_CX_INDICATOR = re.compile(r"^CX\d+")
+CLI_WINDOW_IDS_FILENAME = "cli_window_ids.json"
 
 
 def identify_cli_windows(
@@ -140,3 +151,149 @@ def _display_sort_key(item: tuple[int, Mapping[str, Any]]) -> tuple[int, int, in
     key = (desktop_key, y_key, x_key, index)
     print(key)
     return key
+
+
+@dataclass(frozen=True)
+class WindowIdPaint:
+    """White digits drawn with no filled background."""
+
+    text: str
+    rgb: tuple[int, int, int]
+    background: None
+    filled: bool
+    x: int
+    y: int
+
+
+def cx_indicator_token(text: str | None) -> str:
+    """Return the leading CXn token from one banner string.
+
+    Parameters: text - banner text that may start with CX and a number.
+
+    Returns: the CX token, or an empty string when the text has none.
+    """
+    print(f"text={text}")
+    match = _CX_INDICATOR.match(str(text or "").strip())
+    result = match.group(0) if match else ""
+    print(result)
+    return result
+
+
+def paint_cli_window_id(
+    display_id: int | None,
+    *,
+    banner_box: tuple[int, int, int, int] | None,
+    cx_text: str | None = "",
+    cx_text_width: int = 0,
+    pad_x: int = 0,
+) -> WindowIdPaint | None:
+    """Place one white window id just outside the CX indicator's black chip.
+
+    Parameters: display_id - contiguous in-progress id, or None when the
+        window is not numbered; banner_box - left, top, width, and height of
+        the chip the number sits beside; cx_text - banner text that may start
+        with CXn; cx_text_width - pixel width of that CX token; pad_x -
+        horizontal padding inside the chip, which the digits must not cover.
+
+    Returns: the unfilled white paint, or None when there is nothing to show.
+    """
+    print(
+        f"display_id={display_id} banner_box={banner_box} "
+        f"cx_text={cx_text} cx_text_width={cx_text_width} pad_x={pad_x}"
+    )
+    if isinstance(display_id, bool) or banner_box is None:
+        print(None)
+        return None
+    try:
+        number = int(display_id)
+        box_x = int(banner_box[0])
+        box_y = int(banner_box[1])
+        box_width = int(banner_box[2])
+        token_width = int(cx_text_width or 0)
+        padding = int(pad_x or 0)
+    except (TypeError, ValueError, IndexError):
+        print(None)
+        return None
+    if number < 0:
+        print(None)
+        return None
+    banner_right = box_x + box_width
+    token = cx_indicator_token(cx_text)
+    token_right = box_x + padding + token_width if token else banner_right
+    # Digits start at the chip's right edge so they are not on its black pad.
+    # A chip narrower than the CX token still keeps the number to the token's right.
+    origin_x = banner_right if banner_right >= token_right else token_right
+    paint = WindowIdPaint(
+        text=str(number),
+        rgb=(255, 255, 255),
+        background=None,
+        filled=False,
+        x=origin_x,
+        y=box_y,
+    )
+    print(paint)
+    return paint
+
+
+def cli_window_ids_path(state_dir: Path | None = None) -> Path:
+    """Return the published CLI window id file.
+
+    Parameters: state_dir - optional state root; the tracker default is used
+        when this is omitted.
+
+    Returns: the cli_window_ids.json path beside the workspace index.
+    """
+    print(f"state_dir={state_dir}")
+    path = window_index_path(state_dir).with_name(CLI_WINDOW_IDS_FILENAME)
+    print(path)
+    return path
+
+
+def publish_cli_window_ids(
+    windows: Iterable[Mapping[str, Any]] | None,
+    path: Path | None = None,
+) -> bool:
+    """Write the display ids the outline helper is showing.
+
+    Parameters: windows - numbered in-progress window records; path - optional
+        JSON target.
+
+    Returns: True when the file was replaced.
+    """
+    print(f"windows={windows} path={path}")
+    target = Path(path) if path is not None else cli_window_ids_path()
+    payload = {
+        "windows": [
+            {
+                "instance_id": str(row.get("instance_id") or ""),
+                "display_id": int(row.get("display_id") or 0),
+                "note_id": str(row.get("note_id") or row.get("instance_id") or ""),
+                "desktop": row.get("desktop"),
+                "x": row.get("x"),
+                "y": row.get("y"),
+            }
+            for row in windows or ()
+            if isinstance(row, Mapping)
+        ]
+    }
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        handle = tempfile.NamedTemporaryFile(
+            "w",
+            encoding="utf-8",
+            dir=str(target.parent),
+            prefix=f".{target.name}.",
+            delete=False,
+        )
+        try:
+            with handle:
+                json.dump(payload, handle)
+            os.replace(handle.name, target)
+        except OSError:
+            os.unlink(handle.name)
+            raise
+    except (OSError, TypeError, ValueError):
+        print(False)
+        return False
+    print(True)
+    return True
