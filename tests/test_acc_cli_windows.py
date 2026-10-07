@@ -546,6 +546,7 @@ def test_wait_follows_the_snapshotted_instance_not_a_reused_display_id(tmp_path)
     )
     publish_cli_window_ids(rows, cli_window_ids_path(tmp_path))
     calls = {"count": 0}
+    delays = []
 
     def release(seconds):
         """Record the original instances only after a reused id is already done.
@@ -571,15 +572,27 @@ def test_wait_follows_the_snapshotted_instance_not_a_reused_display_id(tmp_path)
             )
         print(None)
 
+    def record_delay(seconds):
+        """Record the success delay without sleeping.
+
+        Parameters: seconds - delay requested after the instances are done.
+        Returns: None.
+        """
+        print(f"seconds={seconds}")
+        delays.append(seconds)
+        print(None)
+
     code = wait_for_selected_cli_windows(
         parse_cli_window_selector("2,4"),
         state_dir=tmp_path,
         env_file=env_file,
         poll_seconds=0.2,
         sleep=release,
+        delay_sleep=record_delay,
     )
     assert code == 0
     assert calls["count"] >= 2
+    assert delays == [5]
     print(None)
 
 
@@ -607,7 +620,7 @@ def test_all_and_workspace_range_wait_for_matching_in_progress_windows(tmp_path,
         {"instance_id": "desk-7", "display_id": 1, "note_id": "desk-7", "desktop": 7},
         {"instance_id": "desk-8", "display_id": 2, "note_id": "desk-8", "desktop": 8},
     ), cli_window_ids_path(tmp_path))
-    slept = {"count": 0}
+    slept = {"count": 0, "delay": 0}
 
     def reject_sleep(seconds):
         """Record a poll that an empty selection must not request.
@@ -619,18 +632,31 @@ def test_all_and_workspace_range_wait_for_matching_in_progress_windows(tmp_path,
         slept["count"] += 1
         print(None)
 
+    def reject_delay(seconds):
+        """Record a success delay that an empty selection must not request.
+
+        Parameters: seconds - delay that must not be requested.
+        Returns: None.
+        """
+        print(f"seconds={seconds}")
+        slept["delay"] += 1
+        print(None)
+
     capsys.readouterr()
     empty = wait_for_selected_cli_windows(
         parse_cli_window_selector("all"),
         state_dir=tmp_path / "missing",
         env_file=env_file,
         sleep=reject_sleep,
+        delay_sleep=reject_delay,
     )
     empty_out = capsys.readouterr().out
     assert empty == 1
     assert slept["count"] == 0
+    assert slept["delay"] == 0
     assert NO_IN_PROGRESS_MESSAGE in empty_out
     calls = {"count": 0}
+    delays = []
 
     def release(seconds):
         """Mark the snapshotted instances done after the wait has started.
@@ -646,14 +672,26 @@ def test_all_and_workspace_range_wait_for_matching_in_progress_windows(tmp_path,
         )
         print(None)
 
+    def record_delay(seconds):
+        """Record the success delay without sleeping.
+
+        Parameters: seconds - delay requested after the instances are done.
+        Returns: None.
+        """
+        print(f"seconds={seconds}")
+        delays.append(seconds)
+        print(None)
+
     code = wait_for_selected_cli_windows(
         parse_cli_window_selector("all"),
         state_dir=tmp_path,
         env_file=env_file,
         sleep=release,
+        delay_sleep=record_delay,
     )
     assert code == 0
     assert calls["count"] == 1
+    assert delays == [5]
     env_file.write_text(f"export {DONE_ENV_NAME}='desk-8'\n", encoding="utf-8")
     outside = {"count": 0}
 
@@ -671,14 +709,28 @@ def test_all_and_workspace_range_wait_for_matching_in_progress_windows(tmp_path,
         )
         print(None)
 
+    range_delays = []
+
+    def record_range_delay(seconds):
+        """Record the workspace-range success delay without sleeping.
+
+        Parameters: seconds - delay requested after the instances are done.
+        Returns: None.
+        """
+        print(f"seconds={seconds}")
+        range_delays.append(seconds)
+        print(None)
+
     ranged = wait_for_selected_cli_windows(
         parse_cli_window_selector("WS1-8"),
         state_dir=tmp_path,
         env_file=env_file,
         sleep=release_range,
+        delay_sleep=record_range_delay,
     )
     assert ranged == 0
     assert outside["count"] == 1
+    assert range_delays == [5]
     print(None)
 
 
@@ -738,6 +790,7 @@ def test_acc_w_command_continues_only_for_finished_ids(tmp_path):
     child_env["ACC_CLI_WINDOW_ENV_FILE"] = str(env_file)
     child_env.pop("ACC_CLI_WINDOW_DONE", None)
     script = root / "scripts" / "codex-agent-tracker"
+    started = time.monotonic()
     done = subprocess.run(
         [sys.executable, str(script), "w", "2,4"],
         cwd=tmp_path,
@@ -746,7 +799,10 @@ def test_acc_w_command_continues_only_for_finished_ids(tmp_path):
         text=True,
         check=False,
     )
+    finished_elapsed = time.monotonic() - started
     assert done.returncode == 0
+    assert finished_elapsed >= 5
+    assert finished_elapsed < 9
     assert "id=2" in done.stdout
     assert "estimate=learning" in done.stdout
     assert "label=learning time estimates" in done.stdout
@@ -766,10 +822,14 @@ def test_acc_w_command_continues_only_for_finished_ids(tmp_path):
     )
     time.sleep(0.4)
     assert pending.poll() is None
+    marked = time.monotonic()
     env_file.write_text("export ACC_CLI_WINDOW_DONE='id-2,id-4'\n", encoding="utf-8")
-    stdout, stderr = pending.communicate(timeout=5)
+    time.sleep(1)
+    assert pending.poll() is None
+    stdout, stderr = pending.communicate(timeout=12)
     assert pending.returncode == 0
-    assert time.monotonic() - started < 4
+    assert time.monotonic() - marked >= 5
+    assert time.monotonic() - marked < 9
     assert "no instances detected" not in stdout
     assert "no instances detected" not in stderr
     missing = subprocess.run(

@@ -326,6 +326,31 @@ acc help ca           # narrow it to one command
 acc help claude       # narrow it to one runtime
 ```
 
+### CLI window ids and `acc w`
+
+In-progress CLI windows are numbered from 0, including the current window.
+That id is painted as a white number immediately to the right of the CX
+indicator. Finished instances are recorded in `ACC_CLI_WINDOW_DONE` in the
+tracker env file. `ACC_CLI_WINDOW_ENV_FILE` overrides the file path.
+
+The public entrypoint is `acc w` (`agent-command-center w`). It prints the
+published details for each targeted window, including the time estimate when
+one is available, waits until those instances are recorded done, pauses 5
+seconds, and exits 0 so a chained command can run:
+
+```bash
+acc w 2,4 && next-command
+acc w all
+acc w WS1-8
+```
+
+`2,4` waits for display ids 2 and 4. `all` waits for every in-progress window.
+`WS1-8` waits for windows on workspaces 1 through 8; workspace 1 is desktop 0,
+and the end of the range can be however many workspaces exist. When no
+in-progress window matches, the command prints `no instances detected that are
+in progress with these ids, or at all` and exits non-zero without waiting and
+without the 5-second pause.
+
 ```bash
 ca "prompt for OpenAI Codex"  # defaults to GPT-6 Luna with xhigh reasoning
 ca -gpt-6-astra "run with GPT-6 Astra (newest flagship; max reasoning + ultra)"
