@@ -133,6 +133,7 @@ preinstall_agent_command_center_runtime() {
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/worktree_behind.py" "$bin_dir/worktree_behind.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/kitty_outline.py" "$bin_dir/kitty_outline.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/kitty_outline_helper.py" "$bin_dir/kitty_outline_helper.py"
+  run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/acc_cli_windows.py" "$bin_dir/acc_cli_windows.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/worktree_transfer.py" "$bin_dir/worktree_transfer.py"
   run_as_target env HOME="$TARGET_HOME" python3 "$bin_dir/acc_window_icons.py" --install-all
 }
