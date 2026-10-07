@@ -42,6 +42,7 @@ from agent_model_catalog import (
     model_specs,
     resolve_effort,
     resolve_model_flag,
+    resolve_model_effort_flag,
     spoken_model_name,
     supported_efforts,
 )
@@ -2744,24 +2745,54 @@ def _normalize_goal_argv(argv: list[str]) -> list[str]:
     return normalized
 
 
-def _normalize_model_argv(argv: list[str]) -> list[str]:
-    """Translate launcher model shortcuts into the shared --model option."""
+def _normalize_model_argv(argv: list[str], parser=None) -> list[str]:
+    """Translate leading selectors without consuming prompt or option operands.
+
+    Parameters: argv - dispatcher arguments; parser - root parser, built if absent.
+    Returns: arguments with composed selectors expanded to native ACC options.
+    """
+    print(f"argv={argv} parser={parser}", file=sys.stderr)
     if not argv:
+        print(argv, file=sys.stderr)
         return argv
     kind = MODEL_FLAG_COMMAND_KINDS.get(argv[0])
     if not kind:
+        print(argv, file=sys.stderr)
         return argv
-
-    normalized = list(argv)
-    for index, value in enumerate(normalized[1:], start=1):
+    parser = parser if parser is not None else _build_parser()
+    subparsers = next(action for action in parser._actions if isinstance(action, argparse._SubParsersAction))
+    command_parser = subparsers.choices[argv[0]]
+    normalized = [argv[0]]
+    index = 1
+    while index < len(argv):
+        value = argv[index]
         if value == "--":
+            normalized.extend(argv[index:])
             break
-        if not value.startswith("-"):
+        option = value.split("=", 1)[0]
+        action = command_parser._option_string_actions.get(option)
+        if action:
+            normalized.append(value)
+            index += 1
+            if action.nargs != 0 and "=" not in value and index < len(argv):
+                # All harness value options take one operand (or an optional
+                # supergoal operand). Never reinterpret their contents.
+                if not argv[index].startswith("-"):
+                    normalized.append(argv[index])
+                    index += 1
+            continue
+        combined = resolve_model_effort_flag(kind, value)
+        model = resolve_model_flag(kind, value) if value.startswith("-") else None
+        if combined:
+            model, effort = combined
+            normalized.extend(["--model", model, f"--{effort}"])
+        elif model:
+            normalized.extend(["--model", model])
+        else:
+            normalized.extend(argv[index:])
             break
-        model = resolve_model_flag(kind, value)
-        if model:
-            normalized[index:index + 1] = ["--model", model]
-            break
+        index += 1
+    print(normalized, file=sys.stderr)
     return normalized
 
 
@@ -8994,16 +9025,23 @@ def _build_parser():
 
 
 def parse_args(argv=None):
-    """Parse tracker command-line arguments."""
+    """Parse tracker arguments through the shared normalization helpers.
+
+    Parameters: argv - explicit arguments, or None to use the process arguments.
+    Returns: parsed command namespace including account selection metadata.
+    """
+    print(f"argv={argv}", file=sys.stderr)
+    parser = _build_parser()
     parsed_argv, instance_id, persist_instance = _normalize_codex_instance_argv(
         argv if argv is not None else sys.argv[1:]
     )
-    parsed_argv = _normalize_model_argv(parsed_argv)
+    parsed_argv = _normalize_model_argv(parsed_argv, parser)
     parsed_argv = _normalize_goal_argv(parsed_argv)
-    args = _build_parser().parse_args(parsed_argv)
+    args = parser.parse_args(parsed_argv)
     if instance_id is not None:
         args.codex_account_instance = instance_id
         args.persist_codex_account_instance = persist_instance
+    print(args, file=sys.stderr)
     return args
 
 

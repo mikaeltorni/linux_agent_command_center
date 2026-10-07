@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import re
+import sys
 from dataclasses import dataclass
 
 try:
@@ -277,6 +278,31 @@ def resolve_model_flag(kind: str, value: str) -> str | None:
         if normalized in {spec.flag, *spec.aliases}:
             return spec.model
     logger.debug("No %s model matched flag %r", kind, value)
+    return None
+
+
+def resolve_model_effort_flag(kind: str, value: str) -> tuple[str, str] | None:
+    """Compose an existing model spelling with a reasoning suffix.
+
+    Parameters: kind - model catalog key; value - bare or single-dash selector.
+    Returns: exact model and effort, or None for a non-selector.
+    """
+    print(f"kind={kind} value={value}", file=sys.stderr)
+    normalized = value.removeprefix("-")
+    suffixes = {"low": "l", "medium": "m", "high": "h", "xhigh": "xh", "max": "max", "ultra": "ultra"}
+    # Exact model spellings win over a possible suffix interpretation.
+    if resolve_model_flag(kind, normalized):
+        print(None, file=sys.stderr)
+        return None
+    for effort in reversed(EFFORT_LADDER):
+        suffix = suffixes[effort]
+        if normalized.endswith(suffix):
+            model = resolve_model_flag(kind, normalized[:-len(suffix)])
+            if model:
+                result = model, effort
+                print(result, file=sys.stderr)
+                return result
+    print(None, file=sys.stderr)
     return None
 
 
