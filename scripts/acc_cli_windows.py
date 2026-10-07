@@ -297,3 +297,319 @@ def publish_cli_window_ids(
         return False
     print(True)
     return True
+
+
+DONE_ENV_NAME = "ACC_CLI_WINDOW_DONE"
+CLI_WINDOW_ACTIVE_FILENAME = "cli_window_active.json"
+_DONE_EXPORT = re.compile(rf"^export {DONE_ENV_NAME}=(.*)$")
+
+
+def cli_window_env_path(env_file: Path | str | None = None) -> Path | None:
+    """Return the runtime env file that records finished CLI instances.
+
+    Parameters: env_file - explicit env file, or None to use
+        ACC_CLI_WINDOW_ENV_FILE and then the sourced tracker env.
+
+    Returns: the env file path, or None when a test must not touch the user's file.
+    """
+    print(f"env_file={env_file}")
+    if env_file is not None and str(env_file).strip():
+        path = Path(env_file)
+        print(path)
+        return path
+    override = os.environ.get("ACC_CLI_WINDOW_ENV_FILE", "").strip()
+    if override:
+        path = Path(override)
+        print(path)
+        return path
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        print(None)
+        return None
+    path = Path.home() / ".config" / "codex-agent-tracker" / "env"
+    print(path)
+    return path
+
+
+def _unquote_env_value(value: str) -> str:
+    """Remove one pair of quotes and restore escaped single quotes.
+
+    Parameters: value - the raw right-hand side of an export line.
+
+    Returns: the stored text.
+    """
+    print(f"value={value}")
+    text = str(value or "").strip()
+    if len(text) >= 2 and text[0] == text[-1] and text[0] in {"'", '"'}:
+        text = text[1:-1]
+    text = text.replace("'\\''", "'")
+    print(text)
+    return text
+
+
+def parse_done_instance_ids(text: str | None) -> tuple[str, ...]:
+    """Read finished instance ids from one env file body.
+
+    Parameters: text - env file text that may contain ACC_CLI_WINDOW_DONE.
+
+    Returns: finished instance ids from the last export, in first-seen order.
+    """
+    print(f"text={text}")
+    chosen = ""
+    for line in str(text or "").splitlines():
+        match = _DONE_EXPORT.match(line.strip())
+        if match:
+            chosen = match.group(1)
+    raw = _unquote_env_value(chosen)
+    found: list[str] = []
+    seen: set[str] = set()
+    for part in raw.split(","):
+        item = part.strip()
+        if item and item not in seen:
+            seen.add(item)
+            found.append(item)
+    result = tuple(found)
+    print(result)
+    return result
+
+
+def _format_done_export(instance_ids: Iterable[str]) -> str:
+    """Format the finished-instance export line.
+
+    Parameters: instance_ids - instance ids to store, in order.
+
+    Returns: one single-quoted shell export line.
+    """
+    print(f"instance_ids={instance_ids}")
+    joined = ",".join(str(item) for item in instance_ids)
+    quoted = "'" + joined.replace("'", "'\\''") + "'"
+    line = f"export {DONE_ENV_NAME}={quoted}"
+    print(line)
+    return line
+
+
+def _rewrite_env_text(text: str, instance_ids: Iterable[str]) -> str:
+    """Replace the finished-instance export and keep every other line.
+
+    Parameters: text - current env file body; instance_ids - ids to store.
+
+    Returns: the rewritten env file body.
+    """
+    print(f"text={text} instance_ids={instance_ids}")
+    export_line = _format_done_export(instance_ids)
+    kept = [
+        line for line in str(text or "").splitlines()
+        if not _DONE_EXPORT.match(line.strip())
+    ]
+    while kept and kept[-1] == "":
+        kept.pop()
+    kept.append(export_line)
+    body = "\n".join(kept) + "\n"
+    print(body)
+    return body
+
+
+def _replace_text_file(path: Path, body: str) -> None:
+    """Atomically replace one text file.
+
+    Parameters: path - destination file; body - full new text.
+
+    Returns: None.
+    """
+    print(f"path={path} body={body}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle = tempfile.NamedTemporaryFile(
+        "w",
+        encoding="utf-8",
+        dir=str(path.parent),
+        prefix=f".{path.name}.",
+        delete=False,
+    )
+    try:
+        with handle:
+            handle.write(body)
+        os.replace(handle.name, path)
+    except OSError:
+        try:
+            os.unlink(handle.name)
+        except OSError:
+            pass
+        raise
+    print(None)
+
+
+def record_done_instance_ids(
+    instance_ids: Iterable[str] | None,
+    env_file: Path | str | None = None,
+) -> tuple[str, ...]:
+    """Merge finished instance ids into the runtime env file.
+
+    Parameters: instance_ids - instance ids that finished; env_file - optional
+        env file override.
+
+    Returns: the finished ids now recorded, in first-seen order.
+    """
+    print(f"instance_ids={instance_ids} env_file={env_file}")
+    path = cli_window_env_path(env_file)
+    incoming: list[str] = []
+    seen_in: set[str] = set()
+    for raw in instance_ids or ():
+        item = str(raw or "").strip()
+        if item and item not in seen_in:
+            seen_in.add(item)
+            incoming.append(item)
+    if path is None:
+        current = parse_done_instance_ids(os.environ.get(DONE_ENV_NAME, ""))
+        print(current)
+        return current
+    try:
+        text = path.read_text(encoding="utf-8") if path.is_file() else ""
+    except OSError:
+        text = ""
+    existing = parse_done_instance_ids(text)
+    if not incoming:
+        print(existing)
+        return existing
+    merged = list(existing)
+    seen = set(existing)
+    for item in incoming:
+        if item not in seen:
+            seen.add(item)
+            merged.append(item)
+    result = tuple(merged)
+    if result != existing:
+        _replace_text_file(path, _rewrite_env_text(text, result))
+    os.environ[DONE_ENV_NAME] = ",".join(result)
+    print(result)
+    return result
+
+
+def _active_instance_path(state_dir: Path | str | None) -> Path:
+    """Return the file that remembers which CLI instances were in progress.
+
+    Parameters: state_dir - tracker state directory, or None for the default.
+
+    Returns: the cli_window_active.json path.
+    """
+    print(f"state_dir={state_dir}")
+    root = Path(state_dir) if state_dir is not None else cli_window_ids_path().parent
+    path = root / CLI_WINDOW_ACTIVE_FILENAME
+    print(path)
+    return path
+
+
+def _read_active_instance_ids(state_dir: Path | str | None) -> tuple[str, ...]:
+    """Read the in-progress instance ids saved by the previous tick.
+
+    Parameters: state_dir - tracker state directory, or None for the default.
+
+    Returns: the saved instance ids, or an empty tuple when the file is missing.
+    """
+    print(f"state_dir={state_dir}")
+    path = _active_instance_path(state_dir)
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, TypeError, ValueError):
+        print(())
+        return ()
+    raw = payload.get("instance_ids") if isinstance(payload, dict) else None
+    found: list[str] = []
+    seen: set[str] = set()
+    for item in raw or ():
+        text = str(item or "").strip()
+        if text and text not in seen:
+            seen.add(text)
+            found.append(text)
+    result = tuple(found)
+    print(result)
+    return result
+
+
+def _write_active_instance_ids(
+    state_dir: Path | str | None,
+    instance_ids: Iterable[str],
+) -> None:
+    """Save the instance ids that are still in progress.
+
+    Parameters: state_dir - tracker state directory, or None for the default;
+        instance_ids - in-progress instance ids.
+
+    Returns: None.
+    """
+    print(f"state_dir={state_dir} instance_ids={instance_ids}")
+    stored: list[str] = []
+    seen: set[str] = set()
+    for item in instance_ids:
+        text = str(item or "").strip()
+        if text and text not in seen:
+            seen.add(text)
+            stored.append(text)
+    body = json.dumps({"instance_ids": stored})
+    _replace_text_file(_active_instance_path(state_dir), body)
+    print(None)
+
+
+def _window_mapping(window: Any) -> Mapping[str, Any] | None:
+    """Return one status row as a mapping.
+
+    Parameters: window - a window mapping or an object with as_dict.
+
+    Returns: the mapping, or None when the row cannot be read.
+    """
+    print(f"window={window}")
+    if isinstance(window, Mapping):
+        print(window)
+        return window
+    as_dict = getattr(window, "as_dict", None)
+    if not callable(as_dict):
+        print(None)
+        return None
+    payload = as_dict()
+    if not isinstance(payload, Mapping):
+        print(None)
+        return None
+    print(payload)
+    return payload
+
+
+def remember_finished_cli_windows(
+    windows: Iterable[Any] | None,
+    *,
+    state_dir: Path | str | None = None,
+    env_file: Path | str | None = None,
+) -> tuple[str, ...]:
+    """Record CLI instances that finished and remember who is still in progress.
+
+    Parameters: windows - status rows or window mappings from one publisher
+        tick; state_dir - tracker state directory that stores the previous
+        in-progress set; env_file - optional env file override.
+
+    Returns: the finished instance ids now stored in the env record.
+    """
+    print(f"windows={windows} state_dir={state_dir} env_file={env_file}")
+    previous = _read_active_instance_ids(state_dir)
+    live_ids: list[str] = []
+    finished: list[str] = []
+    seen_live: set[str] = set()
+    seen_finished: set[str] = set()
+    for window in windows or ():
+        mapping = _window_mapping(window)
+        identified = _identifier_for_window(mapping) if mapping is not None else None
+        if identified is None:
+            continue
+        instance_id = str(identified.get("instance_id") or "")
+        if not instance_id or instance_id in seen_live:
+            continue
+        seen_live.add(instance_id)
+        live_ids.append(instance_id)
+        if not _is_in_progress(identified):
+            seen_finished.add(instance_id)
+            finished.append(instance_id)
+    for instance_id in previous:
+        if instance_id not in seen_live and instance_id not in seen_finished:
+            seen_finished.add(instance_id)
+            finished.append(instance_id)
+    active = [instance_id for instance_id in live_ids if instance_id not in seen_finished]
+    recorded = record_done_instance_ids(finished, env_file)
+    _write_active_instance_ids(state_dir, active)
+    print(recorded)
+    return recorded
