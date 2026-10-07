@@ -350,10 +350,13 @@ acc help claude       # narrow it to one runtime
 
 ### CLI window ids and `acc w`
 
-In-progress CLI windows are numbered from 0, including the current window.
-That id is painted as a white number immediately to the right of the CX
-indicator. Finished instances are recorded in `ACC_CLI_WINDOW_DONE` in the
-tracker env file. `ACC_CLI_WINDOW_ENV_FILE` overrides the file path.
+Every outlined CLI window is numbered from 0, including the current window
+and windows whose turn has already settled. That id is painted as a white
+number immediately to the right of the identity tag (`CX`, `GK`, and the
+same family), lined up with the tag and without a black box. `acc w` still
+waits only for windows that are in progress. Finished instances are recorded
+in `ACC_CLI_WINDOW_DONE` in the tracker env file. `ACC_CLI_WINDOW_ENV_FILE`
+overrides the file path.
 
 The public entrypoint is `acc w` (`agent-command-center w`). It prints the
 published details for each targeted window, including the time estimate when
