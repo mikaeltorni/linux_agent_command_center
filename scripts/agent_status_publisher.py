@@ -187,10 +187,10 @@ def provider_error_message(pane_text: str) -> str | None:
     if result is None:
         for line in pane_text.splitlines()[-32:]:
             if re.match(
-                r"^\s*(?:■\s*|Error:\s*)(?:API Error|unexpected status|rate limit|"
+                r"^\s*(?:(?:■\s*|Error:\s*)(?:API Error|unexpected status|rate limit|"
                 r"usage limit|insufficient (?:quota|credits)|quota exceeded|"
                 r"error communicating with (?:the )?(?:API|server)|"
-                r"stream disconnected|request failed|HTTP\s+[45]\d\d)",
+                r"stream disconnected|request failed|HTTP\s+[45]\d\d)|API Error:)",
                 line, re.IGNORECASE,
             ):
                 result = line.strip()
@@ -213,6 +213,19 @@ def resolve_provider_wait(
     """
     print(f"decision={decision} pane_text={pane_text} reset_at={reset_at} previous_pane={previous_pane} pane_state={pane_state} limit_timer={limit_timer} now={now}")
     expired = False
+    provider_error = provider_error_message(pane_text)
+    prior_limit = _parse_iso(previous_pane.get("rate_limit_deadline"))
+    if limit_timer is not None and limit_timer.deadline > now.timestamp():
+        pane_state["rate_limit_deadline"] = datetime.fromtimestamp(
+            limit_timer.deadline, timezone.utc
+        ).isoformat()
+        pane_state["rate_limit_error"] = provider_error
+    elif prior_limit is not None and prior_limit <= now:
+        # Only release the error that accompanied this account's old block.
+        expired = provider_error == previous_pane.get("rate_limit_error")
+        if not expired:
+            pane_state.pop("rate_limit_deadline", None)
+            pane_state.pop("rate_limit_error", None)
     if reset_at is not None:
         prior_reset = _parse_iso(previous_pane.get("queued_reset_at"))
         if prior_reset is not None:
@@ -222,8 +235,8 @@ def resolve_provider_wait(
             if abs((reset_at - polled_reset).total_seconds()) <= 900:
                 reset_at = min(reset_at, polled_reset)
         pane_state["queued_reset_at"] = reset_at.isoformat()
-        expired = reset_at <= now
-        if expired:
+        expired = expired or reset_at <= now
+        if reset_at <= now:
             reset_at = None
     else:
         pane_state.pop("queued_reset_at", None)
@@ -232,9 +245,9 @@ def resolve_provider_wait(
             decision = LifecycleDecision("RATE", "auto-continue-reset")
         elif limit_timer is not None:
             decision = LifecycleDecision("RATE", "rate-limit-poller")
-        elif expired:
+        elif expired and decision.reason not in {"in-flight-footer", "active-turn-hook"}:
             decision = LifecycleDecision(PHASE_DONE, "rate-limit-reset")
-        elif provider_error_message(pane_text) and decision.reason != "completed-footer":
+        elif provider_error and decision.reason not in {"completed-footer", "in-flight-footer", "active-turn-hook"}:
             decision = LifecycleDecision("RATE", "provider-error")
     result = decision, reset_at
     print(result)

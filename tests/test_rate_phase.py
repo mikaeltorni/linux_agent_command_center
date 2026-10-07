@@ -9,6 +9,7 @@ from agent_status_publisher import build_agent_status_entries
     ("The selected model is at capacity\n› \n", {}, "RATE"),
     ("■ unexpected status 429 Too Many Requests\n› \n", {}, "RATE"),
     ("■ API Error: 503 service unavailable\n› \n", {}, "RATE"),
+    ("API Error: 429 Too Many Requests\n› \n", {}, "RATE"),
     ("› \n", {"run_phase": "STOPPED"}, "STOPPED"),
     ("Conversation interrupted\n› \n", {}, "INTERRUPTED"),
     ("› investigate API error 503\n", {}, "DRAFT"),
@@ -73,7 +74,7 @@ def test_account_reset_clears_rate():
     for seconds, expected in ((0, "RATE"), (10, "DONE"), (60, "DONE")):
         entry = build_agent_status_entries(
             {"agents": {}}, rows, now=now + timedelta(seconds=seconds),
-            capture_pane=lambda _: "› \n", tmux_has_session=lambda _: True,
+            capture_pane=lambda _: "Selected model is at capacity\n› \n", tmux_has_session=lambda _: True,
             tmux_session_starts=lambda: {}, rate_limit_status=status, activity_state=activity,
             inactive_done_seconds=0,
         )[0]
