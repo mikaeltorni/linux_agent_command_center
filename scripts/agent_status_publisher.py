@@ -107,39 +107,51 @@ _AUTO_CONTINUE_RE = re.compile(r"Resuming in\s+((?:(?:\d+)\s*[dhms]\s*)+)")
 _DURATION_PART_RE = re.compile(r"(\d+)\s*([dhms])")
 
 
-def codex_thread_has_active_goal(registry_entry: dict[str, Any]) -> bool:
-    """Read the exact Codex thread's pursued goal from its selected account.
+def codex_thread_goal_clock(registry_entry: dict[str, Any]) -> tuple[bool, datetime | None]:
+    """Read the exact selected account thread's active goal and creation clock.
 
-    Args:
-        registry_entry: ACC session row containing ``runtime_session_id`` and
-            the launch-time ``CODEX_HOME``.
-
-    Returns:
-        True only for an active goal on that thread. Missing databases and
-        unknown threads leave the regular yellow timer in place.
+    Parameters: registry_entry - session metadata with runtime thread and account home.
+    Returns: active-goal flag and UTC goal creation instant, if available.
     """
+    print(f"registry_entry={object.__repr__(registry_entry)}")
+    result = (False, None)
     kind = str(registry_entry.get("kind") or "").strip().lower()
-    if kind not in {"codex", "qwen", "openrouter", "nvidia", "api", "grok"}:
-        return False
     thread_id = str(registry_entry.get("runtime_session_id") or "").strip()
     env = registry_entry.get("launch_env")
     home = str(env.get("CODEX_HOME") or "").strip() if isinstance(env, dict) else ""
-    if not thread_id or not home:
-        return False
-    database = Path(home) / "goals_1.sqlite"
-    if not database.is_file():
-        return False
-    try:
-        with closing(sqlite3.connect(
-            f"{database.as_uri()}?mode=ro", uri=True, timeout=0.1
-        )) as connection:
-            row = connection.execute(
-                "SELECT status FROM thread_goals WHERE thread_id = ?", (thread_id,)
-            ).fetchone()
-    except sqlite3.Error as exc:
-        logger.warning("Codex goal state unreadable home=%s: %s", home, exc)
-        return False
-    return row is not None and row[0] == "active"
+    if kind in {"codex", "qwen", "openrouter", "nvidia", "api", "grok"} and thread_id and home:
+        database = Path(home) / "goals_1.sqlite"
+        if database.is_file():
+            try:
+                with closing(sqlite3.connect(
+                    f"{database.as_uri()}?mode=ro", uri=True, timeout=0.1
+                )) as connection:
+                    columns = {row[1] for row in connection.execute("PRAGMA table_info(thread_goals)")}
+                    clock_column = "created_at_ms" if "created_at_ms" in columns else "NULL"
+                    row = connection.execute(
+                        f"SELECT status, {clock_column} FROM thread_goals WHERE thread_id = ?",
+                        (thread_id,),
+                    ).fetchone()
+                if row is not None and row[0] == "active":
+                    result = (True, None)
+                    if row[1] is not None:
+                        result = (True, datetime.fromtimestamp(int(row[1]) / 1000, timezone.utc))
+            except (sqlite3.Error, ValueError, TypeError, OverflowError, OSError) as exc:
+                print(f"goal clock unavailable: {exc}")
+    print(result)
+    return result
+
+
+def codex_thread_has_active_goal(registry_entry: dict[str, Any]) -> bool:
+    """Read whether the exact selected account thread is pursuing a goal.
+
+    Parameters: registry_entry - session metadata with runtime thread and account home.
+    Returns: True only when that thread's native goal is active.
+    """
+    print(f"registry_entry={object.__repr__(registry_entry)}")
+    result = codex_thread_goal_clock(registry_entry)[0]
+    print(result)
+    return result
 
 
 def queued_reset_at(pane_text: str, *, now: datetime) -> datetime | None:
@@ -660,6 +672,7 @@ class AgentStatusEntry:
     project_path: str = ""
     worktree_path: str = ""
     run_started_at: datetime | None = None
+    task_started_at: datetime | None = None
     last_worked_at: datetime | None = None
     session_started_at: datetime | None = None
     goal_active: bool = False
@@ -669,21 +682,12 @@ class AgentStatusEntry:
     task_time_estimate: dict[str, Any] | None = None
 
     def as_dict(self, *, now: datetime | None = None) -> dict[str, Any]:
-        """JSON-friendly snapshot row.
+        """Serialize the display clock and the separate task clock for consumers.
 
-        Args:
-            now: Reference clock for the derived ``last_activity_ago`` token;
-                defaults to current UTC time.
-
-        Returns:
-            The published instance row. ``last_activity_ago`` carries the same
-            grey ``5m ago`` text the notes app shows, so every consumer reads
-            one pre-rendered age instead of re-deriving its own.
-            ``run_started_at`` is the live run's start instant (``""`` when
-            unknown) and ``run_active`` says whether that run is still accruing
-            time, so consumers can time the run without resolving a start of
-            their own.
+        Parameters: self - status entry; now - reference UTC time for derived ages.
+        Returns: JSON-friendly status row with display and task start instants.
         """
+        print(f"self={object.__repr__(self)} now={now}")
         reference = now or datetime.now(timezone.utc)
         if reference.tzinfo is None:
             reference = reference.replace(tzinfo=timezone.utc)
@@ -711,6 +715,7 @@ class AgentStatusEntry:
                 if self.run_started_at is not None
                 else ""
             ),
+            "task_started_at": self.task_started_at.isoformat() if self.task_started_at else "",
             "run_active": run_phase_is_active(self.phase)
             and self.run_started_at is not None,
             "last_worked_at": (
@@ -737,6 +742,7 @@ class AgentStatusEntry:
             payload["codex_instance"] = self.codex_instance
         if self.project_color is not None:
             payload["project_color"] = list(self.project_color)
+        print(payload)
         return payload
 
 
@@ -1256,6 +1262,20 @@ def build_agent_status_entries(
             "ready_footer_last": completed_footer or previous_pane.get("ready_footer_last", ""),
             "display_run_started_at": previous_pane.get("display_run_started_at", ""),
         })
+        task_started_at = resolve_display_run_started_at(
+            decision.phase,
+            None if limited else resolve_run_started_at(
+                agent if isinstance(agent, dict) else None,
+                active_turn=active_turn,
+                working_since=working_since,
+                allow_observed_codex=observed_codex_footer,
+            ),
+            pane_store.setdefault(tmux_name, {}),
+            reference,
+        )
+        native_goal_active, goal_started_at = codex_thread_goal_clock(reg)
+        display_started_at = (goal_started_at if native_goal_active and task_started_at is not None
+                              and goal_started_at is not None else task_started_at)
         entries.append(
             AgentStatusEntry(
                 key=key,
@@ -1270,23 +1290,14 @@ def build_agent_status_entries(
                 codex_instance=codex_instance,
                 project_path=_project_path_for(reg, agent),
                 worktree_path=_worktree_path_for(reg, agent),
-                run_started_at=resolve_display_run_started_at(
-                    decision.phase,
-                    None if limited else resolve_run_started_at(
-                        agent if isinstance(agent, dict) else None,
-                        active_turn=active_turn,
-                        working_since=working_since,
-                        allow_observed_codex=observed_codex_footer,
-                    ),
-                    pane_store.setdefault(tmux_name, {}),
-                    reference,
-                ),
+                run_started_at=display_started_at,
+                task_started_at=task_started_at,
                 last_worked_at=last_worked_at,
                 ready_completed_at=ready_completed_at,
                 session_started_at=session_starts.get(tmux_name),
                 goal_active=(
                     pane_has_active_goal(pane_text)
-                    or codex_thread_has_active_goal(reg)
+                    or native_goal_active
                 ),
                 queued_reset_at=reset_at,
             )

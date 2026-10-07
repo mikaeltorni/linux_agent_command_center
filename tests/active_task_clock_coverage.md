@@ -17,3 +17,7 @@ Publisher restart: `test_task_clock_survives_publisher_restart` restores the fir
 ## Task-start activation gate
 
 `test_codex_project_stays_idle_without_task_start` covers restored output and a spinner whose counter advances, with an inactive hook record: every published row remains DONE, without a task clock, work history or completion evidence. This supersedes row-1 speculative active clocks for Codex; a missing timestamp is still supported after an actual start flag.
+
+## Goal-owned clock
+
+`test_goal_clock_survives_working_turn_resets` uses isolated native SQLite state with an independently earlier goal and a foreign thread. Active goals retain their own creation timestamp across two confirmed Working turns; paused/completed goals use each task start. A dormant project with an active goal stays idle without a start event, and a replaced goal gets its new start. `task_started_at` remains the real turn timestamp for workflow estimates. Run the cumulative command above.

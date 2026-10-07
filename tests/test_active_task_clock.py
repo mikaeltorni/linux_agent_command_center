@@ -132,3 +132,90 @@ def test_active_label_never_falls_back_to_running():
     assert format_agent_phase_label({"phase": "DONE"}, now=now) == "DONE"
     assert format_agent_phase_label({"phase": "ATTN"}, now=now) == "ATTN"
     print(None)
+
+
+@pytest.mark.parametrize("goal_status", ["active", "paused", "complete"])
+def test_goal_clock_survives_working_turn_resets(goal_status, tmp_path, monkeypatch):
+    """Use the exact pursued goal clock across starts, completion and replacement.
+
+    Parameters: goal_status - native goal lifecycle; tmp_path - isolated account
+        and tracker storage; monkeypatch - environment fixture.
+    Returns: None.
+    """
+    print(f"goal_status={goal_status} tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    import sqlite3
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path / "tracker"))
+    home = tmp_path / "account"
+    home.mkdir()
+    now = datetime(2026, 10, 7, 12, 0, tzinfo=timezone.utc)
+    goal_start = now - timedelta(minutes=20)
+    with sqlite3.connect(home / "goals_1.sqlite") as db:
+        db.execute("CREATE TABLE thread_goals (thread_id TEXT, status TEXT, created_at_ms INTEGER)")
+        db.execute("INSERT INTO thread_goals VALUES (?, ?, ?)",
+                   ("thread", goal_status, int(goal_start.timestamp() * 1000)))
+        db.execute("INSERT INTO thread_goals VALUES (?, ?, ?)",
+                   ("foreign", "active", int((now - timedelta(days=2)).timestamp() * 1000)))
+    agent = {"token": "clock", "kind": "codex", "feature_key": "clock", "active_turn": True}
+    state = {"agents": {"clock": agent}}
+    registry = [{"id": "clock", "kind": "codex", "tmux_name": "acc-clock",
+        "runtime_session_id": "thread", "launch_env": {"CODEX_AGENT_FEATURE_KEY": "clock", "CODEX_HOME": str(home)}}]
+    activity = {}
+    for turn in (now, now + timedelta(seconds=60)):
+        agent["active_started_at"] = turn.isoformat()
+        rows = build_agent_status_entries(state, registry, now=turn + timedelta(seconds=5),
+            capture_pane=lambda name: "• Working (5s • esc to interrupt)\n› ",
+            tmux_has_session=lambda name: True, activity_state=activity)
+        row = build_status_snapshot(rows, now=turn + timedelta(seconds=5))["entries"][0]
+        expected = goal_start if goal_status == "active" else turn
+        assert row["run_started_at"] == expected.isoformat()
+        assert row["task_started_at"] == turn.isoformat()
+        assert row["goal_active"] is (goal_status == "active")
+        expected_label = ("20:05" if turn == now else "21:05") if goal_status == "active" else "0:05"
+        assert format_agent_phase_label(row, now=turn + timedelta(seconds=5)) == expected_label
+    # An active goal never bypasses the start-event gate for a dormant project.
+    agent["active_turn"] = False
+    idle = build_agent_status_entries(state, registry, now=now + timedelta(seconds=90),
+        capture_pane=lambda name: "• Working (1s • esc to interrupt)\n› ",
+        tmux_has_session=lambda name: True, activity_state=activity)[0]
+    assert idle.phase == "DONE"
+    assert idle.run_started_at is None
+    # A newly created goal intentionally starts a new clock.
+    with sqlite3.connect(home / "goals_1.sqlite") as db:
+        db.execute("UPDATE thread_goals SET status = 'active', created_at_ms = ? WHERE thread_id = 'thread'",
+                   (int((now + timedelta(seconds=100)).timestamp() * 1000),))
+    agent["active_turn"] = True
+    agent["active_started_at"] = (now + timedelta(seconds=101)).isoformat()
+    replaced = build_agent_status_entries(state, registry, now=now + timedelta(seconds=105),
+        capture_pane=lambda name: "• Working (4s • esc to interrupt)\n› ",
+        tmux_has_session=lambda name: True, activity_state=activity)[0]
+    assert replaced.run_started_at == now + timedelta(seconds=100)
+    print(None)
+
+
+def test_workflow_estimate_uses_task_clock_under_goal_clock(tmp_path, monkeypatch):
+    """Keep workflow measurements on the current task when display times a goal.
+
+    Parameters: tmp_path - isolated tracker directory; monkeypatch - dependency fixture.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    from unittest.mock import MagicMock
+    import agent_task_estimation as estimates
+    from agent_workflow_status import WorkflowProgress, WorkflowMicrostep
+    now = datetime(2026, 10, 7, 12, 0, tzinfo=timezone.utc)
+    task_start = now - timedelta(seconds=5)
+    goal_start = now - timedelta(minutes=20)
+    progress = WorkflowProgress((("Write code", "in_progress"),),
+        (WorkflowMicrostep(1, "Write code", "repair", "in_progress", ""),))
+    history = MagicMock()
+    history.observe.return_value = {"status": "learning"}
+    monkeypatch.setattr(estimates, "TaskTimeHistory", lambda directory: history)
+    monkeypatch.setattr(estimates, "workflow_source", lambda row: tmp_path / "clock.md")
+    monkeypatch.setattr(estimates, "read_workflow_progress", lambda source: progress)
+    snapshot = {"entries": [{"tmux_name": "acc-clock", "run_active": True,
+        "run_started_at": goal_start.isoformat(), "task_started_at": task_start.isoformat()}]}
+    estimates.attach_task_estimates(snapshot, [{"tmux_name": "acc-clock", "kind": "codex"}],
+        state_dir=tmp_path, now=now)
+    assert history.observe.call_args.kwargs["run_started_at"] == task_start
+    assert snapshot["entries"][0]["task_time_estimate"] == {"status": "learning"}
+    print(None)

@@ -367,7 +367,13 @@ _ESTIMATE_TICKS: dict[Path, tuple[float, dict[str, Any]]] = {}
 
 def attach_task_estimates(snapshot: dict[str, Any], registry: list[dict[str, Any]],
                          *, state_dir: Path, now: datetime) -> None:
-    """Add local estimates to status rows and index captions by exact plan path."""
+    """Add workflow estimates using the actual task clock rather than goal age.
+
+    Parameters: snapshot - published rows; registry - session metadata;
+        state_dir - tracker storage; now - current UTC observation time.
+    Returns: None.
+    """
+    print(f"snapshot={object.__repr__(snapshot)} registry={object.__repr__(registry)} state_dir={state_dir} now={now}")
     previous_at, cached = _ESTIMATE_TICKS.get(state_dir, (float('-inf'), {}))
     refresh = now.timestamp() - previous_at >= 1 or now.timestamp() < previous_at
     rows_by_tmux = {str(row.get('tmux_name') or ''): row for row in registry}
@@ -392,7 +398,7 @@ def attach_task_estimates(snapshot: dict[str, Any], registry: list[dict[str, Any
         else:
             fields = dict(project=str(row.get('project_path') or ''), kind=str(row.get('kind') or ''),
                           model=model, effort=effort)
-            start = status.get('run_started_at')
+            start = status.get('task_started_at') or status.get('run_started_at')
             try:
                 started = datetime.fromisoformat(start.replace('Z', '+00:00')) if start else None
             except (TypeError, ValueError, AttributeError):
@@ -408,3 +414,4 @@ def attach_task_estimates(snapshot: dict[str, Any], registry: list[dict[str, Any
         live_cache[name] = (identity, result)
     snapshot['workflow_estimates'] = estimates
     _ESTIMATE_TICKS[state_dir] = (now.timestamp() if refresh else previous_at, live_cache)
+    print(None)
