@@ -1793,7 +1793,7 @@ def background_status_publisher(
 
     def calibrate() -> None:
         """Scan completed local transcripts outside the responsive status worker."""
-        history = TaskTimeHistory(default_state_dir())
+        history = TaskTimeHistory(default_state_dir(), timeout=5.0)
         while not stop.is_set():
             try:
                 imported = history.backfill(read_registry(), stop=stop.is_set)

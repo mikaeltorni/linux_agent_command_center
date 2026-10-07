@@ -351,3 +351,22 @@ def test_phase_only_history_estimates_whole_task_until_microsteps_are_calibrated
     seed(history)
     assert estimate(history)['remaining_seconds'] == 360
     assert estimate(history)['history_kind'] == 'microsteps'
+
+
+def test_history_import_can_commit_while_estimate_reader_holds_snapshot(tmp_path):
+    """Reproduce the live database-is-locked calibration failure with a reader."""
+    import sqlite3
+    history = TaskTimeHistory(tmp_path)
+    seed(history)
+    reader = sqlite3.connect(history.path)
+    try:
+        reader.execute('BEGIN')
+        assert reader.execute('SELECT count(*) FROM samples').fetchone()[0] == 3
+        assert history.record_completed('four', seconds=480, units=4, project='/project', kind='codex', model='model')
+        # The public estimate observes the successful import immediately.
+        assert estimate(history)['sample_count'] == 4
+        assert estimate(history)['remaining_seconds'] == 360
+        # The concurrent reader retains a consistent earlier snapshot.
+        assert reader.execute('SELECT count(*) FROM samples').fetchone()[0] == 3
+    finally:
+        reader.close()

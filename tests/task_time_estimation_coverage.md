@@ -38,10 +38,16 @@ expects 900 seconds remaining (three quarters of a 1200-second task median),
 then 360 seconds when independently measured action-level history is sufficient.
 Older task totals are stored with their own units and never mixed with per-action rates.
 
-Execution evidence: the cumulative runner executes 487 passing cases. Clear the
+Execution evidence: the cumulative runner executes 488 passing cases. Clear the
 inherited ACC_CODEX_INSTANCE only for tests: isolated registry fixtures contain
 account 1, while an ACC agent shell may pin account 3. Expanded tracker-runtime
 checks have two existing skill-injection expectation failures, reproduced on the
 unchanged live master: test_launch_agent_appends_selected_skills_after_user_prompt
 and test_qr_direct_launch_appends_selected_skills_in_prompt. They expect retired
 prompt injection and are outside the estimator's code paths.
+
+Concurrency regression: test_history_import_can_commit_while_estimate_reader_holds_snapshot
+seeds 3 measurements, keeps a database reader transaction open, imports a fourth
+through record_completed and immediately expects 4 samples / 360 seconds via
+estimate while the original reader still sees 3. It reproduced the live
+sqlite3.OperationalError (database is locked) before the repair.
