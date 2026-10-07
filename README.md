@@ -638,9 +638,12 @@ Place shortcut flags immediately after the command name and before quoted prompt
   for this command keeps fixtures independent of the launching agent's login.
   The coverage inventory is `tests/task_time_estimation_coverage.md`.
 
-  The optional ACC taskbar menu uses the same plan to put a quiet blue-to-teal
-  fill behind each task's text. The fill measures completed actions across all
-  enabled phases, with one block per phase when a legacy plan has no microsteps.
+  The optional ACC taskbar menu uses the same plan to put colored segments
+  behind each task's text, matching the terminal workflow bar. Completed
+  actions use their phase color, the active action is gold, and pending actions
+  are charcoal; wider gaps separate phases. Legacy plans show one block per
+  phase. `agent-command-center model-status --json` exposes the measured
+  `workflow.segments` alongside completed/total actions and fraction.
   Progress updates while the menu is open without replacing its click targets.
   A confirmed finish removes the fill in the same update that applies the
   existing green unread-completion glow; quiet-pane DONE estimates do not

@@ -41,3 +41,10 @@ workflow in the same payload as `ready_completed_at`; a quiet DONE estimate
 retains it and the next running turn reuses live progress. Invalid relative,
 outside-project and other-session paths fall back to the launch project's legacy
 plan. Missing plans produce null progress, never an estimate.
+
+
+Task menu segment revision: `test_task_menu_segments_follow_measured_phase_actions`
+checks complete, active, pending, skipped phases and actionable microstep subdivision.
+Existing payload checks retain per-session isolation, invalid source fallback,
+live updates, missing plans and confirmed-finish removal. No CLI operands change.
+Runner from task checkout: `env -u ACC_CODEX_INSTANCE /home/mk/projects/agent_command_center/.venv/bin/python -m pytest tests/test_workflow_progress.py tests/test_acc_model_status_bar.py tests/test_standalone_install.py`.
