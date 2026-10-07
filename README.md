@@ -587,6 +587,57 @@ Place shortcut flags immediately after the command name and before quoted prompt
   phase-only plans at `tmp/workflow.md` still show a phase bar and caption.
   Missing or unreadable plans hide the display.
 
+  The workflow caption also shows approximate remaining **active agent work**,
+  for example `Write code 2 out of 4 · ~13m left`. This runs automatically in
+  the ACC monitor (`agent-command-center monitor`), through
+  `scripts/agent_status_publisher.py`; `scripts/agent_task_estimation.py` owns
+  history and calculation. It uses median measured seconds per actionable
+  microstep from completed tasks, preferring the same project, harness and
+  configured model, then model, harness, or all tasks when at least three
+  samples are available. Until enough structured-task history exists, older
+  completed private phase-only plans provide median whole-task durations,
+  scaled by the current plan's unfinished fraction. These two kinds of history
+  have separate units and are never mixed. Actions have different costs, so
+  this is a rough forecast rather than a promised finish time.
+
+  ACC keeps calibration and live timing observations in
+  `$CODEX_AGENT_TRACKER_STATE_DIR/task_time_history.sqlite3`, normally
+  `~/.local/state/codex-agent-tracker/task_time_history.sqlite3`. It retains up
+  to 2,000 completed samples. The database is local ACC state; estimates are
+  never added to `notes.json` or committed to the notes repository. A separate
+  worker imports confirmed native Codex-family turn start/end pairs for each
+  completed private plan, bounded by its launch and final plan edit. Idle gaps,
+  overlapping/replayed evidence and later follow-up turns do not inflate the
+  sample. New live observations learn completed tasks across harnesses when
+  enough of the run was observed; revised scopes and missed active intervals
+  reset or disqualify partial measurements. Transcript scanning stays outside
+  the responsive lifecycle worker.
+
+  The remaining-time clock pauses while the agent is idle or waiting; rate
+  limits and human review can make actual wall-clock completion later. A sparse
+  history shows `learning time estimates`; an unfinished task that exceeds
+  its prediction shows `past estimate`. Missing plans hide estimates, and
+  phase-only current plans keep their existing phase caption. Per-session
+  `task_time_estimate` metadata in `agent_status_snapshot.json` and
+  `model_status_bar.json` includes remaining/total active seconds, historical
+  spread, sample count and matching basis; `workflow_estimates` indexes the
+  lifecycle snapshot by exact plan path for the Kitty caption reader.
+
+  Estimation regression checks, legacy-history checks, consumer checks and
+  isolated installation checks use the existing test environment:
+
+  ```bash
+  env -u ACC_CODEX_INSTANCE .venv/bin/python -m pytest \
+    tests/test_task_time_estimation.py tests/test_workflow_progress.py \
+    tests/test_agent_status_publisher.py tests/test_acc_model_status_bar.py \
+    tests/test_kitty_outline.py tests/test_session_prompt_history.py \
+    tests/test_standalone_install.py tests/test_agent_work_history.py
+  ```
+
+  Run from the ACC project root. Clearing the inherited account selection only
+  for this command keeps fixtures independent of the launching agent's login.
+  The coverage inventory is `tests/task_time_estimation_coverage.md`.
+
   The optional ACC taskbar menu uses the same plan to put a quiet blue-to-teal
   fill behind each task's text. The fill measures completed actions across all
   enabled phases, with one block per phase when a legacy plan has no microsteps.
