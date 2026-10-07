@@ -79,3 +79,19 @@ def test_account_reset_clears_rate():
         )[0]
         assert entry.phase == expected
     print(None)
+
+
+def test_rate_outline_color():
+    """Give RATE a unique border even when account-level limits apply.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    from kitty_outline import AGENT_PHASE_BADGE_COLORS, resolve_outline_color
+    expected = (244, 114, 182)
+    assert AGENT_PHASE_BADGE_COLORS["RATE"] == "f472b6"
+    assert list(AGENT_PHASE_BADGE_COLORS.values()).count("f472b6") == 1
+    for limited in (False, True):
+        assert resolve_outline_color(None, "RATE", rate_limited=limited).rgb == expected
+    print(None)

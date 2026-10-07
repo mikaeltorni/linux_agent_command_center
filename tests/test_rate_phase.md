@@ -12,3 +12,5 @@ Runner: env -u ACC_CODEX_INSTANCE /home/mk/projects/agent_command_center/.venv/b
 | Queued resume label | test_codex_auto_continue_publishes_reset_countdown_without_note | RATE and existing countdown |
 
 No new commands or operand parsers are introduced. Existing dispatcher validation checks remain unchanged.
+
+RATE palette and account-limit border use f472b6: test_rate_outline_color.

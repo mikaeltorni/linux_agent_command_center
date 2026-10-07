@@ -65,6 +65,7 @@ work. Interior blank rows and the bounded footer window are preserved so old
 transcript markers do not become current run evidence.
 If the shared quota poller reports that the terminal's account is blocked,
 ACC stops the tracked turn and shows `RATE` in the published status.
+`RATE` uses a distinct pink (`#f472b6`) badge and terminal border.
 `RATE` also identifies terminal provider errors and queued auto-continue waits;
 ordinary stops retain `STOPPED`. The saved reset deadline expires even when a
 detached pane freezes its countdown: an idle expired wait becomes `DONE`, while
