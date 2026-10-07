@@ -31,17 +31,19 @@ from __future__ import annotations
 
 import argparse
 import textwrap
+import sys
 from dataclasses import dataclass, field
 
 try:
     from acc_logging_utils import get_logger
-    from agent_model_catalog import MODEL_CATALOGS, MODEL_FLAG_COMMAND_KINDS, model_specs
+    from agent_model_catalog import MODEL_CATALOGS, MODEL_FLAG_COMMAND_KINDS, model_specs, effort_specs
 except ModuleNotFoundError:  # Imported as part of the ``scripts`` package.
     from scripts.acc_logging_utils import get_logger
     from scripts.agent_model_catalog import (
         MODEL_CATALOGS,
         MODEL_FLAG_COMMAND_KINDS,
         model_specs,
+        effort_specs,
     )
 
 logger = get_logger(__name__)
@@ -301,16 +303,6 @@ FLAG_DOCS: dict[str, str] = {
     "--id": "registry id of the session to act on",
 }
 
-# Descriptions for the effort/variant constants selected by -l/-m/-h/-xh/...
-EFFORT_DOCS: dict[str, str] = {
-    "low": "fastest, least reasoning",
-    "medium": "balanced",
-    "high": "deeper reasoning",
-    "xhigh": "very deep reasoning",
-    "max": "maximum reasoning tier",
-    "ultra": "ultra tier (Codex GPT-6 Astra only)",
-}
-
 _EFFORT_DESTS = frozenset({"reasoning_effort", "opencode_variant"})
 
 
@@ -442,16 +434,10 @@ def _flag_rows(
 ) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
     """Split one command's options into ordinary flags and effort selectors.
 
-    Args:
-        subparser: The live subparser for a harness command.
-
-    Returns:
-        ``(option_rows, effort_rows)``, each a list of ``(label, description)``
-        pairs ready for :func:`_render_rows`. Effort switches (``-l``/``-m``/
-        ``-h``/``-xh``/``-max``/``-ultra`` and the OpenCode variants) are
-        separated because they are mutually exclusive tiers rather than
-        independent toggles, and the default tier is marked.
+    Parameters: subparser - harness argument parser.
+    Returns: option and effort reference rows.
     """
+    print(f"subparser={subparser}", file=sys.stderr)
     options: list[tuple[str, str]] = []
     efforts: list[tuple[str, str]] = []
     for action in subparser._actions:
@@ -462,17 +448,24 @@ def _flag_rows(
             default = subparser.get_default(action.dest)
             const = getattr(action, "const", None)
             marker = " (default)" if const is not None and const == default else ""
-            note = EFFORT_DOCS.get(str(const), "")
+            note = next((spec.description for spec in effort_specs() if spec.name == str(const)), "")
             description = f"{const}{marker}" + (f" — {note}" if note else "")
             efforts.extend((option, description) for option in action.option_strings)
             continue
         doc = FLAG_DOCS.get(action.option_strings[0], "") or (action.help or "")
         options.append((_option_label(action), doc))
-    return options, efforts
+    _reference_result = options, efforts
+    print(_reference_result, file=sys.stderr)
+    return _reference_result
 
 
 def _render_command(name: str, role: str, subparser: argparse.ArgumentParser) -> list[str]:
-    """Render one harness command: its role, options, efforts, and models."""
+    """Render one harness command: its role, options, efforts, and models.
+
+    Parameters: name - frontend command name; role - frontend operation description; subparser - harness argument parser.
+    Returns: rendered reference lines.
+    """
+    print(f"name={name} role={role} subparser={subparser}", file=sys.stderr)
     lines = [f"  {name}  {role}"]
 
     positional = [
@@ -487,7 +480,7 @@ def _render_command(name: str, role: str, subparser: argparse.ArgumentParser) ->
     lines.extend(_render_rows("options:", options))
     lines.extend(_render_rows("effort:", efforts))
 
-    catalog_kind = MODEL_FLAG_COMMAND_KINDS.get(name, "")
+    catalog_kind = subparser.get_default("model_catalog") or MODEL_FLAG_COMMAND_KINDS.get(name, "")
     if catalog_kind:
         rows = [
             (f"-{spec.flag}", f"{spec.label} ({spec.model})".strip())
@@ -495,14 +488,18 @@ def _render_command(name: str, role: str, subparser: argparse.ArgumentParser) ->
         ]
         lines.extend(_render_rows("models:", rows))
         lines.append(
-            f"        (aliases and exact ids: MODELS / {catalog_kind}; `{name} ls` prints them)"
+            f"        (aliases and exact ids: MODELS / {catalog_kind})"
         )
+        suffixes = "/".join(spec.suffix for spec in effort_specs())
+        lines.append(f"        selectors: MODEL_ALIAS + EFFORT_SUFFIX ({suffixes}); bare or single-dash, before PROMPT")
     elif any(action.dest == "model" for action in subparser._actions):
         lines.extend(
             _render_rows("models:", [("--model ID", "no shortcut flags for this runtime")])
         )
     lines.append("")
-    return lines
+    _reference_result = lines
+    print(_reference_result, file=sys.stderr)
+    return _reference_result
 
 
 def _render_harness_section(
@@ -651,12 +648,10 @@ def _render_common_flags(subparsers: dict[str, argparse.ArgumentParser]) -> list
     of forcing the operator to read all twenty-plus command blocks to notice
     that ``-ng`` or ``-nn`` exist.
 
-    Args:
-        subparsers: Mapping of dispatcher subcommand name to its parser.
-
-    Returns:
-        The rendered section lines.
+    Parameters: subparsers - registered command parsers.
+    Returns: rendered reference lines.
     """
+    print(f"subparsers={subparsers}", file=sys.stderr)
     commands = [name for name in harness_command_names() if name in subparsers]
     total = len(commands)
     seen: dict[str, tuple[str, int]] = {}
@@ -681,20 +676,12 @@ def _render_common_flags(subparsers: dict[str, argparse.ArgumentParser]) -> list
     lines.extend(_render_rows("flags:", rows, indent=2))
     lines.append("")
     lines.append("  Reasoning effort is a separate mutually exclusive tier:")
-    effort_rows = [
-        (flag, f"{value} — {EFFORT_DOCS[value]}")
-        for flag, value in (
-            ("-l", "low"),
-            ("-m", "medium"),
-            ("-h", "high"),
-            ("-xh", "xhigh"),
-            ("-max", "max"),
-            ("-ultra", "ultra"),
-        )
-    ]
+    effort_rows = [(f"-{spec.suffix}", f"{spec.name} — {spec.description}") for spec in effort_specs()]
     lines.extend(_render_rows("effort:", effort_rows, indent=2))
     lines.append("")
-    return lines
+    _reference_result = lines
+    print(_reference_result, file=sys.stderr)
+    return _reference_result
 
 
 def _topic_lines(

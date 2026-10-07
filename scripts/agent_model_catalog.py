@@ -7,13 +7,7 @@ import re
 import sys
 import os
 from dataclasses import dataclass
-
-try:
-    from acc_logging_utils import get_logger
-except ModuleNotFoundError:  # Imported as part of the ``scripts`` package.
-    from scripts.acc_logging_utils import get_logger
-
-logger = get_logger(__name__)
+from functools import cached_property
 
 COMMIT_DEFAULT_MODELS = {
     "codex": "gpt-6-astra",
@@ -35,7 +29,7 @@ class ReasoningEffort:
     suffix: str
     description: str
 
-    @property
+    @cached_property
     def flags(self) -> tuple[str, ...]:
         """Return the compatible short and long option spellings.
 
@@ -59,18 +53,59 @@ REASONING_EFFORTS = (
 )
 EFFORT_LADDER = tuple(effort.name for effort in REASONING_EFFORTS)
 
-# Provider-wide effort ladders used when a model has no narrower override.
-# Runtimes omitted here do not expose reasoning through ``launch_agent``.
-KIND_EFFORTS: dict[str, tuple[str, ...]] = {
-    "codex": EFFORT_LADDER[:4],
-    "qwen": EFFORT_LADDER[:4],
-    "openrouter": EFFORT_LADDER[:4],
-    "nvidia": EFFORT_LADDER,
-    "claude": EFFORT_LADDER[:5],
-    "cline": EFFORT_LADDER[:4],
-    "grok": EFFORT_LADDER[:4],
-    "opencode": ("high", "max"),
+# Runtime profiles own command families and native selector conventions.
+@dataclass(frozen=True)
+class HarnessSelectors:
+    """Own a harness's catalog, frontend family, native flags and effort mapping."""
+
+    catalog: str
+    commands: tuple[str, ...]
+    efforts: tuple[str, ...]
+    model_flag: str = "-m"
+    effort_flag: str = "-c"
+    effort_destination: str = "reasoning_effort"
+    effort_aliases: tuple[tuple[str, str], ...] = ()
+
+
+HARNESS_SELECTORS = {
+    "codex": HarnessSelectors("codex", ("ca", "cx", "cr", "cra", "cac"), EFFORT_LADDER[:4]),
+    "claude": HarnessSelectors("claude", ("cca", "ccr", "ccra", "ccc"), EFFORT_LADDER[:5], "--model", "--effort"),
+    "grok": HarnessSelectors("grok", ("ga", "gr", "gra", "gac"), EFFORT_LADDER[:4], effort_flag="--reasoning-effort"),
+    "openrouter": HarnessSelectors("codex", ("oa", "ora", "oac"), EFFORT_LADDER[:4]),
+    "nvidia": HarnessSelectors("codex", ("na", "nr", "nra", "nac"), EFFORT_LADDER),
+    "qwen": HarnessSelectors("qwen", ("qa", "qr", "qra", "qac"), EFFORT_LADDER[:4]),
+    "cline": HarnessSelectors("cline", ("cla", "clr", "clra", "clac"), EFFORT_LADDER[:4], "--model", "--thinking"),
+    "opencode": HarnessSelectors("opencode", ("oca", "ocr", "ocac"), ("high", "max"), "--model", "--variant", "opencode_variant", (("xhigh", "max"),)),
 }
+KIND_EFFORTS = {kind: spec.efforts for kind, spec in HARNESS_SELECTORS.items()}
+
+
+def effort_specs() -> tuple[ReasoningEffort, ...]:
+    """Expose the current effort registry to parsers and reference consumers.
+
+    Parameters: none.
+    Returns: effort definitions in strength order.
+    """
+    print("parameters=none", file=sys.stderr)
+    print(REASONING_EFFORTS, file=sys.stderr)
+    return REASONING_EFFORTS
+
+
+def normalize_reasoning_effort(value: str | None) -> str | None:
+    """Normalize an effort flag, suffix or name without restricting unknown tiers.
+
+    Parameters: value - requested effort spelling or None.
+    Returns: canonical effort, unknown literal, or None for empty input.
+    """
+    print(f"value={value}", file=sys.stderr)
+    normalized = (value or "").strip()
+    for spec in effort_specs():
+        if normalized in {spec.name, spec.suffix, *spec.flags}:
+            print(spec.name, file=sys.stderr)
+            return spec.name
+    result = normalized or None
+    print(result, file=sys.stderr)
+    return result
 
 # Effort applied when the user passes no -l/-m/-h/-xh flag at all.
 DEFAULT_EFFORTS: dict[str, str] = {
@@ -86,13 +121,15 @@ def supported_efforts(kind: str, model: str) -> tuple[str, ...]:
     Returns: supported tiers weakest first, empty for nonreasoning runtimes/models.
     """
     print(f"kind={kind} model={model}", file=sys.stderr)
-    resolved = resolve_model_flag(kind, model) or model
-    specs = model_specs(kind)
+    profile = HARNESS_SELECTORS.get(kind)
+    catalog = profile.catalog if profile else kind
+    resolved = resolve_model_flag(catalog, model) or model
+    specs = model_specs(catalog)
     for spec in specs:
-        if spec.model == resolved and spec.efforts is not None:
+        if spec.resolved_id == resolved and spec.efforts is not None:
             print(spec.efforts, file=sys.stderr)
             return spec.efforts
-    result = KIND_EFFORTS.get(kind, ())
+    result = profile.efforts if profile else ()
     print(result, file=sys.stderr)
     return result
 
@@ -100,27 +137,30 @@ def supported_efforts(kind: str, model: str) -> tuple[str, ...]:
 def resolve_effort(kind: str, model: str, effort: str) -> str:
     """Clamp ``effort`` to the strongest tier ``model`` supports.
 
-    Args:
-        kind: Agent kind key.
-        model: Resolved upstream model id, or an alias.
-        effort: Requested effort, e.g. ``"xhigh"``.
-
-    Returns:
-        The usable effort string, or ``""`` when the model takes no effort flag
-        (the caller must then omit ``--reasoning-effort`` entirely).
+    Parameters: kind - runtime key; model - model id or alias; effort - requested tier.
+    Returns: supported effort, or an empty string when reasoning is disabled.
     """
+    print(f"kind={kind} model={model} effort={effort}", file=sys.stderr)
     allowed = supported_efforts(kind, model)
     if not allowed or not effort:
+        print("", file=sys.stderr)
         return ""
+    profile = HARNESS_SELECTORS.get(kind)
+    effort = dict(profile.effort_aliases).get(effort, effort) if profile else effort
     if effort in allowed:
+        print(effort, file=sys.stderr)
         return effort
+    ladder = tuple(spec.name for spec in effort_specs())
     try:
-        wanted = EFFORT_LADDER.index(effort)
+        wanted = ladder.index(effort)
     except ValueError:
+        print(allowed[-1], file=sys.stderr)
         return allowed[-1]
     for candidate in reversed(allowed):
-        if EFFORT_LADDER.index(candidate) <= wanted:
+        if ladder.index(candidate) <= wanted:
+            print(candidate, file=sys.stderr)
             return candidate
+    print(allowed[0], file=sys.stderr)
     return allowed[0]
 
 
@@ -136,6 +176,30 @@ class ModelSpec:
     # None inherits provider support; () explicitly disables reasoning.
     efforts: tuple[str, ...] | None = None
     model_env: str = ""
+
+    @cached_property
+    def spellings(self) -> tuple[str, ...]:
+        """Expose aliases and exact ids from this model definition once.
+
+        Parameters: self - model specification.
+        Returns: distinct nonempty selector spellings.
+        """
+        print(f"self={object.__repr__(self)}", file=sys.stderr)
+        result = tuple(dict.fromkeys(value for value in (self.flag, self.model, *self.aliases) if value))
+        print(result, file=sys.stderr)
+        return result
+
+    @property
+    def resolved_id(self) -> str:
+        """Resolve a configured model each time without caching environment state.
+
+        Parameters: self - model specification.
+        Returns: current upstream id, empty for the native configured default.
+        """
+        print(f"self={object.__repr__(self)}", file=sys.stderr)
+        result = os.environ.get(self.model_env, self.model).strip() if self.model_env else self.model
+        print(result, file=sys.stderr)
+        return result
 
 
 MODEL_CATALOGS: dict[str, tuple[ModelSpec, ...]] = {
@@ -263,40 +327,11 @@ MODEL_CATALOGS: dict[str, tuple[ModelSpec, ...]] = {
 # Which model catalog a launcher front-end accepts single-dash flags from. This
 # is the single source of truth shared by the dispatcher's argv normalization and
 # the ``acc help`` reference, so both always agree.
-MODEL_FLAG_COMMAND_KINDS: dict[str, str] = {
-    "ca": "codex",
-    "cx": "codex",
-    "cac": "codex",
-    "cr": "codex",
-    "cra": "codex",
-    "oa": "codex",
-    "ora": "codex",
-    "oac": "codex",
-    "na": "codex",
-    "nr": "codex",
-    "nra": "codex",
-    "nac": "codex",
-    "cca": "claude",
-    "ccr": "claude",
-    "ccra": "claude",
-    "ccc": "claude",
-    "qa": "qwen",
-    "qr": "qwen",
-    "qra": "qwen",
-    "qac": "qwen",
-    "cla": "cline",
-    "clr": "cline",
-    "clra": "cline",
-    "clac": "cline",
-    "oca": "opencode",
-    "ocr": "opencode",
-    "ocac": "opencode",
-    "ga": "grok",
-    "gr": "grok",
-    "gra": "grok",
-    "gac": "grok",
+MODEL_FLAG_COMMAND_KINDS = {
+    command: spec.catalog
+    for spec in HARNESS_SELECTORS.values()
+    for command in spec.commands
 }
-
 
 def model_specs(kind: str) -> tuple[ModelSpec, ...]:
     """Return model specifications for one agent runtime.
@@ -316,8 +351,8 @@ def resolve_model_flag(kind: str, value: str) -> str | None:
     print(f"kind={kind} value={value}", file=sys.stderr)
     normalized = value.lstrip("-")
     for spec in model_specs(kind):
-        if normalized in {spec.flag, spec.model, *spec.aliases}:
-            result = os.environ.get(spec.model_env, spec.model).strip() if spec.model_env else spec.model
+        if normalized in spec.spellings:
+            result = spec.resolved_id
             print(result, file=sys.stderr)
             return result
     print(None, file=sys.stderr)
@@ -336,7 +371,7 @@ def resolve_model_effort_flag(kind: str, value: str) -> tuple[str, str] | None:
     if resolve_model_flag(kind, normalized) is not None:
         print(None, file=sys.stderr)
         return None
-    for effort in sorted(REASONING_EFFORTS, key=lambda item: len(item.suffix), reverse=True):
+    for effort in sorted(effort_specs(), key=lambda item: len(item.suffix), reverse=True):
         if normalized.endswith(effort.suffix):
             model = resolve_model_flag(kind, normalized[:-len(effort.suffix)])
             if model is not None:

@@ -801,7 +801,12 @@ def test_transfer_account_options_do_not_display_account_email(monkeypatch):
 
 
 def test_transfer_model_options_use_shared_provider_catalogs(monkeypatch):
-    """Transfer rows retain catalog labels and safely highlight configured models."""
+    """Transfer rows retain catalog labels and highlight configured models in every catalog.
+
+    Parameters: monkeypatch - scoped runtime model configuration.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
     import importlib.util
     from importlib.machinery import SourceFileLoader
 
@@ -814,7 +819,13 @@ def test_transfer_model_options_use_shared_provider_catalogs(monkeypatch):
     configured = {
         "codex": "gpt-6-astra",
         "openrouter": "stealth/ox-alpha",
+        "cline": "provider/cline-fixture",
+        "qwen": "local-fixture",
+        "opencode": "provider/opencode-fixture",
     }
+    monkeypatch.setenv("CLINE_MODEL", "provider/cline-fixture")
+    monkeypatch.setenv("QWEN_CODEX_LMSTUDIO_MODEL", "local-fixture")
+    monkeypatch.setenv("OPENCODE_MODEL", "provider/opencode-fixture")
     monkeypatch.setattr(
         tracker,
         "default_model_for_kind",
@@ -837,7 +848,10 @@ def test_transfer_model_options_use_shared_provider_catalogs(monkeypatch):
         model == "fable[1m]"
         for _label, model, _selected in options["cca"]
     )
-    assert "cla" not in options
+    assert ("Configured Cline model", "provider/cline-fixture", True) in options["cla"]
+    assert ("Configured Local model", "local-fixture", True) in options["qa"]
+    assert ("Configured OpenCode model", "provider/opencode-fixture", True) in options["oca"]
+    print(None)
 
 
 def test_transfer_effort_options_follow_provider_and_model_limits():

@@ -143,6 +143,7 @@ install_qwen_codex_cli() {
 #   the retired numbered wrappers, so both the full install and the lightweight
 #   refresh path can deploy wrapper changes without touching user state.
 #   Depends on the QWEN_CODEX_* config variables being set by the caller.
+# Native model defaults use config so an explicit CLI --model can override them.
 write_qwen_wrapper() {
   run_as_target tee "$TARGET_HOME/.local/bin/$QWEN_CODEX_LAUNCHER_COMMAND" >/dev/null <<EOF
 #!/usr/bin/env bash
@@ -488,7 +489,7 @@ run_qwen_codex() {
         --oss \\
         --local-provider "$QWEN_CODEX_LOCAL_PROVIDER" \\
         --profile qwen \\
-        -m "\$qwen_model_arg" \\
+        -c "model=\"\$qwen_model_arg\"" \\
         -c model_reasoning_effort="$QWEN_CODEX_REASONING_EFFORT" \\
         --disable multi_agent \\
         --disable apps \\
@@ -516,7 +517,7 @@ run_qwen_codex() {
         --oss \\
         --local-provider "$QWEN_CODEX_LOCAL_PROVIDER" \\
         --profile qwen \\
-        -m "\$qwen_model_arg" \\
+        -c "model=\"\$qwen_model_arg\"" \\
         -c model_reasoning_effort="$QWEN_CODEX_REASONING_EFFORT" \\
         --disable multi_agent \\
         --disable apps \\
@@ -556,7 +557,7 @@ run_qwen_codex() {
         --oss \\
         --local-provider "$QWEN_CODEX_LOCAL_PROVIDER" \\
         --profile qwen \\
-        -m "\$qwen_model_arg" \\
+        -c "model=\"\$qwen_model_arg\"" \\
         -c model_reasoning_effort="$QWEN_CODEX_REASONING_EFFORT" \\
         --disable multi_agent \\
         --disable apps \\
@@ -581,7 +582,7 @@ run_qwen_codex() {
       --oss \\
       --local-provider "$QWEN_CODEX_LOCAL_PROVIDER" \\
       --profile qwen \\
-      -m "\$qwen_model_arg" \\
+      -c "model=\"\$qwen_model_arg\"" \\
       -c model_reasoning_effort="$QWEN_CODEX_REASONING_EFFORT" \\
       --disable multi_agent \\
       --disable apps \\
