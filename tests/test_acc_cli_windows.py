@@ -469,9 +469,11 @@ def test_id_selector_parses_two_and_four():
     print("parameters=none")
     from acc_cli_windows import parse_cli_window_selector
 
-    assert parse_cli_window_selector("2,4") == (2, 4)
-    assert parse_cli_window_selector("all") is None
-    assert parse_cli_window_selector("WS1-8") is None
+    assert parse_cli_window_selector("2,4") == ("ids", (2, 4))
+    assert parse_cli_window_selector("all") == ("all", ())
+    assert parse_cli_window_selector("WS1-8") == ("workspaces", (1, 8))
+    assert parse_cli_window_selector("ws1-2") == ("workspaces", (1, 2))
+    assert parse_cli_window_selector("WS8-1") is None
     assert parse_cli_window_selector("") is None
     assert parse_cli_window_selector("2,x") is None
     print(None)
@@ -578,6 +580,89 @@ def test_wait_follows_the_snapshotted_instance_not_a_reused_display_id(tmp_path)
     )
     assert code == 0
     assert calls["count"] >= 2
+    print(None)
+
+
+def test_all_and_workspace_range_wait_for_matching_in_progress_windows(tmp_path):
+    """Wait for every in-progress window, or only the windows on a workspace range.
+
+    Parameters: tmp_path - pytest temporary directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    import time
+
+    from acc_cli_windows import (
+        DONE_ENV_NAME,
+        parse_cli_window_selector,
+        publish_cli_window_ids,
+        cli_window_ids_path,
+        wait_for_selected_cli_windows,
+    )
+
+    env_file = tmp_path / "env"
+    env_file.write_text(f"export {DONE_ENV_NAME}=''\n", encoding="utf-8")
+    publish_cli_window_ids((
+        {"instance_id": "desk-0", "display_id": 0, "note_id": "desk-0", "desktop": 0},
+        {"instance_id": "desk-7", "display_id": 1, "note_id": "desk-7", "desktop": 7},
+        {"instance_id": "desk-8", "display_id": 2, "note_id": "desk-8", "desktop": 8},
+    ), cli_window_ids_path(tmp_path))
+    empty = wait_for_selected_cli_windows(
+        parse_cli_window_selector("all"),
+        state_dir=tmp_path / "missing",
+        env_file=env_file,
+        sleep=time.sleep,
+    )
+    assert empty == 1
+    calls = {"count": 0}
+
+    def release(seconds):
+        """Mark the snapshotted instances done after the wait has started.
+
+        Parameters: seconds - poll delay requested by the wait.
+        Returns: None.
+        """
+        print(f"seconds={seconds}")
+        calls["count"] += 1
+        env_file.write_text(
+            f"export {DONE_ENV_NAME}='desk-0,desk-7,desk-8'\n",
+            encoding="utf-8",
+        )
+        print(None)
+
+    code = wait_for_selected_cli_windows(
+        parse_cli_window_selector("all"),
+        state_dir=tmp_path,
+        env_file=env_file,
+        sleep=release,
+    )
+    assert code == 0
+    assert calls["count"] == 1
+    env_file.write_text(f"export {DONE_ENV_NAME}='desk-8'\n", encoding="utf-8")
+    outside = {"count": 0}
+
+    def release_range(seconds):
+        """Mark only the workspace-range instances done.
+
+        Parameters: seconds - poll delay requested by the wait.
+        Returns: None.
+        """
+        print(f"seconds={seconds}")
+        outside["count"] += 1
+        env_file.write_text(
+            f"export {DONE_ENV_NAME}='desk-0,desk-7'\n",
+            encoding="utf-8",
+        )
+        print(None)
+
+    ranged = wait_for_selected_cli_windows(
+        parse_cli_window_selector("WS1-8"),
+        state_dir=tmp_path,
+        env_file=env_file,
+        sleep=release_range,
+    )
+    assert ranged == 0
+    assert outside["count"] == 1
     print(None)
 
 
