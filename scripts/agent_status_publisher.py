@@ -64,7 +64,7 @@ from agent_phase_resolve import (
     resolve_lifecycle_decision,
     strip_live_text_box_draft,
 )
-from agent_run_start import resolve_run_started_at, run_phase_is_active
+from agent_run_start import resolve_display_run_started_at, resolve_run_started_at, run_phase_is_active
 from agent_work_history import (
     WorkHistory,
     load_work_history,
@@ -895,8 +895,7 @@ def build_agent_status_entries(
 ) -> list[AgentStatusEntry]:
     """Derive lifecycle status for live ACC agent terminals.
 
-    Args:
-        state: Tracker ``state.json`` payload (``agents`` dict).
+    Parameters: state - Tracker ``state.json`` payload (``agents`` dict).
         registry_rows: ACC session registry rows.
         now: Reference clock.
         capture_pane: Injectable pane capture.
@@ -913,9 +912,9 @@ def build_agent_status_entries(
         rate_limit_status: Poller document for account-specific blocks. None
             leaves one-shot direct builders independent of the live poller.
 
-    Returns:
-        Status rows for live sessions (and linked non-live DONE when still tracked).
+    Returns: Status rows for live sessions (and linked non-live DONE when still tracked).
     """
+    print(f"state={object.__repr__(state)} registry_rows={object.__repr__(registry_rows)} now={now} capture_pane={capture_pane} tmux_has_session={tmux_has_session} attention_pulse_at={attention_pulse_at} activity_state={object.__repr__(activity_state)} idle_done_threshold_seconds={idle_done_threshold_seconds} inactive_done_seconds={inactive_done_seconds} work_history={work_history} tmux_session_starts={tmux_session_starts} rate_limit_status={object.__repr__(rate_limit_status)}")
     reference = now or datetime.now(timezone.utc)
     if reference.tzinfo is None:
         reference = reference.replace(tzinfo=timezone.utc)
@@ -1228,6 +1227,16 @@ def build_agent_status_entries(
                 turn_started_at=turn_started_at if active_turn else None,
                 turn_ended_at=turn_ended_at,
             )
+        # An end hook outranks the unchanged spinner of that completed turn.
+        # New advancing footer evidence can still establish the next task.
+        hook_end = _parse_iso(turn_ended_at)
+        if (
+            kind == "codex" and not active_turn and not observed_codex_footer
+            and decision.reason == "in-flight-footer"
+            and hook_end is not None and isinstance(footer_elapsed, int)
+            and reference - timedelta(seconds=footer_elapsed) <= hook_end
+        ):
+            decision = LifecycleDecision(PHASE_DONE, "completed-turn-stale-footer")
         # A quiet prompt can briefly look DONE during launch or redraw. Only
         # an actual end hook or final footer after a proven run earns a glow.
         ready_run_seen = bool(previous_pane.get("ready_run_seen"))
@@ -1260,6 +1269,7 @@ def build_agent_status_entries(
             "ready_run_seen": ready_run_seen,
             "ready_completed_at": ready_stamp.isoformat() if ready_stamp else "",
             "ready_footer_last": completed_footer or previous_pane.get("ready_footer_last", ""),
+            "display_run_started_at": previous_pane.get("display_run_started_at", ""),
         })
         entries.append(
             AgentStatusEntry(
@@ -1275,15 +1285,16 @@ def build_agent_status_entries(
                 codex_instance=codex_instance,
                 project_path=_project_path_for(reg, agent),
                 worktree_path=_worktree_path_for(reg, agent),
-                run_started_at=(
-                    None
-                    if limited
-                    else resolve_run_started_at(
+                run_started_at=resolve_display_run_started_at(
+                    decision.phase,
+                    None if limited else resolve_run_started_at(
                         agent if isinstance(agent, dict) else None,
                         active_turn=active_turn,
                         working_since=working_since,
                         allow_observed_codex=observed_codex_footer,
-                    )
+                    ),
+                    pane_store.setdefault(tmux_name, {}),
+                    reference,
                 ),
                 last_worked_at=last_worked_at,
                 ready_completed_at=ready_completed_at,
@@ -1333,6 +1344,7 @@ def build_agent_status_entries(
         )
         seen_keys.add(token)
 
+    print(entries)
     return entries
 
 
@@ -1673,8 +1685,7 @@ def publish_agent_status_tick(
 ) -> dict[str, Any]:
     """Derive, publish, and optionally outline agent lifecycle status.
 
-    Args:
-        state: Mutable tracker state (``agents``).
+    Parameters: state - Mutable tracker state (``agents``).
         registry_rows: ACC session registry rows.
         now: Reference clock.
         capture_pane: Injectable pane capture.
@@ -1688,9 +1699,9 @@ def publish_agent_status_tick(
         rate_limit_status: Optional poller document for tests. Runtime reads
             the same status file as the terminal's rate-limit banner.
 
-    Returns:
-        The snapshot document that was written.
+    Returns: The snapshot document that was written.
     """
+    print(f"state={object.__repr__(state)} registry_rows={object.__repr__(registry_rows)} now={now} capture_pane={capture_pane} tmux_has_session={tmux_has_session} state_dir={state_dir} apply_outlines={apply_outlines} outline_sync={outline_sync} activity_state={object.__repr__(activity_state)} work_history={work_history} rate_limit_status={object.__repr__(rate_limit_status)}")
     base = state_dir or default_state_dir()
     reference = now or datetime.now(timezone.utc)
     if reference.tzinfo is None:
@@ -1709,6 +1720,7 @@ def publish_agent_status_tick(
             if isinstance(row, dict):
                 pane_store[name] = {key: row.get(key) for key in (
                     "ready_completed_at", "ready_run_seen", "ready_footer_last",
+                    "display_run_started_at",
                 )}
             else:
                 # Earlier snapshots already distinguish proven completions
@@ -1742,11 +1754,12 @@ def publish_agent_status_tick(
             entry.task_time_estimate = row.get("task_time_estimate")
     except (OSError, sqlite3.Error, ValueError) as exc:
         logger.warning("task time estimates unavailable: %s", exc)
-    # Persist positive completion proof and the final-footer identity, not
-    # viewport fingerprints or activity timestamps that could fake a new run.
+    # Preserve completion proof and display clocks independently. Never restore
+    # viewport fingerprints as evidence of fresh work.
     snapshot["readiness"] = {
         entry.tmux_name: {key: pane_store.get(entry.tmux_name, {}).get(key) for key in (
             "ready_completed_at", "ready_run_seen", "ready_footer_last",
+            "display_run_started_at",
         )}
         for entry in entries if entry.tmux_name
     }
@@ -1756,6 +1769,7 @@ def publish_agent_status_tick(
         apply_outlines_from_entries(
             entries, outline_sync=outline_sync, registry_rows=registry_rows
         )
+    print(snapshot)
     return snapshot
 
 

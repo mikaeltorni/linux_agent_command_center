@@ -530,17 +530,10 @@ def format_agent_phase_label(
 ) -> str:
     """Return the visible phase token for one model-status agent row.
 
-    A live run with a known ``run_started_at`` shows ACC's compact top-right
-    clock (``M:SS`` / ``H:MM:SS``) instead of the word ``RUNNING``. Every other
-    phase keeps its phase word. The internal ``phase`` key is unchanged.
-
-    Args:
-        agent: One published agent row from :func:`build_model_status_payload`.
-        now: Clock used to compute elapsed seconds; defaults to UTC now.
-
-    Returns:
-        Compact run clock, or the uppercase phase word (``DONE``, ``ATTN``, …).
+    Parameters: agent - published model-status row; now - optional UTC clock.
+    Returns: Active task clock, unknown clock ``--:--``, or idle phase word.
     """
+    print(f"agent={agent} now={now}")
     phase = str(agent.get("phase") or "").strip().upper() or "?"
     reset_at = parse_iso_instant(agent.get("queued_reset_at"))
     if reset_at is not None:
@@ -551,19 +544,25 @@ def format_agent_phase_label(
         if remaining > 0:
             timer = f"-{format_run_timer(remaining)}"
             label = task_estimate_label(agent)
-            return f"{timer} · {label}" if label else timer
-    if phase not in RUNNING_PHASES or not agent.get("run_active"):
+            result = f"{timer} · {label}" if label else timer
+            print(result)
+            return result
+    if phase not in RUNNING_PHASES:
+        print(phase)
         return phase
     started = parse_iso_instant(agent.get("run_started_at"))
     if started is None:
-        return phase
+        print("--:--")
+        return "--:--"
     reference = now or datetime.now(timezone.utc)
     if reference.tzinfo is None:
         reference = reference.replace(tzinfo=timezone.utc)
     elapsed = int(max((reference - started).total_seconds(), 0))
     timer = format_run_timer(elapsed)
     label = task_estimate_label(agent)
-    return f"{timer} · {label}" if label else timer
+    result = f"{timer} · {label}" if label else timer
+    print(result)
+    return result
 
 
 @log_call(logger)

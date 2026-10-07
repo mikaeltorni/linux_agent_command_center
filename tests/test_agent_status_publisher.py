@@ -2220,7 +2220,12 @@ def test_codex_timer_follows_hooks_through_pane_phase_changes(tmp_path):
 
 
 def test_codex_footer_progress_restores_terminal_and_summary_clocks(tmp_path):
-    """A progressing footer times a run even when Codex hooks missed its start."""
+    """A progressing footer times a run even when Codex hooks missed its start.
+
+    Parameters: tmp_path - isolated test directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
     from acc_model_status_bar import build_model_status_payload, format_agent_phase_label
 
     now = _now()
@@ -2238,17 +2243,25 @@ def test_codex_footer_progress_restores_terminal_and_summary_clocks(tmp_path):
     activity_state = {}
 
     def sample(at, seconds):
+        """Check the public task clock behavior.
+
+        Parameters: at - UTC observation time; seconds - footer elapsed seconds.
+        Returns: public status result.
+        """
+        print(f"at={at} seconds={seconds}")
         entries = build_agent_status_entries(
             state, registry, now=at,
             capture_pane=lambda _: f"• Working ({seconds}s • esc to interrupt)\n› \n",
             tmux_has_session=lambda _: True, work_history=history,
             activity_state=activity_state, tmux_session_starts=lambda: {},
         )
-        return entries[0]
+        result = entries[0]
+        print(result)
+        return result
 
     first = sample(now, 17)
     assert first.key == "codex-run"
-    assert first.run_started_at is None
+    assert first.run_started_at == now
 
     second_at = now + timedelta(seconds=6)
     second = sample(second_at, 23)
@@ -2269,11 +2282,17 @@ def test_codex_footer_progress_restores_terminal_and_summary_clocks(tmp_path):
     ) == "0:23"
 
     frozen = sample(second_at + timedelta(seconds=16), 23)
-    assert frozen.run_started_at is None
+    assert frozen.run_started_at == second.run_started_at
+    print(None)
 
 
 def test_codex_resumed_turn_without_start_hook_uses_its_working_counter(tmp_path):
-    """After a quota reset, a missing hook must not start timing at poll time."""
+    """A resumed turn replaces its provisional clock with the advancing counter.
+
+    Parameters: tmp_path - isolated test directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
     from acc_model_status_bar import build_model_status_payload, format_agent_phase_label
 
     now = _now()
@@ -2292,14 +2311,22 @@ def test_codex_resumed_turn_without_start_hook_uses_its_working_counter(tmp_path
     activity_state = {}
 
     def sample(at, seconds):
-        return build_agent_status_entries(
+        """Check the public task clock behavior.
+
+        Parameters: at - UTC observation time; seconds - footer elapsed seconds.
+        Returns: public status result.
+        """
+        print(f"at={at} seconds={seconds}")
+        result = build_agent_status_entries(
             state, registry, now=at,
             capture_pane=lambda _: f"• Working ({seconds}s • esc to interrupt)\n› \n",
             tmux_has_session=lambda _: True, work_history=history,
             activity_state=activity_state, tmux_session_starts=lambda: {},
         )[0]
+        print(result)
+        return result
 
-    assert sample(now, 17).run_started_at is None
+    assert sample(now, 17).run_started_at == now
     second_at = now + timedelta(seconds=6)
     resumed = sample(second_at, 23)
     assert resumed.phase == PHASE_RUNNING
@@ -2307,6 +2334,7 @@ def test_codex_resumed_turn_without_start_hook_uses_its_working_counter(tmp_path
     row = build_status_snapshot([resumed], now=second_at)["entries"][0]
     payload = build_model_status_payload([row], registry, now=second_at)
     assert format_agent_phase_label(payload["providers"][0]["agents"][0], now=second_at) == "0:23"
+    print(None)
 
 
 def test_codex_finished_turn_does_not_restart_from_stale_footer(tmp_path):
@@ -2878,13 +2906,10 @@ def test_a_restored_transcript_repaint_is_not_recorded_as_work(
 ):
     """Regression: every restored window claimed it worked at the restore.
 
-    After a reboot the Claude and Grok CLIs repaint their resumed transcript
-    into the brand-new pane. That paint is a pane change, so the phase resolver
-    inferred RUNNING from it and the durable history stamped ``last_worked_at``
-    = the restore instant — a fleet of windows reporting "8m ago" minutes after
-    a reboot when their agents had last worked hours earlier. Codex terminals
-    restore behind their prompt box, which is why only they stayed truthful.
+    Parameters: tmp_path - isolated test directory; monkeypatch - dependency patch fixture.
+    Returns: None.
     """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     now = _now()
     worked = now - timedelta(hours=6)
@@ -2912,8 +2937,14 @@ def test_a_restored_transcript_repaint_is_not_recorded_as_work(
 
     def _tick(moment):
         # Each tick paints one more line of the resumed transcript.
+        """Check the public task clock behavior.
+
+        Parameters: moment - UTC tick time.
+        Returns: public status result.
+        """
+        print(f"moment={moment}")
         replay.append(f"  restored transcript line {len(replay)}\n")
-        return publish_agent_status_tick(
+        result = publish_agent_status_tick(
             state,
             [_codex_registry_row()],
             now=moment,
@@ -2924,6 +2955,8 @@ def test_a_restored_transcript_repaint_is_not_recorded_as_work(
             activity_state=activity,
             work_history=history,
         )
+        print(result)
+        return result
 
     _tick(opened + timedelta(seconds=5))
     snap = _tick(now)
@@ -2934,15 +2967,21 @@ def test_a_restored_transcript_repaint_is_not_recorded_as_work(
     assert row["phase_reason"] == "recent-pane-activity"
     # ... which must not touch the one fact that outlives the reboot.
     assert row["last_worked_at"][:19] == worked.isoformat()[:19]
-    assert not row["run_started_at"]
+    assert row["run_started_at"] == (opened + timedelta(seconds=5)).isoformat()
     banner = activity_ages_for_entries([row])["n1"]
-    assert banner.text(now.timestamp()) == "6h ago"
+    assert banner.text(now.timestamp()) == "0:15"
+    print(None)
 
 
-def test_a_codex_restore_waits_for_a_turn_start_hook_before_timing(
+def test_a_codex_restore_displays_a_clock_without_marking_work_proven(
     tmp_path: Path, monkeypatch
 ):
-    """A restored Codex spinner can show RUNNING but cannot invent a start."""
+    """A restored active display starts a clock without inventing work history.
+
+    Parameters: tmp_path - isolated test directory; monkeypatch - dependency patch fixture.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     now = _now()
     opened = now - timedelta(seconds=20)
@@ -2980,8 +3019,9 @@ def test_a_codex_restore_waits_for_a_turn_start_hook_before_timing(
     row = snap["by_note_id"]["n1"]
     assert row["phase"] == PHASE_RUNNING
     assert row["phase_reason"] == "in-flight-footer"
-    assert row["run_started_at"] == ""
+    assert row["run_started_at"] == now.isoformat()
     assert row["last_worked_at"][:19] != now.isoformat()[:19]
+    print(None)
 
 
 @pytest.mark.parametrize("active_turn", [False, True])
