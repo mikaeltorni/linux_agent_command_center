@@ -103,6 +103,7 @@ from acc_window_index import (  # type: ignore
     publish_window_index,
     window_index_path,
 )
+from agent_task_estimation import read_plan_estimate
 from agent_workflow_status import (  # type: ignore
     WorkflowTask,
     WorkflowMicrostep,
@@ -645,11 +646,13 @@ class WorkflowProgressSpec:
 
     tasks: tuple[WorkflowTask, ...]
     microsteps: tuple[WorkflowMicrostep, ...] = ()
+    estimate_label: str = ""
     rgb: tuple[int, int, int] = (0xE8, 0xEC, 0xF4)
 
     def text(self, now: float | None = None) -> str:
         """Show the current phase and completed/total count below the bar."""
-        return WorkflowProgress(self.tasks, self.microsteps).label
+        label = WorkflowProgress(self.tasks, self.microsteps).label
+        return f"{label} · {self.estimate_label}" if label and self.estimate_label else label
 
     def rectangles(self, width: int) -> tuple[tuple[int, int, tuple[int, int, int]], ...]:
         """Return disjoint segment offsets, widths and colors within the bar."""
@@ -1543,7 +1546,9 @@ class OutlineFrameHost:
         self._workflow_checked_at = now
         progress = read_workflow_progress(self.workflow_project) if self.workflow_project else WorkflowProgress()
         tasks = progress.tasks
-        next_spec = WorkflowProgressSpec(tasks, progress.microsteps) if tasks else None
+        estimate = read_plan_estimate(self.workflow_project) if tasks else {}
+        estimate_label = str(estimate.get("label") or "") if progress.stage != "Complete" else ""
+        next_spec = WorkflowProgressSpec(tasks, progress.microsteps, estimate_label=estimate_label) if tasks else None
         if next_spec != self.workflow.spec:
             LOGGER.info(
                 "workflow tasks changed note=%s stage=%s complete=%d",

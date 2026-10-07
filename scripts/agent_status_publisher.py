@@ -44,6 +44,7 @@ from agent_activity_age import (
     activity_ages_for_entries,
 )
 from agent_note_tags import note_tags_for_entries
+from agent_task_estimation import TaskTimeHistory, attach_task_estimates
 from agent_phase_resolve import (
     PHASE_DONE,
     PHASE_DRAFT,
@@ -664,6 +665,7 @@ class AgentStatusEntry:
     queued_reset_at: datetime | None = None
     # A confirmed end event, distinct from quiet-pane DONE estimates.
     ready_completed_at: datetime | None = None
+    task_time_estimate: dict[str, Any] | None = None
 
     def as_dict(self, *, now: datetime | None = None) -> dict[str, Any]:
         """JSON-friendly snapshot row.
@@ -728,6 +730,8 @@ class AgentStatusEntry:
                 if self.queued_reset_at is not None else ""
             ),
         }
+        if self.task_time_estimate is not None:
+            payload["task_time_estimate"] = self.task_time_estimate
         if self.codex_instance:
             payload["codex_instance"] = self.codex_instance
         if self.project_color is not None:
@@ -1731,6 +1735,13 @@ def publish_agent_status_tick(
     history.flush(now=reference)
     log_phase_transitions(entries)
     snapshot = build_status_snapshot(entries, now=reference)
+    try:
+        attach_task_estimates(snapshot, registry_rows, state_dir=base, now=reference)
+        for entry in entries:
+            row = snapshot["by_tmux"].get(entry.tmux_name) or {}
+            entry.task_time_estimate = row.get("task_time_estimate")
+    except (OSError, sqlite3.Error, ValueError) as exc:
+        logger.warning("task time estimates unavailable: %s", exc)
     # Persist positive completion proof and the final-footer identity, not
     # viewport fingerprints or activity timestamps that could fake a new run.
     snapshot["readiness"] = {
@@ -1780,6 +1791,20 @@ def background_status_publisher(
             stop.wait(max(0.02, 0.2 - (time.monotonic() - started)))
         logger.info("background status publisher stopped")
 
+    def calibrate() -> None:
+        """Scan completed local transcripts outside the responsive status worker."""
+        history = TaskTimeHistory(default_state_dir())
+        while not stop.is_set():
+            try:
+                imported = history.backfill(read_registry(), stop=stop.is_set)
+                if imported:
+                    logger.info("task time history imported samples=%d", imported)
+            except Exception as exc:
+                logger.warning("task time calibration unavailable: %s", exc)
+            stop.wait(60.0)
+
+    calibration = threading.Thread(target=calibrate, name="acc-task-time-calibration", daemon=True)
+    calibration.start()
     worker = threading.Thread(target=run, name="acc-status-publisher", daemon=True)
     worker.start()
     try:
@@ -1787,3 +1812,4 @@ def background_status_publisher(
     finally:
         stop.set()
         worker.join(timeout=2.0)
+        calibration.join(timeout=0.2)
