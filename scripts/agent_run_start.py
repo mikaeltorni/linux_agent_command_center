@@ -21,14 +21,18 @@ start, the registry row's ``last_opened_at``, and the tmux session's creation
 instant, none of which time a run: after a reboot and a session restore every
 terminal carried a fresh one of those, so any momentary RUNNING flash started a
 timer nobody had asked for — hours old on a terminal that had done nothing.
-A run with no start is published with no timer at all, which is also what a
-dead session must show instead of a frozen clock.
+When those precise sources are missing, resolve_display_run_started_at keeps
+a provisional clock from the first active display observation. That clock is
+not work or readiness evidence. It survives redraws and monitor restarts, is
+replaced by precise evidence when available, and clears when the task is idle.
+Dead sessions never accrue a clock.
 
 Components:
   - RUN_ACTIVE_PHASES: phases whose run time is still accruing.
   - run_phase_is_active: phase-name predicate for those phases.
   - parse_iso_instant: shared tracker/registry timestamp parser.
-  - resolve_run_started_at: the run-only resolution described above.
+  - resolve_run_started_at: the precise run-only resolution described above.
+  - resolve_display_run_started_at: stable provisional presentation clocks.
 """
 
 from __future__ import annotations
@@ -50,6 +54,33 @@ logger = get_logger(__name__)
 # terminal shows its grey "last worked" age instead, and the ATTN color still
 # marks it as needing attention.
 RUN_ACTIVE_PHASES = frozenset({"RUNNING"})
+
+
+def resolve_display_run_started_at(
+    phase: str,
+    started_at: datetime | None,
+    activity: dict[str, Any],
+    now: datetime,
+) -> datetime | None:
+    """Keep a stable presentation clock while a task is displayed as active.
+
+    Parameters: phase - resolved lifecycle phase; started_at - precise hook or
+        proven footer start, if known; activity - this pane's mutable display
+        metadata; now - current UTC observation time.
+    Returns: Precise or first-observed task start while active, else None.
+
+    This fallback does not mark work history or readiness as proven. It times
+    the active display from its first observation, never process/file age.
+    """
+    print(f"phase={phase} started_at={started_at} activity={object.__repr__(activity)} now={now}")
+    if not run_phase_is_active(phase):
+        activity.pop("display_run_started_at", None)
+        print(started_at)
+        return started_at
+    result = started_at or parse_iso_instant(activity.get("display_run_started_at")) or now
+    activity["display_run_started_at"] = result.isoformat()
+    print(result)
+    return result
 
 
 def run_phase_is_active(phase: Any) -> bool:

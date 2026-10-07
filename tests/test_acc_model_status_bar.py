@@ -522,6 +522,12 @@ def test_resolve_workspace_matches_ancestors_and_worktrees():
 
 
 def test_payload_tags_agents_with_notes_project_metadata(tmp_path, monkeypatch):
+    """Check the public task clock behavior.
+
+    Parameters: tmp_path - isolated test directory; monkeypatch - dependency patch fixture.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
     from acc_model_status_bar import build_model_status_payload as build
 
     monkeypatch.delenv("PHRASE_AUTOMATION_NOTES_FILE", raising=False)
@@ -542,9 +548,10 @@ def test_payload_tags_agents_with_notes_project_metadata(tmp_path, monkeypatch):
     assert by_tmux["acc-claude-2"]["workspace"] == 0
     assert by_tmux["acc-claude-2"]["project_tag"] == ""
     plain = render_plain(payload)
-    assert "ACC RUNNING" in plain
+    assert "ACC --:--" in plain
     assert "PHA DONE" in plain
     assert "W5 " not in plain
+    print(None)
 
 
 def test_workspace_map_is_cached_until_the_notes_file_changes(tmp_path, monkeypatch):
