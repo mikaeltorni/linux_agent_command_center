@@ -349,7 +349,9 @@ acc w WS1-8
 and the end of the range can be however many workspaces exist. When no
 in-progress window matches, the command prints `no instances detected that are
 in progress with these ids, or at all` and exits non-zero without waiting and
-without the 5-second pause.
+without the 5-second pause. A high-priority phrase_automation note asks to
+remove that pause later, only after confirming the next command still waits
+until the instances have finished. The pause stays in place.
 
 ```bash
 ca "prompt for OpenAI Codex"  # defaults to GPT-6 Luna with xhigh reasoning
