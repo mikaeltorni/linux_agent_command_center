@@ -752,23 +752,25 @@ def publish_model_status(
     state_dir: Path | None = None,
     worktree_for: Callable[[str], str] | None = None,
     home: Path | None = None,
+    harness_rates: list[dict[str, object]] | None = None,
 ) -> dict[str, Any]:
     """Build and write the dock indicator payload for one monitor tick.
 
-    Args:
-        entries: Status rows for live agent terminals.
+    Parameters: entries - status rows for live agent terminals.
         registry_rows: ACC session registry rows.
         now: Reference clock.
         state_dir: Tracker state directory owning the payload file.
         worktree_for: Optional live pane-cwd probe (unused by the monitor tick).
         home: CLI history root for per-harness tok/s; defaults via
             :func:`acc_token_usage.resolve_usage_home`.
+        harness_rates: Latest background rates; None retains synchronous collection.
 
-    Returns:
-        The payload document that was written.
+    Returns: The payload document that was written.
     """
+    print(f"entries={object.__repr__(entries)} registry_rows={object.__repr__(registry_rows)} now={now} state_dir={state_dir} worktree_for={worktree_for} home={home} harness_rates={harness_rates}")
     reference = now or datetime.now(timezone.utc)
-    rates = build_published_harness_rates(home=home, now=reference, state_dir=state_dir)
+    rates = (build_published_harness_rates(home=home, now=reference, state_dir=state_dir)
+             if harness_rates is None else harness_rates)
     payload = build_model_status_payload(
         entries,
         registry_rows,
@@ -778,6 +780,7 @@ def publish_model_status(
         codex_instance_count=registered_codex_instance_count(state_dir),
     )
     write_model_status_payload(payload, path=payload_path(state_dir))
+    print(payload)
     return payload
 
 

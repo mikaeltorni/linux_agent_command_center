@@ -1644,6 +1644,7 @@ def publish_model_status_bar(
     *,
     now: datetime | None = None,
     state_dir: Path | None = None,
+    harness_rates: list[dict[str, object]] | None = None,
 ) -> None:
     """Publish the provider-grouped dock indicator payload (best effort).
 
@@ -1651,18 +1652,22 @@ def publish_model_status_bar(
     must never break lifecycle publishing or outlines, so every error is logged
     and swallowed.
 
-    Args:
-        entries: Status rows for this tick.
+    Parameters: entries - status rows for this tick.
         registry_rows: ACC session registry rows.
         now: Reference clock.
         state_dir: Tracker state directory owning the payload file.
+        harness_rates: Optional rates already collected outside lifecycle publication.
+    Returns: None.
     """
+    print(f"entries={object.__repr__(entries)} registry_rows={object.__repr__(registry_rows)} now={now} state_dir={state_dir} harness_rates={harness_rates}")
     try:
         from acc_model_status_bar import publish_model_status
 
-        publish_model_status(entries, registry_rows, now=now, state_dir=state_dir)
+        publish_model_status(entries, registry_rows, now=now, state_dir=state_dir,
+                             harness_rates=harness_rates)
     except Exception as exc:  # noqa: BLE001 - indicator payload is best effort
         logger.warning("model status bar publish failed: %s", exc)
+    print(None)
 
 
 def publish_agent_status_tick(
@@ -1678,6 +1683,7 @@ def publish_agent_status_tick(
     activity_state: dict[str, dict[str, Any]] | None = None,
     work_history: WorkHistory | None = None,
     rate_limit_status: dict[str, Any] | None = None,
+    harness_rates: list[dict[str, object]] | None = None,
 ) -> dict[str, Any]:
     """Derive, publish, and optionally outline agent lifecycle status.
 
@@ -1694,10 +1700,11 @@ def publish_agent_status_tick(
             per-process store for this state directory is used otherwise.
         rate_limit_status: Optional poller document for tests. Runtime reads
             the same status file as the terminal's rate-limit banner.
+        harness_rates: Latest background rate rows, avoiding a synchronous scan.
 
     Returns: The snapshot document that was written.
     """
-    print(f"state={object.__repr__(state)} registry_rows={object.__repr__(registry_rows)} now={now} capture_pane={capture_pane} tmux_has_session={tmux_has_session} state_dir={state_dir} apply_outlines={apply_outlines} outline_sync={outline_sync} activity_state={object.__repr__(activity_state)} work_history={work_history} rate_limit_status={object.__repr__(rate_limit_status)}")
+    print(f"state={object.__repr__(state)} registry_rows={object.__repr__(registry_rows)} now={now} capture_pane={capture_pane} tmux_has_session={tmux_has_session} state_dir={state_dir} apply_outlines={apply_outlines} outline_sync={outline_sync} activity_state={object.__repr__(activity_state)} work_history={work_history} rate_limit_status={object.__repr__(rate_limit_status)} harness_rates={harness_rates}")
     base = state_dir or default_state_dir()
     reference = now or datetime.now(timezone.utc)
     if reference.tzinfo is None:
@@ -1760,13 +1767,33 @@ def publish_agent_status_tick(
         for entry in entries if entry.tmux_name
     }
     write_status_snapshot(snapshot, path=snapshot_path(base))
-    publish_model_status_bar(entries, registry_rows, now=reference, state_dir=base)
+    publish_model_status_bar(entries, registry_rows, now=reference, state_dir=base,
+                             harness_rates=harness_rates)
     if apply_outlines:
         apply_outlines_from_entries(
             entries, outline_sync=outline_sync, registry_rows=registry_rows
         )
     print(snapshot)
     return snapshot
+
+
+def _refresh_harness_rates(stop: threading.Event, rate_state: dict[str, Any]) -> None:
+    """Collect optional token history without holding lifecycle publication.
+
+    Parameters: stop - monitor shutdown event; rate_state - atomic latest rate rows.
+    Returns: None.
+    """
+    print(f"stop={stop} rate_state={rate_state}")
+    from acc_model_status_bar import build_published_harness_rates
+
+    while not stop.is_set():
+        try:
+            rows = build_published_harness_rates()
+            rate_state["rows"] = rows
+        except Exception as exc:
+            print(f"harness rate collection unavailable: {exc}")
+        stop.wait(5.0)
+    print(None)
 
 
 @contextmanager
@@ -1776,30 +1803,37 @@ def background_status_publisher(
 ):
     """Publish input/status changes every 200 ms independently of slow scans.
 
-    Args:
-        read_state: Read an atomically saved tracker snapshot without acquiring
+    Parameters: read_state - read an atomically saved tracker snapshot without acquiring
             the scanner's long-held write lock. The worker never saves it.
         read_registry: Read the current session registry, including new panes.
 
-    Yields:
-        The sole status-publishing thread owned by this monitor. The caller
+    Returns: Context yielding the sole status-publishing thread owned by this monitor. The caller
         must not also publish ticks while it is alive. Shutdown wakes its wait
         immediately; a blocked external probe cannot prevent process exit.
     """
+    print(f"read_state={read_state} read_registry={read_registry}")
     stop = threading.Event()
+    rate_state: dict[str, Any] = {"rows": []}
 
     def run() -> None:
-        """Keep polling after a recoverable read or publication failure."""
+        """Keep lifecycle polling independent of slow optional collectors.
+
+        Parameters: none.
+        Returns: None.
+        """
+        print("parameters=none")
         logger.info("background status publisher started interval=0.2s")
         while not stop.is_set():
             started = time.monotonic()
             try:
-                publish_agent_status_tick(read_state(), read_registry())
+                publish_agent_status_tick(read_state(), read_registry(),
+                                           harness_rates=rate_state["rows"])
             except Exception as exc:  # best-effort display boundary
                 logger.warning("background status publish failed: %s", exc)
             # Avoid busy-spinning when a tick itself takes longer than 200 ms.
             stop.wait(max(0.02, 0.2 - (time.monotonic() - started)))
         logger.info("background status publisher stopped")
+        print(None)
 
     def calibrate() -> None:
         """Scan completed local transcripts outside the responsive status worker."""
@@ -1815,6 +1849,9 @@ def background_status_publisher(
 
     calibration = threading.Thread(target=calibrate, name="acc-task-time-calibration", daemon=True)
     calibration.start()
+    rates_worker = threading.Thread(target=_refresh_harness_rates, args=(stop, rate_state),
+                                    name="acc-harness-rate-collector", daemon=True)
+    rates_worker.start()
     worker = threading.Thread(target=run, name="acc-status-publisher", daemon=True)
     worker.start()
     try:
@@ -1823,3 +1860,5 @@ def background_status_publisher(
         stop.set()
         worker.join(timeout=2.0)
         calibration.join(timeout=0.2)
+        rates_worker.join(timeout=0.2)
+    print(None)
