@@ -708,6 +708,11 @@ Place shortcut flags immediately after the command name and before quoted prompt
   “Awaiting plan” track immediately, even before a worktree exists; they omit
   the bracketed count because no measured actions are available.
   Progress updates while the menu is open without replacing its click targets.
+  The background status publisher collects optional harness token rates in a
+  separate worker. A slow history scan cannot delay a native task-start clock,
+  completion update or the task menu JSON. Rates are absent until the collector
+  has its first result, then refresh independently about every five seconds;
+  synchronous standalone `publish_model_status` calls retain their token scan.
   A confirmed finish removes the fill in the same update that applies the
   existing green unread-completion glow; quiet-pane DONE estimates do not
   prematurely discard progress. `acc model-status --json` exposes each task's

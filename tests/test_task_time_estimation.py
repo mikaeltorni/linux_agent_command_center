@@ -285,6 +285,12 @@ def test_scope_edits_reset_observation_without_losing_history(tmp_path):
 
 
 def test_slow_backfill_does_not_block_status_publisher(tmp_path, monkeypatch):
+    """Keep status publication responsive during slow history calibration.
+
+    Parameters: tmp_path - isolated history state; monkeypatch - worker dependencies.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
     import threading
     import agent_status_publisher as publisher
     blocked, release, observed = threading.Event(), threading.Event(), threading.Event()
@@ -292,7 +298,8 @@ def test_slow_backfill_does_not_block_status_publisher(tmp_path, monkeypatch):
         blocked.set()
         release.wait(2)
     monkeypatch.setattr(TaskTimeHistory, 'backfill', backfill)
-    monkeypatch.setattr(publisher, 'publish_agent_status_tick', lambda *a: observed.set())
+    monkeypatch.setattr(publisher, 'publish_agent_status_tick', lambda *a, **kwargs: observed.set())
+    monkeypatch.setattr(publisher, 'default_state_dir', lambda: tmp_path)
     try:
         with publisher.background_status_publisher(lambda: {}, lambda: []) as worker:
             assert blocked.wait(1)
@@ -300,6 +307,7 @@ def test_slow_backfill_does_not_block_status_publisher(tmp_path, monkeypatch):
             assert worker.is_alive()
     finally:
         release.set()
+    print(None)
 
 
 def test_isolated_installed_estimator_import(tmp_path):
