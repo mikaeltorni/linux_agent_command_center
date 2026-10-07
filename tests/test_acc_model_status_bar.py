@@ -737,3 +737,23 @@ def test_task_menu_segments_follow_measured_phase_actions(tmp_path):
         {'phase': 'Write code', 'status': 'in_progress'},
         {'phase': 'Write documentation', 'status': 'pending'},
     ]
+
+
+def test_task_menu_count_matches_phase_caption_without_phase_name(tmp_path):
+    from test_workflow_progress import PHASES, MICRO
+    from acc_model_status_bar import agent_workflow_payload
+    p = tmp_path / 'tmp/workflow.md'
+    p.parent.mkdir()
+    p.write_text(PHASES + MICRO)
+    result = agent_workflow_payload({'project_path': str(tmp_path)})
+    assert (result['phase_completed'], result['phase_total']) == (2, 4)
+    # Legacy plans have no measured microsteps; count enabled phase rows.
+    p.write_text(PHASES)
+    result = agent_workflow_payload({'project_path': str(tmp_path)})
+    assert (result['phase_completed'], result['phase_total']) == (2, 4)
+    # A scoped worktree step retains the caption's actual 0/1 measurement.
+    p.write_text(PHASES.replace('| complete | isolated |', '| in_progress | creating |')
+        .replace('| in_progress | editing |', '| pending | later |') +
+        '## Microsteps\n| 1 | Establish worktree | Create checkout | in_progress | starting |\n')
+    result = agent_workflow_payload({'project_path': str(tmp_path)})
+    assert (result['phase_completed'], result['phase_total']) == (0, 1)

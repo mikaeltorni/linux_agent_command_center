@@ -48,3 +48,10 @@ checks complete, active, pending, skipped phases and actionable microstep subdiv
 Existing payload checks retain per-session isolation, invalid source fallback,
 live updates, missing plans and confirmed-finish removal. No CLI operands change.
 Runner from task checkout: `env -u ACC_CODEX_INSTANCE /home/mk/projects/agent_command_center/.venv/bin/python -m pytest tests/test_workflow_progress.py tests/test_acc_model_status_bar.py tests/test_standalone_install.py`.
+
+
+Compact task badge revision: `test_task_menu_count_matches_phase_caption_without_phase_name`
+checks active code 2/4, legacy enabled phases 2/4 and active worktree action 0/1.
+The desktop consumer validates integers, nonzero totals and completed bounds;
+its saved GJS checks cover timer updates, rate-limit clock, missing/invalid counts
+and confirmed completion. Public commands and timer calculation are unchanged.
