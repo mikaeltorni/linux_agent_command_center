@@ -20,6 +20,7 @@ from acc_window_index import window_index_path
 
 _CX_INDICATOR = re.compile(r"^CX\d+")
 _ID_LIST = re.compile(r"^\d+(?:\s*,\s*\d+)*$")
+_WORKSPACE_RANGE = re.compile(r"^WS(\d+)-(\d+)$", re.IGNORECASE)
 CLI_WINDOW_IDS_FILENAME = "cli_window_ids.json"
 
 
@@ -617,19 +618,36 @@ def remember_finished_cli_windows(
     return recorded
 
 
-def parse_cli_window_selector(selector: str | None) -> tuple[int, ...] | None:
-    """Parse a comma-separated list of CLI window display ids.
+def parse_cli_window_selector(
+    selector: str | None,
+) -> tuple[str, tuple[int, ...]] | None:
+    """Parse an id list, all, or a 1-based workspace range.
 
-    Parameters: selector - raw text such as 2,4.
+    Parameters: selector - raw text such as 2,4, all, or WS1-8.
 
-    Returns: the display ids in order, or None when the text is not an id list.
+    Returns: the selector kind and its numbers, or None when it is not a
+        supported selector.
     """
     print(f"selector={selector}")
     text = str(selector or "").strip()
+    if text.lower() == "all":
+        result = ("all", ())
+        print(result)
+        return result
+    workspace = _WORKSPACE_RANGE.fullmatch(text)
+    if workspace:
+        start = int(workspace.group(1))
+        end = int(workspace.group(2))
+        if start < 1 or end < start:
+            print(None)
+            return None
+        result = ("workspaces", (start, end))
+        print(result)
+        return result
     if not _ID_LIST.fullmatch(text):
         print(None)
         return None
-    result = tuple(int(part.strip()) for part in text.split(","))
+    result = ("ids", tuple(int(part.strip()) for part in text.split(",")))
     print(result)
     return result
 
@@ -925,37 +943,107 @@ def format_selected_cli_window_details(
     return text
 
 
+def resolve_cli_window_selection(
+    selection: tuple[str, tuple[int, ...]] | None,
+    windows: Iterable[Mapping[str, Any]] | None,
+) -> tuple[tuple[int, ...], tuple[str, ...] | None]:
+    """Choose the display ids to list and the instances to wait for.
+
+    Parameters: selection - parsed selector; windows - published in-progress
+        window rows.
+
+    Returns: display ids, and their instance ids, or None when no in-progress
+        window matches.
+    """
+    print(f"selection={selection} windows={windows}")
+    if not isinstance(selection, tuple) or len(selection) != 2:
+        print(((), None))
+        return (), None
+    kind, values = selection
+    by_display: dict[int, Mapping[str, Any]] = {}
+    for row in windows or ():
+        if not isinstance(row, Mapping) or isinstance(row.get("display_id"), bool):
+            continue
+        try:
+            number = int(row.get("display_id"))
+        except (TypeError, ValueError):
+            continue
+        instance_id = str(row.get("instance_id") or "").strip()
+        if instance_id and number not in by_display:
+            by_display[number] = row
+    if kind == "ids":
+        display_ids = tuple(int(number) for number in values)
+        found: list[str] = []
+        for number in display_ids:
+            row = by_display.get(number)
+            instance_id = str((row or {}).get("instance_id") or "").strip()
+            if not instance_id:
+                print((display_ids, None))
+                return display_ids, None
+            found.append(instance_id)
+        result = (display_ids, tuple(found))
+        print(result)
+        return result
+    start, end = values if kind == "workspaces" and len(values) == 2 else (1, 10**9)
+    matched: list[tuple[int, str]] = []
+    for number, row in by_display.items():
+        if kind == "workspaces":
+            desktop = row.get("desktop")
+            if isinstance(desktop, bool):
+                continue
+            try:
+                desktop_number = int(desktop)
+            except (TypeError, ValueError):
+                continue
+            if desktop_number < start - 1 or desktop_number > end - 1:
+                continue
+        elif kind != "all":
+            print(((), None))
+            return (), None
+        matched.append((number, str(row.get("instance_id") or "")))
+    matched.sort(key=lambda item: item[0])
+    if not matched:
+        print(((), None))
+        return (), None
+    result = (
+        tuple(number for number, _instance_id in matched),
+        tuple(instance_id for _number, instance_id in matched),
+    )
+    print(result)
+    return result
+
+
 def wait_for_selected_cli_windows(
-    display_ids: Iterable[int] | None,
+    selection: tuple[str, tuple[int, ...]] | None,
     *,
     state_dir: Path | str | None = None,
     env_file: Path | str | None = None,
     poll_seconds: float = 0.2,
     sleep: Any = time.sleep,
 ) -> int:
-    """List the selected windows, then wait until those instances are done.
+    """Wait until the selected CLI instances are recorded done.
 
-    Parameters: display_ids - parsed display ids, or None when the selector
-        is not an id list; state_dir - tracker state directory; env_file -
-        optional env file override; poll_seconds - delay between env reads;
-        sleep - sleeper used between reads.
+    Parameters: selection - parsed id list, all, or workspace range, or None
+        when the selector is unsupported; state_dir - tracker state directory;
+        env_file - optional env file override; poll_seconds - delay between
+        env reads; sleep - sleeper used between reads.
 
     Returns: 0 when every snapshotted instance is recorded done, otherwise 1.
     """
     print(
-        f"display_ids={display_ids} state_dir={state_dir} env_file={env_file} "
+        f"selection={selection} state_dir={state_dir} env_file={env_file} "
         f"poll_seconds={poll_seconds} sleep={sleep}"
     )
-    if not display_ids:
+    if not isinstance(selection, tuple):
         print(1)
         return 1
     windows = load_published_cli_windows(state_dir)
+    display_ids, instance_ids = resolve_cli_window_selection(selection, windows)
     format_selected_cli_window_details(
         display_ids,
         windows,
         load_status_snapshot(state_dir),
     )
-    instance_ids = _instance_ids_for_display_ids(display_ids, windows)
     if instance_ids is None:
         print(1)
         return 1
