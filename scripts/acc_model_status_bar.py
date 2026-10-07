@@ -45,7 +45,8 @@ from acc_token_usage import (
 )
 from agent_activity_age import format_run_timer, task_estimate_label
 from agent_run_start import parse_iso_instant
-from agent_workflow_status import read_workflow_progress
+from agent_workflow_status import WorkflowProgress, read_workflow_progress
+from agent_task_estimation import workflow_source
 from codex_account_instances import REGISTRY_NAME
 from session_worktree import linked_worktrees_for_kind, linked_worktree_root
 
@@ -401,21 +402,23 @@ def agent_title(registry_entry: dict[str, Any], kind: str) -> str:
     return f"({kind or 'agent'})"
 
 
-def agent_workflow_payload(registry_entry: dict[str, Any]) -> dict[str, Any] | None:
-    """Read a session's own launch plan, falling back to the legacy project plan."""
-    project = Path(str(registry_entry.get("project_path") or ""))
-    if not project.is_absolute():
-        return None
-    env = registry_entry.get("launch_env") or {}
-    candidate = Path(str(env.get("ACC_WORKFLOW_FILE") or "")) if isinstance(env, dict) else Path()
-    session_id = str(registry_entry.get("id") or "")
-    source = candidate if (session_id and candidate.is_absolute()
-        and candidate.parent == project / "tmp" / "workflow"
-        and candidate.name == f"{session_id}.md") else project
-    progress = read_workflow_progress(source)
+def agent_workflow_payload(registry_entry: dict[str, Any]) -> dict[str, Any]:
+    """Publish measured plan progress or an explicit awaiting-plan track.
+
+    Parameters: registry_entry - session metadata owning the launch plan path.
+    Returns: task progress payload independent of task worktree availability.
+    """
+    print(f"registry_entry={object.__repr__(registry_entry)}")
+    source = workflow_source(registry_entry)
+    progress = read_workflow_progress(source) if source is not None else WorkflowProgress()
     completed, total = progress.counts
     if not total:
-        return None
+        result = {"label": "Awaiting plan", "available": False,
+                  "completed": 0, "total": 0, "fraction": 0,
+                  "phase_completed": 0, "phase_total": 0,
+                  "segments": [{"phase": "Plan", "status": "pending"}]}
+        print(result)
+        return result
     segments = []
     for phase, status in progress.tasks:
         steps = [s for s in progress.microsteps if s.phase == phase and s.status != "skipped"]
@@ -424,9 +427,11 @@ def agent_workflow_payload(registry_entry: dict[str, Any]) -> dict[str, Any] | N
     phase_completed, phase_total = progress.phase_counts(progress.stage)
     if not phase_total:
         phase_completed, phase_total = completed, total
-    return {"label": progress.label, "completed": completed, "total": total,
+    result = {"label": progress.label, "available": True, "completed": completed, "total": total,
             "fraction": completed / total, "segments": segments,
             "phase_completed": phase_completed, "phase_total": phase_total}
+    print(result)
+    return result
 
 
 def _agent_row(

@@ -660,13 +660,16 @@ Place shortcut flags immediately after the command name and before quoted prompt
   badge shows a compact count before its live timer, for example `[1/4] 2:05`,
   without the phase name. `workflow.phase_completed` and `workflow.phase_total`
   measure the active phase's actionable microsteps; legacy phase-only plans
-  use completed/enabled phase counts. Missing plans omit the bracketed count.
+  use completed/enabled phase counts. Missing, empty or malformed plans show an
+  “Awaiting plan” track immediately, even before a worktree exists; they omit
+  the bracketed count because no measured actions are available.
   Progress updates while the menu is open without replacing its click targets.
   A confirmed finish removes the fill in the same update that applies the
   existing green unread-completion glow; quiet-pane DONE estimates do not
   prematurely discard progress. `acc model-status --json` exposes each task's
-  `workflow` label, completed/total counts and fraction, or `null` when absent
-  or finished. Deploy the taskbar consumer from its owning repository with
+  `workflow` label, completed/total counts, fraction and `available` flag.
+  Awaiting plans have zero counters and `available: false`; confirmed finishes
+  expose `null` to preserve the completion glow. Deploy the taskbar consumer from its owning repository with
   `bash install.sh --select model_status_bar`. Edited GNOME extension code loads
   at the next login on Wayland; the terminal overlay only needs the tracker
   restart below.
