@@ -274,6 +274,16 @@ The standalone installer:
   regenerates every installed ACC front-end and provider launcher from the
   current checkout before the monitor starts. This keeps generated commands
   such as `oa` synchronized after updates and reboots.
+  NVIDIA's login refresh regenerates configuration and launchers using the
+  installed runtime; native Codex builds remain part of explicit installation.
+  Run `bash install.sh --refresh-harnesses` to apply this refresh manually,
+  followed by `systemctl --user restart agent-command-center-tmux.service` to
+  reload the monitor and overlays.
+- For unexpected terminal closures, check the kernel journal for OOM kills of
+  the shared tmux server. Background diagnostic panes can consume gigabytes
+  under unlimited history. See the [7 October closure investigation](docs/terminal-closures-2026-10-07.md)
+  for preserved evidence, overlay recovery, and the limits of the current
+  background-buffer mitigation.
 - Adds shell helpers: `ca`, `cap`, `cca`, `cla`, `qa`, `oa`, `na`, `cr`, `ccr`, `clr`,
   `qr`, `nr`, `cac`, `ccc`, `clac`, `qac`, `fr`, and `acc`.
 - Installs the isolated **OpenRouter Codex** launchers `oa` (tracking-aware,
