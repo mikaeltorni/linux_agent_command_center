@@ -2,6 +2,8 @@
 
 import importlib.util
 import sys
+import io
+from contextlib import contextmanager
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
 
@@ -107,4 +109,196 @@ def test_catalog_class_support(tracker):
     assert catalog.resolve_model_effort_flag("codex", "solxh") == ("gpt-6.1-sol", "xhigh")
     assert catalog.resolve_model_effort_flag("codex", "solultra") == ("gpt-6.1-sol", "ultra")
     assert catalog.resolve_model_effort_flag("codex", "solinvalid") is None
+    print(None, file=sys.stderr)
+
+
+ALL_SELECTORS = [
+    *[(command, "solh", "gpt-6.1-sol", "high") for command in ("ca", "cx", "cr", "cra", "cac", "oa", "ora", "oac", "na", "nr", "nra", "nac")],
+    *[(command, "opush", "opus[1m]", "high") for command in ("cca", "ccr", "ccra", "ccc")],
+    *[(command, "grokm", "grok-4.7", "medium") for command in ("ga", "gr", "gra", "gac")],
+    *[(command, "localh", "local-fixture", "high") for command in ("qa", "qr", "qra", "qac")],
+    *[(command, "clineh", "provider/cline-fixture", "high") for command in ("cla", "clr", "clra", "clac")],
+    *[(command, "opencodexh", "provider/opencode-fixture", "max") for command in ("oca", "ocr", "ocac")],
+]
+
+
+@pytest.fixture
+def launch_spy(tracker, monkeypatch):
+    """Capture runtime execution with isolated state and mocked external effects.
+
+    Parameters: tracker - dispatcher; monkeypatch - pytest scoped patching.
+    Returns: captured commands and fresh tracker state.
+    """
+    print(f"tracker={tracker} monkeypatch={monkeypatch}", file=sys.stderr)
+    state = {"agents": {}, "qwen_queue": [], "settings": {"qwen_parallelism": 1}}
+    calls = []
+
+    @contextmanager
+    def fake_state():
+        """Provide this test's tracker state without filesystem or locks.
+
+        Parameters: none.
+        Returns: a context yielding the isolated state.
+        """
+        print("parameters=none", file=sys.stderr)
+        yield state
+        print(None, file=sys.stderr)
+
+    monkeypatch.setenv("QWEN_CODEX_LMSTUDIO_MODEL", "local-fixture")
+    monkeypatch.setenv("CLINE_MODEL", "provider/cline-fixture")
+    monkeypatch.setenv("OPENCODE_MODEL", "provider/opencode-fixture")
+    monkeypatch.setenv("OPENCODE_VARIANT", "high")
+    monkeypatch.delenv("ACC_CODEX_INSTANCE", raising=False)
+    monkeypatch.setattr(tracker, "locked_state", fake_state)
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "resolve_resume_project_root", lambda cwd=None: "/repo")
+    monkeypatch.setattr(tracker, "human_project_name", lambda path: "Repo")
+    monkeypatch.setattr(tracker, "active_project_instance_number", lambda *args: 1)
+    monkeypatch.setattr(tracker, "agent_metadata_env", lambda *args: {})
+    monkeypatch.setattr(tracker, "exec_agent_command", lambda kind, path, env, command: calls.append((kind, list(command), dict(env))))
+    monkeypatch.setattr(tracker, "goal_default_enabled", lambda: False, raising=False)
+    monkeypatch.setattr(tracker, "goal_default_enabled_for_kind", lambda *args: False, raising=False)
+    monkeypatch.setattr(tracker, "should_prefix_goal", lambda *args: False)
+    monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda *args: None)
+    monkeypatch.setattr(tracker, "summarized_prompt_title", lambda *args, **kwargs: "Probe")
+    monkeypatch.setattr(tracker, "annotate_agent_prompt", lambda kind, prompt, **kwargs: prompt)
+    monkeypatch.setattr(tracker, "programming_prompt_launch_args", lambda *args, **kwargs: [])
+    monkeypatch.setattr(tracker, "attach_phrase_automation_linkage", lambda *args, **kwargs: None)
+    monkeypatch.setattr(tracker, "apply_commit_skill", lambda prompt: "/commit " + prompt)
+    monkeypatch.setattr(tracker, "apply_claude_commit_skill", lambda prompt: "/commit " + prompt)
+    monkeypatch.setattr(tracker, "latest_cline_session_id", lambda *args: "session-fixture")
+    monkeypatch.setattr(tracker, "persisted_lmstudio_model", lambda: "local-fixture")
+    for name in ("clean_stale_agents", "scan_live_agents", "process_pending_qwen_interrupts", "clean_stale_queue_items", "mark_running_queue_done"):
+        monkeypatch.setattr(tracker, name, lambda *args: None)
+    monkeypatch.setattr(tracker.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(tracker.sys, "stdin", io.StringIO(""))
+    result = calls, state
+    print(result, file=sys.stderr)
+    return result
+
+
+@pytest.mark.parametrize("command,selector,model,effort", ALL_SELECTORS)
+def test_every_harness_parser(tracker, launch_spy, command, selector, model, effort):
+    """Select supported models and efforts on every launch/resume/commit frontend.
+
+    Parameters: tracker - dispatcher; launch_spy - isolated effects; command - frontend;
+        selector - combined spelling; model - expected model; effort - expected effective tier.
+    Returns: None.
+    """
+    print(f"tracker={tracker} launch_spy={launch_spy} command={command} selector={selector} model={model} effort={effort}", file=sys.stderr)
+    args = tracker.parse_args([command, selector, "probe", "the", "selector"])
+    assert args.model == model
+    assert getattr(args, "opencode_variant", getattr(args, "reasoning_effort", None)) == effort
+    assert args.prompt == ["probe", "the", "selector"]
+    assert tracker.parse_args([command, selector]).prompt == []
+    print(None, file=sys.stderr)
+
+
+@pytest.mark.parametrize("command,selector,model,effort", [case for case in ALL_SELECTORS if case[0] not in {"ccra", "clra"}])
+def test_every_harness_runtime(tracker, launch_spy, command, selector, model, effort):
+    """Check composed selectors reach the real runtime builder and Local queue.
+
+    Parameters: tracker - dispatcher; launch_spy - captured effects; command - frontend;
+        selector - combined spelling; model - expected runtime id; effort - expected tier.
+    Returns: None.
+    """
+    print(f"tracker={tracker} launch_spy={launch_spy} command={command} selector={selector} model={model} effort={effort}", file=sys.stderr)
+    calls, state = launch_spy
+    args = tracker.parse_args([command, selector, "probe", "the", "selector"])
+    assert args.func(args) == 127
+    assert len(calls) == 1
+    kind, argv, env = calls[0]
+    model_flag = "--model" if kind in {"claude", "cline", "opencode"} else "-m"
+    assert argv[argv.index(model_flag) + 1] == model
+    if kind in {"claude", "cline", "grok", "opencode"}:
+        flag = {"claude": "--effort", "cline": "--thinking", "grok": "--reasoning-effort", "opencode": "--variant"}[kind]
+        assert argv[argv.index(flag) + 1] == effort
+    else:
+        assert f'model_reasoning_effort="{effort}"' in argv
+    assert any("probe the selector" in token for token in argv)
+    if command == "qa":
+        assert state["qwen_queue"][0]["reasoning_effort"] == "high"
+        assert state["qwen_queue"][0]["lmstudio_model"] == "local-fixture"
+    print(None, file=sys.stderr)
+
+
+@pytest.mark.parametrize("command,selector,model,effort", ALL_SELECTORS)
+def test_every_harness_validation(tracker, launch_spy, command, selector, model, effort):
+    """Reject missing model operands and contradictory effort selectors everywhere.
+
+    Parameters: tracker - dispatcher; launch_spy - isolated effects; command - frontend;
+        selector - combined spelling; model - expected id; effort - expected tier.
+    Returns: None.
+    """
+    print(f"tracker={tracker} launch_spy={launch_spy} command={command} selector={selector} model={model} effort={effort}", file=sys.stderr)
+    for tokens in (["--model"], [selector, "-l"], ["-l", selector], ["-not-a-modelh"]):
+        with pytest.raises(SystemExit) as error:
+            tracker.parse_args([command, *tokens])
+        assert error.value.code == 2
+        assert launch_spy[0] == []
+    print(None, file=sys.stderr)
+
+
+@pytest.mark.parametrize("family", ["ca", "cx", "cr", "cac"])
+@pytest.mark.parametrize("instance", range(1, 10))
+def test_numbered_selectors(tracker, family, instance):
+    """Keep instance identity and persistence when composing numbered commands.
+
+    Parameters: tracker - dispatcher; family - command family; instance - account number.
+    Returns: None.
+    """
+    print(f"tracker={tracker} family={family} instance={instance}", file=sys.stderr)
+    args = tracker.parse_args([f"{family}{instance}", "solm", "probe"])
+    assert args.codex_account_instance == str(instance)
+    assert args.persist_codex_account_instance == (family in {"ca", "cx"})
+    assert args.model == "gpt-6.1-sol" and args.reasoning_effort == "medium"
+    print(None, file=sys.stderr)
+
+
+@pytest.mark.parametrize("command,selector,expected_model,expected_flag", [
+    ("ccra", "opush", "opus[1m]", "--effort"),
+    ("clra", "clineh", "provider/cline-fixture", "--thinking"),
+    ("gr", "grokm", "grok-4.7", "--reasoning-effort"),
+    ("ocr", "opencodexh", "provider/opencode-fixture", "--variant"),
+])
+def test_native_pickers_forward_selectors(tracker, launch_spy, monkeypatch, command, selector, expected_model, expected_flag):
+    """Forward selectors on interactive native and cross-project resume pickers.
+
+    Parameters: tracker - dispatcher; launch_spy - captured effects; monkeypatch - scoped patches;
+        command - picker frontend; selector - combined spelling; expected_model - runtime id;
+        expected_flag - effort/variant native option.
+    Returns: None.
+    """
+    print(f"tracker={tracker} launch_spy={launch_spy} monkeypatch={monkeypatch} command={command} selector={selector} expected_model={expected_model} expected_flag={expected_flag}", file=sys.stderr)
+    monkeypatch.setattr(tracker.sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(tracker, "claude_all_sessions", lambda: [{"session_id": "chosen", "cwd": "/repo", "label": "probe", "mtime": 0}])
+    monkeypatch.setattr(tracker, "pick_from_menu", lambda *args: "chosen\t/repo")
+    args = tracker.parse_args([command, selector])
+    assert args.func(args) == 127
+    assert len(launch_spy[0]) == 1
+    argv = launch_spy[0][0][1]
+    assert expected_model in argv
+    assert expected_flag in argv
+    assert argv[argv.index(expected_flag) + 1] == ("max" if command == "ocr" else "medium" if command == "gr" else "high")
+    print(None, file=sys.stderr)
+
+
+@pytest.mark.parametrize("selector,expected", [("solultra", "max"), ("grok45xh", "high"), ("comph", None)])
+def test_runtime_support_limits(tracker, launch_spy, selector, expected):
+    """Clamp unavailable tiers and omit reasoning on models that do not support it.
+
+    Parameters: tracker - dispatcher; launch_spy - captured effects; selector - composed selection;
+        expected - expected effective tier or None for disabled reasoning.
+    Returns: None.
+    """
+    print(f"tracker={tracker} launch_spy={launch_spy} selector={selector} expected={expected}", file=sys.stderr)
+    args = tracker.parse_args(["ca" if selector.startswith("sol") else "ga", selector, "probe"])
+    assert args.func(args) == 127
+    argv = launch_spy[0][0][1]
+    if selector.startswith("sol"):
+        assert 'model_reasoning_effort="max"' in argv
+    elif expected is None:
+        assert "--reasoning-effort" not in argv
+    else:
+        assert argv[argv.index("--reasoning-effort") + 1] == expected
     print(None, file=sys.stderr)

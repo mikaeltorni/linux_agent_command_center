@@ -381,6 +381,33 @@ Combined model/effort selectors are composed from `ModelSpec` aliases and
 separate list of combined commands. Model-specific supported effort tiers
 live on `ModelSpec.efforts`, with provider defaults for unspecified support.
 
+Use a bare selector or a single-dash selector before the prompt; for example,
+`ca solh "fix the bug"` or `ca -solm "fix the bug"`. Suffixes are `l`, `m`,
+`h`, `xh`, `max`, and `ultra`. Separate flags such as `-sol -h` and explicit
+`--model ID` still work. Conflicting effort selections are rejected. Words
+after the first prompt token or `--` stay literal.
+
+All launch, resume, all-repository resume, and commit frontends share this
+syntax, including numbered `caN`, `cxN`, `crN`, and `cacN` commands. Select
+a model available to the runtime/provider:
+
+| Harness | Example | Model selection |
+| --- | --- | --- |
+| Codex | `ca solh "task"`, `cr solm "continue"` | Codex catalog |
+| Claude | `cca opush "task"`, `ccra opush` | Claude catalog |
+| Grok | `ga grokm "task"`, `gr grokh` | Grok catalog |
+| OpenRouter | `oa solh "task"`, `ora solm`, `oac solh` | Existing Codex-style catalog flags or explicit provider id |
+| NVIDIA | `na solh "task"`, `nr solm`, `nra solm`, `nac solh` | Existing Codex-style catalog flags or explicit provider id |
+| Local/Qwen | `qa localh "task"`, `qr localm "continue"` | `QWEN_CODEX_LMSTUDIO_MODEL`; explicit model/effort survives queueing |
+| Cline | `cla clineh "task"`, `clr clineh`, `clra clineh` | `CLINE_MODEL` or native configured default |
+| OpenCode | `oca opencodexh "task"`, `ocr opencodemax` | `OPENCODE_MODEL` or native configured default; xhigh maps to max |
+
+Local, Cline and OpenCode use configured-model aliases; add named models to
+their catalog to expose additional combined selectors automatically. ACC
+clamps effort to model support and omits it for nonreasoning models such as
+Grok Composer. Sol's highest supported tier is max. OpenCode retains its
+native high/max variants. The runtime/provider must offer the selected model.
+
 Codex-family resumes scoped to the current repository (`cr`, `qr`, and the
 OpenRouter/NVIDIA equivalents) explicitly use that repository's primary
 checkout. A saved session cwd from an older linked worktree is ignored, so the

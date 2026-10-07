@@ -101,6 +101,7 @@ HARNESS_FAMILIES: tuple[HarnessFamily, ...] = (
         kind="cline",
         title="Cline",
         summary="Cline CLI harness.",
+        model_catalog="cline",
         commands=(
             HarnessCommand("cla", "launch a fresh Cline agent"),
             HarnessCommand("clr", "resume a Cline session for this repo"),
@@ -125,7 +126,9 @@ HARNESS_FAMILIES: tuple[HarnessFamily, ...] = (
         title="OpenRouter",
         summary="Codex runtime pointed at OpenRouter via the tracked openrouter launcher.",
         model_catalog="codex",
-        commands=(HarnessCommand("oa", "launch a fresh OpenRouter agent"),),
+        commands=(HarnessCommand("oa", "launch a fresh OpenRouter agent"),
+                  HarnessCommand("ora", "resume an OpenRouter session across repos"),
+                  HarnessCommand("oac", "commit-mode OpenRouter run")),
     ),
     HarnessFamily(
         kind="nvidia",
@@ -135,10 +138,13 @@ HARNESS_FAMILIES: tuple[HarnessFamily, ...] = (
         commands=(
             HarnessCommand("na", "launch a fresh NVIDIA agent"),
             HarnessCommand("nr", "resume an NVIDIA session for this repo"),
+            HarnessCommand("nra", "resume an NVIDIA session across repos"),
+            HarnessCommand("nac", "commit-mode NVIDIA run"),
         ),
     ),
     HarnessFamily(
         kind="qwen",
+        model_catalog="qwen",
         title="Local (LM Studio / Qwen)",
         summary="Queued local runtime; launches are serialized by the ACC queue worker.",
         commands=(
@@ -150,6 +156,7 @@ HARNESS_FAMILIES: tuple[HarnessFamily, ...] = (
     ),
     HarnessFamily(
         kind="opencode",
+        model_catalog="opencode",
         title="OpenCode",
         summary="OpenCode CLI (--auto); effort flags pick the OpenCode variant, not an effort.",
         commands=(
@@ -224,10 +231,6 @@ MANAGEMENT_COMMANDS: dict[str, str] = {
 # implement. Running them fails with an argparse usage error, so the reference
 # reports them instead of pretending they are usable commands.
 INACTIVE_WRAPPERS: dict[str, str] = {
-    "ora": "no dispatcher subcommand (OpenRouter has no all-repos resume)",
-    "nra": "no dispatcher subcommand (NVIDIA has no all-repos resume)",
-    "oac": "no dispatcher subcommand (OpenRouter has no commit mode)",
-    "nac": "no dispatcher subcommand (NVIDIA has no commit mode)",
     "fr": "no dispatcher subcommand (legacy wrapper)",
 }
 
