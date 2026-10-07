@@ -212,6 +212,7 @@ MANAGEMENT_COMMANDS: dict[str, str] = {
     "request-shutdown": "arm shutdown once every tracked agent finishes",
     "cancel-shutdown": "disarm a pending shutdown request",
     "watch-sessions-once": "run one session-watch pass and exit",
+    "w": "exit 0 when comma-separated CLI window ids such as 2,4 are already recorded done",
     "start": "internal: register a launched agent (called by wrappers)",
     "finish": "internal: mark a registered agent finished",
     "session-exec": "internal: run an agent inside its wrapped tmux pane",

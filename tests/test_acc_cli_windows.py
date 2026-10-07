@@ -18,6 +18,9 @@ Coverage inventory:
 - success: an in-progress window that leaves the live set is recorded finished
 - rejection: pytest without ACC_CLI_WINDOW_ENV_FILE does not rewrite the user env file
 - success: a quoted instance id round-trips and other export lines stay
+- success: acc w 2,4 exits 0 when those instances are already recorded done
+- rejection: a selector that is not an id list, a missing id, or an unfinished id exits 1
+- rejection: acc w with a missing or extra selector is rejected by the dispatcher
 """
 
 from __future__ import annotations
@@ -441,4 +444,153 @@ def test_pytest_guard_does_not_touch_the_user_env_file(tmp_path, monkeypatch):
     )
     after = user_env.read_bytes() if user_env.is_file() else None
     assert before == after
+    print(None)
+
+
+def _publish_display_ids(state_dir, rows):
+    """Publish display-id rows into one temporary tracker state directory.
+
+    Parameters: state_dir - temporary state directory; rows - window rows.
+    Returns: None.
+    """
+    print(f"state_dir={state_dir} rows={rows}")
+    from acc_cli_windows import cli_window_ids_path, publish_cli_window_ids
+
+    publish_cli_window_ids(rows, cli_window_ids_path(state_dir))
+    print(None)
+
+
+def test_id_selector_parses_two_and_four():
+    """Check that 2,4 is the display ids two and four.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    from acc_cli_windows import parse_cli_window_selector
+
+    assert parse_cli_window_selector("2,4") == (2, 4)
+    assert parse_cli_window_selector("all") is None
+    assert parse_cli_window_selector("WS1-8") is None
+    assert parse_cli_window_selector("") is None
+    assert parse_cli_window_selector("2,x") is None
+    print(None)
+
+
+def test_acc_w_exits_zero_only_when_selected_instances_are_done(tmp_path, monkeypatch):
+    """Exit 0 for ids 2 and 4 only after both instances are recorded done.
+
+    Parameters: tmp_path - pytest temporary directory; monkeypatch - pytest
+        environment patcher.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    import time
+
+    from acc_cli_windows import (
+        DONE_ENV_NAME,
+        finish_selected_cli_windows,
+        parse_cli_window_selector,
+    )
+
+    monkeypatch.setenv(DONE_ENV_NAME, "")
+    env_file = tmp_path / "env"
+    env_file.write_text(f"export {DONE_ENV_NAME}='id-2'\n", encoding="utf-8")
+    _publish_display_ids(tmp_path, (
+        {"instance_id": "id-0", "display_id": 0, "note_id": "id-0"},
+        {"instance_id": "id-2", "display_id": 2, "note_id": "id-2"},
+        {"instance_id": "id-4", "display_id": 4, "note_id": "id-4"},
+    ))
+    started = time.monotonic()
+    waiting = finish_selected_cli_windows(
+        parse_cli_window_selector("2,4"),
+        state_dir=tmp_path,
+        env_file=env_file,
+    )
+    assert waiting == 1
+    assert time.monotonic() - started < 1
+    env_file.write_text(f"export {DONE_ENV_NAME}='id-2,id-4'\n", encoding="utf-8")
+    finished = finish_selected_cli_windows(
+        parse_cli_window_selector("2,4"),
+        state_dir=tmp_path,
+        env_file=env_file,
+    )
+    assert finished == 0
+    missing = finish_selected_cli_windows(
+        parse_cli_window_selector("2,9"),
+        state_dir=tmp_path,
+        env_file=env_file,
+    )
+    assert missing == 1
+    print(None)
+
+
+def test_acc_w_command_continues_only_for_finished_ids(tmp_path):
+    """Run the dispatcher w command for a finished id list and an unfinished one.
+
+    Parameters: tmp_path - pytest temporary directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    from acc_cli_windows import cli_window_ids_path, publish_cli_window_ids
+
+    root = Path(__file__).resolve().parent.parent
+    env_file = tmp_path / "env"
+    env_file.write_text("export ACC_CLI_WINDOW_DONE='id-2,id-4'\n", encoding="utf-8")
+    publish_cli_window_ids((
+        {"instance_id": "id-2", "display_id": 2, "note_id": "id-2"},
+        {"instance_id": "id-4", "display_id": 4, "note_id": "id-4"},
+    ), cli_window_ids_path(tmp_path))
+    child_env = os.environ.copy()
+    child_env["CODEX_AGENT_TRACKER_STATE_DIR"] = str(tmp_path)
+    child_env["AGENT_COMMAND_CENTER_STATE_DIR"] = str(tmp_path)
+    child_env["ACC_CLI_WINDOW_ENV_FILE"] = str(env_file)
+    child_env.pop("ACC_CLI_WINDOW_DONE", None)
+    script = root / "scripts" / "codex-agent-tracker"
+    done = subprocess.run(
+        [sys.executable, str(script), "w", "2,4"],
+        cwd=tmp_path,
+        env=child_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0
+    assert "no instances detected" not in done.stdout
+    assert "no instances detected" not in done.stderr
+    env_file.write_text("export ACC_CLI_WINDOW_DONE='id-2'\n", encoding="utf-8")
+    pending = subprocess.run(
+        [sys.executable, str(script), "w", "2,4"],
+        cwd=tmp_path,
+        env=child_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert pending.returncode == 1
+    assert "no instances detected" not in pending.stdout
+    assert "no instances detected" not in pending.stderr
+    missing = subprocess.run(
+        [sys.executable, str(script), "w"],
+        cwd=tmp_path,
+        env=child_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    extra = subprocess.run(
+        [sys.executable, str(script), "w", "2,4", "extra"],
+        cwd=tmp_path,
+        env=child_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert missing.returncode != 0
+    assert extra.returncode != 0
     print(None)

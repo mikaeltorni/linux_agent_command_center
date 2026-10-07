@@ -18,6 +18,7 @@ from typing import Any
 from acc_window_index import window_index_path
 
 _CX_INDICATOR = re.compile(r"^CX\d+")
+_ID_LIST = re.compile(r"^\d+(?:\s*,\s*\d+)*$")
 CLI_WINDOW_IDS_FILENAME = "cli_window_ids.json"
 
 
@@ -613,3 +614,126 @@ def remember_finished_cli_windows(
     _write_active_instance_ids(state_dir, active)
     print(recorded)
     return recorded
+
+
+def parse_cli_window_selector(selector: str | None) -> tuple[int, ...] | None:
+    """Parse a comma-separated list of CLI window display ids.
+
+    Parameters: selector - raw text such as 2,4.
+
+    Returns: the display ids in order, or None when the text is not an id list.
+    """
+    print(f"selector={selector}")
+    text = str(selector or "").strip()
+    if not _ID_LIST.fullmatch(text):
+        print(None)
+        return None
+    result = tuple(int(part.strip()) for part in text.split(","))
+    print(result)
+    return result
+
+
+def load_published_cli_windows(
+    state_dir: Path | str | None = None,
+) -> tuple[Mapping[str, Any], ...]:
+    """Read the published display-id rows.
+
+    Parameters: state_dir - tracker state directory, or None for the default.
+
+    Returns: window rows from cli_window_ids.json, or an empty tuple.
+    """
+    print(f"state_dir={state_dir}")
+    path = cli_window_ids_path(state_dir)
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, TypeError, ValueError):
+        print(())
+        return ()
+    rows = payload.get("windows") if isinstance(payload, dict) else None
+    result = tuple(row for row in rows or () if isinstance(row, Mapping))
+    print(result)
+    return result
+
+
+def read_done_instance_ids(env_file: Path | str | None = None) -> tuple[str, ...]:
+    """Read the finished instance ids from the runtime env record.
+
+    Parameters: env_file - optional env file override.
+
+    Returns: finished instance ids in first-seen order.
+    """
+    print(f"env_file={env_file}")
+    path = cli_window_env_path(env_file)
+    if path is None:
+        result = parse_done_instance_ids(os.environ.get(DONE_ENV_NAME, ""))
+        print(result)
+        return result
+    try:
+        text = path.read_text(encoding="utf-8") if path.is_file() else ""
+    except OSError:
+        text = ""
+    result = parse_done_instance_ids(text)
+    print(result)
+    return result
+
+
+def selected_display_ids_are_done(
+    display_ids: Iterable[int],
+    windows: Iterable[Mapping[str, Any]] | None,
+    done_ids: Iterable[str] | None,
+) -> bool:
+    """Return whether every selected display id is already recorded finished.
+
+    Parameters: display_ids - requested display ids; windows - published rows
+        with display_id and instance_id; done_ids - finished instance ids.
+
+    Returns: True only when each id maps to one finished instance.
+    """
+    print(f"display_ids={display_ids} windows={windows} done_ids={done_ids}")
+    by_display: dict[int, str] = {}
+    for row in windows or ():
+        if not isinstance(row, Mapping) or isinstance(row.get("display_id"), bool):
+            continue
+        try:
+            number = int(row.get("display_id"))
+        except (TypeError, ValueError):
+            continue
+        instance_id = str(row.get("instance_id") or "").strip()
+        if instance_id and number not in by_display:
+            by_display[number] = instance_id
+    done = {str(item).strip() for item in done_ids or () if str(item).strip()}
+    for number in display_ids:
+        instance_id = by_display.get(int(number))
+        if not instance_id or instance_id not in done:
+            print(False)
+            return False
+    print(True)
+    return True
+
+
+def finish_selected_cli_windows(
+    display_ids: Iterable[int] | None,
+    *,
+    state_dir: Path | str | None = None,
+    env_file: Path | str | None = None,
+) -> int:
+    """Return 0 when every selected display id is already recorded done.
+
+    Parameters: display_ids - parsed display ids, or None when the selector
+        is not an id list; state_dir - tracker state directory; env_file -
+        optional env file override.
+
+    Returns: 0 when the chain may continue, otherwise 1.
+    """
+    print(f"display_ids={display_ids} state_dir={state_dir} env_file={env_file}")
+    if not display_ids:
+        print(1)
+        return 1
+    ready = selected_display_ids_are_done(
+        display_ids,
+        load_published_cli_windows(state_dir),
+        read_done_instance_ids(env_file),
+    )
+    code = 0 if ready else 1
+    print(code)
+    return code

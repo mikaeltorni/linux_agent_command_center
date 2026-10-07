@@ -8336,6 +8336,21 @@ def launch_note_text(
     return raw_prompt
 
 
+def cmd_w(args) -> int:
+    """Exit 0 when the selected CLI window ids are already recorded done.
+
+    Parameters: args - parsed dispatcher arguments with selector.
+    Returns: 0 when those instances are done, otherwise 1.
+    """
+    print(f"args={args}")
+    from acc_cli_windows import finish_selected_cli_windows, parse_cli_window_selector
+
+    display_ids = parse_cli_window_selector(getattr(args, "selector", None))
+    code = finish_selected_cli_windows(display_ids)
+    print(code)
+    return code
+
+
 def _build_parser():
     """Build the command-line argument parser.
 
@@ -8383,6 +8398,15 @@ def _build_parser():
     finish.set_defaults(func=cmd_finish)
 
     sub.add_parser("status").set_defaults(func=cmd_status)
+    window_wait = sub.add_parser(
+        "w",
+        help="exit 0 when comma-separated CLI window ids are already done",
+    )
+    window_wait.add_argument(
+        "selector",
+        help="comma-separated window ids, such as 2,4",
+    )
+    window_wait.set_defaults(func=cmd_w)
     sub.add_parser("request-shutdown").set_defaults(func=cmd_request_shutdown)
     sub.add_parser("cancel-shutdown").set_defaults(func=cmd_cancel_shutdown)
     sub.add_parser("reset").set_defaults(func=cmd_reset)
