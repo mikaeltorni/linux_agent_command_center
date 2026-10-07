@@ -525,6 +525,66 @@ def test_acc_w_exits_zero_only_when_selected_instances_are_done(tmp_path, monkey
     print(None)
 
 
+def test_wait_follows_the_snapshotted_instance_not_a_reused_display_id(tmp_path):
+    """Keep waiting when a new window reuses the display id of the one we chose.
+
+    Parameters: tmp_path - pytest temporary directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    from acc_cli_windows import (
+        DONE_ENV_NAME,
+        parse_cli_window_selector,
+        publish_cli_window_ids,
+        cli_window_ids_path,
+        wait_for_selected_cli_windows,
+    )
+
+    env_file = tmp_path / "env"
+    env_file.write_text(f"export {DONE_ENV_NAME}=''\n", encoding="utf-8")
+    rows = (
+        {"instance_id": "old-2", "display_id": 2, "note_id": "old-2"},
+        {"instance_id": "old-4", "display_id": 4, "note_id": "old-4"},
+    )
+    publish_cli_window_ids(rows, cli_window_ids_path(tmp_path))
+    calls = {"count": 0}
+
+    def release(seconds):
+        """Record the original instances only after a reused id is already done.
+
+        Parameters: seconds - poll delay requested by the wait.
+        Returns: None.
+        """
+        print(f"seconds={seconds}")
+        calls["count"] += 1
+        if calls["count"] == 1:
+            publish_cli_window_ids((
+                {"instance_id": "new-2", "display_id": 2, "note_id": "new-2"},
+                {"instance_id": "old-4", "display_id": 4, "note_id": "old-4"},
+            ), cli_window_ids_path(tmp_path))
+            env_file.write_text(
+                f"export {DONE_ENV_NAME}='new-2,old-4'\n",
+                encoding="utf-8",
+            )
+        else:
+            env_file.write_text(
+                f"export {DONE_ENV_NAME}='new-2,old-4,old-2'\n",
+                encoding="utf-8",
+            )
+        print(None)
+
+    code = wait_for_selected_cli_windows(
+        parse_cli_window_selector("2,4"),
+        state_dir=tmp_path,
+        env_file=env_file,
+        poll_seconds=0.2,
+        sleep=release,
+    )
+    assert code == 0
+    assert calls["count"] >= 2
+    print(None)
+
+
 def test_acc_w_command_continues_only_for_finished_ids(tmp_path):
     """Run the dispatcher w command for a finished id list and an unfinished one.
 
@@ -535,6 +595,7 @@ def test_acc_w_command_continues_only_for_finished_ids(tmp_path):
     import os
     import subprocess
     import sys
+    import time
     from pathlib import Path
 
     from acc_cli_windows import cli_window_ids_path, publish_cli_window_ids
@@ -564,17 +625,23 @@ def test_acc_w_command_continues_only_for_finished_ids(tmp_path):
     assert "no instances detected" not in done.stdout
     assert "no instances detected" not in done.stderr
     env_file.write_text("export ACC_CLI_WINDOW_DONE='id-2'\n", encoding="utf-8")
-    pending = subprocess.run(
+    started = time.monotonic()
+    pending = subprocess.Popen(
         [sys.executable, str(script), "w", "2,4"],
         cwd=tmp_path,
         env=child_env,
-        capture_output=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         text=True,
-        check=False,
     )
-    assert pending.returncode == 1
-    assert "no instances detected" not in pending.stdout
-    assert "no instances detected" not in pending.stderr
+    time.sleep(0.4)
+    assert pending.poll() is None
+    env_file.write_text("export ACC_CLI_WINDOW_DONE='id-2,id-4'\n", encoding="utf-8")
+    stdout, stderr = pending.communicate(timeout=5)
+    assert pending.returncode == 0
+    assert time.monotonic() - started < 4
+    assert "no instances detected" not in stdout
+    assert "no instances detected" not in stderr
     missing = subprocess.run(
         [sys.executable, str(script), "w"],
         cwd=tmp_path,

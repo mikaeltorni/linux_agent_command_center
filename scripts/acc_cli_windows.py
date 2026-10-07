@@ -10,6 +10,7 @@ import json
 import os
 import re
 import tempfile
+import time
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -737,3 +738,97 @@ def finish_selected_cli_windows(
     code = 0 if ready else 1
     print(code)
     return code
+
+
+def _instance_ids_for_display_ids(
+    display_ids: Iterable[int],
+    windows: Iterable[Mapping[str, Any]] | None,
+) -> tuple[str, ...] | None:
+    """Map each display id to the instance id published at the start of a wait.
+
+    Parameters: display_ids - requested display ids; windows - published rows
+        captured once for this wait.
+
+    Returns: instance ids in selector order, or None when any id is absent.
+    """
+    print(f"display_ids={display_ids} windows={windows}")
+    by_display: dict[int, str] = {}
+    for row in windows or ():
+        if not isinstance(row, Mapping) or isinstance(row.get("display_id"), bool):
+            continue
+        try:
+            number = int(row.get("display_id"))
+        except (TypeError, ValueError):
+            continue
+        instance_id = str(row.get("instance_id") or "").strip()
+        if instance_id and number not in by_display:
+            by_display[number] = instance_id
+    found: list[str] = []
+    for number in display_ids:
+        instance_id = by_display.get(int(number))
+        if not instance_id:
+            print(None)
+            return None
+        found.append(instance_id)
+    result = tuple(found)
+    print(result)
+    return result
+
+
+def selected_instances_are_recorded(
+    instance_ids: Iterable[str],
+    done_ids: Iterable[str] | None,
+) -> bool:
+    """Return whether every snapshotted instance id is in the done record.
+
+    Parameters: instance_ids - stable ids captured when the wait started;
+        done_ids - finished instance ids from the env record.
+
+    Returns: True when every snapshotted id is recorded done.
+    """
+    print(f"instance_ids={instance_ids} done_ids={done_ids}")
+    done = {str(item).strip() for item in done_ids or () if str(item).strip()}
+    result = all(instance_id in done for instance_id in instance_ids)
+    print(result)
+    return result
+
+
+def wait_for_selected_cli_windows(
+    display_ids: Iterable[int] | None,
+    *,
+    state_dir: Path | str | None = None,
+    env_file: Path | str | None = None,
+    poll_seconds: float = 0.2,
+    sleep: Any = time.sleep,
+) -> int:
+    """Wait until the selected CLI instances are recorded done.
+
+    Parameters: display_ids - parsed display ids, or None when the selector
+        is not an id list; state_dir - tracker state directory; env_file -
+        optional env file override; poll_seconds - delay between env reads;
+        sleep - sleeper used between reads.
+
+    Returns: 0 when every snapshotted instance is recorded done, otherwise 1.
+    """
+    print(
+        f"display_ids={display_ids} state_dir={state_dir} env_file={env_file} "
+        f"poll_seconds={poll_seconds} sleep={sleep}"
+    )
+    if not display_ids:
+        print(1)
+        return 1
+    instance_ids = _instance_ids_for_display_ids(
+        display_ids,
+        load_published_cli_windows(state_dir),
+    )
+    if instance_ids is None:
+        print(1)
+        return 1
+    while True:
+        if selected_instances_are_recorded(
+            instance_ids,
+            read_done_instance_ids(env_file),
+        ):
+            print(0)
+            return 0
+        sleep(poll_seconds)
