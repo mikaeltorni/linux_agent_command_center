@@ -21,7 +21,8 @@ notes data, GUI launch or real session manipulation is required.
 | estimate, legacy timing-unit transition | Three live completions replace whole-task fallback with microsteps; 480s and zero microstep bias votes | test_whole_task_forecast_bias_does_not_mix_with_microstep_calibration |
 | estimate, progress-stage isolation | Three early-stage corrections cannot calibrate an unobserved final action: zero votes, 90s | test_early_calibration_does_not_supply_unmeasured_final_action_bias |
 | observe, partial monitor coverage | One newly observed action takes 120s after two unknown actions; 80s residual from two-action prior, no completed training | test_late_monitor_uses_newly_observed_steps_without_training_incomplete_history |
-| observe, untrusted completion | Changed effort/scope or late start leave zero correction votes, three samples and 240s estimate immediately after each attempt | test_untrusted_scope_outcomes_do_not_train_forecast_bias |
+| observe, prefix/remaining distinction | Unknown prefix leaves three full-task samples; observed suffix after scope change (60s) or late join (80s) earns three outcome votes; changed effort never trains high | test_only_known_remaining_intervals_train_forecast_bias |
+| observe, active-gap suffix | Discard initial 240s forecast before 600s gap; three newly observed 60s suffixes yield three votes and 60s remaining, rather than learning missed time | test_remaining_time_after_an_active_gap_can_learn_only_the_new_suffix |
 | observe, idle boundary | 20s active then 3580s known idle, restart: active remains 20 and remaining 220 | test_pauses_freeze_pace_and_remaining_prediction |
 | attach_task_estimates, public consumers | revised 240s shared by entry and exact plan path after two 180s steps | test_publisher_updates_all_consumers_after_progress_changes |
 
@@ -34,9 +35,11 @@ values. Sparse or absent plan history remains unavailable/learning; completion
 still returns zero. The old `past estimate` expectation is replaced intentionally
 by a qualified, positive adaptive forecast (last valid source b671ce9).
 
-Execution: cumulative runner passes 533 checks. All 59 mutable estimation cases
+Execution: cumulative runner passes 534 checks. All 60 mutable estimation cases
 pass twice in one Python process using fresh per-case fixtures. The controlled
 slow-task replay reduces the next task's absolute initial error from 120 seconds
 (360-second baseline versus measured 480 seconds) to zero (480-second adaptive
 forecast). This validates the learning mechanism, not future real-world accuracy.
 New live forecast outcomes must accumulate before their correction is available.
+Remaining-interval repair: known late-join or post-gap suffixes train their own
+remaining time, while unknown earlier intervals never train whole-task totals.
