@@ -1,5 +1,45 @@
 # Agent Command Center — AGENTS.md
 
+## Required workflow startup when selected globally
+
+Check the selected policies in the injected global instructions at task startup.
+When `v2:workflow` is selected there, it is already invoked, even when the user
+does not type `$workflow`. Apply its startup order: read project guidance,
+establish the editing worktree with only the scope discovery needed to choose
+it, then write and read back the workflow plan before detailed investigation,
+regression-test authoring, or implementation. A commentary plan or a Feature
+ledger alone does not satisfy this requirement.
+
+ACC launches provide an absolute `ACC_WORKFLOW_FILE` under the **launch
+project's** `tmp/workflow/` directory. Retain that exact path before entering
+the task worktree and use it for every phase, microstep and ledger update.
+Create its parent directory if needed. Keep the selected workflow's four-row
+`## Tasks` table and concrete `## Microsteps` table; do not create a substitute
+plan in the linked worktree. Without a valid assigned path, follow the selected
+workflow's launch-project fallback. Read back the same plan after each update
+and at handoff. Investigation and clarification are still task work: update
+their evidence in that plan rather than silently omitting it.
+
+The terminal's initial `Awaiting plan` strip means ACC has assigned a workflow
+source but has not read a valid plan. It does **not** prove the agent is using
+workflow. Actual use requires the agent-authored tables to appear and advance
+at that assigned path. Never create fabricated completed rows or a launcher
+plan to conceal a missing agent plan.
+
+When investigating instruction activation, verify both delivery and use:
+run `acc pp status --skill v2:workflow --check` (all harnesses and registered
+Codex accounts), inspect the affected runtime's received instructions, and
+check its assigned plan. A source `SKILL.md`, enabled setting, or visible
+indicator alone is insufficient. If native content is missing or stale, use
+`acc pp rebuild` and repeat the status check; start a fresh agent to load the
+new context. Preserve existing user sessions.
+
+For launch or outline changes, exercise the first tracked frame with no plan,
+then an invalid plan, a real plan and a second session in the same project.
+The strip must immediately show `Awaiting plan`, then measured progress,
+without borrowing another session's state. Verify the installed helper matches
+the merged source and restart the tracker through the service below.
+
 ## Restarting the agent tracker after code changes
 
 If you modify `scripts/codex-agent-tracker` (or any file it sources), restart the tracker so changes take effect:
