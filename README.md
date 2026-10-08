@@ -1160,7 +1160,7 @@ so verification leaves desktop focus and user acknowledgement state untouched.
 ### Rate-limit announcements
 
 `agent-command-center monitor` automatically queues one spoken announcement
-per blocked session and CX account when its first auto-continue countdown,
+per harness instance (the CX account for Codex) when its first auto-continue countdown,
 account quota block, or explicit rate-limit/HTTP 429 error is detected.
 `agent-command-center watch-sessions-once` performs the same check during one
 scan. All tracked harness families share this path, including providers that
@@ -1173,9 +1173,15 @@ Other harnesses use their banner identities, such as “CC 1, Claude” and
 the session's configured voice and the existing `agent-tts` engine and mute
 settings, and is queued asynchronously so it cannot hold up tracking.
 
-Countdown ticks and tracker restarts do not repeat the same announcement.
-Observed recovery rearms that session for a later limit. Missing or stale
-status snapshots preserve the deduplication state. Quiet account probes,
+All sessions on one harness instance share a persistent announcement record:
+opening another terminal, countdown ticks and tracker restarts do not repeat
+the same announcement. Each CX account remains independent. Recovery rearms
+the instance only when all its observed sessions are running or done, every
+previously blocked session is present, captures are available and the account
+quota is unblocked. A healthy sibling, missing pane, unsent draft or interruption
+cannot rearm a still-blocked or unobserved instance. Missing or stale status
+snapshots preserve the deduplication state; existing session records migrate
+without replaying their announcements. Quiet account probes,
 drafts, ordinary task prose, capacity notices and unrelated server failures
 do not trigger rate-limit speech. The public command regressions and their
 runner are documented in
