@@ -19,10 +19,10 @@
 # selector on the one Ctrl+Super family the badges already use.
 #
 # Components:
-#   - acc_install_window_select_hotkeys(bin_dir): selector wrappers, 20 number
-#     bindings, 4 arrow bindings, Super+Above_Tab unread cycle, and Ctrl+Enter
-#     review acknowledgement.
-#   - acc_uninstall_window_select_hotkeys(bin_dir): drop both and restore GNOME.
+#   - acc_install_window_select_hotkeys(bin_dir): selector wrapper, 20 number
+#     bindings, 4 arrow bindings, and Super+Above_Tab unread cycle.
+#   - acc_uninstall_window_select_hotkeys(bin_dir): drop selector bindings and
+#     restore GNOME.
 #
 # Sourced by lib/codex_agent_tracker.sh (install) and lib/lifecycle.sh
 # (uninstall). Depends on lib/acc_hotkeys.sh and on run_as_target.
@@ -48,7 +48,8 @@ ACC_WINDOW_SELECT_GNOME_KEY_PREFIX="open-new-window-application"
 # acc_window_select_slot — dconf slot id for one selector binding.
 #
 # Args:
-#   $1: badge number, "move-<direction>", "next-unviewed", or "skip-review".
+#   $1: badge number, "move-<direction>", "next-unviewed", or the legacy
+#       "skip-review" slot removed during install/uninstall.
 acc_window_select_slot() {
   acc_hotkey_key_path "acc-window-select-$1"
 }
@@ -143,24 +144,10 @@ exec python3 "${HOME}/.local/bin/acc_window_select.py" "$@"
 EOF
   run_as_target chmod +x "$bin_dir/acc-window-select"
 
-  run_as_target tee "$bin_dir/acc-skip-review" >/dev/null <<'EOF'
-#!/usr/bin/env bash
-# acc-skip-review — acknowledge the next unread task without opening it.
-set -euo pipefail
-
-export PATH="${HOME}/.local/bin:/usr/local/bin:/usr/bin:/bin:${PATH:-}"
-export DISPLAY="${DISPLAY:-:0}"
-export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
-if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && [ -S "${XDG_RUNTIME_DIR}/bus" ]; then
-  export DBUS_SESSION_BUS_ADDRESS="unix:path=${XDG_RUNTIME_DIR}/bus"
-fi
-if [ -f "$HOME/.config/codex-agent-tracker/env" ]; then
-  # shellcheck disable=SC1091
-  . "$HOME/.config/codex-agent-tracker/env"
-fi
-exec python3 "${HOME}/.local/bin/acc_skip_review.py" "$@"
-EOF
-  run_as_target chmod +x "$bin_dir/acc-skip-review"
+  # Remove the old global Ctrl+Enter shortcut and its generated entry points.
+  # Ctrl+Enter belongs to the focused review UI.
+  acc_hotkey_unregister "$(acc_window_select_slot "skip-review")"
+  run_as_target rm -f "$bin_dir/acc-skip-review" "$bin_dir/acc_skip_review.py"
 
   local position key number
   for position in "${!ACC_WINDOW_SELECT_KEYS[@]}"; do
@@ -192,10 +179,6 @@ EOF
       "ACC Next Unviewed Finished Task" "<Super>Above_Tab" \
       "$bin_dir/acc-window-select --next-unviewed" || true
   fi
-  acc_hotkey_register "$(acc_window_select_slot "skip-review")" \
-    "ACC Skip Next Task Review" "<Control>Return" \
-    "$bin_dir/acc-skip-review" || true
-
   # Free the row from GNOME's dash "open new window of application N".
   if command -v gsettings >/dev/null 2>&1; then
     local app
@@ -224,7 +207,8 @@ acc_uninstall_window_select_hotkeys() {
   acc_hotkey_unregister "$(acc_window_select_slot "next-unviewed")"
   acc_hotkey_unregister "$(acc_window_select_slot "skip-review")"
   acc_window_select_group_binding restore "$bin_dir" || true
-  run_as_target rm -f "$bin_dir/acc-window-select" "$bin_dir/acc-skip-review"
+  run_as_target rm -f "$bin_dir/acc-window-select" "$bin_dir/acc-skip-review" \
+    "$bin_dir/acc_skip_review.py"
   if command -v gsettings >/dev/null 2>&1; then
     local app
     for app in 1 2 3 4 5 6 7 8 9; do

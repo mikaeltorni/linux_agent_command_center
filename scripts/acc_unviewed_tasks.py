@@ -115,7 +115,7 @@ def unviewed_tasks(
             or previous['completedAt'] == completed)
         if same_completion and previous.get('unread') is not True:
             continue
-        if viewed.get(key) == completed:
+        if completed and viewed.get(key) == completed:
             continue
         tasks.append(UnviewedTask(window, key, completed))
     print(f'unviewed completion join windows={len(windows)} pending={len(tasks)}')
@@ -151,13 +151,17 @@ def next_unviewed_task(
 
 
 def remember_viewed_task(task: UnviewedTask) -> bool:
-    """Remember an acknowledged completion until taskbar refresh.
+    """Remember a successfully focused completion until taskbar refresh.
 
-    Parameters: task - the exact completion acknowledged by a selector action.
+    Parameters: task - the exact completion successfully activated by the selector.
 
-    Returns: whether the completion acknowledgement was saved.
+    Returns: whether the completion was saved; legacy payloads without
+    timestamps rely on the taskbar's focus acknowledgement instead.
     """
     print(f"task={task!r}")
+    if not task.completed_at:
+        print(True)
+        return True
     path = window_index_path().parent / VIEWED_FILENAME
     viewed = _read_json(path, {})
     if not isinstance(viewed, dict):
