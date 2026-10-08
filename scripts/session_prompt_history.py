@@ -750,15 +750,28 @@ def _update_prompt_history_navigation(
 
 
 def _run_history_popup(title: str, body: str, message_starts: list[int]) -> int:
-    """Show conversation with live line counts and message navigation."""
+    """Show conversation with live line counts and message navigation.
+
+    Parameters: title - popup title; body - formatted conversation; message_starts - offsets of each conversation entry.
+    Returns: normalized GTK dismissal status.
+    """
+    print(f"title={title} body={body} message_starts={message_starts}")
     import gi
 
     gi.require_version("Gtk", "3.0")
     from gi.repository import Gdk, Gtk, Pango
 
     dialog = Gtk.Dialog(title=title, flags=Gtk.DialogFlags.MODAL)
-    dialog.set_default_size(1600, 900)
-    dialog.set_position(Gtk.WindowPosition.CENTER)
+    display = Gdk.Display.get_default()
+    active_window = Gdk.Screen.get_default().get_active_window()
+    rect = active_window.get_frame_extents() if active_window is not None else None
+    if rect is None or rect.width <= 0 or rect.height <= 0:
+        rect = display.get_primary_monitor().get_workarea()
+    width = max(1, int(rect.width * 0.9))
+    height = max(1, int(rect.height * 0.9))
+    popup_x = rect.x + (rect.width - width) // 2
+    popup_y = rect.y + (rect.height - height) // 2
+    dialog.set_default_size(width, height)
     dialog.add_button("Close", Gtk.ResponseType.CLOSE)
 
     scrolled = Gtk.ScrolledWindow()
@@ -817,15 +830,18 @@ def _run_history_popup(title: str, body: str, message_starts: list[int]) -> int:
 
     text_view.connect("key-press-event", on_key_press)
     dialog.show_all()
+    dialog.move(popup_x, popup_y)
     refresh()
     response = dialog.run()
     dialog.destroy()
-    return _popup_response_status(response, (
+    status = _popup_response_status(response, (
         Gtk.ResponseType.CLOSE,
         Gtk.ResponseType.DELETE_EVENT,
         Gtk.ResponseType.CANCEL,
         Gtk.ResponseType.NONE,
     ))
+    print(status)
+    return status
 
 
 def show_prompt_history_popup(title: str, prompts: list[str | dict[str, str]]) -> int:

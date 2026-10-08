@@ -90,12 +90,15 @@ WINDOW_SELECTION_INDICATOR_REPO_URL="${WINDOW_SELECTION_INDICATOR_REPO_URL:-http
 # exec `~/.local/bin/agent-command-center`, so it is core, not part of the
 # optional `agent_tracker` component. Installing it here keeps any selection
 # that omits agent_tracker from shipping wrappers that point at a missing file.
+# Parameters: none. Returns: successful installation status.
 preinstall_agent_command_center_runtime() {
+  printf 'parameters=none\n'
   local bin_dir="$TARGET_HOME/.local/bin"
   run_as_target mkdir -p "$bin_dir"
   run_as_target install -D -m 0755 "$SCRIPT_DIR/scripts/agent-command-center" "$bin_dir/agent-command-center"
   run_as_target install -D -m 0755 "$SCRIPT_DIR/scripts/codex-agent-tracker" "$bin_dir/$CODEX_AGENT_TRACKER_COMMAND"
   run_as_target install -D -m 0755 "$SCRIPT_DIR/scripts/claude-auth-token" "$bin_dir/claude-auth-token"
+  run_as_target install -D -m 0755 "$ISC_COMPONENT_LIB_DIR/tmux_background_output.py" "$bin_dir/tmux-background-output"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/programming_prompts.py" "$bin_dir/programming_prompts.py"
   # The setup dependency may supply the content checkout later on a clean host.
   if [[ -f "$PROGRAMMING_PROMPTS_DIR/scripts/global_instructions.py" ]]; then
@@ -136,6 +139,7 @@ preinstall_agent_command_center_runtime() {
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/acc_cli_windows.py" "$bin_dir/acc_cli_windows.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/worktree_transfer.py" "$bin_dir/worktree_transfer.py"
   run_as_target env HOME="$TARGET_HOME" python3 "$bin_dir/acc_window_icons.py" --install-all
+  printf '0\n'
 }
 
 # Rebuild generated tracker files when the tracker was already installed but

@@ -1,0 +1,22 @@
+# Rate-limit speech checks
+
+Runner (fresh pytest fixtures per case):
+`env -u ACC_CODEX_INSTANCE /home/mk/projects/agent_command_center/.venv/bin/python -m pytest -q tests/test_rate_limit_announcements.py tests/test_rate_limit_timer.py tests/test_stale_pane_monitor.py tests/test_startup_init.py tests/test_agent_status_publisher.py tests/test_running_instance_detection.py`
+
+| Public observation | Saved case / independently expected result |
+| --- | --- |
+| First auto-continue countdown | test_countdown_announces_once_across_ticks_and_saved_state: CX 2, Codex; widget; 2 minutes; original voice/home/PID |
+| Repeated countdown, persisted state, recovery | Same case: one speech after ticks/reload, two after recovery and next limit |
+| Other harnesses / missing reset | test_other_harness_429_announces_without_inventing_a_reset: named identity for eight harnesses; one speech, no reset claim |
+| CX isolation / expired reset | test_account_limits_use_the_affected_cx_only: CX2 silent, CX1 announces 1 minute, expired limit silent |
+| Non-limit states | test_non_rate_limit_states_do_not_speak: prose/draft, 503, capacity and interruption silent |
+| Separate CX episodes | test_independent_accounts_keep_separate_episodes: each account speaks once, returning to CX1 remains suppressed |
+| Quiet launches / account probes | test_probe_and_suppressed_session_do_not_announce: no speech |
+| Missing tracked process | test_missing_process_uses_registered_voice_and_unknown_workspace: registered home/project, explicit resolved workspace, no borrowed monitor PID |
+| Missing TTS, stale snapshot | test_unavailable_audio_and_stale_snapshot_preserve_episode: unavailable engine retries; stale snapshot never rearms |
+
+No new command or operand parser is introduced. Existing `watch-sessions-once` dispatch validation remains unchanged. Audio and external desktop effects are mocked. Snapshot freshness and episode state are tested through the public watch command, using real publisher classification and a temporary snapshot.
+
+The older `tests/test_rate_phase.py` prose case expects DONE instead of the newer startup INIT contract. It fails unchanged on live master (1 failed, 10 passed); it is outside this speech change. Its other ten checks remain part of focused validation.
+
+Broader runtime/installer validation executed 539 passing checks and reproduced three unrelated failures unchanged on live master: the two retired skill-preamble expectations in test_agent_tracker_runtime.py and the standalone installer fixture missing ISC_COMPONENT_LIB_DIR. Actual deployment uses the shared installer environment; no installer implementation was changed.

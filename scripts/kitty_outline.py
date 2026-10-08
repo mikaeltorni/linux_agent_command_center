@@ -37,6 +37,7 @@ from typing import Any, TextIO
 
 # Same palette as phrase_automation notes badges (kept local for ACC-only).
 AGENT_PHASE_BADGE_COLORS = {
+    "INIT": "7f8ea3",
     "RUNNING": "e6c200",
     "ATTN": "ffb454",
     "DONE": "22c55e",

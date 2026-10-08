@@ -410,7 +410,7 @@ def agent_workflow_payload(registry_entry: dict[str, Any]) -> dict[str, Any]:
     Parameters: registry_entry - session metadata owning the launch plan path.
     Returns: task progress payload independent of task worktree availability.
     """
-    print(f"registry_entry={object.__repr__(registry_entry)}")
+    print(f"registry_entry={registry_entry}")
     source = workflow_source(registry_entry)
     progress = read_workflow_progress(source) if source is not None else WorkflowProgress()
     completed, total = progress.counts
@@ -424,8 +424,14 @@ def agent_workflow_payload(registry_entry: dict[str, Any]) -> dict[str, Any]:
     segments = []
     for phase, status in progress.tasks:
         steps = [s for s in progress.microsteps if s.phase == phase and s.status != "skipped"]
-        statuses = [s.status for s in steps] if steps and status != "skipped" else [status]
-        segments.extend({"phase": phase, "status": value} for value in statuses)
+        if steps and status != "skipped":
+            for step in steps:
+                segment = {"phase": phase, "status": step.status}
+                if step.stage in {"3.1", "3.2", "3.3"}:
+                    segment.update(feature=step.feature, stage=step.stage)
+                segments.append(segment)
+        else:
+            segments.append({"phase": phase, "status": status})
     phase_completed, phase_total = progress.phase_counts(progress.stage)
     if not phase_total:
         phase_completed, phase_total = completed, total

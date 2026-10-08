@@ -87,9 +87,43 @@ panes were verified using `#{history_limit}`, `#{history_size}` and
 Replacing very large panes can stall tmux while it reflows/frees their history;
 avoid swapping a large old pane into a differently sized window.
 
-This is a mitigation for the current running background panes. A permanent
-background-history policy for fresh sessions after reboot still needs changes
-in the owning supervisors. Global and agent conversation history remain
-unbounded. The existing tmux process also retains substantial allocated RSS,
-so a small live history buffer does not mean all earlier RAM was returned to
-the operating system. No live server restart or forced desktop logout was used.
+## Permanent scrollback preservation
+
+The shared framework now owns `tmux_background_output.py`, installed as
+`~/.local/bin/tmux-background-output`. ACC monitor startup/reload and Phrase
+Automation app startup/reload use it. Only those background windows have a
+2,000-line grid. The global and agent conversation limits remain 2,147,483,647.
+
+A tmux output pipe writes complete compressed chunks to private disk archives.
+The recorder saves existing history before reloading, and archives are never
+automatically deleted. When an old grid is larger than the limit, it creates a
+small bounded pane before removing the archived old pane. Normal subsequent
+reloads preserve the pane ID. No shared tmux server restart is needed.
+
+Archive locations:
+
+- ACC: `~/.local/state/codex-agent-tracker/scrollback/monitor/`
+- Phrase: `/home/mk/projects/phrase_automation/.log/scrollback/app/`
+
+Use `gzip -cd <directory>/*.gz | less -R` for complete retained diagnostics.
+The earlier emergency mitigation retained only its last-2,000-line samples;
+this recorder cannot recover rows already discarded or lost in the OOM kills.
+Archives consume disk space instead of accumulating all output in RAM.
+
+Private-server regression checks preserved every numbered output line and ANSI
+bytes, verified the 2,000-line grid, retained an unrelated agent pane and global
+history, preserved old history before migration, and rejected multi-pane
+replacement without changing those panes. Shared framework checks, 74 ACC checks,
+and 11 Phrase checks passed.
+
+Live deployment used `bash install.sh --refresh-harnesses` and
+`systemctl --user restart agent-command-center-tmux.service`. Phrase's autostart
+installer copied the recorder. Its supervisor process alone was re-executed via
+`systemctl --user kill --kill-whom=main --signal=SIGKILL phrase-automation-tmux.service`
+(the existing `Restart=always` restarted it without its session-killing stop
+trap); its app pane was then reloaded through the recorder from the live checkout.
+Both services were active and archive files grew afterward. All 16 agent panes
+and both maintenance shells retained their pane IDs, process IDs and history
+limits. The tmux server's RSS was about 506 MiB at that observation, down from
+the earlier multi-gigabyte diagnostic buffers. This confirms the live memory
+bounds and recording; it is not a deliberate reproduction of an OOM kill.

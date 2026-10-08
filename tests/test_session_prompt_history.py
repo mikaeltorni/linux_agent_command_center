@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import sys
+from types import ModuleType, SimpleNamespace
+from unittest.mock import Mock
 
 import session_prompt_history
 
@@ -417,6 +420,81 @@ def test_popup_displays_agent_and_user_turns_in_order(monkeypatch):
 def test_escape_and_close_responses_dismiss_the_history_popup_successfully():
     assert session_prompt_history._popup_response_status(-4, (-4, -6, -7)) == 0
     assert session_prompt_history._popup_response_status(0, (-4, -6, -7)) == 0
+
+
+def test_popup_size_tracks_focused_window_geometry(monkeypatch):
+    """Size the public popup from focused frame extents with a primary fallback.
+
+    Parameters: monkeypatch - pytest fixture for restoring module and GUI patches.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    active_window = Mock()
+    active_window.get_frame_extents.return_value = SimpleNamespace(x=200, y=100, width=1000, height=600)
+    active_monitor = Mock()
+    active_monitor.get_workarea.return_value = SimpleNamespace(width=2400, height=1600)
+    primary_monitor = Mock()
+    primary_monitor.get_workarea.return_value = SimpleNamespace(x=0, y=0, width=1200, height=800)
+    display = Mock()
+    display.get_monitor_at_window.return_value = active_monitor
+    display.get_primary_monitor.return_value = primary_monitor
+    screen = Mock()
+    screen.get_active_window.side_effect = [active_window, None]
+
+    active_dialog = Mock()
+    fallback_dialog = Mock()
+    active_dialog.run.return_value = -4
+    fallback_dialog.run.return_value = -4
+    scrolled = Mock()
+    text_view = Mock()
+    text_buffer = Mock()
+    text_buffer.get_line_count.return_value = 0
+    text_view.get_buffer.return_value = text_buffer
+    adjustment = Mock()
+    adjustment.get_value.return_value = 0
+    adjustment.get_page_size.return_value = 1
+    scrolled.get_vadjustment.return_value = adjustment
+    gtk = SimpleNamespace(
+        Dialog=Mock(side_effect=[active_dialog, fallback_dialog]),
+        DialogFlags=SimpleNamespace(MODAL=1),
+        ResponseType=SimpleNamespace(CLOSE=-4, DELETE_EVENT=-5, CANCEL=-6, NONE=0),
+        WindowPosition=SimpleNamespace(CENTER=1),
+        PolicyType=SimpleNamespace(AUTOMATIC=1),
+        ShadowType=SimpleNamespace(IN=1),
+        ScrolledWindow=Mock(return_value=scrolled),
+        TextView=Mock(return_value=text_view),
+        WrapMode=SimpleNamespace(WORD_CHAR=1),
+        Label=Mock(side_effect=[Mock(), Mock(), Mock(), Mock()]),
+    )
+    gdk = SimpleNamespace(
+        Display=SimpleNamespace(get_default=Mock(return_value=display)),
+        Screen=SimpleNamespace(get_default=Mock(return_value=screen)),
+        ModifierType=SimpleNamespace(CONTROL_MASK=1),
+        keyval_name=Mock(),
+    )
+    repository = ModuleType("gi.repository")
+    repository.Gdk = gdk
+    repository.Gtk = gtk
+    repository.Pango = SimpleNamespace(FontDescription=Mock())
+    gi = ModuleType("gi")
+    gi.require_version = Mock()
+    gi.repository = repository
+    monkeypatch.setitem(sys.modules, "gi", gi)
+    monkeypatch.setitem(sys.modules, "gi.repository", repository)
+    monkeypatch.setattr(session_prompt_history, "ensure_gui_session_env", Mock())
+
+    assert session_prompt_history.show_prompt_history_popup("History", ["first"]) == 0
+    active_dialog.set_default_size.assert_called_once_with(900, 540)
+    active_dialog.move.assert_called_with(250, 130)
+    active_window.get_frame_extents.assert_called_once_with()
+    display.get_monitor_at_window.assert_not_called()
+
+    assert session_prompt_history.show_prompt_history_popup("History", ["first"]) == 0
+    fallback_dialog.set_default_size.assert_called_once_with(1080, 720)
+    fallback_dialog.move.assert_called_with(60, 40)
+    display.get_primary_monitor.assert_called_once_with()
+    print(None)
+
 
 def test_popup_message_layout_keeps_multiline_turns_as_one_navigation_unit():
     body, message_starts = session_prompt_history._popup_message_layout([

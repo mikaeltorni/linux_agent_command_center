@@ -109,6 +109,47 @@ _AUTO_CONTINUE_RE = re.compile(r"Resuming in\s+((?:(?:\d+)\s*[dhms]\s*)+)")
 _DURATION_PART_RE = re.compile(r"(\d+)\s*([dhms])")
 
 
+def _parse_grok_goal_clock(goal_state: Any) -> tuple[bool, datetime | None]:
+    """Resolve active goal timing from Grok's native goal state.
+
+    Parameters: goal_state - decoded per-session goal JSON, possibly malformed.
+    Returns: active-goal flag and parsed UTC creation instant, when available.
+    """
+    print(f"goal_state={goal_state}")
+    result = (False, None)
+    if isinstance(goal_state, dict) and goal_state.get("status") == "active":
+        result = (True, _parse_iso(goal_state.get("created_at")))
+    print(result)
+    return result
+
+
+def grok_thread_goal_clock(registry_entry: dict[str, Any]) -> tuple[bool, datetime | None]:
+    """Read the selected Grok session's native goal creation clock.
+
+    Parameters: registry_entry - session metadata with runtime id and native home.
+    Returns: active-goal flag and UTC creation instant, or no goal if unavailable.
+    """
+    print(f"registry_entry={registry_entry}")
+    result = (False, None)
+    thread_id = str(registry_entry.get("runtime_session_id") or "").strip()
+    env = registry_entry.get("launch_env") or {}
+    home = Path(str(env.get("GROK_HOME") or env.get("CODEX_HOME")
+                    or os.environ.get("GROK_HOME") or Path.home() / ".grok")).expanduser()
+    # Use only the exact runtime id; parent/subagent goal state belongs to a
+    # different clock. The encoded launch directory can outlive cwd changes.
+    if thread_id and Path(thread_id).name == thread_id:
+        try:
+            for project_dir in (home / "sessions").glob("*"):
+                state_file = project_dir / thread_id / "goal" / "state.json"
+                if state_file.is_file():
+                    result = _parse_grok_goal_clock(json.loads(state_file.read_text(encoding="utf-8")))
+                    break
+        except (OSError, ValueError, TypeError) as exc:
+            print(f"Grok goal clock unavailable: {exc}")
+    print(result)
+    return result
+
+
 def codex_thread_goal_clock(registry_entry: dict[str, Any]) -> tuple[bool, datetime | None]:
     """Read the exact selected account thread's active goal and creation clock.
 
@@ -1186,7 +1227,11 @@ def build_agent_status_entries(
             native_turn_active=bool(active_turn and (agent or {}).get("active_turn_id")),
         )
         limited = decision.phase == "RATE"
-        decision = require_task_start(decision, kind=kind, active_turn=active_turn)
+        decision = require_task_start(
+            decision, kind=kind, active_turn=active_turn,
+            task_seen=bool(hook_start or hook_end or previous_pane.get("ready_run_seen")
+                           or confirmed_completion or previous_pane.get("display_run_started_at")),
+        )
         run_token = ""
         if isinstance(agent, dict):
             run_token = str(agent.get("token") or agent.get("queue_id") or "").strip()
@@ -1347,7 +1392,9 @@ def build_agent_status_entries(
             pane_store.setdefault(tmux_name, {}),
             reference,
         )
-        native_goal_active, goal_started_at = codex_thread_goal_clock(reg)
+        native_goal_active, goal_started_at = (
+            grok_thread_goal_clock(reg) if kind == "grok" else codex_thread_goal_clock(reg)
+        )
         display_started_at = (goal_started_at if native_goal_active and task_started_at is not None
                               and goal_started_at is not None else task_started_at)
         entries.append(

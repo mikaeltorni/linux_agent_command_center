@@ -40,6 +40,15 @@ unfinished conversation alone does not restart its timer. Rollout copies in
 another account's directory cannot fall back to matching by project, even if
 an older tracker cached a binding for that copy.
 
+For Grok, the `agent-command-center` tracker reads the exact runtime session's
+active `goal/state.json` under its native home. The displayed goal timer starts
+at that goal's `created_at`, so subagent stages, later monitoring observations,
+and tracker restarts preserve the full goal duration. `GROK_HOME` in the session
+environment takes precedence over its `CODEX_HOME`; otherwise ACC uses the
+native Grok home. Inactive or unreadable goals keep the existing task-clock
+fallback, and a goal alone cannot activate an idle terminal. Workflow estimates
+continue to use the separate task clock. No new command or setting is required.
+
 Account quota polling preserves a conversation's confirmed native turn and
 original start time. A working native turn stays RUNNING even if the account
 poller reports exhausted quota; a visible provider error or auto-continue
@@ -59,6 +68,14 @@ cannot hide this draft. A Codex follow-up requires its own task-start event.
 
 `agent-command-center monitor` continuously tracks these sessions;
 `agent-command-center watch-sessions-once` runs one scan and publishes status.
+A fresh Codex window shows `INIT` in muted blue-gray (`#7f8ea3`) until its
+native task-start event arrives. Blank panes, startup repaints and unconfirmed
+spinner frames keep this state without starting a timer or signaling completion.
+The task-start event switches the display to its run timer; confirmed finishes
+retain `DONE`. Restored completion footers, drafts and blocked states keep their
+normal status. The focused window continues to use its teal selection outline.
+The saved startup regressions and runner are listed in
+[tests/startup_init_coverage.md](tests/startup_init_coverage.md).
 While that exact Codex thread has an active goal in its selected account, the
 elapsed display follows that goal's native creation timestamp across Working
 turns and turns purple. Paused and completed goals use the current task's normal
@@ -113,6 +130,29 @@ ACC sets tmux history to its maximum supported value, 2,147,483,647 lines,
 before creating each agent pane. The limit is capacity, not preallocated memory;
 actual memory use grows with retained output. Existing panes keep the capacity
 assigned when they were created, and discarded rows cannot be recovered from tmux.
+
+Background diagnostics use a separate memory policy. The ACC `monitor` and
+Phrase Automation `app` keep 2,000 lines in tmux while the shared
+`tmux-background-output` recorder saves all subsequent console output in
+compressed disk archives. Agent conversation panes retain their maximum history
+limit. Before a background reload, the recorder saves the existing visible
+screen and scrollback; startup after login applies the same policy. Archives
+are private and never automatically deleted. Snapshot and live-output files can
+overlap around a reload.
+
+ACC archives are under `$CODEX_AGENT_TRACKER_STATE_DIR/scrollback/monitor`
+(default `~/.local/state/codex-agent-tracker/scrollback/monitor`). Read the complete
+retained diagnostics in a scrollable viewer:
+
+```sh
+gzip -cd ~/.local/state/codex-agent-tracker/scrollback/monitor/*.gz | less -R
+```
+
+The installer copies this shared helper from `linux_installation_scripts_functions`
+into `~/.local/bin/tmux-background-output`. Its `start --target SESSION:WINDOW
+--archive-dir DIR [--cwd DIR] -- COMMAND...` command manages dedicated background
+windows; `record --file FILE` records raw stdin bytes for tmux's output pipe.
+Conversation launch/resume commands remain owned by the ACC dispatcher.
 
 The shared launch/resume boundary also configures Local/Qwen, API, OpenRouter,
 and NVIDIA Codex with the same maximum replay budget. Grok defaults to its native
@@ -350,10 +390,13 @@ acc help claude       # narrow it to one runtime
 
 ### CLI window ids and `acc w`
 
-In-progress CLI windows are numbered from 0, including the current window.
-That id is painted as a white number immediately to the right of the CX
-indicator. Finished instances are recorded in `ACC_CLI_WINDOW_DONE` in the
-tracker env file. `ACC_CLI_WINDOW_ENV_FILE` overrides the file path.
+Every outlined CLI window is numbered from 0, including the current window
+and windows whose turn has already settled. That id is painted as a white
+number immediately to the right of the identity tag (`CX`, `GK`, and the
+same family), lined up with the tag and without a black box. `acc w` still
+waits only for windows that are in progress. Finished instances are recorded
+in `ACC_CLI_WINDOW_DONE` in the tracker env file. `ACC_CLI_WINDOW_ENV_FILE`
+overrides the file path.
 
 The public entrypoint is `acc w` (`agent-command-center w`). It prints the
 published details for each targeted window, including the time estimate when
@@ -391,6 +434,7 @@ ca -gpt-5.5 "run with GPT-5.5"
 ca ls                      # list supported Codex models
 ca -m "prompt with medium reasoning"  # -l/-low/--low, -m/-medium/--medium, -h/-high/--high, or -xh/-xhigh/--xhigh; default: -xh
 ca -g "ask the repo /goal question"
+ca "fix upload retries" -t "uPLOAD retry fix"  # uses "UPLOAD retry fix" as the title without AI summarization
 ga --image /tmp/screenshot.png "inspect this screenshot before fixing the issue"
 ca -ic "inspect the image I copied"
 cca -opus-5 "run with Claude Opus 5"
@@ -439,11 +483,12 @@ Use a bare selector or a single-dash selector before the prompt; for example,
 `ca solh "fix the bug"` or `ca -solm "fix the bug"`. Suffixes are `l`, `m`,
 `h`, `xh`, `max`, and `ultra`. Separate flags such as `-sol -h` and explicit
 `--model ID` still work. Conflicting effort selections are rejected. Words
-after the first prompt token or `--` stay literal.
+after the first prompt token or `--` stay literal, except for a trailing `-t`
+title on commands that generate a prompt summary.
 
 All launch, resume, all-repository resume, and commit frontends share this
-syntax, including numbered `caN`, `cxN`, `crN`, and `cacN` commands. Select
-a model available to the runtime/provider:
+model and effort selector syntax, including numbered `caN`, `cxN`, `crN`, and
+`cacN` commands. Select a model available to the runtime/provider:
 
 | Harness | Example | Model selection |
 | --- | --- | --- |
@@ -494,7 +539,18 @@ conversation ID and account.
 
 Shortcuts:
 
-Place shortcut flags immediately after the command name and before quoted prompts because the remaining words are treated as the AI prompt. Use `--` if a literal prompt must start with an option-looking word.
+Place model and reasoning shortcut flags immediately after the command name and
+before quoted prompts because the remaining words are treated as the AI prompt.
+Use `--` if a literal prompt must start with an option-looking word.
+
+- On title-generating launch commands (`ca`/`cx`, `oa`, `na`, `cca`, `cla`,
+  `ga`, `qa`, and `oca`) and OpenCode follow-up command `ocr`, put `-t` at the
+  end of the prompt. For example, `ca "fix upload retries" -t "uPLOAD retry fix"`
+  uses `UPLOAD retry fix` as the title and skips AI summarization. All
+  text after `-t` forms the title; its first letter is capitalized and the
+  remaining casing is preserved. A trailing `-t` with no title text keeps AI
+  summarization enabled. Other resume and commit commands leave `-t` in the
+  prompt.
 
 - `ca/cx/cr -l`, `-m`, `-h`, and `-xh` pass Codex reasoning effort separately from the prompt. Each effort also accepts its spelled-out `-low`/`--low`, `-medium`/`--medium`, `-high`/`--high`, and `-xhigh`/`--xhigh` aliases; provider-specific `max` and `ultra` options follow the same pattern where supported.
 - `cx` and `cx1`…`cx9` are aliases for `ca` and `ca1`…`ca9`; they use the same shared dispatcher, account selection, model shortcuts, reasoning flags, and prompt handling. For example, `cx1 -6 -l "hi"` launches on Codex account 1 with GPT-6 Astra and low reasoning effort. Bare `cx` reuses the latest account selected by `caN` or `cxN`.
@@ -700,26 +756,61 @@ Place shortcut flags immediately after the command name and before quoted prompt
   progress bar sits beneath the window controls at the upper right, with the
   current phase below it. Completed blocks use blue, purple, teal and amber
   phase colors; the current action is gold and remaining actions are charcoal.
-  Wider gaps separate phases; each concrete code microstep gets its own block.
-  The caption shows measured phase counts such as `Write code 2 out of 4`.
+  Wider gaps separate phases, medium gaps separate features, and each feature's
+  3.1 tests, 3.2 code and 3.3 commit actions get separate cells. The caption
+  identifies the current numbered substep and feature, for example
+  `3.2 Write code · parser · 1 out of 6`. Counts measure completed code actions
+  across the planned features; skipped actions are excluded.
   ACC gives each wrapped session its own `tmp/workflow/<session-id>.md` inside
   the launch project, so simultaneous tasks keep separate plans. The initial
   plan retains the four-row `## Tasks` table and adds `## Microsteps` with
-  `Step`, `Phase`, `Action`, `Status`, and `Evidence`. Agents update that same
-  file after each action. Skipped actions do not count toward progress. Older
-  phase-only plans at `tmp/workflow.md` still show a phase bar and caption.
-  Missing or unreadable plans hide the display.
+  `Step`, `Phase`, `Feature`, `Stage`, `Action`, `Status`, and `Evidence`.
+  The outer order is 1 Establish worktree, 2 Plan, 3 Write code, then
+  4 Write documentation. Within Write code, each feature finishes 3.1 saved
+  checks and baseline, 3.2 implementation and cumulative checks, then 3.3 commit
+  and required delivery before the next feature begins. Documentation follows
+  all feature cycles. Non-code rows use `-` for Feature and Stage. Agents update
+  this same file at every transition. Legacy five-column microsteps and
+  phase-only plans at `tmp/workflow.md` retain their earlier captions.
+  From the first tracked terminal frame, an assigned source with a missing,
+  unreadable or invalid plan shows a charcoal strip and `Awaiting plan`.
+  Actual agent-written rows replace it with measured progress as soon as they
+  are readable. ACC does not create plans or invent completed counts. Switching
+  session sources refreshes the display immediately, so a new session never
+  inherits an earlier session's progress.
+
+  Selected global workflow instructions require agents to establish their
+  editing checkout, then write and read back the assigned plan before detailed
+  investigation or implementation. The startup requirement is also stated in
+  [AGENTS.md](AGENTS.md). `Awaiting plan` exposes an agent that has not yet
+  written its plan; a visible strip alone does not establish workflow use.
+  Check native delivery with `acc pp status --skill v2:workflow --check`, then
+  check that the affected agent's assigned plan exists and advances. Use
+  `acc pp rebuild` for missing or stale native content, and start a fresh agent
+  to load the refreshed instructions.
+
+  Terminal rendering is owned by `scripts/kitty_outline_helper.py`, using the
+  shared `OutlineFrameHost.set_workflow_project` source path. After changing
+  that helper, deploy with `bash install.sh --instructions-only`; this installs
+  the runtime and restarts `agent-command-center-tmux.service` in place.
+  Regression checks and exact runners are documented in
+  [workflow launch indicator coverage](tests/workflow_launch_indicator_coverage.md)
+  and [native instruction coverage](tests/workflow_instruction_delivery_coverage.md).
+  [Feature-cycle display coverage](tests/workflow_progress_coverage.md) records
+  the exact reader, caption, feature-grouping, menu and mocked X11 checks and
+  their runner. Fixtures use temporary homes and mocked displays.
 
   The workflow caption also shows approximate remaining **active agent work**,
-  for example `Write code 2 out of 4 · ~13m left`. This runs automatically in
-  the ACC monitor (`agent-command-center monitor`), through
+  for example `3.2 Write code · parser · 1 out of 6 · ~13m left`. This runs
+  automatically in the ACC monitor (`agent-command-center monitor`), through
   `scripts/agent_status_publisher.py`; `scripts/agent_task_estimation.py` owns
-  history and calculation. It uses median measured seconds per actionable
-  microstep from completed tasks, preferring the same project, harness and
-  configured model, then model, harness, or all tasks when at least three
-  samples are available. Until enough structured-task history exists, older
-  completed private phase-only plans provide median whole-task durations,
-  scaled by the current plan's unfinished fraction. These two kinds of history
+  history and calculation. It starts with median measured seconds per actionable
+  microstep from completed tasks, preferring the same project, harness, raw model
+  and reasoning effort. With fewer than three matching project samples, it uses
+  the same model/effort across projects; it never borrows another known model or
+  effort. Unknown effort forms its own cohort. Until enough structured-task
+  history exists, older completed private phase-only plans provide median
+  whole-task durations, scaled by the current plan's unfinished fraction. These two kinds of history
   have separate units and are never mixed. Actions have different costs, so
   this is a rough forecast rather than a promised finish time.
 
@@ -736,22 +827,59 @@ Place shortcut flags immediately after the command name and before quoted prompt
   reset or disqualify partial measurements. Transcript scanning stays outside
   the responsive lifecycle worker.
 
+  Estimates evolve every second while an agent runs. Completed actions adjust
+  the historical rate toward the task's measured pace, with two historical
+  actions tempering noisy initial throughput. A long current action uses
+  residuals from longer historical average action durations when at least
+  three remain. Beyond that evidence, the unfinished action's elapsed time
+  supplies a measured lower bound that adjusts the renewed duration. ACC widens
+  the historical spread and shows `recalibrating` with low confidence. This
+  avoids treating an exhausted forecast as imminent completion;
+  action averages remain proxies for actions of different complexity. A monitor
+  that joins late can adapt from newly observed completed actions, without
+  attributing unknown earlier time to those actions or training whole-task totals.
+
+  ACC also saves one baseline forecast per progress count in the local SQLite
+  `forecasts` table. When the complete interval from prediction to finish is
+  observed, completion supplies its actual remaining active time. This can
+  learn from a monitor that joined late, without measuring the earlier prefix. Early, intermediate and final-action outcomes calibrate later
+  estimates separately, with one vote per completed task and at least three
+  matching tasks. Whole-task and microstep forecast errors keep separate units.
+  Correction is normalized by the original historical rate,
+  so improving the timing median does not also apply the same drift twice.
+  Repeated polling and incomplete tasks cannot manufacture completed outcomes.
+  Model/effort or scope changes and missed active intervals discard affected
+  pending forecasts. A new observed suffix may then train its own outcome;
+  unknown earlier timing never enters a whole-task completion sample.
+  Up to 2,000 forecast rows are retained alongside the bounded timing samples.
+  Existing history is preserved through additive local database changes.
+
   The remaining-time clock pauses while the agent is idle or waiting; rate
   limits and human review can make actual wall-clock completion later. A sparse
-  history shows `learning time estimates`; an unfinished task that exceeds
-  its prediction shows `past estimate`. Missing plans hide estimates, and
+  history shows `learning time estimates`. Missing plans hide estimates, and
   phase-only current plans keep their existing phase caption. Per-session
   `task_time_estimate` metadata in `agent_status_snapshot.json` and
   `model_status_bar.json` includes remaining/total active seconds, historical
-  spread, sample count and matching basis; `workflow_estimates` indexes the
-  lifecycle snapshot by exact plan path for the Kitty caption reader.
+  spread, sample count, matching basis, measured pace multiplier, completed
+  calibration task count, calibration multiplier and tail/confidence evidence.
+  These are empirical forecasts, with no LLM calls and no guaranteed finish time.
+  Notes, terminal timers and the taskbar consume the same updated metadata;
+  `workflow_estimates` indexes the lifecycle snapshot by exact plan path for
+  the Kitty caption reader.
 
   Estimation regression checks, legacy-history checks, consumer checks and
   isolated installation checks use the existing test environment:
 
   ```bash
-  env -u ACC_CODEX_INSTANCE .venv/bin/python -m pytest \
-    tests/test_task_time_estimation.py tests/test_workflow_progress.py \
+  env -u ACC_CODEX_INSTANCE \
+    ISC_COMPONENT_LIB_DIR="$HOME/projects/linux_installation_scripts_functions" \
+    PROGRAMMING_PROMPTS_DIR="$PWD/tmp/pytest-uninstalled-prompts" \
+    .venv/bin/python -m pytest \
+    tests/test_adaptive_task_estimation.py tests/test_reasoning_effort_estimation.py \
+    tests/test_task_time_estimation.py tests/test_timer_estimates.py \
+    tests/test_workflow_feature_cycle.py tests/test_workflow_progress.py \
+    tests/test_workflow_bootstrap_indicator.py tests/test_workflow_launch_indicator.py \
+    tests/test_workflow_instruction_delivery.py \
     tests/test_agent_status_publisher.py tests/test_acc_model_status_bar.py \
     tests/test_kitty_outline.py tests/test_session_prompt_history.py \
     tests/test_standalone_install.py tests/test_agent_work_history.py
@@ -759,15 +887,19 @@ Place shortcut flags immediately after the command name and before quoted prompt
 
   Run from the ACC project root. Clearing the inherited account selection only
   for this command keeps fixtures independent of the launching agent's login.
-  The coverage inventory is `tests/task_time_estimation_coverage.md`.
+  Installation fixtures need the existing shared installer helper directory;
+  their temporary target has no programming-prompts checkout. Coverage inventories
+  are `tests/task_time_estimation_coverage.md` and
+  `tests/adaptive_task_estimation_coverage.md`.
 
   The optional ACC taskbar menu uses the same plan to put colored segments
   behind each task's text, matching the terminal workflow bar. Completed
   actions use their phase color, the active action is gold, and pending actions
   are charcoal; wider gaps separate phases. Legacy plans show one block per
   phase. `agent-command-center model-status --json` exposes the measured
-  `workflow.segments` alongside completed/total actions and fraction. The task
-  badge shows a compact count before its live timer, for example `[1/4] 2:05`,
+  `workflow.segments` alongside completed/total actions and fraction. Numbered
+  code segments also carry `feature` and `stage` for the same measured identity.
+  The task badge shows a compact count before its live timer, for example `[1/4] 2:05`,
   without the phase name. `workflow.phase_completed` and `workflow.phase_total`
   measure the active phase's actionable microsteps; legacy phase-only plans
   use completed/enabled phase counts. Missing, empty or malformed plans show an
@@ -1002,6 +1134,30 @@ that terminal eligible again. The console entrypoint also accepts `<number>`,
 It returns 0 after activation, 1 for an empty queue or unavailable window/state,
 and 2 for invalid arguments. The installer registers the binding live through
 GSettings and removes it when the window selector is uninstalled.
+
+### Rate-limit announcements
+
+`agent-command-center monitor` automatically queues one spoken announcement
+per blocked session and CX account when its first auto-continue countdown,
+account quota block, or explicit rate-limit/HTTP 429 error is detected.
+`agent-command-center watch-sessions-once` performs the same check during one
+scan. All tracked harness families share this path, including providers that
+report a throttle without publishing an account countdown.
+
+The message names the harness, account identity and project, for example:
+“CX 2, Codex. Project widget has hit its rate limit. Resets in 2 minutes.”
+Other harnesses use their banner identities, such as “CC 1, Claude” and
+“OA 1, OpenRouter”. Reset timing is included only when known. Speech uses
+the session's configured voice and the existing `agent-tts` engine and mute
+settings, and is queued asynchronously so it cannot hold up tracking.
+
+Countdown ticks and tracker restarts do not repeat the same announcement.
+Observed recovery rearms that session for a later limit. Missing or stale
+status snapshots preserve the deduplication state. Quiet account probes,
+drafts, ordinary task prose, capacity notices and unrelated server failures
+do not trigger rate-limit speech. The public command regressions and their
+runner are documented in
+[tests/rate_limit_announcements_coverage.md](tests/rate_limit_announcements_coverage.md).
 
 ### Finish announcements
 
@@ -1275,6 +1431,11 @@ the shared CLI also supports `agent-command-center transfer --source-session ID 
 
 Run `agent-command-center prompt-history` from a wrapped ACC console to open a
 wide, scrollable popup with each user turn and its last completed agent reply.
+The popup uses 90% of the focused window’s width and height and is centered
+over it, leaving about 5% on each edge. When no active window is available,
+it uses 90% of the primary monitor’s work area. Phrase Automation’s §+H
+history overlay uses the same focused-window sizing and adjusts its page
+length to fit.
 Codex-family turns show the model and reasoning effort recorded for that prompt;
 these values follow model or effort changes made during the session. JSON `turns`
 include the per-turn `model` and `effort` fields when the transcript records them.
@@ -1449,6 +1610,11 @@ python3 tests/test_standalone_install.py
 bash -n scripts/install_standalone.sh lib/codex_agent_tracker.sh lib/lm_studio.sh scripts/agent-command-center
 ```
 
+The Grok goal-clock regression and retained timer checks can be run with
+`.venv/bin/python -m pytest -q tests/test_grok_goal_clock.py tests/test_active_task_clock.py tests/test_agent_status_publisher.py tests/test_padded_pane_status.py tests/test_agent_run_start.py tests/test_acc_model_status_bar.py`.
+The cases and expected observations are recorded in
+[Grok goal-clock coverage](tests/grok_goal_clock_coverage.md).
+
 The compact-pane regression checks cover Grok subagent waits, taskbar counts,
 running timers, completed output, and historical markers:
 
@@ -1462,6 +1628,28 @@ session behavior are checked with:
 ```bash
 .venv/bin/python -m pytest -q tests/test_session_image_resume.py tests/test_agent_sessions.py tests/test_padded_pane_status.py
 ```
+
+Grok launches through `ga`, `gr`, `gra`, `gac`, or bare `grok` retain ACC's
+registered run token through the generated wrapper. Native `UserPromptSubmit`
+and parent `Stop` hooks forward to `agent-command-center turn-start` and
+`turn-complete`, producing one start/finish pair per turn, including follow-up
+prompts. A one-use wrapper ownership marker is consumed before native Grok
+runs, so nested agents stay suppressed and cannot complete their parent.
+Informational commands remain silent. Existing Grok processes keep their
+inherited environment until the conversation is resumed under the updated
+wrapper; updating the installer does not change that live environment.
+
+Run the isolated generated-wrapper regression with:
+
+```bash
+env -u ACC_CODEX_INSTANCE .venv/bin/python -m pytest -q tests/test_grok_wrapper_lifecycle.py
+```
+
+It executes the real generated launcher and public tracker hook commands with
+an isolated native CLI stand-in and captured TTS calls. Cases and retained
+checks are recorded in [Grok wrapper lifecycle coverage](tests/grok_wrapper_lifecycle_coverage.md).
+After changes to the wrapper, rerun the installer to regenerate it and restart
+`agent-command-center-tmux.service`.
 
 The pytest session hook suppresses production tracker audio for the duration of
 the run so tests and development commands do not speak live agent

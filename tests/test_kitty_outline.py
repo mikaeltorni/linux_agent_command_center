@@ -1173,7 +1173,12 @@ def test_workflow_bar_has_compact_height_instead_of_a_checklist():
 
 
 def test_workflow_panel_reloads_the_agents_edited_plan(tmp_path, monkeypatch):
-    """The helper picks up checked rows without a tracker protocol resend."""
+    """Pick up changed phase rows without a tracker protocol resend.
+
+    Parameters: tmp_path - isolated project; monkeypatch - controlled clock.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
     import kitty_outline_helper as helper
 
     plan = tmp_path / "tmp/workflow.md"
@@ -1187,8 +1192,8 @@ def test_workflow_panel_reloads_the_agents_edited_plan(tmp_path, monkeypatch):
     )
     plan.write_text(content)
     host, _ = _host_with_mock_display()
-    host.set_workflow_project(str(tmp_path))
     monkeypatch.setattr(helper.time, "monotonic", lambda: 10.0)
+    host.set_workflow_project(str(tmp_path))
     host._refresh_workflow()
     assert host.workflow.spec.tasks[-1] == ("Establish worktree", "in_progress")
 
@@ -1196,6 +1201,7 @@ def test_workflow_panel_reloads_the_agents_edited_plan(tmp_path, monkeypatch):
     monkeypatch.setattr(helper.time, "monotonic", lambda: 11.0)
     host._refresh_workflow()
     assert host.workflow.spec.tasks[-1] == ("Establish worktree", "complete")
+    print(None)
 
 
 def test_ready_glow_is_once_per_completion_and_acknowledged_by_focus():
