@@ -2025,15 +2025,15 @@ def test_codex_title_override_uses_trailing_multiword_title_without_summarizing(
     )
 
     args = tracker.parse_args(
-        ["ca", "repair", "the", "test", "-t", "user", "picked", "title"]
+        ["ca", "repair", "the", "test", "-t", "uSER", "picked", "title"]
     )
     assert args.prompt == ["repair", "the", "test"]
-    assert args.title_override == "user picked title"
+    assert args.title_override == "uSER picked title"
     assert tracker.run_cli(args) == 0
 
     assert launched == {"kind": "codex", "prompt": "repair the test"}
-    assert titled == ["user picked title"]
-    assert stored == [("/repo", "user picked title", "title-session")]
+    assert titled == ["USER picked title"]
+    assert stored == [("/repo", "USER picked title", "title-session")]
     print(None, file=sys.stderr)
 
 
