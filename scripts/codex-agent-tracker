@@ -20,6 +20,7 @@ import html as html_module
 from concurrent.futures import ThreadPoolExecutor
 from urllib import error, parse, request
 from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -154,6 +155,7 @@ from codex_account_instances import (
 # the `kitty-terminal-description` CLI (see external_kitty_description). Only the
 # status vocabulary and the spoken billing-warning orchestration stay here,
 # because deciding *when* and *how* to announce a failure is the tracker's job.
+PROMPT_TITLE_OVERRIDE_CONTEXT = ContextVar("prompt_title_override", default="")
 STATUS_OK = "ok"
 STATUS_RATE_LIMITED = "rate_limited"
 STATUS_OUT_OF_CREDITS = "out_of_credits"
@@ -5427,27 +5429,30 @@ def summarized_prompt_title(
     codex_home: str = "",
     feature_key: str = "",
 ) -> str:
-    """Return a Kitty title from a waited-for OpenRouter prompt summary.
+    """Return the supplied title or a waited-for OpenRouter prompt summary.
 
-    The prompt hook uses this synchronously so the visible terminal title is the
-    model-generated feature label, not the raw long prompt. The label comes from
-    the shared summary cache, so the title matches the spoken finish
-    announcement for the same prompt. Failures are logged and fall back to the
-    existing raw-prompt title behavior.
+    A nonempty trailing ``-t`` value is scoped to the active command and used
+    directly, while the normal path keeps the visible terminal title and finish
+    announcement aligned through the shared summary cache.
 
-    Args:
-        prompt: The user's task prompt to summarize.
-        project_path: Project path used to render the Git context in the title.
-        codex_home: Config dir for the warning voice on a billing failure.
-        feature_key: Optional stable runtime session id used by the matching
-            finish announcement to retrieve this exact label.
-
-    Returns:
-        The terminal title text to set.
+    Parameters: prompt - user's task text; project_path - project used for Git title context; codex_home - config dir for billing warnings; feature_key - stable runtime session id for matching the finish announcement.
+    Returns: terminal title text to set.
     """
+    print(
+        f"prompt={prompt} project_path={project_path} codex_home={codex_home} feature_key={feature_key}",
+        file=sys.stderr,
+    )
+    title_override = PROMPT_TITLE_OVERRIDE_CONTEXT.get().strip()
+    if title_override:
+        append_log(f"using supplied prompt title label={title_override!r}")
+        store_project_feature_label(project_path, title_override, feature_key)
+        result = build_window_title(title_override, project_path)
+        print(result, file=sys.stderr)
+        return result
     task = normalize_task_description(prompt)
     fallback = build_window_title(prompt, project_path)
     if not task:
+        print(fallback, file=sys.stderr)
         return fallback
     # The first prompt of a runtime session defines its title for the whole
     # session: the task context generally stays the same within one context
@@ -5458,7 +5463,9 @@ def summarized_prompt_title(
         stored = read_project_feature_label(project_path, feature_key)
         if stored:
             append_log(f"reusing session title label label={stored!r} session_scoped=True")
-            return build_window_title(stored, project_path)
+            result = build_window_title(stored, project_path)
+            print(result, file=sys.stderr)
+            return result
     external = external_kitty_description(task, project_path)
     if external and (external.get("title") or external.get("label")):
         status = external.get("status", "")
@@ -5470,15 +5477,19 @@ def summarized_prompt_title(
             # the "AI - worktree" form.
             append_log(f"external kitty prompt title status=ok label={label!r}")
             store_project_feature_label(project_path, label, feature_key)
-            return build_window_title(label, project_path)
+            result = build_window_title(label, project_path)
+            print(result, file=sys.stderr)
+            return result
         append_log(f"external kitty prompt title status={status} detail={external.get('detail', '')}")
         if codex_home and play_summary_warning(status, Path(codex_home).expanduser()):
             append_log(f"external prompt title summary unavailable status={status} detail={external.get('detail', '')}")
         # Recompose through build_window_title (via fallback) so harness /goal
         # and any RAW: markers never appear in the AI description segment.
+        print(fallback, file=sys.stderr)
         return fallback
     # The kitty CLI owns prompt summarization; when it is unavailable (sibling
     # repo not installed) fall back to the cleaned raw-prompt title.
+    print(fallback, file=sys.stderr)
     return fallback
 
 
@@ -9183,6 +9194,26 @@ def _build_parser():
     return _selector_result
 
 
+def split_trailing_title_override(prompt_parts: list[str]) -> tuple[list[str], str]:
+    """Separate a trailing ``-t`` value from prompt tokens.
+
+    Parameters: prompt_parts - parsed prompt tokens, including any trailing title option.
+    Returns: prompt tokens before ``-t`` and the joined title value, or the unchanged prompt with an empty title.
+    """
+    print(f"prompt_parts={prompt_parts}", file=sys.stderr)
+    if "-t" not in prompt_parts:
+        result = (prompt_parts, "")
+        print(result, file=sys.stderr)
+        return result
+    title_index = prompt_parts.index("-t")
+    result = (
+        prompt_parts[:title_index],
+        " ".join(prompt_parts[title_index + 1:]).strip(),
+    )
+    print(result, file=sys.stderr)
+    return result
+
+
 def parse_args(argv=None):
     """Parse tracker arguments through the shared normalization helpers.
 
@@ -9197,6 +9228,8 @@ def parse_args(argv=None):
     parsed_argv = _normalize_model_argv(parsed_argv, parser)
     parsed_argv = _normalize_goal_argv(parsed_argv)
     args = parser.parse_args(parsed_argv)
+    if hasattr(args, "prompt"):
+        args.prompt, args.title_override = split_trailing_title_override(args.prompt)
     if instance_id is not None:
         args.codex_account_instance = instance_id
         args.persist_codex_account_instance = persist_instance
@@ -9205,16 +9238,30 @@ def parse_args(argv=None):
 
 
 def run_cli(args_obj: argparse.Namespace) -> int:
-    """Dispatch parsed command-line arguments."""
+    """Dispatch one parsed command while scoping any supplied title override.
+
+    Parameters: args_obj - parsed command namespace to dispatch.
+    Returns: integer command status.
+    """
+    print(f"args_obj={args_obj}", file=sys.stderr)
     if getattr(args_obj, "image_clipboard", False):
         try:
             image_path = capture_clipboard_image()
         except ValueError as exc:
             append_log(f"clipboard image rejected reason={exc}")
             print(f"acc: {exc}.", file=sys.stderr)
+            print(1, file=sys.stderr)
             return 1
         args_obj.images = [*args_obj.images, image_path]
-    return args_obj.func(args_obj)
+    token = PROMPT_TITLE_OVERRIDE_CONTEXT.set(
+        str(getattr(args_obj, "title_override", "") or "")
+    )
+    try:
+        result = args_obj.func(args_obj)
+    finally:
+        PROMPT_TITLE_OVERRIDE_CONTEXT.reset(token)
+    print(result, file=sys.stderr)
+    return result
 
 
 def main(argv=None) -> int:

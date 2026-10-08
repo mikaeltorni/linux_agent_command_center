@@ -1989,6 +1989,98 @@ def test_ca_sets_terminal_title_from_prompt_summary(monkeypatch):
     assert stored == [("/repo", "Fix tests")]
 
 
+def test_codex_title_override_uses_trailing_multiword_title_without_summarizing(monkeypatch):
+    """Use a supplied trailing title without invoking AI summarization.
+
+    Parameters: monkeypatch - pytest fixture for replacing external effects.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}", file=sys.stderr)
+    tracker = load_tracker_module()
+    titled = []
+    stored = []
+    launched = {}
+    monkeypatch.setattr(tracker, "apply_codex_instance_arg", lambda _args: None)
+    monkeypatch.setattr(tracker, "goal_default_enabled", lambda: False)
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda: "/repo")
+    monkeypatch.setattr(tracker, "set_terminal_prompt_title", titled.append)
+    monkeypatch.setattr(tracker, "build_window_title", lambda label, _path: label)
+    monkeypatch.setattr(tracker, "read_project_feature_label", lambda *_args: "")
+    monkeypatch.setattr(
+        tracker,
+        "store_project_feature_label",
+        lambda path, label, key: stored.append((path, label, key)),
+    )
+    monkeypatch.setattr(
+        tracker,
+        "external_kitty_description",
+        lambda *_args, **_kwargs: pytest.fail("AI title summarization must be skipped"),
+    )
+    monkeypatch.setattr(tracker, "launch_feature_key", lambda: "title-session")
+    monkeypatch.setattr(tracker, "launch_note_text", lambda *_args, **_kwargs: "")
+    monkeypatch.setattr(
+        tracker,
+        "launch_agent",
+        lambda kind, prompt, **_kwargs: launched.update(kind=kind, prompt=prompt) or 0,
+    )
+
+    args = tracker.parse_args(
+        ["ca", "repair", "the", "test", "-t", "user", "picked", "title"]
+    )
+    assert args.prompt == ["repair", "the", "test"]
+    assert args.title_override == "user picked title"
+    assert tracker.run_cli(args) == 0
+
+    assert launched == {"kind": "codex", "prompt": "repair the test"}
+    assert titled == ["user picked title"]
+    assert stored == [("/repo", "user picked title", "title-session")]
+    print(None, file=sys.stderr)
+
+
+def test_empty_trailing_title_override_keeps_summary_generation(monkeypatch):
+    """An empty trailing title leaves the generated-summary path active.
+
+    Parameters: monkeypatch - pytest fixture for replacing external effects.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}", file=sys.stderr)
+    tracker = load_tracker_module()
+    titled = []
+    summarized = []
+    launched = {}
+    monkeypatch.setattr(tracker, "apply_codex_instance_arg", lambda _args: None)
+    monkeypatch.setattr(tracker, "goal_default_enabled", lambda: False)
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda: "/repo")
+    monkeypatch.setattr(tracker, "set_terminal_prompt_title", titled.append)
+    monkeypatch.setattr(tracker, "build_window_title", lambda label, _path: label)
+    monkeypatch.setattr(tracker, "normalize_task_description", lambda prompt: prompt)
+    monkeypatch.setattr(tracker, "read_project_feature_label", lambda *_args: "")
+    monkeypatch.setattr(
+        tracker,
+        "external_kitty_description",
+        lambda prompt, _path: summarized.append(prompt)
+        or {"status": tracker.STATUS_OK, "label": "Generated label"},
+    )
+    monkeypatch.setattr(tracker, "store_project_feature_label", lambda *_args: None)
+    monkeypatch.setattr(tracker, "launch_feature_key", lambda: "title-session")
+    monkeypatch.setattr(tracker, "launch_note_text", lambda *_args, **_kwargs: "")
+    monkeypatch.setattr(
+        tracker,
+        "launch_agent",
+        lambda kind, prompt, **_kwargs: launched.update(kind=kind, prompt=prompt) or 0,
+    )
+
+    args = tracker.parse_args(["ca", "repair", "the", "test", "-t"])
+    assert args.prompt == ["repair", "the", "test"]
+    assert args.title_override == ""
+    assert tracker.run_cli(args) == 0
+
+    assert launched == {"kind": "codex", "prompt": "repair the test"}
+    assert summarized == ["repair the test"]
+    assert titled == ["Generated label"]
+    print(None, file=sys.stderr)
+
+
 def test_qa_sets_terminal_title_from_prompt_summary(monkeypatch):
     """Local launches title the terminal with the summarized feature label."""
     tracker = load_tracker_module()
