@@ -750,14 +750,32 @@ def _update_prompt_history_navigation(
 
 
 def _run_history_popup(title: str, body: str, message_starts: list[int]) -> int:
-    """Show conversation with live line counts and message navigation."""
+    """Show conversation with live line counts and message navigation.
+
+    Parameters: title - popup title; body - formatted conversation; message_starts - offsets of each conversation entry.
+    Returns: normalized GTK dismissal status.
+    """
+    print(f"title={title} body={body} message_starts={message_starts}")
     import gi
 
     gi.require_version("Gtk", "3.0")
     from gi.repository import Gdk, Gtk, Pango
 
     dialog = Gtk.Dialog(title=title, flags=Gtk.DialogFlags.MODAL)
-    dialog.set_default_size(1600, 900)
+    display = Gdk.Display.get_default()
+    active_window = Gdk.Screen.get_default().get_active_window()
+    monitor = (
+        display.get_monitor_at_window(active_window)
+        if active_window is not None
+        else None
+    )
+    if monitor is None:
+        monitor = display.get_primary_monitor()
+    workarea = monitor.get_workarea()
+    dialog.set_default_size(
+        max(1, int(workarea.width * 0.8)),
+        max(1, int(workarea.height * 0.8)),
+    )
     dialog.set_position(Gtk.WindowPosition.CENTER)
     dialog.add_button("Close", Gtk.ResponseType.CLOSE)
 
@@ -820,12 +838,14 @@ def _run_history_popup(title: str, body: str, message_starts: list[int]) -> int:
     refresh()
     response = dialog.run()
     dialog.destroy()
-    return _popup_response_status(response, (
+    status = _popup_response_status(response, (
         Gtk.ResponseType.CLOSE,
         Gtk.ResponseType.DELETE_EVENT,
         Gtk.ResponseType.CANCEL,
         Gtk.ResponseType.NONE,
     ))
+    print(status)
+    return status
 
 
 def show_prompt_history_popup(title: str, prompts: list[str | dict[str, str]]) -> int:
