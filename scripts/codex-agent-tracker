@@ -4159,6 +4159,66 @@ def rate_limit_announcement_deadline(row: dict, status: dict, at: datetime) -> f
     return result
 
 
+def rate_limit_instance_key(row: dict) -> str:
+    """Identify the shared harness account independently of terminal sessions.
+
+    Parameters: row - lifecycle identity containing kind and optional CX account.
+    Returns: stable harness/account key matching the terminal's instance identity.
+    """
+    print(f"row={row}")
+    kind = str(row.get("kind") or "")
+    instance = str(row.get("codex_instance") or "1") if kind == "codex" else "1"
+    result = f"{kind}:{instance}"
+    print(result)
+    return result
+
+
+def migrate_rate_limit_announcements(announcements: dict) -> None:
+    """Retain prior announcements when upgrading session keys to account keys.
+
+    Parameters: announcements - persistent mutable speech deduplication ledger.
+    Returns: None.
+    """
+    print(f"announcements={announcements}")
+    for old_key, timestamp in list(announcements.items()):
+        parts = old_key.rsplit(":", 2)
+        if len(parts) != 3:
+            continue
+        session, kind, instance = parts
+        key = rate_limit_instance_key({"kind": kind, "codex_instance": instance})
+        record = announcements.setdefault(key, {"announced_at": timestamp, "sessions": []})
+        if isinstance(record, dict):
+            record["sessions"] = sorted(set(record.get("sessions") or []) | {session})
+        announcements.pop(old_key)
+    print(None)
+
+
+def recovered_rate_limit_instance(rows: list[dict], status: dict, at: datetime, announcement: dict | None) -> bool:
+    """Require consistent positive recovery across an instance's observed sessions.
+
+    Parameters: rows - all published sessions on the instance; status - quota data;
+        at - reference UTC instant; announcement - saved episode and observed blockers.
+    Returns: True only when every session proves recovery and the account is unblocked.
+    """
+    print(f"rows={rows} status={object.__repr__(status)} at={at} announcement={announcement}")
+    blockers = set(announcement.get("sessions") or []) if isinstance(announcement, dict) else set()
+    observed = {str(row.get("tmux_name") or "") for row in rows}
+    result = bool(rows) and blockers.issubset(observed)
+    for row in rows:
+        if row.get("phase") not in {"RUNNING", "DONE"}:
+            result = False
+            break
+        if capture_pane_tail(str(row.get("tmux_name") or "")) is None:
+            result = False
+            break
+        if timer_for_kind(str(row.get("kind") or ""), instance=row.get("codex_instance"),
+                          status=status, now=at.timestamp()) is not None:
+            result = False
+            break
+    print(result)
+    return result
+
+
 def rate_limit_announcement_text(row: dict, agent: dict, deadline: float, at: datetime) -> str:
     """Compose a concise harness/account message with known reset timing.
 
@@ -4170,7 +4230,7 @@ def rate_limit_announcement_text(row: dict, agent: dict, deadline: float, at: da
     kind = str(row.get("kind") or "")
     names = {"codex": "Codex", "claude": "Claude", "grok": "Grok", "openrouter": "OpenRouter",
              "nvidia": "NVIDIA", "qwen": "Local", "opencode": "OpenCode", "cline": "Cline", "api": "API"}
-    instance = str(row.get("codex_instance") or "1") if kind == "codex" else "1"
+    instance = rate_limit_instance_key(row).rsplit(":", 1)[1]
     identity = f"{KIND_IDENTITY_TAGS.get(kind, kind.upper())} {instance}, {names.get(kind, kind)}"
     project = agent.get("project_name") or Path(str(row.get("project_path") or "")).name
     subject = f"Project {project}" if project else "This session"
@@ -4188,7 +4248,7 @@ def rate_limit_announcement_text(row: dict, agent: dict, deadline: float, at: da
 
 
 def announce_rate_limits_once(state: dict, registry_rows: list[dict]) -> int:
-    """Queue speech on fresh rate-limit episodes and persist session deduplication.
+    """Queue speech once per shared harness instance under the tracker state lock.
 
     Parameters: state - mutable tracker state; registry_rows - launch metadata.
     Returns: count of rate-limit announcements queued this tick.
@@ -4204,26 +4264,46 @@ def announce_rate_limits_once(state: dict, registry_rows: list[dict]) -> int:
         print(0)
         return 0
     announcements = state.setdefault("rate_limit_announcements", {})
+    migrate_rate_limit_announcements(announcements)
     status = read_rate_limit_status()
     agents = state.get("agents") or {}
     announced = 0
+    groups = {}
     for row in snapshot.get("entries") or []:
         name = str(row.get("tmux_name") or "")
         if not name or name.startswith(RATE_LIMIT_PROBE_TMUX_PREFIX):
             continue
-        key = f"{name}:{row.get('kind', '')}:{row.get('codex_instance', '')}"
-        deadline = rate_limit_announcement_deadline(row, status, at)
-        if deadline is None:
-            if row.get("phase") in {"RUNNING", "DONE", "DRAFT", "INTERRUPTED", "STOPPED"}:
+        key = rate_limit_instance_key(row)
+        groups.setdefault(key, []).append(row)
+    for key, rows in groups.items():
+        blocked = [(row, rate_limit_announcement_deadline(row, status, at)) for row in rows]
+        blocked = [(row, deadline) for row, deadline in blocked if deadline is not None]
+        if not blocked:
+            if recovered_rate_limit_instance(rows, status, at, announcements.get(key)):
                 announcements.pop(key, None)
             continue
-        if key in announcements or not agent_tts_available():
+        if key in announcements:
+            record = announcements[key]
+            if isinstance(record, dict):
+                record["sessions"] = sorted(set(record.get("sessions") or []) | {
+                    str(row.get("tmux_name") or "") for row, _ in blocked
+                })
             continue
+        if not agent_tts_available():
+            continue
+        # A quiet sibling cannot suppress an eligible session, and a healthy
+        # sibling cannot clear an episode while any other session is blocked.
+        candidate = None
+        for row, deadline in blocked:
+            reg = next((item for item in registry_rows if item.get("tmux_name") == row.get("tmux_name")), {})
+            env = reg.get("launch_env") or {}
+            if str(env.get("ATTS_SUPPRESS_ANNOUNCEMENTS") or "").lower() not in TRUTHY:
+                candidate = row, deadline, env
+                break
+        if candidate is None:
+            continue
+        row, deadline, env = candidate
         agent = agents.get(row.get("run_token")) or {}
-        reg = next((item for item in registry_rows if item.get("tmux_name") == name), {})
-        env = reg.get("launch_env") or {}
-        if str(env.get("ATTS_SUPPRESS_ANNOUNCEMENTS") or "").lower() in TRUTHY:
-            continue
         speech = rate_limit_announcement_text(row, agent, deadline, at)
         engine_args = ["voice", "--text", speech, "--voice", agent.get("voice") or voice_for_kind(str(row.get("kind") or ""), env)]
         home = agent.get("codex_home") or env.get("CODEX_HOME")
@@ -4235,7 +4315,9 @@ def announce_rate_limits_once(state: dict, registry_rows: list[dict]) -> int:
                 {**agent, "project_path": row.get("project_path", "")}, registry_rows,
             )])
         spawn_agent_tts(engine_args, terminal_pid=pid)
-        announcements[key] = at.isoformat()
+        announcements[key] = {"announced_at": at.isoformat(), "sessions": sorted({
+            str(item.get("tmux_name") or "") for item, _ in blocked
+        })}
         announced += 1
         append_log(f"queued rate limit announce key={key} deadline={deadline}")
     print(announced)

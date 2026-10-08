@@ -257,3 +257,162 @@ def test_missing_process_uses_registered_voice_and_unknown_workspace(watch):
     assert args[args.index("--workspace") + 1] == "3"
     assert kwargs == {"terminal_pid": None}
     print(None)
+
+
+@pytest.fixture
+def multi_watch(watch):
+    """Run the public watch command against multiple independently named sessions.
+
+    Parameters: watch - existing isolated tracker and publisher fixture.
+    Returns: context and multi-session watch runner.
+    """
+    print(f"watch={watch}")
+    tracker, context, _ = watch
+
+    def run(sessions):
+        """Publish all supplied session captures and run one serialized watch scan.
+
+        Parameters: sessions - sequence of name, kind, account and pane text tuples.
+        Returns: public watch command exit code.
+        """
+        print(f"sessions={sessions}")
+        context["rows"] = []
+        context["panes"] = {}
+        context["state"]["agents"] = {}
+        for name, kind, instance, pane in sessions:
+            token = f"token-{name}"
+            context["rows"].append({"id": token, "kind": kind, "tmux_name": name,
+                "project_path": "/projects/widget", "launch_env": {
+                    "ACC_CODEX_INSTANCE": instance, "CODEX_AGENT_FEATURE_KEY": token,
+                    "CODEX_HOME": f"/isolated/account-{instance}"}})
+            context["state"]["agents"][token] = {"token": token, "kind": kind,
+                "feature_key": token, "codex_instance": instance, "project_name": "widget",
+                "project_path": "/projects/widget", "voice": "af_sky", "pid": 123,
+                "active_completed_at": (NOW - timedelta(seconds=5)).isoformat()}
+            context["panes"][name] = pane
+        args = tracker.parse_args(["watch-sessions-once"])
+        result = args.func(args)
+        print(result)
+        return result
+
+    result = context, run
+    print(result)
+    return result
+
+
+@pytest.mark.parametrize("kind", ["codex", "claude", "grok", "openrouter", "nvidia", "qwen", "opencode", "cline", "api"])
+def test_one_announcement_for_all_sessions_of_harness_instance(multi_watch, kind):
+    """Share one episode across simultaneous, renamed and newly opened sessions.
+
+    Parameters: multi_watch - multi-session runner; kind - harness to check.
+    Returns: None.
+    """
+    print(f"multi_watch={multi_watch} kind={kind}")
+    context, run = multi_watch
+    pane = "■ API Error: 429 Too Many Requests\n› \n"
+    sessions = [("acc-a", kind, "2", pane), ("acc-b", kind, "2", pane)]
+    assert run(sessions) == 0
+    assert len(context["speech"]) == 1
+    context["state"] = json.loads(json.dumps(context["state"]))
+    run(list(reversed(sessions)))
+    run([])
+    run([("acc-new", kind, "2", pane)])
+    assert len(context["speech"]) == 1
+    print(None)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_healthy_sibling_does_not_rearm_blocked_instance(multi_watch, reverse):
+    """Wait for every observed sibling to recover before allowing another episode.
+
+    Parameters: multi_watch - multi-session runner; reverse - swap row order.
+    Returns: None.
+    """
+    print(f"multi_watch={multi_watch} reverse={reverse}")
+    context, run = multi_watch
+    pane = "Personal usage limit reached (Auto-continue is enabled)\nResuming in 2m\n"
+    healthy = "Worked for 4s · 1:34 AM\n› \n"
+    run([("acc-a", "codex", "2", pane), ("acc-b", "codex", "2", pane)])
+    assert len(context["speech"]) == 1
+    mixed = [("acc-a", "codex", "2", healthy), ("acc-b", "codex", "2", pane)]
+    if reverse:
+        mixed.reverse()
+    for _ in range(3):
+        run(mixed)
+        assert len(context["speech"]) == 1
+    run([("acc-a", "codex", "2", healthy), ("acc-b", "codex", "2", healthy)])
+    run([("acc-a", "codex", "2", pane), ("acc-b", "codex", "2", pane)])
+    assert len(context["speech"]) == 2
+    print(None)
+
+
+@pytest.mark.parametrize("uncertain", [None, "› unsent follow-up\n", "Conversation interrupted\n› \n"])
+def test_unconfirmed_recovery_does_not_rearm(multi_watch, uncertain):
+    """Keep episode memory during capture failures, drafts and interruptions.
+
+    Parameters: multi_watch - multi-session runner; uncertain - unproven recovery text.
+    Returns: None.
+    """
+    print(f"multi_watch={multi_watch} uncertain={uncertain}")
+    context, run = multi_watch
+    pane = "■ API Error: 429 Too Many Requests\n› \n"
+    run([("acc-a", "grok", "1", pane)])
+    assert len(context["speech"]) == 1
+    run([("acc-a", "grok", "1", uncertain)])
+    run([("acc-a", "grok", "1", pane)])
+    assert len(context["speech"]) == 1
+    print(None)
+
+
+def test_upgrade_preserves_legacy_session_announcements(multi_watch):
+    """Migrate persisted session dedupe without repeating an active account limit.
+
+    Parameters: multi_watch - multi-session runner.
+    Returns: None.
+    """
+    print(f"multi_watch={multi_watch}")
+    context, run = multi_watch
+    context["state"]["rate_limit_announcements"] = {
+        "acc-old:codex:2": NOW.isoformat(), "acc-old-grok:grok:": NOW.isoformat()}
+    pane = "■ API Error: 429 Too Many Requests\n› \n"
+    run([("acc-new", "codex", "2", pane), ("acc-new-grok", "grok", "1", pane)])
+    assert context["speech"] == []
+    run([("acc-third", "codex", "3", pane)])
+    assert len(context["speech"]) == 1
+    assert "CX 3, Codex" in context["speech"][0][0][2]
+    print(None)
+
+
+def test_account_quota_keeps_episode_during_other_session_recovery(multi_watch):
+    """Keep the account announcement latched while its quota is still exhausted.
+
+    Parameters: multi_watch - multi-session runner.
+    Returns: None.
+    """
+    print(f"multi_watch={multi_watch}")
+    context, run = multi_watch
+    context["status"] = {"clis": {"codex": {"instances": [{"id": 2,
+        "windows": [{"label": "5h", "used_percent": 100, "resets_at": NOW.timestamp() + 120}]}]}}}
+    run([("acc-a", "codex", "2", "› \n"), ("acc-b", "codex", "2", "› \n")])
+    assert len(context["speech"]) == 1
+    run([("acc-new", "codex", "2", "Worked for 4s · 1:34 AM\n› \n")])
+    assert len(context["speech"]) == 1
+    print(None)
+
+
+def test_missing_blocked_sibling_cannot_rearm_instance(multi_watch):
+    """Do not interpret an absent blocked terminal as recovered account evidence.
+
+    Parameters: multi_watch - multi-session runner.
+    Returns: None.
+    """
+    print(f"multi_watch={multi_watch}")
+    context, run = multi_watch
+    pane = "■ API Error: 429 Too Many Requests\n› \n"
+    healthy = "Worked for 4s · 1:34 AM\n› \n"
+    run([("acc-a", "grok", "1", pane), ("acc-b", "grok", "1", pane)])
+    assert len(context["speech"]) == 1
+    run([("acc-a", "grok", "1", healthy)])
+    run([("acc-b", "grok", "1", pane)])
+    assert len(context["speech"]) == 1
+    print(None)
