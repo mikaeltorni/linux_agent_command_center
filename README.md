@@ -734,7 +734,30 @@ Place shortcut flags immediately after the command name and before quoted prompt
   `Step`, `Phase`, `Action`, `Status`, and `Evidence`. Agents update that same
   file after each action. Skipped actions do not count toward progress. Older
   phase-only plans at `tmp/workflow.md` still show a phase bar and caption.
-  Missing or unreadable plans hide the display.
+  From the first tracked terminal frame, an assigned source with a missing,
+  unreadable or invalid plan shows a charcoal strip and `Awaiting plan`.
+  Actual agent-written rows replace it with measured progress as soon as they
+  are readable. ACC does not create plans or invent completed counts. Switching
+  session sources refreshes the display immediately, so a new session never
+  inherits an earlier session's progress.
+
+  Selected global workflow instructions require agents to establish their
+  editing checkout, then write and read back the assigned plan before detailed
+  investigation or implementation. The startup requirement is also stated in
+  [AGENTS.md](AGENTS.md). `Awaiting plan` exposes an agent that has not yet
+  written its plan; a visible strip alone does not establish workflow use.
+  Check native delivery with `acc pp status --skill v2:workflow --check`, then
+  check that the affected agent's assigned plan exists and advances. Use
+  `acc pp rebuild` for missing or stale native content, and start a fresh agent
+  to load the refreshed instructions.
+
+  Terminal rendering is owned by `scripts/kitty_outline_helper.py`, using the
+  shared `OutlineFrameHost.set_workflow_project` source path. After changing
+  that helper, deploy with `bash install.sh --instructions-only`; this installs
+  the runtime and restarts `agent-command-center-tmux.service` in place.
+  Regression checks and exact runners are documented in
+  [workflow launch indicator coverage](tests/workflow_launch_indicator_coverage.md)
+  and [native instruction coverage](tests/workflow_instruction_delivery_coverage.md).
 
   The workflow caption also shows approximate remaining **active agent work**,
   for example `Write code 2 out of 4 · ~13m left`. This runs automatically in
