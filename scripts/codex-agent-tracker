@@ -5444,6 +5444,16 @@ def summarized_prompt_title(
     )
     title_override = PROMPT_TITLE_OVERRIDE_CONTEXT.get().strip()
     if title_override:
+        first_letter_index = next(
+            (index for index, character in enumerate(title_override) if character.isalpha()),
+            None,
+        )
+        if first_letter_index is not None:
+            title_override = (
+                title_override[:first_letter_index]
+                + title_override[first_letter_index].upper()
+                + title_override[first_letter_index + 1:]
+            )
         append_log(f"using supplied prompt title label={title_override!r}")
         store_project_feature_label(project_path, title_override, feature_key)
         result = build_window_title(title_override, project_path)
