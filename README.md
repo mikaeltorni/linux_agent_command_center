@@ -1139,6 +1139,8 @@ which can differ from a taskbar project's configured workspace. It selects
 only `DONE` completions that remain unread, using the taskbar's confirmed
 `ready_completed_at` identity. Work-history updates and phase redraws preserve
 the read decision; a later confirmed finish makes that terminal eligible again.
+Terminals without a Notes id are matched by their tmux session name, or tracker
+key when no tmux name exists, following the window publisher's identity order.
 Successful cycling remembers that confirmed identity immediately, even before
 the taskbar refreshes. If taskbar acknowledgement state is missing, historical
 completions stay read; a finish first observed within 30 seconds can enter the
