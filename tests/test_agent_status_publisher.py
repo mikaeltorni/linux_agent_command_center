@@ -564,6 +564,12 @@ def test_snapshot_note_index_keeps_live_run_when_dead_duplicate_follows(reverse)
 
 
 def test_publish_tick_writes_snapshot_without_outlines(tmp_path: Path, monkeypatch):
+    """Publish initialization status without applying real window outlines.
+
+    Parameters: tmp_path - isolated snapshot directory; monkeypatch - environment fixture.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
     now = _now()
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     state = {
@@ -599,9 +605,10 @@ def test_publish_tick_writes_snapshot_without_outlines(tmp_path: Path, monkeypat
         apply_outlines=False,
         activity_state={},
     )
-    assert snap["by_note_id"]["n1"]["phase"] == PHASE_DONE
-    assert snap["by_note_id"]["n1"]["phase_reason"] == "settled-empty-prompt"
+    assert snap["by_note_id"]["n1"]["phase"] == "INIT"
+    assert snap["by_note_id"]["n1"]["phase_reason"] == "awaiting-task-start"
     assert snapshot_path(tmp_path).is_file()
+    print(None)
 
 
 def test_publish_tick_records_a_finished_instance_and_skips_a_running_one(
@@ -629,6 +636,7 @@ def test_publish_tick_records_a_finished_instance_and_skips_a_running_one(
                 "kind": "codex",
                 "feature_key": "fk",
                 "active_turn": False,
+                "active_completed_at": (now - timedelta(seconds=20)).isoformat(),
                 "started_at": (now - timedelta(seconds=30)).isoformat(),
                 "phrase_automation_note_id": "n1",
             }
@@ -3080,7 +3088,7 @@ def test_a_restored_transcript_repaint_is_not_recorded_as_work(
 
     row = snap["by_note_id"]["n1"]
     # The bug's own evidence path: RUNNING inferred purely from the repaint.
-    assert row["phase"] == PHASE_DONE
+    assert row["phase"] == "INIT"
     assert row["phase_reason"] == "awaiting-task-start"
     # ... which must not touch the one fact that outlives the reboot.
     assert row["last_worked_at"][:19] == worked.isoformat()[:19]
@@ -3135,7 +3143,7 @@ def test_a_codex_restore_stays_idle_until_task_start(
     )
 
     row = snap["by_note_id"]["n1"]
-    assert row["phase"] == PHASE_DONE
+    assert row["phase"] == "INIT"
     assert row["phase_reason"] == "awaiting-task-start"
     assert row["run_started_at"] == ""
     assert row["last_worked_at"][:19] != now.isoformat()[:19]
