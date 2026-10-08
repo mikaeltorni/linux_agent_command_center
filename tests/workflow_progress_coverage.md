@@ -55,3 +55,22 @@ checks active code 2/4, legacy enabled phases 2/4 and active worktree action 0/1
 The desktop consumer validates integers, nonzero totals and completed bounds;
 its saved GJS checks cover timer updates, rate-limit clock, missing/invalid counts
 and confirmed completion. Public commands and timer calculation are unchanged.
+
+Feature-cycle display revision (seven-column agent plans): run
+`env -u ACC_CODEX_INSTANCE ISC_COMPONENT_LIB_DIR=/home/mk/projects/linux_installation_scripts_functions /home/mk/projects/agent_command_center/.venv/bin/python -m pytest tests/test_workflow_feature_cycle.py tests/test_workflow_progress.py tests/test_acc_model_status_bar.py tests/test_kitty_outline.py tests/test_workflow_bootstrap_indicator.py tests/test_workflow_launch_indicator.py tests/test_standalone_install.py`.
+
+| Public contract | Saved case and independently expected observation |
+| --- | --- |
+| 3.1 tests, 3.2 code, 3.3 commit for the current feature | `test_numbered_caption_and_feature_fields`: parser caption with 0/6, 1/6, 2/6 completed code actions; overall 2/9, 3/9, 4/9. |
+| Repeat the cycle for the next feature; live session isolation | `test_next_feature_and_live_session_isolation`: integration 3.1 at 3/6 then 3.2 at 4/6; other session unchanged. |
+| Pending fallback, documentation after code and complete handoff | `test_pending_substep_then_documentation_and_complete`: next 3.2, then 4 documentation at 0/1, then Complete. |
+| Invalid new shape, stage, feature, action, phase, status, non-code fields, duplicate/zero step | `test_invalid_cycle_rows_preserve_valid_progress`: each added malformed row leaves seven valid rows, the 3.2 caption and the file unchanged. Numeric step conversion and unreadable inputs retain earlier public checks. |
+| Teal completed code cells, amber active cell and separated feature groups | `test_feature_groups_and_teal_code_blocks`: nine cells, gaps 7/7/2/2/5/2/2/7; `test_cycle_blocks_stay_inside_available_pixels`: bounded disjoint cells at 1/20/120/280 pixels. |
+| Same measured identity in task menu and below the bar | `test_menu_payload_retains_substep_identity`: active parser 3.2 segment; `test_numbered_caption_is_painted_below_bar`: exact UTF-8 caption and existing below-bar text baseline through mock X11. |
+
+Each pytest case receives an isolated temporary project. These read-only public
+interfaces never mutate the plan. Existing five-column captions, startup states,
+installed copy lists and live refresh checks remain in the cumulative runner.
+No public command operands or application domain restrictions are introduced.
+
+The existing standalone installer fixture requires `ISC_COMPONENT_LIB_DIR` to locate its shared `tmux_background_output.py`; its bare baseline fails on that missing environment variable and passes with the real dependency directory supplied.

@@ -876,17 +876,18 @@ class WorkflowProgressSpec:
         segments = []
         for index, (phase, phase_status) in enumerate(self.tasks):
             steps = [s for s in self.microsteps if s.phase == phase and s.status != "skipped"]
-            statuses = [s.status for s in steps] if steps and phase_status != "skipped" else [phase_status]
-            for status in statuses:
+            actions = [(s.status, s.feature) for s in steps] if steps and phase_status != "skipped" else [(phase_status, "")]
+            for status, feature in actions:
                 color = palette[index % len(palette)] if status == "complete" else (
                     (255, 198, 79) if status == "in_progress" else (
                         (72, 77, 89) if status == "skipped" else (48, 52, 64)))
-                segments.append((phase, color))
+                segments.append((phase, feature, color))
         count = len(segments)
         if not count or width <= 0:
             print(())
             return ()
-        gaps = [7 if segments[i][0] != segments[i + 1][0] else 2 for i in range(count - 1)]
+        gaps = [7 if segments[i][0] != segments[i + 1][0] else
+                5 if segments[i][1] != segments[i + 1][1] else 2 for i in range(count - 1)]
         # Collapse gaps before blocks become too narrow; every pixel remains
         # bounded even when a large plan is shown in a small terminal.
         if width < count * 3 + sum(gaps):
@@ -896,7 +897,7 @@ class WorkflowProgressSpec:
         usable = width - sum(gaps)
         rects = []
         inset = 0
-        for index, (_, color) in enumerate(segments):
+        for index, (_, _, color) in enumerate(segments):
             left = usable * index // count + inset
             right = usable * (index + 1) // count + inset
             if right > left:
