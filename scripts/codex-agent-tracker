@@ -9238,7 +9238,25 @@ def parse_args(argv=None):
     parsed_argv = _normalize_model_argv(parsed_argv, parser)
     parsed_argv = _normalize_goal_argv(parsed_argv)
     args = parser.parse_args(parsed_argv)
-    if hasattr(args, "prompt"):
+    if (
+        hasattr(args, "prompt")
+        and isinstance(args.prompt, list)
+        and args.func in (
+            cmd_launch_codex,
+            cmd_launch_claude,
+            cmd_launch_cline,
+            cmd_launch_grok,
+            cmd_queue_qwen,
+            cmd_launch_opencode,
+            cmd_resume_opencode,
+        )
+        and not getattr(args, "commit_mode", False)
+        and not (
+            args.func is cmd_launch_codex
+            and getattr(args, "command", "") in {"ca", "cx"}
+            and args.prompt[:1] == ["instance"]
+        )
+    ):
         args.prompt, args.title_override = split_trailing_title_override(args.prompt)
     if instance_id is not None:
         args.codex_account_instance = instance_id
