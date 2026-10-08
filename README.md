@@ -1136,12 +1136,24 @@ The remaining desktop assignments are:
 
 The cycle uses actual workspace placement from the published window index,
 which can differ from a taskbar project's configured workspace. It selects
-only `DONE` completions that remain unread; a new completion timestamp makes
-that terminal eligible again. The console entrypoint also accepts `<number>`,
+only `DONE` completions that remain unread, using the taskbar's confirmed
+`ready_completed_at` identity. Work-history updates and phase redraws preserve
+the read decision; a later confirmed finish makes that terminal eligible again.
+Successful cycling remembers that confirmed identity immediately, even before
+the taskbar refreshes. If taskbar acknowledgement state is missing, historical
+completions stay read; a finish first observed within 30 seconds can enter the
+queue. Legacy payloads without a confirmed marker retain timestamp-based cycling.
+
+Run `acc-window-select --next-unviewed` to use the same selection from a terminal.
+The console entrypoint also accepts `<number>`, `--note-id <id>`,
 `--move left|right|up|down`, and `--list`; these modes are mutually exclusive.
 It returns 0 after activation, 1 for an empty queue or unavailable window/state,
 and 2 for invalid arguments. The installer registers the binding live through
 GSettings and removes it when the window selector is uninstalled.
+
+The [confirmed-completion regression coverage](tests/unviewed_confirmed_coverage.md)
+documents the public CLI checks and their runner. X11 operations are simulated
+so verification leaves desktop focus and user acknowledgement state untouched.
 
 ### Rate-limit announcements
 
