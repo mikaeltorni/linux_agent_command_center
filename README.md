@@ -425,6 +425,7 @@ ca -gpt-5.5 "run with GPT-5.5"
 ca ls                      # list supported Codex models
 ca -m "prompt with medium reasoning"  # -l/-low/--low, -m/-medium/--medium, -h/-high/--high, or -xh/-xhigh/--xhigh; default: -xh
 ca -g "ask the repo /goal question"
+ca "fix upload retries" -t "uPLOAD retry fix"  # uses "UPLOAD retry fix" as the title without AI summarization
 ga --image /tmp/screenshot.png "inspect this screenshot before fixing the issue"
 ca -ic "inspect the image I copied"
 cca -opus-5 "run with Claude Opus 5"
@@ -473,11 +474,12 @@ Use a bare selector or a single-dash selector before the prompt; for example,
 `ca solh "fix the bug"` or `ca -solm "fix the bug"`. Suffixes are `l`, `m`,
 `h`, `xh`, `max`, and `ultra`. Separate flags such as `-sol -h` and explicit
 `--model ID` still work. Conflicting effort selections are rejected. Words
-after the first prompt token or `--` stay literal.
+after the first prompt token or `--` stay literal, except for a trailing `-t`
+title on commands that generate a prompt summary.
 
 All launch, resume, all-repository resume, and commit frontends share this
-syntax, including numbered `caN`, `cxN`, `crN`, and `cacN` commands. Select
-a model available to the runtime/provider:
+model and effort selector syntax, including numbered `caN`, `cxN`, `crN`, and
+`cacN` commands. Select a model available to the runtime/provider:
 
 | Harness | Example | Model selection |
 | --- | --- | --- |
@@ -528,7 +530,18 @@ conversation ID and account.
 
 Shortcuts:
 
-Place shortcut flags immediately after the command name and before quoted prompts because the remaining words are treated as the AI prompt. Use `--` if a literal prompt must start with an option-looking word.
+Place model and reasoning shortcut flags immediately after the command name and
+before quoted prompts because the remaining words are treated as the AI prompt.
+Use `--` if a literal prompt must start with an option-looking word.
+
+- On title-generating launch commands (`ca`/`cx`, `oa`, `na`, `cca`, `cla`,
+  `ga`, `qa`, and `oca`) and OpenCode follow-up command `ocr`, put `-t` at the
+  end of the prompt. For example, `ca "fix upload retries" -t "uPLOAD retry fix"`
+  uses `UPLOAD retry fix` as the title and skips AI summarization. All
+  text after `-t` forms the title; its first letter is capitalized and the
+  remaining casing is preserved. A trailing `-t` with no title text keeps AI
+  summarization enabled. Other resume and commit commands leave `-t` in the
+  prompt.
 
 - `ca/cx/cr -l`, `-m`, `-h`, and `-xh` pass Codex reasoning effort separately from the prompt. Each effort also accepts its spelled-out `-low`/`--low`, `-medium`/`--medium`, `-high`/`--high`, and `-xhigh`/`--xhigh` aliases; provider-specific `max` and `ultra` options follow the same pattern where supported.
 - `cx` and `cx1`…`cx9` are aliases for `ca` and `ca1`…`ca9`; they use the same shared dispatcher, account selection, model shortcuts, reasoning flags, and prompt handling. For example, `cx1 -6 -l "hi"` launches on Codex account 1 with GPT-6 Astra and low reasoning effort. Bare `cx` reuses the latest account selected by `caN` or `cxN`.
