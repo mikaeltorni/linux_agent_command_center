@@ -740,11 +740,13 @@ Place shortcut flags immediately after the command name and before quoted prompt
   for example `Write code 2 out of 4 · ~13m left`. This runs automatically in
   the ACC monitor (`agent-command-center monitor`), through
   `scripts/agent_status_publisher.py`; `scripts/agent_task_estimation.py` owns
-  history and calculation. It uses median measured seconds per actionable
-  microstep from completed tasks, preferring the same project, harness and
-  configured model, then model, harness, or all tasks when at least three
-  samples are available. Until enough structured-task history exists, older
-  completed private phase-only plans provide median whole-task durations,
+  history and calculation. It starts with median measured seconds per actionable
+  microstep from completed tasks, preferring the same project, harness, raw model
+  and reasoning effort. With fewer than three matching project samples, it uses
+  the same model/effort across projects; it never borrows another known model or
+  effort. Unknown effort forms its own cohort. Until enough structured-task
+  history exists, older completed private phase-only plans provide median
+  whole-task durations,
   scaled by the current plan's unfinished fraction. These two kinds of history
   have separate units and are never mixed. Actions have different costs, so
   this is a rough forecast rather than a promised finish time.
@@ -762,22 +764,53 @@ Place shortcut flags immediately after the command name and before quoted prompt
   reset or disqualify partial measurements. Transcript scanning stays outside
   the responsive lifecycle worker.
 
+  Estimates evolve every second while an agent runs. Completed actions adjust
+  the historical rate toward the task's measured pace, with two historical
+  actions tempering noisy initial throughput. A long current action uses
+  residuals from longer historical average action durations when at least
+  three remain. Beyond that evidence, the unfinished action's elapsed time
+  supplies a measured lower bound that adjusts the renewed duration. ACC widens
+  the historical spread and shows `recalibrating` with low confidence. This avoids treating an exhausted forecast as imminent completion;
+  action averages remain proxies for actions of different complexity. A monitor
+  that joins late can adapt from newly observed completed actions, without
+  attributing unknown earlier time to those actions or training complete outcomes.
+
+  ACC also saves one baseline forecast per progress count in the local SQLite
+  `forecasts` table. Fully observed completion supplies its actual remaining
+  active time. Early, intermediate and final-action outcomes calibrate later
+  estimates separately, with one vote per completed task and at least three
+  matching tasks. Whole-task and microstep forecast errors keep separate units.
+  Correction is normalized by the original historical rate,
+  so improving the timing median does not also apply the same drift twice.
+  Repeated polling, incomplete tasks, changed model/effort or scope, late starts
+  and missed active intervals cannot manufacture completed calibration evidence.
+  Up to 2,000 forecast rows are retained alongside the bounded timing samples.
+  Existing history is preserved through additive local database changes.
+
   The remaining-time clock pauses while the agent is idle or waiting; rate
   limits and human review can make actual wall-clock completion later. A sparse
-  history shows `learning time estimates`; an unfinished task that exceeds
-  its prediction shows `past estimate`. Missing plans hide estimates, and
+  history shows `learning time estimates`. Missing plans hide estimates, and
   phase-only current plans keep their existing phase caption. Per-session
   `task_time_estimate` metadata in `agent_status_snapshot.json` and
   `model_status_bar.json` includes remaining/total active seconds, historical
-  spread, sample count and matching basis; `workflow_estimates` indexes the
-  lifecycle snapshot by exact plan path for the Kitty caption reader.
+  spread, sample count, matching basis, measured pace multiplier, completed
+  calibration task count, calibration multiplier and tail/confidence evidence.
+  These are empirical forecasts, with no LLM calls and no guaranteed finish time.
+  Notes, terminal timers and the taskbar consume the same updated metadata;
+  `workflow_estimates` indexes the lifecycle snapshot by exact plan path for
+  the Kitty caption reader.
 
   Estimation regression checks, legacy-history checks, consumer checks and
   isolated installation checks use the existing test environment:
 
   ```bash
-  env -u ACC_CODEX_INSTANCE .venv/bin/python -m pytest \
-    tests/test_task_time_estimation.py tests/test_workflow_progress.py \
+  env -u ACC_CODEX_INSTANCE \
+    ISC_COMPONENT_LIB_DIR="$HOME/projects/linux_installation_scripts_functions" \
+    PROGRAMMING_PROMPTS_DIR="$PWD/tmp/pytest-uninstalled-prompts" \
+    .venv/bin/python -m pytest \
+    tests/test_adaptive_task_estimation.py tests/test_reasoning_effort_estimation.py \
+    tests/test_task_time_estimation.py tests/test_timer_estimates.py \
+    tests/test_workflow_progress.py \
     tests/test_agent_status_publisher.py tests/test_acc_model_status_bar.py \
     tests/test_kitty_outline.py tests/test_session_prompt_history.py \
     tests/test_standalone_install.py tests/test_agent_work_history.py
@@ -785,7 +818,10 @@ Place shortcut flags immediately after the command name and before quoted prompt
 
   Run from the ACC project root. Clearing the inherited account selection only
   for this command keeps fixtures independent of the launching agent's login.
-  The coverage inventory is `tests/task_time_estimation_coverage.md`.
+  Installation fixtures need the existing shared installer helper directory;
+  their temporary target has no programming-prompts checkout. Coverage inventories
+  are `tests/task_time_estimation_coverage.md` and
+  `tests/adaptive_task_estimation_coverage.md`.
 
   The optional ACC taskbar menu uses the same plan to put colored segments
   behind each task's text, matching the terminal workflow bar. Completed

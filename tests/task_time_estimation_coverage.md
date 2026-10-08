@@ -1,7 +1,7 @@
 # Task time estimation coverage
 
 Runner (existing ACC environment, no dependency installation):
-`env -u ACC_CODEX_INSTANCE /home/mk/projects/agent_command_center/.venv/bin/python -m pytest tests/test_task_time_estimation.py tests/test_workflow_progress.py tests/test_agent_status_publisher.py tests/test_acc_model_status_bar.py tests/test_kitty_outline.py tests/test_session_prompt_history.py tests/test_standalone_install.py tests/test_agent_work_history.py`
+`env -u ACC_CODEX_INSTANCE ISC_COMPONENT_LIB_DIR="$HOME/projects/linux_installation_scripts_functions" PROGRAMMING_PROMPTS_DIR="$PWD/tmp/pytest-uninstalled-prompts" /home/mk/projects/agent_command_center/.venv/bin/python -m pytest tests/test_adaptive_task_estimation.py tests/test_task_time_estimation.py tests/test_reasoning_effort_estimation.py tests/test_timer_estimates.py tests/test_workflow_progress.py tests/test_agent_status_publisher.py tests/test_acc_model_status_bar.py tests/test_kitty_outline.py tests/test_standalone_install.py tests/test_session_prompt_history.py tests/test_agent_work_history.py -q`
 
 No CLI operand parser is introduced. APIs accept structured plans, registry rows,
 status snapshots and numeric measured seconds. Missing/malformed plans use the
@@ -19,7 +19,7 @@ existing reader's validation tests. No notes store writer is used.
 | observe | active time, idle/rate-limit wait, restart, session separation | test_live_history_excludes_waits_and_survives_restart: known active intervals add once; pause not charged; unrelated task unchanged |
 | observe | polling gap, partial initial progress, revised plan | test_partial_observations_do_not_train: insufficient coverage never becomes a calibration sample |
 | publisher | additive snapshot by session and plan, live plan edits | test_publisher_attaches_local_estimates: by_tmux metadata matches plan; by-plan view used by caption |
-| panel | history range, cold start, overdue, finished | test_caption_uses_estimate: caption shows approximate remaining time and learning/overrun; old default captions preserved |
+| panel | history range, cold start, overdue, finished | test_caption_uses_estimate: caption shows approximate remaining time; old default captions preserved. test_overrun_recalibrates_with_visible_uncertainty now expects a qualified positive estimate (840s from censored elapsed time and the two-action prior), replacing expired prediction behavior in b671ce9 |
 | installation | two manifests, installed import path | test_install_manifests_ship_estimator and test_isolated_installed_estimator_import: both install paths copy new module; real preinstall into temporary home imports estimator under isolated Python |
 
 All inputs live under pytest temporary directories. Native transcript lookups
@@ -38,7 +38,9 @@ expects 900 seconds remaining (three quarters of a 1200-second task median),
 then 360 seconds when independently measured action-level history is sufficient.
 Older task totals are stored with their own units and never mixed with per-action rates.
 
-Execution evidence: the cumulative runner executes 488 passing cases. Clear the
+Historical execution evidence before adaptive calibration: 488 passing cases.
+The current cumulative runner executes 533 passing cases, including adaptive
+calibration and timer consumers. Clear the
 inherited ACC_CODEX_INSTANCE only for tests: isolated registry fixtures contain
 account 1, while an ACC agent shell may pin account 3. Expanded tracker-runtime
 checks have two existing skill-injection expectation failures, reproduced on the

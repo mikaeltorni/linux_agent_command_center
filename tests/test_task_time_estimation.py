@@ -169,13 +169,23 @@ def test_partial_observations_do_not_train(tmp_path):
     assert estimate(history)["sample_count"] == 0
 
 
-def test_overrun_remains_visible(tmp_path):
+def test_overrun_recalibrates_with_visible_uncertainty(tmp_path):
+    """Replace an expired forecast with a qualified measured-duration fallback.
+
+    Parameters: tmp_path - fresh local timing state.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
     history = TaskTimeHistory(tmp_path)
     seed(history)
     result = estimate(history, current_step_seconds=600)
-    assert result["status"] == "overrun"
-    assert result["remaining_seconds"] is None
-    assert "past estimate" in result["label"]
+    assert result["status"] == "estimated"
+    assert result["remaining_seconds"] == 840
+    assert result["tail_exceeded"] is True
+    assert result["confidence"] == "low"
+    assert result["upper_seconds"] >= 600
+    assert "recalibrating" in result["label"]
+    print(None)
 
 
 def test_caption_uses_estimate():
