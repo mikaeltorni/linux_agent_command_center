@@ -1,5 +1,16 @@
 # Rate-limit speech checks
 
+Current follow-up queue: authoritative ledger at `/home/mk/projects/agent_command_center/tmp/workflow/59127ea55ea64be1b129fff29b73e60a.md`, row 1: “make sure that you only say it once per harness instance for sure”. Checkpoint: repair verified; 36 announcement checks and 302 cumulative checks passed; announcement suite repeated twice in one process (36 passing each). Baseline had 16 failures plus the later saved missing-sibling regression, all fixed.
+
+| Instance-dedupe observation | Saved public watch case / expected result |
+| --- | --- |
+| All nine harnesses, concurrent sessions, new names and persisted reload | test_one_announcement_for_all_sessions_of_harness_instance: exactly one queued speech throughout |
+| Mixed healthy/limited siblings, either order, recovery | test_healthy_sibling_does_not_rearm_blocked_instance: one until both recover, two after a later limit |
+| Disappearing blocked sibling | test_missing_blocked_sibling_cannot_rearm_instance: healthy remaining sibling cannot clear an unobserved blocker |
+| Unconfirmed recovery | test_unconfirmed_recovery_does_not_rearm: missing capture, draft or interruption does not allow repeat |
+| Upgrade from session keys | test_upgrade_preserves_legacy_session_announcements: CX2/Grok remain silent, CX3 announces independently |
+| Account-wide block despite session changes | test_account_quota_keeps_episode_during_other_session_recovery: one speech |
+
 Runner (fresh pytest fixtures per case):
 `env -u ACC_CODEX_INSTANCE /home/mk/projects/agent_command_center/.venv/bin/python -m pytest -q tests/test_rate_limit_announcements.py tests/test_rate_limit_timer.py tests/test_stale_pane_monitor.py tests/test_startup_init.py tests/test_agent_status_publisher.py tests/test_running_instance_detection.py`
 
