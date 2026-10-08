@@ -24,6 +24,7 @@ from stale_pane_monitor import (
 
 logger = get_logger(__name__)
 
+PHASE_INIT = "INIT"
 PHASE_RUNNING = "RUNNING"
 PHASE_ATTN = "ATTN"
 PHASE_DONE = "DONE"
@@ -52,17 +53,27 @@ class LifecycleDecision:
     reason: str
 
 
-def require_task_start(decision: LifecycleDecision, *, kind: str, active_turn: bool) -> LifecycleDecision:
-    """Require native task-start evidence before activating a Codex project.
+def require_task_start(
+    decision: LifecycleDecision, *, kind: str, active_turn: bool,
+    task_seen: bool = False,
+) -> LifecycleDecision:
+    """Distinguish Codex initialization from an idle or completed task.
 
     Parameters: decision - resolved pane lifecycle; kind - agent runtime;
-        active_turn - tracker flag set by the task-start event.
-    Returns: confirmed lifecycle or an idle decision awaiting a start event.
+        active_turn - tracker flag set by the task-start event;
+        task_seen - native or observed evidence of an earlier task in this pane.
+    Returns: initialization before the first task, or the confirmed lifecycle.
     """
-    print(f"decision={decision} kind={kind} active_turn={active_turn}")
-    result = (LifecycleDecision(PHASE_DONE, "awaiting-task-start")
-              if kind == "codex" and decision.phase == PHASE_RUNNING and not active_turn
-              else decision)
+    print(f"decision={decision} kind={kind} active_turn={active_turn} task_seen={task_seen}")
+    result = decision
+    if kind == "codex" and not active_turn:
+        if (not task_seen and decision.phase in {PHASE_RUNNING, PHASE_DONE}
+                and decision.reason not in {
+                    "completed-footer", "completed-hook", "rate-limit-reset",
+                }):
+            result = LifecycleDecision(PHASE_INIT, "awaiting-task-start")
+        elif decision.phase == PHASE_RUNNING:
+            result = LifecycleDecision(PHASE_DONE, "awaiting-task-start")
     print(result)
     return result
 
