@@ -1591,6 +1591,28 @@ session behavior are checked with:
 .venv/bin/python -m pytest -q tests/test_session_image_resume.py tests/test_agent_sessions.py tests/test_padded_pane_status.py
 ```
 
+Grok launches through `ga`, `gr`, `gra`, `gac`, or bare `grok` retain ACC's
+registered run token through the generated wrapper. Native `UserPromptSubmit`
+and parent `Stop` hooks forward to `agent-command-center turn-start` and
+`turn-complete`, producing one start/finish pair per turn, including follow-up
+prompts. A one-use wrapper ownership marker is consumed before native Grok
+runs, so nested agents stay suppressed and cannot complete their parent.
+Informational commands remain silent. Existing Grok processes keep their
+inherited environment until the conversation is resumed under the updated
+wrapper; updating the installer does not change that live environment.
+
+Run the isolated generated-wrapper regression with:
+
+```bash
+env -u ACC_CODEX_INSTANCE .venv/bin/python -m pytest -q tests/test_grok_wrapper_lifecycle.py
+```
+
+It executes the real generated launcher and public tracker hook commands with
+an isolated native CLI stand-in and captured TTS calls. Cases and retained
+checks are recorded in [Grok wrapper lifecycle coverage](tests/grok_wrapper_lifecycle_coverage.md).
+After changes to the wrapper, rerun the installer to regenerate it and restart
+`agent-command-center-tmux.service`.
+
 The pytest session hook suppresses production tracker audio for the duration of
 the run so tests and development commands do not speak live agent
 announcements.
