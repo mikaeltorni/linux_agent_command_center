@@ -40,6 +40,15 @@ unfinished conversation alone does not restart its timer. Rollout copies in
 another account's directory cannot fall back to matching by project, even if
 an older tracker cached a binding for that copy.
 
+For Grok, the `agent-command-center` tracker reads the exact runtime session's
+active `goal/state.json` under its native home. The displayed goal timer starts
+at that goal's `created_at`, so subagent stages, later monitoring observations,
+and tracker restarts preserve the full goal duration. `GROK_HOME` in the session
+environment takes precedence over its `CODEX_HOME`; otherwise ACC uses the
+native Grok home. Inactive or unreadable goals keep the existing task-clock
+fallback, and a goal alone cannot activate an idle terminal. Workflow estimates
+continue to use the separate task clock. No new command or setting is required.
+
 Account quota polling preserves a conversation's confirmed native turn and
 original start time. A working native turn stays RUNNING even if the account
 poller reports exhausted quota; a visible provider error or auto-continue
@@ -1549,6 +1558,11 @@ python3 tests/test_activation_module.py
 python3 tests/test_standalone_install.py
 bash -n scripts/install_standalone.sh lib/codex_agent_tracker.sh lib/lm_studio.sh scripts/agent-command-center
 ```
+
+The Grok goal-clock regression and retained timer checks can be run with
+`.venv/bin/python -m pytest -q tests/test_grok_goal_clock.py tests/test_active_task_clock.py tests/test_agent_status_publisher.py tests/test_padded_pane_status.py tests/test_agent_run_start.py tests/test_acc_model_status_bar.py`.
+The cases and expected observations are recorded in
+[Grok goal-clock coverage](tests/grok_goal_clock_coverage.md).
 
 The compact-pane regression checks cover Grok subagent waits, taskbar counts,
 running timers, completed output, and historical markers:
