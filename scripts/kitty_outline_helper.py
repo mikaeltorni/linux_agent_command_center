@@ -115,7 +115,6 @@ from agent_workflow_status import (  # type: ignore
     WorkflowMicrostep,
     WorkflowProgress,
     read_workflow_progress,
-    workflow_stage,
 )
 
 try:
@@ -845,14 +844,34 @@ class WorkflowProgressSpec:
     microsteps: tuple[WorkflowMicrostep, ...] = ()
     estimate_label: str = ""
     rgb: tuple[int, int, int] = (0xE8, 0xEC, 0xF4)
+    awaiting_plan: bool = False
 
     def text(self, now: float | None = None) -> str:
-        """Show the current phase and completed/total count below the bar."""
+        """Show measured phase progress or the explicit startup state.
+
+        Parameters: self - progress specification; now - optional display time.
+        Returns: the caption below the progress bar.
+        """
+        print(f"self={object.__repr__(self)} now={now}")
+        if self.awaiting_plan:
+            print("Awaiting plan")
+            return "Awaiting plan"
         label = WorkflowProgress(self.tasks, self.microsteps).label
-        return f"{label} · {self.estimate_label}" if label and self.estimate_label else label
+        result = f"{label} · {self.estimate_label}" if label and self.estimate_label else label
+        print(result)
+        return result
 
     def rectangles(self, width: int) -> tuple[tuple[int, int, tuple[int, int, int]], ...]:
-        """Return disjoint segment offsets, widths and colors within the bar."""
+        """Lay out measured segments or one neutral startup strip.
+
+        Parameters: self - progress specification; width - available bar pixels.
+        Returns: disjoint offsets, widths and colors within the bar.
+        """
+        print(f"self={object.__repr__(self)} width={width}")
+        if self.awaiting_plan:
+            result = ((0, width, (48, 52, 64)),) if width > 0 else ()
+            print(result)
+            return result
         palette = ((92, 168, 255), (174, 129, 255), (55, 211, 190), (238, 171, 87))
         segments = []
         for index, (phase, phase_status) in enumerate(self.tasks):
@@ -865,6 +884,7 @@ class WorkflowProgressSpec:
                 segments.append((phase, color))
         count = len(segments)
         if not count or width <= 0:
+            print(())
             return ()
         gaps = [7 if segments[i][0] != segments[i + 1][0] else 2 for i in range(count - 1)]
         # Collapse gaps before blocks become too narrow; every pixel remains
@@ -883,7 +903,9 @@ class WorkflowProgressSpec:
                 rects.append((left, right - left, color))
             if index < len(gaps):
                 inset += gaps[index]
-        return tuple(rects)
+        result = tuple(rects)
+        print(result)
+        return result
 
 
 class X11Display:
@@ -2153,32 +2175,42 @@ class OutlineFrameHost:
             LOGGER.info("tags refreshed note=%s count=%s", self.spec.note_id, count)
 
     def set_workflow_project(self, project_path: str) -> None:
-        """Select the launch repository or session plan this frame reads."""
+        """Select a workflow source and show its initial state immediately.
+
+        Parameters: self - terminal frame; project_path - launch repo or plan path.
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)} project_path={project_path}")
         if project_path == self.workflow_project:
+            print(None)
             return
         self.workflow_project = project_path
-        self._workflow_checked_at = 0.0
-        self.workflow.update_spec(None)
+        self._workflow_checked_at = float("-inf")
+        self._refresh_workflow()
+        print(None)
 
     def _refresh_workflow(self) -> None:
-        """Read a changed plan at a low rate; avoid disk I/O on every frame."""
+        """Refresh measured progress or keep an awaiting-plan strip visible.
+
+        Parameters: self - terminal frame owning the assigned workflow source.
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)}")
         now = time.monotonic()
         if now - self._workflow_checked_at < 0.5:
+            print(None)
             return
         self._workflow_checked_at = now
         progress = read_workflow_progress(self.workflow_project) if self.workflow_project else WorkflowProgress()
         tasks = progress.tasks
         estimate = read_plan_estimate(self.workflow_project) if tasks else {}
         estimate_label = str(estimate.get("label") or "") if progress.stage != "Complete" else ""
-        next_spec = WorkflowProgressSpec(tasks, progress.microsteps, estimate_label=estimate_label) if tasks else None
+        next_spec = (WorkflowProgressSpec(tasks, progress.microsteps, estimate_label=estimate_label)
+                     if tasks else WorkflowProgressSpec((), awaiting_plan=True)
+                     if self.workflow_project else None)
         if next_spec != self.workflow.spec:
-            LOGGER.info(
-                "workflow tasks changed note=%s stage=%s complete=%d",
-                self.spec.note_id,
-                workflow_stage(tasks),
-                sum(status == "complete" for _, status in tasks),
-            )
             self.workflow.update_spec(next_spec)
+        print(None)
 
     def _recover_missing_strips(self) -> bool:
         """Recreate strip windows discarded with an off-workspace WM frame.
