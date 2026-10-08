@@ -756,14 +756,22 @@ Use `--` if a literal prompt must start with an option-looking word.
   progress bar sits beneath the window controls at the upper right, with the
   current phase below it. Completed blocks use blue, purple, teal and amber
   phase colors; the current action is gold and remaining actions are charcoal.
-  Wider gaps separate phases; each concrete code microstep gets its own block.
-  The caption shows measured phase counts such as `Write code 2 out of 4`.
+  Wider gaps separate phases, medium gaps separate features, and each feature's
+  3.1 tests, 3.2 code and 3.3 commit actions get separate cells. The caption
+  identifies the current numbered substep and feature, for example
+  `3.2 Write code · parser · 1 out of 6`. Counts measure completed code actions
+  across the planned features; skipped actions are excluded.
   ACC gives each wrapped session its own `tmp/workflow/<session-id>.md` inside
   the launch project, so simultaneous tasks keep separate plans. The initial
   plan retains the four-row `## Tasks` table and adds `## Microsteps` with
-  `Step`, `Phase`, `Action`, `Status`, and `Evidence`. Agents update that same
-  file after each action. Skipped actions do not count toward progress. Older
-  phase-only plans at `tmp/workflow.md` still show a phase bar and caption.
+  `Step`, `Phase`, `Feature`, `Stage`, `Action`, `Status`, and `Evidence`.
+  The outer order is 1 Establish worktree, 2 Plan, 3 Write code, then
+  4 Write documentation. Within Write code, each feature finishes 3.1 saved
+  checks and baseline, 3.2 implementation and cumulative checks, then 3.3 commit
+  and required delivery before the next feature begins. Documentation follows
+  all feature cycles. Non-code rows use `-` for Feature and Stage. Agents update
+  this same file at every transition. Legacy five-column microsteps and
+  phase-only plans at `tmp/workflow.md` retain their earlier captions.
   From the first tracked terminal frame, an assigned source with a missing,
   unreadable or invalid plan shows a charcoal strip and `Awaiting plan`.
   Actual agent-written rows replace it with measured progress as soon as they
@@ -788,10 +796,13 @@ Use `--` if a literal prompt must start with an option-looking word.
   Regression checks and exact runners are documented in
   [workflow launch indicator coverage](tests/workflow_launch_indicator_coverage.md)
   and [native instruction coverage](tests/workflow_instruction_delivery_coverage.md).
+  [Feature-cycle display coverage](tests/workflow_progress_coverage.md) records
+  the exact reader, caption, feature-grouping, menu and mocked X11 checks and
+  their runner. Fixtures use temporary homes and mocked displays.
 
   The workflow caption also shows approximate remaining **active agent work**,
-  for example `Write code 2 out of 4 · ~13m left`. This runs automatically in
-  the ACC monitor (`agent-command-center monitor`), through
+  for example `3.2 Write code · parser · 1 out of 6 · ~13m left`. This runs
+  automatically in the ACC monitor (`agent-command-center monitor`), through
   `scripts/agent_status_publisher.py`; `scripts/agent_task_estimation.py` owns
   history and calculation. It starts with median measured seconds per actionable
   microstep from completed tasks, preferring the same project, harness, raw model
@@ -866,7 +877,9 @@ Use `--` if a literal prompt must start with an option-looking word.
     .venv/bin/python -m pytest \
     tests/test_adaptive_task_estimation.py tests/test_reasoning_effort_estimation.py \
     tests/test_task_time_estimation.py tests/test_timer_estimates.py \
-    tests/test_workflow_progress.py \
+    tests/test_workflow_feature_cycle.py tests/test_workflow_progress.py \
+    tests/test_workflow_bootstrap_indicator.py tests/test_workflow_launch_indicator.py \
+    tests/test_workflow_instruction_delivery.py \
     tests/test_agent_status_publisher.py tests/test_acc_model_status_bar.py \
     tests/test_kitty_outline.py tests/test_session_prompt_history.py \
     tests/test_standalone_install.py tests/test_agent_work_history.py
@@ -884,8 +897,9 @@ Use `--` if a literal prompt must start with an option-looking word.
   actions use their phase color, the active action is gold, and pending actions
   are charcoal; wider gaps separate phases. Legacy plans show one block per
   phase. `agent-command-center model-status --json` exposes the measured
-  `workflow.segments` alongside completed/total actions and fraction. The task
-  badge shows a compact count before its live timer, for example `[1/4] 2:05`,
+  `workflow.segments` alongside completed/total actions and fraction. Numbered
+  code segments also carry `feature` and `stage` for the same measured identity.
+  The task badge shows a compact count before its live timer, for example `[1/4] 2:05`,
   without the phase name. `workflow.phase_completed` and `workflow.phase_total`
   measure the active phase's actionable microsteps; legacy phase-only plans
   use completed/enabled phase counts. Missing, empty or malformed plans show an
