@@ -1186,7 +1186,11 @@ def build_agent_status_entries(
             native_turn_active=bool(active_turn and (agent or {}).get("active_turn_id")),
         )
         limited = decision.phase == "RATE"
-        decision = require_task_start(decision, kind=kind, active_turn=active_turn)
+        decision = require_task_start(
+            decision, kind=kind, active_turn=active_turn,
+            task_seen=bool(hook_start or hook_end or previous_pane.get("ready_run_seen")
+                           or confirmed_completion or previous_pane.get("display_run_started_at")),
+        )
         run_token = ""
         if isinstance(agent, dict):
             run_token = str(agent.get("token") or agent.get("queue_id") or "").strip()
