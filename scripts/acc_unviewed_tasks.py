@@ -18,10 +18,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from acc_logging_utils import get_logger, log_call
 from acc_window_index import IndexedWindow, window_index_path
 
-logger = get_logger(__name__)
 VIEWED_FILENAME = 'window-cycle-viewed.json'
 
 
@@ -35,14 +33,25 @@ class UnviewedTask:
 
 
 def _read_json(path: Path, missing: object = None) -> object:
-    """Read one state document; malformed input fails closed and is logged."""
+    """Read one state document and fail closed on malformed input.
+
+    Parameters: path - JSON document to read; missing - value to return when
+    the document does not exist.
+
+    Returns: decoded JSON value, the missing sentinel, or None on read failure.
+    """
+    print(f"path={path!r} missing={missing!r}")
     try:
-        return json.loads(path.read_text(encoding='utf-8'))
+        result = json.loads(path.read_text(encoding='utf-8'))
     except FileNotFoundError:
+        print(missing)
         return missing
     except (OSError, ValueError) as exc:
-        logger.warning('unviewed task state unavailable file=%s error=%s', path.name, exc)
+        print(f'unviewed task state unavailable file={path.name} error={exc}')
+        print(None)
         return None
+    print(result)
+    return result
 
 
 def unviewed_tasks(
@@ -50,14 +59,16 @@ def unviewed_tasks(
 ) -> list[UnviewedTask]:
     """Return finished, unopened tasks in the published window sequence.
 
-    Args:
-        windows: The outline helper's existing numbered terminals.
-        active_id: The terminal already focused, which is considered viewed.
+    Parameters: windows - numbered terminals from the outline helper; active_id
+    - focused terminal, which is treated as viewed during the normal picker.
 
     Missing taskbar acknowledgements follow its first-seen DONE rule. Corrupt
     documents and rows without a matching lifecycle identity are skipped.
     This is a read-only join; real workspace placement comes from the index.
+
+    Returns: eligible completed tasks in published window order.
     """
+    print(f"windows={windows!r} active_id={active_id!r}")
     root = window_index_path().parent
     snapshot = _read_json(root / 'agent_status_snapshot.json')
     payload = _read_json(root / 'model_status_bar.json')
@@ -65,10 +76,12 @@ def unviewed_tasks(
     viewed = _read_json(root / VIEWED_FILENAME, {})
     if not (isinstance(snapshot, dict) and isinstance(payload, dict)
             and isinstance(acknowledgements, list) and isinstance(viewed, dict)):
+        print([])
         return []
     entries = snapshot.get('entries')
     providers = payload.get('providers')
     if not isinstance(entries, list) or not isinstance(providers, list):
+        print([])
         return []
     by_note = {str(row.get('note_id')): row for row in entries
                if isinstance(row, dict) and row.get('note_id')}
@@ -102,10 +115,11 @@ def unviewed_tasks(
             or previous['completedAt'] == completed)
         if same_completion and previous.get('unread') is not True:
             continue
-        if completed and viewed.get(key) == completed:
+        if viewed.get(key) == completed:
             continue
         tasks.append(UnviewedTask(window, key, completed))
-    logger.info('unviewed completion join windows=%d pending=%d', len(windows), len(tasks))
+    print(f'unviewed completion join windows={len(windows)} pending={len(tasks)}')
+    print(tasks)
     return tasks
 
 
@@ -114,16 +128,14 @@ def next_unviewed_task(
 ) -> UnviewedTask | None:
     """Choose the lowest unread badge here, then on the next workspace.
 
-    Args:
-        tasks: Eligible tasks joined to the outline helper's actual placement.
-        desktop: Current zero-based X11 workspace.
+    Parameters: tasks - eligible tasks joined to actual window placement;
+    desktop - current zero-based X11 workspace.
 
-    Returns:
-        One task, or None when every workspace is clear. Workspaces greater
-        than the current one come next in numeric order, followed by earlier
-        workspaces after wrapping. Empty workspaces are skipped.
+    Returns: one task, or None when every workspace is clear. Workspaces after
+    the current one come next, then earlier workspaces after wrapping.
     """
-    return min(
+    print(f"tasks={tasks!r} desktop={desktop!r}")
+    result = min(
         tasks,
         key=lambda task: (
             task.window.desktop != desktop,
@@ -134,24 +146,22 @@ def next_unviewed_task(
         ),
         default=None,
     )
+    print(result)
+    return result
 
 
-@log_call(logger)
 def remember_viewed_task(task: UnviewedTask) -> bool:
-    """Remember a successfully focused completion until taskbar refresh.
+    """Remember an acknowledged completion until taskbar refresh.
 
-    Args:
-        task: The exact completion successfully activated by the selector.
+    Parameters: task - the exact completion acknowledged by a selector action.
 
-    Returns:
-        Whether the completion was saved. Legacy payloads without completion
-        timestamps rely on the taskbar's focus acknowledgement instead.
+    Returns: whether the completion acknowledgement was saved.
     """
-    if not task.completed_at:
-        return True
+    print(f"task={task!r}")
     path = window_index_path().parent / VIEWED_FILENAME
     viewed = _read_json(path, {})
     if not isinstance(viewed, dict):
+        print(False)
         return False
     viewed[task.session_key] = task.completed_at
     temporary = None
@@ -163,14 +173,15 @@ def remember_viewed_task(task: UnviewedTask) -> bool:
             json.dump(viewed, handle)
         os.replace(temporary, path)
     except (OSError, ValueError) as exc:
-        logger.warning('cycle acknowledgement failed error=%s', exc)
+        print(f'cycle acknowledgement failed error={exc}')
+        print(False)
         return False
     finally:
         if temporary is not None:
             try:
                 temporary.unlink(missing_ok=True)
             except OSError as exc:
-                logger.warning('cycle temporary cleanup failed error=%s', exc)
-    logger.info('cycle completion viewed session=%s completed_at=%s',
-                task.session_key, task.completed_at)
+                print(f'cycle temporary cleanup failed error={exc}')
+    print(f'cycle completion viewed session={task.session_key} completed_at={task.completed_at}')
+    print(True)
     return True

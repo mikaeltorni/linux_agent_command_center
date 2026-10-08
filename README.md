@@ -637,6 +637,13 @@ Place shortcut flags immediately after the command name and before quoted prompt
   anywhere, nothing moves (exit status 1). The cycle also enters the queue
   when the desktop or overview has focus. Running agents and input-waiting
   agents are skipped.
+- **`Ctrl+Enter` skips review of the next finished unread task.** It runs
+  `acc-skip-review`, which acknowledges the next completion in the existing
+  workspace and badge order without opening its terminal or moving the pointer.
+  A later completion timestamp makes the task eligible again. The command takes
+  no operands; `--help` prints usage, an unexpected argument exits 2, and an
+  empty queue or unknown workspace exits 1 without changing acknowledgement
+  state.
 - **`Ctrl+Super+<arrow>` moves the selection one terminal at a time.** From the
   focused agent terminal, `Left`/`Right` step along its row and `Up`/`Down` to
   the nearest terminal in the row above or below — on `5` of a `1 2 3` / `4 5 6`
@@ -1048,6 +1055,7 @@ The remaining desktop assignments are:
 | Super+1–9 | GNOME dock application selection; Phrase Automation uses Super+digits within Notes mode |
 | Ctrl+Super+1–0 / Shift+Ctrl+Super+1–0 | ACC window badges 1–10 / 11–20 |
 | Ctrl+Super+arrows | ACC window selection through the existing grid |
+| Ctrl+Enter | Skip review of the next unread completed task |
 | Super+arrows / Shift+Super+arrows | Window placement / move to monitor or workspace |
 | Ctrl+Super+C, W, X | Left, bottom, and top half tiling |
 | Alt+Super+Z, X, C / Alt+Super+W, E | Move to monitor / pointer-driven move and resize |
