@@ -14,8 +14,10 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 from acc_window_index import IndexedWindow, window_index_path
@@ -54,6 +56,61 @@ def _read_json(path: Path, missing: object = None) -> object:
     return result
 
 
+def _completion_time(raw: str) -> float | None:
+    """Parse a published completion timestamp for chronological comparison.
+
+    Parameters: raw - ISO completion timestamp from the publisher or taskbar.
+    Returns: seconds since the epoch, or None for an invalid timestamp.
+    """
+    print(f"raw={raw!r}")
+    try:
+        result = datetime.fromisoformat(raw).timestamp()
+    except (ValueError, OverflowError, OSError):
+        print(None)
+        return None
+    print(result)
+    return result
+
+
+def _unread_completion(agent: dict, previous: dict, now: float) -> str | None:
+    """Resolve unread eligibility using the taskbar's completion contract.
+
+    Parameters: agent - published agent row; previous - taskbar acknowledgement;
+    now - current epoch seconds for the taskbar's first-observation age rule.
+    Returns: the eligible completion identity, or None when already read or invalid.
+    """
+    print(f"agent={agent!r} previous={previous!r} now={now!r}")
+    if 'ready_completed_at' not in agent:
+        completed = str(agent.get('last_worked_at') or '')
+        same_completion = previous.get('phase') == 'DONE' and (
+            not completed or not previous.get('completedAt')
+            or previous['completedAt'] == completed)
+        result = None if same_completion and previous.get('unread') is not True else completed
+        print(result)
+        return result
+
+    completed = str(agent.get('ready_completed_at') or '')
+    completed_time = _completion_time(completed)
+    previous_time = _completion_time(str(previous.get('completedAt') or ''))
+    confirmed = previous.get('confirmed') is True
+    if (completed_time is None or completed_time > now + 1
+            or (confirmed and previous_time is not None and completed_time < previous_time)):
+        print(None)
+        return None
+
+    if (previous.get('completedAt') == completed
+            and (confirmed or previous.get('unread') is False)):
+        unread = previous.get('unread') is True
+    elif confirmed and previous.get('completedAt'):
+        unread = previous_time is not None and completed_time > previous_time
+    else:
+        # Missing/migrated state baselines historical completions as read.
+        unread = now - completed_time <= 30
+    result = completed if unread else None
+    print(result)
+    return result
+
+
 def unviewed_tasks(
     windows: Sequence[IndexedWindow], active_id: int | None
 ) -> list[UnviewedTask]:
@@ -62,7 +119,8 @@ def unviewed_tasks(
     Parameters: windows - numbered terminals from the outline helper; active_id
     - focused terminal, which is treated as viewed during the normal picker.
 
-    Missing taskbar acknowledgements follow its first-seen DONE rule. Corrupt
+    Confirmed completions follow the taskbar's stable identity and age rule;
+    legacy payloads retain its first-seen DONE rule. Corrupt
     documents and rows without a matching lifecycle identity are skipped.
     This is a read-only join; real workspace placement comes from the index.
 
@@ -96,6 +154,7 @@ def unviewed_tasks(
               if isinstance(row, list) and len(row) == 2
               and isinstance(row[0], str) and isinstance(row[1], dict)}
     tasks = []
+    now = time.time()
     for window in windows:
         if not window.x11_id or window.desktop is None or window.desktop < 0:
             continue
@@ -108,12 +167,9 @@ def unviewed_tasks(
         key = str(agent.get('session_id') or agent.get('tmux_name') or agent.get('key') or '')
         if not key or window.x11_id == active_id:
             continue
-        completed = str(agent.get('last_worked_at') or '')
         previous = states.get(key, {})
-        same_completion = previous.get('phase') == 'DONE' and (
-            not completed or not previous.get('completedAt')
-            or previous['completedAt'] == completed)
-        if same_completion and previous.get('unread') is not True:
+        completed = _unread_completion(agent, previous, now)
+        if completed is None:
             continue
         if completed and viewed.get(key) == completed:
             continue
