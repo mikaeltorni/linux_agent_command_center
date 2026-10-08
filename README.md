@@ -386,7 +386,15 @@ variable is printed by the built-in reference:
 acc help              # complete parameter reference
 acc help ca           # narrow it to one command
 acc help claude       # narrow it to one runtime
+acc help dws          # default workspace: query, set, range, and environment override
+acc help ws           # current repository: query, assign, clear, and registration prerequisite
+acc help projects     # list/add usage, path default, name/label/color options, and examples
 ```
+
+Workspace and project help includes the live parser's accepted operands and
+nested subcommand options, followed by examples. Use `acc projects add --help`
+for argparse's registration usage alone. `AGENTS.md` requires terminal help and
+saved help checks to stay current whenever the command interface changes.
 
 ### CLI window ids and `acc w`
 
