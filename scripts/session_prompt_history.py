@@ -764,19 +764,14 @@ def _run_history_popup(title: str, body: str, message_starts: list[int]) -> int:
     dialog = Gtk.Dialog(title=title, flags=Gtk.DialogFlags.MODAL)
     display = Gdk.Display.get_default()
     active_window = Gdk.Screen.get_default().get_active_window()
-    monitor = (
-        display.get_monitor_at_window(active_window)
-        if active_window is not None
-        else None
-    )
-    if monitor is None:
-        monitor = display.get_primary_monitor()
-    workarea = monitor.get_workarea()
-    dialog.set_default_size(
-        max(1, int(workarea.width * 0.8)),
-        max(1, int(workarea.height * 0.8)),
-    )
-    dialog.set_position(Gtk.WindowPosition.CENTER)
+    rect = active_window.get_frame_extents() if active_window is not None else None
+    if rect is None or rect.width <= 0 or rect.height <= 0:
+        rect = display.get_primary_monitor().get_workarea()
+    width = max(1, int(rect.width * 0.9))
+    height = max(1, int(rect.height * 0.9))
+    popup_x = rect.x + (rect.width - width) // 2
+    popup_y = rect.y + (rect.height - height) // 2
+    dialog.set_default_size(width, height)
     dialog.add_button("Close", Gtk.ResponseType.CLOSE)
 
     scrolled = Gtk.ScrolledWindow()
@@ -835,6 +830,7 @@ def _run_history_popup(title: str, body: str, message_starts: list[int]) -> int:
 
     text_view.connect("key-press-event", on_key_press)
     dialog.show_all()
+    dialog.move(popup_x, popup_y)
     refresh()
     response = dialog.run()
     dialog.destroy()
