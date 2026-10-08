@@ -402,7 +402,7 @@ class TaskTimeHistory:
     def observe(self, session: str, progress: WorkflowProgress, *, working: bool,
                 now: datetime, project: str = '', kind: str = '', model: str = '', effort: str = '', sample_id: str = '',
                 run_started_at: datetime | None = None) -> dict[str, Any]:
-        """Update measured timing and learn only fully covered completed outcomes.
+        """Update timing and learn outcomes from fully observed remaining intervals.
 
         Parameters: self - store instance; session - observation identity; progress - workflow;
             working - actual active-run flag; now - observation time; project - project;
@@ -429,6 +429,9 @@ class TaskTimeHistory:
                 step_active = 0.0
                 pace_done, pace_active = done, 0.0
                 if previous is not None:
+                    previous_key = f"history:{sample_id or session}:{previous['scope']}"
+                    db.execute('DELETE FROM forecasts WHERE task_key=? AND actual_seconds IS NULL',
+                               (previous_key,))
                     # A scope/dimension change or backwards progress invalidates
                     # prior timing. A fresh known suffix may still adapt live pace.
                     covered, active = False, 0.0
@@ -440,6 +443,9 @@ class TaskTimeHistory:
                 pace_done = previous['pace_done'] if previous['pace_done'] >= 0 else previous['done']
                 pace_active = previous['pace_active']
                 if gap < 0 or (previous['working'] and gap > MAX_OBSERVATION_GAP):
+                    current_key = f"history:{sample_id or session}:{scope}"
+                    db.execute('DELETE FROM forecasts WHERE task_key=? AND actual_seconds IS NULL',
+                               (current_key,))
                     pace_done, pace_active, step_active = done, 0.0, 0.0
                 if previous['working'] and 0 <= gap <= MAX_OBSERVATION_GAP:
                     active += gap
@@ -463,9 +469,11 @@ class TaskTimeHistory:
                                  observed_active_seconds=active if covered else pace_active,
                                  observed_completed_steps=done if covered else done - pace_done),
                   'observed_active_seconds': active}
-        if covered:
-            self._record_forecast(task_key, done, total, active, result,
-                                  project=project, kind=kind, model=model, effort=effort)
+        # A remaining-time outcome needs coverage from prediction to finish,
+        # even when earlier task time was missed. Unknown gaps discard pending
+        # predictions above; the new measured suffix may then learn independently.
+        self._record_forecast(task_key, done, total, active, result,
+                              project=project, kind=kind, model=model, effort=effort)
         print(result)
         return result
 

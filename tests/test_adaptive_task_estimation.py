@@ -243,14 +243,16 @@ def test_late_monitor_uses_newly_observed_steps_without_training_incomplete_hist
     print(None)
 
 
-@pytest.mark.parametrize("change", ["effort", "scope", "late_start"])
-def test_untrusted_scope_outcomes_do_not_train_forecast_bias(tmp_path, change):
-    """Reject untrusted completion evidence and immediately inspect calibrated history.
+@pytest.mark.parametrize("change,remaining,votes", [("effort", 240, 0), ("scope", 60, 3), ("late_start", 80, 3)])
+def test_only_known_remaining_intervals_train_forecast_bias(tmp_path, change, remaining, votes):
+    """Learn only known future time after invalidating unknown earlier evidence.
 
-    Parameters: tmp_path - fresh local store; change - invalidating observation class.
+    Parameters: tmp_path - fresh local store; change - observation transition;
+        remaining - independently measured remaining-time expectation;
+        votes - trustworthy forecast outcome count.
     Returns: None.
     """
-    print(f"tmp_path={tmp_path} change={change}")
+    print(f"tmp_path={tmp_path} change={change} remaining={remaining} votes={votes}")
     history = TaskTimeHistory(tmp_path)
     seed(history)
     for task in range(3):
@@ -264,10 +266,10 @@ def test_untrusted_scope_outcomes_do_not_train_forecast_bias(tmp_path, change):
                             project="/project", kind="codex", model="model",
                             effort="low" if change == "effort" and second > 0 else "high",
                             run_started_at=NOW - timedelta(hours=1) if change == "late_start" else NOW)
-        unchanged = history.estimate(progress(0), project="/project", kind="codex", model="model", effort="high")
-        assert unchanged["calibration_sample_count"] == 0
-        assert unchanged["sample_count"] == 3
-        assert unchanged["remaining_seconds"] == 240
+        current = history.estimate(progress(0), project="/project", kind="codex", model="model", effort="high")
+        assert current["sample_count"] == 3  # unknown prefix cannot train a whole-task sample
+        assert current["calibration_sample_count"] == (task + 1 if votes else 0)
+        assert current["remaining_seconds"] == (remaining if task == 2 else 240)
     print(None)
 
 
@@ -326,4 +328,26 @@ def test_whole_task_forecast_bias_does_not_mix_with_microstep_calibration(tmp_pa
     assert result["remaining_seconds"] == 480
     assert result["calibration_sample_count"] == 0
     assert result["calibration_multiplier"] == 1
+    print(None)
+
+
+def test_remaining_time_after_an_active_gap_can_learn_only_the_new_suffix(tmp_path):
+    """Discard missed-time forecasts and learn a fresh, completely observed suffix.
+
+    Parameters: tmp_path - fresh local timing state.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    history = TaskTimeHistory(tmp_path)
+    seed(history)
+    for task in range(3):
+        observe(history, f"resume-{task}", 0, 0)
+        # The 600-second active gap must invalidate the initial 240-second forecast.
+        for second in range(600, 661, 20):
+            observe(history, f"resume-{task}", 4 if second == 660 else 0, second, working=second < 660)
+        current = history.estimate(progress(0), project="/project", kind="codex", model="model", effort="high")
+        assert current["sample_count"] == 3
+        assert current["calibration_sample_count"] == task + 1
+    assert current["remaining_seconds"] == 60  # only 60 known seconds remain after the gap
+    assert current["calibration_multiplier"] == pytest.approx(0.25)
     print(None)

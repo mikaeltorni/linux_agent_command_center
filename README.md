@@ -776,8 +776,7 @@ Place shortcut flags immediately after the command name and before quoted prompt
   the same model/effort across projects; it never borrows another known model or
   effort. Unknown effort forms its own cohort. Until enough structured-task
   history exists, older completed private phase-only plans provide median
-  whole-task durations,
-  scaled by the current plan's unfinished fraction. These two kinds of history
+  whole-task durations, scaled by the current plan's unfinished fraction. These two kinds of history
   have separate units and are never mixed. Actions have different costs, so
   this is a rough forecast rather than a promised finish time.
 
@@ -800,20 +799,24 @@ Place shortcut flags immediately after the command name and before quoted prompt
   residuals from longer historical average action durations when at least
   three remain. Beyond that evidence, the unfinished action's elapsed time
   supplies a measured lower bound that adjusts the renewed duration. ACC widens
-  the historical spread and shows `recalibrating` with low confidence. This avoids treating an exhausted forecast as imminent completion;
+  the historical spread and shows `recalibrating` with low confidence. This
+  avoids treating an exhausted forecast as imminent completion;
   action averages remain proxies for actions of different complexity. A monitor
   that joins late can adapt from newly observed completed actions, without
-  attributing unknown earlier time to those actions or training complete outcomes.
+  attributing unknown earlier time to those actions or training whole-task totals.
 
   ACC also saves one baseline forecast per progress count in the local SQLite
-  `forecasts` table. Fully observed completion supplies its actual remaining
-  active time. Early, intermediate and final-action outcomes calibrate later
+  `forecasts` table. When the complete interval from prediction to finish is
+  observed, completion supplies its actual remaining active time. This can
+  learn from a monitor that joined late, without measuring the earlier prefix. Early, intermediate and final-action outcomes calibrate later
   estimates separately, with one vote per completed task and at least three
   matching tasks. Whole-task and microstep forecast errors keep separate units.
   Correction is normalized by the original historical rate,
   so improving the timing median does not also apply the same drift twice.
-  Repeated polling, incomplete tasks, changed model/effort or scope, late starts
-  and missed active intervals cannot manufacture completed calibration evidence.
+  Repeated polling and incomplete tasks cannot manufacture completed outcomes.
+  Model/effort or scope changes and missed active intervals discard affected
+  pending forecasts. A new observed suffix may then train its own outcome;
+  unknown earlier timing never enters a whole-task completion sample.
   Up to 2,000 forecast rows are retained alongside the bounded timing samples.
   Existing history is preserved through additive local database changes.
 

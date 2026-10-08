@@ -39,7 +39,7 @@ then 360 seconds when independently measured action-level history is sufficient.
 Older task totals are stored with their own units and never mixed with per-action rates.
 
 Historical execution evidence before adaptive calibration: 488 passing cases.
-The current cumulative runner executes 533 passing cases, including adaptive
+The current cumulative runner executes 534 passing cases, including adaptive
 calibration and timer consumers. Clear the
 inherited ACC_CODEX_INSTANCE only for tests: isolated registry fixtures contain
 account 1, while an ACC agent shell may pin account 3. Expanded tracker-runtime
