@@ -40,6 +40,24 @@ The strip must immediately show `Awaiting plan`, then measured progress,
 without borrowing another session's state. Verify the installed helper matches
 the merged source and restart the tracker through the service below.
 
+## Keep terminal help current
+
+Every added or changed user-facing ACC command, operand, flag, default, or
+runtime environment variable must be documented in `acc help` in the same
+working revision. Update `scripts/acc_help.py` alongside the shared dispatcher:
+maintain `MANAGEMENT_COMMANDS`, command examples in `MANAGEMENT_EXAMPLES`, and
+`GLOBAL_ENVIRONMENT` as applicable. Detailed workspace/project help derives
+operands and nested options from the real argparse parsers; extend that shared
+rendering path rather than copying a separate command parser into help.
+
+Keep both `acc help` and `acc help <command>` useful, including query/set/clear
+forms, prerequisites, defaults, and representative examples. Verify the public
+help output with saved checks in `tests/test_acc_help.py` or a focused help test
+such as `tests/test_workspace_help.py`; run checks without launching agents,
+opening windows, or modifying user metadata. After delivery, refresh installed
+harnesses and verify the installed `acc help` matches the merged source.
+Update the root README's terminal examples after the feature cycles finish.
+
 ## Restarting the agent tracker after code changes
 
 If you modify `scripts/codex-agent-tracker` (or any file it sources), restart the tracker so changes take effect:

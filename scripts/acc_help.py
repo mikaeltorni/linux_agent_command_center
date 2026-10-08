@@ -241,6 +241,31 @@ INACTIVE_WRAPPERS: dict[str, str] = {
 }
 
 
+# Examples complement parser-derived operands and nested options.
+MANAGEMENT_EXAMPLES: dict[str, tuple[str, ...]] = {
+    "dws": (
+        "acc dws                         show the effective default (initially 6)",
+        "acc dws 6                       save the default for unassigned projects",
+        "ACC_DEFAULT_WORKSPACE=8 acc dws  override the default for this process",
+        "ACC_PROJECTS_FILE selects the metadata file; explicit project assignments take priority.",
+    ),
+    "ws": (
+        "acc projects add                register the current Git repository first",
+        "acc ws                          show this repository's effective workspace",
+        "acc ws 4                        assign the current registered repository to workspace 4",
+        "acc ws --clear                  inherit the default workspace again",
+        "Subdirectories and linked worktrees use the primary repository's assignment.",
+    ),
+    "projects": (
+        "acc projects list               list the shared catalog as JSON (acc projects also lists)",
+        "acc projects add                register the current Git repository",
+        'acc projects add /path/to/repo --name "My Project" --label APP --color 59,130,246',
+        "Repeated registration preserves existing metadata; RGB channels are 0–255; the limit is 50 projects.",
+        "Phrase Automation's Projects menu manages the same catalog; ACC commands leave notes untouched.",
+    ),
+}
+
+
 # Cross-cutting environment variables read by the dispatcher and its wrappers.
 GLOBAL_ENVIRONMENT: dict[str, str] = {
     "ACC_DEFAULT_WORKSPACE": "override the saved fallback workspace (1–10); explicit projects still win",
@@ -579,16 +604,30 @@ def _render_runtime_section(agent_types: dict) -> list[str]:
     return lines
 
 
-def _render_management_section(
-    subparsers: dict[str, argparse.ArgumentParser],
-) -> list[str]:
-    """Render every non-harness dispatcher subcommand and its options."""
-    lines = ["MANAGEMENT AND INTERNAL COMMANDS", ""]
-    for name, description in MANAGEMENT_COMMANDS.items():
-        lines.append(f"  {name} — {description}")
-        subparser = subparsers.get(name)
-        if subparser is None:
-            continue
+def _render_parser_reference(parser: argparse.ArgumentParser) -> list[str]:
+    """Render accepted operands and flags, including nested subcommands.
+
+    Parameters: parser - management parser whose usage is being documented.
+    Returns: indented argparse help lines for this parser and its descendants.
+    """
+    print(f"parser={parser}", file=sys.stderr)
+    lines = [f"      {line}" if line else "" for line in parser.format_help().splitlines()]
+    for nested in _subparsers(parser).values():
+        lines.append("")
+        lines.extend(_render_parser_reference(nested))
+    print(lines, file=sys.stderr)
+    return lines
+
+
+def _render_management_command(name: str, subparser: argparse.ArgumentParser | None) -> list[str]:
+    """Render a command summary and any maintained detailed operator guidance.
+
+    Parameters: name - registered management command; subparser - its live parser, or None.
+    Returns: shared lines used by the full reference and the command topic.
+    """
+    print(f"name={name} subparser={subparser}", file=sys.stderr)
+    lines = [f"  {name} — {MANAGEMENT_COMMANDS[name]}"]
+    if subparser is not None:
         nested = _subparsers(subparser)
         if nested:
             lines.extend(_wrap("subcmds:", sorted(nested)))
@@ -598,7 +637,29 @@ def _render_management_section(
             if action.option_strings and not _is_help_action(action)
         ]
         lines.extend(_wrap("options:", options))
+        if name in MANAGEMENT_EXAMPLES:
+            lines.extend(_render_parser_reference(subparser))
+    if name in MANAGEMENT_EXAMPLES:
+        lines.append("      examples:")
+        lines.extend(f"        {example}" for example in MANAGEMENT_EXAMPLES[name])
+    print(lines, file=sys.stderr)
+    return lines
+
+
+def _render_management_section(
+    subparsers: dict[str, argparse.ArgumentParser],
+) -> list[str]:
+    """Render every non-harness dispatcher command through its shared owner.
+
+    Parameters: subparsers - registered dispatcher command parsers.
+    Returns: the complete management reference section.
+    """
+    print(f"subparsers={subparsers}", file=sys.stderr)
+    lines = ["MANAGEMENT AND INTERNAL COMMANDS", ""]
+    for name in MANAGEMENT_COMMANDS:
+        lines.extend(_render_management_command(name, subparsers.get(name)))
     lines.append("")
+    print(lines, file=sys.stderr)
     return lines
 
 
@@ -694,7 +755,12 @@ def _topic_lines(
     subparsers: dict[str, argparse.ArgumentParser],
     agent_types: dict,
 ) -> list[str] | None:
-    """Render the reference narrowed to one command, runtime, or section."""
+    """Render the reference narrowed to one command, runtime, or section.
+
+    Parameters: topic - requested reference selector; subparsers - live command parsers; agent_types - runtime definitions.
+    Returns: narrowed reference lines, or None for an unknown selector.
+    """
+    print(f"topic={topic} subparsers={subparsers} agent_types={agent_types}", file=sys.stderr)
     normalized = topic.strip().lower()
     family = _family_for_command(normalized)
     if family is not None:
@@ -706,6 +772,7 @@ def _topic_lines(
         lines.extend(
             _render_runtime_section({family.kind: agent_types.get(family.kind, {})})
         )
+        print(lines, file=sys.stderr)
         return lines
 
     for candidate in HARNESS_FAMILIES:
@@ -718,33 +785,27 @@ def _topic_lines(
                     {candidate.kind: agent_types.get(candidate.kind, {})}
                 )
             )
+            print(lines, file=sys.stderr)
             return lines
 
     if normalized in {"flags", "flag", "options"}:
-        return _render_common_flags(subparsers)
+        lines = _render_common_flags(subparsers)
+        print(lines, file=sys.stderr)
+        return lines
     if normalized in {"models", "model"}:
-        return _render_models_section(tuple(MODEL_CATALOGS))
+        lines = _render_models_section(tuple(MODEL_CATALOGS))
+        print(lines, file=sys.stderr)
+        return lines
     if normalized in {"env", "environment"}:
-        return _render_environment_section()
+        lines = _render_environment_section()
+        print(lines, file=sys.stderr)
+        return lines
     if normalized in MANAGEMENT_COMMANDS:
         lines = ["MANAGEMENT AND INTERNAL COMMANDS", ""]
-        lines.append(f"  {normalized} — {MANAGEMENT_COMMANDS[normalized]}")
-        subparser = subparsers.get(normalized)
-        if subparser is not None:
-            nested = _subparsers(subparser)
-            if nested:
-                lines.extend(_wrap("subcmds:", sorted(nested)))
-            lines.extend(
-                _wrap(
-                    "options:",
-                    [
-                        _option_label(action)
-                        for action in subparser._actions
-                        if action.option_strings and not _is_help_action(action)
-                    ],
-                )
-            )
+        lines.extend(_render_management_command(normalized, subparsers.get(normalized)))
+        print(lines, file=sys.stderr)
         return lines
+    print(None, file=sys.stderr)
     return None
 
 
