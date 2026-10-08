@@ -158,12 +158,18 @@ def test_segments_resize_safely_with_many_actions(tmp_path):
 
 
 def test_microstep_changes_refresh_bar_even_when_caption_is_unchanged(tmp_path, monkeypatch):
+    """Refresh changed segments while retaining the same measured caption.
+
+    Parameters: tmp_path - isolated project; monkeypatch - controlled clock.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
     import kitty_outline_helper as helper
     from test_kitty_outline import _host_with_mock_display
     p = plan(tmp_path)
     host, _ = _host_with_mock_display()
-    host.set_workflow_project(str(p))
     monkeypatch.setattr(helper.time, 'monotonic', lambda: 10)
+    host.set_workflow_project(str(p))
     host._refresh_workflow()
     before = host.workflow.spec.rectangles(280)
     p.write_text((PHASES + MICRO).replace('| in_progress | editing |', '| pending | waiting |'))
@@ -171,3 +177,4 @@ def test_microstep_changes_refresh_bar_even_when_caption_is_unchanged(tmp_path, 
     host._refresh_workflow()
     assert host.workflow.spec.text() == 'Write code 2 out of 4'
     assert host.workflow.spec.rectangles(280) != before
+    print(None)
