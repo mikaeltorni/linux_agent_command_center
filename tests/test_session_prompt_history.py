@@ -422,18 +422,19 @@ def test_escape_and_close_responses_dismiss_the_history_popup_successfully():
     assert session_prompt_history._popup_response_status(0, (-4, -6, -7)) == 0
 
 
-def test_popup_size_tracks_active_monitor_workarea(monkeypatch):
-    """Size the public popup on its active monitor and use a primary fallback.
+def test_popup_size_tracks_focused_window_geometry(monkeypatch):
+    """Size the public popup from focused frame extents with a primary fallback.
 
     Parameters: monkeypatch - pytest fixture for restoring module and GUI patches.
     Returns: None.
     """
     print(f"monkeypatch={monkeypatch}")
-    active_window = object()
+    active_window = Mock()
+    active_window.get_frame_extents.return_value = SimpleNamespace(x=200, y=100, width=1000, height=600)
     active_monitor = Mock()
     active_monitor.get_workarea.return_value = SimpleNamespace(width=2400, height=1600)
     primary_monitor = Mock()
-    primary_monitor.get_workarea.return_value = SimpleNamespace(width=1200, height=800)
+    primary_monitor.get_workarea.return_value = SimpleNamespace(x=0, y=0, width=1200, height=800)
     display = Mock()
     display.get_monitor_at_window.return_value = active_monitor
     display.get_primary_monitor.return_value = primary_monitor
@@ -483,13 +484,14 @@ def test_popup_size_tracks_active_monitor_workarea(monkeypatch):
     monkeypatch.setattr(session_prompt_history, "ensure_gui_session_env", Mock())
 
     assert session_prompt_history.show_prompt_history_popup("History", ["first"]) == 0
-    active_dialog.set_default_size.assert_called_once_with(1920, 1280)
-    active_dialog.set_position.assert_called_once_with(gtk.WindowPosition.CENTER)
-    display.get_monitor_at_window.assert_called_once_with(active_window)
+    active_dialog.set_default_size.assert_called_once_with(900, 540)
+    active_dialog.move.assert_called_with(250, 130)
+    active_window.get_frame_extents.assert_called_once_with()
+    display.get_monitor_at_window.assert_not_called()
 
     assert session_prompt_history.show_prompt_history_popup("History", ["first"]) == 0
-    fallback_dialog.set_default_size.assert_called_once_with(960, 640)
-    fallback_dialog.set_position.assert_called_once_with(gtk.WindowPosition.CENTER)
+    fallback_dialog.set_default_size.assert_called_once_with(1080, 720)
+    fallback_dialog.move.assert_called_with(60, 40)
     display.get_primary_monitor.assert_called_once_with()
     print(None)
 

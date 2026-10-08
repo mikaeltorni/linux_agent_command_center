@@ -4,8 +4,8 @@
 
 | Behavior | Public path | Saved case | Independently expected result |
 | --- | --- | --- | --- |
-| Hotkey-launched history uses nearly the available window area | `show_prompt_history_popup(title, prompts)` → `_run_history_popup` | `tests/test_session_prompt_history.py::test_popup_size_tracks_active_monitor_workarea` | Active monitor work area 2400×1600 yields a centered 1920×1280 dialog; this leaves about 10% margin on every edge. |
-| Popup falls back when there is no active GDK window | Same public popup path | `tests/test_session_prompt_history.py::test_popup_size_tracks_active_monitor_workarea` | Primary work area 1200×800 yields a centered 960×640 dialog. |
+| ACC dialog uses the focused window dimensions | `show_prompt_history_popup(title, prompts)` → `_run_history_popup` | `tests/test_session_prompt_history.py::test_popup_size_tracks_focused_window_geometry` | Focused frame 1000×600 at (200,100) on a 2400×1600 monitor yields 900×540 at (250,130): a 5% inset on every edge. |
+| Popup falls back when there is no active GDK window | Same public popup path | `tests/test_session_prompt_history.py::test_popup_size_tracks_focused_window_geometry` | Primary work area 1200×800 yields 1080×720 at (60,40). |
 
 ## Retained behavior
 
@@ -23,7 +23,7 @@
 | Validation class | Applicability | Coverage |
 | --- | --- | --- |
 | Empty command, unknown command, missing/extra arguments, or token conversion | Not applicable: this change does not add or alter command parsing. | Existing CLI dispatch tests remain covered by `tests/test_agent_sessions.py`. |
-| Rejection without mutation and public state observation | Not applicable: popup sizing reads monitor geometry and does not mutate session state. | Existing mismatched-title refusal remains covered by `test_prompt_history_title_selects_only_matching_registered_session`. |
+| Rejection without mutation and public state observation | Not applicable: popup sizing reads focused window geometry and does not mutate session state. | Existing mismatched-title refusal remains covered by `test_prompt_history_title_selects_only_matching_registered_session`. |
 
 ## Runner
 
@@ -34,3 +34,5 @@ env -u ACC_CODEX_INSTANCE python3 -m pytest -q tests/test_session_prompt_history
 ```
 
 Pytest 9.0.3 is available as `python3 -m pytest`; this task worktree has no `.venv` interpreter.
+
+The previous 80% monitor sizing expectation last applied at c5f1c4c and is superseded by focused-window dimensions. The focused-frame regression uses a much larger 2400×1600 monitor to prove the window controls the result.
