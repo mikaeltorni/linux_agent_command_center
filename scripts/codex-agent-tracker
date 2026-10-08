@@ -1211,7 +1211,13 @@ def _exec_agent_command_impl(
     env: dict[str, str],
     command: list[str],
 ) -> None:
-    """Run or replace the current process with an agent command."""
+    """Run the native process with ACC-owned lifecycle registration.
+
+    Parameters: kind - runtime kind; project_path - launch working directory;
+        env - launch metadata and environment overrides; command - runtime argv.
+    Returns: None; replaces the process or exits with the native child's status.
+    """
+    print(f"kind={kind} project_path={project_path} env={ {key: '<redacted>' if any(part in key.upper() for part in ('KEY', 'TOKEN', 'SECRET', 'PASSWORD', 'CREDENTIAL', 'AUTH')) else value for key, value in env.items()} } command={command}", file=sys.stderr)
     merged_env = os.environ.copy()
     merged_env.update(env)
     command = terminal_history_command(kind, command, merged_env)
@@ -1232,6 +1238,10 @@ def _exec_agent_command_impl(
     if kind in {"claude", "cline", "grok", "opencode"}:
         token = f"{kind}-{os.getpid()}-{time.time_ns()}"
         merged_env["CODEX_AGENT_RUN_ID"] = token
+        if kind == "grok":
+            # The generated wrapper consumes this before invoking native Grok,
+            # distinguishing ACC's child from a nested agent with inherited env.
+            merged_env["ACC_GROK_WRAPPER_RUN_ID"] = token
         # Native hooks still own titles and attention prompts. This marker only
         # suppresses their lifecycle speech because the tracker brackets it.
         merged_env["ATTS_LIFECYCLE_TRACKED"] = "1"
@@ -1269,6 +1279,7 @@ def _exec_agent_command_impl(
             cmd_finish(argparse.Namespace(token=token, status=status, quiet=True))
         raise SystemExit(status)
     os.execvpe(command[0], command, merged_env)
+    print(None, file=sys.stderr)
 
 
 def exec_agent_command(kind: str, project_path: str, env: dict[str, str], command: list[str]) -> None:
