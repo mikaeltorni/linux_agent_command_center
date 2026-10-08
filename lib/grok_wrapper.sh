@@ -24,8 +24,8 @@ fi
 # execs the raw Grok binary. It is installed atomically, so an interrupted run
 # can never leave a truncated file shadowing the real CLI on PATH.
 #
-# Returns: 0 when the launcher was installed; 1 when the raw CLI is missing or
-#   the launcher could not be written.
+# Parameters: none; TARGET_HOME identifies the installation target.
+# Returns: 0 when installed, or nonzero when the native CLI or installation fails.
 install_tracking_grok_wrapper() {
   local raw_grok="$TARGET_HOME/.grok/bin/grok"
   [ -x "$raw_grok" ] || { msg "Raw Grok CLI is unavailable; skipping tracking wrapper"; return 1; }
@@ -51,14 +51,17 @@ if [ "\${AGENT_COMMAND_CENTER_SESSION_RUN:-0}" != 1 ] && [ "\${AGENT_COMMAND_CEN
 fi
 tracker="\$HOME/.local/bin/codex-agent-tracker"
 agent_run_id="grok-\$\$-\$(date +%s)-\${RANDOM:-0}"
-# Nested launch guard: CODEX_AGENT_RUN_ID is only ever exported by an agent
-# wrapper, so finding one already set means this process was spawned from
-# inside a live agent session.  Tracking it would register a second agent
-# under the parent's inherited label/model/project and announce "done" for
-# the parent while it is still working.
-if [ -n "\${CODEX_AGENT_RUN_ID:-}" ]; then
+# ACC hands its immediate wrapper child a one-use ownership token. Keep that
+# registered token so native prompt/Stop hooks address the same tracker row.
+# Consume the marker before the native CLI runs: a nested Grok must still be
+# suppressed even when it inherits SESSION_RUN or RAW_LAUNCH from its parent.
+if [ -n "\${ACC_GROK_WRAPPER_RUN_ID:-}" ] \
+  && [ "\${ACC_GROK_WRAPPER_RUN_ID:-}" = "\${CODEX_AGENT_RUN_ID:-}" ]; then
+  agent_run_id="\$CODEX_AGENT_RUN_ID"
+elif [ -n "\${CODEX_AGENT_RUN_ID:-}" ]; then
   export CODEX_AGENT_SKIP_TRACKER=1 ATTS_SUPPRESS_ANNOUNCEMENTS=1
 fi
+unset ACC_GROK_WRAPPER_RUN_ID
 export CODEX_AGENT_RUN_ID="\$agent_run_id"
 export GROK_TTS_VOICE="\${GROK_TTS_VOICE:-\${CODEX__TTS_VOICE:-af_kore}}"
 export CODEX__TTS_VOICE="\$GROK_TTS_VOICE"
