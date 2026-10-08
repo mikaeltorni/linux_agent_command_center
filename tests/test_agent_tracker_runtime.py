@@ -2081,6 +2081,22 @@ def test_empty_trailing_title_override_keeps_summary_generation(monkeypatch):
     print(None, file=sys.stderr)
 
 
+def test_resume_prompt_keeps_trailing_title_like_tokens():
+    """Keep title-like tokens in resume prompts that do not summarize titles.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none", file=sys.stderr)
+    tracker = load_tracker_module()
+
+    args = tracker.parse_args(["cr", "continue", "-t", "keep title literal"])
+
+    assert args.prompt == ["continue", "-t", "keep title literal"]
+    assert not hasattr(args, "title_override")
+    print(None, file=sys.stderr)
+
+
 def test_qa_sets_terminal_title_from_prompt_summary(monkeypatch):
     """Local launches title the terminal with the summarized feature label."""
     tracker = load_tracker_module()
