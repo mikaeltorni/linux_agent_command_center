@@ -59,6 +59,14 @@ cannot hide this draft. A Codex follow-up requires its own task-start event.
 
 `agent-command-center monitor` continuously tracks these sessions;
 `agent-command-center watch-sessions-once` runs one scan and publishes status.
+A fresh Codex window shows `INIT` in muted blue-gray (`#7f8ea3`) until its
+native task-start event arrives. Blank panes, startup repaints and unconfirmed
+spinner frames keep this state without starting a timer or signaling completion.
+The task-start event switches the display to its run timer; confirmed finishes
+retain `DONE`. Restored completion footers, drafts and blocked states keep their
+normal status. The focused window continues to use its teal selection outline.
+The saved startup regressions and runner are listed in
+[tests/startup_init_coverage.md](tests/startup_init_coverage.md).
 While that exact Codex thread has an active goal in its selected account, the
 elapsed display follows that goal's native creation timestamp across Working
 turns and turns purple. Paused and completed goals use the current task's normal
