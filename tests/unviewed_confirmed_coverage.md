@@ -18,6 +18,8 @@ uses fresh pytest state. The confirmed completion fixtures reflect the taskbar
 | New confirmed turn after local acknowledgement | `test_later_confirmed_turn_rearms_cycle_ledger`: status 0 then 1; a later ready marker yields status 0, second activation 101 and ledger RECENT. |
 | Saved unread finish remains eligible irrespective of age/prior phase | `test_saved_unread_finish_survives_age_and_phase_redraw`: status 0, activation 101, ledger stores OLD. |
 | Legacy timestamp-only payloads, failed activation, corruption, active window, new turn, badge order and workspace wrap | Retained `test_acc_unviewed_tasks.py` public CLI checks. |
+| No Notes id; publisher uses tmux name or tracker key | `test_completion_without_notes_id_uses_published_identity`: unread status 0, activation 101, then status 1; read status 1 and no activation on either call. Covers both fallback paths. |
+| Assigned Notes id outranks fallback identities | `test_notes_id_remains_primary_over_tmux_fallback`: status 1 and only focus/workspace probes for a mismatched window identity. |
 | Shared argument validation and direct number/grid selection | Retained `test_acc_window_select.py` and conflicting-mode checks; no new parser or operands. |
 
 No GUI windows are opened and real taskbar acknowledgement files are never written.

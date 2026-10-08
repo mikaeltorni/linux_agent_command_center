@@ -173,3 +173,56 @@ def test_later_confirmed_turn_rearms_cycle_ledger(tmp_path, monkeypatch):
     assert json.loads((tmp_path / 'window-cycle-viewed.json').read_text()) == {'session': RECENT}
     assert [call[-1] for call in calls if call[1] == 'windowactivate'] == ['101', '101']
     print(None)
+
+
+@pytest.mark.parametrize('identity', ['tmux_name', 'key'])
+@pytest.mark.parametrize('unread', [True, False])
+def test_completion_without_notes_id_uses_published_identity(tmp_path, monkeypatch, identity, unread):
+    """Resolve note-free terminals through the publisher's fallback identity.
+
+    Parameters: tmp_path - isolated state; monkeypatch - environment fixture;
+    identity - tmux name or tracker key used when no Notes id exists;
+    unread - taskbar completion decision that selection must preserve.
+    Returns: None.
+    """
+    print(f'tmp_path={tmp_path!r} monkeypatch={monkeypatch!r} identity={identity!r} unread={unread!r}')
+    window = publish(tmp_path, monkeypatch, OLD,
+                     dict(phase='DONE', unread=unread, confirmed=True, completedAt=OLD))
+    snapshot = tmp_path / 'agent_status_snapshot.json'
+    data = json.loads(snapshot.read_text())
+    row = data['entries'][0]
+    row['note_id'] = ''
+    if identity == 'key':
+        row['tmux_name'] = ''
+        payload = tmp_path / 'model_status_bar.json'
+        agents = json.loads(payload.read_text())
+        agents['providers'][0]['agents'][0]['tmux_name'] = ''
+        payload.write_text(json.dumps(agents))
+    snapshot.write_text(json.dumps(data))
+    publish_window_index([IndexedWindow(row[identity], window.number, window.x11_id,
+                                      window.desktop, window.x, window.y, window.width,
+                                      window.height)], tmp_path / 'outline_window_index.json')
+    calls = []
+    assert invoke(calls) == (0 if unread else 1)
+    assert [call[-1] for call in calls if call[1] == 'windowactivate'] == (['101'] if unread else [])
+    assert invoke(calls) == 1
+    assert [call[-1] for call in calls if call[1] == 'windowactivate'] == (['101'] if unread else [])
+    print(None)
+
+
+def test_notes_id_remains_primary_over_tmux_fallback(tmp_path, monkeypatch):
+    """Preserve exact Notes identity when a terminal has an assigned note.
+
+    Parameters: tmp_path - isolated state; monkeypatch - environment fixture.
+    Returns: None.
+    """
+    print(f'tmp_path={tmp_path!r} monkeypatch={monkeypatch!r}')
+    window = publish(tmp_path, monkeypatch, OLD,
+                     dict(phase='DONE', unread=True, confirmed=True, completedAt=OLD))
+    publish_window_index([IndexedWindow('acc-test', window.number, window.x11_id,
+                                      window.desktop, window.x, window.y, window.width,
+                                      window.height)], tmp_path / 'outline_window_index.json')
+    calls = []
+    assert invoke(calls) == 1
+    assert all(call[1] in ('get_desktop', 'getactivewindow') for call in calls)
+    print(None)

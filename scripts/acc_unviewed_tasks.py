@@ -122,6 +122,7 @@ def unviewed_tasks(
     Confirmed completions follow the taskbar's stable identity and age rule;
     legacy payloads retain its first-seen DONE rule. Corrupt
     documents and rows without a matching lifecycle identity are skipped.
+    Window identity follows the publisher: note id, tmux name, then tracker key.
     This is a read-only join; real workspace placement comes from the index.
 
     Returns: eligible completed tasks in published window order.
@@ -141,8 +142,9 @@ def unviewed_tasks(
     if not isinstance(entries, list) or not isinstance(providers, list):
         print([])
         return []
-    by_note = {str(row.get('note_id')): row for row in entries
-               if isinstance(row, dict) and row.get('note_id')}
+    by_note = {str(row.get('note_id') or row.get('tmux_name') or row.get('key')): row
+               for row in entries if isinstance(row, dict)
+               and (row.get('note_id') or row.get('tmux_name') or row.get('key'))}
     by_key = {}
     for provider in providers:
         if not isinstance(provider, dict) or not isinstance(provider.get('agents'), list):
