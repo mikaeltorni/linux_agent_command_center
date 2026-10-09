@@ -767,8 +767,12 @@ Use `--` if a literal prompt must start with an option-looking word.
   Wider gaps separate phases, medium gaps separate features, and each feature's
   3.1 tests, 3.2 code and 3.3 commit actions get separate cells. The caption
   identifies the current numbered substep and feature, for example
-  `3.2 Write code · parser · 1 out of 6`. Counts measure completed code actions
-  across the planned features; skipped actions are excluded.
+  `3.2 Write code · parser · 1 out of 6`. Feature numbers advance after the two
+  setup phases: the second feature uses `4.1`/`4.2`/`4.3`, and the fifteenth
+  feature's code step displays `17.2 Write code`. Numbers follow each feature's
+  first appearance in the plan, including skipped features, and documentation
+  uses the next number after the last feature. Counts measure completed code
+  actions across the planned features; skipped actions are excluded.
   ACC gives each wrapped session its own `tmp/workflow/<session-id>.md` inside
   the launch project, so simultaneous tasks keep separate plans. The initial
   plan retains the four-row `## Tasks` table and adds `## Microsteps` with
@@ -777,7 +781,9 @@ Use `--` if a literal prompt must start with an option-looking word.
   4 Write documentation. Within Write code, each feature finishes 3.1 saved
   checks and baseline, 3.2 implementation and cumulative checks, then 3.3 commit
   and required delivery before the next feature begins. Documentation follows
-  all feature cycles. Non-code rows use `-` for Feature and Stage. Agents update
+  all feature cycles. These stored outer phase and `3.1`/`3.2`/`3.3` stage IDs
+  stay the same for every feature; the UI derives sequential display numbers
+  without rewriting the plan. Non-code rows use `-` for Feature and Stage. Agents update
   this same file at every transition. Legacy five-column microsteps and
   phase-only plans at `tmp/workflow.md` retain their earlier captions.
   From the first tracked terminal frame, an assigned source with a missing,
