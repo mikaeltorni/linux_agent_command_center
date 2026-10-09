@@ -691,47 +691,56 @@ def agent_tts_available() -> bool:
     return Path(agent_tts_bin()).is_file() or shutil.which("agent-tts") is not None
 
 
+def agent_tts_state_environment() -> dict[str, str]:
+    """Select the shared ACC settings directory for every speech delegation.
+
+    Parameters: none.
+    Returns: nonsecret state-directory environment overrides for the engine.
+    """
+    print("parameters=none", file=sys.stderr)
+    result = {"CODEX_AGENT_TRACKER_STATE_DIR": str(STATE_DIR)}
+    print(result, file=sys.stderr)
+    return result
+
+
 def run_agent_tts(args: list[str], *, inherit_output: bool = False) -> int:
     """Run the `agent-tts` engine synchronously, degrading gracefully.
 
-    Args:
-        args: Engine subcommand and arguments (e.g. ``["speed", "2"]``).
-        inherit_output: When True, let the engine write to this process's
-            stdout/stderr (used by the read/printing verbs speed/volume/silent);
-            otherwise output is suppressed.
-
-    Returns:
-        The engine exit code, or 0 when the engine is not installed (a missing
-        optional engine must not fail the caller).
+    Parameters: args - engine command arguments; inherit_output - allow engine output for settings commands.
+    Returns: engine exit code, or 0 when the optional engine is absent or cannot launch.
     """
+    print(f"args={args} inherit_output={inherit_output}", file=sys.stderr)
     if not agent_tts_available():
         append_log("agent-tts not installed; skipping speech delegation")
+        print(0, file=sys.stderr)
         return 0
     streams = {} if inherit_output else {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
     try:
-        result = subprocess.run([agent_tts_bin(), *args], check=False, **streams)
+        result = subprocess.run(
+            [agent_tts_bin(), *args], check=False,
+            env={**os.environ, **agent_tts_state_environment()}, **streams,
+        )
     except Exception as exc:
         append_log(f"agent-tts launch failed: {exc}")
+        print(0, file=sys.stderr)
         return 0
+    print(result.returncode, file=sys.stderr)
     return result.returncode
 
 
 def spawn_agent_tts(args: list[str], *, terminal_pid: int | None = None) -> None:
     """Detach speech, optionally using a tracked process's terminal context.
 
-    Args:
-        args: Arguments for the standalone engine.
-        terminal_pid: Agent process supplying window/tmux/display identity.
-            None preserves caller context (native hooks); a missing process
-            resolves as unknown rather than borrowing the monitor's terminal.
-            Only desktop identity fields are forwarded, never credentials.
+    Parameters: args - engine arguments; terminal_pid - optional agent process supplying desktop identity only.
+    Returns: None.
     """
+    print(f"args={args} terminal_pid={terminal_pid}", file=sys.stderr)
     if not agent_tts_available():
         append_log("agent-tts not installed; skipping async speech delegation")
+        print(None, file=sys.stderr)
         return
-    context = {}
+    env = {**os.environ, **agent_tts_state_environment()}
     if terminal_pid is not None:
-        env = dict(os.environ)
         for name in ("TMUX", "TMUX_PANE", "WINDOWID"):
             env.pop(name, None)
         terminal_env = read_environ(terminal_pid)
@@ -741,7 +750,6 @@ def spawn_agent_tts(args: list[str], *, terminal_pid: int | None = None) -> None
         if not env.get("TMUX") and not env.get("WINDOWID"):
             # The engine treats a tmux context without a pane as unknown.
             env["TMUX"] = "unresolved"
-        context["env"] = env
         append_log(
             f"speech terminal context pid={terminal_pid} "
             f"pane={env.get('TMUX_PANE', '')} window={env.get('WINDOWID', '')}"
@@ -753,10 +761,11 @@ def spawn_agent_tts(args: list[str], *, terminal_pid: int | None = None) -> None
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             start_new_session=True,
-            **context,
+            env=env,
         )
     except Exception as exc:
         append_log(f"agent-tts async launch failed: {exc}")
+    print(None, file=sys.stderr)
 
 
 def load_state() -> dict:
@@ -5919,19 +5928,10 @@ def cmd_silent(args) -> int:
     """
     print(f"args={args}", file=sys.stderr)
     action = getattr(args, "action", None) or "toggle"
-    state_variable = "CODEX_AGENT_TRACKER_STATE_DIR"
-    previous_state_dir = os.environ.get(state_variable)
-    os.environ[state_variable] = str(STATE_DIR)
-    try:
-        result = run_agent_tts(
-            ["silent", action, "--voice", args.voice, "--codex-home", args.codex_home],
-            inherit_output=True,
-        )
-    finally:
-        if previous_state_dir is None:
-            os.environ.pop(state_variable, None)
-        else:
-            os.environ[state_variable] = previous_state_dir
+    result = run_agent_tts(
+        ["silent", action, "--voice", args.voice, "--codex-home", args.codex_home],
+        inherit_output=True,
+    )
     print(result, file=sys.stderr)
     return result
 
