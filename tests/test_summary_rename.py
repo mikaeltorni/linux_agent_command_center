@@ -125,5 +125,50 @@ class SummaryRenameTests(unittest.TestCase):
         controller.finish()
         print(None)
 
+    def test_inline_event_loop_saves_or_cancels_without_leaking_keys(self):
+        """Keep typed input inside the editor and release it on Enter or Esc.
+
+        Parameters: self - the test case.
+        Returns: None.
+        """
+        print(f'self={object.__repr__(self)}')
+        import ctypes as C
+        from summary_inline_x11 import InlineSummaryController, Event
+        for exit_key, expected in [('Return', 'abc'), ('Escape', 'Original')]:
+            with self.subTest(exit_key=exit_key), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                sessions.record_session(kind='codex', project_path='/tmp/demo', project_name='demo', summary='Original', tmux_name='acc-test', session_id='test', root=root)
+                lib, display, banner = MagicMock(), MagicMock(), MagicMock()
+                lib.XGrabKeyboard.return_value = 0
+                lib.XPending.side_effect = [1, 1, 1, 1, 1, 0]
+                source = Event()
+                source.key.type = 2
+                source.key.window = 42
+                lib.XNextEvent.side_effect = lambda dpy, pointer: C.memmove(pointer, C.byref(source), C.sizeof(source))
+                controller = InlineSummaryController(display, lib, banner, MagicMock())
+                host = SimpleNamespace(spec=SimpleNamespace(x11_id=42, note_id='acc-test'), last_frame=None)
+                with patch('summary_inline_x11.session_for_outline', return_value={'id': 'test', 'summary': 'Original'}), patch('summary_inline_x11.decode_key', side_effect=[('F2', ''), ('a', 'a'), ('b', 'b'), ('c', 'c'), (exit_key, '')]), patch('summary_inline_x11.rename_summary', side_effect=lambda session_id, text: rename.rename_summary(session_id, text, root=root)), patch('summary_rename.apply_session_window_title'):
+                    controller.poll({'acc-test': host})
+                self.assertEqual(sessions.get_session('test', root=root)['summary'], expected)
+                self.assertIsNone(controller.editor)
+                lib.XUngrabKeyboard.assert_called_once()
+                banner.return_value.destroy.assert_called_once()
+        print(None)
+
+    def test_inline_caret_navigation_and_escape_action(self):
+        """Show a live caret and report cancellation without committing a draft.
+
+        Parameters: self - the test case.
+        Returns: None.
+        """
+        print(f'self={object.__repr__(self)}')
+        editor = rename.SummaryEditor('test', 'ab')
+        editor.key('Left', '')
+        editor.key('x', 'x')
+        self.assertEqual(editor.value, 'axb')
+        self.assertIn('ax▏b', editor.render())
+        self.assertEqual(editor.key('Escape', ''), ('cancel', 'axb'))
+        print(None)
+
 if __name__ == '__main__':
     unittest.main()

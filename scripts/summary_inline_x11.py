@@ -56,7 +56,10 @@ def decode_key(lib, event):
         text = chr(symbol.value & 0xFFFFFF)
     elif 0xA0 <= symbol.value <= 0xFF:
         text = chr(symbol.value)
-    result = ((name or b'').decode('ascii', errors='replace'), text)
+    symbol_name = (name or b'').decode('ascii', errors='replace')
+    if event.state & 4:
+        symbol_name = 'Ctrl+' + symbol_name.lower()
+    result = (symbol_name, text)
     print(result)
     return result
 
@@ -110,13 +113,14 @@ class InlineSummaryController:
                         self.begin(host)
             else:
                 action, value = self.editor.key(symbol, text)
-                if action == 'save':
-                    if value.strip():
-                        try:
+                if action in ('save', 'cancel'):
+                    try:
+                        if action == 'save' and value.strip():
                             rename_summary(self.editor.session_id, value)
-                        except (ValueError, OSError):
-                            pass  # keep original on missing/stale registry
-                    self.finish()
+                    except (ValueError, OSError):
+                        pass  # keep original on missing/stale registry
+                    finally:
+                        self.finish()
         self.paint()
         self.lib.XFlush(self.display.dpy)
         print(None)
@@ -144,7 +148,7 @@ class InlineSummaryController:
         print(f'self={object.__repr__(self)}')
         if self.editor is not None and self.host.last_frame is not None:
             x, y, width, height = self.host.last_frame
-            self.banner.update_spec(self.spec_factory('Rename: ' + self.editor.value + ' ▏  Enter saves', 0, (245, 245, 245)))
+            self.banner.update_spec(self.spec_factory('Rename: ' + self.editor.render() + '  Enter saves · Esc cancels', 0, (245, 245, 245)))
             parent = self.display.toplevel_ancestor(self.host.spec.x11_id)
             offset = self.display.window_geometry(parent) if parent is not None else None
             self.banner.place(x, y, width, self.host.spec.thickness, parent, offset)

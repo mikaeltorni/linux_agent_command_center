@@ -18,3 +18,5 @@ Success and quoted summary: test_rename_parser_and_dispatch; missing target/summ
 F5 blank initial CLI draft: test_cli_editor_opens_blank; current Enter/rejection/registry preservation checks retained.
 
 F6 terminal top/frame attachment: test_editor_stays_at_terminal_top_inside_frame verifies 32px titlebar offset and parent-relative placement, never a root-level dialog.
+
+F7: test_inline_event_loop_saves_or_cancels_without_leaking_keys drives F2/type/Enter or Escape through ctypes event loop; real temporary registry reads verify save vs preservation, keyboard ungrab and banner cleanup. test_inline_caret_navigation_and_escape_action checks real-time caret and cancel selector.

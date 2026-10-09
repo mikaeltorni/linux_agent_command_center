@@ -63,6 +63,7 @@ class SummaryEditor:
         print(f'self={object.__repr__(self)} session_id={session_id} initial={initial}')
         self.session_id = session_id
         self.value = initial
+        self.cursor = len(initial)
         print(None)
 
     def key(self, symbol: str, text: str) -> tuple[str, str]:
@@ -74,11 +75,41 @@ class SummaryEditor:
         print(f'self={object.__repr__(self)} symbol={symbol} text={text}')
         if symbol in ('Return', 'KP_Enter'):
             result = ('save', self.value)
+        elif symbol == 'Escape':
+            result = ('cancel', self.value)
         else:
-            if symbol == 'BackSpace':
-                self.value = self.value[:-1]
-            elif text and text.isprintable():
-                self.value = (self.value + text)[:180]
+            if symbol == 'Left':
+                self.cursor = max(0, self.cursor - 1)
+            elif symbol == 'Right':
+                self.cursor = min(len(self.value), self.cursor + 1)
+            elif symbol in ('Home', 'Ctrl+a'):
+                self.cursor = 0
+            elif symbol in ('End', 'Ctrl+e'):
+                self.cursor = len(self.value)
+            elif symbol == 'Ctrl+u':
+                self.value = self.value[self.cursor:]
+                self.cursor = 0
+            elif symbol == 'BackSpace' and self.cursor:
+                self.value = self.value[:self.cursor - 1] + self.value[self.cursor:]
+                self.cursor -= 1
+            elif symbol == 'Delete':
+                self.value = self.value[:self.cursor] + self.value[self.cursor + 1:]
+            elif text and text.isprintable() and not symbol.startswith('Ctrl+'):
+                available = 180 - len(self.value)
+                inserted = text[:available]
+                self.value = self.value[:self.cursor] + inserted + self.value[self.cursor:]
+                self.cursor += len(inserted)
             result = ('edit', self.value)
+        print(result)
+        return result
+
+    def render(self) -> str:
+        """Render the live draft with an insertion caret.
+
+        Parameters: self - editor.
+        Returns: draft text with its current caret position.
+        """
+        print(f'self={object.__repr__(self)}')
+        result = self.value[:self.cursor] + '▏' + self.value[self.cursor:]
         print(result)
         return result
