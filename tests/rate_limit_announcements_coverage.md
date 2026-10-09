@@ -1,6 +1,6 @@
 # Rate-limit speech checks
 
-Current follow-up queue: authoritative ledger at `/home/mk/projects/agent_command_center/tmp/workflow/59127ea55ea64be1b129fff29b73e60a.md`, row 1: “make sure that you only say it once per harness instance for sure”. Checkpoint: repair verified; 36 announcement checks and 302 cumulative checks passed; announcement suite repeated twice in one process (36 passing each). Baseline had 16 failures plus the later saved missing-sibling regression, all fixed.
+Prior instance-dedupe repair: authoritative ledger at `/home/mk/projects/agent_command_center/tmp/workflow/59127ea55ea64be1b129fff29b73e60a.md`, row 1: “make sure that you only say it once per harness instance for sure”. Checkpoint: repair verified; 36 announcement checks and 302 cumulative checks passed; announcement suite repeated twice in one process (36 passing each). Baseline had 16 failures plus the later saved missing-sibling regression, all fixed.
 
 | Instance-dedupe observation | Saved public watch case / expected result |
 | --- | --- |
@@ -31,3 +31,9 @@ No new command or operand parser is introduced. Existing `watch-sessions-once` d
 The older `tests/test_rate_phase.py` prose case expects DONE instead of the newer startup INIT contract. It fails unchanged on live master (1 failed, 10 passed); it is outside this speech change. Its other ten checks remain part of focused validation.
 
 Broader runtime/installer validation executed 539 passing checks and reproduced three unrelated failures unchanged on live master: the two retired skill-preamble expectations in test_agent_tracker_runtime.py and the standalone installer fixture missing ISC_COMPONENT_LIB_DIR. Actual deployment uses the shared installer environment; no installer implementation was changed.
+
+Current wording queue: authoritative plan row 1, “it should say like codex instance x ratelimited, reset in x.” Workspace suppression remains row 2 and is deferred. No command grammar, public read, or rejection owner changes; retained non-limit and freshness checks remain unchanged.
+
+Saved public watch checks require “Codex instance 2 rate limited. Reset in 2 minutes.” and each other named harness instance without project text. `test_reset_duration_wording` covers 1 second rounded to 1 minute, 1 hour and 1 minute, and 1 day and 2 hours and 3 minutes. Missing reset remains omitted.
+
+Wording baseline: 16 failing old-text assertions, 23 passing. After formatting change the documented cumulative runner passes 305 checks (39 announcement checks); state/detection and workspace delegation unchanged.
