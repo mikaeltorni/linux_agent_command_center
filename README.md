@@ -1213,25 +1213,30 @@ produce a finish announcement on its own.
 
 ### Silent mode
 
-`agent-command-center silent` mutes every TTS announcement (Codex, Claude,
-API and Local alike) across the daemon and per-turn hooks. Switching state speaks
-its own confirmation line — "silent mode enabled / unmuted" — that always plays,
-even while muted, so the toggle is audible.
+`acc silent` mutes every TTS announcement across ACC harnesses and per-turn
+hooks. The same setting applies to Codex account shortcuts `cx1`–`cx9`; they do
+not keep separate mute flags. Switching state speaks its own confirmation line
+— "silent mode enabled / unmuted" — that always plays, even while muted, so the
+toggle is audible.
 
 ```bash
-agent-command-center silent on      # mute all announcements
-agent-command-center silent off     # restore announcements
-agent-command-center silent toggle  # flip the current state (default action)
-agent-command-center silent status  # print "on" or "off"
-codex-agents-silent toggle          # same, via the shell helper
+acc silent on      # mute all announcements
+acc silent off     # restore announcements
+acc silent toggle  # flip the current state (default action)
+acc silent status  # print "on" or "off"
+agent-command-center silent status  # same, through the dispatcher directly
+codex-agents-silent toggle           # same, via the shell helper
 ```
 
 These commands delegate to the `agent-tts` engine, which owns the toggle. The
-state persists to `~/.local/state/agent-tts/silent`. The `ATTS_SILENT`
-environment variable (legacy `ACC_SILENT` still honored) overrides the persisted
-flag for a single invocation (`ATTS_SILENT=1 …` mutes, `ATTS_SILENT=0 …` forces
-sound). While muted, voice clips are still synthesized and cached — only playback
-is skipped — so the first announcement after unmuting has no extra latency.
+state uses ACC's shared state directory, `~/.local/state/codex-agent-tracker`
+by default, and is stored in its `silent` file. The directory follows
+`CODEX_AGENT_TRACKER_STATE_DIR`; `ATTS_STATE_DIR` can override the engine state
+directory. The `ATTS_SILENT` environment variable (legacy `ACC_SILENT` still
+honored) overrides the persisted flag for a single invocation
+(`ATTS_SILENT=1 …` mutes, `ATTS_SILENT=0 …` forces sound). While muted, voice
+clips are still synthesized and cached — only playback is skipped — so the first
+announcement after unmuting has no extra latency.
 
 ### TTS speed
 
