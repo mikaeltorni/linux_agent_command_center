@@ -16,14 +16,14 @@ Runner (fresh pytest fixtures per case):
 
 | Public observation | Saved case / independently expected result |
 | --- | --- |
-| First auto-continue countdown | test_countdown_announces_once_across_ticks_and_saved_state: CX 2, Codex; widget; 2 minutes; original voice/home/PID |
+| First auto-continue countdown | test_countdown_announces_once_across_ticks_and_saved_state: Codex instance 2; 2 minutes; original voice/home/PID; no workspace |
 | Repeated countdown, persisted state, recovery | Same case: one speech after ticks/reload, two after recovery and next limit |
 | Other harnesses / missing reset | test_other_harness_429_announces_without_inventing_a_reset: named identity for eight harnesses; one speech, no reset claim |
 | CX isolation / expired reset | test_account_limits_use_the_affected_cx_only: CX2 silent, CX1 announces 1 minute, expired limit silent |
 | Non-limit states | test_non_rate_limit_states_do_not_speak: prose/draft, 503, capacity and interruption silent |
 | Separate CX episodes | test_independent_accounts_keep_separate_episodes: each account speaks once, returning to CX1 remains suppressed |
 | Quiet launches / account probes | test_probe_and_suppressed_session_do_not_announce: no speech |
-| Missing tracked process | test_missing_process_uses_registered_voice_and_unknown_workspace: registered home/project, explicit resolved workspace, no borrowed monitor PID |
+| Missing tracked process | test_missing_process_uses_registered_voice_without_workspace: registered home/voice, no workspace suffix, no borrowed monitor PID |
 | Missing TTS, stale snapshot | test_unavailable_audio_and_stale_snapshot_preserve_episode: unavailable engine retries; stale snapshot never rearms |
 
 No new command or operand parser is introduced. Existing `watch-sessions-once` dispatch validation remains unchanged. Audio and external desktop effects are mocked. Snapshot freshness and episode state are tested through the public watch command, using real publisher classification and a temporary snapshot.
@@ -37,3 +37,9 @@ Current wording queue: authoritative plan row 1, “it should say like codex ins
 Saved public watch checks require “Codex instance 2 rate limited. Reset in 2 minutes.” and each other named harness instance without project text. `test_reset_duration_wording` covers 1 second rounded to 1 minute, 1 hour and 1 minute, and 1 day and 2 hours and 3 minutes. Missing reset remains omitted.
 
 Wording baseline: 16 failing old-text assertions, 23 passing. After formatting change the documented cumulative runner passes 305 checks (39 announcement checks); state/detection and workspace delegation unchanged.
+
+Workspace queue row 2: “Remove the workspace announcement”. Saved public watch test `test_rate_speech_disables_engine_workspace_only_for_that_call` captures actual Popen arguments/environment for all nine harnesses with and without tracked processes. Requires the engine's existing ATTS_ANNOUNCE_WORKSPACE=0 control, no explicit workspace, one call over repeated ticks, retained mute state, unchanged parent configuration and workspace enabled for ordinary detached speech. Existing public countdown and missing-process checks also require this per-call selection. No new command/operand/rejection owner or public read; prior rejection bodies remain unchanged.
+
+The new fixture initially assumed ATTS_STATE_DIR was always materialized; current tracker correctly forwards CODEX_AGENT_TRACKER_STATE_DIR and preserves explicit engine overrides. Corrected the assertion to that existing contract, with shared-mute tests retained.
+
+Corrected saved checks replayed against the previous committed tracker in an isolated tmp snapshot: 20 intended failures, 37 passing. Current cumulative runner (above plus test_silent_announcements.py and test_acc_silent.py): 362 passing. Announcement suite repeated twice in one process: 57 passing each. Installed engine with_workspace_suffix leaves the message unchanged for workspace 3 and unresolved workspace when the per-call control is 0; no audio played.
