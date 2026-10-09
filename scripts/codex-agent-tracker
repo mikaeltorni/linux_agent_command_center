@@ -5910,21 +5910,30 @@ def cmd_title(args) -> int:
 
 
 def cmd_silent(args) -> int:
-    """Mute or unmute every agent TTS announcement (delegated to agent-tts).
+    """Mute or unmute TTS announcements through the shared ACC state.
 
-    Supports ``on``, ``off``, ``toggle`` (default) and ``status``. The persisted
-    toggle, its confirmation announcement, and the printed state are all owned by
-    the ``agent-tts`` engine; this is a thin pass-through that keeps the
-    ``agent-command-center silent`` command working.
-
-    Returns:
-        The engine exit code, or 0 when the engine is not installed.
+    Supports ``on``, ``off``, ``toggle`` (default), and ``status``. Harness
+    wrappers share ``STATE_DIR`` through ``CODEX_AGENT_TRACKER_STATE_DIR``.
+    Parameters: args - parsed silent command arguments.
+    Returns: the engine exit code, or 0 when the engine is not installed.
     """
+    print(f"args={args}", file=sys.stderr)
     action = getattr(args, "action", None) or "toggle"
-    return run_agent_tts(
-        ["silent", action, "--voice", args.voice, "--codex-home", args.codex_home],
-        inherit_output=True,
-    )
+    state_variable = "CODEX_AGENT_TRACKER_STATE_DIR"
+    previous_state_dir = os.environ.get(state_variable)
+    os.environ[state_variable] = str(STATE_DIR)
+    try:
+        result = run_agent_tts(
+            ["silent", action, "--voice", args.voice, "--codex-home", args.codex_home],
+            inherit_output=True,
+        )
+    finally:
+        if previous_state_dir is None:
+            os.environ.pop(state_variable, None)
+        else:
+            os.environ[state_variable] = previous_state_dir
+    print(result, file=sys.stderr)
+    return result
 
 
 def cmd_speed(args) -> int:
