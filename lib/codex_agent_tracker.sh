@@ -166,6 +166,8 @@ configure_codex_agent_tracker() {
   acc_install_window_select_hotkeys "$bin_dir"
   run_as_target install -D -m 0644 "$scripts_source/kitty_outline.py" "$bin_dir/kitty_outline.py"
   run_as_target install -D -m 0644 "$scripts_source/kitty_session_title.py" "$bin_dir/kitty_session_title.py"
+  run_as_target install -D -m 0644 "$scripts_source/summary_rename.py" "$bin_dir/summary_rename.py"
+  run_as_target install -D -m 0644 "$scripts_source/summary_inline_x11.py" "$bin_dir/summary_inline_x11.py"
   run_as_target install -D -m 0644 "$scripts_source/kitty_outline_helper.py" "$bin_dir/kitty_outline_helper.py"
   run_as_target install -D -m 0644 "$scripts_source/acc_cli_windows.py" "$bin_dir/acc_cli_windows.py"
   run_as_target install -D -m 0644 "$scripts_source/worktree_transfer.py" "$bin_dir/worktree_transfer.py"
