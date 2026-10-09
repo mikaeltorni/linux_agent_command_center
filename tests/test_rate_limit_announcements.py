@@ -98,7 +98,7 @@ def test_countdown_announces_once_across_ticks_and_saved_state(watch):
     assert run(pane) == 0
     assert len(context["speech"]) == 1
     args, kwargs = context["speech"][0]
-    assert args[args.index("--text") + 1] == "CX 2, Codex. Project widget has hit its rate limit. Resets in 2 minutes."
+    assert args[args.index("--text") + 1] == "Codex instance 2 rate limited. Reset in 2 minutes."
     assert args[args.index("--voice") + 1] == "af_sky"
     assert args[args.index("--codex-home") + 1] == "/isolated/account"
     assert kwargs == {"terminal_pid": 123}
@@ -113,9 +113,9 @@ def test_countdown_announces_once_across_ticks_and_saved_state(watch):
     print(None)
 
 
-@pytest.mark.parametrize("kind,label", [("claude", "CC 1, Claude"), ("grok", "GK 1, Grok"),
-    ("openrouter", "OA 1, OpenRouter"), ("nvidia", "NA 1, NVIDIA"), ("qwen", "QA 1, Local"),
-    ("opencode", "OC 1, OpenCode"), ("cline", "CL 1, Cline"), ("api", "AP 1, API")])
+@pytest.mark.parametrize("kind,label", [("claude", "Claude instance 1"), ("grok", "Grok instance 1"),
+    ("openrouter", "OpenRouter instance 1"), ("nvidia", "NVIDIA instance 1"), ("qwen", "Local instance 1"),
+    ("opencode", "OpenCode instance 1"), ("cline", "Cline instance 1"), ("api", "API instance 1")])
 def test_other_harness_429_announces_without_inventing_a_reset(watch, kind, label):
     """Announce explicit throttling for every harness, with no guessed deadline.
 
@@ -127,7 +127,7 @@ def test_other_harness_429_announces_without_inventing_a_reset(watch, kind, labe
     run("■ API Error: 429 Too Many Requests\n› \n", kind=kind)
     assert len(context["speech"]) == 1
     args = context["speech"][0][0]
-    assert args[args.index("--text") + 1] == f"{label}. Project widget has hit its rate limit."
+    assert args[args.index("--text") + 1] == f"{label} rate limited."
     run("■ API Error: 429 Too Many Requests\n› \n", kind=kind)
     assert len(context["speech"]) == 1
     print(None)
@@ -150,8 +150,8 @@ def test_account_limits_use_the_affected_cx_only(watch):
     assert context["speech"] == []
     run("› \n", instance="1")
     assert len(context["speech"]) == 1
-    assert "CX 1, Codex" in context["speech"][0][0][2]
-    assert "Resets in 1 minute." in context["speech"][0][0][2]
+    assert "Codex instance 1" in context["speech"][0][0][2]
+    assert "Reset in 1 minute." in context["speech"][0][0][2]
     context["now"] += timedelta(seconds=60)
     run("› \n", instance="1")
     assert len(context["speech"]) == 1
@@ -209,8 +209,8 @@ def test_independent_accounts_keep_separate_episodes(watch):
     run(pane, instance="2")
     run(pane, instance="1")
     assert len(context["speech"]) == 2
-    assert "CX 1, Codex" in context["speech"][0][0][2]
-    assert "CX 2, Codex" in context["speech"][1][0][2]
+    assert "Codex instance 1" in context["speech"][0][0][2]
+    assert "Codex instance 2" in context["speech"][1][0][2]
     print(None)
 
 
@@ -252,7 +252,7 @@ def test_missing_process_uses_registered_voice_and_unknown_workspace(watch):
     context["speech"].clear()
     assert tracker.announce_rate_limits_once(context["state"], context["rows"]) == 1
     args, kwargs = context["speech"][0]
-    assert "Project widget" in args[2]
+    assert args[2] == "Codex instance 2 rate limited. Reset in 2 minutes."
     assert args[args.index("--codex-home") + 1] == "/isolated/account"
     assert args[args.index("--workspace") + 1] == "3"
     assert kwargs == {"terminal_pid": None}
@@ -379,7 +379,7 @@ def test_upgrade_preserves_legacy_session_announcements(multi_watch):
     assert context["speech"] == []
     run([("acc-third", "codex", "3", pane)])
     assert len(context["speech"]) == 1
-    assert "CX 3, Codex" in context["speech"][0][0][2]
+    assert "Codex instance 3" in context["speech"][0][0][2]
     print(None)
 
 
@@ -415,4 +415,19 @@ def test_missing_blocked_sibling_cannot_rearm_instance(multi_watch):
     run([("acc-a", "grok", "1", healthy)])
     run([("acc-b", "grok", "1", pane)])
     assert len(context["speech"]) == 1
+    print(None)
+
+
+@pytest.mark.parametrize("countdown,expected", [("1s", "1 minute"), ("1h1m", "1 hour and 1 minute"), ("1d2h3m", "1 day and 2 hours and 3 minutes")])
+def test_reset_duration_wording(watch, countdown, expected):
+    """Speak rounded reset durations clearly without project metadata.
+
+    Parameters: watch - isolated public runner; countdown - remaining time; expected - independently required spoken duration.
+    Returns: None.
+    """
+    print(f"watch={watch} countdown={countdown} expected={expected}")
+    _, context, run = watch
+    run(f"Personal usage limit reached (Auto-continue is enabled)\nResuming in {countdown}\n")
+    assert len(context["speech"]) == 1
+    assert context["speech"][0][0][2] == f"Codex instance 2 rate limited. Reset in {expected}."
     print(None)

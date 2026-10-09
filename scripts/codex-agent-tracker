@@ -96,7 +96,7 @@ from tracker_phrase_automation import (
 )
 from session_prompt_history import discussion_for_session, prompts_for_session, show_prompt_history_popup
 from stale_pane_monitor import capture_pane_tail, resolve_agent_workspace_number, update_stopped_agents_from_panes
-from rate_limit_timer import KIND_IDENTITY_TAGS, read_status as read_rate_limit_status, timer_for_kind
+from rate_limit_timer import read_status as read_rate_limit_status, timer_for_kind
 from agent_status_publisher import background_status_publisher, provider_error_message, publish_agent_status_tick, read_status_snapshot
 from tracker_sessions import (
     SESSION_KINDS,
@@ -4231,7 +4231,7 @@ def recovered_rate_limit_instance(rows: list[dict], status: dict, at: datetime, 
 def rate_limit_announcement_text(row: dict, agent: dict, deadline: float, at: datetime) -> str:
     """Compose a concise harness/account message with known reset timing.
 
-    Parameters: row - lifecycle identity; agent - tracked project metadata;
+    Parameters: row - lifecycle identity; agent - tracked session metadata retained for caller compatibility;
         deadline - reset epoch or zero when unknown; at - reference UTC instant.
     Returns: complete spoken rate-limit message.
     """
@@ -4240,10 +4240,7 @@ def rate_limit_announcement_text(row: dict, agent: dict, deadline: float, at: da
     names = {"codex": "Codex", "claude": "Claude", "grok": "Grok", "openrouter": "OpenRouter",
              "nvidia": "NVIDIA", "qwen": "Local", "opencode": "OpenCode", "cline": "Cline", "api": "API"}
     instance = rate_limit_instance_key(row).rsplit(":", 1)[1]
-    identity = f"{KIND_IDENTITY_TAGS.get(kind, kind.upper())} {instance}, {names.get(kind, kind)}"
-    project = agent.get("project_name") or Path(str(row.get("project_path") or "")).name
-    subject = f"Project {project}" if project else "This session"
-    result = f"{identity}. {subject} has hit its rate limit."
+    result = f"{names.get(kind, kind)} instance {instance} rate limited."
     remaining = max(0, deadline - at.timestamp()) if deadline else 0
     if remaining:
         minutes = max(1, math.ceil(remaining / 60))
@@ -4251,7 +4248,7 @@ def rate_limit_announcement_text(row: dict, agent: dict, deadline: float, at: da
         hours, minutes = divmod(minutes, 60)
         parts = [f"{value} {unit}{'s' if value != 1 else ''}" for value, unit in
                  ((days, "day"), (hours, "hour"), (minutes, "minute")) if value]
-        result += f" Resets in {' and '.join(parts)}."
+        result += f" Reset in {' and '.join(parts)}."
     print(result)
     return result
 
