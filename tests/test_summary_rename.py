@@ -83,5 +83,25 @@ class SummaryRenameTests(unittest.TestCase):
         self.assertIsNone(controller.editor)
         print(None)
 
+    def test_cli_editor_opens_blank(self):
+        """Open a replacement draft without copying the generated summary.
+
+        Parameters: self - the test case.
+        Returns: None.
+        """
+        print(f'self={object.__repr__(self)}')
+        from summary_inline_x11 import InlineSummaryController
+        lib, display = MagicMock(), MagicMock()
+        lib.XGrabKeyboard.return_value = 0
+        controller = InlineSummaryController(display, lib, MagicMock(), MagicMock())
+        host = SimpleNamespace(spec=SimpleNamespace(x11_id=42, note_id='acc-test'), last_frame=None)
+        with patch('summary_inline_x11.session_for_outline', return_value={'id': 'test', 'summary': 'Original'}):
+            controller.begin(host)
+        self.assertEqual(controller.editor.value, '')
+        controller.editor.key('a', 'a')
+        self.assertEqual(controller.editor.key('Return', ''), ('save', 'a'))
+        controller.finish()
+        print(None)
+
 if __name__ == '__main__':
     unittest.main()
