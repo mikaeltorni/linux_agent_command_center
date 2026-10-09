@@ -1,0 +1,164 @@
+"""Inline summary editing on existing X11 terminal frames."""
+import ctypes as C
+from summary_rename import SummaryEditor, session_for_outline, rename_summary
+
+class KeyEvent(C.Structure):
+    _fields_ = [('type', C.c_int), ('serial', C.c_ulong), ('send_event', C.c_int),
+               ('display', C.c_void_p), ('window', C.c_ulong), ('root', C.c_ulong),
+               ('subwindow', C.c_ulong), ('time', C.c_ulong), ('x', C.c_int),
+               ('y', C.c_int), ('x_root', C.c_int), ('y_root', C.c_int),
+               ('state', C.c_uint), ('keycode', C.c_uint), ('same_screen', C.c_int)]
+
+class Event(C.Union):
+    _fields_ = [('type', C.c_int), ('key', KeyEvent), ('pad', C.c_long * 24)]
+
+
+def bind_keys(lib):
+    """Declare pointer-safe X11 key API signatures.
+
+    Parameters: lib - loaded X11 shared library.
+    Returns: None.
+    """
+    print(f'lib={lib}')
+    signatures = {
+        'XStringToKeysym': ([C.c_char_p], C.c_ulong),
+        'XKeysymToKeycode': ([C.c_void_p, C.c_ulong], C.c_uint),
+        'XGrabKey': ([C.c_void_p, C.c_int, C.c_uint, C.c_ulong, C.c_int, C.c_int, C.c_int], C.c_int),
+        'XUngrabKey': ([C.c_void_p, C.c_int, C.c_uint, C.c_ulong], C.c_int),
+        'XGrabKeyboard': ([C.c_void_p, C.c_ulong, C.c_int, C.c_int, C.c_int, C.c_ulong], C.c_int),
+        'XUngrabKeyboard': ([C.c_void_p, C.c_ulong], C.c_int),
+        'XPending': ([C.c_void_p], C.c_int),
+        'XNextEvent': ([C.c_void_p, C.POINTER(Event)], C.c_int),
+        'XLookupString': ([C.POINTER(KeyEvent), C.c_char_p, C.c_int, C.POINTER(C.c_ulong), C.c_void_p], C.c_int),
+        'XKeysymToString': ([C.c_ulong], C.c_char_p),
+    }
+    for name, (args, result) in signatures.items():
+        getattr(lib, name).argtypes = args
+        getattr(lib, name).restype = result
+    print(None)
+
+
+def decode_key(lib, event):
+    """Convert an X11 key event into editor arguments.
+
+    Parameters: lib - X11 library; event - received key event.
+    Returns: symbol name and printable text.
+    """
+    print(f'lib={lib} event={event}')
+    buffer = C.create_string_buffer(64)
+    symbol = C.c_ulong()
+    size = lib.XLookupString(C.byref(event), buffer, 63, C.byref(symbol), None)
+    name = lib.XKeysymToString(symbol.value)
+    text = buffer.raw[:size].decode('utf-8', errors='replace')
+    # XLookupString returns Latin-1 on traditional layouts. Unicode keysyms
+    # carry full codepoints; use them for Nordic and other non-ASCII letters.
+    if symbol.value & 0xFF000000 == 0x01000000:
+        text = chr(symbol.value & 0xFFFFFF)
+    elif 0xA0 <= symbol.value <= 0xFF:
+        text = chr(symbol.value)
+    result = ((name or b'').decode('ascii', errors='replace'), text)
+    print(result)
+    return result
+
+
+class InlineSummaryController:
+    """Own passive F2 grabs, editor lifetime, and one frame-local banner."""
+    def __init__(self, display, lib, banner_factory, spec_factory):
+        """Store the renderer boundaries and bind the key APIs.
+
+        Parameters: self - controller; display - X11 wrapper; lib - X11 library;
+            banner_factory - inline banner creator; spec_factory - text spec creator.
+        Returns: None.
+        """
+        print(f'self={object.__repr__(self)} display={display} lib={lib} banner_factory={banner_factory} spec_factory={spec_factory}')
+        self.display, self.lib = display, lib
+        self.banner_factory, self.spec_factory = banner_factory, spec_factory
+        self.grabbed = set()
+        self.editor = None
+        self.host = None
+        self.banner = None
+        bind_keys(lib)
+        self.f2 = lib.XKeysymToKeycode(display.dpy, lib.XStringToKeysym(b'F2'))
+        print(None)
+
+    def poll(self, frames):
+        """Update terminal-local grabs and consume available editor key events.
+
+        Parameters: self - controller; frames - current outline frame mapping.
+        Returns: None.
+        """
+        print(f'self={object.__repr__(self)} frames={tuple(frames)}')
+        wanted = {host.spec.x11_id for host in frames.values()}
+        for window in wanted - self.grabbed:
+            for mask in (0, 2, 16, 18):  # tolerate CapsLock and NumLock
+                self.lib.XGrabKey(self.display.dpy, self.f2, mask, window, False, 1, 1)
+        for window in self.grabbed - wanted:
+            self.lib.XUngrabKey(self.display.dpy, self.f2, 1 << 15, window)
+        self.grabbed = wanted
+        if self.host is not None and self.host.spec.x11_id not in wanted:
+            self.finish()
+        event = Event()
+        while self.lib.XPending(self.display.dpy):
+            self.lib.XNextEvent(self.display.dpy, C.byref(event))
+            if event.type != 2:
+                continue
+            symbol, text = decode_key(self.lib, event.key)
+            if self.editor is None:
+                if symbol == 'F2':
+                    host = next((h for h in frames.values() if h.spec.x11_id == event.key.window), None)
+                    if host is not None:
+                        self.begin(host)
+            else:
+                action, value = self.editor.key(symbol, text)
+                if action == 'save':
+                    if value.strip():
+                        try:
+                            rename_summary(self.editor.session_id, value)
+                        except (ValueError, OSError):
+                            pass  # keep original on missing/stale registry
+                    self.finish()
+        self.paint()
+        self.lib.XFlush(self.display.dpy)
+        print(None)
+
+    def begin(self, host):
+        """Open an editor only for a registered terminal identity.
+
+        Parameters: self - controller; host - selected terminal frame host.
+        Returns: None.
+        """
+        print(f'self={object.__repr__(self)} host={host}')
+        entry = session_for_outline(host.spec.note_id)
+        if entry is not None and self.lib.XGrabKeyboard(self.display.dpy, host.spec.x11_id, False, 1, 1, 0) == 0:
+            self.editor = SummaryEditor(entry['id'], entry['summary'])
+            self.host = host
+            self.banner = self.banner_factory(self.display, host.spec.note_id, align='left', y_offset=80)
+        print(None)
+
+    def paint(self):
+        """Paint the live draft within the terminal's existing frame.
+
+        Parameters: self - controller.
+        Returns: None.
+        """
+        print(f'self={object.__repr__(self)}')
+        if self.editor is not None and self.host.last_frame is not None:
+            x, y, width, height = self.host.last_frame
+            self.banner.update_spec(self.spec_factory('Rename: ' + self.editor.value + ' ▏  Enter saves', 0, (245, 245, 245)))
+            parent = self.display.toplevel_ancestor(self.host.spec.x11_id)
+            offset = self.display.window_geometry(parent) if parent is not None else None
+            self.banner.place(x, y, width, self.host.spec.thickness, parent, offset)
+        print(None)
+
+    def finish(self):
+        """Release the keyboard and remove the editor banner.
+
+        Parameters: self - controller.
+        Returns: None.
+        """
+        print(f'self={object.__repr__(self)}')
+        self.lib.XUngrabKeyboard(self.display.dpy, 0)
+        if self.banner is not None:
+            self.banner.destroy()
+        self.editor = self.host = self.banner = None
+        print(None)

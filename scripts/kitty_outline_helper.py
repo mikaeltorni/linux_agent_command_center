@@ -2815,6 +2815,8 @@ class OutlineHelperApp:
         """
         print(f"self={object.__repr__(self)}")
         self.display = X11Display()
+        from summary_inline_x11 import InlineSummaryController
+        self.summary_editor = InlineSummaryController(self.display, _X11, TerminalBannerHost, BannerSpec)
         self.ready_journal = ReadyGlowJournal()
         self.frames: dict[str, OutlineFrameHost] = {}
         self._current_desktop_cache: int | None = None
@@ -2841,7 +2843,12 @@ class OutlineHelperApp:
         print(None)
 
     def run(self) -> int:
-        """Block on stdin + geometry poll until QUIT/EOF."""
+        """Block on stdin and poll terminal geometry and summary input.
+
+        Parameters: self - the helper application.
+        Returns: zero after clean shutdown.
+        """
+        print(f"self={object.__repr__(self)}")
         stdin_fd = sys.stdin.fileno()
         buffer = ""
         last_poll = 0.0
@@ -2850,6 +2857,7 @@ class OutlineHelperApp:
             if now - last_poll >= POLL_SECONDS:
                 self._poll_geometries()
                 last_poll = now
+            self.summary_editor.poll(self.frames)
             # Wait only until the next poll is due — never a 50ms floor that
             # would cap a 120 Hz outline path at ~20 Hz.
             timeout = outline_select_timeout(
@@ -2864,9 +2872,13 @@ class OutlineHelperApp:
                 while "\n" in buffer:
                     line, buffer = buffer.split("\n", 1)
                     if self._handle_line(line.rstrip("\r")):
+                        self.summary_editor.finish()
                         self._shutdown()
+                        print(0)
                         return 0
+        self.summary_editor.finish()
         self._shutdown()
+        print(0)
         return 0
 
     def _handle_line(self, line: str) -> bool:
