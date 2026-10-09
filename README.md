@@ -1314,6 +1314,26 @@ editing across sibling repositories), the Kitty title appends `·N` beside the
 worktree identity — for example `·2`. A session with fewer than two linked
 worktrees has no mark. The GNOME agent status taskbar does not show this mark.
 
+To rename the AI summary, focus a tracked CLI window on the X11 desktop and
+press **F2**. An empty inline editor appears near the top, inside that window.
+The draft and caret update as you type; arrow keys, Home, End, Backspace and
+Delete edit the draft. **Enter** saves the replacement; **Esc** cancels and
+keeps the original summary. An empty draft also leaves the summary unchanged.
+Editing keys are captured by the editor while it is open. The saved summary
+updates the window title and the linked Phrase Automation In Progress entry,
+preserving the task text and worktree identity. In Notes, **F2** edits the AI
+summary only for a selected In Progress task with a registered ACC session.
+
+The same operation is available from the shared CLI:
+
+```bash
+acc sessions rename SESSION_ID "New summary"
+acc help sessions
+```
+
+`SESSION_ID` is the stable ACC session id; quote multi-word summaries. Blank
+summaries and unknown ids are rejected. Summaries are limited to 180 characters.
+
 `agent-command-center sessions worktrees` prints every repository identity
 together with its linked worktree name and path for the focused Kitty window's
 session. Phrase Automation's `§tw` (`§` then `T` then `W`, so it does not
