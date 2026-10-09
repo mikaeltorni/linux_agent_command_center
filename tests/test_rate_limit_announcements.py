@@ -26,7 +26,7 @@ def watch(monkeypatch, tmp_path):
     tracker = importlib.util.module_from_spec(spec)
     loader.exec_module(tracker)
     context = {"state": {"agents": {}}, "rows": [], "panes": {}, "status": {},
-               "activity": {}, "speech": [], "now": NOW, "snapshot": None}
+               "activity": {}, "speech": [], "now": NOW, "snapshot": None, "spawn": tracker.spawn_agent_tts}
     monkeypatch.setattr(tracker, "locked_state", lambda: nullcontext(context["state"]))
     for name in ("clean_stale_agents", "scan_live_agents", "watch_session_logs_once",
                  "stop_rate_limited_turns", "process_pending_qwen_interrupts", "_maybe_rescan_live_titles"):
@@ -64,17 +64,17 @@ def watch(monkeypatch, tmp_path):
     monkeypatch.setattr(tracker, "resolve_agent_workspace_number", lambda agent, rows: "3", raising=False)
     monkeypatch.setattr(tracker, "read_rate_limit_status", lambda: context["status"])
 
-    def run(pane, *, kind="codex", instance="2"):
+    def run(pane, *, kind="codex", instance="2", pid=123):
         """Execute watch-sessions-once against one controlled live session.
 
-        Parameters: pane - terminal text; kind - harness kind; instance - CX account.
+        Parameters: pane - terminal text; kind - harness kind; instance - CX account; pid - optional tracked process.
         Returns: public command result.
         """
-        print(f"pane={pane} kind={kind} instance={instance}")
+        print(f"pane={pane} kind={kind} instance={instance} pid={pid}")
         env = {"ACC_CODEX_INSTANCE": instance, "CODEX_AGENT_FEATURE_KEY": "fk", "CODEX_HOME": "/isolated/account"}
         context["rows"] = [{"id": "session", "kind": kind, "tmux_name": "acc-test", "project_path": "/projects/widget", "launch_env": env}]
         context["state"]["agents"] = {"token": {"token": "token", "kind": kind, "feature_key": "fk", "codex_instance": instance,
-            "project_name": "widget", "project_path": "/projects/widget", "voice": "af_sky", "codex_home": "/isolated/account", "pid": 123, "active_completed_at": (NOW - timedelta(seconds=5)).isoformat()}}
+            "project_name": "widget", "project_path": "/projects/widget", "voice": "af_sky", "codex_home": "/isolated/account", "pid": pid, "active_completed_at": (NOW - timedelta(seconds=5)).isoformat()}}
         context["panes"]["acc-test"] = pane
         args = tracker.parse_args(["watch-sessions-once"])
         result = args.func(args)
@@ -101,7 +101,7 @@ def test_countdown_announces_once_across_ticks_and_saved_state(watch):
     assert args[args.index("--text") + 1] == "Codex instance 2 rate limited. Reset in 2 minutes."
     assert args[args.index("--voice") + 1] == "af_sky"
     assert args[args.index("--codex-home") + 1] == "/isolated/account"
-    assert kwargs == {"terminal_pid": 123}
+    assert kwargs == {"terminal_pid": 123, "announce_workspace": False}
     context["state"] = json.loads(json.dumps(context["state"]))
     context["now"] += timedelta(seconds=1)
     run(pane.replace("2m", "1m59s"))
@@ -237,7 +237,7 @@ def test_probe_and_suppressed_session_do_not_announce(watch):
     print(None)
 
 
-def test_missing_process_uses_registered_voice_and_unknown_workspace(watch):
+def test_missing_process_uses_registered_voice_without_workspace(watch):
     """Keep detached speech tied to session metadata without borrowing monitor context.
 
     Parameters: watch - isolated runner.
@@ -254,8 +254,8 @@ def test_missing_process_uses_registered_voice_and_unknown_workspace(watch):
     args, kwargs = context["speech"][0]
     assert args[2] == "Codex instance 2 rate limited. Reset in 2 minutes."
     assert args[args.index("--codex-home") + 1] == "/isolated/account"
-    assert args[args.index("--workspace") + 1] == "3"
-    assert kwargs == {"terminal_pid": None}
+    assert "--workspace" not in args
+    assert kwargs == {"terminal_pid": None, "announce_workspace": False}
     print(None)
 
 
@@ -430,4 +430,36 @@ def test_reset_duration_wording(watch, countdown, expected):
     run(f"Personal usage limit reached (Auto-continue is enabled)\nResuming in {countdown}\n")
     assert len(context["speech"]) == 1
     assert context["speech"][0][0][2] == f"Codex instance 2 rate limited. Reset in {expected}."
+    print(None)
+
+
+@pytest.mark.parametrize("kind", ["codex", "claude", "grok", "openrouter", "nvidia", "qwen", "opencode", "cline", "api"])
+@pytest.mark.parametrize("pid", [None, 123])
+def test_rate_speech_disables_engine_workspace_only_for_that_call(watch, monkeypatch, kind, pid):
+    """Disable the engine suffix while preserving settings for later speech.
+
+    Parameters: watch - isolated public runner; monkeypatch - replacements; kind - harness; pid - optional tracked process.
+    Returns: None.
+    """
+    print(f"watch={watch} monkeypatch={monkeypatch} kind={kind} pid={pid}")
+    tracker, context, run = watch
+    calls = []
+    monkeypatch.setenv("ATTS_ANNOUNCE_WORKSPACE", "1")
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_ANNOUNCE_WORKSPACE", "1")
+    monkeypatch.setattr(tracker, "read_environ", lambda pid: {"TMUX": "agent", "TMUX_PANE": "%3"})
+    monkeypatch.setattr(tracker.subprocess, "Popen", lambda argv, **kwargs: calls.append((argv, kwargs)))
+    monkeypatch.setattr(tracker, "spawn_agent_tts", context["spawn"])
+    pane = "■ API Error: 429 Too Many Requests\n› \n"
+    run(pane, kind=kind, pid=pid)
+    assert len(calls) == 1
+    argv, options = calls[0]
+    assert options["env"]["ATTS_ANNOUNCE_WORKSPACE"] == "0"
+    assert "--workspace" not in argv
+    assert options["env"]["CODEX_AGENT_TRACKER_STATE_DIR"] == str(tracker.STATE_DIR)
+    run(pane, kind=kind, pid=pid)
+    assert len(calls) == 1
+    assert tracker.os.environ["ATTS_ANNOUNCE_WORKSPACE"] == "1"
+    tracker.spawn_agent_tts(["voice", "--text", "Ordinary announcement"], terminal_pid=pid)
+    assert len(calls) == 2
+    assert calls[1][1]["env"]["ATTS_ANNOUNCE_WORKSPACE"] == "1"
     print(None)

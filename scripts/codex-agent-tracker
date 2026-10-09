@@ -728,18 +728,22 @@ def run_agent_tts(args: list[str], *, inherit_output: bool = False) -> int:
     return result.returncode
 
 
-def spawn_agent_tts(args: list[str], *, terminal_pid: int | None = None) -> None:
+def spawn_agent_tts(args: list[str], *, terminal_pid: int | None = None,
+                    announce_workspace: bool = True) -> None:
     """Detach speech, optionally using a tracked process's terminal context.
 
-    Parameters: args - engine arguments; terminal_pid - optional agent process supplying desktop identity only.
+    Parameters: args - engine arguments; terminal_pid - optional agent process supplying desktop identity only;
+        announce_workspace - retain configured suffix when true, suppress it for this call when false.
     Returns: None.
     """
-    print(f"args={args} terminal_pid={terminal_pid}", file=sys.stderr)
+    print(f"args={args} terminal_pid={terminal_pid} announce_workspace={announce_workspace}", file=sys.stderr)
     if not agent_tts_available():
         append_log("agent-tts not installed; skipping async speech delegation")
         print(None, file=sys.stderr)
         return
     env = {**os.environ, **agent_tts_state_environment()}
+    if not announce_workspace:
+        env["ATTS_ANNOUNCE_WORKSPACE"] = "0"
     if terminal_pid is not None:
         for name in ("TMUX", "TMUX_PANE", "WINDOWID"):
             env.pop(name, None)
@@ -4316,11 +4320,7 @@ def announce_rate_limits_once(state: dict, registry_rows: list[dict]) -> int:
         if home:
             engine_args.extend(["--codex-home", str(home)])
         pid = agent.get("pid")
-        if not pid:
-            engine_args.extend(["--workspace", resolve_agent_workspace_number(
-                {**agent, "project_path": row.get("project_path", "")}, registry_rows,
-            )])
-        spawn_agent_tts(engine_args, terminal_pid=pid)
+        spawn_agent_tts(engine_args, terminal_pid=pid, announce_workspace=False)
         announcements[key] = {"announced_at": at.isoformat(), "sessions": sorted({
             str(item.get("tmux_name") or "") for item, _ in blocked
         })}
