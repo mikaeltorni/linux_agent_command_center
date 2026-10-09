@@ -62,8 +62,8 @@ Feature-cycle display revision (seven-column agent plans): run
 | Public contract | Saved case and independently expected observation |
 | --- | --- |
 | 3.1 tests, 3.2 code, 3.3 commit for the current feature | `test_numbered_caption_and_feature_fields`: parser caption with 0/6, 1/6, 2/6 completed code actions; overall 2/9, 3/9, 4/9. |
-| Repeat the cycle for the next feature; live session isolation | `test_next_feature_and_live_session_isolation`: integration 3.1 at 3/6 then 3.2 at 4/6; other session unchanged. |
-| Pending fallback, documentation after code and complete handoff | `test_pending_substep_then_documentation_and_complete`: next 3.2, then 4 documentation at 0/1, then Complete. |
+| Repeat the cycle for the next feature; live session isolation | `test_next_feature_and_live_session_isolation`: integration 4.1 at 3/6 then 4.2 at 4/6; other session unchanged. |
+| Pending fallback, documentation after code and complete handoff | `test_pending_substep_then_documentation_and_complete`: next 3.2, then 5 documentation at 0/1, then Complete. |
 | Invalid new shape, stage, feature, action, phase, status, non-code fields, duplicate/zero step | `test_invalid_cycle_rows_preserve_valid_progress`: each added malformed row leaves seven valid rows, the 3.2 caption and the file unchanged. Numeric step conversion and unreadable inputs retain earlier public checks. |
 | Teal completed code cells, amber active cell and separated feature groups | `test_feature_groups_and_teal_code_blocks`: nine cells, gaps 7/7/2/2/5/2/2/7; `test_cycle_blocks_stay_inside_available_pixels`: bounded disjoint cells at 1/20/120/280 pixels. |
 | Same measured identity in task menu and below the bar | `test_menu_payload_retains_substep_identity`: active parser 3.2 segment; `test_numbered_caption_is_painted_below_bar`: exact UTF-8 caption and existing below-bar text baseline through mock X11. |
@@ -74,3 +74,23 @@ installed copy lists and live refresh checks remain in the cumulative runner.
 No public command operands or application domain restrictions are introduced.
 
 The existing standalone installer fixture requires `ISC_COMPONENT_LIB_DIR` to locate its shared `tmux_background_output.py`; its bare baseline fails on that missing environment variable and passes with the real dependency directory supplied.
+
+
+Sequential numbering repair: authoritative capability ledger and checkpoints are
+in `/home/mk/projects/agent_command_center/tmp/workflow/f59457793cb041dab3e3f462bb589255.md`.
+Original screenshot is a 43/45 code-action caption for `concise-testing-gates`.
+Saved pre-repair public checks:
+
+| Operation | Rejection class | Rejected public input | Validation owner | Expected rejection | Test and immediate public observations |
+| --- | --- | --- | --- | --- | --- |
+| Read/render feature captions | Success and ordinal boundaries | N/A | Planned caption operation in agent_workflow_status.py | N/A | test_later_feature_numbers_reach_terminal_and_menu: nine active and pending fixtures cover first/second/fifteenth cycles and all three substeps; fifteenth code caption is 17.2 at 43/45, terminal estimate retained, menu caption agrees, plan unchanged. Sparse step IDs and setup rows cannot influence feature ordinals. |
+| Read/render next cycle | Session isolation/live edits | N/A | Same caption operation | N/A | test_next_feature_and_live_session_isolation: first parser 3.3, second integration 4.1; first refresh to integration 4.2 leaves second at 4.1. |
+| Read/render skipped cycle and docs | Skipped actions | N/A | Same caption operation | N/A | test_skipped_cycle_keeps_later_number_and_documentation_order: skipped earlier cycle keeps later major 4; docs become 5. Existing pending/docs test also expects 5 after two cycles. |
+| Parse seven-column rows | Shape/stage/feature/action/phase/status/duplicate/zero | Nine parameterized malformed rows in test_invalid_cycle_rows_preserve_valid_progress | _parse_microstep | Ignore malformed row | Immediately after public read, len(progress.microsteps)==7, then correct caption and unchanged plan content. Existing first-cycle fixture remains populated. |
+| Read legacy/unavailable plans | Path/content/encoding/size/step conversion | Existing test_workflow_progress.py parametrized inputs | _plan_path/read_workflow_progress/_parse_microstep | Empty progress or ignore invalid row | Retained tests observe empty progress or valid unaffected rows; no new read interface or mutable operation is added. |
+
+No new command operands, numeric conversion policy, domain validation, or resource
+mutations: corresponding rejection classes are inapplicable to this caption-only
+repair. Existing malformed-row checks cover actual shared parser owners. No
+expected-exception blocks are added or upgraded because this change introduces no
+query API. X11 painting tests mock displays and never open windows.

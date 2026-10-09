@@ -71,7 +71,7 @@ def test_numbered_caption_and_feature_fields(tmp_path, stage, title, done):
 
 
 def test_next_feature_and_live_session_isolation(tmp_path):
-    """Restart numbering for the next feature and refresh only its own session.
+    """Advance numbering for the next feature and refresh only its own session.
 
     Parameters: tmp_path - isolated project.
     Returns: None.
@@ -80,10 +80,10 @@ def test_next_feature_and_live_session_isolation(tmp_path):
     first = cycle_plan(tmp_path, stage='3.3', name='first')
     second = cycle_plan(tmp_path, stage='3.1', second=True, name='second')
     assert read_workflow_progress(first).label == '3.3 Commit · parser · 2 out of 6'
-    assert read_workflow_progress(second).label == '3.1 Write tests · integration · 3 out of 6'
+    assert read_workflow_progress(second).label == '4.1 Write tests · integration · 3 out of 6'
     cycle_plan(tmp_path, stage='3.2', second=True, name='first')
-    assert read_workflow_progress(first).label == '3.2 Write code · integration · 4 out of 6'
-    assert read_workflow_progress(second).label == '3.1 Write tests · integration · 3 out of 6'
+    assert read_workflow_progress(first).label == '4.2 Write code · integration · 4 out of 6'
+    assert read_workflow_progress(second).label == '4.1 Write tests · integration · 3 out of 6'
     print(None)
 
 
@@ -100,7 +100,7 @@ def test_pending_substep_then_documentation_and_complete(tmp_path):
     source = path.read_text().replace('| pending | observed |', '| complete | observed |')
     source = source.replace('| Write code | in_progress |', '| Write code | complete |').replace('| Write documentation | pending |', '| Write documentation | in_progress |')
     path.write_text(source)
-    assert read_workflow_progress(path).label == '4 Write documentation · 0 out of 1'
+    assert read_workflow_progress(path).label == '5 Write documentation · 0 out of 1'
     path.write_text(source.replace('in_progress', 'complete').replace('pending', 'complete'))
     assert read_workflow_progress(path).label == 'Complete'
     print(None)
@@ -206,4 +206,71 @@ def test_numbered_caption_is_painted_below_bar(tmp_path, monkeypatch):
     args = xft.XftDrawStringUtf8.call_args.args
     assert args[4] == helper.BANNER_PAD_Y + 11 + 14
     assert args[5] == '3.2 Write code · parser · 1 out of 6'.encode()
+    print(None)
+
+
+@pytest.mark.parametrize('feature_index,major', [(1, 3), (2, 4), (15, 17)])
+@pytest.mark.parametrize('stage,title,substeps_done', [
+    ('3.1', 'Write tests', 0), ('3.2', 'Write code', 1), ('3.3', 'Commit', 2),
+])
+def test_later_feature_numbers_reach_terminal_and_menu(tmp_path, feature_index, major, stage, title, substeps_done):
+    """Number fifteen feature cycles independently of raw stage and step IDs.
+
+    Parameters: tmp_path - isolated project; feature_index - active feature ordinal;
+        major - independently expected display number; stage - plan substep;
+        title - expected action name; substeps_done - completed actions in this cycle.
+    Returns: None.
+    """
+    print(f'tmp_path={tmp_path} feature_index={feature_index} major={major} stage={stage} title={title} substeps_done={substeps_done}')
+    path = cycle_plan(tmp_path)
+    source = path.read_text().split('## Microsteps')[0]
+    source += '## Microsteps\n| Step | Phase | Feature | Stage | Action | Status | Evidence |\n'
+    # Setup rows and sparse IDs must not be confused with feature numbers.
+    source += '| 10 | Establish worktree | - | - | Isolate checkout | complete | verified |\n'
+    source += '| 20 | Plan | - | - | Record scope | complete | saved |\n'
+    for index in range(1, 16):
+        feature = 'concise-testing-gates' if index == 15 else f'feature-{index}'
+        for substep_index, substep in enumerate(('3.1', '3.2', '3.3')):
+            status = ('complete' if index < feature_index or
+                      (index == feature_index and substep_index < substeps_done) else
+                      'in_progress' if index == feature_index and substep == stage else 'pending')
+            source += f'| {index * 100 + substep_index} | Write code | {feature} | {substep} | Deliver feature | {status} | observed |\n'
+    source += '| 2000 | Write documentation | - | - | Write README | pending | later |\n'
+    path.write_text(source)
+    feature = 'concise-testing-gates' if feature_index == 15 else f'feature-{feature_index}'
+    done = (feature_index - 1) * 3 + substeps_done
+    expected = f'{major}.{stage[-1]} {title} · {feature} · {done} out of 45'
+    progress = read_workflow_progress(path)
+    assert progress.label == expected
+    assert progress.phase_counts('Write code') == (done, 45)
+    spec = WorkflowProgressSpec(progress.tasks, progress.microsteps, estimate_label='~3m left')
+    assert spec.text() == f'{expected} · ~3m left'
+    entry = {'id': 'session', 'project_path': str(tmp_path), 'launch_env': {'ACC_WORKFLOW_FILE': str(path)}}
+    payload = agent_workflow_payload(entry)
+    assert payload['label'] == expected
+    assert payload['segments'][2 + done]['stage'] == stage
+    assert path.read_text() == source
+    # With no active marker, the first pending action keeps the same number.
+    path.write_text(source.replace('| in_progress | observed |', '| pending | observed |'))
+    assert read_workflow_progress(path).label == expected
+    print(None)
+
+
+def test_skipped_cycle_keeps_later_number_and_documentation_order(tmp_path):
+    """Keep planned cycle numbers stable when an entire earlier cycle is skipped.
+
+    Parameters: tmp_path - isolated project.
+    Returns: None.
+    """
+    print(f'tmp_path={tmp_path}')
+    path = cycle_plan(tmp_path, second=True)
+    source = path.read_text().replace('| complete | observed |', '| skipped | observed |')
+    path.write_text(source)
+    assert read_workflow_progress(path).label == '4.2 Write code · integration · 0 out of 2'
+    source = source.replace('| in_progress | observed |', '| complete | observed |')
+    source = source.replace('| pending | observed |', '| complete | observed |')
+    source = source.replace('| Write code | in_progress |', '| Write code | complete |')
+    source = source.replace('| Write documentation | pending |', '| Write documentation | in_progress |')
+    path.write_text(source)
+    assert read_workflow_progress(path).label == '5 Write documentation · 0 out of 1'
     print(None)
