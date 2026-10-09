@@ -1172,12 +1172,14 @@ account quota block, or explicit rate-limit/HTTP 429 error is detected.
 scan. All tracked harness families share this path, including providers that
 report a throttle without publishing an account countdown.
 
-The message names the harness, account identity and project, for example:
-“CX 2, Codex. Project widget has hit its rate limit. Resets in 2 minutes.”
-Other harnesses use their banner identities, such as “CC 1, Claude” and
-“OA 1, OpenRouter”. Reset timing is included only when known. Speech uses
-the session's configured voice and the existing `agent-tts` engine and mute
-settings, and is queued asynchronously so it cannot hold up tracking.
+The message names the harness instance and known reset time, for example:
+“Codex instance 2 rate limited. Reset in 2 minutes.” Other harnesses use
+names such as “Claude instance 1” and “OpenRouter instance 1”. Reset timing
+is included only when known, rounded up to whole minutes. Rate-limit speech
+omits project and workspace announcements. Speech uses the session's configured
+voice and the existing `agent-tts` engine and mute settings, and is queued
+asynchronously so it cannot hold up tracking. Other announcement types retain
+their configured workspace behavior.
 
 All sessions on one harness instance share a persistent announcement record:
 opening another terminal, countdown ticks and tracker restarts do not repeat
