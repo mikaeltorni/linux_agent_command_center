@@ -1221,7 +1221,9 @@ produce a finish announcement on its own.
 
 `acc silent` mutes every TTS announcement across ACC harnesses and per-turn
 hooks. The same setting applies to Codex account shortcuts `cx1`–`cx9`; they do
-not keep separate mute flags. Switching state speaks its own confirmation line
+not keep separate mute flags. Start, follow-up, finish, clarification, rate-limit,
+and warning speech all receive this shared setting, including detached
+announcements from the tracker monitor. Switching state speaks its own confirmation line
 — "silent mode enabled / unmuted" — that always plays, even while muted, so the
 toggle is audible.
 
@@ -1236,13 +1238,20 @@ codex-agents-silent toggle           # same, via the shell helper
 
 These commands delegate to the `agent-tts` engine, which owns the toggle. The
 state uses ACC's shared state directory, `~/.local/state/codex-agent-tracker`
-by default, and is stored in its `silent` file. The directory follows
+by default, and is stored in its `silent` file. Every speech call receives the
+same directory as the mute command, so a standalone `agent-tts` setting cannot
+accidentally override ACC mute. The directory follows
 `CODEX_AGENT_TRACKER_STATE_DIR`; `ATTS_STATE_DIR` can override the engine state
 directory. The `ATTS_SILENT` environment variable (legacy `ACC_SILENT` still
 honored) overrides the persisted flag for a single invocation
 (`ATTS_SILENT=1 …` mutes, `ATTS_SILENT=0 …` forces sound). While muted, voice
 clips are still synthesized and cached — only playback is skipped — so the first
 announcement after unmuting has no extra latency.
+
+The optional agent taskbar status shows a slashed bell at its far left while
+announcements are muted. It updates during normal status polling, including
+while its menu is open. `acc model-status --json` exposes this effective setting
+as `announcements_muted`.
 
 ### TTS speed
 
