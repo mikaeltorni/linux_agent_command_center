@@ -751,6 +751,36 @@ def registered_codex_instance_count(state_dir: Path | None = None) -> int:
     return max(1, sum(isinstance(row, dict) and str(row.get("id") or "").isdecimal() for row in rows))
 
 
+def announcements_muted(state_dir: Path | None = None) -> bool:
+    """Read the engine's effective mute setting for ACC's taskbar projection.
+
+    Parameters: state_dir - shared ACC directory supplied to speech delegation.
+    Returns: whether the TTS environment or persisted settings mute announcements.
+    """
+    print(f"state_dir={state_dir}")
+    truthy = {"1", "true", "yes", "y", "on", "shutdown", "poweroff"}
+    for name in ("ATTS_SILENT", "ACC_SILENT"):
+        value = os.environ.get(name, "").strip()
+        if value:
+            result = value.lower() in truthy
+            print(result)
+            return result
+    configured = os.environ.get("ATTS_STATE_DIR", "").strip()
+    primary = Path(configured) if configured else (state_dir or payload_path().parent)
+    legacy = Path.home() / ".local/state/codex-agent-tracker"
+    for directory in (primary, legacy):
+        try:
+            value = (directory / "silent").read_text(encoding="utf-8").strip()
+        except OSError:
+            continue
+        if value:
+            result = value.lower() in truthy
+            print(result)
+            return result
+    print(False)
+    return False
+
+
 @log_call(logger)
 def publish_model_status(
     entries: Iterable[Any],
@@ -787,6 +817,7 @@ def publish_model_status(
         harness_rates=rates,
         codex_instance_count=registered_codex_instance_count(state_dir),
     )
+    payload["announcements_muted"] = announcements_muted(state_dir)
     write_model_status_payload(payload, path=payload_path(state_dir))
     print(payload)
     return payload
