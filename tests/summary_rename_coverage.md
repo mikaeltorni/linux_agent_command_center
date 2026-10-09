@@ -11,3 +11,6 @@ No raw command grammar or numeric operands; missing/extra operands inapplicable 
 Owner inventory: registry mutation uses locked_registry; title composition uses session_window_title; application uses apply_session_window_title; X11 key decoding stays in summary_inline_x11; editor operation stays in SummaryEditor.
 
 Window-scoped passive F2 grabs and keyboard-release cleanup: test_x11_grabs_are_window_scoped_and_editor_releases uses mocked X11; no GUI during tests.
+
+F2 integration command: `acc sessions rename SESSION_ID "SUMMARY"`.
+Success and quoted summary: test_rename_parser_and_dispatch; missing target/summary and extra operand: test_rename_operand_shape; blank/unknown id domain rejection remains test_rejections_preserve_summary with seeded immediate public read. Parser shape rejections are stateless and precede effects. Help: test_rename_help_has_form_and_example.

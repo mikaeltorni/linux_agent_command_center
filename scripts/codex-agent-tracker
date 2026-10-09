@@ -1553,6 +1553,24 @@ def cmd_sessions_worktrees(args) -> int:
     return 0
 
 
+def cmd_sessions_rename(args) -> int:
+    """Rename one registered summary using parsed command arguments.
+
+    Parameters: args - parsed session_id and summary operands.
+    Returns: zero on success, one on a rejected rename.
+    """
+    print(f"args={args}")
+    from summary_rename import rename_summary
+    try:
+        rename_summary(args.session_id, args.summary)
+    except (ValueError, OSError) as error:
+        print(str(error), file=sys.stderr)
+        print(1)
+        return 1
+    print(0)
+    return 0
+
+
 def cmd_sessions_list(args) -> int:
     """Print recorded agent sessions."""
     rows = list_sessions()
@@ -8860,6 +8878,10 @@ def _build_parser():
 
     sessions = sub.add_parser("sessions", help="list and attach wrapped agent tmux sessions")
     sessions_sub = sessions.add_subparsers(dest="sessions_command", required=True)
+    sessions_rename = sessions_sub.add_parser("rename", help="replace a session's AI summary")
+    sessions_rename.add_argument("session_id", help="stable ACC session id")
+    sessions_rename.add_argument("summary", help="replacement summary; quote multiword text")
+    sessions_rename.set_defaults(func=cmd_sessions_rename)
     sessions_list = sessions_sub.add_parser("list", help="list recorded sessions")
     sessions_list.add_argument("--plain", action="store_true", help="machine-readable TSV rows")
     sessions_list.set_defaults(func=cmd_sessions_list)

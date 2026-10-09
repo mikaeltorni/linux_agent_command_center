@@ -180,7 +180,7 @@ MANAGEMENT_COMMANDS: dict[str, str] = {
     "dws": "read or set the fallback workspace for unassigned projects",
     "monitor": "run the live monitor UI (the ACC tmux pane)",
     "reset": "clear all tracked notes and queue state",
-    "sessions": "list, browse, attach, and reload wrapped agent tmux sessions",
+    "sessions": "list, browse, attach, reload, and rename wrapped agent tmux sessions; rename SESSION_ID \"SUMMARY\" replaces only the AI description",
     "prompt-history": "show one ACC session's conversation in a desktop popup",
     "transfer": (
         "transfer a selected ACC session into a new agent while its source "
@@ -243,6 +243,7 @@ INACTIVE_WRAPPERS: dict[str, str] = {
 
 # Examples complement parser-derived operands and nested options.
 MANAGEMENT_EXAMPLES: dict[str, tuple[str, ...]] = {
+    "sessions": ('acc sessions rename SESSION_ID "New summary"',),
     "dws": (
         "acc dws                         show the effective default (initially 6)",
         "acc dws 6                       save the default for unassigned projects",
@@ -268,6 +269,8 @@ MANAGEMENT_EXAMPLES: dict[str, tuple[str, ...]] = {
 
 # Cross-cutting environment variables read by the dispatcher and its wrappers.
 GLOBAL_ENVIRONMENT: dict[str, str] = {
+    "ACC_GROK_WRAPPER_RUN_ID": "internal guard preventing a tracked Grok wrapper from re-entering the same run",
+    "ACC_HARNESS_REFRESH_ONLY": "internal installer refresh flag; regenerates harnesses without rebuilding native runtimes",
     "ACC_DEFAULT_WORKSPACE": "override the saved fallback workspace (1–10); explicit projects still win",
     "ACC_PROJECTS_FILE": "shared project metadata path (default ~/.config/agent-command-center/projects.json)",
     "CODEX_AGENT_TRACKER_STATE_DIR": "state root for notes, queue, and the session registry (default ~/.local/state/codex-agent-tracker)",
