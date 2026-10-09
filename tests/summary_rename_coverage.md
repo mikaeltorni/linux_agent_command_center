@@ -16,3 +16,5 @@ F2 integration command: `acc sessions rename SESSION_ID "SUMMARY"`.
 Success and quoted summary: test_rename_parser_and_dispatch; missing target/summary and extra operand: test_rename_operand_shape; blank/unknown id domain rejection remains test_rejections_preserve_summary with seeded immediate public read. Parser shape rejections are stateless and precede effects. Help: test_rename_help_has_form_and_example.
 
 F5 blank initial CLI draft: test_cli_editor_opens_blank; current Enter/rejection/registry preservation checks retained.
+
+F6 terminal top/frame attachment: test_editor_stays_at_terminal_top_inside_frame verifies 32px titlebar offset and parent-relative placement, never a root-level dialog.

@@ -103,5 +103,27 @@ class SummaryRenameTests(unittest.TestCase):
         controller.finish()
         print(None)
 
+    def test_editor_stays_at_terminal_top_inside_frame(self):
+        """Anchor inline editing just below the titlebar in the owning frame.
+
+        Parameters: self - the test case.
+        Returns: None.
+        """
+        print(f'self={object.__repr__(self)}')
+        from summary_inline_x11 import InlineSummaryController
+        lib, display, banner, spec = MagicMock(), MagicMock(), MagicMock(), MagicMock()
+        lib.XGrabKeyboard.return_value = 0
+        display.toplevel_ancestor.return_value = 99
+        display.window_geometry.return_value = (100, 200, 600, 400)
+        controller = InlineSummaryController(display, lib, banner, spec)
+        host = SimpleNamespace(spec=SimpleNamespace(x11_id=42, note_id='acc-test', thickness=2), last_frame=(100, 200, 600, 400))
+        with patch('summary_inline_x11.session_for_outline', return_value={'id': 'test', 'summary': 'Original'}):
+            controller.begin(host)
+        self.assertEqual(banner.call_args.kwargs['y_offset'], 32)
+        controller.paint()
+        banner.return_value.place.assert_called_with(100, 200, 600, 2, 99, (100, 200, 600, 400))
+        controller.finish()
+        print(None)
+
 if __name__ == '__main__':
     unittest.main()

@@ -132,7 +132,7 @@ class InlineSummaryController:
         if entry is not None and self.lib.XGrabKeyboard(self.display.dpy, host.spec.x11_id, False, 1, 1, 0) == 0:
             self.editor = SummaryEditor(entry['id'], '')
             self.host = host
-            self.banner = self.banner_factory(self.display, host.spec.note_id, align='left', y_offset=80)
+            self.banner = self.banner_factory(self.display, host.spec.note_id, align='left', y_offset=32)
         print(None)
 
     def paint(self):
