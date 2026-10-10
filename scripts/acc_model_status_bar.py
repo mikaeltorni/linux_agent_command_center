@@ -45,7 +45,7 @@ from acc_token_usage import (
 )
 from agent_activity_age import format_run_timer, task_estimate_label
 from agent_run_start import parse_iso_instant
-from agent_workflow_status import WorkflowProgress, read_workflow_progress
+from agent_workflow_status import WorkflowProgress, read_workflow_progress, read_workflow_request_time
 from agent_task_estimation import workflow_source
 from codex_account_instances import REGISTRY_NAME
 from session_worktree import linked_worktrees_for_kind, linked_worktree_root
@@ -451,17 +451,14 @@ def _agent_row(
     workspaces: dict[str, int] | None = None,
     project_tags: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Build one published agent row from a status row plus its registry entry.
+    """Build a display row, suppressing completion from before a pending prompt.
 
-    Args:
-        row: Published lifecycle status row for one agent terminal.
-        registry_entry: Matching ACC session registry row (may be empty).
-        worktree_for: Optional tmux-name → live pane cwd probe.
-        workspaces: ``project path → workspace`` map used to tag the row with
-            the GNOME workspace its project lives on (``0`` when unknown).
-        project_tags: ``project path → Phrase Automation label`` map used for
-            the compact project tag (empty when unknown).
+    Parameters: row - lifecycle snapshot; registry_entry - owning session metadata;
+        worktree_for - optional pane cwd probe; workspaces - project workspace map;
+        project_tags - project label map.
+    Returns: published taskbar row without modifying lifecycle state.
     """
+    print(f"row={row} registry_entry={registry_entry} worktree_for={worktree_for} workspaces={workspaces} project_tags={project_tags}")
     kind = str(row.get("kind") or registry_entry.get("kind") or "").strip().lower()
     tmux_name = str(row.get("tmux_name") or "").strip()
     env = registry_entry.get("launch_env") if isinstance(registry_entry.get("launch_env"), dict) else {}
@@ -496,7 +493,18 @@ def _agent_row(
         run_active = bool(row.get("run_active"))
     else:
         run_active = phase in RUNNING_PHASES and bool(run_started_at)
-    return {
+    workflow = agent_workflow_payload(registry_entry)
+    awaiting_prompt = (not workflow["available"]
+                       and workflow["label"] == "Establish worktree · Awaiting plan")
+    completed_at = parse_iso_instant(row.get("ready_completed_at"))
+    source = workflow_source(registry_entry)
+    requested_at_ns = read_workflow_request_time(source) if awaiting_prompt and source is not None else 0
+    stale_completion = (phase == "DONE" and awaiting_prompt and
+                        (completed_at is None or requested_at_ns > int(completed_at.timestamp() * 1_000_000_000)))
+    if stale_completion:
+        phase = "RUNNING"
+        run_started_at = ""
+    result = {
         "key": str(row.get("key") or ""),
         "kind": kind,
         "phase": phase,
@@ -518,15 +526,17 @@ def _agent_row(
         "project_tag": resolve_project_tag(worktree, project_tags or {}),
         "last_activity_at": str(row.get("last_activity_at") or ""),
         "last_worked_at": _published_timestamp(row.get("last_worked_at")),
-        "ready_completed_at": _published_timestamp(row.get("ready_completed_at")),
+        "ready_completed_at": "" if stale_completion else _published_timestamp(row.get("ready_completed_at")),
         "run_started_at": run_started_at,
         "run_active": run_active,
         "workflow": None if phase == "DONE" and row.get("ready_completed_at")
-            else agent_workflow_payload(registry_entry),
-        "task_time_estimate": row.get("task_time_estimate"),
+            else workflow,
+        "task_time_estimate": None if awaiting_prompt else row.get("task_time_estimate"),
         "goal_active": bool(row.get("goal_active")),
         "queued_reset_at": str(row.get("queued_reset_at") or "").strip(),
     }
+    print(result)
+    return result
 
 
 def _published_timestamp(value: Any) -> str:

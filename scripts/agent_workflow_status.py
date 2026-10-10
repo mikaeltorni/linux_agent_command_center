@@ -6,6 +6,7 @@ Wrapped sessions use ``tmp/workflow/<session-id>.md``; legacy sessions use
 
 from __future__ import annotations
 
+import fcntl
 import json
 import re
 from dataclasses import dataclass
@@ -145,13 +146,34 @@ def _plan_path(source: str | Path) -> Path:
     return result
 
 
-def _workflow_request_time(plan: Path) -> int:
+def workflow_file_signature(source: str | Path) -> tuple:
+    """Detect plan and prompt-checkpoint replacement without parsing Markdown.
+
+    Parameters: source - absolute project or session plan path.
+    Returns: file identities used to invalidate a display's cached progress.
+    """
+    print(f'source={source}')
+    plan = _plan_path(source)
+    identities = []
+    for path in (plan, plan.with_suffix('.request.json')):
+        try:
+            metadata = path.stat()
+            identities.append((metadata.st_ino, metadata.st_mtime_ns, metadata.st_size))
+        except OSError:
+            identities.append(None)
+    result = tuple(identities)
+    print(result)
+    return result
+
+
+def read_workflow_request_time(source: str | Path) -> int:
     """Read a submission checkpoint without borrowing another session's state.
 
-    Parameters: plan - absolute private workflow file.
+    Parameters: source - absolute project or private workflow file.
     Returns: latest submission epoch in nanoseconds, or zero without valid metadata.
     """
-    print(f'plan={plan}')
+    print(f'source={source}')
+    plan = _plan_path(source)
     result = 0
     try:
         checkpoint = plan.with_suffix('.request.json')
@@ -175,15 +197,22 @@ def record_workflow_request(source: str | Path, submitted_at: float) -> bool:
     print(f'source={source} submitted_at={submitted_at}')
     plan = _plan_path(source)
     requested_at_ns = int(submitted_at * 1_000_000_000)
-    if not plan.is_absolute() or requested_at_ns <= _workflow_request_time(plan):
+    if not plan.is_absolute():
         print(False)
         return False
     checkpoint = plan.with_suffix('.request.json')
     temporary = checkpoint.with_suffix('.json.tmp')
     try:
         checkpoint.parent.mkdir(parents=True, exist_ok=True)
-        temporary.write_text(json.dumps({'requested_at_ns': requested_at_ns}) + '\n', encoding='utf-8')
-        temporary.replace(checkpoint)
+        # Hook previews and the scanner share only this tiny UI transaction,
+        # never the tracker's long-held lifecycle lock.
+        with plan.with_suffix('.request.lock').open('a') as lock:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+            if requested_at_ns <= read_workflow_request_time(plan):
+                print(False)
+                return False
+            temporary.write_text(json.dumps({'requested_at_ns': requested_at_ns}) + '\n', encoding='utf-8')
+            temporary.replace(checkpoint)
     except OSError:
         print(False)
         return False
@@ -263,7 +292,7 @@ def read_workflow_progress(source: str | Path) -> WorkflowProgress:
         result = WorkflowProgress()
         print(result)
         return result
-    requested_at_ns = _workflow_request_time(plan)
+    requested_at_ns = read_workflow_request_time(plan)
     try:
         metadata = plan.stat()
         if requested_at_ns and metadata.st_mtime_ns <= requested_at_ns:

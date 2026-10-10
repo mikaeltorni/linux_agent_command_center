@@ -7976,6 +7976,24 @@ def cmd_queue_worker(_args) -> int:
         time.sleep(2)
 
 
+def reset_prompt_workflow(agent: dict, turn_id: str, prompt: str, submitted_at: str) -> bool:
+    """Reset prompt presentation without requiring the lifecycle write lock.
+
+    Parameters: agent - snapshot or locked agent record; turn_id - native turn id;
+        prompt - submitted text; submitted_at - hook receipt timestamp.
+    Returns: True when this accepted prompt advances its UI checkpoint.
+    """
+    print(f"agent={agent} turn_id={turn_id} prompt={prompt} submitted_at={submitted_at}")
+    duplicate = bool(agent.get("active_turn") and
+                     (not turn_id or agent.get("active_turn_id", "") == turn_id))
+    if duplicate and (turn_id or not prompt):
+        print(False)
+        return False
+    result = restart_agent_workflow(agent, submitted_at, prompt, deduplicate=duplicate)
+    print(result)
+    return result
+
+
 def cmd_turn_start(args) -> int:
     """Handle the turn start command.
 
@@ -7996,16 +8014,21 @@ def cmd_turn_start(args) -> int:
     if not token:
         print(0)
         return 0
+    submitted_at = now()
+    preview = load_state().get("agents", {}).get(token) or {}
+    preview_reset = reset_prompt_workflow(preview, turn_id, prompt, submitted_at)
     with locked_state() as state:
         agent = state.get("agents", {}).get(token)
         if not agent:
             append_log(f"turn start ignored unknown token={token}")
             print(0)
             return 0
+        if preview_reset and agent.get("feature_key") == preview.get("feature_key"):
+            agent["workflow_prompt_signature"] = preview["workflow_prompt_signature"]
         active_turn_id = agent.get("active_turn_id", "")
         if agent.get("active_turn") and (not turn_id or active_turn_id == turn_id):
             if not turn_id and prompt:
-                restart_agent_workflow(agent, now(), prompt, deduplicate=True)
+                reset_prompt_workflow(agent, turn_id, prompt, submitted_at)
             append_log(
                 f"turn start ignored duplicate token={token} turn_id={turn_id or '-'}"
             )
@@ -8013,9 +8036,9 @@ def cmd_turn_start(args) -> int:
             return 0
         if prompt:
             maybe_mark_phrase_automation_note_done(agent, prompt, log=append_log)
+        reset_prompt_workflow(agent, turn_id, prompt, submitted_at)
         agent["active_turn"] = True
         agent["active_started_at"] = now()
-        restart_agent_workflow(agent, agent["active_started_at"], prompt)
         agent["active_turn_id"] = turn_id
         agent.pop("session_completion_pending_hook", None)
         agent.pop("session_completion_turn_id", None)

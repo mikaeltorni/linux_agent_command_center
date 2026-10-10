@@ -115,6 +115,7 @@ from agent_workflow_status import (  # type: ignore
     WorkflowMicrostep,
     WorkflowProgress,
     read_workflow_progress,
+    workflow_file_signature,
 )
 
 try:
@@ -2237,10 +2238,13 @@ class OutlineFrameHost:
         """
         print(f"self={object.__repr__(self)}")
         now = time.monotonic()
-        if now - self._workflow_checked_at < 0.5:
+        signature = workflow_file_signature(self.workflow_project) if self.workflow_project else None
+        if (now - self._workflow_checked_at < 0.5
+                and signature == getattr(self, "_workflow_signature", None)):
             print(None)
             return
         self._workflow_checked_at = now
+        self._workflow_signature = signature
         progress = read_workflow_progress(self.workflow_project) if self.workflow_project else WorkflowProgress()
         tasks = progress.tasks
         estimate = read_plan_estimate(self.workflow_project) if tasks else {}

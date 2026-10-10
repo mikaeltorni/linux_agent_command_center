@@ -1,14 +1,20 @@
 """Exercise prompt lifecycle through the menu and terminal workflow readers."""
 
 import argparse
+import copy
+import threading
 import json
 import os
 from contextlib import contextmanager
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 import pytest
 
 import kitty_outline_helper as outline
+import agent_status_publisher as publisher
+import acc_model_status_bar as model
+from agent_workflow_status import read_workflow_request_time, record_workflow_request
 from acc_model_status_bar import agent_workflow_payload, build_model_status_payload
 from test_agent_tracker_runtime import load_tracker_module
 from test_kitty_outline import _host_with_mock_display
@@ -91,6 +97,7 @@ def session(tmp_path, monkeypatch):
         print(None)
 
     monkeypatch.setattr(tracker, "locked_state", locked_state)
+    monkeypatch.setattr(tracker, "load_state", lambda: copy.deepcopy(state))
     monkeypatch.setattr(tracker, "list_sessions", lambda: [row, other])
     monkeypatch.setattr(tracker, "best_agent_for_session", lambda *args: agent)
     monkeypatch.setattr(tracker, "now", lambda: datetime.fromtimestamp(clock["epoch"], timezone.utc).isoformat())
@@ -278,4 +285,234 @@ def test_late_native_event_does_not_hide_a_fresh_plan(session):
         "payload": {"type": "user_message", "message": "Already planned"}}))
     assert agent_workflow_payload(row)["available"] is True
     assert plan.read_text() == original
+    print(None)
+
+
+@pytest.mark.parametrize("kind", ["codex", "claude", "grok"])
+@pytest.mark.parametrize("update_while_blocked", [False, True])
+def test_prompt_resets_ui_before_tracker_lock_is_available(session, monkeypatch, kind, update_while_blocked):
+    """Reset terminal and taskbar presentation while lifecycle work waits on a lock.
+
+    Parameters: session - isolated lifecycle; monkeypatch - tracker lock replacement;
+        kind - tracked harness owning the prompt; update_while_blocked - save a
+        fresh plan while the lifecycle hook is waiting.
+    Returns: None.
+    """
+    print(f"session={session} monkeypatch={monkeypatch} kind={kind} update_while_blocked={update_while_blocked}")
+    tracker, state, row, plan, second, clock = session
+    state["agents"]["owned"].update(kind=kind, active_turn=False)
+    original = write_plan(plan, "complete", clock["epoch"] - 10)
+    other = write_plan(second, "complete", clock["epoch"] - 10)
+    host, _ = _host_with_mock_display()
+    host.set_workflow_project(str(plan))
+    assert host.workflow.spec.text() == "Complete"
+    entered = threading.Event()
+    release = threading.Event()
+    result = []
+
+    @contextmanager
+    def blocked_state():
+        """Hold the lifecycle lock until UI observations finish.
+
+        Parameters: none.
+        Returns: context yielding private tracker state.
+        """
+        print("parameters=none")
+        entered.set()
+        assert release.wait(3)
+        yield state
+        print(None)
+
+    def submit():
+        """Run the public hook command on the blocked tracker.
+
+        Parameters: none.
+        Returns: None.
+        """
+        print("parameters=none")
+        result.append(submit_prompt(tracker, "next", "Fix the display"))
+        print(None)
+
+    monkeypatch.setattr(tracker, "locked_state", blocked_state)
+    worker = threading.Thread(target=submit)
+    worker.start()
+    try:
+        assert entered.wait(1)
+        assert agent_workflow_payload(row)["label"] == "Establish worktree · Awaiting plan"
+        # This is the next display frame, without advancing the old half-second timer.
+        host._refresh_workflow()
+        assert host.workflow.spec.text() == "Establish worktree · Awaiting plan"
+        snapshot = build_model_status_payload(
+            [{"kind": kind, "phase": "DONE", "tmux_name": "acc-first",
+              "ready_completed_at": datetime.fromtimestamp(clock["epoch"] - 5, timezone.utc).isoformat(),
+              "run_active": False, "task_time_estimate": {"label": "old estimate"}}],
+            [dict(row, kind=kind, tmux_name="acc-first")],
+            worktree_for=lambda name: row["project_path"])
+        visible = snapshot["providers"][0]["agents"][0]
+        assert visible["workflow"]["label"] == "Establish worktree · Awaiting plan"
+        assert visible["phase"] == "RUNNING"
+        assert visible["ready_completed_at"] == ""
+        assert visible["task_time_estimate"] is None
+        assert state["agents"]["owned"]["active_turn"] is False
+        assert agent_workflow_payload(dict(row, id="second", launch_env={"ACC_WORKFLOW_FILE": str(second)}))["label"] == "Complete"
+        assert plan.read_text() == original
+        assert second.read_text() == other
+        if update_while_blocked:
+            write_plan(plan, "in_progress", clock["epoch"] + 1)
+            assert agent_workflow_payload(row)["available"] is True
+    finally:
+        release.set()
+        worker.join(3)
+    assert not worker.is_alive()
+    assert result == [0]
+    assert state["agents"]["owned"]["active_turn"] is True
+    if update_while_blocked:
+        assert agent_workflow_payload(row)["available"] is True
+    revised = write_plan(plan, "in_progress", clock["epoch"] + 1)
+    host._refresh_workflow()
+    assert host.workflow.spec.text() == "3.2 Write code · current · 1 out of 3"
+    assert submit_prompt(tracker, "next", "Duplicate hook") == 0
+    assert agent_workflow_payload(row)["available"] is True
+    assert plan.read_text() == revised
+    print(None)
+
+
+@pytest.mark.parametrize("completed_offset", [-1, 0, 1])
+def test_pending_plan_does_not_hide_a_new_completion(session, completed_offset):
+    """Hide only completion proof older than the submitted prompt.
+
+    Parameters: session - isolated prompt lifecycle; completed_offset - completion
+        seconds relative to the prompt checkpoint.
+    Returns: None.
+    """
+    print(f"session={session} completed_offset={completed_offset}")
+    tracker, state, row, plan, second, clock = session
+    write_plan(plan, "complete", clock["epoch"] - 10)
+    assert submit_prompt(tracker, "next", "Explain the result") == 0
+    completed_at = datetime.fromtimestamp(clock["epoch"] + completed_offset, timezone.utc).isoformat()
+    source = {"kind": "codex", "phase": "DONE", "tmux_name": "acc-first",
+              "run_started_at": "2026-06-10T11:00:00+00:00", "run_active": False,
+              "ready_completed_at": completed_at}
+    snapshot = build_model_status_payload([source], [dict(row, kind="codex", tmux_name="acc-first")],
+                                          worktree_for=lambda name: row["project_path"])
+    visible = snapshot["providers"][0]["agents"][0]
+    if completed_offset < 0:
+        assert visible["phase"] == "RUNNING"
+        assert visible["run_started_at"] == ""
+        assert visible["ready_completed_at"] == ""
+        assert visible["workflow"]["available"] is False
+    else:
+        assert visible["phase"] == "DONE"
+        assert visible["ready_completed_at"] == completed_at
+        assert visible["workflow"] is None
+    assert source["phase"] == "DONE"
+    assert source["ready_completed_at"] == completed_at
+    print(None)
+
+
+def test_background_taskbar_publication_does_not_wait_for_lifecycle_lock(session, monkeypatch):
+    """Deliver the reset to the taskbar file while the prompt hook waits.
+
+    Parameters: session - private tracker and workflow; monkeypatch - external
+        probes and lifecycle lock isolation.
+    Returns: None.
+    """
+    print(f"session={session} monkeypatch={monkeypatch}")
+    tracker, state, row, plan, second, clock = session
+    completed_at = datetime.fromtimestamp(clock["epoch"] - 5, timezone.utc).isoformat()
+    state["agents"]["owned"].update(active_turn=False, active_completed_at=completed_at)
+    write_plan(plan, "complete", clock["epoch"] - 10)
+    registry = [dict(row, kind="codex", tmux_name="acc-first")]
+    destination = plan.parent / "display-state"
+    entered = threading.Event()
+    reset_visible = threading.Event()
+    release = threading.Event()
+    original = publisher.publish_agent_status_tick
+
+    @contextmanager
+    def blocked_state():
+        """Wait for the UI assertion before allowing lifecycle mutation.
+
+        Parameters: none.
+        Returns: private state context.
+        """
+        print("parameters=none")
+        entered.set()
+        assert release.wait(3)
+        yield state
+        print(None)
+
+    def publish(received_state, received_rows, **options):
+        """Publish real taskbar JSON with independent lifecycle observations.
+
+        Parameters: received_state - frozen tracker snapshot; received_rows -
+            owning sessions; options - background cached rates.
+        Returns: real published lifecycle snapshot.
+        """
+        print(f"received_state={received_state} received_rows={received_rows} options={options}")
+        result = original(received_state, received_rows, state_dir=destination,
+                          now=datetime.fromtimestamp(clock["epoch"], timezone.utc),
+                          capture_pane=lambda name: "› Ask Codex to do anything\n",
+                          tmux_has_session=lambda name: True, apply_outlines=False,
+                          activity_state={}, rate_limit_status={}, **options)
+        document = json.loads((destination / model.PAYLOAD_FILENAME).read_text())
+        visible = document["providers"][0]["agents"][0]
+        if visible["workflow"] and visible["workflow"]["label"] == "Establish worktree · Awaiting plan":
+            reset_visible.set()
+        print(result)
+        return result
+
+    def submit():
+        """Submit the next prompt through the actual command parser.
+
+        Parameters: none.
+        Returns: None.
+        """
+        print("parameters=none")
+        assert submit_prompt(tracker, "next", "Reset the UI") == 0
+        print(None)
+
+    monkeypatch.setattr(tracker, "locked_state", blocked_state)
+    monkeypatch.setattr(publisher, "publish_agent_status_tick", publish)
+    monkeypatch.setattr(publisher, "default_state_dir", lambda: destination)
+    monkeypatch.setattr(publisher.TaskTimeHistory, "backfill", lambda *args, **kwargs: 0)
+    monkeypatch.setattr(model, "build_published_harness_rates", lambda: [])
+    worker = threading.Thread(target=submit)
+    try:
+        with publisher.background_status_publisher(lambda: copy.deepcopy(state), lambda: registry):
+            worker.start()
+            assert entered.wait(1)
+            assert reset_visible.wait(1), "taskbar publication waited for the scanner's lock"
+            assert state["agents"]["owned"]["active_turn"] is False
+            visible = json.loads((destination / model.PAYLOAD_FILENAME).read_text())["providers"][0]["agents"][0]
+            assert visible["phase"] == "RUNNING"
+            assert visible["ready_completed_at"] == ""
+    finally:
+        release.set()
+        worker.join(3)
+    assert not worker.is_alive()
+    print(None)
+
+
+def test_concurrent_prompt_checkpoints_keep_the_latest_submission(session):
+    """Keep UI freshness monotonic across unlocked hooks and scanner writes.
+
+    Parameters: session - private workflow and controlled submission clock.
+    Returns: None.
+    """
+    print(f"session={session}")
+    tracker, state, row, plan, second, clock = session
+    original = write_plan(plan, "complete", clock["epoch"] - 10)
+    submissions = [clock["epoch"] + offset for offset in (1, 7, 2, 9, 3, 8, 6, 4, 5)]
+    with ThreadPoolExecutor(max_workers=9) as pool:
+        results = list(pool.map(lambda timestamp: record_workflow_request(plan, timestamp), submissions))
+    assert any(results)
+    assert read_workflow_request_time(plan) == int((clock["epoch"] + 9) * 1_000_000_000)
+    assert agent_workflow_payload(row)["label"] == "Establish worktree · Awaiting plan"
+    assert plan.read_text() == original
+    assert record_workflow_request(plan, clock["epoch"] + 1) is False
+    assert read_workflow_request_time(plan) == int((clock["epoch"] + 9) * 1_000_000_000)
+    assert agent_workflow_payload(row)["available"] is False
+    write_plan(plan, "in_progress", clock["epoch"] + 10)
+    assert agent_workflow_payload(row)["available"] is True
     print(None)
