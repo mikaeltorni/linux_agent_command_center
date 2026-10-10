@@ -1524,6 +1524,12 @@ def test_behind_age_protocol_roundtrip_and_legacy_support():
 
 
 def test_workflow_progress_paints_real_colored_rectangles(monkeypatch):
+    """Paint live bar colors without moving the panel on animation ticks.
+
+    Parameters: monkeypatch - isolated X11 substitutions.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
     import kitty_outline_helper as helper
     display = MagicMock()
     display.text_extents.return_value = (120, 14, 11)
@@ -1539,5 +1545,12 @@ def test_workflow_progress_paints_real_colored_rectangles(monkeypatch):
     assert rectangles[0][-1] != rectangles[1][-1]
     assert display.place.call_args.args[4] < 50
     display.paint_progress.reset_mock()
+    display.place.reset_mock()
     banner.place(100, 200, 800, 4, None, None, now=1.1)
-    display.paint_progress.assert_not_called()
+    display.paint_progress.assert_called_once()
+    updated = display.paint_progress.call_args.args[1]
+    assert updated[0] == rectangles[0]
+    assert updated[1][:-1] == rectangles[1][:-1]
+    assert updated[1][-1] != rectangles[1][-1]
+    display.place.assert_not_called()
+    print(None)

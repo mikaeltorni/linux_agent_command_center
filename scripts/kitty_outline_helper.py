@@ -861,25 +861,27 @@ class WorkflowProgressSpec:
         print(result)
         return result
 
-    def rectangles(self, width: int) -> tuple[tuple[int, int, tuple[int, int, int]], ...]:
+    def rectangles(self, width: int, now: float | None = None) -> tuple[tuple[int, int, tuple[int, int, int]], ...]:
         """Lay out measured segments or one neutral startup strip.
 
-        Parameters: self - progress specification; width - available bar pixels.
+        Parameters: self - progress specification; width - available bar pixels;
+            now - animation time in seconds, or None for full-intensity colors.
         Returns: disjoint offsets, widths and colors within the bar.
         """
-        print(f"self={object.__repr__(self)} width={width}")
+        print(f"self={object.__repr__(self)} width={width} now={now}")
         if self.awaiting_plan:
             result = ((0, width, (48, 52, 64)),) if width > 0 else ()
             print(result)
             return result
         palette = ((92, 168, 255), (174, 129, 255), (55, 211, 190), (238, 171, 87))
+        active_rgb = workflow_indicator_rgb(now)
         segments = []
         for index, (phase, phase_status) in enumerate(self.tasks):
             steps = [s for s in self.microsteps if s.phase == phase and s.status != "skipped"]
             actions = [(s.status, s.feature) for s in steps] if steps and phase_status != "skipped" else [(phase_status, "")]
             for status, feature in actions:
                 color = palette[index % len(palette)] if status == "complete" else (
-                    (255, 198, 79) if status == "in_progress" else (
+                    active_rgb if status == "in_progress" else (
                         (72, 77, 89) if status == "skipped" else (48, 52, 64)))
                 segments.append((phase, feature, color))
         count = len(segments)
@@ -907,6 +909,24 @@ class WorkflowProgressSpec:
         result = tuple(rects)
         print(result)
         return result
+
+
+def workflow_indicator_rgb(now: float | None) -> tuple[int, int, int]:
+    """Blend active yellow from full opacity to 30% and back in three seconds.
+
+    Parameters: now - animation time in seconds, or None for full opacity.
+    Returns: yellow blended against the workflow panel's background.
+    """
+    print(f"now={now}")
+    from math import cos, tau
+
+    alpha = 1.0 if now is None else 0.3 + 0.7 * (1 + cos(tau * (now % 3.0) / 3.0)) / 2
+    # X11 child-window opacity is ignored by Mutter. Blend the segment's
+    # pixels directly so the caption and completed blocks remain steady.
+    result = tuple(round(bg + (fg - bg) * alpha)
+                   for bg, fg in zip(BANNER_BG_RGB, (255, 198, 79)))
+    print(result)
+    return result
 
 
 class X11Display:
@@ -1717,33 +1737,29 @@ class TerminalBannerHost:
     ) -> int:
         """Position and repaint the banner for the current terminal frame.
 
-        Args:
-            x: Terminal frame left edge in root coordinates.
-            y: Terminal frame top edge in root coordinates.
-            width: Terminal frame width in pixels.
-            thickness: Outline thickness, so the banner sits just inside it.
-            parent: Terminal frame window to reparent into, or None.
-            offset: ``parent`` geometry used to convert to parent-relative
-                coordinates.
-            now: Optional epoch-seconds override (tests).
-
-        Returns:
-            The rendered box width in pixels, or ``0`` when nothing is shown.
-            The frame host uses the badge's width to indent the banner beside
-            it.
+        Parameters: self - banner host; x - terminal left edge; y - terminal
+            top edge; width - terminal width; thickness - outline inset;
+            parent - frame window or None; offset - parent geometry or None;
+            now - optional epoch-seconds override.
+        Returns: rendered box width in pixels, or 0 when nothing is shown.
         """
+        print(f"self={object.__repr__(self)} x={x} y={y} width={width} "
+              f"thickness={thickness} parent={parent} offset={offset} now={now}")
         if self.spec is None:
             self.hide()
+            print(0)
             return 0
         moment = time.time() if now is None else now
         text = self.spec.text(moment)
         if not text:
             self.hide()
+            print(0)
             return 0
         lines = text.splitlines()
         extents = [self.display.text_extents(line) for line in lines]
         if not all(extents) or not self._ensure_window():
             self.hide()
+            print(0)
             return 0
         text_width = max(item[0] for item in extents if item is not None)
         line_height = max(item[1] for item in extents if item is not None)
@@ -1769,6 +1785,8 @@ class TerminalBannerHost:
         )
         box_y = int(y) + thickness + self.y_offset
         box = (box_x, box_y, box_width, box_height)
+        progress_rects = (self.spec.rectangles(max(1, box_width - 2 * BANNER_PAD_X), now=moment)
+                          if isinstance(self.spec, WorkflowProgressSpec) else ())
         stale = (moment - self._last_draw) >= BANNER_REDRAW_SECONDS
         if (
             self._visible
@@ -1778,6 +1796,9 @@ class TerminalBannerHost:
             and parent == self._last_parent
             and self.spec.rgb == self._last_rgb
         ):
+            if progress_rects != getattr(self, "_last_progress_rects", ()):
+                self._paint_progress(progress_rects)
+            print(box_width)
             return box_width
         place_x, place_y = box_x, box_y
         if parent is not None and offset is not None:
@@ -1794,6 +1815,8 @@ class TerminalBannerHost:
         )
         self._line_height = line_height
         self._last_box = box
+        if isinstance(self.spec, WorkflowProgressSpec):
+            self._paint_progress(progress_rects)
         self._paint(text, ascent)
         self._last_text = text
         self._last_box = box
@@ -1801,25 +1824,37 @@ class TerminalBannerHost:
         self._last_rgb = tuple(self.spec.rgb)  # type: ignore[assignment]
         self._last_draw = moment
         self._visible = True
+        print(box_width)
         return box_width
+
+    def _paint_progress(self, rectangles: tuple) -> None:
+        """Paint and remember bar pixels without moving or clearing the panel.
+
+        Parameters: self - banner host; rectangles - bar offsets, widths, colors.
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)} rectangles={rectangles}")
+        self.display.paint_progress(self.win, tuple(
+            (BANNER_PAD_X + left, BANNER_PAD_Y, length, 8, rgb)
+            for left, length, rgb in rectangles))
+        self._last_progress_rects = rectangles
+        print(None)
 
     def _paint(self, text: str, ascent: int) -> None:
         """Draw each line onto the already cleared Xft banner window.
 
-        Args:
-            text: Rendered banner or workflow checklist text.
-            ascent: Font ascent used as the text baseline offset.
+        Parameters: self - banner host; text - rendered banner or workflow caption;
+            ascent - font baseline offset.
+        Returns: None.
         """
-        if isinstance(self.spec, WorkflowProgressSpec) and self._last_box:
-            bar_width = max(1, self._last_box[2] - 2 * BANNER_PAD_X)
-            self.display.paint_progress(self.win, tuple(
-                (BANNER_PAD_X + left, BANNER_PAD_Y, length, 8, rgb)
-                for left, length, rgb in self.spec.rectangles(bar_width)))
+        print(f"self={object.__repr__(self)} text={text} ascent={ascent}")
         font = self.display.xft_font()
         if font is None or self._draw is None or _XFT is None or self.spec is None:
+            print(None)
             return
         color = self.display.xft_color(self.spec.rgb)
         if color is None:
+            print(None)
             return
         for index, line in enumerate(text.splitlines()):
             encoded = line.encode("utf-8")
@@ -1834,6 +1869,7 @@ class TerminalBannerHost:
                 len(encoded),
             )
         _X11.XFlush(self.display.dpy)
+        print(None)
 
     def hide(self) -> None:
         """Unmap the banner and forget its placement state."""
