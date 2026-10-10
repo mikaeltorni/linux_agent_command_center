@@ -1611,7 +1611,12 @@ detached placement runner does this for `ca1` and the other provider commands;
 in-place attaches keep their existing placement behavior.
 A command-line launch from a generic Kitty still opens a new
 `kitty-acc-agent-<kind>` window even when the project has Phrase notes env
-vars, so Grok/Codex/Claude keep their own taskbar icons. The installer supplies both
+vars, so Grok/Codex/Claude keep their own taskbar icons. If that Kitty process
+exits before its window maps — for example when GLX cannot create a context —
+ACC tries the next installed emulator, starting with GNOME Terminal, and
+closes the console you typed in only after a replacement stays up. When every
+emulator fails, the original console stays open and the tmux session remains
+available from Super+S. The installer supplies both
 command-line dependencies and routing soft-fails without disrupting the agent
 launch if the extension is unavailable.
 
