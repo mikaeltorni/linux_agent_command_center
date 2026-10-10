@@ -67,12 +67,19 @@ class HarnessSelectors:
     effort_aliases: tuple[tuple[str, str], ...] = ()
 
 
+# Alternate-provider selectors keep the shared GPT choices apart from Codex accounts.
+CODEX_COMPAT_CATALOG = "codex_compat"
+
 HARNESS_SELECTORS = {
     "codex": HarnessSelectors("codex", ("ca", "cx", "cr", "cra", "cac"), EFFORT_LADDER[:4]),
     "claude": HarnessSelectors("claude", ("cca", "ccr", "ccra", "ccc"), EFFORT_LADDER[:5], "--model", "--effort"),
     "grok": HarnessSelectors("grok", ("ga", "gr", "gra", "gac"), EFFORT_LADDER[:4], effort_flag="--reasoning-effort"),
-    "openrouter": HarnessSelectors("codex", ("oa", "ora", "oac"), EFFORT_LADDER[:4]),
-    "nvidia": HarnessSelectors("codex", ("na", "nr", "nra", "nac"), EFFORT_LADDER),
+    "openrouter": HarnessSelectors(
+        CODEX_COMPAT_CATALOG, ("oa", "ora", "oac"), EFFORT_LADDER[:4]
+    ),
+    "nvidia": HarnessSelectors(
+        CODEX_COMPAT_CATALOG, ("na", "nr", "nra", "nac"), EFFORT_LADDER
+    ),
     "qwen": HarnessSelectors("qwen", ("qa", "qr", "qra", "qac"), EFFORT_LADDER[:4]),
     "cline": HarnessSelectors("cline", ("cla", "clr", "clra", "clac"), EFFORT_LADDER[:4], "--model", "--thinking"),
     "opencode": HarnessSelectors("opencode", ("oca", "ocr", "ocac"), ("high", "max"), "--model", "--variant", "opencode_variant", (("xhigh", "max"),)),
@@ -202,45 +209,60 @@ class ModelSpec:
         return result
 
 
+# OpenRouter/NVIDIA keep these GPT selectors; account-backed Codex uses only the first three.
+_CODEX_MODEL_SPECS = (
+    ModelSpec(
+        "gpt-6-astra",
+        "gpt-6-astra",
+        "GPT-6 Astra",
+        "newest flagship; max reasoning + ultra",
+        aliases=("astra", "6", "gpt-6"),
+        efforts=EFFORT_LADDER,
+    ),
+    ModelSpec(
+        "gpt-6.1-sol",
+        "gpt-6.1-sol",
+        "GPT-6.1 Sol",
+        "max reasoning",
+        aliases=("sol", "gpt-6-sol"),
+        efforts=EFFORT_LADDER[:5],
+    ),
+    ModelSpec(
+        "gpt-6-luna",
+        "gpt-6-luna",
+        "GPT-6 Luna",
+        "default model; xhigh by default, max supported",
+        aliases=("luna",),
+        efforts=EFFORT_LADDER[:5],
+    ),
+    ModelSpec(
+        "gpt-5.5",
+        "gpt-5.5",
+        "GPT-5.5",
+        "recommended",
+        efforts=EFFORT_LADDER[:4],
+    ),
+    ModelSpec("gpt-5.4", "gpt-5.4", "GPT-5.4", efforts=EFFORT_LADDER[:4]),
+    ModelSpec(
+        "gpt-5.4-mini",
+        "gpt-5.4-mini",
+        "GPT-5.4 Mini",
+        efforts=EFFORT_LADDER[:4],
+    ),
+    ModelSpec(
+        "gpt-5.3-codex-spark",
+        "gpt-5.3-codex-spark",
+        "GPT-5.3 Codex Spark",
+        "ChatGPT Pro research preview",
+        efforts=EFFORT_LADDER[:4],
+    ),
+)
+
 MODEL_CATALOGS: dict[str, tuple[ModelSpec, ...]] = {
     "qwen": (ModelSpec("local", "", "Configured Local model", aliases=("qwen",), model_env="QWEN_CODEX_LMSTUDIO_MODEL"),),
     "cline": (ModelSpec("cline", "", "Configured Cline model", model_env="CLINE_MODEL"),),
     "opencode": (ModelSpec("opencode", "", "Configured OpenCode model", model_env="OPENCODE_MODEL"),),
-    "codex": (
-        ModelSpec(
-            "gpt-6-astra",
-            "gpt-6-astra",
-            "GPT-6 Astra",
-            "newest flagship; max reasoning + ultra",
-            aliases=("astra", "6", "gpt-6"),
-            efforts=EFFORT_LADDER,
-        ),
-        ModelSpec(
-            "gpt-6.1-sol",
-            "gpt-6.1-sol",
-            "GPT-6.1 Sol",
-            "max reasoning",
-            aliases=("sol", "gpt-6-sol"),
-            efforts=EFFORT_LADDER[:5],
-        ),
-        ModelSpec(
-            "gpt-6-luna",
-            "gpt-6-luna",
-            "GPT-6 Luna",
-            "default model; xhigh by default, max supported",
-            aliases=("luna",),
-            efforts=EFFORT_LADDER[:5],
-        ),
-        ModelSpec("gpt-5.5", "gpt-5.5", "GPT-5.5", "recommended"),
-        ModelSpec("gpt-5.4", "gpt-5.4", "GPT-5.4"),
-        ModelSpec("gpt-5.4-mini", "gpt-5.4-mini", "GPT-5.4 Mini"),
-        ModelSpec(
-            "gpt-5.3-codex-spark",
-            "gpt-5.3-codex-spark",
-            "GPT-5.3 Codex Spark",
-            "ChatGPT Pro research preview",
-        ),
-    ),
+    "codex": _CODEX_MODEL_SPECS[:3],
     "claude": (
         ModelSpec(
             "fable-5",
@@ -334,12 +356,18 @@ MODEL_FLAG_COMMAND_KINDS = {
 }
 
 def model_specs(kind: str) -> tuple[ModelSpec, ...]:
-    """Return model specifications for one agent runtime.
+    """Return the model specifications accepted by one runtime or selector catalog.
 
-    Single-model runtimes (e.g. ``openrouter``) have no flag catalog, so an
-    unknown kind yields an empty tuple instead of raising ``KeyError``.
+    Parameters: kind - runtime or internal selector-catalog key.
+    Returns: model specifications, or an empty tuple for an unknown key.
     """
-    return MODEL_CATALOGS.get(kind, ())
+    print(f"kind={kind}", file=sys.stderr)
+    if kind == CODEX_COMPAT_CATALOG:
+        result = _CODEX_MODEL_SPECS
+    else:
+        result = MODEL_CATALOGS.get(kind, ())
+    print(result, file=sys.stderr)
+    return result
 
 
 def resolve_model_flag(kind: str, value: str) -> str | None:

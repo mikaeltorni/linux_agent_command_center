@@ -185,17 +185,23 @@ def test_bare_invocation_shows_the_reference_instead_of_a_usage_error() -> None:
 
 
 def test_model_flag_command_kinds_are_shared_with_the_dispatcher() -> None:
-    # The reference and argv normalization must agree on which command accepts
-    # which model-flag catalog.
+    """Keep model catalogs aligned with dispatcher flags and help output.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
     for command, kind in catalog.MODEL_FLAG_COMMAND_KINDS.items():
         assert command in _subcommands()
-        assert kind in catalog.MODEL_CATALOGS
-        spec = catalog.MODEL_CATALOGS[kind][0]
+        specs = catalog.model_specs(kind)
+        assert specs
+        spec = specs[0]
         assert tracker._normalize_model_argv([command, f"-{spec.flag}"]) == [
             command,
             "--model",
             spec.model,
         ]
+    print(None)
 
 
 def test_rendering_the_reference_logs_no_warnings(caplog) -> None:

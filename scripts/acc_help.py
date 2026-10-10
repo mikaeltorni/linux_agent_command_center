@@ -36,10 +36,17 @@ from dataclasses import dataclass, field
 
 try:
     from acc_logging_utils import get_logger
-    from agent_model_catalog import MODEL_CATALOGS, MODEL_FLAG_COMMAND_KINDS, model_specs, effort_specs
+    from agent_model_catalog import (
+        CODEX_COMPAT_CATALOG,
+        MODEL_CATALOGS,
+        MODEL_FLAG_COMMAND_KINDS,
+        effort_specs,
+        model_specs,
+    )
 except ModuleNotFoundError:  # Imported as part of the ``scripts`` package.
     from scripts.acc_logging_utils import get_logger
     from scripts.agent_model_catalog import (
+        CODEX_COMPAT_CATALOG,
         MODEL_CATALOGS,
         MODEL_FLAG_COMMAND_KINDS,
         model_specs,
@@ -127,7 +134,7 @@ HARNESS_FAMILIES: tuple[HarnessFamily, ...] = (
         kind="openrouter",
         title="OpenRouter",
         summary="Codex runtime pointed at OpenRouter via the tracked openrouter launcher.",
-        model_catalog="codex",
+        model_catalog=CODEX_COMPAT_CATALOG,
         commands=(HarnessCommand("oa", "launch a fresh OpenRouter agent"),
                   HarnessCommand("ora", "resume an OpenRouter session across repos"),
                   HarnessCommand("oac", "commit-mode OpenRouter run")),
@@ -136,7 +143,7 @@ HARNESS_FAMILIES: tuple[HarnessFamily, ...] = (
         kind="nvidia",
         title="NVIDIA",
         summary="Codex runtime pointed at NVIDIA via the tracked nvidia launcher.",
-        model_catalog="codex",
+        model_catalog=CODEX_COMPAT_CATALOG,
         commands=(
             HarnessCommand("na", "launch a fresh NVIDIA agent"),
             HarnessCommand("nr", "resume an NVIDIA session for this repo"),

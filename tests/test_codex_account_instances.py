@@ -85,10 +85,17 @@ def test_list_seeds_primary_instance(isolated_home):
 
 
 def test_create_provisions_isolated_home_without_copying_auth(isolated_home):
-    """Create seeds config, instructions, hooks, and skills but never credentials."""
+    """Create seeds current config, instructions, hooks, and skills but not credentials.
+
+    Parameters: isolated_home - temporary home with the primary Codex profile.
+    Returns: None.
+    """
+    print(f"isolated_home={isolated_home}")
     primary = isolated_home / ".codex"
     primary.mkdir()
-    (primary / "config.toml").write_text('model = "gpt-5.4"\n', encoding="utf-8")
+    (primary / "config.toml").write_text(
+        'model = "gpt-6.1-sol"\n', encoding="utf-8"
+    )
     (primary / "auth.json").write_text('{"tokens":{"access_token":"secret"}}\n', encoding="utf-8")
     (primary / "AGENTS.md").write_text("# agents\n", encoding="utf-8")
     (primary / "hooks.json").write_text(
@@ -117,7 +124,9 @@ def test_create_provisions_isolated_home_without_copying_auth(isolated_home):
     assert created["label"] == "trial"
     assert created["home"] == str(isolated_home / ".codex-account-2")
     new_home = Path(created["home"])
-    assert (new_home / "config.toml").read_text(encoding="utf-8") == 'model = "gpt-5.4"\n'
+    assert (new_home / "config.toml").read_text(encoding="utf-8") == (
+        'model = "gpt-6.1-sol"\n'
+    )
     assert (new_home / "AGENTS.md").read_text(encoding="utf-8") == "# agents\n"
     assert (new_home / "hooks.json").read_text(encoding="utf-8") == (
         '{"hooks":{"UserPromptSubmit":[]}}\n'
@@ -132,6 +141,7 @@ def test_create_provisions_isolated_home_without_copying_auth(isolated_home):
     assert spawned == []
     ids = [row["id"] for row in list_instances()]
     assert ids == [1, 2]
+    print(None)
 
 
 def test_create_preserves_existing_instance_skill(isolated_home):
@@ -554,13 +564,19 @@ def test_ca1_medium_flag_overrides_xhigh_on_argv(isolated_home, monkeypatch):
 
 
 def test_codex_default_model_and_effort_allow_overrides():
-    """Explicit model and effort flags still replace the shared defaults."""
+    """Explicit current model and effort flags still replace the defaults.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
     tracker = load_tracker()
 
-    args = tracker.parse_args(["ca1", "--model", "gpt-5.5", "-h", "override"])
+    args = tracker.parse_args(["ca1", "--model", "gpt-6.1-sol", "-h", "override"])
 
-    assert args.model == "gpt-5.5"
+    assert args.model == "gpt-6.1-sol"
     assert args.reasoning_effort == "high"
+    print(None)
 
 
 def test_ca2_keeps_flags_and_multiword_prompt(isolated_home, monkeypatch):

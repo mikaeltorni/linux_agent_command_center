@@ -28,17 +28,18 @@ def load_module(name: str, path: Path):
 
 
 def test_catalog_contains_current_exact_model_ids():
-    """Static catalogs should match the current official Codex and Claude IDs."""
+    """Static catalogs should match the current model choices.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none", file=sys.stderr)
     catalog = load_module("agent_model_catalog_test", SCRIPTS / "agent_model_catalog.py")
 
     assert [spec.model for spec in catalog.MODEL_CATALOGS["codex"]] == [
         "gpt-6-astra",
         "gpt-6.1-sol",
         "gpt-6-luna",
-        "gpt-5.5",
-        "gpt-5.4",
-        "gpt-5.4-mini",
-        "gpt-5.3-codex-spark",
     ]
     assert [spec.model for spec in catalog.MODEL_CATALOGS["claude"]] == [
         "fable[1m]",
@@ -55,13 +56,66 @@ def test_catalog_contains_current_exact_model_ids():
         "grok-4.6",
         "grok-4.5",
     ]
+    print(None, file=sys.stderr)
+
+
+def test_codex_account_model_catalog_removes_pre_gpt6_selectors():
+    """Retire pre-GPT-6 account choices and preserve other provider selectors.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none", file=sys.stderr)
+    catalog = load_module(
+        "agent_model_catalog_retired_codex_test", SCRIPTS / "agent_model_catalog.py"
+    )
+    tracker = load_module(
+        "codex_agent_tracker_retired_codex_test", SCRIPTS / "codex-agent-tracker"
+    )
+    expected_codex_models = ["gpt-6-astra", "gpt-6.1-sol", "gpt-6-luna"]
+    retired_models = (
+        "gpt-5.6-sol",
+        "gpt-5.6-terra",
+        "gpt-5.6-luna",
+        "gpt-5.5",
+        "gpt-5.4",
+        "gpt-5.4-mini",
+        "gpt-5.3-codex-spark",
+    )
+
+    assert [spec.model for spec in catalog.model_specs("codex")] == (
+        expected_codex_models
+    )
+    model_list = tracker.format_model_list("codex", "ca")
+    assert all(model not in model_list for model in retired_models)
+    assert all(model in model_list for model in expected_codex_models)
+
+    for command in ("ca", "cx", "cac"):
+        for model in retired_models:
+            try:
+                args = tracker.parse_args([command, f"-{model}", "probe"])
+            except SystemExit as exc:
+                assert exc.code != 0
+            else:
+                assert args.model != model, (command, model)
+
+    for command in ("oa", "na"):
+        for model in ("gpt-5.5", "gpt-5.4", "gpt-5.4-mini", "gpt-5.3-codex-spark"):
+            args = tracker.parse_args([command, f"-{model}", "probe"])
+            assert args.model == model, (command, model)
+    print(None, file=sys.stderr)
 
 
 def test_model_shortcuts_parse_to_exact_ids():
-    """Friendly launcher flags should become exact model parser values."""
+    """Friendly launcher flags should become exact model parser values.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none", file=sys.stderr)
     tracker = load_module("codex_agent_tracker_model_parse", SCRIPTS / "codex-agent-tracker")
 
-    assert tracker.parse_args(["ca", "-gpt-5.5", "fix"]).model == "gpt-5.5"
+    assert tracker.parse_args(["ca", "-gpt-6.1-sol", "fix"]).model == "gpt-6.1-sol"
     assert tracker.parse_args(["cca", "-opus-5", "fix"]).model == "opus[1m]"
     assert tracker.parse_args(["cca", "-fable", "fix"]).model == "fable[1m]"
     assert tracker.parse_args(["cca", "-fable5", "fix"]).model == "fable[1m]"
@@ -95,6 +149,8 @@ def test_model_shortcuts_parse_to_exact_ids():
         "the",
         "bug",
     ]
+    print(None, file=sys.stderr)
+
 
 def test_gpt6_astra_aliases_parse_to_exact_id():
     """-astra, -6 and the long -gpt-6-astra flag all select GPT-6 Astra."""
@@ -266,18 +322,29 @@ def test_bare_claude_shorthands_select_current_flagships():
 
 
 def test_commit_aliases_default_to_cheapest_models_and_allow_overrides():
-    """Commit aliases should use the configured defaults unless overridden."""
+    """Commit aliases should use the configured defaults unless overridden.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none", file=sys.stderr)
     tracker = load_module("codex_agent_tracker_commit_models", SCRIPTS / "codex-agent-tracker")
 
     assert tracker.parse_args(["cac"]).model == "gpt-6-astra"
     assert tracker.parse_args(["cac"]).reasoning_effort == "low"
     assert tracker.parse_args(["ccc"]).model == "claude-haiku-4-5-20251001"
-    assert tracker.parse_args(["cac", "-gpt-5.5"]).model == "gpt-5.5"
+    assert tracker.parse_args(["cac", "-gpt-6.1-sol"]).model == "gpt-6.1-sol"
     assert tracker.parse_args(["ccc", "-opus-5"]).model == "opus[1m]"
+    print(None, file=sys.stderr)
 
 
 def test_launch_agent_uses_luna_default_model(monkeypatch):
-    """Each runtime should receive its native model option and exact ID."""
+    """Each runtime should receive its native model option and exact ID.
+
+    Parameters: monkeypatch - scoped runtime patch fixture.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}", file=sys.stderr)
     tracker = load_module("codex_agent_tracker_model_launch", SCRIPTS / "codex-agent-tracker")
     commands = []
 
@@ -297,7 +364,7 @@ def test_launch_agent_uses_luna_default_model(monkeypatch):
         lambda kind, path, env, command: commands.append((kind, command)),
     )
 
-    tracker.launch_agent("codex", "fix", model="gpt-5.5")
+    tracker.launch_agent("codex", "fix", model="gpt-6.1-sol")
     tracker.launch_agent("claude", "fix", model="opus[1m]")
     tracker.launch_agent("grok", "probe", model="grok-composer-2.5-fast")
     tracker.launch_agent("grok", "probe", model="grok-4.6")
@@ -307,7 +374,7 @@ def test_launch_agent_uses_luna_default_model(monkeypatch):
         "--yolo",
         "-m",
     ]
-    assert commands[0][1][3] == "gpt-5.5"
+    assert commands[0][1][3] == "gpt-6.1-sol"
     assert commands[0][1][-1] == "fix"
     assert commands[1][1][2:4] == ["--model", "opus[1m]"]
     assert commands[1][1][-1] == "fix"
@@ -317,6 +384,7 @@ def test_launch_agent_uses_luna_default_model(monkeypatch):
     assert commands[3][1][-1] == "probe"
     assert commands[4][1][3:5] == ["-m", "grok-4.5"]
     assert commands[4][1][-1] == "probe"
+    print(None, file=sys.stderr)
 
 
 def test_default_codex_launch_pins_gpt6_for_selected_account(monkeypatch):
@@ -453,7 +521,12 @@ def test_installer_copies_model_catalog_module():
 
 
 def test_spoken_model_name_uses_catalog_labels():
-    """Catalog model IDs, flags, and aliases should resolve to TTS-ready labels."""
+    """Catalog model IDs, flags, and aliases should resolve to TTS-ready labels.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none", file=sys.stderr)
     catalog = load_module("agent_model_catalog_spoken_test", SCRIPTS / "agent_model_catalog.py")
 
     assert catalog.spoken_model_name("claude", "claude-fable-5") == "Fable 5"
@@ -461,7 +534,7 @@ def test_spoken_model_name_uses_catalog_labels():
     assert catalog.spoken_model_name("claude", "haiku") == "Haiku 4 point 5"
     assert catalog.spoken_model_name("claude", "opus") == "Opus 5"
     assert catalog.spoken_model_name("claude", "claude-sonnet-5") == "Sonnet 5"
-    assert catalog.spoken_model_name("codex", "gpt-5.5") == "GPT 5 point 5"
+    assert catalog.spoken_model_name("codex", "gpt-6.1-sol") == "GPT 6 point 1 Sol"
     assert catalog.spoken_model_name("grok", "grok-composer-2.5-fast") == "Grok Composer 2 point 5"
     assert catalog.spoken_model_name("grok", "grok-4.7") == "Grok 4 point 7"
     assert catalog.spoken_model_name("grok", "grok-4.6") == "Grok 4 point 6"
@@ -471,6 +544,7 @@ def test_spoken_model_name_uses_catalog_labels():
     assert catalog.spoken_model_name("grok", "grok46") == "Grok 4 point 6"
     assert catalog.spoken_model_name("grok", "grok45") == "Grok 4 point 5"
     assert catalog.spoken_model_name("grok", "comp") == "Grok Composer 2 point 5"
+    print(None, file=sys.stderr)
 
 
 def test_spoken_model_name_humanizes_unknown_ids():
