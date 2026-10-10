@@ -203,7 +203,7 @@ MANAGEMENT_COMMANDS: dict[str, str] = {
     "goal-default": "read or set whether prompts get the default /goal prefix",
     "pp": "enable, disable, or configure discovered skills per harness (including ORIGINAL+V2)",
     "codex-select": "switch the persisted Codex login (the `catN` front-end)",
-    "s": "start a low-effort Codex probe on every registered account",
+    "s": "refresh every configured rate-limit harness once and probe every registered Codex account",
     "voice": "read or set the announcement voice",
     "announce": "speak one announcement through the ACC TTS engine",
     "clarify": "speak the clarify prompt for a pending AskUserQuestion",
@@ -243,6 +243,10 @@ INACTIVE_WRAPPERS: dict[str, str] = {
 
 # Examples complement parser-derived operands and nested options.
 MANAGEMENT_EXAMPLES: dict[str, tuple[str, ...]] = {
+    "s": (
+        "acc s                          poll each configured rate-limit harness and probe every registered Codex account",
+        "acc s -nn                       run the same refresh without adding the probe to Phrase Automation notes",
+    ),
     "sessions": ('acc sessions rename SESSION_ID "New summary"',),
     "dws": (
         "acc dws                         show the effective default (initially 6)",
