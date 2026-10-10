@@ -845,6 +845,7 @@ class WorkflowProgressSpec:
     estimate_label: str = ""
     rgb: tuple[int, int, int] = (0xE8, 0xEC, 0xF4)
     awaiting_plan: bool = False
+    awaiting_update: bool = False
 
     def text(self, now: float | None = None) -> str:
         """Show measured phase progress or the explicit startup state.
@@ -854,8 +855,9 @@ class WorkflowProgressSpec:
         """
         print(f"self={object.__repr__(self)} now={now}")
         if self.awaiting_plan:
-            print("Awaiting plan")
-            return "Awaiting plan"
+            result = "Establish worktree · Awaiting plan" if self.awaiting_update else "Awaiting plan"
+            print(result)
+            return result
         label = WorkflowProgress(self.tasks, self.microsteps).label
         result = f"{label} · {self.estimate_label}" if label and self.estimate_label else label
         print(result)
@@ -870,7 +872,8 @@ class WorkflowProgressSpec:
         """
         print(f"self={object.__repr__(self)} width={width} now={now}")
         if self.awaiting_plan:
-            result = ((0, width, (48, 52, 64)),) if width > 0 else ()
+            color = workflow_indicator_rgb(now) if self.awaiting_update else (48, 52, 64)
+            result = ((0, width, color),) if width > 0 else ()
             print(result)
             return result
         palette = ((92, 168, 255), (174, 129, 255), (55, 211, 190), (238, 171, 87))
@@ -2243,7 +2246,7 @@ class OutlineFrameHost:
         estimate = read_plan_estimate(self.workflow_project) if tasks else {}
         estimate_label = str(estimate.get("label") or "") if progress.stage != "Complete" else ""
         next_spec = (WorkflowProgressSpec(tasks, progress.microsteps, estimate_label=estimate_label)
-                     if tasks else WorkflowProgressSpec((), awaiting_plan=True)
+                     if tasks else WorkflowProgressSpec((), awaiting_plan=True, awaiting_update=progress.awaiting_update)
                      if self.workflow_project else None)
         if next_spec != self.workflow.spec:
             self.workflow.update_spec(next_spec)

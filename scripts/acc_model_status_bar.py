@@ -415,10 +415,11 @@ def agent_workflow_payload(registry_entry: dict[str, Any]) -> dict[str, Any]:
     progress = read_workflow_progress(source) if source is not None else WorkflowProgress()
     completed, total = progress.counts
     if not total:
-        result = {"label": "Awaiting plan", "available": False,
+        result = {"label": progress.label if progress.awaiting_update else "Awaiting plan", "available": False,
                   "completed": 0, "total": 0, "fraction": 0,
                   "phase_completed": 0, "phase_total": 0,
-                  "segments": [{"phase": "Plan", "status": "pending"}]}
+                  "segments": [{"phase": "Establish worktree", "status": "in_progress"}]
+                  if progress.awaiting_update else [{"phase": "Plan", "status": "pending"}]}
         print(result)
         return result
     segments = []
