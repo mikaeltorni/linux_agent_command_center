@@ -137,8 +137,8 @@ class TerminalBanner:
     """One top-left label consumed by the existing rate-limit banner host.
 
     Attributes:
-        prefix: Static identity/status text before an optional countdown.
-        deadline: Countdown deadline, or 0 for a static ``CXn`` indicator.
+        prefix: Identity/status text before an optional reset countdown.
+        deadline: Countdown deadline, or 0 when reset timing is unavailable.
         rgb: Text color. Healthy CX indicators are purple; an active limit
             retains the rate-limit gradient color.
         limited: True while the terminal's account is actually blocked (an
@@ -447,27 +447,23 @@ def timer_for_kind(
     instance: object = None,
     status: Mapping[str, Any] | None = None,
     now: float | None = None,
+    include_healthy: bool = False,
 ) -> RateLimitTimer | None:
-    """Return the banner countdown for one ACC agent terminal.
+    """Return a block timer or a requested healthy reset countdown.
 
-    Args:
-        kind: ACC agent runtime kind (``claude``, ``codex``, …).
-        instance: Codex account instance id the terminal was launched with
-            (``ACC_CODEX_INSTANCE``). Ignored by single-login harnesses.
-        status: Optional pre-read poller document (tests / one read per tick).
-        now: Optional epoch seconds override.
+    Parameters: kind - ACC runtime kind; instance - launched Codex account id or None; status - optional poller snapshot; now - optional epoch time; include_healthy - include a future reset for an unblocked account.
 
-    Returns:
-        A :class:`RateLimitTimer` while that account is rate limited, or None
-        when it still has budget, the kind has no rate-limit surface, the
-        poller is not installed, or the CLI is disabled/errored.
+    Returns: the selected account's timer, or None when no usable timer exists.
     """
+    print(f"kind={kind} instance={instance} status={status} now={now} include_healthy={include_healthy}")
     cli = KIND_TO_CLI.get((kind or "").strip().lower())
     if not cli:
+        print(None)
         return None
     document = status if status is not None else read_status()
     entry = (document.get("clis") or {}).get(cli) if document else None
     if not isinstance(entry, Mapping) or entry.get("enabled") is False:
+        print(None)
         return None
     # Read this terminal's own login, not whichever account the bar selected.
     scoped = instance_entry(entry, instance)
@@ -480,14 +476,14 @@ def timer_for_kind(
     blocked_on_credits = credit_blocked(scoped.get("credits"))
     exhausted = chosen is not None and left == 0
     if not exhausted and not blocked_on_credits:
-        # Not blocked: the operator asked for the banner only while a limit is
-        # actually hit, so an unexhausted window shows nothing at all.
-        return None
+        if not include_healthy or window is None:
+            print(None)
+            return None
     label = str(window.get("label") or "") if window is not None else ""
     if blocked_on_credits:
         # A credit block outlives every window reset, so counting down to one
         # would promise the terminal will unblock when it will not.
-        return RateLimitTimer(
+        result = RateLimitTimer(
             cli=cli,
             label=label,
             prefix=credit_prefix(scoped.get("credits")),
@@ -496,8 +492,10 @@ def timer_for_kind(
             exhausted=True,
             percent_left=0,
         )
+        print(result)
+        return result
     assert window is not None
-    return RateLimitTimer(
+    result = RateLimitTimer(
         cli=cli,
         label=label,
         prefix=timer_prefix(label, exhausted),
@@ -506,6 +504,8 @@ def timer_for_kind(
         exhausted=exhausted,
         percent_left=left,
     )
+    print(result)
+    return result
 
 
 def timer_text(prefix: str, deadline: int, now: float | None = None) -> str:
@@ -535,23 +535,18 @@ def timers_for_entries(
     *,
     status: Mapping[str, Any] | None = None,
     now: float | None = None,
+    include_healthy_codex: bool = False,
 ) -> dict[str, RateLimitTimer]:
-    """Build outline-id → countdown for published agent status rows.
+    """Build per-terminal timers from the shared poller snapshot.
 
-    Args:
-        entries: Sequence of status dicts with ``kind`` plus ``note_id`` or
-            ``tmux_name`` (the outline id the frame helper keys banners by),
-            and for Codex the ``codex_instance`` the terminal was launched on.
-        status: Optional pre-read poller document; read once when omitted so a
-            monitor tick never re-parses the file per agent.
-        now: Optional epoch seconds override.
+    Parameters: entries - published agent rows; status - optional pre-read poller snapshot; now - optional epoch time; include_healthy_codex - include upcoming resets for unblocked Codex accounts.
 
-    Returns:
-        Mapping of outline id to its banner countdown (kinds without a
-        rate-limit surface are simply absent).
+    Returns: outline ids mapped to usable block timers or requested reset countdowns.
     """
+    print(f"entries={entries} status={status} now={now} include_healthy_codex={include_healthy_codex}")
     document = status if status is not None else read_status()
     if not document:
+        print({})
         return {}
     moment = time.time() if now is None else float(now)
     # Keyed by (kind, account) — keying by kind alone gave every Codex
@@ -572,11 +567,16 @@ def timers_for_entries(
         cache_key = (kind, instance)
         if cache_key not in by_account:
             by_account[cache_key] = timer_for_kind(
-                kind, instance=instance, status=document, now=moment
+                kind,
+                instance=instance,
+                status=document,
+                now=moment,
+                include_healthy=include_healthy_codex and kind == "codex",
             )
         timer = by_account[cache_key]
         if timer is not None:
             timers[outline_id] = timer
+    print(timers)
     return timers
 
 
@@ -621,27 +621,29 @@ def terminal_banners_for_entries(
     status: Mapping[str, Any] | None = None,
     now: float | None = None,
 ) -> dict[str, TerminalBanner]:
-    """Compose permanent identity tags and transient limits into one banner.
+    """Compose identity tags with available reset timing and limit state.
 
     This is the sole producer for the existing top-left rate-limit label host.
-    A healthy bound Codex terminal gets a static purple ``CXn`` label. Other
-    live ACC kinds get a numbered two-letter tag such as ``GK1`` or ``CC1``.
-    If the same account is blocked, its rate-limit text follows the tag in
-    the same label and keeps the limit color.
+    Healthy Codex accounts can show their next reset beside the identity tag;
+    healthy single-login harnesses remain identity-only. A blocked account
+    keeps its limit color and limited flag.
 
-    Args:
-        entries: Published status rows keyed by ``note_id`` or ``tmux_name``.
-        status: Optional pre-read poller snapshot.
-        now: Optional epoch-seconds override.
+    Parameters: entries - published status rows keyed by note_id or tmux_name; status - optional pre-read poller snapshot; now - optional epoch time.
 
-    Returns:
-        Mapping of outline id to the one banner the X11 frame helper should
-        render at that terminal's top-left corner.
+    Returns: outline ids mapped to one identity/countdown banner for the terminal display.
     """
+    print(f"entries={entries} status={status} now={now}")
     rows = list(entries or ())
     document = status if status is not None else read_status()
     timers = (
-        timers_for_entries(rows, status=document, now=now) if document else {}
+        timers_for_entries(
+            rows,
+            status=document,
+            now=now,
+            include_healthy_codex=True,
+        )
+        if document
+        else {}
     )
     banners: dict[str, TerminalBanner] = {}
     for entry in rows:
@@ -659,12 +661,13 @@ def terminal_banners_for_entries(
         prefix = " · ".join(
             part for part in (instance_tag, timer.prefix if timer else "") if part
         )
-        banners[outline_id] = TerminalBanner(
+        limited = timer is not None and timer.exhausted
+        banner = TerminalBanner(
             prefix=prefix,
             deadline=int(timer.deadline) if timer else 0,
-            rgb=timer.rgb if timer else CODEX_INSTANCE_RGB,
-            # A timer exists only while that account is blocked, so its
-            # presence is exactly the "this terminal is rate limited" signal.
-            limited=timer is not None,
+            rgb=timer.rgb if limited and timer is not None else CODEX_INSTANCE_RGB,
+            limited=limited,
         )
+        banners[outline_id] = banner
+    print(banners)
     return banners
