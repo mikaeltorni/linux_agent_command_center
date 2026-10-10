@@ -516,3 +516,39 @@ def test_concurrent_prompt_checkpoints_keep_the_latest_submission(session):
     write_plan(plan, "in_progress", clock["epoch"] + 10)
     assert agent_workflow_payload(row)["available"] is True
     print(None)
+
+
+def test_prompt_updates_existing_taskbar_payload_before_any_poll(session, monkeypatch):
+    """Publish a prompt reset directly even when the full publisher is paused.
+
+    Parameters: session - isolated lifecycle; monkeypatch - owning state root.
+    Returns: None.
+    """
+    print(f"session={session} monkeypatch={monkeypatch}")
+    tracker, state, row, plan, second, clock = session
+    state["agents"]["owned"].update(active_turn=False)
+    write_plan(plan, "complete", clock["epoch"] - 10)
+    registry = [dict(row, kind="codex", tmux_name="acc-first")]
+    old = {"kind": "codex", "phase": "DONE", "tmux_name": "acc-first",
+           "ready_completed_at": datetime.fromtimestamp(clock["epoch"] - 5, timezone.utc).isoformat(),
+           "run_active": False}
+    destination = plan.parent / "display-state"
+    monkeypatch.setattr(tracker, "STATE_DIR", destination)
+    payload = build_model_status_payload([old], registry, worktree_for=lambda name: row["project_path"])
+    model.write_model_status_payload(payload, path=destination / model.PAYLOAD_FILENAME)
+    assert submit_prompt(tracker, "next", "Refresh immediately") == 0
+    published = json.loads((destination / model.PAYLOAD_FILENAME).read_text())
+    visible = published["providers"][0]["agents"][0]
+    assert visible["workflow"]["label"] == "Establish worktree · Awaiting plan"
+    assert visible["phase"] == "RUNNING"
+    assert visible["ready_completed_at"] == ""
+    # An already built old tick must not erase the prompt when it eventually writes.
+    model.write_model_status_payload(payload, path=destination / model.PAYLOAD_FILENAME, registry_rows=registry)
+    published = json.loads((destination / model.PAYLOAD_FILENAME).read_text())
+    assert published["providers"][0]["agents"][0]["workflow"]["available"] is False
+    write_plan(plan, "in_progress", clock["epoch"] + 1)
+    model.write_model_status_payload(payload, path=destination / model.PAYLOAD_FILENAME, registry_rows=registry)
+    visible = json.loads((destination / model.PAYLOAD_FILENAME).read_text())["providers"][0]["agents"][0]
+    assert visible["phase"] == "RUNNING"
+    assert visible["workflow"]["label"] == "3.2 Write code · current · 1 out of 3"
+    print(None)

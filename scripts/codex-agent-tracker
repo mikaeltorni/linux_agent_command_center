@@ -4639,6 +4639,12 @@ def restart_agent_workflow(agent: dict, submitted_at: str, prompt: str = "", ded
             result = record_workflow_request(source, timestamp.timestamp())
             if result:
                 agent["workflow_prompt_signature"] = signature
+                try:
+                    from acc_model_status_bar import publish_workflow_request
+                    publish_workflow_request(row, state_dir=STATE_DIR)
+                except (OSError, ValueError, TypeError):
+                    # UI I/O never changes the accepted lifecycle hook.
+                    pass
             print(result)
             return result
     print(False)

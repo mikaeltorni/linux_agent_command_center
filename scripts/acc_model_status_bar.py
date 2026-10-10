@@ -31,8 +31,10 @@ snapshot, so it costs one extra JSON write per tick and no extra subprocesses.
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable
@@ -443,6 +445,59 @@ def agent_workflow_payload(registry_entry: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def _workflow_presentation(row: dict[str, Any], registry_entry: dict[str, Any]) -> dict[str, Any]:
+    """Project fresh workflow data without changing tracker lifecycle records.
+
+    Parameters: row - current display or lifecycle fields; registry_entry - owning
+        session with its private workflow path.
+    Returns: workflow and completion fields for this display observation.
+    """
+    print(f"row={row} registry_entry={registry_entry}")
+    workflow = agent_workflow_payload(registry_entry)
+    awaiting_prompt = (not workflow["available"]
+                       and workflow["label"] == "Establish worktree · Awaiting plan")
+    phase = str(row.get("phase") or "").upper()
+    completed_at = parse_iso_instant(row.get("ready_completed_at"))
+    source = workflow_source(registry_entry)
+    requested_at_ns = read_workflow_request_time(source) if source is not None else 0
+    stale_completion = (phase == "DONE" and bool(requested_at_ns) and
+                        (completed_at is None or requested_at_ns > int(completed_at.timestamp() * 1_000_000_000)))
+    result = {
+        "phase": "RUNNING" if stale_completion else phase,
+        "ready_completed_at": "" if stale_completion else _published_timestamp(row.get("ready_completed_at")),
+        "run_started_at": "" if stale_completion else _published_timestamp(row.get("run_started_at")),
+        "workflow": None if phase == "DONE" and not stale_completion and row.get("ready_completed_at") else workflow,
+        "task_time_estimate": None if awaiting_prompt else row.get("task_time_estimate"),
+    }
+    print(result)
+    return result
+
+
+def _refresh_payload_workflows(payload: dict[str, Any], registry_rows: Iterable[dict[str, Any]]) -> bool:
+    """Refresh scoped UI rows immediately before their atomic publication.
+
+    Parameters: payload - taskbar document; registry_rows - sessions owning the
+        plans to refresh, without probing processes or transcripts.
+    Returns: True when a matched session's display fields changed.
+    """
+    print(f"payload={object.__repr__(payload)} registry_rows={registry_rows}")
+    registry = {str(row.get("id") or ""): row for row in registry_rows if row.get("id")}
+    changed = False
+    for provider in payload.get("providers") or []:
+        for agent in provider.get("agents") or []:
+            owner = registry.get(str(agent.get("session_id") or ""))
+            if owner is None:
+                continue
+            fields = _workflow_presentation(agent, owner)
+            if any(agent.get(key) != value for key, value in fields.items()):
+                agent.update(fields)
+                changed = True
+        provider["running"] = sum(agent.get("phase") in RUNNING_PHASES for agent in provider.get("agents") or [])
+    payload["total_running"] = sum(provider.get("running", 0) for provider in payload.get("providers") or [])
+    print(changed)
+    return changed
+
+
 def _agent_row(
     row: dict[str, Any],
     registry_entry: dict[str, Any],
@@ -493,17 +548,6 @@ def _agent_row(
         run_active = bool(row.get("run_active"))
     else:
         run_active = phase in RUNNING_PHASES and bool(run_started_at)
-    workflow = agent_workflow_payload(registry_entry)
-    awaiting_prompt = (not workflow["available"]
-                       and workflow["label"] == "Establish worktree · Awaiting plan")
-    completed_at = parse_iso_instant(row.get("ready_completed_at"))
-    source = workflow_source(registry_entry)
-    requested_at_ns = read_workflow_request_time(source) if awaiting_prompt and source is not None else 0
-    stale_completion = (phase == "DONE" and awaiting_prompt and
-                        (completed_at is None or requested_at_ns > int(completed_at.timestamp() * 1_000_000_000)))
-    if stale_completion:
-        phase = "RUNNING"
-        run_started_at = ""
     result = {
         "key": str(row.get("key") or ""),
         "kind": kind,
@@ -526,15 +570,15 @@ def _agent_row(
         "project_tag": resolve_project_tag(worktree, project_tags or {}),
         "last_activity_at": str(row.get("last_activity_at") or ""),
         "last_worked_at": _published_timestamp(row.get("last_worked_at")),
-        "ready_completed_at": "" if stale_completion else _published_timestamp(row.get("ready_completed_at")),
+        "ready_completed_at": _published_timestamp(row.get("ready_completed_at")),
         "run_started_at": run_started_at,
         "run_active": run_active,
-        "workflow": None if phase == "DONE" and row.get("ready_completed_at")
-            else workflow,
-        "task_time_estimate": None if awaiting_prompt else row.get("task_time_estimate"),
+        "workflow": None,
+        "task_time_estimate": row.get("task_time_estimate"),
         "goal_active": bool(row.get("goal_active")),
         "queued_reset_at": str(row.get("queued_reset_at") or "").strip(),
     }
+    result.update(_workflow_presentation(result, registry_entry))
     print(result)
     return result
 
@@ -701,30 +745,79 @@ def empty_payload(now: datetime | None = None) -> dict[str, Any]:
     }
 
 
-@log_call(logger)
+
+@contextmanager
+def _model_payload_lock(target: Path):
+    """Serialize only the brief taskbar document read/write transaction.
+
+    Parameters: target - taskbar document destination.
+    Returns: context holding its local UI file lock.
+    """
+    print(f"target={target}")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with target.with_suffix(target.suffix + ".lock").open("a") as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        yield
+    print(None)
+
+
+def _write_model_document(payload: dict[str, Any], target: Path) -> Path:
+    """Atomically replace a taskbar document under its caller's UI lock.
+
+    Parameters: payload - fresh display document; target - destination path.
+    Returns: written destination.
+    """
+    print(f"payload={object.__repr__(payload)} target={target}")
+    document = json.dumps(payload, indent=2, sort_keys=True) + "\n"
+    temporary = target.with_suffix(target.suffix + ".tmp")
+    temporary.write_text(document, encoding="utf-8")
+    os.replace(temporary, target)
+    print(target)
+    return target
+
+
 def write_model_status_payload(
     payload: dict[str, Any],
     *,
     path: Path | None = None,
+    registry_rows: Iterable[dict[str, Any]] | None = None,
 ) -> Path:
-    """Atomically publish the model status bar payload.
+    """Publish taskbar rows with workflow freshness checked at write time.
 
-    Args:
-        payload: Document from :func:`build_model_status_payload`.
-        path: Destination path; defaults to the tracker state directory.
-
-    Returns:
-        The path written.
+    Parameters: payload - display document; path - optional destination;
+        registry_rows - owning sessions for a final UI-only freshness check.
+    Returns: written taskbar document path.
     """
+    print(f"payload={object.__repr__(payload)} path={path} registry_rows={registry_rows}")
     target = path or payload_path()
-    target.parent.mkdir(parents=True, exist_ok=True)
-    document = json.dumps(payload, indent=2, sort_keys=True) + "\n"
-    tmp = target.with_suffix(target.suffix + ".tmp")
-    tmp.write_text(document, encoding="utf-8")
-    os.replace(tmp, target)
-    # Debug only: the monitor tick republishes every second; avoid log spam.
-    logger.debug("model status payload written path=%s", target)
-    return target
+    with _model_payload_lock(target):
+        if registry_rows is not None:
+            _refresh_payload_workflows(payload, registry_rows)
+        result = _write_model_document(payload, target)
+    print(result)
+    return result
+
+
+def publish_workflow_request(registry_entry: dict[str, Any], *, state_dir: Path | None = None) -> bool:
+    """Push one prompt's UI fields without waiting for a full publisher tick.
+
+    Parameters: registry_entry - session owning the submitted prompt; state_dir -
+        optional tracker directory containing an existing taskbar payload.
+    Returns: True when an existing owning display row was updated.
+    """
+    print(f"registry_entry={registry_entry} state_dir={state_dir}")
+    target = payload_path(state_dir)
+    if not target.exists():
+        print(False)
+        return False
+    with _model_payload_lock(target):
+        payload = read_model_status_payload(target)
+        changed = _refresh_payload_workflows(payload, [registry_entry])
+        if changed:
+            payload["updated_at"] = datetime.now(timezone.utc).isoformat()
+            _write_model_document(payload, target)
+    print(changed)
+    return changed
 
 
 def read_model_status_payload(path: Path | None = None) -> dict[str, Any]:
@@ -817,6 +910,7 @@ def publish_model_status(
     Returns: The payload document that was written.
     """
     print(f"entries={object.__repr__(entries)} registry_rows={object.__repr__(registry_rows)} now={now} state_dir={state_dir} worktree_for={worktree_for} home={home} harness_rates={harness_rates}")
+    registry_rows = list(registry_rows)
     reference = now or datetime.now(timezone.utc)
     rates = (build_published_harness_rates(home=home, now=reference, state_dir=state_dir)
              if harness_rates is None else harness_rates)
@@ -829,7 +923,7 @@ def publish_model_status(
         codex_instance_count=registered_codex_instance_count(state_dir),
     )
     payload["announcements_muted"] = announcements_muted(state_dir)
-    write_model_status_payload(payload, path=payload_path(state_dir))
+    write_model_status_payload(payload, path=payload_path(state_dir), registry_rows=registry_rows)
     print(payload)
     return payload
 
