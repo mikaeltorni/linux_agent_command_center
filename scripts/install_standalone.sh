@@ -504,6 +504,8 @@ source "$SCRIPT_DIR/lib/codex_agent_tracker.sh"
 # shellcheck source=/dev/null
 source "$SCRIPT_DIR/lib/agent_sessions.sh"
 # shellcheck source=/dev/null
+source "$SCRIPT_DIR/lib/rate_limit_startup.sh"
+# shellcheck source=/dev/null
 source "$SCRIPT_DIR/lib/git_identity.sh"
 # shellcheck source=/dev/null
 source "$SCRIPT_DIR/lib/graphify.sh"
