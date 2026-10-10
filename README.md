@@ -310,6 +310,10 @@ The standalone installer:
   in `linux_kitty_terminal_description` and is reached through its CLI.)
 - Installs the linked [`linux_kitty_terminal_description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) repository through its recommended (default-on) `kitty_titles` component — cloning it on demand into `~/projects/linux_kitty_terminal_description` and transferring `OPENROUTER_API_KEY` from this repo's `.env` into that tool's private env file. Deselecting the component leaves the tracker fully working with raw-prompt titles.
 - Creates `agent-command-center-tmux.service` as a systemd user service.
+- Optional graphical-login startup for `acc s` is off by default. Select
+  `bash install.sh --select agent_tracker,rate_limit_startup` to install and
+  enable `acc-rate-limit-startup.service`; it runs the account and harness
+  refresh from the ACC checkout after the graphical session starts.
 - Enables `acc-harness-refresh.service`, a non-destructive boot refresh that
   regenerates every installed ACC front-end and provider launcher from the
   current checkout before the monitor starts. This keeps generated commands
@@ -601,6 +605,13 @@ Use `--` if a literal prompt must start with an option-looking word.
   `OC1`, `CL1`, `AP1`). If that account is blocked, the same strip adds the
   limit reason/countdown and uses the rate-limit color. `instance` as the first `ca` word is reserved;
   quote a prompt that must start with that word.
+- `acc s` starts a quiet, low-effort probe for every registered ChatGPT Codex
+  account, including instance 2 used by `cx2`, then runs one
+  `agentic-cli-status --once` poll across configured rate-limit harnesses.
+  Probe panes close after one minute. `acc s -nn` runs the same refresh; probe
+  turns do not create Phrase Automation notes. The terminal keeps a static
+  `CXn` identity while the account has quota remaining and shows a reset
+  countdown when a limit is exhausted.
 - ACC owns worktree lag calculation in `scripts/worktree_behind.py`, installed
   as `~/.local/bin/worktree_behind.py`. Its public Python entrypoints are
   `compute_behind_count(path)` and `WorktreeBehindCache` (`prime(paths)`,
