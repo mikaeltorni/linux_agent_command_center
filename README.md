@@ -808,10 +808,22 @@ Use `--` if a literal prompt must start with an option-looking word.
   are readable. ACC does not create plans or invent completed counts. Switching
   session sources refreshes the display immediately, so a new session never
   inherits an earlier session's progress.
+  Each submitted follow-up resets the meter to `Establish worktree · Awaiting
+  plan`, including after the previous task has completed. ACC records the
+  submission time separately and leaves the agent's Markdown untouched. The
+  old plan's progress and estimate stay hidden until a valid plan update is
+  newer than that prompt. The agent verifies the checkout and updates the plan
+  before further task work: archive a completed plan beside it and start fresh
+  at the same assigned path, or extend an unfinished queue while preserving
+  completed evidence. Repeated hooks and delayed transcript events do not
+  reset a plan that already covers the prompt; another session's plan is
+  independent. Follow-up regression checks:
+  `python3 -m pytest tests/test_workflow_followup_reset.py -q`.
   While a stage is `in_progress`, its yellow segment smoothly pulses from
   100% opacity to 30% and back every three seconds. The overlay animates it
   automatically; the caption and other segments stay steady. Completed,
-  pending, skipped and `Awaiting plan` indicators do not pulse.
+  pending, skipped and initial `Awaiting plan` indicators do not pulse. A
+  follow-up awaiting its plan update uses the active yellow pulse.
 
   Selected global workflow instructions require agents to establish their
   editing checkout, then write and read back the assigned plan before detailed
