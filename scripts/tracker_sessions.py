@@ -2399,6 +2399,64 @@ def _transfer_source_workspace(launch_env: Mapping[str, str] | None) -> int | No
     return None
 
 
+# Terminals whose process remains the OS window. GNOME Terminal's client
+# exits after handing the command to its server, so an early exit there is
+# not proof that the window failed to map.
+_FOREGROUND_TERMINAL_NAMES = frozenset({"kitty", "konsole", "xterm"})
+_TERMINAL_STARTUP_GRACE_SECONDS = 1.0
+
+
+def _foreground_terminal_exited(process: object, grace_seconds: float) -> bool:
+    """Return whether a foreground terminal quit during startup.
+
+    Parameters: process - spawned terminal process; grace_seconds - how long a
+        still-running process is watched before it counts as staying up.
+
+    Returns: True when the process reports an exit code within the grace period.
+    """
+    print(f"process={process} grace_seconds={grace_seconds}")
+    poll = getattr(process, "poll", None)
+    if not callable(poll):
+        print(False)
+        return False
+    if poll() is not None:
+        print(True)
+        return True
+    if grace_seconds <= 0:
+        print(False)
+        return False
+    time.sleep(grace_seconds)
+    exited = poll() is not None
+    print(exited)
+    return exited
+
+
+def _terminal_stderr_text(process: object) -> str:
+    """Read stderr from a terminal process that has already exited.
+
+    Parameters: process - spawned terminal process.
+
+    Returns: decoded stderr text, or an empty string when none is available.
+    """
+    print(f"process={process}")
+    pipe = getattr(process, "stderr", None)
+    read = getattr(pipe, "read", None)
+    if not callable(read):
+        print("")
+        return ""
+    try:
+        payload = read()
+    except OSError:
+        print("")
+        return ""
+    if isinstance(payload, bytes):
+        text = payload.decode("utf-8", "replace").strip()
+    else:
+        text = str(payload or "").strip()
+    print(text)
+    return text
+
+
 @log_call(logger)
 def spawn_terminal_with_command(
     shell_command: str,
@@ -2411,15 +2469,25 @@ def spawn_terminal_with_command(
 ) -> int:
     """Open a provider terminal and optionally route it by project monitor.
 
-    Args:
-        shell_command: Command executed by the terminal's login shell.
-        title: Initial desktop window title.
-        kind: Agent kind used to select the provider-specific window class.
-        project_path: Project/worktree used for workspace and monitor lookup.
-        launch_env: Persisted Phrase Automation linkage for exact lookup.
-        close_on_child_exit: Close a temporary Kitty window as soon as its
-            command returns, even when user configuration keeps dead children.
+    A Kitty process that exits before its window maps, including the GLX
+    failure that leaves only a detached tmux session, is not treated as
+    success. The next emulator is tried, and the source console stays open
+    unless some emulator stays up.
+
+    Parameters: shell_command - command executed by the terminal's login
+        shell; title - initial desktop window title; kind - agent kind used
+        to select the provider window class; project_path - project or
+        worktree used for workspace lookup; launch_env - persisted Phrase
+        Automation linkage; close_on_child_exit - close a temporary Kitty
+        window when its command returns.
+
+    Returns: 0 when a terminal process stayed up, otherwise 1.
     """
+    print(
+        f"shell_command={shell_command} title={title} kind={kind} "
+        f"project_path={project_path} launch_env={launch_env} "
+        f"close_on_child_exit={close_on_child_exit}"
+    )
     ensure_gui_session_env()
     window_title = _sanitize_window_title(title, max_length=200) if title else "ACC Agent Session"
     script = f"export PATH=\"$HOME/.local/bin:/usr/bin:/bin\"; {shell_command}"
@@ -2459,12 +2527,31 @@ def spawn_terminal_with_command(
         launchers.append(["xterm", "-title", window_title, "-e", "bash", "-lc", script])
     for command in launchers:
         try:
+            name = Path(command[0]).name
+            capture_stderr = name in _FOREGROUND_TERMINAL_NAMES
             process = subprocess.Popen(
                 command,
                 stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
+                stderr=subprocess.PIPE if capture_stderr else subprocess.DEVNULL,
                 start_new_session=True,
             )
+            if capture_stderr and _foreground_terminal_exited(
+                process, _TERMINAL_STARTUP_GRACE_SECONDS
+            ):
+                detail = _terminal_stderr_text(process)
+                logger.warning(
+                    "terminal exited before mapping a window cmd=%s detail=%s",
+                    command[0],
+                    detail,
+                )
+                continue
+            held_stderr = getattr(process, "stderr", None)
+            close_stderr = getattr(held_stderr, "close", None)
+            if callable(close_stderr):
+                try:
+                    close_stderr()
+                except OSError:
+                    pass
             pid = int(getattr(process, "pid", 0) or 0)
             if pid:
                 schedule_terminal_placement(
@@ -2473,10 +2560,12 @@ def spawn_terminal_with_command(
                     monitor=placement.monitor if placement else None,
                     tile=placement.tile if placement else None,
                 )
+            print(0)
             return 0
         except OSError as exc:
             logger.warning("terminal launch failed cmd=%s error=%s", command[0], exc)
     zenity_error("No terminal emulator found to attach the selected session.")
+    print(1)
     return 1
 
 
