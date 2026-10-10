@@ -4187,3 +4187,239 @@ def test_focused_title_lookup_accepts_changed_count_but_checks_worktree(monkeypa
     monkeypatch.setattr(tracker_sessions, "_session_worktree_path", lambda entry: "/wt")
     assert tracker_sessions.resolve_transfer_session_by_window_title("Task - wt ·2")["id"] == "chosen"
     assert tracker_sessions.resolve_transfer_session_by_window_title("Task - other ·3") is None
+
+
+class _TerminalProcess:
+    """Stand in for a spawned terminal process.
+
+    Parameters: none. The constructor records the process id, exit poll, and
+        stderr bytes used by spawn tests.
+
+    Returns: None.
+    """
+
+    def __init__(self, pid, exit_code, stderr=b""):
+        """Store the fake process outcome.
+
+        Parameters: self - the process stand-in; pid - reported process id;
+            exit_code - poll result, or None while the process stays up;
+            stderr - bytes the failed launcher would have written.
+
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)} pid={pid} exit_code={exit_code} stderr={stderr}")
+        self.pid = pid
+        self.exit_code = exit_code
+        self.stderr = stderr if isinstance(stderr, bytes) else stderr
+        print(None)
+
+    def poll(self):
+        """Return the stored exit code.
+
+        Parameters: self - the process stand-in.
+
+        Returns: the exit code, or None when the process is still running.
+        """
+        print(f"self={object.__repr__(self)}")
+        print(self.exit_code)
+        return self.exit_code
+
+    def read(self):
+        """Return the stored stderr bytes.
+
+        Parameters: self - unused; this method is not used on the process.
+
+        Returns: empty bytes.
+        """
+        print(f"self={object.__repr__(self)}")
+        print(b"")
+        return b""
+
+
+class _Stderr:
+    """Readable stderr stand-in for a failed terminal launch.
+
+    Parameters: none.
+
+    Returns: None.
+    """
+
+    def __init__(self, payload):
+        """Store stderr bytes.
+
+        Parameters: self - the stderr stand-in; payload - bytes to return.
+
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)} payload={payload}")
+        self.payload = payload
+        print(None)
+
+    def read(self):
+        """Return the stored stderr bytes.
+
+        Parameters: self - the stderr stand-in.
+
+        Returns: the stored payload.
+        """
+        print(f"self={object.__repr__(self)}")
+        print(self.payload)
+        return self.payload
+
+
+def test_spawn_terminal_falls_back_when_kitty_exits(monkeypatch):
+    """Open the next emulator when Kitty quits before its window exists.
+
+    Parameters: monkeypatch - pytest fixture that replaces launch collaborators.
+
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    tracker_sessions._TERMINAL_STARTUP_GRACE_SECONDS = 0
+    launched = []
+    placed = []
+    dead = _TerminalProcess(111, 1, b"")
+    dead.stderr = _Stderr(b"Failed to create GLFW temp window\n")
+    live = _TerminalProcess(222, None)
+
+    def which(name):
+        """Return a path for the two emulators under test.
+
+        Parameters: name - executable name requested by the launcher.
+
+        Returns: a fake path for Kitty or GNOME Terminal, otherwise None.
+        """
+        print(f"name={name}")
+        if name in {"kitty", "gnome-terminal"}:
+            print(f"/usr/bin/{name}")
+            return f"/usr/bin/{name}"
+        print(None)
+        return None
+
+    def popen(command, **_kwargs):
+        """Record one launcher argv and return its scripted process.
+
+        Parameters: command - terminal argv; _kwargs - ignored Popen options.
+
+        Returns: the dead Kitty process, then the live GNOME Terminal process.
+        """
+        print(f"command={command} _kwargs={_kwargs}")
+        launched.append(list(command))
+        process = dead if command[0] == "kitty" else live
+        print(process)
+        return process
+
+    monkeypatch.setattr(tracker_sessions.shutil, "which", which)
+    monkeypatch.setattr(tracker_sessions, "ensure_provider_window_icon", lambda _kind: "kitty-acc-agent-codex")
+    monkeypatch.setattr(tracker_sessions.subprocess, "Popen", popen)
+    monkeypatch.setattr(
+        tracker_sessions,
+        "schedule_terminal_placement",
+        lambda pid, workspace=None, monitor=None, tile=None: placed.append(pid),
+    )
+    result = tracker_sessions.spawn_terminal_with_command(
+        "exec tmux attach -t acc-codex-test",
+        title="Prompt refinement",
+        kind="codex",
+    )
+    assert result == 0
+    assert [item[0] for item in launched] == ["kitty", "gnome-terminal"]
+    assert placed == [222]
+    print(None)
+
+
+def test_spawn_terminal_keeps_live_kitty(monkeypatch):
+    """Keep Kitty when its process is still running after startup.
+
+    Parameters: monkeypatch - pytest fixture that replaces launch collaborators.
+
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    tracker_sessions._TERMINAL_STARTUP_GRACE_SECONDS = 0
+    launched = []
+
+    def which(name):
+        """Return a path for Kitty and GNOME Terminal.
+
+        Parameters: name - executable name requested by the launcher.
+
+        Returns: a fake path for those emulators, otherwise None.
+        """
+        print(f"name={name}")
+        if name in {"kitty", "gnome-terminal"}:
+            print(f"/usr/bin/{name}")
+            return f"/usr/bin/{name}"
+        print(None)
+        return None
+
+    def popen(command, **_kwargs):
+        """Record the launcher and return a Kitty process that stays up.
+
+        Parameters: command - terminal argv; _kwargs - ignored Popen options.
+
+        Returns: a live Kitty process.
+        """
+        print(f"command={command} _kwargs={_kwargs}")
+        launched.append(list(command))
+        process = _TerminalProcess(333, None)
+        print(process)
+        return process
+
+    monkeypatch.setattr(tracker_sessions.shutil, "which", which)
+    monkeypatch.setattr(tracker_sessions, "ensure_provider_window_icon", lambda _kind: "kitty-acc-agent-codex")
+    monkeypatch.setattr(tracker_sessions.subprocess, "Popen", popen)
+    monkeypatch.setattr(tracker_sessions, "schedule_terminal_placement", lambda *_a, **_k: None)
+    result = tracker_sessions.spawn_terminal_with_command("exec tmux attach -t acc-codex-test")
+    assert result == 0
+    assert [item[0] for item in launched] == ["kitty"]
+    print(None)
+
+
+def test_spawn_terminal_reports_failure_when_every_foreground_terminal_exits(monkeypatch):
+    """Report failure when every foreground terminal dies immediately.
+
+    Parameters: monkeypatch - pytest fixture that replaces launch collaborators.
+
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    tracker_sessions._TERMINAL_STARTUP_GRACE_SECONDS = 0
+    messages = []
+
+    def which(name):
+        """Return a path for Kitty only.
+
+        Parameters: name - executable name requested by the launcher.
+
+        Returns: a fake Kitty path, otherwise None.
+        """
+        print(f"name={name}")
+        if name == "kitty":
+            print("/usr/bin/kitty")
+            return "/usr/bin/kitty"
+        print(None)
+        return None
+
+    def popen(command, **_kwargs):
+        """Return a Kitty process that has already exited.
+
+        Parameters: command - terminal argv; _kwargs - ignored Popen options.
+
+        Returns: an exited Kitty process.
+        """
+        print(f"command={command} _kwargs={_kwargs}")
+        process = _TerminalProcess(444, 1)
+        process.stderr = _Stderr(b"GLX: Failed to create context\n")
+        print(process)
+        return process
+
+    monkeypatch.setattr(tracker_sessions.shutil, "which", which)
+    monkeypatch.setattr(tracker_sessions, "ensure_provider_window_icon", lambda _kind: "")
+    monkeypatch.setattr(tracker_sessions.subprocess, "Popen", popen)
+    monkeypatch.setattr(tracker_sessions, "schedule_terminal_placement", lambda *_a, **_k: None)
+    monkeypatch.setattr(tracker_sessions, "zenity_error", lambda message: messages.append(message))
+    result = tracker_sessions.spawn_terminal_with_command("exec tmux attach -t acc-codex-test")
+    assert result == 1
+    assert messages
+    print(None)
