@@ -26,6 +26,14 @@ workflow. Actual use requires the agent-authored tables to appear and advance
 at that assigned path. Never create fabricated completed rows or a launcher
 plan to conceal a missing agent plan.
 
+For a follow-up that changes the task, verify the checkout again and update the
+assigned plan before investigation, checks or edits. After completion, archive
+the finished plan beside it and write a fresh plan at the same assigned path.
+During unfinished work, extend the existing queue and preserve completed
+evidence. A new prompt resets the meter to `Establish worktree · Awaiting plan`
+until a valid agent-authored plan update appears; it does not complete those
+setup steps for the agent.
+
 When investigating instruction activation, verify both delivery and use:
 run `acc pp status --skill v2:workflow --check` (all harnesses and registered
 Codex accounts), inspect the affected runtime's received instructions, and

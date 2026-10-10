@@ -97,6 +97,8 @@ from tracker_phrase_automation import (
 from session_prompt_history import discussion_for_session, prompts_for_session, show_prompt_history_popup
 from stale_pane_monitor import capture_pane_tail, resolve_agent_workspace_number, update_stopped_agents_from_panes
 from rate_limit_timer import read_status as read_rate_limit_status, timer_for_kind
+from agent_workflow_status import record_workflow_request
+from agent_task_estimation import workflow_source
 from agent_status_publisher import background_status_publisher, provider_error_message, publish_agent_status_tick, read_status_snapshot
 from tracker_sessions import (
     SESSION_KINDS,
@@ -4608,14 +4610,56 @@ def refresh_agent_window_title(state: dict, path: Path, context: dict) -> None:
     )
 
 
+def restart_agent_workflow(agent: dict, submitted_at: str, prompt: str = "", deduplicate: bool = False) -> bool:
+    """Invalidate stale progress for the registered session owning a prompt.
+
+    Parameters: agent - tracked launcher identity; submitted_at - actual submission timestamp;
+        prompt - submitted text; deduplicate - ignore repeated hooks without native turn IDs.
+    Returns: True when this session's prompt checkpoint advanced, otherwise False.
+    """
+    print(f"agent={agent} submitted_at={submitted_at} prompt={prompt} deduplicate={deduplicate}")
+    signature = hashlib.sha256(prompt.encode()).hexdigest()
+    if deduplicate and agent.get("workflow_prompt_signature") == signature:
+        print(False)
+        return False
+    feature_key = agent.get("feature_key")
+    if not feature_key:
+        print(False)
+        return False
+    timestamp = parse_time(submitted_at)
+    if timestamp is None:
+        print(False)
+        return False
+    for row in list_sessions():
+        env = row.get("launch_env") or {}
+        if not isinstance(env, dict) or env.get("CODEX_AGENT_FEATURE_KEY") != feature_key:
+            continue
+        source = workflow_source(row)
+        if source is not None and str(source) == env.get("ACC_WORKFLOW_FILE") and source.name == f"{row.get('id')}.md":
+            result = record_workflow_request(source, timestamp.timestamp())
+            if result:
+                agent["workflow_prompt_signature"] = signature
+            print(result)
+            return result
+    print(False)
+    return False
+
+
 def process_session_line(state: dict, path: Path, line: str) -> bool:
-    """Process one JSONL session event."""
+    """Process one JSONL session event through its owning lifecycle helpers.
+
+    Parameters: state - mutable tracker state; path - owning rollout; line - raw JSON event.
+    Returns: True when a prompt-start announcement was handled, otherwise False.
+    """
+    print(f"state={state} path={path} line={line}")
     try:
         item = json.loads(line)
     except Exception:
+        print(False)
         return False
     payload = item.get("payload")
     if not isinstance(payload, dict):
+        print(False)
         return False
 
     path_key = str(path)
@@ -4625,6 +4669,7 @@ def process_session_line(state: dict, path: Path, line: str) -> bool:
     if item.get("type") == "session_meta":
         context["session_id"] = payload.get("id") or ""
         context["cwd"] = payload.get("cwd") or context.get("cwd", "")
+        print(False)
         return False
 
     if item.get("type") == "turn_context":
@@ -4636,10 +4681,13 @@ def process_session_line(state: dict, path: Path, line: str) -> bool:
             refresh_agent_window_title(state, path, context)
         if context.pop("pending_task_started", False):
             announce_prompt_started(state, path, context)
+            print(True)
             return True
+        print(False)
         return False
 
     if not isinstance(payload, dict):
+        print(False)
         return False
 
     payload_type = payload.get("type")
@@ -4653,6 +4701,7 @@ def process_session_line(state: dict, path: Path, line: str) -> bool:
             "model_context_window": info.get("model_context_window"),
             "rate_limits": payload.get("rate_limits", {}),
         }
+        print(False)
         return False
 
     if payload_type == "task_started":
@@ -4669,32 +4718,41 @@ def process_session_line(state: dict, path: Path, line: str) -> bool:
         if native_session and best_agent_for_session(state, path, context.get("cwd")).get("token"):
             context["pending_task_started"] = False
             announce_prompt_started(state, path, context)
+            print(True)
             return True
         if context.get("cwd") and context.get("turn_context_turn_id") == context.get("turn_id"):
             context["pending_task_started"] = False
             announce_prompt_started(state, path, context)
+            print(True)
             return True
+        print(False)
         return False
 
     if payload_type in {"task_complete", "turn_aborted"}:
         if payload.get("turn_id") and context.get("turn_id") and payload["turn_id"] != context["turn_id"]:
             append_log(f"stale session end ignored path={path} turn_id={payload['turn_id']}")
+            print(False)
             return False
         if payload.get("turn_id") and payload.get("turn_id") == context.get("last_completed_turn_id"):
+            print(False)
             return False
         context["last_completed_turn_id"] = payload.get("turn_id") or context.get("turn_id", "")
         complete_agent_turn_from_session(state, path, context)
         update_all_finished_announcement(state)
+        print(False)
         return False
 
     if payload_type == "user_message":
         last_timestamp = context.get("last_user_message_timestamp")
         timestamp = item.get("timestamp", "")
         if timestamp and timestamp == last_timestamp:
+            print(False)
             return False
         context["last_user_message_timestamp"] = timestamp
         message = payload.get("message") or ""
         agent = best_agent_for_session(state, path, context.get("cwd"))
+        if message and agent.get("token"):
+            restart_agent_workflow(agent, timestamp or now(), message)
         maybe_mark_phrase_automation_note_done(agent, message, log=append_log)
         agent["task_description"] = normalize_task_description(message)
         kitty_window_id = agent.get("kitty_window_id", "")
@@ -4710,8 +4768,10 @@ def process_session_line(state: dict, path: Path, line: str) -> bool:
                 kitty_window_id=kitty_window_id,
                 terminal_device=terminal_device,
             )
+        print(False)
         return False
 
+    print(False)
     return False
 
 
@@ -7925,27 +7985,37 @@ def cmd_turn_start(args) -> int:
     speak again for the second and later prompts of an interactive session.
     Launcher registration is silent, so every accepted prompt hook—including
     the first—owns one start announcement.
+
+    Parameters: args - parsed token, native turn identifier and submitted prompt.
+    Returns: zero after handling or ignoring the lifecycle hook.
     """
+    print(f"args={args}")
     token = getattr(args, "token", "") or ""
     turn_id = getattr(args, "turn_id", "") or ""
     prompt = getattr(args, "prompt", "") or ""
     if not token:
+        print(0)
         return 0
     with locked_state() as state:
         agent = state.get("agents", {}).get(token)
         if not agent:
             append_log(f"turn start ignored unknown token={token}")
+            print(0)
             return 0
         active_turn_id = agent.get("active_turn_id", "")
         if agent.get("active_turn") and (not turn_id or active_turn_id == turn_id):
+            if not turn_id and prompt:
+                restart_agent_workflow(agent, now(), prompt, deduplicate=True)
             append_log(
                 f"turn start ignored duplicate token={token} turn_id={turn_id or '-'}"
             )
+            print(0)
             return 0
         if prompt:
             maybe_mark_phrase_automation_note_done(agent, prompt, log=append_log)
         agent["active_turn"] = True
         agent["active_started_at"] = now()
+        restart_agent_workflow(agent, agent["active_started_at"], prompt)
         agent["active_turn_id"] = turn_id
         agent.pop("session_completion_pending_hook", None)
         agent.pop("session_completion_turn_id", None)
@@ -7956,6 +8026,7 @@ def cmd_turn_start(args) -> int:
             f"source=hook turn_id={turn_id or '-'}"
         )
         announce_prompt_start_async(agent)
+    print(0)
     return 0
 
 

@@ -6,6 +6,7 @@ Wrapped sessions use ``tmp/workflow/<session-id>.md``; legacy sessions use
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -61,6 +62,7 @@ class WorkflowProgress:
 
     tasks: tuple[WorkflowTask, ...] = ()
     microsteps: tuple[WorkflowMicrostep, ...] = ()
+    awaiting_update: bool = False
 
     @property
     def stage(self) -> str:
@@ -70,7 +72,7 @@ class WorkflowProgress:
         Returns: active, pending or completed phase label.
         """
         print(f'self={object.__repr__(self)}')
-        result = workflow_stage(self.tasks)
+        result = PHASE_NAMES[0] if self.awaiting_update else workflow_stage(self.tasks)
         print(result)
         return result
 
@@ -116,6 +118,10 @@ class WorkflowProgress:
         Returns: feature-cycle caption, legacy phase caption, or completed label.
         """
         print(f'self={object.__repr__(self)}')
+        if self.awaiting_update:
+            result = 'Establish worktree · Awaiting plan'
+            print(result)
+            return result
         phase = self.stage
         completed, total = self.phase_counts(phase)
         cycles = [s for s in self.microsteps if s.phase == 'Write code' and s.stage in STAGE_LABELS]
@@ -137,6 +143,52 @@ def _plan_path(source: str | Path) -> Path:
     result = path if path.suffix == '.md' else path / 'tmp' / 'workflow.md'
     print(result)
     return result
+
+
+def _workflow_request_time(plan: Path) -> int:
+    """Read a submission checkpoint without borrowing another session's state.
+
+    Parameters: plan - absolute private workflow file.
+    Returns: latest submission epoch in nanoseconds, or zero without valid metadata.
+    """
+    print(f'plan={plan}')
+    result = 0
+    try:
+        checkpoint = plan.with_suffix('.request.json')
+        if checkpoint.stat().st_size <= 4096:
+            document = json.loads(checkpoint.read_text(encoding='utf-8'))
+            value = document.get('requested_at_ns') if isinstance(document, dict) else None
+            if type(value) is int and value > 0:
+                result = value
+    except (OSError, UnicodeError, ValueError):
+        pass
+    print(result)
+    return result
+
+
+def record_workflow_request(source: str | Path, submitted_at: float) -> bool:
+    """Record accepted prompt time while leaving the agent's plan untouched.
+
+    Parameters: source - private workflow path; submitted_at - actual submission epoch.
+    Returns: True when a newer checkpoint was written, otherwise False.
+    """
+    print(f'source={source} submitted_at={submitted_at}')
+    plan = _plan_path(source)
+    requested_at_ns = int(submitted_at * 1_000_000_000)
+    if not plan.is_absolute() or requested_at_ns <= _workflow_request_time(plan):
+        print(False)
+        return False
+    checkpoint = plan.with_suffix('.request.json')
+    temporary = checkpoint.with_suffix('.json.tmp')
+    try:
+        checkpoint.parent.mkdir(parents=True, exist_ok=True)
+        temporary.write_text(json.dumps({'requested_at_ns': requested_at_ns}) + '\n', encoding='utf-8')
+        temporary.replace(checkpoint)
+    except OSError:
+        print(False)
+        return False
+    print(True)
+    return True
 
 
 def _parse_microstep(cells: list[str], seen: set[int]) -> WorkflowMicrostep | None:
@@ -211,17 +263,25 @@ def read_workflow_progress(source: str | Path) -> WorkflowProgress:
         result = WorkflowProgress()
         print(result)
         return result
+    requested_at_ns = _workflow_request_time(plan)
     try:
-        if plan.stat().st_size > 64_000:
-            result = WorkflowProgress()
+        metadata = plan.stat()
+        if requested_at_ns and metadata.st_mtime_ns <= requested_at_ns:
+            result = WorkflowProgress(awaiting_update=True)
+            print(result)
+            return result
+        if metadata.st_size > 64_000:
+            result = WorkflowProgress(awaiting_update=bool(requested_at_ns))
             print(result)
             return result
         content = plan.read_text(encoding='utf-8')
     except (OSError, UnicodeError):
-        result = WorkflowProgress()
+        result = WorkflowProgress(awaiting_update=bool(requested_at_ns))
         print(result)
         return result
     result = _parse_workflow_content(content)
+    if requested_at_ns and not result.tasks:
+        result = WorkflowProgress(awaiting_update=True)
     print(result)
     return result
 
