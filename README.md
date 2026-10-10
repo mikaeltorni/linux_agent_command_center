@@ -808,6 +808,10 @@ Use `--` if a literal prompt must start with an option-looking word.
   are readable. ACC does not create plans or invent completed counts. Switching
   session sources refreshes the display immediately, so a new session never
   inherits an earlier session's progress.
+  While a stage is `in_progress`, its yellow segment smoothly pulses from
+  100% opacity to 30% and back every three seconds. The overlay animates it
+  automatically; the caption and other segments stay steady. Completed,
+  pending, skipped and `Awaiting plan` indicators do not pulse.
 
   Selected global workflow instructions require agents to establish their
   editing checkout, then write and read back the assigned plan before detailed
@@ -829,6 +833,8 @@ Use `--` if a literal prompt must start with an option-looking word.
   [Feature-cycle display coverage](tests/workflow_progress_coverage.md) records
   the exact reader, caption, feature-grouping, menu and mocked X11 checks and
   their runner. Fixtures use temporary homes and mocked displays.
+  Pulse timing and frame repainting are covered by
+  `python -m pytest tests/test_workflow_indicator_pulse.py tests/test_kitty_outline.py`.
 
   The workflow caption also shows approximate remaining **active agent work**,
   for example `3.2 Write code · parser · 1 out of 6 · ~13m left`. This runs
