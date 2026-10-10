@@ -811,6 +811,12 @@ Use `--` if a literal prompt must start with an option-looking word.
   Each submitted follow-up resets the meter to `Establish worktree · Awaiting
   plan`, including after the previous task has completed. ACC records the
   submission time separately and leaves the agent's Markdown untouched. The
+  prompt hook records this UI checkpoint before waiting on the tracker state
+  lock, and pushes the owning taskbar row immediately without a full status
+  scan. The terminal refreshes changed plan/checkpoint files on its next frame;
+  ordinary taskbar publication rechecks them before writing, so an older tick
+  cannot restore stale completion. Agent execution, queueing, and lifecycle
+  processing retain their existing behavior. The
   old plan's progress and estimate stay hidden until a valid plan update is
   newer than that prompt. The agent verifies the checkout and updates the plan
   before further task work: archive a completed plan beside it and start fresh
