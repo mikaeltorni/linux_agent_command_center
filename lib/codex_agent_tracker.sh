@@ -156,6 +156,7 @@ configure_codex_agent_tracker() {
   acc_install_rate_limit_window_hotkeys "$bin_dir"
   run_as_target install -D -m 0644 "$scripts_source/agent_activity_age.py" "$bin_dir/agent_activity_age.py"
   run_as_target install -D -m 0644 "$scripts_source/agent_workflow_status.py" "$bin_dir/agent_workflow_status.py"
+  run_as_target install -D -m 0644 "$scripts_source/workflow_code_summaries.py" "$bin_dir/workflow_code_summaries.py"
   run_as_target install -D -m 0644 "$scripts_source/agent_note_tags.py" "$bin_dir/agent_note_tags.py"
   run_as_target install -D -m 0644 "$scripts_source/worktree_activity.py" "$bin_dir/worktree_activity.py"
   run_as_target install -D -m 0644 "$scripts_source/worktree_behind.py" "$bin_dir/worktree_behind.py"

@@ -110,6 +110,7 @@ from acc_cli_windows import (  # type: ignore
     publish_cli_window_ids,
 )
 from agent_task_estimation import read_plan_estimate
+from workflow_code_summaries import read_workflow_code_summaries
 from agent_workflow_status import (  # type: ignore
     WorkflowTask,
     WorkflowMicrostep,
@@ -847,6 +848,7 @@ class WorkflowProgressSpec:
     rgb: tuple[int, int, int] = (0xE8, 0xEC, 0xF4)
     awaiting_plan: bool = False
     awaiting_update: bool = False
+    code_summaries: tuple[dict, ...] = ()
 
     def text(self, now: float | None = None) -> str:
         """Show measured phase progress or the explicit startup state.
@@ -860,7 +862,9 @@ class WorkflowProgressSpec:
             print(result)
             return result
         label = WorkflowProgress(self.tasks, self.microsteps).label
-        result = f"{label} · {self.estimate_label}" if label and self.estimate_label else label
+        caption = f"{label} · {self.estimate_label}" if label and self.estimate_label else label
+        descriptions = [f"{row['number']} · {row['summary']}" for row in self.code_summaries if row.get("summary")]
+        result = "\n".join([caption, *descriptions])
         print(result)
         return result
 
@@ -1773,7 +1777,7 @@ class TerminalBannerHost:
         )
         if isinstance(self.spec, WorkflowProgressSpec):
             box_width = min(max(1, int(width) - 2 * thickness), max(280, text_width + 2 * BANNER_PAD_X))
-            box_height = 8 + 6 + line_height + 2 * BANNER_PAD_Y
+            box_height = 8 + 6 + line_height * len(lines) + 2 * BANNER_PAD_Y
         else:
             box_height = line_height * len(lines) + 2 * BANNER_PAD_Y
         # Tucked just inside the outline; the right-aligned age additionally
@@ -2249,7 +2253,8 @@ class OutlineFrameHost:
         tasks = progress.tasks
         estimate = read_plan_estimate(self.workflow_project) if tasks else {}
         estimate_label = str(estimate.get("label") or "") if progress.stage != "Complete" else ""
-        next_spec = (WorkflowProgressSpec(tasks, progress.microsteps, estimate_label=estimate_label)
+        summaries = read_workflow_code_summaries(self.workflow_project) if tasks else ()
+        next_spec = (WorkflowProgressSpec(tasks, progress.microsteps, estimate_label=estimate_label, code_summaries=summaries)
                      if tasks else WorkflowProgressSpec((), awaiting_plan=True, awaiting_update=progress.awaiting_update)
                      if self.workflow_project else None)
         if next_spec != self.workflow.spec:
