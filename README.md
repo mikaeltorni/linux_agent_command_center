@@ -805,8 +805,9 @@ Use `--` if a literal prompt must start with an option-looking word.
   phase colors; the current action is gold and remaining actions are charcoal.
   Wider gaps separate phases, medium gaps separate features, and each feature's
   3.1 tests, 3.2 code and 3.3 commit actions get separate cells. The caption
-  identifies the current numbered substep and feature, for example
-  `3.2 Write code · parser · 1 out of 6`. Feature numbers advance after the two
+  identifies the current numbered substep, for example
+  `3.2 Write code · 1 out of 6`; internal feature identifiers such as `F1`
+  stay in the plan rather than the caption. Feature numbers advance after the two
   setup phases: the second feature uses `4.1`/`4.2`/`4.3`, and the fifteenth
   feature's code step displays `17.2 Write code`. Numbers follow each feature's
   first appearance in the plan, including skipped features, and documentation
@@ -876,9 +877,13 @@ Use `--` if a literal prompt must start with an option-looking word.
   existing results. Missing, incomplete or stale plans never trigger generation.
   Failed or interrupted requests are not automatically repeated for unchanged
   text; unavailable descriptions leave the progress caption usable.
+  Restored windows retain their own cached descriptions while other windows
+  refresh. A focused follow-up with another full test/code/commit cycle for the
+  same feature keeps its number and uses its latest code-row description.
   No workflow skill changes or additional launch commands are needed. The
   existing summary service and its OpenRouter credentials must be configured.
-  Offline checks: `python3 -m pytest tests/test_workflow_code_summaries.py -q`.
+  Offline checks: `python3 -m pytest tests/test_workflow_code_summaries.py
+  tests/test_workflow_restored_summaries.py -q`.
 
   Selected global workflow instructions require agents to establish their
   editing checkout, then write and read back the assigned plan before detailed
@@ -904,7 +909,7 @@ Use `--` if a literal prompt must start with an option-looking word.
   `python -m pytest tests/test_workflow_indicator_pulse.py tests/test_kitty_outline.py`.
 
   The workflow caption also shows approximate remaining **active agent work**,
-  for example `3.2 Write code · parser · 1 out of 6 · ~13m left`. This runs
+  for example `3.2 Write code · 1 out of 6 · ~13m left`. This runs
   automatically in the ACC monitor (`agent-command-center monitor`), through
   `scripts/agent_status_publisher.py`; `scripts/agent_task_estimation.py` owns
   history and calculation. It starts with median measured seconds per actionable
