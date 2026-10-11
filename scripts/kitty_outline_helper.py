@@ -923,7 +923,7 @@ class WorkflowProgressSpec:
 
 
 def workflow_description_lines(progress: WorkflowProgress, code_summaries: tuple[dict, ...]) -> list[str]:
-    """Group available feature descriptions by the measured workflow's current step.
+    """Group descriptions by the current step and display whole feature numbers.
 
     Parameters: progress - measured phases and cycle rows; code_summaries - cached code descriptions.
     Returns: current feature line and separated Todo/Completed sections, or no lines without descriptions.
@@ -939,7 +939,7 @@ def workflow_description_lines(progress: WorkflowProgress, code_summaries: tuple
     current_number = f'{numbers[current.feature]}.2' if current is not None else ''
     active, todo, completed = [], [], []
     for row in rows:
-        line = f"{row['number']} · {row['summary']}"
+        line = f"{row['number'].partition('.')[0]} · {row['summary']}"
         if row.get('status') == 'complete':
             completed.append(line)
         elif row['number'] == current_number:
