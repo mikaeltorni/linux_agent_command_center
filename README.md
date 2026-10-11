@@ -442,7 +442,6 @@ ca -gpt-6-luna "run with GPT-6 Luna (default model; xhigh by default, max suppor
 ca -luna "short alias for GPT-6 Luna"
 ca -astra "short alias for GPT-6 Astra"
 ca -6 "shortest alias for GPT-6 Astra"
-ca -gpt-5.5 "run with GPT-5.5"
 ca ls                      # list supported Codex models
 ca -m "prompt with medium reasoning"  # -l/-low/--low, -m/-medium/--medium, -h/-high/--high, or -xh/-xhigh/--xhigh; default: -xh
 ca -g "ask the repo /goal question"
