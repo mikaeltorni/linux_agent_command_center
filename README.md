@@ -1119,7 +1119,9 @@ agent-command-center model-status        # per-provider running/live agents and 
 agent-command-center model-status --json # payload the dock indicator renders
 agent-command-center queue list
 agent-command-center lmstudio-status
-codex-agents-shutdown-when-done
+acc rs                                  # shut down after all tracked agents finish
+acc request-shutdown                    # long form of the same command
+codex-agents-shutdown-when-done          # legacy shortcut
 codex-agents-cancel-shutdown
 ```
 
