@@ -857,7 +857,7 @@ class WorkflowProgressSpec:
         """Show measured progress with grouped feature descriptions or startup state.
 
         Parameters: self - progress specification; now - optional display time.
-        Returns: caption and current, Todo and Completed description sections.
+        Returns: active caption and populated description sections, or finished descriptions alone.
         """
         print(f"self={object.__repr__(self)} now={now}")
         if self.awaiting_plan:
@@ -867,7 +867,10 @@ class WorkflowProgressSpec:
         progress = WorkflowProgress(self.tasks, self.microsteps)
         label = progress.label
         caption = f"{label} · {self.estimate_label}" if label and self.estimate_label else label
-        result = "\n".join([caption, *workflow_description_lines(progress, self.code_summaries)])
+        descriptions = workflow_description_lines(progress, self.code_summaries)
+        if label == 'Complete' and descriptions:
+            caption = ''
+        result = "\n".join([caption, *descriptions]).strip('\n')
         print(result)
         return result
 
@@ -926,7 +929,7 @@ def workflow_description_lines(progress: WorkflowProgress, code_summaries: tuple
     """Group descriptions by the current step and display whole feature numbers.
 
     Parameters: progress - measured phases and cycle rows; code_summaries - cached code descriptions.
-    Returns: current feature line and separated Todo/Completed sections, or no lines without descriptions.
+    Returns: current feature line and populated Todo/Completed sections, or no lines without descriptions.
     """
     print(f'progress={progress} code_summaries={code_summaries}')
     rows = [row for row in code_summaries if row.get('summary') and row.get('status') != 'skipped']
@@ -946,7 +949,11 @@ def workflow_description_lines(progress: WorkflowProgress, code_summaries: tuple
             active.append(f"{numbers[current.feature]} · {row['summary']}")
         else:
             todo.append(line)
-    result = [*active, '', 'Todo:', *todo, '', 'Completed:', *completed]
+    result = [*active]
+    if todo:
+        result.extend(['', 'Todo:', *todo])
+    if completed:
+        result.extend(['', 'Completed:', *completed])
     print(result)
     return result
 

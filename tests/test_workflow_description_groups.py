@@ -13,14 +13,14 @@ from test_workflow_feature_cycle import cycle_plan
 
 @pytest.mark.parametrize('stage,second,expected', [
     ('3.1', False, ['3 · Shared terminal classification filter', '', 'Todo:',
-                    '4 · Tmux restore binding fix', '', 'Completed:']),
+                    '4 · Tmux restore binding fix']),
     ('3.2', False, ['3 · Shared terminal classification filter', '', 'Todo:',
-                    '4 · Tmux restore binding fix', '', 'Completed:']),
+                    '4 · Tmux restore binding fix']),
     ('3.3', False, ['', 'Todo:', '4 · Tmux restore binding fix', '', 'Completed:',
                     '3 · Shared terminal classification filter']),
-    ('3.1', True, ['4 · Tmux restore binding fix', '', 'Todo:', '', 'Completed:',
+    ('3.1', True, ['4 · Tmux restore binding fix', '', 'Completed:',
                    '3 · Shared terminal classification filter']),
-    ('3.2', True, ['4 · Tmux restore binding fix', '', 'Todo:', '', 'Completed:',
+    ('3.2', True, ['4 · Tmux restore binding fix', '', 'Completed:',
                    '3 · Shared terminal classification filter']),
 ])
 def test_current_todo_completed_from_real_code_status(tmp_path, monkeypatch, stage, second, expected):
@@ -63,12 +63,12 @@ def test_grouping_updates_without_regenerating_descriptions(tmp_path, monkeypatc
     rows = reader.read(plan)
     progress = read_workflow_progress(plan)
     assert WorkflowProgressSpec(progress.tasks, progress.microsteps, code_summaries=rows).text().splitlines()[1:] == [
-        '4 · Tmux restore binding fix', '', 'Todo:', '', 'Completed:', '3 · Shared terminal classification filter']
+        '4 · Tmux restore binding fix', '', 'Completed:', '3 · Shared terminal classification filter']
     plan.write_text(plan.read_text().replace('in_progress', 'complete').replace('pending', 'complete'))
     rows = reader.read(plan)
     progress = read_workflow_progress(plan)
     assert WorkflowProgressSpec(progress.tasks, progress.microsteps, code_summaries=rows).text().splitlines() == [
-        'Complete', '', 'Todo:', '', 'Completed:', '3 · Shared terminal classification filter',
+        'Completed:', '3 · Shared terminal classification filter',
         '4 · Tmux restore binding fix']
     assert generate.call_count == 2
     print(None)
@@ -109,7 +109,7 @@ def test_whole_description_numbers_preserve_cache_and_multidigit_features(tmp_pa
     reader = summaries.WorkflowCodeSummaries(executor=ImmediateExecutor(), cache_path=tmp_path / 'cache.sqlite3')
     rows = reader.read(plan)
     progress = read_workflow_progress(plan)
-    expected = [progress.label, '17 · Feature 15', '', 'Todo:', '', 'Completed:',
+    expected = [progress.label, '17 · Feature 15', '', 'Completed:',
                 *[f'{index+3} · Feature {index+1}' for index in range(14)]]
     spec = WorkflowProgressSpec(progress.tasks, progress.microsteps, code_summaries=rows)
     assert spec.text().splitlines() == expected
@@ -118,4 +118,60 @@ def test_whole_description_numbers_preserve_cache_and_multidigit_features(tmp_pa
     assert reader.read(plan) == rows
     assert generate.call_count == 15
     assert plan.read_text() == source
+    print(None)
+
+
+def test_current_only_omits_both_empty_groups(tmp_path, monkeypatch):
+    """Show only the current caption and description when no other features exist.
+
+    Parameters: tmp_path - isolated workflow/cache; monkeypatch - offline LLM.
+    Returns: None.
+    """
+    print(f'tmp_path={tmp_path} monkeypatch={monkeypatch}')
+    plan = cycle_plan(tmp_path, stage='3.1')
+    plan.write_text('\n'.join(line for line in plan.read_text().splitlines() if '| integration |' not in line))
+    generate = MagicMock(return_value='Active feature')
+    monkeypatch.setattr(summaries, 'summarize_code_action', generate)
+    reader = summaries.WorkflowCodeSummaries(executor=ImmediateExecutor(), cache_path=tmp_path / 'cache.sqlite3')
+    rows = reader.read(plan)
+    progress = read_workflow_progress(plan)
+    text = WorkflowProgressSpec(progress.tasks, progress.microsteps, code_summaries=rows).text()
+    assert text.splitlines() == [progress.label, '3 · Active feature']
+    assert generate.call_count == 1
+    print(None)
+
+
+def test_screenshot_finished_list_keeps_bar_and_shrinks_panel(tmp_path, monkeypatch):
+    """Hide redundant empty rows in the finished screenshot and paint its populated list.
+
+    Parameters: tmp_path - independent completed plan; monkeypatch - mock X11 drawing.
+    Returns: None.
+    """
+    print(f'tmp_path={tmp_path} monkeypatch={monkeypatch}')
+    import kitty_outline_helper as helper
+    plan = cycle_plan(tmp_path)
+    plan.write_text(plan.read_text().replace('in_progress', 'complete').replace('pending', 'complete'))
+    progress = read_workflow_progress(plan)
+    rows = ({'number': '3.2', 'status': 'complete', 'summary': 'Workflow progress cache restore'},
+            {'number': '4.2', 'status': 'complete', 'summary': 'Render feature numbers'})
+    spec = WorkflowProgressSpec(progress.tasks, progress.microsteps, code_summaries=rows)
+    expected = ['Completed:', '3 · Workflow progress cache restore', '4 · Render feature numbers']
+    assert spec.text().splitlines() == expected
+    assert not spec.text().startswith('\n') and not spec.text().endswith('\n')
+    display = MagicMock()
+    display.text_extents.return_value = (240, 14, 11)
+    display.xft_color.return_value = helper.XftColor()
+    banner = helper.TerminalBannerHost(display, 'finished', align='right', y_offset=42)
+    banner.spec = spec
+    banner.win, banner._draw = 10, object()
+    banner._ensure_window = lambda: True
+    xft = MagicMock()
+    monkeypatch.setattr(helper, '_XFT', xft)
+    monkeypatch.setattr(helper, '_X11', MagicMock())
+    banner.place(100, 200, 800, 4, None, None, now=1)
+    assert display.place.call_args.args[4] == 14 + 3 * 14 + 2 * helper.BANNER_PAD_Y
+    assert [call.args[5] for call in xft.XftDrawStringUtf8.call_args_list] == [s.encode() for s in expected]
+    assert len(display.paint_progress.call_args.args[1]) == 9
+    # A finished plan without available feature labels still needs its status.
+    assert WorkflowProgressSpec(progress.tasks, progress.microsteps).text() == 'Complete'
     print(None)
