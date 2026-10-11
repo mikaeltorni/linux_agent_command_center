@@ -837,7 +837,12 @@ Use `--` if a literal prompt must start with an option-looking word.
   submission time separately and leaves the agent's Markdown untouched. The
   prompt hook records this UI checkpoint before waiting on the tracker state
   lock, and pushes the owning taskbar row immediately without a full status
-  scan. The terminal refreshes changed plan/checkpoint files on its next frame;
+  scan. Native `task_started` records also reset the display, including goal
+  starts that emit no `UserPromptSubmit` or `user_message`. An independent UI
+  worker watches the owning account's exact rollout every 50 ms, so slow
+  process scans and full status ticks cannot delay the reset. It only updates
+  the UI checkpoint and taskbar payload. The terminal refreshes changed
+  plan/checkpoint files on its next frame;
   ordinary taskbar publication rechecks them before writing, so an older tick
   cannot restore stale completion. Agent execution, queueing, and lifecycle
   processing retain their existing behavior. The
@@ -847,8 +852,9 @@ Use `--` if a literal prompt must start with an option-looking word.
   at the same assigned path, or extend an unfinished queue while preserving
   completed evidence. Repeated hooks and delayed transcript events do not
   reset a plan that already covers the prompt; another session's plan is
-  independent. Follow-up regression checks:
-  `python3 -m pytest tests/test_workflow_followup_reset.py -q`.
+  independent. Completed historical turns are not replayed on tracker restart.
+  Follow-up and native-start regression checks:
+  `python3 -m pytest tests/test_workflow_followup_reset.py tests/test_native_workflow_start.py -q`.
   While a stage is `in_progress`, its yellow segment smoothly pulses from
   100% opacity to 30% and back every three seconds. The overlay animates it
   automatically; the caption and other segments stay steady. Completed,
