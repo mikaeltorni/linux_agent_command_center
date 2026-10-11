@@ -867,9 +867,10 @@ Use `--` if a literal prompt must start with an option-looking word.
   caption keeps its substep number (`3.1`, `3.2`, or `3.3`). Unreached features
   appear under `Todo:`. As code rows become complete, they move into
   `Completed:` with their whole feature numbers and descriptions. A blank
-  line separates each list from the preceding section. Both headings remain
-  visible while descriptions are available, including when a list is empty
-  and after the whole workflow finishes. For example:
+  line separates each populated list from the preceding section. Empty lists
+  and their headings are hidden. After the whole workflow finishes, the
+  populated `Completed:` list replaces the redundant `Complete` caption;
+  without available descriptions, that status caption remains. For example:
 
   ```text
   3.1 Write tests · 0 out of 6
@@ -877,8 +878,14 @@ Use `--` if a literal prompt must start with an option-looking word.
 
   Todo:
   4 · Tmux restore binding fix
+  ```
 
+  Once both features finish:
+
+  ```text
   Completed:
+  3 · Shared terminal classification filter
+  4 · Tmux restore binding fix
   ```
 
   Descriptions and request claims are cached in
