@@ -44,6 +44,20 @@ def workflow_feature_numbers(cycles: list[WorkflowMicrostep]) -> dict[str, int]:
     return result
 
 
+def workflow_current_code_step(cycles: list[WorkflowMicrostep]) -> WorkflowMicrostep | None:
+    """Select the running code-cycle step, falling back to its first pending step.
+
+    Parameters: cycles - accepted code-cycle rows in plan order.
+    Returns: the current actionable step, or None when all cycles are finished.
+    """
+    print(f'cycles={cycles}')
+    actionable = [s for s in cycles if s.status in {'in_progress', 'pending'}]
+    result = next((s for s in actionable if s.status == 'in_progress'), None)
+    result = result or next(iter(actionable), None)
+    print(result)
+    return result
+
+
 def _workflow_action_label(phase: str, cycles: list[WorkflowMicrostep]) -> str:
     """Number feature cycles consecutively after the two setup phases.
 
@@ -52,9 +66,7 @@ def _workflow_action_label(phase: str, cycles: list[WorkflowMicrostep]) -> str:
     """
     print(f'phase={phase} cycles={cycles}')
     numbers = workflow_feature_numbers(cycles)
-    actionable = [s for s in cycles if s.status in {'in_progress', 'pending'}]
-    current = next((s for s in actionable if s.status == 'in_progress'), None)
-    current = current or next(iter(actionable), None)
+    current = workflow_current_code_step(cycles)
     if phase == 'Write code' and current is not None:
         major = numbers[current.feature]
         substep = current.stage.rsplit('.', 1)[1]
