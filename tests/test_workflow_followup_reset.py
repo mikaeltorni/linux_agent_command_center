@@ -126,7 +126,7 @@ def test_new_prompt_resets_old_plan_in_menu_and_terminal(session, kind, finished
     original = write_plan(plan, "complete" if finished else "in_progress", clock["epoch"] - 10)
     second_original = write_plan(second, "complete", clock["epoch"] - 10)
     before = agent_workflow_payload(row)
-    assert before["label"] == ("Complete" if finished else "3.2 Write code · current · 1 out of 3")
+    assert before["label"] == ("Complete" if finished else "3.2 Write code · 1 out of 3")
     host, _ = _host_with_mock_display()
     host.set_workflow_project(str(plan))
     if finished:
@@ -156,8 +156,8 @@ def test_new_prompt_resets_old_plan_in_menu_and_terminal(session, kind, finished
     write_plan(plan, "in_progress", clock["epoch"] + 1)
     clock["poll"] += 1
     host._refresh_workflow()
-    assert agent_workflow_payload(row)["label"] == "3.2 Write code · current · 1 out of 3"
-    assert host.workflow.spec.text() == "3.2 Write code · current · 1 out of 3"
+    assert agent_workflow_payload(row)["label"] == "3.2 Write code · 1 out of 3"
+    assert host.workflow.spec.text() == "3.2 Write code · 1 out of 3"
     assert "retained baseline" in plan.read_text()
     assert submit_prompt(tracker, "new", "Duplicate hook") == 0
     assert agent_workflow_payload(row)["available"] is True
@@ -370,7 +370,7 @@ def test_prompt_resets_ui_before_tracker_lock_is_available(session, monkeypatch,
         assert agent_workflow_payload(row)["available"] is True
     revised = write_plan(plan, "in_progress", clock["epoch"] + 1)
     host._refresh_workflow()
-    assert host.workflow.spec.text() == "3.2 Write code · current · 1 out of 3"
+    assert host.workflow.spec.text() == "3.2 Write code · 1 out of 3"
     assert submit_prompt(tracker, "next", "Duplicate hook") == 0
     assert agent_workflow_payload(row)["available"] is True
     assert plan.read_text() == revised
@@ -550,5 +550,5 @@ def test_prompt_updates_existing_taskbar_payload_before_any_poll(session, monkey
     model.write_model_status_payload(payload, path=destination / model.PAYLOAD_FILENAME, registry_rows=registry)
     visible = json.loads((destination / model.PAYLOAD_FILENAME).read_text())["providers"][0]["agents"][0]
     assert visible["phase"] == "RUNNING"
-    assert visible["workflow"]["label"] == "3.2 Write code · current · 1 out of 3"
+    assert visible["workflow"]["label"] == "3.2 Write code · 1 out of 3"
     print(None)

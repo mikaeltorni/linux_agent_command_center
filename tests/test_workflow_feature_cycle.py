@@ -65,7 +65,7 @@ def test_numbered_caption_and_feature_fields(tmp_path, stage, title, done):
     assert progress.microsteps[0].action == 'Update parser | dispatch'
     assert progress.phase_counts('Write code') == (done, 6)
     assert progress.counts == (done + 2, 9)
-    assert progress.label == f'{stage} {title} · parser · {done} out of 6'
+    assert progress.label == f'{stage} {title} · {done} out of 6'
     assert WorkflowProgressSpec(progress.tasks, progress.microsteps).text() == progress.label
     print(None)
 
@@ -79,11 +79,11 @@ def test_next_feature_and_live_session_isolation(tmp_path):
     print(f'tmp_path={tmp_path}')
     first = cycle_plan(tmp_path, stage='3.3', name='first')
     second = cycle_plan(tmp_path, stage='3.1', second=True, name='second')
-    assert read_workflow_progress(first).label == '3.3 Commit · parser · 2 out of 6'
-    assert read_workflow_progress(second).label == '4.1 Write tests · integration · 3 out of 6'
+    assert read_workflow_progress(first).label == '3.3 Commit · 2 out of 6'
+    assert read_workflow_progress(second).label == '4.1 Write tests · 3 out of 6'
     cycle_plan(tmp_path, stage='3.2', second=True, name='first')
-    assert read_workflow_progress(first).label == '4.2 Write code · integration · 4 out of 6'
-    assert read_workflow_progress(second).label == '4.1 Write tests · integration · 3 out of 6'
+    assert read_workflow_progress(first).label == '4.2 Write code · 4 out of 6'
+    assert read_workflow_progress(second).label == '4.1 Write tests · 3 out of 6'
     print(None)
 
 
@@ -96,7 +96,7 @@ def test_pending_substep_then_documentation_and_complete(tmp_path):
     print(f'tmp_path={tmp_path}')
     path = cycle_plan(tmp_path)
     path.write_text(path.read_text().replace('| in_progress | observed |', '| pending | observed |'))
-    assert read_workflow_progress(path).label == '3.2 Write code · parser · 1 out of 6'
+    assert read_workflow_progress(path).label == '3.2 Write code · 1 out of 6'
     source = path.read_text().replace('| pending | observed |', '| complete | observed |')
     source = source.replace('| Write code | in_progress |', '| Write code | complete |').replace('| Write documentation | pending |', '| Write documentation | in_progress |')
     path.write_text(source)
@@ -129,7 +129,7 @@ def test_invalid_cycle_rows_preserve_valid_progress(tmp_path, row):
     path.write_text(before + row + '\n')
     progress = read_workflow_progress(path)
     assert len(progress.microsteps) == 7
-    assert progress.label == '3.2 Write code · parser · 1 out of 6'
+    assert progress.label == '3.2 Write code · 1 out of 6'
     assert path.read_text() == before + row + '\n'
     print(None)
 
@@ -176,7 +176,7 @@ def test_menu_payload_retains_substep_identity(tmp_path):
     path = cycle_plan(tmp_path)
     entry = {'id': 'session', 'project_path': str(tmp_path), 'launch_env': {'ACC_WORKFLOW_FILE': str(path)}}
     payload = agent_workflow_payload(entry)
-    assert payload['label'] == '3.2 Write code · parser · 1 out of 6'
+    assert payload['label'] == '3.2 Write code · 1 out of 6'
     assert (payload['completed'], payload['total'], payload['phase_completed'], payload['phase_total']) == (3, 9, 1, 6)
     assert payload['segments'][3] == {'phase': 'Write code', 'status': 'in_progress', 'feature': 'parser', 'stage': '3.2'}
     print(None)
@@ -205,7 +205,7 @@ def test_numbered_caption_is_painted_below_bar(tmp_path, monkeypatch):
     display.paint_progress.assert_called_once()
     args = xft.XftDrawStringUtf8.call_args.args
     assert args[4] == helper.BANNER_PAD_Y + 11 + 14
-    assert args[5] == '3.2 Write code · parser · 1 out of 6'.encode()
+    assert args[5] == '3.2 Write code · 1 out of 6'.encode()
     print(None)
 
 
@@ -239,7 +239,7 @@ def test_later_feature_numbers_reach_terminal_and_menu(tmp_path, feature_index, 
     path.write_text(source)
     feature = 'concise-testing-gates' if feature_index == 15 else f'feature-{feature_index}'
     done = (feature_index - 1) * 3 + substeps_done
-    expected = f'{major}.{stage[-1]} {title} · {feature} · {done} out of 45'
+    expected = f'{major}.{stage[-1]} {title} · {done} out of 45'
     progress = read_workflow_progress(path)
     assert progress.label == expected
     assert progress.phase_counts('Write code') == (done, 45)
@@ -266,7 +266,7 @@ def test_skipped_cycle_keeps_later_number_and_documentation_order(tmp_path):
     path = cycle_plan(tmp_path, second=True)
     source = path.read_text().replace('| complete | observed |', '| skipped | observed |')
     path.write_text(source)
-    assert read_workflow_progress(path).label == '4.2 Write code · integration · 0 out of 2'
+    assert read_workflow_progress(path).label == '4.2 Write code · 0 out of 2'
     source = source.replace('| in_progress | observed |', '| complete | observed |')
     source = source.replace('| pending | observed |', '| complete | observed |')
     source = source.replace('| Write code | in_progress |', '| Write code | complete |')
