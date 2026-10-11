@@ -2318,24 +2318,13 @@ class OutlineFrameHost:
         *,
         focused_toplevel: int | None = None,
     ) -> None:
-        """Place the frame's colored edges and status labels.
+        """Place status strips, retaining a red inner lane on focused blockers.
 
-        Skips X11 reparent/MoveResize/Clear/Map/Raise when the desired
-        geometry, color, opacity, thickness, and parent match
-        ``last_place_key`` (see :func:`outline_place_needed`). Re-places on
-        first show, focus return, hide recovery, phase color change, or real
-        geometry move.
-
-        Args:
-            x: Terminal frame left edge in root coordinates.
-            y: Terminal frame top edge in root coordinates.
-            width: Terminal frame width in pixels.
-            height: Terminal frame height in pixels.
-            focused_toplevel: Current X11 focus frame. A matching terminal
-                hides its normal strips beneath the teal focus border; a new
-                completion briefly pulses in an inner lane beside it. ``None``
-                keeps the ACC outline visible if focus cannot be resolved.
+        Parameters: self - frame host; x - left edge; y - top edge; width - frame width;
+            height - frame height; focused_toplevel - selected X11 frame or None.
+        Returns: None.
         """
+        print(f"self={object.__repr__(self)} x={x} y={y} width={width} height={height} focused_toplevel={focused_toplevel}")
         # Inside the frame: Super+T packs windows edge-to-edge; outside strips
         # spill into neighbors and look like a broken double border.
         rects = edge_strip_rects(
@@ -2343,6 +2332,7 @@ class OutlineFrameHost:
         )
         if not rects:
             self.hide()
+            print(None)
             return
         # Reparented X11 children can disappear when Mutter unmaps the frame
         # on a workspace switch. Probe before the cached-place early return so
@@ -2375,12 +2365,12 @@ class OutlineFrameHost:
             else "unread" if pulse.started is not None else "off"
         )
         if current_mode != previous_mode:
-            LOGGER.info(
-                "ready glow changed note=%s mode=%s",
-                self.spec.note_id, current_mode,
-            )
+            print(f"ready glow changed note={self.spec.note_id} mode={current_mode}")
         focused = focused_toplevel is not None and parent == focused_toplevel
-        if focused and glow_opacity is not None:
+        focused_red = focused and tuple(self.spec.rgb) == (239, 68, 68)
+        lane_changed = focused_red != getattr(self, "_focused_red", False)
+        self._focused_red = focused_red
+        if focused and (glow_opacity is not None or focused_red):
             # The separate GNOME focus indicator is a compositor actor above
             # the client. Its four-pixel teal border covers ACC's outer strip;
             # this inner lane keeps the white completion pulse visible.
@@ -2401,24 +2391,26 @@ class OutlineFrameHost:
         )
         # The focus selector owns the normal teal outline. A just-acknowledged
         # completion briefly keeps ACC's white pulse visible inside that frame.
-        outline_visible = not focused or glow_opacity is not None
+        outline_visible = not focused or glow_opacity is not None or focused_red
         if not outline_visible:
             self._set_outline_visible(False)
             self.last_frame = desired.frame
             self.last_place_key = desired
             self._place_labels(x, y, width, parent, offset)
+            print(None)
             return
         was_outline_visible = getattr(self, "_outline_visible", True)
-        if was_outline_visible and current_mode == previous_mode and not outline_place_needed(
+        if was_outline_visible and not lane_changed and current_mode == previous_mode and not outline_place_needed(
             self.last_place_key, desired
         ):
             # Stable DONE (etc.) poll tick: leave strips alone so the bottom
             # edge does not flash against the tmux status bar. The countdown
             # still ticks — it changes on its own clock, not the frame's.
             self._place_labels(x, y, width, parent, offset)
+            print(None)
             return
         if (
-            was_outline_visible and self.last_place_key is not None
+            was_outline_visible and not lane_changed and self.last_place_key is not None
             and current_mode == previous_mode
             and (glow_opacity is not None or previous_mode != "off")
             and not outline_place_needed(
@@ -2435,22 +2427,12 @@ class OutlineFrameHost:
             _X11.XFlush(self.display.dpy)
             self.last_place_key = desired
             self._place_labels(x, y, width, parent, offset)
+            print(None)
             return
         if parent is None and not self._warned_no_sibling:
             self._warned_no_sibling = True
-            LOGGER.warning(
-                "no frame ancestor for note=%s x11_id=%#x; "
-                "strips left unparented (root children)",
-                self.spec.note_id,
-                self.spec.x11_id,
-            )
-        LOGGER.debug(
-            "outline place note=%s frame=%s rgb=%s parent=%s",
-            self.spec.note_id,
-            desired.frame,
-            desired.rgb,
-            desired.parent,
-        )
+            print(f"no frame ancestor note={self.spec.note_id} x11_id={self.spec.x11_id}")
+        print(f"outline place note={self.spec.note_id} desired={desired}")
         for name, (sx, sy, sw, sh) in rects.items():
             if parent is not None and offset is not None:
                 sx, sy = sx - offset[0], sy - offset[1]
@@ -2471,6 +2453,7 @@ class OutlineFrameHost:
             self._paint_ready_glow(rects, glow_opacity)
             _X11.XFlush(self.display.dpy)
         self._place_labels(x, y, width, parent, offset)
+        print(None)
 
     def _paint_ready_glow(
         self, rects: dict[str, tuple[int, int, int, int]], intensity: float,

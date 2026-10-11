@@ -282,7 +282,7 @@ def resolve_provider_wait(
             reset_at = None
     else:
         pane_state.pop("queued_reset_at", None)
-    if decision.phase != PHASE_DRAFT:
+    if decision.phase not in {PHASE_DRAFT, PHASE_INTERRUPTED}:
         if reset_at is not None:
             decision = LifecycleDecision("RATE", "auto-continue-reset")
         elif limit_timer is not None and not (
@@ -296,6 +296,9 @@ def resolve_provider_wait(
             decision = LifecycleDecision(PHASE_DONE, "rate-limit-reset")
         elif provider_error and decision.reason not in {"completed-footer", "in-flight-footer", "active-turn-hook"}:
             decision = LifecycleDecision("RATE", "provider-error")
+    if decision.phase == PHASE_INTERRUPTED:
+        # A retry clock describes quota availability, not resumed work.
+        reset_at = None
     result = decision, reset_at
     print(result)
     return result

@@ -44,7 +44,7 @@ AGENT_PHASE_BADGE_COLORS = {
     "DRAFT": "84c32f",
     "STOPPED": "ef4444",
     "RATE": "f472b6",
-    "INTERRUPTED": "c084fc",
+    "INTERRUPTED": "ef4444",
     "UNKNOWN": "7f8ea3",
 }
 
@@ -817,63 +817,40 @@ def resolve_outline_color(
     rate_limited: bool = False,
     focused: bool = False,
 ) -> OutlineColor:
-    """Resolve the outline color for one In Progress note.
+    """Resolve phase, account and focus cues for one terminal outline.
 
-    **Focus first:** the active OS window receives the teal selection cue so it
-    matches the notes list. A rate-limit banner remains visible on that window.
+    Interruption red takes precedence over selection and account cues until
+    native resumed work clears the interruption. Other phases retain focus
+    teal, followed by account RATE pink, then phase or project color.
 
-    **Rate limit next:** a blocked account cannot take a turn at all, which
-    outranks whatever phase its terminals were left in, so non-focused
-    terminals on that account get the :data:`RATE_LIMIT_OUTLINE_HEX` border
-    until the limit lifts. The small corner banner alone was easy to miss.
-
-    **Then status:** when a monitor phase is present (``RUNNING``, ``ATTN``,
-    ``DONE``, ``DRAFT``, ``STOPPED``, ``INTERRUPTED``, …), use the same
-    :data:`AGENT_PHASE_BADGE_COLORS` palette as the notes UI so the border
-    tracks agent status. DONE keeps its green base beneath a short vivid-green
-    readiness glow. Project RGB is only used when no phase is available.
-
-    Args:
-        project_color: Optional ``(r, g, b)`` from the note's project tag.
-        phase: Agent phase key from the live monitor; blank/None falls through
-            to project color, then UNKNOWN.
-        rate_limited: True while this terminal's account is blocked by a rate
-            limit or credit block (see :func:`rate_limited_outline_ids`).
-        focused: True when this Kitty OS window owns X11 focus. Teal takes
-            precedence over status colors while the rate-limit banner remains.
-
-    Returns:
-        An :class:`OutlineColor` with the shared outline opacity.
+    Parameters: project_color - optional project RGB; phase - lifecycle phase;
+        rate_limited - account blocked; focused - terminal owns focus.
+    Returns: resolved outline identity with the shared opacity.
     """
-    if focused:
-        r = int(FOCUSED_OUTLINE_HEX[0:2], 16)
-        g = int(FOCUSED_OUTLINE_HEX[2:4], 16)
-        b = int(FOCUSED_OUTLINE_HEX[4:6], 16)
-        return OutlineColor(rgb=(r, g, b), opacity=OUTLINE_OPACITY, source="focused")
-    if rate_limited:
-        r = int(RATE_LIMIT_OUTLINE_HEX[0:2], 16)
-        g = int(RATE_LIMIT_OUTLINE_HEX[2:4], 16)
-        b = int(RATE_LIMIT_OUTLINE_HEX[4:6], 16)
-        return OutlineColor(
-            rgb=(r, g, b), opacity=OUTLINE_OPACITY, source="rate-limit"
-        )
+    print(f"project_color={project_color} phase={phase} rate_limited={rate_limited} focused={focused}")
     phase_key = (phase or "").strip().upper()
-    if phase_key:
-        hex_color = AGENT_PHASE_BADGE_COLORS.get(
-            phase_key, AGENT_PHASE_BADGE_COLORS["UNKNOWN"]
-        )
-        r = int(hex_color[0:2], 16)
-        g = int(hex_color[2:4], 16)
-        b = int(hex_color[4:6], 16)
-        return OutlineColor(rgb=(r, g, b), opacity=OUTLINE_OPACITY, source="phase")
-    if project_color is not None:
-        r, g, b = (max(0, min(255, int(channel))) for channel in project_color)
-        return OutlineColor(rgb=(r, g, b), opacity=OUTLINE_OPACITY, source="project")
-    hex_color = AGENT_PHASE_BADGE_COLORS["UNKNOWN"]
-    r = int(hex_color[0:2], 16)
-    g = int(hex_color[2:4], 16)
-    b = int(hex_color[4:6], 16)
-    return OutlineColor(rgb=(r, g, b), opacity=OUTLINE_OPACITY, source="phase")
+    source = "phase"
+    if phase_key == "INTERRUPTED":
+        hex_color = AGENT_PHASE_BADGE_COLORS[phase_key]
+    elif focused:
+        hex_color = FOCUSED_OUTLINE_HEX
+        source = "focused"
+    elif rate_limited:
+        hex_color = RATE_LIMIT_OUTLINE_HEX
+        source = "rate-limit"
+    elif phase_key:
+        hex_color = AGENT_PHASE_BADGE_COLORS.get(phase_key, AGENT_PHASE_BADGE_COLORS["UNKNOWN"])
+    elif project_color is not None:
+        rgb = tuple(max(0, min(255, int(channel))) for channel in project_color)
+        result = OutlineColor(rgb=rgb, opacity=OUTLINE_OPACITY, source="project")
+        print(result)
+        return result
+    else:
+        hex_color = AGENT_PHASE_BADGE_COLORS["UNKNOWN"]
+    rgb = tuple(bytes.fromhex(hex_color))
+    result = OutlineColor(rgb=rgb, opacity=OUTLINE_OPACITY, source=source)
+    print(result)
+    return result
 
 
 def rate_limited_outline_ids(banners: Mapping[str, Any] | None) -> set[str]:
