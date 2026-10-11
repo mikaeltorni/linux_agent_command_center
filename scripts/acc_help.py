@@ -221,7 +221,8 @@ MANAGEMENT_COMMANDS: dict[str, str] = {
     "model-status": "print the current model-status payload",
     "lmstudio-log": "tail the LM Studio server log",
     "lmstudio-status": "report LM Studio server health",
-    "request-shutdown": "arm shutdown once every tracked agent finishes",
+    "request-shutdown": "arm shutdown once every tracked agent finishes; `rs` is a short alias",
+    "rs": "short alias for request-shutdown; arm shutdown once every tracked agent finishes",
     "cancel-shutdown": "disarm a pending shutdown request",
     "watch-sessions-once": "run one session-watch pass and exit",
     "w": "wait until comma-separated CLI window ids, all in-progress windows, or a WS1-8 workspace range are recorded done; numeric ids are permanent and never reused, even after closure or restart (saved in cli_window_id_ledger.sqlite3 in tracker state)",
@@ -250,6 +251,11 @@ INACTIVE_WRAPPERS: dict[str, str] = {
 
 # Examples complement parser-derived operands and nested options.
 MANAGEMENT_EXAMPLES: dict[str, tuple[str, ...]] = {
+    "request-shutdown": (
+        "acc request-shutdown               shut down after tracked agents finish",
+        "acc rs                             short alias for the same shutdown request",
+    ),
+    "rs": ("acc rs                             shut down after tracked agents finish",),
     "s": (
         "acc s                          poll each configured rate-limit harness and probe every registered Codex account",
         "acc s -nn                       run the same refresh without adding the probe to Phrase Automation notes",
