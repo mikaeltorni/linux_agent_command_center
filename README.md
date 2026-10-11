@@ -861,11 +861,25 @@ Use `--` if a literal prompt must start with an option-looking word.
   `kitty-terminal-description describe` service and model as the whole-goal
   title summary, including its existing `OPENROUTER_SUMMARY_MODEL` setting.
   Requests run in the background. Test (`.1`) and commit (`.3`) rows do not
-  receive descriptions. The current code description appears below its
-  numbered caption without repeating the number; other features retain their
-  `3.2`, `4.2`, etc. labels. As code rows become complete, they move into a
-  `Completed:` list with their numbers and descriptions, which remains visible
-  after the whole workflow finishes.
+  receive separate descriptions. The current feature's code description
+  appears directly below the status caption, including while its tests run.
+  Description rows use whole feature numbers (`3`, `4`, etc.); the status
+  caption keeps its substep number (`3.1`, `3.2`, or `3.3`). Unreached features
+  appear under `Todo:`. As code rows become complete, they move into
+  `Completed:` with their whole feature numbers and descriptions. A blank
+  line separates each list from the preceding section. Both headings remain
+  visible while descriptions are available, including when a list is empty
+  and after the whole workflow finishes. For example:
+
+  ```text
+  3.1 Write tests · 0 out of 6
+  3 · Shared terminal classification filter
+
+  Todo:
+  4 · Tmux restore binding fix
+
+  Completed:
+  ```
 
   Descriptions and request claims are cached in
   `$CODEX_AGENT_TRACKER_STATE_DIR/workflow-summary-cache.sqlite3` (by default
@@ -883,7 +897,7 @@ Use `--` if a literal prompt must start with an option-looking word.
   No workflow skill changes or additional launch commands are needed. The
   existing summary service and its OpenRouter credentials must be configured.
   Offline checks: `python3 -m pytest tests/test_workflow_code_summaries.py
-  tests/test_workflow_restored_summaries.py -q`.
+  tests/test_workflow_restored_summaries.py tests/test_workflow_description_groups.py -q`.
 
   Selected global workflow instructions require agents to establish their
   editing checkout, then write and read back the assigned plan before detailed
