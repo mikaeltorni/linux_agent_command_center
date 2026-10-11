@@ -10,6 +10,7 @@ import fcntl
 import json
 import re
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 
 WorkflowTask = tuple[str, str]
@@ -243,6 +244,176 @@ def record_workflow_request(source: str | Path, submitted_at: float) -> bool:
         return False
     print(True)
     return True
+
+
+def workflow_request_source(row: dict) -> Path | None:
+    """Validate the exact assigned private plan before any UI reset.
+
+    Parameters: row - registered session metadata.
+    Returns: its assigned private plan, or None for legacy or inconsistent metadata.
+    """
+    print(f'row={object.__repr__(row)}')
+    from agent_task_estimation import workflow_source
+    source = workflow_source(row)
+    env = row.get('launch_env') or {}
+    result = source if (isinstance(env, dict) and source is not None
+                        and str(source) == env.get('ACC_WORKFLOW_FILE')
+                        and source.name == f"{row.get('id')}.md") else None
+    print(result)
+    return result
+
+
+def restart_registered_workflow(row: dict, submitted_at: float, state_dir: Path) -> bool:
+    """Advance a UI checkpoint and directly refresh the owning taskbar row.
+
+    Parameters: row - registered session; submitted_at - actual start epoch;
+        state_dir - display payload directory.
+    Returns: whether the session's checkpoint advanced.
+    """
+    print(f'row={object.__repr__(row)} submitted_at={submitted_at} state_dir={state_dir}')
+    source = workflow_request_source(row)
+    result = source is not None and record_workflow_request(source, submitted_at)
+    if result:
+        try:
+            from acc_model_status_bar import publish_workflow_request
+            publish_workflow_request(row, state_dir=state_dir)
+        except (OSError, ValueError, TypeError):
+            # A display write cannot affect a native turn or its prompt hook.
+            pass
+    print(result)
+    return result
+
+
+def parse_native_workflow_event(line: str) -> tuple[str, str, float] | None:
+    """Convert a native lifecycle record into a validated UI event.
+
+    Parameters: line - complete native JSONL record.
+    Returns: event selector, turn id and start epoch, or None for unrelated/bad records.
+    """
+    print(f'line={line}')
+    result = None
+    try:
+        item = json.loads(line)
+        payload = item.get('payload') if isinstance(item, dict) else None
+        if (item.get('type') == 'event_msg' and isinstance(payload, dict)
+                and payload.get('type') in {'task_started', 'task_complete', 'turn_aborted'}
+                and isinstance(payload.get('turn_id'), str) and payload['turn_id']):
+            instant = datetime.fromisoformat(item['timestamp'].replace('Z', '+00:00'))
+            if instant.tzinfo is not None:
+                result = payload['type'], payload['turn_id'], instant.astimezone(timezone.utc).timestamp()
+    except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
+        pass
+    print(result)
+    return result
+
+
+class NativeWorkflowStarts:
+    """Read native turn starts for UI purposes without touching lifecycle state."""
+
+    def __init__(self, state_dir: Path):
+        """Create independent append cursors for the active registered accounts.
+
+        Parameters: self - observer being initialized; state_dir - display payload directory.
+        Returns: None.
+        """
+        print(f'self={object.__repr__(self)} state_dir={state_dir}')
+        self.state_dir = state_dir
+        self.cursors: dict[Path, dict] = {}
+        print(None)
+
+    def refresh(self, state: dict, rows: list[dict]) -> None:
+        """Discover only exact runtime rollouts belonging to registered launchers.
+
+        Parameters: self - independent observer; state - read-only tracker snapshot;
+            rows - current session registry.
+        Returns: None.
+        """
+        print(f'self={object.__repr__(self)} state={object.__repr__(state)} rows={object.__repr__(rows)}')
+        from session_worktree import _session_files
+        features = {a.get('feature_key') for a in state.get('agents', {}).values()
+                    if a.get('feature_key') and not a.get('finished_at')}
+        retained = set()
+        for row in rows:
+            env = row.get('launch_env') or {}
+            env = env if isinstance(env, dict) else {}
+            native = str(row.get('runtime_session_id') or '')
+            home = Path(str(env.get('CODEX_HOME') or ''))
+            if (row.get('kind') not in {'codex', 'qwen', 'openrouter', 'nvidia', 'api', 'grok'}
+                    or env.get('CODEX_AGENT_FEATURE_KEY') not in features or not home.is_absolute()
+                    or not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', native)
+                    or workflow_request_source(row) is None):
+                continue
+            root = home / 'sessions'
+            paths = [p for p, c in self.cursors.items() if c['identity'] == (row['id'], str(home), native)]
+            if not paths:
+                paths = [Path(p) for p, context in state.get('session_context', {}).items()
+                         if context.get('session_id') == native and Path(p).is_relative_to(root)
+                         and Path(p).name.endswith(f'{native}.jsonl')]
+                paths = paths or _session_files(native, str(home))[:1]
+            for path in paths:
+                retained.add(path)
+                if path not in self.cursors:
+                    self.cursors[path] = {'identity': (row['id'], str(home), native),
+                        'row': row, 'inode': None, 'offset': 0, 'pending': b'', 'mtime': 0}
+                    # A monitor restart may happen long after a missed start.
+                    # Use its original time so an already updated plan stays valid.
+                    context = state.get('session_context', {}).get(str(path), {})
+                    if context.get('turn_id') != context.get('last_completed_turn_id'):
+                        event = parse_native_workflow_event(json.dumps({'type': 'event_msg',
+                            'timestamp': context.get('task_started_at'), 'payload': {
+                            'type': 'task_started', 'turn_id': context.get('turn_id')}}))
+                        if event:
+                            restart_registered_workflow(row, event[2], self.state_dir)
+                self.cursors[path]['row'] = row
+        self.cursors = {p: c for p, c in self.cursors.items() if p in retained}
+        print(None)
+
+    def poll(self) -> int:
+        """Consume appended start records without waiting for process/status scans.
+
+        Parameters: self - observer owning independent file cursors.
+        Returns: number of newly advanced session checkpoints.
+        """
+        print(f'self={object.__repr__(self)}')
+        changed = 0
+        for path, cursor in self.cursors.items():
+            try:
+                stat = path.stat()
+                bootstrap = (cursor['inode'] != stat.st_ino or stat.st_size < cursor['offset']
+                             or (stat.st_size == cursor['offset'] and stat.st_mtime_ns != cursor['mtime']))
+                if bootstrap:
+                    cursor.update(inode=stat.st_ino, offset=max(0, stat.st_size - 262144), pending=b'')
+                if stat.st_size == cursor['offset']:
+                    continue
+                with path.open('rb') as stream:
+                    stream.seek(cursor['offset'])
+                    if bootstrap and cursor['offset']:
+                        stream.readline()  # ignore the first potentially partial historical line
+                    data = cursor['pending'] + stream.read(262144)
+                    cursor['offset'] = stream.tell()
+                cursor['mtime'] = stat.st_mtime_ns
+                lines = data.split(b'\n')
+                cursor['pending'] = lines.pop()
+                latest = None
+                for line in lines:
+                    if not any(word in line for word in (b'"task_started"', b'"task_complete"', b'"turn_aborted"')):
+                        continue
+                    event = parse_native_workflow_event(line.decode('utf-8', errors='replace'))
+                    if event is None:
+                        continue
+                    if event[0] == 'task_started':
+                        if bootstrap:
+                            latest = event
+                        else:
+                            changed += restart_registered_workflow(cursor['row'], event[2], self.state_dir)
+                    elif latest and latest[1] == event[1]:
+                        latest = None
+                if latest:
+                    changed += restart_registered_workflow(cursor['row'], latest[2], self.state_dir)
+            except OSError:
+                continue
+        print(changed)
+        return changed
 
 
 def _parse_microstep(cells: list[str], seen: set[int]) -> WorkflowMicrostep | None:

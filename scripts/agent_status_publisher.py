@@ -1943,6 +1943,28 @@ def background_status_publisher(
     stop = threading.Event()
     rate_state: dict[str, Any] = {"rows": []}
 
+    def observe_starts() -> None:
+        """Refresh workflow UI directly from native starts while slow ticks run.
+
+        Parameters: none.
+        Returns: None.
+        """
+        print('parameters=none')
+        from agent_workflow_status import NativeWorkflowStarts
+        observer = NativeWorkflowStarts(default_state_dir())
+        refresh_at = 0.0
+        while not stop.is_set():
+            try:
+                instant = time.perf_counter()
+                if instant >= refresh_at:
+                    observer.refresh(read_state(), read_registry())
+                    refresh_at = instant + 1.0
+                observer.poll()
+            except (OSError, ValueError, TypeError):
+                pass  # best-effort UI observation never mutates lifecycle state
+            stop.wait(0.05)
+        print(None)
+
     def run() -> None:
         """Keep lifecycle polling independent of slow optional collectors.
 
@@ -1981,12 +2003,15 @@ def background_status_publisher(
                                     name="acc-harness-rate-collector", daemon=True)
     rates_worker.start()
     worker = threading.Thread(target=run, name="acc-status-publisher", daemon=True)
+    starts_worker = threading.Thread(target=observe_starts, name="acc-workflow-starts", daemon=True)
+    starts_worker.start()
     worker.start()
     try:
         yield worker
     finally:
         stop.set()
         worker.join(timeout=2.0)
+        starts_worker.join(timeout=0.2)
         calibration.join(timeout=0.2)
         rates_worker.join(timeout=0.2)
     print(None)
