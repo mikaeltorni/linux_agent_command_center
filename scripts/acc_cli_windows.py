@@ -1,7 +1,7 @@
 """Stable identifiers for Agent Command Center CLI windows.
 
-Each outlined CLI window keeps one instance id. Later commands use that id
-when a display number is reused.
+Each outlined CLI window keeps one instance id and one durable numeric ID.
+Closed windows retain their allocations; display numbers are never recycled.
 """
 
 from __future__ import annotations
@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sqlite3
 import tempfile
 import time
 from collections.abc import Iterable, Mapping
@@ -85,54 +86,101 @@ def _instance_id(window: Mapping[str, Any]) -> str:
 
 def assign_in_progress_ids(
     windows: Iterable[Mapping[str, Any]] | None,
+    state_dir: Path | None = None,
 ) -> tuple[dict[str, Any], ...]:
-    """Number the in-progress CLI windows from 0 through the last one.
+    """Return in-progress windows with their permanent numeric IDs.
 
-    Parameters: windows - CLI window mappings, including the current window
-        when it is in progress.
-
-    Returns: in-progress windows in display order, each with display_id.
+    Parameters: windows - CLI window mappings; state_dir - optional state root.
+    Returns: active windows with durable display IDs.
     """
-    print(f"windows={windows}")
-    identified = identify_cli_windows(windows)
-    active = [
-        (index, row)
-        for index, row in enumerate(identified)
-        if _is_in_progress(row)
-    ]
-    active.sort(key=_display_sort_key)
-    numbered = []
-    for display_id, (_index, row) in enumerate(active):
-        record = dict(row)
-        record["display_id"] = display_id
-        numbered.append(record)
-    result = tuple(numbered)
+    print(f"windows={windows} state_dir={state_dir}")
+    numbered = assign_present_cli_window_ids(windows, state_dir)
+    result = tuple(row for row in numbered if row["in_progress"])
     print(result)
     return result
 
 
 def assign_present_cli_window_ids(
     windows: Iterable[Mapping[str, Any]] | None,
+    state_dir: Path | None = None,
 ) -> tuple[dict[str, Any], ...]:
-    """Number every CLI window that is currently on screen, from 0.
+    """Assign permanent numeric IDs to every identifiable outlined window.
 
-    Parameters: windows - outlined CLI windows, including ones whose turn is
-        already finished.
-
-    Returns: those windows in display order, each with display_id and
-        in_progress.
+    Parameters: windows - outlined CLI windows; state_dir - optional state root.
+    Returns: windows in display order with durable display_id and in_progress.
     """
-    print(f"windows={windows}")
+    print(f"windows={windows} state_dir={state_dir}")
     identified = identify_cli_windows(windows)
-    ordered = list(enumerate(identified))
-    ordered.sort(key=_display_sort_key)
-    numbered = []
-    for display_id, (_index, row) in enumerate(ordered):
-        record = dict(row)
-        record["display_id"] = display_id
-        record["in_progress"] = _is_in_progress(record)
-        numbered.append(record)
-    result = tuple(numbered)
+    ordered = sorted(enumerate(identified), key=_display_sort_key)
+    rows = [dict(row, in_progress=_is_in_progress(row)) for _, row in ordered]
+    result = _allocate_cli_window_ids(rows, state_dir) if rows else ()
+    print(result)
+    return result
+
+
+def _seed_cli_window_ids(connection: sqlite3.Connection, state_dir: Path | None) -> None:
+    """Import the last visible numbers when upgrading from positional IDs.
+
+    Parameters: connection - locked ledger transaction; state_dir - state root.
+    Returns: None.
+    """
+    print(f"connection={connection} state_dir={state_dir}")
+    try:
+        payload = json.loads(cli_window_ids_path(state_dir).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        payload = {}
+    windows = payload.get("windows", ()) if isinstance(payload, dict) else ()
+    for row in windows if isinstance(windows, list) else ():
+        if not isinstance(row, dict):
+            continue
+        identity = _instance_id(row)
+        number = row.get("display_id")
+        if identity and type(number) is int and number >= 0:
+            connection.execute(
+                "INSERT OR IGNORE INTO ids(instance_id, display_id) VALUES (?, ?)",
+                (identity, number),
+            )
+    print(None)
+
+
+def _allocate_cli_window_ids(
+    rows: list[dict[str, Any]], state_dir: Path | None,
+) -> tuple[dict[str, Any], ...]:
+    """Reserve durable IDs under a transaction shared by all helper processes.
+
+    Parameters: rows - identified window records; state_dir - optional state root.
+    Returns: records with committed numeric IDs; storage failures raise.
+    """
+    print(f"rows={rows} state_dir={state_dir}")
+    path = cli_window_ids_path(state_dir).with_name("cli_window_id_ledger.sqlite3")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    connection = sqlite3.connect(path, timeout=30)
+    try:
+        with connection:
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute(
+                "CREATE TABLE IF NOT EXISTS ids "
+                "(instance_id TEXT PRIMARY KEY, display_id INTEGER UNIQUE NOT NULL CHECK(display_id >= 0))"
+            )
+            if connection.execute("SELECT 1 FROM ids LIMIT 1").fetchone() is None:
+                _seed_cli_window_ids(connection, state_dir)
+            next_id = connection.execute("SELECT COALESCE(MAX(display_id), -1) + 1 FROM ids").fetchone()[0]
+            for row in rows:
+                stored = connection.execute(
+                    "SELECT display_id FROM ids WHERE instance_id = ?", (row["instance_id"],)
+                ).fetchone()
+                if stored is None:
+                    connection.execute(
+                        "INSERT INTO ids(instance_id, display_id) VALUES (?, ?)",
+                        (row["instance_id"], next_id),
+                    )
+                    row["display_id"] = next_id
+                    next_id += 1
+                else:
+                    row["display_id"] = stored[0]
+    finally:
+        connection.close()
+    result = tuple(rows)
     print(result)
     return result
 
@@ -219,7 +267,7 @@ def paint_cli_window_id(
 ) -> WindowIdPaint | None:
     """Place one white window id just outside the identity indicator's chip.
 
-    Parameters: display_id - contiguous window id, or None when the window is
+    Parameters: display_id - permanent numeric window id, or None when the window is
         not numbered; banner_box - left, top, width, and height of the chip
         the number sits beside; cx_text - banner text that may start with
         CXn; cx_text_width - pixel width of that CX token; pad_x - horizontal
