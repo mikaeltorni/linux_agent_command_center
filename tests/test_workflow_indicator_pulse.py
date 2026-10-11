@@ -28,7 +28,7 @@ def test_active_segment_fades_over_three_seconds(tmp_path, moment, alpha):
     assert [r[:2] for r in actual] == [r[:2] for r in baseline]
     assert actual[:3] == baseline[:3]
     assert actual[4:] == baseline[4:]
-    assert spec.text(moment) == '3.2 Write code · parser · 1 out of 6'
+    assert spec.text(moment) == '3.2 Write code · 1 out of 6'
     print(None)
 
 

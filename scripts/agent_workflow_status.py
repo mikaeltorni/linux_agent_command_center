@@ -48,7 +48,7 @@ def _workflow_action_label(phase: str, cycles: list[WorkflowMicrostep]) -> str:
     """Number feature cycles consecutively after the two setup phases.
 
     Parameters: phase - active outer phase; cycles - accepted code-cycle rows in plan order.
-    Returns: current numbered action/feature or the compatible outer phase caption.
+    Returns: current numbered action or the compatible outer phase caption.
     """
     print(f'phase={phase} cycles={cycles}')
     numbers = workflow_feature_numbers(cycles)
@@ -58,7 +58,7 @@ def _workflow_action_label(phase: str, cycles: list[WorkflowMicrostep]) -> str:
     if phase == 'Write code' and current is not None:
         major = numbers[current.feature]
         substep = current.stage.rsplit('.', 1)[1]
-        result = f'{major}.{substep} {STAGE_LABELS[current.stage]} · {current.feature}'
+        result = f'{major}.{substep} {STAGE_LABELS[current.stage]}'
     elif cycles and phase in PHASE_NAMES:
         major = PHASE_NAMES.index(phase) + 1
         if phase == 'Write documentation':

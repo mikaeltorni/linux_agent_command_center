@@ -58,12 +58,15 @@ def _ready_code_rows(progress) -> tuple[dict, ...]:
     numbers = workflow_feature_numbers(cycles)
     for feature in numbers:
         stages = [s.stage for s in cycles if s.feature == feature]
-        if sorted(stages) != sorted(STAGE_LABELS):
+        if len(stages) % 3 or any(stages[start:start + 3] != list(STAGE_LABELS)
+                                 for start in range(0, len(stages), 3)):
             print(())
             return ()
+    # Focused followups keep their feature identity and replace its description.
+    latest_code = {step.feature: step for step in cycles if step.stage == '3.2'}
     result = tuple({'number': f'{numbers[step.feature]}.2', 'feature': step.feature,
                     'status': step.status, 'action': ' '.join(step.action.split())}
-                   for step in cycles if step.stage == '3.2' and step.status != 'skipped')
+                   for step in latest_code.values() if step.status != 'skipped')
     print(result)
     return result
 
@@ -152,10 +155,10 @@ class WorkflowCodeSummaries:
                 except Exception:
                     self.pending.pop(key, None)
             rows.append({name: row[name] for name in ('number', 'feature', 'status')} | {'summary': label})
-        # Drop superseded in-memory revisions; SQLite retains their immutable
-        # result. Existing background work still finishes its own cache row.
+        # Drop only this plan's superseded revisions. Other windows need their
+        # finished futures available on their next poll, too.
         self.pending = {key: value for key, value in self.pending.items()
-                        if key in active_keys or not value.done()}
+                        if key[0] != str(path.resolve()) or key in active_keys or not value.done()}
         result = tuple(rows)
         print(result)
         return result
