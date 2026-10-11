@@ -325,3 +325,18 @@ def test_env_topic_renders_every_documented_variable() -> None:
     for name, description in acc_help.GLOBAL_ENVIRONMENT.items():
         assert name in text, f"{name} is missing from the env topic"
         assert description in text, f"{name} has no rendered description"
+
+
+def test_rs_alias_uses_request_shutdown_handler_and_is_documented() -> None:
+    """Route rs to the existing shutdown handler and list it in shared help.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    long_form = tracker.parse_args(["request-shutdown"])
+    short_form = tracker.parse_args(["rs"])
+    assert short_form.func is long_form.func
+    assert "rs" in acc_help.MANAGEMENT_COMMANDS
+    assert "acc rs" in _reference("rs")
+    print(None)
