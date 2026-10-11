@@ -66,6 +66,15 @@ a task runs keeps RUNNING and its original timer. After a confirmed task end,
 that text becomes DRAFT and the run timer stops. A leftover spinner frame
 cannot hide this draft. A Codex follow-up requires its own task-start event.
 
+A current `Conversation interrupted` banner publishes `INTERRUPTED` in red
+(`#ef4444`) across CLI status outlines, the taskbar badge and progress bar, and
+Notes badges. Quota heads-up notices, model footers, unsent composer text and
+completion receipts do not clear it. A newer accepted native task-start hook
+clears the detected interruption even while its old banner remains on screen;
+new assistant output also makes that banner historical. Selected interrupted
+terminals keep a visible red inner border alongside the teal focus indicator.
+Account quotas and retry countdowns cannot replace the interrupted phase.
+
 `agent-command-center monitor` continuously tracks these sessions;
 `agent-command-center watch-sessions-once` runs one scan and publishes status.
 A fresh Codex window shows `INIT` in muted blue-gray (`#7f8ea3`) until its
