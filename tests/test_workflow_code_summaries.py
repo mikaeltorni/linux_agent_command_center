@@ -153,3 +153,202 @@ def test_completed_features_list_tracks_each_code_row(tmp_path, monkeypatch):
     text = WorkflowProgressSpec(progress.tasks, progress.microsteps, code_summaries=reader.read(path)).text()
     assert text.splitlines()[1:] == ['3.2 · Parser integration', 'Completed:', '4.2 · Parser integration']
     print(None)
+
+
+def test_durable_cache_refreshes_only_changed_code_text(tmp_path, monkeypatch):
+    """Reuse results across restarts and refresh only the edited feature action.
+
+    Parameters: tmp_path - isolated plan/cache; monkeypatch - offline LLM.
+    Returns: None.
+    """
+    print(f'tmp_path={tmp_path} monkeypatch={monkeypatch}')
+    path = cycle_plan(tmp_path)
+    cache = tmp_path / 'cache' / 'summaries.sqlite3'
+    generate = MagicMock(side_effect=lambda action, project: 'Summary ' + action)
+    monkeypatch.setattr(summaries, 'summarize_code_action', generate)
+    reader = summaries.WorkflowCodeSummaries(executor=ImmediateExecutor(), cache_path=cache)
+    original = path.read_bytes()
+    reader.read(path)
+    first = reader.read(path)
+    assert generate.call_count == 2
+    assert cache.exists()
+    assert path.read_bytes() == original
+    restarted = summaries.WorkflowCodeSummaries(executor=ImmediateExecutor(), cache_path=cache)
+    assert restarted.read(path) == first
+    assert restarted.read(path) == first
+    assert generate.call_count == 2
+    # Status, evidence, tests, commit rows and whitespace are not feature description edits.
+    changed = path.read_text().replace('observed', 'verified').replace('in_progress', 'complete')
+    changed = changed.replace('| parser | 3.1 | Update parser \\| dispatch', '| parser | 3.1 | More tests')
+    changed = changed.replace('| parser | 3.3 | Update parser \\| dispatch', '| parser | 3.3 | Commit tests')
+    changed = changed.replace('| integration | 3.2 | Update parser \\| dispatch', '| integration | 3.2 | Update   parser \\| dispatch')
+    path.write_text(changed)
+    refreshed = restarted.read(path)
+    assert refreshed[0]['status'] == 'complete'
+    assert refreshed[0]['summary'] == first[0]['summary']
+    assert generate.call_count == 2
+    changed = changed.replace('| integration | 3.2 | Update   parser \\| dispatch', '| integration | 3.2 | Add live refresh')
+    path.write_text(changed)
+    refreshed = restarted.read(path)
+    assert generate.call_count == 3
+    assert refreshed[0]['summary'] == first[0]['summary']
+    assert refreshed[1]['summary'] == 'Summary Add live refresh'
+    assert path.read_text() == changed
+    # A second session's feature must never borrow this session's label.
+    other = cycle_plan(tmp_path, name='other')
+    assert len(restarted.read(other)) == 2
+    assert generate.call_count == 5
+    assert restarted.read(path) == refreshed
+    assert generate.call_count == 5
+    print(None)
+
+
+@pytest.mark.parametrize('state', ['missing', 'blank', 'invalid', 'plan_pending', 'plan_active', 'missing_commit', 'duplicate_code', 'stale', 'relative'])
+def test_no_generation_before_valid_authored_plan(tmp_path, monkeypatch, state):
+    """Avoid spending LLM calls on missing, incomplete, stale or malformed plans.
+
+    Parameters: tmp_path - isolated cache/plan; monkeypatch - offline LLM; state - unavailable plan form.
+    Returns: None.
+    """
+    print(f'tmp_path={tmp_path} monkeypatch={monkeypatch} state={state}')
+    import time
+    from agent_workflow_status import record_workflow_request
+    path = cycle_plan(tmp_path)
+    original = path.read_text()
+    if state == 'missing':
+        path.unlink()
+    elif state == 'blank':
+        path.write_text('')
+    elif state == 'invalid':
+        path.write_text('## Tasks\n| 1 | Plan | complete | scope |\n' + original.split('## Microsteps')[1])
+    elif state in {'plan_pending', 'plan_active'}:
+        status = 'pending' if state == 'plan_pending' else 'in_progress'
+        path.write_text(original.replace('| 2 | Plan | complete |', f'| 2 | Plan | {status} |'))
+    elif state == 'missing_commit':
+        path.write_text('\n'.join(line for line in original.splitlines() if '| parser | 3.3 |' not in line))
+    elif state == 'duplicate_code':
+        path.write_text(original + '| 8 | Write code | parser | 3.2 | Duplicate code | pending | later |\n')
+    elif state == 'stale':
+        assert record_workflow_request(path, time.time() + 10)
+    elif state == 'relative':
+        path = Path('relative/tmp/workflow.md')
+    before = path.read_bytes() if path.exists() else None
+    generate = MagicMock(return_value='Generated label')
+    monkeypatch.setattr(summaries, 'summarize_code_action', generate)
+    reader = summaries.WorkflowCodeSummaries(executor=ImmediateExecutor(), cache_path=tmp_path / 'cache.sqlite3')
+    assert reader.read(path) == ()
+    assert reader.read(path) == ()
+    generate.assert_not_called()
+    assert (path.read_bytes() if path.exists() else None) == before
+    if state in {'plan_pending', 'plan_active', 'missing_commit', 'duplicate_code', 'invalid'}:
+        path.write_text(original)
+        assert len(reader.read(path)) == 2
+        assert generate.call_count == 2
+    print(None)
+
+
+@pytest.mark.parametrize('raised', [False, True])
+def test_failed_generation_is_attempted_once_per_revision(tmp_path, monkeypatch, raised):
+    """Persist unavailable results so polling or restart cannot repeat a failed request.
+
+    Parameters: tmp_path - isolated plan/cache; monkeypatch - offline failed LLM; raised - whether generation raises.
+    Returns: None.
+    """
+    print(f'tmp_path={tmp_path} monkeypatch={monkeypatch} raised={raised}')
+    path = cycle_plan(tmp_path)
+    cache = tmp_path / 'cache.sqlite3'
+    generate = MagicMock(side_effect=RuntimeError('service unavailable')) if raised else MagicMock(return_value='')
+    monkeypatch.setattr(summaries, 'summarize_code_action', generate)
+    for _ in range(3):
+        reader = summaries.WorkflowCodeSummaries(executor=ImmediateExecutor(), cache_path=cache)
+        assert all(row['summary'] == '' for row in reader.read(path))
+    assert generate.call_count == 2
+    path.write_text(path.read_text().replace('| parser | 3.2 | Update parser \\| dispatch', '| parser | 3.2 | Updated action'))
+    reader.read(path)
+    assert generate.call_count == 3
+    print(None)
+
+
+def test_background_readers_claim_one_request_and_remain_nonblocking(tmp_path, monkeypatch):
+    """Share cache claims between readers without stalling the first tracked frame.
+
+    Parameters: tmp_path - isolated plan/cache; monkeypatch - blocking fake LLM.
+    Returns: None.
+    """
+    print(f'tmp_path={tmp_path} monkeypatch={monkeypatch}')
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    path = cycle_plan(tmp_path)
+    path.write_text('\n'.join(line for line in path.read_text().splitlines() if '| integration |' not in line))
+    cache = tmp_path / 'cache.sqlite3'
+    entered, release = Event(), Event()
+    def generate(action, project):
+        """Hold one summary request until two independent readers have polled.
+
+        Parameters: action - code text; project - launch project.
+        Returns: the fake feature label.
+        """
+        print(f'action={action} project={project}')
+        entered.set()
+        assert release.wait(5)
+        print('Parser support')
+        return 'Parser support'
+    mocked = MagicMock(side_effect=generate)
+    monkeypatch.setattr(summaries, 'summarize_code_action', mocked)
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        one = summaries.WorkflowCodeSummaries(executor=executor, cache_path=cache)
+        two = summaries.WorkflowCodeSummaries(executor=ImmediateExecutor(), cache_path=cache)
+        try:
+            initial = one.read(path)
+            assert initial[0]['summary'] == ''
+            assert entered.wait(2)
+            assert two.read(path)[0]['summary'] == ''
+            assert mocked.call_count == 1
+        finally:
+            release.set()
+    assert one.read(path)[0]['summary'] == 'Parser support'
+    two.read(path)
+    assert two.read(path)[0]['summary'] == 'Parser support'
+    assert mocked.call_count == 1
+    print(None)
+
+
+def test_frame_refresh_isolates_missing_invalid_and_second_plan(tmp_path, monkeypatch):
+    """Replace initial panels with summaries and isolate a second session on refresh.
+
+    Parameters: tmp_path - isolated plan paths; monkeypatch - offline X11 and LLM.
+    Returns: None.
+    """
+    print(f'tmp_path={tmp_path} monkeypatch={monkeypatch}')
+    import kitty_outline_helper as helper
+    generate = MagicMock(return_value='Parser support')
+    monkeypatch.setattr(summaries, 'summarize_code_action', generate)
+    reader = summaries.WorkflowCodeSummaries(executor=ImmediateExecutor(), cache_path=tmp_path / 'cache.sqlite3')
+    monkeypatch.setattr(helper, 'read_workflow_code_summaries', reader.read)
+    monkeypatch.setattr(helper, 'read_plan_estimate', lambda source: {})
+    first = tmp_path / 'tmp' / 'workflow' / 'first.md'
+    host = helper.OutlineFrameHost.__new__(helper.OutlineFrameHost)
+    host.workflow = MagicMock(spec=None)
+    host.workflow_project = ''
+    host._workflow_checked_at = 0
+    host.set_workflow_project(str(first))
+    assert host.workflow.update_spec.call_args.args[0].text() == 'Awaiting plan'
+    first.parent.mkdir(parents=True, exist_ok=True)
+    first.write_text('not a plan')
+    host._refresh_workflow()
+    assert host.workflow.update_spec.call_args.args[0].text() == 'Awaiting plan'
+    generate.assert_not_called()
+    cycle_plan(tmp_path, name='first')
+    host._refresh_workflow()
+    assert '3.2 · Parser support' in host.workflow.update_spec.call_args.args[0].text()
+    other = cycle_plan(tmp_path, name='other')
+    host.set_workflow_project(str(other))
+    assert generate.call_count == 4
+    # Follow-up request hides old descriptions immediately.
+    from agent_workflow_status import record_workflow_request
+    import time
+    assert record_workflow_request(other, time.time() + 10)
+    host._refresh_workflow()
+    assert host.workflow.update_spec.call_args.args[0].text() == 'Establish worktree · Awaiting plan'
+    assert generate.call_count == 4
+    print(None)

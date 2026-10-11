@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
 
-from agent_workflow_status import STAGE_LABELS, read_workflow_progress
+from agent_workflow_status import (
+    PHASE_NAMES, STAGE_LABELS, _plan_path, read_workflow_progress, workflow_feature_numbers,
+)
 
 
 def summarize_code_action(action: str, project: str) -> str:
@@ -37,49 +42,120 @@ def summarize_code_action(action: str, project: str) -> str:
     return label
 
 
+def _ready_code_rows(progress) -> tuple[dict, ...]:
+    """Validate authored plan readiness and classify its distinct code features.
+
+    Parameters: progress - parsed workflow phases and actions.
+    Returns: numbered code rows, or no rows until the plan is fully authored.
+    """
+    print(f'progress={progress}')
+    tasks = dict(progress.tasks)
+    if (progress.awaiting_update or tuple(name for name, _ in progress.tasks) != PHASE_NAMES
+            or tasks.get('Plan') != 'complete' or tasks.get('Write code') == 'skipped'):
+        print(())
+        return ()
+    cycles = [s for s in progress.microsteps if s.phase == 'Write code' and s.stage in STAGE_LABELS]
+    numbers = workflow_feature_numbers(cycles)
+    for feature in numbers:
+        stages = [s.stage for s in cycles if s.feature == feature]
+        if sorted(stages) != sorted(STAGE_LABELS):
+            print(())
+            return ()
+    result = tuple({'number': f'{numbers[step.feature]}.2', 'feature': step.feature,
+                    'status': step.status, 'action': ' '.join(step.action.split())}
+                   for step in cycles if step.stage == '3.2' and step.status != 'skipped')
+    print(result)
+    return result
+
+
 class WorkflowCodeSummaries:
-    """Keep LLM work off the X11 event loop and share results across frames."""
+    """Share durable LLM claims while keeping network work off the X11 loop."""
 
-    def __init__(self, *, executor=None):
-        """Create an asynchronous summary reader.
+    def __init__(self, *, executor=None, cache_path: Path | None = None):
+        """Create an asynchronous reader with an optional isolated cache.
 
-        Parameters: self - reader; executor - injected task runner or None for background work.
+        Parameters: self - reader; executor - task runner or None for background work;
+            cache_path - SQLite cache override or None for tracker state storage.
         Returns: None.
         """
-        print(f'self={object.__repr__(self)} executor={executor}')
+        print(f'self={object.__repr__(self)} executor={executor} cache_path={cache_path}')
         self.executor = executor or ThreadPoolExecutor(max_workers=2, thread_name_prefix='workflow-summary')
+        self.cache_path = cache_path
         self.pending = {}
         print(None)
 
+    def _generate_cached(self, cache: Path, key: tuple, action: str, project: str) -> str | None:
+        """Claim one text revision before requesting its summary and store the result.
+
+        Parameters: self - reader; cache - SQLite file; key - plan/feature/text identity;
+            action - normalized code description; project - launch directory.
+        Returns: stored label, empty failed result, or None while another worker owns the claim.
+        """
+        print(f'self={object.__repr__(self)} cache={cache} key={key} action={action} project={project}')
+        try:
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            with closing(sqlite3.connect(cache, timeout=1)) as db:
+                db.execute('CREATE TABLE IF NOT EXISTS summaries ('
+                           'plan TEXT, feature TEXT, revision TEXT, summary TEXT, '
+                           'PRIMARY KEY(plan, feature, revision))')
+                with db:
+                    claimed = db.execute('INSERT OR IGNORE INTO summaries VALUES (?, ?, ?, NULL)', key).rowcount
+                if not claimed:
+                    result = db.execute('SELECT summary FROM summaries WHERE plan=? AND feature=? AND revision=?', key).fetchone()[0]
+                    print(result)
+                    return result
+                # Persist the claim before network work. A failed or interrupted
+                # request cannot spend again on the same text after a restart.
+                try:
+                    result = summarize_code_action(action, project)
+                except Exception:
+                    result = ''
+                with db:
+                    db.execute('UPDATE summaries SET summary=? WHERE plan=? AND feature=? AND revision=?', (result, *key))
+        except (OSError, sqlite3.Error):
+            # Without a durable claim, do not request the LLM. Later background
+            # reads can retry storage without spending on a duplicate request.
+            result = None
+        print(result)
+        return result
+
     def read(self, source: str | Path) -> tuple[dict, ...]:
-        """Read current code rows and schedule their short feature descriptions.
+        """Read a ready plan once and dispatch immutable summary revisions to workers.
 
         Parameters: self - reader; source - absolute launch directory or Markdown plan.
-        Returns: ordered code rows with current status, display number and available summary.
+        Returns: ordered code rows with current status, number and cached description.
         """
         print(f'self={object.__repr__(self)} source={source}')
-        path = Path(source)
+        path = _plan_path(source)
         progress = read_workflow_progress(path)
-        cycles = [s for s in progress.microsteps if s.phase == 'Write code' and s.stage in STAGE_LABELS]
-        features = list(dict.fromkeys(s.feature for s in cycles))
-        project = str(path.parent.parent.parent if path.suffix == '.md' and path.parent.name == 'workflow'
-                      else path.parent.parent if path.suffix == '.md' else path)
+        code_rows = _ready_code_rows(progress)
+        project = str(path.parent.parent.parent if path.parent.name == 'workflow' else path.parent.parent)
+        state = Path(os.environ.get('CODEX_AGENT_TRACKER_STATE_DIR') or
+                     str(Path(os.environ.get('XDG_STATE_HOME') or Path.home() / '.local' / 'state') / 'codex-agent-tracker'))
+        cache = self.cache_path or state / 'workflow-summary-cache.sqlite3'
         rows = []
-        for step in cycles:
-            if step.stage != '3.2' or step.status == 'skipped':
-                continue
-            key = (str(path.resolve()), step.feature, step.action)
+        active_keys = set()
+        for row in code_rows:
+            revision = hashlib.sha256(row['action'].encode()).hexdigest()
+            key = (str(path.resolve()), row['feature'], revision)
+            active_keys.add(key)
             if key not in self.pending:
-                self.pending[key] = self.executor.submit(summarize_code_action, step.action, project)
+                self.pending[key] = self.executor.submit(self._generate_cached, cache, key, row['action'], project)
             future = self.pending[key]
             label = ''
             if future.done():
                 try:
-                    label = future.result()
+                    result = future.result()
+                    label = result or ''
+                    if result is None:
+                        self.pending.pop(key, None)
                 except Exception:
-                    pass
-            rows.append({'number': f'{3 + features.index(step.feature)}.2', 'feature': step.feature,
-                         'status': step.status, 'summary': label})
+                    self.pending.pop(key, None)
+            rows.append({name: row[name] for name in ('number', 'feature', 'status')} | {'summary': label})
+        # Drop superseded in-memory revisions; SQLite retains their immutable
+        # result. Existing background work still finishes its own cache row.
+        self.pending = {key: value for key, value in self.pending.items()
+                        if key in active_keys or not value.done()}
         result = tuple(rows)
         print(result)
         return result

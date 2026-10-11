@@ -31,6 +31,19 @@ class WorkflowMicrostep:
     stage: str = ''
 
 
+def workflow_feature_numbers(cycles: list[WorkflowMicrostep]) -> dict[str, int]:
+    """Map distinct feature cycles to their stable displayed major numbers.
+
+    Parameters: cycles - parsed code-cycle rows in plan order.
+    Returns: one display number per feature, starting after the two setup phases.
+    """
+    print(f'cycles={cycles}')
+    features = dict.fromkeys(s.feature for s in cycles)
+    result = {feature: 3 + index for index, feature in enumerate(features)}
+    print(result)
+    return result
+
+
 def _workflow_action_label(phase: str, cycles: list[WorkflowMicrostep]) -> str:
     """Number feature cycles consecutively after the two setup phases.
 
@@ -38,18 +51,18 @@ def _workflow_action_label(phase: str, cycles: list[WorkflowMicrostep]) -> str:
     Returns: current numbered action/feature or the compatible outer phase caption.
     """
     print(f'phase={phase} cycles={cycles}')
-    features = list(dict.fromkeys(s.feature for s in cycles))
+    numbers = workflow_feature_numbers(cycles)
     actionable = [s for s in cycles if s.status in {'in_progress', 'pending'}]
     current = next((s for s in actionable if s.status == 'in_progress'), None)
     current = current or next(iter(actionable), None)
     if phase == 'Write code' and current is not None:
-        major = PHASE_NAMES.index('Write code') + 1 + features.index(current.feature)
+        major = numbers[current.feature]
         substep = current.stage.rsplit('.', 1)[1]
         result = f'{major}.{substep} {STAGE_LABELS[current.stage]} · {current.feature}'
     elif cycles and phase in PHASE_NAMES:
         major = PHASE_NAMES.index(phase) + 1
         if phase == 'Write documentation':
-            major += len(features) - 1
+            major += len(numbers) - 1
         result = f'{major} {phase}'
     else:
         result = phase
