@@ -830,6 +830,32 @@ Use `--` if a literal prompt must start with an option-looking word.
   pending, skipped and initial `Awaiting plan` indicators do not pulse. A
   follow-up awaiting its plan update uses the active yellow pulse.
 
+  Once the agent has finished writing its plan (the outer `Plan` phase is
+  `complete` and each feature has its test, code and commit rows), the panel
+  adds a short description for every code step. It uses the same
+  `kitty-terminal-description describe` service and model as the whole-goal
+  title summary, including its existing `OPENROUTER_SUMMARY_MODEL` setting.
+  Requests run in the background. Test (`.1`) and commit (`.3`) rows do not
+  receive descriptions. The current code description appears below its
+  numbered caption without repeating the number; other features retain their
+  `3.2`, `4.2`, etc. labels. As code rows become complete, they move into a
+  `Completed:` list with their numbers and descriptions, which remains visible
+  after the whole workflow finishes.
+
+  Descriptions and request claims are cached in
+  `$CODEX_AGENT_TRACKER_STATE_DIR/workflow-summary-cache.sqlite3` (by default
+  `~/.local/state/codex-agent-tracker/workflow-summary-cache.sqlite3`). Plans
+  stay untouched. Each session/feature/code-text revision is requested once,
+  including across helper restarts and concurrent readers. Changing a code
+  row's action text requests an updated description for that feature;
+  whitespace-only edits, progress, evidence, test rows and commit rows reuse
+  existing results. Missing, incomplete or stale plans never trigger generation.
+  Failed or interrupted requests are not automatically repeated for unchanged
+  text; unavailable descriptions leave the progress caption usable.
+  No workflow skill changes or additional launch commands are needed. The
+  existing summary service and its OpenRouter credentials must be configured.
+  Offline checks: `python3 -m pytest tests/test_workflow_code_summaries.py -q`.
+
   Selected global workflow instructions require agents to establish their
   editing checkout, then write and read back the assigned plan before detailed
   investigation or implementation. The startup requirement is also stated in
