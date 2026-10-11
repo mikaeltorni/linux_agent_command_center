@@ -23,7 +23,9 @@ def test_provider_phase(pane, agent, expected):
     """
     print(f"pane={pane} agent={agent} expected={expected}")
     now = datetime(2026, 10, 7, tzinfo=timezone.utc)
-    record = {"kind": "codex", "feature_key": "fk", **agent}
+    # Seed a previously accepted task so prose rejection is not INIT startup.
+    record = {"kind": "codex", "feature_key": "fk",
+              "active_started_at": (now - timedelta(minutes=1)).isoformat(), **agent}
     rows = [{"id": "test", "kind": "codex", "tmux_name": "acc-test",
              "launch_env": {"CODEX_AGENT_FEATURE_KEY": "fk"}}]
     entry = build_agent_status_entries(

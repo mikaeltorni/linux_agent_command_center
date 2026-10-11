@@ -27,7 +27,8 @@ _TEXT_BOX_LINE_RE = re.compile(r"^[›❯>]\s*")
 _TRAILING_STATUS_CHROME_RE = re.compile(
     r"(?:"
     r"Context\s+\d+%\s+left|"
-    r"Weekly limit left:|"
+    r"^\s*(?:⚠\s*)?Weekly limit(?: left)?:|"
+    r"^\s*gpt-[\w.-]+\s+(?:low|medium|high|xhigh|max|ultra)\b.*$|"
     r"Goal achieved\s*\(|"
     r"bypass permissions|"
     r"Shift\+Tab:mode|"
@@ -40,7 +41,8 @@ _TRAILING_STATUS_CHROME_RE = re.compile(
 )
 # Non-content notices that can sit between the interrupt banner and the prompt.
 _PRE_PROMPT_STATUS_RE = re.compile(
-    r"^\s*•\s+You have \d+ usage limit resets? available\.",
+    r"^\s*(?:•\s+You have \d+ usage limit resets? available\.|"
+    r"(?:⚠\s*)?Heads up, you have less than \d+% of your (?:weekly|5h) limit left\.)",
     re.IGNORECASE,
 )
 
@@ -464,6 +466,20 @@ def _clear_blocked_fields(agent: dict[str, Any]) -> None:
     agent.pop("stopped_tts_at", None)
 
 
+def interruption_has_resumed(agent: dict[str, Any]) -> bool:
+    """Compare the native start hook against the detected interruption.
+
+    Parameters: agent - tracker record with interruption and native start times.
+    Returns: True only when an accepted start is newer than the interruption.
+    """
+    print(f"agent={agent}")
+    interrupted_at = _parse_iso(agent.get("interrupted_at") or agent.get("stopped_at"))
+    started_at = _parse_iso(agent.get("active_started_at"))
+    result = bool(interrupted_at and started_at and started_at > interrupted_at)
+    print(result)
+    return result
+
+
 def _mark_agent_run_phase(
     agent: dict[str, Any],
     *,
@@ -471,13 +487,21 @@ def _mark_agent_run_phase(
     reason: str,
     now: datetime,
 ) -> None:
-    """Record a stopped/blocked run phase with its reason and timestamp on an agent."""
+    """Record a blocker while retaining its first detection instant.
+
+    Parameters: agent - tracker record; phase - blocked phase; reason - pane banner; now - detection clock.
+    Returns: None.
+    """
+    print(f"agent={agent} phase={phase} reason={reason} now={now}")
+    if agent.get("run_phase") != phase or agent.get("stopped_reason") != reason:
+        agent["stopped_at"] = now.isoformat()
+    if phase == INTERRUPTED_RUN_PHASE:
+        agent.setdefault("interrupted_at", agent.get("stopped_at") or now.isoformat())
     agent["run_phase"] = phase
     agent["stopped_reason"] = reason
-    agent["stopped_at"] = now.isoformat()
+    print(None)
 
 
-@log_call(logger)
 def update_stopped_agents_from_panes(
     state: dict[str, Any],
     registry_rows: list[dict[str, Any]],
@@ -494,27 +518,20 @@ def update_stopped_agents_from_panes(
 ) -> int:
     """Observe live panes, publish INTERRUPTED/STOPPED phases, and announce STOPPED once.
 
-    Args:
-        state: Mutable tracker ``state.json`` payload (``agents`` dict required).
-        registry_rows: ACC session registry rows with ``tmux_name`` and launch env.
-        now: Reference clock; defaults to UTC now.
-        capture_pane: Injectable tmux capture for tests.
-        tmux_has_session: Injectable per-name probe; defaults to one live inventory.
-        run_agent_tts: Injectable Kokoro ``agent-tts`` delegate for tests.
-        agent_tts_available: Injectable install probe for tests.
-        append_log: Optional tracker log sink.
-        resolve_agent_workspace: Injectable workspace resolver; defaults to
-            :func:`resolve_agent_workspace_number`.
-
-    Returns:
-        Count of newly announced STOPPED events this tick.
+    Parameters: state - mutable tracker snapshot; registry_rows - registered sessions;
+        now - reference clock; capture_pane - pane capture; tmux_has_session - live probe;
+        run_agent_tts - speech delegate; agent_tts_available - speech probe;
+        append_log - existing tracker event sink; resolve_agent_workspace - workspace resolver.
+    Returns: count of newly announced STOPPED events this tick.
     """
+    print(f"state={state} registry_rows={registry_rows} now={now} capture_pane={capture_pane} tmux_has_session={tmux_has_session} run_agent_tts={run_agent_tts} agent_tts_available={agent_tts_available} append_log={append_log} resolve_agent_workspace={resolve_agent_workspace}")
     reference = now or datetime.now(timezone.utc)
     if reference.tzinfo is None:
         reference = reference.replace(tzinfo=timezone.utc)
     capture = capture_pane or capture_pane_tail
     agents = state.get("agents") or {}
     if not isinstance(agents, dict):
+        print(0)
         return 0
     by_feature = _agents_by_feature_key(agents)
     live_names = list_live_acc_tmux_names(registry_rows, tmux_has_session=tmux_has_session)
@@ -543,6 +560,12 @@ def update_stopped_agents_from_panes(
             blocked_or_unobserved_tokens.add(token)
             continue
         phase_match = pane_run_phase(pane_text)
+        if not phase_match or phase_match[0] != INTERRUPTED_RUN_PHASE:
+            agent.pop("interrupted_at", None)
+        elif interruption_has_resumed(agent):
+            # Keep the detection anchor until new content displaces this
+            # banner; otherwise the same stale frame relatches next tick.
+            phase_match = None
         if not phase_match:
             continue
         phase, reason = phase_match
@@ -628,4 +651,5 @@ def update_stopped_agents_from_panes(
         _clear_blocked_fields(agent)
         if append_log is not None:
             append_log(f"blocked phase cleared token={token}")
+    print(announced)
     return announced

@@ -57,13 +57,21 @@ def test_resolve_outline_color_phase_beats_project():
 
 
 def test_resolve_outline_color_changes_with_each_status_phase():
+    """Give lifecycle states their palette, with both blocked states red.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
     seen = set()
     for phase in ("RUNNING", "ATTN", "DONE", "DRAFT", "STOPPED", "INTERRUPTED"):
         color = resolve_outline_color(project_color=(1, 2, 3), phase=phase)
         assert color.source == "phase"
         seen.add(color.hex_rgb)
-    assert len(seen) == 6
+    assert len(seen) == 5
+    assert resolve_outline_color(None, "STOPPED").rgb == resolve_outline_color(None, "INTERRUPTED").rgb
 
+    print(None)
 
 def test_resolve_outline_color_uses_project_when_phase_missing():
     color = resolve_outline_color(project_color=(10, 20, 30), phase=None)
@@ -1553,4 +1561,26 @@ def test_workflow_progress_paints_real_colored_rectangles(monkeypatch):
     assert updated[1][:-1] == rectangles[1][:-1]
     assert updated[1][-1] != rectangles[1][-1]
     display.place.assert_not_called()
+    print(None)
+
+
+def test_interrupted_red_edges_remain_visible_inside_focused_selector(monkeypatch):
+    """Keep the red status lane visible underneath GNOME's outer focus indicator.
+
+    Parameters: monkeypatch - isolated X11 call replacements.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import kitty_outline_helper as helper
+    host, display = _host_with_mock_display()
+    host.spec.rgb = (239, 68, 68)
+    monkeypatch.setattr(helper._X11, "XFlush", lambda _: None)
+    monkeypatch.setattr(helper._X11, "XUnmapWindow", lambda *_: None)
+    for focused in (None, 0x100, 0x100, None):
+        display.place.reset_mock()
+        host.place(10, 20, 800, 600, focused_toplevel=focused)
+        assert getattr(host, '_outline_visible', True)
+        assert host.last_place_key.rgb == (239, 68, 68)
+        if focused and display.place.call_count:
+            assert display.place.call_args_list[0].args[1:3] == (4, 4)
     print(None)

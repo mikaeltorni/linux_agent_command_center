@@ -17,6 +17,7 @@ from typing import Any
 
 from acc_logging_utils import get_logger, log_call
 from stale_pane_monitor import (
+    interruption_has_resumed,
     INTERRUPTED_RUN_PHASE,
     STOPPED_RUN_PHASE,
     pane_run_phase,
@@ -743,30 +744,38 @@ def resolve_blocked_phase(
 ) -> str | None:
     """Return STOPPED/INTERRUPTED when published or pane UI reports a block.
 
-    Args:
-        agent: Tracker agent record that may carry ``run_phase``.
-        pane_text: Optional live pane capture for fallback and interrupt verify.
-
-    Returns:
-        Blocked phase string, or ``None`` when the run is not blocked.
+    Parameters: agent - tracker record; pane_text - capture for current banner verification.
+    Returns: blocked phase, or None when the pane or a newer start proves recovery.
     """
+    print(f"agent={agent} pane_text={pane_text}")
     record = agent or {}
     published = str(record.get("run_phase") or "").strip().upper()
     live = pane_run_phase(pane_text) if pane_text else None
     live_phase = live[0] if live else None
 
+    if interruption_has_resumed(record):
+        if published == PHASE_INTERRUPTED:
+            published = ""
+        if live_phase == PHASE_INTERRUPTED:
+            live_phase = None
+
     if published == PHASE_INTERRUPTED:
         if pane_text:
             if live_phase == PHASE_INTERRUPTED:
+                print(PHASE_INTERRUPTED)
                 return PHASE_INTERRUPTED
         else:
+            print(PHASE_INTERRUPTED)
             return PHASE_INTERRUPTED
     if published == PHASE_STOPPED:
         # Published STOPPED holds while ACC has not cleared it; pane may lag.
         if not pane_text or live_phase in (None, PHASE_STOPPED):
+            print(PHASE_STOPPED)
             return PHASE_STOPPED
     if live_phase in (PHASE_INTERRUPTED, PHASE_STOPPED):
+        print(live_phase)
         return live_phase
+    print(None)
     return None
 
 
