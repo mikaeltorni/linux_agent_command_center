@@ -97,8 +97,7 @@ from tracker_phrase_automation import (
 from session_prompt_history import discussion_for_session, prompts_for_session, show_prompt_history_popup
 from stale_pane_monitor import capture_pane_tail, resolve_agent_workspace_number, update_stopped_agents_from_panes
 from rate_limit_timer import read_status as read_rate_limit_status, timer_for_kind
-from agent_workflow_status import record_workflow_request
-from agent_task_estimation import workflow_source
+from agent_workflow_status import restart_registered_workflow
 from agent_status_publisher import background_status_publisher, provider_error_message, publish_agent_status_tick, read_status_snapshot
 from tracker_sessions import (
     SESSION_KINDS,
@@ -4634,19 +4633,11 @@ def restart_agent_workflow(agent: dict, submitted_at: str, prompt: str = "", ded
         env = row.get("launch_env") or {}
         if not isinstance(env, dict) or env.get("CODEX_AGENT_FEATURE_KEY") != feature_key:
             continue
-        source = workflow_source(row)
-        if source is not None and str(source) == env.get("ACC_WORKFLOW_FILE") and source.name == f"{row.get('id')}.md":
-            result = record_workflow_request(source, timestamp.timestamp())
-            if result:
-                agent["workflow_prompt_signature"] = signature
-                try:
-                    from acc_model_status_bar import publish_workflow_request
-                    publish_workflow_request(row, state_dir=STATE_DIR)
-                except (OSError, ValueError, TypeError):
-                    # UI I/O never changes the accepted lifecycle hook.
-                    pass
-            print(result)
-            return result
+        result = restart_registered_workflow(row, timestamp.timestamp(), STATE_DIR)
+        if result:
+            agent["workflow_prompt_signature"] = signature
+        print(result)
+        return result
     print(False)
     return False
 
@@ -4713,6 +4704,9 @@ def process_session_line(state: dict, path: Path, line: str) -> bool:
     if payload_type == "task_started":
         context["task_started_at"] = item.get("timestamp", "")
         context["turn_id"] = payload.get("turn_id") or context.get("turn_id", "")
+        agent = best_agent_for_session(state, path, context.get("cwd"))
+        if agent.get("token"):
+            restart_agent_workflow(agent, context["task_started_at"])
         context["pending_task_started"] = True
         # Native task_started precedes turn_context, sometimes by minutes
         # while the first response waits. Registry identity already proves
