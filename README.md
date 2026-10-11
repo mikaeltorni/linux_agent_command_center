@@ -402,10 +402,25 @@ saved help checks to stay current whenever the command interface changes.
 
 ### CLI window ids and `acc w`
 
-Every outlined CLI window is numbered from 0, including the current window
-and windows whose turn has already settled. That id is painted as a white
-number immediately to the right of the identity tag (`CX`, `GK`, and the
-same family), lined up with the tag and without a black box. `acc w` still
+Every outlined CLI session receives a permanent numeric id, starting at 0,
+including the current window and windows whose turn has already settled.
+Closing, moving, or finishing a window does not change its id or recycle it.
+New sessions receive increasing ids even after 100 closed sessions; reopening
+the same tracked instance keeps its original id across tracker restarts.
+
+Allocations are cached in `cli_window_id_ledger.sqlite3` in the tracker state
+directory (normally `~/.local/state/codex-agent-tracker/`). The ledger retains
+closed instances independently of the current-window list in
+`cli_window_ids.json`. Keep the ledger when backing up or moving tracker state;
+deleting it removes the numbering history. Concurrent helpers share one
+transactional allocator. Damaged storage raises an error rather than silently
+reusing ids. On upgrade, currently published ids are preserved; old closed
+sessions from before this change have no recoverable numeric allocation.
+
+That id is painted as a white number immediately to the right of the identity
+tag (`CX`, `GK`, and the same family), lined up with the tag and without a
+black box. The separate workspace-position badge still follows window layout.
+`acc w` still
 waits only for windows that are in progress. Finished instances are recorded
 in `ACC_CLI_WINDOW_DONE` in the tracker env file. `ACC_CLI_WINDOW_ENV_FILE`
 overrides the file path.
