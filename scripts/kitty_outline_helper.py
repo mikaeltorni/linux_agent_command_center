@@ -291,7 +291,7 @@ def plan_window_id_paint(
 ):
     """Plan the white window-id digits beside one identity indicator.
 
-    Parameters: display_id - contiguous window id, or None; banner_box - chip
+    Parameters: display_id - permanent numeric window id, or None; banner_box - chip
         or badge-edge box the digits sit against; cx_text - banner text that
         may start with CXn; cx_text_width - pixel width of that token; pad_x -
         horizontal padding that must stay behind the digits; pad_y - vertical

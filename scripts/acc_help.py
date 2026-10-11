@@ -224,7 +224,7 @@ MANAGEMENT_COMMANDS: dict[str, str] = {
     "request-shutdown": "arm shutdown once every tracked agent finishes",
     "cancel-shutdown": "disarm a pending shutdown request",
     "watch-sessions-once": "run one session-watch pass and exit",
-    "w": "wait until comma-separated CLI window ids, all in-progress windows, or a WS1-8 workspace range are recorded done",
+    "w": "wait until comma-separated CLI window ids, all in-progress windows, or a WS1-8 workspace range are recorded done; numeric ids are permanent and never reused, even after closure or restart (saved in cli_window_id_ledger.sqlite3 in tracker state)",
     "start": "internal: register a launched agent (called by wrappers)",
     "finish": "internal: mark a registered agent finished",
     "session-exec": "internal: run an agent inside its wrapped tmux pane",

@@ -6,8 +6,8 @@ Coverage inventory:
 - success: note id wins over the tmux name
 - boundary: an empty window list yields no identifiers
 - rejection: a mapping with no note, tmux, or key is not given a fake id
-- success: in-progress windows, including the current one, are numbered 0..N-1
-- rejection: a finished window does not consume a display id
+- success: in-progress windows retain permanent IDs, including the current one
+- success: finished windows retain reserved display IDs
 - success: the helper paint path places a white unfilled number at the CX banner's right edge
 - success: the window-id glyph does not use a ParentRelative background
 - success: glyph ink packs only bright digit pixels, LSB first
@@ -105,8 +105,8 @@ def test_empty_windows_have_no_identifiers():
     print(None)
 
 
-def test_in_progress_windows_are_numbered_from_zero_including_current():
-    """Check that in-progress windows, including the current one, get 0..N-1.
+def test_in_progress_windows_keep_reserved_ids_including_current():
+    """Check that active windows keep IDs reserved alongside finished windows.
 
     Parameters: none.
     Returns: None.
@@ -131,13 +131,13 @@ def test_in_progress_windows_are_numbered_from_zero_including_current():
         "right",
         "next-desk",
     ]
-    assert [row["display_id"] for row in numbered] == [0, 1, 2]
+    assert [row["display_id"] for row in numbered] == [1, 2, 3]
     assert numbered[0]["current"] is True
     print(None)
 
 
-def test_finished_windows_do_not_take_a_display_id():
-    """Check that a done window leaves the in-progress numbers contiguous.
+def test_finished_windows_are_omitted_from_active_results():
+    """Check that a done window is omitted from the in-progress result.
 
     Parameters: none.
     Returns: None.
