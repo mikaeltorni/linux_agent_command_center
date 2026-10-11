@@ -58,7 +58,7 @@ def test_code_descriptions_use_shared_goal_summary_service(tmp_path, monkeypatch
     progress = read_workflow_progress(path)
     text = WorkflowProgressSpec(progress.tasks, progress.microsteps, code_summaries=rows).text()
     assert text.splitlines()[0] == progress.label
-    assert text.splitlines()[1:] == ['3 · Parser support', '', 'Todo:', '4.2 · Dispatcher integration', '', 'Completed:']
+    assert text.splitlines()[1:] == ['3 · Parser support', '', 'Todo:', '4 · Dispatcher integration', '', 'Completed:']
     assert path.read_text() == source
     print(None)
 
@@ -110,7 +110,7 @@ def test_summary_lines_have_real_panel_height(tmp_path, monkeypatch):
     assert display.place.call_args.args[4] == 14 + 7 * 14 + 2 * helper.BANNER_PAD_Y
     assert [call.args[5] for call in xft.XftDrawStringUtf8.call_args_list] == [
         progress.label.encode(), '3 · Parser support'.encode(), b'', b'Todo:',
-        '4.2 · Dispatcher integration'.encode(), b'', b'Completed:']
+        '4 · Dispatcher integration'.encode(), b'', b'Completed:']
     assert [call.args[4] for call in xft.XftDrawStringUtf8.call_args_list] == [helper.BANNER_PAD_Y + 11 + 14 + i * 14 for i in range(7)]
     print(None)
 
@@ -141,18 +141,18 @@ def test_completed_features_list_tracks_each_code_row(tmp_path, monkeypatch):
     rows = reader.read(path)
     progress = read_workflow_progress(path)
     spec = WorkflowProgressSpec(progress.tasks, progress.microsteps, code_summaries=rows)
-    assert spec.text().splitlines()[1:] == ['4 · Parser integration', '', 'Todo:', '', 'Completed:', '3.2 · Parser integration']
+    assert spec.text().splitlines()[1:] == ['4 · Parser integration', '', 'Todo:', '', 'Completed:', '3 · Parser integration']
     path.write_text(path.read_text().replace('in_progress', 'complete').replace('pending', 'complete'))
     progress = read_workflow_progress(path)
     rows = reader.read(path)
     text = WorkflowProgressSpec(progress.tasks, progress.microsteps, code_summaries=rows).text()
-    assert text.splitlines() == ['Complete', '', 'Todo:', '', 'Completed:', '3.2 · Parser integration', '4.2 · Parser integration']
+    assert text.splitlines() == ['Complete', '', 'Todo:', '', 'Completed:', '3 · Parser integration', '4 · Parser integration']
     # A reverted completion must immediately leave the completed list.
     path.write_text(path.read_text().replace('| parser | 3.2 | Update parser \\| dispatch | complete |',
                                             '| parser | 3.2 | Update parser \\| dispatch | pending |'))
     progress = read_workflow_progress(path)
     text = WorkflowProgressSpec(progress.tasks, progress.microsteps, code_summaries=reader.read(path)).text()
-    assert text.splitlines()[1:] == ['', 'Todo:', '3.2 · Parser integration', '', 'Completed:', '4.2 · Parser integration']
+    assert text.splitlines()[1:] == ['', 'Todo:', '3 · Parser integration', '', 'Completed:', '4 · Parser integration']
     print(None)
 
 
@@ -367,5 +367,5 @@ def test_current_code_description_avoids_repeating_caption_number(tmp_path, stag
     rows = ({'number': '3.2', 'summary': 'Parser support', 'status': 'in_progress'},
             {'number': '4.2', 'summary': 'Dispatcher integration', 'status': 'pending'})
     text = WorkflowProgressSpec(progress.tasks, progress.microsteps, code_summaries=rows).text()
-    assert text.splitlines() == [progress.label, description, '', 'Todo:', '4.2 · Dispatcher integration', '', 'Completed:']
+    assert text.splitlines() == [progress.label, description, '', 'Todo:', '4 · Dispatcher integration', '', 'Completed:']
     print(None)

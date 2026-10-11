@@ -116,7 +116,7 @@ def test_restored_frames_keep_cached_summaries_between_other_sessions(tmp_path, 
             spec = host.workflow.update_spec.call_args.args[0]
             assert 'Parser support' in spec.text()
             if host.workflow_project == str(paths[1]):
-                assert 'Completed:\n3.2 · Parser support' in spec.text()
+                assert 'Completed:\n3 · Parser support' in spec.text()
         executor.finish()
     assert len(executor.jobs) == 4
     generated.assert_not_called()
