@@ -124,3 +124,32 @@ def test_installer_deploys_summary_module():
     source = (Path(__file__).resolve().parents[1] / 'lib' / 'codex_agent_tracker.sh').read_text()
     assert '"$scripts_source/workflow_code_summaries.py" "$bin_dir/workflow_code_summaries.py"' in source
     print(None)
+
+
+def test_completed_features_list_tracks_each_code_row(tmp_path, monkeypatch):
+    """List each completed code feature even while another feature is still running.
+
+    Parameters: tmp_path - isolated plan; monkeypatch - offline summary generation.
+    Returns: None.
+    """
+    print(f'tmp_path={tmp_path} monkeypatch={monkeypatch}')
+    path = cycle_plan(tmp_path, second=True)
+    monkeypatch.setattr(summaries, 'summarize_code_action', lambda action, project: 'Parser integration')
+    reader = summaries.WorkflowCodeSummaries(executor=ImmediateExecutor())
+    reader.read(path)
+    rows = reader.read(path)
+    progress = read_workflow_progress(path)
+    spec = WorkflowProgressSpec(progress.tasks, progress.microsteps, code_summaries=rows)
+    assert spec.text().splitlines()[1:] == ['4.2 · Parser integration', 'Completed:', '3.2 · Parser integration']
+    path.write_text(path.read_text().replace('in_progress', 'complete').replace('pending', 'complete'))
+    progress = read_workflow_progress(path)
+    rows = reader.read(path)
+    text = WorkflowProgressSpec(progress.tasks, progress.microsteps, code_summaries=rows).text()
+    assert text.splitlines() == ['Complete', 'Completed:', '3.2 · Parser integration', '4.2 · Parser integration']
+    # A reverted completion must immediately leave the completed list.
+    path.write_text(path.read_text().replace('| parser | 3.2 | Update parser \\| dispatch | complete |',
+                                            '| parser | 3.2 | Update parser \\| dispatch | pending |'))
+    progress = read_workflow_progress(path)
+    text = WorkflowProgressSpec(progress.tasks, progress.microsteps, code_summaries=reader.read(path)).text()
+    assert text.splitlines()[1:] == ['3.2 · Parser integration', 'Completed:', '4.2 · Parser integration']
+    print(None)

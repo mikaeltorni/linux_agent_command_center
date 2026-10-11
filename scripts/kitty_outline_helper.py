@@ -863,8 +863,11 @@ class WorkflowProgressSpec:
             return result
         label = WorkflowProgress(self.tasks, self.microsteps).label
         caption = f"{label} · {self.estimate_label}" if label and self.estimate_label else label
-        descriptions = [f"{row['number']} · {row['summary']}" for row in self.code_summaries if row.get("summary")]
-        result = "\n".join([caption, *descriptions])
+        descriptions = [f"{row['number']} · {row['summary']}" for row in self.code_summaries
+                        if row.get("summary") and row.get("status") != "complete"]
+        completed = [f"{row['number']} · {row['summary']}" for row in self.code_summaries
+                     if row.get("summary") and row.get("status") == "complete"]
+        result = "\n".join([caption, *descriptions, *(["Completed:", *completed] if completed else [])])
         print(result)
         return result
 
