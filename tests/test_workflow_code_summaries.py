@@ -58,7 +58,7 @@ def test_code_descriptions_use_shared_goal_summary_service(tmp_path, monkeypatch
     progress = read_workflow_progress(path)
     text = WorkflowProgressSpec(progress.tasks, progress.microsteps, code_summaries=rows).text()
     assert text.splitlines()[0] == progress.label
-    assert text.splitlines()[1:] == ['3.2 · Parser support', '4.2 · Dispatcher integration']
+    assert text.splitlines()[1:] == ['Parser support', '4.2 · Dispatcher integration']
     assert path.read_text() == source
     print(None)
 
@@ -109,7 +109,7 @@ def test_summary_lines_have_real_panel_height(tmp_path, monkeypatch):
     banner.place(100, 200, 800, 4, None, None, now=1)
     assert display.place.call_args.args[4] == 14 + 3 * 14 + 2 * helper.BANNER_PAD_Y
     assert [call.args[5] for call in xft.XftDrawStringUtf8.call_args_list] == [
-        progress.label.encode(), '3.2 · Parser support'.encode(), '4.2 · Dispatcher integration'.encode()]
+        progress.label.encode(), 'Parser support'.encode(), '4.2 · Dispatcher integration'.encode()]
     assert [call.args[4] for call in xft.XftDrawStringUtf8.call_args_list] == [helper.BANNER_PAD_Y + 11 + 14 + i * 14 for i in range(3)]
     print(None)
 
@@ -140,7 +140,7 @@ def test_completed_features_list_tracks_each_code_row(tmp_path, monkeypatch):
     rows = reader.read(path)
     progress = read_workflow_progress(path)
     spec = WorkflowProgressSpec(progress.tasks, progress.microsteps, code_summaries=rows)
-    assert spec.text().splitlines()[1:] == ['4.2 · Parser integration', 'Completed:', '3.2 · Parser integration']
+    assert spec.text().splitlines()[1:] == ['Parser integration', 'Completed:', '3.2 · Parser integration']
     path.write_text(path.read_text().replace('in_progress', 'complete').replace('pending', 'complete'))
     progress = read_workflow_progress(path)
     rows = reader.read(path)
@@ -340,7 +340,7 @@ def test_frame_refresh_isolates_missing_invalid_and_second_plan(tmp_path, monkey
     generate.assert_not_called()
     cycle_plan(tmp_path, name='first')
     host._refresh_workflow()
-    assert '3.2 · Parser support' in host.workflow.update_spec.call_args.args[0].text()
+    assert host.workflow.update_spec.call_args.args[0].text().splitlines()[1] == 'Parser support'
     other = cycle_plan(tmp_path, name='other')
     host.set_workflow_project(str(other))
     assert generate.call_count == 4
@@ -351,4 +351,20 @@ def test_frame_refresh_isolates_missing_invalid_and_second_plan(tmp_path, monkey
     host._refresh_workflow()
     assert host.workflow.update_spec.call_args.args[0].text() == 'Establish worktree · Awaiting plan'
     assert generate.call_count == 4
+    print(None)
+
+
+@pytest.mark.parametrize('stage,description', [('3.1', '3.2 · Parser support'), ('3.2', 'Parser support'), ('3.3', '3.2 · Parser support')])
+def test_current_code_description_avoids_repeating_caption_number(tmp_path, stage, description):
+    """Remove the duplicate feature number only when the top caption shows its code step.
+
+    Parameters: tmp_path - isolated plan; stage - active cycle stage; description - expected second row.
+    Returns: None.
+    """
+    print(f'tmp_path={tmp_path} stage={stage} description={description}')
+    progress = read_workflow_progress(cycle_plan(tmp_path, stage=stage))
+    rows = ({'number': '3.2', 'summary': 'Parser support', 'status': 'in_progress'},
+            {'number': '4.2', 'summary': 'Dispatcher integration', 'status': 'pending'})
+    text = WorkflowProgressSpec(progress.tasks, progress.microsteps, code_summaries=rows).text()
+    assert text.splitlines() == [progress.label, description, '4.2 · Dispatcher integration']
     print(None)
