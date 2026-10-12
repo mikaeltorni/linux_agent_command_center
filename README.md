@@ -142,12 +142,15 @@ assigned when they were created, and discarded rows cannot be recovered from tmu
 
 Background diagnostics use a separate memory policy. The ACC `monitor` and
 Phrase Automation `app` keep 2,000 lines in tmux while the shared
-`tmux-background-output` recorder saves all subsequent console output in
+`tmux-background-output` recorder saves recent console output in bounded
 compressed disk archives. Agent conversation panes retain their maximum history
 limit. Before a background reload, the recorder saves the existing visible
 screen and scrollback; startup after login applies the same policy. Archives
-are private and never automatically deleted. Snapshot and live-output files can
-overlap around a reload.
+are private and rotate at 8 MiB per file. Each diagnostic directory retains the
+newest output within 256 MiB, 64 files and seven days; older diagnostics expire
+automatically. Busy monitors can fill the budget before seven days. Existing
+oversized archives retain their newest complete gzip members from the final
+8 MiB. Snapshot and live-output files can overlap around a reload.
 
 ACC archives are under `$CODEX_AGENT_TRACKER_STATE_DIR/scrollback/monitor`
 (default `~/.local/state/codex-agent-tracker/scrollback/monitor`). Read the complete
@@ -161,6 +164,12 @@ The installer copies this shared helper from `linux_installation_scripts_functio
 into `~/.local/bin/tmux-background-output`. Its `start --target SESSION:WINDOW
 --archive-dir DIR [--cwd DIR] -- COMMAND...` command manages dedicated background
 windows; `record --file FILE` records raw stdin bytes for tmux's output pipe.
+`prune --archive-dir DIR` immediately applies retention to recorder-owned
+archives without altering running tmux panes:
+
+```sh
+tmux-background-output prune --archive-dir ~/.local/state/codex-agent-tracker/scrollback/monitor
+```
 Conversation launch/resume commands remain owned by the ACC dispatcher.
 
 The shared launch/resume boundary also configures Local/Qwen, API, OpenRouter,
