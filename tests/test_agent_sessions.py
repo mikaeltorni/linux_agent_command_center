@@ -1173,6 +1173,138 @@ def test_raw_launch_executes_informational_probes_without_lifecycle(monkeypatch,
     assert env["ATTS_SUPPRESS_ANNOUNCEMENTS"] == "1"
 
 
+def _raw_launch_outcome(monkeypatch, kind: str, argv: list[str]) -> dict:
+    """Run ``raw-launch`` and report whether it wrapped or executed directly.
+
+    Parameters: monkeypatch - pytest patcher; kind - ACC agent kind; argv -
+        native arguments after the executable.
+    Returns: ``{"route": "direct"|"wrapped", "command": [...], "env": {...}}``.
+    """
+    print(f"monkeypatch={monkeypatch} kind={kind} argv={argv}")
+    tracker = load_tracker_module()
+    outcome: dict = {}
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda _path=None: "/repo")
+    monkeypatch.setattr(tracker, "human_project_name", lambda _path: "repo")
+    monkeypatch.setattr(tracker, "active_project_instance_number", lambda *_args: 1)
+    monkeypatch.setattr(tracker, "locked_state", lambda: nullcontext({"agents": {}}))
+    monkeypatch.setattr(tracker, "agent_metadata_env", lambda *_args: {})
+
+    def fake_wrap(_kind, _path, env, command):
+        """Record a tracked tmux/terminal launch.
+
+        Parameters: _kind - agent kind; _path - project; env - launch env;
+            command - native argv.
+        Returns: None; exits like the real exec.
+        """
+        print(f"command={command}")
+        outcome.update(route="wrapped", command=command, env=env)
+        raise SystemExit(0)
+
+    def fake_execvpe(_executable, command, env):
+        """Record a direct native exec.
+
+        Parameters: _executable - program; command - argv; env - environment.
+        Returns: None; exits like the real exec.
+        """
+        print(f"command={command}")
+        outcome.update(route="direct", command=command, env=env)
+        raise SystemExit(0)
+
+    monkeypatch.setattr(tracker, "exec_agent_command", fake_wrap)
+    monkeypatch.setattr(tracker.os, "execvpe", fake_execvpe)
+    executable = f"/home/test/.local/bin/{kind}"
+    with pytest.raises(SystemExit):
+        tracker.cmd_raw_launch(argparse.Namespace(kind=kind, command=["--", executable, *argv]))
+    print(outcome)
+    return outcome
+
+
+@pytest.mark.parametrize("kind", ["codex", "qwen", "openrouter", "nvidia", "api"])
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["plugin", "list", "--json"],
+        ["plugin", "remove", "x@personal", "--json"],
+        ["login"],
+        ["login", "status"],
+        ["logout"],
+        ["mcp", "list"],
+        ["exec", "summarize the repo"],
+        ["e", "summarize"],
+        ["review"],
+        ["completion", "bash"],
+        ["features", "list"],
+        ["doctor"],
+        ["apply"],
+        ["app-server"],
+        ["-c", 'model="gpt-6-luna"', "plugin", "list", "--json"],
+        ["-m", "gpt-6-luna", "exec", "hi"],
+        ["--config=model=x", "mcp", "list"],
+        ["--yolo", "-C", "/repo", "login", "status"],
+    ],
+)
+def test_raw_launch_runs_noninteractive_codex_subcommands_directly(monkeypatch, kind, argv):
+    """Headless Codex subcommands never become tracked terminal sessions.
+
+    The setup installer calls ``codex plugin list --json`` once per Codex
+    home; wrapping each one opened a Kitty agent window per call.
+
+    Parameters: monkeypatch - pytest patcher; kind - Codex-family kind;
+        argv - native arguments after the executable.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} kind={kind} argv={argv}")
+    outcome = _raw_launch_outcome(monkeypatch, kind, argv)
+    assert outcome["route"] == "direct"
+    assert outcome["command"] == [f"/home/test/.local/bin/{kind}", *argv]
+    assert outcome["env"]["AGENT_COMMAND_CENTER_RAW_LAUNCH"] == "1"
+    assert outcome["env"]["CODEX_AGENT_SKIP_TRACKER"] == "1"
+    assert outcome["env"]["ATTS_SUPPRESS_ANNOUNCEMENTS"] == "1"
+    print(None)
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        [],
+        ["fix", "the", "bug"],
+        ["plugin list"],
+        ["--", "plugin", "list"],
+        ["resume", "--last"],
+        ["fork"],
+        ["agents"],
+        ["cloud"],
+        ["-m", "gpt-6-luna", "resume"],
+        ["--model", "gpt-6-luna", "explain", "login", "flow"],
+    ],
+)
+def test_raw_launch_still_wraps_interactive_codex_sessions(monkeypatch, argv):
+    """Prompts, resume, fork and other TUIs keep the tracked tmux launch.
+
+    Parameters: monkeypatch - pytest patcher; argv - native arguments.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} argv={argv}")
+    outcome = _raw_launch_outcome(monkeypatch, "codex", argv)
+    assert outcome["route"] == "wrapped"
+    assert outcome["command"][0] == "/home/test/.local/bin/codex"
+    assert outcome["command"][-len(argv):] == argv if argv else True
+    print(None)
+
+
+@pytest.mark.parametrize("kind", ["claude", "grok", "cline", "opencode"])
+def test_raw_launch_subcommand_bypass_is_codex_family_only(monkeypatch, kind):
+    """Other runtimes keep their existing raw-launch routing.
+
+    Parameters: monkeypatch - pytest patcher; kind - non-Codex agent kind.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} kind={kind}")
+    outcome = _raw_launch_outcome(monkeypatch, kind, ["exec", "hello"])
+    assert outcome["route"] == "wrapped"
+    print(None)
+
+
 def test_informational_probe_detection_stops_at_literal_argument_separator():
     """A prompt that literally contains ``--help`` remains a real agent turn."""
     tracker = load_tracker_module()
