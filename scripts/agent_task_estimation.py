@@ -192,13 +192,15 @@ def _adaptive_remaining(rates: list[float], remaining: int, done: int,
 
 
 def _progress_bucket(done: int, total: int) -> str:
-    """Keep early, intermediate and final-action outcomes in separate cohorts.
+    """Separate starting, early, middle, late and final-action outcomes.
 
     Parameters: done - completed actions; total - actionable plan size.
     Returns: the empirical calibration bucket.
     """
     print(f"done={done} total={total}")
-    result = 'early' if done == 0 else 'last' if total - done <= 1 else 'middle'
+    result = ('early' if done == 0 else 'last' if total - done <= 1 else
+              'first third' if done * 3 < total else
+              'last third' if done * 3 >= total * 2 else 'middle')
     print(result)
     return result
 
@@ -247,7 +249,9 @@ class TaskTimeHistory:
                 ('observations', 'dimension_key', "TEXT NOT NULL DEFAULT ''"),
                 ('observations', 'pace_done', 'INTEGER NOT NULL DEFAULT -1'),
                 ('observations', 'pace_active', 'REAL NOT NULL DEFAULT 0'),
-                ('forecasts', 'history_kind', "TEXT NOT NULL DEFAULT ''")):
+                ('forecasts', 'history_kind', "TEXT NOT NULL DEFAULT ''"),
+                ('forecasts', 'predicted_seconds', 'REAL'),
+                ('forecasts', 'total_steps', 'INTEGER')):
             if column not in {r['name'] for r in connection.execute(f'PRAGMA table_info({table})')}:
                 try:
                     connection.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
@@ -275,18 +279,27 @@ class TaskTimeHistory:
 
     def _calibration(self, *, project: str, kind: str, model: str, effort: str,
                      bucket: str, unit_rate: float, history_kind: str) -> tuple[float, int]:
-        """Learn residual timing bias with one vote per completed task.
+        """Learn a conservative residual correction with one vote per completed task.
 
         Parameters: self - store instance; project - project identity; kind - harness;
             model - model identity; effort - reasoning effort; bucket - progress cohort;
             unit_rate - current historical rate in its original units;
             history_kind - whole-task or microstep calibration units.
-        Returns: empirical correction multiplier and independent task count.
+        Returns: upper-quartile correction multiplier and independent task count.
         """
         print(f"self={object.__repr__(self)} project={project} kind={kind} model={model} effort={effort} bucket={bucket} unit_rate={unit_rate} history_kind={history_kind}")
         with closing(self._connect()) as db:
-            rows = list(db.execute('SELECT * FROM forecasts WHERE bucket=? AND history_kind=? AND actual_seconds>0 '
-                                   'ORDER BY recorded_at DESC LIMIT 2000', (bucket, history_kind)))
+            rows = list(db.execute('SELECT f.*, s.units AS sample_units, s.per_task AS sample_per_task '
+                                   'FROM forecasts f LEFT JOIN samples s ON s.sample_key=f.task_key '
+                                   'WHERE f.history_kind=? AND f.actual_seconds>0 '
+                                   'ORDER BY f.recorded_at DESC LIMIT 2000', (history_kind,)))
+        # Old rows lack plan size. Recover it only from the same completed
+        # microstep sample; legacy totals and unobserved suffixes cannot prove it.
+        rows = [row for row in rows if (
+            _progress_bucket(row['done'], row['total_steps'] or row['sample_units'])
+            if row['total_steps'] or (row['sample_units'] and not row['sample_per_task'])
+            else row['bucket'] if row['bucket'] in {'early', 'last'} else ''
+        ) == bucket]
         _, cohort = _matching_cohort(rows, project, kind, model, effort, independent_key='task_key')
         by_task: dict[str, list[float]] = {}
         for row in cohort:
@@ -296,7 +309,10 @@ class TaskTimeHistory:
             if math.isfinite(value) and value > 0:
                 by_task.setdefault(row['task_key'], []).append(value)
         votes = [median(values) for values in by_task.values()]
-        result = (median(votes) / unit_rate if len(votes) >= MIN_SAMPLES else 1.0, len(votes))
+        # A median targets the middle outcome: about half of comparable tasks
+        # can take longer. Prefer the upper quartile for completion planning.
+        result = (quantiles(votes, n=4, method='inclusive')[2] / unit_rate
+                  if len(votes) >= MIN_SAMPLES else 1.0, len(votes))
         print(result)
         return result
 
@@ -318,12 +334,13 @@ class TaskTimeHistory:
                            'WHERE task_key=? AND actual_seconds IS NULL', (active, task_key))
             elif result['status'] == 'estimated':
                 db.execute('INSERT OR IGNORE INTO forecasts '
-                           '(task_key,done,bucket,project,kind,model,effort,active,raw_seconds,unit_rate,recorded_at,history_kind) '
-                           'VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+                           '(task_key,done,bucket,project,kind,model,effort,active,raw_seconds,unit_rate,recorded_at,history_kind,predicted_seconds,total_steps) '
+                           'VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
                            (task_key, done, _progress_bucket(done, total), project, kind, model,
                             effort.strip().lower(), active, result['baseline_remaining_seconds'],
                             result['unit_rate'] * (total if result['history_kind'] == 'task totals' else 1),
-                            datetime.now(timezone.utc).timestamp(), result['history_kind']))
+                            datetime.now(timezone.utc).timestamp(), result['history_kind'],
+                            result['remaining_seconds'], total))
             db.execute('DELETE FROM forecasts WHERE rowid NOT IN '
                        '(SELECT rowid FROM forecasts ORDER BY recorded_at DESC LIMIT 2000)')
         print(None)
@@ -350,6 +367,7 @@ class TaskTimeHistory:
                 'model': model, 'reasoning_effort': effort, 'remaining_steps': max(total - done, 0),
                 'total_steps': total, 'method': 'adaptive empirical timing',
                 'calibration_sample_count': 0, 'calibration_multiplier': 1.0,
+                'calibration_target': 'upper quartile',
                 'pace_multiplier': 1.0, 'pace_sample_steps': 0, 'tail_exceeded': False, 'confidence': 'low'}
         if not total or not progress.microsteps:
             print(base)
