@@ -2331,82 +2331,18 @@ def pick_session_zenity(rows: list[dict[str, Any]]) -> str:
     return (result.stdout or "").strip().splitlines()[0].strip()
 
 
-@log_call(logger)
-def viewed_desktop_index() -> int | None:
-    """Return the 0-based desktop the user is looking at.
-
-    Parameters: none.
-
-    Returns: the desktop index, or None when xdotool cannot read it.
-    """
-    print("parameters=none")
-    xdotool = shutil.which("xdotool")
-    if not xdotool:
-        print(None)
-        return None
-    try:
-        result = subprocess.run(
-            [xdotool, "get_desktop"],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=5,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        print(None)
-        return None
-    text = (result.stdout or "").strip()
-    if result.returncode != 0 or not text:
-        print(None)
-        return None
-    try:
-        desktop = int(text)
-    except ValueError:
-        print(None)
-        return None
-    print(desktop)
-    return desktop
-
-
-def workspace_kept_on_viewed_desktop(project_workspace: int | None) -> int | None:
-    """Keep a harness window on the desktop the user is viewing.
-
-    A project workspace on another desktop, followed by closing the source
-    console, makes the new terminal look like it vanished. Monitor and tile
-    placement still use the project row. When the view cannot be read, the
-    project workspace stays in force.
-
-    Parameters: project_workspace - 1-based project or transfer workspace, or
-        None when the launch has no desktop to change.
-
-    Returns: the 1-based desktop in view, or project_workspace when there is
-        nothing to move or the view cannot be read.
-    """
-    print(f"project_workspace={project_workspace}")
-    if project_workspace is None:
-        print(None)
-        return None
-    viewed = viewed_desktop_index()
-    if viewed is None:
-        print(project_workspace)
-        return project_workspace
-    workspace = viewed + 1
-    print(workspace)
-    return workspace
-
-
 def place_current_window_for_project(
     project_path: str,
     *,
     launch_env: dict[str, str] | None = None,
 ) -> None:
-    """Keep an in-place attach on the viewed desktop and apply its monitor tile.
+    """Route an in-place attach to the project's workspace, monitor and tile.
 
     A command-line launch (``cca``, ``cx``, …) that finds no reason to open a
     new terminal execs ``tmux attach`` inside the window the user typed in.
-    That window stays on the desktop the user is viewing. Monitor and tile
-    still come from the project row. Moving it to another workspace and leaving
-    the view behind made the terminal disappear.
+    Apply the project assignment to that window independently of the desktop
+    where the command was issued. Existing sessions are not repositioned by
+    this launch-only operation.
 
     Placement is best effort: any failure is logged and the attach continues,
     because landing on the wrong workspace must never cost the user the agent.
@@ -2428,7 +2364,7 @@ def place_current_window_for_project(
             return
         schedule_window_placement(
             current_window_id(),
-            workspace=workspace_kept_on_viewed_desktop(placement.workspace),
+            workspace=placement.workspace,
             monitor=placement.monitor,
             tile=placement.tile,
         )
@@ -2533,14 +2469,14 @@ def spawn_terminal_with_command(
     launch_env: dict[str, str] | None = None,
     close_on_child_exit: bool = False,
 ) -> int:
-    """Open a provider terminal and keep it on the desktop the user is viewing.
+    """Open a provider terminal on its assigned project workspace.
 
     A Kitty process that exits before its window maps, including the GLX
     failure that leaves only a detached tmux session, is not treated as
     success. The next emulator is tried, and the source console stays open
-    unless some emulator stays up. The new window keeps the viewed desktop
-    so closing that source console does not leave the session on another
-    workspace. Monitor and tile placement still follow the project row.
+    unless some emulator stays up. Workspace, monitor and tile follow the
+    project assignment independently of the issuing desktop. An unassigned
+    transfer uses its source window's workspace when available.
 
     Parameters: shell_command - command executed by the terminal's login
         shell; title - initial desktop window title; kind - agent kind used
@@ -2567,7 +2503,6 @@ def spawn_terminal_with_command(
     workspace = placement.workspace if placement else None
     if workspace is None:
         workspace = _transfer_source_workspace(launch_env)
-    workspace = workspace_kept_on_viewed_desktop(workspace)
     launchers: list[list[str]] = []
     if shutil.which("kitty"):
         wm_class = ensure_provider_window_icon(kind)
