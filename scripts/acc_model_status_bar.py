@@ -416,7 +416,7 @@ def agent_workflow_payload(registry_entry: dict[str, Any]) -> dict[str, Any]:
     source = workflow_source(registry_entry)
     progress = read_workflow_progress(source) if source is not None else WorkflowProgress()
     completed, total = progress.counts
-    if not total:
+    if not total and not progress.tasks:
         result = {"label": progress.label if progress.awaiting_update else "Awaiting plan", "available": False,
                   "completed": 0, "total": 0, "fraction": 0,
                   "phase_completed": 0, "phase_total": 0,
@@ -427,7 +427,7 @@ def agent_workflow_payload(registry_entry: dict[str, Any]) -> dict[str, Any]:
     segments = []
     for phase, status in progress.tasks:
         steps = [s for s in progress.microsteps if s.phase == phase and s.status != "skipped"]
-        if steps and status != "skipped":
+        if steps and (status != "skipped" or phase in progress.unreported):
             for step in steps:
                 segment = {"phase": phase, "status": step.status}
                 if step.stage in {"3.1", "3.2", "3.3"}:
@@ -439,8 +439,10 @@ def agent_workflow_payload(registry_entry: dict[str, Any]) -> dict[str, Any]:
     if not phase_total:
         phase_completed, phase_total = completed, total
     result = {"label": progress.label, "available": True, "completed": completed, "total": total,
-            "fraction": completed / total, "segments": segments,
+            "fraction": completed / total if total else 0, "segments": segments,
             "phase_completed": phase_completed, "phase_total": phase_total}
+    if progress.skipped_text:
+        result['skipped_text'] = progress.skipped_text
     print(result)
     return result
 
@@ -466,7 +468,9 @@ def _workflow_presentation(row: dict[str, Any], registry_entry: dict[str, Any]) 
         "phase": "RUNNING" if stale_completion else phase,
         "ready_completed_at": "" if stale_completion else _published_timestamp(row.get("ready_completed_at")),
         "run_started_at": "" if stale_completion else _published_timestamp(row.get("run_started_at")),
-        "workflow": None if phase == "DONE" and not stale_completion and row.get("ready_completed_at") else workflow,
+        "workflow": None if (phase == "DONE" and not stale_completion and row.get("ready_completed_at")
+                             and not (workflow.get('skipped_text')
+                                      and workflow['label'] in {'Complete', 'Interrupted'})) else workflow,
         "task_time_estimate": None if awaiting_prompt else row.get("task_time_estimate"),
     }
     print(result)

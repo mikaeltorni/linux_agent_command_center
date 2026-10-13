@@ -9,7 +9,7 @@ from __future__ import annotations
 import fcntl
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -90,16 +90,41 @@ class WorkflowProgress:
     tasks: tuple[WorkflowTask, ...] = ()
     microsteps: tuple[WorkflowMicrostep, ...] = ()
     awaiting_update: bool = False
+    ended: str = ''
+    unreported: tuple[str, ...] = ()
+    skip_reason: str = ''
+
+    @property
+    def skipped_text(self) -> str:
+        """Explain explicit skips and missing completion evidence without inventing work.
+
+        Parameters: self - measured plan and observed turn outcome.
+        Returns: named skipped stages and their observation limit, or empty text.
+        """
+        print(f'self={object.__repr__(self)}')
+        names = [phase for phase, status in self.tasks if status == 'skipped' and phase not in self.unreported]
+        cycles = [s for s in self.microsteps if s.phase == 'Write code' and s.stage in STAGE_LABELS]
+        numbers = workflow_feature_numbers(cycles) if cycles else {}
+        names.extend(f"{numbers[s.feature]}.{s.stage[-1]} {STAGE_LABELS[s.stage]}"
+                     if s.stage in STAGE_LABELS else s.action
+                     for s in self.microsteps if s.status == 'skipped'
+                     and dict(self.tasks).get(s.phase) != 'skipped')
+        lines = [f"Skipped: {', '.join(names)}"] if names else []
+        if self.unreported:
+            lines.append(f"Skipped (not reported): {', '.join(self.unreported)} · {self.skip_reason}")
+        result = '\n'.join(lines)
+        print(result)
+        return result
 
     @property
     def stage(self) -> str:
         """Return the active outer phase.
 
         Parameters: self - measured plan progress.
-        Returns: active, pending or completed phase label.
+        Returns: active, pending, completed or interrupted phase label.
         """
         print(f'self={object.__repr__(self)}')
-        result = PHASE_NAMES[0] if self.awaiting_update else workflow_stage(self.tasks)
+        result = self.ended or (PHASE_NAMES[0] if self.awaiting_update else workflow_stage(self.tasks))
         print(result)
         return result
 
@@ -125,12 +150,12 @@ class WorkflowProgress:
         print(f'self={object.__repr__(self)}')
         completed = total = 0
         for phase, status in self.tasks:
-            if status == 'skipped':
+            if status == 'skipped' and phase not in self.unreported:
                 continue
             if any(s.phase == phase for s in self.microsteps):
                 done, count = self.phase_counts(phase)
             else:
-                done, count = int(status == 'complete'), 1
+                done, count = int(status == 'complete'), int(status != 'skipped')
             completed += done
             total += count
         result = completed, total
@@ -145,6 +170,9 @@ class WorkflowProgress:
         Returns: feature-cycle caption, legacy phase caption, or completed label.
         """
         print(f'self={object.__repr__(self)}')
+        if self.ended:
+            print(self.ended)
+            return self.ended
         if self.awaiting_update:
             result = 'Establish worktree · Awaiting plan'
             print(result)
@@ -181,7 +209,7 @@ def workflow_file_signature(source: str | Path) -> tuple:
     print(f'source={source}')
     plan = _plan_path(source)
     identities = []
-    for path in (plan, plan.with_suffix('.request.json')):
+    for path in (plan, plan.with_suffix('.request.json'), plan.with_suffix('.completion.json')):
         try:
             metadata = path.stat()
             identities.append((metadata.st_ino, metadata.st_mtime_ns, metadata.st_size))
@@ -246,6 +274,86 @@ def record_workflow_request(source: str | Path, submitted_at: float) -> bool:
     return True
 
 
+def read_workflow_completion(source: str | Path) -> dict:
+    """Read a bounded backend-only turn-end checkpoint.
+
+    Parameters: source - assigned plan or launch directory.
+    Returns: validated end time, owning request and outcome, or an empty mapping.
+    """
+    print(f'source={source}')
+    result = {}
+    try:
+        path = _plan_path(source).with_suffix('.completion.json')
+        if path.stat().st_size <= 4096:
+            document = json.loads(path.read_text(encoding='utf-8'))
+            if (isinstance(document, dict)
+                    and type(document.get('requested_at_ns')) is int
+                    and type(document.get('completed_at_ns')) is int
+                    and 0 < document['requested_at_ns'] <= document['completed_at_ns']
+                    and document.get('outcome') in {'Complete', 'Interrupted'}):
+                result = document
+    except (OSError, UnicodeError, ValueError):
+        pass
+    print(result)
+    return result
+
+
+def record_workflow_completion(source: str | Path, completed_at: float, outcome: str) -> bool:
+    """Record an observed end under the same UI lock used for prompt starts.
+
+    Parameters: source - absolute assigned plan; completed_at - actual end epoch;
+        outcome - Complete or Interrupted.
+    Returns: whether a new end checkpoint was written for the current request.
+    """
+    print(f'source={source} completed_at={completed_at} outcome={outcome}')
+    plan = _plan_path(source)
+    if not plan.is_absolute() or outcome not in {'Complete', 'Interrupted'}:
+        print(False)
+        return False
+    ended_ns = int(completed_at * 1_000_000_000)
+    try:
+        with plan.with_suffix('.request.lock').open('a') as lock:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+            requested = read_workflow_request_time(plan)
+            previous = read_workflow_completion(plan)
+            if (not requested or ended_ns < requested
+                    or (previous.get('requested_at_ns') == requested
+                        and previous.get('completed_at_ns', 0) >= ended_ns)):
+                print(False)
+                return False
+            checkpoint = plan.with_suffix('.completion.json')
+            temporary = checkpoint.with_suffix('.json.tmp')
+            temporary.write_text(json.dumps({'requested_at_ns': requested,
+                'completed_at_ns': ended_ns, 'outcome': outcome}) + '\n', encoding='utf-8')
+            temporary.replace(checkpoint)
+    except OSError:
+        print(False)
+        return False
+    print(True)
+    return True
+
+
+def finish_registered_workflow(row: dict, completed_at: float, state_dir: Path,
+                               outcome: str = 'Complete') -> bool:
+    """End only the assigned session's UI workflow without altering its plan.
+
+    Parameters: row - registered session; completed_at - native or hook end epoch;
+        state_dir - display payload directory; outcome - Complete or Interrupted.
+    Returns: whether this session's end checkpoint advanced.
+    """
+    print(f'row={object.__repr__(row)} completed_at={completed_at} state_dir={state_dir} outcome={outcome}')
+    source = workflow_request_source(row)
+    result = source is not None and record_workflow_completion(source, completed_at, outcome)
+    if result:
+        try:
+            from acc_model_status_bar import publish_workflow_request
+            publish_workflow_request(row, state_dir=state_dir)
+        except (OSError, ValueError, TypeError):
+            pass
+    print(result)
+    return result
+
+
 def workflow_request_source(row: dict) -> Path | None:
     """Validate the exact assigned private plan before any UI reset.
 
@@ -308,7 +416,7 @@ def parse_native_workflow_event(line: str) -> tuple[str, str, float] | None:
 
 
 class NativeWorkflowStarts:
-    """Read native turn starts for UI purposes without touching lifecycle state."""
+    """Observe native turn boundaries for UI purposes without touching lifecycle state."""
 
     def __init__(self, state_dir: Path):
         """Create independent append cursors for the active registered accounts.
@@ -322,7 +430,7 @@ class NativeWorkflowStarts:
         print(None)
 
     def refresh(self, state: dict, rows: list[dict]) -> None:
-        """Discover only exact runtime rollouts belonging to registered launchers.
+        """Discover exact runtime rollouts and their current native turn identities.
 
         Parameters: self - independent observer; state - read-only tracker snapshot;
             rows - current session registry.
@@ -353,11 +461,12 @@ class NativeWorkflowStarts:
             for path in paths:
                 retained.add(path)
                 if path not in self.cursors:
+                    context = state.get('session_context', {}).get(str(path), {})
                     self.cursors[path] = {'identity': (row['id'], str(home), native),
-                        'row': row, 'inode': None, 'offset': 0, 'pending': b'', 'mtime': 0}
+                        'row': row, 'inode': None, 'offset': 0, 'pending': b'', 'mtime': 0,
+                        'turn': context.get('turn_id', '')}
                     # A monitor restart may happen long after a missed start.
                     # Use its original time so an already updated plan stays valid.
-                    context = state.get('session_context', {}).get(str(path), {})
                     if context.get('turn_id') != context.get('last_completed_turn_id'):
                         event = parse_native_workflow_event(json.dumps({'type': 'event_msg',
                             'timestamp': context.get('task_started_at'), 'payload': {
@@ -369,7 +478,7 @@ class NativeWorkflowStarts:
         print(None)
 
     def poll(self) -> int:
-        """Consume appended start records without waiting for process/status scans.
+        """Consume native starts and matching ends without waiting for status scans.
 
         Parameters: self - observer owning independent file cursors.
         Returns: number of newly advanced session checkpoints.
@@ -402,12 +511,16 @@ class NativeWorkflowStarts:
                     if event is None:
                         continue
                     if event[0] == 'task_started':
+                        cursor['turn'] = event[1]
                         if bootstrap:
                             latest = event
                         else:
                             changed += restart_registered_workflow(cursor['row'], event[2], self.state_dir)
-                    elif latest and latest[1] == event[1]:
-                        latest = None
+                    elif cursor['turn'] == event[1]:
+                        finish_registered_workflow(cursor['row'], event[2], self.state_dir,
+                            'Interrupted' if event[0] == 'turn_aborted' else 'Complete')
+                        if latest and latest[1] == event[1]:
+                            latest = None
                 if latest:
                     changed += restart_registered_workflow(cursor['row'], latest[2], self.state_dir)
             except OSError:
@@ -480,7 +593,7 @@ def read_workflow_progress(source: str | Path) -> WorkflowProgress:
     """Read one absolute plan safely and delegate its content parsing.
 
     Parameters: source - absolute project directory or session-plan path.
-    Returns: measured progress, or empty progress for unavailable content.
+    Returns: measured progress or observed turn outcome, with unavailable reports identified.
     """
     print(f'source={source}')
     plan = _plan_path(source)
@@ -489,6 +602,46 @@ def read_workflow_progress(source: str | Path) -> WorkflowProgress:
         print(result)
         return result
     requested_at_ns = read_workflow_request_time(plan)
+    progress = _read_current_workflow_plan(plan, requested_at_ns)
+    completion = read_workflow_completion(plan)
+    result = _completed_workflow_progress(progress, requested_at_ns, completion)
+    print(result)
+    return result
+
+
+def _completed_workflow_progress(progress: WorkflowProgress, requested: int, completion: dict) -> WorkflowProgress:
+    """Project missing reports as skipped once the owning turn has ended.
+
+    Parameters: progress - current plan observation; requested - current prompt epoch;
+        completion - validated backend turn-end checkpoint.
+    Returns: measured progress with an honest terminal outcome and skip explanation.
+    """
+    print(f'progress={progress} requested={requested} completion={completion}')
+    if not requested or completion.get('requested_at_ns') != requested:
+        print(progress)
+        return progress
+    missing = tuple(name for name, status in progress.tasks if status in {'pending', 'in_progress'})
+    if not progress.tasks:
+        result = WorkflowProgress(tasks=tuple((name, 'skipped') for name in PHASE_NAMES),
+            ended=completion['outcome'], unreported=PHASE_NAMES,
+            skip_reason='Turn ended without an updated workflow plan')
+    else:
+        tasks = tuple((name, 'skipped' if name in missing else status) for name, status in progress.tasks)
+        steps = tuple(replace(step, status='skipped') if step.status in {'pending', 'in_progress'} else step
+                      for step in progress.microsteps)
+        result = replace(progress, tasks=tasks, microsteps=steps, ended=completion['outcome'],
+            unreported=missing, skip_reason='Turn ended before these stages were reported complete')
+    print(result)
+    return result
+
+
+def _read_current_workflow_plan(plan: Path, requested_at_ns: int) -> WorkflowProgress:
+    """Read current-turn plan content independently of backend end observation.
+
+    Parameters: plan - absolute plan path; requested_at_ns - accepted prompt checkpoint.
+    Returns: parsed current plan or explicit awaiting-plan progress.
+    """
+    print(f'plan={plan} requested_at_ns={requested_at_ns}')
     try:
         metadata = plan.stat()
         if requested_at_ns and metadata.st_mtime_ns <= requested_at_ns:

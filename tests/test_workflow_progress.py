@@ -32,13 +32,20 @@ def plan(tmp_path, content=PHASES + MICRO):
 
 
 def test_current_phase_counts_and_caption(tmp_path):
+    """Preserve measured progress while displaying explicit skipped actions.
+
+    Parameters: tmp_path - isolated workflow project.
+    Returns: None.
+    """
+    print(f'tmp_path={tmp_path}')
     progress = read_workflow_progress(plan(tmp_path))
     assert progress.stage == 'Write code'
     assert progress.phase_counts('Write code') == (2, 4)
     assert progress.label == 'Write code 2 out of 4'
     assert progress.microsteps[1].action == 'Test quoted | input'
     spec = WorkflowProgressSpec(progress.tasks, progress.microsteps)
-    assert spec.text() == 'Write code 2 out of 4'
+    assert spec.text() == 'Write code 2 out of 4\nSkipped: Unselected helper'
+    print(None)
 
 
 def test_legacy_plan_retains_phase_without_invented_counts(tmp_path):
@@ -130,6 +137,12 @@ def test_caption_is_painted_below_the_bar(monkeypatch):
 
 
 def test_code_microsteps_expand_between_phase_boundaries(tmp_path):
+    """Preserve measured progress while displaying explicit skipped actions.
+
+    Parameters: tmp_path - isolated workflow project.
+    Returns: None.
+    """
+    print(f'tmp_path={tmp_path}')
     progress = read_workflow_progress(plan(tmp_path))
     spec = WorkflowProgressSpec(progress.tasks, progress.microsteps)
     rects = spec.rectangles(280)
@@ -142,7 +155,8 @@ def test_code_microsteps_expand_between_phase_boundaries(tmp_path):
     assert gaps == [7, 7, 2, 2, 2, 7]
     assert rects[-1][0] + rects[-1][1] == 280
     assert all(r[1] > 0 for r in rects)
-    assert spec.text() == 'Write code 2 out of 4'
+    assert spec.text() == 'Write code 2 out of 4\nSkipped: Unselected helper'
+    print(None)
 
 
 def test_segments_resize_safely_with_many_actions(tmp_path):
@@ -175,6 +189,6 @@ def test_microstep_changes_refresh_bar_even_when_caption_is_unchanged(tmp_path, 
     p.write_text((PHASES + MICRO).replace('| in_progress | editing |', '| pending | waiting |'))
     monkeypatch.setattr(helper.time, 'monotonic', lambda: 11)
     host._refresh_workflow()
-    assert host.workflow.spec.text() == 'Write code 2 out of 4'
+    assert host.workflow.spec.text() == 'Write code 2 out of 4\nSkipped: Unselected helper'
     assert host.workflow.spec.rectangles(280) != before
     print(None)

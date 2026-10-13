@@ -63,6 +63,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 import time
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -852,6 +853,9 @@ class WorkflowProgressSpec:
     awaiting_plan: bool = False
     awaiting_update: bool = False
     code_summaries: tuple[dict, ...] = ()
+    ended: str = ""
+    unreported: tuple[str, ...] = ()
+    skip_reason: str = ""
 
     def text(self, now: float | None = None) -> str:
         """Show measured progress with grouped feature descriptions or startup state.
@@ -864,13 +868,16 @@ class WorkflowProgressSpec:
             result = "Establish worktree · Awaiting plan" if self.awaiting_update else "Awaiting plan"
             print(result)
             return result
-        progress = WorkflowProgress(self.tasks, self.microsteps)
+        progress = WorkflowProgress(self.tasks, self.microsteps, ended=self.ended,
+                                    unreported=self.unreported, skip_reason=self.skip_reason)
         label = progress.label
         caption = f"{label} · {self.estimate_label}" if label and self.estimate_label else label
         descriptions = workflow_description_lines(progress, self.code_summaries)
         if label == 'Complete' and descriptions:
             caption = ''
-        result = "\n".join([caption, *descriptions]).strip('\n')
+        skip_lines = [wrapped for line in progress.skipped_text.splitlines()
+                      for wrapped in textwrap.wrap(line, width=64)]
+        result = "\n".join([caption, *skip_lines, *descriptions]).strip('\n')
         print(result)
         return result
 
@@ -892,7 +899,9 @@ class WorkflowProgressSpec:
         segments = []
         for index, (phase, phase_status) in enumerate(self.tasks):
             steps = [s for s in self.microsteps if s.phase == phase and s.status != "skipped"]
-            actions = [(s.status, s.feature) for s in steps] if steps and phase_status != "skipped" else [(phase_status, "")]
+            actions = ([(s.status, s.feature) for s in steps]
+                       if steps and (phase_status != "skipped" or phase in self.unreported)
+                       else [(phase_status, "")])
             for status, feature in actions:
                 color = palette[index % len(palette)] if status == "complete" else (
                     active_rgb if status == "in_progress" else (
@@ -2291,9 +2300,11 @@ class OutlineFrameHost:
         progress = read_workflow_progress(self.workflow_project) if self.workflow_project else WorkflowProgress()
         tasks = progress.tasks
         estimate = read_plan_estimate(self.workflow_project) if tasks else {}
-        estimate_label = str(estimate.get("label") or "") if progress.stage != "Complete" else ""
+        estimate_label = str(estimate.get("label") or "") if progress.stage not in {"Complete", "Interrupted"} else ""
         summaries = read_workflow_code_summaries(self.workflow_project) if tasks else ()
-        next_spec = (WorkflowProgressSpec(tasks, progress.microsteps, estimate_label=estimate_label, code_summaries=summaries)
+        next_spec = (WorkflowProgressSpec(tasks, progress.microsteps, estimate_label=estimate_label, code_summaries=summaries,
+                                         ended=progress.ended, unreported=progress.unreported,
+                                         skip_reason=progress.skip_reason)
                      if tasks else WorkflowProgressSpec((), awaiting_plan=True, awaiting_update=progress.awaiting_update)
                      if self.workflow_project else None)
         if next_spec != self.workflow.spec:
