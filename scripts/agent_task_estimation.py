@@ -18,7 +18,7 @@ from pathlib import Path
 from statistics import median, quantiles
 from typing import Any, Callable
 
-from agent_workflow_status import WorkflowProgress, read_workflow_progress
+from agent_workflow_status import WorkflowProgress, read_workflow_progress, workflow_current_code_step, STAGE_LABELS
 
 HISTORY_FILENAME = 'task_time_history.sqlite3'
 MIN_SAMPLES = 3
@@ -205,6 +205,33 @@ def _progress_bucket(done: int, total: int) -> str:
     return result
 
 
+def _feature_estimates(progress: WorkflowProgress, estimate: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Apportion the active residual forecast through the current feature's delivery.
+
+    Parameters: progress - measured plan; estimate - whole-workflow timing and pace.
+    Returns: approximate remaining active time for the current feature, or no forecast.
+    """
+    print(f"progress={progress} estimate={estimate}")
+    cycles = [step for step in progress.microsteps
+              if step.phase == 'Write code' and step.stage in STAGE_LABELS]
+    current = workflow_current_code_step(cycles) if progress.stage == 'Write code' else None
+    if current is None or estimate['status'] != 'estimated':
+        print({})
+        return {}
+    remaining = sum(step.feature == current.feature and step.status in {'pending', 'in_progress'}
+                    for step in cycles)
+    rate = estimate['unit_rate'] * estimate['pace_multiplier']
+    # The current action's residual includes elapsed time and tail renewal.
+    # Other features/documentation remain outside this feature's horizon.
+    raw = estimate['baseline_remaining_seconds'] - (estimate['remaining_steps'] - remaining) * rate
+    seconds = min(estimate['remaining_seconds'], max(0, math.ceil(raw * estimate['calibration_multiplier'])))
+    result = {current.feature: {'status': 'estimated', 'remaining_seconds': seconds,
+                               'remaining_steps': remaining, 'label': f'~{_seconds_label(seconds)} left',
+                               'basis': 'apportioned workflow pace', 'confidence': estimate['confidence']}}
+    print(result)
+    return result
+
+
 class TaskTimeHistory:
     """Persist independent completed-task samples and live timing observations."""
 
@@ -356,7 +383,7 @@ class TaskTimeHistory:
             current_step_seconds - current action's active time;
             observed_active_seconds - trustworthy observed active span, or None;
             observed_completed_steps - actions completed in that span, or None.
-        Returns: a compatible timer estimate with calibration and uncertainty metadata.
+        Returns: a compatible timer estimate with calibration, uncertainty and current-feature metadata.
         """
         print(f"self={object.__repr__(self)} progress={progress} project={project} kind={kind} model={model} effort={effort} current_step_seconds={current_step_seconds} observed_active_seconds={observed_active_seconds} observed_completed_steps={observed_completed_steps}")
         done, total = progress.counts
@@ -367,7 +394,7 @@ class TaskTimeHistory:
                 'model': model, 'reasoning_effort': effort, 'remaining_steps': max(total - done, 0),
                 'total_steps': total, 'method': 'adaptive empirical timing',
                 'calibration_sample_count': 0, 'calibration_multiplier': 1.0,
-                'calibration_target': 'upper quartile',
+                'calibration_target': 'upper quartile', 'feature_estimates': {},
                 'pace_multiplier': 1.0, 'pace_sample_steps': 0, 'tail_exceeded': False, 'confidence': 'low'}
         if not total or not progress.microsteps:
             print(base)
@@ -414,6 +441,7 @@ class TaskTimeHistory:
                   'lower_seconds': math.floor(max(0, timing['lower_seconds'] * correction)),
                   'upper_seconds': math.ceil(max(seconds, timing['upper_seconds'] * correction)),
                   'label': f'~{_seconds_label(seconds)} left' + (' · recalibrating' if timing['tail_exceeded'] else '')}
+        result['feature_estimates'] = _feature_estimates(progress, result)
         print(result)
         return result
 

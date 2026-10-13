@@ -856,6 +856,7 @@ class WorkflowProgressSpec:
     ended: str = ""
     unreported: tuple[str, ...] = ()
     skip_reason: str = ""
+    feature_estimates: dict | None = None
 
     def text(self, now: float | None = None) -> str:
         """Show measured progress with grouped feature descriptions or startup state.
@@ -872,7 +873,7 @@ class WorkflowProgressSpec:
                                     unreported=self.unreported, skip_reason=self.skip_reason)
         label = progress.label
         caption = f"{label} · {self.estimate_label}" if label and self.estimate_label else label
-        descriptions = workflow_description_lines(progress, self.code_summaries)
+        descriptions = workflow_description_lines(progress, self.code_summaries, self.feature_estimates)
         if label == 'Complete' and descriptions:
             caption = ''
         skip_lines = [wrapped for line in progress.skipped_text.splitlines()
@@ -934,13 +935,15 @@ class WorkflowProgressSpec:
         return result
 
 
-def workflow_description_lines(progress: WorkflowProgress, code_summaries: tuple[dict, ...]) -> list[str]:
+def workflow_description_lines(progress: WorkflowProgress, code_summaries: tuple[dict, ...],
+                               feature_estimates: dict | None = None) -> list[str]:
     """Group descriptions by the current step and display whole feature numbers.
 
-    Parameters: progress - measured phases and cycle rows; code_summaries - cached code descriptions.
+    Parameters: progress - measured phases and cycle rows; code_summaries - cached code descriptions;
+        feature_estimates - current-feature local forecasts, or None.
     Returns: current feature line and populated Todo/Completed sections, or no lines without descriptions.
     """
-    print(f'progress={progress} code_summaries={code_summaries}')
+    print(f'progress={progress} code_summaries={code_summaries} feature_estimates={feature_estimates}')
     rows = [row for row in code_summaries if row.get('summary') and row.get('status') != 'skipped']
     if not rows:
         print([])
@@ -949,13 +952,17 @@ def workflow_description_lines(progress: WorkflowProgress, code_summaries: tuple
     current = workflow_current_code_step(cycles) if progress.stage == 'Write code' else None
     numbers = workflow_feature_numbers(cycles)
     current_number = f'{numbers[current.feature]}.2' if current is not None else ''
+    forecast = feature_estimates.get(current.feature) if isinstance(feature_estimates, dict) and current else None
+    forecast_label = (forecast.get('label') if isinstance(forecast, dict)
+                      and forecast.get('status') == 'estimated' else '')
+    suffix = f' · {forecast_label}' if isinstance(forecast_label, str) and forecast_label else ''
     active, todo, completed = [], [], []
     for row in rows:
         line = f"{row['number'].partition('.')[0]} · {row['summary']}"
         if row.get('status') == 'complete':
             completed.append(line)
         elif row['number'] == current_number:
-            active.append(f"{numbers[current.feature]} · {row['summary']}")
+            active.append(f"{numbers[current.feature]} · {row['summary']}{suffix}")
         else:
             todo.append(line)
     result = [*active]
@@ -2304,7 +2311,7 @@ class OutlineFrameHost:
         summaries = read_workflow_code_summaries(self.workflow_project) if tasks else ()
         next_spec = (WorkflowProgressSpec(tasks, progress.microsteps, estimate_label=estimate_label, code_summaries=summaries,
                                          ended=progress.ended, unreported=progress.unreported,
-                                         skip_reason=progress.skip_reason)
+                                         skip_reason=progress.skip_reason, feature_estimates=estimate.get('feature_estimates'))
                      if tasks else WorkflowProgressSpec((), awaiting_plan=True, awaiting_update=progress.awaiting_update)
                      if self.workflow_project else None)
         if next_spec != self.workflow.spec:
