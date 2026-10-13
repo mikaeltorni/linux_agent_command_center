@@ -183,7 +183,7 @@ MANAGEMENT_COMMANDS: dict[str, str] = {
     "help": "print this reference; pass a command or runtime to narrow it",
     "status": "print the tracked agent table",
     "projects": "list or register shared projects (add [path] --name NAME --label TAG --color R,G,B)",
-    "ws": "read or assign the current registered repository workspace; --clear inherits the default",
+    "ws": "read or assign the current registered repository workspace for future launches; --clear inherits the default",
     "dws": "read or set the fallback workspace for unassigned projects",
     "monitor": "run the live monitor UI (the ACC tmux pane)",
     "reset": "clear all tracked notes and queue state",
@@ -273,6 +273,8 @@ MANAGEMENT_EXAMPLES: dict[str, tuple[str, ...]] = {
         "acc ws 4                        assign the current registered repository to workspace 4",
         "acc ws --clear                  inherit the default workspace again",
         "Subdirectories and linked worktrees use the primary repository's assignment.",
+        "Future CLI launches and reopened ACC windows use the project workspace, regardless of the issuing desktop.",
+        "Existing windows keep their placement; assigning a workspace does not move them.",
     ),
     "projects": (
         "acc projects list               list the shared catalog as JSON (acc projects also lists)",

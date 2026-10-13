@@ -2965,25 +2965,31 @@ def test_spawn_terminal_can_close_kitty_when_command_finishes(monkeypatch):
     assert "Transfer task" in launched[0][-1]
 
 
-def _stub_spawn_placement(monkeypatch, placement):
+def _stub_spawn_placement(monkeypatch, placement, desktop="1"):
     """Route ``spawn_terminal_with_command`` placement calls into a capture list.
 
     Parameters: monkeypatch - pytest fixture that replaces launch collaborators;
-        placement - placement returned for the ``/repo`` project path.
+        placement - placement returned for the ``/repo`` project path;
+        desktop - mocked active X11 desktop output.
 
     Returns: the list collecting ``(pid, workspace, monitor, tile)`` requests.
     """
-    print(f"monkeypatch={monkeypatch} placement={placement}")
+    print(f"monkeypatch={monkeypatch} placement={placement} desktop={desktop}")
     placed: list[tuple[int, int | None, int | None, str | None]] = []
 
     class Process:
         pid = 731
 
-    monkeypatch.setattr(tracker_sessions, "viewed_desktop_index", lambda: 0)
+    monkeypatch.setattr(
+        tracker_sessions.subprocess, "run",
+        lambda argv, **_kwargs: subprocess.CompletedProcess(argv, 0, desktop, ""),
+    )
+    monkeypatch.setattr(tracker_sessions, "ensure_gui_session_env", lambda: None)
+    monkeypatch.setattr(tracker_sessions, "ensure_provider_window_icon", lambda _kind: "")
     monkeypatch.setattr(
         tracker_sessions.shutil,
         "which",
-        lambda name: f"/usr/bin/{name}" if name == "kitty" else None,
+        lambda name: f"/usr/bin/{name}" if name in {"kitty", "xdotool"} else None,
     )
     monkeypatch.setattr(
         tracker_sessions,
@@ -3005,7 +3011,7 @@ def _stub_spawn_placement(monkeypatch, placement):
 
 
 def test_spawn_terminal_routes_project_monitor_after_kitty_maps(monkeypatch):
-    """Keep a new terminal on the viewed desktop and still apply its monitor tile.
+    """Route a new terminal to its project regardless of the issuing desktop.
 
     Parameters: monkeypatch - pytest fixture that replaces launch collaborators.
 
@@ -3021,12 +3027,12 @@ def test_spawn_terminal_routes_project_monitor_after_kitty_maps(monkeypatch):
         project_path="/repo",
         launch_env={"PHRASE_AUTOMATION_NOTES_FILE": "/notes.json"},
     ) == 0
-    assert placed == [(731, 1, 4, "right")]
+    assert placed == [(731, 2, 4, "right")]
     print(None)
 
 
 def test_spawn_terminal_routes_workspace_without_a_monitor_row(monkeypatch):
-    """A workspace-only project keeps the new window on the viewed desktop.
+    """A workspace-only project routes new windows from WS2 to its WS5.
 
     Parameters: monkeypatch - pytest fixture that replaces launch collaborators.
 
@@ -3039,7 +3045,7 @@ def test_spawn_terminal_routes_workspace_without_a_monitor_row(monkeypatch):
         "exec tmux attach -t acc-codex-test",
         project_path="/repo",
     ) == 0
-    assert placed == [(731, 1, None, None)]
+    assert placed == [(731, 5, None, None)]
     print(None)
 
 
@@ -3051,8 +3057,7 @@ def test_spawn_terminal_keeps_project_workspace_when_the_view_is_unknown(monkeyp
     Returns: None.
     """
     print(f"monkeypatch={monkeypatch}")
-    placed = _stub_spawn_placement(monkeypatch, ProjectPlacement(workspace=5))
-    monkeypatch.setattr(tracker_sessions, "viewed_desktop_index", lambda: None)
+    placed = _stub_spawn_placement(monkeypatch, ProjectPlacement(workspace=5), desktop="")
 
     assert tracker_sessions.spawn_terminal_with_command(
         "exec tmux attach -t acc-codex-test",
@@ -3086,7 +3091,7 @@ def test_transfer_source_workspace_reads_attached_x11_window(monkeypatch):
 
 
 def test_transfer_terminal_uses_source_workspace_when_project_is_untagged(monkeypatch):
-    """A transferred window stays on the viewed desktop instead of leaving it.
+    """An unassigned transfer retains its source workspace rather than the view.
 
     Parameters: monkeypatch - pytest fixture that replaces launch collaborators.
 
@@ -3100,7 +3105,7 @@ def test_transfer_terminal_uses_source_workspace_when_project_is_untagged(monkey
         project_path="/other",
         launch_env={"ACC_TRANSFER_SOURCE_TMUX": "acc-codex-old"},
     ) == 0
-    assert placed == [(731, 1, None, None)]
+    assert placed == [(731, 4, None, None)]
     print(None)
 
 
@@ -4097,17 +4102,22 @@ def test_reassert_session_title_applies_full_title(monkeypatch):
     assert applied == [("acc-grok-x", "Task - phrase_automation - no worktree")]
 
 
-def _stub_inplace_placement(monkeypatch, placement):
+def _stub_inplace_placement(monkeypatch, placement, desktop="1"):
     """Route in-place window placement calls into a capture list.
 
     Parameters: monkeypatch - pytest fixture that replaces launch collaborators;
-        placement - placement returned for the ``/repo`` project path.
+        placement - placement returned for the ``/repo`` project path;
+        desktop - mocked active X11 desktop output.
 
     Returns: the list collecting ``(window_id, workspace, monitor, tile)`` requests.
     """
-    print(f"monkeypatch={monkeypatch} placement={placement}")
+    print(f"monkeypatch={monkeypatch} placement={placement} desktop={desktop}")
     placed: list[tuple[str, int | None, int | None, str | None]] = []
-    monkeypatch.setattr(tracker_sessions, "viewed_desktop_index", lambda: 0)
+    monkeypatch.setattr(tracker_sessions.shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(
+        tracker_sessions.subprocess, "run",
+        lambda argv, **_kwargs: subprocess.CompletedProcess(argv, 0, desktop, ""),
+    )
 
     monkeypatch.setattr(
         tracker_sessions,
@@ -4129,7 +4139,7 @@ def _stub_inplace_placement(monkeypatch, placement):
 
 
 def test_inplace_attach_moves_the_launching_window_to_the_project(monkeypatch):
-    """An in-place launch stays on the viewed desktop and keeps its monitor tile.
+    """Route an in-place launch to its project workspace and monitor tile.
 
     Parameters: monkeypatch - pytest fixture that replaces launch collaborators.
 
@@ -4144,12 +4154,12 @@ def test_inplace_attach_moves_the_launching_window_to_the_project(monkeypatch):
         "/repo", launch_env={"PHRASE_AUTOMATION_NOTES_FILE": "/notes.json"}
     )
 
-    assert placed == [("0x4000012", 1, 2, "left")]
+    assert placed == [("0x4000012", 4, 2, "left")]
     print(None)
 
 
 def test_inplace_attach_places_a_workspace_only_project(monkeypatch):
-    """A workspace-only project keeps an in-place window on the viewed desktop.
+    """Route an in-place launch to its workspace-only project assignment.
 
     Parameters: monkeypatch - pytest fixture that replaces launch collaborators.
 
@@ -4160,7 +4170,7 @@ def test_inplace_attach_places_a_workspace_only_project(monkeypatch):
 
     tracker_sessions.place_current_window_for_project("/repo")
 
-    assert placed == [("0x4000012", 1, None, None)]
+    assert placed == [("0x4000012", 4, None, None)]
     print(None)
 
 
@@ -4172,8 +4182,7 @@ def test_inplace_attach_keeps_project_workspace_when_the_view_is_unknown(monkeyp
     Returns: None.
     """
     print(f"monkeypatch={monkeypatch}")
-    placed = _stub_inplace_placement(monkeypatch, ProjectPlacement(workspace=4))
-    monkeypatch.setattr(tracker_sessions, "viewed_desktop_index", lambda: None)
+    placed = _stub_inplace_placement(monkeypatch, ProjectPlacement(workspace=4), desktop="")
 
     tracker_sessions.place_current_window_for_project("/repo")
 
