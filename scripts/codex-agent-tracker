@@ -1394,6 +1394,72 @@ def _is_informational_agent_command(command: list[str]) -> bool:
     return False
 
 
+CODEX_FAMILY_KINDS = frozenset({"codex", "qwen", "api", "openrouter", "nvidia"})
+# Subcommands that open their own TUI and so remain tracked terminal sessions.
+CODEX_INTERACTIVE_SUBCOMMANDS = frozenset({"resume", "fork", "agents", "cloud"})
+CODEX_SUBCOMMANDS = frozenset({
+    "agents", "exec", "e", "review", "login", "logout", "mcp", "plugin",
+    "app-server", "remote-control", "completion", "update", "doctor",
+    "sandbox", "debug", "apply", "a", "resume", "queue", "archive", "delete",
+    "migrate-rollouts", "unarchive", "fork", "cloud", "exec-server",
+    "features", "help",
+})
+CODEX_VALUE_OPTIONS = frozenset({
+    "-c", "--config", "--enable", "--disable", "--remote",
+    "--remote-auth-token-env", "-m", "--model", "--local-provider",
+    "-p", "--profile", "-s", "--sandbox", "-C", "--cd", "--add-dir",
+    "-a", "--ask-for-approval",
+})
+CODEX_MULTI_VALUE_OPTIONS = frozenset({"-i", "--image"})
+
+
+def _codex_subcommand(command: list[str]) -> str:
+    """Return the Codex subcommand selected by a native argv.
+
+    Parameters: command - native argv including its executable at position 0.
+    Returns: the subcommand name, or "" for a prompt/TUI launch. Option values
+        are skipped, and ``--`` or a non-subcommand positional ends the search.
+    """
+    print(f"command={command}", file=sys.stderr)
+    args = command[1:]
+    index = 0
+    subcommand = ""
+    while index < len(args):
+        argument = args[index]
+        if argument == "--":
+            break
+        if argument in CODEX_MULTI_VALUE_OPTIONS:
+            index += 1
+            while index < len(args) and not args[index].startswith("-"):
+                index += 1
+            continue
+        if argument.startswith("-"):
+            index += 2 if argument in CODEX_VALUE_OPTIONS else 1
+            continue
+        if argument in CODEX_SUBCOMMANDS:
+            subcommand = argument
+        break
+    print(subcommand, file=sys.stderr)
+    return subcommand
+
+
+def _is_noninteractive_codex_command(kind: str, command: list[str]) -> bool:
+    """Return whether a Codex-family argv is a headless management command.
+
+    Installers and scripts call ``codex plugin list --json``, ``codex login``
+    or ``codex exec`` and read their output; giving each one a tracked tmux
+    pane in a new terminal window opens a window per call.
+
+    Parameters: kind - ACC agent kind; command - native argv.
+    Returns: True for a subcommand other than the interactive TUIs.
+    """
+    print(f"kind={kind} command={command}", file=sys.stderr)
+    subcommand = _codex_subcommand(command) if kind in CODEX_FAMILY_KINDS else ""
+    headless = bool(subcommand) and subcommand not in CODEX_INTERACTIVE_SUBCOMMANDS
+    print(headless, file=sys.stderr)
+    return headless
+
+
 def _has_explicit_codex_model(command: list[str]) -> bool:
     """Return whether raw Codex argv selects a model or model-bearing profile.
 
@@ -1438,7 +1504,9 @@ def cmd_raw_launch(args) -> int:
     if kind not in AGENT_TYPES:
         print(f"raw-launch does not support agent kind '{kind}'.", file=sys.stderr)
         return 2
-    if _is_informational_agent_command(command):
+    if _is_informational_agent_command(command) or _is_noninteractive_codex_command(
+        kind, command
+    ):
         # Re-enter the installed provider wrapper with both recursion and
         # lifecycle tracking disabled. Suppression also protects native hooks
         # that may fire while printing diagnostic information.
@@ -1447,7 +1515,7 @@ def cmd_raw_launch(args) -> int:
         env["CODEX_AGENT_SKIP_TRACKER"] = "1"
         env["ATTS_SUPPRESS_ANNOUNCEMENTS"] = "1"
         append_log(
-            f"raw-launch bypassed lifecycle for informational command "
+            f"raw-launch bypassed lifecycle for non-interactive command "
             f"kind={kind} command={shell_join(command)}"
         )
         os.execvpe(command[0], command, env)
