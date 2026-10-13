@@ -97,7 +97,7 @@ from tracker_phrase_automation import (
 from session_prompt_history import discussion_for_session, prompts_for_session, show_prompt_history_popup
 from stale_pane_monitor import capture_pane_tail, resolve_agent_workspace_number, update_stopped_agents_from_panes
 from rate_limit_timer import read_status as read_rate_limit_status, timer_for_kind
-from agent_workflow_status import restart_registered_workflow
+from agent_workflow_status import restart_registered_workflow, finish_registered_workflow
 from agent_status_publisher import background_status_publisher, provider_error_message, publish_agent_status_tick, read_status_snapshot
 from tracker_sessions import (
     SESSION_KINDS,
@@ -4627,10 +4627,16 @@ def announce_prompt_started(state: dict, path: Path, context: dict) -> None:
 
 
 def complete_agent_turn_from_session(state: dict, path: Path, context: dict) -> None:
-    """Update tracked turn and queue state; leave finish speech to the Stop hook."""
+    """Update tracked turn, workflow display and queue state for an observed end.
+
+    Parameters: state - tracker state; path - native rollout; context - matched session context.
+    Returns: None.
+    """
+    print(f'state={object.__repr__(state)} path={path} context={object.__repr__(context)}')
     agent = best_agent_for_session(state, path, context.get("cwd"))
     if not agent.get("token"):
         append_log(f"turn complete ignored untracked kind={session_kind(path)} cwd={context.get('cwd') or ''}")
+        print(None)
         return
     completed = mark_agent_turn_completed(state, agent, path, context)
     queue_id = agent.get("queue_id", "")
@@ -4642,10 +4648,35 @@ def complete_agent_turn_from_session(state: dict, path: Path, context: dict) -> 
                 append_log(f"queue complete {queue_id} status=0 source=session")
                 break
     if completed:
+        finish_agent_workflow(agent, context.get('task_completed_at') or now(),
+                              context.get('workflow_outcome', 'Complete'))
         kind = session_kind(path)
         append_log(f"session turn complete awaiting end hook token={agent.get('token', '')} kind={kind}")
         if kind == "qwen":
             queue_qwen_interrupt(state, agent, "session-task-complete")
+    print(None)
+
+
+def finish_agent_workflow(agent: dict, completed_at: str, outcome: str = 'Complete') -> bool:
+    """Route a validated native or hook end to its registered UI owner.
+
+    Parameters: agent - tracked launcher; completed_at - actual end timestamp;
+        outcome - Complete or Interrupted.
+    Returns: whether the owning workflow checkpoint advanced.
+    """
+    print(f'agent={object.__repr__(agent)} completed_at={completed_at} outcome={outcome}')
+    timestamp = parse_time(completed_at)
+    if timestamp is None or not agent.get('feature_key'):
+        print(False)
+        return False
+    for row in list_sessions():
+        env = row.get('launch_env') or {}
+        if isinstance(env, dict) and env.get('CODEX_AGENT_FEATURE_KEY') == agent['feature_key']:
+            result = finish_registered_workflow(row, timestamp.timestamp(), STATE_DIR, outcome)
+            print(result)
+            return result
+    print(False)
+    return False
 
 def refresh_agent_window_title(state: dict, path: Path, context: dict) -> None:
     """Re-assert the Kitty title after a session's cwd changes.
@@ -4805,6 +4836,8 @@ def process_session_line(state: dict, path: Path, line: str) -> bool:
             print(False)
             return False
         context["last_completed_turn_id"] = payload.get("turn_id") or context.get("turn_id", "")
+        context['task_completed_at'] = item.get('timestamp') or now()
+        context['workflow_outcome'] = 'Interrupted' if payload_type == 'turn_aborted' else 'Complete'
         complete_agent_turn_from_session(state, path, context)
         update_all_finished_announcement(state)
         print(False)
@@ -8122,11 +8155,17 @@ def cmd_turn_start(args) -> int:
 
 
 def cmd_turn_complete(args) -> int:
-    """Speak only for a matching end hook, including turns the watcher ended first."""
+    """Finish display and speech only for a matching public end hook.
+
+    Parameters: args - parsed token, queue, native turn and status arguments.
+    Returns: zero after processing or rejecting a stale end hook.
+    """
+    print(f'args={args}')
     queue_id = args.queue_id
     token = getattr(args, "token", "") or ""
     turn_id = getattr(args, "turn_id", "") or ""
     if not queue_id and not token:
+        print(0)
         return 0
     should_spawn_interrupt_processor = False
     with locked_state() as state:
@@ -8178,6 +8217,8 @@ def cmd_turn_complete(args) -> int:
                 )
                 break
         if completed_agent:
+            finish_agent_workflow(completed_agent, completed_agent.get('active_completed_at') or now(),
+                                  'Complete' if args.status == 0 else 'Interrupted')
             finish_key = queue_id or completed_agent.get("token", "") or token
             announce_finish_once(
                 state,
@@ -8203,6 +8244,7 @@ def cmd_turn_complete(args) -> int:
         update_all_finished_announcement(state)
     if should_spawn_interrupt_processor:
         spawn_pending_qwen_interrupt_processor()
+    print(0)
     return 0
 
 
