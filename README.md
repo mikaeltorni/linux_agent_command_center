@@ -903,8 +903,14 @@ Use `--` if a literal prompt must start with an option-looking word.
   receive separate descriptions. The current feature's code description
   appears directly below the status caption, including while its tests run.
   Description rows use whole feature numbers (`3`, `4`, etc.); the status
-  caption keeps its substep number (`3.1`, `3.2`, or `3.3`). Unreached features
-  appear under `Todo:`. As code rows become complete, they move into
+  caption keeps its substep number (`3.1`, `3.2`, or `3.3`). When timing history
+  is available, the running description has its own `~3m left` suffix to the
+  right. This approximates remaining active work through that feature's commit
+  and delivery, excluding later features and final documentation; it apportions
+  the workflow forecast using the same measured pace and current-action residual.
+  Feature timing uses this shared workflow model. The heading retains the whole
+  workflow estimate. Pending and completed descriptions keep their existing
+  grouping without forecast suffixes. Unreached features appear under `Todo:`. As code rows become complete, they move into
   `Completed:` with their whole feature numbers and descriptions. A blank
   line separates each populated list from the preceding section. Empty lists
   and their headings are hidden. After the whole workflow finishes, the
@@ -912,8 +918,8 @@ Use `--` if a literal prompt must start with an option-looking word.
   without available descriptions, that status caption remains. For example:
 
   ```text
-  3.1 Write tests · 0 out of 6
-  3 · Shared terminal classification filter
+  3.1 Write tests · 0 out of 6 · ~7m left
+  3 · Shared terminal classification filter · ~3m left
 
   Todo:
   4 · Tmux restore binding fix
@@ -1029,12 +1035,17 @@ Use `--` if a literal prompt must start with an option-looking word.
   that joins late can adapt from newly observed completed actions, without
   attributing unknown earlier time to those actions or training whole-task totals.
 
-  ACC also saves one baseline forecast per progress count in the local SQLite
-  `forecasts` table. When the complete interval from prediction to finish is
+  ACC also saves the baseline and the corrected forecast originally shown at
+  each progress count in the local SQLite `forecasts` table. When the complete interval from prediction to finish is
   observed, completion supplies its actual remaining active time. This can
-  learn from a monitor that joined late, without measuring the earlier prefix. Early, intermediate and final-action outcomes calibrate later
-  estimates separately, with one vote per completed task and at least three
-  matching tasks. Whole-task and microstep forecast errors keep separate units.
+  learn from a monitor that joined late, without measuring the earlier prefix.
+  Zero-progress, first-third, middle, last-third and final-action outcomes
+  calibrate later estimates separately, preventing quick late work from
+  shortening early implementation forecasts. At least three matching independent
+  tasks are required. Each task gets one median residual-error vote, and the
+  correction uses the upper quartile of those votes to favor a more conservative
+  completion estimate. This empirical preference does not guarantee 75% coverage.
+  Whole-task and microstep forecast errors keep separate units.
   Correction is normalized by the original historical rate,
   so improving the timing median does not also apply the same drift twice.
   Repeated polling and incomplete tasks cannot manufacture completed outcomes.
@@ -1043,6 +1054,15 @@ Use `--` if a literal prompt must start with an option-looking word.
   unknown earlier timing never enters a whole-task completion sample.
   Up to 2,000 forecast rows are retained alongside the bounded timing samples.
   Existing history is preserved through additive local database changes.
+  New forecast rows retain `predicted_seconds` and `total_steps`, so future
+  audits can compare the displayed prediction with `actual_seconds`. Repeated
+  timer frames do not overwrite the original forecast. Legacy rows lack the
+  displayed prediction: they can measure baseline error, but cannot establish
+  how accurate the old on-screen estimates were. Legacy outcomes are regrouped
+  only when the same completed microstep sample establishes their plan size;
+  unknown middle-stage outcomes are retained without mixing into the new groups.
+  The [2026-10-13 history audit](tests/estimate_accuracy_audit.md) records the
+  observed learning, limitations, baseline failures and isolated history replay.
 
   The remaining-time clock pauses while the agent is idle or waiting; rate
   limits and human review can make actual wall-clock completion later. A sparse
@@ -1051,7 +1071,8 @@ Use `--` if a literal prompt must start with an option-looking word.
   `task_time_estimate` metadata in `agent_status_snapshot.json` and
   `model_status_bar.json` includes remaining/total active seconds, historical
   spread, sample count, matching basis, measured pace multiplier, completed
-  calibration task count, calibration multiplier and tail/confidence evidence.
+  calibration task count, calibration multiplier, upper-quartile calibration
+  target, current `feature_estimates` and tail/confidence evidence.
   These are empirical forecasts, with no LLM calls and no guaranteed finish time.
   Notes, terminal timers and the taskbar consume the same updated metadata;
   `workflow_estimates` indexes the lifecycle snapshot by exact plan path for
@@ -1065,6 +1086,7 @@ Use `--` if a literal prompt must start with an option-looking word.
     ISC_COMPONENT_LIB_DIR="$HOME/projects/linux_installation_scripts_functions" \
     PROGRAMMING_PROMPTS_DIR="$PWD/tmp/pytest-uninstalled-prompts" \
     .venv/bin/python -m pytest \
+    tests/test_estimate_accuracy.py tests/test_workflow_feature_estimates.py \
     tests/test_adaptive_task_estimation.py tests/test_reasoning_effort_estimation.py \
     tests/test_task_time_estimation.py tests/test_timer_estimates.py \
     tests/test_workflow_feature_cycle.py tests/test_workflow_progress.py \
