@@ -945,6 +945,28 @@ Use `--` if a literal prompt must start with an option-looking word.
   Offline checks: `python3 -m pytest tests/test_workflow_code_summaries.py
   tests/test_workflow_restored_summaries.py tests/test_workflow_description_groups.py -q`.
 
+  The top-right workflow panel names explicitly skipped phases and test/code/
+  commit steps under `Skipped:`. A native turn end or matching completion hook
+  also ends the workflow indicator, even when the harness answered a question
+  without writing a plan. It shows `Complete` (or `Interrupted`) and
+  `Skipped (not reported):` with the affected phases and a reason. This reports
+  missing workflow evidence; it does not claim the harness performed no work
+  or mark unreported actions complete. Reported completed actions retain their
+  counts, and a new turn clears the prior outcome. Session-owned backend
+  `.completion.json` checkpoints sit beside the assigned plan; neither the
+  plan nor prompts are rewritten. Skip explanations wrap across readable lines.
+  Existing open tmux windows receive the update after runtime refresh:
+
+  ```bash
+  bash install.sh --refresh-harnesses
+  systemctl --user restart agent-command-center-tmux.service
+  acc model-status --json
+  ```
+
+  This refresh preserves native prompt instructions. The public JSON adds
+  `workflow.skipped_text` when there is an explanation. Regression checks:
+  `python3 -m pytest tests/test_workflow_skipped_stages.py -q`.
+
   Selected global workflow instructions require agents to establish their
   editing checkout, then write and read back the assigned plan before detailed
   investigation or implementation. The startup requirement is also stated in
@@ -1084,7 +1106,8 @@ Use `--` if a literal prompt must start with an option-looking word.
   prematurely discard progress. `acc model-status --json` exposes each task's
   `workflow` label, completed/total counts, fraction and `available` flag.
   Awaiting plans have zero counters and `available: false`; confirmed finishes
-  expose `null` to preserve the completion glow. Deploy the taskbar consumer from its owning repository with
+  expose `null` to preserve the completion glow unless a skipped-stage
+  explanation remains available in `workflow.skipped_text`. Deploy the taskbar consumer from its owning repository with
   `bash install.sh --select model_status_bar`. Edited GNOME extension code loads
   at the next login on Wayland; the terminal overlay only needs the tracker
   restart below.
