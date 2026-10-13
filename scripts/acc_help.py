@@ -83,7 +83,7 @@ HARNESS_FAMILIES: tuple[HarnessFamily, ...] = (
     HarnessFamily(
         kind="codex",
         title="Codex",
-        summary="Native Codex CLI through the tracked codex wrapper (--yolo). Extra ChatGPT logins: `acc ca instance create/list/remove`; a numbered fresh launch such as `ca2` or `cx2`, or the launch-free switch `cat2`, changes the default reused by plain `ca`, `cx`, and by a bare `codex` run. `cr2`, `cac2`, `codex2` (raw CLI on that account), session retargeting, and `ACC_CODEX_INSTANCE` override without changing that default.",
+        summary="Native Codex CLI through the tracked codex wrapper (--yolo). Extra ChatGPT logins: `acc ca instance create/list/remove`; `acc ca instance login N` opens that account's sign-in console, where Enter starts the ChatGPT browser login (one console per account, nothing opens a browser on its own); a numbered fresh launch such as `ca2` or `cx2`, or the launch-free switch `cat2`, changes the default reused by plain `ca`, `cx`, and by a bare `codex` run. `cr2`, `cac2`, `codex2` (raw CLI on that account), session retargeting, and `ACC_CODEX_INSTANCE` override without changing that default.",
         model_catalog="codex",
         commands=(
             HarnessCommand("ca", "launch a fresh Codex agent in this repo"),

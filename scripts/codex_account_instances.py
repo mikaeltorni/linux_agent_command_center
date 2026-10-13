@@ -14,6 +14,7 @@ removed.
 Commands (reserved first word of ``ca``):
 
     acc ca instance create [--label NAME] [--no-login]
+    acc ca instance login N
     acc ca instance list [--json]
     acc ca instance remove N [--keep-home]
     acc ca instance retarget N [--session ID | --tmux NAME] [--no-reload]
@@ -31,23 +32,30 @@ Components:
   - ``list_instances`` / ``create_instance`` / ``remove_instance``: registry
     mutations used by the dispatcher and by tests.
   - ``resolve_selected_instance``: map ``ACC_CODEX_INSTANCE`` onto a home.
-  - ``login_shell_command``: isolated ``codex login`` that skips ACC wrapping.
+  - ``open_login_console`` / ``run_login_console``: one terminal per account
+    that waits for Enter before running ``codex login``, so no browser opens
+    on its own and the localhost callback stays alive until sign-in finishes.
 
 Usage:
     from codex_account_instances import create_instance, resolve_selected_instance
+    python3 codex_account_instances.py login-console N   # the console itself
 """
 
 from __future__ import annotations
 
 import argparse
 import base64
+import fcntl
 import json
 import os
 import shutil
+import subprocess
 import sys
+import time
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 try:
     from acc_logging_utils import get_logger, log_call
@@ -65,6 +73,15 @@ PRIMARY_ID = 1
 # Files copied into a fresh home so the new login inherits model/config,
 # lifecycle hooks, and instructions without inheriting credentials or history.
 _SEED_FILES = ("config.toml", "AGENTS.md", "hooks.json")
+LOGIN_CONSOLE_ACTION = "login-console"
+# A freshly spawned console needs a moment before it holds its account lock.
+LOGIN_CONSOLE_OPENING_SECONDS = 30.0
+# Keep ``codex login`` a plain OAuth flow instead of a wrapped, tracked agent.
+_LOGIN_ENV = {
+    "AGENT_COMMAND_CENTER_RAW_LAUNCH": "1",
+    "CODEX_AGENT_SKIP_TRACKER": "1",
+    "ATTS_SUPPRESS_ANNOUNCEMENTS": "1",
+}
 
 
 class CodexInstanceError(ValueError):
@@ -342,27 +359,258 @@ def _seed_instance_skills(destination: Path, source: Path) -> None:
         logger.info("seeded Codex instance skill name=%s dest=%s", skill.name, destination)
 
 
-def login_shell_command(codex_home: str) -> str:
-    """Return a shell command that runs ``codex login`` in ``codex_home``.
+def _login_lock_dir() -> Path:
+    """Return the directory holding login-console locks and markers.
 
-    The ACC wrapper would otherwise intercept ``codex`` and wrap it in a
-    tracked tmux session. The raw-launch and skip-tracker markers keep login
-    as a plain interactive ChatGPT OAuth flow.
-
-    Args:
-        codex_home: Absolute isolated Codex home.
-
-    Returns:
-        A ``bash -lc``-ready command string.
+    Parameters: none.
+    Returns: the ``codex-login`` directory under the tracker state directory.
     """
-    home = shlex_quote(codex_home)
-    return (
-        f"export CODEX_HOME={home} "
-        "AGENT_COMMAND_CENTER_RAW_LAUNCH=1 "
-        "CODEX_AGENT_SKIP_TRACKER=1 "
-        "ATTS_SUPPRESS_ANNOUNCEMENTS=1; "
-        "exec ${HOME}/.local/bin/codex login"
+    print("parameters=none", file=sys.stderr)
+    directory = _state_dir() / "codex-login"
+    print(directory, file=sys.stderr)
+    return directory
+
+
+def _console_lock_path(instance_id: int) -> Path:
+    """Return the lock a login console holds for one account.
+
+    Parameters: instance_id - registered Codex instance id.
+    Returns: the per-account lock file path.
+    """
+    print(f"instance_id={instance_id}", file=sys.stderr)
+    path = _login_lock_dir() / f"instance-{instance_id}.lock"
+    print(path, file=sys.stderr)
+    return path
+
+
+def _console_opening_marker(instance_id: int) -> Path:
+    """Return the marker written while a console window is starting.
+
+    Parameters: instance_id - registered Codex instance id.
+    Returns: the per-account opening marker path.
+    """
+    print(f"instance_id={instance_id}", file=sys.stderr)
+    path = _login_lock_dir() / f"instance-{instance_id}.opening"
+    print(path, file=sys.stderr)
+    return path
+
+
+@contextmanager
+def _exclusive_lock(path: Path, *, blocking: bool) -> Iterator[bool]:
+    """Hold an exclusive ``flock`` on ``path`` for the ``with`` body.
+
+    Parameters: path - lock file; blocking - wait for the lock when True.
+    Returns: a context yielding True when the lock is held, False when a
+        non-blocking attempt found it taken.
+    """
+    print(f"path={path} blocking={blocking}", file=sys.stderr)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB))
+        except BlockingIOError:
+            print(False, file=sys.stderr)
+            yield False
+            return
+        try:
+            print(True, file=sys.stderr)
+            yield True
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+    print(None, file=sys.stderr)
+
+
+def _login_console_open(instance_id: int) -> bool:
+    """Return whether a login console already owns ``instance_id``.
+
+    Parameters: instance_id - registered Codex instance id.
+    Returns: True while a console holds the account lock or was spawned
+        within :data:`LOGIN_CONSOLE_OPENING_SECONDS`.
+    """
+    print(f"instance_id={instance_id}", file=sys.stderr)
+    try:
+        age = time.time() - _console_opening_marker(instance_id).stat().st_mtime
+    except OSError:
+        age = None
+    if age is not None and 0 <= age < LOGIN_CONSOLE_OPENING_SECONDS:
+        print(True, file=sys.stderr)
+        return True
+    with _exclusive_lock(_console_lock_path(instance_id), blocking=False) as free:
+        is_open = not free
+    print(is_open, file=sys.stderr)
+    return is_open
+
+
+def login_console_command(instance_id: int) -> str:
+    """Return the terminal command that runs one account's login console.
+
+    Parameters: instance_id - registered Codex instance id.
+    Returns: a ``bash -lc``-ready command running this module's console.
+    """
+    print(f"instance_id={instance_id}", file=sys.stderr)
+    script = shlex_quote(str(Path(__file__).resolve()))
+    command = f"exec python3 {script} {LOGIN_CONSOLE_ACTION} {int(instance_id)}"
+    print(command, file=sys.stderr)
+    return command
+
+
+@log_call(logger)
+def open_login_console(
+    instance_id: int,
+    *,
+    spawn_terminal: Callable[..., int] | None = None,
+) -> bool:
+    """Open the press-Enter login console for one account unless one is open.
+
+    Parameters: instance_id - registered Codex instance id; spawn_terminal -
+        injected terminal launcher (defaults to
+        :func:`tracker_sessions.spawn_terminal_with_command`).
+    Returns: True when a console was opened, False when one already owns
+        the account.
+
+    Raises:
+        CodexInstanceError: When the id is unknown or no terminal opened.
+    """
+    print(f"instance_id={instance_id} spawn_terminal={spawn_terminal}", file=sys.stderr)
+    resolve_instance(instance_id)
+    if _login_console_open(instance_id):
+        logger.info("Codex login console already open id=%s", instance_id)
+        print(False, file=sys.stderr)
+        return False
+    launcher = spawn_terminal
+    if launcher is None:
+        from tracker_sessions import spawn_terminal_with_command
+
+        launcher = spawn_terminal_with_command
+    marker = _console_opening_marker(instance_id)
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.touch()
+    status = launcher(
+        login_console_command(instance_id),
+        title=f"Codex login [{instance_id}]",
+        kind="codex",
+        close_on_child_exit=True,
     )
+    if status != 0:
+        marker.unlink(missing_ok=True)
+        logger.warning("Codex login console failed id=%s status=%s", instance_id, status)
+        raise CodexInstanceError(f"could not open a login console for instance {instance_id}")
+    logger.info("opened Codex login console id=%s", instance_id)
+    print(True, file=sys.stderr)
+    return True
+
+
+def _login_env(row: dict[str, Any]) -> dict[str, str]:
+    """Return the environment ``codex login`` runs with for one account.
+
+    Parameters: row - public registry row of the account.
+    Returns: the current environment pinned to the account's ``CODEX_HOME``.
+    """
+    print(f"row_id={row.get('id')} home={row.get('home')}", file=sys.stderr)
+    env = dict(os.environ)
+    env.update(_LOGIN_ENV)
+    env["CODEX_HOME"] = str(row["home"])
+    env[INSTANCE_ENV] = str(row["id"])
+    print(sorted(env), file=sys.stderr)
+    return env
+
+
+def _run_codex_login(env: dict[str, str]) -> int:
+    """Run ``codex login`` in the foreground of the console.
+
+    It opens the ChatGPT page and serves the localhost callback, so it must
+    keep running in this console until the browser sign-in returns.
+
+    Parameters: env - environment from :func:`_login_env`.
+    Returns: the ``codex login`` exit status (127 when it cannot start).
+    """
+    print(f"env_home={env.get('CODEX_HOME')}", file=sys.stderr)
+    wrapper = Path.home() / ".local" / "bin" / "codex"
+    binary = str(wrapper) if wrapper.is_file() else (shutil.which("codex") or "codex")
+    try:
+        status = subprocess.run([binary, "login"], env=env, check=False).returncode
+    except OSError as exc:
+        print(f"cannot start codex login: {exc}", file=sys.stderr)
+        status = 127
+    except KeyboardInterrupt:
+        status = 130
+    print(status, file=sys.stderr)
+    return status
+
+
+def _login_with_callback_turn(env: dict[str, str], run_login: Callable[[dict], int]) -> int:
+    """Run one login while no other account is using the localhost callback.
+
+    Every ``codex login`` serves the same localhost callback port, so two
+    accounts signing in at once would cancel each other.
+
+    Parameters: env - login environment; run_login - login runner.
+    Returns: the login exit status.
+    """
+    print(f"env_home={env.get('CODEX_HOME')} run_login={run_login}", file=sys.stderr)
+    callback_lock = _login_lock_dir() / "callback.lock"
+    with _exclusive_lock(callback_lock, blocking=False) as free:
+        if free:
+            status = run_login(env)
+            print(status, file=sys.stderr)
+            return status
+    print("Another Codex account is signing in; waiting for it to finish...", flush=True)
+    with _exclusive_lock(callback_lock, blocking=True):
+        status = run_login(env)
+    print(status, file=sys.stderr)
+    return status
+
+
+def run_login_console(
+    instance_id: int,
+    *,
+    read_line: Callable[[str], str] = input,
+    run_login: Callable[[dict], int] | None = None,
+    sleep: Callable[[float], None] = time.sleep,
+) -> int:
+    """Wait for Enter, then sign one account in with ``codex login``.
+
+    Nothing opens a browser until the user presses Enter here. A failed
+    sign-in offers Enter again; a second console for the same account exits.
+
+    Parameters: instance_id - registered Codex instance id; read_line -
+        prompt reader (EOF means the console was closed); run_login - login
+        runner taking the environment; sleep - pause before the window closes.
+    Returns: 0 after sign-in or when another console owns the account, 1
+        when closed before signing in, 2 for an unknown account.
+    """
+    print(f"instance_id={instance_id} read_line={read_line} run_login={run_login}", file=sys.stderr)
+    try:
+        row = resolve_instance(instance_id)
+    except CodexInstanceError as exc:
+        print(f"acc ca instance: {exc}", file=sys.stderr)
+        print(2, file=sys.stderr)
+        return 2
+    runner = run_login or _run_codex_login
+    label = str(row.get("label") or ("primary" if row.get("builtin") else ""))
+    name = f"Codex account {instance_id}" + (f" ({label})" if label else "")
+    with _exclusive_lock(_console_lock_path(instance_id), blocking=False) as owned:
+        if not owned:
+            print(f"A login console for {name} is already open.", flush=True)
+            print(0, file=sys.stderr)
+            return 0
+        _console_opening_marker(instance_id).unlink(missing_ok=True)
+        env = _login_env(row)
+        print(f"{name} needs ChatGPT sign-in.\nHome: {row['home']}", flush=True)
+        while True:
+            try:
+                read_line("Press Enter to open the ChatGPT sign-in page (close this window to skip): ")
+            except (EOFError, KeyboardInterrupt):
+                print("\nSign-in skipped; nothing was changed.", flush=True)
+                print(1, file=sys.stderr)
+                return 1
+            status = _login_with_callback_turn(env, runner)
+            if status == 0:
+                print(f"{name} is signed in. This window closes in 3 seconds.", flush=True)
+                sleep(3)
+                print(0, file=sys.stderr)
+                return 0
+            print(f"Sign-in did not finish (codex login exited {status}).", flush=True)
 
 
 def shlex_quote(value: str) -> str:
@@ -386,18 +634,16 @@ def create_instance(
 ) -> dict[str, Any]:
     """Provision the next Codex account instance and optionally open login.
 
-    Args:
-        label: Optional human name (for example ``trial``).
-        open_login: When True, open a terminal running ``codex login``.
-        spawn_terminal: Injected launcher used by tests so no window opens.
-            Defaults to :func:`tracker_sessions.spawn_terminal_with_command`.
-
-    Returns:
-        The new public registry row.
+    Parameters: label - optional human name (for example ``trial``);
+        open_login - when True, open the account's press-Enter login console;
+        spawn_terminal - injected launcher used by tests so no window opens,
+        defaulting to :func:`tracker_sessions.spawn_terminal_with_command`.
+    Returns: the new public registry row.
 
     Raises:
         CodexInstanceError: When the isolated home cannot be created.
     """
+    print(f"label={label} open_login={open_login} spawn_terminal={spawn_terminal}", file=sys.stderr)
     registry = load_registry()
     instance_id = _next_instance_id(registry["instances"])
     home = _account_home(instance_id)
@@ -418,21 +664,15 @@ def create_instance(
     save_registry(registry)
     logger.info("created Codex instance id=%s home=%s label=%s", instance_id, home, row["label"])
     if open_login:
-        launcher = spawn_terminal
-        if launcher is None:
-            from tracker_sessions import spawn_terminal_with_command
-
-            launcher = spawn_terminal_with_command
-        command = login_shell_command(str(home))
-        title = f"Codex login [{instance_id}]"
-        status = launcher(command, title=title, kind="codex")
-        if status != 0:
-            logger.warning("Codex login terminal failed id=%s status=%s", instance_id, status)
+        try:
+            open_login_console(instance_id, spawn_terminal=spawn_terminal)
+        except CodexInstanceError as exc:
             raise CodexInstanceError(
-                f"created instance {instance_id} at {home} but could not open a login terminal"
-            )
-        logger.info("opened Codex login terminal id=%s", instance_id)
-    return _row_public(row)
+                f"created instance {instance_id} at {home} but could not open a login console"
+            ) from exc
+    public = _row_public(row)
+    print(public, file=sys.stderr)
+    return public
 
 
 @log_call(logger)
@@ -585,20 +825,56 @@ def selected_codex_home() -> str:
     return str(resolve_selected_instance()["home"])
 
 
+def _instance_id_operand(raw: str) -> int:
+    """Convert an instance id operand for argparse.
+
+    Parameters: raw - operand text from the command line.
+    Returns: the integer instance id.
+
+    Raises:
+        argparse.ArgumentTypeError: When ``raw`` is not an integer.
+    """
+    print(f"raw={raw!r}", file=sys.stderr)
+    try:
+        instance_id = int(raw)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(
+            f"instance id must be an integer, not {raw!r}"
+        ) from exc
+    print(instance_id, file=sys.stderr)
+    return instance_id
+
+
 def _instance_parser() -> argparse.ArgumentParser:
-    """Return the parser for words after ``ca instance``."""
+    """Return the parser for words after ``ca instance``.
+
+    Parameters: none.
+    Returns: the ``acc ca instance`` argument parser.
+    """
+    print("parameters=none", file=sys.stderr)
     parser = argparse.ArgumentParser(
         prog="acc ca instance",
         add_help=True,
         description="Manage extra ChatGPT Codex logins (isolated CODEX_HOME).",
     )
     sub = parser.add_subparsers(dest="action", required=True)
-    create = sub.add_parser("create", help="provision a new Codex home and open login")
+    create = sub.add_parser(
+        "create", help="provision a new Codex home and open its login console"
+    )
     create.add_argument("--label", default="", help="optional display name (for example trial)")
     create.add_argument(
         "--no-login",
         action="store_true",
-        help="create the home without opening a login terminal",
+        help="create the home without opening a login console",
+    )
+    login = sub.add_parser(
+        "login",
+        help="open instance N's login console; press Enter there to sign in",
+    )
+    login.add_argument(
+        "instance_id",
+        type=_instance_id_operand,
+        help="numeric instance id from the list",
     )
     listing = sub.add_parser("list", help="show registered Codex account instances")
     listing.add_argument("--json", action="store_true", help="print machine-readable JSON")
@@ -629,7 +905,33 @@ def _instance_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="update registry and launch_env only; do not kill/resume the pane",
     )
+    print(parser, file=sys.stderr)
     return parser
+
+
+def _open_login_console_action(
+    instance_id: int,
+    spawn_terminal: Callable[..., int] | None,
+) -> int:
+    """Open one account's login console and report the outcome.
+
+    Parameters: instance_id - registered Codex instance id; spawn_terminal -
+        optional injected terminal launcher.
+    Returns: 0 when a console is open for the account.
+
+    Raises:
+        CodexInstanceError: When the id is unknown or no terminal opened.
+    """
+    print(f"instance_id={instance_id} spawn_terminal={spawn_terminal}", file=sys.stderr)
+    if open_login_console(instance_id, spawn_terminal=spawn_terminal):
+        print(
+            f"opened Codex login console for instance {instance_id}; "
+            "press Enter there to sign in"
+        )
+    else:
+        print(f"Codex login console for instance {instance_id} is already open")
+    print(0, file=sys.stderr)
+    return 0
 
 
 @log_call(logger)
@@ -639,28 +941,32 @@ def run_instance_command(
     spawn_terminal: Callable[..., int] | None = None,
     reload_session_fn: Callable[[str], bool] | None = None,
 ) -> int:
-    """Execute ``create`` / ``list`` / ``remove`` / ``retarget``.
+    """Execute ``create`` / ``login`` / ``list`` / ``remove`` / ``retarget``.
 
-    Args:
-        argv: Tokens after ``ca instance``.
-        spawn_terminal: Optional injected login launcher for tests.
-        reload_session_fn: Optional pane reload (tests inject a no-op).
-
-    Returns:
-        Process exit status (0 on success, 2 on usage/state errors).
+    Parameters: argv - tokens after ``ca instance``; spawn_terminal -
+        optional injected login-console launcher for tests;
+        reload_session_fn - optional pane reload (tests inject a no-op).
+    Returns: process exit status (0 on success, 2 on usage/state errors).
     """
+    print(
+        f"argv={argv} spawn_terminal={spawn_terminal} reload_session_fn={reload_session_fn}",
+        file=sys.stderr,
+    )
     if not argv:
         print(
-            "usage: acc ca instance {create,list,remove,retarget} ...",
+            "usage: acc ca instance {create,login,list,remove,retarget} ...",
             file=sys.stderr,
         )
+        print(2, file=sys.stderr)
         return 2
     parser = _instance_parser()
     try:
         args = parser.parse_args(argv)
     except SystemExit as exc:
         code = exc.code if isinstance(exc.code, int) else 2
-        return 0 if code in (0, None) else 2
+        status = 0 if code in (0, None) else 2
+        print(status, file=sys.stderr)
+        return status
     try:
         if args.action == "list":
             rows = list_instances()
@@ -668,6 +974,7 @@ def run_instance_command(
                 print(json.dumps({"instances": rows}, indent=2))
             else:
                 print(format_instance_list(rows))
+            print(0, file=sys.stderr)
             return 0
         if args.action == "create":
             row = create_instance(
@@ -682,8 +989,13 @@ def run_instance_command(
             )
             print(f"launch with: {INSTANCE_ENV}={row['id']} ca \"your prompt\"")
             if not args.no_login:
-                print("complete ChatGPT login in the new terminal, then run the command above.")
+                print("press Enter in the new console to sign in, then run the command above.")
+            print(0, file=sys.stderr)
             return 0
+        if args.action == "login":
+            status = _open_login_console_action(args.instance_id, spawn_terminal)
+            print(status, file=sys.stderr)
+            return status
         if args.action == "remove":
             try:
                 instance_id = int(args.instance_id)
@@ -693,6 +1005,7 @@ def run_instance_command(
                 ) from exc
             row = remove_instance(instance_id, keep_home=args.keep_home)
             print(f"removed Codex instance {row['id']} home={row['home']}")
+            print(0, file=sys.stderr)
             return 0
         if args.action == "retarget":
             try:
@@ -763,15 +1076,18 @@ def run_instance_command(
                 f"retargeted Codex instance {row['id']} home={row['home']}"
                 + (f" session={session_id}" if session_id else "")
             )
+            print(0, file=sys.stderr)
             return 0
     except CodexInstanceError as exc:
         logger.warning("codex instance command failed action=%s error=%s", args.action, exc)
         print(f"acc ca instance: {exc}", file=sys.stderr)
+        print(2, file=sys.stderr)
         return 2
     print(
-        "usage: acc ca instance {create,list,remove,retarget} ...",
+        "usage: acc ca instance {create,login,list,remove,retarget} ...",
         file=sys.stderr,
     )
+    print(2, file=sys.stderr)
     return 2
 
 
@@ -782,3 +1098,45 @@ def _reload_retargeted_session(session_id: str) -> bool:
     entry = get_session(session_id) or {}
     runtime_id = str(entry.get("runtime_session_id") or "")
     return bool(runtime_id) and reload_session(session_id, runtime_session_id=runtime_id)
+
+
+def _parse_console_argv(argv: list[str]) -> int:
+    """Parse ``login-console N`` for the terminal entrypoint.
+
+    Parameters: argv - arguments after the script path.
+    Returns: the instance id; argparse exits with status 2 on bad input.
+    """
+    print(f"argv={argv}", file=sys.stderr)
+    parser = argparse.ArgumentParser(
+        prog="codex_account_instances.py",
+        description="Run one Codex account's press-Enter login console.",
+    )
+    sub = parser.add_subparsers(dest="action", required=True)
+    console = sub.add_parser(LOGIN_CONSOLE_ACTION, help="wait for Enter, then run codex login")
+    console.add_argument("instance_id", type=_instance_id_operand)
+    instance_id = parser.parse_args(argv).instance_id
+    print(instance_id, file=sys.stderr)
+    return instance_id
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Run the login console that :func:`open_login_console` starts.
+
+    Parameters: argv - arguments after the script path (defaults to
+        ``sys.argv[1:]``).
+    Returns: the console exit status (2 for usage errors).
+    """
+    print(f"argv={argv}", file=sys.stderr)
+    try:
+        instance_id = _parse_console_argv(sys.argv[1:] if argv is None else argv)
+    except SystemExit as exc:
+        status = exc.code if isinstance(exc.code, int) else 2
+        print(status, file=sys.stderr)
+        return status
+    status = run_login_console(instance_id)
+    print(status, file=sys.stderr)
+    return status
+
+
+if __name__ == "__main__":
+    sys.exit(main())
