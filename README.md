@@ -603,8 +603,32 @@ Use `--` if a literal prompt must start with an option-looking word.
   starting an agent. Use `cap -ng "prompt"` when Cursor or another client should
   receive the prompt without the `/goal` prefix.
 - Extra ChatGPT Codex logins are isolated homes, not extra wrappers:
-  `acc ca instance create` (optional `--label trial`) opens a new terminal
-  running `codex login` against `~/.codex-account-N`. `acc ca instance list`
+  `acc ca instance create` (optional `--label trial`, or `--no-login`) opens
+  the account's sign-in console for `~/.codex-account-N`. `acc ca instance
+  login N` opens that console for any account that needs signing in again,
+  for example after its ChatGPT token expires. The console only shows which
+  account it is for. Nothing opens a browser until you press Enter there;
+  Enter then runs `codex login`, which keeps its localhost callback alive until
+  the browser sign-in returns. A failed sign-in offers Enter again, and the
+  window closes three seconds after success. There is only ever one console
+  per account: a repeat `login N` reports "already open". Two accounts never
+  sign in at the same time, because each `codex login` uses the same
+  localhost callback port, so a second console waits its turn. The status-bar
+  poller requests this console automatically, once, when an account's
+  debug console shows the ChatGPT sign-in screen:
+
+  ```bash
+  acc ca instance login 3     # open account 3's console, then press Enter in it
+  acc ca instance create --label trial
+  ```
+
+  Headless Codex subcommands (`codex plugin list --json`, `login`, `logout`,
+  `mcp`, `exec`, `review`, `completion`, `features`, `doctor`, `apply`,
+  `app-server`, …) run directly through the `codex`/`qwen`/`openr`/`nvi`
+  wrappers. Only a prompt or the TUI subcommands (`resume`, `fork`, `agents`,
+  `cloud`) become tracked terminal sessions, so an installer that lists
+  plugins for every Codex home no longer opens a window per call.
+  `acc ca instance list`
   shows every account; `acc ca instance remove N` drops extras (id 1 is the
   existing `~/.codex` and cannot be removed). Launch with `ca2 "prompt"` (or
   `cx2`, `cr2` / `cac2`). A numbered fresh launch (`ca1`…`ca9` or `cx1`…`cx9`) changes the
