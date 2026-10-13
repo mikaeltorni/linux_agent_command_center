@@ -1726,9 +1726,14 @@ Phrase Automation's internal transfer marker; the note's reserved
 Every project tagged in Phrase Automation's Projects menu carries a desktop
 workspace, and a workspace can additionally be pinned to a monitor (Left Ctrl +
 Left Alt + `1`–`6`) and a half-screen tile. ACC reads its shared project catalog
-and Phrase's workspace placement settings for every tracked launch. An agent started from the command line (`ca`,
-`cca`, `cla`, and the other harnesses) and an ACC-owned window reopened from Super+S stay on the desktop you are viewing. Monitor and tile still follow the project row. When that desktop cannot be read, the window uses the project's workspace. Moving the window to another workspace and then closing the console you typed in left the tmux session running where you could not see it. Phrase-owned In Progress windows keep using Phrase
-Automation's equivalent placement path, and the two paths are drift-guarded by
+and Phrase's workspace placement settings for every tracked launch. An agent
+started from the command line (`ca`, `cca`, `cla`, and the other harnesses), or
+an ACC-owned window reopened from Super+S, uses the project's workspace,
+monitor, and tile regardless of where the command was issued. For example,
+launching an ACC task from workspace 2 routes its new terminal to ACC's assigned
+workspace 5. Existing windows retain their current placement. Phrase-owned
+In Progress windows use Phrase Automation's equivalent placement path, and the
+two paths are drift-guarded by
 `tests/test_workspace_placement_parity.py`. Projects without a workspace tag
 use workspace **6** by default, editable with `acc dws N` (workspace numbers 1–10).
 Phrase Automation shows inherited assignments as `W6 (default)`. `acc dws`
@@ -1763,13 +1768,16 @@ Phrase Automation uses. Monitor and tile moves go through the active
 that opens a new terminal is identified by that terminal's process id; a launch
 that attaches in place — a Phrase-branded notes window, or an ACC provider
 window of the same kind — is identified by the launching window's own
-`WINDOWID`, and it stays on the desktop you are viewing. Monitor and tile still apply.
-Once a new terminal is on that desktop, ACC asks
+`WINDOWID`. Both paths use the project's assigned workspace, monitor, and tile.
+Once a new terminal is on its destination desktop, ACC asks
 `automatic-window-tiling@local` to apply the Super+T application grid on that
 window's workspace and monitor without changing the active workspace or focus.
-New terminals with an inherited assignment stay on the viewed desktop and are gridded there. When the view cannot be read, they use the assigned workspace. The
-detached placement runner does this for `ca1` and the other provider commands;
-in-place attaches keep their existing placement behavior.
+New terminals with an inherited assignment use the configured default workspace
+and are gridded there. The detached placement runner does this for `ca1` and
+the other provider commands; in-place attaches use the same assignment.
+Use `acc help ws` for the routing rules and assignment examples. Updating an
+assignment with `acc ws N` affects future launches without moving existing
+windows.
 A command-line launch from a generic Kitty still opens a new
 `kitty-acc-agent-<kind>` window even when the project has Phrase notes env
 vars, so Grok/Codex/Claude keep their own taskbar icons. If that Kitty process
