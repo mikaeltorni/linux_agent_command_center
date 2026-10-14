@@ -1852,20 +1852,34 @@ their workspace and monitor.
 
 ACC remembers each attached agent terminal's actual monitor automatically,
 including moves made by dragging the window or using monitor hotkeys. Reopen
-that session with **Super+S** or `acc sessions attach SESSION_ID` and its
+that session with **Super+S**, Notes **Ctrl+Shift+R**, Notes **Enter**, or
+`acc sessions attach SESSION_ID` and its
 terminal returns to the remembered connected display. This preference wins
 over the workspace monitor; the project's workspace and tile still apply.
 Display identity is saved in `sessions/registry.json` under the tracker state
 directory, so monitor renumbering and uniquely identifiable panels moving to
 another connector retain the preference. A disconnected or unreadable display
 uses the configured workspace monitor, then the primary display. No manual
-save command is needed.
+save command is needed. Notes reopening uses the same saved display resolver,
+so its final batch placement keeps the saved monitor instead of overriding it
+with the workspace's default monitor. Display discovery also works when the
+launcher runs inside a Python virtual environment without GNOME bindings.
+
+After graphical login following a reboot, Phrase Automation automatically
+reopens saved sessions for unbenched **In Progress** tasks, including sessions
+whose tmux panes disappeared. Recovery runs once per boot in a background
+worker, uses the task's exact saved conversation, and skips already attached
+windows. Historical and ambiguous bookmarks are not launched; a note without
+an identifiable saved conversation remains available for explicit recovery.
+ACC's separate `sessions restore` bulk-history opt-in remains disabled by
+default; it is not needed for this In Progress recovery.
 
 The tracker samples attached terminals every five seconds and waits ten
 seconds after opening a session for launch placement to settle before saving.
 Leave a moved terminal open for a polling interval before closing it. Display
 observation and placement require the GNOME session bus and an X11 window
-accessible through `xdotool`; unavailable probes preserve the last saved
+accessible through `xdotool` or ACC’s current-boot published terminal geometry;
+older-boot geometry is ignored. Unavailable probes preserve the last saved
 preference and never prevent attaching the agent.
 
 Phrase-owned In Progress windows use Phrase
