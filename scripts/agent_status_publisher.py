@@ -283,7 +283,11 @@ def resolve_provider_wait(
             reset_at = None
     else:
         pane_state.pop("queued_reset_at", None)
-    if decision.phase not in {PHASE_DRAFT, PHASE_INTERRUPTED}:
+    finished_work = decision.phase == PHASE_DONE and (
+        decision.reason in {"completed-footer", "completed-hook"}
+        or bool(pane_completed_footer(pane_text))
+    )
+    if not finished_work and decision.phase not in {PHASE_DRAFT, PHASE_INTERRUPTED}:
         if reset_at is not None:
             decision = LifecycleDecision("RATE", "auto-continue-reset")
         elif limit_timer is not None and not (
