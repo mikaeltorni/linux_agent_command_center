@@ -427,6 +427,57 @@ def test_publisher_respects_completed_footer_when_stop_hook_was_missed(footer):
     assert (entry.phase, entry.phase_reason) == (PHASE_DONE, "completed-footer")
 
 
+def test_finished_session_stays_done_while_the_account_is_rate_limited():
+    """A completed task stays done. RATE remains for a session still waiting to start.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    now = _now()
+    status = {"clis": {"codex": {"enabled": True, "instances": [
+        {"id": 1, "selected": True, "windows": [{
+            "label": "week", "used_percent": 100.0,
+            "resets_at": now.timestamp() + 3600,
+        }]},
+    ]}}}
+    finished_pane = (
+        "• Working (3m 12s • esc to interrupt)\n"
+        "─ Worked for 3m ─\n\n"
+        "› Ask Codex to do anything\n\n"
+        "  GPT-6-Luna xhigh · Context 25% left\n"
+        "  ? for shortcuts                  ⚠ 4 warnings · f2 to view\n"
+    )
+    waiting_pane = "› Ask Codex to do anything\n"
+    panes = {
+        "acc-codex-finished": finished_pane,
+        "acc-codex-waiting": waiting_pane,
+    }
+    state = {"agents": {
+        "finished": {
+            "token": "finished", "kind": "codex", "feature_key": "fk-finished",
+            "active_turn": False,
+            "active_started_at": (now - timedelta(minutes=5)).isoformat(),
+            "active_completed_at": (now - timedelta(minutes=1)).isoformat(),
+        },
+    }}
+    registry = [
+        {"id": "finished", "kind": "codex", "tmux_name": "acc-codex-finished",
+         "launch_env": {"CODEX_AGENT_FEATURE_KEY": "fk-finished", "ACC_CODEX_INSTANCE": "1"}},
+        {"id": "waiting", "kind": "codex", "tmux_name": "acc-codex-waiting",
+         "launch_env": {"ACC_CODEX_INSTANCE": "1"}},
+    ]
+    entries = build_agent_status_entries(
+        state, registry, now=now, capture_pane=lambda name: panes[name],
+        tmux_has_session=lambda _: True, activity_state={},
+        tmux_session_starts=lambda: {}, rate_limit_status=status,
+    )
+    by_tmux = {entry.tmux_name: entry for entry in entries}
+    assert by_tmux["acc-codex-finished"].phase == PHASE_DONE
+    assert by_tmux["acc-codex-waiting"].phase == "RATE"
+    print(None)
+
+
 def test_lifecycle_decision_records_the_winning_running_evidence():
     """A yellow running phase must explain which current signal selected it."""
     decision = resolve_lifecycle_decision(
