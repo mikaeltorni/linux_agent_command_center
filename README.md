@@ -1512,7 +1512,7 @@ not keep separate mute flags. Start, follow-up, finish, clarification, rate-limi
 and warning speech all receive this shared setting, including detached
 announcements from the tracker monitor. Switching state speaks its own confirmation line
 — "silent mode enabled / unmuted" — that always plays, even while muted, so the
-toggle is audible.
+toggle is audible. The confirmation omits the terminal workspace suffix.
 
 ```bash
 acc silent on      # mute all announcements
