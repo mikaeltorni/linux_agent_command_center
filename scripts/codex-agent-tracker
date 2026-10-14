@@ -95,7 +95,7 @@ from tracker_phrase_automation import (
     phrase_automation_linkage_from_env,
 )
 from session_prompt_history import discussion_for_session, prompts_for_session, show_prompt_history_popup
-from stale_pane_monitor import capture_pane_tail, resolve_agent_workspace_number, update_stopped_agents_from_panes
+from stale_pane_monitor import capture_pane_tail, native_interruption_times, resolve_agent_workspace_number, update_stopped_agents_from_panes
 from rate_limit_timer import read_status as read_rate_limit_status, timer_for_kind
 from agent_workflow_status import restart_registered_workflow, finish_registered_workflow
 from agent_status_publisher import background_status_publisher, provider_error_message, publish_agent_status_tick, read_status_snapshot
@@ -8251,27 +8251,33 @@ def cmd_turn_complete(args) -> int:
                 )
                 break
         if completed_agent:
+            native_abort = native_interruption_times(state).get(completed_agent.get("token", ""))
+            started_at = parse_time(completed_agent.get("active_started_at"))
+            interrupted = native_abort is not None and (started_at is None or started_at <= native_abort)
             finish_agent_workflow(completed_agent, completed_agent.get('active_completed_at') or now(),
-                                  'Complete' if args.status == 0 else 'Interrupted')
-            finish_key = queue_id or completed_agent.get("token", "") or token
-            announce_finish_once(
-                state,
-                finish_key,
-                voice_label(
-                    completed_agent.get("agent_display", ""),
-                    completed_agent.get("label", ""),
-                    completed_agent.get("kind", ""),
-                ),
-                completed_agent.get("voice", ""),
-                completed_agent.get("codex_home", ""),
-                completed_agent.get("project_name", ""),
-                completed_agent.get("project_path") or completed_agent.get("cwd", ""),
-                completed_agent.get("task_description", ""),
-                final_turn_completion_message(state, completed_agent),
-                completed_agent.get("model_name", ""),
-                completed_agent.get("feature_key", ""),
-                int(completed_agent.get("child_pid") or completed_agent.get("pid") or 0),
-            )
+                                  'Interrupted' if interrupted or args.status != 0 else 'Complete')
+            if not interrupted:
+                finish_key = queue_id or completed_agent.get("token", "") or token
+                announce_finish_once(
+                    state,
+                    finish_key,
+                    voice_label(
+                        completed_agent.get("agent_display", ""),
+                        completed_agent.get("label", ""),
+                        completed_agent.get("kind", ""),
+                    ),
+                    completed_agent.get("voice", ""),
+                    completed_agent.get("codex_home", ""),
+                    completed_agent.get("project_name", ""),
+                    completed_agent.get("project_path") or completed_agent.get("cwd", ""),
+                    completed_agent.get("task_description", ""),
+                    final_turn_completion_message(state, completed_agent),
+                    completed_agent.get("model_name", ""),
+                    completed_agent.get("feature_key", ""),
+                    int(completed_agent.get("child_pid") or completed_agent.get("pid") or 0),
+                )
+            else:
+                append_log(f"finish speech suppressed for interrupted turn token={completed_agent.get('token', '')}")
             if completed_agent.get("kind") == "qwen":
                 queue_qwen_interrupt(state, completed_agent, "notify-turn-complete")
                 should_spawn_interrupt_processor = True

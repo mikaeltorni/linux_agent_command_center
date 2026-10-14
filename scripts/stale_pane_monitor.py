@@ -460,6 +460,41 @@ def stopped_announcement_text(agent: dict[str, Any], reason: str) -> str:
     return f"{message} {reason_text}".strip()
 
 
+def interrupted_announcement_text(agent: dict[str, Any]) -> str:
+    """Identify the interrupted agent and clearly state that its work stopped.
+
+    Parameters: agent - tracked model, project and fallback launcher label.
+    Returns: interruption speech without terminal help or quota notices.
+    """
+    print(f"agent={agent}")
+    model = str(agent.get("model_name") or "").strip()
+    project = str(agent.get("project_name") or agent.get("label") or "Agent").strip()
+    prefix = f"{model}. " if model else ""
+    result = f"{prefix}Project {project} was interrupted. Work has stopped."
+    print(result)
+    return result
+
+
+def blocked_announcement_reason(agent: dict[str, Any], phase: str, reason: str) -> str:
+    """Give an interruption a stable per-turn identity for persistent speech dedupe.
+
+    Parameters: agent - tracked start and interruption times; phase - stopped category;
+        reason - captured stop reason for ordinary capacity blocks.
+    Returns: the ordinary reason or a stable interrupted-turn identity.
+    """
+    print(f"agent={agent} phase={phase} reason={reason}")
+    result = reason
+    if phase == INTERRUPTED_RUN_PHASE:
+        # A pane can detect an abort before JSONL catches up. Its native start
+        # remains the same, so receiving the exact abort cannot repeat speech.
+        event = (_parse_iso(agent.get("active_started_at"))
+                 or _parse_iso(agent.get("interrupted_at"))
+                 or _parse_iso(agent.get("stopped_at")))
+        result = f"INTERRUPTED:{event.isoformat() if event else reason}"
+    print(result)
+    return result
+
+
 def _clear_blocked_fields(agent: dict[str, Any]) -> None:
     """Drop the stop/run-phase bookkeeping fields from a tracker agent record."""
     agent.pop("run_phase", None)
@@ -543,15 +578,14 @@ def update_stopped_agents_from_panes(
     """Combine matched native aborts and live panes into stopped run phases.
 
     Native abort evidence persists across hidden banners and transient capture
-    failures until this exact launcher accepts a newer native start. STOPPED
-    capacity conditions retain their existing speech; interruption speech is
-    handled separately.
+    failures until this exact launcher accepts a newer native start. Both
+    capacity stops and interrupted turns announce once after successful TTS.
 
     Parameters: state - mutable tracker snapshot; registry_rows - registered sessions;
         now - reference clock; capture_pane - pane capture; tmux_has_session - live probe;
         run_agent_tts - speech delegate; agent_tts_available - speech probe;
         append_log - existing tracker event sink; resolve_agent_workspace - workspace resolver.
-    Returns: count of newly announced STOPPED events this tick.
+    Returns: count of successfully announced stopped or interrupted events.
     """
     print(f"state={state} registry_rows={registry_rows} now={now} capture_pane={capture_pane} tmux_has_session={tmux_has_session} run_agent_tts={run_agent_tts} agent_tts_available={agent_tts_available} append_log={append_log} resolve_agent_workspace={resolve_agent_workspace}")
     reference = now or datetime.now(timezone.utc)
@@ -594,14 +628,14 @@ def update_stopped_agents_from_panes(
         else:
             agent.pop("native_interrupted_at", None)
         pane_text = capture(tmux_name)
-        if pane_text is None:
+        if pane_text is None and not native_blocked:
             # A transient tmux capture failure says nothing about pane state.
             # Preserve STOPPED dedupe until a later successful capture proves
             # that the blocker changed or recovered.
             blocked_or_unobserved_tokens.add(token)
             continue
         phase_match = ((INTERRUPTED_RUN_PHASE, "Conversation interrupted")
-                       if native_blocked else pane_run_phase(pane_text))
+                       if native_blocked else pane_run_phase(pane_text or ""))
         if not phase_match or phase_match[0] != INTERRUPTED_RUN_PHASE:
             agent.pop("interrupted_at", None)
         elif interruption_has_resumed(agent):
@@ -629,13 +663,13 @@ def update_stopped_agents_from_panes(
             append_log(
                 f"{phase.lower()} agent token={token} tmux={tmux_name} reason={reason!r}"
             )
-        if phase != STOPPED_RUN_PHASE:
-            continue
-        if _stopped_already_announced(state, token=token, reason=reason):
+        announcement_reason = blocked_announcement_reason(agent, phase, reason)
+        if _stopped_already_announced(state, token=token, reason=announcement_reason):
             continue
         voice = str(agent.get("voice") or "af_bella").strip() or "af_bella"
         codex_home = str(agent.get("codex_home") or "").strip()
-        speech = stopped_announcement_text(agent, reason)
+        speech = (interrupted_announcement_text(agent) if phase == INTERRUPTED_RUN_PHASE
+                  else stopped_announcement_text(agent, reason))
         if run_agent_tts is None:
             continue
         if agent_tts_available is not None and not agent_tts_available():
@@ -668,9 +702,11 @@ def update_stopped_agents_from_panes(
                 )
             continue
         _record_stopped_announcement(
-            state, token=token, reason=reason, now=reference
+            state, token=token, reason=announcement_reason, now=reference
         )
         agent["stopped_tts_at"] = reference.isoformat()
+        if append_log is not None:
+            append_log(f"{phase.lower()} tts delivered token={token} text={speech!r}")
         announced += 1
 
     for token, agent in list(agents.items()):
@@ -680,11 +716,13 @@ def update_stopped_agents_from_panes(
             continue
         if str(agent.get("run_phase") or "").strip().upper() not in _BLOCKED_RUN_PHASES:
             continue
-        if str(agent.get("run_phase") or "").strip().upper() == STOPPED_RUN_PHASE:
+        previous_phase = str(agent.get("run_phase") or "").strip().upper()
+        if previous_phase in _BLOCKED_RUN_PHASES:
             _clear_stopped_announcement(
                 state,
                 token=token,
-                reason=str(agent.get("stopped_reason") or "").strip(),
+                reason=blocked_announcement_reason(agent, previous_phase,
+                    str(agent.get("stopped_reason") or "").strip()),
             )
             if append_log is not None:
                 append_log(
