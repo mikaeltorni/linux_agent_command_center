@@ -4911,10 +4911,11 @@ def recover_registered_session_turns(state: dict, files: list[Path]) -> None:
             key = str(path)
             context = contexts.setdefault(key, {})
             if (context.get("lifecycle_agent_token") == agent.get("token")
-                    and context.get("lifecycle_binding_version") == 3):
+                    and context.get("lifecycle_binding_version") == 4):
                 continue
             latest_start = None
             latest_end = None
+            latest_outcome = "Complete"
             cwd = ""
             try:
                 with path.open(encoding="utf-8") as stream:
@@ -4936,6 +4937,7 @@ def recover_registered_session_turns(state: dict, files: list[Path]) -> None:
                         elif payload.get("type") in {"task_complete", "turn_aborted"}:
                             if latest_start and payload.get("turn_id") in {None, "", latest_start[0]}:
                                 latest_end = item.get("timestamp", "")
+                                latest_outcome = "Interrupted" if payload.get("type") == "turn_aborted" else "Complete"
                     offset = stream.tell()
             except OSError as exc:
                 append_log(f"session lifecycle recovery failed path={path}: {exc}")
@@ -4943,7 +4945,7 @@ def recover_registered_session_turns(state: dict, files: list[Path]) -> None:
             bindings[key] = agent.get("token", "")
             context.update({"session_id": runtime_id, "cwd": cwd,
                             "lifecycle_agent_token": agent.get("token", ""),
-                            "lifecycle_binding_version": 3})
+                            "lifecycle_binding_version": 4})
             if latest_start:
                 started = parse_time(latest_start[1])
                 registered = parse_time(agent.get("started_at"))
@@ -4967,6 +4969,8 @@ def recover_registered_session_turns(state: dict, files: list[Path]) -> None:
                     mark_agent_turn_started(state, agent, path, context)
                 else:
                     context["last_completed_turn_id"] = latest_start[0]
+                    context["task_completed_at"] = latest_end
+                    context["workflow_outcome"] = latest_outcome
                     agent["active_turn"] = False
                     agent["active_turn_id"] = ""
                     started = parse_time(latest_start[1])

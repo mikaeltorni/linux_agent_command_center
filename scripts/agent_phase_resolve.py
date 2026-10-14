@@ -745,7 +745,7 @@ def resolve_blocked_phase(
     """Return STOPPED/INTERRUPTED when published or pane UI reports a block.
 
     Parameters: agent - tracker record; pane_text - capture for current banner verification.
-    Returns: blocked phase, or None when the pane or a newer start proves recovery.
+    Returns: blocked phase; native aborts persist until a newer start, while pane-only banners clear after resumed output.
     """
     print(f"agent={agent} pane_text={pane_text}")
     record = agent or {}
@@ -753,6 +753,11 @@ def resolve_blocked_phase(
     live = pane_run_phase(pane_text) if pane_text else None
     live_phase = live[0] if live else None
 
+    if parse_iso_timestamp(record.get("native_interrupted_at")) and not interruption_has_resumed(record):
+        # The native aborted end owns this turn even while history is visible
+        # or tmux capture is unavailable. Only a newer start releases it.
+        print(PHASE_INTERRUPTED)
+        return PHASE_INTERRUPTED
     if interruption_has_resumed(record):
         if published == PHASE_INTERRUPTED:
             published = ""
