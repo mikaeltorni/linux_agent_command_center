@@ -275,6 +275,7 @@ MANAGEMENT_EXAMPLES: dict[str, tuple[str, ...]] = {
         "Subdirectories and linked worktrees use the primary repository's assignment.",
         "Future CLI launches and reopened ACC windows use the project workspace, regardless of the issuing desktop.",
         "Existing windows keep their placement; assigning a workspace does not move them.",
+        "An unassigned monitor defaults to GNOME's primary monitor when detectable; explicit workspace monitor settings still win.",
     ),
     "projects": (
         "acc projects list               list the shared catalog as JSON (acc projects also lists)",

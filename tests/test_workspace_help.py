@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @pytest.mark.parametrize('topic, expected', [
     ('dws', ('workspace', '1 through 10', 'acc dws 6', 'ACC_DEFAULT_WORKSPACE', 'default')),
-    ('ws', ('workspace', '--clear', 'acc ws 4', 'acc projects add', 'registered', 'current', 'project workspace', 'issuing desktop', 'Existing windows')),
+    ('ws', ('workspace', '--clear', 'acc ws 4', 'acc projects add', 'registered', 'current', 'project workspace', 'issuing desktop', 'Existing windows', 'primary monitor')),
     ('projects', ('list', 'add', 'path', '--name', '--label', '--color', 'acc projects add', 'current', 'JSON')),
 ])
 def test_workspace_help_topics(tmp_path, topic, expected):
@@ -46,7 +46,7 @@ def test_full_help_covers_workspace_commands(tmp_path):
     assert result.returncode == 0
     for value in ('acc dws 6', 'acc ws 4', 'acc ws --clear', 'acc projects list',
                   'acc projects add', '--name', '--label', '--color',
-                  'ACC_DEFAULT_WORKSPACE', 'ACC_PROJECTS_FILE', 'project workspace', 'issuing desktop', 'Existing windows'):
+                  'ACC_DEFAULT_WORKSPACE', 'ACC_PROJECTS_FILE', 'project workspace', 'issuing desktop', 'Existing windows', 'primary monitor'):
         assert value in result.stdout, f'complete help omits {value}'
     assert not settings.exists()
     print(None)
