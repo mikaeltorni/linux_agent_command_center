@@ -511,7 +511,13 @@ def test_update_stopped_agents_sends_empty_workspace_when_unresolved():
     assert args[args.index("--workspace") + 1] == ""
 
 
-def test_update_stopped_agents_publishes_interrupted_without_tts():
+def test_update_stopped_agents_publishes_interrupted_and_announces_it():
+    """Publish the interruption and delegate its first announcement.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
     state = {
         "agents": {
             "tok-int": {
@@ -544,9 +550,11 @@ def test_update_stopped_agents_publishes_interrupted_without_tts():
     )
     agent = state["agents"]["tok-int"]
     assert agent["run_phase"] == INTERRUPTED_RUN_PHASE
-    assert announced == 0
-    assert tts_calls == []
+    assert announced == 1
+    assert len(tts_calls) == 1
+    assert "interrupted" in tts_calls[0][tts_calls[0].index("--text") + 1].lower()
 
+    print(None)
 
 def test_update_stopped_agents_retries_tts_after_failure_without_recording_dedupe():
     state = {
