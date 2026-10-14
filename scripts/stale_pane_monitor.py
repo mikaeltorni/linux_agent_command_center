@@ -482,6 +482,28 @@ def interruption_has_resumed(agent: dict[str, Any]) -> bool:
     return result
 
 
+def native_interruption_times(state: dict[str, Any]) -> dict[str, datetime]:
+    """Index validated interrupted ends of each session's current native turn.
+
+    Parameters: state - tracker snapshot with exact lifecycle contexts.
+    Returns: launcher tokens mapped to their latest matched native abort instant.
+    """
+    print(f"state={state}")
+    result: dict[str, datetime] = {}
+    for context in (state.get("session_context") or {}).values():
+        if not isinstance(context, dict) or context.get("workflow_outcome") != "Interrupted":
+            continue
+        token = context.get("lifecycle_agent_token")
+        turn = context.get("turn_id")
+        if not token or not turn or context.get("last_completed_turn_id") != turn:
+            continue
+        ended = _parse_iso(context.get("task_completed_at"))
+        if ended is not None and (token not in result or ended > result[token]):
+            result[token] = ended
+    print(result)
+    return result
+
+
 def _mark_agent_run_phase(
     agent: dict[str, Any],
     *,
@@ -518,7 +540,12 @@ def update_stopped_agents_from_panes(
         [dict[str, Any], list[dict[str, Any]]], str
     ] | None = None,
 ) -> int:
-    """Observe live panes, publish INTERRUPTED/STOPPED phases, and announce STOPPED once.
+    """Combine matched native aborts and live panes into stopped run phases.
+
+    Native abort evidence persists across hidden banners and transient capture
+    failures until this exact launcher accepts a newer native start. STOPPED
+    capacity conditions retain their existing speech; interruption speech is
+    handled separately.
 
     Parameters: state - mutable tracker snapshot; registry_rows - registered sessions;
         now - reference clock; capture_pane - pane capture; tmux_has_session - live probe;
@@ -539,6 +566,7 @@ def update_stopped_agents_from_panes(
     live_names = list_live_acc_tmux_names(registry_rows, tmux_has_session=tmux_has_session)
     announced = 0
     blocked_or_unobserved_tokens: set[str] = set()
+    native_ends = native_interruption_times(state)
 
     for tmux_name in live_names:
         agent: dict[str, Any] | None = None
@@ -554,6 +582,17 @@ def update_stopped_agents_from_panes(
         token = str(agent.get("token") or "").strip()
         if not token:
             continue
+        native_end = native_ends.get(token)
+        started = _parse_iso(agent.get("active_started_at"))
+        native_blocked = native_end is not None and (started is None or started <= native_end)
+        if native_blocked:
+            agent["native_interrupted_at"] = native_end.isoformat()
+            agent["interrupted_at"] = native_end.isoformat()
+            _mark_agent_run_phase(agent, phase=INTERRUPTED_RUN_PHASE,
+                reason="Conversation interrupted", now=native_end)
+            blocked_or_unobserved_tokens.add(token)
+        else:
+            agent.pop("native_interrupted_at", None)
         pane_text = capture(tmux_name)
         if pane_text is None:
             # A transient tmux capture failure says nothing about pane state.
@@ -561,7 +600,8 @@ def update_stopped_agents_from_panes(
             # that the blocker changed or recovered.
             blocked_or_unobserved_tokens.add(token)
             continue
-        phase_match = pane_run_phase(pane_text)
+        phase_match = ((INTERRUPTED_RUN_PHASE, "Conversation interrupted")
+                       if native_blocked else pane_run_phase(pane_text))
         if not phase_match or phase_match[0] != INTERRUPTED_RUN_PHASE:
             agent.pop("interrupted_at", None)
         elif interruption_has_resumed(agent):
