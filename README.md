@@ -1787,11 +1787,32 @@ monitor, and tile regardless of where the command was issued. For example,
 launching an ACC task from workspace 2 routes its new terminal to ACC's assigned
 workspace 5. When that workspace has no monitor override, new launches use
 GNOME's primary monitor (monitor 2 on this desktop), rather than the screen
-holding the focused window. An explicit workspace monitor still takes priority.
+holding the focused window. For a fresh session, an explicit workspace monitor
+takes priority over the primary display.
 The primary monitor is detected from GNOME's logical display order; if the
 session bus or display information is unavailable, ACC leaves the monitor
 unchanged and still applies the workspace assignment. Existing windows keep
-their workspace and monitor. Phrase-owned In Progress windows use Phrase
+their workspace and monitor.
+
+ACC remembers each attached agent terminal's actual monitor automatically,
+including moves made by dragging the window or using monitor hotkeys. Reopen
+that session with **Super+S** or `acc sessions attach SESSION_ID` and its
+terminal returns to the remembered connected display. This preference wins
+over the workspace monitor; the project's workspace and tile still apply.
+Display identity is saved in `sessions/registry.json` under the tracker state
+directory, so monitor renumbering and uniquely identifiable panels moving to
+another connector retain the preference. A disconnected or unreadable display
+uses the configured workspace monitor, then the primary display. No manual
+save command is needed.
+
+The tracker samples attached terminals every five seconds and waits ten
+seconds after opening a session for launch placement to settle before saving.
+Leave a moved terminal open for a polling interval before closing it. Display
+observation and placement require the GNOME session bus and an X11 window
+accessible through `xdotool`; unavailable probes preserve the last saved
+preference and never prevent attaching the agent.
+
+Phrase-owned In Progress windows use Phrase
 Automation's equivalent placement path, and the
 two paths are drift-guarded by
 `tests/test_workspace_placement_parity.py`. Projects without a workspace tag
