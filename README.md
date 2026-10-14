@@ -1420,11 +1420,20 @@ still update the run timer and queue, but do not speak. Opening a background
 terminal or closing a saved session in Phrase Automation therefore cannot
 produce a finish announcement on its own.
 
-When the last active agent turn finishes, its done announcement appends
-“All agents finished.” For example: “Project widget done with testing.
-All agents finished.” Idle sessions and the brief completed-task display do
-not count as running turns. The suffix follows the accepted end hook, so
-duplicate or stale hooks do not repeat it; silent mode still mutes it.
+Whenever the shared running-agent count drops from a positive number to zero,
+ACC announces “All agents finished.” This includes completion, rate limits,
+interruptions, waiting for input, and the last running window closing or
+disappearing. Both the background status publisher and public lifecycle/watch
+commands observe the transition; native starts are recorded even when a whole
+turn arrives in one scan. Idle sessions and the brief completed-task display
+do not count as running work.
+
+When the end hook observes the transition first, its done announcement appends
+the sentence: “Project widget done with testing. All agents finished.” Other
+paths queue the sentence separately, without waiting for an end hook. A shared
+persisted record prevents repeat polling, concurrent observers, stale snapshots,
+and late hooks from repeating it. Resuming work rearms the next transition;
+starting up with no work does not announce. Silent mode still mutes this speech.
 
 ### Silent mode
 
