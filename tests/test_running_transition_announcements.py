@@ -1,0 +1,240 @@
+"""Check shared running-to-zero speech at the published lifecycle boundary."""
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+import agent_status_publisher as publisher
+
+
+@pytest.mark.parametrize("ending", ["DONE", "RATE", "STOPPED", "INTERRUPTED", "ATTN", "DRAFT", "INIT", "removed"])
+def test_published_last_running_transition_announces_once(tmp_path, monkeypatch, ending):
+    """Announce every reason for losing the last running row, once per episode.
+
+    Parameters: tmp_path - isolated persistent state; monkeypatch - external-effect replacements; ending - stopped lifecycle or vanished window.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} ending={ending}")
+    current = datetime.now(timezone.utc) - timedelta(seconds=10)
+    entries = []
+    calls = []
+    monkeypatch.setattr(publisher, "build_agent_status_entries", lambda *args, **kwargs: entries)
+    monkeypatch.setattr(publisher, "publish_model_status_bar", lambda *args, **kwargs: None)
+    monkeypatch.setattr(publisher, "remember_finished_cli_windows", lambda *args, **kwargs: None)
+    monkeypatch.setattr(publisher, "attach_task_estimates", lambda *args, **kwargs: None)
+    monkeypatch.setattr(publisher.subprocess, "Popen", lambda argv, **kwargs: calls.append((argv, kwargs)))
+    monkeypatch.setattr(publisher.shutil, "which", lambda name: "/mock/agent-tts")
+    monkeypatch.setenv("ATTS_STATE_DIR", str(tmp_path / "speech"))
+
+    def tick(phases):
+        """Publish a real snapshot from controlled lifecycle results.
+
+        Parameters: phases - terminal phases for this observation.
+        Returns: published snapshot.
+        """
+        print(f"phases={phases}")
+        nonlocal current
+        current += timedelta(seconds=1)
+        entries[:] = [publisher.AgentStatusEntry(key=str(i), tmux_name=f"acc-{i}", phase=phase,
+                      last_activity_at=current, run_started_at=current if phase == "RUNNING" else None)
+                      for i, phase in enumerate(phases)]
+        result = publisher.publish_agent_status_tick({}, [], now=current, state_dir=tmp_path,
+                   apply_outlines=False, activity_state={}, rate_limit_status={})
+        print(result)
+        return result
+
+    assert tick([])["entries"] == []
+    assert calls == []  # Initial idle startup is not a transition.
+    assert len(tick(["RUNNING", "RUNNING"])["entries"]) == 2
+    tick(["RUNNING", "DONE"])
+    assert calls == []
+    phases = [] if ending == "removed" else [ending, "DONE"]
+    tick(phases)
+    assert len(calls) == 1
+    argv, options = calls[0]
+    assert "All agents finished." in argv
+    assert options["env"]["ATTS_STATE_DIR"] == str(tmp_path / "speech")
+    tick(phases)
+    assert len(calls) == 1
+    tick(["RUNNING"])
+    tick(phases)
+    assert len(calls) == 2
+    print(None)
+
+
+@pytest.mark.parametrize("ending", ["RATE", "INTERRUPTED", "closed"])
+def test_native_stop_without_end_hook_announces(tmp_path, monkeypatch, ending):
+    """Exercise actual terminal classification while a native turn remains active.
+
+    Parameters: tmp_path - fresh publisher and speech state; monkeypatch - external-effect replacements; ending - actual rate error, interruption or missing terminal.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} ending={ending}")
+    current = datetime.now(timezone.utc) - timedelta(seconds=10)
+    agent = {"token": "run", "kind": "codex", "feature_key": "fk", "codex_instance": "2",
+             "active_turn": True, "active_turn_id": "native-turn", "active_started_at": (current - timedelta(minutes=5)).isoformat()}
+    state = {"agents": {"run": agent}}
+    registry = [{"id": "session", "kind": "codex", "tmux_name": "acc-run",
+                 "launch_env": {"CODEX_AGENT_FEATURE_KEY": "fk", "ACC_CODEX_INSTANCE": "2"}}]
+    calls = []
+    monkeypatch.setattr(publisher, "list_acc_tmux_session_starts", lambda: {})
+    monkeypatch.setattr(publisher, "publish_model_status_bar", lambda *args, **kwargs: None)
+    monkeypatch.setattr(publisher, "remember_finished_cli_windows", lambda *args, **kwargs: None)
+    monkeypatch.setattr(publisher, "attach_task_estimates", lambda *args, **kwargs: None)
+    monkeypatch.setattr(publisher.subprocess, "Popen", lambda argv, **kwargs: calls.append(argv))
+    activity = {}
+    pane = ["• Working (5m · esc to interrupt)\n› \n"]
+    alive = [True]
+    kwargs = {"capture_pane": lambda _: pane[0],
+              "tmux_has_session": lambda _: alive[0], "state_dir": tmp_path,
+              "apply_outlines": False, "activity_state": activity}
+    before = publisher.publish_agent_status_tick(state, registry, now=current, rate_limit_status={}, **kwargs)
+    assert before["entries"][0]["phase"] == "RUNNING"
+    assert calls == []
+    pane[0] = "Personal usage limit reached (Auto-continue is enabled)\nResuming in 2m\n" if ending == "RATE" else "Conversation interrupted\n› \n"
+    alive[0] = ending != "closed"
+    status = {"clis": {"codex": {"enabled": True, "instances": [
+        {"id": 2, "selected": True, "windows": [{"label": "week", "used_percent": 100,
+         "resets_at": current.timestamp() + 3600}]}]}}}
+    after = publisher.publish_agent_status_tick(state, registry, now=current + timedelta(seconds=1), rate_limit_status=status, **kwargs)
+    assert after["entries"][0]["phase"] == ("DONE" if ending == "closed" else ending)
+    assert agent["active_turn"] is True
+    assert len(calls) == 1
+    assert "All agents finished." in calls[0]
+    publisher.publish_agent_status_tick(state, registry, now=current + timedelta(seconds=2), rate_limit_status=status, **kwargs)
+    assert len(calls) == 1
+    # A later end hook must observe the already claimed zero transition.
+    agent["active_turn"] = False
+    hook_view = publisher.hook_running_snapshot(state, state_dir=tmp_path)
+    assert publisher.claim_all_agents_finished(hook_view, state_dir=tmp_path) is False
+    assert len(calls) == 1
+    print(None)
+
+
+def test_shared_claim_serializes_pollers_and_ignores_stale_snapshots(tmp_path):
+    """Keep hook and publisher claims durable, ordered, and once per transition.
+
+    Parameters: tmp_path - shared isolated transition ledger.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    from concurrent.futures import ThreadPoolExecutor
+    import json
+    current = datetime.now(timezone.utc)
+    running = {"updated_at": current.isoformat(), "entries": [{"phase": "RUNNING"}]}
+    zero = {"updated_at": (current + timedelta(seconds=1)).isoformat(), "entries": []}
+    assert publisher.claim_all_agents_finished(running, state_dir=tmp_path) is False
+    with ThreadPoolExecutor(max_workers=4) as workers:
+        claims = list(workers.map(lambda _: publisher.claim_all_agents_finished(zero, state_dir=tmp_path), range(8)))
+    assert claims.count(True) == 1
+    assert publisher.claim_all_agents_finished(running, state_dir=tmp_path) is False
+    zero["updated_at"] = (current + timedelta(seconds=2)).isoformat()
+    assert publisher.claim_all_agents_finished(zero, state_dir=tmp_path) is False
+    running["updated_at"] = (current + timedelta(seconds=3)).isoformat()
+    assert publisher.claim_all_agents_finished(running, state_dir=tmp_path) is False
+    zero["updated_at"] = (current + timedelta(seconds=4)).isoformat()
+    assert publisher.claim_all_agents_finished(zero, state_dir=tmp_path) is True
+    # Idle startup after a different OS boot is not a current transition.
+    ledger = tmp_path / "all-finished-transition.json"
+    previous = json.loads(ledger.read_text())
+    previous.update(boot_id="older-boot", running=True)
+    ledger.write_text(json.dumps(previous))
+    zero["updated_at"] = (current + timedelta(seconds=5)).isoformat()
+    assert publisher.claim_all_agents_finished(zero, state_dir=tmp_path) is False
+    print(None)
+
+
+@pytest.mark.parametrize("command", ["finish", "turn-complete"])
+def test_public_wrapper_exit_announces_zero_without_waiting_for_poll(tmp_path, monkeypatch, command):
+    """Cover a short-lived final window that closes between publisher ticks.
+
+    Parameters: tmp_path - isolated tracker state; monkeypatch - external-effect replacements; command - wrapper exit or end hook without per-agent speech metadata.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} command={command}")
+    import json
+    from importlib.machinery import SourceFileLoader
+    import importlib.util
+    from pathlib import Path
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    path = Path(__file__).resolve().parents[1] / "scripts/codex-agent-tracker"
+    loader = SourceFileLoader("tracker_exit_transition", str(path))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    tracker = importlib.util.module_from_spec(spec)
+    loader.exec_module(tracker)
+    agent = {"token": "run", "kind": "claude", "pid": 0, "voice": ""}
+    tracker.STATE_FILE.write_text(json.dumps({"boot_id": tracker.boot_id(), "agents": {"run": agent}}))
+    calls = []
+    monkeypatch.setattr(tracker, "append_log", lambda *args: None)
+    monkeypatch.setattr(tracker, "reset_prompt_workflow", lambda *args: False)
+    monkeypatch.setattr(tracker, "announce_prompt_start_async", lambda *args: None)
+    monkeypatch.setattr(tracker, "clean_stale_agents", lambda *args: None)
+    monkeypatch.setattr(tracker, "maybe_capture_wrapped_runtime_session_id", lambda *args: None)
+    monkeypatch.setattr(publisher.subprocess, "Popen", lambda argv, **kwargs: calls.append(argv))
+    start = tracker.parse_args(["turn-start", "--token", "run", "--turn-id", "one"])
+    assert start.func(start) == 0
+    assert tracker.load_state()["agents"]["run"]["active_turn"] is True
+    finish = tracker.parse_args([command, "--token", "run", "--status", "1"])
+    assert finish.func(finish) == 0
+    assert not any(row.get("active_turn") for row in tracker.load_state()["agents"].values())
+    assert len(calls) == 1
+    assert "All agents finished." in calls[0]
+    assert finish.func(finish) == 0
+    assert not any(row.get("active_turn") for row in tracker.load_state()["agents"].values())
+    assert len(calls) == 1
+    print(None)
+
+
+def test_native_start_and_end_in_one_public_scan_announces(tmp_path, monkeypatch):
+    """Observe a complete native turn even when both events arrive in one scan.
+
+    Parameters: tmp_path - isolated tracker state; monkeypatch - external-effect replacements.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    import json
+    from importlib.machinery import SourceFileLoader
+    import importlib.util
+    from pathlib import Path
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    path = Path(__file__).resolve().parents[1] / "scripts/codex-agent-tracker"
+    loader = SourceFileLoader("tracker_fast_native_transition", str(path))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    tracker = importlib.util.module_from_spec(spec)
+    loader.exec_module(tracker)
+    agent = {"token": "run", "kind": "codex", "voice": "af_sky", "cwd": "/repo/widget"}
+    tracker.STATE_FILE.write_text(json.dumps({"boot_id": tracker.boot_id(), "agents": {"run": agent}}))
+    calls = []
+    monkeypatch.setattr(publisher.subprocess, "Popen", lambda argv, **kwargs: calls.append(argv))
+    for name in ("clean_stale_agents", "scan_live_agents", "stop_rate_limited_turns",
+                 "process_pending_qwen_interrupts", "_maybe_rescan_live_titles", "announce_prompt_start_async"):
+        monkeypatch.setattr(tracker, name, lambda *args: 0)
+    monkeypatch.setattr(tracker, "append_log", lambda *args: None)
+    monkeypatch.setattr(tracker, "list_sessions", lambda: [])
+    monkeypatch.setattr(tracker, "publish_agent_status_tick", lambda *args: None)
+    monkeypatch.setattr(tracker, "announce_rate_limits_once", lambda *args: None)
+    monkeypatch.setattr(tracker, "update_stopped_agents_from_panes", lambda *args, **kwargs: 0)
+    monkeypatch.setattr(tracker, "best_agent_for_session", lambda state, *args: state["agents"]["run"])
+    rollout = tmp_path / "rollout.jsonl"
+
+    def scan(state):
+        """Deliver native lifecycle records through the normal parser in one scan.
+
+        Parameters: state - locked public watcher state.
+        Returns: count of observed starts.
+        """
+        print(f"state={state}")
+        events = [("turn_context", {"cwd": "/repo/widget", "turn_id": "one"}),
+                  ("event_msg", {"type": "task_started", "turn_id": "one"}),
+                  ("event_msg", {"type": "task_complete", "turn_id": "one"})]
+        for kind, payload in events:
+            tracker.process_session_line(state, rollout, json.dumps({"timestamp": datetime.now(timezone.utc).isoformat(), "type": kind, "payload": payload}))
+        print(1)
+        return 1
+
+    monkeypatch.setattr(tracker, "watch_session_logs_once", scan)
+    args = tracker.parse_args(["watch-sessions-once"])
+    assert args.func(args) == 0
+    assert tracker.load_state()["agents"]["run"]["active_turn"] is False
+    assert len(calls) == 1
+    assert "All agents finished." in calls[0]
+    print(None)
