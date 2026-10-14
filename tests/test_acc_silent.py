@@ -35,6 +35,7 @@ def _install_fake_agent_tts(home: Path, capture_file: Path) -> Path:
         "    'arguments': sys.argv[1:],\n"
         "    'tracker_state_dir': os.environ.get('CODEX_AGENT_TRACKER_STATE_DIR'),\n"
         "    'codex_home': os.environ.get('CODEX_HOME'),\n"
+        "    'announce_workspace': os.environ.get('ATTS_ANNOUNCE_WORKSPACE'),\n"
         "}\n"
         "Path(os.environ['ACC_SILENT_CAPTURE']).write_text(json.dumps(record), encoding='utf-8')\n",
         encoding="utf-8",
@@ -63,6 +64,8 @@ def _run_silent_command(
     environment = os.environ.copy()
     for name in (
         "ATTS_STATE_DIR",
+        "ATTS_ANNOUNCE_WORKSPACE",
+        "AGENT_COMMAND_CENTER_ANNOUNCE_WORKSPACE",
         "ATTS_SILENT",
         "ACC_SILENT",
         "CODEX_AGENT_TRACKER_STATE_DIR",
@@ -71,6 +74,8 @@ def _run_silent_command(
     environment["HOME"] = str(home)
     environment["CODEX_HOME"] = str(codex_home)
     environment["ACC_SILENT_CAPTURE"] = str(capture_file)
+    environment["ATTS_ANNOUNCE_WORKSPACE"] = "1"
+    environment["AGENT_COMMAND_CENTER_ANNOUNCE_WORKSPACE"] = "1"
     result = subprocess.run(
         [str(ACC_ENTRYPOINT), "silent", *action_args],
         check=False,
@@ -124,6 +129,7 @@ def test_silent_on_uses_shared_tracker_state_for_each_harness(
     assert call["arguments"][:2] == ["silent", "on"]
     assert call["codex_home"] == str(codex_home)
     assert call["tracker_state_dir"] == str(home / ".local/state/codex-agent-tracker")
+    assert call["announce_workspace"] == "0"
     print(None)
 
 
@@ -156,6 +162,7 @@ def test_silent_default_and_other_actions_remain_available(
     call = json.loads(capture_file.read_text(encoding="utf-8"))
     assert call["arguments"][:2] == ["silent", expected_action]
     assert call["tracker_state_dir"] == str(home / ".local/state/codex-agent-tracker")
+    assert call["announce_workspace"] == "0"
     print(None)
 
 
