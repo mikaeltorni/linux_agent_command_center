@@ -1416,9 +1416,10 @@ The public orchestration commands are
 The runtime's end message hook triggers finish TTS. The tracker forwards that
 hook through `agent-command-center turn-complete`; its `finish` command only
 retires a wrapper when the process exits. Session log `task_complete` events
-still update the run timer and queue, but do not speak. Opening a background
-terminal or closing a saved session in Phrase Automation therefore cannot
-produce a finish announcement on its own.
+update the run timer and queue without producing per-agent done speech.
+Opening a background terminal or closing a saved session in Phrase Automation
+also leaves per-agent done speech to the end hook. The global running-to-zero
+announcement below is independent of that hook.
 
 Whenever the shared running-agent count drops from a positive number to zero,
 ACC announces “All agents finished.” This includes completion, rate limits,
