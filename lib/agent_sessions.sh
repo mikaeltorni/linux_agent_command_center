@@ -15,8 +15,10 @@ ACC_SESSIONS_KEY_PATH="/org/gnome/settings-daemon/plugins/media-keys/custom-keyb
 # Kept as the schema name earlier revisions and tests reference.
 ACC_SESSIONS_GSETTINGS_SCHEMA="$ACC_HOTKEYS_GSETTINGS_SCHEMA"
 
-# configure_agent_sessions — enable wrapped launches and register Super+S.
+# Enable wrapped launches and register Super+S.
+# Parameters: none. Returns: successful session configuration status.
 configure_agent_sessions() {
+  printf 'parameters=none\n'
   msg "Configuring agent tmux sessions and Super+S session list"
 
   local bin_dir="$TARGET_HOME/.local/bin"
@@ -31,6 +33,7 @@ configure_agent_sessions() {
   run_as_target install -D -m 0644 "$scripts_source/tracker_sessions.py" "$bin_dir/tracker_sessions.py"
   run_as_target install -D -m 0644 "$scripts_source/kitty_session_title.py" "$bin_dir/kitty_session_title.py"
   run_as_target install -D -m 0644 "$scripts_source/acc_workspace_placement.py" "$bin_dir/acc_workspace_placement.py"
+  run_as_target install -D -m 0644 "$scripts_source/acc_session_monitors.py" "$bin_dir/acc_session_monitors.py"
 
   run_as_target tee "$bin_dir/acc-agent-sessions" >/dev/null <<'EOF'
 #!/usr/bin/env bash
@@ -124,6 +127,7 @@ EOF
   acc_hotkey_register "$ACC_SESSIONS_KEY_PATH" 'ACC Agent Sessions' '<Super>s' \
     "/bin/bash ${bin_dir}/acc-agent-sessions" \
     || msg "Register Super+S manually, or run acc-agent-sessions directly"
+  printf '0\n'
 }
 
 # detect_agent_sessions — true when session wrapping and the list helper exist.
