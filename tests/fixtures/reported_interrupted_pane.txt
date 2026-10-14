@@ -1,0 +1,9 @@
+■ Conversation interrupted - use /feedback if something went wrong
+
+⚠ Heads up, you have less than 25% of your 5h limit left. Run /status for a breakdown.
+                                                                                                                                                                ⚠ 5h limit: 21% left · resets at 12:53 PM · /status
+
+› Ask Codex to do anything
+
+  GPT-6.1-Sol high · Context 57% left · +121 -1 · 241K used · 9.77M in · 30.8K out
+  ? for shortcuts                                                                                                                                                                         ⚠ 4 warnings · f2 to view

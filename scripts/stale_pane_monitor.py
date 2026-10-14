@@ -27,7 +27,9 @@ _TEXT_BOX_LINE_RE = re.compile(r"^[›❯>]\s*")
 _TRAILING_STATUS_CHROME_RE = re.compile(
     r"(?:"
     r"Context\s+\d+%\s+left|"
-    r"^\s*(?:⚠\s*)?Weekly limit(?: left)?:|"
+    r"^\s*(?:⚠\s*)?(?:Weekly|5h) limit(?: left)?:|"
+    r"^\s*\? for shortcuts(?:\s+⚠\s*\d+ warnings? · f2 to view)?\s*$|"
+    r"^\s*⚠\s*\d+ warnings? · f2 to view\s*$|"
     r"^\s*gpt-[\w.-]+\s+(?:low|medium|high|xhigh|max|ultra)\b.*$|"
     r"Goal achieved\s*\(|"
     r"bypass permissions|"
