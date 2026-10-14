@@ -105,7 +105,9 @@ If the shared quota poller reports that the terminal's account is blocked,
 ACC stops the tracked turn and shows `RATE` in the published status.
 `RATE` uses a distinct pink (`#f472b6`) badge and terminal border.
 `RATE` also identifies terminal provider errors and queued auto-continue waits;
-ordinary stops retain `STOPPED`. The saved reset deadline expires even when a
+ordinary stops retain `STOPPED`. A finished pane that still shows its completion
+footer stays `DONE` while the account is rate-limited. `RATE` is only for an
+instance waiting to start. The saved reset deadline expires even when a
 detached pane freezes its countdown: an idle expired wait becomes `DONE`, while
 a resumed turn returns to its normal lifecycle state. The next
 submitted turn starts a fresh timer after quota is available again; if its
