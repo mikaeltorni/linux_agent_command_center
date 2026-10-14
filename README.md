@@ -68,12 +68,26 @@ cannot hide this draft. A Codex follow-up requires its own task-start event.
 
 A current `Conversation interrupted` banner publishes `INTERRUPTED` in red
 (`#ef4444`) across CLI status outlines, the taskbar badge and progress bar, and
-Notes badges. Quota heads-up notices, model footers, unsent composer text and
-completion receipts do not clear it. A newer accepted native task-start hook
-clears the detected interruption even while its old banner remains on screen;
-new assistant output also makes that banner historical. Selected interrupted
-terminals keep a visible red inner border alongside the teal focus indicator.
-Account quotas and retry countdowns cannot replace the interrupted phase.
+Notes badges, with the run clock stopped and no completion glow. The detector
+recognizes Codex's 5h/weekly quota, shortcuts and warning footers, so they cannot
+hide the current banner. Unsent composer text and completion receipts do not
+clear interruption. A matched native `turn_aborted` event keeps this stopped
+state even when the pane capture fails or the banner is hidden. Only a newer
+accepted task start releases that native interruption; pane-only banners also
+become historical after resumed assistant output. The tracker and publisher
+share the same hook-aware session owner, so a discovered process cannot replace
+its native lifecycle record after restoration. Selected interrupted terminals
+keep a visible red inner border alongside the teal focus indicator. Account
+quotas and retry countdowns cannot replace the interrupted phase.
+
+The monitor announces each interrupted turn through `agent-tts`, naming its
+model, project and workspace: “GPT 6 point 1 Sol. Project Agent command center
+was interrupted. Work has stopped.” It uses the session's configured voice.
+Repeated captures, quota notices and tracker restarts do not repeat the same
+announcement; a later interrupted turn rearms it even if no resumed frame was
+sampled. Missing or failed speech delivery remains eligible for retry. A delayed
+completion hook cannot announce an aborted turn as finished. Interruption speech
+respects the global mute setting; `acc silent off` restores audible alerts.
 
 `agent-command-center monitor` continuously tracks these sessions;
 `agent-command-center watch-sessions-once` runs one scan and publishes status.
