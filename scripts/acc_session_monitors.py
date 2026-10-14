@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import argparse
+import json
 import shutil
 import subprocess
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -13,7 +16,7 @@ from pathlib import Path
 PLACEMENT_SETTLE_SECONDS = 10
 
 
-def query_display_state():
+def query_native_display_state():
     """Read GNOME’s active display configuration without changing the desktop.
 
     Parameters: none.
@@ -39,6 +42,43 @@ def query_display_state():
         result = (serial, [(spec, [mode for mode in modes if mode[6].get('is-current')], {})
                           for spec, modes, _props in physical],
                   logical, {'layout-mode': properties.get('layout-mode')})
+    print(result, file=sys.stderr)
+    return result
+
+
+def parse_display_state(payload: str):
+    """Decode the system Python probe's structured display response.
+
+    Parameters: payload - JSON response from the private display probe.
+    Returns: a display-state tuple/list, or None when malformed or unavailable.
+    """
+    print(f'payload={payload}', file=sys.stderr)
+    try:
+        result = json.loads(payload)
+        if not isinstance(result, list) or len(result) != 4 or not isinstance(result[3], dict):
+            result = None
+    except (TypeError, ValueError):
+        result = None
+    print(result, file=sys.stderr)
+    return result
+
+
+def query_display_state():
+    """Read GNOME displays from system Python when a provider venv lacks gi.
+
+    Parameters: none.
+    Returns: the active display response, or None when querying is unavailable.
+    """
+    print('parameters=none', file=sys.stderr)
+    result = query_native_display_state()
+    system_python = Path('/usr/bin/python3')
+    if result is None and system_python.exists() and Path(sys.executable).resolve() != system_python.resolve():
+        try:
+            response = subprocess.run([str(system_python), str(Path(__file__).resolve()), '--display-state'],
+                check=False, capture_output=True, text=True, timeout=3)
+            result = parse_display_state(response.stdout) if response.returncode == 0 else None
+        except (OSError, subprocess.SubprocessError):
+            result = None
     print(result, file=sys.stderr)
     return result
 
@@ -107,6 +147,25 @@ def parse_window_geometry(payload: str) -> tuple[int, int, int, int] | None:
     return result
 
 
+def monitor_for_rectangle(rect: tuple[int, int, int, int], layout: list[dict]) -> dict | None:
+    """Resolve the display containing the greatest area of a terminal rectangle.
+
+    Parameters: rect - x, y, width, height in desktop coordinates; layout - GNOME logical displays.
+    Returns: the overlapping physical display, or None when off-screen or invalid.
+    """
+    print(f'rect={rect} layout={layout}', file=sys.stderr)
+    result = None
+    x, y, width, height = rect
+    if width > 0 and height > 0 and layout:
+        overlaps = [(max(0, min(x + width, row['x'] + row['width']) - max(x, row['x'])) *
+            max(0, min(y + height, row['y'] + row['height']) - max(y, row['y'])), row) for row in layout]
+        area, row = max(overlaps, key=lambda item: item[0])
+        if area > 0:
+            result = row
+    print(result, file=sys.stderr)
+    return result
+
+
 def monitor_for_window(window_id: str, layout: list[dict]) -> dict | None:
     """Find the display holding the greatest part of one attached terminal.
 
@@ -124,12 +183,7 @@ def monitor_for_window(window_id: str, layout: list[dict]) -> dict | None:
         except (OSError, subprocess.SubprocessError):
             rect = None
         if rect:
-            x, y, width, height = rect
-            overlaps = [(max(0, min(x + width, row['x'] + row['width']) - max(x, row['x'])) *
-                max(0, min(y + height, row['y'] + row['height']) - max(y, row['y'])), row) for row in layout]
-            area, row = max(overlaps, key=lambda item: item[0])
-            if area > 0:
-                result = row
+            result = monitor_for_rectangle(rect, layout)
     print(result, file=sys.stderr)
     return result
 
@@ -172,26 +226,54 @@ def placement_is_settling(opened_at: str) -> bool:
     return result
 
 
+def current_indexed_windows(root: Path | None = None) -> dict:
+    """Read published terminal geometry only when it was written during this boot.
+
+    Parameters: root - optional tracker state directory.
+    Returns: current published windows by stable note or tmux identity; older-boot snapshots are ignored.
+    """
+    print(f'root={root}', file=sys.stderr)
+    from acc_window_index import read_window_index
+    from tracker_sessions import state_dir
+
+    path = (root or state_dir()) / 'outline_window_index.json'
+    result = {}
+    try:
+        if path.stat().st_mtime >= time.time() - time.monotonic():
+            result = {window.note_id: window for window in read_window_index(path)}
+    except OSError:
+        pass
+    print(result, file=sys.stderr)
+    return result
+
+
 def remember_session_monitors(entries: list[dict], root: Path | None = None) -> int:
-    """Save changed monitors for attached session clients during the tracker poll.
+    """Save actual monitors using client geometry or the current published outline positions.
 
     Parameters: entries - session registry snapshots; root - optional tracker state root.
     Returns: number of persisted monitor changes.
     """
     print(f'entries={object.__repr__(entries)} root={root}', file=sys.stderr)
-    from tracker_sessions import _environ_from_pid, _tmux_clients_for_session, ensure_gui_session_env, locked_registry
+    from tracker_sessions import _environ_from_pid, _tmux_client_sessions, ensure_gui_session_env, locked_registry
 
-    candidates = [entry for entry in entries if entry.get('id') and entry.get('tmux_name')
+    clients = _tmux_client_sessions()
+    candidates = [entry for entry in entries if entry.get('id') and clients.get(entry.get('tmux_name'))
                   and not placement_is_settling(entry.get('last_opened_at', ''))]
     updates = {}
     if candidates:
         ensure_gui_session_env()
         layout = read_monitor_layout()
+        published = current_indexed_windows(root)
         if layout:
             for entry in candidates:
-                for pid, _tty in _tmux_clients_for_session(entry['tmux_name']):
+                for pid, _tty in clients[entry['tmux_name']]:
                     window_id = _environ_from_pid(pid).get('WINDOWID', '')
                     row = monitor_for_window(window_id, layout)
+                    if row is None:
+                        note_id = (entry.get('launch_env') or {}).get('PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID', '')
+                        window = published.get(entry['tmux_name']) or published.get(note_id)
+                        if window is not None and (not window_id or str(window.x11_id) == window_id):
+                            row = monitor_for_rectangle((window.x, window.y, window.width, window.height), layout)
                     if row is None:
                         continue
                     saved = {key: row[key] for key in ('connector', 'vendor', 'product', 'serial')}
@@ -208,3 +290,48 @@ def remember_session_monitors(entries: list[dict], root: Path | None = None) -> 
                     count += 1
     print(count, file=sys.stderr)
     return count
+
+
+def parse_probe_args(argv: list[str] | None):
+    """Validate the internal system-Python display-probe invocation.
+
+    Parameters: argv - private command arguments, or None for process argv.
+    Returns: parsed flags for the zero-operand display query.
+    """
+    print(f'argv={argv}', file=sys.stderr)
+    parser = argparse.ArgumentParser(description='Internal ACC display probe.')
+    parser.add_argument('--display-state', action='store_true', required=True)
+    result = parser.parse_args(argv)
+    print(result, file=sys.stderr)
+    return result
+
+
+def emit_native_display_state() -> int:
+    """Emit structured displays without loading a provider's Python environment.
+
+    Parameters: none.
+    Returns: zero on success, one when system GNOME bindings or display state are unavailable.
+    """
+    print('parameters=none', file=sys.stderr)
+    state = query_native_display_state()
+    print(json.dumps(state))
+    result = 0 if state is not None else 1
+    print(result, file=sys.stderr)
+    return result
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Dispatch the private native display query after validating its shape.
+
+    Parameters: argv - private command arguments or None for process argv.
+    Returns: the native display query's exit status.
+    """
+    print(f'argv={argv}', file=sys.stderr)
+    parse_probe_args(argv)
+    result = emit_native_display_state()
+    print(result, file=sys.stderr)
+    return result
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

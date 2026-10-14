@@ -69,6 +69,7 @@ def desktop(monkeypatch):
     monkeypatch.setattr(monitors.subprocess, 'run', lambda argv, **kw:
         subprocess.CompletedProcess(argv, 0, state['geometry'], ''))
     monkeypatch.setattr(sessions, '_tmux_clients_for_session', lambda name: [(1234, '/dev/pts/test')])
+    monkeypatch.setattr(sessions, '_tmux_client_sessions', lambda: {'acc-one': [(1234, '/dev/pts/test')], 'acc-two': [(1234, '/dev/pts/test')]})
     monkeypatch.setattr(sessions, '_environ_from_pid', lambda pid: {'WINDOWID': '321'})
     monkeypatch.setattr(sessions, 'ensure_gui_session_env', lambda: None)
     monkeypatch.setattr(sessions, 'resolve_project_placement', lambda *a, **kw:
@@ -225,7 +226,7 @@ def test_unavailable_client_keeps_saved_monitor(tmp_path, monkeypatch, desktop, 
     poll(tmp_path)
     expected = sessions.get_session('one', root=tmp_path)['terminal_monitor']
     if failure == 'detached':
-        monkeypatch.setattr(sessions, '_tmux_clients_for_session', lambda name: [])
+        monkeypatch.setattr(sessions, '_tmux_client_sessions', lambda: {})
     elif failure == 'gone':
         monkeypatch.setattr(sessions, '_environ_from_pid', lambda pid: {})
     elif failure == 'layout':
@@ -263,7 +264,7 @@ def test_two_sessions_remember_their_own_display(tmp_path, monkeypatch, desktop)
     print(f'tmp_path={tmp_path} monkeypatch={monkeypatch} desktop={desktop}')
     seed_session(tmp_path, 'one')
     seed_session(tmp_path, 'two')
-    monkeypatch.setattr(sessions, '_tmux_clients_for_session', lambda name: [(1 if name == 'acc-one' else 2, '')])
+    monkeypatch.setattr(sessions, '_tmux_client_sessions', lambda: {'acc-one': [(1, '')], 'acc-two': [(2, '')]})
     monkeypatch.setattr(sessions, '_environ_from_pid', lambda pid: {'WINDOWID': str(pid)})
     monkeypatch.setattr(monitors.subprocess, 'run', lambda argv, **kw: subprocess.CompletedProcess(argv, 0,
         'X=20\nY=20\nWIDTH=800\nHEIGHT=600\n' if argv[-1] == '1' else desktop['geometry'], ''))
@@ -318,4 +319,122 @@ configure_agent_sessions
     assert result.returncode == 0, result.stderr
     for name in ('acc_session_monitors.py', 'tracker_sessions.py', 'acc_workspace_placement.py'):
         assert (tmp_path / '.local/bin' / name).read_bytes() == (root / 'scripts' / name).read_bytes()
+    print(None)
+
+
+def test_saved_monitor_resolves_from_provider_venv(monkeypatch):
+    """Resolve a saved monitor when an ACC attach inherits a venv without PyGObject.
+
+    Parameters: monkeypatch - isolated Python imports and display subprocess.
+    Returns: None.
+    """
+    print(f'monkeypatch={monkeypatch}')
+    import json
+    import sys
+    calls = []
+    monkeypatch.setitem(sys.modules, 'gi', None)
+    monkeypatch.setattr(monitors.subprocess, 'run', lambda argv, **kw:
+        calls.append(argv) or subprocess.CompletedProcess(argv, 0, json.dumps(display_state()), ''))
+    assert monitors.saved_monitor_target({'connector': 'DP-4', 'vendor': 'Vendor',
+        'product': 'DP-4', 'serial': 'serial-DP-4'}) == 2
+    assert calls and calls[0][0] == '/usr/bin/python3'
+    print(None)
+
+
+def test_outline_positions_persist_same_display_as_monitor_group(tmp_path, monkeypatch, desktop):
+    """Save live published geometry even when a tmux client has no WINDOWID.
+
+    Parameters: tmp_path - isolated registry; monkeypatch - client environment; desktop - fake display state.
+    Returns: None.
+    """
+    print(f'tmp_path={tmp_path} monkeypatch={monkeypatch} desktop={desktop}')
+    from acc_window_index import IndexedWindow, publish_window_index
+    seed_session(tmp_path)
+    monkeypatch.setenv('CODEX_AGENT_TRACKER_STATE_DIR', str(tmp_path))
+    monkeypatch.setattr(sessions, '_environ_from_pid', lambda pid: {})
+    rows = [IndexedWindow('acc-one', 1, 321, 4, 2000, 20, 800, 600, monitor=1)]
+    assert publish_window_index(rows, path=tmp_path / 'outline_window_index.json')
+    poll(tmp_path)
+    assert sessions.get_session('one', root=tmp_path)['terminal_monitor']['connector'] == 'DP-4'
+    rows = [IndexedWindow('acc-one', 1, 321, 4, 20, 20, 800, 600, monitor=0)]
+    assert publish_window_index(rows, path=tmp_path / 'outline_window_index.json')
+    poll(tmp_path)
+    assert sessions.get_session('one', root=tmp_path)['terminal_monitor']['connector'] == 'DP-0'
+    print(None)
+
+
+@pytest.mark.parametrize('argv', [[], ['--unknown'], ['--display-state', 'extra']])
+def test_private_display_probe_rejects_malformed_forms(monkeypatch, argv):
+    """Reject malformed private query forms without probing the desktop.
+
+    Parameters: monkeypatch - isolated native probe; argv - rejected command arguments.
+    Returns: None.
+    """
+    print(f'monkeypatch={monkeypatch} argv={argv}')
+    calls = []
+    monkeypatch.setattr(monitors, 'query_native_display_state', lambda: calls.append(1))
+    with pytest.raises(SystemExit) as error:
+        monitors.main(argv)
+    assert error.value.code == 2 and calls == []
+    print(None)
+
+
+def test_private_display_probe_emits_only_json(monkeypatch, capsys):
+    """Keep the provider-venv bridge machine-readable while tracing to stderr.
+
+    Parameters: monkeypatch - isolated native probe; capsys - output capture fixture.
+    Returns: None.
+    """
+    print(f'monkeypatch={monkeypatch} capsys={capsys}')
+    import json
+    state = display_state()
+    monkeypatch.setattr(monitors, 'query_native_display_state', lambda: state)
+    capsys.readouterr()
+    assert monitors.main(['--display-state']) == 0
+    assert json.loads(capsys.readouterr().out) == json.loads(json.dumps(state))
+    print(None)
+
+
+def test_previous_boot_index_cannot_replace_saved_display(tmp_path, monkeypatch, desktop):
+    """Ignore stale published geometry while preserving the last good monitor.
+
+    Parameters: tmp_path - isolated registry; monkeypatch - detached client environment; desktop - current fake displays.
+    Returns: None.
+    """
+    print(f'tmp_path={tmp_path} monkeypatch={monkeypatch} desktop={desktop}')
+    import os
+    from acc_window_index import IndexedWindow, publish_window_index
+    seed_session(tmp_path)
+    poll(tmp_path)
+    expected = sessions.get_session('one', root=tmp_path)['terminal_monitor']
+    path = tmp_path / 'outline_window_index.json'
+    assert publish_window_index([IndexedWindow('acc-one', 1, 321, 4, 20, 20, 800, 600, 0)], path)
+    os.utime(path, (0, 0))
+    monkeypatch.setattr(sessions, '_environ_from_pid', lambda pid: {})
+    poll(tmp_path)
+    assert sessions.get_session('one', root=tmp_path)['terminal_monitor'] == expected
+    print(None)
+
+
+def test_monitor_poll_reads_attached_clients_once(tmp_path, monkeypatch):
+    """Keep monitor sampling prompt even with a large historical session registry.
+
+    Parameters: tmp_path - isolated registry; monkeypatch - isolated client enumeration and desktop.
+    Returns: None.
+    """
+    print(f'tmp_path={tmp_path} monkeypatch={monkeypatch}')
+    for index in range(12):
+        seed_session(tmp_path, str(index))
+    commands = []
+    monkeypatch.setattr(sessions, 'ensure_gui_session_env', lambda: None)
+    monkeypatch.setattr(sessions, '_environ_from_pid', lambda pid: {'WINDOWID': '321'})
+    monkeypatch.setattr(monitors, 'query_display_state', lambda: display_state())
+    monkeypatch.setattr(monitors.shutil, 'which', lambda name: '/usr/bin/' + name)
+    monkeypatch.setattr(monitors.subprocess, 'run', lambda argv, **kw:
+        commands.append(argv) or subprocess.CompletedProcess(argv, 0,
+            'acc-0\t1234\t/dev/pts/test\n' if 'list-clients' in argv else 'X=2000\nY=20\nWIDTH=800\nHEIGHT=600\n', ''))
+    poll(tmp_path)
+    assert sessions.get_session('0', root=tmp_path)['terminal_monitor']['connector'] == 'DP-4'
+    assert len([argv for argv in commands if 'list-clients' in argv]) == 1
+    assert all('terminal_monitor' not in sessions.get_session(str(index), root=tmp_path) for index in range(1, 12))
     print(None)

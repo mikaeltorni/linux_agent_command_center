@@ -1883,40 +1883,60 @@ def current_tmux_window_name(tmux_name: str) -> str:
     return " ".join((result.stdout or "").split())
 
 
-def _tmux_clients_for_session(tmux_name: str) -> list[tuple[int, str]]:
-    """Return ``(client_pid, client_tty)`` pairs attached to ``tmux_name``."""
-    name = (tmux_name or "").strip()
-    if not name or not shutil.which("tmux"):
-        return []
-    try:
-        result = subprocess.run(
-            [
-                "tmux",
-                "list-clients",
-                "-F",
-                "#{client_session}\t#{client_pid}\t#{client_tty}",
-            ],
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-    except OSError as exc:
-        logger.debug("tmux list-clients failed: %s", exc)
-        return []
-    if result.returncode != 0:
-        return []
-    clients: list[tuple[int, str]] = []
-    for line in (result.stdout or "").splitlines():
-        session, _sep, rest = line.partition("\t")
-        if session.strip() != name or not rest:
+def _parse_tmux_client_sessions(payload: str) -> dict[str, list[tuple[int, str]]]:
+    """Convert tmux's client rows into typed sessions and client identities.
+
+    Parameters: payload - tab-separated session, client pid and tty output.
+    Returns: attached clients grouped by their exact tmux session name.
+    """
+    print(f"payload={payload}", file=sys.stderr)
+    result = {}
+    for line in payload.splitlines():
+        fields = line.split("\t")
+        if len(fields) != 3 or not fields[0].strip():
             continue
-        pid_text, _sep2, tty = rest.partition("\t")
         try:
-            pid = int(pid_text.strip())
+            pid = int(fields[1].strip())
         except ValueError:
             continue
-        clients.append((pid, tty.strip()))
-    return clients
+        result.setdefault(fields[0].strip(), []).append((pid, fields[2].strip()))
+    print(result, file=sys.stderr)
+    return result
+
+
+def _tmux_client_sessions() -> dict[str, list[tuple[int, str]]]:
+    """Read all attached tmux clients in one bounded subprocess.
+
+    Parameters: none.
+    Returns: attached clients grouped by session, empty when tmux is unavailable.
+    """
+    print("parameters=none", file=sys.stderr)
+    result = {}
+    if shutil.which("tmux"):
+        try:
+            response = subprocess.run(
+                ["tmux", "list-clients", "-F", "#{client_session}\t#{client_pid}\t#{client_tty}"],
+                check=False, capture_output=True, text=True, timeout=2,
+            )
+            if response.returncode == 0:
+                result = _parse_tmux_client_sessions(response.stdout or "")
+        except (OSError, subprocess.SubprocessError):
+            pass
+    print(result, file=sys.stderr)
+    return result
+
+
+def _tmux_clients_for_session(tmux_name: str) -> list[tuple[int, str]]:
+    """Return attached client identities for one exact session.
+
+    Parameters: tmux_name - the requested tmux session name.
+    Returns: client pid and tty pairs, empty when the session is unattached.
+    """
+    print(f"tmux_name={tmux_name}", file=sys.stderr)
+    name = (tmux_name or "").strip()
+    result = _tmux_client_sessions().get(name, []) if name else []
+    print(result, file=sys.stderr)
+    return result
 
 
 def _environ_from_pid(pid: int) -> dict[str, str]:
