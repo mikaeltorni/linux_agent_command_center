@@ -43,6 +43,7 @@ from acc_workspace_placement import (
     schedule_terminal_placement,
     schedule_window_placement,
 )
+from acc_session_monitors import remember_session_monitors, saved_monitor_target
 from acc_window_icons import ensure_provider_window_icon, window_can_attach_in_place
 from session_worktree import (
     latest_worktree_for_kind,
@@ -2067,7 +2068,6 @@ def _place_discovered_session_project(entry: dict[str, Any]) -> None:
         )
 
 
-@log_call(logger)
 def rescan_live_session_titles(
     root: Path | None = None,
     *,
@@ -2077,34 +2077,22 @@ def rescan_live_session_titles(
     write_title: Callable[[str, str], None] | None = None,
     compose_title: Callable[[dict[str, Any]], str] | None = None,
 ) -> int:
-    """Re-assert full ``AI - worktree`` titles on live ACC sessions.
+    """Reassert full terminal titles and save attached terminals’ current monitors.
 
-    Event-driven Codex ``turn_context`` refresh is necessary but not sufficient:
-    Grok/Claude never emit those events, and any session left with a bare
-    summary (or a project-only auto-rename) stays wrong until Super+S reopens
-    it. The monitor calls this continuously so every live ``acc-*`` window
-    converges on :func:`session_window_title` without requiring a manual
-    reopen.
+    The monitor calls this every five seconds. Monitor observations never move
+    running windows; saved displays are used only when a session is reopened.
 
-    When the composed title differs from the tmux window name, both the tmux
-    name and the outer Kitty/desktop title are rewritten via
-    :func:`apply_session_window_title`. Unchanged titles are skipped so a
-    steady session produces no thrash and no log spam.
-
-    Args:
-        root: Optional registry root (tests / alternate state dirs).
-        list_entries: Injectable session list (defaults to :func:`list_sessions`).
-        is_live: Predicate for a live tmux session name.
-        read_title: Read current window name for a tmux session.
-        write_title: Apply a new window title (``tmux_name``, ``title``). Defaults
-            to :func:`apply_session_window_title` so the outer Kitty surface is
-            updated, not only the tmux window name.
-        compose_title: Build the desired title for one registry entry.
-
-    Returns:
-        Count of sessions whose title was rewritten this pass.
+    Parameters: root - optional registry root; list_entries - injectable session list;
+        is_live - live predicate; read_title - title reader; write_title - title writer;
+        compose_title - desired title builder.
+    Returns: count of changed titles; monitor updates are saved independently.
     """
+    print(f"root={root} list_entries={list_entries} is_live={is_live} read_title={read_title} write_title={write_title} compose_title={compose_title}", file=sys.stderr)
     entries = list_entries() if list_entries is not None else list_sessions(root=root)
+    try:
+        remember_session_monitors(entries, root=root)
+    except (OSError, ValueError) as error:
+        print(f"monitor observation unavailable: {error}", file=sys.stderr)
     live_check = is_live or tmux_has_session
     read = read_title or current_tmux_window_name
     write = write_title or apply_session_window_title
@@ -2130,15 +2118,10 @@ def rescan_live_session_titles(
         if current.endswith(" - no worktree") and not desired.endswith(" - no worktree"):
             _place_discovered_session_project(entry)
         updated += 1
-        logger.info(
-            "title rescan updated session=%s kind=%s from=%r to=%r",
-            entry.get("id"),
-            entry.get("kind"),
-            current,
-            desired,
-        )
+        print("title rescan updated session=%s kind=%s from=%r to=%r" % (entry.get("id"), entry.get("kind"), current, desired,), file=sys.stderr)
     if updated:
-        logger.info("title rescan complete updated=%s live_checked=%s", updated, len(entries))
+        print("title rescan complete updated=%s live_checked=%s" % (updated, len(entries),), file=sys.stderr)
+    print(updated, file=sys.stderr)
     return updated
 
 
@@ -2336,6 +2319,7 @@ def place_current_window_for_project(
     project_path: str,
     *,
     launch_env: dict[str, str] | None = None,
+    saved_monitor: int | None = None,
 ) -> None:
     """Route an in-place attach to the project's workspace, monitor and tile.
 
@@ -2343,37 +2327,36 @@ def place_current_window_for_project(
     new terminal execs ``tmux attach`` inside the window the user typed in.
     Apply the project assignment to that window independently of the desktop
     where the command was issued. An unassigned monitor uses GNOME's primary
-    display when it can be read. Existing sessions are not repositioned by
-    this launch-only operation.
+    display when it can be read. A saved session monitor takes precedence when
+    reopening; running windows are only observed by the tracker.
 
     Placement is best effort: any failure is logged and the attach continues,
     because landing on the wrong workspace must never cost the user the agent.
 
     Parameters: project_path - project or worktree used for monitor lookup;
-        launch_env - persisted Phrase Automation linkage for exact lookup.
+        launch_env - persisted Phrase Automation linkage for exact lookup;
+        saved_monitor - remembered connected display for a reopened session.
 
     Returns: None.
     """
-    print(f"project_path={project_path} launch_env={launch_env}")
+    print(f"project_path={project_path} launch_env={launch_env} saved_monitor={saved_monitor}")
     if not project_path:
-        logger.debug("in-place placement skipped: launch has no project path")
+        print("in-place placement skipped: launch has no project path", file=sys.stderr)
         print(None)
         return
     try:
         placement = resolve_project_placement(project_path, launch_env=launch_env)
-        if not placement:
+        if not placement and saved_monitor is None:
             print(None)
             return
         schedule_window_placement(
             current_window_id(),
             workspace=placement.workspace,
-            monitor=default_placement_monitor(placement.monitor),
+            monitor=saved_monitor if saved_monitor is not None else default_placement_monitor(placement.monitor),
             tile=placement.tile,
         )
     except OSError as exc:
-        logger.warning(
-            "in-place placement failed project=%s: %s", project_path, exc
-        )
+        print("in-place placement failed project=%s: %s" % (project_path, exc,), file=sys.stderr)
     print(None)
 
 
@@ -2470,6 +2453,7 @@ def spawn_terminal_with_command(
     project_path: str = "",
     launch_env: dict[str, str] | None = None,
     close_on_child_exit: bool = False,
+    saved_monitor: int | None = None,
 ) -> int:
     """Open a provider terminal on its assigned project workspace.
 
@@ -2478,7 +2462,8 @@ def spawn_terminal_with_command(
     success. The next emulator is tried, and the source console stays open
     unless some emulator stays up. Workspace, monitor and tile follow the
     project assignment independently of the issuing desktop. An unassigned
-    monitor uses GNOME's primary display when available. An unassigned
+    monitor uses GNOME's primary display when available. A connected saved
+    session monitor takes precedence on reopen. An unassigned
     transfer uses its source window's workspace when available.
 
     Parameters: shell_command - command executed by the terminal's login
@@ -2486,14 +2471,15 @@ def spawn_terminal_with_command(
         to select the provider window class; project_path - project or
         worktree used for workspace lookup; launch_env - persisted Phrase
         Automation linkage; close_on_child_exit - close a temporary Kitty
-        window when its command returns.
+        window when its command returns; saved_monitor - remembered connected
+        display for a reopened session.
 
     Returns: 0 when a terminal process stayed up, otherwise 1.
     """
     print(
         f"shell_command={shell_command} title={title} kind={kind} "
         f"project_path={project_path} launch_env={launch_env} "
-        f"close_on_child_exit={close_on_child_exit}"
+        f"close_on_child_exit={close_on_child_exit} saved_monitor={saved_monitor}"
     )
     ensure_gui_session_env()
     window_title = _sanitize_window_title(title, max_length=200) if title else "ACC Agent Session"
@@ -2506,7 +2492,7 @@ def spawn_terminal_with_command(
     workspace = placement.workspace if placement else None
     if workspace is None:
         workspace = _transfer_source_workspace(launch_env)
-    monitor = default_placement_monitor(placement.monitor if placement else None)
+    monitor = saved_monitor if saved_monitor is not None else default_placement_monitor(placement.monitor if placement else None)
     launchers: list[list[str]] = []
     if shutil.which("kitty"):
         wm_class = ensure_provider_window_icon(kind)
@@ -2547,11 +2533,7 @@ def spawn_terminal_with_command(
                 process, _TERMINAL_STARTUP_GRACE_SECONDS
             ):
                 detail = _terminal_stderr_text(process)
-                logger.warning(
-                    "terminal exited before mapping a window cmd=%s detail=%s",
-                    command[0],
-                    detail,
-                )
+                print("terminal exited before mapping a window cmd=%s detail=%s" % (command[0], detail,), file=sys.stderr)
                 continue
             held_stderr = getattr(process, "stderr", None)
             close_stderr = getattr(held_stderr, "close", None)
@@ -2571,7 +2553,7 @@ def spawn_terminal_with_command(
             print(0)
             return 0
         except OSError as exc:
-            logger.warning("terminal launch failed cmd=%s error=%s", command[0], exc)
+            print("terminal launch failed cmd=%s error=%s" % (command[0], exc,), file=sys.stderr)
     zenity_error("No terminal emulator found to attach the selected session.")
     print(1)
     return 1
@@ -2914,7 +2896,6 @@ def ensure_session_live(
     return entry
 
 
-@log_call(logger)
 def attach_session(
     session_id: str,
     root: Path | None = None,
@@ -2923,16 +2904,14 @@ def attach_session(
     runtime_id_validator: Callable[[dict[str, Any], str], bool] | None = None,
     terminal_title_setter: Callable[[str], None] | None = None,
 ) -> int:
-    """Attach to a recorded session in the current terminal.
+    """Attach in the current terminal and restore a saved connected monitor.
 
-    Args:
-        session_id: Persisted Agent Command Center session id.
-        root: Optional registry root used by tests or alternate state stores.
-        runtime_id_resolver: Optional validated runtime-session lookup.
-        runtime_id_validator: Optional runtime-session validation callback.
-        terminal_title_setter: Optional callback that updates the outer
-            terminal title after the restore title is computed.
+    Parameters: session_id - recorded session identity; root - optional state root;
+        runtime_id_resolver - validated runtime lookup; runtime_id_validator - runtime validator;
+        terminal_title_setter - optional outer terminal title callback.
+    Returns: terminal attach exit status.
     """
+    print(f"session_id={session_id} root={root} runtime_id_resolver={runtime_id_resolver} runtime_id_validator={runtime_id_validator} terminal_title_setter={terminal_title_setter}", file=sys.stderr)
     entry = ensure_session_live(
         session_id,
         root=root,
@@ -2941,17 +2920,28 @@ def attach_session(
     )
     if not entry:
         print(f"Could not restore session: {session_id}", file=sys.stderr)
+        print(1, file=sys.stderr)
         return 1
     touch_last_opened(session_id, root=root)
     tmux_name = str(entry.get("tmux_name") or "")
     window_title = session_window_title(entry)
+    if entry.get('terminal_monitor'):
+        ensure_gui_session_env()
+        place_current_window_for_project(str(entry.get('project_path') or ''),
+            launch_env=dict(entry.get('launch_env') or {}),
+            saved_monitor=saved_monitor_target(entry.get('terminal_monitor')))
     if terminal_title_setter is None:
-        return attach_tmux_session(tmux_name, window_title=window_title)
-    return attach_tmux_session(
+        result = attach_tmux_session(tmux_name, window_title=window_title)
+        print(result, file=sys.stderr)
+        return result
+    result = attach_tmux_session(
         tmux_name,
         window_title=window_title,
         terminal_title_setter=terminal_title_setter,
     )
+
+    print(result, file=sys.stderr)
+    return result
 
 
 def spawn_detached_title_reassert(
@@ -3034,7 +3024,6 @@ def reassert_session_title(session_id: str, root: Path | None = None) -> int:
     return 0
 
 
-@log_call(logger)
 def attach_session_in_new_terminal(
     session_id: str,
     root: Path | None = None,
@@ -3043,7 +3032,14 @@ def attach_session_in_new_terminal(
     runtime_id_validator: Callable[[dict[str, Any], str], bool] | None = None,
     route_monitor: bool = False,
 ) -> int:
-    """Attach to a session in a fresh terminal, optionally routing its monitor."""
+    """Reopen a recorded session in a fresh terminal on its remembered display.
+
+    Parameters: session_id - recorded session identity; root - optional state root;
+        runtime_id_resolver - validated runtime lookup; runtime_id_validator - runtime validator;
+        route_monitor - apply project placement even without a saved display.
+    Returns: terminal launch exit status.
+    """
+    print(f"session_id={session_id} root={root} runtime_id_resolver={runtime_id_resolver} runtime_id_validator={runtime_id_validator} route_monitor={route_monitor}", file=sys.stderr)
     entry = ensure_session_live(
         session_id,
         root=root,
@@ -3052,11 +3048,12 @@ def attach_session_in_new_terminal(
     )
     if not entry:
         zenity_error(f"Could not restore session '{session_id}'.")
+        print(1, file=sys.stderr)
         return 1
     touch_last_opened(session_id, root=root)
     tmux_name = str(entry.get("tmux_name") or "")
     title = session_window_title(entry)
-    logger.info("spawning terminal attach session=%s tmux=%s title=%s", session_id, tmux_name, title)
+    print("spawning terminal attach session=%s tmux=%s title=%s" % (session_id, tmux_name, title,), file=sys.stderr)
     # OSC-2 in the new Kitty *before* attach so the OS title matches even if
     # tmux set-titles is off; rename keeps the tmux window name in sync.
     attach_cmd = (
@@ -3069,7 +3066,12 @@ def attach_session_in_new_terminal(
         "title": title,
         "kind": str(entry.get("kind") or ""),
     }
-    if route_monitor:
+    if entry.get('terminal_monitor'):
+        ensure_gui_session_env()
+        saved_monitor = saved_monitor_target(entry.get('terminal_monitor'))
+        if saved_monitor is not None:
+            spawn_kwargs['saved_monitor'] = saved_monitor
+    if route_monitor or entry.get('terminal_monitor'):
         spawn_kwargs.update(
             {
                 "project_path": str(entry.get("project_path") or ""),
@@ -3079,6 +3081,7 @@ def attach_session_in_new_terminal(
     rc = spawn_terminal_with_command(attach_cmd, **spawn_kwargs)
     if rc == 0:
         spawn_detached_title_reassert(str(entry.get("id") or session_id))
+    print(rc, file=sys.stderr)
     return rc
 
 

@@ -187,7 +187,7 @@ MANAGEMENT_COMMANDS: dict[str, str] = {
     "dws": "read or set the fallback workspace for unassigned projects",
     "monitor": "run the live monitor UI (the ACC tmux pane)",
     "reset": "clear all tracked notes and queue state",
-    "sessions": "list, browse, attach, reload, and rename wrapped agent tmux sessions; rename SESSION_ID \"SUMMARY\" replaces only the AI description",
+    "sessions": "list, browse, attach, reload, and rename wrapped agent tmux sessions; reopened terminals return to their last connected monitor (otherwise project/primary fallback); rename SESSION_ID \"SUMMARY\" replaces only the AI description",
     "prompt-history": "show one ACC session's conversation in a desktop popup",
     "transfer": (
         "transfer a selected ACC session into a new agent while its source "
@@ -275,7 +275,7 @@ MANAGEMENT_EXAMPLES: dict[str, tuple[str, ...]] = {
         "Subdirectories and linked worktrees use the primary repository's assignment.",
         "Future CLI launches and reopened ACC windows use the project workspace, regardless of the issuing desktop.",
         "Existing windows keep their placement; assigning a workspace does not move them.",
-        "An unassigned monitor defaults to GNOME's primary monitor when detectable; explicit workspace monitor settings still win.",
+        "An unassigned monitor defaults to GNOME's primary monitor when detectable; a reopened session prefers its remembered connected monitor, then explicit workspace settings.",
     ),
     "projects": (
         "acc projects list               list the shared catalog as JSON (acc projects also lists)",
