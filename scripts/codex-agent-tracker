@@ -704,13 +704,23 @@ def agent_tts_state_environment() -> dict[str, str]:
     return result
 
 
-def run_agent_tts(args: list[str], *, inherit_output: bool = False) -> int:
+def run_agent_tts(
+    args: list[str],
+    *,
+    inherit_output: bool = False,
+    announce_workspace: bool = True,
+) -> int:
     """Run the `agent-tts` engine synchronously, degrading gracefully.
 
-    Parameters: args - engine command arguments; inherit_output - allow engine output for settings commands.
+    Parameters: args - engine command arguments; inherit_output - allow engine output for settings commands;
+        announce_workspace - retain the configured workspace suffix when true, suppress it for this call when false.
     Returns: engine exit code, or 0 when the optional engine is absent or cannot launch.
     """
-    print(f"args={args} inherit_output={inherit_output}", file=sys.stderr)
+    print(
+        f"args={args} inherit_output={inherit_output} "
+        f"announce_workspace={announce_workspace}",
+        file=sys.stderr,
+    )
     if not agent_tts_available():
         append_log("agent-tts not installed; skipping speech delegation")
         print(0, file=sys.stderr)
@@ -719,7 +729,12 @@ def run_agent_tts(args: list[str], *, inherit_output: bool = False) -> int:
     try:
         result = subprocess.run(
             [agent_tts_bin(), *args], check=False,
-            env={**os.environ, **agent_tts_state_environment()}, **streams,
+            env={
+                **os.environ,
+                **agent_tts_state_environment(),
+                **({"ATTS_ANNOUNCE_WORKSPACE": "0"} if not announce_workspace else {}),
+            },
+            **streams,
         )
     except Exception as exc:
         append_log(f"agent-tts launch failed: {exc}")
@@ -6130,6 +6145,7 @@ def cmd_silent(args) -> int:
     result = run_agent_tts(
         ["silent", action, "--voice", args.voice, "--codex-home", args.codex_home],
         inherit_output=True,
+        announce_workspace=False,
     )
     print(result, file=sys.stderr)
     return result
