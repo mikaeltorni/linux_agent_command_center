@@ -98,7 +98,7 @@ from session_prompt_history import discussion_for_session, prompts_for_session, 
 from stale_pane_monitor import capture_pane_tail, resolve_agent_workspace_number, update_stopped_agents_from_panes
 from rate_limit_timer import read_status as read_rate_limit_status, timer_for_kind
 from agent_workflow_status import restart_registered_workflow, finish_registered_workflow
-from agent_status_publisher import background_status_publisher, provider_error_message, publish_agent_status_tick, read_status_snapshot
+from agent_status_publisher import announce_zero_running_agents, background_status_publisher, claim_all_agents_finished, hook_running_snapshot, provider_error_message, publish_agent_status_tick, read_status_snapshot
 from tracker_sessions import (
     SESSION_KINDS,
     TITLE_RESCAN_INTERVAL_SECONDS,
@@ -805,7 +805,12 @@ def load_state() -> dict:
 
 @contextmanager
 def locked_state():
-    """Yield tracker state while holding the process lock."""
+    """Persist lifecycle changes and observe running-to-zero transitions under the process lock.
+
+    Parameters: none.
+    Returns: context yielding mutable tracker state.
+    """
+    print("parameters=none")
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     with LOCK_FILE.open("a+", encoding="utf-8") as lock:
         fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
@@ -814,7 +819,10 @@ def locked_state():
         tmp = STATE_FILE.with_suffix(".tmp")
         tmp.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         tmp.replace(STATE_FILE)
+        if claim_all_agents_finished(hook_running_snapshot(state, state_dir=STATE_DIR), state_dir=STATE_DIR):
+            announce_zero_running_agents(STATE_DIR)
         fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+    print(None)
 
 
 # Persistent (boot-surviving) user settings. The tracker's ``state.json`` is
@@ -4118,14 +4126,21 @@ def rearm_finish_announcement(state: dict, *keys: str) -> None:
 
 
 def mark_agent_turn_started(state: dict, agent: dict, path: Path, context: dict) -> bool:
-    """Mark a tracked agent turn as active."""
+    """Mark a native turn active and record running work before later events in the scan.
+
+    Parameters: state - mutable tracker state; agent - matched tracked agent; path - native transcript; context - parsed session lifecycle metadata.
+    Returns: True when a new active turn was accepted, False for duplicate or historical starts.
+    """
+    print(f"state={state} agent={agent} path={path} context={context}")
     token = agent.get("token", "")
     turn_id = context.get("turn_id") or ""
     for stored in state.get("agents", {}).values():
         if stored is agent or (token and stored.get("token") == token):
             if turn_id and stored.get("active_turn") and stored.get("active_turn_id") == turn_id:
+                print(False)
                 return False
             if turn_id and context.get("last_completed_turn_id") == turn_id:
+                print(False)
                 return False
             if (
                 stored.get("kind") == "codex"
@@ -4142,6 +4157,7 @@ def mark_agent_turn_started(state: dict, agent: dict, path: Path, context: dict)
                     f"Codex session turn bound to hook token={stored.get('token', '')} "
                     f"turn_id={turn_id or '-'}"
                 )
+                print(False)
                 return False
             if queue_item_status(state, stored.get("queue_id", "")) in {"done", "failed", "cancelled"}:
                 stored["queue_id"] = ""
@@ -4154,7 +4170,10 @@ def mark_agent_turn_started(state: dict, agent: dict, path: Path, context: dict)
             stored["show_until"] = None
             state.setdefault("session_agent_tokens", {})[str(path)] = stored.get("token", "")
             rearm_finish_announcement(state, stored.get("queue_id", ""), stored.get("token", ""))
+            claim_all_agents_finished(hook_running_snapshot(state, state_dir=STATE_DIR), state_dir=STATE_DIR)
+            print(True)
             return True
+    print(False)
     return False
 
 
@@ -8150,19 +8169,25 @@ def cmd_turn_start(args) -> int:
             f"source=hook turn_id={turn_id or '-'}"
         )
         announce_prompt_start_async(agent)
+        claim_all_agents_finished(hook_running_snapshot(state, state_dir=STATE_DIR), state_dir=STATE_DIR)
     print(0)
     return 0
 
 
 def final_turn_completion_message(state: dict, agent: dict) -> str:
-    """Append the all-finished sentence when the completed turn was the last active one.
+    """Append the all-finished sentence when this hook claims the running-to-zero transition.
 
     Parameters: state - locked tracker state after completion; agent - completed agent metadata.
-    Returns: completion message with the final-agent suffix, or the original explicit message.
+    Returns: completion message with the final-agent suffix once per transition, or the original explicit message; missing per-agent speech queues the global sentence separately.
     """
     print(f"state={state} agent={agent}")
     message = agent.get("completion_message", "").strip()
-    if any(item.get("active_turn") for item in state.get("agents", {}).values()):
+    if not claim_all_agents_finished(hook_running_snapshot(state, state_dir=STATE_DIR), state_dir=STATE_DIR):
+        print(message)
+        return message
+    finish_key = agent.get("queue_id") or agent.get("token", "")
+    if not agent.get("voice") or finish_key in state.get("finish_announcements", {}):
+        announce_zero_running_agents(STATE_DIR)
         print(message)
         return message
     project_path = agent.get("project_path") or agent.get("cwd", "")

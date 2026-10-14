@@ -21,6 +21,7 @@ Snapshot shape (additive/forward-compatible)::
 from __future__ import annotations
 
 import hashlib
+import fcntl
 import json
 import os
 import re
@@ -1794,6 +1795,88 @@ def publish_model_status_bar(
     print(None)
 
 
+def claim_all_agents_finished(snapshot: dict[str, Any], *, state_dir: Path | None = None) -> bool:
+    """Claim one announcement when observed running work transitions to zero.
+
+    Parameters: snapshot - timestamped lifecycle rows; state_dir - isolated tracker directory.
+    Returns: True only for the first observation of a running-to-zero transition.
+    """
+    print(f"snapshot={snapshot} state_dir={state_dir}")
+    base = state_dir or default_state_dir()
+    base.mkdir(parents=True, exist_ok=True)
+    stamp = _parse_iso(snapshot.get("updated_at")) or datetime.now(timezone.utc)
+    running = any(row.get("phase") == PHASE_RUNNING for row in snapshot.get("entries", []))
+    boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    path = base / "all-finished-transition.json"
+    result = False
+    with (base / "all-finished-transition.lock").open("a+") as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        try:
+            previous = json.loads(path.read_text())
+        except (OSError, ValueError):
+            previous = {}
+        prior_stamp = _parse_iso(previous.get("updated_at"))
+        if previous.get("boot_id") != boot or prior_stamp is None or stamp > prior_stamp:
+            result = previous.get("boot_id") == boot and bool(previous.get("running")) and not running
+            record = {"updated_at": stamp.isoformat(), "running": running, "boot_id": boot}
+            temporary = path.with_suffix(".tmp")
+            temporary.write_text(json.dumps(record))
+            temporary.replace(path)
+    print(result)
+    return result
+
+
+def hook_running_snapshot(state: dict[str, Any], *, state_dir: Path | None = None) -> dict[str, Any]:
+    """Overlay synchronous hook state on the latest shared lifecycle view.
+
+    Parameters: state - locked tracker state after a hook; state_dir - tracker directory.
+    Returns: timestamped running rows, preserving untracked sessions and blocked statuses.
+    """
+    print(f"state={state} state_dir={state_dir}")
+    snapshot = read_status_snapshot(snapshot_path(state_dir or default_state_dir()))
+    observed_at = _parse_iso(snapshot.get("updated_at"))
+    agents = state.get("agents", {})
+    rows = [dict(row) for row in snapshot.get("entries", []) if row.get("run_token") not in agents]
+    published = {row.get("run_token"): row for row in snapshot.get("entries", []) if row.get("run_token")}
+    for token, agent in agents.items():
+        row = published.get(token) or {}
+        started = _parse_iso(agent.get("active_started_at"))
+        # A new prompt overrides an older blocked/idle snapshot. For the same
+        # turn, preserve the publisher's RATE/ATTN/INTERRUPTED presentation.
+        newer_turn = started is not None and (observed_at is None or started > observed_at)
+        running = bool(agent.get("active_turn")) and (not row or newer_turn or row.get("phase") == PHASE_RUNNING)
+        rows.append({"run_token": token, "phase": PHASE_RUNNING if running else PHASE_DONE})
+    result = {"updated_at": datetime.now(timezone.utc).isoformat(), "entries": rows}
+    print(result)
+    return result
+
+
+def announce_zero_running_agents(state_dir: Path) -> None:
+    """Queue the global completion sentence without delaying lifecycle polling.
+
+    Parameters: state_dir - tracker directory owning mute, speed and volume controls.
+    Returns: None.
+    """
+    print(f"state_dir={state_dir}")
+    local = Path.home() / ".local/bin/agent-tts"
+    engine = str(local) if local.is_file() else shutil.which("agent-tts")
+    if engine:
+        environment = dict(os.environ)
+        environment["CODEX_AGENT_TRACKER_STATE_DIR"] = str(state_dir)
+        environment["ATTS_STATE_DIR"] = os.environ.get("ATTS_STATE_DIR") or str(state_dir)
+        environment["ATTS_ANNOUNCE_WORKSPACE"] = "0"
+        try:
+            subprocess.Popen(
+                [engine, "announce", "--event", "finish", "--completion-message", "All agents finished.",
+                 "--voice", os.environ.get("CODEX_TTS_VOICE") or os.environ.get("CODEX__TTS_VOICE") or "af_bella"],
+                env=environment, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, start_new_session=True,
+            )
+        except OSError:
+            pass  # An unavailable engine never prevents lifecycle publication.
+    print(None)
+
+
 def publish_agent_status_tick(
     state: dict[str, Any],
     registry_rows: list[dict[str, Any]],
@@ -1826,7 +1909,7 @@ def publish_agent_status_tick(
             the same status file as the terminal's rate-limit banner.
         harness_rates: Latest background rate rows, avoiding a synchronous scan.
 
-    Returns: The snapshot document that was written.
+    Returns: The snapshot document that was written; running-to-zero transitions queue one completion sentence.
     """
     print(f"state={object.__repr__(state)} registry_rows={object.__repr__(registry_rows)} now={now} capture_pane={capture_pane} tmux_has_session={tmux_has_session} state_dir={state_dir} apply_outlines={apply_outlines} outline_sync={outline_sync} activity_state={object.__repr__(activity_state)} work_history={work_history} rate_limit_status={object.__repr__(rate_limit_status)} harness_rates={harness_rates}")
     base = state_dir or default_state_dir()
@@ -1891,6 +1974,8 @@ def publish_agent_status_tick(
         for entry in entries if entry.tmux_name
     }
     write_status_snapshot(snapshot, path=snapshot_path(base))
+    if claim_all_agents_finished(snapshot, state_dir=base):
+        announce_zero_running_agents(base)
     publish_model_status_bar(entries, registry_rows, now=reference, state_dir=base,
                              harness_rates=harness_rates)
     if apply_outlines:
