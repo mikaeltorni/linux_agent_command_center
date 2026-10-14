@@ -1535,10 +1535,14 @@ honored) overrides the persisted flag for a single invocation
 clips are still synthesized and cached — only playback is skipped — so the first
 announcement after unmuting has no extra latency.
 
-The optional agent taskbar status shows a slashed bell at its far left while
-announcements are muted. It updates during normal status polling, including
-while its menu is open. `acc model-status --json` exposes this effective setting
-as `announcements_muted`.
+The optional agent taskbar status always shows a bell at its far left, even
+when no agent windows are open. Click it to mute or unmute announcements across
+all instances, using the same shared setting as `acc silent toggle` (or
+`acc silent on` / `acc silent off`). A slashed bell means muted; a regular bell
+means announcements are enabled. It updates during normal status polling,
+including while its menu is open. The per-invocation environment overrides above
+still apply. `acc model-status --json` exposes the effective setting as
+`announcements_muted`.
 
 ### TTS speed
 
