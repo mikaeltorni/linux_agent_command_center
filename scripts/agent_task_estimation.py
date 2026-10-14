@@ -143,16 +143,17 @@ def _matching_cohort(rows: list, project: str, kind: str, model: str,
 
 
 def _adaptive_remaining(rates: list[float], remaining: int, done: int,
-                        spent: float, active: float | None) -> dict[str, Any]:
+                        spent: float, active: float | None, *, conservative: bool = False) -> dict[str, Any]:
     """Combine measured pace with the residual time of a surviving action.
 
     Parameters: rates - historical seconds per action; remaining - unfinished actions;
         done - finished actions; spent - active time in the current action;
-        active - trustworthy cumulative active time, or None.
+        active - trustworthy cumulative active time, or None;
+        conservative - use upper-quartile measured stage costs instead of median action averages.
     Returns: baseline remaining duration, spread, pace and tail evidence.
     """
-    print(f"rates={rates} remaining={remaining} done={done} spent={spent} active={active}")
-    unit_rate = median(rates)
+    print(f"rates={rates} remaining={remaining} done={done} spent={spent} active={active} conservative={conservative}")
+    unit_rate = quantiles(rates, n=4, method='inclusive')[2] if conservative else median(rates)
     # Two historical actions temper noisy early throughput. Current progress
     # gradually earns more weight; elapsed idle time never reaches this input.
     completed_active = max(0, active - spent) if active is not None else 0
@@ -167,15 +168,19 @@ def _adaptive_remaining(rates: list[float], remaining: int, done: int,
         censored_rate = (2 * unit_rate + completed_active + spent) / (3 + known_done)
         pace = max(pace, censored_rate / unit_rate)
         scaled = [value * pace for value in rates]
-    rate = median(scaled)
+    rate = quantiles(scaled, n=4, method='inclusive')[2] if conservative else median(scaled)
     lower, _, upper = quantiles(scaled, n=4, method='inclusive')
+    if conservative:
+        upper = max(scaled)
     residual = rate - spent
     tail = False
     if residual <= 0:
         survivors = [value - spent for value in scaled if value > spent]
         if len(survivors) >= MIN_SAMPLES:
-            residual = median(survivors)
+            residual = quantiles(survivors, n=4, method='inclusive')[2] if conservative else median(survivors)
             low_residual, _, high_residual = quantiles(survivors, n=4, method='inclusive')
+            if conservative:
+                high_residual = max(survivors)
         else:
             # There is insufficient tail evidence to promise an imminent finish.
             # Renew by a measured typical action and expose the uncertainty.
@@ -187,6 +192,79 @@ def _adaptive_remaining(rates: list[float], remaining: int, done: int,
               'unit_rate': unit_rate, 'pace_multiplier': pace, 'tail_exceeded': tail,
               'lower_seconds': low_residual + (remaining - 1) * lower,
               'upper_seconds': high_residual + (remaining - 1) * upper}
+    print(result)
+    return result
+
+
+def _timing_actions(progress: WorkflowProgress) -> list[dict[str, Any]]:
+    """Map measured actions to stable phase and cycle owners in execution order.
+
+    Parameters: progress - parsed workflow phases, skips and concrete actions.
+    Returns: actionable timing owners and statuses, including unexpanded outer phases.
+    """
+    print(f"progress={progress}")
+    result = []
+    for phase, status in progress.tasks:
+        if status == 'skipped' and phase not in progress.unreported:
+            continue
+        steps = [step for step in progress.microsteps if step.phase == phase]
+        for step in steps:
+            if step.status != 'skipped':
+                owner = f'{phase}/{step.stage}' if phase == 'Write code' and step.stage in STAGE_LABELS else phase
+                result.append({'step': step.step, 'owner': owner, 'feature': step.feature,
+                               'status': step.status})
+        if not steps and status != 'skipped':
+            result.append({'step': None, 'owner': phase, 'feature': '', 'status': status})
+    print(result)
+    return result
+
+
+def _stage_remaining(actions: list[dict[str, Any]], profiles: dict[str, list[float]],
+                     fallback: list[float], spent: float, active: float | None,
+                     completed: int) -> dict[str, Any]:
+    """Weight remaining work and live pace by measured stage costs.
+
+    Parameters: actions - ordered timing owners and statuses; profiles - sufficient independent stage cohorts;
+        fallback - historical average action rates; spent - active time in the current action;
+        active - observed active span, or None; completed - actions completed in that span.
+    Returns: weighted residual, historical spread, pace and per-action forecast metadata.
+    """
+    print(f"actions={actions} profiles={profiles} fallback={fallback} spent={spent} active={active} completed={completed}")
+    targets = [quantiles(profiles[action['owner']], n=4, method='inclusive')[2]
+               if action['owner'] in profiles else median(fallback) for action in actions]
+    observed = [target for action, target in zip(actions, targets) if action['status'] == 'complete']
+    expected = sum(observed[-completed:]) if completed > 0 else 0
+    completed_active = max(0, active - spent) if active is not None else 0
+    prior = 2 * median(fallback)
+    pace = (prior + completed_active) / (prior + expected) if expected and completed_active > 0 else 1.0
+    pending = [(action, target) for action, target in zip(actions, targets)
+               if action['status'] in {'pending', 'in_progress'}]
+    first = pending[0][0]
+    current = _adaptive_remaining([rate * pace for rate in profiles.get(first['owner'], fallback)],
+                                  1, 0, spent, None, conservative=first['owner'] in profiles)
+    predictions = []
+    lower, upper = 0.0, 0.0
+    for index, (action, target) in enumerate(pending):
+        if index == 0:
+            seconds = current['baseline_remaining_seconds']
+            lo, hi = current['lower_seconds'], current['upper_seconds']
+        else:
+            multiplier = pace * (current['pace_multiplier'] if action['owner'] == first['owner'] else 1)
+            rates = [value * multiplier for value in profiles.get(action['owner'], fallback)]
+            lo, _, hi = quantiles(rates, n=4, method='inclusive')
+            if action['owner'] in profiles:
+                hi = max(rates)
+            seconds = target * multiplier
+        predictions.append({**action, 'seconds': seconds, 'stage_measured': action['owner'] in profiles})
+        lower += lo
+        upper += hi
+    remaining = sum(row['seconds'] for row in predictions)
+    result = {'baseline_remaining_seconds': remaining,
+              'unit_rate': sum(target for _, target in pending) / len(pending),
+              'pace_multiplier': pace, 'tail_exceeded': current['tail_exceeded'],
+              'lower_seconds': lower, 'upper_seconds': max(remaining, upper),
+              'estimated_total_baseline_seconds': sum(targets) * pace,
+              'action_estimates': predictions}
     print(result)
     return result
 
@@ -206,7 +284,7 @@ def _progress_bucket(done: int, total: int) -> str:
 
 
 def _feature_estimates(progress: WorkflowProgress, estimate: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """Apportion the active residual forecast through the current feature's delivery.
+    """Forecast the current feature through delivery using measured stages or average pace.
 
     Parameters: progress - measured plan; estimate - whole-workflow timing and pace.
     Returns: approximate remaining active time for the current feature, or no forecast.
@@ -220,14 +298,18 @@ def _feature_estimates(progress: WorkflowProgress, estimate: dict[str, Any]) -> 
         return {}
     remaining = sum(step.feature == current.feature and step.status in {'pending', 'in_progress'}
                     for step in cycles)
-    rate = estimate['unit_rate'] * estimate['pace_multiplier']
-    # The current action's residual includes elapsed time and tail renewal.
-    # Other features/documentation remain outside this feature's horizon.
-    raw = estimate['baseline_remaining_seconds'] - (estimate['remaining_steps'] - remaining) * rate
+    if estimate.get('action_estimates'):
+        raw = sum(action['seconds'] for action in estimate['action_estimates']
+                  if action['feature'] == current.feature)
+    else:
+        rate = estimate['unit_rate'] * estimate['pace_multiplier']
+        # Other features/documentation remain outside this feature's horizon.
+        raw = estimate['baseline_remaining_seconds'] - (estimate['remaining_steps'] - remaining) * rate
     seconds = min(estimate['remaining_seconds'], max(0, math.ceil(raw * estimate['calibration_multiplier'])))
     result = {current.feature: {'status': 'estimated', 'remaining_seconds': seconds,
                                'remaining_steps': remaining, 'label': f'~{_seconds_label(seconds)} left',
-                               'basis': 'apportioned workflow pace', 'confidence': estimate['confidence']}}
+                               'basis': ('measured workflow stages' if estimate.get('action_estimates')
+                                         else 'apportioned workflow pace'), 'confidence': estimate['confidence']}}
     print(result)
     return result
 
@@ -270,12 +352,19 @@ class TaskTimeHistory:
                 model TEXT, effort TEXT, active REAL, raw_seconds REAL,
                 unit_rate REAL, actual_seconds REAL, recorded_at REAL,
                 PRIMARY KEY(task_key, done));
+            CREATE TABLE IF NOT EXISTS stage_samples (
+                task_key TEXT, action_index INTEGER, owner TEXT, seconds REAL,
+                project TEXT, kind TEXT, model TEXT, effort TEXT, recorded_at REAL,
+                verified INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY(task_key, action_index));
         """)
         for table, column, definition in (
                 ('samples', 'effort', "TEXT NOT NULL DEFAULT ''"),
                 ('observations', 'dimension_key', "TEXT NOT NULL DEFAULT ''"),
                 ('observations', 'pace_done', 'INTEGER NOT NULL DEFAULT -1'),
                 ('observations', 'pace_active', 'REAL NOT NULL DEFAULT 0'),
+                ('observations', 'stage_layout', "TEXT NOT NULL DEFAULT ''"),
+                ('observations', 'step_known', 'INTEGER NOT NULL DEFAULT 0'),
                 ('forecasts', 'history_kind', "TEXT NOT NULL DEFAULT ''"),
                 ('forecasts', 'predicted_seconds', 'REAL'),
                 ('forecasts', 'total_steps', 'INTEGER')):
@@ -303,6 +392,32 @@ class TaskTimeHistory:
             db.execute('DELETE FROM samples WHERE sample_key NOT IN '
                        '(SELECT sample_key FROM samples ORDER BY recorded_at DESC LIMIT 2000)')
             return bool(cursor.rowcount)
+
+    def _stage_profiles(self, actions: list[dict[str, Any]], *, project: str, kind: str,
+                        model: str, effort: str) -> tuple[dict[str, list[float]], dict[str, int]]:
+        """Read stage costs with one vote per independently completed workflow.
+
+        Parameters: self - timing store; actions - parsed stage owners; project - project identity;
+            kind - harness; model - model identity; effort - reasoning selector.
+        Returns: sufficient stage cohorts and independent sample counts for matching owners.
+        """
+        print(f"self={object.__repr__(self)} actions={actions} project={project} kind={kind} model={model} effort={effort}")
+        with closing(self._connect()) as db:
+            rows = list(db.execute('SELECT * FROM stage_samples WHERE verified=1 ORDER BY recorded_at DESC LIMIT 2000'))
+        profiles, counts = {}, {}
+        for owner in dict.fromkeys(action['owner'] for action in actions):
+            _, cohort = _matching_cohort([row for row in rows if row['owner'] == owner],
+                                         project, kind, model, effort, independent_key='task_key')
+            tasks: dict[str, list[float]] = {}
+            for row in cohort:
+                tasks.setdefault(row['task_key'], []).append(row['seconds'])
+            if tasks:
+                counts[owner] = len(tasks)
+            if len(tasks) >= MIN_SAMPLES:
+                profiles[owner] = [median(values) for values in tasks.values()]
+        result = profiles, counts
+        print(result)
+        return result
 
     def _calibration(self, *, project: str, kind: str, model: str, effort: str,
                      bucket: str, unit_rate: float, history_kind: str) -> tuple[float, int]:
@@ -383,7 +498,8 @@ class TaskTimeHistory:
             current_step_seconds - current action's active time;
             observed_active_seconds - trustworthy observed active span, or None;
             observed_completed_steps - actions completed in that span, or None.
-        Returns: a compatible timer estimate with calibration, uncertainty and current-feature metadata.
+        Returns: remaining-work estimates using sufficient measured stages or average-action fallback,
+            with calibration, uncertainty and current-feature metadata.
         """
         print(f"self={object.__repr__(self)} progress={progress} project={project} kind={kind} model={model} effort={effort} current_step_seconds={current_step_seconds} observed_active_seconds={observed_active_seconds} observed_completed_steps={observed_completed_steps}")
         done, total = progress.counts
@@ -395,6 +511,7 @@ class TaskTimeHistory:
                 'total_steps': total, 'method': 'adaptive empirical timing',
                 'calibration_sample_count': 0, 'calibration_multiplier': 1.0,
                 'calibration_target': 'upper quartile', 'feature_estimates': {},
+                'stage_sample_counts': {},
                 'pace_multiplier': 1.0, 'pace_sample_steps': 0, 'tail_exceeded': False, 'confidence': 'low'}
         if not total or not progress.microsteps:
             print(base)
@@ -421,22 +538,39 @@ class TaskTimeHistory:
             return result
         rates = [r['seconds'] / (total if per_task else r['units']) for r in cohort]
         pace_done = done if observed_completed_steps is None else max(0, observed_completed_steps)
-        timing = _adaptive_remaining(rates, max(total - done, 1), pace_done,
-                                     max(current_step_seconds, 0), observed_active_seconds)
-        correction, count = self._calibration(project=project, kind=kind, model=model,
-            effort=effort, bucket=_progress_bucket(done, total),
-            unit_rate=timing['unit_rate'] * (total if per_task else 1),
-            history_kind='task totals' if per_task else 'microsteps')
+        actions = _timing_actions(progress)
+        profiles, counts = self._stage_profiles(actions, project=project, kind=kind, model=model, effort=effort)
+        use_stages = bool(profiles) and done < total
+        if use_stages:
+            timing = _stage_remaining(actions, profiles, rates, max(current_step_seconds, 0),
+                                      observed_active_seconds, pace_done)
+        else:
+            timing = _adaptive_remaining(rates, max(total - done, 1), pace_done,
+                                         max(current_step_seconds, 0), observed_active_seconds)
+        history_kind = 'workflow stages' if use_stages else 'task totals' if per_task else 'microsteps'
+        if use_stages:
+            # Each owner already learns its conservative cost from completed
+            # actions. A scalar average-action correction mixes cheap delivery
+            # with expensive implementation and would learn those costs twice.
+            correction, count = 1.0, 0
+        else:
+            correction, count = self._calibration(project=project, kind=kind, model=model,
+                effort=effort, bucket=_progress_bucket(done, total),
+                unit_rate=timing['unit_rate'] * (total if history_kind == 'task totals' else 1),
+                history_kind=history_kind)
         seconds = timing['baseline_remaining_seconds'] * correction
         estimated_total = (observed_active_seconds + seconds if observed_active_seconds is not None
-                           else timing['unit_rate'] * timing['pace_multiplier'] * total * correction)
+                           else timing.get('estimated_total_baseline_seconds',
+                                           timing['unit_rate'] * timing['pace_multiplier'] * total) * correction)
+        stage_uncertain = use_stages and any(counts.get(action['owner'], 0) < 10 for action in actions
+                                             if action['status'] in {'pending', 'in_progress'})
         # The spread describes historical variability, not a guaranteed interval.
         result = {**base, **timing, 'sample_count': len(cohort), 'basis': basis,
-                  'history_kind': 'task totals' if per_task else 'microsteps',
+                  'history_kind': history_kind, 'stage_sample_counts': counts,
                   'estimated_active_seconds': math.ceil(estimated_total),
                   'calibration_sample_count': count, 'calibration_multiplier': correction,
                   'pace_sample_steps': pace_done if observed_active_seconds is not None else 0,
-                  'confidence': 'low' if timing['tail_exceeded'] or len(cohort) < 10 else 'historical',
+                  'confidence': 'low' if timing['tail_exceeded'] or len(cohort) < 10 or stage_uncertain else 'historical',
                   'status': 'estimated', 'remaining_seconds': math.ceil(seconds),
                   'lower_seconds': math.floor(max(0, timing['lower_seconds'] * correction)),
                   'upper_seconds': math.ceil(max(seconds, timing['upper_seconds'] * correction)),
@@ -448,13 +582,13 @@ class TaskTimeHistory:
     def observe(self, session: str, progress: WorkflowProgress, *, working: bool,
                 now: datetime, project: str = '', kind: str = '', model: str = '', effort: str = '', sample_id: str = '',
                 run_started_at: datetime | None = None) -> dict[str, Any]:
-        """Update timing and learn outcomes from fully observed remaining intervals.
+        """Learn completed outcomes and stage costs only from trustworthy observed intervals.
 
         Parameters: self - store instance; session - observation identity; progress - workflow;
             working - actual active-run flag; now - observation time; project - project;
             kind - harness; model - model identity; effort - reasoning effort;
             sample_id - native task identity; run_started_at - known active-run start, or None.
-        Returns: the current estimate and measured active seconds.
+        Returns: the current stage-aware or fallback estimate and measured active seconds.
         """
         print(f"self={object.__repr__(self)} session={session} progress={progress} working={working} now={now} project={project} kind={kind} model={model} effort={effort} sample_id={sample_id} run_started_at={run_started_at}")
         done, total = progress.counts
@@ -465,48 +599,72 @@ class TaskTimeHistory:
         stamp = now.timestamp()
         scope = _identity(progress)
         dimension_key = repr((kind, model, effort.strip().lower()))
+        actions = _timing_actions(progress)
+        stage_layout = json.dumps([(action['step'], action['owner'], action['feature']) for action in actions])
+        task_key = f"history:{sample_id or session}:{scope}"
         with closing(self._connect()) as db, db:
             previous = db.execute('SELECT * FROM observations WHERE session=?', (session,)).fetchone()
-            if previous is None or previous['scope'] != scope or previous['dimension_key'] != dimension_key or done < previous['done']:
+            if (previous is None or previous['scope'] != scope or previous['dimension_key'] != dimension_key
+                    or done < previous['done'] or (previous['stage_layout'] and previous['stage_layout'] != stage_layout)):
                 initial_gap = stamp - run_started_at.timestamp() if run_started_at else 0
                 covered = (working and (done == 0 or (done <= 1 and run_started_at is not None))
                            and 0 <= initial_gap <= MAX_OBSERVATION_GAP)
                 active = initial_gap if covered else 0.0
                 step_active = 0.0
+                step_known = bool(covered and done == 0 and run_started_at is not None)
+                if step_known:
+                    step_active = active
                 pace_done, pace_active = done, 0.0
                 if previous is not None:
                     previous_key = f"history:{sample_id or session}:{previous['scope']}"
                     db.execute('DELETE FROM forecasts WHERE task_key=? AND actual_seconds IS NULL',
                                (previous_key,))
+                    db.execute('DELETE FROM stage_samples WHERE task_key=? AND verified=0', (previous_key,))
                     # A scope/dimension change or backwards progress invalidates
                     # prior timing. A fresh known suffix may still adapt live pace.
-                    covered, active = False, 0.0
+                    covered, active, step_active, step_known = False, 0.0, 0.0, False
             else:
                 gap = stamp - previous['last_at']
                 covered = bool(previous['covered']) and 0 <= gap <= MAX_OBSERVATION_GAP
                 active = previous['active']
                 step_active = previous['step_active']
+                step_known = bool(previous['step_known'])
                 pace_done = previous['pace_done'] if previous['pace_done'] >= 0 else previous['done']
                 pace_active = previous['pace_active']
                 if gap < 0 or (previous['working'] and gap > MAX_OBSERVATION_GAP):
                     current_key = f"history:{sample_id or session}:{scope}"
                     db.execute('DELETE FROM forecasts WHERE task_key=? AND actual_seconds IS NULL',
                                (current_key,))
+                    db.execute('DELETE FROM stage_samples WHERE task_key=? AND verified=0', (current_key,))
                     pace_done, pace_active, step_active = done, 0.0, 0.0
+                    step_known = False
                 if previous['working'] and 0 <= gap <= MAX_OBSERVATION_GAP:
                     active += gap
                     pace_active += gap
                     step_active += gap
                 if done != previous['done']:
+                    index = previous['done']
+                    sequential = all(action['status'] == 'complete' for action in actions[:done])
+                    if (step_known and 0 <= gap <= MAX_OBSERVATION_GAP and done == index + 1
+                            and sequential and step_active > 0 and previous['stage_layout'] == stage_layout):
+                        db.execute('INSERT OR IGNORE INTO stage_samples '
+                                   '(task_key,action_index,owner,seconds,project,kind,model,effort,recorded_at) '
+                                   'VALUES (?,?,?,?,?,?,?,?,?)',
+                                   (task_key, index, actions[index]['owner'], step_active, project, kind, model,
+                                    effort.strip().lower(), stamp))
+                    step_known = bool(0 <= gap <= MAX_OBSERVATION_GAP and done > index and sequential)
                     step_active = 0.0
                 if not previous['working'] and gap >= 0:
                     covered = bool(previous['covered'])
             db.execute('INSERT OR REPLACE INTO observations '
-                       '(session, scope, last_at, working, active, step_active, done, covered, dimension_key, pace_done, pace_active) '
-                       'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                       '(session, scope, last_at, working, active, step_active, done, covered, dimension_key, pace_done, pace_active,stage_layout,step_known) '
+                       'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
                        (session, scope, stamp, int(working), active, step_active, done, int(covered),
-                        dimension_key, pace_done, pace_active))
-        task_key = f"history:{sample_id or session}:{scope}"
+                        dimension_key, pace_done, pace_active, stage_layout, int(step_known)))
+            if _finished(progress):
+                db.execute('UPDATE stage_samples SET verified=1 WHERE task_key=?', (task_key,))
+            db.execute('DELETE FROM stage_samples WHERE rowid NOT IN '
+                       '(SELECT rowid FROM stage_samples ORDER BY recorded_at DESC LIMIT 2000)')
         if _finished(progress) and covered and active > 0:
             self.record_completed(task_key, seconds=active, units=total,
                                   project=project, kind=kind, model=model, effort=effort)
