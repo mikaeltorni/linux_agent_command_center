@@ -38,6 +38,7 @@ from agent_model_catalog import model_specs
 from acc_workspace_placement import (
     current_window_id,
     current_window_wm_class,
+    default_placement_monitor,
     resolve_project_placement,
     schedule_terminal_placement,
     schedule_window_placement,
@@ -2341,7 +2342,8 @@ def place_current_window_for_project(
     A command-line launch (``cca``, ``cx``, …) that finds no reason to open a
     new terminal execs ``tmux attach`` inside the window the user typed in.
     Apply the project assignment to that window independently of the desktop
-    where the command was issued. Existing sessions are not repositioned by
+    where the command was issued. An unassigned monitor uses GNOME's primary
+    display when it can be read. Existing sessions are not repositioned by
     this launch-only operation.
 
     Placement is best effort: any failure is logged and the attach continues,
@@ -2365,7 +2367,7 @@ def place_current_window_for_project(
         schedule_window_placement(
             current_window_id(),
             workspace=placement.workspace,
-            monitor=placement.monitor,
+            monitor=default_placement_monitor(placement.monitor),
             tile=placement.tile,
         )
     except OSError as exc:
@@ -2476,6 +2478,7 @@ def spawn_terminal_with_command(
     success. The next emulator is tried, and the source console stays open
     unless some emulator stays up. Workspace, monitor and tile follow the
     project assignment independently of the issuing desktop. An unassigned
+    monitor uses GNOME's primary display when available. An unassigned
     transfer uses its source window's workspace when available.
 
     Parameters: shell_command - command executed by the terminal's login
@@ -2503,6 +2506,7 @@ def spawn_terminal_with_command(
     workspace = placement.workspace if placement else None
     if workspace is None:
         workspace = _transfer_source_workspace(launch_env)
+    monitor = default_placement_monitor(placement.monitor if placement else None)
     launchers: list[list[str]] = []
     if shutil.which("kitty"):
         wm_class = ensure_provider_window_icon(kind)
@@ -2561,7 +2565,7 @@ def spawn_terminal_with_command(
                 schedule_terminal_placement(
                     pid,
                     workspace=workspace,
-                    monitor=placement.monitor if placement else None,
+                    monitor=monitor,
                     tile=placement.tile if placement else None,
                 )
             print(0)
