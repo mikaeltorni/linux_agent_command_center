@@ -922,8 +922,9 @@ Use `--` if a literal prompt must start with an option-looking word.
   caption keeps its substep number (`3.1`, `3.2`, or `3.3`). When timing history
   is available, the running description has its own `~3m left` suffix to the
   right. This approximates remaining active work through that feature's commit
-  and delivery, excluding later features and final documentation; it apportions
-  the workflow forecast using the same measured pace and current-action residual.
+  and delivery, excluding later features and final documentation. It sums
+  measured stage costs when enough history exists, otherwise apportions the
+  workflow forecast using measured pace and the current-action residual.
   Feature timing uses this shared workflow model. The heading retains the whole
   workflow estimate. Pending and completed descriptions keep their existing
   grouping without forecast suffixes. Unreached features appear under `Todo:`. As code rows become complete, they move into
@@ -1026,10 +1027,29 @@ Use `--` if a literal prompt must start with an option-looking word.
   have separate units and are never mixed. Actions have different costs, so
   this is a rough forecast rather than a promised finish time.
 
+  Stage history separates tests (`Write code/3.1`), implementation
+  (`Write code/3.2`), commit/delivery (`Write code/3.3`) and documentation.
+  Each owner needs three independently completed workflows on matching
+  harness/model/effort selectors; project matching follows the existing fallback.
+  Multiple actions of the same owner in one workflow contribute one median
+  duration, and the stage forecast uses the upper quartile of these task votes.
+  Missing stage history uses the average-action rate. Fast tests therefore do
+  not imply that measured implementation work has become equally cheap.
+
+  Live pace compares completed active time with the measured costs of the
+  same observed stages. When any completed owner lacks a sufficient profile,
+  that span cannot shrink known future stage costs. Current-action elapsed
+  time still updates its residual. An overlong implementation action renews
+  its own tail and other upcoming implementation actions, preserving the
+  measured costs of delivery and documentation. A feature's forecast sums its
+  remaining stage contributions through delivery. Sparse stage evidence stays
+  low confidence even when the whole-task history is large.
+
   ACC keeps calibration and live timing observations in
   `$CODEX_AGENT_TRACKER_STATE_DIR/task_time_history.sqlite3`, normally
   `~/.local/state/codex-agent-tracker/task_time_history.sqlite3`. It retains up
-  to 2,000 completed samples. The database is local ACC state; estimates are
+  to 2,000 completed samples and 2,000 stage-action records. The database is
+  local ACC state; estimates are
   never added to `notes.json` or committed to the notes repository. A separate
   worker imports confirmed native Codex-family turn start/end pairs for each
   completed private plan, bounded by its launch and final plan edit. Idle gaps,
@@ -1039,11 +1059,23 @@ Use `--` if a literal prompt must start with an option-looking word.
   reset or disqualify partial measurements. Transcript scanning stays outside
   the responsive lifecycle worker.
 
+  The additive `stage_samples` table records an action only when its start
+  and finish were observed with a stable scope, stage layout and selectors.
+  Timing accumulates active intervals and excludes observed pauses. A late
+  observer skips its partial first action but can learn later complete actions.
+  Multi-action progress jumps are not divided into invented stage durations.
+  Stage records remain unverified until the workflow finishes. Active gaps,
+  backwards progress and scope/selector/stage changes discard affected pending
+  records. Repeated finishes and timer frames cannot create extra task votes.
+  Legacy samples and forecasts are preserved; their missing stage labels are
+  not reconstructed from final plans. This learner starts collecting fresh
+  stage evidence when deployed and needs new completed tasks before activation.
+
   Estimates evolve every second while an agent runs. Completed actions adjust
   the historical rate toward the task's measured pace, with two historical
   actions tempering noisy initial throughput. A long current action uses
-  residuals from longer historical average action durations when at least
-  three remain. Beyond that evidence, the unfinished action's elapsed time
+  residuals from longer measured stage durations when ready, otherwise from
+  historical average action durations, when at least three longer samples remain. Beyond that evidence, the unfinished action's elapsed time
   supplies a measured lower bound that adjusts the renewed duration. ACC widens
   the historical spread and shows `recalibrating` with low confidence. This
   avoids treating an exhausted forecast as imminent completion;
@@ -1055,13 +1087,16 @@ Use `--` if a literal prompt must start with an option-looking word.
   each progress count in the local SQLite `forecasts` table. When the complete interval from prediction to finish is
   observed, completion supplies its actual remaining active time. This can
   learn from a monitor that joined late, without measuring the earlier prefix.
-  Zero-progress, first-third, middle, last-third and final-action outcomes
-  calibrate later estimates separately, preventing quick late work from
+  For average-action forecasts, zero-progress, first-third, middle, last-third
+  and final-action outcomes calibrate later estimates separately, preventing quick late work from
   shortening early implementation forecasts. At least three matching independent
   tasks are required. Each task gets one median residual-error vote, and the
   correction uses the upper quartile of those votes to favor a more conservative
   completion estimate. This empirical preference does not guarantee 75% coverage.
-  Whole-task and microstep forecast errors keep separate units.
+  Whole-task and microstep forecast errors keep separate units. Stage forecasts
+  learn conservative costs directly; they do not apply an additional average-step
+  correction that would mix cheap delivery with expensive implementation. Their
+  predictions and outcomes still enter the forecast audit trail.
   Correction is normalized by the original historical rate,
   so improving the timing median does not also apply the same drift twice.
   Repeated polling and incomplete tasks cannot manufacture completed outcomes.
@@ -1089,6 +1124,12 @@ Use `--` if a literal prompt must start with an option-looking word.
   spread, sample count, matching basis, measured pace multiplier, completed
   calibration task count, calibration multiplier, upper-quartile calibration
   target, current `feature_estimates` and tail/confidence evidence.
+  Stage forecasts identify `history_kind: "workflow stages"`; `stage_sample_counts`
+  reports independent matching task counts by owner. Optional `action_estimates`
+  contains each remaining action's raw seconds, owner, feature and
+  `stage_measured` flag before any display rounding. Stage-learning forecasts
+  have a neutral `calibration_multiplier` and zero residual-error
+  `calibration_sample_count`; their learning evidence is in `stage_sample_counts`.
   These are empirical forecasts, with no LLM calls and no guaranteed finish time.
   Notes, terminal timers and the taskbar consume the same updated metadata;
   `workflow_estimates` indexes the lifecycle snapshot by exact plan path for
@@ -1102,6 +1143,7 @@ Use `--` if a literal prompt must start with an option-looking word.
     ISC_COMPONENT_LIB_DIR="$HOME/projects/linux_installation_scripts_functions" \
     PROGRAMMING_PROMPTS_DIR="$PWD/tmp/pytest-uninstalled-prompts" \
     .venv/bin/python -m pytest \
+    tests/test_stage_task_estimation.py \
     tests/test_estimate_accuracy.py tests/test_workflow_feature_estimates.py \
     tests/test_adaptive_task_estimation.py tests/test_reasoning_effort_estimation.py \
     tests/test_task_time_estimation.py tests/test_timer_estimates.py \
@@ -1112,6 +1154,16 @@ Use `--` if a literal prompt must start with an option-looking word.
     tests/test_kitty_outline.py tests/test_session_prompt_history.py \
     tests/test_standalone_install.py tests/test_agent_work_history.py
   ```
+
+  The stage regressions replay independently measured 30-second tests,
+  300-second implementation, 60-second delivery and 30-second documentation.
+  They verify a 420-second initial forecast, 390 seconds after tests, and
+  810 seconds for a held-out two-feature plan. They also reject unknown timing,
+  prevent repeated features from becoming independent votes, preserve pause
+  handling, and exercise publisher/panel integration. A partial-profile
+  regression changed from 325 seconds to the independently required 390.
+  These checks prove the implemented rules, not improved accuracy on future
+  real sessions; fresh displayed-forecast outcomes are still needed for that.
 
   Run from the ACC project root. Clearing the inherited account selection only
   for this command keeps fixtures independent of the launching agent's login.
