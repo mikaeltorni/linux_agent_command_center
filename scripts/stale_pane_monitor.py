@@ -313,14 +313,22 @@ def _feature_key_for_registry_entry(entry: dict[str, Any]) -> str:
 
 
 def _agents_by_feature_key(agents: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """Index tracker agents by their feature key, skipping malformed entries."""
+    """Select the lifecycle owner per feature, preferring tracked hooks to scans.
+
+    Parameters: agents - token-indexed tracked and discovered process records.
+    Returns: feature keys mapped to their canonical lifecycle records.
+    """
+    print(f"agents={agents}")
     indexed: dict[str, dict[str, Any]] = {}
     for agent in agents.values():
         if not isinstance(agent, dict):
             continue
         feature_key = str(agent.get("feature_key") or "").strip()
-        if feature_key:
+        current = indexed.get(feature_key)
+        if feature_key and (current is None or
+                (bool(current.get("discovered")) and not bool(agent.get("discovered")))):
             indexed[feature_key] = agent
+    print(indexed)
     return indexed
 
 

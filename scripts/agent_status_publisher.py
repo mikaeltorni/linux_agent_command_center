@@ -84,6 +84,7 @@ from rate_limit_timer import (
     timer_for_kind,
 )
 from stale_pane_monitor import (
+    _agents_by_feature_key,
     capture_pane_tail,
     list_acc_tmux_session_starts,
     list_live_acc_tmux_names,
@@ -427,20 +428,6 @@ def _note_id_from_registry(entry: dict[str, Any]) -> str:
     ).strip()
 
 
-def _agents_by_feature_key(agents: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """Index by feature key, preferring hook-aware records over process scans."""
-    indexed: dict[str, dict[str, Any]] = {}
-    for agent in agents.values():
-        if not isinstance(agent, dict):
-            continue
-        feature_key = str(agent.get("feature_key") or "").strip()
-        current = indexed.get(feature_key)
-        if feature_key and (
-            current is None
-            or (bool(current.get("discovered")) and not bool(agent.get("discovered")))
-        ):
-            indexed[feature_key] = agent
-    return indexed
 
 
 # A monitor tick may arrive before the footer's next whole-second redraw. Keep

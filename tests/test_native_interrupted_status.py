@@ -114,3 +114,41 @@ def test_mismatched_native_end_cannot_change_current_turn(monkeypatch, tmp_path,
         assert entry.phase == 'RUNNING'
         assert model['run_active'] is True
     print(None)
+
+
+@pytest.mark.parametrize('reverse', [False, True])
+def test_scan_duplicate_cannot_replace_native_interruption_owner(reverse):
+    """Use the same lifecycle owner for native stop, model payload and speech.
+
+    Parameters: reverse - insertion order of native and scanned duplicate records.
+    Returns: None.
+    """
+    print(f'reverse={reverse}')
+    native={'token':'native','kind':'codex','feature_key':'duplicate','active_turn':False,
+        'active_started_at':(NOW-timedelta(minutes=1)).isoformat(),'model_name':'GPT 6 point 1 Sol',
+        'project_name':'Agent command center','voice':'af_kore'}
+    scan={'token':'scan','kind':'codex','feature_key':'duplicate','discovered':True}
+    records=[('native',native),('scan',scan)]
+    state={'agents':dict(reversed(records) if reverse else records),
+        'session_context':{'rollout':{'lifecycle_agent_token':'native','turn_id':'turn',
+            'last_completed_turn_id':'turn','workflow_outcome':'Interrupted','task_completed_at':NOW.isoformat()}}}
+    rows=[{'id':'duplicate','kind':'codex','tmux_name':'acc-duplicate',
+        'launch_env':{'CODEX_AGENT_FEATURE_KEY':'duplicate'}}]
+    calls=[]
+    count=update_stopped_agents_from_panes(state,rows,now=NOW,
+        capture_pane=lambda _:None,tmux_has_session=lambda _:True,
+        run_agent_tts=lambda argv:calls.append(argv) or 0,agent_tts_available=lambda:True,
+        resolve_agent_workspace=lambda *_:'5')
+    entry,model=read_status(state,rows,None,NOW)
+    assert entry.phase=='INTERRUPTED'
+    assert entry.run_token=='native'
+    assert model['run_active'] is False
+    assert native['native_interrupted_at']==NOW.isoformat()
+    assert not scan.get('run_phase')
+    assert count==1 and len(calls)==1
+    assert calls[0][calls[0].index('--voice')+1]=='af_kore'
+    assert update_stopped_agents_from_panes(state,rows,now=NOW+timedelta(seconds=1),
+        capture_pane=lambda _:None,tmux_has_session=lambda _:True,
+        run_agent_tts=lambda argv:calls.append(argv) or 0,agent_tts_available=lambda:True)==0
+    assert len(calls)==1
+    print(None)
