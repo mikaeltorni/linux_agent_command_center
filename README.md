@@ -1753,8 +1753,14 @@ started from the command line (`ca`, `cca`, `cla`, and the other harnesses), or
 an ACC-owned window reopened from Super+S, uses the project's workspace,
 monitor, and tile regardless of where the command was issued. For example,
 launching an ACC task from workspace 2 routes its new terminal to ACC's assigned
-workspace 5. Existing windows retain their current placement. Phrase-owned
-In Progress windows use Phrase Automation's equivalent placement path, and the
+workspace 5. When that workspace has no monitor override, new launches use
+GNOME's primary monitor (monitor 2 on this desktop), rather than the screen
+holding the focused window. An explicit workspace monitor still takes priority.
+The primary monitor is detected from GNOME's logical display order; if the
+session bus or display information is unavailable, ACC leaves the monitor
+unchanged and still applies the workspace assignment. Existing windows keep
+their workspace and monitor. Phrase-owned In Progress windows use Phrase
+Automation's equivalent placement path, and the
 two paths are drift-guarded by
 `tests/test_workspace_placement_parity.py`. Projects without a workspace tag
 use workspace **6** by default, editable with `acc dws N` (workspace numbers 1–10).
