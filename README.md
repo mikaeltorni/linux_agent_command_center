@@ -1420,6 +1420,12 @@ still update the run timer and queue, but do not speak. Opening a background
 terminal or closing a saved session in Phrase Automation therefore cannot
 produce a finish announcement on its own.
 
+When the last active agent turn finishes, its done announcement appends
+“All agents finished.” For example: “Project widget done with testing.
+All agents finished.” Idle sessions and the brief completed-task display do
+not count as running turns. The suffix follows the accepted end hook, so
+duplicate or stale hooks do not repeat it; silent mode still mutes it.
+
 ### Silent mode
 
 `acc silent` mutes every TTS announcement across ACC harnesses and per-turn
