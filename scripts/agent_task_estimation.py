@@ -232,8 +232,12 @@ def _stage_remaining(actions: list[dict[str, Any]], profiles: dict[str, list[flo
     print(f"actions={actions} profiles={profiles} fallback={fallback} spent={spent} active={active} completed={completed}")
     targets = [quantiles(profiles[action['owner']], n=4, method='inclusive')[2]
                if action['owner'] in profiles else median(fallback) for action in actions]
-    observed = [target for action, target in zip(actions, targets) if action['status'] == 'complete']
-    expected = sum(observed[-completed:]) if completed > 0 else 0
+    observed = [(action['owner'], target) for action, target in zip(actions, targets)
+                if action['status'] == 'complete']
+    span = observed[-completed:] if completed > 0 else []
+    # An unknown fast test cannot prove that measured implementation work will
+    # run faster. Its elapsed time has no reliable stage cost to compare with.
+    expected = sum(target for _, target in span) if all(owner in profiles for owner, _ in span) else 0
     completed_active = max(0, active - spent) if active is not None else 0
     prior = 2 * median(fallback)
     pace = (prior + completed_active) / (prior + expected) if expected and completed_active > 0 else 1.0

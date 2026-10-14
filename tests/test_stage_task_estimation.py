@@ -34,16 +34,17 @@ def stage_plan(done=0, features=1):
     return result
 
 
-def train_stages(history, *, tasks=3, features=1, late=False, pause=False, effort='high', model='model', code_seconds=300, start_task=0):
+def train_stages(history, *, tasks=3, features=1, late=False, pause=False, effort='high', model='model', code_seconds=300, start_task=0, unknown_start=False):
     """Observe completed workflows with independently known stage durations.
 
     Parameters: history - isolated public store; tasks - independent task count;
         features - cycles per task; late - miss the first implementation action's start;
         pause - pause each first action for an hour; effort - reasoning selector; model - model selector;
-        code_seconds - independently measured implementation duration; start_task - first independent task index.
+        code_seconds - independently measured implementation duration; start_task - first independent task index;
+        unknown_start - begin monitoring after the first test action may have started.
     Returns: None.
     """
-    print(f'history={history} tasks={tasks} features={features} late={late} pause={pause} effort={effort} model={model} code_seconds={code_seconds} start_task={start_task}')
+    print(f'history={history} tasks={tasks} features={features} late={late} pause={pause} effort={effort} model={model} code_seconds={code_seconds} start_task={start_task} unknown_start={unknown_start}')
     durations = [30, code_seconds, 60] * features + [30]
     for task in range(start_task, start_task + tasks):
         elapsed = 0
@@ -51,7 +52,7 @@ def train_stages(history, *, tasks=3, features=1, late=False, pause=False, effor
         delay = 0
         history.observe(f'{model}-{effort}-{code_seconds}-{task}', stage_plan(completed, features), working=True,
                         now=NOW, project='/project', kind='codex', model=model, effort=effort,
-                        run_started_at=NOW - timedelta(hours=1) if late else NOW)
+                        run_started_at=NOW - timedelta(hours=1) if late or unknown_start else NOW)
         for index in range(completed, len(durations)):
             for spent in range(10, durations[index] + 1, 10):
                 elapsed += 10
@@ -67,7 +68,7 @@ def train_stages(history, *, tasks=3, features=1, late=False, pause=False, effor
                 history.observe(f'{model}-{effort}-{code_seconds}-{task}', stage_plan(completed, features),
                                 working=completed < len(durations), now=NOW + timedelta(seconds=elapsed + delay),
                                 project='/project', kind='codex', model=model, effort=effort,
-                                run_started_at=NOW - timedelta(hours=1) if late else NOW)
+                                run_started_at=NOW - timedelta(hours=1) if late or unknown_start else NOW)
     print(None)
 
 
@@ -385,4 +386,23 @@ def test_stage_learning_does_not_apply_cheap_delivery_bias_to_implementation(tmp
     assert after_tests['remaining_seconds'] == 780
     assert after_tests['stage_sample_counts']['Write code/3.2'] == 6
     assert after_tests['calibration_multiplier'] == 1
+    print(None)
+
+
+def test_unknown_test_cost_cannot_shrink_known_implementation_profile(tmp_path):
+    """Protect known slow code when initial test durations lack trustworthy stage samples.
+
+    Parameters: tmp_path - independent public store.
+    Returns: None.
+    """
+    print(f'tmp_path={tmp_path}')
+    history = TaskTimeHistory(tmp_path)
+    seed(history)
+    train_stages(history, unknown_start=True)
+    result = predict(TaskTimeHistory(tmp_path), 1, observed_active_seconds=30, observed_completed_steps=1)
+    assert result['stage_sample_counts'].get('Write code/3.1', 0) == 0
+    assert result['stage_sample_counts']['Write code/3.2'] == 3
+    assert result['remaining_seconds'] == 390
+    assert result['pace_multiplier'] == 1
+    assert result['feature_estimates']['F1']['remaining_seconds'] == 360
     print(None)
