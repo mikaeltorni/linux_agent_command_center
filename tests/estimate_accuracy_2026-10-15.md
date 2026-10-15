@@ -99,3 +99,29 @@ counts from the frozen SQLite snapshot, verified units and session identity,
 and checked that this report separates active forecasts, legacy rows and
 completed independent scopes. This is a static evidence deliverable; no
 application code or user history changed in this audit Feature.
+
+## Post-audit repair and display delivery
+
+The later source audit confirmed a historical-import attribution defect in
+resumed conversations. Backfill previously used conversation creation as its
+start, so an earlier completed task could be imported under a later plan while
+the current native interval was still unconfirmed. Earlier model/effort contexts
+could also wrongly disqualify a valid later task. The repair uses the existing
+current-request checkpoint for both dimension matching and interval clipping,
+with the original launch fallback only when no checkpoint exists. Existing
+measurements were retained; their older provenance cannot safely distinguish
+correct live samples from faulty imports. This repair prevents new contamination
+rather than claiming to reconstruct all historical errors.
+
+Saved public regressions showed an initial 1,080-second forecast where 180 was
+independently required (three tasks each with 120 current seconds, excluding
+600 earlier seconds), an erroneous old-only import, rejected current dimensions
+and a 90-versus-60-second clipping error. All now pass, including exact and
+excluded task-window endpoints, prior/no-current work, legacy fallback and
+existing-record deduplication. The cumulative suite passes 740 checks. These
+checks establish the correction; the frozen empirical scores above remain the
+original pre-repair observations.
+
+Visible labels now contain numeric remaining time only. Learning status, sample
+counts, tail renewal and uncertainty remain in metadata, while shared display
+formatting removes legacy chatter from timers, captions and feature rows.

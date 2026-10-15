@@ -1052,7 +1052,13 @@ Use `--` if a literal prompt must start with an option-looking word.
   local ACC state; estimates are
   never added to `notes.json` or committed to the notes repository. A separate
   worker imports confirmed native Codex-family turn start/end pairs for each
-  completed private plan, bounded by its launch and final plan edit. Idle gaps,
+  completed private plan, bounded by its current prompt checkpoint and final
+  plan edit. Without a checkpoint it retains the legacy conversation-launch
+  lower bound. Earlier turns in a resumed conversation cannot supply timing or
+  model/effort context for a newly imported task. If the current interval is
+  unconfirmed, older completed turns cannot substitute for it. Existing timing
+  measurements remain intact because older samples lack reliable live/import
+  provenance; legacy selector-label enrichment remains supported. Idle gaps,
   overlapping/replayed evidence and later follow-up turns do not inflate the
   sample. New live observations learn completed tasks across harnesses when
   enough of the run was observed; revised scopes and missed active intervals
@@ -1158,6 +1164,7 @@ Use `--` if a literal prompt must start with an option-looking word.
     ISC_COMPONENT_LIB_DIR="$HOME/projects/linux_installation_scripts_functions" \
     PROGRAMMING_PROMPTS_DIR="$PWD/tmp/pytest-uninstalled-prompts" \
     .venv/bin/python -m pytest \
+    tests/test_task_backfill_windows.py \
     tests/test_quiet_task_estimates.py tests/test_stage_task_estimation.py \
     tests/test_estimate_accuracy.py tests/test_workflow_feature_estimates.py \
     tests/test_adaptive_task_estimation.py tests/test_reasoning_effort_estimation.py \

@@ -706,7 +706,8 @@ class TaskTimeHistory:
         Parameters: self - timing store; registry - registered sessions;
             interval_reader - confirmed native interval reader, or None for the existing provider reader;
             stop - cancellation callback checked between session imports.
-        Returns: number of newly imported task samples; existing samples remain unchanged.
+        Returns: number of newly imported task samples; existing measurements stay unchanged.
+            Legacy model/effort labels may still be enriched from confirmed task context.
         """
         # Registry identity avoids exposing native provider launch environments.
         print(f"self={object.__repr__(self)} registry={object.__repr__(registry)} interval_reader={interval_reader} stop={stop}")
