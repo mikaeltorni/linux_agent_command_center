@@ -58,22 +58,28 @@ def test_sparse_and_duplicate_history(tmp_path):
 
 @pytest.mark.parametrize("bad", [0, -1, float("nan"), float("inf")])
 def test_invalid_samples_preserve_calibration(tmp_path, bad):
-    history = TaskTimeHistory(tmp_path)
-    seed(history)
-    with pytest.raises(ValueError):
-        history.record_completed("bad", seconds=bad, units=4)
-    assert estimate(history)["remaining_seconds"] == 360
-    assert estimate(history)["sample_count"] == 3
+    """Reject nonpositive/nonfinite durations and immediately observe seeded public state.
+
+    Parameters: tmp_path - isolated store; bad - excluded duration.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} bad={bad}")
+    from task_estimation_cases import expect_rejection
+    expect_rejection(tmp_path, "bad", bad, 4)
+    print(None)
 
 
 @pytest.mark.parametrize("key,units", [("", 4), ("bad", 0), ("bad", -1)])
 def test_invalid_sample_identity_preserves_calibration(tmp_path, key, units):
-    history = TaskTimeHistory(tmp_path)
-    seed(history)
-    with pytest.raises(ValueError):
-        history.record_completed(key, seconds=30, units=units)
-    assert estimate(history)["remaining_seconds"] == 360
-    assert estimate(history)["sample_count"] == 3
+    """Reject missing ids or nonpositive counts and immediately observe public state.
+
+    Parameters: tmp_path - isolated store; key - sample id; units - action count.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} key={key} units={units}")
+    from task_estimation_cases import expect_rejection
+    expect_rejection(tmp_path, key, 30, units)
+    print(None)
 
 
 def test_matching_and_robust_median(tmp_path):
@@ -170,7 +176,7 @@ def test_partial_observations_do_not_train(tmp_path):
 
 
 def test_overrun_recalibrates_with_visible_uncertainty(tmp_path):
-    """Replace an expired forecast with a qualified measured-duration fallback.
+    """Keep an adjusted numeric forecast and structured uncertainty without display chatter.
 
     Parameters: tmp_path - fresh local timing state.
     Returns: None.
@@ -184,7 +190,7 @@ def test_overrun_recalibrates_with_visible_uncertainty(tmp_path):
     assert result["tail_exceeded"] is True
     assert result["confidence"] == "low"
     assert result["upper_seconds"] >= 600
-    assert "recalibrating" in result["label"]
+    assert result["label"] == "~14m left"
     print(None)
 
 

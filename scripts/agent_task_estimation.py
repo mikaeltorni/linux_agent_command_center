@@ -537,7 +537,7 @@ class TaskTimeHistory:
                 break
         if len(cohort) < MIN_SAMPLES:
             result = {**base, 'status': 'learning', 'sample_count': partial_count,
-                      'label': 'learning time estimates'}
+                      'label': ''}
             print(result)
             return result
         rates = [r['seconds'] / (total if per_task else r['units']) for r in cohort]
@@ -578,7 +578,7 @@ class TaskTimeHistory:
                   'status': 'estimated', 'remaining_seconds': math.ceil(seconds),
                   'lower_seconds': math.floor(max(0, timing['lower_seconds'] * correction)),
                   'upper_seconds': math.ceil(max(seconds, timing['upper_seconds'] * correction)),
-                  'label': f'~{_seconds_label(seconds)} left' + (' · recalibrating' if timing['tail_exceeded'] else '')}
+                  'label': f'~{_seconds_label(seconds)} left'}
         result['feature_estimates'] = _feature_estimates(progress, result)
         print(result)
         return result

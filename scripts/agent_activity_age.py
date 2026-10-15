@@ -46,6 +46,7 @@ and the callers that own real decisions log around it.
 
 from __future__ import annotations
 
+import re
 import time
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
@@ -204,12 +205,21 @@ def parse_activity_epoch(value: Any) -> int:
 
 
 def task_estimate_label(row: Mapping) -> str:
-    """Return ACC's unfinished-work forecast label, ignoring malformed metadata."""
+    """Return only a numeric remaining forecast, omitting diagnostic display chatter.
+
+    Parameters: row - published agent metadata containing an optional task estimate.
+    Returns: a normalized minute/hour forecast, or empty text without a valid numeric estimate.
+    """
+    print(f"row={row}")
     estimate = row.get("task_time_estimate")
-    if not isinstance(estimate, Mapping) or estimate.get("status") not in ("estimated", "learning", "overrun"):
-        return ""
-    label = estimate.get("label")
-    return " ".join(label.split()) if isinstance(label, str) else ""
+    result = ""
+    if isinstance(estimate, Mapping) and estimate.get("status") in ("estimated", "overrun"):
+        label = estimate.get("label")
+        normalized = " ".join(label.split()) if isinstance(label, str) else ""
+        match = re.fullmatch(r"(~(?:[0-9]+h(?: [0-9]+m)?|[0-9]+m) left)(?: · .*)?", normalized)
+        result = match.group(1) if match else ""
+    print(result)
+    return result
 
 
 @dataclass(frozen=True)

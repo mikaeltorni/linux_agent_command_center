@@ -7,18 +7,25 @@ from kitty_outline_helper import OutlineHelperApp
 
 NOW = datetime(2026, 10, 7, 12, 2, 5, tzinfo=timezone.utc)
 
-@pytest.mark.parametrize("label", ["~9m left", "learning time estimates", "past estimate"])
-def test_terminal_estimate_round_trip_and_console_label(label):
+@pytest.mark.parametrize("label,visible", [("~9m left", "~9m left"), ("~9m left · recalibrating", "~9m left"), ("learning time estimates", ""), ("past estimate", "")])
+def test_terminal_estimate_round_trip_and_console_label(label, visible):
+    """Filter diagnostic chatter while preserving timer/estimate protocol refresh.
+
+    Parameters: label - published numeric or legacy diagnostic label; visible - required forecast suffix.
+    Returns: None.
+    """
+    print(f"label={label} visible={visible}")
     row = {"note_id": "note", "phase": "RUNNING", "run_active": True,
         "run_started_at": "2026-10-07T12:00:00Z",
         "task_time_estimate": {"status": "estimated", "label": label}, "worktree_behind": 3}
+    suffix = f" · {visible}" if visible else ""
     banner = activity_ages_for_entries([row])["note"]
-    assert banner.text(NOW.timestamp()) == f"↓3 · 2:05 · {label}"
-    assert format_agent_phase_label(row, now=NOW) == f"2:05 · {label}"
+    assert banner.text(NOW.timestamp()) == f"↓3 · 2:05{suffix}"
+    assert format_agent_phase_label(row, now=NOW) == f"2:05{suffix}"
     app = object.__new__(OutlineHelperApp)
     app.frames, app._ages = {}, {}
     app._handle_age(build_frame_age_line("note", banner).split())
-    assert app._ages["note"].text(NOW.timestamp()) == f"↓3 · 2:05 · {label}"
+    assert app._ages["note"].text(NOW.timestamp()) == f"↓3 · 2:05{suffix}"
     old = banner.fingerprint()
     row["task_time_estimate"] = {"status": "estimated", "label": "~4m left"}
     newer = activity_ages_for_entries([row])["note"]
@@ -27,6 +34,7 @@ def test_terminal_estimate_round_trip_and_console_label(label):
     assert app._ages["note"].text(NOW.timestamp()) == "↓3 · 2:05 · ~4m left"
     app._handle_age("AGE note 1 2 3 1791374400 run".split())
     assert app._ages["note"].text(NOW.timestamp()) == "2:05"
+    print(None)
 
 @pytest.mark.parametrize("estimate", [None, [], {"label": 123}, {"status": [], "label": "bad"}, {"status": "complete", "label": "~9m left"}])
 def test_bad_or_completed_estimate_preserves_existing_clock(estimate):
