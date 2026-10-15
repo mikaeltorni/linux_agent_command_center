@@ -152,7 +152,13 @@ def test_estimator_uses_no_network_or_ai_client(tmp_path, monkeypatch):
 
 
 def test_mixed_transcript_efforts_cannot_train_a_single_effort(tmp_path):
-    history = TaskTimeHistory(tmp_path / "state")
+    """Reject mixed current-task effort evidence while preserving all seeded public cohorts.
+
+    Parameters: tmp_path - isolated transcripts and public state fixture.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    from task_estimation_cases import expect_rejection
     row = registry(tmp_path)
     row["runtime_session_id"] = "mixed"
     home = tmp_path / "codex"
@@ -162,6 +168,7 @@ def test_mixed_transcript_efforts_cannot_train_a_single_effort(tmp_path):
     records = [{"type": "turn_context", "timestamp": (NOW+timedelta(seconds=i)).isoformat(),
         "payload": {"model": "model", "effort": effort}} for i, effort in enumerate(("high", "low"))]
     path.write_text("\n".join(json.dumps(r) for r in records))
-    assert history.backfill([row], interval_reader=lambda row: [(NOW, NOW+timedelta(seconds=120))]) == 0
-    assert history.estimate(progress(), kind="codex", model="model", effort="high")["sample_count"] == 0
-    assert history.estimate(progress(), kind="codex", model="model", effort="low")["sample_count"] == 0
+    expect_rejection(tmp_path / "state", lambda history: history.backfill([row],
+                     interval_reader=lambda entry: [(NOW, NOW+timedelta(seconds=120))]),
+                     expected_error=None, rejected_result=0)
+    print(None)

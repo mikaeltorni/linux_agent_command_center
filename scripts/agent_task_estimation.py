@@ -18,7 +18,8 @@ from pathlib import Path
 from statistics import median, quantiles
 from typing import Any, Callable
 
-from agent_workflow_status import WorkflowProgress, read_workflow_progress, workflow_current_code_step, STAGE_LABELS
+from agent_workflow_status import (WorkflowProgress, read_workflow_progress, read_workflow_request_time,
+                                   workflow_current_code_step, STAGE_LABELS)
 
 HISTORY_FILENAME = 'task_time_history.sqlite3'
 MIN_SAMPLES = 3
@@ -697,10 +698,18 @@ class TaskTimeHistory:
                  stop: Callable[[], bool] = lambda: False) -> int:
         """Import confirmed native work intervals for completed private plans once.
 
-        Clamp intervals to the launch-to-final-plan window; resumed follow-up
-        turns and idle time do not inflate the original task's sample. Legacy
-        shared plan files cannot establish historical session ownership.
+        Clamp intervals and model/effort contexts to the current submission
+        through final plan edit; use conversation creation only without a
+        submission checkpoint. Earlier and later conversation work is excluded.
+        Legacy shared plans cannot establish historical session ownership.
+
+        Parameters: self - timing store; registry - registered sessions;
+            interval_reader - confirmed native interval reader, or None for the existing provider reader;
+            stop - cancellation callback checked between session imports.
+        Returns: number of newly imported task samples; existing samples remain unchanged.
         """
+        # Registry identity avoids exposing native provider launch environments.
+        print(f"self={object.__repr__(self)} registry={object.__repr__(registry)} interval_reader={interval_reader} stop={stop}")
         if interval_reader is None:
             from session_prompt_history import _codex_work_intervals
             interval_reader = _codex_work_intervals
@@ -726,6 +735,9 @@ class TaskTimeHistory:
                 started = datetime.fromisoformat(str(row.get('created_at') or '').replace('Z', '+00:00'))
                 if started.tzinfo is None:
                     started = started.replace(tzinfo=timezone.utc)
+                requested = read_workflow_request_time(source)
+                if requested:
+                    started = max(started, datetime.fromtimestamp(requested / 1_000_000_000, timezone.utc))
                 dimensions = _historical_dimensions(row, started, cutoff)
                 if dimensions is None:
                     continue
@@ -754,6 +766,7 @@ class TaskTimeHistory:
                            model=model, effort=effort)
             except (OSError, ValueError, TypeError):
                 continue
+        print(imported)
         return imported
 
 
