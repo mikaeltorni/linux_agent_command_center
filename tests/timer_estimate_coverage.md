@@ -4,7 +4,7 @@
 | --- | --- | --- |
 | Published status consumer | Running task with ~9m left | Elapsed timer and ~9m left displayed; snapshot unchanged |
 | Finished/absent/malformed estimate | Completed status or no label | Existing display retained; no stale forecast |
-| Learning and overrun | Published labels | Learning/past estimate shown beside timed tasks |
+| Learning and overrun | Published numeric labels and internal status | Sparse estimates are hidden; numeric forecasts remain visible without status chatter |
 | Reset timer | Future reset + task estimate | Reset countdown preserved; estimate identifies remaining work |
 | Refresh | New snapshot on open menu / AGE update | Same task actor updates estimate without changing click target |
 | Notes and terminal timer formatting | Existing checks | Elapsed clock, goal color, idle age, behind counts retained |
@@ -14,3 +14,9 @@ No new commands or operand parsers. Existing entrypoints and argument checks rem
 Saved cases: Python `test_published_estimate_reaches_all_notes_badges_without_writes` (PA), `test_terminal_estimate_round_trip_and_console_label` (ACC), invalid/complete parametrizations in both, PA `test_idle_hides_estimate_and_reset_keeps_work_forecast`, ACC `test_reset_forecast_and_malformed_protocol_leave_rendered_state` checks rendered state immediately after each malformed payload, taskbar `model_status_estimate_is_right_of_summary_and_refreshes_in_place` verifies real row actor order, alignment, refresh identity and all estimate states.
 
 Observed: ACC 462 cumulative checks pass; PA 226 monitor/display checks plus rendered Notes regression pass, new mutable suite repeats twice in one process. Broader PA suite has an unrelated pre-existing `test_unpushed_overview_hotkey_reuses_parallel_prefetch` expectation (↑2 vs local-only 2), reproduced on unchanged live master. Taskbar cargo tests and 92 installer assertions pass; clippy passes. `cargo fmt --all -- --check` already fails on unchanged live master for previous gjs test formatting.
+
+Quiet-display regressions in `tests/test_quiet_task_estimates.py` cover minute/hour
+labels, cold-start status without text, malformed/stale labels, whole-workflow
+and feature captions, and legacy AGE senders. `test_timer_estimates.py` preserves
+run/reset clocks and protocol refresh while filtering diagnostic phrases. Internal
+status, confidence, tail renewal and calibration values remain available.
