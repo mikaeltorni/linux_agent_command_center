@@ -19,7 +19,7 @@ existing reader's validation tests. No notes store writer is used.
 | observe | active time, idle/rate-limit wait, restart, session separation | test_live_history_excludes_waits_and_survives_restart: known active intervals add once; pause not charged; unrelated task unchanged |
 | observe | polling gap, partial initial progress, revised plan | test_partial_observations_do_not_train: insufficient coverage never becomes a calibration sample |
 | publisher | additive snapshot by session and plan, live plan edits | test_publisher_attaches_local_estimates: by_tmux metadata matches plan; by-plan view used by caption |
-| panel | history range, cold start, overdue, finished | test_caption_uses_estimate: caption shows approximate remaining time; old default captions preserved. test_overrun_recalibrates_with_visible_uncertainty now expects a qualified positive estimate (840s from censored elapsed time and the two-action prior), replacing expired prediction behavior in b671ce9 |
+| panel | history range, cold start, overdue, finished | test_caption_uses_estimate: caption shows approximate remaining time; old default captions preserved. test_overrun_recalibrates_with_visible_uncertainty now expects a numeric positive estimate (840s from censored elapsed time and the two-action prior), with uncertainty retained in metadata and no visible diagnostic phrase |
 | installation | two manifests, installed import path | test_install_manifests_ship_estimator and test_isolated_installed_estimator_import: both install paths copy new module; real preinstall into temporary home imports estimator under isolated Python |
 
 All inputs live under pytest temporary directories. Native transcript lookups
@@ -53,3 +53,10 @@ seeds 3 measurements, keeps a database reader transaction open, imports a fourth
 through record_completed and immediately expects 4 samples / 360 seconds via
 estimate while the original reader still sees 3. It reproduced the live
 sqlite3.OperationalError (database is locked) before the repair.
+
+The current numeric-only display is verified by `tests/test_quiet_task_estimates.py`.
+Sample rejections share `tests/task_estimation_cases.py`: its public fixture
+records three independent timings and its observation factory checks remaining
+seconds, sample cardinality and stage counts immediately after each rejection.
+The dated accuracy audit is `tests/estimate_accuracy_2026-10-15.md`; it scores
+actual stored displayed predictions and retains ordinary completed outliers.

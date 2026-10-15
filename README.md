@@ -1077,7 +1077,7 @@ Use `--` if a literal prompt must start with an option-looking word.
   residuals from longer measured stage durations when ready, otherwise from
   historical average action durations, when at least three longer samples remain. Beyond that evidence, the unfinished action's elapsed time
   supplies a measured lower bound that adjusts the renewed duration. ACC widens
-  the historical spread and shows `recalibrating` with low confidence. This
+  the historical spread and retains low confidence in diagnostic metadata. This
   avoids treating an exhausted forecast as imminent completion;
   action averages remain proxies for actions of different complexity. A monitor
   that joins late can adapt from newly observed completed actions, without
@@ -1117,7 +1117,11 @@ Use `--` if a literal prompt must start with an option-looking word.
 
   The remaining-time clock pauses while the agent is idle or waiting; rate
   limits and human review can make actual wall-clock completion later. A sparse
-  history shows `learning time estimates`. Missing plans hide estimates, and
+  history hides the estimate while learning continues; the running/reset clock
+  remains visible. Numeric forecasts show only `~9m left` or `~1h 5m left`,
+  without learning, overdue or recalibration messages. The timer, workflow
+  caption and active feature rows also filter these phrases from legacy labels.
+  Missing plans hide estimates, and
   phase-only current plans keep their existing phase caption. Per-session
   `task_time_estimate` metadata in `agent_status_snapshot.json` and
   `model_status_bar.json` includes remaining/total active seconds, historical
@@ -1135,6 +1139,17 @@ Use `--` if a literal prompt must start with an option-looking word.
   `workflow_estimates` indexes the lifecycle snapshot by exact plan path for
   the Kitty caption reader.
 
+  The [October 15 displayed-estimate audit](tests/estimate_accuracy_2026-10-15.md)
+  scores 21 ordinary completed workflow scopes from the latest completed day:
+  20/21 last predictions were within five minutes and 15/21 within two minutes;
+  first predictions were within five minutes in 13/21. The exceptional ongoing
+  programming-prompts task had no completed outcome and did not enter these
+  scores. There were no completed October 15 forecasts at the audit cutoff.
+  Early estimates remain rough, and most stage profiles still need more
+  independent tasks. The audit supports keeping the current coefficients;
+  display cleanup changes only labels, preserving learning, tail renewal and
+  structured status/confidence/sample counts.
+
   Estimation regression checks, legacy-history checks, consumer checks and
   isolated installation checks use the existing test environment:
 
@@ -1143,7 +1158,7 @@ Use `--` if a literal prompt must start with an option-looking word.
     ISC_COMPONENT_LIB_DIR="$HOME/projects/linux_installation_scripts_functions" \
     PROGRAMMING_PROMPTS_DIR="$PWD/tmp/pytest-uninstalled-prompts" \
     .venv/bin/python -m pytest \
-    tests/test_stage_task_estimation.py \
+    tests/test_quiet_task_estimates.py tests/test_stage_task_estimation.py \
     tests/test_estimate_accuracy.py tests/test_workflow_feature_estimates.py \
     tests/test_adaptive_task_estimation.py tests/test_reasoning_effort_estimation.py \
     tests/test_task_time_estimation.py tests/test_timer_estimates.py \
