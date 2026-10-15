@@ -154,9 +154,20 @@ try:
         activity_age_text,
         format_run_timer,
         run_timer_text,
+        task_estimate_label,
     )
 except ImportError:  # pragma: no cover - age label disabled without the module
     ACTIVITY_AGE_RGB = (0x7D, 0x82, 0x8C)
+
+    def task_estimate_label(row: dict) -> str:
+        """Hide forecasts when the shared numeric-label formatter is unavailable.
+
+        Parameters: row - published metadata unavailable to the optional formatter.
+        Returns: empty display text.
+        """
+        print(f"row={row}")
+        print("")
+        return ""
 
     def activity_age_text(since: int, now: float | None = None) -> str:
         """Fallback age text when the shared activity module is unavailable."""
@@ -786,7 +797,12 @@ class AgeSpec:
     estimate_label: str = ""
 
     def text(self, now: float | None = None) -> str:
-        """Return the rendered token (run timer or age) for the given moment."""
+        """Render a timer or age with a numeric forecast and no diagnostic chatter.
+
+        Parameters: self - received timer metadata; now - display time or None for the current clock.
+        Returns: the rendered timer/age with optional behind count and numeric forecast.
+        """
+        print(f"self={object.__repr__(self)} now={now}")
         if self.waiting_reset:
             moment = time.time() if now is None else float(now)
             token = f"-{format_run_timer(max(self.since - moment, 0))}"
@@ -794,9 +810,12 @@ class AgeSpec:
             token = run_timer_text(self.since, now)
         else:
             token = activity_age_text(self.since, now)
-        if token and self.estimate_label and (self.running or self.waiting_reset):
-            token = f"{token} · {self.estimate_label}"
-        return f"↓{self.behind} · {token}" if self.behind and self.behind > 0 and token else token
+        estimate = task_estimate_label({'task_time_estimate': {'status': 'estimated', 'label': self.estimate_label}})
+        if token and estimate and (self.running or self.waiting_reset):
+            token = f"{token} · {estimate}"
+        result = f"↓{self.behind} · {token}" if self.behind and self.behind > 0 and token else token
+        print(result)
+        return result
 
 
 @dataclass(frozen=True)
@@ -872,7 +891,8 @@ class WorkflowProgressSpec:
         progress = WorkflowProgress(self.tasks, self.microsteps, ended=self.ended,
                                     unreported=self.unreported, skip_reason=self.skip_reason)
         label = progress.label
-        caption = f"{label} · {self.estimate_label}" if label and self.estimate_label else label
+        estimate_label = task_estimate_label({'task_time_estimate': {'status': 'estimated', 'label': self.estimate_label}})
+        caption = f"{label} · {estimate_label}" if label and estimate_label else label
         descriptions = workflow_description_lines(progress, self.code_summaries, self.feature_estimates)
         if label == 'Complete' and descriptions:
             caption = ''
@@ -953,9 +973,8 @@ def workflow_description_lines(progress: WorkflowProgress, code_summaries: tuple
     numbers = workflow_feature_numbers(cycles)
     current_number = f'{numbers[current.feature]}.2' if current is not None else ''
     forecast = feature_estimates.get(current.feature) if isinstance(feature_estimates, dict) and current else None
-    forecast_label = (forecast.get('label') if isinstance(forecast, dict)
-                      and forecast.get('status') == 'estimated' else '')
-    suffix = f' · {forecast_label}' if isinstance(forecast_label, str) and forecast_label else ''
+    forecast_label = task_estimate_label({'task_time_estimate': forecast})
+    suffix = f' · {forecast_label}' if forecast_label else ''
     active, todo, completed = [], [], []
     for row in rows:
         line = f"{row['number'].partition('.')[0]} · {row['summary']}"

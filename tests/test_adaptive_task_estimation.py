@@ -92,7 +92,8 @@ def test_long_current_action_revises_instead_of_expiring(tmp_path):
     assert result["tail_exceeded"] is True
     assert result["confidence"] == "low"
     assert result["upper_seconds"] > result["remaining_seconds"]
-    assert "recalibrating" in result["label"]
+    assert result["label"] == "~4m left"
+    assert later["label"] == "~8m left"
     print(None)
 
 
