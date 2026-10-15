@@ -65,7 +65,7 @@ def test_invalid_samples_preserve_calibration(tmp_path, bad):
     """
     print(f"tmp_path={tmp_path} bad={bad}")
     from task_estimation_cases import expect_rejection
-    expect_rejection(tmp_path, "bad", bad, 4)
+    expect_rejection(tmp_path, lambda history: history.record_completed("bad", seconds=bad, units=4))
     print(None)
 
 
@@ -78,7 +78,7 @@ def test_invalid_sample_identity_preserves_calibration(tmp_path, key, units):
     """
     print(f"tmp_path={tmp_path} key={key} units={units}")
     from task_estimation_cases import expect_rejection
-    expect_rejection(tmp_path, key, 30, units)
+    expect_rejection(tmp_path, lambda history: history.record_completed(key, seconds=30, units=units))
     print(None)
 
 
@@ -135,18 +135,24 @@ def test_backfill_reads_confirmed_intervals_once(tmp_path):
 
 
 def test_backfill_rejects_unowned_or_unfinished_plans(tmp_path):
-    history = TaskTimeHistory(tmp_path / "state")
-    seed(history)
+    """Reject unowned and unfinished plans without changing publicly seeded history.
+
+    Parameters: tmp_path - isolated registry resources and seeded stores.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    from task_estimation_cases import expect_rejection
     row = registry(tmp_path)
     row["launch_env"]["ACC_WORKFLOW_FILE"] = str(tmp_path / "wrong.md")
     reader = MagicMock()
-    assert history.backfill([row], interval_reader=reader) == 0
-    assert estimate(history)["remaining_seconds"] == 360
+    expect_rejection(tmp_path / "unowned-state", lambda history: history.backfill([row], interval_reader=reader),
+                     expected_error=None, rejected_result=0)
     row = registry(tmp_path, "pending")
     Path(row["launch_env"]["ACC_WORKFLOW_FILE"]).write_text("## Tasks\n| 1 | Write code | pending | later |\n")
-    assert history.backfill([row], interval_reader=reader) == 0
-    assert estimate(history)["remaining_seconds"] == 360
+    expect_rejection(tmp_path / "pending-state", lambda history: history.backfill([row], interval_reader=reader),
+                     expected_error=None, rejected_result=0)
     reader.assert_not_called()
+    print(None)
 
 
 def test_live_history_excludes_waits_and_survives_restart(tmp_path):
