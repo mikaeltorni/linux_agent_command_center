@@ -24,7 +24,7 @@ def test_skills_follow_completed_features_with_blank_line(tmp_path):
     spec = WorkflowProgressSpec(progress.tasks, progress.microsteps, code_summaries=rows,
                                 loaded_skills=('prompt_engineering', 'skill2', 'skill3'))
     assert spec.text().splitlines() == ['Completed:', '3 · Accuracy analysis report',
-        '4 · Timing attribution repair', '', 'Skills: prompt_engineering, skill2, skill3']
+        '4 · Timing attribution repair', '', 'prompt_engineering, skill2, skill3']
     assert WorkflowProgressSpec(progress.tasks, progress.microsteps, code_summaries=rows).text().splitlines() == [
         'Completed:', '3 · Accuracy analysis report', '4 · Timing attribution repair']
     print(None)
@@ -42,7 +42,7 @@ def test_startup_skills_have_separator_and_wrap(awaiting_update):
     spec = WorkflowProgressSpec((), awaiting_plan=True, awaiting_update=awaiting_update, loaded_skills=names)
     lines = spec.text().splitlines()
     assert lines[:2] == ['Establish worktree · Awaiting plan' if awaiting_update else 'Awaiting plan', '']
-    assert ' '.join(lines[2:]) == 'Skills: ' + ', '.join(names)
+    assert ' '.join(lines[2:]) == ', '.join(names)
     assert all(len(line) <= 64 for line in lines[2:])
     assert WorkflowProgressSpec((), awaiting_plan=True, awaiting_update=awaiting_update).text() == lines[0]
     print(None)
@@ -68,6 +68,6 @@ def test_separated_skill_list_has_real_paint_height(monkeypatch):
     monkeypatch.setattr(helper, '_X11', MagicMock())
     banner.place(100, 200, 800, 4, None, None, now=1)
     assert [call.args[5] for call in xft.XftDrawStringUtf8.call_args_list] == [
-        b'Awaiting plan', b'', b'Skills: prompt_engineering, skill2']
+        b'Awaiting plan', b'', b'prompt_engineering, skill2']
     assert display.place.call_args.args[4] == 14 + 3 * 14 + 2 * helper.BANNER_PAD_Y
     print(None)
