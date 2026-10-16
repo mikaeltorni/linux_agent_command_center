@@ -948,7 +948,32 @@ Use `--` if a literal prompt must start with an option-looking word.
   Completed:
   3 · Shared terminal classification filter
   4 · Tmux restore binding fix
+
+  Skills: prompt_engineering, skill2, skill3
   ```
+
+  For Codex and the Local/Qwen, OpenRouter, NVIDIA and API Codex runtimes,
+  `Skills:` lists skill directories observed in successful explicit reads of
+  `SKILL.md`. It appears at the bottom after one blank line, below completed
+  features when present. Long lists wrap. Names appear once in first-read
+  order across the whole native session, including later prompts and tracker
+  restarts. Sessions without observed reads show no skill list.
+
+  Detection uses tool-call arguments and command exit status, without matching
+  instruction text. Recognized readers are `cat`, `head`, `tail`, non-editing
+  `sed`, `bat`, `less` and `more`, including static `tools.exec_command` calls
+  inside Codex code-mode events. Listed names come from the file's parent
+  directory. Mentions, directory listings, searches and failed reads do not
+  count. Instructions already embedded in the conversation have no separate
+  file-read evidence; observed reads do not prove that the agent followed them.
+
+  Session observations and incremental transcript cursors are saved under
+  `$CODEX_AGENT_TRACKER_STATE_DIR/session-skills/`. Exact native runtime ids and
+  account homes keep sessions separate. The status snapshot and
+  `acc model-status --json` include `loaded_skills`; the window details printed
+  by `acc w 1` include `skills=prompt_engineering,skill2,skill3`. These details
+  share the saved session observations with the terminal panel. Offline checks:
+  `python3 -m pytest tests/test_session_skills.py tests/test_session_skill_panel.py -q`.
 
   Descriptions and request claims are cached in
   `$CODEX_AGENT_TRACKER_STATE_DIR/workflow-summary-cache.sqlite3` (by default
