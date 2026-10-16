@@ -964,13 +964,13 @@ def workflow_description_lines(progress: WorkflowProgress, code_summaries: tuple
 
     Parameters: progress - measured phases and cycle rows; code_summaries - cached code descriptions;
         feature_estimates - current-feature local forecasts, or None.
-    Returns: current feature line and populated Todo/Completed sections, or no lines without descriptions.
+    Returns: current feature and explicit docs actions grouped into Todo/Completed sections.
     """
     print(f'progress={progress} code_summaries={code_summaries} feature_estimates={feature_estimates}')
     rows = [row for row in code_summaries if row.get('summary') and row.get('status') != 'skipped']
-    if not rows:
-        print([])
-        return []
+    docs = [s for s in progress.microsteps if s.phase == 'Write documentation']
+    if len(docs) < 2 or dict(progress.tasks).get('Write documentation') == 'skipped':
+        docs = []
     cycles = [s for s in progress.microsteps if s.phase == 'Write code' and s.stage in STAGE_LABELS]
     current = workflow_current_code_step(cycles) if progress.stage == 'Write code' else None
     numbers = workflow_feature_numbers(cycles)
@@ -987,6 +987,13 @@ def workflow_description_lines(progress: WorkflowProgress, code_summaries: tuple
             active.append(f"{numbers[current.feature]} · {row['summary']}{suffix}")
         else:
             todo.append(line)
+    for step in docs:
+        if step.status == 'complete':
+            completed.append(step.action)
+        elif step.status == 'pending':
+            todo.append(step.action)
+        elif step.status == 'in_progress':
+            active.append(step.action)
     result = [*active]
     if todo:
         result.extend(['', 'Todo:', *todo])
