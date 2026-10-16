@@ -22,13 +22,14 @@ import re
 import select
 import shlex
 import shutil
+import sqlite3
 import subprocess
 import sys
 import termios
 import time
 import tty
 import uuid
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Mapping, Sequence
@@ -1418,7 +1419,112 @@ def update_runtime_session_id_by_tmux(
     return update_runtime_session_id(str(entry.get("id") or ""), runtime_session_id, root=root)
 
 
-@log_call(logger)
+def _require_retarget_rollout(entry: dict, destination_home: Path) -> tuple[str, Path, Path]:
+    """Validate the exact conversation and its destination before account changes.
+    Parameters: entry - current registry row; destination_home - selected account home.
+    Returns: runtime id, existing rollout and accepted destination rollout path.
+    """
+    print(f"entry={entry} destination_home={destination_home}", file=sys.stderr)
+    if entry.get("kind") != "codex":
+        raise ValueError("account retargeting requires a native Codex session")
+    env = entry.get("launch_env") or {}
+    runtime_id = str(entry.get("runtime_session_id") or assigned_runtime_session_id(entry) or "")
+    if not runtime_id or any(c not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-" for c in runtime_id):
+        raise ValueError("no recorded Codex conversation to preserve; wait until its session id is available")
+    source_root = Path(env.get("CODEX_HOME") or Path.home() / ".codex") / "sessions"
+    from session_worktree import _session_files
+
+    rollouts = _session_files(runtime_id, str(source_root.parent))
+    if not rollouts:
+        raise ValueError(f"conversation {runtime_id} is missing from the current Codex home")
+    source = rollouts[0]
+    destination = destination_home / "sessions" / source.relative_to(source_root)
+    if (destination.exists() or destination.is_symlink()) and not (
+        destination.exists() and destination.samefile(source)
+    ):
+        raise ValueError(f"destination already has a separate copy of conversation {runtime_id}")
+    result = runtime_id, source, destination
+    print(result, file=sys.stderr)
+    return result
+
+
+def _require_goal_schema(source: sqlite3.Connection, target: sqlite3.Connection) -> None:
+    """Require matching native goal tables before changing destination records.
+    Parameters: source - read-only source snapshot; target - destination transaction.
+    Returns: None.
+    """
+    print(f"source={source} target={target}", file=sys.stderr)
+    for table in ("_sqlx_migrations", "thread_goals", "thread_goal_continuation_deferrals"):
+        source_columns = source.execute(f'PRAGMA table_info("{table}")').fetchall()
+        target_columns = target.execute(f'PRAGMA table_info("{table}")').fetchall()
+        if source_columns != target_columns or (table == "thread_goals" and not source_columns):
+            raise ValueError("incompatible native Codex goal databases; update both accounts before switching")
+    print(None, file=sys.stderr)
+
+
+def _copy_codex_thread_goal(source_home: Path, destination_home: Path, runtime_id: str) -> None:
+    """Copy one conversation's native goal and deferral using SQLite transactions.
+
+    Read committed WAL state and retain native migration metadata for a new store.
+    The current source owns absence as well as status, so return switches cannot
+    resurrect stale or deleted goals. Other conversations and credentials stay local.
+    Parameters: source_home - current Codex home; destination_home - selected home;
+        runtime_id - exact native conversation id.
+    Returns: None.
+    """
+    print(f"source_home={source_home} destination_home={destination_home} runtime_id={runtime_id}", file=sys.stderr)
+    source_path = source_home / "goals_1.sqlite"
+    target_path = destination_home / "goals_1.sqlite"
+    if source_home.resolve() == destination_home.resolve():
+        print(None, file=sys.stderr)
+        return
+    try:
+        # No source store means no native goal. Avoid creating an empty store;
+        # remove an older destination goal if this thread once had one there.
+        if not source_path.exists():
+            if target_path.exists():
+                with closing(sqlite3.connect(target_path)) as target, target:
+                    target.execute("DELETE FROM thread_goal_continuation_deferrals WHERE thread_id=?", (runtime_id,))
+                    target.execute("DELETE FROM thread_goals WHERE thread_id=?", (runtime_id,))
+            print(None, file=sys.stderr)
+            return
+        with closing(sqlite3.connect(source_path.resolve().as_uri() + "?mode=ro", uri=True)) as source:
+            source.execute("BEGIN")
+            goal = source.execute("SELECT * FROM thread_goals WHERE thread_id=?", (runtime_id,)).fetchone()
+            if goal is None and not target_path.exists():
+                print(None, file=sys.stderr)
+                return
+            fresh = not target_path.exists()
+            with closing(sqlite3.connect(target_path)) as target, target:
+                target.execute("PRAGMA foreign_keys=ON")
+                target.execute("BEGIN IMMEDIATE")
+                if fresh:
+                    for (ddl,) in source.execute(
+                        "SELECT sql FROM sqlite_master WHERE type='table' AND name IN "
+                        "('_sqlx_migrations', 'thread_goals', 'thread_goal_continuation_deferrals')"
+                    ):
+                        target.execute(ddl)
+                    if source.execute("SELECT 1 FROM sqlite_master WHERE name='_sqlx_migrations'").fetchone():
+                        for migration in source.execute("SELECT * FROM _sqlx_migrations"):
+                            target.execute("INSERT INTO _sqlx_migrations VALUES (?, ?, ?, ?, ?, ?)", migration)
+                _require_goal_schema(source, target)
+                deferrals = bool(source.execute(
+                    "SELECT 1 FROM sqlite_master WHERE name='thread_goal_continuation_deferrals'"
+                ).fetchone())
+                if deferrals:
+                    target.execute("DELETE FROM thread_goal_continuation_deferrals WHERE thread_id=?", (runtime_id,))
+                target.execute("DELETE FROM thread_goals WHERE thread_id=?", (runtime_id,))
+                if goal is not None:
+                    placeholders = ", ".join("?" for _ in goal)
+                    target.execute(f"INSERT INTO thread_goals VALUES ({placeholders})", goal)
+                    if deferrals:
+                        for row in source.execute("SELECT * FROM thread_goal_continuation_deferrals WHERE thread_id=?", (runtime_id,)):
+                            target.execute("INSERT INTO thread_goal_continuation_deferrals VALUES (?)", row)
+    except sqlite3.Error as exc:
+        raise ValueError(f"could not preserve native Codex goal: {exc}") from exc
+    print(None, file=sys.stderr)
+
+
 def update_session_codex_home(
     session_id: str,
     *,
@@ -1428,63 +1534,43 @@ def update_session_codex_home(
 ) -> dict[str, Any] | None:
     """Point one wrapped session at another ChatGPT login.
 
-    Link only the current conversation rollout into the destination home
-    before changing metadata. Credentials remain isolated. Sharing the rollout
-    preserves appended conversation history when switching back again.
-    Missing or conflicting transcripts raise ValueError without changing the
-    registry or interrupting the running pane.
-
-    Args:
-        session_id: ACC registry id.
-        home: Absolute ``CODEX_HOME`` for the chosen instance.
-        instance_id: ACC instance number (``ca1`` / ``ca2``).
-        root: Optional tracker state root.
-
-    Returns:
-        The updated registry row, or ``None`` when the id is unknown.
+    Link the current rollout and copy its native goal before changing metadata.
+    Sharing the rollout preserves appended history on return switches. Missing
+    or conflicting transcripts and incompatible goal stores reject the switch
+    before interrupting the pane. Credentials remain isolated.
+    Parameters: session_id - ACC registry id; home - destination CODEX_HOME;
+        instance_id - chosen account number; root - optional tracker state root.
+    Returns: the updated registry row, or None for an unknown or empty id/home.
     """
+    print(f"session_id={session_id} home={home} instance_id={instance_id} root={root}", file=sys.stderr)
     wanted = str(session_id or "").strip()
     dest = str(home or "").strip()
     if not wanted or not dest:
+        print(None, file=sys.stderr)
         return None
     with locked_registry(root) as data:
         entry = data.get("sessions", {}).get(wanted)
         if not entry or not isinstance(entry, dict):
+            print(None, file=sys.stderr)
             return None
-        if entry.get("kind") != "codex":
-            raise ValueError("account retargeting requires a native Codex session")
         env = dict(entry.get("launch_env") or {})
-        runtime_id = str(entry.get("runtime_session_id") or assigned_runtime_session_id(entry) or "")
-        if not runtime_id or any(c not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-" for c in runtime_id):
-            raise ValueError("no recorded Codex conversation to preserve; wait until its session id is available")
-        source_root = Path(env.get("CODEX_HOME") or Path.home() / ".codex") / "sessions"
-        from session_worktree import _session_files
-
-        rollouts = _session_files(runtime_id, str(source_root.parent))
-        if not rollouts:
-            raise ValueError(f"conversation {runtime_id} is missing from the current Codex home")
-        source = rollouts[0]
-        destination = Path(dest) / "sessions" / source.relative_to(source_root)
+        runtime_id, source, destination = _require_retarget_rollout(entry, Path(dest))
         if not (destination.exists() and destination.samefile(source)):
-            if destination.exists() or destination.is_symlink():
-                raise ValueError(f"destination already has a separate copy of conversation {runtime_id}")
             destination.parent.mkdir(parents=True, exist_ok=True)
             # A hard link remains a regular rollout file for native Codex
             # discovery and shares appended history in both account homes.
             os.link(source.resolve(), destination)
-            logger.info("linked retarget conversation id=%s instance=%s", runtime_id, instance_id)
+        _copy_codex_thread_goal(
+            Path(env.get("CODEX_HOME") or Path.home() / ".codex"), Path(dest), runtime_id,
+        )
         env["CODEX_HOME"] = dest
         env["ACC_CODEX_INSTANCE"] = str(instance_id)
         entry["launch_env"] = env
         entry["runtime_session_id"] = runtime_id
         data["sessions"][wanted] = entry
-        logger.info(
-            "session Codex home retargeted id=%s instance=%s home=%s",
-            wanted,
-            instance_id,
-            dest,
-        )
-        return dict(entry)
+        result = dict(entry)
+        print(result, file=sys.stderr)
+        return result
 
 
 @log_call(logger)
