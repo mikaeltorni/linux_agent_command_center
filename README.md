@@ -877,7 +877,12 @@ Use `--` if a literal prompt must start with an option-looking word.
   4 Write documentation. Within Write code, each feature finishes 3.1 saved
   checks and baseline, 3.2 implementation and cumulative checks, then 3.3 commit
   and required delivery before the next feature begins. Documentation follows
-  all feature cycles. These stored outer phase and `3.1`/`3.2`/`3.3` stage IDs
+  all feature cycles, with separate `Write documentation` microsteps for
+  writing/verifying the README and committing/delivering it. Both use `-` for
+  Feature and Stage. The panel lists these actions in Todo/Completed and names
+  the current docs action in its caption, including `Commit documentation`.
+  The documentation phase stays unfinished until the docs commit is delivered;
+  explicit skipped steps keep their skip explanation. These stored outer phase and `3.1`/`3.2`/`3.3` stage IDs
   stay the same for every feature; the UI derives sequential display numbers
   without rewriting the plan. Non-code rows use `-` for Feature and Stage. Agents update
   this same file at every transition. Legacy five-column microsteps and
