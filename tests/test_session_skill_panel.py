@@ -71,3 +71,54 @@ def test_separated_skill_list_has_real_paint_height(monkeypatch):
         b'Awaiting plan', b'', b'prompt_engineering, skill2']
     assert display.place.call_args.args[4] == 14 + 3 * 14 + 2 * helper.BANNER_PAD_Y
     print(None)
+
+
+@pytest.mark.parametrize('terminal_width', [180, 800])
+@pytest.mark.parametrize('completed', [False, True])
+@pytest.mark.parametrize('names', [
+    ('prompt_engineering', 'commenting', 'testing', 'worktree', 'documentation', 'another_skill'),
+    ('a_very_long_skill_name_' * 8,),
+    (),
+])
+def test_skill_list_wraps_without_widening_panel(monkeypatch, terminal_width, completed, names):
+    """Keep the status-defined box width and wrap every painted skill line within it.
+
+    Parameters: monkeypatch - offline X11 effects; terminal_width - available terminal pixels;
+        completed - show completed task descriptions instead of startup status;
+        names - normal, oversized or absent skill names.
+    Returns: None.
+    """
+    print(f'monkeypatch={monkeypatch} terminal_width={terminal_width} completed={completed} names={names}')
+    import kitty_outline_helper as helper
+    display = MagicMock()
+    display.text_extents.side_effect = lambda text: (len(text) * 8, 14, 11)
+    display.xft_color.return_value = helper.XftColor()
+    banner = helper.TerminalBannerHost(display, 'wrapped', align='right', y_offset=42)
+    banner.win, banner._draw = 10, object()
+    banner._ensure_window = lambda: True
+    xft = MagicMock()
+    monkeypatch.setattr(helper, '_XFT', xft)
+    monkeypatch.setattr(helper, '_X11', MagicMock())
+    base = (WorkflowProgressSpec((('Write code', 'complete'),), code_summaries=(
+        {'number': '4.2', 'status': 'complete', 'summary': 'A completed task controls the existing panel width'},))
+        if completed else WorkflowProgressSpec((), awaiting_plan=True))
+    banner.spec = base
+    original_width = banner.place(100, 200, terminal_width, 4, None, None, now=1)
+    original_height = display.place.call_args.args[4]
+    original_lines = [call.args[5].decode() for call in xft.XftDrawStringUtf8.call_args_list]
+    xft.XftDrawStringUtf8.reset_mock()
+    banner.spec = helper.replace(base, loaded_skills=names)
+    actual_width = banner.place(100, 200, terminal_width, 4, None, None, now=2)
+    assert actual_width == original_width
+    painted = [call.args[5].decode() for call in xft.XftDrawStringUtf8.call_args_list]
+    assert painted[:len(original_lines)] == original_lines
+    if names:
+        assert painted[len(original_lines)] == ''
+        skill_lines = painted[len(original_lines) + 1:]
+        assert all(len(line) * 8 <= original_width - 2 * helper.BANNER_PAD_X for line in skill_lines)
+        assert ''.join(skill_lines).replace(' ', '') == ','.join(names).replace(' ', '')
+        assert display.place.call_args.args[4] == original_height + (len(painted) - len(original_lines)) * 14
+    else:
+        assert painted == original_lines
+        assert display.place.call_args.args[4] == original_height
+    print(None)

@@ -68,7 +68,7 @@ import time
 from session_skills import workflow_skill_reads
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 # Flat script layout: installed next to kitty_outline.py under ACC bin_dir.
 _SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -1707,6 +1707,37 @@ class X11Display:
         _X11.XCloseDisplay(self.dpy)
 
 
+def wrap_skill_lines(names: tuple[str, ...], width: int,
+                     measure: Callable[[str], tuple[int, int, int] | None]) -> list[str]:
+    """Wrap observed skill names inside an existing panel's measured text area.
+
+    Parameters: names - ordered skill names; width - available pixels;
+        measure - font extent operation returning width, height and ascent.
+    Returns: comma-separated lines that fit, splitting oversized individual names when needed.
+    """
+    print(f'names={names} width={width} measure={measure}')
+    remaining = ', '.join(names)
+    result = []
+    while remaining:
+        low, high, fitted = 1, len(remaining), 0
+        while low <= high:
+            middle = (low + high) // 2
+            extent = measure(remaining[:middle])
+            if extent is not None and extent[0] <= width:
+                fitted, low = middle, middle + 1
+            else:
+                high = middle - 1
+        end = max(1, fitted)
+        if end < len(remaining):
+            boundary = remaining.rfind(' ', 0, end + 1)
+            if boundary > 0:
+                end = boundary
+        result.append(remaining[:end].rstrip())
+        remaining = remaining[end:].lstrip()
+    print(result)
+    return result
+
+
 class TerminalBannerHost:
     """One corner text strip or multiline panel on a terminal frame.
 
@@ -1820,7 +1851,7 @@ class TerminalBannerHost:
         offset: tuple[int, int, int, int] | None,
         now: float | None = None,
     ) -> int:
-        """Position and repaint the banner for the current terminal frame.
+        """Position the banner and wrap skills within the status-defined panel width.
 
         Parameters: self - banner host; x - terminal left edge; y - terminal
             top edge; width - terminal width; thickness - outline inset;
@@ -1840,7 +1871,9 @@ class TerminalBannerHost:
             self.hide()
             print(0)
             return 0
-        lines = text.splitlines()
+        workflow = isinstance(self.spec, WorkflowProgressSpec)
+        status_text = replace(self.spec, loaded_skills=()).text(moment) if workflow else text
+        lines = status_text.splitlines() or ['']
         extents = [self.display.text_extents(line) for line in lines]
         if not all(extents) or not self._ensure_window():
             self.hide()
@@ -1852,8 +1885,13 @@ class TerminalBannerHost:
         box_width = min(
             max(1, int(width) - 2 * thickness), text_width + 2 * BANNER_PAD_X
         )
-        if isinstance(self.spec, WorkflowProgressSpec):
+        if workflow:
             box_width = min(max(1, int(width) - 2 * thickness), max(280, text_width + 2 * BANNER_PAD_X))
+            if self.spec.loaded_skills:
+                lines.extend(['', *wrap_skill_lines(self.spec.loaded_skills,
+                                                   max(1, box_width - 2 * BANNER_PAD_X),
+                                                   self.display.text_extents)])
+            text = '\n'.join(lines)
             box_height = 8 + 6 + line_height * len(lines) + 2 * BANNER_PAD_Y
         else:
             box_height = line_height * len(lines) + 2 * BANNER_PAD_Y
