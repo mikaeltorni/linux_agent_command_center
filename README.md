@@ -665,8 +665,15 @@ Use `--` if a literal prompt must start with an option-looking word.
   or the Notes `§` then `¨` picker. This keeps the terminal attached and
   resumes the same conversation id. Only that conversation's rollout is
   hard-linked between account homes, preserving future messages when switching
-  back; credentials stay separate. Missing/conflicting transcripts (or homes
-  on different filesystems) fail before interrupting the agent.
+  back. Its native goal is copied through SQLite before the switch, preserving
+  the goal id, objective, status, token budget, usage counters, and continuation
+  deferral. Switching back uses the current account's goal state, including
+  completion or deletion. Other conversations and credentials stay separate.
+  For example, `acc ca instance retarget 2 --session SESSION_ID` resumes that
+  conversation and its goal on account 2; add `--no-reload` to prepare the
+  account switch without restarting the pane. Missing/conflicting transcripts,
+  homes on different filesystems, or unreadable/incompatible goal databases
+  fail before interrupting the agent.
   `ACC_CODEX_INSTANCE=2 ca "prompt"` still overrides one launch without
   changing the default. The registry is
   `~/.local/state/codex-agent-tracker/codex-instances.json` so the status bar
