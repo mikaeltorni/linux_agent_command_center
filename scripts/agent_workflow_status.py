@@ -167,7 +167,7 @@ class WorkflowProgress:
         """Describe the current numbered action and feature using measured counts.
 
         Parameters: self - measured plan progress.
-        Returns: feature-cycle caption, legacy phase caption, or completed label.
+        Returns: current code/docs action with counts, legacy phase caption, or completed label.
         """
         print(f'self={object.__repr__(self)}')
         if self.ended:
@@ -181,6 +181,11 @@ class WorkflowProgress:
         completed, total = self.phase_counts(phase)
         cycles = [s for s in self.microsteps if s.phase == 'Write code' and s.stage in STAGE_LABELS]
         label = _workflow_action_label(phase, cycles)
+        docs = [s for s in self.microsteps if s.phase == 'Write documentation']
+        if phase == 'Write documentation' and len(docs) > 1:
+            current = workflow_current_code_step(docs)
+            if current is not None:
+                label += f' · {current.action}'
         separator = ' · ' if cycles else ' '
         result = f'{label}{separator}{completed} out of {total}' if total else label
         print(result)
