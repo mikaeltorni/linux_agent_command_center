@@ -901,7 +901,7 @@ class WorkflowProgressSpec:
                           for wrapped in textwrap.wrap(line, width=64)]
             result = "\n".join([caption, *skip_lines, *descriptions]).strip('\n')
         if self.loaded_skills:
-            result += '\n\n' + '\n'.join(textwrap.wrap('Skills: ' + ', '.join(self.loaded_skills), width=64))
+            result += '\n\n' + '\n'.join(textwrap.wrap(', '.join(self.loaded_skills), width=64))
         print(result)
         return result
 
