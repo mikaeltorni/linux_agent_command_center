@@ -39,6 +39,20 @@ acc_help = load_module("acc_help_module", SCRIPTS / "acc_help.py")
 catalog = load_module("agent_model_catalog_help", SCRIPTS / "agent_model_catalog.py")
 
 
+def test_codex_help_documents_native_goal_preservation() -> None:
+    """Expose the native goal guarantee beside the account-switch command.
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    for topic in (None, "ca"):
+        text = _reference(topic)
+        assert "retarget" in text
+        assert "native goal" in text
+        assert "status, budget, and usage" in text
+    print(None)
+
+
 def _reference(topic: str | None = None) -> str:
     """Render the full reference against the live dispatcher parser."""
     return acc_help.render_reference(
