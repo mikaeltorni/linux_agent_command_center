@@ -115,6 +115,7 @@ preinstall_agent_command_center_runtime() {
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/session_worktree.py" "$bin_dir/session_worktree.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/tracker_sessions.py" "$bin_dir/tracker_sessions.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/session_prompt_history.py" "$bin_dir/session_prompt_history.py"
+  run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/session_skills.py" "$bin_dir/session_skills.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/kitty_session_title.py" "$bin_dir/kitty_session_title.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/summary_rename.py" "$bin_dir/summary_rename.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/summary_inline_x11.py" "$bin_dir/summary_inline_x11.py"

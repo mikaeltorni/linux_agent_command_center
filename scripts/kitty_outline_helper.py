@@ -65,6 +65,7 @@ import sys
 import tempfile
 import textwrap
 import time
+from session_skills import workflow_skill_reads
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -876,29 +877,31 @@ class WorkflowProgressSpec:
     unreported: tuple[str, ...] = ()
     skip_reason: str = ""
     feature_estimates: dict | None = None
+    loaded_skills: tuple[str, ...] = ()
 
     def text(self, now: float | None = None) -> str:
         """Show measured progress with grouped feature descriptions or startup state.
 
         Parameters: self - progress specification; now - optional display time.
-        Returns: active caption and populated description sections, or finished descriptions alone.
+        Returns: status and description sections followed by observed session skill names.
         """
         print(f"self={object.__repr__(self)} now={now}")
         if self.awaiting_plan:
             result = "Establish worktree · Awaiting plan" if self.awaiting_update else "Awaiting plan"
-            print(result)
-            return result
-        progress = WorkflowProgress(self.tasks, self.microsteps, ended=self.ended,
-                                    unreported=self.unreported, skip_reason=self.skip_reason)
-        label = progress.label
-        estimate_label = task_estimate_label({'task_time_estimate': {'status': 'estimated', 'label': self.estimate_label}})
-        caption = f"{label} · {estimate_label}" if label and estimate_label else label
-        descriptions = workflow_description_lines(progress, self.code_summaries, self.feature_estimates)
-        if label == 'Complete' and descriptions:
-            caption = ''
-        skip_lines = [wrapped for line in progress.skipped_text.splitlines()
-                      for wrapped in textwrap.wrap(line, width=64)]
-        result = "\n".join([caption, *skip_lines, *descriptions]).strip('\n')
+        else:
+            progress = WorkflowProgress(self.tasks, self.microsteps, ended=self.ended,
+                                        unreported=self.unreported, skip_reason=self.skip_reason)
+            label = progress.label
+            estimate_label = task_estimate_label({'task_time_estimate': {'status': 'estimated', 'label': self.estimate_label}})
+            caption = f"{label} · {estimate_label}" if label and estimate_label else label
+            descriptions = workflow_description_lines(progress, self.code_summaries, self.feature_estimates)
+            if label == 'Complete' and descriptions:
+                caption = ''
+            skip_lines = [wrapped for line in progress.skipped_text.splitlines()
+                          for wrapped in textwrap.wrap(line, width=64)]
+            result = "\n".join([caption, *skip_lines, *descriptions]).strip('\n')
+        if self.loaded_skills:
+            result += '\n' + '\n'.join(textwrap.wrap('Skills: ' + ', '.join(self.loaded_skills), width=64))
         print(result)
         return result
 
@@ -2309,7 +2312,7 @@ class OutlineFrameHost:
         print(None)
 
     def _refresh_workflow(self) -> None:
-        """Refresh measured progress or keep an awaiting-plan strip visible.
+        """Refresh measured progress and this session's saved skill-read list.
 
         Parameters: self - terminal frame owning the assigned workflow source.
         Returns: None.
@@ -2328,10 +2331,13 @@ class OutlineFrameHost:
         estimate = read_plan_estimate(self.workflow_project) if tasks else {}
         estimate_label = str(estimate.get("label") or "") if progress.stage not in {"Complete", "Interrupted"} else ""
         summaries = read_workflow_code_summaries(self.workflow_project) if tasks else ()
+        skills = tuple(workflow_skill_reads(self.workflow_project))
         next_spec = (WorkflowProgressSpec(tasks, progress.microsteps, estimate_label=estimate_label, code_summaries=summaries,
                                          ended=progress.ended, unreported=progress.unreported,
-                                         skip_reason=progress.skip_reason, feature_estimates=estimate.get('feature_estimates'))
-                     if tasks else WorkflowProgressSpec((), awaiting_plan=True, awaiting_update=progress.awaiting_update)
+                                         skip_reason=progress.skip_reason, feature_estimates=estimate.get('feature_estimates'),
+                                         loaded_skills=skills)
+                     if tasks else WorkflowProgressSpec((), awaiting_plan=True, awaiting_update=progress.awaiting_update,
+                                                        loaded_skills=skills)
                      if self.workflow_project else None)
         if next_spec != self.workflow.spec:
             self.workflow.update_spec(next_spec)

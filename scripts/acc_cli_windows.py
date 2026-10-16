@@ -957,7 +957,7 @@ def _detail_line_for_window(
     window: Mapping[str, Any],
     snapshot_row: Mapping[str, Any],
 ) -> str:
-    """Format one selected window, including its time estimate.
+    """Format one selected window, including its time estimate and observed skills.
 
     Parameters: display_id - the requested display id; window - published
         window fields, or an empty mapping when that id is not published;
@@ -983,6 +983,7 @@ def _detail_line_for_window(
         f"estimate={estimate.get('status') or 'unavailable'}",
         f"remaining_seconds={estimate.get('remaining_seconds')}",
         f"label={estimate.get('label') or ''}",
+        f"skills={','.join(snapshot_row.get('loaded_skills') or [])}",
     ))
     print(line)
     return line

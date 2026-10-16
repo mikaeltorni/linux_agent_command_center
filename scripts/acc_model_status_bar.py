@@ -49,6 +49,7 @@ from agent_activity_age import format_run_timer, task_estimate_label
 from agent_run_start import parse_iso_instant
 from agent_workflow_status import WorkflowProgress, read_workflow_progress, read_workflow_request_time
 from agent_task_estimation import workflow_source
+from session_skills import session_skill_reads
 from codex_account_instances import REGISTRY_NAME
 from session_worktree import linked_worktrees_for_kind, linked_worktree_root
 
@@ -578,6 +579,7 @@ def _agent_row(
         "run_started_at": run_started_at,
         "run_active": run_active,
         "workflow": None,
+        "loaded_skills": session_skill_reads(registry_entry),
         "task_time_estimate": row.get("task_time_estimate"),
         "goal_active": bool(row.get("goal_active")),
         "queued_reset_at": str(row.get("queued_reset_at") or "").strip(),
