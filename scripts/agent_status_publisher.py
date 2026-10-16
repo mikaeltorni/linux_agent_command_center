@@ -95,6 +95,7 @@ from codex_account_instances import selected_instance_id
 from worktree_activity import newest_change_epochs
 from worktree_behind import WorktreeBehindCache
 from session_worktree import latest_worktree_for_kind
+from session_skills import attach_session_skills
 
 _worktree_behind_cache = WorktreeBehindCache()
 _SESSION_WORKTREE_KINDS = frozenset(
@@ -1948,6 +1949,7 @@ def publish_agent_status_tick(
     history.flush(now=reference)
     log_phase_transitions(entries)
     snapshot = build_status_snapshot(entries, now=reference)
+    attach_session_skills(snapshot, registry_rows, state_dir=base)
     try:
         attach_task_estimates(snapshot, registry_rows, state_dir=base, now=reference)
         for entry in entries:

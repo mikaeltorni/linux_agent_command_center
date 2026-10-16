@@ -138,6 +138,7 @@ configure_codex_agent_tracker() {
   run_as_target install -D -m 0644 "$scripts_source/session_worktree.py" "$bin_dir/session_worktree.py"
   run_as_target install -D -m 0644 "$scripts_source/tracker_sessions.py" "$bin_dir/tracker_sessions.py"
   run_as_target install -D -m 0644 "$scripts_source/session_prompt_history.py" "$bin_dir/session_prompt_history.py"
+  run_as_target install -D -m 0644 "$scripts_source/session_skills.py" "$bin_dir/session_skills.py"
   run_as_target install -D -m 0644 "$scripts_source/tracker_phrase_automation.py" "$bin_dir/tracker_phrase_automation.py"
   run_as_target install -D -m 0644 "$scripts_source/stale_pane_monitor.py" "$bin_dir/stale_pane_monitor.py"
   run_as_target install -D -m 0644 "$scripts_source/agent_phase_resolve.py" "$bin_dir/agent_phase_resolve.py"
