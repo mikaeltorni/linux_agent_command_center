@@ -883,7 +883,7 @@ class WorkflowProgressSpec:
         """Show measured progress with grouped feature descriptions or startup state.
 
         Parameters: self - progress specification; now - optional display time.
-        Returns: status and description sections followed by observed session skill names.
+        Returns: status and description sections, a blank line and observed session skill names.
         """
         print(f"self={object.__repr__(self)} now={now}")
         if self.awaiting_plan:
@@ -901,7 +901,7 @@ class WorkflowProgressSpec:
                           for wrapped in textwrap.wrap(line, width=64)]
             result = "\n".join([caption, *skip_lines, *descriptions]).strip('\n')
         if self.loaded_skills:
-            result += '\n' + '\n'.join(textwrap.wrap('Skills: ' + ', '.join(self.loaded_skills), width=64))
+            result += '\n\n' + '\n'.join(textwrap.wrap('Skills: ' + ', '.join(self.loaded_skills), width=64))
         print(result)
         return result
 
