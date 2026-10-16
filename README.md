@@ -949,13 +949,15 @@ Use `--` if a literal prompt must start with an option-looking word.
   3 · Shared terminal classification filter
   4 · Tmux restore binding fix
 
-  Skills: prompt_engineering, skill2, skill3
+  prompt_engineering, skill2, skill3
   ```
 
   For Codex and the Local/Qwen, OpenRouter, NVIDIA and API Codex runtimes,
-  `Skills:` lists skill directories observed in successful explicit reads of
-  `SKILL.md`. It appears at the bottom after one blank line, below completed
-  features when present. Long lists wrap. Names appear once in first-read
+  the panel lists skill directories observed in successful explicit reads of
+  `SKILL.md`, without a heading. The list appears at the bottom after one blank
+  line, below completed features when present. Status and task text determine
+  the panel width; skill names wrap within that width instead of widening it.
+  Oversized individual names wrap too. Names appear once in first-read
   order across the whole native session, including later prompts and tracker
   restarts. Sessions without observed reads show no skill list.
 
