@@ -110,7 +110,15 @@ detect_git_identity() {
 }
 
 # detect_tts_announcements - true when the linked agent-tts engine is installed.
-detect_tts_announcements() { [ -e "$TARGET_HOME/.local/bin/agent-tts" ]; }
+# Parameters: none.
+# Returns: zero when installed hooks are enabled; one otherwise.
+detect_tts_announcements() {
+  printf 'parameters=none\n' >&2
+  local status=1
+  if [[ -x "$TARGET_HOME/.local/bin/tts-reconcile" && -f "$TARGET_HOME/.config/agent-tts/harness-hooks.enabled" ]]; then status=0; fi
+  printf '%s\n' "$status" >&2
+  return "$status"
+}
 
 # uninstall_qwen_notify_hook - remove the tracked Local Codex launcher only.
 uninstall_qwen_notify_hook() {
@@ -206,14 +214,21 @@ uninstall_lm_studio() {
 }
 
 # uninstall_tts_announcements - delegate removal to the linked TTS repository.
+# Parameters: none.
+# Returns: zero after disabling the managed hooks, or the linked installer's failure.
 uninstall_tts_announcements() {
+  printf 'parameters=none\n' >&2
   local dir="${TTS_ANNOUNCEMENTS_DIR:-$TARGET_HOME/projects/linux_codex_claude_code_tts_announcements}"
+  local status=0
+  # Clear the opt-in first so later account creation cannot recreate these hooks.
+  run_as_target rm -f "$TARGET_HOME/.config/agent-tts/harness-hooks.enabled"
   if [ -f "$dir/install.sh" ]; then
-    msg "Delegating TTS announcements uninstall to $dir"
-    run_as_target bash "$dir/install.sh" --uninstall engine,hook_files,codex_notify,codex_attention,claude_session_start,claude_stop,claude_subagent_stop,claude_user_prompt,claude_notification || true
+    run_as_target bash "$dir/install.sh" --disable-harnesses || status=$?
   else
-    msg "TTS announcements repository not found; clearing record only"
+    msg "TTS announcements repository not found; automatic hooks disabled"
   fi
+  printf '%s\n' "$status" >&2
+  return "$status"
 }
 
 # uninstall_kitty_titles - delegate removal to the linked Kitty title repository.
