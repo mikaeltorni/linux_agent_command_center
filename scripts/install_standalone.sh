@@ -222,6 +222,10 @@ refresh_installed_agent_wrappers() {
   if (( refreshed == 1 )); then
     msg "Refreshed installed Agent Command Center provider wrappers"
   fi
+  if [[ -x "$TARGET_HOME/.local/bin/tts-reconcile" ]]; then
+    run_as_target "$TARGET_HOME/.local/bin/tts-reconcile" || \
+      msg "WARN: TTS hooks could not be refreshed; run tts-reconcile to retry"
+  fi
   printf '0\n'
   return 0
 }
