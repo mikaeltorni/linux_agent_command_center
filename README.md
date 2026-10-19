@@ -246,10 +246,10 @@ below only enhance it and never block installation when absent.
   [`linux_kitty_terminal_description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) —
   when present, ACC transfers its `OPENROUTER_API_KEY` and wires Kitty
   prompt-title summaries.
-- **Speech engine (recommended, default-on):**
+- **Speech engine (optional, opt-in):**
   [`linux_codex_claude_code_tts_announcements`](https://github.com/mikaeltorni/linux_codex_claude_code_tts_announcements) —
   ships the standalone `agent-tts` engine the tracker delegates *all* speech to.
-  ACC installs it through its recommended `tts_announcements` component; when the
+  ACC installs it through its optional `tts_announcements` component; when the
   engine is absent the tracker stays fully functional but silent, so TTS is a
   soft dependency, never a hard one. (That repository's notify *hooks* in turn
   call back into `codex-agent-tracker` for announcement orchestration.)
@@ -400,7 +400,32 @@ The standalone installer:
     launchers start the service on demand if it is not already running.
 - Writes `~/.config/codex-agent-tracker/env` and appends a `.bashrc` source hook.
 - Removes retired `codex1..codex10` and `qwen1..qwen10` wrappers, and generates optional numbered API wrappers `api1..api10`.
-- Installs the linked [`linux_codex_claude_code_tts_announcements`](https://github.com/mikaeltorni/linux_codex_claude_code_tts_announcements) repository through its recommended (default-on) `tts_announcements` component, providing the `agent-tts` speech engine the tracker delegates to plus the notify hooks.
+- Installs the linked [`linux_codex_claude_code_tts_announcements`](https://github.com/mikaeltorni/linux_codex_claude_code_tts_announcements) repository through its optional `tts_announcements` component (off until selected), providing the `agent-tts` speech engine the tracker delegates to plus the notify hooks.
+
+TTS can be selected in the installer menu or installed explicitly:
+
+```bash
+bash install.sh --select tts_announcements
+bash install.sh --configure-component tts_announcements  # terminal voice picker
+bash install.sh --uninstall tts_announcements             # disable managed hooks
+```
+
+The configuration action detects installed harnesses and opens the standalone
+TTS owner's arrow-key voice picker. Its editable `TTS_VOICES` array lives near
+the top of that repository's `install.sh`; saved per-family choices live in
+`~/.config/agent-tts/voices.json`. Ordinary installation calls the owner with
+`--sync-harnesses`, reusing choices without prompting. The existing
+`AGENT_COMMAND_CENTER_INSTALL_TTS_ANNOUNCEMENTS=1` environment opt-in remains
+supported. No existing voice fallback is changed when no choice has been saved.
+
+Once TTS integration is enabled, every `acc ca instance create` and installed
+harness refresh runs the installed `tts-reconcile` helper. New Codex accounts
+receive lifecycle/attention hooks using the saved Codex voice; event-category
+settings and user hooks are preserved. `tts-reconcile` can also be run manually
+without downloads or builds. Removing the optional component disables automatic
+reconciliation and removes its managed hooks while retaining saved voices and
+the standalone speech engine. OpenCode announcements continue through the
+tracker without adding native OpenCode hooks.
 
 The standalone installer delegates Codex and Claude Code to their standalone
 setup repository. LM Studio serving and Local/Qwen remain separate ACC
@@ -2203,7 +2228,7 @@ or none, and **Enter** installs the selection. Components:
 | `pxpipe_proxy` | pxpipe Claude proxy (significantly reduces Fable 5 usage) | off |
 | `kitty_titles` | Linked Kitty prompt-title summaries (OpenRouter, optional) | on |
 | `git_identity` | Git/Claude/Codex author identity & attribution | on |
-| `tts_announcements` | Linked TTS announcements engine + hooks (recommended) | on |
+| `tts_announcements` | Linked TTS engine + hooks; right arrow configures voices | off |
 | `graphify` | graphify knowledge-graph CLI for Claude Code | on |
 
 Per-skill registrations and enablement are stored in
