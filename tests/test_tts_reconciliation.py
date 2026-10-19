@@ -61,3 +61,39 @@ def test_tracker_uses_owner_voice_preferences_and_preserves_fallbacks(tmp_path, 
     assert tracker.voice_for_kind('cline', {}) == 'af_nova'
     assert tracker.voice_for_kind('grok', {}) == 'af_kore'
     print(None)
+
+
+def test_optional_module_delegates_to_owner_and_propagates_failure(tmp_path):
+    """Selecting TTS uses its noninteractive owner and reports install failures.
+
+    Parameters: tmp_path - isolated linked repository.
+    Returns: None.
+    """
+    print(f'tmp_path={tmp_path}')
+    import subprocess
+    from test_standalone_install import _extract_bash_function
+    root = Path(__file__).resolve().parents[1]
+    source = (root / 'scripts/install_standalone.sh').read_text()
+    function = _extract_bash_function(source, 'install_tts_announcements')
+    owner = tmp_path / 'tts'
+    owner.mkdir()
+    calls = tmp_path / 'calls'
+    (owner / 'install.sh').write_text('printf "%s\\n" "$@" >> "$TTS_TEST_CALLS"\nexit "${TTS_TEST_STATUS:-0}"\n')
+    script = '''set -euo pipefail
+# Execute an isolated linked-owner call. Parameters: command arguments. Returns: the command status.
+run_as_target() { printf 'parameters=%s\\n' "$*" >&2; local status=0; "$@" || status=$?; printf '%s\\n' "$status" >&2; return "$status"; }
+# Accept the fixture owner. Parameters: repository metadata. Returns: zero.
+ensure_linked_repository() { printf 'parameters=%s\\n' "$*" >&2; printf '0\\n' >&2; }
+# Discard installer messages. Parameters: message. Returns: zero.
+msg() { printf 'parameters=%s\\n' "$*" >&2; printf '0\\n' >&2; }
+''' + function + '\nsource "$TTS_TEST_MANIFEST"\nconfigure_tts_announcements\n'
+    env = {**os.environ, 'TTS_ANNOUNCEMENTS_DIR': str(owner),
+           'TTS_ANNOUNCEMENTS_REPO_URL': 'https://example.invalid/unused',
+           'TTS_TEST_CALLS': str(calls), 'TTS_TEST_MANIFEST': str(root / 'installer/components.sh')}
+    result = subprocess.run(['bash', '-c', script], env=env, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert calls.read_text() == '--sync-harnesses\n'
+    env['TTS_TEST_STATUS'] = '7'
+    result = subprocess.run(['bash', '-c', script], env=env, capture_output=True, text=True)
+    assert result.returncode == 7, result.stderr
+    print(None)

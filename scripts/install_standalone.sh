@@ -54,9 +54,8 @@ export ACC_PP_DEFAULT_SKILLS
 LM_STUDIO_VERSION="${LM_STUDIO_VERSION:-0.4.16-2}"
 agent_command_center_apply_target_defaults
 
-# Optional linked TTS announcements repository. Disabled by default because ACC
-# owns its generated codex/qwen wrappers; linked installers must be explicitly
-# opted in so they cannot replace those wrappers unexpectedly.
+# Optional standalone speech owner. The TTS installer only manages hooks and
+# preserves ACC wrappers; keep the existing opt-in default for this integration.
 TTS_ANNOUNCEMENTS_DIR="${TTS_ANNOUNCEMENTS_DIR:-$TARGET_HOME/projects/linux_codex_claude_code_tts_announcements}"
 TTS_ANNOUNCEMENTS_REPO_URL="${TTS_ANNOUNCEMENTS_REPO_URL:-https://github.com/mikaeltorni/linux_codex_claude_code_tts_announcements.git}"
 AGENT_COMMAND_CENTER_INSTALL_TTS_ANNOUNCEMENTS="${AGENT_COMMAND_CENTER_INSTALL_TTS_ANNOUNCEMENTS:-0}"
@@ -414,8 +413,13 @@ retire_numbered_codex_local_wrappers() {
 
 # Optionally install TTS announcement hooks from the dedicated linked repo.
 install_tts_announcements() {
+  # Delegate hook configuration to the standalone TTS owner.
+  # Parameters: none.
+  # Returns: zero when disabled or after successful installation; failure otherwise.
+  printf 'parameters=none\n' >&2
   if [ "$AGENT_COMMAND_CENTER_INSTALL_TTS_ANNOUNCEMENTS" != "1" ]; then
     msg "Skipping optional linked TTS announcements installer (set AGENT_COMMAND_CENTER_INSTALL_TTS_ANNOUNCEMENTS=1 to run it)"
+    printf '0\n' >&2
     return 0
   fi
 
@@ -423,19 +427,23 @@ install_tts_announcements() {
     "TTS announcements" \
     "$TTS_ANNOUNCEMENTS_DIR" \
     "$TTS_ANNOUNCEMENTS_REPO_URL" || {
-      msg "TTS announcements repository unavailable; skipping linked installer"
-      return 0
+      msg "TTS announcements repository unavailable"
+      printf '1\n' >&2
+      return 1
     }
 
   if [ -f "$TTS_ANNOUNCEMENTS_DIR/install.sh" ]; then
     msg "Installing TTS announcement hooks..."
-    # --default: that installer is component-aware (component_main); with no
-    # selection flag it opens its interactive submenu on the inherited TTY and
-    # blocks forever, hanging the whole master run.
-    run_as_target bash "$TTS_ANNOUNCEMENTS_DIR/install.sh" --default || true
+    # Reuse saved choices and discover current harnesses without opening a menu.
+    local status=0
+    run_as_target bash "$TTS_ANNOUNCEMENTS_DIR/install.sh" --sync-harnesses || status=$?
+    if (( status != 0 )); then printf '%s\n' "$status" >&2; return "$status"; fi
   else
-    msg "TTS announcements installer not found at '$TTS_ANNOUNCEMENTS_DIR/install.sh'; skipping"
+    msg "TTS announcements installer not found at '$TTS_ANNOUNCEMENTS_DIR/install.sh'"
+    printf '1\n' >&2
+    return 1
   fi
+  printf '0\n' >&2
 }
 
 # run_lmstudio_local_agents_installer - run the linked LM Studio owner repo with
@@ -529,8 +537,8 @@ main() {
   msg "Installing Agent Command Center for $TARGET_USER"
   install_window_selection_indicator_dependency
   preinstall_agent_command_center_runtime
-  # Backward-compatible standalone opt-in. The master installer now exposes
-  # the TTS repository directly, so ACC no longer duplicates it as a component.
+  # Backward-compatible environment opt-in; the optional component uses the
+  # same owner and keeps automatic invocations noninteractive.
   install_tts_announcements
   local component_rc=0
   component_main "$@" || component_rc=$?

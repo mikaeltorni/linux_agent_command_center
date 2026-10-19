@@ -32,6 +32,7 @@ ISC_COMPONENTS=(
   "agent_sessions|Agent tmux session list (Super+S)|on|configure_agent_sessions|detect_agent_sessions|uninstall_agent_sessions|Core|agent_tracker"
   "rate_limit_startup|Codex account boot rate-limit probes (acc s)|off|configure_rate_limit_startup|detect_rate_limit_startup|uninstall_rate_limit_startup|Core|agent_tracker"
   "pxpipe_proxy|pxpipe Claude proxy (significantly reduces Fable 5 usage)|off|install_pxpipe_proxy|detect_pxpipe_proxy|uninstall_pxpipe_proxy|Tweaks|agent_tracker"
+  "tts_announcements|TTS voice announcements (optional; configure voices with right arrow)|off|configure_tts_announcements|detect_tts_announcements|uninstall_tts_announcements|Agent tools||configure_tts_voices"
   "kitty_titles|Linked Kitty prompt-title summaries (OpenRouter, optional)|on|configure_kitty_titles|detect_kitty_titles|uninstall_kitty_titles"
   "git_identity|Git/Claude/Codex author identity & attribution|on|configure_git_identity|detect_git_identity|uninstall_git_identity"
   "graphify|graphify knowledge-graph CLI for Claude Code|on|install_graphify|detect_graphify|uninstall_graphify|Agent tools"
@@ -134,4 +135,32 @@ acc_postflight() {
   acc_reapply_status_bar_tui_configs || true
   acc_configure_programming_prompts || return 1
   report_sudo_required || true
+}
+
+# Enable the optional standalone speech owner without a nested installer menu.
+# Parameters: none.
+# Returns: the linked installer's exit status.
+configure_tts_announcements() {
+  printf 'parameters=none\n' >&2
+  local status=0
+  AGENT_COMMAND_CENTER_INSTALL_TTS_ANNOUNCEMENTS=1 install_tts_announcements || status=$?
+  printf '%s\n' "$status" >&2
+  return "$status"
+}
+
+# Open the standalone per-harness voice picker only on an explicit configure action.
+# Parameters: none.
+# Returns: zero after configuration, or a failure when the owner is unavailable.
+configure_tts_voices() {
+  printf 'parameters=none\n' >&2
+  local status=0
+  ensure_linked_repository "TTS announcements" "$TTS_ANNOUNCEMENTS_DIR" "$TTS_ANNOUNCEMENTS_REPO_URL" || { printf '1\n' >&2; return 1; }
+  if [[ -t 0 && -t 1 ]]; then
+    run_as_target bash "$TTS_ANNOUNCEMENTS_DIR/install.sh" || status=$?
+  else
+    msg "Voice selection needs a terminal; run bash $TTS_ANNOUNCEMENTS_DIR/install.sh"
+    status=1
+  fi
+  printf '%s\n' "$status" >&2
+  return "$status"
 }

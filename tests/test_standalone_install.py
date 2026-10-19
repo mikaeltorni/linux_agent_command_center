@@ -550,7 +550,12 @@ def test_standalone_installer_delegates_lmstudio_serving():
 
 
 def test_acc_owns_interactive_repeatable_coding_model_configuration():
-    """ACC keeps Qwen3.8-27B available as an explicit model opt-in."""
+    """ACC keeps Qwen3.8-27B available as an explicit model opt-in.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
     source = (ROOT_DIR / "lib" / "codex_wrapper.sh").read_text(encoding="utf-8")
     components = (ROOT_DIR / "installer" / "components.sh").read_text(encoding="utf-8")
     assert "configure_acc_models" in source
@@ -564,32 +569,42 @@ def test_acc_owns_interactive_repeatable_coding_model_configuration():
         capture_output=True, text=True, check=False,
     )
     assert listing.returncode == 0, listing.stderr
-    assert listing.stdout.splitlines() == ["qwen3_8_27b_model"]
+    assert listing.stdout.splitlines() == ["qwen3_8_27b_model", "tts_announcements"]
+    print(None)
 
 
 def test_linked_installers_delegate_non_interactively():
-    """Component-aware linked installers must be delegated with --default.
+    """Linked installers must use an explicit noninteractive operation.
 
-    The TTS announcements and LM Studio installers both run component_main; with
-    no selection flag they open their interactive submenu on the inherited TTY
-    and block, hanging the whole master run.
+The TTS announcements and LM Studio installers both run component_main; with
+no selection flag they open their interactive submenu on the inherited TTY
+and block, hanging the whole master run.
+
+    Parameters: none.
+    Returns: None.
     """
+    print("parameters=none")
     source = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
 
-    assert 'bash "$TTS_ANNOUNCEMENTS_DIR/install.sh" --default' in source
+    assert 'bash "$TTS_ANNOUNCEMENTS_DIR/install.sh" --sync-harnesses' in source
     assert "run_lmstudio_local_agents_installer --default" in source
     assert 'bash "$LMSTUDIO_LOCAL_AGENTS_DIR/install.sh" "$@"' in source
+    print(None)
 
 
 def test_sudo_user_based_delegations_inherit_privilege():
     """Linked installers that resolve their target user from SUDO_USER must be
-    invoked with plain bash (inherit the master's sudo), never run_as_target.
+invoked with plain bash (inherit the master's sudo), never run_as_target.
 
-    run_as_target's `sudo -u` resets SUDO_USER to root inside, so those
-    installers would resolve root and install into /root (and re-prompt for
-    sudo). The Codex/Claude setup and LM Studio installers are SUDO_USER-based;
-    TTS is HOME-based and stays on run_as_target.
+run_as_target's `sudo -u` resets SUDO_USER to root inside, so those
+installers would resolve root and install into /root (and re-prompt for
+sudo). The Codex/Claude setup and LM Studio installers are SUDO_USER-based;
+TTS is HOME-based and stays on run_as_target.
+
+    Parameters: none.
+    Returns: None.
     """
+    print("parameters=none")
     source = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
 
     assert '$4 != "Models"' in source
@@ -600,7 +615,8 @@ def test_sudo_user_based_delegations_inherit_privilege():
     assert 'run_as_target bash "$LMSTUDIO_LOCAL_AGENTS_DIR/install.sh"' not in source
     assert 'env CODEX_HOMES="$codex_home" bash "$plugins_installer"' not in source
     # TTS is HOME-based and correctly installs via run_as_target (HOME=target).
-    assert 'run_as_target bash "$TTS_ANNOUNCEMENTS_DIR/install.sh" --default' in source
+    assert 'run_as_target bash "$TTS_ANNOUNCEMENTS_DIR/install.sh" --sync-harnesses' in source
+    print(None)
 
 
 def test_lmstudio_log_runner_resolves_bin_dir_from_owner():
@@ -723,10 +739,19 @@ def test_kitty_titles_is_selectable_default_on_component():
     assert 'install_kitty_terminal_description_integration "$acc_dir"' not in core_body
 
 
-def test_tts_announcements_is_not_an_acc_component():
-    """The first-class TTS repository must own selection in the master menu."""
-    components = (ROOT_DIR / "installer" / "components.sh").read_text(encoding="utf-8")
-    assert '"tts_announcements|' not in components
+def test_tts_announcements_is_an_optional_acc_component():
+    """Expose TTS as an optional component while preserving the opt-in default.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    listing = subprocess.run(["bash", str(ROOT_DIR / "install.sh"), "--list-components"],
+                             capture_output=True, text=True, check=False)
+    assert listing.returncode == 0, listing.stderr
+    entry = next(line for line in listing.stdout.splitlines() if line.startswith("tts_announcements\t"))
+    assert entry.split("\t")[2] == "off"
+    print(None)
 
 
 def test_claude_loader_removes_retired_notify_hook():

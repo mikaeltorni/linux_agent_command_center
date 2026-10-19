@@ -305,7 +305,7 @@ GLOBAL_ENVIRONMENT: dict[str, str] = {
     "AGENT_COMMAND_CENTER_COMMAND": "installed dispatcher command name (default agent-command-center)",
     "CODEX_AGENT_TRACKER_COMMAND": "legacy dispatcher command name (default codex-agent-tracker)",
     "AGENT_COMMAND_CENTER_INSTALL_LMSTUDIO": "1 runs the LM Studio local-agents installer during install",
-    "AGENT_COMMAND_CENTER_INSTALL_TTS_ANNOUNCEMENTS": "1 runs the linked TTS announcements installer during install",
+    "AGENT_COMMAND_CENTER_INSTALL_TTS_ANNOUNCEMENTS": "1 enables the optional TTS hook integration during install (also selectable as tts_announcements); saved voices are reused",
     "AGENT_COMMAND_CENTER_TTS_SPEED": "fallback TTS speed used when ATTS_SPEED is unset",
     "ATTS_SPEED": "TTS playback speed; wins over the saved setting and AGENT_COMMAND_CENTER_TTS_SPEED",
     "AGENT_COMMAND_CENTER_TTS_VOLUME_PERCENT": "fallback TTS volume used when ATTS_VOLUME_PERCENT is unset",
