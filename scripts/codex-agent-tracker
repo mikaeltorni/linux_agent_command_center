@@ -3,6 +3,7 @@ import argparse
 import fcntl
 import hashlib
 import json
+import importlib.util
 import math
 import os
 import re
@@ -3264,25 +3265,51 @@ def proc_uid(pid: int) -> int | None:
     return None
 
 
+def installed_tts_voice(kind: str) -> str:
+    """Read a saved choice through the standalone TTS owner's resolver.
+
+    Parameters: kind - runtime family.
+    Returns: saved voice id, or an empty string when the optional owner is absent.
+    """
+    print(f"kind={kind}", file=sys.stderr)
+    library = Path(agent_tts_bin()).resolve().parent.parent / "lib/agent_tts/voices.py"
+    if not library.is_file():
+        library = Path.home() / ".local/share/codex-claude-tts-announcements/lib/agent_tts/voices.py"
+    result = ""
+    if library.is_file():
+        spec = importlib.util.spec_from_file_location("acc_tts_voice_preferences", library)
+        if spec is not None and spec.loader is not None:
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            result = module.saved_voice(kind)
+    print(result, file=sys.stderr)
+    return result
+
+
 def voice_for_kind(kind: str, env: dict[str, str]) -> str:
-    """Return the configured TTS voice for an agent kind."""
-    if env.get("CODEX__TTS_VOICE"):
-        return env["CODEX__TTS_VOICE"]
-    if kind == "qwen":
-        return "af_heart"
-    if kind == "claude":
-        return os.environ.get("CLAUDE_TTS_VOICE", "af_sky")
-    if kind == "cline":
-        return os.environ.get("CLINE_TTS_VOICE", "af_nova")
-    if kind == "grok":
-        return os.environ.get("GROK_TTS_VOICE", "af_kore")
-    if kind == "openrouter":
-        return os.environ.get("OPENROUTER_CODEX_TTS_VOICE", "af_jessica")
-    if kind == "nvidia":
-        return os.environ.get("NVIDIA_CODEX_TTS_VOICE", "af_sarah")
-    if kind == "api":
-        return "af_bella"
-    return "af_bella"
+    """Resolve explicit overrides, saved TTS choices, then existing ACC defaults.
+
+    Parameters: kind - runtime family; env - observed process environment.
+    Returns: the selected voice id.
+    """
+    # Process environments may carry provider credentials. Print only the
+    # voice-related values rather than exposing those credentials in diagnostics.
+    print(f"kind={kind}, env_voice_values={ {key: value for key, value in env.items() if key.endswith('_VOICE')} }", file=sys.stderr)
+    voice_key = f"ATTS_{kind.upper()}_VOICE"
+    result = (env.get("ATTS_VOICE") or os.environ.get("ATTS_VOICE")
+              or env.get(voice_key) or os.environ.get(voice_key)
+              or installed_tts_voice(kind) or env.get("CODEX__TTS_VOICE"))
+    if not result:
+        defaults = {"qwen": ("QWEN_CODEX_TTS_VOICE", "af_heart"),
+                    "claude": ("CLAUDE_TTS_VOICE", "af_sky"),
+                    "cline": ("CLINE_TTS_VOICE", "af_nova"),
+                    "grok": ("GROK_TTS_VOICE", "af_kore"),
+                    "openrouter": ("OPENROUTER_CODEX_TTS_VOICE", "af_jessica"),
+                    "nvidia": ("NVIDIA_CODEX_TTS_VOICE", "af_sarah")}
+        legacy, default = defaults.get(kind, ("CODEX_TTS_VOICE", "af_bella"))
+        result = env.get(legacy) or os.environ.get(legacy) or default
+    print(result, file=sys.stderr)
+    return result
 
 
 def codex_home_for_kind(kind: str, env: dict[str, str]) -> str:
