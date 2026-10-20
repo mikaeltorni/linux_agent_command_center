@@ -846,7 +846,11 @@ Use `--` if a literal prompt must start with an option-looking word.
   `~/.local/state/codex-agent-tracker/clipboard-images/` with private file
   permissions, so queued launches keep the image after the clipboard changes.
   One `-ic` attaches exactly one saved image from the clipboard; the prompt
-  remains text even when it contains commas or multiple words.
+  remains text even when it contains commas or multiple words. Codex-derived
+  runtimes submit the prompt text before its image attachments and show image
+  labels after the text on the same logical line, for example
+  `/goal inspect this screenshot [Image #1]`. Terminal-width wrapping still
+  applies; image labels no longer form a separate block ahead of `/goal`.
   These saved images remain there until you remove them. Codex-derived runtimes
   receive native image attachments; the other harnesses receive the validated
   absolute paths with an instruction to inspect them through their built-in
