@@ -354,3 +354,16 @@ def test_rs_alias_uses_request_shutdown_handler_and_is_documented() -> None:
     assert "rs" in acc_help.MANAGEMENT_COMMANDS
     assert "acc rs" in _reference("rs")
     print(None)
+
+
+def test_clipboard_help_keeps_goal_text_ahead_of_images() -> None:
+    """Describe clipboard attachment placement in the public terminal reference.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    for topic in (None, "ca", "flags"):
+        text = _reference(topic)
+        assert "after prompt text on the same line" in " ".join(text.split()), topic
+    print(None)
