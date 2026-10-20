@@ -437,14 +437,20 @@ def reexec_monitor_if_runtime_changed(
     argv: list[str] | None = None,
     executable: str | None = None,
     script_path: Path | None = None,
+    output=None,
 ) -> bool:
     """Re-exec this tracker after an installer replaces loaded source files.
 
     ``os.execv`` keeps the same tmux pane and process identity while importing
     one coherent on-disk generation. The True return exists for test doubles;
     a real successful exec never returns.
+
+    Parameters: guard - loaded source generation; argv - replacement arguments; executable - Python interpreter; script_path - installed dispatcher; output - preserved monitor console, when stdout is redirected.
+    Returns: whether a replacement was requested, only returning True for test doubles.
     """
+    print(f"guard={guard} argv={argv} executable={executable} script_path={script_path} output={output}")
     if not guard.reload_required():
+        print(False)
         return False
     python = executable or sys.executable
     script = str((script_path or Path(__file__)).resolve())
@@ -452,7 +458,11 @@ def reexec_monitor_if_runtime_changed(
     append_log(
         "monitor runtime sources changed and settled; re-executing installed tracker"
     )
+    if output is not None:
+        output.flush()
+        os.dup2(output.fileno(), 1)
     os.execv(python, command)
+    print(True)
     return True
 
 # Front-end labels persisted on notes created by fresh terminal launches.
@@ -5634,6 +5644,34 @@ def cmd_watch_sessions_once(_args) -> int:
     return 0
 
 
+@contextmanager
+def monitor_console():
+    """Keep one dashboard stream while discarding worker and child stdout.
+
+    Parameters: none.
+    Returns: context yielding the original dashboard console.
+    """
+    print("parameters=none")
+    original = sys.stdout
+    try:
+        descriptor = original.fileno()
+    except (AttributeError, OSError, ValueError):
+        descriptor = None
+    original.flush()
+    with os.fdopen(os.dup(1), "w", encoding=original.encoding or "utf-8") as native_console, open(os.devnull, "w") as diagnostics:
+        console = native_console if descriptor == 1 else original
+        os.dup2(diagnostics.fileno(), 1)
+        try:
+            with redirect_stdout(diagnostics):
+                yield console
+        finally:
+            try:
+                console.flush()
+            finally:
+                os.dup2(native_console.fileno(), 1)
+    print(None)
+
+
 def cmd_monitor(_args) -> int:
     """Run the dashboard without sending internal stdout traces through tmux.
 
@@ -5643,11 +5681,10 @@ def cmd_monitor(_args) -> int:
     print(f"_args={_args}")
     runtime_guard = RuntimeSourceGuard(loaded_runtime_source_paths())
     print("Codex/Local tracker monitor. Detach tmux with Ctrl-b, then d.", flush=True)
-    output = sys.stdout
     # The monitor owns this process and its workers. Full diagnostic prints
     # must not compete with interactive panes on the shared tmux server.
     # Keep stderr untouched, and join workers before restoring stdout.
-    with open(os.devnull, "w") as diagnostics, redirect_stdout(diagnostics):
+    with monitor_console() as output:
         with background_status_publisher(load_state, list_sessions):
             result = _monitor_loop(runtime_guard, output=output)
     print(result)
@@ -5663,7 +5700,7 @@ def _monitor_loop(runtime_guard: RuntimeSourceGuard, *, output=None) -> int:
     print(f"runtime_guard={runtime_guard} output={output}")
     output = sys.stdout if output is None else output
     while True:
-        if reexec_monitor_if_runtime_changed(runtime_guard):
+        if reexec_monitor_if_runtime_changed(runtime_guard, output=output):
             print(0)
             return 0
         with locked_state() as state:

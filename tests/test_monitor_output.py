@@ -1,6 +1,8 @@
 """Public monitor regressions for terminal traffic and stream restoration."""
 
 from contextlib import contextmanager, nullcontext
+import os
+import subprocess
 import sys
 import threading
 
@@ -10,14 +12,14 @@ from test_agent_tracker_runtime import load_tracker_module
 
 
 @pytest.mark.parametrize('failed_scan', [False, True])
-def test_monitor_keeps_bulk_traces_out_of_terminal(monkeypatch, capsys, failed_scan):
+def test_monitor_keeps_bulk_traces_out_of_terminal(monkeypatch, capfd, failed_scan):
     """Keep the dashboard and errors visible without forwarding worker dumps.
 
-    Parameters: monkeypatch - isolated runtime hooks; capsys - captured console;
+    Parameters: monkeypatch - isolated runtime hooks; capfd - captured console;
         failed_scan - whether the scanner raises instead of completing its tick.
     Returns: None.
     """
-    print(f'monkeypatch={monkeypatch} capsys={capsys} failed_scan={failed_scan}')
+    print(f'monkeypatch={monkeypatch} capfd={capfd} failed_scan={failed_scan}')
     tracker = load_tracker_module()
     state = {'agents': {}, 'session_offsets': {'old-rollout': 123}}
     marker = 'PRIVATE-REPEATED-TRACE-' * 50000
@@ -50,6 +52,9 @@ def test_monitor_keeps_bulk_traces_out_of_terminal(monkeypatch, capsys, failed_s
         """
         print(f'snapshot={snapshot}')
         print(marker)
+        os.write(1, marker.encode())
+        subprocess.run([sys.executable, '-c', 'import sys; sys.stdout.write(sys.stdin.read())'],
+                       input=marker, text=True, check=True, timeout=5)
         print('scanner-warning-still-visible', file=sys.stderr)
         snapshot['session_offsets']['old-rollout'] = 456
         if failed_scan:
@@ -60,7 +65,7 @@ def test_monitor_keeps_bulk_traces_out_of_terminal(monkeypatch, capsys, failed_s
     monkeypatch.setattr(tracker, 'loaded_runtime_source_paths', lambda: [])
     monkeypatch.setattr(tracker, 'background_status_publisher', background)
     changes = iter([False, True])
-    monkeypatch.setattr(tracker, 'reexec_monitor_if_runtime_changed', lambda guard: next(changes))
+    monkeypatch.setattr(tracker, 'reexec_monitor_if_runtime_changed', lambda guard, **kwargs: next(changes))
     monkeypatch.setattr(tracker, 'locked_state', lambda: nullcontext(state))
     monkeypatch.setattr(tracker, 'scan_live_agents', scan)
     for name in ('clean_stale_agents', 'clean_stale_queue_items',
@@ -77,22 +82,44 @@ def test_monitor_keeps_bulk_traces_out_of_terminal(monkeypatch, capsys, failed_s
         {'kind': 'codex', 'pid': 123, 'project_name': 'Typing regression',
          'project_path': '/tmp/typing-regression', 'label': 'Coding'}])
     monkeypatch.setattr(tracker.time, 'sleep', lambda seconds: None)
-    capsys.readouterr()
+    capfd.readouterr()
     if failed_scan:
         with pytest.raises(RuntimeError, match='scan-failure'):
             tracker.main(['monitor'])
     else:
         assert tracker.main(['monitor']) == 0
-    captured = capsys.readouterr()
+    captured = capfd.readouterr()
     assert marker not in captured.out
     assert len(captured.out) < 16384, len(captured.out)
     assert 'scanner-warning-still-visible' in captured.err
     assert state['session_offsets']['old-rollout'] == 456
     assert observations == ['worker-stopped']
     assert sys.stdout is console
+    os.write(1, b'RESTORED-NATIVE-STDOUT\n')
+    assert 'RESTORED-NATIVE-STDOUT' in capfd.readouterr().out
     if not failed_scan:
         assert 'Agent Command Center -' in captured.out
         assert 'Typing regression' in captured.out
         assert 'Prompt starts detected this tick: 2' in captured.out
         assert 'Shutdown armed: no' in captured.out
+    print(None)
+
+
+def test_monitor_reload_preserves_native_console(monkeypatch, capfd, tmp_path):
+    """A replacement monitor must inherit the real console rather than null.
+
+    Parameters: monkeypatch - isolated reload hooks; capfd - native stream capture;
+        tmp_path - temporary installed-script path.
+    Returns: None.
+    """
+    print(f'monkeypatch={monkeypatch} capfd={capfd} tmp_path={tmp_path}')
+    tracker = load_tracker_module()
+    monkeypatch.setattr(tracker, 'append_log', lambda message: None)
+    monkeypatch.setattr(tracker.os, 'execv', lambda *args: os.write(1, b'REPLACEMENT-CONSOLE\n'))
+    guard = type('ChangedGuard', (), {'reload_required': lambda self: True})()
+    capfd.readouterr()
+    with tracker.monitor_console() as console:
+        assert tracker.reexec_monitor_if_runtime_changed(
+            guard, argv=['monitor'], script_path=tmp_path / 'tracker', output=console)
+    assert 'REPLACEMENT-CONSOLE' in capfd.readouterr().out
     print(None)
