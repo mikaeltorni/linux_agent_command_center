@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from collections.abc import Mapping
 from typing import Any, Callable
 
@@ -245,6 +246,43 @@ def maybe_mark_phrase_automation_note_done(
     )
 
 
+def parse_phrase_automation_reply(stdout: str) -> dict[str, Any]:
+    """Read a JSON reply, allowing diagnostics before its final JSON line.
+
+    Parameters: stdout - complete captured bridge stdout.
+    Returns: the decoded reply object.
+    """
+    print(f"stdout={stdout}", file=sys.stderr)
+    text = stdout.strip()
+    try:
+        payload = json.loads(text)
+    except ValueError:
+        # Current pa versions print function diagnostics before their final
+        # machine reply. Never scan earlier objects or accept trailing garbage.
+        payload = json.loads(text.splitlines()[-1] if text else "")
+    if not isinstance(payload, dict):
+        raise ValueError("non-object bridge reply")
+    print(payload, file=sys.stderr)
+    return payload
+
+
+def require_phrase_automation_linkage(payload: dict[str, Any]) -> tuple[str, str]:
+    """Require both string identities before accepting a bridge reply.
+
+    Parameters: payload - parsed bridge reply.
+    Returns: the accepted note id and exact notes document path.
+    """
+    print(f"payload={payload}", file=sys.stderr)
+    note_id, notes_file = payload.get("note_id"), payload.get("notes_file")
+    if not isinstance(note_id, str) or not isinstance(notes_file, str):
+        raise ValueError("incomplete bridge linkage")
+    result = note_id.strip(), notes_file.strip()
+    if not all(result):
+        raise ValueError("incomplete bridge linkage")
+    print(result, file=sys.stderr)
+    return result
+
+
 def add_phrase_automation_in_progress_note(
     text: str,
     *,
@@ -257,22 +295,15 @@ def add_phrase_automation_in_progress_note(
 ) -> tuple[str, str]:
     """Register a fresh terminal prompt in phrase_automation.
 
-    Args:
-        text: Original user prompt before ACC-specific enrichment.
-        harness: Phrase Automation launcher name such as ``ca`` or ``cca``.
-        project_path: Resolved agent working directory.
-        model: Effective model id.
-        effort: Effective reasoning effort.
-        runner: Injectable subprocess runner for tests.
-        log: Optional tracker logger for bridge diagnostics.
-
-    Returns:
-        ``(note_id, notes_file)`` on success, otherwise two empty strings.
+    Parameters: text - original prompt; harness - launcher name; project_path - resolved working directory; model - effective model; effort - reasoning effort; runner - injectable bridge process runner; log - optional diagnostic callback.
+    Returns: (note_id, notes_file) on success, otherwise two empty strings.
     """
+    print(f"text={text} harness={harness} project_path={project_path} model={model} effort={effort} runner={runner} log={log}", file=sys.stderr)
     normalized_text = (text or "").strip()
     if not normalized_text:
         if log is not None:
             log("phrase_automation add-in-progress skipped: blank prompt")
+        print(("", ""), file=sys.stderr)
         return "", ""
     command = [*resolve_pa_command(), "add-in-progress", "--text", normalized_text]
     for flag, value in (
@@ -296,6 +327,7 @@ def add_phrase_automation_in_progress_note(
     except OSError as exc:
         if log is not None:
             log(f"phrase_automation add-in-progress failed error={exc}")
+        print(("", ""), file=sys.stderr)
         return "", ""
     if result.returncode != 0:
         if log is not None:
@@ -304,26 +336,20 @@ def add_phrase_automation_in_progress_note(
                 f"status={result.returncode} "
                 f"stderr={(getattr(result, 'stderr', '') or '').strip()}"
             )
+        print(("", ""), file=sys.stderr)
         return "", ""
     try:
-        payload = json.loads((getattr(result, "stdout", "") or "").strip())
+        payload = parse_phrase_automation_reply(getattr(result, "stdout", "") or "")
+        note_id, notes_file = require_phrase_automation_linkage(payload)
     except (TypeError, ValueError) as exc:
         if log is not None:
-            log(f"phrase_automation add-in-progress returned invalid JSON error={exc}")
-        return "", ""
-    if not isinstance(payload, dict):
-        if log is not None:
-            log("phrase_automation add-in-progress returned a non-object payload")
-        return "", ""
-    note_id = str(payload.get("note_id") or "").strip()
-    notes_file = str(payload.get("notes_file") or "").strip()
-    if not note_id or not notes_file:
-        if log is not None:
-            log("phrase_automation add-in-progress returned incomplete linkage")
+            log(f"phrase_automation add-in-progress returned invalid linkage error={exc}")
+        print(("", ""), file=sys.stderr)
         return "", ""
     if log is not None:
         log(
             "phrase_automation add-in-progress ok "
             f"note_id={note_id} notes_file={notes_file}"
         )
+    print((note_id, notes_file), file=sys.stderr)
     return note_id, notes_file
