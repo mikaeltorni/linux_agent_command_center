@@ -1681,6 +1681,17 @@ Agent launches do not modify project `AGENTS.md` files or plugin caches.
 
 Kitty prompt-title generation lives in the sibling [`linux_kitty_terminal_description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) repository. ACC installs and uses it when available, copies `OPENROUTER_API_KEY` from this repository's `.env` to `~/.config/linux-kitty-terminal-description/openrouter.env`, and falls back to the raw-prompt title if the standalone command is absent (the summarizer now lives only in that repository). The initialization title is cached for the full runtime session and reused verbatim by finish TTS, so follow-up prompts neither replace the title nor trigger a second summary; session scoping also prevents concurrent agents in the same project from crossing their announcements.
 
+An upstream title-service rate limit (HTTP 429) gets one retry after one
+second. If it persists, the agent still launches with a cleaned prompt title.
+Missing credentials, billing failures, and malformed helper replies do not
+trigger retries. Session registration remains independent of title generation.
+
+Fresh terminal launches retain their linked Phrase Automation In Progress note
+when its CLI prints diagnostics before its final JSON reply. A failed process
+or invalid final reply leaves the launch usable without retrying note creation.
+Use `acc sessions list --plain` to inspect registered sessions; the rename
+command below replaces an existing session's description without restarting it.
+
 Terminal titles read `AI description - worktree`. The repository name is not a
 separate segment: worktree directories are already named `<repo>-wt-<task>`,
 and a main-checkout session shows the literal `no worktree`. When that session
