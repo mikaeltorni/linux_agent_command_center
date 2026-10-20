@@ -2600,55 +2600,81 @@ def set_terminal_prompt_title(
         sys.stdout.flush()
 
 
-def external_kitty_description(prompt: str, project_path: str = "") -> dict[str, str] | None:
-    """Return title metadata from linux_kitty_terminal_description when present.
+def parse_kitty_description_reply(stdout: str) -> dict[str, str]:
+    """Decode the standalone title helper's machine reply.
 
-    The standalone repository owns prompt-to-title generation. Agent Command
-    Center keeps its local implementation as a fallback for machines where the
-    sibling repo has not been installed yet.
+    Parameters: stdout - complete helper reply.
+    Returns: normalized status, label, title and detail fields.
     """
+    print(f"stdout={stdout}", file=sys.stderr)
+    payload = json.loads(stdout or "{}")
+    if not isinstance(payload, dict):
+        raise ValueError("non-object title reply")
+    result = {key: str(payload.get(key) or "") for key in ("status", "label", "title", "detail")}
+    print(result, file=sys.stderr)
+    return result
+
+
+def kitty_description_rate_limited(payload: dict[str, str]) -> bool:
+    """Classify explicit throttles from either supported helper version.
+
+    Parameters: payload - parsed title helper reply.
+    Returns: whether the provider explicitly reported a retryable rate limit.
+    """
+    print(f"payload={payload}", file=sys.stderr)
+    result = payload["status"] == STATUS_RATE_LIMITED or (
+        payload["status"] == "error"
+        and re.match(r"HTTP 429\b", payload["detail"]) is not None
+    )
+    print(result, file=sys.stderr)
+    return result
+
+
+def external_kitty_description(prompt: str, project_path: str = "") -> dict[str, str] | None:
+    """Ask the standalone title helper, retrying an explicit throttle once.
+
+    Parameters: prompt - task text; project_path - launch project for title context.
+    Returns: parsed helper metadata, or None when the helper is unavailable or invalid.
+    """
+    print(f"prompt={prompt} project_path={project_path}", file=sys.stderr)
     disabled = os.environ.get("AGENT_COMMAND_CENTER_USE_EXTERNAL_KITTY_DESCRIPTION", "1").strip().lower()
     if disabled in {"0", "false", "no", "off"}:
+        print(None, file=sys.stderr)
         return None
     command = shutil.which("kitty-terminal-description")
     if not command:
+        print(None, file=sys.stderr)
         return None
-    try:
-        result = subprocess.run(
-            [
-                command,
-                "describe",
-                "--prompt",
-                prompt,
-                "--project-path",
-                project_path,
-                "--json",
-            ],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            text=True,
-            timeout=15,
-            check=False,
-        )
-    except Exception as exc:
-        append_log(f"kitty description external failed: {exc}")
-        return None
-    if result.returncode != 0:
-        append_log(f"kitty description external rc={result.returncode}")
-        return None
-    try:
-        payload = json.loads(result.stdout or "{}")
-    except ValueError as exc:
-        append_log(f"kitty description external bad json: {exc}")
-        return None
-    if not isinstance(payload, dict):
-        return None
-    return {
-        "status": str(payload.get("status") or ""),
-        "label": str(payload.get("label") or ""),
-        "title": str(payload.get("title") or ""),
-        "detail": str(payload.get("detail") or ""),
-    }
+    for attempt in range(2):
+        try:
+            result = subprocess.run(
+                [command, "describe", "--prompt", prompt, "--project-path", project_path, "--json"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                timeout=15,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            append_log(f"kitty description external failed: {exc}")
+            print(None, file=sys.stderr)
+            return None
+        if result.returncode != 0:
+            append_log(f"kitty description external rc={result.returncode}")
+            print(None, file=sys.stderr)
+            return None
+        try:
+            payload = parse_kitty_description_reply(result.stdout)
+        except (TypeError, ValueError) as exc:
+            append_log(f"kitty description external bad json: {exc}")
+            print(None, file=sys.stderr)
+            return None
+        if attempt == 0 and kitty_description_rate_limited(payload):
+            append_log("kitty description rate limited; retrying once")
+            time.sleep(1)
+            continue
+        print(payload, file=sys.stderr)
+        return payload
 
 
 def read_pending_tty_paste(timeout: float = 0.08, max_bytes: int = 262144) -> str:
