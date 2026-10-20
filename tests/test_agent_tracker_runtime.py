@@ -3966,26 +3966,47 @@ def test_finish_with_a_feature_key_never_reads_the_project_wide_label(monkeypatc
 
 
 def test_monitor_runs_inside_independent_status_publisher(monkeypatch):
-    """The slow tracker loop must not own the cadence of status publication."""
+    """The slow tracker loop must not own the cadence of status publication.
+
+    Parameters: monkeypatch - isolated publisher and loop hooks.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
     tracker = load_tracker_module()
     active = []
 
     @contextmanager
     def background(state_reader, registry_reader):
+        """Keep the publisher active for the entire tracker loop.
+
+        Parameters: state_reader - tracker state query; registry_reader - session query.
+        Returns: context marking the publisher's lifetime.
+        """
+        print(f"state_reader={state_reader} registry_reader={registry_reader}")
         assert state_reader is tracker.load_state
         assert registry_reader is tracker.list_sessions
         active.append(True)
         yield
         active.pop()
+        print(None)
 
-    def monitor_loop(guard):
+    def monitor_loop(guard, *, output=None):
+        """Assert the publisher is live while the dashboard loop runs.
+
+        Parameters: guard - runtime source guard; output - dashboard console.
+        Returns: successful exit status.
+        """
+        print(f"guard={guard} output={output}")
         assert active
+        assert output is not None
+        print(0)
         return 0
 
     monkeypatch.setattr(tracker, "background_status_publisher", background)
     monkeypatch.setattr(tracker, "_monitor_loop", monitor_loop)
     assert tracker.cmd_monitor(None) == 0
     assert not active
+    print(None)
 
 
 
