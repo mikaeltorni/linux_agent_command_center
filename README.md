@@ -168,9 +168,25 @@ automatically. Busy monitors can fill the budget before seven days. Existing
 oversized archives retain their newest complete gzip members from the final
 8 MiB. Snapshot and live-output files can overlap around a reload.
 
+`agent-command-center monitor` displays the session dashboard once per scan.
+Its internal Python, worker-thread and child-process stdout goes to the null
+device; the dashboard uses a preserved console stream, and stderr warnings
+remain visible. This prevents repeated state and prompt dumps from saturating
+the shared tmux server and delaying typing in agent panes. Automatic runtime
+reloads preserve the dashboard console too. Other ACC commands keep their
+normal output. The monitor takes no operands.
+
+After updating the installed tracker, apply this behavior without interrupting
+agent sessions:
+
+```sh
+systemctl --user restart agent-command-center-tmux.service
+systemctl --user is-active agent-command-center-tmux.service
+```
+
 ACC archives are under `$CODEX_AGENT_TRACKER_STATE_DIR/scrollback/monitor`
 (default `~/.local/state/codex-agent-tracker/scrollback/monitor`). Read the complete
-retained diagnostics in a scrollable viewer:
+retained dashboard and stderr output in a scrollable viewer:
 
 ```sh
 gzip -cd ~/.local/state/codex-agent-tracker/scrollback/monitor/*.gz | less -R
