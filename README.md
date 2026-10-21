@@ -430,9 +430,20 @@ The configuration action detects installed harnesses and opens the standalone
 TTS owner's arrow-key voice picker. Its editable `TTS_VOICES` array lives near
 the top of that repository's `install.sh`; saved per-family choices live in
 `~/.config/agent-tts/voices.json`. Ordinary installation calls the owner with
-`--sync-harnesses`, reusing choices without prompting. The existing
+`--prepare-speech`, installing the speech owner's hash-locked CPU runtime and
+verified Kokoro model/voice assets before reusing choices without prompting.
+On Ubuntu, missing `ffmpeg` or `libportaudio2` is reported as a separate
+`sudo apt-get install -y ffmpeg libportaudio2` step; user-level setup never
+runs sudo for those packages. The existing
 `AGENT_COMMAND_CENTER_INSTALL_TTS_ANNOUNCEMENTS=1` environment opt-in remains
 supported. No existing voice fallback is changed when no choice has been saved.
+
+ACC keeps its existing tracking, title updates, task summaries, lifecycle
+ownership, mute/speed/volume settings, and duplicate-announcement handling.
+When its tracker executable is absent, standalone notify hooks can call the
+same `agent-tts` engine directly. An installed tracker failure does not replay
+speech through that fallback. The fast `tts-reconcile` path continues to reuse
+the prepared runtime without builds or downloads.
 
 Once TTS integration is enabled, every `acc ca instance create` and installed
 harness refresh runs the installed `tts-reconcile` helper. New Codex accounts
