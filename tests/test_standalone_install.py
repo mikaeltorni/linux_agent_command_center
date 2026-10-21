@@ -586,7 +586,7 @@ and block, hanging the whole master run.
     print("parameters=none")
     source = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
 
-    assert 'bash "$TTS_ANNOUNCEMENTS_DIR/install.sh" --sync-harnesses' in source
+    assert 'bash "$TTS_ANNOUNCEMENTS_DIR/install.sh" --prepare-speech' in source
     assert "run_lmstudio_local_agents_installer --default" in source
     assert 'bash "$LMSTUDIO_LOCAL_AGENTS_DIR/install.sh" "$@"' in source
     print(None)
@@ -615,7 +615,7 @@ TTS is HOME-based and stays on run_as_target.
     assert 'run_as_target bash "$LMSTUDIO_LOCAL_AGENTS_DIR/install.sh"' not in source
     assert 'env CODEX_HOMES="$codex_home" bash "$plugins_installer"' not in source
     # TTS is HOME-based and correctly installs via run_as_target (HOME=target).
-    assert 'run_as_target bash "$TTS_ANNOUNCEMENTS_DIR/install.sh" --sync-harnesses' in source
+    assert 'run_as_target bash "$TTS_ANNOUNCEMENTS_DIR/install.sh" --prepare-speech' in source
     print(None)
 
 
@@ -1162,7 +1162,13 @@ def test_dispatcher_is_installed_for_every_selection(tmp_path):
     Deselecting the optional ``agent_tracker`` component previously skipped the
     only install of the dispatcher while the provider wrappers still pointed at
     it, leaving broken commands behind.
+
+    Parameters: tmp_path - isolated target home.
+    Returns: None.
     """
+    print(f'tmp_path={tmp_path}')
+    framework = _sibling_checkout('linux_installation_scripts_functions', 'component_loader.sh')
+    assert framework is not None, 'dispatcher installation needs the shared framework fixture'
     installer = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(
         encoding="utf-8"
     )
@@ -1174,7 +1180,10 @@ set -euo pipefail
 TARGET_HOME="{tmp_path}"
 SCRIPT_DIR="{ROOT_DIR}"
 CODEX_AGENT_TRACKER_COMMAND="codex-agent-tracker"
-run_as_target() {{ "$@"; }}
+ISC_COMPONENT_LIB_DIR="{framework}"
+PROGRAMMING_PROMPTS_DIR="{tmp_path / 'unused-prompts'}"
+# Run the fixture installer. Parameters: command arguments. Returns: command status.
+run_as_target() {{ printf 'parameters=%s\\n' "$*" >&2; local status=0; "$@" || status=$?; printf '%s\\n' "$status" >&2; return "$status"; }}
 {func}
 preinstall_agent_command_center_runtime
 """
@@ -1185,6 +1194,7 @@ preinstall_agent_command_center_runtime
     dispatcher = tmp_path / ".local/bin/agent-command-center"
     assert dispatcher.exists(), "dispatcher missing from the unconditional preinstall"
     assert dispatcher.stat().st_mode & 0o111, "dispatcher must be executable"
+    print(None)
 
 
 def test_wrapper_dispatcher_dependency_is_not_component_gated():

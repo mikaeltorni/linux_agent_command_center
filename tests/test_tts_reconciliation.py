@@ -64,7 +64,7 @@ def test_tracker_uses_owner_voice_preferences_and_preserves_fallbacks(tmp_path, 
 
 
 def test_optional_module_delegates_to_owner_and_propagates_failure(tmp_path):
-    """Selecting TTS uses its noninteractive owner and reports install failures.
+    """Selecting TTS prepares the speech runtime without changing ACC ownership.
 
     Parameters: tmp_path - isolated linked repository.
     Returns: None.
@@ -92,7 +92,7 @@ msg() { printf 'parameters=%s\\n' "$*" >&2; printf '0\\n' >&2; }
            'TTS_TEST_CALLS': str(calls), 'TTS_TEST_MANIFEST': str(root / 'installer/components.sh')}
     result = subprocess.run(['bash', '-c', script], env=env, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
-    assert calls.read_text() == '--sync-harnesses\n'
+    assert calls.read_text() == '--prepare-speech\n'
     env['TTS_TEST_STATUS'] = '7'
     result = subprocess.run(['bash', '-c', script], env=env, capture_output=True, text=True)
     assert result.returncode == 7, result.stderr

@@ -881,8 +881,13 @@ def test_launch_agent_filters_global_programming_skills_when_ca_is_disabled(monk
     assert command[-1] == "probe"
 
 
-def test_launch_agent_appends_selected_skills_after_user_prompt(monkeypatch, tmp_path):
-    """The real shared launch path sends native skill refs after the goal."""
+def test_launch_agent_preserves_prompt_with_native_skill_delivery(monkeypatch, tmp_path):
+    """Keep the user's prompt intact when skills are delivered through native files.
+
+    Parameters: monkeypatch - runtime patcher; tmp_path - isolated skill/settings files.
+    Returns: None.
+    """
+    print(f'monkeypatch={monkeypatch}, tmp_path={tmp_path}')
     tracker = load_tracker_module()
     launched = {}
     prompts = tmp_path / "programming-prompts"
@@ -911,8 +916,13 @@ def test_launch_agent_appends_selected_skills_after_user_prompt(monkeypatch, tmp
 
     @contextmanager
     def fake_locked_state():
-        """Provide isolated tracker state for command construction."""
+        """Provide isolated tracker state for command construction.
+        Parameters: none.
+        Returns: the yielded mutable tracker state.
+        """
+        print('parameters=none')
         yield state
+        print(None)
 
     monkeypatch.setattr(tracker, "SETTINGS_FILE", settings)
     monkeypatch.setenv("PROGRAMMING_PROMPTS_DIR", str(prompts))
@@ -932,12 +942,13 @@ def test_launch_agent_appends_selected_skills_after_user_prompt(monkeypatch, tmp
         ),
     )
 
+    before = settings.read_bytes()
     tracker.launch_agent("codex", "/goal fix the bug")
 
     prompt = launched["command"][-1]
-    assert prompt.startswith("/goal fix the bug\n\nBefore starting work, read every skill")
-    assert "apply ALL of them" in prompt
-    assert "edit and commit.\n\n$srp" in prompt
+    assert prompt == '/goal fix the bug'
+    assert settings.read_bytes() == before
+    print(None)
 
 
 def test_launch_agent_no_skills_preserves_vanilla_prompt_and_skill_config(
@@ -2937,8 +2948,13 @@ def test_qr_prompt_direct_launch_marks_followup_chain(monkeypatch):
     assert launched["env"]["CODEX_AGENT_FOLLOWUP_CHAIN"] == "1"
 
 
-def test_qr_direct_launch_appends_selected_skills_in_prompt(monkeypatch, tmp_path):
-    """A direct Qwen resume uses Codex-native skill refs after its prompt."""
+def test_qr_direct_launch_preserves_prompt_with_native_skill_delivery(monkeypatch, tmp_path):
+    """Keep Qwen resume text intact while preserving native skill selections.
+
+    Parameters: monkeypatch - runtime patcher; tmp_path - isolated skill/settings files.
+    Returns: None.
+    """
+    print(f'monkeypatch={monkeypatch}, tmp_path={tmp_path}')
     tracker = load_tracker_module()
     state = {"agents": {}, "qwen_queue": [], "settings": {"qwen_parallelism": 1}}
     launched = {}
@@ -2954,7 +2970,13 @@ def test_qr_direct_launch_appends_selected_skills_in_prompt(monkeypatch, tmp_pat
 
     @contextmanager
     def fake_locked_state():
+        """Yield private tracker state.
+        Parameters: none.
+        Returns: the yielded mutable tracker state.
+        """
+        print('parameters=none')
         yield state
+        print(None)
 
     monkeypatch.setattr(tracker, "SETTINGS_FILE", settings)
     monkeypatch.setenv("PROGRAMMING_PROMPTS_DIR", str(prompts))
@@ -2975,13 +2997,15 @@ def test_qr_direct_launch_appends_selected_skills_in_prompt(monkeypatch, tmp_pat
         lambda kind, project_path, env, command: launched.update(command=command),
     )
 
+    before = settings.read_bytes()
     result = tracker.cmd_resume_qwen(
         type("Args", (), {"prompt": ["continue"], "session_id": ""})()
     )
 
     assert result == 127
-    assert launched["command"][-1].startswith("continue\n\nBefore starting work,")
-    assert launched["command"][-1].endswith("edit and commit.\n\n$logging")
+    assert launched['command'][-1] == 'continue'
+    assert settings.read_bytes() == before
+    print(None)
 
 
 def test_qr_without_prompt_queues_cwd_picker_when_slot_busy(monkeypatch):

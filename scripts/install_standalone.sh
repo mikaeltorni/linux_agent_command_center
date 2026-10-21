@@ -433,10 +433,11 @@ install_tts_announcements() {
     }
 
   if [ -f "$TTS_ANNOUNCEMENTS_DIR/install.sh" ]; then
-    msg "Installing TTS announcement hooks..."
-    # Reuse saved choices and discover current harnesses without opening a menu.
+    msg "Preparing TTS speech runtime and announcement hooks..."
+    # The speech owner prepares models/dependencies and reuses saved voices;
+    # ACC retains its tracker, title, summary and lifecycle ownership.
     local status=0
-    run_as_target bash "$TTS_ANNOUNCEMENTS_DIR/install.sh" --sync-harnesses || status=$?
+    run_as_target bash "$TTS_ANNOUNCEMENTS_DIR/install.sh" --prepare-speech || status=$?
     if (( status != 0 )); then printf '%s\n' "$status" >&2; return "$status"; fi
   else
     msg "TTS announcements installer not found at '$TTS_ANNOUNCEMENTS_DIR/install.sh'"
