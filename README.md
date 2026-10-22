@@ -2218,6 +2218,12 @@ ps aux | grep codex-agent-tracker | grep -v grep
 - Voice logs: `cat ~/projects/agent_command_center/.log/voice.log`
 - Service status: `systemctl --user status agent-command-center-tmux.service`
 - Restart monitor: `systemctl --user restart agent-command-center-tmux.service`
+- If an AI title request is rate-limited, the agent starts with a readable
+  prompt fallback that still matches its taskbar entry. The monitor adopts a
+  successful title cached later for that same session and updates the session
+  browser, terminal title, and taskbar together. It preserves custom titles,
+  including concurrent F2 renames, and keeps the running conversation and
+  workspace. Long descriptions use the same shortening on both surfaces.
 - If `agent_status_publisher.log` repeatedly reports a Kitty border color
   error, refresh the `agent_tracker` component with
   `bash install.sh --select agent_tracker` and restart the monitor service.
