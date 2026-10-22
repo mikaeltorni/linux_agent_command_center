@@ -1198,38 +1198,34 @@ def resolve_transfer_session_by_window_title(
     transcripts are never scanned. The changing `` ·N`` worktree-count badge
     is decoration; the description and worktree still must match exactly.
 
-    Args:
-        title: Focused Kitty window title reported by Phrase Automation.
-        root: Optional registry root used by tests and alternate stores.
-
-    Returns:
-        The resolved transfer row, including ``transfer_worktree``, or
-        ``None`` when no registered session publishes the title.
+    Parameters: title - focused Kitty window title reported by Phrase Automation;
+        root - optional registry root used by tests and alternate stores.
+    Returns: resolved transfer metadata, or None when no session publishes the title.
     """
+    print(f"title={title} root={root}", file=sys.stderr)
     wanted = str(title or "").strip()
     if not wanted:
+        print(None, file=sys.stderr)
         return None
     wanted_identity = re.sub(r" ·[0-9]+$", "", wanted)
     for entry in list_sessions(root=root):
         summary = " ".join(str(entry.get("summary") or "(no summary)").split())
         description = _sanitize_window_title(window_title_description(summary), max_length=255)
-        # Include the truncated publisher form for descriptions that alone
-        # exceed its 120-character cap. Full title validation still follows.
-        prefixes = {description, _sanitize_window_title(description)}
+        # Keep matching windows from the legacy 120-character publisher until
+        # rescan reasserts their full title. Full title validation still follows.
+        prefixes = {description, _sanitize_window_title(description, max_length=120)}
         if not any(
             wanted_identity == prefix or wanted_identity.startswith(prefix + " - ")
             for prefix in prefixes
         ):
             continue
         composed = session_window_title(entry).strip()
-        # Fresh terminal launch allows 200 characters, while the recurring
-        # title reassertion uses ACC's conservative 120-character publisher.
-        # Both remain exact generated titles; accepting either avoids a race
-        # between initial launch and the first reassert pass.
+        # Match full titles, initial terminal titles and legacy short titles.
         published_titles = {
             composed,
             _sanitize_window_title(composed),
             _sanitize_window_title(composed, max_length=200),
+            _sanitize_window_title(composed, max_length=120),
         }
         if wanted_identity not in {re.sub(r" ·[0-9]+$", "", value) for value in published_titles}:
             continue
@@ -1240,8 +1236,10 @@ def resolve_transfer_session_by_window_title(
             resolved.get("id"),
             resolved.get("tmux_name"),
         )
+        print(resolved, file=sys.stderr)
         return resolved
     logger.warning("focused transfer title did not match a registered session")
+    print(None, file=sys.stderr)
     return None
 
 
@@ -1917,12 +1915,18 @@ def _session_worktree_path(entry: dict[str, Any]) -> str:
     return pane_cwd or project_path
 
 
-def _sanitize_window_title(title: str, *, max_length: int = 120) -> str:
-    """Normalize a title string for tmux and terminal emulators."""
+def _sanitize_window_title(title: str, *, max_length: int = 255) -> str:
+    """Normalize a composed title without clipping its description at 120 chars.
+
+    Parameters: title - composed window title; max_length - full title size limit.
+    Returns: printable single-line title within the requested limit.
+    """
+    print(f"title={title} max_length={max_length}", file=sys.stderr)
     clean = " ".join((title or "").split())
     clean = "".join(char for char in clean if char.isprintable() and char not in "\r\n")
     if len(clean) > max_length:
         clean = f"{clean[: max_length - 3].rstrip()}..."
+    print(clean, file=sys.stderr)
     return clean
 
 
@@ -2174,6 +2178,44 @@ def _place_discovered_session_project(entry: dict[str, Any]) -> None:
         )
 
 
+def _summary_is_fallback(entry: dict[str, Any]) -> bool:
+    """Identify generated placeholders and launch-prompt fallback summaries.
+
+    Parameters: entry - session metadata containing the summary and original prompt.
+    Returns: whether a cached AI label may replace the existing summary.
+    """
+    print(f"entry={entry}", file=sys.stderr)
+    summary = str(entry.get("summary") or "").strip()
+    prompt = clean_title_prompt(str(entry.get("copy_prompt") or ""))
+    result = summary in {"", f"({entry.get('kind')})"} or bool(
+        prompt and summary == prompt[:120]
+    )
+    print(result, file=sys.stderr)
+    return result
+
+
+def _recover_cached_session_summary(entry: dict[str, Any], root: Path | None) -> dict[str, Any]:
+    """Promote a late session-scoped AI label while preserving concurrent edits.
+
+    Parameters: entry - live registry row; root - optional isolated state directory.
+    Returns: current registry metadata with any recovered summary persisted.
+    """
+    print(f"entry={entry} root={root}", file=sys.stderr)
+    result = entry
+    feature_key = str((entry.get("launch_env") or {}).get("CODEX_AGENT_FEATURE_KEY") or "").strip()
+    if feature_key and _summary_is_fallback(entry):
+        label = read_feature_label(str(entry.get("project_path") or ""), feature_key, root=root)
+        if label and label != entry.get("summary"):
+            with locked_registry(root) as document:
+                current = document["sessions"].get(str(entry.get("id") or ""))
+                if current is not None:
+                    if current == entry and _summary_is_fallback(current):
+                        current["summary"] = label
+                    result = dict(current)
+    print(result, file=sys.stderr)
+    return result
+
+
 def rescan_live_session_titles(
     root: Path | None = None,
     *,
@@ -2185,8 +2227,9 @@ def rescan_live_session_titles(
 ) -> int:
     """Reassert full terminal titles and save attached terminals’ current monitors.
 
-    The monitor calls this every five seconds. Monitor observations never move
-    running windows; saved displays are used only when a session is reopened.
+    The monitor calls this every five seconds, recovering session-scoped cached
+    AI labels that arrived after a launch fallback. Monitor observations never
+    move running windows; saved displays are used only when a session is reopened.
 
     Parameters: root - optional registry root; list_entries - injectable session list;
         is_live - live predicate; read_title - title reader; write_title - title writer;
@@ -2208,6 +2251,7 @@ def rescan_live_session_titles(
         tmux_name = str(entry.get("tmux_name") or "").strip()
         if not tmux_name or not live_check(tmux_name):
             continue
+        entry = _recover_cached_session_summary(entry, root)
         # Match set_tmux_window_title sanitization so a long title is not
         # rewritten every tick solely because compose uses a higher max length.
         desired = _sanitize_window_title(compose(entry))
