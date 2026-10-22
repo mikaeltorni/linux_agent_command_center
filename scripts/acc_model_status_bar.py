@@ -52,6 +52,7 @@ from agent_task_estimation import workflow_source
 from session_skills import session_skill_reads
 from codex_account_instances import REGISTRY_NAME
 from session_worktree import linked_worktrees_for_kind, linked_worktree_root
+from tracker_project_context import window_title_description
 
 logger = get_logger(__name__)
 
@@ -384,27 +385,32 @@ def agent_title(registry_entry: dict[str, Any], kind: str) -> str:
     """Return the human-facing title for one agent row.
 
     Prefers the OpenRouter-summarized registry ``summary`` (the same label the
-    session browser shows), then the launch prompt, then the agent label.
+    session browser shows), formatted by the same description owner as window
+    titles. Missing summaries fall back to the agent label and project name.
 
-    Args:
-        registry_entry: Session registry row for the agent (may be empty).
-        kind: Agent runtime kind, used for the last-resort placeholder.
-
-    Returns:
-        A single-line title, never empty.
+    Parameters: registry_entry - optional session metadata; kind - runtime kind
+        for the last-resort placeholder.
+    Returns: the window's shared description, or a nonempty identity fallback.
     """
+    print(f"registry_entry={registry_entry} kind={kind}")
     entry = registry_entry or {}
-    summary = _clean_title(str(entry.get("summary") or ""))
+    summary = str(entry.get("summary") or "").strip()
     if summary and summary != f"({kind})":
-        return summary
+        result = window_title_description(summary)
+        print(result)
+        return result
     env = entry.get("launch_env") if isinstance(entry.get("launch_env"), dict) else {}
     label = _clean_title(str(env.get("CODEX_AGENT_LABEL") or ""))
     if label:
+        print(label)
         return label
     project = _clean_title(str(entry.get("project_name") or ""))
     if project:
+        print(project)
         return project
-    return f"({kind or 'agent'})"
+    result = f"({kind or 'agent'})"
+    print(result)
+    return result
 
 
 def agent_workflow_payload(registry_entry: dict[str, Any]) -> dict[str, Any]:
