@@ -261,13 +261,18 @@ def test_standalone_installer_sources_shared_library():
     assert "sudo bash scripts/install_standalone.sh" in (ROOT_DIR / "README.md").read_text(encoding="utf-8")
 
 
-def test_standalone_framework_fallback_uses_private_git_clone():
-    """Standalone bootstrap must clone the private framework instead of raw-fetching it."""
+def test_standalone_framework_uses_packaged_support():
+    """Require shared offline support at the installer boundary.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print('parameters=none')
     source = (ROOT_DIR / "scripts" / "install_standalone.sh").read_text(encoding="utf-8")
-    assert "GIT_TERMINAL_PROMPT=0 git clone" in source
-    assert 'ISC_FUNCTIONS_DIR="${__isc_framework_loader%/*}"' in source
-    assert "framework-${__isc_framework_key}" in source
-    assert "raw.githubusercontent.com/mikaeltorni/linux_installation_scripts_functions" not in source
+    assert '.installer-support/bootstrap.sh' in source
+    assert 'raw.githubusercontent.com/mikaeltorni/linux_installation_scripts_functions' not in source
+    assert 'GIT_TERMINAL_PROMPT=0 git clone' not in source
+    print(None)
 
 
 def test_standalone_installer_sources_lmstudio_defaults():
