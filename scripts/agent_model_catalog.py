@@ -209,7 +209,7 @@ class ModelSpec:
         return result
 
 
-# OpenRouter/NVIDIA keep these GPT selectors; account-backed Codex uses only the first three.
+# OpenRouter/NVIDIA keep these GPT selectors; account-backed Codex uses the first four.
 _CODEX_MODEL_SPECS = (
     ModelSpec(
         "gpt-6-astra",
@@ -233,6 +233,13 @@ _CODEX_MODEL_SPECS = (
         "GPT-6 Luna",
         "default model; xhigh by default, max supported",
         aliases=("luna",),
+        efforts=EFFORT_LADDER[:5],
+    ),
+    ModelSpec(
+        "gpt-6.1-terra",
+        "gpt-6.1-terra",
+        "GPT-6.1 Terra",
+        "visual reasoning and computer use; max reasoning",
         efforts=EFFORT_LADDER[:5],
     ),
     ModelSpec(
@@ -262,7 +269,7 @@ MODEL_CATALOGS: dict[str, tuple[ModelSpec, ...]] = {
     "qwen": (ModelSpec("local", "", "Configured Local model", aliases=("qwen",), model_env="QWEN_CODEX_LMSTUDIO_MODEL"),),
     "cline": (ModelSpec("cline", "", "Configured Cline model", model_env="CLINE_MODEL"),),
     "opencode": (ModelSpec("opencode", "", "Configured OpenCode model", model_env="OPENCODE_MODEL"),),
-    "codex": _CODEX_MODEL_SPECS[:3],
+    "codex": _CODEX_MODEL_SPECS[:4],
     "claude": (
         ModelSpec(
             "fable-5",
