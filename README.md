@@ -537,6 +537,10 @@ ca -sol "short alias for GPT-6.1 Sol"
 ca solh "use GPT-6.1 Sol with high reasoning"
 ca -solm "use GPT-6.1 Sol with medium reasoning"
 # The earlier long Sol spelling remains a compatibility alias and now selects GPT-6.1 Sol.
+ca -gpt-6.1-terra "run with GPT-6.1 Terra"
+ca -terra "short alias for GPT-6.1 Terra"
+ca -terrah "run GPT-6.1 Terra with high reasoning"
+ca -terramax "run GPT-6.1 Terra with max reasoning"
 ca -gpt-6-luna "run with GPT-6 Luna (default model; xhigh by default, max supported)"
 ca -luna "short alias for GPT-6 Luna"
 ca -astra "short alias for GPT-6 Astra"
@@ -663,6 +667,7 @@ Use `--` if a literal prompt must start with an option-looking word.
   prompt.
 
 - `ca/cx/cr -l`, `-m`, `-h`, and `-xh` pass Codex reasoning effort separately from the prompt. Each effort also accepts its spelled-out `-low`/`--low`, `-medium`/`--medium`, `-high`/`--high`, and `-xhigh`/`--xhigh` aliases; provider-specific `max` and `ultra` options follow the same pattern where supported.
+- Codex model aliases compose with effort suffixes. For GPT-6.1 Terra, `-terra` selects the model and `-terrah` selects it with high reasoning; `-terral`, `-terram`, `-terraxh`, and `-terramax` select the other supported tiers. The compatibility `-terraultra` spelling clamps to Terra's maximum tier.
 - `cx` and `cx1`…`cx9` are aliases for `ca` and `ca1`…`ca9`; they use the same shared dispatcher, account selection, model shortcuts, reasoning flags, and prompt handling. For example, `cx1 -6 -l "hi"` launches on Codex account 1 with GPT-6 Astra and low reasoning effort. Bare `cx` reuses the latest account selected by `caN` or `cxN`.
 - `cap "prompt"` applies the same default `/goal` prefix as `ca`, copies the final
   prompt to the desktop clipboard, and shows a confirmation notification without
