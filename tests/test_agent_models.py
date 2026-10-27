@@ -40,6 +40,7 @@ def test_catalog_contains_current_exact_model_ids():
         "gpt-6-astra",
         "gpt-6.1-sol",
         "gpt-6-luna",
+        "gpt-6.1-terra",
     ]
     assert [spec.model for spec in catalog.MODEL_CATALOGS["claude"]] == [
         "fable[1m]",
@@ -72,7 +73,12 @@ def test_codex_account_model_catalog_removes_pre_gpt6_selectors():
     tracker = load_module(
         "codex_agent_tracker_retired_codex_test", SCRIPTS / "codex-agent-tracker"
     )
-    expected_codex_models = ["gpt-6-astra", "gpt-6.1-sol", "gpt-6-luna"]
+    expected_codex_models = [
+        "gpt-6-astra",
+        "gpt-6.1-sol",
+        "gpt-6-luna",
+        "gpt-6.1-terra",
+    ]
     retired_models = (
         "gpt-5.6-sol",
         "gpt-5.6-terra",
@@ -149,6 +155,48 @@ def test_model_shortcuts_parse_to_exact_ids():
         "the",
         "bug",
     ]
+    print(None, file=sys.stderr)
+
+
+def test_gpt_6_1_terra_exact_id_is_available_before_short_effort_aliases():
+    """Expose Terra by its exact model id without adding its short alias yet.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none", file=sys.stderr)
+    catalog = load_module(
+        "agent_model_catalog_gpt_6_1_terra", SCRIPTS / "agent_model_catalog.py"
+    )
+    tracker = load_module(
+        "codex_agent_tracker_gpt_6_1_terra", SCRIPTS / "codex-agent-tracker"
+    )
+
+    assert [spec.model for spec in catalog.MODEL_CATALOGS["codex"]] == [
+        "gpt-6-astra",
+        "gpt-6.1-sol",
+        "gpt-6-luna",
+        "gpt-6.1-terra",
+    ]
+    assert catalog.supported_efforts("codex", "gpt-6.1-terra") == (
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+    )
+    for command in ("ca", "oa", "na"):
+        args = tracker.parse_args([command, "-gpt-6.1-terra", "probe"])
+        assert args.model == "gpt-6.1-terra", command
+    for selector in ("-terra", "-terrah"):
+        try:
+            tracker.parse_args(["ca", selector, "probe"])
+        except SystemExit as error:
+            assert error.code == 2, selector
+        else:
+            raise AssertionError(
+                f"{selector} must remain unsupported until its feature cycle"
+            )
     print(None, file=sys.stderr)
 
 
