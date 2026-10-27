@@ -56,6 +56,71 @@ def test_combined_selectors(tracker, command, selector, model, suffix, effort, p
     print(None, file=sys.stderr)
 
 
+@pytest.mark.parametrize(
+    "command",
+    (
+        "ca", "cx", "cr", "cra", "cac",
+        "oa", "ora", "oac", "na", "nr", "nra", "nac",
+    ),
+)
+def test_terra_high_alias_dispatches_model_and_effort(tracker, launch_spy, command):
+    """Launch Terra at high reasoning from every Codex-compatible frontend.
+
+    Parameters: tracker - dispatcher; launch_spy - captured runtime calls;
+        command - Codex-compatible frontend to exercise.
+    Returns: None.
+    """
+    print(f"tracker={tracker} launch_spy={launch_spy} command={command}", file=sys.stderr)
+    args = tracker.parse_args([command, "-terrah", "probe", "the", "model"])
+
+    assert args.model == "gpt-6.1-terra"
+    assert args.reasoning_effort == "high"
+    assert args.prompt == ["probe", "the", "model"]
+    assert args.func(args) == 127
+    calls, _state = launch_spy
+    assert len(calls) == 1
+    _kind, argv, _env = calls[0]
+    assert argv[argv.index("-m") + 1] == "gpt-6.1-terra"
+    assert 'model_reasoning_effort="high"' in argv
+    assert any("probe the model" in token for token in argv)
+    print(None, file=sys.stderr)
+
+
+@pytest.mark.parametrize(
+    "selector,expected_effort",
+    (
+        ("-terral", "low"),
+        ("-terram", "medium"),
+        ("-terrah", "high"),
+        ("-terraxh", "xhigh"),
+        ("-terramax", "max"),
+        ("-terraultra", "max"),
+    ),
+)
+def test_terra_effort_suffixes_resolve_to_supported_runtime_tiers(
+    tracker, launch_spy, selector, expected_effort
+):
+    """Resolve Terra effort suffixes and clamp ultra to Terra's max tier.
+
+    Parameters: tracker - dispatcher; launch_spy - captured runtime calls;
+        selector - composed Terra and effort spelling; expected_effort - effective tier.
+    Returns: None.
+    """
+    print(
+        f"tracker={tracker} launch_spy={launch_spy} selector={selector} expected_effort={expected_effort}",
+        file=sys.stderr,
+    )
+    args = tracker.parse_args(["ca", selector, "probe"])
+
+    assert args.model == "gpt-6.1-terra"
+    assert args.func(args) == 127
+    calls, _state = launch_spy
+    assert len(calls) == 1
+    _kind, argv, _env = calls[0]
+    assert f'model_reasoning_effort="{expected_effort}"' in argv
+    print(None, file=sys.stderr)
+
+
 def test_selector_boundaries(tracker):
     """Keep selectors in prompts and option values literal; retain separate flags.
 
