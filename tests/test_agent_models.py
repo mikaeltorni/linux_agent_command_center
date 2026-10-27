@@ -158,8 +158,8 @@ def test_model_shortcuts_parse_to_exact_ids():
     print(None, file=sys.stderr)
 
 
-def test_gpt_6_1_terra_exact_id_is_available_before_short_effort_aliases():
-    """Expose Terra by its exact model id without adding its short alias yet.
+def test_gpt_6_1_terra_short_aliases_select_the_exact_model():
+    """Resolve Terra's short model and high-effort selectors to exact values.
 
     Parameters: none.
     Returns: None.
@@ -186,17 +186,16 @@ def test_gpt_6_1_terra_exact_id_is_available_before_short_effort_aliases():
         "max",
     )
     for command in ("ca", "oa", "na"):
-        args = tracker.parse_args([command, "-gpt-6.1-terra", "probe"])
+        for selector in ("-gpt-6.1-terra", "-terra"):
+            args = tracker.parse_args([command, selector, "probe"])
+            assert args.model == "gpt-6.1-terra", (command, selector)
+        args = tracker.parse_args([command, "-terrah", "probe"])
         assert args.model == "gpt-6.1-terra", command
-    for selector in ("-terra", "-terrah"):
-        try:
-            tracker.parse_args(["ca", selector, "probe"])
-        except SystemExit as error:
-            assert error.code == 2, selector
-        else:
-            raise AssertionError(
-                f"{selector} must remain unsupported until its feature cycle"
-            )
+        assert args.reasoning_effort == "high", command
+    for command in ("ca1", "cx2", "cr9", "cac9"):
+        args = tracker.parse_args([command, "-terrah", "probe"])
+        assert args.model == "gpt-6.1-terra", command
+        assert args.reasoning_effort == "high", command
     print(None, file=sys.stderr)
 
 

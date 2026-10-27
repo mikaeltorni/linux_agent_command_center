@@ -240,6 +240,7 @@ _CODEX_MODEL_SPECS = (
         "gpt-6.1-terra",
         "GPT-6.1 Terra",
         "visual reasoning and computer use; max reasoning",
+        aliases=("terra",),
         efforts=EFFORT_LADDER[:5],
     ),
     ModelSpec(
