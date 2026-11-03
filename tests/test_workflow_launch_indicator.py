@@ -128,3 +128,24 @@ def test_changing_session_source_resets_indicator(tmp_path, monkeypatch):
     assert host.workflow.spec.text() == "Awaiting plan"
     assert first.read_text() == "## Tasks\n| 1 | Plan | complete | saved |\n"
     print(None)
+
+
+def test_workflow_panel_leaves_first_terminal_line_visible(tmp_path, monkeypatch):
+    """Place the workflow panel below the terminal's first text line.
+
+    Parameters: tmp_path - isolated project; monkeypatch - X11 stubs.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    fixture_host, display = _host_with_mock_display()
+    host = helper.OutlineFrameHost(display, fixture_host.spec)
+    host.set_workflow_project(str(tmp_path / "task.md"))
+    display.text_extents.return_value = (120, 14, 11)
+    display.xft_color.return_value = helper.XftColor()
+    host.workflow.win, host.workflow._draw = 10, object()
+    host.workflow._ensure_window = lambda: True
+    monkeypatch.setattr(helper, "_XFT", MagicMock())
+    monkeypatch.setattr(helper, "_X11", MagicMock())
+    host.workflow.place(100, 200, 800, 4, None, None, now=1)
+    assert display.place.call_args.args[2] == 266
+    print(None)

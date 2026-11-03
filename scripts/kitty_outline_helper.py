@@ -289,7 +289,7 @@ INDEX_BADGE_RGB = (0xE8, 0xEC, 0xF4)
 INDEX_BADGE_GAP_X = 6
 # Gap between the tags box and the age box so they read as two markers.
 TAGS_GAP_X = 6
-WORKFLOW_PANEL_TOP = 42
+WORKFLOW_PANEL_TOP = 62
 # Repaint cadence for an unchanged banner: cheap insurance against losing
 # content to an expose (strips select no events) without redrawing at the
 # outline's monitor-refresh poll rate.
