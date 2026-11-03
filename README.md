@@ -1066,7 +1066,8 @@ Use `--` if a literal prompt must start with an option-looking word.
   Offline checks: `python3 -m pytest tests/test_workflow_code_summaries.py
   tests/test_workflow_restored_summaries.py tests/test_workflow_description_groups.py -q`.
 
-  The top-right workflow panel names explicitly skipped phases and test/code/
+  The top-right workflow panel sits below the first terminal text line so the
+  goal remains visible. The panel names explicitly skipped phases and test/code/
   commit steps under `Skipped:`. A native turn end or matching completion hook
   also ends the workflow indicator, even when the harness answered a question
   without writing a plan. It shows `Complete` (or `Interrupted`) and
