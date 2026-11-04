@@ -239,8 +239,13 @@ def test_bare_codex_parser_leaves_default_resolution_to_launch():
     assert tracker.parse_args(["cx", "fix"]).model == ""
 
 
-def test_codex_account_launchers_share_luna_xhigh_defaults():
-    """Bare and numbered Codex launchers share the Luna/xhigh defaults."""
+def test_codex_account_launchers_share_terra_high_defaults():
+    """Bare and numbered Codex launchers share the Terra/high defaults.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none", file=sys.stderr)
     tracker = load_module(
         "codex_agent_tracker_all_codex_defaults", SCRIPTS / "codex-agent-tracker"
     )
@@ -258,25 +263,32 @@ def test_codex_account_launchers_share_luna_xhigh_defaults():
         args = tracker.parse_args([command, "finish", "the", "task"])
 
         assert args.model == "", command
-        assert args.reasoning_effort == "xhigh", command
+        assert args.reasoning_effort == "high", command
         assert args.prompt == ["finish", "the", "task"], command
 
-    assert tracker.default_model_for_kind("codex") == "gpt-6-luna"
-    assert tracker.DEFAULT_EFFORTS["codex"] == "xhigh"
-    assert "gpt-6-luna [default model; xhigh by default, max supported]" in (
+    assert tracker.default_model_for_kind("codex") == "gpt-6.1-terra"
+    assert tracker.DEFAULT_EFFORTS["codex"] == "high"
+    assert "gpt-6.1-terra [default model; visual reasoning and computer use; high by default, max supported]" in (
         tracker.format_model_list("codex", "ca")
     )
+    print(None, file=sys.stderr)
 
 
-def _assert_codex_argv_pins_luna_effort(command, effort: str) -> None:
-    """Require the shipped Codex argv to pin Luna and one reasoning effort."""
+def _assert_codex_argv_pins_model_effort(command, model: str, effort: str) -> None:
+    """Require the shipped Codex argv to pin its model and reasoning effort.
+
+    Parameters: command - captured argv; model - expected model id; effort - expected reasoning tier.
+    Returns: None.
+    """
+    print(f"command={command} model={model} effort={effort}", file=sys.stderr)
     argv = list(command)
     assert "-m" in argv
-    assert argv[argv.index("-m") + 1] == "gpt-6-luna"
+    assert argv[argv.index("-m") + 1] == model
     assert (
         "-c",
         f'model_reasoning_effort="{effort}"',
     ) in list(zip(argv, argv[1:]))
+    print(None, file=sys.stderr)
 
 
 def _stub_codex_launch_exec(tracker, monkeypatch, commands: list) -> None:
@@ -303,10 +315,15 @@ def _stub_codex_launch_exec(tracker, monkeypatch, commands: list) -> None:
     )
 
 
-def test_no_flag_ca_and_cx_argv_pin_luna_xhigh(monkeypatch):
-    """No-flag ca/cx must put Luna and xhigh on the real Codex argv."""
+def test_no_flag_ca_and_cx_argv_pin_terra_high(monkeypatch):
+    """No-flag ca/cx put Terra and high reasoning on the Codex argv.
+
+    Parameters: monkeypatch - pytest monkeypatch fixture.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}", file=sys.stderr)
     tracker = load_module(
-        "codex_agent_tracker_ca_argv_xhigh", SCRIPTS / "codex-agent-tracker"
+        "codex_agent_tracker_ca_argv_terra_high", SCRIPTS / "codex-agent-tracker"
     )
     commands = []
     _stub_codex_launch_exec(tracker, monkeypatch, commands)
@@ -317,30 +334,45 @@ def test_no_flag_ca_and_cx_argv_pin_luna_xhigh(monkeypatch):
             tracker.parse_args([front_end, "probe", "the", "default"])
         )
         assert result == 127, front_end
-        _assert_codex_argv_pins_luna_effort(commands[0], "xhigh")
+        _assert_codex_argv_pins_model_effort(commands[0], "gpt-6.1-terra", "high")
         assert commands[0][-1] == "probe the default"
+    print(None, file=sys.stderr)
 
 
-def test_ca_explicit_effort_flags_override_xhigh_on_argv(monkeypatch):
-    """Explicit -l/-h still replace the Codex xhigh default on argv."""
+def test_ca_explicit_model_and_effort_flags_override_defaults_on_argv(monkeypatch):
+    """Explicit model and effort flags override Terra/high launch defaults.
+
+    Parameters: monkeypatch - pytest monkeypatch fixture.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}", file=sys.stderr)
     tracker = load_module(
         "codex_agent_tracker_ca_argv_effort_override", SCRIPTS / "codex-agent-tracker"
     )
     commands = []
     _stub_codex_launch_exec(tracker, monkeypatch, commands)
 
-    for flag, effort in (("-l", "low"), ("-h", "high")):
+    for model_flag, effort_flag, model, effort in (
+        ("-luna", "-xh", "gpt-6-luna", "xhigh"),
+        ("-terra", "-l", "gpt-6.1-terra", "low"),
+    ):
         commands.clear()
         result = tracker.cmd_launch_codex(
-            tracker.parse_args(["ca", flag, "override", "effort"])
+            tracker.parse_args(["ca", model_flag, effort_flag, "override", "selection"])
         )
-        assert result == 127, flag
-        _assert_codex_argv_pins_luna_effort(commands[0], effort)
-        assert 'model_reasoning_effort="xhigh"' not in commands[0]
+        assert result == 127, (model_flag, effort_flag)
+        _assert_codex_argv_pins_model_effort(commands[0], model, effort)
+        assert commands[0][-1] == "override selection"
+    print(None, file=sys.stderr)
 
 
 def test_cac_argv_keeps_low_effort(monkeypatch):
-    """Commit-mode cac must keep low effort instead of the ca xhigh default."""
+    """Commit-mode cac keeps low effort despite the ca high default.
+
+    Parameters: monkeypatch - pytest monkeypatch fixture.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}", file=sys.stderr)
     tracker = load_module(
         "codex_agent_tracker_cac_argv_low", SCRIPTS / "codex-agent-tracker"
     )
@@ -356,7 +388,8 @@ def test_cac_argv_keeps_low_effort(monkeypatch):
     assert result == 127
     argv = list(commands[0])
     assert ("-c", 'model_reasoning_effort="low"') in list(zip(argv, argv[1:]))
-    assert 'model_reasoning_effort="xhigh"' not in argv
+    assert 'model_reasoning_effort="high"' not in argv
+    print(None, file=sys.stderr)
 
 
 def test_bare_claude_shorthands_select_current_flagships():
@@ -385,7 +418,7 @@ def test_commit_aliases_default_to_cheapest_models_and_allow_overrides():
     print(None, file=sys.stderr)
 
 
-def test_launch_agent_uses_luna_default_model(monkeypatch):
+def test_launch_agent_uses_selected_model_and_native_flags(monkeypatch):
     """Each runtime should receive its native model option and exact ID.
 
     Parameters: monkeypatch - scoped runtime patch fixture.
@@ -434,8 +467,13 @@ def test_launch_agent_uses_luna_default_model(monkeypatch):
     print(None, file=sys.stderr)
 
 
-def test_default_codex_launch_pins_gpt6_for_selected_account(monkeypatch):
-    """A selected Codex account launches with the GPT-6 Luna default."""
+def test_default_codex_launch_pins_terra_for_selected_account(monkeypatch):
+    """A selected Codex account launches with the GPT-6.1 Terra default.
+
+    Parameters: monkeypatch - pytest monkeypatch fixture.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}", file=sys.stderr)
     tracker = load_module("codex_agent_tracker_gpt6_default", SCRIPTS / "codex-agent-tracker")
     commands = []
 
@@ -463,13 +501,19 @@ def test_default_codex_launch_pins_gpt6_for_selected_account(monkeypatch):
 
     assert commands[0][1][tracker.ACC_CODEX_INSTANCE_ENV] == "3"
     assert commands[0][2][1:3] == ["--yolo", "-m"]
-    assert commands[0][2][3] == "gpt-6-luna"
-    _assert_codex_argv_pins_luna_effort(commands[0][2], "xhigh")
+    assert commands[0][2][3] == "gpt-6.1-terra"
+    _assert_codex_argv_pins_model_effort(commands[0][2], "gpt-6.1-terra", "high")
     assert commands[0][2][-1] == "fix the bug"
+    print(None, file=sys.stderr)
 
 
-def test_default_codex_launch_uses_luna_when_account_has_capacity(monkeypatch):
-    """A healthy selected account uses the same GPT-6 Luna default."""
+def test_default_codex_launch_uses_terra_when_account_has_capacity(monkeypatch):
+    """A healthy selected account uses the same GPT-6.1 Terra default.
+
+    Parameters: monkeypatch - pytest monkeypatch fixture.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}", file=sys.stderr)
     tracker = load_module("codex_agent_tracker_gpt6_healthy_default", SCRIPTS / "codex-agent-tracker")
     commands = []
 
@@ -496,9 +540,10 @@ def test_default_codex_launch_uses_luna_when_account_has_capacity(monkeypatch):
     tracker.launch_agent("codex", "use the configured default")
 
     assert commands[0][1:3] == ["--yolo", "-m"]
-    assert commands[0][3] == "gpt-6-luna"
-    _assert_codex_argv_pins_luna_effort(commands[0], "xhigh")
+    assert commands[0][3] == "gpt-6.1-terra"
+    _assert_codex_argv_pins_model_effort(commands[0], "gpt-6.1-terra", "high")
     assert commands[0][-1] == "use the configured default"
+    print(None, file=sys.stderr)
 
 
 def test_launcher_ls_prints_models_without_launching(monkeypatch):

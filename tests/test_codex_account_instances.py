@@ -872,7 +872,14 @@ def test_cx2_persists_selection_and_bare_cx_reuses_it(isolated_home, monkeypatch
 def test_bare_codex_launch_defers_model_to_account_rate_limit(
     isolated_home, monkeypatch, command, instance_id
 ):
-    """Bare Codex launches defer model selection while keeping xhigh effort."""
+    """Bare Codex launches defer model selection while keeping high effort.
+
+    Parameters: isolated_home - isolated account home; monkeypatch - pytest fixture; command - launcher name; instance_id - selected Codex account id.
+    Returns: None.
+    """
+    print(
+        f"isolated_home={isolated_home} monkeypatch={monkeypatch} command={command} instance_id={instance_id}"
+    )
     tracker = load_tracker()
     if instance_id == "2":
         create_instance(open_login=False, spawn_terminal=lambda *_a, **_k: 0)
@@ -904,13 +911,19 @@ def test_bare_codex_launch_defers_model_to_account_rate_limit(
         "kind": "codex",
         "prompt": "hello world",
         "model": None,
-        "effort": "xhigh",
+        "effort": "high",
     }
     assert os.environ[INSTANCE_ENV] == instance_id
+    print(None)
 
 
-def test_no_flag_ca1_argv_pins_luna_xhigh(isolated_home, monkeypatch):
-    """``ca1`` must put Luna and xhigh on the shipped Codex argv."""
+def test_no_flag_ca1_argv_pins_terra_high(isolated_home, monkeypatch):
+    """``ca1`` puts Terra and high reasoning on the shipped Codex argv.
+
+    Parameters: isolated_home - isolated account home; monkeypatch - pytest monkeypatch fixture.
+    Returns: None.
+    """
+    print(f"isolated_home={isolated_home} monkeypatch={monkeypatch}")
     tracker = load_tracker()
     list_instances()
     commands = []
@@ -938,13 +951,19 @@ def test_no_flag_ca1_argv_pins_luna_xhigh(isolated_home, monkeypatch):
 
     assert result == 127
     argv = list(commands[0])
-    assert argv[argv.index("-m") + 1] == "gpt-6-luna"
-    assert ("-c", 'model_reasoning_effort="xhigh"') in list(zip(argv, argv[1:]))
+    assert argv[argv.index("-m") + 1] == "gpt-6.1-terra"
+    assert ("-c", 'model_reasoning_effort="high"') in list(zip(argv, argv[1:]))
     assert os.environ[INSTANCE_ENV] == "1"
+    print(None)
 
 
-def test_ca1_medium_flag_overrides_xhigh_on_argv(isolated_home, monkeypatch):
-    """``ca1 -m`` still forwards medium instead of the xhigh default."""
+def test_ca1_medium_flag_overrides_high_on_argv(isolated_home, monkeypatch):
+    """``ca1 -m`` forwards medium instead of the high default.
+
+    Parameters: isolated_home - isolated account home; monkeypatch - pytest monkeypatch fixture.
+    Returns: None.
+    """
+    print(f"isolated_home={isolated_home} monkeypatch={monkeypatch}")
     tracker = load_tracker()
     list_instances()
     commands = []
@@ -974,9 +993,10 @@ def test_ca1_medium_flag_overrides_xhigh_on_argv(isolated_home, monkeypatch):
 
     assert result == 127
     argv = list(commands[0])
-    assert argv[argv.index("-m") + 1] == "gpt-6-luna"
+    assert argv[argv.index("-m") + 1] == "gpt-6.1-terra"
     assert ("-c", 'model_reasoning_effort="medium"') in list(zip(argv, argv[1:]))
-    assert 'model_reasoning_effort="xhigh"' not in argv
+    assert 'model_reasoning_effort="high"' not in argv
+    print(None)
 
 
 def test_codex_default_model_and_effort_allow_overrides():

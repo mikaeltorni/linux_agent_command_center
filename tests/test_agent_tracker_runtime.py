@@ -3291,7 +3291,12 @@ def test_queued_qwen_resume_pins_default_project(monkeypatch):
 
 
 def test_default_model_for_kind_uses_pinned_codex_and_runtime_configs(monkeypatch, tmp_path):
-    """Codex uses its shared default while other providers read their configs."""
+    """Codex uses Terra by default while other providers read their configs.
+
+    Parameters: monkeypatch - pytest monkeypatch fixture; tmp_path - isolated temporary directory.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
     tracker = load_tracker_module()
 
     codex_home = tmp_path / "codex"
@@ -3305,11 +3310,12 @@ def test_default_model_for_kind_uses_pinned_codex_and_runtime_configs(monkeypatc
     monkeypatch.setenv("QWEN_CODEX_LMSTUDIO_MODEL", "qwen3-coder-30b")
     monkeypatch.setenv("CLAUDE_MODEL", "sonnet-5[1m]")
 
-    assert tracker.default_model_for_kind("codex") == "gpt-6-luna"
+    assert tracker.default_model_for_kind("codex") == "gpt-6.1-terra"
     assert tracker.default_model_for_kind("claude") == "sonnet-5[1m]"
     assert tracker.default_model_for_kind("qwen") == "qwen3-coder-30b"
     monkeypatch.delenv("CLAUDE_MODEL")
     assert tracker.default_model_for_kind("claude") == "haiku"
+    print(None)
 
 
 def test_claude_model_env_survives_tracked_launch_boundary(monkeypatch, tmp_path):
