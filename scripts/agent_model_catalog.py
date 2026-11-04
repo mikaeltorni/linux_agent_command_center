@@ -17,7 +17,7 @@ COMMIT_DEFAULT_MODELS = {
 # No-flag defaults when the runtime's model env var is unset. Kinds not listed
 # here keep an empty fallback so the native CLI can apply its own config.
 DEFAULT_MODELS = {
-    "codex": "gpt-6-luna",
+    "codex": "gpt-6.1-terra",
     "grok": "grok-4.6",
 }
 
@@ -116,7 +116,7 @@ def normalize_reasoning_effort(value: str | None) -> str | None:
 
 # Effort applied when the user passes no -l/-m/-h/-xh flag at all.
 DEFAULT_EFFORTS: dict[str, str] = {
-    "codex": "xhigh",
+    "codex": "high",
     "grok": "medium",
 }
 
@@ -231,7 +231,7 @@ _CODEX_MODEL_SPECS = (
         "gpt-6-luna",
         "gpt-6-luna",
         "GPT-6 Luna",
-        "default model; xhigh by default, max supported",
+        "max supported",
         aliases=("luna",),
         efforts=EFFORT_LADDER[:5],
     ),
@@ -239,7 +239,7 @@ _CODEX_MODEL_SPECS = (
         "gpt-6.1-terra",
         "gpt-6.1-terra",
         "GPT-6.1 Terra",
-        "visual reasoning and computer use; max reasoning",
+        "default model; visual reasoning and computer use; high by default, max supported",
         aliases=("terra",),
         efforts=EFFORT_LADDER[:5],
     ),

@@ -1815,7 +1815,7 @@ def _transfer_model_options() -> dict[str, list[tuple[str, str, bool]]]:
 
 
 _TRANSFER_DEFAULT_EFFORTS = {
-    "ca": DEFAULT_EFFORTS.get("codex", "xhigh"),
+    "ca": DEFAULT_EFFORTS.get("codex", "high"),
     "qa": "low",
     "oa": "high",
     "na": "high",
@@ -3100,26 +3100,28 @@ def resolve_codex_default_model(
     model: str | None,
     env: dict[str, str],
 ) -> str | None:
-    """Resolve the no-flag Codex launch to the configured GPT-6 Luna default.
+    """Resolve the no-flag Codex launch to its shared GPT-6.1 Terra default.
 
     The selected account remains relevant to authentication and rate-limit
     reporting, but no longer changes model selection. Explicit model choices
     always take precedence over the shared default.
 
-    Args:
-        model: Explicit model selection, or ``None`` for a no-flag launch.
-        env: Launch environment containing the selected Codex account id.
-
-    Returns:
-        The explicit model or GPT-6 Luna when no model was selected.
+    Parameters: model - explicit model selection or None; env - launch environment whose selected account id is used for the default-selection record.
+    Returns: explicit model or GPT-6.1 Terra when no model was selected.
     """
+    print(
+        f"model={model} env[{ACC_CODEX_INSTANCE_ENV}]={env.get(ACC_CODEX_INSTANCE_ENV, '')}",
+        file=sys.stderr,
+    )
     if model:
+        print(model, file=sys.stderr)
         return model
     account = str(env.get(ACC_CODEX_INSTANCE_ENV, "")).strip()
     append_log(
         "codex default model selected "
         f"instance={account or 'default'} model={CODEX_DEFAULT_MODEL}"
     )
+    print(CODEX_DEFAULT_MODEL, file=sys.stderr)
     return CODEX_DEFAULT_MODEL
 
 
@@ -6482,7 +6484,7 @@ def launch_agent(
     if kind == "codex":
         selected_model = resolve_codex_default_model(selected_model, env)
         if not reasoning_effort and not resume:
-            reasoning_effort = DEFAULT_EFFORTS.get("codex", "xhigh")
+            reasoning_effort = DEFAULT_EFFORTS.get("codex", "high")
             append_log(
                 "codex default reasoning effort applied "
                 f"effort={reasoning_effort} model={selected_model or ''}"
@@ -9545,7 +9547,7 @@ def _build_parser():
     parser_ca.add_argument("--model", default="")
     _add_reasoning_effort_flags(
         parser_ca,
-        default=DEFAULT_EFFORTS.get("codex", "xhigh"),
+        default=DEFAULT_EFFORTS.get("codex", "high"),
         include_max=True,
         include_ultra=True,
     )
