@@ -530,23 +530,23 @@ remove that pause later, only after confirming the next command still waits
 until the instances have finished. The pause stays in place.
 
 ```bash
-ca "prompt for OpenAI Codex"  # defaults to GPT-6 Luna with xhigh reasoning
+ca "prompt for OpenAI Codex"  # auto-/goal; without selectors, defaults to GPT-6.1 Terra with high reasoning
 ca -gpt-6-astra "run with GPT-6 Astra (newest flagship; max reasoning + ultra)"
 ca -gpt-6.1-sol "run with GPT-6.1 Sol (max reasoning)"
 ca -sol "short alias for GPT-6.1 Sol"
 ca solh "use GPT-6.1 Sol with high reasoning"
 ca -solm "use GPT-6.1 Sol with medium reasoning"
 # The earlier long Sol spelling remains a compatibility alias and now selects GPT-6.1 Sol.
-ca -gpt-6.1-terra "run with GPT-6.1 Terra"
+ca -gpt-6.1-terra "run with GPT-6.1 Terra (the default model)"
 ca -terra "short alias for GPT-6.1 Terra"
 ca -terrah "run GPT-6.1 Terra with high reasoning"
 ca -terramax "run GPT-6.1 Terra with max reasoning"
-ca -gpt-6-luna "run with GPT-6 Luna (default model; xhigh by default, max supported)"
+ca -gpt-6-luna "run with GPT-6 Luna (alternate model; max supported)"
 ca -luna "short alias for GPT-6 Luna"
 ca -astra "short alias for GPT-6 Astra"
 ca -6 "shortest alias for GPT-6 Astra"
 ca ls                      # list supported Codex models
-ca -m "prompt with medium reasoning"  # -l/-low/--low, -m/-medium/--medium, -h/-high/--high, or -xh/-xhigh/--xhigh; default: -xh
+ca -m "prompt with medium reasoning"  # -l/-low/--low, -m/-medium/--medium, -h/-high/--high, or -xh/-xhigh/--xhigh; default: -h
 ca -g "ask the repo /goal question"
 ca "fix upload retries" -t "uPLOAD retry fix"  # uses "UPLOAD retry fix" as the title without AI summarization
 ga --image /tmp/screenshot.png "inspect this screenshot before fixing the issue"
