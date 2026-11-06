@@ -1454,13 +1454,16 @@ asks for interactive confirmation before proceeding.
 
 Before the shutdown countdown, ACC scans checkouts and linked worktrees under
 `~/projects` and pushes all local branches to each verified private GitHub
-`origin`. Public GitHub repositories are skipped. The scan does not follow
-directory symlinks. It requires Git, an authenticated `gh` CLI, one verifiable
-GitHub push URL per checkout, and clean private worktrees. If a destination
-cannot be verified, private work is uncommitted, or a push fails, the shutdown
-is cancelled so the work can be checked. `-np` (or `--no-push`) skips this
-backup entirely; it can be combined with `-dc`. The guarded shutdown still
-uses its audible, cancellable countdown.
+`origin`. Public GitHub repositories and local-only repositories with no
+remotes are skipped. The scan does not follow directory symlinks. It requires
+Git, an authenticated `gh` CLI, one verifiable GitHub push URL per checkout,
+and clean private worktrees. ACC continues pushing other verified private
+repositories if one checkout fails, but cancels shutdown if any required
+backup cannot be verified or contains uncommitted changes. A rejected older
+branch counts as backed up when its corresponding remote branch already contains
+it; ACC never force-pushes. `-np` (or `--no-push`) skips this backup entirely;
+it can be combined with `-dc`. The guarded shutdown still uses its audible,
+cancellable countdown.
 
 The optional ACC model-status taskbar menu shows each agent's numbered
 identity immediately after its harness icon: Codex `CX1`, `CX2`, … from the
