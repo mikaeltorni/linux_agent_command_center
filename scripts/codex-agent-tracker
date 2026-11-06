@@ -5216,6 +5216,32 @@ def print_queue(state: dict) -> None:
         )
 
 
+def github_push_destination(repo: Path) -> tuple[str, str]:
+    """Read and classify the unique GitHub origin push destination.
+
+    Parameters: repo - local checkout whose origin will be pushed.
+    Returns: the resolved push URL and verified GitHub visibility.
+    """
+    print(f"repo={repo}")
+    remote = subprocess.run(
+        ["git", "-C", str(repo), "remote", "get-url", "--push", "--all", "origin"],
+        check=True, capture_output=True, text=True, timeout=30,
+    ).stdout.splitlines()
+    if len(remote) != 1 or not re.fullmatch(
+        r"(?:https://github\.com/|git@github\.com:)[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:\.git)?", remote[0]
+    ):
+        raise RuntimeError(f"cannot verify unique GitHub push destination for {repo}")
+    visibility = subprocess.run(
+        ["gh", "repo", "view", remote[0], "--json", "visibility", "--jq", ".visibility"],
+        check=True, capture_output=True, text=True, timeout=30,
+    ).stdout.strip()
+    if visibility not in {"PUBLIC", "PRIVATE"}:
+        raise RuntimeError(f"cannot verify repository visibility for {repo}")
+    result = (remote[0], visibility)
+    print(result)
+    return result
+
+
 def backup_private_repositories(projects_root: Path) -> bool:
     """Push local branches of verified private GitHub repositories.
 
@@ -5242,31 +5268,23 @@ def backup_private_repositories(projects_root: Path) -> bool:
                     children.remove(".git")
         private = []
         for repo in repositories:
-            remote = subprocess.run(
-                ["git", "-C", str(repo), "remote", "get-url", "--push", "--all", "origin"],
-                check=True, capture_output=True, text=True, timeout=30,
-            ).stdout.splitlines()
-            if len(remote) != 1 or not re.fullmatch(
-                r"(?:https://github\.com/|git@github\.com:)[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:\.git)?", remote[0]
-            ):
-                raise RuntimeError(f"cannot verify unique GitHub push destination for {repo}")
-            visibility = subprocess.run(
-                ["gh", "repo", "view", remote[0], "--json", "visibility", "--jq", ".visibility"],
-                check=True, capture_output=True, text=True, timeout=30,
-            ).stdout.strip()
+            remote, visibility = github_push_destination(repo)
             if visibility == "PUBLIC":
                 continue
-            if visibility != "PRIVATE":
-                raise RuntimeError(f"cannot verify private visibility for {repo}")
             dirty = subprocess.run(
                 ["git", "-C", str(repo), "status", "--porcelain", "--untracked-files=normal"],
                 check=True, capture_output=True, text=True, timeout=30,
             ).stdout
             if dirty:
                 raise RuntimeError(f"private checkout has uncommitted changes: {repo}")
-            private.append((repo, remote[0]))
+            private.append((repo, remote))
         for repo, remote in private:
-            subprocess.run(["git", "-C", str(repo), "push", "--all", remote],
+            current, visibility = github_push_destination(repo)
+            if current != remote:
+                raise RuntimeError(f"push destination changed during backup: {repo}")
+            if visibility != "PRIVATE":
+                raise RuntimeError(f"repository is no longer verified private: {repo}")
+            subprocess.run(["git", "-C", str(repo), "push", "--all", "origin"],
                            check=True, capture_output=True, text=True, timeout=300)
     except (OSError, subprocess.SubprocessError, RuntimeError) as exc:
         print(f"Shutdown cancelled: private repository backup failed: {exc}", file=sys.stderr)

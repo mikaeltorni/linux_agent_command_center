@@ -22,7 +22,7 @@ class Terminal:
         return True
 
 
-@pytest.mark.parametrize("failure", [None, "dirty", "visibility", "push", "cancel", "skip", "armed", "long-skip", "discord-close", "discord-keep", "discord-armed", "discord-fail", "discord-absent"])
+@pytest.mark.parametrize("failure", [None, "dirty", "visibility", "push", "cancel", "skip", "armed", "long-skip", "discord-close", "discord-keep", "discord-armed", "discord-fail", "discord-absent", "changed", "visibility-changed"])
 def test_shutdown_pushes_private_repositories_only(tmp_path, monkeypatch, failure):
     """Push all private branches before invoking the guarded poweroff.
 
@@ -69,8 +69,12 @@ def test_shutdown_pushes_private_repositories_only(tmp_path, monkeypatch, failur
         output = ""
         if command[:2] == ["git", "-C"] and command[3:7] == ["remote", "get-url", "--push", "--all"]:
             output = f"https://github.com/example/{Path(command[2]).name}.git\n"
+            if failure == "changed" and Path(command[2]).name == "private" and sum(call == command for call in calls) > 1:
+                output = "https://github.com/example/public.git\n"
         elif command[:3] == ["gh", "repo", "view"]:
             output = "PUBLIC\n" if "public.git" in command[3] else "PRIVATE\n"
+            if failure == "visibility-changed" and "private.git" in command[3] and sum(call == command for call in calls) > 1:
+                output = "PUBLIC\n"
         if failure == "visibility" and command[:3] == ["gh", "repo", "view"] and "private.git" in command[3]:
             raise subprocess.CalledProcessError(1, command)
         if failure == "dirty" and "status" in command:
@@ -124,11 +128,12 @@ def test_shutdown_pushes_private_repositories_only(tmp_path, monkeypatch, failur
     elif failure is None:
         assert len(pushes) == 2
         assert all("private" in push[2] for push in pushes)
+        assert all(push[-1] == "origin" for push in pushes)
         assert all(calls.index(push) < calls.index(guards[0]) for push in pushes)
     else:
         assert not guards
         assert not any("public" in call[2] for call in pushes)
-        if failure not in {"push", "cancel"}:
+        if failure not in {"push", "cancel", "changed", "visibility-changed"}:
             assert not pushes
     print(None)
 
