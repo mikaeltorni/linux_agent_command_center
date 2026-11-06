@@ -15,8 +15,8 @@ the ChatGPT subscription bound to the running terminal is always visible. A
 Grok terminal keeps ``GK1`` on that same strip even when it is the only Grok,
 and a Claude Code terminal keeps ``CC1``. Other live ACC kinds keep a numbered
 two-letter tag the same way (``QA1``, ``OA1``, ``NA1``, ``OC1``, ``CL1``,
-``AP1``). When a limit is hit the single strip becomes ``CXn · reset …`` or
-``GK1 · reset …``; no second window is layered over it.
+``AP1``). Codex keeps its identity and limit color without a reset countdown;
+other harnesses can show a reset countdown on the same strip.
 
 Components:
 Codex is the one harness with several *independent* logins: ACC registers extra
@@ -621,12 +621,11 @@ def terminal_banners_for_entries(
     status: Mapping[str, Any] | None = None,
     now: float | None = None,
 ) -> dict[str, TerminalBanner]:
-    """Compose identity tags with available reset timing and limit state.
+    """Compose identity tags with applicable reset timing and limit state.
 
     This is the sole producer for the existing top-left rate-limit label host.
-    Healthy Codex accounts can show their next reset beside the identity tag;
-    healthy single-login harnesses remain identity-only. A blocked account
-    keeps its limit color and limited flag.
+    Codex reset countdowns are omitted while limit colors and credit notices
+    remain visible. Other blocked harnesses retain their countdowns.
 
     Parameters: entries - published status rows keyed by note_id or tmux_name; status - optional pre-read poller snapshot; now - optional epoch time.
 
@@ -640,7 +639,6 @@ def terminal_banners_for_entries(
             rows,
             status=document,
             now=now,
-            include_healthy_codex=True,
         )
         if document
         else {}
@@ -658,13 +656,14 @@ def terminal_banners_for_entries(
         instance_tag = _instance_tag(entry)
         if timer is None and not instance_tag:
             continue
+        hide_reset = timer is not None and timer.cli == "codex" and timer.deadline > 0
         prefix = " · ".join(
-            part for part in (instance_tag, timer.prefix if timer else "") if part
+            part for part in (instance_tag, timer.prefix if timer and not hide_reset else "") if part
         )
         limited = timer is not None and timer.exhausted
         banner = TerminalBanner(
             prefix=prefix,
-            deadline=int(timer.deadline) if timer else 0,
+            deadline=int(timer.deadline) if timer and not hide_reset else 0,
             rgb=timer.rgb if limited and timer is not None else CODEX_INSTANCE_RGB,
             limited=limited,
         )

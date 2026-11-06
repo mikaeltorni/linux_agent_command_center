@@ -117,7 +117,12 @@ def test_codex_instance_indicator_stays_visible_while_budget_remains():
 
 
 def test_codex_instance_and_rate_limit_share_one_top_left_banner():
-    """Rate-limit text follows CXn in the existing banner instead of overlapping it."""
+    """Keep the blocked Codex identity and color without a countdown.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
     status = _codex_instances(
         [
             {
@@ -133,11 +138,12 @@ def test_codex_instance_and_rate_limit_share_one_top_left_banner():
 
     banners = R.terminal_banners_for_entries(entries, status=status, now=NOW)
 
-    assert banners["n2"].prefix == "CX2 · reset"
-    assert banners["n2"].deadline == NOW + 600
+    assert banners["n2"].prefix == "CX2"
+    assert banners["n2"].deadline == 0
     assert banners["n2"].rgb == R.EMPTY_RGB
     # The outline reads this flag to paint the whole terminal border red.
     assert banners["n2"].limited is True
+    print(None)
 
 
 def test_lone_grok_terminal_keeps_gk1_identity_banner():
