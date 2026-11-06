@@ -22,7 +22,7 @@ class Terminal:
         return True
 
 
-@pytest.mark.parametrize("failure", [None, "dirty", "visibility", "push", "cancel", "skip", "armed", "long-skip", "discord-close", "discord-keep", "discord-armed", "discord-fail", "discord-absent", "changed", "visibility-changed"])
+@pytest.mark.parametrize("failure", [None, "dirty", "visibility", "push", "cancel", "skip", "armed", "long-skip", "discord-close", "discord-keep", "discord-armed", "discord-fail", "discord-absent", "changed", "visibility-changed", "status-error"])
 def test_shutdown_pushes_private_repositories_only(tmp_path, monkeypatch, failure):
     """Push all private branches before invoking the guarded poweroff.
 
@@ -38,6 +38,8 @@ def test_shutdown_pushes_private_repositories_only(tmp_path, monkeypatch, failur
     projects = tmp_path / "projects"
     for name in ("private", "public"):
         (projects / name / ".git").mkdir(parents=True)
+    if failure == "status-error":
+        (projects / "notes (Copy)" / ".git").mkdir(parents=True)
     linked = projects / ".worktrees" / "private-linked"
     linked.mkdir(parents=True)
     (linked / ".git").touch()
@@ -68,7 +70,8 @@ def test_shutdown_pushes_private_repositories_only(tmp_path, monkeypatch, failur
         calls.append(command)
         output = ""
         if command[:2] == ["git", "-C"] and command[3:7] == ["remote", "get-url", "--push", "--all"]:
-            output = f"https://github.com/example/{Path(command[2]).name}.git\n"
+            repo_name = "broken-notes" if Path(command[2]).name == "notes (Copy)" else Path(command[2]).name
+            output = f"https://github.com/example/{repo_name}.git\n"
             if failure == "changed" and Path(command[2]).name == "private" and sum(call == command for call in calls) > 1:
                 output = "https://github.com/example/public.git\n"
         elif command[:3] == ["gh", "repo", "view"]:
@@ -77,6 +80,8 @@ def test_shutdown_pushes_private_repositories_only(tmp_path, monkeypatch, failur
                 output = "PUBLIC\n"
         if failure == "visibility" and command[:3] == ["gh", "repo", "view"] and "private.git" in command[3]:
             raise subprocess.CalledProcessError(1, command)
+        if failure == "status-error" and "status" in command and Path(command[2]).name == "notes (Copy)":
+            raise subprocess.CalledProcessError(128, command, stderr="fatal: bad object HEAD")
         if failure == "dirty" and "status" in command:
             output = "?? uncommitted.txt\n"
         if failure == "cancel" and "push" in command:
@@ -134,7 +139,10 @@ def test_shutdown_pushes_private_repositories_only(tmp_path, monkeypatch, failur
     else:
         assert not guards
         assert not any("public" in call[2] for call in pushes)
-        if failure not in {"push", "cancel", "changed", "visibility-changed"}:
+        if failure == "status-error":
+            assert len(pushes) == 2
+            assert all("private" in push[2] for push in pushes)
+        if failure not in {"push", "cancel", "changed", "visibility", "visibility-changed", "status-error"}:
             assert not pushes
     print(None)
 

@@ -5268,25 +5268,34 @@ def backup_private_repositories(projects_root: Path) -> bool:
                 if ".git" in children:
                     children.remove(".git")
         private = []
+        failures = []
         for repo in repositories:
-            remote, visibility = github_push_destination(repo)
-            if visibility == "PUBLIC":
-                continue
-            dirty = subprocess.run(
-                ["git", "-C", str(repo), "status", "--porcelain", "--untracked-files=normal"],
-                check=True, capture_output=True, text=True, timeout=30,
-            ).stdout
-            if dirty:
-                raise RuntimeError(f"private checkout has uncommitted changes: {repo}")
-            private.append((repo, remote))
+            try:
+                remote, visibility = github_push_destination(repo)
+                if visibility == "PUBLIC":
+                    continue
+                dirty = subprocess.run(
+                    ["git", "-C", str(repo), "status", "--porcelain", "--untracked-files=normal"],
+                    check=True, capture_output=True, text=True, timeout=30,
+                ).stdout
+                if dirty:
+                    raise RuntimeError(f"private checkout has uncommitted changes: {repo}")
+                private.append((repo, remote))
+            except (OSError, subprocess.SubprocessError, RuntimeError) as exc:
+                failures.append(f"{repo}: {exc}")
         for repo, remote in private:
-            current, visibility = github_push_destination(repo)
-            if current != remote:
-                raise RuntimeError(f"push destination changed during backup: {repo}")
-            if visibility != "PRIVATE":
-                raise RuntimeError(f"repository is no longer verified private: {repo}")
-            subprocess.run(["git", "-C", str(repo), "push", "--all", "origin"],
-                           check=True, capture_output=True, text=True, timeout=300)
+            try:
+                current, visibility = github_push_destination(repo)
+                if current != remote:
+                    raise RuntimeError(f"push destination changed during backup: {repo}")
+                if visibility != "PRIVATE":
+                    raise RuntimeError(f"repository is no longer verified private: {repo}")
+                subprocess.run(["git", "-C", str(repo), "push", "--all", "origin"],
+                               check=True, capture_output=True, text=True, timeout=300)
+            except (OSError, subprocess.SubprocessError, RuntimeError) as exc:
+                failures.append(f"{repo}: {exc}")
+        if failures:
+            raise RuntimeError("; ".join(failures))
     except (OSError, subprocess.SubprocessError, RuntimeError) as exc:
         print(f"Shutdown cancelled: private repository backup failed: {exc}", file=sys.stderr)
         print(False)
