@@ -5618,6 +5618,27 @@ def cmd_model_status(args) -> int:
     return 0
 
 
+def close_discord() -> bool:
+    """Ask the current user's Discord processes to terminate.
+
+    Parameters: none.
+    Returns: True when Discord was signalled or was not running.
+    """
+    print("parameters=none")
+    try:
+        result = subprocess.run(["pkill", "-u", str(os.getuid()), "-i", "-x", "discord"],
+                                capture_output=True, text=True, timeout=10)
+        success = result.returncode in (0, 1)
+    except (OSError, subprocess.SubprocessError) as exc:
+        print(f"Unable to close Discord: {exc}", file=sys.stderr)
+        print(False)
+        return False
+    if not success:
+        print("Unable to close Discord; shutdown request was not armed.", file=sys.stderr)
+    print(success)
+    return success
+
+
 def cmd_request_shutdown(_args) -> int:
     """Arm shutdown or run the guarded shutdown after confirmation.
 
@@ -5625,6 +5646,9 @@ def cmd_request_shutdown(_args) -> int:
     Returns: zero on success or cancellation, or one when preparation fails.
     """
     print(f"_args={_args}")
+    if not _args.keep_discord and not close_discord():
+        print(1)
+        return 1
     with locked_state() as state:
         clean_stale_agents(state)
         scan_live_agents(state)
@@ -9428,6 +9452,7 @@ def _build_parser():
     window_wait.set_defaults(func=cmd_w)
     shutdown = sub.add_parser("request-shutdown", aliases=["rs"])
     shutdown.add_argument("-np", "--no-push", dest="no_push", action="store_true", help="skip private repository backup")
+    shutdown.add_argument("-dc", "--dont-close-discord", dest="keep_discord", action="store_true", help="leave Discord running")
     shutdown.set_defaults(func=cmd_request_shutdown)
     sub.add_parser("cancel-shutdown").set_defaults(func=cmd_cancel_shutdown)
     sub.add_parser("reset").set_defaults(func=cmd_reset)
