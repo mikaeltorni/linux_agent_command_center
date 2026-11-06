@@ -132,9 +132,11 @@ def test_shutdown_pushes_private_repositories_only(tmp_path, monkeypatch, failur
         arguments[0] = "request-shutdown"
     if failure == "discord-keep":
         arguments.append("-dc")
-    assert tracker.main(arguments) == (0 if failure in {None, "skip", "armed", "long-skip", "discord-close", "discord-keep", "discord-armed", "discord-absent", "local-only", "stale", "stale-fetch"} else 1)
+    assert tracker.main(arguments) == (0 if failure in {None, "skip", "armed", "long-skip", "discord-close", "discord-keep", "discord-armed", "discord-absent", "local-only", "stale", "stale-fetch", "dirty"} else 1)
     pushes = [call for call in calls if "push" in call]
     guards = [call for call in calls if str(helper) == call[0]]
+    if failure == "dirty":
+        assert not any(call[:2] == ["git", "-C"] and ("add" in call or "commit" in call) for call in calls)
     if failure == "stale-fetch":
         assert any(call[:2] == ["git", "-C"] and "fetch" in call and "--no-write-fetch-head" in call for call in calls)
     if failure == "fetch-mismatch":
@@ -156,7 +158,7 @@ def test_shutdown_pushes_private_repositories_only(tmp_path, monkeypatch, failur
     elif failure in {"skip", "long-skip", "discord-close", "discord-keep", "discord-absent"}:
         assert not pushes
         assert len(guards) == 1
-    elif failure in {None, "local-only", "stale", "stale-fetch"}:
+    elif failure in {None, "local-only", "stale", "stale-fetch", "dirty"}:
         assert len(pushes) == 2
         assert all("private" in push[2] for push in pushes)
         assert all(push[-1] == "origin" for push in pushes)

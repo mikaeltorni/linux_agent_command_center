@@ -5300,7 +5300,7 @@ def backup_private_repositories(projects_root: Path) -> bool:
     """Push local branches of verified private GitHub repositories.
 
     Parameters: projects_root - directory containing local project checkouts.
-    Returns: True when all private checkouts are clean and their branches were pushed.
+    Returns: True when every private branch was pushed or already backed up.
     """
     print(f"projects_root={projects_root}")
     try:
@@ -5339,7 +5339,7 @@ def backup_private_repositories(projects_root: Path) -> bool:
                     check=True, capture_output=True, text=True, timeout=30,
                 ).stdout
                 if dirty:
-                    failures.append(f"private checkout has uncommitted changes: {repo}")
+                    print(f"Leaving uncommitted changes locally: {repo}")
                 private.append((repo, remote))
             except (OSError, subprocess.SubprocessError, RuntimeError) as exc:
                 failures.append(f"{repo}: {exc}")
