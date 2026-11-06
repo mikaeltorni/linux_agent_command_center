@@ -2001,8 +2001,13 @@ After graphical login following a reboot, Phrase Automation automatically
 reopens saved sessions for unbenched **In Progress** tasks, including sessions
 whose tmux panes disappeared. Recovery runs once per boot in a background
 worker, uses the task's exact saved conversation, and skips already attached
-windows. Historical and ambiguous bookmarks are not launched; a note without
-an identifiable saved conversation remains available for explicit recovery.
+windows. Automatic startup reopening avoids GNOME monitor 1: a remembered
+connected monitor other than 1 is retained, otherwise the primary display or
+another connected monitor is used. If no alternative can be verified, the
+window is not reopened automatically. Manual reopening continues to use the
+remembered monitor. Historical and ambiguous bookmarks are not launched; a
+note without an identifiable saved conversation remains available for explicit
+recovery.
 ACC's separate `sessions restore` bulk-history opt-in remains disabled by
 default; it is not needed for this In Progress recovery.
 
