@@ -5330,7 +5330,7 @@ def poweroff(no_push: bool | None = None) -> bool:
             return False
         if request_time is not None:
             with locked_state() as state:
-                if not state.get("shutdown_requested") or state.get("shutdown_requested_at") != request_time or state.get("agents"):
+                if not state.get("shutdown_requested") or state.get("shutdown_requested_at") != request_time or active_agents(state):
                     print("Shutdown request was cancelled or an agent started during backup.")
                     print(False)
                     return False
@@ -5547,13 +5547,18 @@ def prune_retired_end_hook_agents(state: dict) -> None:
 
 
 def cmd_finish(args) -> int:
-    """Retire a wrapper on process exit without treating exit as a completed turn."""
+    """Retire a wrapper and trigger an armed shutdown when active turns end.
+
+    Parameters: args - parsed finish command containing token and exit status.
+    Returns: zero after processing the wrapper exit.
+    """
+    print(f"args={args}")
     should_poweroff = False
     with locked_state() as state:
         agent = state.get("agents", {}).pop(args.token, None)
         prune_retired_end_hook_agents(state)
         clean_stale_agents(state)
-        should_poweroff = bool(state.get("shutdown_requested") and not state.get("agents"))
+        should_poweroff = bool(state.get("shutdown_requested") and not active_agents(state))
         if agent:
             append_log(f"finish {agent.get('kind')} {agent.get('label')} status={args.status}")
             feature_key = str(agent.get("feature_key") or "").strip()
@@ -5585,6 +5590,7 @@ def cmd_finish(args) -> int:
             append_log(f"wrapper exit ignored for finish speech token={args.token}")
     if should_poweroff:
         poweroff()
+    print(0)
     return 0
 
 

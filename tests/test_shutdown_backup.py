@@ -93,7 +93,7 @@ def test_shutdown_pushes_private_repositories_only(tmp_path, monkeypatch, failur
     monkeypatch.setattr(tracker, "clean_stale_agents", lambda state: None)
     monkeypatch.setattr(tracker, "scan_live_agents", lambda state: None)
     monkeypatch.setattr(tracker, "process_pending_qwen_interrupts", lambda state: None)
-    monkeypatch.setattr(tracker, "active_agents", lambda state: [{"label": "agent"}] if failure in {"armed", "discord-armed"} else [])
+    monkeypatch.setattr(tracker, "active_agents", lambda state: [{"label": "agent"}] if failure in {"armed", "discord-armed"} and not state.get("_finished_test") else [])
     monkeypatch.setattr(tracker, "print_agents", lambda agents, state: None)
     monkeypatch.setattr(tracker, "append_log", lambda text: None)
     monkeypatch.setattr(tracker.subprocess, "run", run)
@@ -119,6 +119,7 @@ def test_shutdown_pushes_private_repositories_only(tmp_path, monkeypatch, failur
         assert state["shutdown_no_push"] is True
         assert [call[0] for call in calls] == ["pkill"]
         state["agents"] = {"agent": {}}
+        state["_finished_test"] = True
         assert tracker.main(["finish", "--token", "agent"]) == 0
         assert calls[-1] == [str(helper), "poweroff"]
         assert sum(call[0] == "pkill" for call in calls) == 1
@@ -178,4 +179,70 @@ def test_armed_request_survives_tracker_restart(tmp_path, monkeypatch, capsys):
     assert restored["shutdown_requested_at"] == initial["shutdown_requested_at"]
     assert restored["shutdown_no_push"] is True
     assert "Shutdown is armed" in capsys.readouterr().out
+    print(None)
+
+
+@pytest.mark.parametrize("start_during_backup", [False, True])
+def test_finish_shutdown_ignores_idle_sessions_but_respects_new_work(tmp_path, monkeypatch, start_during_backup):
+    """Use active turns when deciding whether finishing work permits shutdown.
+
+    Parameters: tmp_path - isolated home; monkeypatch - patching fixture; start_during_backup - whether another turn starts during backup.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} start_during_backup={start_during_backup}")
+    scripts = Path(__file__).resolve().parents[1] / "scripts"
+    loader = SourceFileLoader("shutdown_idle_regression", str(scripts / "codex-agent-tracker"))
+    tracker = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(tracker)
+    helper = tmp_path / ".local/bin/safe-system-action"
+    helper.parent.mkdir(parents=True)
+    helper.touch()
+    state = {"shutdown_requested": True, "shutdown_requested_at": "request", "agents": {"finished": {}, "idle": {"active_turn": False}}}
+    calls = []
+
+    @contextmanager
+    def state_context():
+        """Yield isolated tracker state.
+
+        Parameters: none.
+        Returns: context yielding the test state.
+        """
+        print("parameters=none")
+        yield state
+        print(None)
+
+    def backup(projects_root):
+        """Simulate completed backup and optionally start another turn.
+
+        Parameters: projects_root - project root requested by the tracker.
+        Returns: True for a successful backup.
+        """
+        print(f"projects_root={projects_root}")
+        calls.append("backup")
+        if start_during_backup:
+            state["agents"]["idle"]["active_turn"] = True
+        print(True)
+        return True
+
+    def run(command, **kwargs):
+        """Record the guarded command without executing it.
+
+        Parameters: command - subprocess argument list; kwargs - subprocess options.
+        Returns: successful fake subprocess result.
+        """
+        print(f"command={command} kwargs={kwargs}")
+        calls.append(command)
+        result = subprocess.CompletedProcess(command, 0)
+        print(result)
+        return result
+
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(tracker, "locked_state", state_context)
+    monkeypatch.setattr(tracker, "clean_stale_agents", lambda state: [])
+    monkeypatch.setattr(tracker, "append_log", lambda message: None)
+    monkeypatch.setattr(tracker, "backup_private_repositories", backup)
+    monkeypatch.setattr(tracker.subprocess, "run", run)
+    assert tracker.main(["finish", "--token", "finished"]) == 0
+    assert calls[0] == "backup"
+    assert ([str(helper), "poweroff"] in calls) is not start_during_backup
     print(None)
