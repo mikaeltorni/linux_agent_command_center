@@ -5317,7 +5317,17 @@ def backup_private_repositories(projects_root: Path) -> bool:
             raise error
         for directory, children, files in os.walk(projects_root, onerror=walk_error):
             if ".git" in children or ".git" in files:
-                repositories.append(Path(directory))
+                repo = Path(directory)
+                if ".git" in files:
+                    pointer = (repo / ".git").read_text(encoding="utf-8").strip()
+                    if pointer.startswith("gitdir: "):
+                        target = Path(pointer[len("gitdir: "):])
+                        if not target.is_absolute():
+                            target = repo / target
+                        if not target.is_dir():
+                            print(f"Skipping archived worktree with missing Git directory: {repo}")
+                            continue
+                repositories.append(repo)
                 if ".git" in children:
                     children.remove(".git")
         private = []

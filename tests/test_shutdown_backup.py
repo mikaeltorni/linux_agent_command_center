@@ -22,7 +22,7 @@ class Terminal:
         return True
 
 
-@pytest.mark.parametrize("failure", [None, "dirty", "visibility", "push", "cancel", "skip", "armed", "long-skip", "discord-close", "discord-keep", "discord-armed", "discord-fail", "discord-absent", "changed", "visibility-changed", "status-error", "local-only", "non-origin", "stale", "stale-fetch", "diverged", "fetch-mismatch"])
+@pytest.mark.parametrize("failure", [None, "dirty", "visibility", "push", "cancel", "skip", "armed", "long-skip", "discord-close", "discord-keep", "discord-armed", "discord-fail", "discord-absent", "changed", "visibility-changed", "status-error", "local-only", "non-origin", "stale", "stale-fetch", "diverged", "fetch-mismatch", "archived"])
 def test_shutdown_pushes_private_repositories_only(tmp_path, monkeypatch, failure):
     """Push all private branches before invoking the guarded poweroff.
 
@@ -44,7 +44,13 @@ def test_shutdown_pushes_private_repositories_only(tmp_path, monkeypatch, failur
         (projects / "scratch" / ".git").mkdir(parents=True)
     linked = projects / ".worktrees" / "private-linked"
     linked.mkdir(parents=True)
-    (linked / ".git").touch()
+    metadata = projects / "private" / ".git" / "worktrees" / "private-linked"
+    metadata.mkdir(parents=True)
+    (linked / ".git").write_text(f"gitdir: {metadata}\n")
+    if failure == "archived":
+        archived = projects / "archive" / "copied-worktree"
+        archived.mkdir(parents=True)
+        (archived / ".git").write_text("gitdir: /missing/deleted-worktree/gitdir\n")
     helper = tmp_path / ".local/bin/safe-system-action"
     helper.parent.mkdir(parents=True)
     helper.touch()
@@ -70,6 +76,8 @@ def test_shutdown_pushes_private_repositories_only(tmp_path, monkeypatch, failur
         """
         print(f"command={command} kwargs={kwargs}")
         calls.append(command)
+        if failure == "archived" and command[:2] == ["git", "-C"] and Path(command[2]).name == "copied-worktree":
+            raise subprocess.CalledProcessError(128, command, stderr="fatal: not a git repository: /missing/deleted-worktree/gitdir")
         output = ""
         if command[:2] == ["git", "-C"] and command[3:] == ["remote"]:
             output = ("upstream\n" if failure == "non-origin" else "") if Path(command[2]).name == "scratch" else "origin\n"
@@ -132,7 +140,7 @@ def test_shutdown_pushes_private_repositories_only(tmp_path, monkeypatch, failur
         arguments[0] = "request-shutdown"
     if failure == "discord-keep":
         arguments.append("-dc")
-    assert tracker.main(arguments) == (0 if failure in {None, "skip", "armed", "long-skip", "discord-close", "discord-keep", "discord-armed", "discord-absent", "local-only", "stale", "stale-fetch", "dirty"} else 1)
+    assert tracker.main(arguments) == (0 if failure in {None, "skip", "armed", "long-skip", "discord-close", "discord-keep", "discord-armed", "discord-absent", "local-only", "stale", "stale-fetch", "dirty", "archived"} else 1)
     pushes = [call for call in calls if "push" in call]
     guards = [call for call in calls if str(helper) == call[0]]
     if failure == "dirty":
@@ -158,7 +166,7 @@ def test_shutdown_pushes_private_repositories_only(tmp_path, monkeypatch, failur
     elif failure in {"skip", "long-skip", "discord-close", "discord-keep", "discord-absent"}:
         assert not pushes
         assert len(guards) == 1
-    elif failure in {None, "local-only", "stale", "stale-fetch", "dirty"}:
+    elif failure in {None, "local-only", "stale", "stale-fetch", "dirty", "archived"}:
         assert len(pushes) == 2
         assert all("private" in push[2] for push in pushes)
         assert all(push[-1] == "origin" for push in pushes)
