@@ -210,7 +210,7 @@ MANAGEMENT_COMMANDS: dict[str, str] = {
     "goal-default": "read or set whether prompts get the default /goal prefix",
     "pp": "enable, disable, or configure discovered skills per harness (including ORIGINAL+V2)",
     "codex-select": "switch the persisted Codex login (the `catN` front-end)",
-    "s": "refresh every configured rate-limit harness once and probe every registered Codex account",
+    "s": "refresh every configured rate-limit harness; probe Codex accounts with idle windows, skip rolling ones",
     "voice": "read or set the announcement voice",
     "announce": "speak one announcement through the ACC TTS engine",
     "clarify": "speak the clarify prompt for a pending AskUserQuestion",
@@ -257,8 +257,8 @@ MANAGEMENT_EXAMPLES: dict[str, tuple[str, ...]] = {
     ),
     "rs": ("acc rs                             shut down after tracked agents finish",),
     "s": (
-        "acc s                          poll each configured rate-limit harness and probe every registered Codex account",
-        "acc s -nn                       run the same refresh without adding the probe to Phrase Automation notes",
+        "acc s                          refresh harnesses; probe idle Codex windows (ambiguous full windows take about 3 minutes)",
+        "acc s -nn                       same refresh; unverified windows are deferred and probes add no notes",
     ),
     "sessions": ('acc sessions rename SESSION_ID "New summary"',),
     "dws": (

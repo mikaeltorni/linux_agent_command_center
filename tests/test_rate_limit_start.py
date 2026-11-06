@@ -38,7 +38,12 @@ def test_parser_exposes_acc_s_and_optional_no_note_flag():
 def test_rate_limit_start_spawns_one_probe_per_registered_codex_instance(
     monkeypatch, tmp_path
 ):
-    """Each registered account gets a low-effort GPT-6 Astra child with no skills."""
+    """Start probes for registered accounts with an idle window.
+
+    Parameters: monkeypatch - pytest isolation fixture; tmp_path - temporary project.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
     tracker = load_tracker()
     spawned: list[tuple[int, str]] = []
 
@@ -50,6 +55,14 @@ def test_rate_limit_start_spawns_one_probe_per_registered_codex_instance(
         "list_instances",
         lambda: [{"id": 1}, {"id": 3}],
     )
+    now = tracker.time.time()
+    monkeypatch.setattr(tracker, "_refresh_configured_rate_limits", lambda: True)
+    monkeypatch.setattr(tracker, "read_rate_limit_status", lambda: {"clis": {"codex": {"instances": [
+        {"id": ident, "observed_at": now, "windows": [
+            {"label": "5h", "used_percent": 1, "resets_at": now - 1},
+            {"label": "week", "used_percent": 1, "resets_at": now + 86400},
+        ]} for ident in (1, 3)
+    ]}}})
     monkeypatch.setattr(
         tracker,
         "_spawn_rate_limit_probe",
@@ -58,6 +71,7 @@ def test_rate_limit_start_spawns_one_probe_per_registered_codex_instance(
 
     assert tracker.cmd_rate_limit_start(tracker.parse_args(["s"])) == 0
     assert spawned == [(1, str(tmp_path)), (3, str(tmp_path))]
+    print(None)
 
 
 def test_rate_limit_probe_uses_shared_ca_gpt6_low_argv(monkeypatch):
@@ -169,7 +183,12 @@ def test_rate_limit_probe_closes_its_session_if_cleanup_cannot_be_scheduled(
 
 
 def test_rate_limit_probe_launch_skips_title_summarization(monkeypatch, tmp_path):
-    """Background probes avoid title API calls and preserve their exact prompt."""
+    """Background probes avoid title API calls and preserve the explicit model.
+
+    Parameters: monkeypatch - pytest isolation fixture; tmp_path - temporary project.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
     tracker = load_tracker()
     launched = {}
 
@@ -203,8 +222,9 @@ def test_rate_limit_probe_launch_skips_title_summarization(monkeypatch, tmp_path
     )
     assert tracker.cmd_launch_codex(args) == 0
     assert launched["prompt"] == "Do not think. Say nothing."
-    assert launched["kwargs"]["model"] == tracker.RATE_LIMIT_PROBE_MODEL
+    assert launched["kwargs"]["model"] == "gpt-6-luna"
     assert launched["kwargs"]["reasoning_effort"] == "low"
+    print(None)
 
 
 def test_rate_limit_probe_metadata_preserves_quiet_child_settings(

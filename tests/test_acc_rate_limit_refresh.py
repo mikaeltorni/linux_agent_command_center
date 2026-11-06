@@ -53,6 +53,14 @@ def prepare_tracker(
     monkeypatch.setattr(tracker, "resolve_project_root", lambda: str(tmp_path))
     monkeypatch.setattr(tracker, "require_git_project_root", lambda _path: None)
     monkeypatch.setattr(tracker, "list_instances", lambda: rows)
+    now = tracker.time.time()
+    status = {"clis": {"codex": {"instances": [
+        {"id": row["id"], "observed_at": now, "windows": [
+            {"label": "5h", "used_percent": 10, "resets_at": now - 1},
+            {"label": "week", "used_percent": 10, "resets_at": now + 86400},
+        ]} for row in rows
+    ]}}}
+    monkeypatch.setattr(tracker, "read_rate_limit_status", lambda: status)
     monkeypatch.setattr(
         tracker.shutil,
         "which",
@@ -170,6 +178,13 @@ def test_acc_s_pins_instance_two_probe_to_its_codex_home(monkeypatch, tmp_path):
     monkeypatch.setattr(tracker, "resolve_project_root", lambda: str(tmp_path))
     monkeypatch.setattr(tracker, "require_git_project_root", lambda _path: None)
     monkeypatch.setattr(tracker, "list_instances", lambda: [{"id": 2}])
+    now = tracker.time.time()
+    monkeypatch.setattr(tracker, "read_rate_limit_status", lambda: {"clis": {"codex": {"instances": [
+        {"id": 2, "observed_at": now, "windows": [
+            {"label": "5h", "used_percent": 1, "resets_at": now - 1},
+            {"label": "week", "used_percent": 1, "resets_at": now + 86400},
+        ]}
+    ]}}})
     monkeypatch.setattr(tracker, "_tracker_executable_path", lambda: "/home/test/.local/bin/acc")
     monkeypatch.setattr(
         tracker.shutil,
@@ -289,8 +304,168 @@ def test_acc_s_help_explains_all_harness_and_account_refresh(
     assert tracker.main(["help", "s"]) == 0
     output = capsys.readouterr().out.lower()
     assert "every configured rate-limit harness" in output
-    assert "every registered codex account" in output
+    assert "idle windows" in output
+    assert "skip rolling" in output
+    assert "unverified windows are deferred" in output
     assert "acc s -nn" in output
     assert poller_calls == []
     assert probe_calls == []
+    print(None)
+
+
+def test_acc_s_skips_only_instances_with_both_live_windows_running(monkeypatch, tmp_path):
+    """Skip an already running account while probing accounts with idle windows.
+
+    Parameters: monkeypatch - pytest isolation fixture; tmp_path - isolated project.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    tracker, poller_calls, probe_calls = prepare_tracker(monkeypatch, tmp_path)
+    now = tracker.time.time()
+    status = {"clis": {"codex": {"instances": [
+        {"id": 1, "observed_at": now, "windows": [
+            {"label": "5h", "used_percent": 10, "resets_at": now + 3600},
+            {"label": "week", "used_percent": 30, "resets_at": now + 86400},
+        ]},
+        {"id": 2, "observed_at": now, "windows": [
+            {"label": "5h", "used_percent": 10, "resets_at": now + 3600},
+            {"label": "week", "used_percent": 0, "resets_at": now + 604800},
+        ]},
+        {"id": 3, "observed_at": now, "windows": [
+            {"label": "5h", "used_percent": 0, "resets_at": now - 1},
+            {"label": "week", "used_percent": 10, "resets_at": now + 86400},
+        ]},
+    ]}}}
+    monkeypatch.setattr(tracker, "read_rate_limit_status", lambda: status)
+    later = {"clis": {"codex": {"instances": [
+        {"id": 2, "observed_at": now + 190, "windows": [
+            {"label": "5h", "used_percent": 10, "resets_at": now + 3600},
+            {"label": "week", "used_percent": 0, "resets_at": now + 604990},
+        ]},
+    ]}}}
+    waits = []
+    monkeypatch.setattr(tracker, "_wait_for_rate_limit_observations", lambda: waits.append(list(probe_calls)) or (later, now + 190), raising=False)
+    for argv in (["s"], ["s", "-nn"]):
+        assert tracker.main(argv) == 0
+    assert probe_calls == [(3, str(tmp_path)), (2, str(tmp_path))] * 2
+    assert waits == [[(3, str(tmp_path))], [(3, str(tmp_path)), (2, str(tmp_path)), (3, str(tmp_path))]]
+    assert poller_calls == [["/home/test/.local/bin/agentic-cli-status", "--once"]] * 2
+    print(None)
+
+
+@pytest.mark.parametrize(
+    ("scenario", "expected_exit", "expected_probes"),
+    [("fixed", 0, []), ("moving", 0, [1]), ("unrefreshed", 1, []),
+     ("missing", 1, []), ("stale", 1, []), ("other_home", 1, []),
+     ("partial", 1, []), ("duplicate", 1, []), ("invalid", 1, []), ("changed_source", 1, []),
+     ("expired_old", 1, [])],
+)
+def test_acc_s_resolves_full_timers_and_defers_unverified_accounts(
+    monkeypatch, tmp_path, scenario, expected_exit, expected_probes
+):
+    """Use fresh independent observations before launching an account probe.
+
+    Parameters: monkeypatch - pytest fixture; tmp_path - project path; scenario - observation variant; expected_exit - expected command result; expected_probes - account IDs expected to launch.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path} scenario={scenario} expected_exit={expected_exit} expected_probes={expected_probes}")
+    tracker, poller_calls, probe_calls = prepare_tracker(monkeypatch, tmp_path)
+    now = tracker.time.time()
+    account = {"id": 1, "home": "/account-one"}
+    monkeypatch.setattr(tracker, "list_instances", lambda: [account])
+    observed = now - 400 if scenario == "stale" else now
+    home = "/different" if scenario == "other_home" else account["home"]
+    first = {"clis": {"codex": {"instances": [{
+        "id": 1, "home": home, "observed_at": observed, "source": "tmux_pane",
+        "windows": [
+            {"label": "5h", "used_percent": 0, "resets_at": now + 18000},
+            {"label": "week", "used_percent": 0, "resets_at": now + 604800},
+        ],
+    }]}}}
+    if scenario == "missing":
+        first = {"clis": {"codex": {"instances": []}}}
+    if scenario == "partial":
+        first["clis"]["codex"]["instances"][0]["windows"].pop()
+    if scenario == "duplicate":
+        first["clis"]["codex"]["instances"][0]["windows"].append(
+            {"label": "5h", "used_percent": 0, "resets_at": now + 18000})
+    if scenario == "invalid":
+        first["clis"]["codex"]["instances"][0]["windows"][0]["used_percent"] = "bad"
+    if scenario == "expired_old":
+        first["clis"]["codex"]["instances"][0]["observed_at"] = now - 20
+        first["clis"]["codex"]["instances"][0]["windows"][0]["resets_at"] = now - 10
+    monkeypatch.setattr(tracker, "read_rate_limit_status", lambda: first)
+    shift = 190 if scenario == "moving" else 0
+    later_at = now if scenario == "unrefreshed" else now + 190
+    later = {"clis": {"codex": {"instances": [{
+        "id": 1, "home": account["home"], "observed_at": later_at,
+        "source": "codex_sessions" if scenario == "changed_source" else "tmux_pane",
+        "windows": [
+            {"label": "5h", "used_percent": 0, "resets_at": now + 18000 + shift},
+            {"label": "week", "used_percent": 0, "resets_at": now + 604800 + shift},
+        ],
+    }]}}}
+    waits = []
+    monkeypatch.setattr(tracker, "_wait_for_rate_limit_observations", lambda: waits.append(True) or (later, now + 190))
+    assert tracker.main(["s"]) == expected_exit
+    assert [ident for ident, _ in probe_calls] == expected_probes
+    assert len(poller_calls) == 1
+    assert bool(waits) == (scenario in ("fixed", "moving", "unrefreshed", "changed_source"))
+    print(None)
+
+
+def test_ambiguous_observations_refresh_after_the_wait(monkeypatch, tmp_path):
+    """A second observation waits long enough and performs only a read-only poll.
+
+    Parameters: monkeypatch - pytest isolation fixture; tmp_path - isolated project path.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    tracker, _, _ = prepare_tracker(monkeypatch, tmp_path)
+    calls = []
+    status = {"clis": {}}
+    monkeypatch.setattr(tracker.time, "sleep", lambda seconds: calls.append(("sleep", seconds)))
+    monkeypatch.setattr(tracker, "_refresh_configured_rate_limits", lambda: calls.append(("poll",)) or True)
+    monkeypatch.setattr(tracker, "read_rate_limit_status", lambda: status)
+    observed, at = tracker._wait_for_rate_limit_observations()
+    assert calls == [("sleep", 190), ("poll",)]
+    assert observed is status and isinstance(at, float)
+    print(None)
+
+
+def test_acc_s_uses_fresh_authoritative_idle_metadata_over_carried_reset(monkeypatch, tmp_path):
+    """Start an idle account when metadata explicitly has no reset timer.
+
+    Parameters: monkeypatch - pytest isolation fixture; tmp_path - project path.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    tracker, _, probe_calls = prepare_tracker(monkeypatch, tmp_path)
+    now = tracker.time.time()
+    monkeypatch.setattr(tracker, "list_instances", lambda: [{"id": 1, "home": "/account-one"}])
+    status = {"clis": {"codex": {"instances": [{
+        "id": 1, "home": "/account-one", "observed_at": now, "source": "tmux_pane", "error": "old rollout unavailable", "stale": True, "windows": [
+            {"label": "5h", "used_percent": 0, "resets_at": now + 10000},
+            {"label": "week", "used_percent": 20, "resets_at": now + 100000},
+        ],
+        "timer_observed_at": now, "timer_home": "/account-one",
+        "timer_windows": [
+            {"label": "5h", "used_percent": 0, "resets_at": None},
+            {"label": "week", "used_percent": 20, "resets_at": now + 100000},
+        ],
+    }]}}}
+    monkeypatch.setattr(tracker, "read_rate_limit_status", lambda: status)
+    monkeypatch.setattr(tracker, "_wait_for_rate_limit_observations", lambda: pytest.fail("explicit idle metadata needs no wait"))
+    assert tracker.main(["s"]) == 0
+    assert probe_calls == [(1, str(tmp_path))]
+    entry = status["clis"]["codex"]["instances"][0]
+    entry["timer_home"] = "/another-account"
+    assert tracker.main(["s"]) == 1
+    entry["timer_home"] = "/account-one"
+    entry["timer_observed_at"] = now - 400
+    assert tracker.main(["s"]) == 1
+    entry["timer_observed_at"] = now
+    entry["timer_windows"][0].pop("resets_at")
+    assert tracker.main(["s"]) == 1
+    assert probe_calls == [(1, str(tmp_path))]
     print(None)
