@@ -22,7 +22,7 @@ class Terminal:
         return True
 
 
-@pytest.mark.parametrize("failure", [None, "dirty", "visibility", "push", "cancel"])
+@pytest.mark.parametrize("failure", [None, "dirty", "visibility", "push", "cancel", "skip", "armed", "long-skip"])
 def test_shutdown_pushes_private_repositories_only(tmp_path, monkeypatch, failure):
     """Push all private branches before invoking the guarded poweroff.
 
@@ -88,15 +88,26 @@ def test_shutdown_pushes_private_repositories_only(tmp_path, monkeypatch, failur
     monkeypatch.setattr(tracker, "clean_stale_agents", lambda state: None)
     monkeypatch.setattr(tracker, "scan_live_agents", lambda state: None)
     monkeypatch.setattr(tracker, "process_pending_qwen_interrupts", lambda state: None)
-    monkeypatch.setattr(tracker, "active_agents", lambda state: [])
+    monkeypatch.setattr(tracker, "active_agents", lambda state: [{"label": "agent"}] if failure == "armed" else [])
+    monkeypatch.setattr(tracker, "print_agents", lambda agents, state: None)
     monkeypatch.setattr(tracker, "append_log", lambda text: None)
     monkeypatch.setattr(tracker.subprocess, "run", run)
     monkeypatch.setattr(sys, "stdin", Terminal())
     monkeypatch.setattr("builtins.input", lambda prompt: "y")
-    assert tracker.main(["rs"]) == (0 if failure is None else 1)
+    arguments = ["request-shutdown", "-np"] if failure == "long-skip" else (["rs", "-np"] if failure in {"skip", "armed"} else ["rs"])
+    assert tracker.main(arguments) == (0 if failure in {None, "skip", "armed", "long-skip"} else 1)
     pushes = [call for call in calls if "push" in call]
     guards = [call for call in calls if str(helper) == call[0]]
-    if failure is None:
+    if failure == "armed":
+        assert state["shutdown_no_push"] is True
+        assert not calls
+        state["agents"] = {"agent": {}}
+        assert tracker.main(["finish", "--token", "agent"]) == 0
+        assert calls == [[str(helper), "poweroff"]]
+    elif failure in {"skip", "long-skip"}:
+        assert not pushes
+        assert len(guards) == 1
+    elif failure is None:
         assert len(pushes) == 2
         assert all("private" in push[2] for push in pushes)
         assert all(calls.index(push) < calls.index(guards[0]) for push in pushes)

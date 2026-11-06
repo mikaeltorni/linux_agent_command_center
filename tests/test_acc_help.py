@@ -367,3 +367,16 @@ def test_clipboard_help_keeps_goal_text_ahead_of_images() -> None:
         text = _reference(topic)
         assert "after prompt text on the same line" in " ".join(text.split()), topic
     print(None)
+
+
+def test_shutdown_help_documents_no_push() -> None:
+    """Describe the shutdown backup override in both help topics.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    for topic in ("rs", "request-shutdown"):
+        assert "-np" in _reference(topic), topic
+        assert "backup" in _reference(topic).lower(), topic
+    print(None)
