@@ -519,6 +519,12 @@ def test_record_session_persists_original_prompt_for_focused_copy(tmp_path):
 
 
 def test_resolve_summary_label_uses_feature_cache(tmp_path, monkeypatch):
+    """Use cached labels and a neutral fallback.
+
+    Parameters: tmp_path - isolated state; monkeypatch - isolated environment.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     label_path = tracker_sessions._feature_label_path(tmp_path, "/repo", "launch-1")
     label_path.parent.mkdir(parents=True, exist_ok=True)
@@ -536,7 +542,8 @@ def test_resolve_summary_label_uses_feature_cache(tmp_path, monkeypatch):
         feature_key="",
         raw_prompt="raw prompt text",
         root=tmp_path,
-    ) == "raw prompt text"
+    ) == "Task"
+    print(None)
 
 
 def test_session_summary_label_does_not_expire_with_project_cache(tmp_path, monkeypatch):
@@ -563,7 +570,12 @@ def test_session_summary_label_does_not_expire_with_project_cache(tmp_path, monk
 def test_resolve_summary_label_strips_goal_prefix_and_never_uses_raw_marker(
     tmp_path, monkeypatch
 ):
-    """Empty feature-label cache must not put RAW: or /goal into the AI summary."""
+    """Keep prompts out of the summary when the cache is empty.
+
+    Parameters: tmp_path - isolated state; monkeypatch - isolated environment.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     assert tracker_sessions.resolve_summary_label(
         "/repo",
@@ -571,7 +583,7 @@ def test_resolve_summary_label_strips_goal_prefix_and_never_uses_raw_marker(
         feature_key="",
         raw_prompt="/goal fix console title",
         root=tmp_path,
-    ) == "fix console title"
+    ) == "Task"
     plain = tracker_sessions.resolve_summary_label(
         "/repo",
         "grok",
@@ -579,7 +591,7 @@ def test_resolve_summary_label_strips_goal_prefix_and_never_uses_raw_marker(
         raw_prompt="plain task without goal",
         root=tmp_path,
     )
-    assert plain == "plain task without goal"
+    assert plain == "Task"
     assert not plain.startswith("RAW:")
     assert not plain.startswith("/goal")
     assert tracker_sessions.resolve_summary_label(
@@ -588,7 +600,8 @@ def test_resolve_summary_label_strips_goal_prefix_and_never_uses_raw_marker(
         feature_key="",
         raw_prompt="",
         root=tmp_path,
-    ) == "(codex)"
+    ) == "Task"
+    print(None)
 
 
 def test_format_plain_row_contains_required_fields():
