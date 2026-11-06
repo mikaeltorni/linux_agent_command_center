@@ -40,8 +40,8 @@ def _status_for_harness(cli: str, windows: list[dict]) -> dict:
     return result
 
 
-def test_instance_two_healthy_banner_has_a_ticking_reset_countdown():
-    """Show account two's own reset countdown without marking it limited.
+def test_instance_two_healthy_banner_has_no_reset_countdown():
+    """Show account two's identity without a reset countdown.
 
     Parameters: none.
     Returns: None.
@@ -70,13 +70,10 @@ def test_instance_two_healthy_banner_has_a_ticking_reset_countdown():
     banners = R.terminal_banners_for_entries(entries, status=status, now=NOW)
 
     banner = banners["cx2"]
-    assert banner.prefix == "CX2 · 5h reset"
-    assert banner.deadline == NOW + 7200
+    assert banner.prefix == "CX2"
+    assert banner.deadline == 0
     assert banner.rgb == R.CODEX_INSTANCE_RGB
     assert banner.limited is False
-    earlier = R.timer_text(banner.prefix, banner.deadline, now=NOW)
-    later = R.timer_text(banner.prefix, banner.deadline, now=NOW + 60)
-    assert earlier != later
     print(None)
 
 
