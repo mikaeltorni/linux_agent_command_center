@@ -29,6 +29,7 @@ ISC_COMPONENTS=(
   "nvidia_notify_hook|NVIDIA Codex (na/nvi) CLI install/refresh|on|setup_nvidia_notify_hook|detect_nvidia_notify_hook|uninstall_nvidia_notify_hook"
   "claude_integration|Claude Code ACC project-instruction hook|on|configure_claude_notifications|detect_claude_integration|uninstall_claude_integration"
   "agent_tracker|Codex agent tracker tmux service|on|configure_codex_agent_tracker|detect_agent_tracker|uninstall_agent_tracker"
+  "kitty_command_help|Kitty Ctrl+F1 ACC command reference|on|install_kitty_command_help|detect_kitty_command_help|uninstall_kitty_command_help|Core|agent_tracker"
   "agent_sessions|Agent tmux session list (Super+S)|on|configure_agent_sessions|detect_agent_sessions|uninstall_agent_sessions|Core|agent_tracker"
   "rate_limit_startup|Codex account boot rate-limit probes (acc s)|off|configure_rate_limit_startup|detect_rate_limit_startup|uninstall_rate_limit_startup|Core|agent_tracker"
   "pxpipe_proxy|pxpipe Claude proxy (significantly reduces Fable 5 usage)|off|install_pxpipe_proxy|detect_pxpipe_proxy|uninstall_pxpipe_proxy|Tweaks|agent_tracker"
