@@ -472,6 +472,7 @@ variable is printed by the built-in reference:
 
 ```bash
 acc help              # complete parameter reference
+acc help overview     # compact reference with shared flags shown once
 acc help ca           # narrow it to one command
 acc help claude       # narrow it to one runtime
 acc help dws          # default workspace: query, set, range, and environment override
@@ -479,10 +480,11 @@ acc help ws           # current repository: query, assign, clear, and registrati
 acc help projects     # list/add usage, path default, name/label/color options, and examples
 ```
 
-In Kitty, press **Ctrl+F1** (either Ctrl key) to open this reference in an
-overlay. Scroll or search with `less` and press `q` to close it. The
-`kitty_command_help` installer component installs the shortcut; Kitty reads it
-when its configuration is loaded.
+In Kitty, press **Ctrl+F1** (either Ctrl key) to open the compact reference in
+a separate scrollable window. This window is independent of Phrase Automation.
+The `kitty_command_help` installer component installs the shortcut; reload the
+Kitty configuration or start a new Kitty instance to pick it up. The popup uses
+`zenity`, included in the installer’s runtime dependencies.
 
 Management help includes the live parser's accepted operands and nested
 subcommand options, with examples where available. Use `acc projects add --help`
