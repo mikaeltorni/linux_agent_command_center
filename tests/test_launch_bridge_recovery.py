@@ -167,6 +167,6 @@ def test_public_launch_retries_only_transient_title_failure(
         assert titled == ["Prepare release - no worktree"]
         assert tracker.read_project_feature_label(str(project), "isolated-session") == "Prepare release"
     else:
-        assert titled and titled[0].startswith("lets make sure")
+        assert titled == ["Task - no worktree"]
         assert tracker.read_project_feature_label(str(project), "isolated-session") == ""
     print(None)

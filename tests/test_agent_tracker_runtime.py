@@ -3753,7 +3753,12 @@ def test_warning_voice_default_and_override(monkeypatch):
 
 
 def test_summarized_prompt_title_falls_back_when_kitty_absent(monkeypatch):
-    """With no kitty CLI the title is the raw-prompt fallback, never a crash."""
+    """Use a neutral title when the kitty CLI is unavailable.
+
+    Parameters: monkeypatch - isolated title service.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
     tracker = load_tracker_module()
     monkeypatch.setattr(tracker, "external_kitty_description", lambda *a, **k: None)
     monkeypatch.setattr(tracker, "normalize_task_description", lambda prompt: prompt)
@@ -3768,8 +3773,9 @@ def test_summarized_prompt_title_falls_back_when_kitty_absent(monkeypatch):
         lambda path: "agent_command_center-wt-title-proj-worktree",
     )
     assert tracker.summarized_prompt_title("fix the crash", "/repo") == (
-        "fix the crash - agent_command_center-wt-title-proj-worktree"
+        "Task - agent_command_center-wt-title-proj-worktree"
     )
+    print(None)
 
 
 def test_summarized_prompt_title_reuses_stored_session_label(monkeypatch):

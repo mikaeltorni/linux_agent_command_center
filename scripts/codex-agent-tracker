@@ -103,6 +103,7 @@ from agent_status_publisher import announce_zero_running_agents, background_stat
 from tracker_sessions import (
     SESSION_KINDS,
     TITLE_RESCAN_INTERVAL_SECONDS,
+    TITLE_PENDING_SUMMARY,
     TMUX_WRAP_KINDS,
     PruneNoCurrentSession,
     attach_session,
@@ -6024,7 +6025,7 @@ def summarized_prompt_title(
         print(result, file=sys.stderr)
         return result
     task = normalize_task_description(prompt)
-    fallback = build_window_title(prompt, project_path)
+    fallback = build_window_title(TITLE_PENDING_SUMMARY, project_path)
     if not task:
         print(fallback, file=sys.stderr)
         return fallback
@@ -6057,12 +6058,11 @@ def summarized_prompt_title(
         append_log(f"external kitty prompt title status={status} detail={external.get('detail', '')}")
         if codex_home and play_summary_warning(status, Path(codex_home).expanduser()):
             append_log(f"external prompt title summary unavailable status={status} detail={external.get('detail', '')}")
-        # Recompose through build_window_title (via fallback) so harness /goal
-        # and any RAW: markers never appear in the AI description segment.
+        # The fallback keeps the original prompt out of the title.
         print(fallback, file=sys.stderr)
         return fallback
     # The kitty CLI owns prompt summarization; when it is unavailable (sibling
-    # repo not installed) fall back to the cleaned raw-prompt title.
+    # repo not installed) use a neutral title until a label is available.
     print(fallback, file=sys.stderr)
     return fallback
 
@@ -6226,9 +6226,13 @@ def cmd_title(args) -> int:
 
     Drives the Kitty window/tab title from the OpenRouter prompt summary so the
     visible title is the same feature label the spoken finish announcement uses
-    (both read the shared summary cache). Falls back to the raw-prompt title
-    when summarization is unavailable.
+    (both read the shared summary cache). Uses a neutral title when
+    summarization is unavailable.
+
+    Parameters: args - parsed title command arguments.
+    Returns: zero after setting the title.
     """
+    print(f"args={args}", file=sys.stderr)
     title = summarized_prompt_title(
         args.prompt or "",
         args.project_path or "",
@@ -6240,6 +6244,7 @@ def cmd_title(args) -> int:
         kitty_window_id=args.kitty_window_id or None,
         terminal_device=args.terminal_device or None,
     )
+    print(0, file=sys.stderr)
     return 0
 
 

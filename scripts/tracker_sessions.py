@@ -83,6 +83,7 @@ LAUNCHER_MODEL_KINDS = frozenset({"qwen", "openrouter", "nvidia", "api"})
 # Only the compatibility project-wide label expires. A keyed label belongs to
 # one launch session and remains its authoritative initialization title.
 FEATURE_LABEL_TTL_SECONDS = 2 * 60 * 60
+TITLE_PENDING_SUMMARY = "Task"
 # How often the monitor re-asserts full Kitty/tmux titles on live sessions.
 # Frequent enough to catch worktree moves; cheap when the composed title is
 # unchanged (compare-then-skip).
@@ -206,7 +207,6 @@ def read_feature_label(
         return ""
 
 
-@log_call(logger)
 def resolve_summary_label(
     project_path: str,
     kind: str,
@@ -214,24 +214,15 @@ def resolve_summary_label(
     raw_prompt: str = "",
     root: Path | None = None,
 ) -> str:
-    """Resolve the human-facing summary label for a session list row.
+    """Resolve a session label without exposing an unsummarized prompt.
 
-    Prefers the cached OpenRouter feature label when present. On empty cache,
-    falls back to a cleaned user prompt (no ``RAW:`` marker, no leading
-    harness ``/goal``) so console window titles stay readable when
-    summarization is unavailable.
+    Parameters: project_path - launch project; kind - agent kind; feature_key - session scope; raw_prompt - original prompt; root - optional state directory.
+    Returns: cached AI label or a neutral placeholder.
     """
-    label = read_feature_label(project_path, feature_key, root=root)
-    if label:
-        return label
-    prompt = clean_title_prompt(raw_prompt)
-    if prompt:
-        logger.debug(
-            "resolve_summary_label empty cache; using cleaned prompt fallback kind=%s",
-            kind,
-        )
-        return prompt[:120]
-    return f"({kind})"
+    print(f"project_path={project_path} kind={kind} feature_key={feature_key} raw_prompt={raw_prompt} root={root}", file=sys.stderr)
+    result = read_feature_label(project_path, feature_key, root=root) or TITLE_PENDING_SUMMARY
+    print(result, file=sys.stderr)
+    return result
 
 
 def _empty_registry() -> dict[str, Any]:
@@ -2187,7 +2178,7 @@ def _summary_is_fallback(entry: dict[str, Any]) -> bool:
     print(f"entry={entry}", file=sys.stderr)
     summary = str(entry.get("summary") or "").strip()
     prompt = clean_title_prompt(str(entry.get("copy_prompt") or ""))
-    result = summary in {"", f"({entry.get('kind')})"} or bool(
+    result = summary in {"", TITLE_PENDING_SUMMARY, f"({entry.get('kind')})"} or bool(
         prompt and summary == prompt[:120]
     )
     print(result, file=sys.stderr)
