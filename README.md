@@ -479,8 +479,13 @@ acc help ws           # current repository: query, assign, clear, and registrati
 acc help projects     # list/add usage, path default, name/label/color options, and examples
 ```
 
-Workspace and project help includes the live parser's accepted operands and
-nested subcommand options, followed by examples. Use `acc projects add --help`
+In Kitty, press **Ctrl+F1** (either Ctrl key) to open this reference in an
+overlay. Scroll or search with `less` and press `q` to close it. The
+`kitty_command_help` installer component installs the shortcut; Kitty reads it
+when its configuration is loaded.
+
+Management help includes the live parser's accepted operands and nested
+subcommand options, with examples where available. Use `acc projects add --help`
 for argparse's registration usage alone. `AGENTS.md` requires terminal help and
 saved help checks to stay current whenever the command interface changes.
 
