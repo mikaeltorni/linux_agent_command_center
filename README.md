@@ -356,7 +356,7 @@ The standalone installer:
   `agent_model_catalog.py`, `acc_help.py`, and tracker helper modules to
   `~/.local/bin`. (OpenRouter summarization is no longer bundled here — it lives
   in `linux_kitty_terminal_description` and is reached through its CLI.)
-- Installs the linked [`linux_kitty_terminal_description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) repository through its recommended (default-on) `kitty_titles` component — cloning it on demand into `~/projects/linux_kitty_terminal_description` and transferring `OPENROUTER_API_KEY` from this repo's `.env` into that tool's private env file. Deselecting the component leaves the tracker fully working with raw-prompt titles.
+- Installs the linked [`linux_kitty_terminal_description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) repository through its recommended (default-on) `kitty_titles` component — cloning it on demand into `~/projects/linux_kitty_terminal_description` and transferring `OPENROUTER_API_KEY` from this repo's `.env` into that tool's private env file. Deselecting the component leaves the tracker working with a neutral task title.
 - Creates `agent-command-center-tmux.service` as a systemd user service.
 - Optional graphical-login startup for `acc s` is off by default. Select
   `bash install.sh --select agent_tracker,rate_limit_startup` to install and
@@ -1717,10 +1717,10 @@ Agent launches do not modify project `AGENTS.md` files or plugin caches.
 
 `lib/codex_agent_tracker.sh` is the shared installation boundary. Both the standalone installer and `installation_scripts` call `configure_codex_agent_tracker()` from this file, which keeps service generation and shell-helper creation single-sourced.
 
-Kitty prompt-title generation lives in the sibling [`linux_kitty_terminal_description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) repository. ACC installs and uses it when available, copies `OPENROUTER_API_KEY` from this repository's `.env` to `~/.config/linux-kitty-terminal-description/openrouter.env`, and falls back to the raw-prompt title if the standalone command is absent (the summarizer now lives only in that repository). The initialization title is cached for the full runtime session and reused verbatim by finish TTS, so follow-up prompts neither replace the title nor trigger a second summary; session scoping also prevents concurrent agents in the same project from crossing their announcements.
+Kitty prompt-title generation lives in the sibling [`linux_kitty_terminal_description`](https://github.com/mikaeltorni/linux_kitty_terminal_description) repository. ACC installs and uses it when available, copies `OPENROUTER_API_KEY` from this repository's `.env` to `~/.config/linux-kitty-terminal-description/openrouter.env`, and uses the neutral title `Task` if the command is absent or summarization fails. A rate-limited request is retried once; if a session-scoped summary arrives later, the title monitor promotes it while preserving a manually chosen title. The original prompt remains available for copying. Successful initialization titles are cached for the runtime session and reused by finish TTS; session scoping prevents concurrent agents in the same project from crossing their announcements.
 
 An upstream title-service rate limit (HTTP 429) gets one retry after one
-second. If it persists, the agent still launches with a cleaned prompt title.
+second. If it persists, the agent still launches with the neutral `Task` title.
 Missing credentials, billing failures, and malformed helper replies do not
 trigger retries. Session registration remains independent of title generation.
 
@@ -2230,8 +2230,8 @@ ps aux | grep codex-agent-tracker | grep -v grep
 - Voice logs: `cat ~/projects/agent_command_center/.log/voice.log`
 - Service status: `systemctl --user status agent-command-center-tmux.service`
 - Restart monitor: `systemctl --user restart agent-command-center-tmux.service`
-- If an AI title request is rate-limited, the agent starts with a readable
-  prompt fallback that still matches its taskbar entry. The monitor adopts a
+- If an AI title request is rate-limited, the agent starts with the neutral
+  `Task` title, which also appears in its taskbar entry. The monitor adopts a
   successful title cached later for that same session and updates the session
   browser, terminal title, and taskbar together. It preserves custom titles,
   including concurrent F2 renames, and keeps the running conversation and
