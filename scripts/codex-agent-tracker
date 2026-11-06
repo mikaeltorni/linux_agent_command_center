@@ -5217,20 +5217,113 @@ def print_queue(state: dict) -> None:
         )
 
 
-def poweroff() -> None:
-    """Request poweroff through the installed audible countdown guard."""
-    append_log("poweroff requested")
-    command = Path.home() / ".local" / "bin" / "safe-system-action"
-    if not command.is_file():
-        append_log(f"poweroff refused: countdown helper missing path={command}")
-        print(f"Unable to request shutdown: safety helper missing at {command}.", file=sys.stderr)
-        return
-    print("All tracked sessions are done. Starting the abortable shutdown countdown.", flush=True)
+def backup_private_repositories(projects_root: Path) -> bool:
+    """Push local branches of verified private GitHub repositories.
+
+    Parameters: projects_root - directory containing local project checkouts.
+    Returns: True when all private checkouts are clean and their branches were pushed.
+    """
+    print(f"projects_root={projects_root}")
     try:
-        subprocess.run([str(command), "poweroff"], check=True)
-    except Exception as exc:
-        append_log(f"guarded poweroff failed command={command} error={exc}")
-        print("Guarded shutdown was cancelled or failed.", file=sys.stderr)
+        if not projects_root.is_dir():
+            raise RuntimeError(f"project directory is missing: {projects_root}")
+        repositories = []
+        def walk_error(error):
+            """Propagate repository discovery failures.
+
+            Parameters: error - filesystem traversal error.
+            Returns: None.
+            """
+            print(f"error={error}")
+            raise error
+        for directory, children, files in os.walk(projects_root, onerror=walk_error):
+            if ".git" in children or ".git" in files:
+                repositories.append(Path(directory))
+                if ".git" in children:
+                    children.remove(".git")
+        private = []
+        for repo in repositories:
+            remote = subprocess.run(
+                ["git", "-C", str(repo), "remote", "get-url", "--push", "--all", "origin"],
+                check=True, capture_output=True, text=True, timeout=30,
+            ).stdout.splitlines()
+            if len(remote) != 1 or not re.fullmatch(
+                r"(?:https://github\.com/|git@github\.com:)[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:\.git)?", remote[0]
+            ):
+                raise RuntimeError(f"cannot verify unique GitHub push destination for {repo}")
+            visibility = subprocess.run(
+                ["gh", "repo", "view", remote[0], "--json", "visibility", "--jq", ".visibility"],
+                check=True, capture_output=True, text=True, timeout=30,
+            ).stdout.strip()
+            if visibility == "PUBLIC":
+                continue
+            if visibility != "PRIVATE":
+                raise RuntimeError(f"cannot verify private visibility for {repo}")
+            dirty = subprocess.run(
+                ["git", "-C", str(repo), "status", "--porcelain", "--untracked-files=normal"],
+                check=True, capture_output=True, text=True, timeout=30,
+            ).stdout
+            if dirty:
+                raise RuntimeError(f"private checkout has uncommitted changes: {repo}")
+            private.append((repo, remote[0]))
+        for repo, remote in private:
+            subprocess.run(["git", "-C", str(repo), "push", "--all", remote],
+                           check=True, capture_output=True, text=True, timeout=300)
+    except (OSError, subprocess.SubprocessError, RuntimeError) as exc:
+        print(f"Shutdown cancelled: private repository backup failed: {exc}", file=sys.stderr)
+        print(False)
+        return False
+    print(True)
+    return True
+
+
+def poweroff() -> bool:
+    """Back up private repositories and request the guarded poweroff.
+
+    Parameters: none.
+    Returns: True if the guarded poweroff succeeded, otherwise False.
+    """
+    print("parameters=none")
+    append_log("poweroff requested")
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    with (STATE_DIR / "shutdown.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print("Shutdown preparation is already running.")
+            print(False)
+            return False
+        with locked_state() as state:
+            request_time = state.get("shutdown_requested_at") if state.get("shutdown_requested") else None
+        command = Path.home() / ".local" / "bin" / "safe-system-action"
+        if not command.is_file():
+            append_log(f"poweroff refused: countdown helper missing path={command}")
+            print(f"Unable to request shutdown: safety helper missing at {command}.", file=sys.stderr)
+            print(False)
+            return False
+        if not backup_private_repositories(Path.home() / "projects"):
+            with locked_state() as state:
+                if state.get("shutdown_requested_at") == request_time:
+                    state["shutdown_requested"] = False
+                    state["shutdown_requested_at"] = None
+            print(False)
+            return False
+        if request_time is not None:
+            with locked_state() as state:
+                if not state.get("shutdown_requested") or state.get("shutdown_requested_at") != request_time or state.get("agents"):
+                    print("Shutdown request was cancelled or an agent started during backup.")
+                    print(False)
+                    return False
+        print("All tracked sessions are done. Starting the abortable shutdown countdown.", flush=True)
+        try:
+            subprocess.run([str(command), "poweroff"], check=True)
+        except Exception as exc:
+            append_log(f"guarded poweroff failed command={command} error={exc}")
+            print("Guarded shutdown was cancelled or failed.", file=sys.stderr)
+            print(False)
+            return False
+    print(True)
+    return True
 
 
 
@@ -5525,7 +5618,12 @@ def cmd_model_status(args) -> int:
 
 
 def cmd_request_shutdown(_args) -> int:
-    """Handle the request shutdown command."""
+    """Arm shutdown or run the guarded shutdown after confirmation.
+
+    Parameters: _args - parsed shutdown command options.
+    Returns: zero on success or cancellation, or one when preparation fails.
+    """
+    print(f"_args={_args}")
     with locked_state() as state:
         clean_stale_agents(state)
         scan_live_agents(state)
@@ -5538,17 +5636,21 @@ def cmd_request_shutdown(_args) -> int:
             print_agents(agents, state)
             print("Cancel with: codex-agents-cancel-shutdown")
             append_log("shutdown armed")
+            print(0)
             return 0
 
     if sys.stdin.isatty():
         answer = input("No tracked sessions running. Shut down anyway? [y/N] ").strip().lower()
         if answer in {"y", "yes"}:
-            poweroff()
+            result = 0 if poweroff() else 1
         else:
             print("Shutdown cancelled.")
-        return 0
+            result = 0
+        print(result)
+        return result
 
     print("No tracked sessions running. Not shutting down without interactive confirmation.")
+    print(1)
     return 1
 
 
