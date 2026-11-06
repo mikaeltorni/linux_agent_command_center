@@ -1435,11 +1435,30 @@ agent-command-center model-status        # per-provider running/live agents and 
 agent-command-center model-status --json # payload the dock indicator renders
 agent-command-center queue list
 agent-command-center lmstudio-status
-acc rs                                  # shut down after all tracked agents finish
+acc rs                                  # close Discord; shut down after agents finish
+acc rs -np                              # skip private repository pushes
+acc rs -dc                              # leave Discord running
+acc rs -np -dc                          # skip pushes and leave Discord running
 acc request-shutdown                    # long form of the same command
 codex-agents-shutdown-when-done          # legacy shortcut
 codex-agents-cancel-shutdown
 ```
+
+`acc rs` uses `pkill` to close the current user's Discord processes immediately and arms the
+shutdown until all tracked agents finish. `-dc` (or `--dont-close-discord`)
+leaves Discord running. An armed request survives an ACC tracker service
+restart during the same boot. If no tracked agents are running, the command
+asks for interactive confirmation before proceeding.
+
+Before the shutdown countdown, ACC scans checkouts and linked worktrees under
+`~/projects` and pushes all local branches to each verified private GitHub
+`origin`. Public GitHub repositories are skipped. The scan does not follow
+directory symlinks. It requires Git, an authenticated `gh` CLI, one verifiable
+GitHub push URL per checkout, and clean private worktrees. If a destination
+cannot be verified, private work is uncommitted, or a push fails, the shutdown
+is cancelled so the work can be checked. `-np` (or `--no-push`) skips this
+backup entirely; it can be combined with `-dc`. The guarded shutdown still
+uses its audible, cancellable countdown.
 
 The optional ACC model-status taskbar menu shows each agent's numbered
 identity immediately after its harness icon: Codex `CX1`, `CX2`, … from the
