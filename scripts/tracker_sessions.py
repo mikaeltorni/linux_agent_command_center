@@ -44,7 +44,7 @@ from acc_workspace_placement import (
     schedule_terminal_placement,
     schedule_window_placement,
 )
-from acc_session_monitors import remember_session_monitors, saved_monitor_target
+from acc_session_monitors import read_monitor_layout, remember_session_monitors, saved_monitor_target
 from acc_window_icons import ensure_provider_window_icon, window_can_attach_in_place
 from session_worktree import (
     latest_worktree_for_kind,
@@ -2594,6 +2594,20 @@ def _terminal_stderr_text(process: object) -> str:
     return text
 
 
+def startup_restore_monitor(monitor: int | None) -> int | None:
+    """Select a connected startup display other than monitor one.
+
+    Parameters: monitor - preferred saved or workspace display.
+    Returns: a connected non-first monitor, or None if none can be verified.
+    """
+    print(f"monitor={monitor}")
+    available = {row['monitor'] for row in read_monitor_layout() if row['monitor'] != 1}
+    primary = default_placement_monitor(None)
+    result = monitor if monitor in available else primary if primary in available else min(available, default=None)
+    print(result)
+    return result
+
+
 @log_call(logger)
 def spawn_terminal_with_command(
     shell_command: str,
@@ -2613,7 +2627,8 @@ def spawn_terminal_with_command(
     unless some emulator stays up. Workspace, monitor and tile follow the
     project assignment independently of the issuing desktop. An unassigned
     monitor uses GNOME's primary display when available. A connected saved
-    session monitor takes precedence on reopen. An unassigned
+    session monitor takes precedence on reopen. Automatic Notes startup
+    avoids monitor 1 and requires a connected alternative. An unassigned
     transfer uses its source window's workspace when available.
 
     Parameters: shell_command - command executed by the terminal's login
@@ -2643,6 +2658,12 @@ def spawn_terminal_with_command(
     if workspace is None:
         workspace = _transfer_source_workspace(launch_env)
     monitor = saved_monitor if saved_monitor is not None else default_placement_monitor(placement.monitor if placement else None)
+    if os.environ.get("PHRASE_AUTOMATION_STARTUP_RESTORE") == "1":
+        monitor = startup_restore_monitor(monitor)
+        if monitor is None:
+            print("startup restore skipped: no connected monitor other than monitor 1", file=sys.stderr)
+            print(1)
+            return 1
     launchers: list[list[str]] = []
     if shutil.which("kitty"):
         wm_class = ensure_provider_window_icon(kind)
@@ -2678,6 +2699,7 @@ def spawn_terminal_with_command(
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.PIPE if capture_stderr else subprocess.DEVNULL,
                 start_new_session=True,
+                env={key: value for key, value in os.environ.items() if key != "PHRASE_AUTOMATION_STARTUP_RESTORE"},
             )
             if capture_stderr and _foreground_terminal_exited(
                 process, _TERMINAL_STARTUP_GRACE_SECONDS

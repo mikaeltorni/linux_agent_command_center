@@ -438,3 +438,60 @@ def test_monitor_poll_reads_attached_clients_once(tmp_path, monkeypatch):
     assert len([argv for argv in commands if 'list-clients' in argv]) == 1
     assert all('terminal_monitor' not in sessions.get_session(str(index), root=tmp_path) for index in range(1, 12))
     print(None)
+
+
+def test_startup_reopen_avoids_first_monitor(tmp_path, monkeypatch, desktop):
+    """Keep startup restoration off monitor one without changing the saved identity.
+
+    Parameters: tmp_path - isolated registry; monkeypatch - isolated effects; desktop - mocked display.
+    Returns: None.
+    """
+    print(f'tmp_path={tmp_path} monkeypatch={monkeypatch} desktop={desktop}')
+    seed_session(tmp_path)
+    desktop['geometry'] = 'X=10\nY=20\nWIDTH=800\nHEIGHT=600\n'
+    poll(tmp_path)
+    monkeypatch.setenv('PHRASE_AUTOMATION_STARTUP_RESTORE', '1')
+    monkeypatch.setattr(sessions, 'ensure_session_live', lambda *a, **kw: sessions.get_session('one', root=tmp_path))
+    monkeypatch.setattr(sessions, 'default_placement_monitor', lambda configured: configured or 2)
+    assert sessions.attach_session_in_new_terminal('one', root=tmp_path, route_monitor=True) == 0
+    assert desktop['calls'][0][1]['monitor'] == 2
+    assert sessions.get_session('one', root=tmp_path)['terminal_monitor']['connector'] == 'DP-0'
+    print(None)
+
+
+@pytest.mark.parametrize('geometry,expected', [
+    ('X=2000\nY=20\nWIDTH=800\nHEIGHT=600\n', 2),
+    ('X=10\nY=20\nWIDTH=800\nHEIGHT=600\n', 2),
+])
+def test_startup_reopen_uses_connected_nonfirst_display(tmp_path, monkeypatch, desktop, geometry, expected):
+    """Keep connected saved displays and fall back when the primary is excluded.
+
+    Parameters: tmp_path - isolated registry; monkeypatch - isolated effects; desktop - mocked display;
+        geometry - saved terminal rectangle; expected - expected destination monitor.
+    Returns: None.
+    """
+    print(f'tmp_path={tmp_path} monkeypatch={monkeypatch} desktop={desktop} geometry={geometry} expected={expected}')
+    seed_session(tmp_path)
+    desktop['geometry'] = geometry
+    poll(tmp_path)
+    monkeypatch.setenv('PHRASE_AUTOMATION_STARTUP_RESTORE', '1')
+    monkeypatch.setattr(sessions, 'ensure_session_live', lambda *a, **kw: sessions.get_session('one', root=tmp_path))
+    assert sessions.attach_session_in_new_terminal('one', root=tmp_path, route_monitor=True) == 0
+    assert desktop['calls'][0][1]['monitor'] == expected
+    print(None)
+
+
+def test_startup_reopen_waits_when_no_other_display(tmp_path, monkeypatch, desktop):
+    """Avoid opening the terminal when only the excluded display is connected.
+
+    Parameters: tmp_path - isolated registry; monkeypatch - isolated effects; desktop - mocked display.
+    Returns: None.
+    """
+    print(f'tmp_path={tmp_path} monkeypatch={monkeypatch} desktop={desktop}')
+    seed_session(tmp_path)
+    monkeypatch.setenv('PHRASE_AUTOMATION_STARTUP_RESTORE', '1')
+    monkeypatch.setattr(monitors, 'query_display_state', lambda: display_state(order=('DP-0',)))
+    monkeypatch.setattr(sessions, 'ensure_session_live', lambda *a, **kw: sessions.get_session('one', root=tmp_path))
+    assert sessions.attach_session_in_new_terminal('one', root=tmp_path, route_monitor=True) == 1
+    assert desktop['calls'] == []
+    print(None)
