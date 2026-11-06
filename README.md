@@ -742,12 +742,18 @@ Use `--` if a literal prompt must start with an option-looking word.
   limit color; non-Codex harnesses also show the limit reason/countdown.
   `instance` as the first `ca` word is reserved;
   quote a prompt that must start with that word.
-- `acc s` starts a quiet, low-effort probe for every registered ChatGPT Codex
-  account, including instance 2 used by `cx2`, then runs one
-  `agentic-cli-status --once` poll across configured rate-limit harnesses.
-  Probe panes close after one minute. `acc s -nn` runs the same refresh; probe
-  turns do not create Phrase Automation notes. Codex terminals retain the
-  account label and rate-limit styling without a separate reset countdown.
+- `acc s` refreshes configured rate-limit harnesses through
+  `agentic-cli-status --once`, then checks each registered ChatGPT Codex account
+  independently. It starts a quiet, low-effort probe when either its 5h or weekly
+  window is confirmed idle and skips the account when both windows are rolling.
+  A full window with an ambiguous reset time requires a second read-only check
+  about three minutes later; accounts already known to be idle start immediately.
+  Missing, stale, or inconclusive account data defers that account and makes the
+  command return a nonzero status. Probe panes close after one minute.
+  `acc s -nn` runs the same refresh; probe turns do not create Phrase Automation
+  notes. The optional graphical-login startup uses the same checks. Codex
+  terminals retain the account label and rate-limit styling without a separate
+  reset countdown.
 - ACC owns worktree lag calculation in `scripts/worktree_behind.py`, installed
   as `~/.local/bin/worktree_behind.py`. Its public Python entrypoints are
   `compute_behind_count(path)` and `WorktreeBehindCache` (`prime(paths)`,
