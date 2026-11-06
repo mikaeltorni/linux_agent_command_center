@@ -380,3 +380,16 @@ def test_shutdown_help_documents_no_push() -> None:
         assert "-np" in _reference(topic), topic
         assert "backup" in _reference(topic).lower(), topic
     print(None)
+
+
+def test_shutdown_help_documents_discord_override() -> None:
+    """Describe the option that leaves Discord running.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    for topic in ("rs", "request-shutdown"):
+        assert "-dc" in _reference(topic), topic
+        assert "Discord" in _reference(topic), topic
+    print(None)

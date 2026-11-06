@@ -22,7 +22,7 @@ class Terminal:
         return True
 
 
-@pytest.mark.parametrize("failure", [None, "dirty", "visibility", "push", "cancel", "skip", "armed", "long-skip"])
+@pytest.mark.parametrize("failure", [None, "dirty", "visibility", "push", "cancel", "skip", "armed", "long-skip", "discord-close", "discord-keep", "discord-armed", "discord-fail", "discord-absent"])
 def test_shutdown_pushes_private_repositories_only(tmp_path, monkeypatch, failure):
     """Push all private branches before invoking the guarded poweroff.
 
@@ -79,7 +79,8 @@ def test_shutdown_pushes_private_repositories_only(tmp_path, monkeypatch, failur
             state["shutdown_requested"] = False
         if failure == "push" and "push" in command:
             raise subprocess.CalledProcessError(1, command)
-        result = subprocess.CompletedProcess(command, 0, stdout=output, stderr="")
+        status = (2 if failure == "discord-fail" else 1) if command[0] == "pkill" and failure in {"discord-fail", "discord-absent"} else 0
+        result = subprocess.CompletedProcess(command, status, stdout=output, stderr="")
         print(result)
         return result
 
@@ -88,23 +89,36 @@ def test_shutdown_pushes_private_repositories_only(tmp_path, monkeypatch, failur
     monkeypatch.setattr(tracker, "clean_stale_agents", lambda state: None)
     monkeypatch.setattr(tracker, "scan_live_agents", lambda state: None)
     monkeypatch.setattr(tracker, "process_pending_qwen_interrupts", lambda state: None)
-    monkeypatch.setattr(tracker, "active_agents", lambda state: [{"label": "agent"}] if failure == "armed" else [])
+    monkeypatch.setattr(tracker, "active_agents", lambda state: [{"label": "agent"}] if failure in {"armed", "discord-armed"} else [])
     monkeypatch.setattr(tracker, "print_agents", lambda agents, state: None)
     monkeypatch.setattr(tracker, "append_log", lambda text: None)
     monkeypatch.setattr(tracker.subprocess, "run", run)
     monkeypatch.setattr(sys, "stdin", Terminal())
     monkeypatch.setattr("builtins.input", lambda prompt: "y")
-    arguments = ["request-shutdown", "-np"] if failure == "long-skip" else (["rs", "-np"] if failure in {"skip", "armed"} else ["rs"])
-    assert tracker.main(arguments) == (0 if failure in {None, "skip", "armed", "long-skip"} else 1)
+    arguments = ["rs"]
+    if failure in {"skip", "armed", "long-skip", "discord-close", "discord-keep", "discord-armed", "discord-fail", "discord-absent"}:
+        arguments.append("-np")
+    if failure == "long-skip":
+        arguments[0] = "request-shutdown"
+    if failure == "discord-keep":
+        arguments.append("-dc")
+    assert tracker.main(arguments) == (0 if failure in {None, "skip", "armed", "long-skip", "discord-close", "discord-keep", "discord-armed", "discord-absent"} else 1)
     pushes = [call for call in calls if "push" in call]
     guards = [call for call in calls if str(helper) == call[0]]
-    if failure == "armed":
+    if failure in {"discord-close", "discord-armed", "discord-fail", "discord-absent"}:
+        assert sum(call[0] == "pkill" for call in calls) == 1
+    if failure == "discord-keep":
+        assert not any(call[0] == "pkill" for call in calls)
+    if failure == "discord-fail":
+        assert calls == [["pkill", "-u", str(tracker.os.getuid()), "-i", "-x", "discord"]]
+    elif failure in {"armed", "discord-armed"}:
         assert state["shutdown_no_push"] is True
-        assert not calls
+        assert [call[0] for call in calls] == ["pkill"]
         state["agents"] = {"agent": {}}
         assert tracker.main(["finish", "--token", "agent"]) == 0
-        assert calls == [[str(helper), "poweroff"]]
-    elif failure in {"skip", "long-skip"}:
+        assert calls[-1] == [str(helper), "poweroff"]
+        assert sum(call[0] == "pkill" for call in calls) == 1
+    elif failure in {"skip", "long-skip", "discord-close", "discord-keep", "discord-absent"}:
         assert not pushes
         assert len(guards) == 1
     elif failure is None:
