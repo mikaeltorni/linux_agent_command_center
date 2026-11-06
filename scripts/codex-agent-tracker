@@ -5243,6 +5243,59 @@ def github_push_destination(repo: Path) -> tuple[str, str]:
     return result
 
 
+def remote_contains_local_branches(repo: Path, expected_remote: str) -> bool:
+    """Check that every local branch is contained in its corresponding remote branch.
+
+    Parameters: repo - local checkout; expected_remote - previously verified private push URL.
+    Returns: True when every local branch is already on its matching remote branch.
+    """
+    print(f"repo={repo} expected_remote={expected_remote}")
+    fetch_urls = subprocess.run(
+        ["git", "-C", str(repo), "remote", "get-url", "--all", "origin"],
+        check=True, capture_output=True, text=True, timeout=30,
+    ).stdout.splitlines()
+    if fetch_urls != [expected_remote]:
+        print(False)
+        return False
+    remote_output = subprocess.run(
+        ["git", "-C", str(repo), "ls-remote", "--heads", "origin"],
+        check=True, capture_output=True, text=True, timeout=30,
+    ).stdout.splitlines()
+    local_output = subprocess.run(
+        ["git", "-C", str(repo), "for-each-ref", "--format=%(objectname)%09%(refname)", "refs/heads/"],
+        check=True, capture_output=True, text=True, timeout=30,
+    ).stdout.splitlines()
+    try:
+        remote_refs = dict(line.split("\t", 1)[::-1] for line in remote_output)
+        local_refs = [line.split("\t", 1) for line in local_output]
+        if not local_refs or any(len(row) != 2 for row in local_refs):
+            print(False)
+            return False
+    except ValueError:
+        print(False)
+        return False
+    for local_tip, ref in local_refs:
+        remote_tip = remote_refs.get(ref)
+        if not remote_tip:
+            print(False)
+            return False
+        if remote_tip == local_tip:
+            continue
+        command = ["git", "-C", str(repo), "merge-base", "--is-ancestor", local_tip, remote_tip]
+        ancestry = subprocess.run(command, capture_output=True, text=True, timeout=30)
+        if ancestry.returncode == 128:
+            subprocess.run(
+                ["git", "-C", str(repo), "fetch", "--no-write-fetch-head", "--no-tags", "--no-auto-maintenance", "origin", ref],
+                check=True, capture_output=True, text=True, timeout=300,
+            )
+            ancestry = subprocess.run(command, capture_output=True, text=True, timeout=30)
+        if ancestry.returncode != 0:
+            print(False)
+            return False
+    print(True)
+    return True
+
+
 def backup_private_repositories(projects_root: Path) -> bool:
     """Push local branches of verified private GitHub repositories.
 
@@ -5297,8 +5350,13 @@ def backup_private_repositories(projects_root: Path) -> bool:
                     raise RuntimeError(f"push destination changed during backup: {repo}")
                 if visibility != "PRIVATE":
                     raise RuntimeError(f"repository is no longer verified private: {repo}")
-                subprocess.run(["git", "-C", str(repo), "push", "--all", "origin"],
-                               check=True, capture_output=True, text=True, timeout=300)
+                try:
+                    subprocess.run(["git", "-C", str(repo), "push", "--all", "origin"],
+                                   check=True, capture_output=True, text=True, timeout=300)
+                except subprocess.CalledProcessError:
+                    if not remote_contains_local_branches(repo, remote):
+                        raise
+                    print(f"All local branches already exist on their remote branches: {repo}")
             except (OSError, subprocess.SubprocessError, RuntimeError) as exc:
                 failures.append(f"{repo}: {exc}")
         if failures:
