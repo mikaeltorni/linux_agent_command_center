@@ -1456,13 +1456,12 @@ Before the shutdown countdown, ACC scans checkouts and linked worktrees under
 `~/projects` and pushes all local branches to each verified private GitHub
 `origin`. Public GitHub repositories and local-only repositories with no
 remotes are skipped. The scan does not follow directory symlinks. It requires
-Git, an authenticated `gh` CLI, one verifiable GitHub push URL per checkout,
-and clean private worktrees for shutdown to proceed. ACC also pushes committed
-branches from dirty private checkouts and continues with other verified private
-repositories if one checkout fails. Uncommitted changes remain local, so ACC
-cancels shutdown if any required backup cannot be verified or a private checkout
-has uncommitted changes. A rejected older
-branch counts as backed up when its corresponding remote branch already contains
+Git, an authenticated `gh` CLI, and one verifiable GitHub push URL per checkout.
+ACC pushes committed branches from dirty private checkouts; uncommitted changes
+remain local and are not included in the backup. ACC continues with other verified
+private repositories if one checkout fails, and cancels shutdown if any required
+backup cannot be verified. A rejected older branch counts as backed up when its
+corresponding remote branch already contains
 it; ACC never force-pushes. `-np` (or `--no-push`) skips this backup entirely;
 it can be combined with `-dc`. The guarded shutdown still uses its audible,
 cancellable countdown.
