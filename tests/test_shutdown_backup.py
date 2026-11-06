@@ -22,7 +22,7 @@ class Terminal:
         return True
 
 
-@pytest.mark.parametrize("failure", [None, "dirty", "visibility", "push", "cancel", "skip", "armed", "long-skip", "discord-close", "discord-keep", "discord-armed", "discord-fail", "discord-absent", "changed", "visibility-changed", "status-error", "local-only", "non-origin"])
+@pytest.mark.parametrize("failure", [None, "dirty", "visibility", "push", "cancel", "skip", "armed", "long-skip", "discord-close", "discord-keep", "discord-armed", "discord-fail", "discord-absent", "changed", "visibility-changed", "status-error", "local-only", "non-origin", "stale", "stale-fetch", "diverged", "fetch-mismatch"])
 def test_shutdown_pushes_private_repositories_only(tmp_path, monkeypatch, failure):
     """Push all private branches before invoking the guarded poweroff.
 
@@ -80,6 +80,12 @@ def test_shutdown_pushes_private_repositories_only(tmp_path, monkeypatch, failur
             output = f"https://github.com/example/{repo_name}.git\n"
             if failure == "changed" and Path(command[2]).name == "private" and sum(call == command for call in calls) > 1:
                 output = "https://github.com/example/public.git\n"
+        elif command[:2] == ["git", "-C"] and command[3:] == ["remote", "get-url", "--all", "origin"]:
+            output = ("https://github.com/example/other.git\n" if failure == "fetch-mismatch" else f"https://github.com/example/{Path(command[2]).name}.git\n")
+        elif command[:2] == ["git", "-C"] and command[3:5] == ["ls-remote", "--heads"]:
+            output = "b" * 40 + "\trefs/heads/main\n"
+        elif command[:2] == ["git", "-C"] and command[3] == "for-each-ref":
+            output = "a" * 40 + "\trefs/heads/main\n"
         elif command[:3] == ["gh", "repo", "view"]:
             output = "PUBLIC\n" if "public.git" in command[3] else "PRIVATE\n"
             if failure == "visibility-changed" and "private.git" in command[3] and sum(call == command for call in calls) > 1:
@@ -92,9 +98,18 @@ def test_shutdown_pushes_private_repositories_only(tmp_path, monkeypatch, failur
             output = "?? uncommitted.txt\n"
         if failure == "cancel" and "push" in command:
             state["shutdown_requested"] = False
+        if failure == "push" and command[:2] == ["git", "-C"] and command[3:5] == ["ls-remote", "--heads"]:
+            raise subprocess.CalledProcessError(1, command, stderr="remote unavailable")
+        if failure in {"stale", "stale-fetch", "diverged", "fetch-mismatch"} and "push" in command and Path(command[2]).name == "private":
+            raise subprocess.CalledProcessError(1, command, stderr="rejected non-fast-forward")
         if failure == "push" and "push" in command:
             raise subprocess.CalledProcessError(1, command)
         status = (2 if failure == "discord-fail" else 1) if command[0] == "pkill" and failure in {"discord-fail", "discord-absent"} else 0
+        if command[:2] == ["git", "-C"] and command[3:5] == ["merge-base", "--is-ancestor"]:
+            if failure == "diverged":
+                status = 1
+            elif failure == "stale-fetch" and sum(call == command for call in calls) == 1:
+                status = 128
         result = subprocess.CompletedProcess(command, status, stdout=output, stderr="")
         print(result)
         return result
@@ -117,9 +132,13 @@ def test_shutdown_pushes_private_repositories_only(tmp_path, monkeypatch, failur
         arguments[0] = "request-shutdown"
     if failure == "discord-keep":
         arguments.append("-dc")
-    assert tracker.main(arguments) == (0 if failure in {None, "skip", "armed", "long-skip", "discord-close", "discord-keep", "discord-armed", "discord-absent", "local-only"} else 1)
+    assert tracker.main(arguments) == (0 if failure in {None, "skip", "armed", "long-skip", "discord-close", "discord-keep", "discord-armed", "discord-absent", "local-only", "stale", "stale-fetch"} else 1)
     pushes = [call for call in calls if "push" in call]
     guards = [call for call in calls if str(helper) == call[0]]
+    if failure == "stale-fetch":
+        assert any(call[:2] == ["git", "-C"] and "fetch" in call and "--no-write-fetch-head" in call for call in calls)
+    if failure == "fetch-mismatch":
+        assert not any(call[:2] == ["git", "-C"] and "ls-remote" in call for call in calls)
     if failure in {"discord-close", "discord-armed", "discord-fail", "discord-absent"}:
         assert sum(call[0] == "pkill" for call in calls) == 1
     if failure == "discord-keep":
@@ -137,7 +156,7 @@ def test_shutdown_pushes_private_repositories_only(tmp_path, monkeypatch, failur
     elif failure in {"skip", "long-skip", "discord-close", "discord-keep", "discord-absent"}:
         assert not pushes
         assert len(guards) == 1
-    elif failure in {None, "local-only"}:
+    elif failure in {None, "local-only", "stale", "stale-fetch"}:
         assert len(pushes) == 2
         assert all("private" in push[2] for push in pushes)
         assert all(push[-1] == "origin" for push in pushes)
@@ -148,7 +167,7 @@ def test_shutdown_pushes_private_repositories_only(tmp_path, monkeypatch, failur
         if failure == "status-error":
             assert len(pushes) == 2
             assert all("private" in push[2] for push in pushes)
-        if failure not in {"push", "cancel", "changed", "visibility", "visibility-changed", "status-error", "non-origin"}:
+        if failure not in {"push", "cancel", "changed", "visibility", "visibility-changed", "status-error", "non-origin", "diverged", "fetch-mismatch"}:
             assert not pushes
     print(None)
 
