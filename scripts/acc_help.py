@@ -713,7 +713,7 @@ def _render_overview() -> list[str]:
         "",
         "USAGE",
         "",
-        "  acc help [TOPIC]        this reference; TOPIC = a command (cca) or runtime (grok)",
+        "  acc help [TOPIC]        this reference; TOPIC = overview, a command (cca), or runtime (grok)",
         "  <command> [FLAGS] PROMPT...",
         "  <command>               with no arguments on a TTY, prompts for the text",
         "",
@@ -774,6 +774,31 @@ def _render_common_flags(subparsers: dict[str, argparse.ArgumentParser]) -> list
     return _reference_result
 
 
+def _render_compact_reference(subparsers: dict, agent_types: dict) -> list[str]:
+    """Render shared options once and summarize each harness command.
+
+    Parameters: subparsers - live command parsers; agent_types - runtime definitions.
+    Returns: compact reference lines.
+    """
+    print(f"subparsers={subparsers} agent_types={agent_types}", file=sys.stderr)
+    lines = _render_overview()
+    lines.extend(_render_common_flags(subparsers))
+    lines.extend(["HARNESS COMMANDS", "", "  For command-specific options and models, run acc help ca (or another command).", ""])
+    for family in HARNESS_FAMILIES:
+        lines.append(f"{family.title} — {family.summary}")
+        for command in family.commands:
+            if command.name in subparsers:
+                lines.append(f"  {command.name}  {command.role}")
+        lines.append("")
+    lines.extend(_render_models_section(tuple(MODEL_CATALOGS)))
+    lines.extend(_render_runtime_section(agent_types))
+    lines.extend(_render_management_section(subparsers))
+    lines.extend(_render_environment_section())
+    lines.extend(_render_wrapper_section())
+    print(lines, file=sys.stderr)
+    return lines
+
+
 def _topic_lines(
     topic: str,
     subparsers: dict[str, argparse.ArgumentParser],
@@ -786,6 +811,10 @@ def _topic_lines(
     """
     print(f"topic={topic} subparsers={subparsers} agent_types={agent_types}", file=sys.stderr)
     normalized = topic.strip().lower()
+    if normalized == "overview":
+        lines = _render_compact_reference(subparsers, agent_types)
+        print(lines, file=sys.stderr)
+        return lines
     family = _family_for_command(normalized)
     if family is not None:
         command = next(c for c in family.commands if c.name == normalized)
@@ -858,7 +887,7 @@ def render_reference(
         if narrowed is None:
             logger.info("unknown acc help topic %r", topic)
             valid = ", ".join(
-                [*harness_command_names(), *(f.kind for f in HARNESS_FAMILIES), "models", "env"]
+                [*harness_command_names(), *(f.kind for f in HARNESS_FAMILIES), "overview", "models", "env"]
             )
             return "\n".join(
                 [

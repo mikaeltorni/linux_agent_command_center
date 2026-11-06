@@ -16,6 +16,7 @@ grep -q '^font_size 12$' "$tmp/.config/kitty/kitty.conf"
 grep -q '^map ctrl+f1 launch --type=background' "$tmp/.config/kitty/acc-command-help.conf"
 grep -q 'zenity --text-info' "$tmp/.config/kitty/acc-command-help.conf"
 ! grep -q 'less -R' "$tmp/.config/kitty/acc-command-help.conf"
+grep -q 'help overview' "$tmp/.config/kitty/acc-command-help.conf"
 grep -q 'agent-command-center' "$tmp/.config/kitty/acc-command-help.conf"
 detect_kitty_command_help
 uninstall_kitty_command_help
