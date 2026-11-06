@@ -5277,13 +5277,13 @@ def backup_private_repositories(projects_root: Path) -> bool:
     return True
 
 
-def poweroff() -> bool:
-    """Back up private repositories and request the guarded poweroff.
+def poweroff(no_push: bool | None = None) -> bool:
+    """Optionally back up private repositories and request the guarded poweroff.
 
-    Parameters: none.
+    Parameters: no_push - skip backup, or None to read the armed request.
     Returns: True if the guarded poweroff succeeded, otherwise False.
     """
-    print("parameters=none")
+    print(f"no_push={no_push}")
     append_log("poweroff requested")
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     with (STATE_DIR / "shutdown.lock").open("a") as lock:
@@ -5295,13 +5295,15 @@ def poweroff() -> bool:
             return False
         with locked_state() as state:
             request_time = state.get("shutdown_requested_at") if state.get("shutdown_requested") else None
+            if no_push is None:
+                no_push = bool(state.get("shutdown_no_push", False))
         command = Path.home() / ".local" / "bin" / "safe-system-action"
         if not command.is_file():
             append_log(f"poweroff refused: countdown helper missing path={command}")
             print(f"Unable to request shutdown: safety helper missing at {command}.", file=sys.stderr)
             print(False)
             return False
-        if not backup_private_repositories(Path.home() / "projects"):
+        if not no_push and not backup_private_repositories(Path.home() / "projects"):
             with locked_state() as state:
                 if state.get("shutdown_requested_at") == request_time:
                     state["shutdown_requested"] = False
@@ -5632,6 +5634,7 @@ def cmd_request_shutdown(_args) -> int:
         if agents:
             state["shutdown_requested"] = True
             state["shutdown_requested_at"] = now()
+            state["shutdown_no_push"] = _args.no_push
             print(f"{len(agents)} tracked session(s) still running. Shutdown will run when they finish:")
             print_agents(agents, state)
             print("Cancel with: codex-agents-cancel-shutdown")
@@ -5642,7 +5645,7 @@ def cmd_request_shutdown(_args) -> int:
     if sys.stdin.isatty():
         answer = input("No tracked sessions running. Shut down anyway? [y/N] ").strip().lower()
         if answer in {"y", "yes"}:
-            result = 0 if poweroff() else 1
+            result = 0 if poweroff(_args.no_push) else 1
         else:
             print("Shutdown cancelled.")
             result = 0
@@ -9428,7 +9431,9 @@ def _build_parser():
         help="window ids such as 2,4, all, or a workspace range such as WS1-8",
     )
     window_wait.set_defaults(func=cmd_w)
-    sub.add_parser("request-shutdown", aliases=["rs"]).set_defaults(func=cmd_request_shutdown)
+    shutdown = sub.add_parser("request-shutdown", aliases=["rs"])
+    shutdown.add_argument("-np", "--no-push", dest="no_push", action="store_true", help="skip private repository backup")
+    shutdown.set_defaults(func=cmd_request_shutdown)
     sub.add_parser("cancel-shutdown").set_defaults(func=cmd_cancel_shutdown)
     sub.add_parser("reset").set_defaults(func=cmd_reset)
     sub.add_parser("watch-sessions-once").set_defaults(func=cmd_watch_sessions_once)
