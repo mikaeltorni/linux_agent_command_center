@@ -734,23 +734,20 @@ Use `--` if a literal prompt must start with an option-looking word.
   `~/.local/state/codex-agent-tracker/codex-instances.json` so the status bar
   can poll each account independently. Every wrapped Codex terminal shows its
   bound account as a purple `CXn` label in the top-left rate-limit banner.
-  When the poller provides a future reset, the healthy Codex banner also shows
-  a purple countdown to the next supported reset window; this is informational
-  and does not mark the account rate limited. The banner's local timer advances
-  without another network poll.
+  The label changes color when the account is rate limited; Codex itself shows
+  its reset timer inside the terminal.
   Other live ACC kinds keep a numbered two-letter identity on that same strip
   even when only one of that kind is open (`GK1`, `CC1`, `QA1`, `OA1`, `NA1`,
   `OC1`, `CL1`, `AP1`). If that account is blocked, the same strip adds the
-  limit reason/countdown and uses the rate-limit color. `instance` as the first `ca` word is reserved;
+  limit color; non-Codex harnesses also show the limit reason/countdown.
+  `instance` as the first `ca` word is reserved;
   quote a prompt that must start with that word.
 - `acc s` starts a quiet, low-effort probe for every registered ChatGPT Codex
   account, including instance 2 used by `cx2`, then runs one
   `agentic-cli-status --once` poll across configured rate-limit harnesses.
   Probe panes close after one minute. `acc s -nn` runs the same refresh; probe
-  turns do not create Phrase Automation notes. Codex terminals show a countdown
-  to the next 5h or weekly reset when timing is available, including while
-  quota remains; an exhausted account keeps the reset countdown and
-  rate-limit styling.
+  turns do not create Phrase Automation notes. Codex terminals retain the
+  account label and rate-limit styling without a separate reset countdown.
 - ACC owns worktree lag calculation in `scripts/worktree_behind.py`, installed
   as `~/.local/bin/worktree_behind.py`. Its public Python entrypoints are
   `compute_behind_count(path)` and `WorktreeBehindCache` (`prime(paths)`,
