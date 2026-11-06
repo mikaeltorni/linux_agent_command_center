@@ -6831,42 +6831,220 @@ def _refresh_configured_rate_limits() -> bool:
     return succeeded
 
 
+def _validated_codex_window(window, authoritative: bool) -> tuple | None:
+    """Accept a supported window with finite, in-range usage and reset values.
+
+    Parameters: window - parsed poller window; authoritative - whether an explicit null reset is meaningful.
+    Returns: duration, used percentage and reset timestamp, or None.
+    """
+    print(f"window={window} authoritative={authoritative}", file=sys.stderr)
+    result = None
+    if isinstance(window, dict):
+        duration = {"5h": 18000, "week": 604800}.get(window.get("label"))
+        used = window.get("used_percent")
+        reset = window.get("resets_at")
+        valid_reset = (isinstance(reset, (int, float)) and not isinstance(reset, bool)
+                       and math.isfinite(reset) and reset > 0)
+        explicit_idle = authoritative and "resets_at" in window and reset is None and used == 0
+        if (duration and isinstance(used, (int, float)) and not isinstance(used, bool)
+                and math.isfinite(used) and 0 <= used <= 100 and (valid_reset or explicit_idle)):
+            result = (duration, float(used), float(reset) if valid_reset else None)
+    print(result, file=sys.stderr)
+    return result
+
+
+def _valid_codex_observation(entry, account: dict, now: float) -> bool:
+    """Accept an account-matched and sufficiently fresh status observation.
+
+    Parameters: entry - observed account data; account - registered account; now - current epoch seconds.
+    Returns: True when the observation can support a probe decision.
+    """
+    print(f"entry={entry} account={account} now={now}", file=sys.stderr)
+    result = False
+    if isinstance(entry, dict) and not entry.get("error") and not entry.get("stale"):
+        expected_home, observed_home = account.get("home"), entry.get("home")
+        observed = entry.get("observed_at")
+        result = bool(
+            not (expected_home and observed_home and expected_home != observed_home)
+            and isinstance(observed, (int, float)) and not isinstance(observed, bool)
+            and math.isfinite(observed) and 0 <= now - observed <= 300
+        )
+    print(result, file=sys.stderr)
+    return result
+
+
+def _codex_probe_window(window, observed_at: float, now: float, authoritative: bool) -> tuple[str, float | None]:
+    """Classify one observed Codex reset as rolling, idle, ambiguous or unknown.
+
+    Parameters: window - parsed status window; observed_at - reading timestamp; now - current epoch seconds; authoritative - whether the reading comes from account metadata.
+    Returns: classification and reset timestamp when available.
+    """
+    print(f"window={window} observed_at={observed_at} now={now} authoritative={authoritative}", file=sys.stderr)
+    result = ("unknown", None)
+    accepted = _validated_codex_window(window, authoritative)
+    if accepted is not None:
+        duration, used, reset = accepted
+        if reset is None:
+            result = ("idle", None)
+        elif reset <= now and reset <= observed_at:
+            result = ("idle", reset)
+        elif reset <= now or reset - observed_at > duration + 180:
+            result = ("unknown", reset)
+        elif used > 0:
+            result = ("rolling", reset)
+        else:
+            result = ("observe", reset)
+    print(result, file=sys.stderr)
+    return result
+
+
+def _codex_probe_sample(status, account: dict, now: float) -> dict:
+    """Extract this registered account's independent current window states.
+
+    Parameters: status - shared poller document; account - registered Codex account; now - current epoch seconds.
+    Returns: per-window classification, reset and observation time, or an empty dict.
+    """
+    print(f"status={status} account={account} now={now}", file=sys.stderr)
+    result = {}
+    clis = status.get("clis") if isinstance(status, dict) else None
+    codex = clis.get("codex") if isinstance(clis, dict) else None
+    codex = codex if isinstance(codex, dict) else {}
+    rows = codex.get("instances")
+    if isinstance(rows, list):
+        matches = [row for row in rows if isinstance(row, dict) and str(row.get("id")) == str(account.get("id"))]
+        entry = matches[0] if len(matches) == 1 else None
+    else:
+        entry = codex if str(codex.get("selected", 1)) == str(account.get("id")) else None
+    authoritative = isinstance(entry, dict) and "timer_windows" in entry
+    if authoritative:
+        entry = {"home": entry.get("timer_home"), "observed_at": entry.get("timer_observed_at"),
+                 "windows": entry.get("timer_windows"), "source": "codex_metadata"}
+    if (not authoritative or entry.get("home")) and _valid_codex_observation(entry, account, now):
+        observed = float(entry["observed_at"])
+        windows = entry.get("windows")
+        if isinstance(windows, list):
+            for window in windows:
+                if isinstance(window, dict) and window.get("label") in ("5h", "week"):
+                    state, reset = _codex_probe_window(window, observed, now, authoritative)
+                    label = window["label"]
+                    result[label] = (("unknown", None, observed, entry.get("source"))
+                                     if label in result else (state, reset, observed, entry.get("source")))
+    print(result, file=sys.stderr)
+    return result
+
+
+def _codex_observed_window_state(first: tuple, second: tuple) -> str:
+    """Resolve an ambiguous full window from two independent observations.
+
+    Parameters: first - original classification and timestamps; second - later classification and timestamps.
+    Returns: rolling, idle or unknown.
+    """
+    print(f"first={first} second={second}", file=sys.stderr)
+    result = "unknown"
+    if second[0] in ("rolling", "idle"):
+        result = second[0]
+    elif first[1] is not None and second[1] is not None and first[3] == second[3]:
+        elapsed = second[2] - first[2]
+        drift = second[1] - first[1]
+        if elapsed >= 180:
+            if abs(drift) <= 60:
+                result = "rolling"
+            elif drift >= 120 and abs(drift - elapsed) <= 65:
+                result = "idle"
+    print(result, file=sys.stderr)
+    return result
+
+
+def _wait_for_rate_limit_observations() -> tuple[dict, float]:
+    """Wait for a second read-only observation of ambiguous full windows.
+
+    Parameters: none.
+    Returns: refreshed status document and its current epoch time.
+    """
+    print("parameters=none", file=sys.stderr)
+    print("Checking full Codex reset windows before starting probes (about three minutes).", file=sys.stderr)
+    time.sleep(190)
+    _refresh_configured_rate_limits()
+    result = (read_rate_limit_status(), time.time())
+    print(result, file=sys.stderr)
+    return result
+
+
+def _run_codex_probe_decision(instance_id: int, states: dict, project_path: str) -> str:
+    """Act on one account's verified window states.
+
+    Parameters: instance_id - registered account id; states - window classifications; project_path - project used for the probe.
+    Returns: started, skipped, pending or failed.
+    """
+    print(f"instance_id={instance_id} states={states} project_path={project_path}", file=sys.stderr)
+    if "idle" in states.values():
+        result = "started" if _spawn_rate_limit_probe(instance_id, project_path) else "failed"
+    elif all(states[label] == "rolling" for label in ("5h", "week")):
+        append_log(f"rate-limit probe skipped instance={instance_id} reason=both-windows-rolling")
+        result = "skipped"
+    elif all(value in ("rolling", "observe") for value in states.values()):
+        result = "pending"
+    else:
+        append_log(f"rate-limit probe deferred instance={instance_id} reason=unverified-windows")
+        print(f"Codex instance {instance_id}: rate-limit windows unavailable; probe deferred.", file=sys.stderr)
+        result = "failed"
+    print(result, file=sys.stderr)
+    return result
+
+
 def _start_registered_codex_probes(project_path: str) -> bool:
-    """Start one quiet Codex probe for each registered account id.
+    """Probe registered Codex accounts unless both windows are already rolling.
 
     Parameters: project_path - Git checkout used by each isolated probe pane.
-    Returns: whether every registered account probe started successfully.
+    Returns: whether all required account probes started successfully.
     """
     print(f"project_path={project_path}", file=sys.stderr)
     rows = list_instances()
-    started = 0
-    failed = 0
+    status = read_rate_limit_status()
+    now = time.time()
+    required = ("5h", "week")
+    results = []
+    pending = []
     for row in rows:
         try:
             instance_id = int(row.get("id"))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, AttributeError):
             append_log(f"rate-limit probe skipped malformed instance row={row!r}")
-            failed += 1
+            results.append("failed")
             continue
         if instance_id <= 0:
             append_log(f"rate-limit probe skipped invalid instance={instance_id}")
-            failed += 1
+            results.append("failed")
             continue
-        if _spawn_rate_limit_probe(instance_id, project_path):
-            started += 1
+        sample = _codex_probe_sample(status, row, now)
+        states = {label: sample.get(label, ("unknown",))[0] for label in required}
+        decision = _run_codex_probe_decision(instance_id, states, project_path)
+        if decision == "pending":
+            pending.append((row, instance_id, sample, states))
         else:
-            failed += 1
+            results.append(decision)
+    if pending:
+        later_status, later_now = _wait_for_rate_limit_observations()
+        for row, instance_id, sample, states in pending:
+            later = _codex_probe_sample(later_status, row, later_now)
+            for label in required:
+                if states[label] == "observe":
+                    states[label] = _codex_observed_window_state(
+                        sample[label], later.get(label, ("unknown", None, later_now, None)))
+            decision = _run_codex_probe_decision(instance_id, states, project_path)
+            results.append("failed" if decision == "pending" else decision)
     append_log(
         f"rate-limit probe launch complete requested={len(rows)} "
-        f"started={started} failed={failed}"
+        f"started={results.count('started')} skipped={results.count('skipped')} "
+        f"failed={results.count('failed')}"
     )
-    succeeded = failed == 0 and started == len(rows)
+    succeeded = len(results) == len(rows) and "failed" not in results
     print(succeeded, file=sys.stderr)
     return succeeded
 
 
 def cmd_rate_limit_start(args) -> int:
-    """Refresh every configured harness and probe each registered Codex account.
+    """Refresh harnesses and probe Codex accounts whose windows need starting.
 
     Parameters: args - parsed ``s`` command namespace, including the note opt-out.
     Returns: zero when all account probes and the shared harness poll succeed; otherwise one, or two outside a Git project.
@@ -6878,8 +7056,8 @@ def cmd_rate_limit_start(args) -> int:
     except SystemExit:
         print(2, file=sys.stderr)
         return 2
-    probes_succeeded = _start_registered_codex_probes(project_path)
     poll_succeeded = _refresh_configured_rate_limits()
+    probes_succeeded = _start_registered_codex_probes(project_path)
     result = 0 if probes_succeeded and poll_succeeded else 1
     append_log(
         f"rate-limit refresh complete probes_ok={probes_succeeded} "
@@ -9571,7 +9749,7 @@ def _build_parser():
 
     rate_limit_start = sub.add_parser(
         "s",
-        help="refresh configured rate-limit harnesses and probe every registered Codex account",
+        help="refresh harnesses and probe Codex accounts with idle rate-limit windows",
     )
     _add_note_flags(rate_limit_start)
     rate_limit_start.set_defaults(func=cmd_rate_limit_start)
