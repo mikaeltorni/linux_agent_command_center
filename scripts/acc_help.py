@@ -660,8 +660,7 @@ def _render_management_command(name: str, subparser: argparse.ArgumentParser | N
             if action.option_strings and not _is_help_action(action)
         ]
         lines.extend(_wrap("options:", options))
-        if name in MANAGEMENT_EXAMPLES:
-            lines.extend(_render_parser_reference(subparser))
+        lines.extend(_render_parser_reference(subparser))
     if name in MANAGEMENT_EXAMPLES:
         lines.append("      examples:")
         lines.extend(f"        {example}" for example in MANAGEMENT_EXAMPLES[name])
