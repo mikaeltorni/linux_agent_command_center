@@ -131,3 +131,46 @@ def test_shutdown_pushes_private_repositories_only(tmp_path, monkeypatch, failur
         if failure not in {"push", "cancel"}:
             assert not pushes
     print(None)
+
+
+def test_armed_request_survives_tracker_restart(tmp_path, monkeypatch, capsys):
+    """Keep the latest shutdown request and its options across a tracker restart.
+
+    Parameters: tmp_path - isolated storage; monkeypatch - patching fixture; capsys - output capture.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} capsys={capsys}")
+    scripts = Path(__file__).resolve().parents[1] / "scripts"
+
+    def load_tracker(name):
+        """Load a fresh tracker instance against the same state directory.
+
+        Parameters: name - unique module name.
+        Returns: loaded tracker module.
+        """
+        print(f"name={name}")
+        loader = SourceFileLoader(name, str(scripts / "codex-agent-tracker"))
+        module = importlib.util.module_from_spec(importlib.util.spec_from_loader(name, loader))
+        loader.exec_module(module)
+        for function in ("clean_stale_agents", "scan_live_agents", "process_pending_qwen_interrupts", "clean_stale_queue_items", "update_lmstudio_process_state"):
+            monkeypatch.setattr(module, function, lambda state: [])
+        monkeypatch.setattr(module, "active_agents", lambda state: [{"label": "agent"}])
+        monkeypatch.setattr(module, "print_agents", lambda agents, state: None)
+        monkeypatch.setattr(module, "append_log", lambda message: None)
+        monkeypatch.setattr(module, "claim_all_agents_finished", lambda *args, **kwargs: False)
+        print(module)
+        return module
+
+    before = load_tracker("shutdown_before_restart")
+    assert before.main(["rs", "-np", "-dc"]) == 0
+    initial = before.load_state()
+    assert initial["shutdown_requested"] is True
+    assert initial["shutdown_no_push"] is True
+    after = load_tracker("shutdown_after_restart")
+    assert after.main(["status"]) == 0
+    restored = after.load_state()
+    assert restored["shutdown_requested"] is True
+    assert restored["shutdown_requested_at"] == initial["shutdown_requested_at"]
+    assert restored["shutdown_no_push"] is True
+    assert "Shutdown is armed" in capsys.readouterr().out
+    print(None)
