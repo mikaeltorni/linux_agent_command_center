@@ -1455,7 +1455,8 @@ asks for interactive confirmation before proceeding.
 Before the shutdown countdown, ACC scans checkouts and linked worktrees under
 `~/projects` and pushes all local branches to each verified private GitHub
 `origin`. Public GitHub repositories and local-only repositories with no
-remotes are skipped. The scan does not follow directory symlinks. It requires
+remotes are skipped. Archived worktree copies pointing to a missing Git directory
+are also skipped. The scan does not follow directory symlinks. It requires
 Git, an authenticated `gh` CLI, and one verifiable GitHub push URL per checkout.
 ACC pushes committed branches from dirty private checkouts; uncommitted changes
 remain local and are not included in the backup. ACC continues with other verified
