@@ -22,7 +22,7 @@ class Terminal:
         return True
 
 
-@pytest.mark.parametrize("failure", [None, "dirty", "visibility", "push", "cancel", "skip", "armed", "long-skip", "discord-close", "discord-keep", "discord-armed", "discord-fail", "discord-absent", "changed", "visibility-changed", "status-error"])
+@pytest.mark.parametrize("failure", [None, "dirty", "visibility", "push", "cancel", "skip", "armed", "long-skip", "discord-close", "discord-keep", "discord-armed", "discord-fail", "discord-absent", "changed", "visibility-changed", "status-error", "local-only", "non-origin"])
 def test_shutdown_pushes_private_repositories_only(tmp_path, monkeypatch, failure):
     """Push all private branches before invoking the guarded poweroff.
 
@@ -40,6 +40,8 @@ def test_shutdown_pushes_private_repositories_only(tmp_path, monkeypatch, failur
         (projects / name / ".git").mkdir(parents=True)
     if failure == "status-error":
         (projects / "notes (Copy)" / ".git").mkdir(parents=True)
+    if failure in {"local-only", "non-origin"}:
+        (projects / "scratch" / ".git").mkdir(parents=True)
     linked = projects / ".worktrees" / "private-linked"
     linked.mkdir(parents=True)
     (linked / ".git").touch()
@@ -69,6 +71,10 @@ def test_shutdown_pushes_private_repositories_only(tmp_path, monkeypatch, failur
         print(f"command={command} kwargs={kwargs}")
         calls.append(command)
         output = ""
+        if command[:2] == ["git", "-C"] and command[3:] == ["remote"]:
+            output = ("upstream\n" if failure == "non-origin" else "") if Path(command[2]).name == "scratch" else "origin\n"
+        if failure in {"local-only", "non-origin"} and command[:2] == ["git", "-C"] and Path(command[2]).name == "scratch" and command[3:5] == ["remote", "get-url"]:
+            raise subprocess.CalledProcessError(2, command, stderr="No such remote 'origin'")
         if command[:2] == ["git", "-C"] and command[3:7] == ["remote", "get-url", "--push", "--all"]:
             repo_name = "broken-notes" if Path(command[2]).name == "notes (Copy)" else Path(command[2]).name
             output = f"https://github.com/example/{repo_name}.git\n"
@@ -111,7 +117,7 @@ def test_shutdown_pushes_private_repositories_only(tmp_path, monkeypatch, failur
         arguments[0] = "request-shutdown"
     if failure == "discord-keep":
         arguments.append("-dc")
-    assert tracker.main(arguments) == (0 if failure in {None, "skip", "armed", "long-skip", "discord-close", "discord-keep", "discord-armed", "discord-absent"} else 1)
+    assert tracker.main(arguments) == (0 if failure in {None, "skip", "armed", "long-skip", "discord-close", "discord-keep", "discord-armed", "discord-absent", "local-only"} else 1)
     pushes = [call for call in calls if "push" in call]
     guards = [call for call in calls if str(helper) == call[0]]
     if failure in {"discord-close", "discord-armed", "discord-fail", "discord-absent"}:
@@ -131,7 +137,7 @@ def test_shutdown_pushes_private_repositories_only(tmp_path, monkeypatch, failur
     elif failure in {"skip", "long-skip", "discord-close", "discord-keep", "discord-absent"}:
         assert not pushes
         assert len(guards) == 1
-    elif failure is None:
+    elif failure in {None, "local-only"}:
         assert len(pushes) == 2
         assert all("private" in push[2] for push in pushes)
         assert all(push[-1] == "origin" for push in pushes)
@@ -142,7 +148,7 @@ def test_shutdown_pushes_private_repositories_only(tmp_path, monkeypatch, failur
         if failure == "status-error":
             assert len(pushes) == 2
             assert all("private" in push[2] for push in pushes)
-        if failure not in {"push", "cancel", "changed", "visibility", "visibility-changed", "status-error"}:
+        if failure not in {"push", "cancel", "changed", "visibility", "visibility-changed", "status-error", "non-origin"}:
             assert not pushes
     print(None)
 

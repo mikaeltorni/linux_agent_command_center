@@ -5271,6 +5271,13 @@ def backup_private_repositories(projects_root: Path) -> bool:
         failures = []
         for repo in repositories:
             try:
+                remotes = subprocess.run(
+                    ["git", "-C", str(repo), "remote"],
+                    check=True, capture_output=True, text=True, timeout=30,
+                ).stdout.splitlines()
+                if not remotes:
+                    print(f"Skipping local-only repository: {repo}")
+                    continue
                 remote, visibility = github_push_destination(repo)
                 if visibility == "PUBLIC":
                     continue
