@@ -164,10 +164,10 @@ def test_shutdown_pushes_private_repositories_only(tmp_path, monkeypatch, failur
     else:
         assert not guards
         assert not any("public" in call[2] for call in pushes)
-        if failure == "status-error":
+        if failure in {"status-error", "dirty"}:
             assert len(pushes) == 2
             assert all("private" in push[2] for push in pushes)
-        if failure not in {"push", "cancel", "changed", "visibility", "visibility-changed", "status-error", "non-origin", "diverged", "fetch-mismatch"}:
+        if failure not in {"push", "cancel", "changed", "visibility", "visibility-changed", "status-error", "non-origin", "diverged", "fetch-mismatch", "dirty"}:
             assert not pushes
     print(None)
 
