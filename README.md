@@ -762,10 +762,13 @@ Use `--` if a literal prompt must start with an option-looking word.
   `agentic-cli-status --once`, then checks each registered ChatGPT Codex account
   independently. It starts a quiet, low-effort probe when either its 5h or weekly
   window is confirmed idle and skips the account when both windows are rolling.
-  A full window with an ambiguous reset time requires a second read-only check
-  about three minutes later; accounts already known to be idle start immediately.
-  Missing, stale, or inconclusive account data defers that account and makes the
-  command return a nonzero status. Probe panes close after one minute.
+  A full window with an ambiguous reset time requires a second read-only check:
+  precise account metadata is checked after 50 seconds, while minute-rounded
+  pane clocks need about three minutes. Accounts already known to be idle start
+  immediately. Missing, stale, or inconclusive account data defers that account
+  and makes the command return a nonzero status. At graphical login the service
+  retries failures after 60 seconds, up to five attempts in ten minutes. Probe
+  panes close after one minute.
   `acc s -nn` runs the same refresh; probe turns do not create Phrase Automation
   notes. The optional graphical-login startup uses the same checks. Codex
   terminals retain the account label and rate-limit styling without a separate
