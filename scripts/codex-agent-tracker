@@ -7194,7 +7194,12 @@ def _codex_observed_window_state(first: tuple, second: tuple) -> str:
     elif first[1] is not None and second[1] is not None and first[3] == second[3]:
         elapsed = second[2] - first[2]
         drift = second[1] - first[1]
-        if elapsed >= 180:
+        if first[3] == "codex_metadata" and elapsed >= 45:
+            if abs(drift) <= 5:
+                result = "rolling"
+            elif drift >= 30 and abs(drift - elapsed) <= 20:
+                result = "idle"
+        elif first[3] != "codex_metadata" and elapsed >= 180:
             if abs(drift) <= 60:
                 result = "rolling"
             elif drift >= 120 and abs(drift - elapsed) <= 65:
@@ -7203,15 +7208,15 @@ def _codex_observed_window_state(first: tuple, second: tuple) -> str:
     return result
 
 
-def _wait_for_rate_limit_observations() -> tuple[dict, float]:
+def _wait_for_rate_limit_observations(seconds: float = 190) -> tuple[dict, float]:
     """Wait for a second read-only observation of ambiguous full windows.
 
-    Parameters: none.
+    Parameters: seconds - delay before the next observation.
     Returns: refreshed status document and its current epoch time.
     """
-    print("parameters=none", file=sys.stderr)
-    print("Checking full Codex reset windows before starting probes (about three minutes).", file=sys.stderr)
-    time.sleep(190)
+    print(f"seconds={seconds}", file=sys.stderr)
+    print(f"Checking full Codex reset windows before starting probes ({seconds:g} seconds).", file=sys.stderr)
+    time.sleep(seconds)
     _refresh_configured_rate_limits()
     result = (read_rate_limit_status(), time.time())
     print(result, file=sys.stderr)
@@ -7271,9 +7276,14 @@ def _start_registered_codex_probes(project_path: str) -> bool:
             pending.append((row, instance_id, sample, states))
         else:
             results.append(decision)
-    if pending:
-        later_status, later_now = _wait_for_rate_limit_observations()
-        for row, instance_id, sample, states in pending:
+    precise = [item for item in pending if all(
+        item[2][label][3] == "codex_metadata" for label in required if item[3][label] == "observe")]
+    rounded = [item for item in pending if item not in precise]
+    for delay, group in ((50, precise), (140 if precise else 190, rounded)):
+        if not group:
+            continue
+        later_status, later_now = _wait_for_rate_limit_observations(delay)
+        for row, instance_id, sample, states in group:
             later = _codex_probe_sample(later_status, row, later_now)
             for label in required:
                 if states[label] == "observe":

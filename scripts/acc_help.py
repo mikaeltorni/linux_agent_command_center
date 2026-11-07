@@ -261,7 +261,7 @@ MANAGEMENT_EXAMPLES: dict[str, tuple[str, ...]] = {
     ),
     "rs": ("acc rs                             shut down after tracked agents finish", "acc rs -np                         skip private repository backup", "acc rs -dc                         leave Discord running"),
     "s": (
-        "acc s                          refresh harnesses; probe idle Codex windows (ambiguous full windows take about 3 minutes)",
+        "acc s                          refresh harnesses; probe idle Codex windows (full metadata windows checked after 50 seconds; rounded clocks need 3 minutes)",
         "acc s -nn                       same refresh; unverified windows are deferred and probes add no notes",
     ),
     "sessions": ('acc sessions rename SESSION_ID "New summary"',),
