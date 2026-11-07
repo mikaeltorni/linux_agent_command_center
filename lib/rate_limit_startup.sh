@@ -23,9 +23,13 @@ configure_rate_limit_startup() {
 [Unit]
 Description=Codex account boot rate-limit probes (acc s)
 After=graphical-session.target ${tracker_service}
+StartLimitIntervalSec=600
+StartLimitBurst=5
 
 [Service]
 Type=oneshot
+Restart=on-failure
+RestartSec=60
 Environment="HOME=${TARGET_HOME}"
 Environment="PATH=${bin_dir}:/usr/local/bin:/usr/bin:/bin"
 WorkingDirectory=${escaped_working_dir}

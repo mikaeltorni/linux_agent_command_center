@@ -162,6 +162,9 @@ printf '%s\n' "$detected" | grep -Fq $'rate_limit_startup\tabsent'
     unit = unit_snapshot.read_text(encoding="utf-8")
     assert "After=graphical-session.target agent-command-center-tmux.service" in unit
     assert "Type=oneshot" in unit
+    assert "Restart=on-failure" in unit
+    assert "RestartSec=60" in unit
+    assert "StartLimitBurst=5" in unit
     assert f"WorkingDirectory={ROOT}" in unit
     assert f'Environment="HOME={tmp_path}"' in unit
     assert f'Environment="PATH={tmp_path}/.local/bin:/usr/local/bin:/usr/bin:/bin"' in unit

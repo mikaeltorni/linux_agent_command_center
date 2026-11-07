@@ -46,6 +46,7 @@ def prepare_tracker(
     """
     print(f"monkeypatch={monkeypatch} tmp_path={tmp_path} poller_available={poller_available} poller_exit={poller_exit} failed_instance={failed_instance}")
     tracker = load_tracker_module()
+    monkeypatch.setattr(tracker, "append_log", lambda *_args: None)
     poller_calls = []
     probe_calls = []
     rows = [{"id": 1}, {"id": 2}, {"id": 3}]
@@ -344,7 +345,7 @@ def test_acc_s_skips_only_instances_with_both_live_windows_running(monkeypatch, 
         ]},
     ]}}}
     waits = []
-    monkeypatch.setattr(tracker, "_wait_for_rate_limit_observations", lambda: waits.append(list(probe_calls)) or (later, now + 190), raising=False)
+    monkeypatch.setattr(tracker, "_wait_for_rate_limit_observations", lambda *_args: waits.append(list(probe_calls)) or (later, now + 190), raising=False)
     for argv in (["s"], ["s", "-nn"]):
         assert tracker.main(argv) == 0
     assert probe_calls == [(3, str(tmp_path)), (2, str(tmp_path))] * 2
@@ -406,7 +407,7 @@ def test_acc_s_resolves_full_timers_and_defers_unverified_accounts(
         ],
     }]}}}
     waits = []
-    monkeypatch.setattr(tracker, "_wait_for_rate_limit_observations", lambda: waits.append(True) or (later, now + 190))
+    monkeypatch.setattr(tracker, "_wait_for_rate_limit_observations", lambda *_args: waits.append(True) or (later, now + 190))
     assert tracker.main(["s"]) == expected_exit
     assert [ident for ident, _ in probe_calls] == expected_probes
     assert len(poller_calls) == 1
@@ -429,6 +430,10 @@ def test_ambiguous_observations_refresh_after_the_wait(monkeypatch, tmp_path):
     monkeypatch.setattr(tracker, "read_rate_limit_status", lambda: status)
     observed, at = tracker._wait_for_rate_limit_observations()
     assert calls == [("sleep", 190), ("poll",)]
+    assert observed is status and isinstance(at, float)
+    calls.clear()
+    observed, at = tracker._wait_for_rate_limit_observations(40)
+    assert calls == [("sleep", 40), ("poll",)]
     assert observed is status and isinstance(at, float)
     print(None)
 
@@ -455,7 +460,7 @@ def test_acc_s_uses_fresh_authoritative_idle_metadata_over_carried_reset(monkeyp
         ],
     }]}}}
     monkeypatch.setattr(tracker, "read_rate_limit_status", lambda: status)
-    monkeypatch.setattr(tracker, "_wait_for_rate_limit_observations", lambda: pytest.fail("explicit idle metadata needs no wait"))
+    monkeypatch.setattr(tracker, "_wait_for_rate_limit_observations", lambda *_args: pytest.fail("explicit idle metadata needs no wait"))
     assert tracker.main(["s"]) == 0
     assert probe_calls == [(1, str(tmp_path))]
     entry = status["clis"]["codex"]["instances"][0]
@@ -468,4 +473,92 @@ def test_acc_s_uses_fresh_authoritative_idle_metadata_over_carried_reset(monkeyp
     entry["timer_windows"][0].pop("resets_at")
     assert tracker.main(["s"]) == 1
     assert probe_calls == [(1, str(tmp_path))]
+    print(None)
+
+
+def test_boot_probe_uses_next_precise_metadata_without_waiting_three_minutes(monkeypatch, tmp_path):
+    """Start CX1 from the boot timer sequence while keeping rolling CX2 untouched.
+
+    Parameters: monkeypatch - pytest fixture; tmp_path - isolated project.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    tracker, _, probes = prepare_tracker(monkeypatch, tmp_path)
+    now = tracker.time.time()
+    accounts = [{"id": 1, "home": "/one"}, {"id": 2, "home": "/two"}]
+    monkeypatch.setattr(tracker, "list_instances", lambda: accounts)
+    first = {"clis": {"codex": {"instances": [
+        {"id": ident, "home": home, "timer_home": home, "timer_observed_at": now,
+         "timer_windows": [{"label": "5h", "used_percent": 0, "resets_at": now + 18019},
+                           {"label": "week", "used_percent": 56, "resets_at": now + 200000}]}
+        for ident, home in ((1, "/one"), (2, "/two"))
+    ]}}}
+    later = {"clis": {"codex": {"instances": [
+        {"id": ident, "home": home, "timer_home": home, "timer_observed_at": now + 50,
+         "timer_windows": [{"label": "5h", "used_percent": 0, "resets_at": now + 18019 + drift},
+                           {"label": "week", "used_percent": 56, "resets_at": now + 200000}]}
+        for ident, home, drift in ((1, "/one", 33), (2, "/two", 2))
+    ]}}}
+    monkeypatch.setattr(tracker, "read_rate_limit_status", lambda: first)
+    waits = []
+    monkeypatch.setattr(tracker, "_wait_for_rate_limit_observations", lambda seconds: waits.append(seconds) or (later, now + 50))
+    assert tracker.main(["s"]) == 0
+    assert probes == [(1, str(tmp_path))]
+    assert waits == [50]
+    print(None)
+
+
+def test_short_metadata_observation_does_not_guess_ambiguous_drift(monkeypatch, tmp_path):
+    """Defer a near-zero ambiguous shift instead of probing a possibly running account.
+
+    Parameters: monkeypatch - pytest fixture; tmp_path - isolated project.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    tracker, _, probes = prepare_tracker(monkeypatch, tmp_path)
+    now = tracker.time.time()
+    monkeypatch.setattr(tracker, "list_instances", lambda: [{"id": 1, "home": "/one"}])
+    first = {"clis": {"codex": {"instances": [{"id": 1, "home": "/one", "timer_home": "/one", "timer_observed_at": now,
+        "timer_windows": [{"label": "5h", "used_percent": 0, "resets_at": now + 18000},
+                          {"label": "week", "used_percent": 20, "resets_at": now + 100000}]}]}}}
+    later = {"clis": {"codex": {"instances": [{"id": 1, "home": "/one", "timer_home": "/one", "timer_observed_at": now + 50,
+        "timer_windows": [{"label": "5h", "used_percent": 0, "resets_at": now + 18010},
+                          {"label": "week", "used_percent": 20, "resets_at": now + 100000}]}]}}}
+    monkeypatch.setattr(tracker, "read_rate_limit_status", lambda: first)
+    monkeypatch.setattr(tracker, "_wait_for_rate_limit_observations", lambda _seconds: (later, now + 50))
+    assert tracker.main(["s"]) == 1
+    assert probes == []
+    print(None)
+
+
+def test_precise_account_starts_before_rounded_account_finishes_waiting(monkeypatch, tmp_path):
+    """Confirm precise timers first while retaining the safer delay for rounded clocks.
+
+    Parameters: monkeypatch - pytest fixture; tmp_path - isolated project.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    tracker, _, probes = prepare_tracker(monkeypatch, tmp_path)
+    now = tracker.time.time()
+    monkeypatch.setattr(tracker, "list_instances", lambda: [{"id":1, "home":"/one"}, {"id":2, "home":"/two"}])
+    first = {"clis": {"codex": {"instances": [
+        {"id":1, "home":"/one", "timer_home":"/one", "timer_observed_at":now, "timer_windows":[
+            {"label":"5h", "used_percent":0, "resets_at":now + 18000}, {"label":"week", "used_percent":20, "resets_at":now + 100000}]},
+        {"id":2, "home":"/two", "source":"tmux_pane", "observed_at":now, "windows":[
+            {"label":"5h", "used_percent":0, "resets_at":now + 18000}, {"label":"week", "used_percent":20, "resets_at":now + 100000}]},
+    ]}}}
+    fast = {"clis": {"codex": {"instances": [
+        {"id":1, "home":"/one", "timer_home":"/one", "timer_observed_at":now + 50, "timer_windows":[
+            {"label":"5h", "used_percent":0, "resets_at":now + 18050}, {"label":"week", "used_percent":20, "resets_at":now + 100000}]},
+    ]}}}
+    slow = {"clis": {"codex": {"instances": [
+        {"id":2, "home":"/two", "source":"tmux_pane", "observed_at":now + 200, "windows":[
+            {"label":"5h", "used_percent":0, "resets_at":now + 18000}, {"label":"week", "used_percent":20, "resets_at":now + 100000}]},
+    ]}}}
+    waits = []
+    monkeypatch.setattr(tracker, "read_rate_limit_status", lambda: first)
+    monkeypatch.setattr(tracker, "_wait_for_rate_limit_observations", lambda seconds: waits.append((seconds, list(probes))) or ((fast, now + 50) if seconds == 50 else (slow, now + 200)))
+    assert tracker.main(["s"]) == 0
+    assert waits == [(50, []), (140, [(1, str(tmp_path))])]
+    assert probes == [(1, str(tmp_path))]
     print(None)
