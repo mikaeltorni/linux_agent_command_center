@@ -65,6 +65,14 @@ def test_idle_window_appears_and_hides(monkeypatch, tmp_path, capsys):
             print(f"self={object.__repr__(self)}")
             self.calls = 0
             print(None)
+        def geometry(self, value):
+            """Place the window on the chosen monitor.
+            Parameters: self - window; value - geometry string.
+            Returns: None.
+            """
+            print(f"self={self} value={value}")
+            events.append(("geometry", value))
+            print(None)
         def attributes(self, name, value):
             """Configure the window.
             Parameters: self - window; name - attribute; value - attribute value.
@@ -131,9 +139,10 @@ def test_idle_window_appears_and_hides(monkeypatch, tmp_path, capsys):
             print(None)
     monkeypatch.setattr(module, "tk", SimpleNamespace(Tk=Window, Label=Label))
     monkeypatch.setattr(module, "idle_milliseconds", lambda: next(idle))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "3840x2160+0+2160")
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     module.watch()
-    assert events == [("-fullscreen", True), ("-topmost", True), "hide", "show", "hide"]
+    assert events == [("geometry", "3840x2160+0+2160"), ("-fullscreen", True), ("-topmost", True), "hide", "show", "hide"]
     assert "DO_NOT_EXPOSE" not in capsys.readouterr().out
     print(None)
 
@@ -247,4 +256,20 @@ def test_afk_time_does_not_print_unrelated_settings(tmp_path):
     assert result.returncode == 0
     assert "20 seconds" in result.stdout
     assert "DO_NOT_EXPOSE" not in result.stdout + result.stderr
+    print(None)
+
+
+def test_primary_monitor_geometry(monkeypatch):
+    """Place the indicator on the primary monitor rather than the origin screen.
+
+    Parameters: monkeypatch - isolated command response.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("afk_geometry", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module.subprocess, "check_output", lambda *args, **kwargs: "DP-0 connected 3840x2160+0+0\nDP-4 connected primary 3840x2160+0+2160\n")
+    assert module.primary_geometry() == "3840x2160+0+2160"
     print(None)
