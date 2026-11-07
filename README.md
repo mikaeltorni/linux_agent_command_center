@@ -481,10 +481,11 @@ acc help projects     # list/add usage, path default, name/label/color options, 
 ```
 
 In Kitty, press **Ctrl+F1** (either Ctrl key) to open the compact reference in
-a separate scrollable window. This window is independent of Phrase Automation.
-The `kitty_command_help` installer component installs the shortcut; reload the
-Kitty configuration or start a new Kitty instance to pick it up. The popup uses
-`zenity`, included in the installer’s runtime dependencies.
+a borderless, translucent overlay styled like Phrase Automation, but running
+independently. Use the arrow keys or Page Up/Down to scroll; press Escape or
+Ctrl+F1 to close it. The `kitty_command_help` installer component installs the
+shortcut; reload the Kitty configuration or start a new Kitty instance to pick
+it up. The overlay uses GTK 3 and Python GI, installed with the tracker.
 
 Management help includes the live parser's accepted operands and nested
 subcommand options, with examples where available. Use `acc projects add --help`
