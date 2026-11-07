@@ -273,3 +273,60 @@ def test_primary_monitor_geometry(monkeypatch):
     monkeypatch.setattr(module.subprocess, "check_output", lambda *args, **kwargs: "DP-0 connected 3840x2160+0+0\nDP-4 connected primary 3840x2160+0+2160\n")
     assert module.primary_geometry() == "3840x2160+0+2160"
     print(None)
+
+
+def test_short_afk_command_and_help(tmp_path):
+    """Set, query, reset and describe AFK delay with its short command.
+
+    Parameters: tmp_path - isolated tracker state directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    tracker = SCRIPT.parent / "codex-agent-tracker"
+    env = {**os.environ, "CODEX_AGENT_TRACKER_STATE_DIR": str(tmp_path)}
+    for args, expected in [(["at", "10"], "10 seconds"), (["afk-time"], "10 seconds"), (["at"], "10 seconds"), (["at", "--clear"], "300 seconds"), (["help", "at"], "AFK"), (["help", "env"], "at")]:
+        result = subprocess.run([sys.executable, str(tracker), *args], env=env, capture_output=True, text=True)
+        assert result.returncode == 0 and expected in result.stdout, (args, result.stdout, result.stderr)
+    for args in (["at", "0"], ["at", "bad"], ["at", "1", "2"]):
+        result = subprocess.run([sys.executable, str(tracker), *args], env=env, capture_output=True, text=True)
+        assert result.returncode != 0, args
+    result = subprocess.run([sys.executable, str(tracker), "at"], env=env, capture_output=True, text=True)
+    assert "300 seconds" in result.stdout
+    print(None)
+
+
+def test_setting_shorthands_forward_to_existing_controls(tmp_path):
+    """Preserve setting behavior and describe each short command.
+
+    Parameters: tmp_path - isolated home and state directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    tracker = SCRIPT.parent / "codex-agent-tracker"
+    bindir = tmp_path / ".local/bin"
+    bindir.mkdir(parents=True)
+    tts = bindir / "agent-tts"
+    tts.write_text('#!/bin/sh\nprintf "tts:%s\\n" "$*"\n')
+    tts.chmod(0o755)
+    env = {**os.environ, "HOME": str(tmp_path), "CODEX_AGENT_TRACKER_STATE_DIR": str(tmp_path / "state")}
+    for args, expected in [(["sp", "1.5"], "tts:speed 1.5"), (["vol", "80"], "tts:volume 80"), (["sil", "status"], "tts:silent status"), (["gd", "off"], "goal default: off"), (["goal-default"], "goal default: off"), (["gd", "on"], "goal default: on")]:
+        result = subprocess.run([sys.executable, str(tracker), *args], env=env, capture_output=True, text=True)
+        assert result.returncode == 0 and expected in result.stdout, (args, result.stdout, result.stderr)
+    for name, description in [("at", "AFK"), ("sp", "speed"), ("vol", "volume"), ("sil", "mute"), ("gd", "goal")]:
+        result = subprocess.run([sys.executable, str(tracker), "help", name], env=env, capture_output=True, text=True)
+        assert result.returncode == 0 and description.lower() in result.stdout.lower(), (name, result.stdout)
+        result = subprocess.run([sys.executable, str(tracker), "help", "env"], env=env, capture_output=True, text=True)
+        assert f"{name} —" in result.stdout, (name, result.stdout)
+    print(None)
+
+
+def test_short_commands_are_installed_as_frontends():
+    """Install short setting names through the shared dispatcher wrapper loop.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    source = (SCRIPT.parent.parent / "lib/codex_agent_tracker.sh").read_text()
+    assert 'acc_front_ends+=(at sp vol sil gd)' in source
+    print(None)
