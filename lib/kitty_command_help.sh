@@ -10,14 +10,14 @@ install_kitty_command_help() {
   if ! grep -Fxq 'include acc-command-help.conf' "$dir/kitty.conf"; then
     printf '\ninclude acc-command-help.conf\n' | run_as_target tee -a "$dir/kitty.conf" >/dev/null
   fi
-  printf '%s\n' 'map ctrl+f1 launch --type=background sh -c "\"$HOME/.local/bin/agent-command-center\" help overview 2>/dev/null | zenity --text-info --title=\"ACC command help\" --width=1100 --height=800"' | run_as_target tee "$dir/acc-command-help.conf" >/dev/null
+  printf '%s\n' 'map ctrl+f1 launch --type=background sh -c "exec /usr/bin/python3 \"$HOME/.local/bin/acc-help-overlay\" 2>/dev/null"' | run_as_target tee "$dir/acc-command-help.conf" >/dev/null
   printf '0\n' >&2
 }
 
 # Parameters: none. Returns: success when the binding is installed.
 detect_kitty_command_help() {
   printf 'parameters=none\n' >&2
-  if grep -Fxq 'include acc-command-help.conf' "$TARGET_HOME/.config/kitty/kitty.conf" 2>/dev/null && grep -q '^map ctrl+f1 launch --type=background.*zenity --text-info' "$TARGET_HOME/.config/kitty/acc-command-help.conf" 2>/dev/null; then
+  if grep -Fxq 'include acc-command-help.conf' "$TARGET_HOME/.config/kitty/kitty.conf" 2>/dev/null && grep -q '^map ctrl+f1 launch --type=background sh -c .*acc-help-overlay' "$TARGET_HOME/.config/kitty/acc-command-help.conf" 2>/dev/null; then
     printf '0\n' >&2
     return 0
   fi
