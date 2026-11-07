@@ -8895,6 +8895,55 @@ def cmd_latest_session_id(args) -> int:
     return 0
 
 
+def require_afk_timeout(seconds):
+    """Validate a converted AFK delay.
+
+    Parameters: seconds - requested integer delay.
+    Returns: the accepted delay.
+    """
+    print(f"seconds={seconds}")
+    if seconds <= 0:
+        raise ValueError("AFK timeout must be a positive number of seconds")
+    print(seconds)
+    return seconds
+
+
+def set_afk_timeout(settings, seconds, clear):
+    """Apply an AFK timeout update to persistent settings.
+
+    Parameters: settings - current preferences; seconds - requested delay or None; clear - reset flag.
+    Returns: effective timeout in seconds.
+    """
+    print(f"settings={settings} seconds={seconds} clear={clear}")
+    if clear:
+        settings.pop("afk_timeout_seconds", None)
+        save_settings(settings)
+    elif seconds is not None:
+        settings["afk_timeout_seconds"] = require_afk_timeout(seconds)
+        save_settings(settings)
+    result = settings.get("afk_timeout_seconds", 300)
+    print(result)
+    return result
+
+
+def cmd_afk_time(args) -> int:
+    """Read, set, or reset the AFK display delay in seconds.
+
+    Parameters: args - parsed timeout and clear flag.
+    Returns: zero on success or two for an invalid timeout.
+    """
+    print(f"args={args}")
+    try:
+        result = set_afk_timeout(load_settings(), args.seconds, args.clear)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        print(2)
+        return 2
+    print(f"AFK timeout: {result} seconds")
+    print(0)
+    return 0
+
+
 def cmd_goal_default(args) -> int:
     """Read or update the persistent auto-``/goal`` setting.
 
@@ -9648,6 +9697,12 @@ def _build_parser():
 
     sub.add_parser("lmstudio-log").set_defaults(func=cmd_lmstudio_log)
     sub.add_parser("lmstudio-status").set_defaults(func=cmd_lmstudio_status)
+
+    afk_time = sub.add_parser("afk-time", help="read or set the AFK display delay in seconds")
+    afk_group = afk_time.add_mutually_exclusive_group()
+    afk_group.add_argument("seconds", nargs="?", type=int, help="positive idle time in seconds")
+    afk_group.add_argument("--clear", action="store_true", help="restore the 300-second default")
+    afk_time.set_defaults(func=cmd_afk_time)
 
     goal_default = sub.add_parser(
         "goal-default",
