@@ -163,3 +163,26 @@ def test_installer_lists_selectable_default_component():
     rows = [line.split("\t") for line in result.stdout.splitlines() if line.startswith("afk_indicator\t")]
     assert len(rows) == 1 and rows[0][2] == "on", result.stdout
     print(None)
+
+
+def test_installer_uses_the_interpreter_it_checks(tmp_path):
+    """Use the same Tk-capable Python for the service and dependency check.
+
+    Parameters: tmp_path - isolated target home.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    root = SCRIPT.parent.parent
+    command = r'''source "$1/lib/afk_indicator.sh"
+TARGET_HOME="$2"; SCRIPT_DIR="$1"
+run_as_target() { "$@"; }
+systemctl() { :; }
+msg() { :; }
+note_sudo_required() { :; }
+configure_afk_indicator
+'''
+    result = subprocess.run(["bash", "-c", command, "test", str(root), str(tmp_path)], env={**os.environ, "PATH": str(Path(sys.executable).parent) + ":/usr/bin:/bin"}, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    unit = (tmp_path / ".config/systemd/user/acc-afk-indicator.service").read_text()
+    assert f"ExecStart={Path(sys.executable).parent / 'python3'} " in unit
+    print(None)
