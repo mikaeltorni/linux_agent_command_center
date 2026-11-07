@@ -35,6 +35,7 @@ import sys
 from dataclasses import dataclass, field
 
 try:
+    from active_harnesses import available_harnesses
     from acc_logging_utils import get_logger
     from agent_model_catalog import (
         CODEX_COMPAT_CATALOG,
@@ -44,6 +45,7 @@ try:
         model_specs,
     )
 except ModuleNotFoundError:  # Imported as part of the ``scripts`` package.
+    from scripts.active_harnesses import available_harnesses
     from scripts.acc_logging_utils import get_logger
     from scripts.agent_model_catalog import (
         CODEX_COMPAT_CATALOG,
@@ -586,13 +588,18 @@ def _render_harness_section(
     return lines
 
 
-def _render_models_section(catalogs: tuple[str, ...]) -> list[str]:
-    """Render every selectable model flag, alias, and exact upstream id."""
+def _render_models_section(catalogs: tuple[str, ...], allowed_commands: set[str] | None = None) -> list[str]:
+    """Render selectable model flags, aliases, and exact upstream ids.
+
+    Parameters: catalogs - catalog identifiers; allowed_commands - optional visible command names.
+    Returns: rendered model reference lines.
+    """
+    print(f"catalogs={catalogs} allowed_commands={allowed_commands}", file=sys.stderr)
     lines = ["MODELS", ""]
     for kind in catalogs:
         specs = MODEL_CATALOGS.get(kind, ())
         commands = [
-            command for command, mapped in MODEL_FLAG_COMMAND_KINDS.items() if mapped == kind
+            command for command, mapped in MODEL_FLAG_COMMAND_KINDS.items() if mapped == kind and (allowed_commands is None or command in allowed_commands)
         ]
         lines.append(f"{kind} catalog — accepted by: {', '.join(commands) or 'none'}")
         for spec in specs:
@@ -606,8 +613,9 @@ def _render_models_section(catalogs: tuple[str, ...]) -> list[str]:
             if alias_text:
                 lines.append(f"   {alias_text}")
         lines.append("")
-    lines.append("  'ls' as the prompt (e.g. `ca ls`) prints the same list for one command.")
+    lines.append("  'ls' as the prompt prints the model list for that command.")
     lines.append("")
+    print(lines, file=sys.stderr)
     return lines
 
 
@@ -781,20 +789,29 @@ def _render_compact_reference(subparsers: dict, agent_types: dict) -> list[str]:
     Returns: compact reference lines.
     """
     print(f"subparsers={subparsers} agent_types={agent_types}", file=sys.stderr)
-    lines = _render_overview()
-    lines.extend(_render_common_flags(subparsers))
-    lines.extend(["HARNESS COMMANDS", "", "  For command-specific options and models, run acc help ca (or another command).", ""])
-    for family in HARNESS_FAMILIES:
+    available = available_harnesses()
+    families = tuple(family for family in HARNESS_FAMILIES if available is not None and family.kind in available)
+    commands = {command.name for family in families for command in family.commands}
+    visible_parsers = {name: parser for name, parser in subparsers.items() if name in commands}
+    lines = ["Agent Command Center — available command reference", "", "USAGE", "", "  acc help [TOPIC]   detailed command or runtime reference", "  <command> [FLAGS] PROMPT...", ""]
+    if available is None:
+        lines.extend(["  Harness availability unavailable: the usage poller has no current status.", ""])
+    lines.extend(_render_common_flags(visible_parsers))
+    lines.extend(["HARNESS COMMANDS", "", "  For command-specific options and models, run acc help <command>.", ""])
+    for family in families:
         lines.append(f"{family.title} — {family.summary}")
         for command in family.commands:
-            if command.name in subparsers:
+            if command.name in visible_parsers:
                 lines.append(f"  {command.name}  {command.role}")
         lines.append("")
-    lines.extend(_render_models_section(tuple(MODEL_CATALOGS)))
-    lines.extend(_render_runtime_section(agent_types))
-    lines.extend(_render_management_section(subparsers))
-    lines.extend(_render_environment_section())
-    lines.extend(_render_wrapper_section())
+    catalogs = tuple(dict.fromkeys(family.model_catalog for family in families if family.model_catalog))
+    lines.extend(_render_models_section(catalogs, commands))
+    lines.extend(_render_runtime_section({family.kind: agent_types[family.kind] for family in families if family.kind in agent_types}))
+    lines.extend(["MANAGEMENT AND INTERNAL COMMANDS", "", "  Use acc help <command> for options and examples.", ""])
+    qwen_commands = {"queue", "queue-worker", "process-pending-qwen-interrupts", "lmstudio-log", "lmstudio-status"}
+    lines.extend(f"  {name} — {description}" for name, description in MANAGEMENT_COMMANDS.items()
+                 if name not in qwen_commands or "qwen" in (available or set()))
+    lines.extend(["", "ENVIRONMENT", "", "  Use acc help env for environment variables.", ""])
     print(lines, file=sys.stderr)
     return lines
 
