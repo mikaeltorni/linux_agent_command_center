@@ -210,6 +210,12 @@ MANAGEMENT_COMMANDS: dict[str, str] = {
     "queue": "inspect the Local/Qwen launch queue (list, cancel, retry, clear-done)",
     "sg": "search tracked repos for a supergoal target",
     "goal-default": "read or set whether prompts get the default /goal prefix",
+    "afk-time": "read or set the AFK display delay in seconds (default 300)",
+    "at": "read or set the AFK display delay in seconds (alias of afk-time)",
+    "sp": "read or set announcement speed (alias of speed)",
+    "vol": "read or set announcement volume (alias of volume)",
+    "sil": "mute or unmute announcements (alias of silent)",
+    "gd": "read or set automatic goal prefixing (alias of goal-default)",
     "pp": "enable, disable, or configure discovered skills per harness (including ORIGINAL+V2)",
     "codex-select": "switch the persisted Codex login (the `catN` front-end)",
     "s": "refresh every configured rate-limit harness; probe Codex accounts with idle windows, skip rolling ones",
@@ -253,6 +259,8 @@ INACTIVE_WRAPPERS: dict[str, str] = {
 
 # Examples complement parser-derived operands and nested options.
 MANAGEMENT_EXAMPLES: dict[str, tuple[str, ...]] = {
+    "at": ("acc at 10                     show the AFK display after 10 seconds", "acc at --clear                restore the 300-second default"),
+    "afk-time": ("acc afk-time 60                 show the display after 60 seconds", "acc afk-time --clear            restore the 300-second default"),
     "request-shutdown": (
         "acc request-shutdown               shut down after tracked agents finish",
         "acc rs                             short alias for the same shutdown request",
@@ -261,7 +269,7 @@ MANAGEMENT_EXAMPLES: dict[str, tuple[str, ...]] = {
     ),
     "rs": ("acc rs                             shut down after tracked agents finish", "acc rs -np                         skip private repository backup", "acc rs -dc                         leave Discord running"),
     "s": (
-        "acc s                          refresh harnesses; probe idle Codex windows (ambiguous full windows take about 3 minutes)",
+        "acc s                          refresh harnesses; probe idle Codex windows (full metadata windows checked after 50 seconds; rounded clocks need 3 minutes)",
         "acc s -nn                       same refresh; unverified windows are deferred and probes add no notes",
     ),
     "sessions": ('acc sessions rename SESSION_ID "New summary"',),
@@ -695,13 +703,24 @@ def _render_management_section(
     return lines
 
 
-def _render_environment_section() -> list[str]:
-    """Render the cross-cutting environment variables."""
+def _render_environment_section(subparsers: dict[str, argparse.ArgumentParser]) -> list[str]:
+    """Render environment variables and registered environment commands.
+
+    Parameters: subparsers - dispatcher command parsers and their metadata.
+    Returns: environment reference lines.
+    """
+    print(f"subparsers={subparsers}", file=sys.stderr)
     lines = ["ENVIRONMENT", ""]
     for name, description in GLOBAL_ENVIRONMENT.items():
         lines.append(f"  {name}")
         lines.append(f"      {description}")
+    lines.extend(["", "ENVIRONMENT COMMANDS", ""])
+    for name, parser in subparsers.items():
+        description = getattr(parser, "acc_environment_description", None)
+        if description:
+            lines.append(f"  {name} — {description}")
     lines.append("")
+    print(lines, file=sys.stderr)
     return lines
 
 
@@ -867,7 +886,7 @@ def _topic_lines(
         print(lines, file=sys.stderr)
         return lines
     if normalized in {"env", "environment"}:
-        lines = _render_environment_section()
+        lines = _render_environment_section(subparsers)
         print(lines, file=sys.stderr)
         return lines
     if normalized in MANAGEMENT_COMMANDS:
@@ -922,6 +941,6 @@ def render_reference(
     lines.extend(_render_models_section(tuple(MODEL_CATALOGS)))
     lines.extend(_render_runtime_section(agent_types))
     lines.extend(_render_management_section(subparsers))
-    lines.extend(_render_environment_section())
+    lines.extend(_render_environment_section(subparsers))
     lines.extend(_render_wrapper_section())
     return "\n".join(lines).rstrip()
