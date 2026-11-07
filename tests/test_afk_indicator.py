@@ -37,3 +37,92 @@ def test_missing_snapshot_is_explained(tmp_path):
     assert result.returncode == 0, result.stderr
     assert "No agents" in result.stdout
     print(None)
+
+
+def test_idle_window_appears_and_hides(monkeypatch, tmp_path):
+    """Show and hide the indicator as desktop idle time changes.
+
+    Parameters: monkeypatch - isolated test patches; tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from types import SimpleNamespace
+    spec = importlib.util.spec_from_file_location("acc_afk_indicator", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    events = []
+    idle = iter([301000, 500])
+
+    class Window:
+        """Minimal window exercising the public watcher."""
+        def __init__(self):
+            """Create a test window.
+            Parameters: self - window instance.
+            Returns: None.
+            """
+            print(f"self={object.__repr__(self)}")
+            self.calls = 0
+            print(None)
+        def withdraw(self):
+            """Hide the window.
+            Parameters: self - window instance.
+            Returns: None.
+            """
+            print(f"self={self}")
+            events.append("hide")
+            print(None)
+        def deiconify(self):
+            """Show the window.
+            Parameters: self - window instance.
+            Returns: None.
+            """
+            print(f"self={self}")
+            events.append("show")
+            print(None)
+        def after(self, delay, callback):
+            """Run the next simulated polling tick.
+            Parameters: self - window; delay - milliseconds; callback - tick.
+            Returns: None.
+            """
+            print(f"self={self} delay={delay} callback={callback}")
+            self.calls += 1
+            if self.calls < 2:
+                callback()
+            print(None)
+        def mainloop(self):
+            """Finish the simulated event loop.
+            Parameters: self - window instance.
+            Returns: None.
+            """
+            print(f"self={self}")
+            print(None)
+    class Label:
+        """Minimal status label."""
+        def __init__(self, *args, **kwargs):
+            """Create the test label.
+            Parameters: self - label; args - positional values; kwargs - options.
+            Returns: None.
+            """
+            print(f"self={object.__repr__(self)} args={args} kwargs={kwargs}")
+            print(None)
+        def pack(self):
+            """Pack the label.
+            Parameters: self - label instance.
+            Returns: None.
+            """
+            print(f"self={self}")
+            print(None)
+        def config(self, **kwargs):
+            """Update the label.
+            Parameters: self - label instance; kwargs - options.
+            Returns: None.
+            """
+            print(f"self={self} kwargs={kwargs}")
+            print(None)
+    monkeypatch.setattr(module, "tk", SimpleNamespace(Tk=Window, Label=Label))
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: next(idle))
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    module.watch()
+    assert events == ["hide", "show", "hide"]
+    print(None)

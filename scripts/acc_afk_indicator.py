@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """Read the ACC agent snapshot for the AFK indicator."""
+import argparse
 import json
 import os
+import re
+import subprocess
+import tkinter as tk
 from pathlib import Path
 
 
@@ -37,6 +41,62 @@ def format_status(snapshot):
     return result
 
 
+def idle_milliseconds():
+    """Read GNOME's desktop-wide idle counter.
+
+    Parameters: none.
+    Returns: idle milliseconds, or None when the monitor is unavailable.
+    """
+    print("parameters=none")
+    try:
+        output = subprocess.check_output(["gdbus", "call", "--session", "--dest", "org.gnome.Mutter.IdleMonitor", "--object-path", "/org/gnome/Mutter/IdleMonitor/Core", "--method", "org.gnome.Mutter.IdleMonitor.GetIdletime"], text=True, stderr=subprocess.DEVNULL, timeout=2)
+        match = re.fullmatch(r"\(uint64 (\d+),\)\s*", output)
+        result = int(match.group(1)) if match else None
+    except (OSError, subprocess.SubprocessError):
+        result = None
+    print(result)
+    return result
+
+
+def watch():
+    """Show status after five minutes idle and hide it on activity.
+
+    Parameters: none.
+    Returns: None when the window closes.
+    """
+    print("parameters=none")
+    window = tk.Tk()
+    window.withdraw()
+    label = tk.Label(window, text="Agent status")
+    label.pack()
+    visible = False
+
+    def tick():
+        """Refresh idle state and the published status.
+
+        Parameters: none.
+        Returns: None.
+        """
+        print("parameters=none")
+        nonlocal visible
+        idle = idle_milliseconds()
+        should_show = idle is not None and idle >= 300000
+        if should_show:
+            state = Path(os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR", Path.home() / ".local/state/codex-agent-tracker"))
+            label.config(text=format_status(read_snapshot(state / "agent_status_snapshot.json")))
+        if should_show and not visible:
+            window.deiconify()
+        elif visible and not should_show:
+            window.withdraw()
+        visible = should_show
+        window.after(1000, tick)
+        print(None)
+
+    tick()
+    window.mainloop()
+    print(None)
+
+
 def main():
     """Print the current indicator status.
 
@@ -44,6 +104,13 @@ def main():
     Returns: None.
     """
     print("parameters=none")
+    parser = argparse.ArgumentParser(description="Show ACC agent status")
+    parser.add_argument("--watch", action="store_true", help="show a window while idle")
+    args = parser.parse_args()
+    if args.watch:
+        watch()
+        print(None)
+        return
     state = Path(os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR", Path.home() / ".local/state/codex-agent-tracker"))
     snapshot = read_snapshot(state / "agent_status_snapshot.json")
     result = format_status(snapshot)
