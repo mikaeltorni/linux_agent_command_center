@@ -92,6 +92,23 @@ def primary_geometry():
     return result
 
 
+def inset_geometry(geometry):
+    """Center a window at ninety percent of the monitor dimensions.
+
+    Parameters: geometry - X11 monitor geometry.
+    Returns: centered Tk geometry, or None for an invalid geometry.
+    """
+    print(f"geometry={geometry}")
+    match = re.fullmatch(r"(\d+)x(\d+)([+-]\d+)([+-]\d+)", geometry or "")
+    result = None
+    if match:
+        width, height, x, y = map(int, match.groups())
+        inner_width, inner_height = round(width * 0.9), round(height * 0.9)
+        result = f"{inner_width}x{inner_height}{x + (width - inner_width) // 2:+d}{y + (height - inner_height) // 2:+d}"
+    print(result)
+    return result
+
+
 def watch():
     """Show status after five minutes idle and hide it on activity.
 
@@ -100,10 +117,10 @@ def watch():
     """
     print("parameters=none")
     window = tk.Tk()
-    geometry = primary_geometry()
+    geometry = inset_geometry(primary_geometry())
     if geometry:
         window.geometry(geometry)
-    window.attributes("-fullscreen", True)
+    window.attributes("-alpha", 0.8)
     window.attributes("-topmost", True)
     window.withdraw()
     label = tk.Label(window, text="Agent status", font=("Sans", 32), bg="#111827", fg="#f9fafb", justify="left")
