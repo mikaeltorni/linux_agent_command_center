@@ -211,6 +211,11 @@ MANAGEMENT_COMMANDS: dict[str, str] = {
     "sg": "search tracked repos for a supergoal target",
     "goal-default": "read or set whether prompts get the default /goal prefix",
     "afk-time": "read or set the AFK display delay in seconds (default 300)",
+    "at": "read or set the AFK display delay in seconds (alias of afk-time)",
+    "sp": "read or set announcement speed (alias of speed)",
+    "vol": "read or set announcement volume (alias of volume)",
+    "sil": "mute or unmute announcements (alias of silent)",
+    "gd": "read or set automatic goal prefixing (alias of goal-default)",
     "pp": "enable, disable, or configure discovered skills per harness (including ORIGINAL+V2)",
     "codex-select": "switch the persisted Codex login (the `catN` front-end)",
     "s": "refresh every configured rate-limit harness; probe Codex accounts with idle windows, skip rolling ones",
@@ -254,6 +259,7 @@ INACTIVE_WRAPPERS: dict[str, str] = {
 
 # Examples complement parser-derived operands and nested options.
 MANAGEMENT_EXAMPLES: dict[str, tuple[str, ...]] = {
+    "at": ("acc at 10                     show the AFK display after 10 seconds", "acc at --clear                restore the 300-second default"),
     "afk-time": ("acc afk-time 60                 show the display after 60 seconds", "acc afk-time --clear            restore the 300-second default"),
     "request-shutdown": (
         "acc request-shutdown               shut down after tracked agents finish",

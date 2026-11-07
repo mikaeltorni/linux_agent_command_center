@@ -9583,14 +9583,14 @@ class EnvironmentCommands:
         self.subparsers = subparsers
         print(None)
 
-    def add(self, name, description, handler):
+    def add(self, name, description, handler, aliases=()):
         """Register one environment command and its help metadata.
 
-        Parameters: self - registry; name - command name; description - help text; handler - dispatcher callback.
+        Parameters: self - registry; name - command name; description - help text; handler - dispatcher callback; aliases - alternate command names.
         Returns: the new argument parser for adding operands.
         """
-        print(f"self={self} name={name} description={description} handler={handler}")
-        parser = self.subparsers.add_parser(name, help=description)
+        print(f"self={self} name={name} description={description} handler={handler} aliases={aliases}")
+        parser = self.subparsers.add_parser(name, help=description, aliases=list(aliases))
         parser.acc_environment_description = description
         parser.set_defaults(func=handler)
         print(parser)
@@ -9711,7 +9711,7 @@ def _build_parser():
     title.add_argument("--feature-key", default="")
     title.set_defaults(func=cmd_title)
 
-    silent = sub.add_parser("silent", help="mute/unmute all ACC TTS announcements")
+    silent = EnvironmentCommands(sub).add("silent", "mute or unmute ACC announcements", cmd_silent, aliases=("sil",))
     silent.add_argument(
         "action",
         nargs="?",
@@ -9725,26 +9725,23 @@ def _build_parser():
     )
     silent.set_defaults(func=cmd_silent)
 
-    speed = sub.add_parser("speed", help="read/update the ACC TTS speed multiplier")
+    speed = EnvironmentCommands(sub).add("speed", "read or set announcement speed multiplier", cmd_speed, aliases=("sp",))
     speed.add_argument("value", nargs="?", default=None, help="positive speed multiplier, or status")
     speed.set_defaults(func=cmd_speed)
 
-    volume = sub.add_parser("volume", help="read/update the ACC TTS volume percentage")
+    volume = EnvironmentCommands(sub).add("volume", "read or set announcement volume percentage", cmd_volume, aliases=("vol",))
     volume.add_argument("value", nargs="?", default=None, help="positive volume percentage, or status")
     volume.set_defaults(func=cmd_volume)
 
     sub.add_parser("lmstudio-log").set_defaults(func=cmd_lmstudio_log)
     sub.add_parser("lmstudio-status").set_defaults(func=cmd_lmstudio_status)
 
-    afk_time = EnvironmentCommands(sub).add("afk-time", "read or set the AFK display delay in seconds (default 300)", cmd_afk_time)
+    afk_time = EnvironmentCommands(sub).add("afk-time", "read or set the AFK display delay in seconds (default 300)", cmd_afk_time, aliases=("at",))
     afk_group = afk_time.add_mutually_exclusive_group()
     afk_group.add_argument("seconds", nargs="?", type=int, help="positive idle time in seconds")
     afk_group.add_argument("--clear", action="store_true", help="restore the 300-second default")
 
-    goal_default = sub.add_parser(
-        "goal-default",
-        help="read/toggle whether launches auto-prefix /goal (default on)",
-    )
+    goal_default = EnvironmentCommands(sub).add("goal-default", "read or set automatic goal prefixing", cmd_goal_default, aliases=("gd",))
     goal_default.add_argument(
         "action",
         nargs="?",
