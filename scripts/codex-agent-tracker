@@ -9559,6 +9559,33 @@ def cmd_w(args) -> int:
     return code
 
 
+class EnvironmentCommands:
+    """Register environment controls for automatic discovery in ACC help."""
+
+    def __init__(self, subparsers):
+        """Attach the registry to the dispatcher parser.
+
+        Parameters: self - registry; subparsers - dispatcher subparser action.
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)} subparsers={subparsers}")
+        self.subparsers = subparsers
+        print(None)
+
+    def add(self, name, description, handler):
+        """Register one environment command and its help metadata.
+
+        Parameters: self - registry; name - command name; description - help text; handler - dispatcher callback.
+        Returns: the new argument parser for adding operands.
+        """
+        print(f"self={self} name={name} description={description} handler={handler}")
+        parser = self.subparsers.add_parser(name, help=description)
+        parser.acc_environment_description = description
+        parser.set_defaults(func=handler)
+        print(parser)
+        return parser
+
+
 def _build_parser():
     """Build the command-line argument parser.
 
@@ -9698,11 +9725,10 @@ def _build_parser():
     sub.add_parser("lmstudio-log").set_defaults(func=cmd_lmstudio_log)
     sub.add_parser("lmstudio-status").set_defaults(func=cmd_lmstudio_status)
 
-    afk_time = sub.add_parser("afk-time", help="read or set the AFK display delay in seconds")
+    afk_time = EnvironmentCommands(sub).add("afk-time", "read or set the AFK display delay in seconds (default 300)", cmd_afk_time)
     afk_group = afk_time.add_mutually_exclusive_group()
     afk_group.add_argument("seconds", nargs="?", type=int, help="positive idle time in seconds")
     afk_group.add_argument("--clear", action="store_true", help="restore the 300-second default")
-    afk_time.set_defaults(func=cmd_afk_time)
 
     goal_default = sub.add_parser(
         "goal-default",

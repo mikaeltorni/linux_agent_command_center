@@ -207,3 +207,28 @@ def test_afk_time_command_and_help(tmp_path):
     result = subprocess.run([sys.executable, str(tracker), "afk-time"], env=env, capture_output=True, text=True)
     assert "300" in result.stdout
     print(None)
+
+
+def test_environment_command_registry_updates_help(monkeypatch):
+    """List newly registered environment controls automatically in help.
+
+    Parameters: monkeypatch - isolated import path adjustment.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import importlib.util
+    from importlib.machinery import SourceFileLoader
+    monkeypatch.syspath_prepend(str(SCRIPT.parent))
+    loader = SourceFileLoader("afk_tracker_registry", str(SCRIPT.parent / "codex-agent-tracker"))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    tracker = importlib.util.module_from_spec(spec)
+    loader.exec_module(tracker)
+    from acc_help import render_reference
+    parser = tracker._build_parser()
+    sub = next(action for action in parser._actions if hasattr(action, "choices") and isinstance(action.choices, dict))
+    registry = tracker.EnvironmentCommands(sub)
+    registry.add("sample-environment-setting", "sample setting for tests", lambda args: 0)
+    result = render_reference(parser, tracker.AGENT_TYPES, topic="env")
+    assert "afk-time" in result
+    assert "sample-environment-setting" in result and "sample setting for tests" in result
+    print(None)

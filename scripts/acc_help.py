@@ -697,13 +697,24 @@ def _render_management_section(
     return lines
 
 
-def _render_environment_section() -> list[str]:
-    """Render the cross-cutting environment variables."""
+def _render_environment_section(subparsers: dict[str, argparse.ArgumentParser]) -> list[str]:
+    """Render environment variables and registered environment commands.
+
+    Parameters: subparsers - dispatcher command parsers and their metadata.
+    Returns: environment reference lines.
+    """
+    print(f"subparsers={subparsers}", file=sys.stderr)
     lines = ["ENVIRONMENT", ""]
     for name, description in GLOBAL_ENVIRONMENT.items():
         lines.append(f"  {name}")
         lines.append(f"      {description}")
+    lines.extend(["", "ENVIRONMENT COMMANDS", ""])
+    for name, parser in subparsers.items():
+        description = getattr(parser, "acc_environment_description", None)
+        if description:
+            lines.append(f"  {name} — {description}")
     lines.append("")
+    print(lines, file=sys.stderr)
     return lines
 
 
@@ -869,7 +880,7 @@ def _topic_lines(
         print(lines, file=sys.stderr)
         return lines
     if normalized in {"env", "environment"}:
-        lines = _render_environment_section()
+        lines = _render_environment_section(subparsers)
         print(lines, file=sys.stderr)
         return lines
     if normalized in MANAGEMENT_COMMANDS:
@@ -924,6 +935,6 @@ def render_reference(
     lines.extend(_render_models_section(tuple(MODEL_CATALOGS)))
     lines.extend(_render_runtime_section(agent_types))
     lines.extend(_render_management_section(subparsers))
-    lines.extend(_render_environment_section())
+    lines.extend(_render_environment_section(subparsers))
     lines.extend(_render_wrapper_section())
     return "\n".join(lines).rstrip()
