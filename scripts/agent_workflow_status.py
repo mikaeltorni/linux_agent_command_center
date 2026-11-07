@@ -225,35 +225,50 @@ def workflow_file_signature(source: str | Path) -> tuple:
     return result
 
 
-def read_workflow_request_time(source: str | Path) -> int:
-    """Read a submission checkpoint without borrowing another session's state.
+def read_workflow_request(source: str | Path) -> dict:
+    """Read bounded turn and plan freshness checkpoints for one session.
 
     Parameters: source - absolute project or private workflow file.
-    Returns: latest submission epoch in nanoseconds, or zero without valid metadata.
+    Returns: validated checkpoint fields, or an empty mapping without valid metadata.
     """
     print(f'source={source}')
     plan = _plan_path(source)
-    result = 0
+    result = {}
     try:
         checkpoint = plan.with_suffix('.request.json')
         if checkpoint.stat().st_size <= 4096:
             document = json.loads(checkpoint.read_text(encoding='utf-8'))
             value = document.get('requested_at_ns') if isinstance(document, dict) else None
             if type(value) is int and value > 0:
-                result = value
+                plan_value = document.get('plan_requested_at_ns', value)
+                if type(plan_value) is int and 0 <= plan_value <= value:
+                    result = {'requested_at_ns': value, 'plan_requested_at_ns': plan_value}
     except (OSError, UnicodeError, ValueError):
         pass
     print(result)
     return result
 
 
-def record_workflow_request(source: str | Path, submitted_at: float) -> bool:
-    """Record accepted prompt time while leaving the agent's plan untouched.
+def read_workflow_request_time(source: str | Path) -> int:
+    """Read the current turn's epoch for completion and publication guards.
 
-    Parameters: source - private workflow path; submitted_at - actual submission epoch.
+    Parameters: source - absolute project or private workflow file.
+    Returns: latest turn epoch in nanoseconds, or zero without valid metadata.
+    """
+    print(f'source={source}')
+    result = read_workflow_request(source).get('requested_at_ns', 0)
+    print(result)
+    return result
+
+
+def record_workflow_request(source: str | Path, submitted_at: float, continuation: bool = False) -> bool:
+    """Record turn time, retaining plan freshness for automatic goal continuation.
+
+    Parameters: source - private workflow path; submitted_at - actual submission epoch;
+        continuation - whether this turn continues the existing user objective.
     Returns: True when a newer checkpoint was written, otherwise False.
     """
-    print(f'source={source} submitted_at={submitted_at}')
+    print(f'source={source} submitted_at={submitted_at} continuation={continuation}')
     plan = _plan_path(source)
     requested_at_ns = int(submitted_at * 1_000_000_000)
     if not plan.is_absolute():
@@ -267,10 +282,13 @@ def record_workflow_request(source: str | Path, submitted_at: float) -> bool:
         # never the tracker's long-held lifecycle lock.
         with plan.with_suffix('.request.lock').open('a') as lock:
             fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
-            if requested_at_ns <= read_workflow_request_time(plan):
+            previous = read_workflow_request(plan)
+            if requested_at_ns <= previous.get('requested_at_ns', 0):
                 print(False)
                 return False
-            temporary.write_text(json.dumps({'requested_at_ns': requested_at_ns}) + '\n', encoding='utf-8')
+            plan_requested = previous.get('plan_requested_at_ns', 0) if continuation else requested_at_ns
+            temporary.write_text(json.dumps({'requested_at_ns': requested_at_ns,
+                'plan_requested_at_ns': plan_requested}) + '\n', encoding='utf-8')
             temporary.replace(checkpoint)
     except OSError:
         print(False)
@@ -376,16 +394,17 @@ def workflow_request_source(row: dict) -> Path | None:
     return result
 
 
-def restart_registered_workflow(row: dict, submitted_at: float, state_dir: Path) -> bool:
+def restart_registered_workflow(row: dict, submitted_at: float, state_dir: Path,
+                                continuation: bool = False) -> bool:
     """Advance a UI checkpoint and directly refresh the owning taskbar row.
 
     Parameters: row - registered session; submitted_at - actual start epoch;
-        state_dir - display payload directory.
+        state_dir - display payload directory; continuation - preserve the existing goal's plan.
     Returns: whether the session's checkpoint advanced.
     """
-    print(f'row={object.__repr__(row)} submitted_at={submitted_at} state_dir={state_dir}')
+    print(f'row={object.__repr__(row)} submitted_at={submitted_at} state_dir={state_dir} continuation={continuation}')
     source = workflow_request_source(row)
-    result = source is not None and record_workflow_request(source, submitted_at)
+    result = source is not None and record_workflow_request(source, submitted_at, continuation)
     if result:
         try:
             from acc_model_status_bar import publish_workflow_request
@@ -397,11 +416,25 @@ def restart_registered_workflow(row: dict, submitted_at: float, state_dir: Path)
     return result
 
 
-def parse_native_workflow_event(line: str) -> tuple[str, str, float] | None:
+def native_workflow_continuation(payload: dict) -> bool:
+    """Classify explicit native goal attribution without guessing from prompt text.
+
+    Parameters: payload - decoded native lifecycle payload.
+    Returns: True only for a goal-triggered task start.
+    """
+    print(f'payload={payload}')
+    attribution = payload.get('turn_attribution')
+    result = (payload.get('type') == 'task_started' and isinstance(attribution, dict)
+              and attribution.get('turn_trigger') == 'goal')
+    print(result)
+    return result
+
+
+def parse_native_workflow_event(line: str) -> tuple[str, str, float, bool] | None:
     """Convert a native lifecycle record into a validated UI event.
 
     Parameters: line - complete native JSONL record.
-    Returns: event selector, turn id and start epoch, or None for unrelated/bad records.
+    Returns: event selector, turn id, epoch and continuation flag, or None for unrelated/bad records.
     """
     print(f'line={line}')
     result = None
@@ -413,7 +446,8 @@ def parse_native_workflow_event(line: str) -> tuple[str, str, float] | None:
                 and isinstance(payload.get('turn_id'), str) and payload['turn_id']):
             instant = datetime.fromisoformat(item['timestamp'].replace('Z', '+00:00'))
             if instant.tzinfo is not None:
-                result = payload['type'], payload['turn_id'], instant.astimezone(timezone.utc).timestamp()
+                result = (payload['type'], payload['turn_id'], instant.astimezone(timezone.utc).timestamp(),
+                          native_workflow_continuation(payload))
     except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
         pass
     print(result)
@@ -475,9 +509,10 @@ class NativeWorkflowStarts:
                     if context.get('turn_id') != context.get('last_completed_turn_id'):
                         event = parse_native_workflow_event(json.dumps({'type': 'event_msg',
                             'timestamp': context.get('task_started_at'), 'payload': {
-                            'type': 'task_started', 'turn_id': context.get('turn_id')}}))
+                            'type': 'task_started', 'turn_id': context.get('turn_id'),
+                            'turn_attribution': {'turn_trigger': 'goal' if context.get('workflow_continuation') else 'user'}}}))
                         if event:
-                            restart_registered_workflow(row, event[2], self.state_dir)
+                            restart_registered_workflow(row, event[2], self.state_dir, event[3])
                 self.cursors[path]['row'] = row
         self.cursors = {p: c for p, c in self.cursors.items() if p in retained}
         print(None)
@@ -520,14 +555,14 @@ class NativeWorkflowStarts:
                         if bootstrap:
                             latest = event
                         else:
-                            changed += restart_registered_workflow(cursor['row'], event[2], self.state_dir)
+                            changed += restart_registered_workflow(cursor['row'], event[2], self.state_dir, event[3])
                     elif cursor['turn'] == event[1]:
                         finish_registered_workflow(cursor['row'], event[2], self.state_dir,
                             'Interrupted' if event[0] == 'turn_aborted' else 'Complete')
                         if latest and latest[1] == event[1]:
                             latest = None
                 if latest:
-                    changed += restart_registered_workflow(cursor['row'], latest[2], self.state_dir)
+                    changed += restart_registered_workflow(cursor['row'], latest[2], self.state_dir, latest[3])
             except OSError:
                 continue
         print(changed)
@@ -606,8 +641,10 @@ def read_workflow_progress(source: str | Path) -> WorkflowProgress:
         result = WorkflowProgress()
         print(result)
         return result
-    requested_at_ns = read_workflow_request_time(plan)
-    progress = _read_current_workflow_plan(plan, requested_at_ns)
+    request = read_workflow_request(plan)
+    requested_at_ns = request.get('requested_at_ns', 0)
+    plan_requested_at_ns = request.get('plan_requested_at_ns', 0)
+    progress = _read_current_workflow_plan(plan, plan_requested_at_ns)
     completion = read_workflow_completion(plan)
     result = _completed_workflow_progress(progress, requested_at_ns, completion)
     print(result)
@@ -641,10 +678,10 @@ def _completed_workflow_progress(progress: WorkflowProgress, requested: int, com
 
 
 def _read_current_workflow_plan(plan: Path, requested_at_ns: int) -> WorkflowProgress:
-    """Read current-turn plan content independently of backend end observation.
+    """Read the current objective's plan independently of backend turn boundaries.
 
-    Parameters: plan - absolute plan path; requested_at_ns - accepted prompt checkpoint.
-    Returns: parsed current plan or explicit awaiting-plan progress.
+    Parameters: plan - absolute plan path; requested_at_ns - latest user-request plan checkpoint.
+    Returns: parsed objective plan or explicit awaiting-plan progress.
     """
     print(f'plan={plan} requested_at_ns={requested_at_ns}')
     try:

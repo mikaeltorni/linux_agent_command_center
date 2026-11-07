@@ -98,7 +98,7 @@ from tracker_phrase_automation import (
 from session_prompt_history import discussion_for_session, prompts_for_session, show_prompt_history_popup
 from stale_pane_monitor import capture_pane_tail, native_interruption_times, resolve_agent_workspace_number, update_stopped_agents_from_panes
 from rate_limit_timer import read_status as read_rate_limit_status, timer_for_kind
-from agent_workflow_status import restart_registered_workflow, finish_registered_workflow
+from agent_workflow_status import restart_registered_workflow, finish_registered_workflow, native_workflow_continuation
 from agent_status_publisher import announce_zero_running_agents, background_status_publisher, claim_all_agents_finished, hook_running_snapshot, provider_error_message, publish_agent_status_tick, read_status_snapshot
 from tracker_sessions import (
     SESSION_KINDS,
@@ -4808,14 +4808,16 @@ def refresh_agent_window_title(state: dict, path: Path, context: dict) -> None:
     )
 
 
-def restart_agent_workflow(agent: dict, submitted_at: str, prompt: str = "", deduplicate: bool = False) -> bool:
+def restart_agent_workflow(agent: dict, submitted_at: str, prompt: str = "", deduplicate: bool = False,
+                           continuation: bool = False) -> bool:
     """Invalidate stale progress for the registered session owning a prompt.
 
     Parameters: agent - tracked launcher identity; submitted_at - actual submission timestamp;
-        prompt - submitted text; deduplicate - ignore repeated hooks without native turn IDs.
+        prompt - submitted text; deduplicate - ignore repeated hooks without native turn IDs;
+        continuation - preserve plan freshness for an automatic goal turn.
     Returns: True when this session's prompt checkpoint advanced, otherwise False.
     """
-    print(f"agent={agent} submitted_at={submitted_at} prompt={prompt} deduplicate={deduplicate}")
+    print(f"agent={agent} submitted_at={submitted_at} prompt={prompt} deduplicate={deduplicate} continuation={continuation}")
     signature = hashlib.sha256(prompt.encode()).hexdigest()
     if deduplicate and agent.get("workflow_prompt_signature") == signature:
         print(False)
@@ -4832,7 +4834,7 @@ def restart_agent_workflow(agent: dict, submitted_at: str, prompt: str = "", ded
         env = row.get("launch_env") or {}
         if not isinstance(env, dict) or env.get("CODEX_AGENT_FEATURE_KEY") != feature_key:
             continue
-        result = restart_registered_workflow(row, timestamp.timestamp(), STATE_DIR)
+        result = restart_registered_workflow(row, timestamp.timestamp(), STATE_DIR, continuation)
         if result:
             agent["workflow_prompt_signature"] = signature
         print(result)
@@ -4903,9 +4905,11 @@ def process_session_line(state: dict, path: Path, line: str) -> bool:
     if payload_type == "task_started":
         context["task_started_at"] = item.get("timestamp", "")
         context["turn_id"] = payload.get("turn_id") or context.get("turn_id", "")
+        context["workflow_continuation"] = native_workflow_continuation(payload)
         agent = best_agent_for_session(state, path, context.get("cwd"))
         if agent.get("token"):
-            restart_agent_workflow(agent, context["task_started_at"])
+            restart_agent_workflow(agent, context["task_started_at"],
+                                   continuation=context["workflow_continuation"])
         context["pending_task_started"] = True
         # Native task_started precedes turn_context, sometimes by minutes
         # while the first response waits. Registry identity already proves
@@ -5011,7 +5015,7 @@ def recover_registered_session_turns(state: dict, files: list[Path]) -> None:
             key = str(path)
             context = contexts.setdefault(key, {})
             if (context.get("lifecycle_agent_token") == agent.get("token")
-                    and context.get("lifecycle_binding_version") == 4):
+                    and context.get("lifecycle_binding_version") == 5):
                 continue
             latest_start = None
             latest_end = None
@@ -5032,7 +5036,8 @@ def recover_registered_session_turns(state: dict, files: list[Path]) -> None:
                         if item.get("type") != "event_msg":
                             continue
                         if payload.get("type") == "task_started":
-                            latest_start = (payload.get("turn_id") or "", item.get("timestamp", ""))
+                            latest_start = (payload.get("turn_id") or "", item.get("timestamp", ""),
+                                            native_workflow_continuation(payload))
                             latest_end = None
                         elif payload.get("type") in {"task_complete", "turn_aborted"}:
                             if latest_start and payload.get("turn_id") in {None, "", latest_start[0]}:
@@ -5045,7 +5050,7 @@ def recover_registered_session_turns(state: dict, files: list[Path]) -> None:
             bindings[key] = agent.get("token", "")
             context.update({"session_id": runtime_id, "cwd": cwd,
                             "lifecycle_agent_token": agent.get("token", ""),
-                            "lifecycle_binding_version": 4})
+                            "lifecycle_binding_version": 5})
             if latest_start:
                 started = parse_time(latest_start[1])
                 registered = parse_time(agent.get("started_at"))
@@ -5060,7 +5065,8 @@ def recover_registered_session_turns(state: dict, files: list[Path]) -> None:
                     offsets[key] = offset
                     continue
                 context.update({"turn_id": latest_start[0], "task_started_at": latest_start[1],
-                                "turn_context_turn_id": latest_start[0]})
+                                "turn_context_turn_id": latest_start[0],
+                                "workflow_continuation": latest_start[2]})
                 if latest_end is None:
                     # Version 2 could synthesize an end from quota polling
                     # while this exact native turn remained open. Re-read it
@@ -7188,7 +7194,12 @@ def _codex_observed_window_state(first: tuple, second: tuple) -> str:
     elif first[1] is not None and second[1] is not None and first[3] == second[3]:
         elapsed = second[2] - first[2]
         drift = second[1] - first[1]
-        if elapsed >= 180:
+        if first[3] == "codex_metadata" and elapsed >= 45:
+            if abs(drift) <= 5:
+                result = "rolling"
+            elif drift >= 30 and abs(drift - elapsed) <= 20:
+                result = "idle"
+        elif first[3] != "codex_metadata" and elapsed >= 180:
             if abs(drift) <= 60:
                 result = "rolling"
             elif drift >= 120 and abs(drift - elapsed) <= 65:
@@ -7197,15 +7208,15 @@ def _codex_observed_window_state(first: tuple, second: tuple) -> str:
     return result
 
 
-def _wait_for_rate_limit_observations() -> tuple[dict, float]:
+def _wait_for_rate_limit_observations(seconds: float = 190) -> tuple[dict, float]:
     """Wait for a second read-only observation of ambiguous full windows.
 
-    Parameters: none.
+    Parameters: seconds - delay before the next observation.
     Returns: refreshed status document and its current epoch time.
     """
-    print("parameters=none", file=sys.stderr)
-    print("Checking full Codex reset windows before starting probes (about three minutes).", file=sys.stderr)
-    time.sleep(190)
+    print(f"seconds={seconds}", file=sys.stderr)
+    print(f"Checking full Codex reset windows before starting probes ({seconds:g} seconds).", file=sys.stderr)
+    time.sleep(seconds)
     _refresh_configured_rate_limits()
     result = (read_rate_limit_status(), time.time())
     print(result, file=sys.stderr)
@@ -7265,9 +7276,14 @@ def _start_registered_codex_probes(project_path: str) -> bool:
             pending.append((row, instance_id, sample, states))
         else:
             results.append(decision)
-    if pending:
-        later_status, later_now = _wait_for_rate_limit_observations()
-        for row, instance_id, sample, states in pending:
+    precise = [item for item in pending if all(
+        item[2][label][3] == "codex_metadata" for label in required if item[3][label] == "observe")]
+    rounded = [item for item in pending if item not in precise]
+    for delay, group in ((50, precise), (140 if precise else 190, rounded)):
+        if not group:
+            continue
+        later_status, later_now = _wait_for_rate_limit_observations(delay)
+        for row, instance_id, sample, states in group:
             later = _codex_probe_sample(later_status, row, later_now)
             for label in required:
                 if states[label] == "observe":

@@ -762,10 +762,13 @@ Use `--` if a literal prompt must start with an option-looking word.
   `agentic-cli-status --once`, then checks each registered ChatGPT Codex account
   independently. It starts a quiet, low-effort probe when either its 5h or weekly
   window is confirmed idle and skips the account when both windows are rolling.
-  A full window with an ambiguous reset time requires a second read-only check
-  about three minutes later; accounts already known to be idle start immediately.
-  Missing, stale, or inconclusive account data defers that account and makes the
-  command return a nonzero status. Probe panes close after one minute.
+  A full window with an ambiguous reset time requires a second read-only check:
+  precise account metadata is checked after 50 seconds, while minute-rounded
+  pane clocks need about three minutes. Accounts already known to be idle start
+  immediately. Missing, stale, or inconclusive account data defers that account
+  and makes the command return a nonzero status. At graphical login the service
+  retries failures after 60 seconds, up to five attempts in ten minutes. Probe
+  panes close after one minute.
   `acc s -nn` runs the same refresh; probe turns do not create Phrase Automation
   notes. The optional graphical-login startup uses the same checks. Codex
   terminals retain the account label and rate-limit styling without a separate
@@ -976,8 +979,15 @@ Use `--` if a literal prompt must start with an option-looking word.
   submission time separately and leaves the agent's Markdown untouched. The
   prompt hook records this UI checkpoint before waiting on the tracker state
   lock, and pushes the owning taskbar row immediately without a full status
-  scan. Native `task_started` records also reset the display, including goal
-  starts that emit no `UserPromptSubmit` or `user_message`. An independent UI
+  scan. Native `task_started` records also reset the display for user starts
+  that emit no `UserPromptSubmit` or `user_message`. Automatic `/goal`
+  continuations identified by `turn_attribution.turn_trigger=goal` retain the
+  existing objective's measured plan and progress. Each continuation advances
+  its turn timestamp so a stale completion cannot finish the resumed work,
+  while only a new user request advances the plan freshness requirement.
+  This distinction survives tracker restarts and leaves plan files untouched.
+  Missing or unrecognized attribution retains the ordinary new-request reset.
+  An independent UI
   worker watches the owning account's exact rollout every 50 ms, so slow
   process scans and full status ticks cannot delay the reset. It only updates
   the UI checkpoint and taskbar payload. The terminal refreshes changed
@@ -993,7 +1003,8 @@ Use `--` if a literal prompt must start with an option-looking word.
   reset a plan that already covers the prompt; another session's plan is
   independent. Completed historical turns are not replayed on tracker restart.
   Follow-up and native-start regression checks:
-  `python3 -m pytest tests/test_workflow_followup_reset.py tests/test_native_workflow_start.py -q`.
+  `python3 -m pytest tests/test_workflow_followup_reset.py tests/test_native_workflow_start.py
+  tests/test_workflow_goal_continuation.py -q`.
   While a stage is `in_progress`, its yellow segment smoothly pulses from
   100% opacity to 30% and back every three seconds. The overlay animates it
   automatically; the caption and other segments stay steady. Completed,
