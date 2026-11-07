@@ -48,6 +48,10 @@ The strip must immediately show `Awaiting plan`, then measured progress,
 without borrowing another session's state. Verify the installed helper matches
 the merged source and restart the tracker through the service below.
 
+## Environment commands
+
+Register environment setting commands through `EnvironmentCommands` in the shared dispatcher. Its parser metadata automatically adds each command to `acc help env`; include normal command help and focused public checks too.
+
 ## Keep terminal help current
 
 Every added or changed user-facing ACC command, operand, flag, default, or
