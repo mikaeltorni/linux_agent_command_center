@@ -14,10 +14,10 @@ install_kitty_command_help
 grep -q '^font_size 12$' "$tmp/.config/kitty/kitty.conf"
 [[ "$(grep -c '^include acc-command-help.conf$' "$tmp/.config/kitty/kitty.conf")" == 1 ]]
 grep -q '^map ctrl+f1 launch --type=background' "$tmp/.config/kitty/acc-command-help.conf"
-grep -q 'zenity --text-info' "$tmp/.config/kitty/acc-command-help.conf"
+grep -q '/usr/bin/python3' "$tmp/.config/kitty/acc-command-help.conf"
 ! grep -q 'less -R' "$tmp/.config/kitty/acc-command-help.conf"
-grep -q 'help overview' "$tmp/.config/kitty/acc-command-help.conf"
-grep -q 'agent-command-center' "$tmp/.config/kitty/acc-command-help.conf"
+! grep -q 'zenity' "$tmp/.config/kitty/acc-command-help.conf"
+grep -q 'acc-help-overlay' "$tmp/.config/kitty/acc-command-help.conf"
 detect_kitty_command_help
 uninstall_kitty_command_help
 grep -q '^font_size 12$' "$tmp/.config/kitty/kitty.conf"
