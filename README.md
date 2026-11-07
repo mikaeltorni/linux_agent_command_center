@@ -2581,3 +2581,31 @@ bash install.sh --select codex_wrapper
 bash install.sh --detect
 bash install.sh --uninstall codex_wrapper
 ```
+
+### AFK agent status display (prototype)
+
+The optional `afk_indicator` installer component shows published ACC agent
+statuses in a large full-screen window after desktop inactivity. It hides when
+activity resumes and refreshes the displayed status while visible. The default
+idle delay is 300 seconds. On X11 the prototype uses `xrandr` to place the
+window on the primary monitor. It uses the GNOME Mutter idle monitor and Tk;
+if Tk is missing, the installer reports the `python3-tk` package needed by the
+system Python. Other desktops and primary-monitor placement on Wayland have not
+been verified. The prototype uses a simple text layout and can overflow with
+many agents.
+
+The component is selected by default and can be deselected in the installer or
+managed separately:
+
+```bash
+bash install.sh --select afk_indicator
+bash install.sh --uninstall afk_indicator
+acc afk-time          # show the delay in seconds
+acc afk-time 60       # show the display after one minute idle
+acc afk-time --clear  # restore the 300-second default
+acc help afk-time
+acc help env          # includes registered environment commands
+```
+
+The setting is persistent and changes apply to the running indicator on its next
+poll. The display depends on ACC's tracker publishing its agent snapshot.

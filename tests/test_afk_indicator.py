@@ -39,20 +39,21 @@ def test_missing_snapshot_is_explained(tmp_path):
     print(None)
 
 
-def test_idle_window_appears_and_hides(monkeypatch, tmp_path):
+def test_idle_window_appears_and_hides(monkeypatch, tmp_path, capsys):
     """Show and hide the indicator as desktop idle time changes.
 
-    Parameters: monkeypatch - isolated test patches; tmp_path - isolated tracker state.
+    Parameters: monkeypatch - isolated test patches; tmp_path - isolated tracker state; capsys - captured output.
     Returns: None.
     """
-    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path} capsys={capsys}")
     import importlib.util
     from types import SimpleNamespace
     spec = importlib.util.spec_from_file_location("acc_afk_indicator", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     events = []
-    idle = iter([301000, 500])
+    (tmp_path / "settings.json").write_text(json.dumps({"afk_timeout_seconds": 10, "private_setting": "DO_NOT_EXPOSE"}))
+    idle = iter([11000, 500])
 
     class Window:
         """Minimal window exercising the public watcher."""
@@ -63,6 +64,14 @@ def test_idle_window_appears_and_hides(monkeypatch, tmp_path):
             """
             print(f"self={object.__repr__(self)}")
             self.calls = 0
+            print(None)
+        def geometry(self, value):
+            """Place the window on the chosen monitor.
+            Parameters: self - window; value - geometry string.
+            Returns: None.
+            """
+            print(f"self={self} value={value}")
+            events.append(("geometry", value))
             print(None)
         def attributes(self, name, value):
             """Configure the window.
@@ -130,9 +139,11 @@ def test_idle_window_appears_and_hides(monkeypatch, tmp_path):
             print(None)
     monkeypatch.setattr(module, "tk", SimpleNamespace(Tk=Window, Label=Label))
     monkeypatch.setattr(module, "idle_milliseconds", lambda: next(idle))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "3840x2160+0+2160")
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     module.watch()
-    assert events == [("-fullscreen", True), ("-topmost", True), "hide", "show", "hide"]
+    assert events == [("geometry", "3840x2160+0+2160"), ("-fullscreen", True), ("-topmost", True), "hide", "show", "hide"]
+    assert "DO_NOT_EXPOSE" not in capsys.readouterr().out
     print(None)
 
 
@@ -162,4 +173,103 @@ def test_installer_lists_selectable_default_component():
     assert result.returncode == 0, result.stderr
     rows = [line.split("\t") for line in result.stdout.splitlines() if line.startswith("afk_indicator\t")]
     assert len(rows) == 1 and rows[0][2] == "on", result.stdout
+    print(None)
+
+
+def test_installer_uses_the_interpreter_it_checks(tmp_path):
+    """Use the same Tk-capable Python for the service and dependency check.
+
+    Parameters: tmp_path - isolated target home.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    root = SCRIPT.parent.parent
+    command = r'''source "$1/lib/afk_indicator.sh"
+TARGET_HOME="$2"; SCRIPT_DIR="$1"
+run_as_target() { "$@"; }
+systemctl() { :; }
+msg() { :; }
+note_sudo_required() { :; }
+configure_afk_indicator
+'''
+    result = subprocess.run(["bash", "-c", command, "test", str(root), str(tmp_path)], env={**os.environ, "PATH": str(Path(sys.executable).parent) + ":/usr/bin:/bin"}, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    unit = (tmp_path / ".config/systemd/user/acc-afk-indicator.service").read_text()
+    assert f"ExecStart={Path(sys.executable).parent / 'python3'} " in unit
+    print(None)
+
+
+def test_afk_time_command_and_help(tmp_path):
+    """Configure and reset the timeout through the dispatcher and discover help.
+
+    Parameters: tmp_path - isolated tracker state directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    tracker = SCRIPT.parent / "codex-agent-tracker"
+    env = {**os.environ, "CODEX_AGENT_TRACKER_STATE_DIR": str(tmp_path)}
+    for arguments, expected in [(["afk-time"], "300"), (["afk-time", "45"], "45"), (["afk-time"], "45"), (["afk-time", "--clear"], "300"), (["help", "afk-time"], "afk-time")]:
+        result = subprocess.run([sys.executable, str(tracker), *arguments], env=env, capture_output=True, text=True)
+        assert result.returncode == 0 and expected in result.stdout, (arguments, result.stderr, result.stdout)
+    for arguments in (["afk-time", "0"], ["afk-time", "invalid"], ["afk-time", "1", "2"]):
+        result = subprocess.run([sys.executable, str(tracker), *arguments], env=env, capture_output=True, text=True)
+        assert result.returncode != 0, arguments
+    result = subprocess.run([sys.executable, str(tracker), "afk-time"], env=env, capture_output=True, text=True)
+    assert "300" in result.stdout
+    print(None)
+
+
+def test_environment_command_registry_updates_help(monkeypatch):
+    """List newly registered environment controls automatically in help.
+
+    Parameters: monkeypatch - isolated import path adjustment.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import importlib.util
+    from importlib.machinery import SourceFileLoader
+    monkeypatch.syspath_prepend(str(SCRIPT.parent))
+    loader = SourceFileLoader("afk_tracker_registry", str(SCRIPT.parent / "codex-agent-tracker"))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    tracker = importlib.util.module_from_spec(spec)
+    loader.exec_module(tracker)
+    from acc_help import render_reference
+    parser = tracker._build_parser()
+    sub = next(action for action in parser._actions if hasattr(action, "choices") and isinstance(action.choices, dict))
+    registry = tracker.EnvironmentCommands(sub)
+    registry.add("sample-environment-setting", "sample setting for tests", lambda args: 0)
+    result = render_reference(parser, tracker.AGENT_TYPES, topic="env")
+    assert "afk-time" in result
+    assert "sample-environment-setting" in result and "sample setting for tests" in result
+    print(None)
+
+
+def test_afk_time_does_not_print_unrelated_settings(tmp_path):
+    """Keep unrelated settings out of timeout command output.
+
+    Parameters: tmp_path - isolated tracker state directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    (tmp_path / "settings.json").write_text(json.dumps({"private_setting": "DO_NOT_EXPOSE", "afk_timeout_seconds": 20}))
+    result = subprocess.run([sys.executable, str(SCRIPT.parent / "codex-agent-tracker"), "afk-time"], env={**os.environ, "CODEX_AGENT_TRACKER_STATE_DIR": str(tmp_path)}, capture_output=True, text=True)
+    assert result.returncode == 0
+    assert "20 seconds" in result.stdout
+    assert "DO_NOT_EXPOSE" not in result.stdout + result.stderr
+    print(None)
+
+
+def test_primary_monitor_geometry(monkeypatch):
+    """Place the indicator on the primary monitor rather than the origin screen.
+
+    Parameters: monkeypatch - isolated command response.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("afk_geometry", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module.subprocess, "check_output", lambda *args, **kwargs: "DP-0 connected 3840x2160+0+0\nDP-4 connected primary 3840x2160+0+2160\n")
+    assert module.primary_geometry() == "3840x2160+0+2160"
     print(None)

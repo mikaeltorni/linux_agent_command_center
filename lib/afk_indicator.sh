@@ -9,7 +9,9 @@ configure_afk_indicator() {
   local bin_dir="$TARGET_HOME/.local/bin"
   local unit_dir="$TARGET_HOME/.config/systemd/user"
   local unit="$unit_dir/acc-afk-indicator.service"
-  if ! python3 -c 'import tkinter' >/dev/null 2>&1; then
+  local python_path
+  python_path="$(command -v python3)"
+  if ! "$python_path" -c 'import tkinter' >/dev/null 2>&1; then
     if [ "$(id -u)" -eq 0 ]; then
       apt-get install -y python3-tk || { printf '1\n' >&2; return 1; }
     else
@@ -30,7 +32,7 @@ PartOf=graphical-session.target
 Type=simple
 Environment="HOME=$TARGET_HOME"
 Environment="PATH=$bin_dir:/usr/local/bin:/usr/bin:/bin"
-ExecStart=$bin_dir/acc-afk-indicator --watch
+ExecStart=$python_path $bin_dir/acc-afk-indicator --watch
 Restart=on-failure
 RestartSec=10
 
@@ -38,7 +40,10 @@ RestartSec=10
 WantedBy=graphical-session.target
 UNIT
   run_as_target systemctl --user daemon-reload || { printf '1\n' >&2; return 1; }
-  run_as_target systemctl --user enable --now acc-afk-indicator.service || { printf '1\n' >&2; return 1; }
+  run_as_target systemctl --user enable acc-afk-indicator.service || { printf '1\n' >&2; return 1; }
+  if "$python_path" -c 'import tkinter' >/dev/null 2>&1; then
+    run_as_target systemctl --user restart acc-afk-indicator.service || { printf '1\n' >&2; return 1; }
+  fi
   printf '0\n' >&2
   return 0
 }
