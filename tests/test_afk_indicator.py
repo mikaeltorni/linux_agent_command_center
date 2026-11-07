@@ -148,3 +148,18 @@ def test_status_contains_published_context(tmp_path):
     assert result.returncode == 0, result.stderr
     assert "acc-one: RUNNING · codex · /work/project · 2m" in result.stdout
     print(None)
+
+
+def test_installer_lists_selectable_default_component():
+    """Expose a separately selectable AFK component enabled by default.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    root = SCRIPT.parent.parent
+    result = subprocess.run(["bash", str(root / "install.sh"), "--list-components"], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    rows = [line.split("\t") for line in result.stdout.splitlines() if line.startswith("afk_indicator\t")]
+    assert len(rows) == 1 and rows[0][2] == "on", result.stdout
+    print(None)
