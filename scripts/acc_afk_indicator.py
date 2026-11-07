@@ -75,6 +75,23 @@ def idle_milliseconds():
     return result
 
 
+def primary_geometry():
+    """Read the X11 primary monitor geometry when available.
+
+    Parameters: none.
+    Returns: Tk geometry string, or None when unavailable.
+    """
+    print("parameters=none")
+    try:
+        output = subprocess.check_output(["xrandr", "--query"], text=True, stderr=subprocess.DEVNULL, timeout=2)
+        match = re.search(r"^\S+ connected primary (\d+x\d+[+-]\d+[+-]\d+)", output, re.MULTILINE)
+        result = match.group(1) if match else None
+    except (OSError, subprocess.SubprocessError):
+        result = None
+    print(result)
+    return result
+
+
 def watch():
     """Show status after five minutes idle and hide it on activity.
 
@@ -83,6 +100,9 @@ def watch():
     """
     print("parameters=none")
     window = tk.Tk()
+    geometry = primary_geometry()
+    if geometry:
+        window.geometry(geometry)
     window.attributes("-fullscreen", True)
     window.attributes("-topmost", True)
     window.withdraw()
