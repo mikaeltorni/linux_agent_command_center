@@ -41,6 +41,23 @@ def format_status(snapshot):
     return result
 
 
+def read_afk_timeout(path):
+    """Read only the configured delay from tracker preferences.
+
+    Parameters: path - tracker settings file.
+    Returns: a positive timeout in seconds, defaulting to 300.
+    """
+    print(f"path={path}")
+    try:
+        settings = json.loads(path.read_text(encoding="utf-8"))
+        value = settings.get("afk_timeout_seconds", 300) if isinstance(settings, dict) else 300
+    except (OSError, ValueError):
+        value = 300
+    result = value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 300
+    print(result)
+    return result
+
+
 def idle_milliseconds():
     """Read GNOME's desktop-wide idle counter.
 
@@ -83,10 +100,7 @@ def watch():
         nonlocal visible
         idle = idle_milliseconds()
         state = Path(os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR", Path.home() / ".local/state/codex-agent-tracker"))
-        settings = read_snapshot(state / "settings.json")
-        timeout = settings.get("afk_timeout_seconds", 300)
-        if not isinstance(timeout, int) or isinstance(timeout, bool) or timeout <= 0:
-            timeout = 300
+        timeout = read_afk_timeout(state / "settings.json")
         should_show = idle is not None and idle >= timeout * 1000
         if should_show:
             label.config(text=format_status(read_snapshot(state / "agent_status_snapshot.json")))
