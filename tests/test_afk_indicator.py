@@ -64,6 +64,14 @@ def test_idle_window_appears_and_hides(monkeypatch, tmp_path):
             print(f"self={object.__repr__(self)}")
             self.calls = 0
             print(None)
+        def attributes(self, name, value):
+            """Configure the window.
+            Parameters: self - window; name - attribute; value - attribute value.
+            Returns: None.
+            """
+            print(f"self={self} name={name} value={value}")
+            events.append((name, value))
+            print(None)
         def withdraw(self):
             """Hide the window.
             Parameters: self - window instance.
@@ -106,12 +114,12 @@ def test_idle_window_appears_and_hides(monkeypatch, tmp_path):
             """
             print(f"self={object.__repr__(self)} args={args} kwargs={kwargs}")
             print(None)
-        def pack(self):
+        def pack(self, **kwargs):
             """Pack the label.
-            Parameters: self - label instance.
+            Parameters: self - label instance; kwargs - packing options.
             Returns: None.
             """
-            print(f"self={self}")
+            print(f"self={self} kwargs={kwargs}")
             print(None)
         def config(self, **kwargs):
             """Update the label.
@@ -124,5 +132,19 @@ def test_idle_window_appears_and_hides(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "idle_milliseconds", lambda: next(idle))
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     module.watch()
-    assert events == ["hide", "show", "hide"]
+    assert events == [("-fullscreen", True), ("-topmost", True), "hide", "show", "hide"]
+    print(None)
+
+
+def test_status_contains_published_context(tmp_path):
+    """Include project, kind and activity alongside each agent's phase.
+
+    Parameters: tmp_path - isolated tracker state directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"tmux_name": "acc-one", "phase": "RUNNING", "kind": "codex", "project_path": "/work/project", "last_activity_ago": "2m"}]}))
+    result = subprocess.run([sys.executable, str(SCRIPT)], env={**os.environ, "CODEX_AGENT_TRACKER_STATE_DIR": str(tmp_path)}, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert "acc-one: RUNNING · codex · /work/project · 2m" in result.stdout
     print(None)

@@ -35,7 +35,7 @@ def format_status(snapshot):
     rows = snapshot.get("entries", [])
     if not isinstance(rows, list):
         rows = []
-    lines = [f"{row.get('tmux_name') or row.get('key') or 'Agent'}: {row.get('phase') or 'UNKNOWN'}" for row in rows if isinstance(row, dict)]
+    lines = [" · ".join(filter(None, [f"{row.get('tmux_name') or row.get('key') or 'Agent'}: {row.get('phase') or 'UNKNOWN'}", str(row.get("kind") or ""), str(row.get("project_path") or ""), str(row.get("last_activity_ago") or "")])) for row in rows if isinstance(row, dict)]
     result = "\n".join(lines) if lines else "No agents"
     print(result)
     return result
@@ -66,9 +66,11 @@ def watch():
     """
     print("parameters=none")
     window = tk.Tk()
+    window.attributes("-fullscreen", True)
+    window.attributes("-topmost", True)
     window.withdraw()
-    label = tk.Label(window, text="Agent status")
-    label.pack()
+    label = tk.Label(window, text="Agent status", font=("Sans", 32), bg="#111827", fg="#f9fafb", justify="left")
+    label.pack(fill="both", expand=True)
     visible = False
 
     def tick():
