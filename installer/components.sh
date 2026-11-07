@@ -31,6 +31,7 @@ ISC_COMPONENTS=(
   "agent_tracker|Codex agent tracker tmux service|on|configure_codex_agent_tracker|detect_agent_tracker|uninstall_agent_tracker"
   "kitty_command_help|Kitty Ctrl+F1 ACC command reference|on|install_kitty_command_help|detect_kitty_command_help|uninstall_kitty_command_help|Core|agent_tracker"
   "agent_sessions|Agent tmux session list (Super+S)|on|configure_agent_sessions|detect_agent_sessions|uninstall_agent_sessions|Core|agent_tracker"
+  "afk_indicator|AFK agent status display|on|configure_afk_indicator|detect_afk_indicator|uninstall_afk_indicator|Core|agent_tracker"
   "rate_limit_startup|Codex account boot rate-limit probes (acc s)|off|configure_rate_limit_startup|detect_rate_limit_startup|uninstall_rate_limit_startup|Core|agent_tracker"
   "pxpipe_proxy|pxpipe Claude proxy (significantly reduces Fable 5 usage)|off|install_pxpipe_proxy|detect_pxpipe_proxy|uninstall_pxpipe_proxy|Tweaks|agent_tracker"
   "tts_announcements|TTS voice announcements (optional; configure voices with right arrow)|off|configure_tts_announcements|detect_tts_announcements|uninstall_tts_announcements|Agent tools||configure_tts_voices"

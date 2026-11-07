@@ -490,6 +490,8 @@ source "$SCRIPT_DIR/lib/kitty_command_help.sh"
 # shellcheck source=/dev/null
 source "$SCRIPT_DIR/lib/rate_limit_startup.sh"
 # shellcheck source=/dev/null
+source "$SCRIPT_DIR/lib/afk_indicator.sh"
+# shellcheck source=/dev/null
 source "$SCRIPT_DIR/lib/git_identity.sh"
 # shellcheck source=/dev/null
 source "$SCRIPT_DIR/lib/graphify.sh"
