@@ -39,20 +39,20 @@ def test_missing_snapshot_is_explained(tmp_path):
     print(None)
 
 
-def test_idle_window_appears_and_hides(monkeypatch, tmp_path):
+def test_idle_window_appears_and_hides(monkeypatch, tmp_path, capsys):
     """Show and hide the indicator as desktop idle time changes.
 
-    Parameters: monkeypatch - isolated test patches; tmp_path - isolated tracker state.
+    Parameters: monkeypatch - isolated test patches; tmp_path - isolated tracker state; capsys - captured output.
     Returns: None.
     """
-    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path} capsys={capsys}")
     import importlib.util
     from types import SimpleNamespace
     spec = importlib.util.spec_from_file_location("acc_afk_indicator", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     events = []
-    (tmp_path / "settings.json").write_text(json.dumps({"afk_timeout_seconds": 10}))
+    (tmp_path / "settings.json").write_text(json.dumps({"afk_timeout_seconds": 10, "private_setting": "DO_NOT_EXPOSE"}))
     idle = iter([11000, 500])
 
     class Window:
@@ -134,6 +134,7 @@ def test_idle_window_appears_and_hides(monkeypatch, tmp_path):
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     module.watch()
     assert events == [("-fullscreen", True), ("-topmost", True), "hide", "show", "hide"]
+    assert "DO_NOT_EXPOSE" not in capsys.readouterr().out
     print(None)
 
 
@@ -231,4 +232,19 @@ def test_environment_command_registry_updates_help(monkeypatch):
     result = render_reference(parser, tracker.AGENT_TYPES, topic="env")
     assert "afk-time" in result
     assert "sample-environment-setting" in result and "sample setting for tests" in result
+    print(None)
+
+
+def test_afk_time_does_not_print_unrelated_settings(tmp_path):
+    """Keep unrelated settings out of timeout command output.
+
+    Parameters: tmp_path - isolated tracker state directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    (tmp_path / "settings.json").write_text(json.dumps({"private_setting": "DO_NOT_EXPOSE", "afk_timeout_seconds": 20}))
+    result = subprocess.run([sys.executable, str(SCRIPT.parent / "codex-agent-tracker"), "afk-time"], env={**os.environ, "CODEX_AGENT_TRACKER_STATE_DIR": str(tmp_path)}, capture_output=True, text=True)
+    assert result.returncode == 0
+    assert "20 seconds" in result.stdout
+    assert "DO_NOT_EXPOSE" not in result.stdout + result.stderr
     print(None)
