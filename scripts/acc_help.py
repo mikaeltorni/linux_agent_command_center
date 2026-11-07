@@ -210,6 +210,7 @@ MANAGEMENT_COMMANDS: dict[str, str] = {
     "queue": "inspect the Local/Qwen launch queue (list, cancel, retry, clear-done)",
     "sg": "search tracked repos for a supergoal target",
     "goal-default": "read or set whether prompts get the default /goal prefix",
+    "afk-time": "read or set the AFK display delay in seconds (default 300)",
     "pp": "enable, disable, or configure discovered skills per harness (including ORIGINAL+V2)",
     "codex-select": "switch the persisted Codex login (the `catN` front-end)",
     "s": "refresh every configured rate-limit harness; probe Codex accounts with idle windows, skip rolling ones",
@@ -253,6 +254,7 @@ INACTIVE_WRAPPERS: dict[str, str] = {
 
 # Examples complement parser-derived operands and nested options.
 MANAGEMENT_EXAMPLES: dict[str, tuple[str, ...]] = {
+    "afk-time": ("acc afk-time 60                 show the display after 60 seconds", "acc afk-time --clear            restore the 300-second default"),
     "request-shutdown": (
         "acc request-shutdown               shut down after tracked agents finish",
         "acc rs                             short alias for the same shutdown request",

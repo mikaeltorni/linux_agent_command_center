@@ -52,7 +52,8 @@ def test_idle_window_appears_and_hides(monkeypatch, tmp_path):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     events = []
-    idle = iter([301000, 500])
+    (tmp_path / "settings.json").write_text(json.dumps({"afk_timeout_seconds": 10}))
+    idle = iter([11000, 500])
 
     class Window:
         """Minimal window exercising the public watcher."""
@@ -185,4 +186,24 @@ configure_afk_indicator
     assert result.returncode == 0, result.stderr
     unit = (tmp_path / ".config/systemd/user/acc-afk-indicator.service").read_text()
     assert f"ExecStart={Path(sys.executable).parent / 'python3'} " in unit
+    print(None)
+
+
+def test_afk_time_command_and_help(tmp_path):
+    """Configure and reset the timeout through the dispatcher and discover help.
+
+    Parameters: tmp_path - isolated tracker state directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    tracker = SCRIPT.parent / "codex-agent-tracker"
+    env = {**os.environ, "CODEX_AGENT_TRACKER_STATE_DIR": str(tmp_path)}
+    for arguments, expected in [(["afk-time"], "300"), (["afk-time", "45"], "45"), (["afk-time"], "45"), (["afk-time", "--clear"], "300"), (["help", "afk-time"], "afk-time")]:
+        result = subprocess.run([sys.executable, str(tracker), *arguments], env=env, capture_output=True, text=True)
+        assert result.returncode == 0 and expected in result.stdout, (arguments, result.stderr, result.stdout)
+    for arguments in (["afk-time", "0"], ["afk-time", "invalid"], ["afk-time", "1", "2"]):
+        result = subprocess.run([sys.executable, str(tracker), *arguments], env=env, capture_output=True, text=True)
+        assert result.returncode != 0, arguments
+    result = subprocess.run([sys.executable, str(tracker), "afk-time"], env=env, capture_output=True, text=True)
+    assert "300" in result.stdout
     print(None)

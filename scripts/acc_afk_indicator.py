@@ -82,9 +82,13 @@ def watch():
         print("parameters=none")
         nonlocal visible
         idle = idle_milliseconds()
-        should_show = idle is not None and idle >= 300000
+        state = Path(os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR", Path.home() / ".local/state/codex-agent-tracker"))
+        settings = read_snapshot(state / "settings.json")
+        timeout = settings.get("afk_timeout_seconds", 300)
+        if not isinstance(timeout, int) or isinstance(timeout, bool) or timeout <= 0:
+            timeout = 300
+        should_show = idle is not None and idle >= timeout * 1000
         if should_show:
-            state = Path(os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR", Path.home() / ".local/state/codex-agent-tracker"))
             label.config(text=format_status(read_snapshot(state / "agent_status_snapshot.json")))
         if should_show and not visible:
             window.deiconify()
