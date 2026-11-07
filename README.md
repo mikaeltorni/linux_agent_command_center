@@ -472,7 +472,7 @@ variable is printed by the built-in reference:
 
 ```bash
 acc help              # complete parameter reference
-acc help overview     # compact reference with shared flags shown once
+acc help overview     # compact reference for currently verified harnesses
 acc help ca           # narrow it to one command
 acc help claude       # narrow it to one runtime
 acc help dws          # default workspace: query, set, range, and environment override
@@ -486,6 +486,14 @@ independently. Use the arrow keys or Page Up/Down to scroll; press Escape or
 Ctrl+F1 to close it. The `kitty_command_help` installer component installs the
 shortcut; reload the Kitty configuration or start a new Kitty instance to pick
 it up. The overlay uses GTK 3 and Python GI, installed with the tracker.
+
+The compact reference reads the current `agentic-cli-status` poller snapshot
+and lists only harnesses whose enabled monitor has successfully reported fresh
+usage. The status bar lists individual Codex logins when authenticated and
+reporting usage. Unavailable, disabled, and stale monitors are omitted; if poller state is
+missing or expired the overlay reports that availability is unavailable.
+Enable additional supported monitors in the status-bar installer. `acc help`
+and `acc help <command>` remain complete terminal references.
 
 Management help includes the live parser's accepted operands and nested
 subcommand options, with examples where available. Use `acc projects add --help`
