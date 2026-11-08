@@ -2576,7 +2576,9 @@ bash install.sh --uninstall codex_wrapper
 
 The optional `afk_indicator` installer component shows published ACC agent
 statuses as color-coded agent cards grouped by the workspace used by the ACC
-status bar after desktop inactivity. It also shows Codex account limits and
+status bar after desktop inactivity. Only sessions in the tracker’s `RUNNING`
+phase appear; completed, stopped, and waiting sessions are omitted. When none
+are running, the display shows an empty state. It also shows Codex account limits and
 projected exhaustion times without a hover, when the separate agentic CLI
 status poller has readings. The window is
 centered at 90% of the primary monitor size with 80% opacity on X11. It hides
