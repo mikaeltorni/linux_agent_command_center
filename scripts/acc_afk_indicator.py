@@ -223,6 +223,31 @@ def session_progress(row):
     return result
 
 
+def workflow_segments(workflow, width):
+    """Lay out workflow blocks using the command-window phase palette.
+
+    Parameters: workflow - published workflow metadata; width - available bar width.
+    Returns: list of start, end and color tuples for the available segments.
+    """
+    print(f"workflow={workflow} width={width}")
+    phases = {"Establish worktree": "#5ca8ff", "Plan": "#ae81ff", "Write code": "#37d3be", "Write documentation": "#eeab57"}
+    raw = workflow.get("segments", []) if isinstance(workflow, dict) else []
+    rows = [item for item in raw if isinstance(item, dict)] if isinstance(raw, list) else []
+    result = []
+    if rows and width > 0:
+        gap = min(2.0, width / (len(rows) * 3))
+        usable = max(0.0, width - gap * (len(rows) - 1))
+        question = isinstance(workflow.get("interaction"), dict) and workflow["interaction"].get("mode") == "question"
+        for index, item in enumerate(rows):
+            status = item.get("status")
+            color = phases.get(item.get("phase"), "#303440") if status == "complete" else ("#5ca8ff" if question else "#ffc64f") if status == "in_progress" else "#484d59" if status == "skipped" else "#303440"
+            start = index * (usable / len(rows) + gap)
+            end = start + usable / len(rows)
+            result.append((start, end, color))
+    print(result)
+    return result
+
+
 def draw_dashboard(canvas, snapshot):
     """Draw a color-coded card for every published agent on the dashboard.
 
@@ -266,7 +291,7 @@ def draw_dashboard(canvas, snapshot):
         canvas.create_text(width - margin, cursor, anchor="ne", text=f"{len(agents)} ACTIVE", fill="#5ee5af", font=("Sans", int(10 * scale), "bold"))
         cursor += int(35 * scale)
         columns = min(5, len(agents), max(1, int((width - 2 * margin) // (300 * scale))))
-        card_width = min((width - margin * 2 - gap * (columns - 1)) / columns, 620 * scale)
+        card_width = min((width - margin * 2 - gap * (columns - 1)) / columns, 900 * scale)
         for index, row in enumerate(agents):
             x = margin + (index % columns) * (card_width + gap)
             y = cursor + (index // columns) * (card_height + gap)
@@ -292,10 +317,14 @@ def draw_dashboard(canvas, snapshot):
             canvas.create_text(x + 20 * scale, y + 80 * scale, anchor="nw", text=project, fill="#d5e2f0", font=("Sans", int(11 * scale)), width=card_width - 40 * scale)
             canvas.create_text(x + 20 * scale, y + 106 * scale, anchor="nw", text=clip_card_text("  •  ".join(part for part in (kind, model, branch) if part), max_title + 5), fill="#95a8bd", font=("Sans", int(11 * scale)), width=card_width - 40 * scale)
             canvas.create_text(x + 20 * scale, y + 129 * scale, anchor="nw", text=clip_card_text(progress_label, max_title + 5), fill="#b9cfe0", font=("Sans", int(10 * scale), "bold"))
-            if fraction is not None:
-                canvas.create_rectangle(x + 20 * scale, y + 146 * scale, x + card_width - 20 * scale, y + 150 * scale, fill="#30475a", outline="")
+            blocks = workflow_segments(row.get("workflow"), card_width - 40 * scale)
+            if blocks:
+                for start, end, block_color in blocks:
+                    canvas.create_rectangle(x + 20 * scale + start, y + 144 * scale, x + 20 * scale + end, y + 153 * scale, fill=block_color, outline="")
+            elif fraction is not None:
+                canvas.create_rectangle(x + 20 * scale, y + 144 * scale, x + card_width - 20 * scale, y + 153 * scale, fill="#303440", outline="")
                 if fraction > 0:
-                    canvas.create_rectangle(x + 20 * scale, y + 146 * scale, x + 20 * scale + (card_width - 40 * scale) * fraction, y + 150 * scale, fill=color, outline="")
+                    canvas.create_rectangle(x + 20 * scale, y + 144 * scale, x + 20 * scale + (card_width - 40 * scale) * fraction, y + 153 * scale, fill="#ffc64f", outline="")
             canvas.create_text(x + 20 * scale, y + 154 * scale, anchor="nw", text=clip_card_text(f"{eta}  ·  active {age}", max_title + 5), fill="#95a8bd", font=("Sans", int(9 * scale)))
         cursor += ((len(agents) + columns - 1) // columns) * (card_height + gap) + gap
     canvas.configure(scrollregion=(0, 0, width, max(height, cursor)))
