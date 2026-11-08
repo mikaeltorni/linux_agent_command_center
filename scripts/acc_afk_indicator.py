@@ -201,7 +201,7 @@ def draw_dashboard(canvas, snapshot):
     for index, line in enumerate(limit_lines):
         canvas.create_text(48 * scale, (145 + 25 * index) * scale, anchor="nw", text=line, fill="#a6d5c6", font=("Sans", int(11 * scale), "bold"))
     gap, margin, top = int(20 * scale), int(48 * scale), int((155 + 25 * len(limit_lines)) * scale)
-    card_height = int(190 * scale)
+    card_height = int(175 * scale)
     groups = {}
     for row in rows:
         workspace = row.get("workspace")
@@ -212,7 +212,7 @@ def draw_dashboard(canvas, snapshot):
         heading = f"WORKSPACE {workspace}" if workspace else "UNASSIGNED WORKSPACE"
         canvas.create_text(margin, cursor, anchor="nw", text=heading, fill="#91a9bd", font=("Sans", int(13 * scale), "bold"))
         cursor += int(35 * scale)
-        columns = min(3, len(agents), max(1, int((width - 2 * margin) // (300 * scale))))
+        columns = min(5, len(agents), max(1, int((width - 2 * margin) // (300 * scale))))
         card_width = (width - margin * 2 - gap * (columns - 1)) / columns
         for index, row in enumerate(agents):
             x = margin + (index % columns) * (card_width + gap)
@@ -221,6 +221,9 @@ def draw_dashboard(canvas, snapshot):
             color = palette.get(phase, "#8ca3bb")
             agent = str(row.get("tmux_name") or row.get("key") or "Agent")
             title = str(row.get("title") or agent)
+            max_title = max(12, min(38, int((card_width - 40 * scale) / (9 * scale))))
+            if len(title) > max_title:
+                title = title[:max_title - 1].rstrip() + "…"
             project = str(row.get("project_path") or row.get("worktree") or "No project")
             kind = str(row.get("kind") or "agent").upper()
             age = str(row.get("last_activity_ago") or "—")
@@ -233,7 +236,7 @@ def draw_dashboard(canvas, snapshot):
             canvas.create_text(x + 20 * scale, y + 54 * scale, anchor="nw", text=f"{phase}  •  {agent}", fill=color, font=("Sans", int(12 * scale), "bold"), width=card_width - 40 * scale)
             canvas.create_text(x + 20 * scale, y + 87 * scale, anchor="nw", text=project, fill="#d5e2f0", font=("Sans", int(11 * scale)), width=card_width - 40 * scale)
             canvas.create_text(x + 20 * scale, y + 120 * scale, anchor="nw", text="  •  ".join(part for part in (kind, model, branch) if part), fill="#95a8bd", font=("Sans", int(11 * scale)), width=card_width - 40 * scale)
-            canvas.create_text(x + 20 * scale, y + 157 * scale, anchor="nw", text=f"Last activity  {age}", fill="#95a8bd", font=("Sans", int(11 * scale)))
+            canvas.create_text(x + 20 * scale, y + 150 * scale, anchor="nw", text=f"Last activity  {age}", fill="#95a8bd", font=("Sans", int(11 * scale)))
         cursor += ((len(agents) + columns - 1) // columns) * (card_height + gap) + gap
     canvas.configure(scrollregion=(0, 0, width, max(height, cursor)))
     print(None)
