@@ -850,3 +850,51 @@ def test_model_label_fallbacks(tmp_path):
     assert module.display_model("codex", "unknown/vendor") == "unknown/vendor"
     assert module.read_session_models(tmp_path / "missing") == {}
     print(None)
+
+
+def test_watcher_shows_elapsed_run_time_and_last_activity(monkeypatch, tmp_path):
+    """Distinguish running duration from time since the last activity.
+
+    Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from datetime import datetime, timedelta, timezone
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_elapsed", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 1800
+    canvas.winfo_height.return_value = 1100
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    started = (datetime.now(timezone.utc) - timedelta(seconds=125)).isoformat()
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries":[{"tmux_name":"active", "phase":"RUNNING", "run_started_at":started, "last_activity_ago":"15s ago"}]}))
+    module.watch()
+    texts = " ".join(str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list)
+    assert "Running 2m" in texts and "last activity 15s ago" in texts, texts
+    print(None)
+
+
+def test_elapsed_run_time_handles_invalid_and_future_values():
+    """Avoid fabricating a running duration for invalid or future start times.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    import importlib.util
+    from datetime import datetime, timedelta, timezone
+    spec = importlib.util.spec_from_file_location("afk_run_time", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    for value in (None, "not-a-time", "2026-01-01T00:00:00", (now + timedelta(seconds=30)).isoformat()):
+        assert module.elapsed_run_time(value, now) is None, value
+    assert module.elapsed_run_time((now - timedelta(seconds=3725)).isoformat(), now) == "1h 02m"
+    print(None)
