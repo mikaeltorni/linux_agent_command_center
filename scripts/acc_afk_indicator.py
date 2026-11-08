@@ -247,6 +247,7 @@ def watch():
     """
     print("parameters=none")
     window = tk.Tk()
+    window.overrideredirect(True)
     geometry = inset_geometry(primary_geometry())
     if geometry:
         window.geometry(geometry)
