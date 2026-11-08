@@ -549,3 +549,29 @@ def test_workspace_cards_fit_the_primary_display(monkeypatch, tmp_path):
     titles = [call.kwargs["text"] for call in canvas.create_text.call_args_list if "long agent" in str(call.kwargs.get("text", "")) and call.kwargs.get("width", 9999) < 700]
     assert len(titles) == 5 and all(len(title) <= 24 for title in titles)
     print(None)
+
+
+def test_afk_explains_missing_codex_limits(monkeypatch, tmp_path):
+    """Keep a visible unavailable state when the rate-limit poller has no data.
+
+    Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated state directory.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_missing_limits", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 1600
+    canvas.winfo_height.return_value = 900
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    module.watch()
+    texts = " ".join(str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list)
+    assert "Codex limits unavailable" in texts
+    print(None)
