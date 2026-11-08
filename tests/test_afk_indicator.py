@@ -370,3 +370,35 @@ def test_watcher_draws_detailed_agent_cards(monkeypatch, tmp_path):
         assert expected.lower() in texts.lower(), (expected, texts)
     assert canvas.create_rectangle.call_count >= 2
     print(None)
+
+
+def test_watcher_groups_agents_by_published_workspace(monkeypatch, tmp_path):
+    """Group live agents using workspace bar data and show their context.
+
+    Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_workspaces", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 1800
+    canvas.winfo_height.return_value = 1100
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [
+        {"tmux_name": "acc-one", "phase": "RUNNING", "kind": "codex", "last_activity_ago": "2m"},
+        {"tmux_name": "acc-two", "phase": "DONE", "kind": "codex", "last_activity_ago": "5m"}]}))
+    (tmp_path / "model_status_bar.json").write_text(json.dumps({"providers": [{"agents": [
+        {"tmux_name": "acc-one", "workspace": 2, "title": "Build feature", "model": "gpt-test", "branch": "feat/demo"},
+        {"tmux_name": "acc-two", "workspace": 5, "title": "Review changes", "model": "gpt-other"}]}]}))
+    module.watch()
+    texts = " ".join(str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list)
+    for expected in ("WORKSPACE 2", "WORKSPACE 5", "Build feature", "Review changes", "gpt-test", "feat/demo", "2m", "5m"):
+        assert expected.lower() in texts.lower(), (expected, texts)
+    print(None)
