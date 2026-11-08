@@ -30,9 +30,14 @@ For a follow-up that changes the task, verify the checkout again and update the
 assigned plan before investigation, checks or edits. After completion, archive
 the finished plan beside it and write a fresh plan at the same assigned path.
 During unfinished work, extend the existing queue and preserve completed
-evidence. A new prompt resets the meter to `Establish worktree · Awaiting plan`
-until a valid agent-authored plan update appears; it does not complete those
-setup steps for the agent.
+evidence. Read the authoritative plan at the start of every turn, including
+continue/resume, reboot recovery, questions, status and approval replies.
+Continue from its first unfinished microstep in the retained checkout; never
+restart or archive an unfinished task because a response ended.
+Questions use a separate interaction indicator and preserve task progress.
+Only a new implementation request requires a fresh plan update; a question or
+continuation does not reset measured task progress. Ending a response does not
+complete pending task steps.
 
 When investigating instruction activation, verify both delivery and use:
 run `acc pp status --skill v2:workflow --check` (all harnesses and registered

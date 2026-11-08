@@ -151,3 +151,17 @@ def test_reboot_migrates_legacy_goal_checkpoint_from_native_history(session,tmp_
     assert workflow.read_workflow_request(plan)['mode']=='continue'
     assert plan.read_text()==original
     print(None)
+
+
+def test_project_guidance_preserves_continuation_and_question_plans():
+    """Keep project instructions aligned with the native workflow policy.
+    Parameters: none.
+    Returns: None.
+    """
+    print('parameters=none')
+    from pathlib import Path
+    guidance=(Path(__file__).resolve().parents[1]/'AGENTS.md').read_text()
+    assert 'Read the authoritative plan at the start of every turn' in guidance
+    assert 'Questions use a separate interaction indicator' in guidance
+    assert 'A new prompt resets the meter' not in guidance
+    print(None)
