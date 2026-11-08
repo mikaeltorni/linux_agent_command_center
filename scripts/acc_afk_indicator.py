@@ -217,9 +217,14 @@ def draw_dashboard(canvas, snapshot):
     if not rows:
         canvas.create_text(width // 2, height // 2, text="No agents to display", fill="#95a8bd", font=("Sans", 24))
     limit_lines = codex_limit_lines(snapshot.get("codex_status", {}))
+    rate_top = 143 * scale
+    rate_bottom = (181 + 25 * len(limit_lines)) * scale
+    canvas.create_rectangle(48 * scale, rate_top, width - 48 * scale, rate_bottom, fill="#101f2d", outline="#294455", width=2)
+    canvas.create_rectangle(48 * scale, rate_top, 53 * scale, rate_bottom, fill="#5ee5af", outline="")
+    canvas.create_text(68 * scale, (153) * scale, anchor="nw", text="CODEX USAGE  /  OBSERVED RATE", fill="#7d9aab", font=("Sans", int(10 * scale), "bold"))
     for index, line in enumerate(limit_lines):
-        canvas.create_text(48 * scale, (145 + 25 * index) * scale, anchor="nw", text=line, fill="#a6d5c6", font=("Sans", int(11 * scale), "bold"))
-    gap, margin, top = int(20 * scale), int(48 * scale), int((155 + 25 * len(limit_lines)) * scale)
+        canvas.create_text(68 * scale, (178 + 25 * index) * scale, anchor="nw", text=line, fill="#c0e1d6", font=("Sans", int(11 * scale), "bold"))
+    gap, margin, top = int(20 * scale), int(48 * scale), int((211 + 25 * len(limit_lines)) * scale)
     card_height = int(175 * scale)
     groups = {}
     for row in rows:
@@ -229,10 +234,11 @@ def draw_dashboard(canvas, snapshot):
     cursor = top
     for workspace, agents in sorted(groups.items(), key=lambda item: (item[0] == 0, item[0])):
         heading = f"WORKSPACE {workspace}" if workspace else "UNASSIGNED WORKSPACE"
-        canvas.create_text(margin, cursor, anchor="nw", text=heading, fill="#91a9bd", font=("Sans", int(13 * scale), "bold"))
+        canvas.create_text(margin, cursor, anchor="nw", text=heading, fill="#b7c9d8", font=("Sans", int(13 * scale), "bold"))
+        canvas.create_text(width - margin, cursor, anchor="ne", text=f"{len(agents)} ACTIVE", fill="#5ee5af", font=("Sans", int(10 * scale), "bold"))
         cursor += int(35 * scale)
         columns = min(5, len(agents), max(1, int((width - 2 * margin) // (300 * scale))))
-        card_width = (width - margin * 2 - gap * (columns - 1)) / columns
+        card_width = min((width - margin * 2 - gap * (columns - 1)) / columns, 620 * scale)
         for index, row in enumerate(agents):
             x = margin + (index % columns) * (card_width + gap)
             y = cursor + (index // columns) * (card_height + gap)
