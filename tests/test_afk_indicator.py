@@ -878,6 +878,8 @@ def test_watcher_shows_elapsed_run_time_and_last_activity(monkeypatch, tmp_path)
     module.watch()
     texts = " ".join(str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list)
     assert "Running 2m" in texts and "last activity 15s ago" in texts, texts
+    timing = next(call for call in canvas.create_text.call_args_list if "last activity 15s ago" in str(call.kwargs.get("text", "")))
+    assert timing.kwargs["font"][1] >= 11, timing
     print(None)
 
 
