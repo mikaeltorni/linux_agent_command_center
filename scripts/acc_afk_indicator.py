@@ -235,15 +235,22 @@ def workflow_segments(workflow, width):
     rows = [item for item in raw if isinstance(item, dict)] if isinstance(raw, list) else []
     result = []
     if rows and width > 0:
-        gap = min(2.0, width / (len(rows) * 3))
-        usable = max(0.0, width - gap * (len(rows) - 1))
+        gaps = [7 if left.get("phase") != right.get("phase") else 5 if left.get("feature") != right.get("feature") else 2 for left, right in zip(rows, rows[1:])]
+        if width < len(rows) * 3 + sum(gaps):
+            gaps = [min(1, gap) for gap in gaps]
+        if width < len(rows) + sum(gaps):
+            gaps = [0 for gap in gaps]
+        usable = max(0.0, width - sum(gaps))
+        inset = 0.0
         question = isinstance(workflow.get("interaction"), dict) and workflow["interaction"].get("mode") == "question"
         for index, item in enumerate(rows):
             status = item.get("status")
             color = phases.get(item.get("phase"), "#303440") if status == "complete" else ("#5ca8ff" if question else "#ffc64f") if status == "in_progress" else "#484d59" if status == "skipped" else "#303440"
-            start = index * (usable / len(rows) + gap)
-            end = start + usable / len(rows)
+            start = usable * index / len(rows) + inset
+            end = usable * (index + 1) / len(rows) + inset
             result.append((start, end, color))
+            if index < len(gaps):
+                inset += gaps[index]
     print(result)
     return result
 
