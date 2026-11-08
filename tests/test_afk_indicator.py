@@ -88,6 +88,13 @@ def test_idle_window_appears_and_hides(monkeypatch, tmp_path, capsys):
             print(f"self={self} name={name} value={value}")
             events.append((name, value))
             print(None)
+        def lift(self):
+            """Raise the idle overlay above other windows.
+            Parameters: self - window instance.
+            Returns: None.
+            """
+            print(f"self={self}")
+            print(None)
         def withdraw(self):
             """Hide the window.
             Parameters: self - window instance.
@@ -506,6 +513,7 @@ def test_watcher_tracks_primary_monitor_changes(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     module.watch()
     window.overrideredirect.assert_called_once_with(True)
+    assert window.lift.call_count >= 2
     assert call("1152x922+1984+51") in window.geometry.call_args_list
     print(None)
 
