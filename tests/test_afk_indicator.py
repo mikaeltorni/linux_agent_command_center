@@ -65,6 +65,13 @@ def test_idle_window_appears_and_hides(monkeypatch, tmp_path, capsys):
             print(f"self={object.__repr__(self)}")
             self.calls = 0
             print(None)
+        def overrideredirect(self, value):
+            """Keep the display independent of window-manager placement.
+            Parameters: self - window instance; value - override flag.
+            Returns: None.
+            """
+            print(f"self={self} value={value}")
+            print(None)
         def geometry(self, value):
             """Place the window on the chosen monitor.
             Parameters: self - window; value - geometry string.
@@ -498,5 +505,6 @@ def test_watcher_tracks_primary_monitor_changes(monkeypatch, tmp_path):
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     module.watch()
+    window.overrideredirect.assert_called_once_with(True)
     assert call("1152x922+1984+51") in window.geometry.call_args_list
     print(None)
