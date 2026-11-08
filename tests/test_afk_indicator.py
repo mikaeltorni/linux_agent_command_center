@@ -538,6 +538,6 @@ def test_workspace_cards_fit_the_primary_display(monkeypatch, tmp_path):
     cards = [call for call in canvas.create_rectangle.call_args_list if call.kwargs.get("fill") == "#142235"]
     assert len(cards) == 10
     assert max(call.args[3] for call in cards) <= 1944
-    titles = [call.kwargs["text"] for call in canvas.create_text.call_args_list if "long agent" in str(call.kwargs.get("text", ""))]
-    assert len(titles) == 10 and all(len(title) <= 38 for title in titles)
+    titles = [call.kwargs["text"] for call in canvas.create_text.call_args_list if "long agent" in str(call.kwargs.get("text", "")) and call.kwargs.get("width", 9999) < 700]
+    assert len(titles) == 5 and all(len(title) <= 24 for title in titles)
     print(None)

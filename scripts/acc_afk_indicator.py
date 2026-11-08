@@ -176,6 +176,19 @@ def codex_limit_lines(status):
     return result
 
 
+def clip_card_text(value, limit):
+    """Fit a card field on one line while indicating omitted text.
+
+    Parameters: value - field to display; limit - maximum character count.
+    Returns: single-line field shortened when necessary.
+    """
+    print(f"value={value} limit={limit}")
+    text = " ".join(str(value).split())
+    result = text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
+    print(result)
+    return result
+
+
 def draw_dashboard(canvas, snapshot):
     """Draw a color-coded card for every published agent on the dashboard.
 
@@ -221,10 +234,11 @@ def draw_dashboard(canvas, snapshot):
             color = palette.get(phase, "#8ca3bb")
             agent = str(row.get("tmux_name") or row.get("key") or "Agent")
             title = str(row.get("title") or agent)
-            max_title = max(12, min(38, int((card_width - 40 * scale) / (9 * scale))))
-            if len(title) > max_title:
-                title = title[:max_title - 1].rstrip() + "…"
+            max_title = max(12, min(38, int((card_width - 40 * scale) / (14 * scale))))
+            title = clip_card_text(title, max_title)
             project = str(row.get("project_path") or row.get("worktree") or "No project")
+            project = clip_card_text(Path(project).name or project, max_title + 5)
+            agent = clip_card_text(agent, max(8, max_title - len(phase) - 3))
             kind = str(row.get("kind") or "agent").upper()
             age = str(row.get("last_activity_ago") or "—")
             model = str(row.get("model") or "")
@@ -235,7 +249,7 @@ def draw_dashboard(canvas, snapshot):
             canvas.create_text(x + 20 * scale, y + 18 * scale, anchor="nw", text=title, fill="#f2f7ff", font=("Sans", int(16 * scale), "bold"), width=card_width - 40 * scale)
             canvas.create_text(x + 20 * scale, y + 54 * scale, anchor="nw", text=f"{phase}  •  {agent}", fill=color, font=("Sans", int(12 * scale), "bold"), width=card_width - 40 * scale)
             canvas.create_text(x + 20 * scale, y + 87 * scale, anchor="nw", text=project, fill="#d5e2f0", font=("Sans", int(11 * scale)), width=card_width - 40 * scale)
-            canvas.create_text(x + 20 * scale, y + 120 * scale, anchor="nw", text="  •  ".join(part for part in (kind, model, branch) if part), fill="#95a8bd", font=("Sans", int(11 * scale)), width=card_width - 40 * scale)
+            canvas.create_text(x + 20 * scale, y + 120 * scale, anchor="nw", text=clip_card_text("  •  ".join(part for part in (kind, model, branch) if part), max_title + 5), fill="#95a8bd", font=("Sans", int(11 * scale)), width=card_width - 40 * scale)
             canvas.create_text(x + 20 * scale, y + 150 * scale, anchor="nw", text=f"Last activity  {age}", fill="#95a8bd", font=("Sans", int(11 * scale)))
         cursor += ((len(agents) + columns - 1) // columns) * (card_height + gap) + gap
     canvas.configure(scrollregion=(0, 0, width, max(height, cursor)))
