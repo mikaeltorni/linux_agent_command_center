@@ -2588,14 +2588,14 @@ bash install.sh --uninstall codex_wrapper
 ### AFK agent status display (prototype)
 
 The optional `afk_indicator` installer component shows published ACC agent
-statuses in a large full-screen window after desktop inactivity. It hides when
-activity resumes and refreshes the displayed status while visible. The default
+statuses as color-coded agent cards after desktop inactivity. The window is
+centered at 90% of the primary monitor size with 80% opacity on X11. It hides
+when activity resumes and refreshes the displayed status while visible. The default
 idle delay is 300 seconds. On X11 the prototype uses `xrandr` to place the
 window on the primary monitor. It uses the GNOME Mutter idle monitor and Tk;
 if Tk is missing, the installer reports the `python3-tk` package needed by the
 system Python. Other desktops and primary-monitor placement on Wayland have not
-been verified. The prototype uses a simple text layout and can overflow with
-many agents.
+been verified. Cards can overflow when there are more agents than fit on screen.
 
 The component is selected by default and can be deselected in the installer or
 managed separately:
@@ -2603,12 +2603,22 @@ managed separately:
 ```bash
 bash install.sh --select afk_indicator
 bash install.sh --uninstall afk_indicator
-acc afk-time          # show the delay in seconds
+at                    # show the delay in seconds
+at 10                 # show the display after ten seconds
+acc at --clear        # restore the 300-second default
+acc help at           # describe the short command
+acc afk-time          # long form: show the delay in seconds
 acc afk-time 60       # show the display after one minute idle
 acc afk-time --clear  # restore the 300-second default
 acc help afk-time
 acc help env          # includes registered environment commands
 ```
+
+The `at` executable is an ACC shortcut and can shadow the system job-scheduling
+command of the same name; invoke that command by its full path if needed. Other
+setting shortcuts include `sp` (speech speed), `vol` (speech volume), `sil`
+(announcement mute), and `gd` (automatic goal prefix). Each also works as an
+`acc` subcommand and has detailed help with `acc help <name>`.
 
 The setting is persistent and changes apply to the running indicator on its next
 poll. The display depends on ACC's tracker publishing its agent snapshot.
