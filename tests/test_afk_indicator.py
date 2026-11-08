@@ -107,6 +107,13 @@ def test_idle_window_appears_and_hides(monkeypatch, tmp_path, capsys):
             if self.calls < 2:
                 callback()
             print(None)
+        def update_idletasks(self):
+            """Lay out the test window.
+            Parameters: self - window instance.
+            Returns: None.
+            """
+            print(f"self={self}")
+            print(None)
         def mainloop(self):
             """Finish the simulated event loop.
             Parameters: self - window instance.
@@ -137,7 +144,8 @@ def test_idle_window_appears_and_hides(monkeypatch, tmp_path, capsys):
             """
             print(f"self={self} kwargs={kwargs}")
             print(None)
-    monkeypatch.setattr(module, "tk", SimpleNamespace(Tk=Window, Label=Label))
+    monkeypatch.setattr(module, "tk", SimpleNamespace(Tk=Window, Canvas=Label))
+    monkeypatch.setattr(module, "draw_dashboard", lambda canvas, snapshot: None)
     monkeypatch.setattr(module, "idle_milliseconds", lambda: next(idle))
     monkeypatch.setattr(module, "primary_geometry", lambda: "3840x2160+0+2160")
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
@@ -329,4 +337,36 @@ def test_short_commands_are_installed_as_frontends():
     print("parameters=none")
     source = (SCRIPT.parent.parent / "lib/codex_agent_tracker.sh").read_text()
     assert 'acc_front_ends+=(at sp vol sil gd)' in source
+    print(None)
+
+
+def test_watcher_draws_detailed_agent_cards(monkeypatch, tmp_path):
+    """Render separate agent cards with status, identity and activity details.
+
+    Parameters: monkeypatch - isolated desktop and idle probes; tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_card_ui", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    window = MagicMock()
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 1600
+    canvas.winfo_height.return_value = 900
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(return_value=window), Canvas=MagicMock(return_value=canvas)))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [
+        {"tmux_name": "acc-alpha", "phase": "RUNNING", "kind": "codex", "project_path": "/work/alpha", "last_activity_ago": "2m"},
+        {"tmux_name": "acc-beta", "phase": "DONE", "kind": "grok", "project_path": "/work/beta", "last_activity_ago": "5m"},
+    ]}))
+    module.watch()
+    texts = " ".join(str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list)
+    for expected in ("acc-alpha", "RUNNING", "codex", "alpha", "2m", "acc-beta", "DONE", "grok", "beta", "5m"):
+        assert expected.lower() in texts.lower(), (expected, texts)
+    assert canvas.create_rectangle.call_count >= 2
     print(None)
