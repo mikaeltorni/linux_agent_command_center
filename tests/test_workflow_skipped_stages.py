@@ -94,7 +94,7 @@ def test_public_end_hook_reports_skips_and_rejects_stale_end(session, kind):
     state['agents']['owned']['kind'] = kind
     write_plan(plan, 'complete', clock['epoch'] - 10)
     write_plan(second, 'complete', clock['epoch'] - 10)
-    assert submit_prompt(tracker, 'question', 'What does this mean?') == 0
+    assert submit_prompt(tracker, 'question', 'Implement a new behavior') == 0
     clock['epoch'] += 2
     assert tracker.cmd_turn_complete(argparse.Namespace(token='owned', queue_id='', turn_id='question', status=0)) == 0
     assert model.agent_workflow_payload(row)['label'] == 'Complete'
@@ -150,10 +150,10 @@ def test_finished_partial_plan_never_fabricates_completion(session, tmp_path):
         stream.write(native_event('task_complete', clock['epoch'] + 2))
     observer.poll()
     progress = model.agent_workflow_payload(row)
-    assert progress['label'] == 'Complete'
-    assert 'Write code, Write documentation' in progress['skipped_text']
-    assert 'Turn ended before these stages were reported complete' in progress['skipped_text']
-    assert progress['completed'] == progress['total'] == 3  # setup phases and the reported completed check
+    assert progress['label'] == 'Task pending · 3.2 Write code · 1 out of 3'
+    assert 'skipped_text' not in progress
+    assert progress['completed'] == 3 and progress['total'] == 6
+    assert progress['task_complete'] is False
     assert plan.read_bytes() == original
     print(None)
 
