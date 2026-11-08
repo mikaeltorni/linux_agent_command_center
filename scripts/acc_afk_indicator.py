@@ -109,6 +109,54 @@ def inset_geometry(geometry):
     return result
 
 
+def draw_dashboard(canvas, snapshot):
+    """Draw a color-coded card for every published agent on the dashboard.
+
+    Parameters: canvas - Tk drawing surface; snapshot - published agent status document.
+    Returns: None.
+    """
+    print(f"canvas={canvas} snapshot={snapshot}")
+    canvas.delete("all")
+    width = max(canvas.winfo_width(), 800)
+    height = max(canvas.winfo_height(), 600)
+    rows = snapshot.get("entries", [])
+    rows = [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
+    scale = max(1.0, min(width / 1600, 2.0))
+    palette = {"RUNNING": "#42e68b", "DONE": "#58d9aa", "WAITING": "#f5c451", "STOPPED": "#ff7185", "ERROR": "#ff7185", "DRAFT": "#a78bfa"}
+    canvas.create_text(48, 45, anchor="nw", text="AGENT COMMAND CENTER", fill="#95a8bd", font=("Sans", 14, "bold"))
+    canvas.create_text(48, 78, anchor="nw", text="Agent activity", fill="#f2f7ff", font=("Sans", 32, "bold"))
+    canvas.create_text(width - 48, 85, anchor="ne", text=f"{len(rows)} AGENTS  •  LIVE STATUS", fill="#7f95ae", font=("Sans", 13, "bold"))
+    if not rows:
+        canvas.create_text(width // 2, height // 2, text="No agents to display", fill="#95a8bd", font=("Sans", 24))
+    gap, margin, top = int(20 * scale), int(48 * scale), int(155 * scale)
+    card_height = int(190 * scale)
+    available_rows = max(1, int((height - top) // (card_height + gap)))
+    needed_columns = max(1, (len(rows) + available_rows - 1) // available_rows)
+    columns = min(max(1, int((width - 2 * margin) // (300 * scale))), max(3, needed_columns), max(1, len(rows)))
+    card_width = (width - margin * 2 - gap * (columns - 1)) / columns
+    for index, row in enumerate(rows):
+        x = margin + (index % columns) * (card_width + gap)
+        y = top + (index // columns) * (card_height + gap)
+        phase = str(row.get("phase") or "UNKNOWN").upper()
+        color = palette.get(phase, "#8ca3bb")
+        agent = str(row.get("tmux_name") or row.get("key") or "Agent")
+        project = str(row.get("project_path") or "No project")
+        kind = str(row.get("kind") or "agent").upper()
+        age = str(row.get("last_activity_ago") or "—")
+        reason = str(row.get("phase_reason") or "")
+        canvas.create_rectangle(x, y, x + card_width, y + card_height, fill="#142235", outline="#304158", width=2)
+        canvas.create_rectangle(x, y, x + card_width, y + 6, fill=color, outline=color)
+        canvas.create_text(x + 20 * scale, y + 22 * scale, anchor="nw", text=agent, fill="#f2f7ff", font=("Sans", int(17 * scale), "bold"), width=card_width - 40 * scale)
+        canvas.create_text(x + 20 * scale, y + 59 * scale, anchor="nw", text=phase, fill=color, font=("Sans", int(15 * scale), "bold"))
+        canvas.create_text(x + card_width - 20 * scale, y + 62 * scale, anchor="ne", text=kind, fill="#95a8bd", font=("Sans", int(12 * scale), "bold"))
+        canvas.create_text(x + 20 * scale, y + 100 * scale, anchor="nw", text=project, fill="#d5e2f0", font=("Sans", int(12 * scale)), width=card_width - 40 * scale)
+        canvas.create_text(x + 20 * scale, y + 137 * scale, anchor="nw", text=f"Last activity  {age}", fill="#95a8bd", font=("Sans", int(12 * scale)))
+        if reason:
+            canvas.create_text(x + card_width - 20 * scale, y + 165 * scale, anchor="se", text=reason, fill="#7189a2", font=("Sans", int(10 * scale)), width=card_width - 40 * scale)
+    canvas.configure(scrollregion=(0, 0, width, max(height, top + ((len(rows) + columns - 1) // columns) * (card_height + gap))))
+    print(None)
+
+
 def watch():
     """Show status after five minutes idle and hide it on activity.
 
@@ -123,8 +171,9 @@ def watch():
     window.attributes("-alpha", 0.8)
     window.attributes("-topmost", True)
     window.withdraw()
-    label = tk.Label(window, text="Agent status", font=("Sans", 32), bg="#111827", fg="#f9fafb", justify="left")
-    label.pack(fill="both", expand=True)
+    canvas = tk.Canvas(window, bg="#0a1421", highlightthickness=0)
+    canvas.pack(fill="both", expand=True)
+    window.update_idletasks()
     visible = False
 
     def tick():
@@ -140,7 +189,7 @@ def watch():
         timeout = read_afk_timeout(state / "settings.json")
         should_show = idle is not None and idle >= timeout * 1000
         if should_show:
-            label.config(text=format_status(read_snapshot(state / "agent_status_snapshot.json")))
+            draw_dashboard(canvas, read_snapshot(state / "agent_status_snapshot.json"))
         if should_show and not visible:
             window.deiconify()
         elif visible and not should_show:
