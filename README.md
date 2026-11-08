@@ -2575,9 +2575,13 @@ bash install.sh --uninstall codex_wrapper
 ### AFK agent status display (prototype)
 
 The optional `afk_indicator` installer component shows published ACC agent
-statuses as color-coded agent cards after desktop inactivity. The window is
+statuses as color-coded agent cards grouped by the workspace used by the ACC
+status bar after desktop inactivity. It also shows Codex account limits and
+projected exhaustion times without a hover, when the separate agentic CLI
+status poller has readings. The window is
 centered at 90% of the primary monitor size with 80% opacity on X11. It hides
-when activity resumes and refreshes the displayed status while visible. The default
+when keyboard or mouse activity resumes and refreshes the displayed status while
+visible. The default
 idle delay is 300 seconds. On X11 the prototype uses `xrandr` to place the
 window on the primary monitor. It uses the GNOME Mutter idle monitor and Tk;
 if Tk is missing, the installer reports the `python3-tk` package needed by the
@@ -2608,4 +2612,8 @@ setting shortcuts include `sp` (speech speed), `vol` (speech volume), `sil`
 `acc` subcommand and has detailed help with `acc help <name>`.
 
 The setting is persistent and changes apply to the running indicator on its next
-poll. The display depends on ACC's tracker publishing its agent snapshot.
+poll. The display depends on ACC's tracker publishing its agent snapshot and
+model-status document. Forecasts estimate the observed consumption rate from
+two readings of the same account and reset window, not a guaranteed deadline.
+When a rate cannot be determined, the display says it is estimating; a projected
+limit beyond the reset is labeled as not expected before reset.
