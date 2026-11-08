@@ -93,6 +93,9 @@ class WorkflowProgress:
     ended: str = ''
     unreported: tuple[str, ...] = ()
     skip_reason: str = ''
+    interaction_mode: str = ''
+    interaction_state: str = ''
+    task_pending: bool = False
 
     @property
     def skipped_text(self) -> str:
@@ -170,6 +173,12 @@ class WorkflowProgress:
         Returns: current code/docs action with counts, legacy phase caption, or completed label.
         """
         print(f'self={object.__repr__(self)}')
+        if self.interaction_mode == 'question' or self.task_pending:
+            task = replace(self, interaction_mode='', interaction_state='', task_pending=False)
+            prefix = ('Question answered' if self.interaction_state == 'complete' else 'Question') if self.interaction_mode == 'question' else 'Task pending'
+            result = f'{prefix} · {task.label}' if task.tasks else prefix
+            print(result)
+            return result
         if self.ended:
             print(self.ended)
             return self.ended
@@ -243,6 +252,15 @@ def read_workflow_request(source: str | Path) -> dict:
                 plan_value = document.get('plan_requested_at_ns', value)
                 if type(plan_value) is int and 0 <= plan_value <= value:
                     result = {'requested_at_ns': value, 'plan_requested_at_ns': plan_value}
+                    mode = document.get('mode', '')
+                    if mode in {'task', 'continue', 'question'}:
+                        result['mode'] = mode
+                    turn = document.get('turn_id')
+                    if isinstance(turn, str):
+                        result['turn_id'] = turn
+                    retained = document.get('retained_plan_requested_at_ns', plan_value)
+                    if type(retained) is int and 0 <= retained <= value:
+                        result['retained_plan_requested_at_ns'] = retained
     except (OSError, UnicodeError, ValueError):
         pass
     print(result)
@@ -261,14 +279,17 @@ def read_workflow_request_time(source: str | Path) -> int:
     return result
 
 
-def record_workflow_request(source: str | Path, submitted_at: float, continuation: bool = False) -> bool:
+def record_workflow_request(source: str | Path, submitted_at: float, continuation: bool = False,
+                            mode: str = '', turn_id: str = '', recovered_plan_ns: int | None = None) -> bool:
     """Record turn time, retaining plan freshness for automatic goal continuation.
 
     Parameters: source - private workflow path; submitted_at - actual submission epoch;
-        continuation - whether this turn continues the existing user objective.
+        continuation - whether this turn continues the existing user objective;
+        mode - parsed task, continue or question activity; turn_id - native identity for reclassification;
+        recovered_plan_ns - historical task boundary for a legacy checkpoint recovered from its rollout.
     Returns: True when a newer checkpoint was written, otherwise False.
     """
-    print(f'source={source} submitted_at={submitted_at} continuation={continuation}')
+    print(f'source={source} submitted_at={submitted_at} continuation={continuation} mode={mode} turn_id={turn_id} recovered_plan_ns={recovered_plan_ns}')
     plan = _plan_path(source)
     requested_at_ns = int(submitted_at * 1_000_000_000)
     if not plan.is_absolute():
@@ -283,12 +304,21 @@ def record_workflow_request(source: str | Path, submitted_at: float, continuatio
         with plan.with_suffix('.request.lock').open('a') as lock:
             fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
             previous = read_workflow_request(plan)
-            if requested_at_ns <= previous.get('requested_at_ns', 0):
+            current_mode = mode or ('continue' if continuation else 'task')
+            same_turn = bool(turn_id and turn_id == previous.get('turn_id'))
+            migration = 'mode' not in previous and recovered_plan_ns is not None
+            if (requested_at_ns < previous.get('requested_at_ns', 0)
+                    or (requested_at_ns == previous.get('requested_at_ns', 0)
+                        and not migration and (not same_turn or current_mode == previous.get('mode')))):
                 print(False)
                 return False
-            plan_requested = previous.get('plan_requested_at_ns', 0) if continuation else requested_at_ns
+            retained = previous.get('retained_plan_requested_at_ns', 0) if same_turn else previous.get('plan_requested_at_ns', 0)
+            if migration:
+                retained = recovered_plan_ns
+            plan_requested = retained if current_mode in {'continue', 'question'} else requested_at_ns
             temporary.write_text(json.dumps({'requested_at_ns': requested_at_ns,
-                'plan_requested_at_ns': plan_requested}) + '\n', encoding='utf-8')
+                'plan_requested_at_ns': plan_requested, 'mode': current_mode,
+                'turn_id': turn_id, 'retained_plan_requested_at_ns': retained}) + '\n', encoding='utf-8')
             temporary.replace(checkpoint)
     except OSError:
         print(False)
@@ -395,22 +425,88 @@ def workflow_request_source(row: dict) -> Path | None:
 
 
 def restart_registered_workflow(row: dict, submitted_at: float, state_dir: Path,
-                                continuation: bool = False) -> bool:
+                                continuation: bool = False, mode: str = '', turn_id: str = '',
+                                recovered_plan_ns: int | None = None) -> bool:
     """Advance a UI checkpoint and directly refresh the owning taskbar row.
 
     Parameters: row - registered session; submitted_at - actual start epoch;
-        state_dir - display payload directory; continuation - preserve the existing goal's plan.
+        state_dir - display payload directory; continuation - preserve the existing goal's plan;
+        mode - parsed activity; turn_id - native turn identity;
+        recovered_plan_ns - actual historical task boundary for legacy recovery.
     Returns: whether the session's checkpoint advanced.
     """
-    print(f'row={object.__repr__(row)} submitted_at={submitted_at} state_dir={state_dir} continuation={continuation}')
+    print(f'row={object.__repr__(row)} submitted_at={submitted_at} state_dir={state_dir} continuation={continuation} mode={mode} turn_id={turn_id} recovered_plan_ns={recovered_plan_ns}')
     source = workflow_request_source(row)
-    result = source is not None and record_workflow_request(source, submitted_at, continuation)
+    result = source is not None and record_workflow_request(source, submitted_at, continuation, mode, turn_id, recovered_plan_ns)
     if result:
         try:
             from acc_model_status_bar import publish_workflow_request
             publish_workflow_request(row, state_dir=state_dir)
         except (OSError, ValueError, TypeError):
             # A display write cannot affect a native turn or its prompt hook.
+            pass
+    print(result)
+    return result
+
+
+def workflow_prompt_mode(prompt: str) -> str:
+    """Classify explicit resume and conversational requests without model calls.
+
+    Parameters: prompt - submitted user text.
+    Returns: continue, question, or task for unclassified implementation requests.
+    """
+    print(f'prompt={prompt}')
+    text = prompt.strip().lower()
+    if re.match(r'^/?(?:cont(?:inue)?|resume)(?:[.!\s]|$)', text):
+        result = 'continue'
+    elif (not re.search(r'(?:^|[.!?,;]\s+|\band\s+)(?:please\s+)?(?:(?:can|could|would)\s+you\s+)?(?:fix|implement|add|change|update|create|remove|build|make changes)\b', text)
+          and (text.endswith('?') or re.match(r'^(?:what|why|how|where|when|which|explain|status\b)', text))):
+        result = 'question'
+    else:
+        result = 'task'
+    print(result)
+    return result
+
+
+def workflow_interaction(progress: WorkflowProgress) -> dict:
+    """Describe conversational activity independently of measured task work.
+
+    Parameters: progress - parsed plan and observed turn state.
+    Returns: activity mode, state and display label, or an empty mapping.
+    """
+    print(f'progress={progress}')
+    result = {}
+    if progress.interaction_mode:
+        mode, state = progress.interaction_mode, progress.interaction_state
+        label = ('Question answered' if state == 'complete' else 'Question') if mode == 'question' else ('Continuing' if mode == 'continue' else 'Task')
+        result = {'mode': mode, 'state': state, 'label': label}
+    print(result)
+    return result
+
+
+def parse_native_workflow_prompt(item: dict) -> tuple[str, float] | None:
+    """Extract actual user prompts while excluding instructions and goal envelopes.
+
+    Parameters: item - decoded native rollout record.
+    Returns: parsed activity and UTC epoch, or None for non-prompt records.
+    """
+    print(f'item={item}')
+    result = None
+    payload = item.get('payload') or {}
+    if not isinstance(payload, dict):
+        print(None)
+        return None
+    text = ''
+    if item.get('type') == 'event_msg' and payload.get('type') == 'user_message':
+        text = payload.get('message', '')
+    elif item.get('type') == 'response_item' and payload.get('type') == 'message' and payload.get('role') == 'user':
+        text = ' '.join(c.get('text', '') for c in payload.get('content', []) if isinstance(c, dict))
+    if isinstance(text, str) and text and not text.lstrip().startswith(('# AGENTS.md', '<environment_context>', '<codex_internal_context')):
+        try:
+            stamp = datetime.fromisoformat(item['timestamp'].replace('Z', '+00:00'))
+            if stamp.tzinfo:
+                result = workflow_prompt_mode(text), stamp.timestamp()
+        except (KeyError, ValueError, TypeError, AttributeError):
             pass
     print(result)
     return result
@@ -512,7 +608,8 @@ class NativeWorkflowStarts:
                             'type': 'task_started', 'turn_id': context.get('turn_id'),
                             'turn_attribution': {'turn_trigger': 'goal' if context.get('workflow_continuation') else 'user'}}}))
                         if event:
-                            restart_registered_workflow(row, event[2], self.state_dir, event[3])
+                            restart_registered_workflow(row, event[2], self.state_dir, event[3],
+                                mode=context.get('workflow_mode', ''), turn_id=event[1])
                 self.cursors[path]['row'] = row
         self.cursors = {p: c for p, c in self.cursors.items() if p in retained}
         print(None)
@@ -545,7 +642,16 @@ class NativeWorkflowStarts:
                 cursor['pending'] = lines.pop()
                 latest = None
                 for line in lines:
-                    if not any(word in line for word in (b'"task_started"', b'"task_complete"', b'"turn_aborted"')):
+                    if not any(word in line for word in (b'"task_started"', b'"task_complete"', b'"turn_aborted"', b'"user_message"', b'"role": "user"', b'"role":"user"')):
+                        continue
+                    try:
+                        prompt = parse_native_workflow_prompt(json.loads(line))
+                    except (ValueError, TypeError):
+                        prompt = None
+                    if prompt:
+                        changed += restart_registered_workflow(cursor['row'], prompt[1], self.state_dir,
+                            mode=prompt[0], turn_id=cursor['turn'])
+                        latest = None
                         continue
                     event = parse_native_workflow_event(line.decode('utf-8', errors='replace'))
                     if event is None:
@@ -555,14 +661,14 @@ class NativeWorkflowStarts:
                         if bootstrap:
                             latest = event
                         else:
-                            changed += restart_registered_workflow(cursor['row'], event[2], self.state_dir, event[3])
+                            changed += restart_registered_workflow(cursor['row'], event[2], self.state_dir, event[3], turn_id=event[1])
                     elif cursor['turn'] == event[1]:
                         finish_registered_workflow(cursor['row'], event[2], self.state_dir,
                             'Interrupted' if event[0] == 'turn_aborted' else 'Complete')
                         if latest and latest[1] == event[1]:
                             latest = None
                 if latest:
-                    changed += restart_registered_workflow(cursor['row'], latest[2], self.state_dir, latest[3])
+                    changed += restart_registered_workflow(cursor['row'], latest[2], self.state_dir, latest[3], turn_id=latest[1])
             except OSError:
                 continue
         print(changed)
@@ -647,6 +753,14 @@ def read_workflow_progress(source: str | Path) -> WorkflowProgress:
     progress = _read_current_workflow_plan(plan, plan_requested_at_ns)
     completion = read_workflow_completion(plan)
     result = _completed_workflow_progress(progress, requested_at_ns, completion)
+    mode = request.get('mode', '')
+    ended = completion.get('requested_at_ns') == requested_at_ns and bool(requested_at_ns)
+    if mode == 'question':
+        result = replace(progress, interaction_mode=mode, interaction_state='complete' if ended else 'active')
+    elif progress.tasks and any(status in {'pending', 'in_progress'} for _, status in progress.tasks):
+        result = replace(progress, interaction_mode=mode, interaction_state='complete' if ended else 'active', task_pending=ended)
+    elif mode:
+        result = replace(result, interaction_mode=mode, interaction_state='complete' if ended else 'active')
     print(result)
     return result
 

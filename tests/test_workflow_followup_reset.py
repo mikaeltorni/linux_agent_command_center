@@ -388,7 +388,7 @@ def test_pending_plan_does_not_hide_a_new_completion(session, completed_offset):
     print(f"session={session} completed_offset={completed_offset}")
     tracker, state, row, plan, second, clock = session
     write_plan(plan, "complete", clock["epoch"] - 10)
-    assert submit_prompt(tracker, "next", "Explain the result") == 0
+    assert submit_prompt(tracker, "next", "Implement another change") == 0
     completed_at = datetime.fromtimestamp(clock["epoch"] + completed_offset, timezone.utc).isoformat()
     source = {"kind": "codex", "phase": "DONE", "tmux_name": "acc-first",
               "run_started_at": "2026-06-10T11:00:00+00:00", "run_active": False,

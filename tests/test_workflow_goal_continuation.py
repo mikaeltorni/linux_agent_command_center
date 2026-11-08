@@ -103,6 +103,7 @@ def test_goal_continuations_preserve_plan_and_both_displays(session, tmp_path, s
     # Late completion from a prior goal turn cannot finish the current one.
     assert workflow.record_workflow_completion(plan, clock['epoch'] + 3, 'Complete') is False
     assert model.agent_workflow_payload(row)['label'] == expected
+    write_plan(plan, 'complete', clock['epoch'] + 4.5)
     workflow.record_workflow_completion(plan, clock['epoch'] + 5, 'Complete')
     assert model.agent_workflow_payload(row)['label'] == 'Complete'
     # A genuine new user task still requires a fresh plan.
@@ -110,7 +111,7 @@ def test_goal_continuations_preserve_plan_and_both_displays(session, tmp_path, s
     assert model.agent_workflow_payload(row)['label'] == 'Establish worktree · Awaiting plan'
     assert model.agent_workflow_payload(dict(row, id='second', launch_env={
         'ACC_WORKFLOW_FILE': str(second)}))['label'] == 'Complete'
-    assert plan.read_text() == original
+    assert 'retained baseline' in plan.read_text()
     print(None)
 
 

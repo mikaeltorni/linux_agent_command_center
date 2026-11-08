@@ -47,7 +47,7 @@ from acc_token_usage import (
 )
 from agent_activity_age import format_run_timer, task_estimate_label
 from agent_run_start import parse_iso_instant
-from agent_workflow_status import WorkflowProgress, read_workflow_progress, read_workflow_request_time
+from agent_workflow_status import WorkflowProgress, read_workflow_progress, read_workflow_request_time, workflow_interaction
 from agent_task_estimation import workflow_source
 from session_skills import session_skill_reads
 from codex_account_instances import REGISTRY_NAME
@@ -424,11 +424,14 @@ def agent_workflow_payload(registry_entry: dict[str, Any]) -> dict[str, Any]:
     progress = read_workflow_progress(source) if source is not None else WorkflowProgress()
     completed, total = progress.counts
     if not total and not progress.tasks:
-        result = {"label": progress.label if progress.awaiting_update else "Awaiting plan", "available": False,
+        result = {"label": progress.label if progress.awaiting_update or progress.interaction_mode else "Awaiting plan", "available": False,
                   "completed": 0, "total": 0, "fraction": 0,
                   "phase_completed": 0, "phase_total": 0,
                   "segments": [{"phase": "Establish worktree", "status": "in_progress"}]
                   if progress.awaiting_update else [{"phase": "Plan", "status": "pending"}]}
+        if progress.interaction_mode:
+            result['interaction'] = workflow_interaction(progress)
+            result['task_complete'] = False
         print(result)
         return result
     segments = []
@@ -448,6 +451,9 @@ def agent_workflow_payload(registry_entry: dict[str, Any]) -> dict[str, Any]:
     result = {"label": progress.label, "available": True, "completed": completed, "total": total,
             "fraction": completed / total if total else 0, "segments": segments,
             "phase_completed": phase_completed, "phase_total": phase_total}
+    if progress.interaction_mode:
+        result['interaction'] = workflow_interaction(progress)
+        result['task_complete'] = all(status in {'complete', 'skipped'} for _, status in progress.tasks)
     if progress.skipped_text:
         result['skipped_text'] = progress.skipped_text
     print(result)
@@ -476,6 +482,8 @@ def _workflow_presentation(row: dict[str, Any], registry_entry: dict[str, Any]) 
         "ready_completed_at": "" if stale_completion else _published_timestamp(row.get("ready_completed_at")),
         "run_started_at": "" if stale_completion else _published_timestamp(row.get("run_started_at")),
         "workflow": None if (phase == "DONE" and not stale_completion and row.get("ready_completed_at")
+                             and not (workflow.get('interaction', {}).get('mode') == 'question'
+                                      or (workflow.get('available') and workflow.get('task_complete') is False))
                              and not (workflow.get('skipped_text')
                                       and workflow['label'] in {'Complete', 'Interrupted'})) else workflow,
         "task_time_estimate": None if awaiting_prompt else row.get("task_time_estimate"),

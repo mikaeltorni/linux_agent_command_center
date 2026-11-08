@@ -878,6 +878,9 @@ class WorkflowProgressSpec:
     skip_reason: str = ""
     feature_estimates: dict | None = None
     loaded_skills: tuple[str, ...] = ()
+    interaction_mode: str = ''
+    interaction_state: str = ''
+    task_pending: bool = False
 
     def text(self, now: float | None = None) -> str:
         """Show measured progress with grouped feature descriptions or startup state.
@@ -886,11 +889,15 @@ class WorkflowProgressSpec:
         Returns: status and description sections, a blank line and observed session skill names.
         """
         print(f"self={object.__repr__(self)} now={now}")
-        if self.awaiting_plan:
+        if self.awaiting_plan and self.interaction_mode == 'question':
+            result = 'Question answered' if self.interaction_state == 'complete' else 'Question'
+        elif self.awaiting_plan:
             result = "Establish worktree · Awaiting plan" if self.awaiting_update else "Awaiting plan"
         else:
             progress = WorkflowProgress(self.tasks, self.microsteps, ended=self.ended,
-                                        unreported=self.unreported, skip_reason=self.skip_reason)
+                                        unreported=self.unreported, skip_reason=self.skip_reason,
+                                        interaction_mode=self.interaction_mode, interaction_state=self.interaction_state,
+                                        task_pending=self.task_pending)
             label = progress.label
             estimate_label = task_estimate_label({'task_time_estimate': {'status': 'estimated', 'label': self.estimate_label}})
             caption = f"{label} · {estimate_label}" if label and estimate_label else label
@@ -914,12 +921,12 @@ class WorkflowProgressSpec:
         """
         print(f"self={object.__repr__(self)} width={width} now={now}")
         if self.awaiting_plan:
-            color = workflow_indicator_rgb(now) if self.awaiting_update else (48, 52, 64)
+            color = (92, 168, 255) if self.interaction_mode == 'question' else workflow_indicator_rgb(now) if self.awaiting_update else (48, 52, 64)
             result = ((0, width, color),) if width > 0 else ()
             print(result)
             return result
         palette = ((92, 168, 255), (174, 129, 255), (55, 211, 190), (238, 171, 87))
-        active_rgb = workflow_indicator_rgb(now)
+        active_rgb = (92, 168, 255) if self.interaction_mode == 'question' else workflow_indicator_rgb(now)
         segments = []
         for index, (phase, phase_status) in enumerate(self.tasks):
             steps = [s for s in self.microsteps if s.phase == phase and s.status != "skipped"]
@@ -2380,9 +2387,11 @@ class OutlineFrameHost:
         next_spec = (WorkflowProgressSpec(tasks, progress.microsteps, estimate_label=estimate_label, code_summaries=summaries,
                                          ended=progress.ended, unreported=progress.unreported,
                                          skip_reason=progress.skip_reason, feature_estimates=estimate.get('feature_estimates'),
-                                         loaded_skills=skills)
+                                         loaded_skills=skills, interaction_mode=progress.interaction_mode,
+                                         interaction_state=progress.interaction_state, task_pending=progress.task_pending)
                      if tasks else WorkflowProgressSpec((), awaiting_plan=True, awaiting_update=progress.awaiting_update,
-                                                        loaded_skills=skills)
+                                                        loaded_skills=skills, interaction_mode=progress.interaction_mode,
+                                                        interaction_state=progress.interaction_state)
                      if self.workflow_project else None)
         if next_spec != self.workflow.spec:
             self.workflow.update_spec(next_spec)
