@@ -720,3 +720,30 @@ def test_afk_workflow_bar_matches_terminal_segments(monkeypatch, tmp_path):
     bars = [call for call in rectangles if call.kwargs.get("fill") in {"#5ca8ff", "#ae81ff", "#ffc64f", "#303440"}]
     assert all(call.args[3] - call.args[1] >= 8 for call in bars)
     print(None)
+
+
+def test_afk_shows_neutral_bar_while_plan_is_unavailable(monkeypatch, tmp_path):
+    """Show a neutral workflow track while an active session awaits its plan.
+
+    Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated state directory.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_awaiting_plan", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 1800
+    canvas.winfo_height.return_value = 1100
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries":[{"tmux_name":"running", "phase":"RUNNING"}]}))
+    module.watch()
+    tracks = [call for call in canvas.create_rectangle.call_args_list if call.kwargs.get("fill") == "#303440"]
+    assert len(tracks) == 1 and tracks[0].args[2] - tracks[0].args[0] > 300
+    print(None)

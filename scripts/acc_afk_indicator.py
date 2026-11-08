@@ -321,9 +321,9 @@ def draw_dashboard(canvas, snapshot):
             if blocks:
                 for start, end, block_color in blocks:
                     canvas.create_rectangle(x + 20 * scale + start, y + 144 * scale, x + 20 * scale + end, y + 153 * scale, fill=block_color, outline="")
-            elif fraction is not None:
+            else:
                 canvas.create_rectangle(x + 20 * scale, y + 144 * scale, x + card_width - 20 * scale, y + 153 * scale, fill="#303440", outline="")
-                if fraction > 0:
+                if fraction is not None and fraction > 0:
                     canvas.create_rectangle(x + 20 * scale, y + 144 * scale, x + 20 * scale + (card_width - 40 * scale) * fraction, y + 153 * scale, fill="#ffc64f", outline="")
             canvas.create_text(x + 20 * scale, y + 154 * scale, anchor="nw", text=clip_card_text(f"{eta}  ·  active {age}", max_title + 5), fill="#95a8bd", font=("Sans", int(9 * scale)))
         cursor += ((len(agents) + columns - 1) // columns) * (card_height + gap) + gap
