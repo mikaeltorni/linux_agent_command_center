@@ -150,7 +150,7 @@ def test_idle_window_appears_and_hides(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(module, "primary_geometry", lambda: "3840x2160+0+2160")
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     module.watch()
-    assert events == [("geometry", "3456x1944+192+2268"), ("-alpha", 0.8), ("-topmost", True), "hide", "show", "hide"]
+    assert events == [("geometry", "3456x1944+192+2268"), ("-topmost", True), "hide", "show", ("-alpha", 0.8), "hide"]
     assert "DO_NOT_EXPOSE" not in capsys.readouterr().out
     print(None)
 
