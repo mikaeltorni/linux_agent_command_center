@@ -158,7 +158,9 @@ def codex_limit_lines(status):
     Returns: display lines with account names and remaining percentages.
     """
     print(f"status={status}")
-    codex = status.get("clis", {}).get("codex", {})
+    clis = status.get("clis")
+    codex = clis.get("codex") if isinstance(clis, dict) else {}
+    codex = codex if isinstance(codex, dict) else {}
     accounts = codex.get("instances") or [codex]
     result = []
     for account in accounts:
@@ -172,6 +174,8 @@ def codex_limit_lines(status):
         if pieces:
             suffix = "  ·  stale" if account.get("stale") else ""
             result.append(f"Codex {account.get('id', '')}  ·  " + "   /   ".join(pieces) + suffix)
+    if not result:
+        result = ["Codex limits unavailable"]
     print(result)
     return result
 
