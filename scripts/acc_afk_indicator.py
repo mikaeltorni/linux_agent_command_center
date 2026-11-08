@@ -109,6 +109,26 @@ def inset_geometry(geometry):
     return result
 
 
+def workspace_snapshot(snapshot, bar):
+    """Join the workspace bar's metadata to the published status entries.
+
+    Parameters: snapshot - agent status document; bar - model status bar document.
+    Returns: status document with workspace, title, model and branch information.
+    """
+    print(f"snapshot={snapshot} bar={bar}")
+    providers = bar.get("providers", [])
+    metadata = {}
+    for provider in providers if isinstance(providers, list) else []:
+        if isinstance(provider, dict):
+            for agent in provider.get("agents", []):
+                if isinstance(agent, dict) and agent.get("tmux_name"):
+                    metadata[agent["tmux_name"]] = agent
+    entries = snapshot.get("entries", [])
+    result = {"entries": [{**metadata.get(row.get("tmux_name"), {}), **row} for row in entries if isinstance(row, dict)] if isinstance(entries, list) else []}
+    print(result)
+    return result
+
+
 def draw_dashboard(canvas, snapshot):
     """Draw a color-coded card for every published agent on the dashboard.
 
@@ -132,31 +152,40 @@ def draw_dashboard(canvas, snapshot):
         canvas.create_text(width // 2, height // 2, text="No agents to display", fill="#95a8bd", font=("Sans", 24))
     gap, margin, top = int(20 * scale), int(48 * scale), int(155 * scale)
     card_height = int(190 * scale)
-    available_rows = max(1, int((height - top) // (card_height + gap)))
-    needed_columns = max(1, (len(rows) + available_rows - 1) // available_rows)
-    columns = min(max(1, int((width - 2 * margin) // (300 * scale))), max(3, needed_columns), max(1, len(rows)))
-    card_width = (width - margin * 2 - gap * (columns - 1)) / columns
-    for index, row in enumerate(rows):
-        x = margin + (index % columns) * (card_width + gap)
-        y = top + (index // columns) * (card_height + gap)
-        phase = str(row.get("phase") or "UNKNOWN").upper()
-        color = palette.get(phase, "#8ca3bb")
-        agent = str(row.get("tmux_name") or row.get("key") or "Agent")
-        project = str(row.get("project_path") or "No project")
-        kind = str(row.get("kind") or "agent").upper()
-        age = str(row.get("last_activity_ago") or "—")
-        reason = str(row.get("phase_reason") or "")
-        canvas.create_rectangle(x + 4 * scale, y + 5 * scale, x + card_width + 4 * scale, y + card_height + 5 * scale, fill="#071019", outline="")
-        canvas.create_rectangle(x, y, x + card_width, y + card_height, fill="#142235", outline="#344d63", width=2)
-        canvas.create_rectangle(x, y, x + card_width, y + 6, fill=color, outline=color)
-        canvas.create_text(x + 20 * scale, y + 22 * scale, anchor="nw", text=agent, fill="#f2f7ff", font=("Sans", int(17 * scale), "bold"), width=card_width - 40 * scale)
-        canvas.create_text(x + 20 * scale, y + 59 * scale, anchor="nw", text=phase, fill=color, font=("Sans", int(15 * scale), "bold"))
-        canvas.create_text(x + card_width - 20 * scale, y + 62 * scale, anchor="ne", text=kind, fill="#95a8bd", font=("Sans", int(12 * scale), "bold"))
-        canvas.create_text(x + 20 * scale, y + 100 * scale, anchor="nw", text=project, fill="#d5e2f0", font=("Sans", int(12 * scale)), width=card_width - 40 * scale)
-        canvas.create_text(x + 20 * scale, y + 137 * scale, anchor="nw", text=f"Last activity  {age}", fill="#95a8bd", font=("Sans", int(12 * scale)))
-        if reason:
-            canvas.create_text(x + card_width - 20 * scale, y + 165 * scale, anchor="se", text=reason, fill="#7189a2", font=("Sans", int(10 * scale)), width=card_width - 40 * scale)
-    canvas.configure(scrollregion=(0, 0, width, max(height, top + ((len(rows) + columns - 1) // columns) * (card_height + gap))))
+    groups = {}
+    for row in rows:
+        workspace = row.get("workspace")
+        workspace = workspace if isinstance(workspace, int) and not isinstance(workspace, bool) and workspace > 0 else 0
+        groups.setdefault(workspace, []).append(row)
+    cursor = top
+    for workspace, agents in sorted(groups.items(), key=lambda item: (item[0] == 0, item[0])):
+        heading = f"WORKSPACE {workspace}" if workspace else "UNASSIGNED WORKSPACE"
+        canvas.create_text(margin, cursor, anchor="nw", text=heading, fill="#91a9bd", font=("Sans", int(13 * scale), "bold"))
+        cursor += int(35 * scale)
+        columns = min(3, len(agents), max(1, int((width - 2 * margin) // (300 * scale))))
+        card_width = (width - margin * 2 - gap * (columns - 1)) / columns
+        for index, row in enumerate(agents):
+            x = margin + (index % columns) * (card_width + gap)
+            y = cursor + (index // columns) * (card_height + gap)
+            phase = str(row.get("phase") or "UNKNOWN").upper()
+            color = palette.get(phase, "#8ca3bb")
+            agent = str(row.get("tmux_name") or row.get("key") or "Agent")
+            title = str(row.get("title") or agent)
+            project = str(row.get("project_path") or row.get("worktree") or "No project")
+            kind = str(row.get("kind") or "agent").upper()
+            age = str(row.get("last_activity_ago") or "—")
+            model = str(row.get("model") or "")
+            branch = str(row.get("branch") or "")
+            canvas.create_rectangle(x + 4 * scale, y + 5 * scale, x + card_width + 4 * scale, y + card_height + 5 * scale, fill="#071019", outline="")
+            canvas.create_rectangle(x, y, x + card_width, y + card_height, fill="#142235", outline="#344d63", width=2)
+            canvas.create_rectangle(x, y, x + card_width, y + 6, fill=color, outline=color)
+            canvas.create_text(x + 20 * scale, y + 18 * scale, anchor="nw", text=title, fill="#f2f7ff", font=("Sans", int(16 * scale), "bold"), width=card_width - 40 * scale)
+            canvas.create_text(x + 20 * scale, y + 54 * scale, anchor="nw", text=f"{phase}  •  {agent}", fill=color, font=("Sans", int(12 * scale), "bold"), width=card_width - 40 * scale)
+            canvas.create_text(x + 20 * scale, y + 87 * scale, anchor="nw", text=project, fill="#d5e2f0", font=("Sans", int(11 * scale)), width=card_width - 40 * scale)
+            canvas.create_text(x + 20 * scale, y + 120 * scale, anchor="nw", text="  •  ".join(part for part in (kind, model, branch) if part), fill="#95a8bd", font=("Sans", int(11 * scale)), width=card_width - 40 * scale)
+            canvas.create_text(x + 20 * scale, y + 157 * scale, anchor="nw", text=f"Last activity  {age}", fill="#95a8bd", font=("Sans", int(11 * scale)))
+        cursor += ((len(agents) + columns - 1) // columns) * (card_height + gap) + gap
+    canvas.configure(scrollregion=(0, 0, width, max(height, cursor)))
     print(None)
 
 
@@ -191,7 +220,7 @@ def watch():
         timeout = read_afk_timeout(state / "settings.json")
         should_show = idle is not None and idle >= timeout * 1000
         if should_show:
-            draw_dashboard(canvas, read_snapshot(state / "agent_status_snapshot.json"))
+            draw_dashboard(canvas, workspace_snapshot(read_snapshot(state / "agent_status_snapshot.json"), read_snapshot(state / "model_status_bar.json")))
         if should_show and not visible:
             window.deiconify()
             window.update_idletasks()
