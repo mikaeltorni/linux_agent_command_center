@@ -974,37 +974,24 @@ Use `--` if a literal prompt must start with an option-looking word.
   are readable. ACC does not create plans or invent completed counts. Switching
   session sources refreshes the display immediately, so a new session never
   inherits an earlier session's progress.
-  Each submitted follow-up resets the meter to `Establish worktree · Awaiting
-  plan`, including after the previous task has completed. ACC records the
-  submission time separately and leaves the agent's Markdown untouched. The
-  prompt hook records this UI checkpoint before waiting on the tracker state
-  lock, and pushes the owning taskbar row immediately without a full status
-  scan. Native `task_started` records also reset the display for user starts
-  that emit no `UserPromptSubmit` or `user_message`. Automatic `/goal`
-  continuations identified by `turn_attribution.turn_trigger=goal` retain the
-  existing objective's measured plan and progress. Each continuation advances
-  its turn timestamp so a stale completion cannot finish the resumed work,
-  while only a new user request advances the plan freshness requirement.
-  This distinction survives tracker restarts and leaves plan files untouched.
-  Missing or unrecognized attribution retains the ordinary new-request reset.
-  An independent UI
-  worker watches the owning account's exact rollout every 50 ms, so slow
-  process scans and full status ticks cannot delay the reset. It only updates
-  the UI checkpoint and taskbar payload. The terminal refreshes changed
-  plan/checkpoint files on its next frame;
-  ordinary taskbar publication rechecks them before writing, so an older tick
-  cannot restore stale completion. Agent execution, queueing, and lifecycle
-  processing retain their existing behavior. The
-  old plan's progress and estimate stay hidden until a valid plan update is
-  newer than that prompt. The agent verifies the checkout and updates the plan
-  before further task work: archive a completed plan beside it and start fresh
-  at the same assigned path, or extend an unfinished queue while preserving
-  completed evidence. Repeated hooks and delayed transcript events do not
-  reset a plan that already covers the prompt; another session's plan is
-  independent. Completed historical turns are not replayed on tracker restart.
-  Follow-up and native-start regression checks:
-  `python3 -m pytest tests/test_workflow_followup_reset.py tests/test_native_workflow_start.py
-  tests/test_workflow_goal_continuation.py -q`.
+  New implementation requests show `Establish worktree · Awaiting plan` until
+  the agent updates its assigned plan. Explicit `continue`, `cont` and `resume`,
+  automatic goal continuations and reboot recovery retain the task's measured
+  progress and resume its first unfinished action. Native recovery reconstructs
+  older checkpoints from the session's actual task history.
+  Every agent turn reads that same authoritative plan, including questions,
+  status requests and approval replies. Questions show a separate blue
+  `Question` / `Question answered` indicator while retaining task counts and
+  plan bytes. A completed response with unfinished task steps shows
+  `Task pending` and the next action; it does not mark those steps skipped or
+  complete. Clear question/status wording and continuation commands are
+  recognized locally; other prompts follow the new-task path.
+  The prompt hook, native scanner and independent observer share session-owned
+  checkpoints. Changed plans/checkpoints refresh on the next terminal frame,
+  and taskbar publication rechecks them before writing. Other sessions remain
+  independent. Regression checks:
+  `python3 -m pytest tests/test_workflow_interactions.py
+  tests/test_workflow_goal_continuation.py tests/test_workflow_followup_reset.py -q`.
   While a stage is `in_progress`, its yellow segment smoothly pulses from
   100% opacity to 30% and back every three seconds. The overlay animates it
   automatically; the caption and other segments stay steady. Completed,
@@ -1098,15 +1085,12 @@ Use `--` if a literal prompt must start with an option-looking word.
 
   The top-right workflow panel sits below the first terminal text line so the
   goal remains visible. The panel names explicitly skipped phases and test/code/
-  commit steps under `Skipped:`. A native turn end or matching completion hook
-  also ends the workflow indicator, even when the harness answered a question
-  without writing a plan. It shows `Complete` (or `Interrupted`) and
-  `Skipped (not reported):` with the affected phases and a reason. This reports
-  missing workflow evidence; it does not claim the harness performed no work
-  or mark unreported actions complete. Reported completed actions retain their
-  counts, and a new turn clears the prior outcome. Session-owned backend
-  `.completion.json` checkpoints sit beside the assigned plan; neither the
-  plan nor prompts are rewritten. Skip explanations wrap across readable lines.
+  commit steps under `Skipped:`. Task completion follows the saved plan;
+  response completion is recorded separately. Without a reported plan, a
+  non-question turn can still show `Skipped (not reported):` to identify missing
+  evidence. Existing task rows and their counts remain intact across response
+  boundaries. Session-owned `.request.json` and `.completion.json` checkpoints
+  sit beside the assigned plan; the tracker does not rewrite the plan.
   Existing open tmux windows receive the update after runtime refresh:
 
   ```bash
@@ -1116,7 +1100,10 @@ Use `--` if a literal prompt must start with an option-looking word.
   ```
 
   This refresh preserves native prompt instructions. The public JSON adds
-  `workflow.skipped_text` when there is an explanation. Regression checks:
+  `workflow.interaction` contains `mode` (`task`, `continue`, `question`),
+  `state` (`active`, `complete`) and a display `label`. `workflow.task_complete`
+  distinguishes task completion from an answered question.
+  `workflow.skipped_text` remains available when there is an explanation. Regression checks:
   `python3 -m pytest tests/test_workflow_skipped_stages.py -q`.
 
   Selected global workflow instructions require agents to establish their
