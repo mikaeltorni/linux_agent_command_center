@@ -2577,8 +2577,10 @@ bash install.sh --uninstall codex_wrapper
 The optional `afk_indicator` installer component shows published ACC agent
 statuses as color-coded agent cards grouped by the workspace used by the ACC
 status bar after desktop inactivity. Only sessions in the tracker’s `RUNNING`
-phase appear; completed, stopped, and waiting sessions are omitted. When none
-are running, the display shows an empty state. Each card shows the current
+phase appear; completed, stopped, and waiting sessions are omitted. The window
+stays hidden when no agents are running and closes if the last running agent
+finishes; it appears again if another agent starts while the desktop is idle.
+Each card shows the current
 workflow phase and measured progress when available. Its segmented bar uses
 the command-window colors for completed phases, yellow for the current step,
 and gray for pending steps; wider gaps distinguish phases and features. An
