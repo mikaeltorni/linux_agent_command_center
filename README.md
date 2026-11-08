@@ -2579,8 +2579,11 @@ statuses as color-coded agent cards grouped by the workspace used by the ACC
 status bar after desktop inactivity. Only sessions in the tracker’s `RUNNING`
 phase appear; completed, stopped, and waiting sessions are omitted. When none
 are running, the display shows an empty state. Each card shows the current
-workflow phase and measured progress when available, plus an estimated remaining
-time when ACC has enough data; otherwise it says it is estimating. It also shows
+workflow phase and measured progress when available. Its segmented bar uses
+the command-window colors for completed phases, yellow for the current step,
+and gray for pending steps; an unavailable plan has a neutral track. Each card
+also shows an estimated remaining time when ACC has enough data; otherwise it
+says it is estimating. It also shows
 Codex account limits and
 projected exhaustion times without a hover, when the separate agentic CLI
 status poller has readings. The window is
