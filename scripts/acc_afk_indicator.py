@@ -301,6 +301,7 @@ def watch():
             if desired_geometry and (not visible or desired_geometry != geometry):
                 window.geometry(desired_geometry)
                 geometry = desired_geometry
+            window.lift()
         elif visible and not should_show:
             window.withdraw()
         visible = should_show
