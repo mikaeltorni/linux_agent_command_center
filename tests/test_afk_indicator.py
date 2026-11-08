@@ -747,3 +747,56 @@ def test_afk_shows_neutral_bar_while_plan_is_unavailable(monkeypatch, tmp_path):
     tracks = [call for call in canvas.create_rectangle.call_args_list if call.kwargs.get("fill") == "#303440"]
     assert len(tracks) == 1 and tracks[0].args[2] - tracks[0].args[0] > 300
     print(None)
+
+
+def test_afk_bar_distinguishes_phase_and_feature_boundaries(monkeypatch, tmp_path):
+    """Use larger gaps between phases and features than between their steps.
+
+    Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated state directory.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_bar_spacing", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 1600
+    canvas.winfo_height.return_value = 900
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries":[{"tmux_name":"running", "phase":"RUNNING"}]}))
+    workflow = {"available":True, "label":"Write code", "completed":1, "total":4, "segments":[
+        {"phase":"Write code", "feature":"F1", "status":"complete"},
+        {"phase":"Write code", "feature":"F1", "status":"in_progress"},
+        {"phase":"Write code", "feature":"F2", "status":"pending"},
+        {"phase":"Write documentation", "status":"pending"}]}
+    (tmp_path / "model_status_bar.json").write_text(json.dumps({"providers":[{"agents":[{"tmux_name":"running", "workflow":workflow}]}]}))
+    module.watch()
+    bars = [call for call in canvas.create_rectangle.call_args_list if call.kwargs.get("fill") in {"#37d3be", "#ffc64f", "#303440"}]
+    gaps = [bars[index + 1].args[0] - bars[index].args[2] for index in range(len(bars) - 1)]
+    assert len(bars) == 4 and gaps[0] < gaps[1] < gaps[2], gaps
+    print(None)
+
+
+def test_dense_workflow_segments_remain_inside_track():
+    """Keep every dense-plan block within a narrow available bar.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("afk_dense_segments", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    workflow = {"segments": [{"phase":"Write code", "feature": f"F{i}", "status":"pending"} for i in range(50)]}
+    for width in (20, 100, 500):
+        blocks = module.workflow_segments(workflow, width)
+        assert len(blocks) == 50, width
+        assert all(0 <= start <= end <= width for start, end, color in blocks), width
+    print(None)
