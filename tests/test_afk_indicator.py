@@ -163,6 +163,7 @@ def test_idle_window_appears_and_hides(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(module, "idle_milliseconds", lambda: next(idle))
     monkeypatch.setattr(module, "primary_geometry", lambda: "3840x2160+0+2160")
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries":[{"phase":"RUNNING", "tmux_name":"active"}]}))
     module.watch()
     assert events == [("geometry", "3456x1944+192+2268"), ("-topmost", True), "hide", "show", ("-alpha", 0.8), ("geometry", "3456x1944+192+2268"), "hide"]
     assert "DO_NOT_EXPOSE" not in capsys.readouterr().out
@@ -437,6 +438,8 @@ def test_afk_watcher_displays_codex_rate_status(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path / "tracker"))
+    (tmp_path / "tracker").mkdir()
+    (tmp_path / "tracker/agent_status_snapshot.json").write_text(json.dumps({"entries":[{"phase":"RUNNING", "tmux_name":"active"}]}))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     status = tmp_path / "agentic-cli-status/status.json"
     status.parent.mkdir()
@@ -467,6 +470,8 @@ def test_afk_forecasts_are_visible_without_hover(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path / "tracker"))
+    (tmp_path / "tracker").mkdir()
+    (tmp_path / "tracker/agent_status_snapshot.json").write_text(json.dumps({"entries":[{"phase":"RUNNING", "tmux_name":"active"}]}))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     status = tmp_path / "agentic-cli-status/status.json"
     status.parent.mkdir()
@@ -510,6 +515,7 @@ def test_watcher_tracks_primary_monitor_changes(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "primary_geometry", lambda: next(monitors))
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries":[{"phase":"RUNNING", "tmux_name":"active"}]}))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     module.watch()
     window.overrideredirect.assert_called_once_with(True)
@@ -570,6 +576,7 @@ def test_afk_explains_missing_codex_limits(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries":[{"phase":"RUNNING", "tmux_name":"active"}]}))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     module.watch()
     texts = " ".join(str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list)
@@ -613,7 +620,7 @@ def test_watcher_shows_only_running_sessions(monkeypatch, tmp_path):
 
 
 def test_watcher_empty_state_when_all_sessions_finished(monkeypatch, tmp_path):
-    """Show an idle empty state when every recorded session has finished.
+    """Keep the window hidden when every recorded session has finished.
 
     Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated state directory.
     Returns: None.
@@ -627,16 +634,16 @@ def test_watcher_empty_state_when_all_sessions_finished(monkeypatch, tmp_path):
     canvas = MagicMock()
     canvas.winfo_width.return_value = 1600
     canvas.winfo_height.return_value = 900
-    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
+    window = MagicMock()
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(return_value=window), Canvas=MagicMock(return_value=canvas)))
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"tmux_name":"finished-work", "phase":"DONE"}]}))
     module.watch()
-    texts = " ".join(str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list)
-    assert "No agents to display" in texts and "finished-work" not in texts
-    assert "Codex limits unavailable" in texts
+    window.deiconify.assert_not_called()
+    canvas.create_text.assert_not_called()
     print(None)
 
 
@@ -899,4 +906,73 @@ def test_elapsed_run_time_handles_invalid_and_future_values():
     for value in (None, "not-a-time", "2026-01-01T00:00:00", (now + timedelta(seconds=30)).isoformat()):
         assert module.elapsed_run_time(value, now) is None, value
     assert module.elapsed_run_time((now - timedelta(seconds=3725)).isoformat(), now) == "1h 02m"
+    print(None)
+
+
+def test_visibility_follows_running_agents_while_idle(monkeypatch, tmp_path):
+    """Show only while idle and an agent is running, hiding when either changes.
+
+    Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_active_visibility", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    window, canvas = MagicMock(), MagicMock()
+    canvas.winfo_width.return_value = 1600
+    canvas.winfo_height.return_value = 900
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(return_value=window), Canvas=MagicMock(return_value=canvas)))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    readings = iter([400000, 400000, 400000, 400000, 0])
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: next(readings))
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    states = iter(["RUNNING", "DONE", "RUNNING", "RUNNING"])
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries":[{"phase":"DONE", "tmux_name":"agent"}]}))
+    def next_tick(delay, callback):
+        """Apply the next session state and execute its scheduled poll.
+
+        Parameters: delay - timer interval; callback - next poll.
+        Returns: None.
+        """
+        print(f"delay={delay} callback={callback}")
+        phase = next(states, None)
+        if phase is not None:
+            (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries":[{"phase":phase, "tmux_name":"agent"}]}))
+            callback()
+        print(None)
+    window.after.side_effect = next_tick
+    module.watch()
+    assert window.deiconify.call_count == 2
+    assert window.withdraw.call_count == 3
+    print(None)
+
+
+def test_missing_or_invalid_status_keeps_window_hidden(monkeypatch, tmp_path):
+    """Fail closed when no usable agent status snapshot exists.
+
+    Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_missing_status", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    window = MagicMock()
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(return_value=window), Canvas=MagicMock()))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    module.watch()
+    (tmp_path / "agent_status_snapshot.json").write_text("{invalid")
+    module.watch()
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": []}))
+    module.watch()
+    window.deiconify.assert_not_called()
     print(None)

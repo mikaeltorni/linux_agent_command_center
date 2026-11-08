@@ -329,6 +329,19 @@ def elapsed_run_time(started_at, now):
     return result
 
 
+def running_entries(snapshot):
+    """Select only sessions whose published lifecycle phase is running.
+
+    Parameters: snapshot - decoded tracker status document.
+    Returns: list of running session rows.
+    """
+    print(f"snapshot={snapshot}")
+    rows = snapshot.get("entries", [])
+    result = [row for row in rows if isinstance(row, dict) and run_phase_is_active(row.get("phase"))] if isinstance(rows, list) else []
+    print(result)
+    return result
+
+
 def draw_dashboard(canvas, snapshot):
     """Draw a color-coded card for every published agent on the dashboard.
 
@@ -339,8 +352,7 @@ def draw_dashboard(canvas, snapshot):
     canvas.delete("all")
     width = max(canvas.winfo_width(), 800)
     height = max(canvas.winfo_height(), 600)
-    rows = snapshot.get("entries", [])
-    rows = [row for row in rows if isinstance(row, dict) and run_phase_is_active(row.get("phase"))] if isinstance(rows, list) else []
+    rows = running_entries(snapshot)
     scale = max(1.0, min(width / 1600, 2.0))
     palette = {"RUNNING": "#42e68b", "DONE": "#58d9aa", "WAITING": "#f5c451", "STOPPED": "#ff7185", "ERROR": "#ff7185", "DRAFT": "#a78bfa"}
     canvas.create_rectangle(0, 0, width, 7, fill="#5ee5af", outline="")
@@ -443,9 +455,11 @@ def watch():
         idle = idle_milliseconds()
         state = Path(os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR", Path.home() / ".local/state/codex-agent-tracker"))
         timeout = read_afk_timeout(state / "settings.json")
-        should_show = idle is not None and idle >= timeout * 1000
+        is_idle = idle is not None and idle >= timeout * 1000
+        status = read_snapshot(state / "agent_status_snapshot.json") if is_idle else {}
+        should_show = is_idle and bool(running_entries(status))
         if should_show:
-            snapshot = workspace_snapshot(read_snapshot(state / "agent_status_snapshot.json"), read_snapshot(state / "model_status_bar.json"), read_session_models(state / "sessions/registry.json"))
+            snapshot = workspace_snapshot(status, read_snapshot(state / "model_status_bar.json"), read_session_models(state / "sessions/registry.json"))
             status_root = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
             snapshot["codex_status"] = read_snapshot(status_root / "agentic-cli-status/status.json")
             draw_dashboard(canvas, snapshot)
