@@ -123,9 +123,11 @@ def draw_dashboard(canvas, snapshot):
     rows = [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
     scale = max(1.0, min(width / 1600, 2.0))
     palette = {"RUNNING": "#42e68b", "DONE": "#58d9aa", "WAITING": "#f5c451", "STOPPED": "#ff7185", "ERROR": "#ff7185", "DRAFT": "#a78bfa"}
-    canvas.create_text(48, 45, anchor="nw", text="AGENT COMMAND CENTER", fill="#95a8bd", font=("Sans", 14, "bold"))
-    canvas.create_text(48, 78, anchor="nw", text="Agent activity", fill="#f2f7ff", font=("Sans", 32, "bold"))
-    canvas.create_text(width - 48, 85, anchor="ne", text=f"{len(rows)} AGENTS  •  LIVE STATUS", fill="#7f95ae", font=("Sans", 13, "bold"))
+    canvas.create_rectangle(0, 0, width, 7, fill="#5ee5af", outline="")
+    canvas.create_text(48 * scale, 26 * scale, anchor="nw", text="AGENT COMMAND CENTER   /   LIVE OVERVIEW", fill="#86a9bf", font=("Sans", int(11 * scale), "bold"))
+    canvas.create_text(48 * scale, 58 * scale, anchor="nw", text="Agent activity", fill="#f4f8ff", font=("Sans", int(28 * scale), "bold"))
+    canvas.create_text(width - 48 * scale, 72 * scale, anchor="ne", text=f"●  {len(rows)} AGENTS TRACKED", fill="#5ee5af", font=("Sans", int(12 * scale), "bold"))
+    canvas.create_line(48 * scale, 126 * scale, width - 48 * scale, 126 * scale, fill="#2b4053", width=2)
     if not rows:
         canvas.create_text(width // 2, height // 2, text="No agents to display", fill="#95a8bd", font=("Sans", 24))
     gap, margin, top = int(20 * scale), int(48 * scale), int(155 * scale)
@@ -144,7 +146,8 @@ def draw_dashboard(canvas, snapshot):
         kind = str(row.get("kind") or "agent").upper()
         age = str(row.get("last_activity_ago") or "—")
         reason = str(row.get("phase_reason") or "")
-        canvas.create_rectangle(x, y, x + card_width, y + card_height, fill="#142235", outline="#304158", width=2)
+        canvas.create_rectangle(x + 4 * scale, y + 5 * scale, x + card_width + 4 * scale, y + card_height + 5 * scale, fill="#071019", outline="")
+        canvas.create_rectangle(x, y, x + card_width, y + card_height, fill="#142235", outline="#344d63", width=2)
         canvas.create_rectangle(x, y, x + card_width, y + 6, fill=color, outline=color)
         canvas.create_text(x + 20 * scale, y + 22 * scale, anchor="nw", text=agent, fill="#f2f7ff", font=("Sans", int(17 * scale), "bold"), width=card_width - 40 * scale)
         canvas.create_text(x + 20 * scale, y + 59 * scale, anchor="nw", text=phase, fill=color, font=("Sans", int(15 * scale), "bold"))
