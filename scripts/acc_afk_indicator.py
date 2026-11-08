@@ -168,7 +168,6 @@ def watch():
     geometry = inset_geometry(primary_geometry())
     if geometry:
         window.geometry(geometry)
-    window.attributes("-alpha", 0.8)
     window.attributes("-topmost", True)
     window.withdraw()
     canvas = tk.Canvas(window, bg="#0a1421", highlightthickness=0)
@@ -192,6 +191,8 @@ def watch():
             draw_dashboard(canvas, read_snapshot(state / "agent_status_snapshot.json"))
         if should_show and not visible:
             window.deiconify()
+            window.update_idletasks()
+            window.attributes("-alpha", 0.8)
         elif visible and not should_show:
             window.withdraw()
         visible = should_show
