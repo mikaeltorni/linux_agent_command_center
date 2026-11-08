@@ -508,3 +508,36 @@ def test_watcher_tracks_primary_monitor_changes(monkeypatch, tmp_path):
     window.overrideredirect.assert_called_once_with(True)
     assert call("1152x922+1984+51") in window.geometry.call_args_list
     print(None)
+
+
+def test_workspace_cards_fit_the_primary_display(monkeypatch, tmp_path):
+    """Fit representative workspace groups and long titles within the window.
+
+    Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated state directory.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_fit", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 3456
+    canvas.winfo_height.return_value = 1944
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "3840x2160+0+2160")
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    agents = [{"tmux_name": f"agent-{i}", "phase": "RUNNING", "kind": "codex"} for i in range(10)]
+    bar = [{"tmux_name": f"agent-{i}", "workspace": 4 if i < 3 else 5 if i < 8 else 0, "title": "A long agent task name that must not overlap the status line"} for i in range(10)]
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": agents}))
+    (tmp_path / "model_status_bar.json").write_text(json.dumps({"providers": [{"agents": bar}]}))
+    module.watch()
+    cards = [call for call in canvas.create_rectangle.call_args_list if call.kwargs.get("fill") == "#142235"]
+    assert len(cards) == 10
+    assert max(call.args[3] for call in cards) <= 1944
+    titles = [call.kwargs["text"] for call in canvas.create_text.call_args_list if "long agent" in str(call.kwargs.get("text", ""))]
+    assert len(titles) == 10 and all(len(title) <= 38 for title in titles)
+    print(None)
