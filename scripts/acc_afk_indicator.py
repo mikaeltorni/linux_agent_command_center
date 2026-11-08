@@ -10,6 +10,7 @@ import tkinter as tk
 from pathlib import Path
 
 from agent_run_start import run_phase_is_active
+from agent_model_catalog import model_specs, spoken_model_name
 
 
 def read_snapshot(path):
@@ -112,13 +113,60 @@ def inset_geometry(geometry):
     return result
 
 
-def workspace_snapshot(snapshot, bar):
+def read_session_models(path):
+    """Read only model identities from the session registry.
+
+    Parameters: path - registry JSON file path.
+    Returns: mapping from tmux name to observed or launch-selected model.
+    """
+    print(f"path={path}")
+    result = {}
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+        sessions = document.get("sessions", {}) if isinstance(document, dict) else {}
+        rows = sessions.values() if isinstance(sessions, dict) else sessions if isinstance(sessions, list) else []
+        for row in rows:
+            if not isinstance(row, dict) or not row.get("tmux_name"):
+                continue
+            model = row.get("observed_model") or ""
+            command = row.get("launch_command")
+            if not model and isinstance(command, list):
+                for index, token in enumerate(command[:-1]):
+                    if token in ("-m", "--model") and isinstance(command[index + 1], str):
+                        model = command[index + 1]
+                        break
+            if isinstance(model, str) and model.strip():
+                result[str(row["tmux_name"])] = model.strip()
+    except (OSError, ValueError):
+        pass
+    print(result)
+    return result
+
+
+def display_model(kind, model):
+    """Resolve known model IDs or speech labels to their visual catalog name.
+
+    Parameters: kind - agent provider; model - observed, selected, or spoken model name.
+    Returns: recognizable model label, preserving unknown model text.
+    """
+    print(f"kind={kind} model={model}")
+    value = str(model or "").strip()
+    result = value
+    for spec in model_specs(str(kind or "").lower()):
+        if value.casefold() in {str(item).casefold() for item in (spec.model, spec.label, spec.flag, *spec.aliases, spoken_model_name(str(kind or "").lower(), spec.model))}:
+            result = spec.label
+            break
+    print(result)
+    return result
+
+
+def workspace_snapshot(snapshot, bar, models):
     """Join the workspace bar's metadata to the published status entries.
 
-    Parameters: snapshot - agent status document; bar - model status bar document.
+    Parameters: snapshot - agent status document; bar - model status bar document; models - tmux to actual model mapping.
     Returns: status document with workspace, title, model and branch information.
     """
-    print(f"snapshot={snapshot} bar={bar}")
+    print(f"snapshot={snapshot} bar={bar} models={models}")
     providers = bar.get("providers", [])
     metadata = {}
     for provider in providers if isinstance(providers, list) else []:
@@ -128,6 +176,8 @@ def workspace_snapshot(snapshot, bar):
                     metadata[agent["tmux_name"]] = agent
     entries = snapshot.get("entries", [])
     result = {"entries": [{**metadata.get(row.get("tmux_name"), {}), **row} for row in entries if isinstance(row, dict)] if isinstance(entries, list) else []}
+    for row in result["entries"]:
+        row["model"] = display_model(row.get("kind"), models.get(row.get("tmux_name")) or row.get("model"))
     print(result)
     return result
 
@@ -370,7 +420,7 @@ def watch():
         timeout = read_afk_timeout(state / "settings.json")
         should_show = idle is not None and idle >= timeout * 1000
         if should_show:
-            snapshot = workspace_snapshot(read_snapshot(state / "agent_status_snapshot.json"), read_snapshot(state / "model_status_bar.json"))
+            snapshot = workspace_snapshot(read_snapshot(state / "agent_status_snapshot.json"), read_snapshot(state / "model_status_bar.json"), read_session_models(state / "sessions/registry.json"))
             status_root = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
             snapshot["codex_status"] = read_snapshot(status_root / "agentic-cli-status/status.json")
             draw_dashboard(canvas, snapshot)

@@ -800,3 +800,53 @@ def test_dense_workflow_segments_remain_inside_track():
         assert len(blocks) == 50, width
         assert all(0 <= start <= end <= width for start, end, color in blocks), width
     print(None)
+
+
+def test_watcher_uses_actual_model_instead_of_spoken_name(monkeypatch, tmp_path):
+    """Display the actual session model rather than the speech pronunciation.
+
+    Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_model_labels", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 1800
+    canvas.winfo_height.return_value = 1100
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries":[{"tmux_name":"active", "phase":"RUNNING", "kind":"codex"}]}))
+    (tmp_path / "model_status_bar.json").write_text(json.dumps({"providers":[{"agents":[{"tmux_name":"active", "model":"GPT 6 point 1 Terra"}]}]}))
+    (tmp_path / "sessions").mkdir()
+    (tmp_path / "sessions/registry.json").write_text(json.dumps({"sessions":{"a":{"tmux_name":"active", "kind":"codex", "observed_model":"gpt-6.1-terra", "launch_command":["codex", "-m", "gpt-6-luna"]}}}))
+    module.watch()
+    texts = " ".join(str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list)
+    assert "GPT-6.1 Terra" in texts and "point 1" not in texts, texts
+    print(None)
+
+
+def test_model_label_fallbacks(tmp_path):
+    """Retain launch selections and map known speech names without exposing prompts.
+
+    Parameters: tmp_path - isolated tracker state directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("afk_model_fallbacks", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    path = tmp_path / "registry.json"
+    path.write_text(json.dumps({"sessions":{"1":{"tmux_name":"one", "launch_command":["codex", "-m", "gpt-6.1-terra", "private prompt"]}}}))
+    assert module.read_session_models(path) == {"one":"gpt-6.1-terra"}
+    assert module.display_model("codex", "GPT 6 point 1 Terra") == "GPT-6.1 Terra"
+    assert module.display_model("codex", "unknown/vendor") == "unknown/vendor"
+    assert module.read_session_models(tmp_path / "missing") == {}
+    print(None)
