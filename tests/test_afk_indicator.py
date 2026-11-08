@@ -638,3 +638,53 @@ def test_watcher_empty_state_when_all_sessions_finished(monkeypatch, tmp_path):
     assert "No agents to display" in texts and "finished-work" not in texts
     assert "Codex limits unavailable" in texts
     print(None)
+
+
+def test_watcher_shows_workflow_progress_and_estimated_time(monkeypatch, tmp_path):
+    """Show published workflow progress and estimates for running sessions.
+
+    Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated state directory.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_progress", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 1800
+    canvas.winfo_height.return_value = 1100
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [
+        {"tmux_name": "acc-one", "phase": "RUNNING", "kind": "codex", "task_time_estimate": {"status": "estimated", "remaining_seconds": 720}},
+        {"tmux_name": "acc-two", "phase": "RUNNING", "kind": "codex"}]}))
+    (tmp_path / "model_status_bar.json").write_text(json.dumps({"providers": [{"agents": [
+        {"tmux_name": "acc-one", "workspace": 2, "workflow": {"available": True, "label": "Write code", "completed": 3, "total": 8, "fraction": 0.375}},
+        {"tmux_name": "acc-two", "workspace": 2, "workflow": {"available": False, "label": "Awaiting plan"}}]}]}))
+    module.watch()
+    texts = " ".join(str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list)
+    for expected in ("Write code", "3 / 8", "12m", "Awaiting plan", "estimating"):
+        assert expected.lower() in texts.lower(), (expected, texts)
+    print(None)
+
+
+def test_progress_rejects_unusable_published_estimates():
+    """Avoid presenting malformed or unavailable values as real estimates.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("afk_bad_progress", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    for row in ({}, {"workflow": {"available": True, "label": "Plan", "completed": 5, "total": 0}, "task_time_estimate": {"status": "estimated", "remaining_seconds": -4}}, {"task_time_estimate": {"status": "estimating", "remaining_seconds": 90}}):
+        label, fraction, estimate = module.session_progress(row)
+        assert fraction is None and estimate == "Estimating time", row
+    print(None)

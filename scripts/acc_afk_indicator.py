@@ -195,6 +195,34 @@ def clip_card_text(value, limit):
     return result
 
 
+def session_progress(row):
+    """Format measured workflow progress and remaining-time estimate.
+
+    Parameters: row - published session metadata with workflow and timing.
+    Returns: progress label, completion fraction or None, and estimate label.
+    """
+    print(f"row={row}")
+    workflow = row.get("workflow")
+    workflow = workflow if isinstance(workflow, dict) else {}
+    label = str(workflow.get("label") or "Awaiting plan")
+    completed, total = workflow.get("completed"), workflow.get("total")
+    fraction = None
+    if workflow.get("available") and isinstance(completed, int) and not isinstance(completed, bool) and isinstance(total, int) and not isinstance(total, bool) and total > 0 and 0 <= completed <= total:
+        fraction = completed / total
+        label = f"{label}  ·  {completed} / {total}"
+    estimate = row.get("task_time_estimate")
+    estimate = estimate if isinstance(estimate, dict) else {}
+    seconds = estimate.get("remaining_seconds")
+    if estimate.get("status") == "estimated" and isinstance(seconds, (int, float)) and not isinstance(seconds, bool) and math.isfinite(seconds) and seconds >= 0:
+        minutes = max(1, math.ceil(seconds / 60))
+        eta = f"~{minutes // 60}h {minutes % 60}m left" if minutes >= 60 else f"~{minutes}m left"
+    else:
+        eta = "Estimating time"
+    result = (label, fraction, eta)
+    print(result)
+    return result
+
+
 def draw_dashboard(canvas, snapshot):
     """Draw a color-coded card for every published agent on the dashboard.
 
@@ -255,14 +283,20 @@ def draw_dashboard(canvas, snapshot):
             age = str(row.get("last_activity_ago") or "—")
             model = str(row.get("model") or "")
             branch = str(row.get("branch") or "")
+            progress_label, fraction, eta = session_progress(row)
             canvas.create_rectangle(x + 4 * scale, y + 5 * scale, x + card_width + 4 * scale, y + card_height + 5 * scale, fill="#071019", outline="")
             canvas.create_rectangle(x, y, x + card_width, y + card_height, fill="#142235", outline="#344d63", width=2)
             canvas.create_rectangle(x, y, x + card_width, y + 6, fill=color, outline=color)
             canvas.create_text(x + 20 * scale, y + 18 * scale, anchor="nw", text=title, fill="#f2f7ff", font=("Sans", int(16 * scale), "bold"), width=card_width - 40 * scale)
             canvas.create_text(x + 20 * scale, y + 54 * scale, anchor="nw", text=f"{phase}  •  {agent}", fill=color, font=("Sans", int(12 * scale), "bold"), width=card_width - 40 * scale)
-            canvas.create_text(x + 20 * scale, y + 87 * scale, anchor="nw", text=project, fill="#d5e2f0", font=("Sans", int(11 * scale)), width=card_width - 40 * scale)
-            canvas.create_text(x + 20 * scale, y + 120 * scale, anchor="nw", text=clip_card_text("  •  ".join(part for part in (kind, model, branch) if part), max_title + 5), fill="#95a8bd", font=("Sans", int(11 * scale)), width=card_width - 40 * scale)
-            canvas.create_text(x + 20 * scale, y + 150 * scale, anchor="nw", text=f"Last activity  {age}", fill="#95a8bd", font=("Sans", int(11 * scale)))
+            canvas.create_text(x + 20 * scale, y + 80 * scale, anchor="nw", text=project, fill="#d5e2f0", font=("Sans", int(11 * scale)), width=card_width - 40 * scale)
+            canvas.create_text(x + 20 * scale, y + 106 * scale, anchor="nw", text=clip_card_text("  •  ".join(part for part in (kind, model, branch) if part), max_title + 5), fill="#95a8bd", font=("Sans", int(11 * scale)), width=card_width - 40 * scale)
+            canvas.create_text(x + 20 * scale, y + 129 * scale, anchor="nw", text=clip_card_text(progress_label, max_title + 5), fill="#b9cfe0", font=("Sans", int(10 * scale), "bold"))
+            if fraction is not None:
+                canvas.create_rectangle(x + 20 * scale, y + 146 * scale, x + card_width - 20 * scale, y + 150 * scale, fill="#30475a", outline="")
+                if fraction > 0:
+                    canvas.create_rectangle(x + 20 * scale, y + 146 * scale, x + 20 * scale + (card_width - 40 * scale) * fraction, y + 150 * scale, fill=color, outline="")
+            canvas.create_text(x + 20 * scale, y + 154 * scale, anchor="nw", text=clip_card_text(f"{eta}  ·  active {age}", max_title + 5), fill="#95a8bd", font=("Sans", int(9 * scale)))
         cursor += ((len(agents) + columns - 1) // columns) * (card_height + gap) + gap
     canvas.configure(scrollregion=(0, 0, width, max(height, cursor)))
     print(None)
