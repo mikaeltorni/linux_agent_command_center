@@ -376,11 +376,11 @@ def test_watcher_draws_detailed_agent_cards(monkeypatch, tmp_path):
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [
         {"tmux_name": "acc-alpha", "phase": "RUNNING", "kind": "codex", "project_path": "/work/alpha", "last_activity_ago": "2m"},
-        {"tmux_name": "acc-beta", "phase": "DONE", "kind": "grok", "project_path": "/work/beta", "last_activity_ago": "5m"},
+        {"tmux_name": "acc-beta", "phase": "RUNNING", "kind": "grok", "project_path": "/work/beta", "last_activity_ago": "5m"},
     ]}))
     module.watch()
     texts = " ".join(str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list)
-    for expected in ("acc-alpha", "RUNNING", "codex", "alpha", "2m", "acc-beta", "DONE", "grok", "beta", "5m"):
+    for expected in ("acc-alpha", "RUNNING", "codex", "alpha", "2m", "acc-beta", "RUNNING", "grok", "beta", "5m"):
         assert expected.lower() in texts.lower(), (expected, texts)
     assert canvas.create_rectangle.call_count >= 2
     print(None)
@@ -407,7 +407,7 @@ def test_watcher_groups_agents_by_published_workspace(monkeypatch, tmp_path):
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [
         {"tmux_name": "acc-one", "phase": "RUNNING", "kind": "codex", "last_activity_ago": "2m"},
-        {"tmux_name": "acc-two", "phase": "DONE", "kind": "codex", "last_activity_ago": "5m"}]}))
+        {"tmux_name": "acc-two", "phase": "RUNNING", "kind": "codex", "last_activity_ago": "5m"}]}))
     (tmp_path / "model_status_bar.json").write_text(json.dumps({"providers": [{"agents": [
         {"tmux_name": "acc-one", "workspace": 2, "title": "Build feature", "model": "gpt-test", "branch": "feat/demo"},
         {"tmux_name": "acc-two", "workspace": 5, "title": "Review changes", "model": "gpt-other"}]}]}))
@@ -573,5 +573,68 @@ def test_afk_explains_missing_codex_limits(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     module.watch()
     texts = " ".join(str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list)
+    assert "Codex limits unavailable" in texts
+    print(None)
+
+
+def test_watcher_shows_only_running_sessions(monkeypatch, tmp_path):
+    """Filter completed and non-running sessions from the AFK workspace view.
+
+    Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated state directory.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_running_only", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 1800
+    canvas.winfo_height.return_value = 1100
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [
+        {"tmux_name": "active-work", "phase": "RUNNING", "kind": "codex"},
+        {"tmux_name": "finished-work", "phase": "DONE", "kind": "codex"},
+        {"tmux_name": "stopped-work", "phase": "STOPPED", "kind": "codex"},
+        {"tmux_name": "waiting-work", "phase": "WAITING", "kind": "codex"},
+        {"tmux_name": "unknown-work", "kind": "codex"}]}))
+    module.watch()
+    texts = " ".join(str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list)
+    assert "active-work" in texts and "1 AGENTS TRACKED" in texts
+    for excluded in ("finished-work", "stopped-work", "waiting-work", "unknown-work"):
+        assert excluded not in texts, (excluded, texts)
+    assert "Codex limits unavailable" in texts
+    print(None)
+
+
+def test_watcher_empty_state_when_all_sessions_finished(monkeypatch, tmp_path):
+    """Show an idle empty state when every recorded session has finished.
+
+    Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated state directory.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_empty_running", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 1600
+    canvas.winfo_height.return_value = 900
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"tmux_name":"finished-work", "phase":"DONE"}]}))
+    module.watch()
+    texts = " ".join(str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list)
+    assert "No agents to display" in texts and "finished-work" not in texts
     assert "Codex limits unavailable" in texts
     print(None)

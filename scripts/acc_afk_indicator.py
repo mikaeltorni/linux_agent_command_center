@@ -9,6 +9,8 @@ import subprocess
 import tkinter as tk
 from pathlib import Path
 
+from agent_run_start import run_phase_is_active
+
 
 def read_snapshot(path):
     """Read a published snapshot, tolerating missing or malformed data.
@@ -204,7 +206,7 @@ def draw_dashboard(canvas, snapshot):
     width = max(canvas.winfo_width(), 800)
     height = max(canvas.winfo_height(), 600)
     rows = snapshot.get("entries", [])
-    rows = [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
+    rows = [row for row in rows if isinstance(row, dict) and run_phase_is_active(row.get("phase"))] if isinstance(rows, list) else []
     scale = max(1.0, min(width / 1600, 2.0))
     palette = {"RUNNING": "#42e68b", "DONE": "#58d9aa", "WAITING": "#f5c451", "STOPPED": "#ff7185", "ERROR": "#ff7185", "DRAFT": "#a78bfa"}
     canvas.create_rectangle(0, 0, width, 7, fill="#5ee5af", outline="")
