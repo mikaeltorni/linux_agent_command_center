@@ -2,6 +2,7 @@
 """Read the ACC agent snapshot for the AFK indicator."""
 import argparse
 import json
+import math
 import os
 import re
 import subprocess
@@ -129,6 +130,27 @@ def workspace_snapshot(snapshot, bar):
     return result
 
 
+def forecast_text(window):
+    """Describe the published estimate for one rate-limit window.
+
+    Parameters: window - rate-limit window with optional forecast.
+    Returns: concise exhaustion estimate or explanation when unavailable.
+    """
+    print(f"window={window}")
+    seconds = window.get("exhaustion_seconds")
+    if isinstance(seconds, (int, float)) and not isinstance(seconds, bool) and math.isfinite(seconds) and seconds >= 0:
+        minutes = math.ceil(seconds / 60)
+        result = "limit reached" if minutes == 0 else f"limit in {minutes // 60}h {minutes % 60}m" if minutes >= 60 else f"limit in {minutes}m"
+    elif window.get("exhaustion_state") == "after_reset":
+        result = "not expected before reset"
+    elif window.get("exhaustion_state") == "stale":
+        result = "rate unavailable"
+    else:
+        result = "estimating rate"
+    print(result)
+    return result
+
+
 def codex_limit_lines(status):
     """Summarize observed Codex limits by account for the AFK display.
 
@@ -146,7 +168,7 @@ def codex_limit_lines(status):
         pieces = []
         for window in windows:
             if isinstance(window, dict) and isinstance(window.get("used_percent"), (int, float)):
-                pieces.append(f"{window.get('label', 'limit')} {max(0, min(100, round(100 - window['used_percent'])))}% left")
+                pieces.append(f"{window.get('label', 'limit')} {max(0, min(100, round(100 - window['used_percent'])))}% left ({forecast_text(window)})")
         if pieces:
             suffix = "  ·  stale" if account.get("stale") else ""
             result.append(f"Codex {account.get('id', '')}  ·  " + "   /   ".join(pieces) + suffix)
