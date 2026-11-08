@@ -129,6 +129,31 @@ def workspace_snapshot(snapshot, bar):
     return result
 
 
+def codex_limit_lines(status):
+    """Summarize observed Codex limits by account for the AFK display.
+
+    Parameters: status - taskbar poller's status document.
+    Returns: display lines with account names and remaining percentages.
+    """
+    print(f"status={status}")
+    codex = status.get("clis", {}).get("codex", {})
+    accounts = codex.get("instances") or [codex]
+    result = []
+    for account in accounts:
+        if not isinstance(account, dict):
+            continue
+        windows = account.get("windows") or []
+        pieces = []
+        for window in windows:
+            if isinstance(window, dict) and isinstance(window.get("used_percent"), (int, float)):
+                pieces.append(f"{window.get('label', 'limit')} {max(0, min(100, round(100 - window['used_percent'])))}% left")
+        if pieces:
+            suffix = "  ·  stale" if account.get("stale") else ""
+            result.append(f"Codex {account.get('id', '')}  ·  " + "   /   ".join(pieces) + suffix)
+    print(result)
+    return result
+
+
 def draw_dashboard(canvas, snapshot):
     """Draw a color-coded card for every published agent on the dashboard.
 
@@ -150,7 +175,10 @@ def draw_dashboard(canvas, snapshot):
     canvas.create_line(48 * scale, 126 * scale, width - 48 * scale, 126 * scale, fill="#2b4053", width=2)
     if not rows:
         canvas.create_text(width // 2, height // 2, text="No agents to display", fill="#95a8bd", font=("Sans", 24))
-    gap, margin, top = int(20 * scale), int(48 * scale), int(155 * scale)
+    limit_lines = codex_limit_lines(snapshot.get("codex_status", {}))
+    for index, line in enumerate(limit_lines):
+        canvas.create_text(48 * scale, (145 + 25 * index) * scale, anchor="nw", text=line, fill="#a6d5c6", font=("Sans", int(11 * scale), "bold"))
+    gap, margin, top = int(20 * scale), int(48 * scale), int((155 + 25 * len(limit_lines)) * scale)
     card_height = int(190 * scale)
     groups = {}
     for row in rows:
@@ -220,7 +248,10 @@ def watch():
         timeout = read_afk_timeout(state / "settings.json")
         should_show = idle is not None and idle >= timeout * 1000
         if should_show:
-            draw_dashboard(canvas, workspace_snapshot(read_snapshot(state / "agent_status_snapshot.json"), read_snapshot(state / "model_status_bar.json")))
+            snapshot = workspace_snapshot(read_snapshot(state / "agent_status_snapshot.json"), read_snapshot(state / "model_status_bar.json"))
+            status_root = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
+            snapshot["codex_status"] = read_snapshot(status_root / "agentic-cli-status/status.json")
+            draw_dashboard(canvas, snapshot)
         if should_show and not visible:
             window.deiconify()
             window.update_idletasks()
