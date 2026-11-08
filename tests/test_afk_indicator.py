@@ -402,3 +402,33 @@ def test_watcher_groups_agents_by_published_workspace(monkeypatch, tmp_path):
     for expected in ("WORKSPACE 2", "WORKSPACE 5", "Build feature", "Review changes", "gpt-test", "feat/demo", "2m", "5m"):
         assert expected.lower() in texts.lower(), (expected, texts)
     print(None)
+
+
+def test_afk_watcher_displays_codex_rate_status(monkeypatch, tmp_path):
+    """Show each Codex account's observed 5-hour and weekly remaining limits.
+
+    Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated state directory.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_rate_status", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 1800
+    canvas.winfo_height.return_value = 1100
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path / "tracker"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    status = tmp_path / "agentic-cli-status/status.json"
+    status.parent.mkdir()
+    status.write_text(json.dumps({"clis":{"codex":{"instances":[{"id":1,"windows":[{"label":"5h","used_percent":20},{"label":"week","used_percent":60}]}]}}}))
+    module.watch()
+    texts = " ".join(str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list)
+    for expected in ("Codex", "5h", "80%", "week", "40%"):
+        assert expected.lower() in texts.lower(), (expected, texts)
+    print(None)
