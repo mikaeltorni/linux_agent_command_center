@@ -264,7 +264,7 @@ def watch():
         Returns: None.
         """
         print("parameters=none")
-        nonlocal visible
+        nonlocal visible, geometry
         idle = idle_milliseconds()
         state = Path(os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR", Path.home() / ".local/state/codex-agent-tracker"))
         timeout = read_afk_timeout(state / "settings.json")
@@ -274,10 +274,15 @@ def watch():
             status_root = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
             snapshot["codex_status"] = read_snapshot(status_root / "agentic-cli-status/status.json")
             draw_dashboard(canvas, snapshot)
-        if should_show and not visible:
-            window.deiconify()
-            window.update_idletasks()
-            window.attributes("-alpha", 0.8)
+        if should_show:
+            desired_geometry = inset_geometry(primary_geometry())
+            if not visible:
+                window.deiconify()
+                window.update_idletasks()
+                window.attributes("-alpha", 0.8)
+            if desired_geometry and (not visible or desired_geometry != geometry):
+                window.geometry(desired_geometry)
+                geometry = desired_geometry
         elif visible and not should_show:
             window.withdraw()
         visible = should_show

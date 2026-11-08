@@ -150,7 +150,7 @@ def test_idle_window_appears_and_hides(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(module, "primary_geometry", lambda: "3840x2160+0+2160")
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     module.watch()
-    assert events == [("geometry", "3456x1944+192+2268"), ("-topmost", True), "hide", "show", ("-alpha", 0.8), "hide"]
+    assert events == [("geometry", "3456x1944+192+2268"), ("-topmost", True), "hide", "show", ("-alpha", 0.8), ("geometry", "3456x1944+192+2268"), "hide"]
     assert "DO_NOT_EXPOSE" not in capsys.readouterr().out
     print(None)
 
@@ -460,4 +460,43 @@ def test_afk_forecasts_are_visible_without_hover(monkeypatch, tmp_path):
     module.watch()
     texts = " ".join(str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list)
     assert "8m" in texts and "before reset" in texts, texts
+    print(None)
+
+
+def test_watcher_tracks_primary_monitor_changes(monkeypatch, tmp_path):
+    """Reposition the visible display when the primary monitor changes.
+
+    Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated state directory.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from unittest.mock import MagicMock, call
+    spec = importlib.util.spec_from_file_location("afk_primary", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    window, canvas = MagicMock(), MagicMock()
+    canvas.winfo_width.return_value = 1600
+    canvas.winfo_height.return_value = 900
+    ticks = []
+    def next_tick(delay, callback):
+        """Run one further simulated poll.
+
+        Parameters: delay - poll interval; callback - scheduled poll.
+        Returns: None.
+        """
+        print(f"delay={delay} callback={callback}")
+        ticks.append(delay)
+        if len(ticks) == 1:
+            callback()
+        print(None)
+    window.after.side_effect = next_tick
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(return_value=window), Canvas=MagicMock(return_value=canvas)))
+    monitors = iter(["1920x1080+0+0", "1920x1080+0+0", "1280x1024+1920+0"])
+    monkeypatch.setattr(module, "primary_geometry", lambda: next(monitors))
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    module.watch()
+    assert call("1152x922+1984+51") in window.geometry.call_args_list
     print(None)
