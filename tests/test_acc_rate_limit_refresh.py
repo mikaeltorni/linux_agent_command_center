@@ -105,7 +105,7 @@ def test_acc_s_refreshes_every_harness_and_registered_codex_instance_twice(
     for argv in (["s"], ["s"], ["s", "-nn"]):
         assert tracker.main(argv) == 0
     poller = "/home/test/.local/bin/agentic-cli-status"
-    assert poller_calls == [[poller, "--once"]] * 3
+    assert poller_calls == [[poller, "--once", "--no-tmux-refresh"]] * 3
     expected = [(instance_id, str(tmp_path)) for _ in range(3) for instance_id in (1, 2, 3)]
     assert probe_calls == expected
     print(None)
@@ -142,7 +142,7 @@ def test_acc_s_reports_all_harness_poller_failure(
         monkeypatch, tmp_path, poller_exit=7
     )
     assert tracker.main(["s"]) == 1
-    assert poller_calls == [["/home/test/.local/bin/agentic-cli-status", "--once"]]
+    assert poller_calls == [["/home/test/.local/bin/agentic-cli-status", "--once", "--no-tmux-refresh"]]
     assert probe_calls == [(1, str(tmp_path)), (2, str(tmp_path)), (3, str(tmp_path))]
     print(None)
 
@@ -160,7 +160,7 @@ def test_acc_s_reports_instance_two_probe_failure_and_continues_all_instances(
         monkeypatch, tmp_path, failed_instance=2
     )
     assert tracker.main(["s"]) == 1
-    assert poller_calls == [["/home/test/.local/bin/agentic-cli-status", "--once"]]
+    assert poller_calls == [["/home/test/.local/bin/agentic-cli-status", "--once", "--no-tmux-refresh"]]
     assert probe_calls == [(1, str(tmp_path)), (2, str(tmp_path)), (3, str(tmp_path))]
     print(None)
 
@@ -223,8 +223,8 @@ def test_acc_s_pins_instance_two_probe_to_its_codex_home(monkeypatch, tmp_path):
         "-6",
         "-l",
     ]
-    assert [call for call in subprocess_calls if call[-1:] == ["--once"]] == [
-        ["/home/test/.local/bin/agentic-cli-status", "--once"]
+    assert [call for call in subprocess_calls if "--once" in call] == [
+        ["/home/test/.local/bin/agentic-cli-status", "--once", "--no-tmux-refresh"]
     ]
     print(None)
 
@@ -350,7 +350,7 @@ def test_acc_s_skips_only_instances_with_both_live_windows_running(monkeypatch, 
         assert tracker.main(argv) == 0
     assert probe_calls == [(3, str(tmp_path)), (2, str(tmp_path))] * 2
     assert waits == [[(3, str(tmp_path))], [(3, str(tmp_path)), (2, str(tmp_path)), (3, str(tmp_path))]]
-    assert poller_calls == [["/home/test/.local/bin/agentic-cli-status", "--once"]] * 2
+    assert poller_calls == [["/home/test/.local/bin/agentic-cli-status", "--once", "--no-tmux-refresh"]] * 2
     print(None)
 
 
@@ -561,4 +561,18 @@ def test_precise_account_starts_before_rounded_account_finishes_waiting(monkeypa
     assert tracker.main(["s"]) == 0
     assert waits == [(50, []), (140, [(1, str(tmp_path))])]
     assert probes == [(1, str(tmp_path))]
+    print(None)
+
+
+def test_boot_refresh_avoids_slow_console_scraping(monkeypatch, tmp_path):
+    """Refresh boot metadata without waiting for TUI slash-command capture.
+
+    Parameters: monkeypatch - pytest isolation; tmp_path - isolated project.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    tracker, polls, probes = prepare_tracker(monkeypatch, tmp_path)
+    assert tracker.main(["s"]) == 0
+    assert polls == [["/home/test/.local/bin/agentic-cli-status", "--once", "--no-tmux-refresh"]]
+    assert len(probes) == 3
     print(None)
