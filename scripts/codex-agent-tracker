@@ -7083,7 +7083,7 @@ def _close_rate_limit_probe_session(instance_id: int, tmux_name: str) -> None:
 
 
 def _refresh_configured_rate_limits() -> bool:
-    """Run one status-poller tick for every configured rate-limit harness.
+    """Read current usage metadata without waiting for console slash commands.
 
     Parameters: none.
     Returns: whether the shared status poller completed successfully.
@@ -7094,10 +7094,10 @@ def _refresh_configured_rate_limits() -> bool:
         append_log("rate-limit all-harness poll refresh failed reason=poller-missing")
         print(False, file=sys.stderr)
         return False
-    append_log(f"rate-limit all-harness poll refresh started command={poller} --once")
+    append_log(f"rate-limit all-harness poll refresh started command={poller} --once --no-tmux-refresh")
     try:
         result = subprocess.run(
-            [poller, "--once"],
+            [poller, "--once", "--no-tmux-refresh"],
             check=False,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
