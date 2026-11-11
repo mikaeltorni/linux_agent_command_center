@@ -2594,7 +2594,9 @@ projected exhaustion times without a hover, when the separate agentic CLI
 status poller has readings. The window is
 centered at 90% of the primary monitor size with 80% opacity on X11. It hides
 when keyboard or mouse activity resumes and refreshes the displayed status while
-visible. The default
+visible. Phrase Automation also reports keyboard and pointer input it captures
+for menus, so interacting with Notes resets the delay even when GNOME does not
+receive those events. The default
 idle delay is 300 seconds. On X11 the prototype uses `xrandr` to place the
 window on the primary monitor. It uses the GNOME Mutter idle monitor and Tk;
 if Tk is missing, the installer reports the `python3-tk` package needed by the
