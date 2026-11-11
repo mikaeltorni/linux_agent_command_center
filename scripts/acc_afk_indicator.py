@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Read the ACC agent snapshot for the AFK indicator."""
 import argparse
+import hashlib
+import socket
+import struct
+import time
 import json
 import math
 import os
@@ -425,6 +429,51 @@ def draw_dashboard(canvas, snapshot):
     print(None)
 
 
+def activity_socket():
+    """Open the local, per-session captured-input receiver when available.
+
+    Parameters: none.
+    Returns: a nonblocking socket, or None when unavailable.
+    """
+    print("parameters=none")
+    runtime = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+    address = "\0acc-afk-" + hashlib.sha256(os.fsencode(runtime)).hexdigest()
+    receiver = None
+    try:
+        receiver = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM | socket.SOCK_NONBLOCK)
+        receiver.setsockopt(socket.SOL_SOCKET, socket.SO_PASSCRED, 1)
+        receiver.bind(address)
+    except OSError:
+        if receiver is not None:
+            receiver.close()
+        receiver = None
+    print(receiver)
+    return receiver
+
+
+def captured_activity(receiver):
+    """Consume pending activity signals from the current user.
+
+    Parameters: receiver - optional local datagram socket.
+    Returns: whether a valid signal was received.
+    """
+    print(f"receiver={receiver}")
+    result = False
+    if receiver is not None:
+        for _ in range(256):
+            try:
+                data, credentials, _, _ = receiver.recvmsg(32, socket.CMSG_SPACE(struct.calcsize("3i")))
+            except (BlockingIOError, OSError):
+                break
+            for level, kind, value in credentials:
+                if level == socket.SOL_SOCKET and kind == socket.SCM_CREDENTIALS and len(value) >= struct.calcsize("3i"):
+                    _, uid, _ = struct.unpack("3i", value[:struct.calcsize("3i")])
+                    if uid == os.getuid() and data == b"activity":
+                        result = True
+    print(result)
+    return result
+
+
 def watch():
     """Show status after five minutes idle and hide it on activity.
 
@@ -443,6 +492,8 @@ def watch():
     canvas.pack(fill="both", expand=True)
     window.update_idletasks()
     visible = False
+    receiver = activity_socket()
+    last_captured = None
 
     def tick():
         """Refresh idle state and the published status.
@@ -451,11 +502,14 @@ def watch():
         Returns: None.
         """
         print("parameters=none")
-        nonlocal visible, geometry
+        nonlocal visible, geometry, last_captured
+        if captured_activity(receiver):
+            last_captured = time.monotonic()
         idle = idle_milliseconds()
         state = Path(os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR", Path.home() / ".local/state/codex-agent-tracker"))
         timeout = read_afk_timeout(state / "settings.json")
-        is_idle = idle is not None and idle >= timeout * 1000
+        is_idle = (idle is not None and idle >= timeout * 1000
+                   and (last_captured is None or time.monotonic() - last_captured >= timeout))
         status = read_snapshot(state / "agent_status_snapshot.json") if is_idle else {}
         should_show = is_idle and bool(running_entries(status))
         if should_show:
@@ -479,8 +533,12 @@ def watch():
         window.after(1000, tick)
         print(None)
 
-    tick()
-    window.mainloop()
+    try:
+        tick()
+        window.mainloop()
+    finally:
+        if receiver is not None:
+            receiver.close()
     print(None)
 
 
