@@ -527,8 +527,8 @@ overrides the file path.
 
 The public entrypoint is `acc w` (`agent-command-center w`). It prints the
 published details for each targeted window, including the time estimate when
-one is available, waits until those instances are recorded done, pauses 5
-seconds, and exits 0 so a chained command can run:
+one is available, waits until those instances are recorded done, and exits 0
+so a chained command can run:
 
 ```bash
 acc w 2,4 && next-command
@@ -540,10 +540,7 @@ acc w WS1-8
 `WS1-8` waits for windows on workspaces 1 through 8; workspace 1 is desktop 0,
 and the end of the range can be however many workspaces exist. When no
 in-progress window matches, the command prints `no instances detected that are
-in progress with these ids, or at all` and exits non-zero without waiting and
-without the 5-second pause. A high-priority phrase_automation note asks to
-remove that pause later, only after confirming the next command still waits
-until the instances have finished. The pause stays in place.
+in progress with these ids, or at all` and exits non-zero without waiting.
 
 ```bash
 ca "prompt for OpenAI Codex"  # auto-/goal; without selectors, defaults to GPT-6.1 Terra with high reasoning
