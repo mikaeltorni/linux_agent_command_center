@@ -976,3 +976,50 @@ def test_missing_or_invalid_status_keeps_window_hidden(monkeypatch, tmp_path):
     module.watch()
     window.deiconify.assert_not_called()
     print(None)
+
+
+def test_grabbed_input_resets_idle_until_timeout(monkeypatch, tmp_path):
+    """Keep the watcher hidden during captured input and show after inactivity.
+
+    Parameters: monkeypatch - isolated desktop and clock; tmp_path - private runtime and tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    import socket
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_grabbed_input", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    window = MagicMock()
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(return_value=window), Canvas=MagicMock()))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 30000)
+    monkeypatch.setattr(module, "draw_dashboard", lambda *args: None)
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    (tmp_path / "settings.json").write_text(json.dumps({"afk_timeout_seconds": 10}))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
+    times = iter([0, 5, 12, 21, 32])
+    now = [next(times)]
+    monkeypatch.setattr(__import__("time"), "monotonic", lambda: now[0])
+    def next_tick(delay, callback):
+        """Send captured user events and advance the watcher clock.
+
+        Parameters: delay - timer interval; callback - next polling callback.
+        Returns: None.
+        """
+        print(f"delay={delay} callback={callback}")
+        moment = next(times, None)
+        if moment is not None:
+            now[0] = moment
+            if moment in (5, 12, 21):
+                with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sender:
+                    sender.sendto(b"activity", "\0acc-afk-" + __import__("hashlib").sha256(os.fsencode(tmp_path)).hexdigest())
+            callback()
+        print(None)
+    window.after.side_effect = next_tick
+    module.watch()
+    assert window.deiconify.call_count == 2
+    assert window.withdraw.call_count == 2
+    print(None)
