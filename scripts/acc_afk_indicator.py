@@ -861,8 +861,7 @@ def draw_dashboard(canvas, snapshot):
             context = row.get("session_context")
             if isinstance(context, dict) and isinstance(context.get("text"), str) and context["text"].strip():
                 is_goal = context.get("kind") == "goal"
-                prefix = "GOAL  " if is_goal else "PROMPT  "
-                context_text = clip_card_text(prefix + context["text"], max(20, int((card_width - 40 * scale) / (7 * scale))))
+                context_text = clip_card_text(context["text"], max(20, int((card_width - 40 * scale) / (7 * scale))))
                 canvas.create_text(x + 20 * scale, y + 121 * scale, anchor="nw", text=fit_card_text(canvas, context_text, card_width - 40 * scale, int(10 * scale)), fill="#c59af4" if is_goal else "#a9bac8", font=("Sans", int(10 * scale)), width=card_width - 40 * scale)
         cursor += ((len(agents) + columns - 1) // columns) * (card_height + gap) + gap
     footer_top = max(0, height - 230 * scale)
