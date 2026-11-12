@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Read the ACC agent snapshot for the AFK indicator."""
 import argparse
+import ast
+import threading
 import hashlib
 import socket
 import struct
@@ -510,6 +512,62 @@ def provider_icon(canvas, kind, scale):
     return result
 
 
+_spotify_title = None
+_spotify_checked = 0.0
+_spotify_refreshing = False
+
+
+def query_spotify_playback():
+    """Query Spotify's MPRIS player for its playing title off the UI thread.
+
+    Parameters: none.
+    Returns: playing title or None if paused, unavailable, or untitled.
+    """
+    print("parameters=none")
+    try:
+        result = subprocess.run(["gdbus", "call", "--session", "--dest", "org.mpris.MediaPlayer2.spotify", "--object-path", "/org/mpris/MediaPlayer2", "--method", "org.freedesktop.DBus.Properties.GetAll", "org.mpris.MediaPlayer2.Player"], capture_output=True, text=True, timeout=1, check=False)
+        playing = re.search(r"['\"]PlaybackStatus['\"]:\s*<(['\"])Playing\1>", result.stdout)
+        match = re.search(r"['\"]xesam:title['\"]:\s*<((?:'[^'\\]*(?:\\.[^'\\]*)*'|\"[^\"\\]*(?:\\.[^\"\\]*)*\"))>", result.stdout)
+        title = ast.literal_eval(match.group(1)).strip() if result.returncode == 0 and playing and match else None
+        result = title if title and title != "Spotify Premium" else None
+    except (OSError, subprocess.SubprocessError, ValueError, SyntaxError):
+        result = None
+    print(result)
+    return result
+
+
+def refresh_spotify_playback():
+    """Refresh the cached title without blocking the desktop event loop.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    global _spotify_title, _spotify_checked, _spotify_refreshing
+    try:
+        _spotify_title = query_spotify_playback()
+        _spotify_checked = time.monotonic()
+    finally:
+        _spotify_refreshing = False
+    print(None)
+
+
+def spotify_playback_title():
+    """Return the latest Spotify title and schedule a background refresh.
+
+    Parameters: none.
+    Returns: most recently observed playing title or None.
+    """
+    print("parameters=none")
+    global _spotify_refreshing
+    if not _spotify_refreshing and time.monotonic() - _spotify_checked >= 5:
+        _spotify_refreshing = True
+        threading.Thread(target=refresh_spotify_playback, daemon=True, name="acc-spotify-status").start()
+    result = _spotify_title
+    print(result)
+    return result
+
+
 def draw_daily_activity(canvas, activity, top, width, scale):
     """Draw the shared twelve-week activity grid below the agent cards.
 
@@ -572,7 +630,9 @@ def draw_dashboard(canvas, snapshot):
     palette = {"RUNNING": "#42e68b", "DONE": "#58d9aa", "WAITING": "#f5c451", "STOPPED": "#ff7185", "ERROR": "#ff7185", "DRAFT": "#a78bfa"}
     canvas.create_rectangle(0, 0, width, 7, fill="#5ee5af", outline="")
     canvas.create_text(48 * scale, 26 * scale, anchor="nw", text="AGENT COMMAND CENTER   /   LIVE OVERVIEW", fill="#86a9bf", font=("Sans", int(11 * scale), "bold"))
-    canvas.create_text(48 * scale, 58 * scale, anchor="nw", text="Agent activity", fill="#f4f8ff", font=("Sans", int(28 * scale), "bold"))
+    title = snapshot.get("spotify_title")
+    heading = f"♫  {title}" if title else "Agent activity"
+    canvas.create_text(48 * scale, 58 * scale, anchor="nw", text=fit_card_text(canvas, heading, width - 400 * scale, int(28 * scale), True), fill="#f4f8ff", font=("Sans", int(28 * scale), "bold"))
     canvas.create_text(width - 48 * scale, 24 * scale, anchor="ne", text=datetime.now().astimezone().strftime("%H:%M:%S"), fill="#f4f8ff", font=("Sans", int(30 * scale), "bold"))
     canvas.create_text(width - 48 * scale, 82 * scale, anchor="ne", text=f"●  {len(rows)} AGENTS TRACKED", fill="#5ee5af", font=("Sans", int(12 * scale), "bold"))
     canvas.create_line(48 * scale, 126 * scale, width - 48 * scale, 126 * scale, fill="#2b4053", width=2)
@@ -775,6 +835,7 @@ def watch():
             status_root = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
             snapshot["codex_status"] = read_snapshot(status_root / "agentic-cli-status/status.json")
             snapshot["daily_activity"] = read_snapshot(state / "daily_activity.json")
+            snapshot["spotify_title"] = spotify_playback_title()
             draw_dashboard(canvas, snapshot)
         if should_show:
             desired_geometry = inset_geometry(primary_geometry())
