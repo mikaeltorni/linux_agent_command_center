@@ -189,32 +189,67 @@ def workspace_snapshot(snapshot, bar, models):
     return result
 
 
-def forecast_text(window):
-    """Describe the published estimate for one rate-limit window.
+def finite_number(value):
+    """Accept a finite numeric field from the local limit snapshot.
 
-    Parameters: window - rate-limit window with optional forecast.
-    Returns: concise exhaustion estimate or explanation when unavailable.
+    Parameters: value - decoded JSON field.
+    Returns: finite float, or None when the field is unusable.
     """
-    print(f"window={window}")
-    seconds = window.get("exhaustion_seconds")
-    if isinstance(seconds, (int, float)) and not isinstance(seconds, bool) and math.isfinite(seconds) and seconds >= 0:
-        minutes = math.ceil(seconds / 60)
-        result = "limit reached" if minutes == 0 else f"limit in {minutes // 60}h {minutes % 60}m" if minutes >= 60 else f"limit in {minutes}m"
-    elif window.get("exhaustion_state") == "after_reset":
-        result = "not expected before reset"
-    elif window.get("exhaustion_state") == "stale":
-        result = "rate unavailable"
-    else:
-        result = "estimating rate"
+    print(f"value={value}")
+    result = float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) else None
+    print(result)
+    return result
+
+
+def forecast_text(window, observed_at, generated_at, stale):
+    """Compare the published exhaustion projection with its matching reset.
+
+    Parameters: window - rate-limit window; observed_at - account observation epoch; generated_at - forecast generation epoch; stale - stale account flag.
+    Returns: forecast description and display color.
+    """
+    print(f"window={window} observed_at={observed_at} generated_at={generated_at} stale={stale}")
+    state = window.get("exhaustion_state")
+    reset = finite_number(window.get("resets_at"))
+    seconds = finite_number(window.get("exhaustion_seconds"))
+    generated = finite_number(generated_at)
+    observed = finite_number(observed_at)
+    deadline = None
+    if not stale and state != "stale" and seconds is not None and seconds >= 0:
+        deadline = (generated if generated is not None else time.time()) + seconds
+    elif not stale and state == "after_reset":
+        baseline = window.get("usage_baseline")
+        baseline = baseline if isinstance(baseline, dict) else {}
+        old = finite_number(baseline.get("used_percent"))
+        old_time = finite_number(baseline.get("observed_at"))
+        used = finite_number(window.get("used_percent"))
+        if old is not None and old_time is not None and observed is not None and used is not None and 0 <= old < used <= 100 and 0 < old_time < observed:
+            deadline = observed + (100 - used) * (observed - old_time) / (used - old)
+    result = ("rate unavailable" if stale or state == "stale" else "not expected before reset · time unavailable" if state == "after_reset" else "estimating rate", "#b6c8d8")
+    if deadline is not None and math.isfinite(deadline):
+        try:
+            when = datetime.fromtimestamp(deadline).astimezone().strftime("%a %H:%M")
+            color = "#b6c8d8"
+            difference = ""
+            if reset is not None:
+                delta = deadline - reset
+                minutes = math.ceil(abs(delta) / 60)
+                direction = "before" if delta < 0 else "after" if delta > 0 else "at"
+                difference = f" · {minutes // 60:02d}:{minutes % 60:02d} {direction} reset"
+                color = "#ff7185" if delta < 0 else "#42e68b"
+            result = (f"Projected limit {when}{difference}", color)
+        except (OverflowError, OSError, ValueError):
+            pass
+    elif not stale and state == "after_reset":
+        result = (result[0], "#42e68b")
     print(result)
     return result
 
 
 def codex_limit_lines(status):
-    """Summarize observed Codex limits by account for the AFK display.
+    """Summarize each Codex account window with its own forecast color.
 
     Parameters: status - taskbar poller's status document.
-    Returns: display lines with account names and remaining percentages.
+    Returns: text and color pairs for account windows, or an unavailable line.
     """
     print(f"status={status}")
     clis = status.get("clis")
@@ -226,15 +261,15 @@ def codex_limit_lines(status):
         if not isinstance(account, dict):
             continue
         windows = account.get("windows") or []
-        pieces = []
         for window in windows:
-            if isinstance(window, dict) and isinstance(window.get("used_percent"), (int, float)):
-                pieces.append(f"{window.get('label', 'limit')} {max(0, min(100, round(100 - window['used_percent'])))}% left ({forecast_text(window)})")
-        if pieces:
-            suffix = "  ·  stale" if account.get("stale") else ""
-            result.append(f"Codex {account.get('id', '')}  ·  " + "   /   ".join(pieces) + suffix)
+            used = finite_number(window.get("used_percent")) if isinstance(window, dict) else None
+            if used is not None:
+                forecast, color = forecast_text(window, account.get("observed_at"), status.get("generated_at"), bool(account.get("stale")))
+                label = str(window.get("label") or "limit")
+                text = f"Codex {account.get('id', '')}  ·  {label} {max(0, min(100, round(100 - used)))}% left  ·  {forecast}"
+                result.append((text, color))
     if not result:
-        result = ["Codex limits unavailable"]
+        result = [("Codex limits unavailable", "#c0e1d6")]
     print(result)
     return result
 
@@ -431,8 +466,8 @@ def draw_dashboard(canvas, snapshot):
     canvas.create_rectangle(48 * scale, rate_top, width - 48 * scale, rate_bottom, fill="#101f2d", outline="#294455", width=2)
     canvas.create_rectangle(48 * scale, rate_top, 53 * scale, rate_bottom, fill="#5ee5af", outline="")
     canvas.create_text(68 * scale, (153) * scale, anchor="nw", text="CODEX USAGE  /  OBSERVED RATE", fill="#7d9aab", font=("Sans", int(10 * scale), "bold"))
-    for index, line in enumerate(limit_lines):
-        canvas.create_text(68 * scale, (178 + 25 * index) * scale, anchor="nw", text=line, fill="#c0e1d6", font=("Sans", int(11 * scale), "bold"))
+    for index, (line, line_color) in enumerate(limit_lines):
+        canvas.create_text(68 * scale, (178 + 25 * index) * scale, anchor="nw", text=line, fill=line_color, font=("Sans", int(11 * scale), "bold"))
     gap, margin, top = int(20 * scale), int(48 * scale), int((211 + 25 * len(limit_lines)) * scale)
     card_height = int(155 * scale)
     groups = {}
