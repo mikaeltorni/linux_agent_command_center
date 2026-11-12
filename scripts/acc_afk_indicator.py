@@ -562,11 +562,30 @@ _spotify_checked = 0.0
 _spotify_refreshing = False
 
 
+def spotify_artists(metadata):
+    """Read the ordered artist names from Spotify's MPRIS metadata.
+
+    Parameters: metadata - textual GVariant response from the player.
+    Returns: nonempty artist names in their published order.
+    """
+    print(f"metadata={metadata}")
+    result = []
+    match = re.search(r"[\"']xesam:artist[\"']:\s*<(\[(?:(?:'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\")\s*,?\s*)*\])>", metadata)
+    if match:
+        try:
+            values = ast.literal_eval(match.group(1))
+            result = [value.strip() for value in values if isinstance(value, str) and value.strip()]
+        except (ValueError, SyntaxError):
+            pass
+    print(result)
+    return result
+
+
 def query_spotify_playback():
-    """Query Spotify's MPRIS player for its playing title off the UI thread.
+    """Query Spotify's MPRIS player for its playing artist and title off the UI thread.
 
     Parameters: none.
-    Returns: playing title or None if paused, unavailable, or untitled.
+    Returns: artist and title, title alone, or None if paused, unavailable, or untitled.
     """
     print("parameters=none")
     try:
@@ -574,7 +593,8 @@ def query_spotify_playback():
         playing = re.search(r"['\"]PlaybackStatus['\"]:\s*<(['\"])Playing\1>", result.stdout)
         match = re.search(r"['\"]xesam:title['\"]:\s*<((?:'[^'\\]*(?:\\.[^'\\]*)*'|\"[^\"\\]*(?:\\.[^\"\\]*)*\"))>", result.stdout)
         title = ast.literal_eval(match.group(1)).strip() if result.returncode == 0 and playing and match else None
-        result = title if title and title != "Spotify Premium" else None
+        artists = spotify_artists(result.stdout) if title else []
+        result = (f"{', '.join(artists)} - {title}" if artists else title) if title and title != "Spotify Premium" else None
     except (OSError, subprocess.SubprocessError, ValueError, SyntaxError):
         result = None
     print(result)
