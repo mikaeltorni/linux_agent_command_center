@@ -698,10 +698,10 @@ def draw_dashboard(canvas, snapshot):
     """
     print(f"canvas={canvas} snapshot={snapshot}")
     canvas.delete("all")
-    width = max(canvas.winfo_width(), 800)
-    height = max(canvas.winfo_height(), 600)
+    width = max(canvas.winfo_width(), 1)
+    height = max(canvas.winfo_height(), 1)
     rows = running_entries(snapshot)
-    scale = max(1.0, min(width / 1600, 2.0))
+    scale = max(0.1, min(2.0, max(1.0, width / 1600), width / 800, height / 600))
     palette = {"RUNNING": "#42e68b", "DONE": "#58d9aa", "WAITING": "#f5c451", "STOPPED": "#ff7185", "ERROR": "#ff7185", "DRAFT": "#a78bfa"}
     canvas.create_rectangle(0, 0, width, 7, fill="#5ee5af", outline="")
     canvas.create_text(48 * scale, 26 * scale, anchor="nw", text="AGENT COMMAND CENTER   /   LIVE OVERVIEW", fill="#86a9bf", font=("Sans", int(11 * scale), "bold"))
@@ -746,6 +746,9 @@ def draw_dashboard(canvas, snapshot):
         workspace = row.get("workspace")
         workspace = workspace if isinstance(workspace, int) and not isinstance(workspace, bool) and workspace > 0 else 0
         groups.setdefault(workspace, []).append(row)
+    header_background = canvas.create_rectangle(0, 0, width, top, fill="#0a1421", outline="")
+    canvas.tag_lower(header_background)
+    canvas.addtag_all("afk-header")
     cursor = top
     for workspace, agents in sorted(groups.items(), key=lambda item: (item[0] == 0, item[0])):
         heading = f"WORKSPACE {workspace}" if workspace else "UNASSIGNED WORKSPACE"
@@ -825,8 +828,21 @@ def draw_dashboard(canvas, snapshot):
                 context_text = clip_card_text(prefix + context["text"], max(20, int((card_width - 40 * scale) / (7 * scale))))
                 canvas.create_text(x + 20 * scale, y + 121 * scale, anchor="nw", text=fit_card_text(canvas, context_text, card_width - 40 * scale, int(10 * scale)), fill="#c59af4" if is_goal else "#a9bac8", font=("Sans", int(10 * scale)), width=card_width - 40 * scale)
         cursor += ((len(agents) + columns - 1) // columns) * (card_height + gap) + gap
-    cursor = draw_daily_activity(canvas, snapshot.get("daily_activity", {}), cursor, width, scale)
-    canvas.configure(scrollregion=(0, 0, width, max(height, cursor)))
+    footer_top = max(0, height - 230 * scale)
+    visible_height = max(1, footer_top - top)
+    overflow = max(0, cursor - footer_top)
+    if overflow:
+        canvas.addtag_all("afk-cards")
+        canvas.dtag("afk-header", "afk-cards")
+        # Overlap consecutive views so a card split across an edge is later visible whole.
+        step = max(1, visible_height / 2)
+        pages = math.ceil(overflow / step) + 1
+        offset = min(overflow, (int(time.monotonic() // 8) % pages) * step)
+        canvas.move("afk-cards", 0, -offset)
+        canvas.tag_raise("afk-header")
+    canvas.create_rectangle(0, footer_top, width, height, fill="#0a1421", outline="")
+    draw_daily_activity(canvas, snapshot.get("daily_activity", {}), footer_top, width, scale)
+    canvas.configure(scrollregion=(0, 0, width, height))
     print(None)
 
 
