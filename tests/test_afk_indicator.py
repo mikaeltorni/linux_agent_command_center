@@ -1563,3 +1563,69 @@ def test_weekly_forecast_is_only_shown_for_pro_per_account(monkeypatch, tmp_path
         omitted = datetime.fromtimestamp(now + (index + 4) * 3600).strftime("%H:%M")
         assert not any(omitted in text for text in forecasts), (index, forecasts)
     print(None)
+
+
+def test_provider_logo_is_centered_on_title_at_multiple_scales(monkeypatch, tmp_path):
+    """Align a compact provider mark to its title without touching the time row.
+
+    Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_logo_alignment", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    class Photo:
+        """Track pixel dimensions through Tk image scaling."""
+        def __init__(self, file):
+            """Initialize a bundled image.
+
+            Parameters: self - image; file - source filename.
+            Returns: None.
+            """
+            print(f"self={object.__repr__(self)} file={file}")
+            self.size = 64
+            print(None)
+        def zoom(self, factor):
+            """Apply integral enlargement.
+
+            Parameters: self - image; factor - enlargement ratio.
+            Returns: the image.
+            """
+            print(f"self={self} factor={factor}")
+            self.size *= factor
+            print(self)
+            return self
+        def subsample(self, factor):
+            """Apply integral reduction.
+
+            Parameters: self - image; factor - reduction ratio.
+            Returns: the image.
+            """
+            print(f"self={self} factor={factor}")
+            self.size //= factor
+            print(self)
+            return self
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"tmux_name": "a", "phase": "RUNNING", "kind": "codex"}]}))
+    (tmp_path / "model_status_bar.json").write_text(json.dumps({"providers": [{"agents": [{"tmux_name": "a", "title": "Align this title"}]}]}))
+    for width in (1600, 3200):
+        canvas = MagicMock()
+        canvas.winfo_width.return_value = width
+        canvas.winfo_height.return_value = 1800
+        monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas), PhotoImage=Photo))
+        module.watch()
+        logo = canvas.create_image.call_args
+        title = next(call for call in canvas.create_text.call_args_list if call.kwargs.get("text") == "Align this title")
+        scale = width / 1600
+        assert logo.kwargs["anchor"] == "center"
+        assert logo.kwargs["image"].size == 20 * scale
+        assert logo.args[1] == title.args[1] + 12 * scale
+        assert logo.args[0] + logo.kwargs["image"].size / 2 < title.args[0]
+        assert logo.args[1] + logo.kwargs["image"].size / 2 < title.args[1] + 27 * scale
+    print(None)

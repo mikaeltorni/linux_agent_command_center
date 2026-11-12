@@ -491,9 +491,9 @@ def provider_icon(canvas, kind, scale):
     names = {"codex", "claude", "grok", "qwen", "openrouter", "nvidia", "opencode", "cline", "api"}
     name = str(kind or "").lower()
     name = name if name in names else "generic"
-    factor = 2 if scale < 1.5 else 1
+    size = max(1, round(20 * scale))
     cache = canvas.__dict__.setdefault("_afk_icons", {})
-    key = (name, factor)
+    key = (name, size)
     if key not in cache:
         source = Path(__file__).resolve().parent.parent / "assets" / "afk-icons" / f"{name}.png"
         installed = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "acc-afk-icons" / f"{name}.png"
@@ -501,7 +501,8 @@ def provider_icon(canvas, kind, scale):
         path = source if source.is_file() else installed if installed.is_file() else default_installed
         try:
             image = tk.PhotoImage(file=str(path))
-            cache[key] = image.subsample(factor) if factor > 1 else image
+            divisor = math.gcd(64, size)
+            cache[key] = image.zoom(size // divisor).subsample(64 // divisor)
         except (AttributeError, OSError, TclError):
             cache[key] = None
     result = cache[key]
@@ -605,8 +606,8 @@ def draw_dashboard(canvas, snapshot):
             canvas.create_rectangle(x, y, x + card_width, y + 6, fill=color, outline=color)
             icon = provider_icon(canvas, row.get("kind"), scale)
             if icon is not None:
-                canvas.create_image(x + 20 * scale, y + 11 * scale, image=icon, anchor="nw")
-            canvas.create_text(x + (60 if icon is not None else 20) * scale, y + 12 * scale, anchor="nw", text=fit_card_text(canvas, title, card_width - (80 if icon is not None else 40) * scale, int(16 * scale), True), fill="#f2f7ff", font=("Sans", int(16 * scale), "bold"), width=card_width - (80 if icon is not None else 40) * scale)
+                canvas.create_image(x + 30 * scale, y + 24 * scale, image=icon, anchor="center")
+            canvas.create_text(x + (50 if icon is not None else 20) * scale, y + 12 * scale, anchor="nw", text=fit_card_text(canvas, title, card_width - (70 if icon is not None else 40) * scale, int(16 * scale), True), fill="#f2f7ff", font=("Sans", int(16 * scale), "bold"), width=card_width - (70 if icon is not None else 40) * scale)
             if duration:
                 canvas.create_text(x + 20 * scale, y + 39 * scale, anchor="nw", text=fit_card_text(canvas, duration, card_width - 40 * scale, int(12 * scale), True), fill=color, font=("Sans", int(12 * scale), "bold"), width=card_width - 40 * scale)
             left_width = card_width * 0.52 - 20 * scale
