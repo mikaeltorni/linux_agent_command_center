@@ -747,7 +747,6 @@ def draw_dashboard(canvas, snapshot):
         draw_music_note(canvas, 48 * scale, 31 * scale, scale)
     canvas.create_text(heading_x, 26 * scale, anchor="nw", text=fit_card_text(canvas, heading, width - heading_x - 352 * scale, int(28 * scale), True), fill="#f4f8ff", font=("Sans", int(28 * scale), "bold"))
     canvas.create_text(width - 48 * scale, 24 * scale, anchor="ne", text=datetime.now().astimezone().strftime("%H:%M:%S"), fill="#f4f8ff", font=("Sans", int(30 * scale), "bold"))
-    canvas.create_text(width - 48 * scale, 82 * scale, anchor="ne", text=f"●  {len(rows)} AGENTS TRACKED", fill="#5ee5af", font=("Sans", int(12 * scale), "bold"))
     canvas.create_line(48 * scale, 126 * scale, width - 48 * scale, 126 * scale, fill="#2b4053", width=2)
     if not rows:
         canvas.create_text(width // 2, height // 2, text="No agents to display", fill="#95a8bd", font=("Sans", 24))
