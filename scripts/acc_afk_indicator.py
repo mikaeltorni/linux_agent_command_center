@@ -690,6 +690,22 @@ def draw_daily_activity(canvas, activity, top, width, scale):
     return result
 
 
+def draw_music_note(canvas, x, y, scale):
+    """Draw a scalable beamed music note without depending on a font glyph.
+
+    Parameters: canvas - Tk drawing surface; x - left edge; y - top edge; scale - display scale.
+    Returns: None.
+    """
+    print(f"canvas={canvas} x={x} y={y} scale={scale}")
+    color = "#f4f8ff"
+    canvas.create_oval(x, y + 22 * scale, x + 11 * scale, y + 29 * scale, fill=color, outline="", tags="spotify-note")
+    canvas.create_oval(x + 18 * scale, y + 18 * scale, x + 29 * scale, y + 25 * scale, fill=color, outline="", tags="spotify-note")
+    canvas.create_line(x + 10 * scale, y + 25 * scale, x + 10 * scale, y + 4 * scale, fill=color, width=max(1, 3 * scale), tags="spotify-note")
+    canvas.create_line(x + 28 * scale, y + 21 * scale, x + 28 * scale, y, fill=color, width=max(1, 3 * scale), tags="spotify-note")
+    canvas.create_polygon(x + 9 * scale, y + 4 * scale, x + 30 * scale, y, x + 30 * scale, y + 6 * scale, x + 9 * scale, y + 10 * scale, fill=color, outline="", tags="spotify-note")
+    print(None)
+
+
 def draw_dashboard(canvas, snapshot):
     """Draw a color-coded card for every published agent on the dashboard.
 
@@ -706,8 +722,11 @@ def draw_dashboard(canvas, snapshot):
     canvas.create_rectangle(0, 0, width, 7, fill="#5ee5af", outline="")
     canvas.create_text(48 * scale, 26 * scale, anchor="nw", text="AGENT COMMAND CENTER   /   LIVE OVERVIEW", fill="#86a9bf", font=("Sans", int(11 * scale), "bold"))
     title = snapshot.get("spotify_title")
-    heading = f"♫  {title}" if title else "No song playing"
-    canvas.create_text(48 * scale, 58 * scale, anchor="nw", text=fit_card_text(canvas, heading, width - 400 * scale, int(28 * scale), True), fill="#f4f8ff", font=("Sans", int(28 * scale), "bold"))
+    heading = str(title) if title else "No song playing"
+    heading_x = 90 * scale if title else 48 * scale
+    if title:
+        draw_music_note(canvas, 48 * scale, 63 * scale, scale)
+    canvas.create_text(heading_x, 58 * scale, anchor="nw", text=fit_card_text(canvas, heading, width - heading_x - 352 * scale, int(28 * scale), True), fill="#f4f8ff", font=("Sans", int(28 * scale), "bold"))
     canvas.create_text(width - 48 * scale, 24 * scale, anchor="ne", text=datetime.now().astimezone().strftime("%H:%M:%S"), fill="#f4f8ff", font=("Sans", int(30 * scale), "bold"))
     canvas.create_text(width - 48 * scale, 82 * scale, anchor="ne", text=f"●  {len(rows)} AGENTS TRACKED", fill="#5ee5af", font=("Sans", int(12 * scale), "bold"))
     canvas.create_line(48 * scale, 126 * scale, width - 48 * scale, 126 * scale, fill="#2b4053", width=2)
