@@ -2602,7 +2602,9 @@ accounts are registered, their `CX1`, `CX2`, and other tags use the same colors
 as the status bar. Each card also shows an estimated remaining time when ACC has
 enough data; otherwise it says it is estimating. When available, a short active
 goal or latest human prompt appears below the session details; goal text is
-purple and prompt text is gray, without a separate label. The status-bar hover
+purple and prompt text is gray, without a separate label. Image-file paths in
+card context are replaced by numbered image markers; adjacent images share a
+marker. The status-bar hover
 and workspace menu also
 show this context for running sessions. At the top, the heading shows a music-note
 icon and the Spotify artist and track when its MPRIS player reports playback. If artist
@@ -2639,7 +2641,9 @@ receive those events. The default
 idle delay is 300 seconds. On X11 the prototype uses `xrandr` to place the
 window on the primary monitor. It uses the GNOME Mutter idle monitor and Tk;
 if Tk is missing, the installer reports the `python3-tk` package needed by the
-system Python. Other desktops and primary-monitor placement on Wayland have not
+system Python. Dashboard text uses Cairo and Pango for antialiased rendering;
+if their runtime libraries are missing, the installer reports the required
+packages. Other desktops and primary-monitor placement on Wayland have not
 been verified. When cards exceed the available space, the display automatically
 cycles through overlapping views of them while the activity grid stays fixed.
 
