@@ -2593,16 +2593,23 @@ Each compact card uses its whole background as a segmented workflow progress
 bar, with the phase and progress details on the right. Muted phase colors and
 a brighter lower edge distinguish completed phases, the current step, and
 pending steps; wider gaps distinguish phases and features. An unavailable plan
-has a neutral background. Cards show the observed or selected model name and
-elapsed running time when the run start is known. Each card also shows an
-estimated remaining time when ACC has enough data; otherwise it says it is
-estimating. When available, a short active goal or latest human prompt appears
-below the session details; goal text is purple and prompt text is gray. The
-status-bar hover and workspace menu also show this context for running sessions.
-The display also shows
-Codex account limits and
-projected exhaustion times without a hover, when the separate agentic CLI
-status poller has readings. The window is
+has a neutral background. Cards show provider logos, the observed or selected
+model, and elapsed running time when the run start is known. When multiple Codex
+accounts are registered, their `CX1`, `CX2`, and other tags use the same colors
+as the status bar. Each card also shows an estimated remaining time when ACC has
+enough data; otherwise it says it is estimating. When available, a short active
+goal or latest human prompt appears below the session details; goal text is
+purple and prompt text is gray. The status-bar hover and workspace menu also
+show this context for running sessions.
+
+The Codex usage section shows each account on one row, with its 5h and weekly
+windows side by side. Each window shows its local reset time and, when the
+separate agentic CLI status poller has a usable rate, the projected limit time
+and its hours-and-minutes difference from reset. Red means the projection is
+before reset; green means it is at or after reset. A projection after reset is
+an extrapolation at the current rate, not a prediction of the next reset cycle.
+Unavailable or stale rates are labeled rather than given a fabricated time. A
+large local clock updates once per second at the right of the header. The window is
 centered at 90% of the primary monitor size with 80% opacity on X11. It hides
 when keyboard or mouse activity resumes and refreshes the displayed status while
 visible. Phrase Automation also reports keyboard and pointer input it captures
