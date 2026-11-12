@@ -1269,8 +1269,8 @@ def test_limit_forecasts_show_local_time_color_and_reset_difference(monkeypatch,
     path.write_text(json.dumps(status))
     module.watch()
     calls = canvas.create_text.call_args_list
-    before = next(call for call in calls if datetime.fromtimestamp(now + 3600).strftime("%H:%M") in str(call.kwargs.get("text", "")))
-    after = next(call for call in calls if datetime.fromtimestamp(now + 10800).strftime("%H:%M") in str(call.kwargs.get("text", "")))
+    before = next(call for call in calls if "Projected limit" in str(call.kwargs.get("text", "")) and datetime.fromtimestamp(now + 3600).strftime("%H:%M") in str(call.kwargs.get("text", "")))
+    after = next(call for call in calls if "Projected limit" in str(call.kwargs.get("text", "")) and datetime.fromtimestamp(now + 10800).strftime("%H:%M") in str(call.kwargs.get("text", "")))
     assert "02:00" in before.kwargs["text"] and before.kwargs["fill"] == "#ff7185", before
     assert "01:00" in after.kwargs["text"] and after.kwargs["fill"] == "#42e68b", after
     print(None)
@@ -1311,4 +1311,83 @@ def test_limit_forecast_handles_equal_and_stale_data(monkeypatch, tmp_path):
     stale = next(call for call in calls if "rate unavailable" in str(call.kwargs.get("text", "")))
     assert equal.kwargs["fill"] == "#42e68b"
     assert stale.kwargs["fill"] == "#b6c8d8" and "Projected limit" not in stale.kwargs["text"]
+    print(None)
+
+
+def test_afk_shows_both_reset_times_and_missing_values(monkeypatch, tmp_path):
+    """Show local 5h and weekly reset times without fabricating missing values.
+
+    Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from datetime import datetime
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_reset_times", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 1600
+    canvas.winfo_height.return_value = 900
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
+    now = 1794480000
+    status = {"generated_at": now, "clis": {"codex": {"instances": [{"id": 1, "windows": [
+        {"label": "5h", "used_percent": 40, "resets_at": now + 3600},
+        {"label": "week", "used_percent": 80, "resets_at": now + 345600},
+        {"label": "other", "used_percent": 20, "resets_at": None}
+    ]}]}}}
+    path = tmp_path / "agentic-cli-status/status.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps(status))
+    module.watch()
+    texts = [str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list]
+    for label, stamp in (("5h", now + 3600), ("week", now + 345600)):
+        expected = datetime.fromtimestamp(stamp).astimezone().strftime("%a %H:%M")
+        assert any(label in text and f"reset {expected}" in text for text in texts), (label, expected, texts)
+    assert any("other" in text and "reset unavailable" in text for text in texts), texts
+    print(None)
+
+
+def test_limit_windows_share_each_account_row(monkeypatch, tmp_path):
+    """Place 5h and weekly details side by side under one account label.
+
+    Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_limit_rows", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 1600
+    canvas.winfo_height.return_value = 900
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
+    windows = [{"label": "5h", "used_percent": 10, "resets_at": 1794483600}, {"label": "week", "used_percent": 20, "resets_at": 1794825600}]
+    status = {"clis": {"codex": {"instances": [{"id": 1, "windows": windows}, {"id": 2, "windows": windows}]}}}
+    path = tmp_path / "agentic-cli-status/status.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps(status))
+    module.watch()
+    calls = canvas.create_text.call_args_list
+    labels = [call for call in calls if call.kwargs.get("text") in ("Codex 1", "Codex 2")]
+    five = [call for call in calls if str(call.kwargs.get("text", "")).startswith("5h ")]
+    weekly = [call for call in calls if str(call.kwargs.get("text", "")).startswith("week ")]
+    assert len(labels) == len(five) == len(weekly) == 2
+    for index in range(2):
+        assert labels[index].args[1] == five[index].args[1] == weekly[index].args[1]
+        assert labels[index].args[0] < five[index].args[0] < weekly[index].args[0]
+    assert labels[0].args[1] < labels[1].args[1]
     print(None)
