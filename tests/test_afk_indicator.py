@@ -1712,3 +1712,32 @@ def test_spotify_playback_query_accepts_only_playing_song(monkeypatch):
     reply = "({'PlaybackStatus': <'Paused'>, 'Metadata': <{'xesam:title': <'A Song'>}>},)"
     assert module.query_spotify_playback() is None
     print(None)
+
+
+def test_afk_heading_shows_no_song_when_spotify_is_idle(monkeypatch, tmp_path):
+    """Show the plain playback empty state when no Spotify song is playing.
+
+    Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_spotify_idle", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 1600
+    canvas.winfo_height.return_value = 900
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda: None)
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
+    module.watch()
+    texts = [str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list]
+    assert "No song playing" in texts, texts
+    assert not any("♫" in text for text in texts)
+    print(None)
