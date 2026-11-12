@@ -747,7 +747,7 @@ def draw_dashboard(canvas, snapshot):
         draw_music_note(canvas, 48 * scale, 31 * scale, scale)
     canvas.create_text(heading_x, 26 * scale, anchor="nw", text=fit_card_text(canvas, heading, width - heading_x - 352 * scale, int(28 * scale), True), fill="#f4f8ff", font=("Sans", int(28 * scale), "bold"))
     canvas.create_text(width - 48 * scale, 24 * scale, anchor="ne", text=datetime.now().astimezone().strftime("%H:%M:%S"), fill="#f4f8ff", font=("Sans", int(30 * scale), "bold"))
-    canvas.create_line(48 * scale, 126 * scale, width - 48 * scale, 126 * scale, fill="#2b4053", width=2)
+    canvas.create_line(48 * scale, 80 * scale, width - 48 * scale, 80 * scale, fill="#2b4053", width=2)
     if not rows:
         canvas.create_text(width // 2, height // 2, text="No agents to display", fill="#95a8bd", font=("Sans", 24))
     codex_status = snapshot.get("codex_status", {})
@@ -757,17 +757,17 @@ def draw_dashboard(canvas, snapshot):
     declared = snapshot.get("codex_instance_count", 1)
     instance_count = max(declared if isinstance(declared, int) and not isinstance(declared, bool) else 1, len(accounts) if isinstance(accounts, list) else 0)
     limit_lines = codex_limit_lines(codex_status, instance_count)
-    rate_top = 143 * scale
+    rate_top = 97 * scale
     limit_rows = sum(max(1, (len(windows) + 1) // 2) for _, _, windows in limit_lines)
-    rate_bottom = (181 + 50 * limit_rows) * scale
+    rate_bottom = (135 + 50 * limit_rows) * scale
     canvas.create_rectangle(48 * scale, rate_top, width - 48 * scale, rate_bottom, fill="#101f2d", outline="#294455", width=2)
     canvas.create_rectangle(48 * scale, rate_top, 53 * scale, rate_bottom, fill="#5ee5af", outline="")
-    canvas.create_text(68 * scale, (153) * scale, anchor="nw", text="CODEX USAGE  /  OBSERVED RATE", fill="#7d9aab", font=("Sans", int(10 * scale), "bold"))
+    canvas.create_text(68 * scale, (107) * scale, anchor="nw", text="CODEX USAGE  /  OBSERVED RATE", fill="#7d9aab", font=("Sans", int(10 * scale), "bold"))
     limit_row = 0
     detail_start = 200 * scale
     detail_width = max(1, (width - 48 * scale - detail_start - 16 * scale) / 2)
     for account, account_color, windows in limit_lines:
-        y = (178 + 50 * limit_row) * scale
+        y = (132 + 50 * limit_row) * scale
         canvas.create_text(68 * scale, y, anchor="nw", text=account, fill=account_color, font=("Sans", int(11 * scale), "bold"))
         for index, (summary, forecast, line_color) in enumerate(windows):
             x = detail_start + (index % 2) * (detail_width + 16 * scale)
@@ -776,7 +776,7 @@ def draw_dashboard(canvas, snapshot):
             if forecast is not None:
                 canvas.create_text(x, window_y + 21 * scale, anchor="nw", text=fit_card_text(canvas, forecast, detail_width, int(10 * scale)), fill=line_color, font=("Sans", int(10 * scale)), width=detail_width)
         limit_row += max(1, (len(windows) + 1) // 2)
-    gap, margin, top = int(20 * scale), int(48 * scale), int((211 + 50 * limit_rows) * scale)
+    gap, margin, top = int(20 * scale), int(48 * scale), int((165 + 50 * limit_rows) * scale)
     card_height = int(155 * scale)
     groups = {}
     for row in rows:

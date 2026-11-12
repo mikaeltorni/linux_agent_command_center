@@ -2004,3 +2004,31 @@ def test_afk_context_uses_color_without_goal_or_prompt_prefix(monkeypatch, tmp_p
     assert goal.kwargs["fill"] == "#c59af4"
     assert prompt.kwargs["fill"] == "#a9bac8"
     print(None)
+
+
+def test_afk_header_reclaims_space_below_clock(monkeypatch):
+    """Place the usage panel directly below the compact song and clock header.
+
+    Parameters: monkeypatch - isolated desktop probes.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import importlib.util
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_compact_header", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 1600
+    canvas.winfo_height.return_value = 900
+    monkeypatch.setattr(module, "provider_icon", lambda *args: None)
+    module.draw_dashboard(canvas, {"spotify_title": "Artist - Song", "entries": [{"phase": "RUNNING", "workspace": 1}]})
+    panel = next(call for call in canvas.create_rectangle.call_args_list if call.kwargs.get("fill") == "#101f2d")
+    separator = next(call for call in canvas.create_line.call_args_list if call.kwargs.get("fill") == "#2b4053")
+    workspace = next(call for call in canvas.create_text.call_args_list if call.kwargs.get("text") == "WORKSPACE 1")
+    footer = next(call for call in canvas.create_text.call_args_list if call.kwargs.get("text") == "DAILY ACTIVITY")
+    assert separator.args[1] == 80
+    assert panel.args[1] == 97
+    assert workspace.args[1] == 215
+    assert footer.args[1] == 670
+    print(None)
