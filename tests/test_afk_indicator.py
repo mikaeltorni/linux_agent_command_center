@@ -383,7 +383,7 @@ def test_watcher_draws_detailed_agent_cards(monkeypatch, tmp_path):
     ]}))
     module.watch()
     texts = " ".join(str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list)
-    for expected in ("RUNNING", "codex", "alpha", "grok", "beta"):
+    for expected in ("codex", "alpha", "grok", "beta"):
         assert expected.lower() in texts.lower(), (expected, texts)
     assert canvas.create_rectangle.call_count >= 2
     print(None)
@@ -887,7 +887,8 @@ def test_watcher_shows_elapsed_run_time_without_last_activity(monkeypatch, tmp_p
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries":[{"tmux_name":"active", "phase":"RUNNING", "run_started_at":started, "last_activity_ago":"15s ago"}]}))
     module.watch()
     texts = " ".join(str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list)
-    assert "Running 2m" in texts, texts
+    assert "2m" in texts, texts
+    assert "running" not in texts.lower(), texts
     assert "last activity" not in texts.lower(), texts
     assert "15s ago" not in texts, texts
     print(None)

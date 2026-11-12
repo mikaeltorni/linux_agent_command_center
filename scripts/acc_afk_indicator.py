@@ -484,7 +484,8 @@ def draw_dashboard(canvas, snapshot):
             if icon is not None:
                 canvas.create_image(x + 20 * scale, y + 11 * scale, image=icon, anchor="nw")
             canvas.create_text(x + (60 if icon is not None else 20) * scale, y + 12 * scale, anchor="nw", text=fit_card_text(canvas, title, card_width - (80 if icon is not None else 40) * scale, int(16 * scale), True), fill="#f2f7ff", font=("Sans", int(16 * scale), "bold"), width=card_width - (80 if icon is not None else 40) * scale)
-            canvas.create_text(x + 20 * scale, y + 39 * scale, anchor="nw", text=fit_card_text(canvas, f"{phase.title()} {duration}" if duration else phase, card_width - 40 * scale, int(12 * scale), True), fill=color, font=("Sans", int(12 * scale), "bold"), width=card_width - 40 * scale)
+            if duration:
+                canvas.create_text(x + 20 * scale, y + 39 * scale, anchor="nw", text=fit_card_text(canvas, duration, card_width - 40 * scale, int(12 * scale), True), fill=color, font=("Sans", int(12 * scale), "bold"), width=card_width - 40 * scale)
             left_width = card_width * 0.52 - 20 * scale
             detail_width = card_width * 0.43 - 20 * scale
             if card_width < 450 * scale:
