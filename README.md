@@ -2614,7 +2614,8 @@ newest first; their headers and teal meters summarize weekly token usage. Token
 totals of one billion or more use a `B` suffix (for example, `1.5B`). ACC
 refreshes the snapshot in the background while the tracker monitor runs.
 
-The Codex usage section shows each account on one row, with its 5h and weekly
+Directly below the heading, the Codex usage section shows each account on one
+row, with its 5h and weekly
 windows side by side. Each available window shows its local reset time. The
 five-hour forecast appears when the separate agentic CLI status poller has a
 usable rate. The weekly forecast is shown for Pro accounts only: [OpenAI's
