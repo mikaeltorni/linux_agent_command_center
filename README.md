@@ -2603,12 +2603,20 @@ purple and prompt text is gray. The status-bar hover and workspace menu also
 show this context for running sessions.
 
 The Codex usage section shows each account on one row, with its 5h and weekly
-windows side by side. Each window shows its local reset time and, when the
-separate agentic CLI status poller has a usable rate, the projected limit time
-and its hours-and-minutes difference from reset. Red means the projection is
-before reset; green means it is at or after reset. A projection after reset is
-an extrapolation at the current rate, not a prediction of the next reset cycle.
-Unavailable or stale rates are labeled rather than given a fabricated time. A
+windows side by side. Each available window shows its local reset time. The
+five-hour forecast appears when the separate agentic CLI status poller has a
+usable rate. The weekly forecast is shown for Pro accounts only: [OpenAI's
+pricing documentation](https://learn.chatgpt.com/docs/pricing#what-are-the-usage-limits-for-my-plan)
+says Pro currently has no five-hour limit, while Plus and Standard Business do.
+Unknown plans do not show a weekly forecast; their weekly usage and reset remain
+visible. Enterprise/Edu flexible pricing has no fixed limits, but the account
+plan label alone does not identify whether flexible pricing applies.
+
+Forecasts show the projected limit time and its hours-and-minutes difference
+from reset. Red means the projection is before reset; green means it is at or
+after reset. A projection after reset is an extrapolation at the current rate,
+not a prediction of the next reset cycle. Unavailable or stale rates are labeled
+rather than given a fabricated time. A
 large local clock updates once per second at the right of the header. The window is
 centered at 90% of the primary monitor size with 80% opacity on X11. It hides
 when keyboard or mouse activity resumes and refreshes the displayed status while
