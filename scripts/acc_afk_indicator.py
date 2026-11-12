@@ -613,6 +613,18 @@ def spotify_playback_title():
     return result
 
 
+def format_activity_tokens(count):
+    """Format a token count compactly for activity graph labels.
+
+    Parameters: count - nonnegative token count.
+    Returns: compact token label.
+    """
+    print(f"count={count}")
+    result = f"{count / 1000000:.1f}M" if count >= 1000000 else f"{count / 1000:g}K" if count >= 1000 else str(count)
+    print(result)
+    return result
+
+
 def draw_daily_activity(canvas, activity, top, width, scale):
     """Draw the shared twelve-week activity grid below the agent cards.
 
@@ -628,18 +640,32 @@ def draw_daily_activity(canvas, activity, top, width, scale):
     margin = 48 * scale
     canvas.create_text(margin, top, anchor="nw", text="DAILY ACTIVITY", fill="#b7c9d8", font=("Sans", int(13 * scale), "bold"))
     canvas.create_text(width - margin, top, anchor="ne", text="COMMITS  /  ★ STARS  /  TOKENS", fill="#7d9aab", font=("Sans", int(10 * scale), "bold"))
-    start_y = top + 32 * scale
+    header_y = top + 32 * scale
+    start_y = header_y + 20 * scale
     cell_width = (width - 2 * margin - 46 * scale) / 12
     cell_height = 22 * scale
     today = date.today()
     sunday = today - timedelta(days=(today.weekday() + 1) % 7)
-    first = sunday - timedelta(weeks=11)
+    weekly = []
+    for week in range(12):
+        start = sunday - timedelta(weeks=week)
+        total = 0
+        for offset in range(7):
+            day = start + timedelta(days=offset)
+            value = tokens.get(day.isoformat(), 0) if day <= today else 0
+            if isinstance(value, (int, float)) and math.isfinite(value):
+                total += max(0, int(value))
+        weekly.append(total)
+        x = margin + 46 * scale + week * cell_width
+        label = f"W{(start + timedelta(days=1)).isocalendar().week:02d}  {format_activity_tokens(total) if total else '0K'}"
+        canvas.create_text(x + cell_width / 2, header_y, text=label, fill="#91b2bf", font=("Sans", int(9 * scale), "bold"))
+    weekly_peak = max(weekly + [1])
     peak = max([int(value) for value in commits.values() if isinstance(value, (int, float)) and math.isfinite(value)] + [1])
     for weekday, name in enumerate(("SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT")):
         y = start_y + weekday * cell_height
         canvas.create_text(margin, y + cell_height / 2, anchor="w", text=name, fill="#7d9aab", font=("Sans", int(9 * scale), "bold"))
         for week in range(12):
-            day = first + timedelta(weeks=week, days=weekday)
+            day = sunday - timedelta(weeks=week) + timedelta(days=weekday)
             key = day.isoformat()
             x = margin + 46 * scale + week * cell_width
             count = commits.get(key, 0) if day <= today else 0
@@ -651,8 +677,12 @@ def draw_daily_activity(canvas, activity, top, width, scale):
             intensity = min(1.0, count / peak)
             color = "#%02x%02x%02x" % (int(19 + 26 * intensity), int(39 + 119 * intensity), int(52 + 75 * intensity))
             canvas.create_rectangle(x, y, x + cell_width - 3 * scale, y + cell_height - 3 * scale, fill=color, outline="")
+            meter_top = start_y + 7 * cell_height * (1 - weekly[week] / weekly_peak)
+            meter_bottom = y + cell_height - 3 * scale
+            if weekly[week] and meter_bottom > meter_top:
+                canvas.create_rectangle(x + cell_width * .72, max(y, meter_top), x + cell_width - 3 * scale, meter_bottom, fill="#235d61", outline="", tags="activity-token-meter")
             if count or star or token:
-                token_text = f"{token / 1000000:.1f}M" if token >= 1000000 else f"{token / 1000:g}K" if token >= 1000 else str(token)
+                token_text = format_activity_tokens(token)
                 label = "  ".join(part for part in (f"★{star}" if star else "", str(count) if count else "", token_text if token else "") if part)
                 canvas.create_text(x + cell_width / 2, y + (cell_height - 3 * scale) / 2, text=label, fill="#e0f4ef", font=("Sans", int(8 * scale), "bold"))
     result = start_y + 7 * cell_height + 24 * scale
