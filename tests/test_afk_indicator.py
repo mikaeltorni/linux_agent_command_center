@@ -2194,3 +2194,56 @@ def test_afk_context_compacts_numbered_image_paths(monkeypatch, tmp_path):
         assert expected in texts, (context, texts)
         assert all("/tmp/" not in text and "/home/mk/" not in text for text in texts), texts
     print(None)
+
+
+def test_afk_reset_countdown_ticks_in_real_time(monkeypatch, tmp_path):
+    """Update both reset countdowns each second and handle missing or past resets.
+
+    Parameters: monkeypatch - isolated desktop, clock and filesystem probes; tmp_path - temporary state directory.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_reset_countdown", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    canvas, window = MagicMock(), MagicMock()
+    canvas.winfo_width.return_value = 1600
+    canvas.winfo_height.return_value = 900
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(return_value=window), Canvas=MagicMock(return_value=canvas)))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda: None)
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    now = 1794480000
+    clock = [now]
+    monkeypatch.setattr(module.time, "time", lambda: clock[0])
+    callbacks = [True]
+    def next_tick(delay, callback):
+        """Run exactly one subsequent watcher tick.
+
+        Parameters: delay - requested delay; callback - scheduled refresh.
+        Returns: None.
+        """
+        print(f"delay={delay} callback={callback}")
+        if callbacks:
+            callbacks.pop()
+            clock[0] += 1
+            callback()
+        print(None)
+    window.after.side_effect = next_tick
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
+    status = {"generated_at": now, "clis": {"codex": {"instances": [{"id": 1, "windows": [{"label": "5h", "used_percent": 20, "resets_at": now + 3600}, {"label": "week", "used_percent": 40, "resets_at": now + 90061}, {"label": "missing", "used_percent": 10}, {"label": "past", "used_percent": 10, "resets_at": now - 5}]}]}}}
+    path = tmp_path / "agentic-cli-status/status.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps(status))
+    module.watch()
+    texts = [str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list]
+    assert any("5h" in text and "1:00:00" in text for text in texts), texts
+    assert any("5h" in text and "0:59:59" in text for text in texts), texts
+    assert any("week" in text and "25:01:01" in text for text in texts), texts
+    assert any("missing" in text and "reset unavailable" in text for text in texts), texts
+    assert any("past" in text and "reset due" in text for text in texts), texts
+    print(None)
