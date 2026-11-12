@@ -182,7 +182,7 @@ def workspace_snapshot(snapshot, bar, models):
                 if isinstance(agent, dict) and agent.get("tmux_name"):
                     metadata[agent["tmux_name"]] = agent
     entries = snapshot.get("entries", [])
-    result = {"entries": [{**metadata.get(row.get("tmux_name"), {}), **row} for row in entries if isinstance(row, dict)] if isinstance(entries, list) else []}
+    result = {"entries": [{**metadata.get(row.get("tmux_name"), {}), **row} for row in entries if isinstance(row, dict)] if isinstance(entries, list) else [], "codex_instance_count": bar.get("codex_instance_count", 1)}
     for row in result["entries"]:
         row["model"] = display_model(row.get("kind"), models.get(row.get("tmux_name")) or row.get("model"))
     print(result)
@@ -265,17 +265,40 @@ def forecast_text(window, observed_at, generated_at, stale):
     return result
 
 
-def codex_limit_lines(status):
+def codex_instance_tag(instance, count):
+    """Match the bottom bar's numbered Codex account label and gradient.
+
+    Parameters: instance - one-based Codex account id; count - number of registered accounts.
+    Returns: label and color pair for multiple accounts, or None when unavailable.
+    """
+    print(f"instance={instance} count={count}")
+    result = None
+    try:
+        if not isinstance(instance, bool) and not isinstance(count, bool):
+            index, total = int(instance), int(count)
+            if index >= 1 and total > 1:
+                ratio = min(1.0, (index - 1) / (total - 1))
+                first, last = (0x7e, 0xc8, 0xff), (0xa8, 0x56, 0xe8)
+                color = "#" + "".join(f"{math.floor(start + (end - start) * ratio + 0.5):02x}" for start, end in zip(first, last))
+                result = (f"CX{index}", color)
+    except (TypeError, ValueError, OverflowError):
+        pass
+    print(result)
+    return result
+
+
+def codex_limit_lines(status, instance_count):
     """Summarize each Codex account window with its own forecast color.
 
-    Parameters: status - taskbar poller's status document.
-    Returns: text and color pairs for account windows, or an unavailable line.
+    Parameters: status - taskbar poller's status document; instance_count - registered Codex account count.
+    Returns: labeled account rows with colors and window details.
     """
-    print(f"status={status}")
+    print(f"status={status} instance_count={instance_count}")
     clis = status.get("clis")
     codex = clis.get("codex") if isinstance(clis, dict) else {}
     codex = codex if isinstance(codex, dict) else {}
     accounts = codex.get("instances") or [codex]
+    count = max(instance_count if isinstance(instance_count, int) and not isinstance(instance_count, bool) else 1, len(accounts))
     result = []
     for account in accounts:
         if not isinstance(account, dict):
@@ -294,9 +317,11 @@ def codex_limit_lines(status):
                 summary = f"{label} {remaining}  ·  reset {reset}" if reset else f"{label} {remaining}  ·  reset unavailable"
                 pieces.append((summary, forecast, color))
         if pieces:
-            result.append((f"Codex {account.get('id', '')}".strip(), pieces))
+            tag = codex_instance_tag(account.get("id"), count)
+            label, label_color = tag if tag else (f"Codex {account.get('id', '')}".strip(), "#c0e1d6")
+            result.append((label, label_color, pieces))
     if not result:
-        result = [("Codex limits unavailable", [])]
+        result = [("Codex limits unavailable", "#c0e1d6", [])]
     print(result)
     return result
 
@@ -488,9 +513,15 @@ def draw_dashboard(canvas, snapshot):
     canvas.create_line(48 * scale, 126 * scale, width - 48 * scale, 126 * scale, fill="#2b4053", width=2)
     if not rows:
         canvas.create_text(width // 2, height // 2, text="No agents to display", fill="#95a8bd", font=("Sans", 24))
-    limit_lines = codex_limit_lines(snapshot.get("codex_status", {}))
+    codex_status = snapshot.get("codex_status", {})
+    status_clis = codex_status.get("clis", {}) if isinstance(codex_status, dict) else {}
+    codex = status_clis.get("codex", {}) if isinstance(status_clis, dict) else {}
+    accounts = codex.get("instances", []) if isinstance(codex, dict) else []
+    declared = snapshot.get("codex_instance_count", 1)
+    instance_count = max(declared if isinstance(declared, int) and not isinstance(declared, bool) else 1, len(accounts) if isinstance(accounts, list) else 0)
+    limit_lines = codex_limit_lines(codex_status, instance_count)
     rate_top = 143 * scale
-    limit_rows = sum(max(1, (len(windows) + 1) // 2) for _, windows in limit_lines)
+    limit_rows = sum(max(1, (len(windows) + 1) // 2) for _, _, windows in limit_lines)
     rate_bottom = (181 + 50 * limit_rows) * scale
     canvas.create_rectangle(48 * scale, rate_top, width - 48 * scale, rate_bottom, fill="#101f2d", outline="#294455", width=2)
     canvas.create_rectangle(48 * scale, rate_top, 53 * scale, rate_bottom, fill="#5ee5af", outline="")
@@ -498,9 +529,9 @@ def draw_dashboard(canvas, snapshot):
     limit_row = 0
     detail_start = 200 * scale
     detail_width = max(1, (width - 48 * scale - detail_start - 16 * scale) / 2)
-    for account, windows in limit_lines:
+    for account, account_color, windows in limit_lines:
         y = (178 + 50 * limit_row) * scale
-        canvas.create_text(68 * scale, y, anchor="nw", text=account, fill="#c0e1d6", font=("Sans", int(11 * scale), "bold"))
+        canvas.create_text(68 * scale, y, anchor="nw", text=account, fill=account_color, font=("Sans", int(11 * scale), "bold"))
         for index, (summary, forecast, line_color) in enumerate(windows):
             x = detail_start + (index % 2) * (detail_width + 16 * scale)
             window_y = y + (index // 2) * 50 * scale
@@ -567,7 +598,15 @@ def draw_dashboard(canvas, snapshot):
                 phase_label = clip_card_text(phase_label, max(8, int(detail_width / (7 * scale))))
                 progress_label = phase_label + (" · " + count_label if separator else "")
             canvas.create_text(x + 20 * scale, y + 65 * scale, anchor="nw", text=fit_card_text(canvas, project, left_width, int(11 * scale)), fill="#d5e2f0", font=("Sans", int(11 * scale)), width=left_width)
-            canvas.create_text(x + 20 * scale, y + 90 * scale, anchor="nw", text=fit_card_text(canvas, "  •  ".join(part for part in (kind, model, branch) if part), left_width, int(11 * scale)), fill="#95a8bd", font=("Sans", int(11 * scale)), width=left_width)
+            tag = codex_instance_tag(row.get("codex_instance"), instance_count) if kind == "CODEX" else None
+            if tag:
+                canvas.create_text(x + 20 * scale, y + 90 * scale, anchor="nw", text=tag[0], fill=tag[1], font=("Sans", int(11 * scale), "bold"), width=40 * scale)
+                model_x, model_width = x + 60 * scale, max(1, left_width - 40 * scale)
+                model_text = "  •  ".join(part for part in (model, branch) if part)
+            else:
+                model_x, model_width = x + 20 * scale, left_width
+                model_text = "  •  ".join(part for part in (kind, model, branch) if part)
+            canvas.create_text(model_x, y + 90 * scale, anchor="nw", text=fit_card_text(canvas, model_text, model_width, int(11 * scale)), fill="#95a8bd", font=("Sans", int(11 * scale)), width=model_width)
             canvas.create_text(x + card_width - 20 * scale, y + 65 * scale, anchor="ne", text=fit_card_text(canvas, progress_label, detail_width, int(10 * scale), True), fill="#e1e8ec", font=("Sans", int(10 * scale), "bold"), width=detail_width, justify="right")
             canvas.create_text(x + card_width - 20 * scale, y + 95 * scale, anchor="ne", text=fit_card_text(canvas, eta, detail_width, int(11 * scale)), fill="#c1d2df", font=("Sans", int(11 * scale)), width=detail_width, justify="right")
             context = row.get("session_context")

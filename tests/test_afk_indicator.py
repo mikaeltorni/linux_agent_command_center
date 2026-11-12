@@ -1382,7 +1382,7 @@ def test_limit_windows_share_each_account_row(monkeypatch, tmp_path):
     path.write_text(json.dumps(status))
     module.watch()
     calls = canvas.create_text.call_args_list
-    labels = [call for call in calls if call.kwargs.get("text") in ("Codex 1", "Codex 2")]
+    labels = [call for call in calls if call.kwargs.get("text") in ("CX1", "CX2")]
     five = [call for call in calls if str(call.kwargs.get("text", "")).startswith("5h ")]
     weekly = [call for call in calls if str(call.kwargs.get("text", "")).startswith("week ")]
     assert len(labels) == len(five) == len(weekly) == 2
@@ -1448,4 +1448,39 @@ def test_dashboard_clock_is_large_right_aligned_and_updates(monkeypatch, tmp_pat
     clocks = [call for call in canvas.create_text.call_args_list if call.kwargs.get("text") in expected]
     assert [call.kwargs["text"] for call in clocks] == expected
     assert all(call.kwargs.get("anchor") == "ne" and call.args[0] > 1400 and call.kwargs["font"][1] >= 28 for call in clocks)
+    print(None)
+
+
+def test_multiple_codex_instances_use_bottom_bar_labels_and_colors(monkeypatch, tmp_path):
+    """Match CX account tags and colors across cards and usage rows.
+
+    Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_codex_accounts", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 1600
+    canvas.winfo_height.return_value = 900
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    rows = [{"tmux_name": f"agent-{i}", "phase": "RUNNING", "kind": "codex"} for i in (1, 2)]
+    bar = {"codex_instance_count": 2, "providers": [{"agents": [{"tmux_name": f"agent-{i}", "codex_instance": i} for i in (1, 2)]}]}
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": rows}))
+    (tmp_path / "model_status_bar.json").write_text(json.dumps(bar))
+    path = tmp_path / "agentic-cli-status/status.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps({"clis": {"codex": {"instances": [{"id": i, "windows": [{"label": "5h", "used_percent": 10}]} for i in (1, 2)]}}}))
+    module.watch()
+    calls = canvas.create_text.call_args_list
+    for label, color in (("CX1", "#7ec8ff"), ("CX2", "#a856e8")):
+        matches = [call for call in calls if call.kwargs.get("text") == label]
+        assert len(matches) == 2 and all(call.kwargs.get("fill") == color for call in matches), matches
     print(None)
