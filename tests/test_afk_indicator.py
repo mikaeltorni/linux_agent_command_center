@@ -1170,3 +1170,38 @@ def test_afk_installer_bundles_provider_logos():
     for kind in ("codex", "claude", "grok", "qwen", "openrouter", "nvidia", "opencode", "cline", "api", "generic"):
         assert (root / "assets" / "afk-icons" / f"{kind}.png").is_file(), kind
     print(None)
+
+
+def test_long_card_text_stays_inside_its_column(monkeypatch, tmp_path):
+    """Keep long titles and branch details within narrow session cards.
+
+    Parameters: monkeypatch - isolated desktop and font metrics; tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    import tkinter.font
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_text_bounds", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 1600
+    canvas.winfo_height.return_value = 900
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
+    monkeypatch.setattr(tkinter.font, "Font", lambda **kwargs: MagicMock(measure=lambda value: len(value) * 12))
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    rows = [{"tmux_name": f"agent-{i}", "phase": "RUNNING", "kind": "codex", "project_path": "/work/a-really-long-project-name"} for i in range(5)]
+    agents = [{"tmux_name": f"agent-{i}", "title": "A very long title that must fit the card", "branch": "master", "model": "GPT-6.1 Terra"} for i in range(5)]
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": rows}))
+    (tmp_path / "model_status_bar.json").write_text(json.dumps({"providers": [{"agents": agents}]}))
+    module.watch()
+    texts = [call for call in canvas.create_text.call_args_list if call.kwargs.get("width")]
+    assert texts
+    for call in texts:
+        assert len(call.kwargs["text"]) * 12 <= call.kwargs["width"], call
+        assert "\n" not in call.kwargs["text"], call
+    print(None)
