@@ -1057,3 +1057,36 @@ def test_progress_fills_card_and_details_align_right(monkeypatch, tmp_path):
     details = [call for call in canvas.create_text.call_args_list if "Write code" in str(call.kwargs.get("text", "")) or "12m" in str(call.kwargs.get("text", ""))]
     assert len(details) == 2 and all(call.kwargs.get("anchor") == "ne" for call in details), details
     print(None)
+
+
+def test_session_cards_are_compact_and_preserve_details(monkeypatch, tmp_path):
+    """Fit short session cards with progress and identity on separate rows.
+
+    Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_compact_cards", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 1600
+    canvas.winfo_height.return_value = 900
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"tmux_name": f"agent-{i}", "phase": "RUNNING", "kind": "codex", "project_path": "/work/project"} for i in range(6)]}))
+    module.watch()
+    cards = [call for call in canvas.create_rectangle.call_args_list if call.kwargs.get("fill") == "#142235"]
+    assert len(cards) == 6
+    assert all(call.args[3] - call.args[1] <= 130 for call in cards), cards
+    assert len({call.args[1] for call in cards}) == 2
+    texts = [str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list]
+    assert sum("Awaiting plan" in text for text in texts) == 6
+    assert sum("Estimating time" in text for text in texts) == 6
+    assert sum("project" in text for text in texts) == 6
+    print(None)
