@@ -153,13 +153,17 @@ def grok_thread_goal_clock(registry_entry: dict[str, Any]) -> tuple[bool, dateti
     return result
 
 
-def codex_thread_goal_clock(registry_entry: dict[str, Any]) -> tuple[bool, datetime | None]:
-    """Read the exact selected account thread's active goal and creation clock.
+def codex_thread_goal_clock(
+    registry_entry: dict[str, Any], now: datetime | None = None,
+    task_started_at: datetime | None = None, session_started_at: datetime | None = None,
+) -> tuple[bool, datetime | None]:
+    """Read the selected account thread's active goal and accumulated runtime.
 
-    Parameters: registry_entry - session metadata with runtime thread and account home.
-    Returns: active-goal flag and UTC goal creation instant, if available.
+    Parameters: registry_entry - session metadata; now - observation time;
+        task_started_at - current turn start; session_started_at - terminal start.
+    Returns: active-goal flag and synthetic start for accumulated active time, if available.
     """
-    print(f"registry_entry={object.__repr__(registry_entry)}")
+    print(f"registry_entry={object.__repr__(registry_entry)} now={now} task_started_at={task_started_at} session_started_at={session_started_at}")
     result = (False, None)
     kind = str(registry_entry.get("kind") or "").strip().lower()
     thread_id = str(registry_entry.get("runtime_session_id") or "").strip()
@@ -173,15 +177,18 @@ def codex_thread_goal_clock(registry_entry: dict[str, Any]) -> tuple[bool, datet
                     f"{database.as_uri()}?mode=ro", uri=True, timeout=0.1
                 )) as connection:
                     columns = {row[1] for row in connection.execute("PRAGMA table_info(thread_goals)")}
-                    clock_column = "created_at_ms" if "created_at_ms" in columns else "NULL"
+                    clock_columns = ("time_used_seconds, updated_at_ms" if {"time_used_seconds", "updated_at_ms"} <= columns else "NULL, NULL")
                     row = connection.execute(
-                        f"SELECT status, {clock_column} FROM thread_goals WHERE thread_id = ?",
+                        f"SELECT status, {clock_columns} FROM thread_goals WHERE thread_id = ?",
                         (thread_id,),
                     ).fetchone()
                 if row is not None and row[0] == "active":
                     result = (True, None)
-                    if row[1] is not None:
-                        result = (True, datetime.fromtimestamp(int(row[1]) / 1000, timezone.utc))
+                    if row[1] is not None and row[2] is not None and now is not None and task_started_at is not None:
+                        updated = datetime.fromtimestamp(int(row[2]) / 1000, timezone.utc)
+                        baseline = max(moment for moment in (updated, task_started_at, session_started_at) if moment is not None)
+                        elapsed = max(0, int(row[1])) + max(0, (now - baseline).total_seconds())
+                        result = (True, now - timedelta(seconds=elapsed))
             except (sqlite3.Error, ValueError, TypeError, OverflowError, OSError) as exc:
                 print(f"goal clock unavailable: {exc}")
     print(result)
@@ -1389,7 +1396,9 @@ def build_agent_status_entries(
             reference,
         )
         native_goal_active, goal_started_at = (
-            grok_thread_goal_clock(reg) if kind == "grok" else codex_thread_goal_clock(reg)
+            grok_thread_goal_clock(reg) if kind == "grok" else codex_thread_goal_clock(
+                reg, reference, task_started_at, session_starts.get(tmux_name)
+            )
         )
         display_started_at = (goal_started_at if native_goal_active and task_started_at is not None
                               and goal_started_at is not None else task_started_at)

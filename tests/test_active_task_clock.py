@@ -150,17 +150,19 @@ def test_goal_clock_survives_working_turn_resets(goal_status, tmp_path, monkeypa
     now = datetime(2026, 10, 7, 12, 0, tzinfo=timezone.utc)
     goal_start = now - timedelta(minutes=20)
     with sqlite3.connect(home / "goals_1.sqlite") as db:
-        db.execute("CREATE TABLE thread_goals (thread_id TEXT, status TEXT, created_at_ms INTEGER)")
-        db.execute("INSERT INTO thread_goals VALUES (?, ?, ?)",
-                   ("thread", goal_status, int(goal_start.timestamp() * 1000)))
-        db.execute("INSERT INTO thread_goals VALUES (?, ?, ?)",
-                   ("foreign", "active", int((now - timedelta(days=2)).timestamp() * 1000)))
+        db.execute("CREATE TABLE thread_goals (thread_id TEXT, status TEXT, created_at_ms INTEGER, updated_at_ms INTEGER, time_used_seconds INTEGER)")
+        db.execute("INSERT INTO thread_goals VALUES (?, ?, ?, ?, ?)",
+                   ("thread", goal_status, int(goal_start.timestamp() * 1000), int(now.timestamp() * 1000), 1200))
+        db.execute("INSERT INTO thread_goals VALUES (?, ?, ?, ?, ?)",
+                   ("foreign", "active", int((now - timedelta(days=2)).timestamp() * 1000), int(now.timestamp() * 1000), 42))
     agent = {"token": "clock", "kind": "codex", "feature_key": "clock", "active_turn": True}
     state = {"agents": {"clock": agent}}
     registry = [{"id": "clock", "kind": "codex", "tmux_name": "acc-clock",
         "runtime_session_id": "thread", "launch_env": {"CODEX_AGENT_FEATURE_KEY": "clock", "CODEX_HOME": str(home)}}]
     activity = {}
     for turn in (now, now + timedelta(seconds=60)):
+        with sqlite3.connect(home / "goals_1.sqlite") as db:
+            db.execute("UPDATE thread_goals SET time_used_seconds = ?, updated_at_ms = ? WHERE thread_id = 'thread'", (1200 + int((turn - now).total_seconds()), int(turn.timestamp() * 1000)))
         agent["active_started_at"] = turn.isoformat()
         rows = build_agent_status_entries(state, registry, now=turn + timedelta(seconds=5),
             capture_pane=lambda name: "• Working (5s • esc to interrupt)\n› ",
@@ -181,8 +183,8 @@ def test_goal_clock_survives_working_turn_resets(goal_status, tmp_path, monkeypa
     assert idle.run_started_at is None
     # A newly created goal intentionally starts a new clock.
     with sqlite3.connect(home / "goals_1.sqlite") as db:
-        db.execute("UPDATE thread_goals SET status = 'active', created_at_ms = ? WHERE thread_id = 'thread'",
-                   (int((now + timedelta(seconds=100)).timestamp() * 1000),))
+        db.execute("UPDATE thread_goals SET status = 'active', created_at_ms = ?, updated_at_ms = ?, time_used_seconds = 1 WHERE thread_id = 'thread'",
+                   (int((now + timedelta(seconds=100)).timestamp() * 1000), int((now + timedelta(seconds=101)).timestamp() * 1000)))
     agent["active_turn"] = True
     agent["active_started_at"] = (now + timedelta(seconds=101)).isoformat()
     replaced = build_agent_status_entries(state, registry, now=now + timedelta(seconds=105),
@@ -218,4 +220,26 @@ def test_workflow_estimate_uses_task_clock_under_goal_clock(tmp_path, monkeypatc
         state_dir=tmp_path, now=now)
     assert history.observe.call_args.kwargs["run_started_at"] == task_start
     assert snapshot["entries"][0]["task_time_estimate"] == {"status": "learning"}
+    print(None)
+
+
+def test_goal_runtime_excludes_shutdown_gap(tmp_path):
+    """Publish accumulated goal work plus the current live interval.
+
+    Parameters: tmp_path - isolated native goal store.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    import sqlite3
+    now = datetime(2026, 10, 7, 17, 0, tzinfo=timezone.utc)
+    with sqlite3.connect(tmp_path / "goals_1.sqlite") as db:
+        db.execute("CREATE TABLE thread_goals (thread_id TEXT, status TEXT, created_at_ms INTEGER, updated_at_ms INTEGER, time_used_seconds INTEGER)")
+        db.execute("INSERT INTO thread_goals VALUES (?, ?, ?, ?, ?)", ("thread", "active", int((now - timedelta(hours=5)).timestamp() * 1000), int((now - timedelta(hours=4)).timestamp() * 1000), 3600))
+    state = {"agents": {"clock": {"token": "clock", "kind": "codex", "feature_key": "clock", "active_turn": True, "active_started_at": (now - timedelta(seconds=30)).isoformat()}}}
+    registry = [{"id": "clock", "kind": "codex", "tmux_name": "acc-clock", "runtime_session_id": "thread", "launch_env": {"CODEX_AGENT_FEATURE_KEY": "clock", "CODEX_HOME": str(tmp_path)}}]
+    row = build_agent_status_entries(state, registry, now=now, capture_pane=lambda name: "• Working (30s • esc to interrupt)\n› ", tmux_has_session=lambda name: True, activity_state={})[0]
+    assert row.run_started_at == now - timedelta(seconds=3630)
+    state["agents"]["clock"]["active_started_at"] = (now - timedelta(hours=5)).isoformat()
+    row = build_agent_status_entries(state, registry, now=now, capture_pane=lambda name: "• Working (30s • esc to interrupt)\n› ", tmux_has_session=lambda name: True, tmux_session_starts=lambda: {"acc-clock": now - timedelta(seconds=30)}, activity_state={})[0]
+    assert row.run_started_at == now - timedelta(seconds=3630)
     print(None)
