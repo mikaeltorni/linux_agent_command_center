@@ -2596,7 +2596,10 @@ pending steps; wider gaps distinguish phases and features. An unavailable plan
 has a neutral background. Cards show the observed or selected model name and
 elapsed running time when the run start is known. Each card also shows an
 estimated remaining time when ACC has enough data; otherwise it says it is
-estimating. The display also shows
+estimating. When available, a short active goal or latest human prompt appears
+below the session details; goal text is purple and prompt text is gray. The
+status-bar hover and workspace menu also show this context for running sessions.
+The display also shows
 Codex account limits and
 projected exhaustion times without a hover, when the separate agentic CLI
 status poller has readings. The window is
