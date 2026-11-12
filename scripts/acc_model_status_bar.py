@@ -533,7 +533,8 @@ def session_context(registry_entry: dict[str, Any], goal_active: bool) -> dict[s
     runtime_id = str(registry_entry.get("runtime_session_id") or "").strip()
     env = registry_entry.get("launch_env") or {}
     env = env if isinstance(env, dict) else {}
-    home = str(env.get("CODEX_HOME") or "").strip()
+    default_home = Path.home() / ".codex" if kind in {"codex", "qwen", "openrouter", "nvidia", "api"} else ""
+    home = str(env.get("CODEX_HOME") or default_home).strip()
     objective = ""
     if runtime_id and home and kind in {"codex", "qwen", "openrouter", "nvidia", "api", "grok"}:
         database = Path(home).expanduser() / "goals_1.sqlite"
