@@ -20,6 +20,7 @@ from datetime import date, datetime, timedelta, timezone
 
 from agent_run_start import run_phase_is_active
 from agent_model_catalog import model_specs, spoken_model_name
+from agent_task_estimation import task_time_dimensions
 
 
 def read_snapshot(path):
@@ -152,6 +153,29 @@ def read_session_models(path):
     return result
 
 
+def read_session_efforts(path):
+    """Read explicit reasoning selectors from the saved session registry.
+
+    Parameters: path - registry JSON file path.
+    Returns: mapping from tmux session name to recorded effort.
+    """
+    print(f"path={path}")
+    result = {}
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+        sessions = document.get("sessions", {}) if isinstance(document, dict) else {}
+        rows = sessions.values() if isinstance(sessions, dict) else sessions if isinstance(sessions, list) else []
+        for row in rows:
+            if isinstance(row, dict) and row.get("tmux_name"):
+                _, effort = task_time_dimensions(row)
+                if effort:
+                    result[str(row["tmux_name"])] = effort
+    except (OSError, ValueError):
+        pass
+    print(result)
+    return result
+
+
 def display_model(kind, model):
     """Resolve known model IDs or speech labels to their visual catalog name.
 
@@ -169,13 +193,13 @@ def display_model(kind, model):
     return result
 
 
-def workspace_snapshot(snapshot, bar, models):
+def workspace_snapshot(snapshot, bar, models, efforts=None):
     """Join the workspace bar's metadata to the published status entries.
 
-    Parameters: snapshot - agent status document; bar - model status bar document; models - tmux to actual model mapping.
+    Parameters: snapshot - agent status document; bar - model status bar document; models - tmux to actual model mapping; efforts - tmux to recorded effort mapping.
     Returns: status document with workspace, title, model and branch information.
     """
-    print(f"snapshot={snapshot} bar={bar} models={models}")
+    print(f"snapshot={snapshot} bar={bar} models={models} efforts={efforts}")
     providers = bar.get("providers", [])
     metadata = {}
     for provider in providers if isinstance(providers, list) else []:
@@ -187,6 +211,7 @@ def workspace_snapshot(snapshot, bar, models):
     result = {"entries": [{**metadata.get(row.get("tmux_name"), {}), **row} for row in entries if isinstance(row, dict)] if isinstance(entries, list) else [], "codex_instance_count": bar.get("codex_instance_count", 1)}
     for row in result["entries"]:
         row["model"] = display_model(row.get("kind"), models.get(row.get("tmux_name")) or row.get("model"))
+        row["reasoning_effort"] = (efforts or {}).get(row.get("tmux_name")) or row.get("reasoning_effort")
     print(result)
     return result
 
@@ -732,6 +757,12 @@ def draw_dashboard(canvas, snapshot):
             else:
                 model_x, model_width = x + 20 * scale, left_width
                 model_text = "  •  ".join(part for part in (kind, model, branch) if part)
+            effort = str(row.get("reasoning_effort") or "").strip().lower()
+            effort_colors = {"minimal": "#70e7a4", "low": "#42e68b", "medium": "#b5dd59", "high": "#ffc64f", "xhigh": "#ff9860", "max": "#f37cbd", "ultra": "#c39bff"}
+            if effort in effort_colors:
+                reserve = min(model_width * .45, max(48, len(effort) * 8 + 12) * scale)
+                canvas.create_text(model_x + model_width, y + 90 * scale, anchor="ne", text=effort.upper(), fill=effort_colors[effort], font=("Sans", int(10 * scale), "bold"), width=reserve)
+                model_width = max(1, model_width - reserve - 6 * scale)
             canvas.create_text(model_x, y + 90 * scale, anchor="nw", text=fit_card_text(canvas, model_text, model_width, int(11 * scale)), fill="#95a8bd", font=("Sans", int(11 * scale)), width=model_width)
             canvas.create_text(x + card_width - 20 * scale, y + 65 * scale, anchor="ne", text=fit_card_text(canvas, progress_label, detail_width, int(10 * scale), True), fill="#e1e8ec", font=("Sans", int(10 * scale), "bold"), width=detail_width, justify="right")
             canvas.create_text(x + card_width - 20 * scale, y + 95 * scale, anchor="ne", text=fit_card_text(canvas, eta, detail_width, int(11 * scale)), fill="#c1d2df", font=("Sans", int(11 * scale)), width=detail_width, justify="right")
@@ -831,7 +862,8 @@ def watch():
         status = read_snapshot(state / "agent_status_snapshot.json") if is_idle else {}
         should_show = is_idle and bool(running_entries(status))
         if should_show:
-            snapshot = workspace_snapshot(status, read_snapshot(state / "model_status_bar.json"), read_session_models(state / "sessions/registry.json"))
+            registry = state / "sessions/registry.json"
+            snapshot = workspace_snapshot(status, read_snapshot(state / "model_status_bar.json"), read_session_models(registry), read_session_efforts(registry))
             status_root = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
             snapshot["codex_status"] = read_snapshot(status_root / "agentic-cli-status/status.json")
             snapshot["daily_activity"] = read_snapshot(state / "daily_activity.json")
