@@ -246,6 +246,28 @@ def local_timestamp(value):
     return result
 
 
+def reset_countdown(value, now):
+    """Format the live time remaining before a published usage reset.
+
+    Parameters: value - reset epoch from the usage poller; now - current epoch seconds.
+    Returns: countdown, reset-due label, or None when no valid reset exists.
+    """
+    print(f"value={value} now={now}")
+    epoch = finite_number(value)
+    reference = finite_number(now)
+    result = None
+    if epoch is not None and reference is not None and local_timestamp(epoch) is not None:
+        remaining = math.ceil(epoch - reference)
+        if remaining <= 0:
+            result = "reset due"
+        else:
+            hours, remainder = divmod(remaining, 3600)
+            minutes, seconds = divmod(remainder, 60)
+            result = f"{hours}:{minutes:02d}:{seconds:02d}"
+    print(result)
+    return result
+
+
 def forecast_text(window, observed_at, generated_at, stale):
     """Compare the published exhaustion projection with its matching reset.
 
@@ -340,6 +362,7 @@ def codex_limit_lines(status, instance_count):
     accounts = codex.get("instances") or [codex]
     count = max(instance_count if isinstance(instance_count, int) and not isinstance(instance_count, bool) else 1, len(accounts))
     result = []
+    now = time.time()
     for account in accounts:
         if not isinstance(account, dict):
             continue
@@ -358,7 +381,10 @@ def codex_limit_lines(status, instance_count):
                 else:
                     forecast, color = forecast_text(window, account.get("observed_at"), status.get("generated_at"), bool(account.get("stale")))
                 remaining = f"{max(0, min(100, round(100 - used)))}% left" if used is not None else "usage unavailable"
+                countdown = reset_countdown(window.get("resets_at"), now)
                 summary = f"{label} {remaining}  ·  reset {reset}" if reset else f"{label} {remaining}  ·  reset unavailable"
+                if countdown:
+                    summary += f"  ·  {countdown}"
                 pieces.append((summary, forecast, color))
         if pieces:
             tag = codex_instance_tag(account.get("id"), count)
