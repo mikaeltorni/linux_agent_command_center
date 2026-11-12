@@ -1972,3 +1972,35 @@ def test_spotify_artist_metadata_handles_escaping_and_absence(monkeypatch):
     reply = "({'PlaybackStatus': <'Paused'>, 'Metadata': <{'xesam:title': <'A Song'>, 'xesam:artist': <['Artist']>}>},)"
     assert module.query_spotify_playback() is None
     print(None)
+
+
+def test_afk_context_uses_color_without_goal_or_prompt_prefix(monkeypatch, tmp_path):
+    """Display goal and prompt text in their colors without artificial prefixes.
+
+    Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_unprefixed_context", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 1600
+    canvas.winfo_height.return_value = 900
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda: None)
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    rows = [{"phase": "RUNNING", "session_context": {"kind": "goal", "text": "Build the feature"}}, {"phase": "RUNNING", "session_context": {"kind": "prompt", "text": "Check the result"}}]
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": rows}))
+    module.watch()
+    calls = canvas.create_text.call_args_list
+    goal = next(call for call in calls if call.kwargs.get("text") == "Build the feature")
+    prompt = next(call for call in calls if call.kwargs.get("text") == "Check the result")
+    assert goal.kwargs["fill"] == "#c59af4"
+    assert prompt.kwargs["fill"] == "#a9bac8"
+    print(None)
