@@ -1663,3 +1663,52 @@ def test_afk_shows_shared_daily_activity_at_bottom(monkeypatch, tmp_path):
     texts = [str(call.kwargs.get("text", "")) for call in calls]
     assert any("7" in text and "★2" in text and "12K" in text for text in texts), texts
     print(None)
+
+
+def test_afk_heading_shows_playing_spotify_track(monkeypatch, tmp_path):
+    """Show the playing Spotify song with a musical note in the heading.
+
+    Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_spotify_title", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 1600
+    canvas.winfo_height.return_value = 900
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda: "Example Song", raising=False)
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
+    module.watch()
+    texts = [str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list]
+    assert "♫ Example Song" in texts, texts
+    assert "Agent activity" not in texts
+    print(None)
+
+
+def test_spotify_playback_query_accepts_only_playing_song(monkeypatch):
+    """Read a playing Spotify title from MPRIS without treating paused media as playing.
+
+    Parameters: monkeypatch - isolated D-Bus subprocess.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import importlib.util
+    from types import SimpleNamespace
+    spec = importlib.util.spec_from_file_location("afk_spotify_query", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    reply = "({'PlaybackStatus': <'Playing'>, 'Metadata': <{'xesam:title': <'A Song'>}>},)"
+    monkeypatch.setattr(module.subprocess, "run", lambda *args, **kwargs: SimpleNamespace(returncode=0, stdout=reply))
+    assert module.query_spotify_playback() == "A Song"
+    reply = "({'PlaybackStatus': <'Paused'>, 'Metadata': <{'xesam:title': <'A Song'>}>},)"
+    assert module.query_spotify_playback() is None
+    print(None)
