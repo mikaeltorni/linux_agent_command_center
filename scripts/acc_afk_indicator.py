@@ -872,6 +872,36 @@ def draw_music_note(canvas, x, y, scale):
     print(None)
 
 
+def compact_context_images(text):
+    """Replace image attachment paths with numbered inline image markers.
+
+    Parameters: text - goal or prompt text containing optional image file references.
+    Returns: readable text with adjacent image references grouped in order.
+    """
+    print(f"text={text}")
+    pattern = re.compile(r"(?i)\bimage\s+file:\s*(?:file://)?(?:/|~/)[^\s]*?\.(?:png|jpe?g|gif|webp|bmp)(?=\s|$|[A-Za-z])")
+    matches = list(pattern.finditer(text))
+    parts = []
+    previous_end = 0
+    previous_marker = False
+    for number, match in enumerate(matches, 1):
+        between = text[previous_end:match.start()]
+        if previous_marker and not between.strip():
+            parts[-1] += f",{number}"
+        else:
+            parts.append(between)
+            parts.append(f"🖼 {number}")
+        previous_end = match.end()
+        previous_marker = True
+    tail = text[previous_end:]
+    if matches and tail and not tail[0].isspace() and tail[0].isalnum():
+        tail = " " + tail
+    parts.append(tail)
+    result = "".join(parts)
+    print(result)
+    return result
+
+
 def draw_dashboard(canvas, snapshot):
     """Draw a color-coded card for every published agent on the dashboard.
 
@@ -1022,7 +1052,7 @@ def draw_dashboard(canvas, snapshot):
             context = row.get("session_context")
             if isinstance(context, dict) and isinstance(context.get("text"), str) and context["text"].strip():
                 is_goal = context.get("kind") == "goal"
-                context_text = clip_card_text(context["text"], max(20, int((card_width - 40 * scale) / (7 * scale))))
+                context_text = clip_card_text(compact_context_images(context["text"]), max(20, int((card_width - 40 * scale) / (7 * scale))))
                 canvas.create_text(x + 20 * scale, y + 121 * scale, anchor="nw", text=fit_card_text(canvas, context_text, card_width - 40 * scale, int(10 * scale)), fill="#c59af4" if is_goal else "#a9bac8", font=("Sans", int(10 * scale)), width=card_width - 40 * scale)
         cursor += ((len(agents) + columns - 1) // columns) * (card_height + gap) + gap
     footer_top = max(0, height - 230 * scale)
