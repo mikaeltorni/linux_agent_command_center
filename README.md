@@ -2607,7 +2607,8 @@ show this context for running sessions. The header shows the Spotify track when
 its MPRIS player reports playback, or “No song playing” otherwise. At the
 bottom, a pinned twelve-week activity grid uses ACC’s shared daily commit, star and
 token snapshot, the same source used by Phrase Automation Notes. Weeks run
-newest first; their headers and teal meters summarize weekly token usage. ACC
+newest first; their headers and teal meters summarize weekly token usage. Token
+totals of one billion or more use a `B` suffix (for example, `1.5B`). ACC
 refreshes the snapshot in the background while the tracker monitor runs.
 
 The Codex usage section shows each account on one row, with its 5h and weekly
