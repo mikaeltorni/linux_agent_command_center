@@ -89,6 +89,17 @@ sampled. Missing or failed speech delivery remains eligible for retry. A delayed
 completion hook cannot announce an aborted turn as finished. Interruption speech
 respects the global mute setting; `acc silent off` restores audible alerts.
 
+Codex/CX completion speech waits while the conversation's native goal is active.
+A Stop hook can end an intermediate turn before the next automatic goal turn;
+`agent-command-center turn-complete --token RUN_ID --turn-id TURN_ID` suppresses
+finish speech and workflow completion during that gap. Direct hook announcements
+through `agent-command-center announce --event finish --voice VOICE --codex-home HOME
+--feature-key SESSION_KEY` use the same goal check. The check follows the exact
+thread and selected account, including after CX account switching. Suppressed
+hooks leave completion deduplication available for the final turn. “All agents
+finished” also stays silent between active-goal turns. Paused, completed and
+missing goals retain normal turn-completion behavior.
+
 `agent-command-center monitor` continuously tracks these sessions;
 `agent-command-center watch-sessions-once` runs one scan and publishes status.
 A fresh Codex window shows `INIT` in muted blue-gray (`#7f8ea3`) until its
