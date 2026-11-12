@@ -1873,3 +1873,37 @@ def test_crowded_afk_cards_cycle_behind_pinned_activity(monkeypatch):
         assert raised < footer
     assert offsets[0] == 0 and offsets[2] < offsets[1] < offsets[0]
     print(None)
+
+
+def test_afk_daily_and_weekly_token_totals_use_billions(monkeypatch, tmp_path):
+    """Show billion-token daily cells and weekly headers while retaining millions.
+
+    Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from datetime import date
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_billion_tokens", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 1600
+    canvas.winfo_height.return_value = 900
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda: None)
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
+    activity = tmp_path / "daily_activity.json"
+    for amount, expected in ((999000000, "999.0M"), (1000000000, "1.0B"), (1500000000, "1.5B")):
+        canvas.reset_mock()
+        activity.write_text(json.dumps({"daily": {"tokens": {date.today().isoformat(): amount}}}))
+        module.watch()
+        texts = [str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list]
+        assert expected in texts, (amount, texts)
+        assert any(text.startswith("W") and expected in text for text in texts), (amount, texts)
+    print(None)
