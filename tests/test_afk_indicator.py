@@ -1912,3 +1912,57 @@ def test_afk_daily_and_weekly_token_totals_use_billions(monkeypatch, tmp_path):
         assert expected in texts, (amount, texts)
         assert any(text.startswith("W") and expected in text for text in texts), (amount, texts)
     print(None)
+
+
+def test_afk_shows_spotify_artists_and_title_from_mpris(monkeypatch, tmp_path):
+    """Display the playing Spotify artists and title with the existing note icon.
+
+    Parameters: monkeypatch - isolated desktop and MPRIS probes; tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_spotify_artist", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 1600
+    canvas.winfo_height.return_value = 900
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
+    monkeypatch.setattr(module, "spotify_playback_title", module.query_spotify_playback)
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
+    reply = '''({'PlaybackStatus': <'Playing'>, 'Metadata': <{'xesam:title': <'Big Boss Returns'>, 'xesam:artist': <['Metal Gear Solid', 'Guest Artist']>}>},)'''
+    monkeypatch.setattr(module.subprocess, "run", lambda *args, **kwargs: SimpleNamespace(returncode=0, stdout=reply))
+    module.watch()
+    texts = [str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list]
+    assert "Metal Gear Solid, Guest Artist - Big Boss Returns" in texts, texts
+    assert len([call for call in canvas.create_oval.call_args_list if call.kwargs.get("tags") == "spotify-note"]) == 2
+    print(None)
+
+
+def test_spotify_artist_metadata_handles_escaping_and_absence(monkeypatch):
+    """Preserve quoted artists and fall back to the song when artists are missing.
+
+    Parameters: monkeypatch - isolated MPRIS subprocess.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import importlib.util
+    from types import SimpleNamespace
+    spec = importlib.util.spec_from_file_location("afk_spotify_artist_edges", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    reply = '''({'PlaybackStatus': <'Playing'>, 'Metadata': <{'xesam:title': <'A Song'>, 'xesam:artist': <["Artist's Name"]>}>},)'''
+    monkeypatch.setattr(module.subprocess, "run", lambda *args, **kwargs: SimpleNamespace(returncode=0, stdout=reply))
+    assert module.query_spotify_playback() == "Artist's Name - A Song"
+    reply = "({'PlaybackStatus': <'Playing'>, 'Metadata': <{'xesam:title': <'A Song'>, 'xesam:artist': <[]>}>},)"
+    assert module.query_spotify_playback() == "A Song"
+    reply = "({'PlaybackStatus': <'Paused'>, 'Metadata': <{'xesam:title': <'A Song'>, 'xesam:artist': <['Artist']>}>},)"
+    assert module.query_spotify_playback() is None
+    print(None)
