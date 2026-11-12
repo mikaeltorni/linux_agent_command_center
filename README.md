@@ -2586,21 +2586,28 @@ bash install.sh --uninstall codex_wrapper
 The optional `afk_indicator` installer component shows published ACC agent
 statuses as color-coded agent cards grouped by the workspace used by the ACC
 status bar after desktop inactivity. Only sessions in the tracker’s `RUNNING`
-phase appear; completed, stopped, and waiting sessions are omitted. The window
-stays hidden when no agents are running and closes if the last running agent
-finishes; it appears again if another agent starts while the desktop is idle.
+phase and sessions with a future auto-continue deadline appear; ordinary
+completed, stopped, and waiting sessions are omitted. The window stays hidden
+when neither an agent is running nor a resume is scheduled, and appears again
+when one becomes eligible while the desktop is idle. Scheduled cards show their
+resume countdown.
 Each compact card uses its whole background as a segmented workflow progress
 bar, with the phase and progress details on the right. Muted phase colors and
 a brighter lower edge distinguish completed phases, the current step, and
 pending steps; wider gaps distinguish phases and features. An unavailable plan
 has a neutral background. Cards show provider logos, the observed or selected
-model, and elapsed running time when the run start is known. When multiple Codex
+model, recorded launch reasoning effort with a color-coded level, and elapsed
+running time when the run start is known. When multiple Codex
 accounts are registered, their `CX1`, `CX2`, and other tags use the same colors
 as the status bar. Each card also shows an estimated remaining time when ACC has
 enough data; otherwise it says it is estimating. When available, a short active
 goal or latest human prompt appears below the session details; goal text is
 purple and prompt text is gray. The status-bar hover and workspace menu also
-show this context for running sessions.
+show this context for running sessions. The header shows the Spotify track when
+its MPRIS player reports playback, or “No song playing” otherwise. At the
+bottom, a twelve-week activity grid uses ACC’s shared daily commit, star and
+token snapshot, the same source used by Phrase Automation Notes. ACC refreshes
+the snapshot in the background while the tracker monitor runs.
 
 The Codex usage section shows each account on one row, with its 5h and weekly
 windows side by side. Each available window shows its local reset time. The
