@@ -2596,8 +2596,8 @@ bar, with the phase and progress details on the right. Muted phase colors and
 a brighter lower edge distinguish completed phases, the current step, and
 pending steps; wider gaps distinguish phases and features. An unavailable plan
 has a neutral background. Cards show provider logos, the observed or selected
-model, recorded launch reasoning effort with a color-coded level, and elapsed
-running time when the run start is known. When multiple Codex
+model, recorded launch reasoning effort immediately to its right in a color-coded
+level, and elapsed running time when the run start is known. When multiple Codex
 accounts are registered, their `CX1`, `CX2`, and other tags use the same colors
 as the status bar. Each card also shows an estimated remaining time when ACC has
 enough data; otherwise it says it is estimating. When available, a short active
