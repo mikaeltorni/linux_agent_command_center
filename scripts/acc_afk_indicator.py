@@ -402,7 +402,6 @@ def draw_dashboard(canvas, snapshot):
             project = clip_card_text(Path(project).name or project, max_title + 5)
             agent = clip_card_text(agent, max(8, max_title - len(phase) - 3))
             kind = str(row.get("kind") or "agent").upper()
-            age = str(row.get("last_activity_ago") or "—")
             duration = elapsed_run_time(row.get("run_started_at"), datetime.now(timezone.utc))
             model = str(row.get("model") or "")
             branch = str(row.get("branch") or "")
@@ -423,7 +422,7 @@ def draw_dashboard(canvas, snapshot):
                 canvas.create_rectangle(x + 20 * scale, y + 144 * scale, x + card_width - 20 * scale, y + 153 * scale, fill="#303440", outline="")
                 if fraction is not None and fraction > 0:
                     canvas.create_rectangle(x + 20 * scale, y + 144 * scale, x + 20 * scale + (card_width - 40 * scale) * fraction, y + 153 * scale, fill="#ffc64f", outline="")
-            canvas.create_text(x + 20 * scale, y + 154 * scale, anchor="nw", text=clip_card_text(f"{eta}  ·  last activity {age}", max_title + 5), fill="#b6c8d8", font=("Sans", int(11 * scale)))
+            canvas.create_text(x + 20 * scale, y + 154 * scale, anchor="nw", text=clip_card_text(eta, max_title + 5), fill="#b6c8d8", font=("Sans", int(11 * scale)))
         cursor += ((len(agents) + columns - 1) // columns) * (card_height + gap) + gap
     canvas.configure(scrollregion=(0, 0, width, max(height, cursor)))
     print(None)
