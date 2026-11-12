@@ -740,13 +740,12 @@ def draw_dashboard(canvas, snapshot):
     scale = max(0.1, min(2.0, max(1.0, width / 1600), width / 800, height / 600))
     palette = {"RUNNING": "#42e68b", "DONE": "#58d9aa", "WAITING": "#f5c451", "STOPPED": "#ff7185", "ERROR": "#ff7185", "DRAFT": "#a78bfa"}
     canvas.create_rectangle(0, 0, width, 7, fill="#5ee5af", outline="")
-    canvas.create_text(48 * scale, 26 * scale, anchor="nw", text="AGENT COMMAND CENTER   /   LIVE OVERVIEW", fill="#86a9bf", font=("Sans", int(11 * scale), "bold"))
     title = snapshot.get("spotify_title")
     heading = str(title) if title else "No song playing"
     heading_x = 90 * scale if title else 48 * scale
     if title:
-        draw_music_note(canvas, 48 * scale, 63 * scale, scale)
-    canvas.create_text(heading_x, 58 * scale, anchor="nw", text=fit_card_text(canvas, heading, width - heading_x - 352 * scale, int(28 * scale), True), fill="#f4f8ff", font=("Sans", int(28 * scale), "bold"))
+        draw_music_note(canvas, 48 * scale, 31 * scale, scale)
+    canvas.create_text(heading_x, 26 * scale, anchor="nw", text=fit_card_text(canvas, heading, width - heading_x - 352 * scale, int(28 * scale), True), fill="#f4f8ff", font=("Sans", int(28 * scale), "bold"))
     canvas.create_text(width - 48 * scale, 24 * scale, anchor="ne", text=datetime.now().astimezone().strftime("%H:%M:%S"), fill="#f4f8ff", font=("Sans", int(30 * scale), "bold"))
     canvas.create_text(width - 48 * scale, 82 * scale, anchor="ne", text=f"●  {len(rows)} AGENTS TRACKED", fill="#5ee5af", font=("Sans", int(12 * scale), "bold"))
     canvas.create_line(48 * scale, 126 * scale, width - 48 * scale, 126 * scale, fill="#2b4053", width=2)
