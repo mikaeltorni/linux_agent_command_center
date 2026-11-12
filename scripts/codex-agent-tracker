@@ -100,7 +100,7 @@ from stale_pane_monitor import capture_pane_tail, native_interruption_times, res
 from rate_limit_timer import read_status as read_rate_limit_status, timer_for_kind
 from agent_workflow_status import (restart_registered_workflow, finish_registered_workflow,
     native_workflow_continuation, workflow_prompt_mode, parse_native_workflow_prompt)
-from agent_status_publisher import announce_zero_running_agents, background_status_publisher, claim_all_agents_finished, hook_running_snapshot, provider_error_message, publish_agent_status_tick, read_status_snapshot
+from agent_status_publisher import announce_zero_running_agents, background_status_publisher, claim_all_agents_finished, codex_thread_has_active_goal, hook_running_snapshot, provider_error_message, publish_agent_status_tick, read_status_snapshot
 from tracker_sessions import (
     SESSION_KINDS,
     TITLE_RESCAN_INTERVAL_SECONDS,
@@ -6404,6 +6404,29 @@ def announce_recently_spoken(event: str, project_name: str, text: str) -> bool:
     return False
 
 
+def completion_has_active_goal(feature_key: str, codex_home: str, runtime_id: str = "") -> bool:
+    """Read completion eligibility from the exact conversation's selected account.
+
+    Parameters: feature_key - stable launch identity; codex_home - fallback account home;
+        runtime_id - exact native thread identity when no registry binding exists.
+    Returns: True when that conversation's native goal remains active.
+    """
+    print(f"feature_key={feature_key} codex_home={codex_home} runtime_id={runtime_id}")
+    for row in list_sessions():
+        env = row.get("launch_env") or {}
+        if feature_key and env.get("CODEX_AGENT_FEATURE_KEY") == feature_key:
+            if row.get("runtime_session_id"):
+                result = codex_thread_has_active_goal(row)
+                print(result)
+                return result
+    result = codex_thread_has_active_goal({
+        "kind": "codex", "runtime_session_id": runtime_id,
+        "launch_env": {"CODEX_HOME": codex_home},
+    })
+    print(result)
+    return result
+
+
 def cmd_announce(args) -> int:
     """Speak a start or finish announcement by delegating to the agent-tts engine.
 
@@ -6412,13 +6435,18 @@ def cmd_announce(args) -> int:
     re-fired announcements against tracker state — then hands the wording,
     workspace suffix, synthesis, and playback to the ``agent-tts`` engine.
 
-    Args:
-        args: Parsed argparse namespace describing the announcement.
-
-    Returns:
-        0 always; a missing engine simply produces no speech.
+    Parameters: args - parsed argparse namespace describing the announcement.
+    Returns: zero after speech delegation or suppression for an active goal/duplicate.
     """
+    print(f"args={args}")
     codex_home = Path(args.codex_home).expanduser()
+    feature_key = getattr(args, "feature_key", "") or ""
+    if args.event == "finish" and completion_has_active_goal(
+        feature_key, str(codex_home), feature_key
+    ):
+        append_log(f"finish speech suppressed for active goal feature_key={feature_key}")
+        print(0)
+        return 0
     explicit_message = (args.completion_message or "").strip()
     model_name = getattr(args, "model_name", "") or ""
     # De-dupe BEFORE building the (potentially OpenRouter-backed, CPU-heavy)
@@ -6439,6 +6467,7 @@ def cmd_announce(args) -> int:
     )
     if announce_recently_spoken(args.event, args.project_name or "", signature):
         append_log(f"dedup announce event={args.event} project={args.project_name or ''}")
+        print(0)
         return 0
     # Finish announcements gain a feature label compressed from the prompt via
     # OpenRouter, e.g. "Project X done with <feature>". The label is cached by
@@ -6452,7 +6481,6 @@ def cmd_announce(args) -> int:
             codex_home,
             args.project_path or "",
         ]
-        feature_key = getattr(args, "feature_key", "") or ""
         if feature_key:
             summary_args.append(feature_key)
         completion_message = summarized_completion_message(*summary_args)
@@ -6479,6 +6507,7 @@ def cmd_announce(args) -> int:
             model_name,
         ]
     )
+    print(0)
     return 0
 
 
@@ -8813,7 +8842,7 @@ def final_turn_completion_message(state: dict, agent: dict) -> str:
 
 
 def cmd_turn_complete(args) -> int:
-    """Finish display and speech only for a matching public end hook.
+    """End a matching native turn, deferring workflow completion and speech for active goals.
 
     Parameters: args - parsed token, queue, native turn and status arguments.
     Returns: zero after processing or rejecting a stale end hook.
@@ -8875,12 +8904,25 @@ def cmd_turn_complete(args) -> int:
                 )
                 break
         if completed_agent:
+            # Stop ends a native turn, including intermediate goal turns. The
+            # selected registry account is authoritative after a CX retarget.
+            runtime_id = (os.environ.get("CODEX_THREAD_ID", "")
+                          if os.environ.get("CODEX_AGENT_RUN_ID") == completed_agent.get("token") else "")
+            goal_active = completion_has_active_goal(
+                completed_agent.get("feature_key", ""),
+                completed_agent.get("codex_home", ""), runtime_id,
+            )
+            completed_agent["goal_completion_deferred"] = goal_active
+            completed_agent["goal_completion_checked_at"] = now()
             native_abort = native_interruption_times(state).get(completed_agent.get("token", ""))
             started_at = parse_time(completed_agent.get("active_started_at"))
             interrupted = native_abort is not None and (started_at is None or started_at <= native_abort)
-            finish_agent_workflow(completed_agent, completed_agent.get('active_completed_at') or now(),
-                                  'Interrupted' if interrupted or args.status != 0 else 'Complete')
-            if not interrupted:
+            if not goal_active:
+                finish_agent_workflow(completed_agent, completed_agent.get('active_completed_at') or now(),
+                                      'Interrupted' if interrupted or args.status != 0 else 'Complete')
+            if goal_active:
+                append_log(f"finish speech suppressed for active goal token={completed_agent.get('token', '')}")
+            elif not interrupted:
                 finish_key = queue_id or completed_agent.get("token", "") or token
                 announce_finish_once(
                     state,
