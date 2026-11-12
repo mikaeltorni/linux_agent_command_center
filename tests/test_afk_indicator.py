@@ -381,7 +381,7 @@ def test_watcher_draws_detailed_agent_cards(monkeypatch, tmp_path):
     ]}))
     module.watch()
     texts = " ".join(str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list)
-    for expected in ("acc-alpha", "RUNNING", "codex", "alpha", "2m", "acc-beta", "RUNNING", "grok", "beta", "5m"):
+    for expected in ("acc-alpha", "RUNNING", "codex", "alpha", "acc-beta", "RUNNING", "grok", "beta"):
         assert expected.lower() in texts.lower(), (expected, texts)
     assert canvas.create_rectangle.call_count >= 2
     print(None)
@@ -414,7 +414,7 @@ def test_watcher_groups_agents_by_published_workspace(monkeypatch, tmp_path):
         {"tmux_name": "acc-two", "workspace": 5, "title": "Review changes", "model": "gpt-other"}]}]}))
     module.watch()
     texts = " ".join(str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list)
-    for expected in ("WORKSPACE 2", "WORKSPACE 5", "Build feature", "Review changes", "gpt-test", "feat/demo", "2m", "5m"):
+    for expected in ("WORKSPACE 2", "WORKSPACE 5", "Build feature", "Review changes", "gpt-test", "feat/demo"):
         assert expected.lower() in texts.lower(), (expected, texts)
     print(None)
 
@@ -859,8 +859,8 @@ def test_model_label_fallbacks(tmp_path):
     print(None)
 
 
-def test_watcher_shows_elapsed_run_time_and_last_activity(monkeypatch, tmp_path):
-    """Distinguish running duration from time since the last activity.
+def test_watcher_shows_elapsed_run_time_without_last_activity(monkeypatch, tmp_path):
+    """Show running duration without the redundant last activity indicator.
 
     Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated tracker state.
     Returns: None.
@@ -884,9 +884,9 @@ def test_watcher_shows_elapsed_run_time_and_last_activity(monkeypatch, tmp_path)
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries":[{"tmux_name":"active", "phase":"RUNNING", "run_started_at":started, "last_activity_ago":"15s ago"}]}))
     module.watch()
     texts = " ".join(str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list)
-    assert "Running 2m" in texts and "last activity 15s ago" in texts, texts
-    timing = next(call for call in canvas.create_text.call_args_list if "last activity 15s ago" in str(call.kwargs.get("text", "")))
-    assert timing.kwargs["font"][1] >= 11, timing
+    assert "Running 2m" in texts, texts
+    assert "last activity" not in texts.lower(), texts
+    assert "15s ago" not in texts, texts
     print(None)
 
 
