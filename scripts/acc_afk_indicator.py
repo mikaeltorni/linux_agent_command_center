@@ -201,6 +201,24 @@ def finite_number(value):
     return result
 
 
+def local_timestamp(value):
+    """Format a numeric epoch in local weekday and clock time.
+
+    Parameters: value - epoch seconds from the rate-limit snapshot.
+    Returns: local weekday and time, or None when unavailable.
+    """
+    print(f"value={value}")
+    epoch = finite_number(value)
+    result = None
+    if epoch is not None:
+        try:
+            result = datetime.fromtimestamp(epoch).astimezone().strftime("%a %H:%M")
+        except (OverflowError, OSError, ValueError):
+            pass
+    print(result)
+    return result
+
+
 def forecast_text(window, observed_at, generated_at, stale):
     """Compare the published exhaustion projection with its matching reset.
 
@@ -227,7 +245,9 @@ def forecast_text(window, observed_at, generated_at, stale):
     result = ("rate unavailable" if stale or state == "stale" else "not expected before reset · time unavailable" if state == "after_reset" else "estimating rate", "#b6c8d8")
     if deadline is not None and math.isfinite(deadline):
         try:
-            when = datetime.fromtimestamp(deadline).astimezone().strftime("%a %H:%M")
+            when = local_timestamp(deadline)
+            if when is None:
+                raise ValueError("invalid forecast time")
             color = "#b6c8d8"
             difference = ""
             if reset is not None:
@@ -260,16 +280,23 @@ def codex_limit_lines(status):
     for account in accounts:
         if not isinstance(account, dict):
             continue
+        pieces = []
         windows = account.get("windows") or []
         for window in windows:
-            used = finite_number(window.get("used_percent")) if isinstance(window, dict) else None
-            if used is not None:
+            if not isinstance(window, dict):
+                continue
+            used = finite_number(window.get("used_percent"))
+            reset = local_timestamp(window.get("resets_at"))
+            if used is not None or reset is not None:
                 forecast, color = forecast_text(window, account.get("observed_at"), status.get("generated_at"), bool(account.get("stale")))
                 label = str(window.get("label") or "limit")
-                text = f"Codex {account.get('id', '')}  ·  {label} {max(0, min(100, round(100 - used)))}% left  ·  {forecast}"
-                result.append((text, color))
+                remaining = f"{max(0, min(100, round(100 - used)))}% left" if used is not None else "usage unavailable"
+                summary = f"{label} {remaining}  ·  reset {reset}" if reset else f"{label} {remaining}  ·  reset unavailable"
+                pieces.append((summary, forecast, color))
+        if pieces:
+            result.append((f"Codex {account.get('id', '')}".strip(), pieces))
     if not result:
-        result = [("Codex limits unavailable", "#c0e1d6")]
+        result = [("Codex limits unavailable", [])]
     print(result)
     return result
 
@@ -462,13 +489,24 @@ def draw_dashboard(canvas, snapshot):
         canvas.create_text(width // 2, height // 2, text="No agents to display", fill="#95a8bd", font=("Sans", 24))
     limit_lines = codex_limit_lines(snapshot.get("codex_status", {}))
     rate_top = 143 * scale
-    rate_bottom = (181 + 25 * len(limit_lines)) * scale
+    limit_rows = sum(max(1, (len(windows) + 1) // 2) for _, windows in limit_lines)
+    rate_bottom = (181 + 50 * limit_rows) * scale
     canvas.create_rectangle(48 * scale, rate_top, width - 48 * scale, rate_bottom, fill="#101f2d", outline="#294455", width=2)
     canvas.create_rectangle(48 * scale, rate_top, 53 * scale, rate_bottom, fill="#5ee5af", outline="")
     canvas.create_text(68 * scale, (153) * scale, anchor="nw", text="CODEX USAGE  /  OBSERVED RATE", fill="#7d9aab", font=("Sans", int(10 * scale), "bold"))
-    for index, (line, line_color) in enumerate(limit_lines):
-        canvas.create_text(68 * scale, (178 + 25 * index) * scale, anchor="nw", text=line, fill=line_color, font=("Sans", int(11 * scale), "bold"))
-    gap, margin, top = int(20 * scale), int(48 * scale), int((211 + 25 * len(limit_lines)) * scale)
+    limit_row = 0
+    detail_start = 200 * scale
+    detail_width = max(1, (width - 48 * scale - detail_start - 16 * scale) / 2)
+    for account, windows in limit_lines:
+        y = (178 + 50 * limit_row) * scale
+        canvas.create_text(68 * scale, y, anchor="nw", text=account, fill="#c0e1d6", font=("Sans", int(11 * scale), "bold"))
+        for index, (summary, forecast, line_color) in enumerate(windows):
+            x = detail_start + (index % 2) * (detail_width + 16 * scale)
+            window_y = y + (index // 2) * 50 * scale
+            canvas.create_text(x, window_y, anchor="nw", text=fit_card_text(canvas, summary, detail_width, int(11 * scale), True), fill="#c0e1d6", font=("Sans", int(11 * scale), "bold"), width=detail_width)
+            canvas.create_text(x, window_y + 21 * scale, anchor="nw", text=fit_card_text(canvas, forecast, detail_width, int(10 * scale)), fill=line_color, font=("Sans", int(10 * scale)), width=detail_width)
+        limit_row += max(1, (len(windows) + 1) // 2)
+    gap, margin, top = int(20 * scale), int(48 * scale), int((211 + 50 * limit_rows) * scale)
     card_height = int(155 * scale)
     groups = {}
     for row in rows:
