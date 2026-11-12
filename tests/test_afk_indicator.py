@@ -1775,3 +1775,41 @@ def test_afk_shows_reasoning_effort_with_distinct_colors(monkeypatch, tmp_path):
     assert high.kwargs["fill"] != low.kwargs["fill"]
     assert any("GPT-6.1 Terra" in str(call.kwargs.get("text", "")) for call in calls)
     print(None)
+
+
+def test_afk_shows_queued_resume_but_not_ordinary_idle(monkeypatch, tmp_path):
+    """Show a scheduled auto-continue with its countdown and hide ordinary idle rows.
+
+    Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from datetime import datetime, timedelta, timezone
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_queued_resume", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    canvas, window = MagicMock(), MagicMock()
+    canvas.winfo_width.return_value = 1600
+    canvas.winfo_height.return_value = 900
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(return_value=window), Canvas=MagicMock(return_value=canvas)))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda: None)
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    status = tmp_path / "agent_status_snapshot.json"
+    deadline = (datetime.now(timezone.utc) + timedelta(minutes=4, seconds=12)).isoformat()
+    status.write_text(json.dumps({"entries": [{"phase": "WAITING", "title": "Scheduled task", "queued_reset_at": deadline}, {"phase": "DONE", "title": "Idle task"}]}))
+    module.watch()
+    window.deiconify.assert_called_once()
+    texts = [str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list]
+    assert "Scheduled task" in texts and "Idle task" not in texts, texts
+    assert any("Resumes in 4:" in text for text in texts), texts
+    canvas.reset_mock()
+    window.reset_mock()
+    status.write_text(json.dumps({"entries": [{"phase": "DONE", "title": "Idle task"}, {"phase": "WAITING", "queued_reset_at": "bad deadline"}, {"phase": "WAITING", "queued_reset_at": (datetime.now(timezone.utc) - timedelta(seconds=5)).isoformat()}]}))
+    module.watch()
+    window.deiconify.assert_not_called()
+    print(None)
