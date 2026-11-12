@@ -2092,3 +2092,73 @@ def test_afk_effort_remains_visible_with_long_model(monkeypatch):
     assert effort.args[0] >= model.args[0] + len(model.kwargs["text"]) * 8
     assert effort.args[0] + len("XHIGH") * 8 < 500
     print(None)
+
+
+def test_afk_smooth_text_renders_antialiased_transparent_png():
+    """Render antialiased text into an image accepted by the actual Tk canvas.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    import importlib.util
+    import os
+    import tkinter as tk
+    import pytest
+    if not os.environ.get("DISPLAY"):
+        pytest.skip("X11 display is unavailable")
+    spec = importlib.util.spec_from_file_location("afk_real_font", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    root = tk.Tk()
+    root.withdraw()
+    try:
+        canvas = tk.Canvas(root, width=400, height=80)
+        canvas.create_text(0, 0, anchor="nw", text="Smooth dashboard", font=("Sans", 28, "bold"))
+        module.enable_smooth_text(canvas)
+        canvas.delete("all")
+        item = canvas.create_text(0, 0, anchor="nw", text="Smooth dashboard", font=("Sans", 28, "bold"))
+        assert canvas.type(item) == "image"
+        assert canvas._afk_text_cache
+        assert module.measure_card_text(canvas, "WWWW", 28) > module.measure_card_text(canvas, "iiii", 28)
+    finally:
+        root.destroy()
+    print(None)
+
+
+def test_smooth_dashboard_draws_all_text_with_real_canvas():
+    """Render the actual dashboard as retained antialiased image labels.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    import importlib.util
+    import os
+    import tkinter as tk
+    import pytest
+    if not os.environ.get("DISPLAY"):
+        pytest.skip("X11 display is unavailable")
+    spec = importlib.util.spec_from_file_location("afk_real_dashboard", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    root = tk.Tk()
+    root.withdraw()
+    try:
+        canvas = tk.Canvas(root, width=1600, height=900)
+        canvas.winfo_width = lambda: 1600
+        canvas.winfo_height = lambda: 900
+        module.enable_smooth_text(canvas)
+        snapshot = {"spotify_title": "Artist - Song", "entries": [{"phase": "RUNNING", "title": "Example", "model": "GPT-6.1 Terra", "reasoning_effort": "high"}]}
+        module.draw_dashboard(canvas, snapshot)
+        assert any(key[0] == "Artist - Song" for key in canvas._afk_text_cache)
+        assert any(key[0] == "HIGH" for key in canvas._afk_text_cache)
+        assert not any(canvas.type(item) == "text" for item in canvas.find_all())
+        assert len(canvas._afk_frame_images) > 20
+        width, height, png = canvas._afk_text_renderer.render("Smooth", 28, True, "#f4f8ff")
+        assert width > 0 and height > 0 and png.startswith(bytes((137, 80, 78, 71, 13, 10, 26, 10)))
+        module.draw_dashboard(canvas, snapshot)
+        assert len(canvas._afk_text_cache) <= 512
+    finally:
+        root.destroy()
+    print(None)

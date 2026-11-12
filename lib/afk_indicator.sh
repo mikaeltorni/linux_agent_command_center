@@ -19,6 +19,14 @@ configure_afk_indicator() {
       msg 'AFK indicator requires python3-tk before it can start'
     fi
   fi
+  if ! "$python_path" -c 'import ctypes; [ctypes.CDLL(name) for name in ("libcairo.so.2", "libpango-1.0.so.0", "libpangocairo-1.0.so.0", "libgobject-2.0.so.0")]' >/dev/null 2>&1; then
+    if [ "$(id -u)" -eq 0 ]; then
+      apt-get install -y libcairo2 libpango-1.0-0 libpangocairo-1.0-0 libglib2.0-0 || { printf '1\n' >&2; return 1; }
+    else
+      note_sudo_required 'apt install libcairo2 libpango-1.0-0 libpangocairo-1.0-0 libglib2.0-0'
+      msg 'AFK indicator requires Cairo and Pango libraries for smooth text'
+    fi
+  fi
   run_as_target mkdir -p "$bin_dir" "$unit_dir" || { printf '1\n' >&2; return 1; }
   run_as_target cp "$SCRIPT_DIR/scripts/acc_afk_indicator.py" "$bin_dir/acc-afk-indicator" || { printf '1\n' >&2; return 1; }
   run_as_target chmod +x "$bin_dir/acc-afk-indicator" || { printf '1\n' >&2; return 1; }
@@ -44,7 +52,7 @@ WantedBy=graphical-session.target
 UNIT
   run_as_target systemctl --user daemon-reload || { printf '1\n' >&2; return 1; }
   run_as_target systemctl --user enable acc-afk-indicator.service || { printf '1\n' >&2; return 1; }
-  if "$python_path" -c 'import tkinter' >/dev/null 2>&1; then
+  if "$python_path" -c 'import tkinter, ctypes; [ctypes.CDLL(name) for name in ("libcairo.so.2", "libpango-1.0.so.0", "libpangocairo-1.0.so.0", "libgobject-2.0.so.0")]' >/dev/null 2>&1; then
     run_as_target systemctl --user restart acc-afk-indicator.service || { printf '1\n' >&2; return 1; }
   fi
   printf '0\n' >&2
