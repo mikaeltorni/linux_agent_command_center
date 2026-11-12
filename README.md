@@ -2602,7 +2602,8 @@ accounts are registered, their `CX1`, `CX2`, and other tags use the same colors
 as the status bar. Each card also shows an estimated remaining time when ACC has
 enough data; otherwise it says it is estimating. When available, a short active
 goal or latest human prompt appears below the session details; goal text is
-purple and prompt text is gray. The status-bar hover and workspace menu also
+purple and prompt text is gray, without a separate label. The status-bar hover
+and workspace menu also
 show this context for running sessions. At the top, the heading shows a music-note
 icon and the Spotify artist and track when its MPRIS player reports playback. If artist
 metadata is unavailable, it shows the track alone. When playback is idle it
