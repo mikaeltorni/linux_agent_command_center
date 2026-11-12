@@ -1391,3 +1391,61 @@ def test_limit_windows_share_each_account_row(monkeypatch, tmp_path):
         assert labels[index].args[0] < five[index].args[0] < weekly[index].args[0]
     assert labels[0].args[1] < labels[1].args[1]
     print(None)
+
+
+def test_dashboard_clock_is_large_right_aligned_and_updates(monkeypatch, tmp_path):
+    """Draw the current local time with seconds on every visible refresh.
+
+    Parameters: monkeypatch - isolated desktop and clock; tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from datetime import datetime, timedelta, timezone
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_clock", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    moments = iter([datetime(2026, 11, 12, 10, 34, 56, tzinfo=timezone.utc), datetime(2026, 11, 12, 10, 34, 57, tzinfo=timezone.utc)])
+    class Clock(datetime):
+        """Provide controlled local clock ticks for the watcher."""
+        @classmethod
+        def now(cls, tz=None):
+            """Return the next dashboard instant or a fixed run-clock instant.
+
+            Parameters: cls - clock class; tz - optional requested timezone.
+            Returns: aware current time for the requested clock.
+            """
+            print(f"cls={cls} tz={tz}")
+            result = next(moments).astimezone() if tz is None else datetime(2026, 11, 12, 10, 34, 56, tzinfo=timezone.utc).astimezone(tz)
+            print(result)
+            return result
+    canvas, window = MagicMock(), MagicMock()
+    canvas.winfo_width.return_value = 1600
+    canvas.winfo_height.return_value = 900
+    monkeypatch.setattr(module, "datetime", Clock)
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(return_value=window), Canvas=MagicMock(return_value=canvas)))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
+    callbacks = [True]
+    def next_tick(delay, callback):
+        """Run the second scheduled refresh once.
+
+        Parameters: delay - poll interval; callback - refresh callback.
+        Returns: None.
+        """
+        print(f"delay={delay} callback={callback}")
+        if callbacks:
+            callbacks.pop()
+            callback()
+        print(None)
+    window.after.side_effect = next_tick
+    module.watch()
+    expected = [(datetime(2026, 11, 12, 10, 34, 56, tzinfo=timezone.utc) + timedelta(seconds=i)).astimezone().strftime("%H:%M:%S") for i in range(2)]
+    clocks = [call for call in canvas.create_text.call_args_list if call.kwargs.get("text") in expected]
+    assert [call.kwargs["text"] for call in clocks] == expected
+    assert all(call.kwargs.get("anchor") == "ne" and call.args[0] > 1400 and call.kwargs["font"][1] >= 28 for call in clocks)
+    print(None)

@@ -483,7 +483,8 @@ def draw_dashboard(canvas, snapshot):
     canvas.create_rectangle(0, 0, width, 7, fill="#5ee5af", outline="")
     canvas.create_text(48 * scale, 26 * scale, anchor="nw", text="AGENT COMMAND CENTER   /   LIVE OVERVIEW", fill="#86a9bf", font=("Sans", int(11 * scale), "bold"))
     canvas.create_text(48 * scale, 58 * scale, anchor="nw", text="Agent activity", fill="#f4f8ff", font=("Sans", int(28 * scale), "bold"))
-    canvas.create_text(width - 48 * scale, 72 * scale, anchor="ne", text=f"●  {len(rows)} AGENTS TRACKED", fill="#5ee5af", font=("Sans", int(12 * scale), "bold"))
+    canvas.create_text(width - 48 * scale, 24 * scale, anchor="ne", text=datetime.now().astimezone().strftime("%H:%M:%S"), fill="#f4f8ff", font=("Sans", int(30 * scale), "bold"))
+    canvas.create_text(width - 48 * scale, 82 * scale, anchor="ne", text=f"●  {len(rows)} AGENTS TRACKED", fill="#5ee5af", font=("Sans", int(12 * scale), "bold"))
     canvas.create_line(48 * scale, 126 * scale, width - 48 * scale, 126 * scale, fill="#2b4053", width=2)
     if not rows:
         canvas.create_text(width // 2, height // 2, text="No agents to display", fill="#95a8bd", font=("Sans", 24))
