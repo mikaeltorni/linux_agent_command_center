@@ -375,7 +375,7 @@ def draw_dashboard(canvas, snapshot):
     for index, line in enumerate(limit_lines):
         canvas.create_text(68 * scale, (178 + 25 * index) * scale, anchor="nw", text=line, fill="#c0e1d6", font=("Sans", int(11 * scale), "bold"))
     gap, margin, top = int(20 * scale), int(48 * scale), int((211 + 25 * len(limit_lines)) * scale)
-    card_height = int(175 * scale)
+    card_height = int(125 * scale)
     groups = {}
     for row in rows:
         workspace = row.get("workspace")
@@ -421,15 +421,19 @@ def draw_dashboard(canvas, snapshot):
                     canvas.create_rectangle(x, y + card_height - 9 * scale, x + card_width * fraction, y + card_height, fill="#ffc64f", outline="")
             canvas.create_rectangle(x, y, x + card_width, y + card_height, fill="", outline="#344d63", width=2)
             canvas.create_rectangle(x, y, x + card_width, y + 6, fill=color, outline=color)
-            canvas.create_text(x + 20 * scale, y + 18 * scale, anchor="nw", text=title, fill="#f2f7ff", font=("Sans", int(16 * scale), "bold"), width=card_width - 40 * scale)
-            canvas.create_text(x + 20 * scale, y + 54 * scale, anchor="nw", text=clip_card_text(f"{phase.title()} {duration}  •  {agent}" if duration else f"{phase}  •  {agent}", max_title + 5), fill=color, font=("Sans", int(12 * scale), "bold"), width=card_width - 40 * scale)
+            canvas.create_text(x + 20 * scale, y + 12 * scale, anchor="nw", text=title, fill="#f2f7ff", font=("Sans", int(16 * scale), "bold"), width=card_width - 40 * scale)
+            canvas.create_text(x + 20 * scale, y + 39 * scale, anchor="nw", text=clip_card_text(f"{phase.title()} {duration}  •  {agent}" if duration else f"{phase}  •  {agent}", max_title + 5), fill=color, font=("Sans", int(12 * scale), "bold"), width=card_width - 40 * scale)
             left_width = card_width * 0.52 - 20 * scale
             detail_width = card_width * 0.43 - 20 * scale
             left_limit = max(8, int(left_width / (7 * scale)))
-            canvas.create_text(x + 20 * scale, y + 80 * scale, anchor="nw", text=clip_card_text(project, left_limit), fill="#d5e2f0", font=("Sans", int(11 * scale)), width=left_width)
-            canvas.create_text(x + 20 * scale, y + 106 * scale, anchor="nw", text=clip_card_text("  •  ".join(part for part in (kind, model, branch) if part), left_limit), fill="#95a8bd", font=("Sans", int(11 * scale)), width=left_width)
-            canvas.create_text(x + card_width - 20 * scale, y + 80 * scale, anchor="ne", text=progress_label, fill="#e1e8ec", font=("Sans", int(10 * scale), "bold"), width=detail_width, justify="right")
-            canvas.create_text(x + card_width - 20 * scale, y + 130 * scale, anchor="ne", text=eta, fill="#c1d2df", font=("Sans", int(11 * scale)), width=detail_width, justify="right")
+            if card_width < 450 * scale:
+                phase_label, separator, count_label = progress_label.partition("  ·  ")
+                phase_label = clip_card_text(phase_label, max(8, int(detail_width / (7 * scale))))
+                progress_label = phase_label + (" · " + count_label if separator else "")
+            canvas.create_text(x + 20 * scale, y + 65 * scale, anchor="nw", text=clip_card_text(project, left_limit), fill="#d5e2f0", font=("Sans", int(11 * scale)), width=left_width)
+            canvas.create_text(x + 20 * scale, y + 90 * scale, anchor="nw", text=clip_card_text("  •  ".join(part for part in (kind, model, branch) if part), left_limit), fill="#95a8bd", font=("Sans", int(11 * scale)), width=left_width)
+            canvas.create_text(x + card_width - 20 * scale, y + 65 * scale, anchor="ne", text=progress_label, fill="#e1e8ec", font=("Sans", int(10 * scale), "bold"), width=detail_width, justify="right")
+            canvas.create_text(x + card_width - 20 * scale, y + 95 * scale, anchor="ne", text=eta, fill="#c1d2df", font=("Sans", int(11 * scale)), width=detail_width, justify="right")
         cursor += ((len(agents) + columns - 1) // columns) * (card_height + gap) + gap
     canvas.configure(scrollregion=(0, 0, width, max(height, cursor)))
     print(None)
