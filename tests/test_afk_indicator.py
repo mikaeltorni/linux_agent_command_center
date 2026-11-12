@@ -383,7 +383,7 @@ def test_watcher_draws_detailed_agent_cards(monkeypatch, tmp_path):
     ]}))
     module.watch()
     texts = " ".join(str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list)
-    for expected in ("acc-alpha", "RUNNING", "codex", "alpha", "acc-beta", "RUNNING", "grok", "beta"):
+    for expected in ("RUNNING", "codex", "alpha", "grok", "beta"):
         assert expected.lower() in texts.lower(), (expected, texts)
     assert canvas.create_rectangle.call_count >= 2
     print(None)
@@ -612,9 +612,10 @@ def test_watcher_shows_only_running_sessions(monkeypatch, tmp_path):
         {"tmux_name": "stopped-work", "phase": "STOPPED", "kind": "codex"},
         {"tmux_name": "waiting-work", "phase": "WAITING", "kind": "codex"},
         {"tmux_name": "unknown-work", "kind": "codex"}]}))
+    (tmp_path / "model_status_bar.json").write_text(json.dumps({"providers": [{"agents": [{"tmux_name": "active-work", "title": "Active work"}]}]}))
     module.watch()
     texts = " ".join(str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list)
-    assert "active-work" in texts and "1 AGENTS TRACKED" in texts
+    assert "Active work" in texts and "1 AGENTS TRACKED" in texts
     for excluded in ("finished-work", "stopped-work", "waiting-work", "unknown-work"):
         assert excluded not in texts, (excluded, texts)
     assert "Codex limits unavailable" in texts
@@ -1204,4 +1205,32 @@ def test_long_card_text_stays_inside_its_column(monkeypatch, tmp_path):
     for call in texts:
         assert len(call.kwargs["text"]) * 12 <= call.kwargs["width"], call
         assert "\n" not in call.kwargs["text"], call
+    print(None)
+
+
+def test_internal_session_id_is_not_visible_in_running_cards(monkeypatch, tmp_path):
+    """Hide tmux identifiers even when a session has no display title.
+
+    Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_no_internal_id", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 1600
+    canvas.winfo_height.return_value = 900
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"tmux_name": "acc-codex-123456789", "phase": "RUNNING", "kind": "codex"}]}))
+    module.watch()
+    texts = [str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list]
+    assert not any("acc-codex" in text for text in texts), texts
+    assert any("codex" in text.lower() for text in texts), texts
     print(None)
