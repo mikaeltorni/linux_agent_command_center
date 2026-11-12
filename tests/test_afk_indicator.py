@@ -1629,3 +1629,37 @@ def test_provider_logo_is_centered_on_title_at_multiple_scales(monkeypatch, tmp_
         assert logo.args[0] + logo.kwargs["image"].size / 2 < title.args[0]
         assert logo.args[1] + logo.kwargs["image"].size / 2 < title.args[1] + 27 * scale
     print(None)
+
+
+def test_afk_shows_shared_daily_activity_at_bottom(monkeypatch, tmp_path):
+    """Render the published commits, stars, and tokens below the agent cards.
+
+    Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from datetime import date
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_daily_activity", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 1600
+    canvas.winfo_height.return_value = 900
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING", "title": "Sample session"}]}))
+    day = date.today().isoformat()
+    (tmp_path / "daily_activity.json").write_text(json.dumps({"daily": {"commits": {day: 7}, "stars": {day: 2}, "tokens": {day: 12000}}}))
+    module.watch()
+    calls = canvas.create_text.call_args_list
+    heading = next(call for call in calls if call.kwargs.get("text") == "DAILY ACTIVITY")
+    agent = next(call for call in calls if call.kwargs.get("text") == "Sample session")
+    assert heading.args[1] > agent.args[1]
+    texts = [str(call.kwargs.get("text", "")) for call in calls]
+    assert any("7" in text and "★2" in text and "12K" in text for text in texts), texts
+    print(None)

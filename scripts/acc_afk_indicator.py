@@ -14,7 +14,7 @@ import tkinter as tk
 from tkinter import TclError
 from tkinter import font as tkfont
 from pathlib import Path
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from agent_run_start import run_phase_is_active
 from agent_model_catalog import model_specs, spoken_model_name
@@ -510,6 +510,53 @@ def provider_icon(canvas, kind, scale):
     return result
 
 
+def draw_daily_activity(canvas, activity, top, width, scale):
+    """Draw the shared twelve-week activity grid below the agent cards.
+
+    Parameters: canvas - Tk drawing surface; activity - published activity document; top - vertical position; width - canvas width; scale - display scale.
+    Returns: the bottom edge of the grid.
+    """
+    print(f"canvas={canvas} activity={activity} top={top} width={width} scale={scale}")
+    daily = activity.get("daily", {}) if isinstance(activity, dict) else {}
+    daily = daily if isinstance(daily, dict) else {}
+    commits = daily.get("commits", {}) if isinstance(daily.get("commits"), dict) else {}
+    stars = daily.get("stars", {}) if isinstance(daily.get("stars"), dict) else {}
+    tokens = daily.get("tokens", {}) if isinstance(daily.get("tokens"), dict) else {}
+    margin = 48 * scale
+    canvas.create_text(margin, top, anchor="nw", text="DAILY ACTIVITY", fill="#b7c9d8", font=("Sans", int(13 * scale), "bold"))
+    canvas.create_text(width - margin, top, anchor="ne", text="COMMITS  /  ★ STARS  /  TOKENS", fill="#7d9aab", font=("Sans", int(10 * scale), "bold"))
+    start_y = top + 32 * scale
+    cell_width = (width - 2 * margin - 46 * scale) / 12
+    cell_height = 22 * scale
+    today = date.today()
+    sunday = today - timedelta(days=(today.weekday() + 1) % 7)
+    first = sunday - timedelta(weeks=11)
+    peak = max([int(value) for value in commits.values() if isinstance(value, (int, float)) and math.isfinite(value)] + [1])
+    for weekday, name in enumerate(("SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT")):
+        y = start_y + weekday * cell_height
+        canvas.create_text(margin, y + cell_height / 2, anchor="w", text=name, fill="#7d9aab", font=("Sans", int(9 * scale), "bold"))
+        for week in range(12):
+            day = first + timedelta(weeks=week, days=weekday)
+            key = day.isoformat()
+            x = margin + 46 * scale + week * cell_width
+            count = commits.get(key, 0) if day <= today else 0
+            count = max(0, int(count)) if isinstance(count, (int, float)) and math.isfinite(count) else 0
+            star = stars.get(key, 0) if day <= today else 0
+            star = max(0, int(star)) if isinstance(star, (int, float)) and math.isfinite(star) else 0
+            token = tokens.get(key, 0) if day <= today else 0
+            token = max(0, int(token)) if isinstance(token, (int, float)) and math.isfinite(token) else 0
+            intensity = min(1.0, count / peak)
+            color = "#%02x%02x%02x" % (int(19 + 26 * intensity), int(39 + 119 * intensity), int(52 + 75 * intensity))
+            canvas.create_rectangle(x, y, x + cell_width - 3 * scale, y + cell_height - 3 * scale, fill=color, outline="")
+            if count or star or token:
+                token_text = f"{token / 1000000:.1f}M" if token >= 1000000 else f"{token / 1000:g}K" if token >= 1000 else str(token)
+                label = "  ".join(part for part in (f"★{star}" if star else "", str(count) if count else "", token_text if token else "") if part)
+                canvas.create_text(x + cell_width / 2, y + (cell_height - 3 * scale) / 2, text=label, fill="#e0f4ef", font=("Sans", int(8 * scale), "bold"))
+    result = start_y + 7 * cell_height + 24 * scale
+    print(result)
+    return result
+
+
 def draw_dashboard(canvas, snapshot):
     """Draw a color-coded card for every published agent on the dashboard.
 
@@ -635,6 +682,7 @@ def draw_dashboard(canvas, snapshot):
                 context_text = clip_card_text(prefix + context["text"], max(20, int((card_width - 40 * scale) / (7 * scale))))
                 canvas.create_text(x + 20 * scale, y + 121 * scale, anchor="nw", text=fit_card_text(canvas, context_text, card_width - 40 * scale, int(10 * scale)), fill="#c59af4" if is_goal else "#a9bac8", font=("Sans", int(10 * scale)), width=card_width - 40 * scale)
         cursor += ((len(agents) + columns - 1) // columns) * (card_height + gap) + gap
+    cursor = draw_daily_activity(canvas, snapshot.get("daily_activity", {}), cursor, width, scale)
     canvas.configure(scrollregion=(0, 0, width, max(height, cursor)))
     print(None)
 
@@ -726,6 +774,7 @@ def watch():
             snapshot = workspace_snapshot(status, read_snapshot(state / "model_status_bar.json"), read_session_models(state / "sessions/registry.json"))
             status_root = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
             snapshot["codex_status"] = read_snapshot(status_root / "agentic-cli-status/status.json")
+            snapshot["daily_activity"] = read_snapshot(state / "daily_activity.json")
             draw_dashboard(canvas, snapshot)
         if should_show:
             desired_geometry = inset_geometry(primary_geometry())
