@@ -34,6 +34,8 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import sqlite3
+import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -517,6 +519,66 @@ def _refresh_payload_workflows(payload: dict[str, Any], registry_rows: Iterable[
     return changed
 
 
+_CONTEXT_PROMPT_CACHE: dict[tuple[str, str, str, str], tuple[float, list[str]]] = {}
+
+
+def session_context(registry_entry: dict[str, Any], goal_active: bool) -> dict[str, str] | None:
+    """Read the exact session's active goal or most recent human prompt.
+
+    Parameters: registry_entry - session identity and account environment; goal_active - observed goal state.
+    Returns: a bounded goal or prompt display record, or None when unavailable.
+    """
+    print(f"registry_entry={object.__repr__(registry_entry)} goal_active={goal_active}")
+    kind = str(registry_entry.get("kind") or "").lower()
+    runtime_id = str(registry_entry.get("runtime_session_id") or "").strip()
+    env = registry_entry.get("launch_env") or {}
+    env = env if isinstance(env, dict) else {}
+    home = str(env.get("CODEX_HOME") or "").strip()
+    objective = ""
+    if runtime_id and home and kind in {"codex", "qwen", "openrouter", "nvidia", "api", "grok"}:
+        database = Path(home).expanduser() / "goals_1.sqlite"
+        if database.is_file():
+            try:
+                with sqlite3.connect(f"{database.as_uri()}?mode=ro", uri=True, timeout=0.1) as connection:
+                    found = connection.execute("SELECT objective FROM thread_goals WHERE thread_id = ? AND status = 'active'", (runtime_id,)).fetchone()
+                if found and isinstance(found[0], str):
+                    objective = found[0]
+            except (OSError, sqlite3.Error, ValueError):
+                pass
+    if not objective and kind == "grok" and runtime_id and Path(runtime_id).name == runtime_id:
+        grok_home = Path(str(env.get("GROK_HOME") or env.get("CODEX_HOME") or Path.home() / ".grok")).expanduser()
+        try:
+            for project in (grok_home / "sessions").glob("*"):
+                path = project / runtime_id / "goal" / "state.json"
+                if path.is_file():
+                    state = json.loads(path.read_text(encoding="utf-8"))
+                    if isinstance(state, dict) and state.get("status") == "active":
+                        objective = str(state.get("objective") or state.get("goal") or "")
+                    break
+        except (OSError, ValueError, TypeError):
+            pass
+    result = None
+    if objective.strip():
+        result = {"kind": "goal", "text": " ".join(objective.split())[:240]}
+    else:
+        from session_prompt_history import prompts_for_session
+        cache_key = (kind, runtime_id, home or str(env.get("GROK_HOME") or ""), str(registry_entry.get("copy_prompt") or ""))
+        cached = _CONTEXT_PROMPT_CACHE.get(cache_key)
+        now = time.monotonic()
+        if cached is None or now - cached[0] >= 5:
+            prompts = prompts_for_session(registry_entry)
+            _CONTEXT_PROMPT_CACHE[cache_key] = (now, prompts)
+        else:
+            prompts = cached[1]
+        visible = [item.strip() for item in prompts if isinstance(item, str) and item.strip() and not item.lstrip().startswith(("<codex_internal_context", "<environment_context", "<INSTRUCTIONS>"))]
+        if visible:
+            goal_prompt = next((item[6:].strip() for item in reversed(visible) if item.startswith("/goal ")), "") if goal_active else ""
+            chosen = goal_prompt or visible[-1]
+            result = {"kind": "goal" if goal_prompt else "prompt", "text": " ".join(chosen.split())[:240]}
+    print(result)
+    return result
+
+
 def _agent_row(
     row: dict[str, Any],
     registry_entry: dict[str, Any],
@@ -599,6 +661,8 @@ def _agent_row(
         "queued_reset_at": str(row.get("queued_reset_at") or "").strip(),
     }
     result.update(_workflow_presentation(result, registry_entry))
+    if result["phase"] in RUNNING_PHASES:
+        result["session_context"] = session_context(registry_entry, bool(result["goal_active"]))
     print(result)
     return result
 

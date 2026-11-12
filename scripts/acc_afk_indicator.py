@@ -375,7 +375,7 @@ def draw_dashboard(canvas, snapshot):
     for index, line in enumerate(limit_lines):
         canvas.create_text(68 * scale, (178 + 25 * index) * scale, anchor="nw", text=line, fill="#c0e1d6", font=("Sans", int(11 * scale), "bold"))
     gap, margin, top = int(20 * scale), int(48 * scale), int((211 + 25 * len(limit_lines)) * scale)
-    card_height = int(125 * scale)
+    card_height = int(155 * scale)
     groups = {}
     for row in rows:
         workspace = row.get("workspace")
@@ -434,6 +434,12 @@ def draw_dashboard(canvas, snapshot):
             canvas.create_text(x + 20 * scale, y + 90 * scale, anchor="nw", text=clip_card_text("  •  ".join(part for part in (kind, model, branch) if part), left_limit), fill="#95a8bd", font=("Sans", int(11 * scale)), width=left_width)
             canvas.create_text(x + card_width - 20 * scale, y + 65 * scale, anchor="ne", text=progress_label, fill="#e1e8ec", font=("Sans", int(10 * scale), "bold"), width=detail_width, justify="right")
             canvas.create_text(x + card_width - 20 * scale, y + 95 * scale, anchor="ne", text=eta, fill="#c1d2df", font=("Sans", int(11 * scale)), width=detail_width, justify="right")
+            context = row.get("session_context")
+            if isinstance(context, dict) and isinstance(context.get("text"), str) and context["text"].strip():
+                is_goal = context.get("kind") == "goal"
+                prefix = "GOAL  " if is_goal else "PROMPT  "
+                context_text = clip_card_text(prefix + context["text"], max(20, int((card_width - 40 * scale) / (7 * scale))))
+                canvas.create_text(x + 20 * scale, y + 121 * scale, anchor="nw", text=context_text, fill="#c59af4" if is_goal else "#a9bac8", font=("Sans", int(10 * scale)), width=card_width - 40 * scale)
         cursor += ((len(agents) + columns - 1) // columns) * (card_height + gap) + gap
     canvas.configure(scrollregion=(0, 0, width, max(height, cursor)))
     print(None)

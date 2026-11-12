@@ -1083,10 +1083,41 @@ def test_session_cards_are_compact_and_preserve_details(monkeypatch, tmp_path):
     module.watch()
     cards = [call for call in canvas.create_rectangle.call_args_list if call.kwargs.get("fill") == "#142235"]
     assert len(cards) == 6
-    assert all(call.args[3] - call.args[1] <= 130 for call in cards), cards
+    assert all(call.args[3] - call.args[1] <= 165 for call in cards), cards
     assert len({call.args[1] for call in cards}) == 2
     texts = [str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list]
     assert sum("Awaiting plan" in text for text in texts) == 6
     assert sum("Estimating time" in text for text in texts) == 6
     assert sum("project" in text for text in texts) == 6
+    print(None)
+
+
+def test_afk_card_shows_active_session_context(monkeypatch, tmp_path):
+    """Show a short goal or prompt inside running cards only.
+
+    Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_context", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 1600
+    canvas.winfo_height.return_value = 900
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    rows = [{"tmux_name": "running", "phase": "RUNNING"}, {"tmux_name": "done", "phase": "DONE"}]
+    agents = [{"tmux_name": "running", "session_context": {"kind": "goal", "text": "Build a useful feature with more details for the future"}}, {"tmux_name": "done", "session_context": {"kind": "prompt", "text": "PRIVATE INACTIVE PROMPT"}}]
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": rows}))
+    (tmp_path / "model_status_bar.json").write_text(json.dumps({"providers": [{"agents": agents}]}))
+    module.watch()
+    texts = [str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list]
+    assert any("Build a useful feature" in text for text in texts), texts
+    assert all("PRIVATE INACTIVE PROMPT" not in text for text in texts), texts
     print(None)
