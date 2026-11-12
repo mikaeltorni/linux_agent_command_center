@@ -2603,8 +2603,9 @@ as the status bar. Each card also shows an estimated remaining time when ACC has
 enough data; otherwise it says it is estimating. When available, a short active
 goal or latest human prompt appears below the session details; goal text is
 purple and prompt text is gray. The status-bar hover and workspace menu also
-show this context for running sessions. The header shows the Spotify track when
-its MPRIS player reports playback, or “No song playing” otherwise. At the
+show this context for running sessions. The header shows a music-note icon and
+the Spotify track when its MPRIS player reports playback, or “No song playing”
+without the icon otherwise. At the
 bottom, a pinned twelve-week activity grid uses ACC’s shared daily commit, star and
 token snapshot, the same source used by Phrase Automation Notes. Weeks run
 newest first; their headers and teal meters summarize weekly token usage. Token
