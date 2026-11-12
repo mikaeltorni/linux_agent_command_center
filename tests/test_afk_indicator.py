@@ -219,6 +219,8 @@ configure_afk_indicator
     assert result.returncode == 0, result.stderr
     unit = (tmp_path / ".config/systemd/user/acc-afk-indicator.service").read_text()
     assert f"ExecStart={Path(sys.executable).parent / 'python3'} " in unit
+    assert (tmp_path / ".local/share/acc-afk-icons/codex.png").is_file()
+    assert (tmp_path / ".local/share/acc-afk-icons/claude.png").is_file()
     print(None)
 
 
@@ -1120,4 +1122,51 @@ def test_afk_card_shows_active_session_context(monkeypatch, tmp_path):
     texts = [str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list]
     assert any("Build a useful feature" in text for text in texts), texts
     assert all("PRIVATE INACTIVE PROMPT" not in text for text in texts), texts
+    print(None)
+
+
+def test_running_cards_show_matching_provider_logos(monkeypatch, tmp_path):
+    """Render the bundled Codex and Claude logos beside running card titles.
+
+    Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_logos", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 1600
+    canvas.winfo_height.return_value = 900
+    tk = MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas))
+    monkeypatch.setattr(module, "tk", tk)
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    rows = [{"tmux_name": "one", "phase": "RUNNING", "kind": "codex"}, {"tmux_name": "two", "phase": "RUNNING", "kind": "claude"}, {"tmux_name": "done", "phase": "DONE", "kind": "grok"}]
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": rows}))
+    module.watch()
+    files = [str(call.kwargs.get("file", "")) for call in tk.PhotoImage.call_args_list]
+    assert any(path.endswith("codex.png") for path in files), files
+    assert any(path.endswith("claude.png") for path in files), files
+    assert not any(path.endswith("grok.png") for path in files), files
+    assert canvas.create_image.call_count == 2
+    print(None)
+
+
+def test_afk_installer_bundles_provider_logos():
+    """Install provider artwork for clean standalone AFK setups.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    root = SCRIPT.parent.parent
+    installer = (root / "lib" / "afk_indicator.sh").read_text()
+    assert "assets/afk-icons" in installer and ".local/share/acc-afk-icons" in installer
+    for kind in ("codex", "claude", "grok", "qwen", "openrouter", "nvidia", "opencode", "cline", "api", "generic"):
+        assert (root / "assets" / "afk-icons" / f"{kind}.png").is_file(), kind
     print(None)

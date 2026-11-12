@@ -22,6 +22,9 @@ configure_afk_indicator() {
   run_as_target mkdir -p "$bin_dir" "$unit_dir" || { printf '1\n' >&2; return 1; }
   run_as_target cp "$SCRIPT_DIR/scripts/acc_afk_indicator.py" "$bin_dir/acc-afk-indicator" || { printf '1\n' >&2; return 1; }
   run_as_target chmod +x "$bin_dir/acc-afk-indicator" || { printf '1\n' >&2; return 1; }
+  local icon_dir="$TARGET_HOME/.local/share/acc-afk-icons"
+  run_as_target mkdir -p "$icon_dir" || { printf '1\n' >&2; return 1; }
+  run_as_target cp "$SCRIPT_DIR"/assets/afk-icons/*.png "$icon_dir/" || { printf '1\n' >&2; return 1; }
   run_as_target tee "$unit" >/dev/null <<UNIT
 [Unit]
 Description=ACC AFK agent status indicator

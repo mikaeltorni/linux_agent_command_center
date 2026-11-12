@@ -11,6 +11,7 @@ import os
 import re
 import subprocess
 import tkinter as tk
+from tkinter import TclError
 from pathlib import Path
 from datetime import datetime, timezone
 
@@ -346,6 +347,34 @@ def running_entries(snapshot):
     return result
 
 
+def provider_icon(canvas, kind, scale):
+    """Load and retain the matching bundled provider mark for one canvas.
+
+    Parameters: canvas - Tk drawing surface; kind - provider identifier; scale - dashboard scale.
+    Returns: Tk image, or None when artwork is unavailable.
+    """
+    print(f"canvas={canvas} kind={kind} scale={scale}")
+    names = {"codex", "claude", "grok", "qwen", "openrouter", "nvidia", "opencode", "cline", "api"}
+    name = str(kind or "").lower()
+    name = name if name in names else "generic"
+    factor = 2 if scale < 1.5 else 1
+    cache = canvas.__dict__.setdefault("_afk_icons", {})
+    key = (name, factor)
+    if key not in cache:
+        source = Path(__file__).resolve().parent.parent / "assets" / "afk-icons" / f"{name}.png"
+        installed = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "acc-afk-icons" / f"{name}.png"
+        default_installed = Path.home() / ".local/share/acc-afk-icons" / f"{name}.png"
+        path = source if source.is_file() else installed if installed.is_file() else default_installed
+        try:
+            image = tk.PhotoImage(file=str(path))
+            cache[key] = image.subsample(factor) if factor > 1 else image
+        except (AttributeError, OSError, TclError):
+            cache[key] = None
+    result = cache[key]
+    print(result)
+    return result
+
+
 def draw_dashboard(canvas, snapshot):
     """Draw a color-coded card for every published agent on the dashboard.
 
@@ -421,7 +450,10 @@ def draw_dashboard(canvas, snapshot):
                     canvas.create_rectangle(x, y + card_height - 9 * scale, x + card_width * fraction, y + card_height, fill="#ffc64f", outline="")
             canvas.create_rectangle(x, y, x + card_width, y + card_height, fill="", outline="#344d63", width=2)
             canvas.create_rectangle(x, y, x + card_width, y + 6, fill=color, outline=color)
-            canvas.create_text(x + 20 * scale, y + 12 * scale, anchor="nw", text=title, fill="#f2f7ff", font=("Sans", int(16 * scale), "bold"), width=card_width - 40 * scale)
+            icon = provider_icon(canvas, row.get("kind"), scale)
+            if icon is not None:
+                canvas.create_image(x + 20 * scale, y + 11 * scale, image=icon, anchor="nw")
+            canvas.create_text(x + (60 if icon is not None else 20) * scale, y + 12 * scale, anchor="nw", text=title, fill="#f2f7ff", font=("Sans", int(16 * scale), "bold"), width=card_width - (80 if icon is not None else 40) * scale)
             canvas.create_text(x + 20 * scale, y + 39 * scale, anchor="nw", text=clip_card_text(f"{phase.title()} {duration}  •  {agent}" if duration else f"{phase}  •  {agent}", max_title + 5), fill=color, font=("Sans", int(12 * scale), "bold"), width=card_width - 40 * scale)
             left_width = card_width * 0.52 - 20 * scale
             detail_width = card_width * 0.43 - 20 * scale
