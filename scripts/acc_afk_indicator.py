@@ -18,7 +18,7 @@ from tkinter import font as tkfont
 from pathlib import Path
 from datetime import date, datetime, timedelta, timezone
 
-from agent_run_start import run_phase_is_active
+from agent_run_start import parse_iso_instant, run_phase_is_active
 from agent_model_catalog import model_specs, spoken_model_name
 from agent_task_estimation import task_time_dimensions
 
@@ -383,6 +383,20 @@ def clip_card_text(value, limit):
     return result
 
 
+def queued_seconds(row):
+    """Read a future auto-continue deadline from a published session.
+
+    Parameters: row - session with an optional queued reset timestamp.
+    Returns: seconds until automatic resume, or None without a future deadline.
+    """
+    print(f"row={row}")
+    deadline = parse_iso_instant(row.get("queued_reset_at"))
+    remaining = math.ceil((deadline - datetime.now(timezone.utc)).total_seconds()) if deadline else 0
+    result = remaining if remaining > 0 else None
+    print(result)
+    return result
+
+
 def session_progress(row):
     """Format measured workflow progress and remaining-time estimate.
 
@@ -406,6 +420,12 @@ def session_progress(row):
         eta = f"~{minutes // 60}h {minutes % 60}m left" if minutes >= 60 else f"~{minutes}m left"
     else:
         eta = "Estimating time"
+    queued = queued_seconds(row)
+    if queued is not None:
+        hours, rest = divmod(queued, 3600)
+        minutes, seconds = divmod(rest, 60)
+        clock = f"{hours}:{minutes:02d}:{seconds:02d}" if hours else f"{minutes}:{seconds:02d}"
+        eta = f"Resumes in {clock}"
     result = (label, fraction, eta)
     print(result)
     return result
@@ -467,14 +487,14 @@ def elapsed_run_time(started_at, now):
 
 
 def running_entries(snapshot):
-    """Select only sessions whose published lifecycle phase is running.
+    """Select running sessions and those with a future auto-continue deadline.
 
     Parameters: snapshot - decoded tracker status document.
-    Returns: list of running session rows.
+    Returns: list of running or scheduled session rows.
     """
     print(f"snapshot={snapshot}")
     rows = snapshot.get("entries", [])
-    result = [row for row in rows if isinstance(row, dict) and run_phase_is_active(row.get("phase"))] if isinstance(rows, list) else []
+    result = [row for row in rows if isinstance(row, dict) and (run_phase_is_active(row.get("phase")) or queued_seconds(row) is not None)] if isinstance(rows, list) else []
     print(result)
     return result
 
@@ -700,7 +720,8 @@ def draw_dashboard(canvas, snapshot):
     for workspace, agents in sorted(groups.items(), key=lambda item: (item[0] == 0, item[0])):
         heading = f"WORKSPACE {workspace}" if workspace else "UNASSIGNED WORKSPACE"
         canvas.create_text(margin, cursor, anchor="nw", text=heading, fill="#b7c9d8", font=("Sans", int(13 * scale), "bold"))
-        canvas.create_text(width - margin, cursor, anchor="ne", text=f"{len(agents)} ACTIVE", fill="#5ee5af", font=("Sans", int(10 * scale), "bold"))
+        group_label = "TRACKED" if any(queued_seconds(agent) is not None for agent in agents) else "ACTIVE"
+        canvas.create_text(width - margin, cursor, anchor="ne", text=f"{len(agents)} {group_label}", fill="#5ee5af", font=("Sans", int(10 * scale), "bold"))
         cursor += int(35 * scale)
         columns = min(5, len(agents), max(1, int((width - 2 * margin) // (300 * scale))))
         card_width = min((width - margin * 2 - gap * (columns - 1)) / columns, 900 * scale)
@@ -708,7 +729,8 @@ def draw_dashboard(canvas, snapshot):
             x = margin + (index % columns) * (card_width + gap)
             y = cursor + (index // columns) * (card_height + gap)
             phase = str(row.get("phase") or "UNKNOWN").upper()
-            color = palette.get(phase, "#8ca3bb")
+            queued = queued_seconds(row) is not None
+            color = "#f5c451" if queued else palette.get(phase, "#8ca3bb")
             kind = str(row.get("kind") or "agent").upper()
             title = str(row.get("title") or "").strip()
             if not title or title == str(row.get("tmux_name") or row.get("key") or ""):
@@ -717,7 +739,7 @@ def draw_dashboard(canvas, snapshot):
             title = clip_card_text(title, max_title)
             project = str(row.get("project_path") or row.get("worktree") or "No project")
             project = clip_card_text(Path(project).name or project, max_title + 5)
-            duration = elapsed_run_time(row.get("run_started_at"), datetime.now(timezone.utc))
+            duration = None if queued else elapsed_run_time(row.get("run_started_at"), datetime.now(timezone.utc))
             model = str(row.get("model") or "")
             branch = str(row.get("branch") or "")
             progress_label, fraction, eta = session_progress(row)
