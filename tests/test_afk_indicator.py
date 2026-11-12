@@ -1741,3 +1741,37 @@ def test_afk_heading_shows_no_song_when_spotify_is_idle(monkeypatch, tmp_path):
     assert "No song playing" in texts, texts
     assert not any("♫" in text for text in texts)
     print(None)
+
+
+def test_afk_shows_reasoning_effort_with_distinct_colors(monkeypatch, tmp_path):
+    """Show each session's launch reasoning effort next to its model in its own color.
+
+    Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_effort", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 1800
+    canvas.winfo_height.return_value = 1100
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda: None)
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING", "tmux_name": "one", "kind": "codex"}, {"phase": "RUNNING", "tmux_name": "two", "kind": "codex"}]}))
+    (tmp_path / "sessions").mkdir()
+    (tmp_path / "sessions/registry.json").write_text(json.dumps({"sessions": {"1": {"tmux_name": "one", "launch_command": ["codex", "-m", "gpt-6.1-terra", "-c", "model_reasoning_effort=low"]}, "2": {"tmux_name": "two", "launch_env": {"CODEX_AGENT_REASONING_EFFORT": "xhigh"}}}}))
+    module.watch()
+    calls = canvas.create_text.call_args_list
+    low = next(call for call in calls if call.kwargs.get("text") == "LOW")
+    high = next(call for call in calls if call.kwargs.get("text") == "XHIGH")
+    assert low.kwargs["fill"] == "#42e68b"
+    assert high.kwargs["fill"] != low.kwargs["fill"]
+    assert any("GPT-6.1 Terra" in str(call.kwargs.get("text", "")) for call in calls)
+    print(None)
