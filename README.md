@@ -2604,8 +2604,9 @@ enough data; otherwise it says it is estimating. When available, a short active
 goal or latest human prompt appears below the session details; goal text is
 purple and prompt text is gray. The status-bar hover and workspace menu also
 show this context for running sessions. The header shows a music-note icon and
-the Spotify track when its MPRIS player reports playback, or “No song playing”
-without the icon otherwise. At the
+the Spotify artist and track when its MPRIS player reports playback. If artist
+metadata is unavailable, it shows the track alone. When playback is idle it
+shows “No song playing” without the icon. At the
 bottom, a pinned twelve-week activity grid uses ACC’s shared daily commit, star and
 token snapshot, the same source used by Phrase Automation Notes. Weeks run
 newest first; their headers and teal meters summarize weekly token usage. Token
