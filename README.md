@@ -2578,14 +2578,14 @@ status bar after desktop inactivity. Only sessions in the tracker’s `RUNNING`
 phase appear; completed, stopped, and waiting sessions are omitted. The window
 stays hidden when no agents are running and closes if the last running agent
 finishes; it appears again if another agent starts while the desktop is idle.
-Each card shows the current
-workflow phase and measured progress when available. Its segmented bar uses
-the command-window colors for completed phases, yellow for the current step,
-and gray for pending steps; wider gaps distinguish phases and features. An
-unavailable plan has a neutral track. Cards show the observed or selected model
-name, elapsed running time when the run start is known, and time since the last
-activity as separate values. Each card also shows an estimated remaining time
-when ACC has enough data; otherwise it says it is estimating. It also shows
+Each compact card uses its whole background as a segmented workflow progress
+bar, with the phase and progress details on the right. Muted phase colors and
+a brighter lower edge distinguish completed phases, the current step, and
+pending steps; wider gaps distinguish phases and features. An unavailable plan
+has a neutral background. Cards show the observed or selected model name and
+elapsed running time when the run start is known. Each card also shows an
+estimated remaining time when ACC has enough data; otherwise it says it is
+estimating. The display also shows
 Codex account limits and
 projected exhaustion times without a hover, when the separate agentic CLI
 status poller has readings. The window is
