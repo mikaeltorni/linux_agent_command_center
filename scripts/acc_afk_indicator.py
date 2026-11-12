@@ -408,21 +408,28 @@ def draw_dashboard(canvas, snapshot):
             progress_label, fraction, eta = session_progress(row)
             canvas.create_rectangle(x + 4 * scale, y + 5 * scale, x + card_width + 4 * scale, y + card_height + 5 * scale, fill="#071019", outline="")
             canvas.create_rectangle(x, y, x + card_width, y + card_height, fill="#142235", outline="#344d63", width=2)
+            blocks = workflow_segments(row.get("workflow"), card_width)
+            field_colors = {"#5ca8ff": "#1b344e", "#ae81ff": "#322b4a", "#37d3be": "#173d3c", "#eeab57": "#443524", "#ffc64f": "#453b27", "#484d59": "#242c39", "#303440": "#192534"}
+            if blocks:
+                for start, end, block_color in blocks:
+                    canvas.create_rectangle(x + start, y, x + end, y + card_height, fill=field_colors.get(block_color, "#192534"), outline="", tags="progress-field")
+                    canvas.create_rectangle(x + start, y + card_height - 9 * scale, x + end, y + card_height, fill=block_color, outline="")
+            else:
+                canvas.create_rectangle(x, y + card_height - 9 * scale, x + card_width, y + card_height, fill="#303440", outline="")
+                if fraction is not None and fraction > 0:
+                    canvas.create_rectangle(x, y, x + card_width * fraction, y + card_height, fill="#453b27", outline="", tags="progress-field")
+                    canvas.create_rectangle(x, y + card_height - 9 * scale, x + card_width * fraction, y + card_height, fill="#ffc64f", outline="")
+            canvas.create_rectangle(x, y, x + card_width, y + card_height, fill="", outline="#344d63", width=2)
             canvas.create_rectangle(x, y, x + card_width, y + 6, fill=color, outline=color)
             canvas.create_text(x + 20 * scale, y + 18 * scale, anchor="nw", text=title, fill="#f2f7ff", font=("Sans", int(16 * scale), "bold"), width=card_width - 40 * scale)
             canvas.create_text(x + 20 * scale, y + 54 * scale, anchor="nw", text=clip_card_text(f"{phase.title()} {duration}  •  {agent}" if duration else f"{phase}  •  {agent}", max_title + 5), fill=color, font=("Sans", int(12 * scale), "bold"), width=card_width - 40 * scale)
-            canvas.create_text(x + 20 * scale, y + 80 * scale, anchor="nw", text=project, fill="#d5e2f0", font=("Sans", int(11 * scale)), width=card_width - 40 * scale)
-            canvas.create_text(x + 20 * scale, y + 106 * scale, anchor="nw", text=clip_card_text("  •  ".join(part for part in (kind, model, branch) if part), max_title + 5), fill="#95a8bd", font=("Sans", int(11 * scale)), width=card_width - 40 * scale)
-            canvas.create_text(x + 20 * scale, y + 129 * scale, anchor="nw", text=clip_card_text(progress_label, max_title + 5), fill="#b9cfe0", font=("Sans", int(10 * scale), "bold"))
-            blocks = workflow_segments(row.get("workflow"), card_width - 40 * scale)
-            if blocks:
-                for start, end, block_color in blocks:
-                    canvas.create_rectangle(x + 20 * scale + start, y + 144 * scale, x + 20 * scale + end, y + 153 * scale, fill=block_color, outline="")
-            else:
-                canvas.create_rectangle(x + 20 * scale, y + 144 * scale, x + card_width - 20 * scale, y + 153 * scale, fill="#303440", outline="")
-                if fraction is not None and fraction > 0:
-                    canvas.create_rectangle(x + 20 * scale, y + 144 * scale, x + 20 * scale + (card_width - 40 * scale) * fraction, y + 153 * scale, fill="#ffc64f", outline="")
-            canvas.create_text(x + 20 * scale, y + 154 * scale, anchor="nw", text=clip_card_text(eta, max_title + 5), fill="#b6c8d8", font=("Sans", int(11 * scale)))
+            left_width = card_width * 0.52 - 20 * scale
+            detail_width = card_width * 0.43 - 20 * scale
+            left_limit = max(8, int(left_width / (7 * scale)))
+            canvas.create_text(x + 20 * scale, y + 80 * scale, anchor="nw", text=clip_card_text(project, left_limit), fill="#d5e2f0", font=("Sans", int(11 * scale)), width=left_width)
+            canvas.create_text(x + 20 * scale, y + 106 * scale, anchor="nw", text=clip_card_text("  •  ".join(part for part in (kind, model, branch) if part), left_limit), fill="#95a8bd", font=("Sans", int(11 * scale)), width=left_width)
+            canvas.create_text(x + card_width - 20 * scale, y + 80 * scale, anchor="ne", text=progress_label, fill="#e1e8ec", font=("Sans", int(10 * scale), "bold"), width=detail_width, justify="right")
+            canvas.create_text(x + card_width - 20 * scale, y + 130 * scale, anchor="ne", text=eta, fill="#c1d2df", font=("Sans", int(11 * scale)), width=detail_width, justify="right")
         cursor += ((len(agents) + columns - 1) // columns) * (card_height + gap) + gap
     canvas.configure(scrollregion=(0, 0, width, max(height, cursor)))
     print(None)

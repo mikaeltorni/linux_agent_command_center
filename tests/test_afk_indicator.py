@@ -1023,3 +1023,37 @@ def test_grabbed_input_resets_idle_until_timeout(monkeypatch, tmp_path):
     assert window.deiconify.call_count == 2
     assert window.withdraw.call_count == 2
     print(None)
+
+
+def test_progress_fills_card_and_details_align_right(monkeypatch, tmp_path):
+    """Use the full card as a progress field with right-aligned details.
+
+    Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_full_card", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 1600
+    canvas.winfo_height.return_value = 900
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"tmux_name": "agent", "phase": "RUNNING", "task_time_estimate": {"status": "estimated", "remaining_seconds": 720}}]}))
+    workflow = {"available": True, "label": "Write code", "completed": 1, "total": 2, "segments": [{"phase": "Plan", "status": "complete"}, {"phase": "Write code", "status": "in_progress"}]}
+    (tmp_path / "model_status_bar.json").write_text(json.dumps({"providers": [{"agents": [{"tmux_name": "agent", "workflow": workflow}]}]}))
+    module.watch()
+    card = next(call for call in canvas.create_rectangle.call_args_list if call.kwargs.get("fill") == "#142235")
+    fields = [call for call in canvas.create_rectangle.call_args_list if call.kwargs.get("tags") == "progress-field"]
+    assert len(fields) == 2
+    assert all(call.args[1] == card.args[1] and call.args[3] == card.args[3] for call in fields), fields
+    assert fields[0].args[0] == card.args[0] and fields[-1].args[2] == card.args[2], fields
+    details = [call for call in canvas.create_text.call_args_list if "Write code" in str(call.kwargs.get("text", "")) or "12m" in str(call.kwargs.get("text", ""))]
+    assert len(details) == 2 and all(call.kwargs.get("anchor") == "ne" for call in details), details
+    print(None)
