@@ -12,6 +12,7 @@ import re
 import subprocess
 import tkinter as tk
 from tkinter import TclError
+from tkinter import font as tkfont
 from pathlib import Path
 from datetime import datetime, timezone
 
@@ -347,6 +348,35 @@ def running_entries(snapshot):
     return result
 
 
+def fit_card_text(canvas, value, width, size, bold=False):
+    """Fit a single text line to its actual pixel width on the drawing surface.
+
+    Parameters: canvas - Tk drawing surface; value - displayed text; width - available pixels; size - font size; bold - bold font flag.
+    Returns: normalized text clipped with an ellipsis when needed.
+    """
+    print(f"canvas={canvas} value={value} width={width} size={size} bold={bold}")
+    text = " ".join(str(value or "").split())
+    try:
+        cache = canvas.__dict__.setdefault("_afk_fonts", {})
+        key = (size, bold)
+        if key not in cache:
+            cache[key] = tkfont.Font(root=canvas, family="Sans", size=size, weight="bold" if bold else "normal")
+        measure = cache[key].measure
+        if measure(text) > width:
+            low, high = 0, len(text)
+            while low < high:
+                middle = (low + high + 1) // 2
+                if measure(text[:middle].rstrip() + "…") <= width:
+                    low = middle
+                else:
+                    high = middle - 1
+            text = text[:low].rstrip() + "…" if measure("…") <= width else ""
+    except (TclError, RuntimeError, AttributeError, TypeError, ValueError):
+        text = clip_card_text(text, max(1, int(width / max(1, size * 0.6))))
+    print(text)
+    return text
+
+
 def provider_icon(canvas, kind, scale):
     """Load and retain the matching bundled provider mark for one canvas.
 
@@ -453,25 +483,24 @@ def draw_dashboard(canvas, snapshot):
             icon = provider_icon(canvas, row.get("kind"), scale)
             if icon is not None:
                 canvas.create_image(x + 20 * scale, y + 11 * scale, image=icon, anchor="nw")
-            canvas.create_text(x + (60 if icon is not None else 20) * scale, y + 12 * scale, anchor="nw", text=title, fill="#f2f7ff", font=("Sans", int(16 * scale), "bold"), width=card_width - (80 if icon is not None else 40) * scale)
-            canvas.create_text(x + 20 * scale, y + 39 * scale, anchor="nw", text=clip_card_text(f"{phase.title()} {duration}  •  {agent}" if duration else f"{phase}  •  {agent}", max_title + 5), fill=color, font=("Sans", int(12 * scale), "bold"), width=card_width - 40 * scale)
+            canvas.create_text(x + (60 if icon is not None else 20) * scale, y + 12 * scale, anchor="nw", text=fit_card_text(canvas, title, card_width - (80 if icon is not None else 40) * scale, int(16 * scale), True), fill="#f2f7ff", font=("Sans", int(16 * scale), "bold"), width=card_width - (80 if icon is not None else 40) * scale)
+            canvas.create_text(x + 20 * scale, y + 39 * scale, anchor="nw", text=fit_card_text(canvas, f"{phase.title()} {duration}  •  {agent}" if duration else f"{phase}  •  {agent}", card_width - 40 * scale, int(12 * scale), True), fill=color, font=("Sans", int(12 * scale), "bold"), width=card_width - 40 * scale)
             left_width = card_width * 0.52 - 20 * scale
             detail_width = card_width * 0.43 - 20 * scale
-            left_limit = max(8, int(left_width / (7 * scale)))
             if card_width < 450 * scale:
                 phase_label, separator, count_label = progress_label.partition("  ·  ")
                 phase_label = clip_card_text(phase_label, max(8, int(detail_width / (7 * scale))))
                 progress_label = phase_label + (" · " + count_label if separator else "")
-            canvas.create_text(x + 20 * scale, y + 65 * scale, anchor="nw", text=clip_card_text(project, left_limit), fill="#d5e2f0", font=("Sans", int(11 * scale)), width=left_width)
-            canvas.create_text(x + 20 * scale, y + 90 * scale, anchor="nw", text=clip_card_text("  •  ".join(part for part in (kind, model, branch) if part), left_limit), fill="#95a8bd", font=("Sans", int(11 * scale)), width=left_width)
-            canvas.create_text(x + card_width - 20 * scale, y + 65 * scale, anchor="ne", text=progress_label, fill="#e1e8ec", font=("Sans", int(10 * scale), "bold"), width=detail_width, justify="right")
-            canvas.create_text(x + card_width - 20 * scale, y + 95 * scale, anchor="ne", text=eta, fill="#c1d2df", font=("Sans", int(11 * scale)), width=detail_width, justify="right")
+            canvas.create_text(x + 20 * scale, y + 65 * scale, anchor="nw", text=fit_card_text(canvas, project, left_width, int(11 * scale)), fill="#d5e2f0", font=("Sans", int(11 * scale)), width=left_width)
+            canvas.create_text(x + 20 * scale, y + 90 * scale, anchor="nw", text=fit_card_text(canvas, "  •  ".join(part for part in (kind, model, branch) if part), left_width, int(11 * scale)), fill="#95a8bd", font=("Sans", int(11 * scale)), width=left_width)
+            canvas.create_text(x + card_width - 20 * scale, y + 65 * scale, anchor="ne", text=fit_card_text(canvas, progress_label, detail_width, int(10 * scale), True), fill="#e1e8ec", font=("Sans", int(10 * scale), "bold"), width=detail_width, justify="right")
+            canvas.create_text(x + card_width - 20 * scale, y + 95 * scale, anchor="ne", text=fit_card_text(canvas, eta, detail_width, int(11 * scale)), fill="#c1d2df", font=("Sans", int(11 * scale)), width=detail_width, justify="right")
             context = row.get("session_context")
             if isinstance(context, dict) and isinstance(context.get("text"), str) and context["text"].strip():
                 is_goal = context.get("kind") == "goal"
                 prefix = "GOAL  " if is_goal else "PROMPT  "
                 context_text = clip_card_text(prefix + context["text"], max(20, int((card_width - 40 * scale) / (7 * scale))))
-                canvas.create_text(x + 20 * scale, y + 121 * scale, anchor="nw", text=context_text, fill="#c59af4" if is_goal else "#a9bac8", font=("Sans", int(10 * scale)), width=card_width - 40 * scale)
+                canvas.create_text(x + 20 * scale, y + 121 * scale, anchor="nw", text=fit_card_text(canvas, context_text, card_width - 40 * scale, int(10 * scale)), fill="#c59af4" if is_goal else "#a9bac8", font=("Sans", int(10 * scale)), width=card_width - 40 * scale)
         cursor += ((len(agents) + columns - 1) // columns) * (card_height + gap) + gap
     canvas.configure(scrollregion=(0, 0, width, max(height, cursor)))
     print(None)
