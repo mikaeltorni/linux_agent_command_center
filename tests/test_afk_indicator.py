@@ -1815,3 +1815,61 @@ def test_afk_shows_queued_resume_but_not_ordinary_idle(monkeypatch, tmp_path):
     module.watch()
     window.deiconify.assert_not_called()
     print(None)
+
+
+def test_daily_activity_is_pinned_for_sparse_and_crowded_sessions(monkeypatch):
+    """Keep the graph at the same visible bottom edge for any card count.
+
+    Parameters: monkeypatch - isolated desktop probes.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import importlib.util
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_pinned_activity", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "provider_icon", lambda *args: None)
+    positions = []
+    for count in (1, 20):
+        canvas = MagicMock()
+        canvas.winfo_width.return_value = 1600
+        canvas.winfo_height.return_value = 900
+        module.draw_dashboard(canvas, {"entries": [{"phase": "RUNNING", "workspace": i + 1} for i in range(count)]})
+        heading = next(call for call in canvas.create_text.call_args_list if call.kwargs.get("text") == "DAILY ACTIVITY")
+        positions.append(heading.args[1])
+    assert positions[0] == positions[1]
+    assert 600 <= positions[0] < 900
+    print(None)
+
+
+def test_crowded_afk_cards_cycle_behind_pinned_activity(monkeypatch):
+    """Cycle crowded cards through the viewport while preserving the fixed footer.
+
+    Parameters: monkeypatch - isolated desktop probes and clock.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import importlib.util
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_pinned_cycle", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "provider_icon", lambda *args: None)
+    rows = [{"phase": "RUNNING", "workspace": i + 1} for i in range(20)]
+    offsets = []
+    for tick in (0, 8, 16):
+        monkeypatch.setattr(module.time, "monotonic", lambda: tick)
+        canvas = MagicMock()
+        canvas.winfo_width.return_value = 1600
+        canvas.winfo_height.return_value = 900
+        module.draw_dashboard(canvas, {"entries": rows})
+        offsets.append(canvas.move.call_args.args[2])
+        canvas.dtag.assert_called_once_with("afk-header", "afk-cards")
+        heading = next(call for call in canvas.create_text.call_args_list if call.kwargs.get("text") == "DAILY ACTIVITY")
+        assert heading.args[1] == 670
+        raised = next(i for i, call in enumerate(canvas.mock_calls) if call[0] == "tag_raise")
+        footer = next(i for i, call in enumerate(canvas.mock_calls) if call[0] == "create_text" and call.kwargs.get("text") == "DAILY ACTIVITY")
+        assert raised < footer
+    assert offsets[0] == 0 and offsets[2] < offsets[1] < offsets[0]
+    print(None)
