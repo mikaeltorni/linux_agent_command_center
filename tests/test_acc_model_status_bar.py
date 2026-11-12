@@ -775,3 +775,33 @@ def test_task_menu_count_matches_phase_caption_without_phase_name(tmp_path):
         '## Microsteps\n| 1 | Establish worktree | Create checkout | in_progress | starting |\n')
     result = agent_workflow_payload({'project_path': str(tmp_path)})
     assert (result['phase_completed'], result['phase_total']) == (0, 1)
+
+
+def test_active_context_uses_exact_goal_or_latest_human_prompt(tmp_path):
+    """Publish the selected thread's active goal or latest prompt only while running.
+
+    Parameters: tmp_path - isolated account, transcript and goal database.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    import sqlite3
+    home = tmp_path / "account"
+    (home / "sessions").mkdir(parents=True)
+    with sqlite3.connect(home / "goals_1.sqlite") as db:
+        db.execute("CREATE TABLE thread_goals (thread_id TEXT, status TEXT, objective TEXT)")
+        db.execute("INSERT INTO thread_goals VALUES (?, ?, ?)", ("thread-one", "active", "Build the first feature"))
+        db.execute("INSERT INTO thread_goals VALUES (?, ?, ?)", ("unrelated", "active", "Wrong session"))
+    records = [{"type": "event_msg", "payload": {"type": "user_message", "message": message}} for message in ("Original task", "Latest human instruction")]
+    (home / "sessions" / "rollout-thread-one.jsonl").write_text("\n".join(json.dumps(record) for record in records))
+    registry = [{"id": "s1", "kind": "codex", "tmux_name": "agent-one", "runtime_session_id": "thread-one", "launch_env": {"CODEX_HOME": str(home)}}]
+    active = [{"key": "s1", "kind": "codex", "phase": "RUNNING", "tmux_name": "agent-one"}]
+    result = build_model_status_payload(active, registry, now=NOW)["providers"][0]["agents"][0]
+    assert result["session_context"] == {"kind": "goal", "text": "Build the first feature"}
+    with sqlite3.connect(home / "goals_1.sqlite") as db:
+        db.execute("UPDATE thread_goals SET status = 'complete' WHERE thread_id = 'thread-one'")
+    result = build_model_status_payload(active, registry, now=NOW)["providers"][0]["agents"][0]
+    assert result["session_context"] == {"kind": "prompt", "text": "Latest human instruction"}
+    active[0]["phase"] = "DONE"
+    result = build_model_status_payload(active, registry, now=NOW)["providers"][0]["agents"][0]
+    assert not result.get("session_context")
+    print(None)
