@@ -111,9 +111,10 @@ normal status. The focused window continues to use its teal selection outline.
 The saved startup regressions and runner are listed in
 [tests/startup_init_coverage.md](tests/startup_init_coverage.md).
 While that exact Codex thread has an active goal in its selected account, the
-elapsed display follows that goal's native creation timestamp across Working
-turns and turns purple. Paused and completed goals use the current task's normal
-yellow timer. An active goal alone cannot activate an idle project. ACC publishes
+elapsed display uses the goal's recorded active runtime across Working turns
+and turns purple. Time while the computer is off is excluded. When native
+accounting is unavailable, the display falls back to the current task clock.
+Paused and completed goals use the current task's normal yellow timer. An active goal alone cannot activate an idle project. ACC publishes
 one display start (`run_started_at`) to terminal banners, Phrase Automation and
 the optional taskbar model status menu, while `task_started_at` preserves the
 turn clock for workflow estimates. Active window outlines stay yellow. Active
