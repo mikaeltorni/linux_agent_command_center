@@ -1691,7 +1691,11 @@ def test_afk_heading_shows_playing_spotify_track(monkeypatch, tmp_path):
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
     module.watch()
     texts = [str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list]
-    assert "♫ Example Song" in texts, texts
+    assert "Example Song" in texts, texts
+    song = next(call for call in canvas.create_text.call_args_list if call.kwargs.get("text") == "Example Song")
+    notes = [call for call in canvas.create_oval.call_args_list if call.kwargs.get("tags") == "spotify-note"]
+    assert len(notes) == 2 and all(call.args[2] < song.args[0] for call in notes)
+    assert any(call.kwargs.get("tags") == "spotify-note" for call in canvas.create_polygon.call_args_list)
     assert "Agent activity" not in texts
     print(None)
 
@@ -1742,6 +1746,7 @@ def test_afk_heading_shows_no_song_when_spotify_is_idle(monkeypatch, tmp_path):
     texts = [str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list]
     assert "No song playing" in texts, texts
     assert not any("♫" in text for text in texts)
+    assert not any(call.kwargs.get("tags") == "spotify-note" for call in canvas.create_oval.call_args_list)
     print(None)
 
 
