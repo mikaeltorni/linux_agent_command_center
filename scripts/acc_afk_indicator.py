@@ -453,14 +453,14 @@ def draw_dashboard(canvas, snapshot):
             y = cursor + (index // columns) * (card_height + gap)
             phase = str(row.get("phase") or "UNKNOWN").upper()
             color = palette.get(phase, "#8ca3bb")
-            agent = str(row.get("tmux_name") or row.get("key") or "Agent")
-            title = str(row.get("title") or agent)
+            kind = str(row.get("kind") or "agent").upper()
+            title = str(row.get("title") or "").strip()
+            if not title or title == str(row.get("tmux_name") or row.get("key") or ""):
+                title = f"{kind.title()} session"
             max_title = max(12, min(38, int((card_width - 40 * scale) / (14 * scale))))
             title = clip_card_text(title, max_title)
             project = str(row.get("project_path") or row.get("worktree") or "No project")
             project = clip_card_text(Path(project).name or project, max_title + 5)
-            agent = clip_card_text(agent, max(8, max_title - len(phase) - 3))
-            kind = str(row.get("kind") or "agent").upper()
             duration = elapsed_run_time(row.get("run_started_at"), datetime.now(timezone.utc))
             model = str(row.get("model") or "")
             branch = str(row.get("branch") or "")
@@ -484,7 +484,7 @@ def draw_dashboard(canvas, snapshot):
             if icon is not None:
                 canvas.create_image(x + 20 * scale, y + 11 * scale, image=icon, anchor="nw")
             canvas.create_text(x + (60 if icon is not None else 20) * scale, y + 12 * scale, anchor="nw", text=fit_card_text(canvas, title, card_width - (80 if icon is not None else 40) * scale, int(16 * scale), True), fill="#f2f7ff", font=("Sans", int(16 * scale), "bold"), width=card_width - (80 if icon is not None else 40) * scale)
-            canvas.create_text(x + 20 * scale, y + 39 * scale, anchor="nw", text=fit_card_text(canvas, f"{phase.title()} {duration}  •  {agent}" if duration else f"{phase}  •  {agent}", card_width - 40 * scale, int(12 * scale), True), fill=color, font=("Sans", int(12 * scale), "bold"), width=card_width - 40 * scale)
+            canvas.create_text(x + 20 * scale, y + 39 * scale, anchor="nw", text=fit_card_text(canvas, f"{phase.title()} {duration}" if duration else phase, card_width - 40 * scale, int(12 * scale), True), fill=color, font=("Sans", int(12 * scale), "bold"), width=card_width - 40 * scale)
             left_width = card_width * 0.52 - 20 * scale
             detail_width = card_width * 0.43 - 20 * scale
             if card_width < 450 * scale:
