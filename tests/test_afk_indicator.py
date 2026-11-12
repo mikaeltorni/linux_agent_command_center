@@ -615,7 +615,9 @@ def test_watcher_shows_only_running_sessions(monkeypatch, tmp_path):
     (tmp_path / "model_status_bar.json").write_text(json.dumps({"providers": [{"agents": [{"tmux_name": "active-work", "title": "Active work"}]}]}))
     module.watch()
     texts = " ".join(str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list)
-    assert "Active work" in texts and "1 AGENTS TRACKED" in texts
+    assert "Active work" in texts and "1 ACTIVE" in texts
+    assert "AGENTS TRACKED" not in texts
+    assert any(call.kwargs.get("anchor") == "ne" and ":" in str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list)
     for excluded in ("finished-work", "stopped-work", "waiting-work", "unknown-work"):
         assert excluded not in texts, (excluded, texts)
     assert "Codex limits unavailable" in texts
