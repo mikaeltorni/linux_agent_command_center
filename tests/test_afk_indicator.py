@@ -1484,3 +1484,39 @@ def test_multiple_codex_instances_use_bottom_bar_labels_and_colors(monkeypatch, 
         matches = [call for call in calls if call.kwargs.get("text") == label]
         assert len(matches) == 2 and all(call.kwargs.get("fill") == color for call in matches), matches
     print(None)
+
+
+def test_pro_account_displays_weekly_forecast_without_five_hour_window(monkeypatch, tmp_path):
+    """Keep Pro's weekly projection visible when no five-hour window exists.
+
+    Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from datetime import datetime
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_pro_weekly", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 1600
+    canvas.winfo_height.return_value = 900
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
+    now = 1794480000
+    status = {"generated_at": now, "clis": {"codex": {"instances": [{"id": 1, "plan": "pro", "windows": [
+        {"label": "week", "used_percent": 45, "resets_at": now + 10800, "exhaustion_seconds": 3600, "exhaustion_state": "active"}
+    ]}]}}}
+    path = tmp_path / "agentic-cli-status/status.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps(status))
+    module.watch()
+    texts = [str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list]
+    assert any("week 55% left" in text for text in texts), texts
+    assert any("Projected limit" in text and datetime.fromtimestamp(now + 3600).strftime("%H:%M") in text for text in texts), texts
+    print(None)
