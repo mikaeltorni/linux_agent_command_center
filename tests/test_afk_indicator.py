@@ -477,7 +477,7 @@ def test_afk_forecasts_are_visible_without_hover(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     status = tmp_path / "agentic-cli-status/status.json"
     status.parent.mkdir()
-    status.write_text(json.dumps({"clis":{"codex":{"instances":[{"id":1,"windows":[{"label":"5h","used_percent":20,"exhaustion_seconds":480},{"label":"week","used_percent":60,"exhaustion_state":"after_reset"}]}]}}}))
+    status.write_text(json.dumps({"clis":{"codex":{"instances":[{"id":1,"plan":"pro","windows":[{"label":"5h","used_percent":20,"exhaustion_seconds":480},{"label":"week","used_percent":60,"exhaustion_state":"after_reset"}]}]}}}))
     module.watch()
     texts = " ".join(str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list)
     assert "Projected limit" in texts and "before reset" in texts, texts
@@ -1260,7 +1260,7 @@ def test_limit_forecasts_show_local_time_color_and_reset_difference(monkeypatch,
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING", "kind": "codex"}]}))
     now = 1794480000
-    status = {"generated_at": now, "clis": {"codex": {"instances": [{"id": 1, "observed_at": now, "windows": [
+    status = {"generated_at": now, "clis": {"codex": {"instances": [{"id": 1, "plan": "pro", "observed_at": now, "windows": [
         {"label": "5h", "used_percent": 50, "resets_at": now + 10800, "exhaustion_seconds": 3600, "exhaustion_state": "active"},
         {"label": "week", "used_percent": 50, "resets_at": now + 7200, "exhaustion_state": "after_reset", "usage_baseline": {"used_percent": 25, "observed_at": now - 5400}}
     ]}]}}}
@@ -1300,7 +1300,7 @@ def test_limit_forecast_handles_equal_and_stale_data(monkeypatch, tmp_path):
     now = 1794480000
     status = {"generated_at": now, "clis": {"codex": {"instances": [
         {"id": 1, "windows": [{"label": "5h", "used_percent": 40, "resets_at": now + 3600, "exhaustion_seconds": 3600}]},
-        {"id": 2, "stale": True, "windows": [{"label": "week", "used_percent": 80, "resets_at": now + 3600, "exhaustion_seconds": 10}]}
+        {"id": 2, "plan": "pro", "stale": True, "windows": [{"label": "week", "used_percent": 80, "resets_at": now + 3600, "exhaustion_seconds": 10}]}
     ]}}}
     path = tmp_path / "agentic-cli-status/status.json"
     path.parent.mkdir()
@@ -1519,4 +1519,47 @@ def test_pro_account_displays_weekly_forecast_without_five_hour_window(monkeypat
     texts = [str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list]
     assert any("week 55% left" in text for text in texts), texts
     assert any("Projected limit" in text and datetime.fromtimestamp(now + 3600).strftime("%H:%M") in text for text in texts), texts
+    print(None)
+
+
+def test_weekly_forecast_is_only_shown_for_pro_per_account(monkeypatch, tmp_path):
+    """Keep weekly usage and reset while restricting projections by account plan.
+
+    Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from datetime import datetime
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_plan_forecasts", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 1600
+    canvas.winfo_height.return_value = 1600
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
+    now = 1794480000
+    accounts = []
+    for index, plan in enumerate(("pro", "plus", "team", "enterprise", None), 1):
+        weekly = {"label": "week", "used_percent": 20, "resets_at": now + 86400, "exhaustion_seconds": (index + 4) * 3600, "exhaustion_state": "active"}
+        five = {"label": "5h", "used_percent": 10, "resets_at": now + 10800, "exhaustion_seconds": 60, "exhaustion_state": "active"}
+        accounts.append({"id": index, "plan": plan, "windows": [weekly] if plan == "pro" else [five, weekly]})
+    path = tmp_path / "agentic-cli-status/status.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps({"generated_at": now, "clis": {"codex": {"instances": accounts}}}))
+    module.watch()
+    texts = [str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list]
+    forecasts = [text for text in texts if "Projected limit" in text]
+    pro_time = datetime.fromtimestamp(now + 5 * 3600).strftime("%H:%M")
+    assert len(forecasts) == 5 and any(pro_time in text for text in forecasts), forecasts
+    assert sum(text.startswith("week 80% left") and "reset" in text for text in texts) == 5, texts
+    for index in range(2, 6):
+        omitted = datetime.fromtimestamp(now + (index + 4) * 3600).strftime("%H:%M")
+        assert not any(omitted in text for text in forecasts), (index, forecasts)
     print(None)

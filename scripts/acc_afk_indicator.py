@@ -287,6 +287,19 @@ def codex_instance_tag(instance, count):
     return result
 
 
+def show_weekly_forecast(account):
+    """Identify plans with a documented weekly allowance and no five-hour limit.
+
+    Parameters: account - individual Codex usage snapshot with its plan.
+    Returns: True only for a known eligible plan.
+    """
+    print(f"account={account}")
+    plan = account.get("plan") if isinstance(account, dict) else None
+    result = isinstance(plan, str) and plan.strip().casefold() == "pro"
+    print(result)
+    return result
+
+
 def codex_limit_lines(status, instance_count):
     """Summarize each Codex account window with its own forecast color.
 
@@ -311,8 +324,12 @@ def codex_limit_lines(status, instance_count):
             used = finite_number(window.get("used_percent"))
             reset = local_timestamp(window.get("resets_at"))
             if used is not None or reset is not None:
-                forecast, color = forecast_text(window, account.get("observed_at"), status.get("generated_at"), bool(account.get("stale")))
                 label = str(window.get("label") or "limit")
+                is_weekly = label.strip().casefold() in {"week", "weekly", "7d", "7-day"}
+                if is_weekly and not show_weekly_forecast(account):
+                    forecast, color = None, "#b6c8d8"
+                else:
+                    forecast, color = forecast_text(window, account.get("observed_at"), status.get("generated_at"), bool(account.get("stale")))
                 remaining = f"{max(0, min(100, round(100 - used)))}% left" if used is not None else "usage unavailable"
                 summary = f"{label} {remaining}  ·  reset {reset}" if reset else f"{label} {remaining}  ·  reset unavailable"
                 pieces.append((summary, forecast, color))
@@ -536,7 +553,8 @@ def draw_dashboard(canvas, snapshot):
             x = detail_start + (index % 2) * (detail_width + 16 * scale)
             window_y = y + (index // 2) * 50 * scale
             canvas.create_text(x, window_y, anchor="nw", text=fit_card_text(canvas, summary, detail_width, int(11 * scale), True), fill="#c0e1d6", font=("Sans", int(11 * scale), "bold"), width=detail_width)
-            canvas.create_text(x, window_y + 21 * scale, anchor="nw", text=fit_card_text(canvas, forecast, detail_width, int(10 * scale)), fill=line_color, font=("Sans", int(10 * scale)), width=detail_width)
+            if forecast is not None:
+                canvas.create_text(x, window_y + 21 * scale, anchor="nw", text=fit_card_text(canvas, forecast, detail_width, int(10 * scale)), fill=line_color, font=("Sans", int(10 * scale)), width=detail_width)
         limit_row += max(1, (len(windows) + 1) // 2)
     gap, margin, top = int(20 * scale), int(48 * scale), int((211 + 50 * limit_rows) * scale)
     card_height = int(155 * scale)
