@@ -2032,3 +2032,63 @@ def test_afk_header_reclaims_space_below_clock(monkeypatch):
     assert workspace.args[1] == 215
     assert footer.args[1] == 670
     print(None)
+
+
+def test_afk_effort_sits_immediately_after_model_before_branch(monkeypatch):
+    """Place the colored effort after measured model text and before the branch.
+
+    Parameters: monkeypatch - isolated font and desktop probes.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import importlib.util
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_effort_alignment", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "provider_icon", lambda *args: None)
+    monkeypatch.setattr(module.tkfont, "Font", lambda **kwargs: SimpleNamespace(measure=lambda text: len(text) * 8))
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 1600
+    canvas.winfo_height.return_value = 900
+    snapshot = {"codex_instance_count": 2, "entries": [{"phase": "RUNNING", "kind": "codex", "codex_instance": 1, "model": "GPT-6.1 Terra", "reasoning_effort": "high", "branch": "master"}]}
+    module.draw_dashboard(canvas, snapshot)
+    calls = canvas.create_text.call_args_list
+    model = next(call for call in calls if call.kwargs.get("text") == "GPT-6.1 Terra")
+    effort = next(call for call in calls if call.kwargs.get("text") == "HIGH")
+    branch = next(call for call in calls if "master" in str(call.kwargs.get("text", "")))
+    assert effort.kwargs["anchor"] == "nw"
+    assert 0 < effort.args[0] - (model.args[0] + len("GPT-6.1 Terra") * 8) <= 12
+    assert branch.args[0] > effort.args[0] + len("HIGH") * 8
+    assert effort.kwargs["fill"] == "#ffc64f"
+    print(None)
+
+
+def test_afk_effort_remains_visible_with_long_model(monkeypatch):
+    """Fit a long model name before the effort without overlapping its details.
+
+    Parameters: monkeypatch - isolated font and desktop probes.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import importlib.util
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_effort_long_model", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "provider_icon", lambda *args: None)
+    monkeypatch.setattr(module.tkfont, "Font", lambda **kwargs: SimpleNamespace(measure=lambda text: len(text) * 8))
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 900
+    canvas.winfo_height.return_value = 900
+    snapshot = {"codex_instance_count": 2, "entries": [{"phase": "RUNNING", "kind": "codex", "codex_instance": 1, "model": "A very long model name " * 12, "reasoning_effort": "xhigh"}]}
+    module.draw_dashboard(canvas, snapshot)
+    calls = canvas.create_text.call_args_list
+    model = next(call for call in calls if str(call.kwargs.get("text", "")).startswith("A very long"))
+    effort = next(call for call in calls if call.kwargs.get("text") == "XHIGH")
+    assert model.kwargs["text"].endswith("…")
+    assert effort.args[0] >= model.args[0] + len(model.kwargs["text"]) * 8
+    assert effort.args[0] + len("XHIGH") * 8 < 500
+    print(None)

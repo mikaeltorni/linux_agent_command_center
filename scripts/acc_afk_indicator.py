@@ -528,6 +528,28 @@ def fit_card_text(canvas, value, width, size, bold=False):
     return text
 
 
+def measure_card_text(canvas, value, size, bold=False):
+    """Measure a card label with the same font used to draw it.
+
+    Parameters: canvas - Tk drawing surface; value - label text; size - font size; bold - bold font flag.
+    Returns: estimated or measured label width in pixels.
+    """
+    print(f"canvas={canvas} value={value} size={size} bold={bold}")
+    try:
+        cache = canvas.__dict__.setdefault("_afk_fonts", {})
+        key = (size, bold)
+        if key not in cache:
+            cache[key] = tkfont.Font(root=canvas, family="Sans", size=size, weight="bold" if bold else "normal")
+        measured = cache[key].measure(value)
+        if not isinstance(measured, (int, float)) or isinstance(measured, bool) or not math.isfinite(measured):
+            raise ValueError("font measurement unavailable")
+        result = float(measured)
+    except (TclError, RuntimeError, AttributeError, TypeError, ValueError):
+        result = len(value) * max(1, size * 0.75)
+    print(result)
+    return result
+
+
 def provider_icon(canvas, kind, scale):
     """Load and retain the matching bundled provider mark for one canvas.
 
@@ -852,10 +874,23 @@ def draw_dashboard(canvas, snapshot):
             effort = str(row.get("reasoning_effort") or "").strip().lower()
             effort_colors = {"minimal": "#70e7a4", "low": "#42e68b", "medium": "#b5dd59", "high": "#ffc64f", "xhigh": "#ff9860", "max": "#f37cbd", "ultra": "#c39bff"}
             if effort in effort_colors:
-                reserve = min(model_width * .45, max(48, len(effort) * 8 + 12) * scale)
-                canvas.create_text(model_x + model_width, y + 90 * scale, anchor="ne", text=effort.upper(), fill=effort_colors[effort], font=("Sans", int(10 * scale), "bold"), width=reserve)
-                model_width = max(1, model_width - reserve - 6 * scale)
-            canvas.create_text(model_x, y + 90 * scale, anchor="nw", text=fit_card_text(canvas, model_text, model_width, int(11 * scale)), fill="#95a8bd", font=("Sans", int(11 * scale)), width=model_width)
+                model_text = "  •  ".join(part for part in (("" if tag else kind), model) if part)
+                effort_label = effort.upper()
+                effort_width = measure_card_text(canvas, effort_label, int(10 * scale), True)
+                gap_width = 8 * scale
+                available_model = max(1, model_width - effort_width - gap_width)
+                fitted_model = fit_card_text(canvas, model_text, available_model, int(11 * scale))
+                measured_model = measure_card_text(canvas, fitted_model, int(11 * scale))
+                canvas.create_text(model_x, y + 90 * scale, anchor="nw", text=fitted_model, fill="#95a8bd", font=("Sans", int(11 * scale)), width=available_model)
+                effort_x = model_x + min(measured_model, available_model) + gap_width
+                canvas.create_text(effort_x, y + 90 * scale, anchor="nw", text=effort_label, fill=effort_colors[effort], font=("Sans", int(10 * scale), "bold"))
+                branch_x = effort_x + effort_width + gap_width
+                branch_width = max(0, model_x + model_width - branch_x)
+                if branch and branch_width > 10 * scale:
+                    branch_text = fit_card_text(canvas, "• " + branch, branch_width, int(11 * scale))
+                    canvas.create_text(branch_x, y + 90 * scale, anchor="nw", text=branch_text, fill="#95a8bd", font=("Sans", int(11 * scale)), width=branch_width)
+            else:
+                canvas.create_text(model_x, y + 90 * scale, anchor="nw", text=fit_card_text(canvas, model_text, model_width, int(11 * scale)), fill="#95a8bd", font=("Sans", int(11 * scale)), width=model_width)
             canvas.create_text(x + card_width - 20 * scale, y + 65 * scale, anchor="ne", text=fit_card_text(canvas, progress_label, detail_width, int(10 * scale), True), fill="#e1e8ec", font=("Sans", int(10 * scale), "bold"), width=detail_width, justify="right")
             canvas.create_text(x + card_width - 20 * scale, y + 95 * scale, anchor="ne", text=fit_card_text(canvas, eta, detail_width, int(11 * scale)), fill="#c1d2df", font=("Sans", int(11 * scale)), width=detail_width, justify="right")
             context = row.get("session_context")
