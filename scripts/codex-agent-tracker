@@ -100,6 +100,7 @@ from stale_pane_monitor import capture_pane_tail, native_interruption_times, res
 from rate_limit_timer import read_status as read_rate_limit_status, timer_for_kind
 from agent_workflow_status import (restart_registered_workflow, finish_registered_workflow,
     native_workflow_continuation, workflow_prompt_mode, parse_native_workflow_prompt)
+from acc_activity_stats import background_activity_publisher
 from agent_status_publisher import announce_zero_running_agents, background_status_publisher, claim_all_agents_finished, codex_thread_has_active_goal, hook_running_snapshot, provider_error_message, publish_agent_status_tick, read_status_snapshot
 from tracker_sessions import (
     SESSION_KINDS,
@@ -5967,7 +5968,7 @@ def cmd_monitor(_args) -> int:
     # must not compete with interactive panes on the shared tmux server.
     # Keep stderr untouched, and join workers before restoring stdout.
     with monitor_console() as output:
-        with background_status_publisher(load_state, list_sessions):
+        with background_status_publisher(load_state, list_sessions), background_activity_publisher():
             result = _monitor_loop(runtime_guard, output=output)
     print(result)
     return result

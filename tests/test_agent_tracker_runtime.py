@@ -4026,6 +4026,19 @@ def test_monitor_runs_inside_independent_status_publisher(monkeypatch):
         active.pop()
         print(None)
 
+    @contextmanager
+    def activity_background():
+        """Keep the isolated activity worker active during the monitor.
+
+        Parameters: none.
+        Returns: context marking the activity worker's lifetime.
+        """
+        print("parameters=none")
+        active.append("activity")
+        yield
+        active.pop()
+        print(None)
+
     def monitor_loop(guard, *, output=None):
         """Assert the publisher is live while the dashboard loop runs.
 
@@ -4033,12 +4046,13 @@ def test_monitor_runs_inside_independent_status_publisher(monkeypatch):
         Returns: successful exit status.
         """
         print(f"guard={guard} output={output}")
-        assert active
+        assert active == [True, "activity"]
         assert output is not None
         print(0)
         return 0
 
     monkeypatch.setattr(tracker, "background_status_publisher", background)
+    monkeypatch.setattr(tracker, "background_activity_publisher", activity_background)
     monkeypatch.setattr(tracker, "_monitor_loop", monitor_loop)
     assert tracker.cmd_monitor(None) == 0
     assert not active
