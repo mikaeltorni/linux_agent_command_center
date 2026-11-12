@@ -805,3 +805,24 @@ def test_active_context_uses_exact_goal_or_latest_human_prompt(tmp_path):
     result = build_model_status_payload(active, registry, now=NOW)["providers"][0]["agents"][0]
     assert not result.get("session_context")
     print(None)
+
+
+def test_active_goal_uses_default_codex_home_when_not_overridden(tmp_path, monkeypatch):
+    """Find an active goal in the default Codex account without an environment override.
+
+    Parameters: tmp_path - isolated user home; monkeypatch - temporary HOME override.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    import sqlite3
+    monkeypatch.setenv("HOME", str(tmp_path))
+    home = tmp_path / ".codex"
+    home.mkdir()
+    with sqlite3.connect(home / "goals_1.sqlite") as db:
+        db.execute("CREATE TABLE thread_goals (thread_id TEXT, status TEXT, objective TEXT)")
+        db.execute("INSERT INTO thread_goals VALUES (?, ?, ?)", ("default-thread", "active", "Goal in default account"))
+    rows = [{"key": "one", "kind": "codex", "phase": "RUNNING", "tmux_name": "agent-one"}]
+    registry = [{"id": "one", "kind": "codex", "tmux_name": "agent-one", "runtime_session_id": "default-thread"}]
+    result = build_model_status_payload(rows, registry, now=NOW)["providers"][0]["agents"][0]
+    assert result["session_context"] == {"kind": "goal", "text": "Goal in default account"}
+    print(None)
