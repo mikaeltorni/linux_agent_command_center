@@ -2605,7 +2605,7 @@ goal or latest human prompt appears below the session details; goal text is
 purple and prompt text is gray. The status-bar hover and workspace menu also
 show this context for running sessions. The header shows the Spotify track when
 its MPRIS player reports playback, or “No song playing” otherwise. At the
-bottom, a twelve-week activity grid uses ACC’s shared daily commit, star and
+bottom, a pinned twelve-week activity grid uses ACC’s shared daily commit, star and
 token snapshot, the same source used by Phrase Automation Notes. Weeks run
 newest first; their headers and teal meters summarize weekly token usage. ACC
 refreshes the snapshot in the background while the tracker monitor runs.
@@ -2635,7 +2635,8 @@ idle delay is 300 seconds. On X11 the prototype uses `xrandr` to place the
 window on the primary monitor. It uses the GNOME Mutter idle monitor and Tk;
 if Tk is missing, the installer reports the `python3-tk` package needed by the
 system Python. Other desktops and primary-monitor placement on Wayland have not
-been verified. Cards can overflow when there are more agents than fit on screen.
+been verified. When cards exceed the available space, the display automatically
+cycles through overlapping views of them while the activity grid stays fixed.
 
 The component is selected by default and can be deselected in the installer or
 managed separately:
