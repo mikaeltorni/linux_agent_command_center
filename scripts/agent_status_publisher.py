@@ -1788,16 +1788,20 @@ def publish_model_status_bar(
 
 
 def claim_all_agents_finished(snapshot: dict[str, Any], *, state_dir: Path | None = None) -> bool:
-    """Claim one announcement when observed running work transitions to zero.
+    """Claim one announcement when running work and between-turn active goals reach zero.
 
     Parameters: snapshot - timestamped lifecycle rows; state_dir - isolated tracker directory.
-    Returns: True only for the first observation of a running-to-zero transition.
+    Returns: True only for the first observation of a running-to-zero transition outside an active goal's between-turn gap.
     """
     print(f"snapshot={snapshot} state_dir={state_dir}")
     base = state_dir or default_state_dir()
     base.mkdir(parents=True, exist_ok=True)
     stamp = _parse_iso(snapshot.get("updated_at")) or datetime.now(timezone.utc)
-    running = any(row.get("phase") == PHASE_RUNNING for row in snapshot.get("entries", []))
+    running = any(
+        row.get("phase") == PHASE_RUNNING
+        or (row.get("phase") == PHASE_DONE and row.get("goal_active"))
+        for row in snapshot.get("entries", [])
+    )
     boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
     path = base / "all-finished-transition.json"
     result = False
@@ -1822,7 +1826,7 @@ def hook_running_snapshot(state: dict[str, Any], *, state_dir: Path | None = Non
     """Overlay synchronous hook state on the latest shared lifecycle view.
 
     Parameters: state - locked tracker state after a hook; state_dir - tracker directory.
-    Returns: timestamped running rows, preserving untracked sessions and blocked statuses.
+    Returns: timestamped running rows, preserving untracked sessions, blocked statuses and current goal deferrals.
     """
     print(f"state={state} state_dir={state_dir}")
     snapshot = read_status_snapshot(snapshot_path(state_dir or default_state_dir()))
@@ -1837,7 +1841,14 @@ def hook_running_snapshot(state: dict[str, Any], *, state_dir: Path | None = Non
         # turn, preserve the publisher's RATE/ATTN/INTERRUPTED presentation.
         newer_turn = started is not None and (observed_at is None or started > observed_at)
         running = bool(agent.get("active_turn")) and (not row or newer_turn or row.get("phase") == PHASE_RUNNING)
-        rows.append({"run_token": token, "phase": PHASE_RUNNING if running else PHASE_DONE})
+        goal_active = bool(agent.get("goal_completion_deferred"))
+        checked_at = _parse_iso(agent.get("goal_completion_checked_at"))
+        # A newer native observation may see a paused/deleted goal even when
+        # no further Stop hook arrives. Do not keep an old hook deferral alive.
+        if row and observed_at is not None and checked_at is not None and observed_at > checked_at:
+            goal_active = bool(row.get("goal_active"))
+        rows.append({"run_token": token, "phase": PHASE_RUNNING if running else PHASE_DONE,
+                     "goal_active": goal_active})
     result = {"updated_at": datetime.now(timezone.utc).isoformat(), "entries": rows}
     print(result)
     return result
