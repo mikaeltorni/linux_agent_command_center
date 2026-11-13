@@ -3875,17 +3875,23 @@ def _entry_created_at_epoch(entry: dict) -> float | None:
 
 
 def _codex_rollout_matches_launch(path: Path, entry: dict) -> bool:
-    """Check the opening user prompt before binding a Codex rollout to a launch.
+    """Match the opening prompt or native goal event to a Codex launch.
 
     Codex records project instructions and skill text as user messages too, so
     only messages before the first assistant reply are considered. Launches
     without a stored prompt retain the existing metadata-only validation.
+
+    Parameters: path - native rollout; entry - registered launch metadata.
+    Returns: whether the rollout matches the stored launch.
     """
+    print(f"path={path} entry={object.__repr__(entry)}")
     command = entry.get("launch_command") or []
     copy_prompt = str(entry.get("copy_prompt") or "")
     expected = str(command[-1]) if command and copy_prompt else ""
     if not expected.startswith(copy_prompt) or not copy_prompt:
+        print(True)
         return True
+    goal = expected[len("/goal "):] if expected.startswith("/goal ") else ""
     image_paths = [
         str(command[index + 1])
         for index, value in enumerate(command[:-1])
@@ -3895,12 +3901,18 @@ def _codex_rollout_matches_launch(path: Path, entry: dict) -> bool:
         with path.open("r", encoding="utf-8") as handle:
             for line in handle:
                 item = json.loads(line)
+                payload = item.get("payload") or {}
+                if item.get("type") == "event_msg" and payload.get("type") == "thread_goal_updated" and goal:
+                    objective = str((payload.get("goal") or {}).get("objective") or "")
+                    if objective == goal or (image_paths and objective.startswith(goal + "\n\nReferenced image files:\n")):
+                        print(True)
+                        return True
                 if item.get("type") != "response_item":
                     continue
-                payload = item.get("payload") or {}
                 if payload.get("type") != "message":
                     continue
                 if payload.get("role") == "assistant":
+                    print(False)
                     return False
                 if payload.get("role") == "user":
                     contents = [
@@ -3915,12 +3927,16 @@ def _codex_rollout_matches_launch(path: Path, entry: dict) -> bool:
                                 for image_path in image_paths)
                         for content in contents
                     ):
+                        print(True)
                         return True
                     for content in contents:
                         if content.get("type") == "input_text" and content.get("text") == expected:
+                            print(True)
                             return True
     except (OSError, ValueError, TypeError):
+        print(False)
         return False
+    print(False)
     return False
 
 
