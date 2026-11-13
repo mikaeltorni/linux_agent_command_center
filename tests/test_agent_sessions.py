@@ -4651,3 +4651,36 @@ def test_spawn_terminal_reports_failure_when_every_foreground_terminal_exits(mon
     assert result == 1
     assert messages
     print(None)
+
+
+def test_native_goal_launch_capture_matches_goal_event(tmp_path, monkeypatch):
+    """Bind a native goal launch to its own rollout, including image goals.
+
+    Parameters: tmp_path - isolated registry and account; monkeypatch - lookup fixture.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    tracker = load_tracker_module()
+    monkeypatch.setattr(tracker, "claimed_runtime_session_ids", lambda *_args, **_kwargs: set())
+    home = tmp_path / "account"
+    folder = home / "sessions" / "2026" / "11" / "14"
+    folder.mkdir(parents=True)
+    prompt = "/goal investigate the image"
+    entry = {"id": "session", "kind": "codex", "project_path": "/repo",
+             "created_at": "2026-11-13T23:24:57Z", "copy_prompt": prompt,
+             "launch_command": ["codex", "--image", "/tmp/image.png", "--", prompt],
+             "launch_env": {"CODEX_HOME": str(home)}}
+    path = folder / "rollout-thread.jsonl"
+    records = [
+        {"type": "session_meta", "payload": {"id": "thread", "cwd": "/repo", "timestamp": "2026-11-13T23:25:01Z"}},
+        {"type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "<codex_internal_context source=\"user_goal\">"}]}},
+        {"type": "event_msg", "payload": {"type": "thread_goal_updated", "goal": {"objective": "investigate the image\n\nReferenced image files:\n- [Image #1]: /home/user/.codex/attachments/image.png", "status": "active"}}},
+        {"type": "response_item", "payload": {"type": "message", "role": "assistant", "content": []}},
+    ]
+    path.write_text("\n".join(map(json.dumps, records)) + "\n")
+    assert tracker.lookup_runtime_session_id("codex", "/repo", entry["launch_env"], entry=entry) == "thread"
+    assert tracker.runtime_session_id_exists(entry, "thread")
+    records[2]["payload"]["goal"]["objective"] = "investigate the image elsewhere"
+    path.write_text("\n".join(map(json.dumps, records)) + "\n")
+    assert tracker.lookup_runtime_session_id("codex", "/repo", entry["launch_env"], entry=entry) == ""
+    print(None)
