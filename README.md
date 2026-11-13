@@ -2619,7 +2619,9 @@ refreshes the snapshot in the background while the tracker monitor runs.
 
 Directly below the heading, the Codex usage section shows each account on one
 row, with its 5h and weekly
-windows side by side. Each available window shows its local reset time. The
+windows side by side. Each available window shows its local reset time and a
+live hours:minutes:seconds countdown; an elapsed reset is labeled “reset due”.
+When the displayed remaining allowance is 0%, its projected limit is omitted. The
 five-hour forecast appears when the separate agentic CLI status poller has a
 usable rate. The weekly forecast is shown for Pro accounts only: [OpenAI's
 pricing documentation](https://learn.chatgpt.com/docs/pricing#what-are-the-usage-limits-for-my-plan)
