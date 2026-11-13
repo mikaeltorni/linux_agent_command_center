@@ -376,15 +376,16 @@ def codex_limit_lines(status, instance_count):
             if used is not None or reset is not None:
                 label = str(window.get("label") or "limit")
                 is_weekly = label.strip().casefold() in {"week", "weekly", "7d", "7-day"}
-                if is_weekly and not show_weekly_forecast(account):
+                remaining_percent = max(0, min(100, round(100 - used))) if used is not None else None
+                if remaining_percent == 0 or (is_weekly and not show_weekly_forecast(account)):
                     forecast, color = None, "#b6c8d8"
                 else:
                     forecast, color = forecast_text(window, account.get("observed_at"), status.get("generated_at"), bool(account.get("stale")))
-                remaining = f"{max(0, min(100, round(100 - used)))}% left" if used is not None else "usage unavailable"
+                remaining = f"{remaining_percent}% left" if remaining_percent is not None else "usage unavailable"
                 countdown = reset_countdown(window.get("resets_at"), now)
-                summary = f"{label} {remaining}  ·  reset {reset}" if reset else f"{label} {remaining}  ·  reset unavailable"
-                if countdown:
-                    summary += f"  ·  {countdown}"
+                countdown_label = f"  ·  {countdown}" if countdown else ""
+                reset_label = f"reset {reset}" if reset else "reset unavailable"
+                summary = f"{label} {remaining}{countdown_label}  ·  {reset_label}"
                 pieces.append((summary, forecast, color))
         if pieces:
             tag = codex_instance_tag(account.get("id"), count)

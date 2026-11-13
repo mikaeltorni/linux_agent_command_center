@@ -2247,3 +2247,39 @@ def test_afk_reset_countdown_ticks_in_real_time(monkeypatch, tmp_path):
     assert any("missing" in text and "reset unavailable" in text for text in texts), texts
     assert any("past" in text and "reset due" in text for text in texts), texts
     print(None)
+
+
+def test_afk_hides_forecast_when_displayed_remaining_is_zero(monkeypatch, tmp_path):
+    """Omit exhausted projections while keeping reset countdown and nonzero forecasts.
+
+    Parameters: monkeypatch - isolated desktop, clock and state; tmp_path - temporary tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_exhausted_projection", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 1800
+    canvas.winfo_height.return_value = 1000
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(), Canvas=MagicMock(return_value=canvas)))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda: None)
+    monkeypatch.setattr(module.time, "time", lambda: 1794480000)
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
+    path = tmp_path / "agentic-cli-status/status.json"
+    path.parent.mkdir()
+    now = 1794480000
+    path.write_text(json.dumps({"generated_at": now, "clis": {"codex": {"instances": [{"id": 1, "plan": "pro", "windows": [{"label": "5h", "used_percent": 100, "resets_at": now + 3600, "exhaustion_seconds": 120}, {"label": "week", "used_percent": 99.7, "resets_at": now + 7200, "exhaustion_seconds": 180}]}, {"id": 2, "windows": [{"label": "5h", "used_percent": 99, "resets_at": now + 3600, "exhaustion_seconds": 240}]}]}}}))
+    module.watch()
+    texts = [str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list]
+    assert sum("0% left" in text and "reset" in text for text in texts) == 2, texts
+    assert any("1:00:00" in text for text in texts), texts
+    assert sum("Projected limit" in text for text in texts) == 1, texts
+    assert any("1% left" in text for text in texts), texts
+    print(None)
