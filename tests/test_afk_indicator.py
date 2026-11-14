@@ -1911,7 +1911,7 @@ def test_afk_daily_and_weekly_token_totals_use_billions(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
     activity = tmp_path / "daily_activity.json"
-    for amount, expected in ((999000000, "999.0M"), (1000000000, "1.00B"), (1500000000, "1.50B")):
+    for amount, expected in ((999000000, "999M"), (1000000000, "1.00B"), (1500000000, "1.50B")):
         canvas.reset_mock()
         activity.write_text(json.dumps({"daily": {"tokens": {date.today().isoformat(): amount}}}))
         module.watch()
@@ -2299,7 +2299,7 @@ def test_activity_token_labels_at_magnitude_boundaries():
     spec = importlib.util.spec_from_file_location("afk_token_labels", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    for count, expected in [(2500000, "2M"), (56600000, "57M"), (100000000, "100.0M"), (1600000000, "1.60B"), (10000000000, "10.00B")]:
+    for count, expected in [(2500000, "2.5M"), (99900000, "99.9M"), (100000000, "100M"), (999000000, "999M"), (1650000000, "1.65B"), (10000000000, "10.00B")]:
         canvas = MagicMock()
         module.draw_daily_activity(canvas, {"daily": {"tokens": {date.today().isoformat(): count}}}, 0, 1920, 1)
         texts = [call.kwargs.get("text", "") for call in canvas.create_text.call_args_list]
