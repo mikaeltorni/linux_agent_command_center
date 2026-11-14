@@ -312,7 +312,6 @@ agent_command_center/
 │   ├── codex_agent_tracker.sh      # Shared setup helper used by standalone and installation_scripts
 │   ├── codex_main_runtime.sh       # Reuses the local fork main binary for NVIDIA
 │   ├── pxpipe_proxy.sh              # Optional Claude token-saving proxy component
-│   ├── lm_studio.sh                # LM Studio AppImage install and local service setup
 │   ├── qwen_terminal.sh            # Qwen terminal restoration and follow-up input helpers
 │   └── qwen_codex.sh               # Qwen/Codex wrapper installation and model catalog helpers
 ├── scripts/
@@ -2203,10 +2202,9 @@ Run tests:
 
 ```bash
 python3 -m pytest -q
-python3 tests/test_lm_studio_lib.py
 python3 tests/test_activation_module.py
 python3 tests/test_standalone_install.py
-bash -n scripts/install_standalone.sh lib/codex_agent_tracker.sh lib/lm_studio.sh scripts/agent-command-center
+bash -n scripts/install_standalone.sh lib/codex_agent_tracker.sh scripts/agent-command-center
 ```
 
 The Grok goal-clock regression and retained timer checks can be run with
