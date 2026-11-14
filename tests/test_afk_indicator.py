@@ -1910,7 +1910,7 @@ def test_afk_daily_and_weekly_token_totals_use_billions(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
     activity = tmp_path / "daily_activity.json"
-    for amount, expected in ((999000000, "999.0M"), (1000000000, "1.0B"), (1500000000, "1.5B")):
+    for amount, expected in ((999000000, "999.0M"), (1000000000, "1.00B"), (1500000000, "1.50B")):
         canvas.reset_mock()
         activity.write_text(json.dumps({"daily": {"tokens": {date.today().isoformat(): amount}}}))
         module.watch()
@@ -2282,4 +2282,26 @@ def test_afk_hides_forecast_when_displayed_remaining_is_zero(monkeypatch, tmp_pa
     assert any("1:00:00" in text for text in texts), texts
     assert sum("Projected limit" in text for text in texts) == 1, texts
     assert any("1% left" in text for text in texts), texts
+    print(None)
+
+
+def test_activity_token_labels_at_magnitude_boundaries():
+    """Render compact token counts in both weekly and daily activity labels.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    import importlib.util
+    from datetime import date
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_token_labels", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    for count, expected in [(2500000, "2M"), (56600000, "57M"), (100000000, "100.0M"), (1600000000, "1.60B"), (10000000000, "10.00B")]:
+        canvas = MagicMock()
+        module.draw_daily_activity(canvas, {"daily": {"tokens": {date.today().isoformat(): count}}}, 0, 1920, 1)
+        texts = [call.kwargs.get("text", "") for call in canvas.create_text.call_args_list]
+        assert expected in texts, (count, texts)
+        assert any(text.startswith("W") and text.endswith("  " + expected) for text in texts), (count, texts)
     print(None)
