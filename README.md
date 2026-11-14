@@ -2614,7 +2614,9 @@ shows “No song playing” without the icon. At the
 bottom, a pinned twelve-week activity grid uses ACC’s shared daily commit, star and
 token snapshot, the same source used by Phrase Automation Notes. Weeks run
 newest first; their headers and teal meters summarize weekly token usage. Token
-totals of one billion or more use a `B` suffix (for example, `1.5B`). ACC
+totals of one billion or more use two decimal places (for example, `1.50B`);
+million totals below 100 million use whole millions (for example, `57M`).
+Daily cells and their heading list stars, commits, then tokens. ACC
 refreshes the snapshot in the background while the tracker monitor runs.
 
 Directly below the heading, the Codex usage section shows each account on one
