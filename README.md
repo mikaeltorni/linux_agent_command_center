@@ -2615,7 +2615,9 @@ bottom, a pinned twelve-week activity grid uses ACC’s shared daily commit, sta
 token snapshot, the same source used by Phrase Automation Notes. Weeks run
 newest first; their headers and teal meters summarize weekly token usage. Token
 totals of one billion or more use two decimal places (for example, `1.50B`);
-million totals below 100 million use whole millions (for example, `57M`).
+million totals below 100 million use one decimal (for example, `99.9M`),
+while totals from 100 million to below one billion use whole millions (for
+example, `999M`).
 Daily cells and their heading list stars, commits, then tokens. ACC
 refreshes the snapshot in the background while the tracker monitor runs.
 
