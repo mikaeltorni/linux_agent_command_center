@@ -832,7 +832,7 @@ def draw_daily_activity(canvas, activity, top, width, scale):
     tokens = daily.get("tokens", {}) if isinstance(daily.get("tokens"), dict) else {}
     margin = 48 * scale
     canvas.create_text(margin, top, anchor="nw", text="DAILY ACTIVITY", fill="#b7c9d8", font=("Sans", int(13 * scale), "bold"))
-    canvas.create_text(width - margin, top, anchor="ne", text="COMMITS  /  ★ STARS  /  TOKENS", fill="#7d9aab", font=("Sans", int(10 * scale), "bold"))
+    canvas.create_text(width - margin, top, anchor="ne", text="★ STARS  /  COMMITS  /  TOKENS", fill="#7d9aab", font=("Sans", int(10 * scale), "bold"))
     header_y = top + 32 * scale
     start_y = header_y + 20 * scale
     cell_width = (width - 2 * margin - 46 * scale) / 12

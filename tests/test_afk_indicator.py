@@ -1663,7 +1663,8 @@ def test_afk_shows_shared_daily_activity_at_bottom(monkeypatch, tmp_path):
     agent = next(call for call in calls if call.kwargs.get("text") == "Sample session")
     assert heading.args[1] > agent.args[1]
     texts = [str(call.kwargs.get("text", "")) for call in calls]
-    assert any("7" in text and "★2" in text and "12K" in text for text in texts), texts
+    assert "★ STARS  /  COMMITS  /  TOKENS" in texts, texts
+    assert "★2  7  12K" in texts, texts
     assert any(text.startswith("W") and "12K" in text for text in texts), texts
     assert any(call.kwargs.get("tags") == "activity-token-meter" for call in canvas.create_rectangle.call_args_list)
     print(None)
