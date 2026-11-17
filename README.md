@@ -554,7 +554,7 @@ in-progress window matches, the command prints `no instances detected that are
 in progress with these ids, or at all` and exits non-zero without waiting.
 
 ```bash
-ca "prompt for OpenAI Codex"  # auto-/goal; without selectors, defaults to GPT-6.1 Terra with high reasoning
+ca "prompt for OpenAI Codex"  # auto-/goal; without selectors, defaults to GPT-6.1 Terra with medium reasoning
 ca -gpt-6-astra "run with GPT-6 Astra (newest flagship; max reasoning + ultra)"
 ca -gpt-6.1-sol "run with GPT-6.1 Sol (max reasoning)"
 ca -sol "short alias for GPT-6.1 Sol"
@@ -570,7 +570,7 @@ ca -luna "short alias for GPT-6 Luna"
 ca -astra "short alias for GPT-6 Astra"
 ca -6 "shortest alias for GPT-6 Astra"
 ca ls                      # list supported Codex models
-ca -m "prompt with medium reasoning"  # -l/-low/--low, -m/-medium/--medium, -h/-high/--high, or -xh/-xhigh/--xhigh; default: -h
+ca -m "prompt with medium reasoning"  # -l/-low/--low, -m/-medium/--medium, -h/-high/--high, or -xh/-xhigh/--xhigh; default: -m
 ca -g "ask the repo /goal question"
 ca "fix upload retries" -t "uPLOAD retry fix"  # uses "UPLOAD retry fix" as the title without AI summarization
 ga --image /tmp/screenshot.png "inspect this screenshot before fixing the issue"
