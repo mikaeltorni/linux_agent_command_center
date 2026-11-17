@@ -561,19 +561,21 @@ in progress with these ids, or at all` and exits non-zero without waiting.
 
 ```bash
 ca "prompt for OpenAI Codex"  # auto-/goal; without selectors, defaults to GPT-6.1 Terra with medium reasoning
-ca -gpt-6-astra "run with GPT-6 Astra (newest flagship; max reasoning + ultra)"
-ca -gpt-6.1-sol "run with GPT-6.1 Sol (max reasoning)"
-ca -sol "short alias for GPT-6.1 Sol"
-ca solh "use GPT-6.1 Sol with high reasoning"
-ca -solm "use GPT-6.1 Sol with medium reasoning"
-# The earlier long Sol spelling remains a compatibility alias and now selects GPT-6.1 Sol.
+ca -gpt-6.2-sol "run with GPT-6.2 Sol"
+ca -gpt-6.2-astra "run with GPT-6.2 Astra"
+ca solxh "GPT-6.2 Sol with extra-high reasoning"
+ca astramax "GPT-6.2 Astra with max reasoning"
+ca 61solxh "legacy GPT-6.1 Sol with extra-high reasoning"
+ca -gpt-6.1-sol "run with legacy GPT-6.1 Sol (max reasoning)"
+ca -gpt-6-astra "run with legacy GPT-6 Astra"
+# The older -gpt-6-sol spelling also selects GPT-6.1 Sol.
 ca -gpt-6.1-terra "run with GPT-6.1 Terra (the default model)"
 ca -terra "short alias for GPT-6.1 Terra"
 ca -terrah "run GPT-6.1 Terra with high reasoning"
 ca -terramax "run GPT-6.1 Terra with max reasoning"
 ca -gpt-6-luna "run with GPT-6 Luna (alternate model; max supported)"
 ca -luna "short alias for GPT-6 Luna"
-ca -astra "short alias for GPT-6 Astra"
+ca -astra "short alias for GPT-6.2 Astra"
 ca -6 "shortest alias for GPT-6 Astra"
 ca ls                      # list supported Codex models
 ca -m "prompt with medium reasoning"  # -l/-low/--low, -m/-medium/--medium, -h/-high/--high, or -xh/-xhigh/--xhigh; default: -m
@@ -648,14 +650,14 @@ model and effort selector syntax, including numbered `caN`, `cxN`, `crN`, and
 Local, Cline and OpenCode use configured-model aliases; add named models to
 their catalog to expose additional combined selectors automatically. ACC
 clamps effort to model support and omits it for nonreasoning models such as
-Grok Composer. Sol's highest supported tier is max. OpenCode retains its
+Grok Composer. GPT-6.2 Sol and Astra support ultra; legacy GPT-6.1 Sol stops at max. OpenCode retains its
 native high/max variants. The runtime/provider must offer the selected model. Provider wrappers apply
 their default model through config, allowing an explicit model selection to
 override it without duplicating native `--model` arguments.
 
-To add a model, add one `ModelSpec` to the harness catalog in
-`scripts/agent_model_catalog.py`, with its exact runtime id, aliases, and
-optional `efforts` tuple. Its aliases and exact id immediately gain combined
+To add a Codex model, add its ID, label, aliases, and effort count to
+`scripts/codex_model_definitions.py`; other harnesses use `ModelSpec` entries
+in `scripts/agent_model_catalog.py`. Its aliases and exact id immediately gain combined
 selectors and appear in `acc help`; generated shell commands need no changes.
 `HarnessSelectors` owns each runtime's native flags and effort mapping, and
 `ReasoningEffort` owns standalone flags, suffixes, transfer aliases and help
