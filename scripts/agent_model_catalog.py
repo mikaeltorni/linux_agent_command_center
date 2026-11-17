@@ -9,6 +9,11 @@ import os
 from dataclasses import dataclass
 from functools import cached_property
 
+try:
+    from codex_model_definitions import CODEX_ACCOUNT_MODEL_COUNT, CODEX_MODELS
+except ModuleNotFoundError:
+    from scripts.codex_model_definitions import CODEX_ACCOUNT_MODEL_COUNT, CODEX_MODELS
+
 COMMIT_DEFAULT_MODELS = {
     "codex": "gpt-6-astra",
     "claude": "claude-haiku-4-5-20251001",
@@ -209,68 +214,17 @@ class ModelSpec:
         return result
 
 
-# OpenRouter/NVIDIA keep these GPT selectors; account-backed Codex uses the first four.
-_CODEX_MODEL_SPECS = (
-    ModelSpec(
-        "gpt-6-astra",
-        "gpt-6-astra",
-        "GPT-6 Astra",
-        "newest flagship; max reasoning + ultra",
-        aliases=("astra", "6", "gpt-6"),
-        efforts=EFFORT_LADDER,
-    ),
-    ModelSpec(
-        "gpt-6.1-sol",
-        "gpt-6.1-sol",
-        "GPT-6.1 Sol",
-        "max reasoning",
-        aliases=("sol", "gpt-6-sol"),
-        efforts=EFFORT_LADDER[:5],
-    ),
-    ModelSpec(
-        "gpt-6-luna",
-        "gpt-6-luna",
-        "GPT-6 Luna",
-        "max supported",
-        aliases=("luna",),
-        efforts=EFFORT_LADDER[:5],
-    ),
-    ModelSpec(
-        "gpt-6.1-terra",
-        "gpt-6.1-terra",
-        "GPT-6.1 Terra",
-        "default model; visual reasoning and computer use; high by default, max supported",
-        aliases=("terra",),
-        efforts=EFFORT_LADDER[:5],
-    ),
-    ModelSpec(
-        "gpt-5.5",
-        "gpt-5.5",
-        "GPT-5.5",
-        "recommended",
-        efforts=EFFORT_LADDER[:4],
-    ),
-    ModelSpec("gpt-5.4", "gpt-5.4", "GPT-5.4", efforts=EFFORT_LADDER[:4]),
-    ModelSpec(
-        "gpt-5.4-mini",
-        "gpt-5.4-mini",
-        "GPT-5.4 Mini",
-        efforts=EFFORT_LADDER[:4],
-    ),
-    ModelSpec(
-        "gpt-5.3-codex-spark",
-        "gpt-5.3-codex-spark",
-        "GPT-5.3 Codex Spark",
-        "ChatGPT Pro research preview",
-        efforts=EFFORT_LADDER[:4],
-    ),
+# Catalog data is independent of selector and effort parsing mechanics.
+_CODEX_MODEL_SPECS = tuple(
+    ModelSpec(model, model, label, note, aliases, EFFORT_LADDER[:effort_count])
+    for model, label, note, aliases, effort_count in CODEX_MODELS
 )
 
 MODEL_CATALOGS: dict[str, tuple[ModelSpec, ...]] = {
     "qwen": (ModelSpec("local", "", "Configured Local model", aliases=("qwen",), model_env="QWEN_CODEX_LMSTUDIO_MODEL"),),
     "cline": (ModelSpec("cline", "", "Configured Cline model", model_env="CLINE_MODEL"),),
     "opencode": (ModelSpec("opencode", "", "Configured OpenCode model", model_env="OPENCODE_MODEL"),),
-    "codex": _CODEX_MODEL_SPECS[:4],
+    "codex": _CODEX_MODEL_SPECS[:CODEX_ACCOUNT_MODEL_COUNT],
     "claude": (
         ModelSpec(
             "fable-5",

@@ -4684,3 +4684,22 @@ def test_native_goal_launch_capture_matches_goal_event(tmp_path, monkeypatch):
     path.write_text("\n".join(map(json.dumps, records)) + "\n")
     assert tracker.lookup_runtime_session_id("codex", "/repo", entry["launch_env"], entry=entry) == ""
     print(None)
+
+
+@pytest.mark.parametrize("display,expected", [
+    ("GPT-6.2-Sol", "gpt-6.2-sol"),
+    ("GPT-6.2-Astra", "gpt-6.2-astra"),
+    ("GPT-6.1-Sol", "gpt-6.1-sol"),
+    ("GPT-6-Sol", "gpt-6.1-sol"),
+])
+def test_restore_codex_model_display_labels(display, expected):
+    """Resume Codex sessions with canonical IDs for observed model labels.
+
+    Parameters: display - model label observed in the pane; expected - API model ID.
+    Returns: None.
+    """
+    print(f"display={display} expected={expected}")
+    entry = {"kind": "codex", "launch_command": ["/bin/codex", "-m", display], "observed_model": display}
+    result = tracker_sessions.build_restore_command(entry, runtime_session_id="runtime")
+    assert result == ["/bin/codex", "-m", expected, "resume", "runtime"], display
+    print(None)

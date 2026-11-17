@@ -32,9 +32,9 @@ def tracker(monkeypatch):
 
 
 @pytest.mark.parametrize("command,selector,model", [
-    ("ca", "sol", "gpt-6.1-sol"), ("cx2", "sol", "gpt-6.1-sol"),
-    ("cac", "sol", "gpt-6.1-sol"), ("oa", "sol", "gpt-6.1-sol"),
-    ("na", "sol", "gpt-6.1-sol"), ("cca", "opus", "opus[1m]"),
+    ("ca", "sol", "gpt-6.2-sol"), ("cx2", "sol", "gpt-6.2-sol"),
+    ("cac", "sol", "gpt-6.2-sol"), ("oa", "sol", "gpt-6.2-sol"),
+    ("na", "sol", "gpt-6.2-sol"), ("cca", "opus", "opus[1m]"),
     ("ccc", "haiku", "claude-haiku-4-5-20251001"),
     ("ga", "grok", "grok-4.7"), ("gr", "grok46", "grok-4.6"),
     ("gra", "grok45", "grok-4.5"), ("gac", "grok", "grok-4.7"),
@@ -134,9 +134,9 @@ def test_selector_boundaries(tracker):
     assert args.model == "solh"
     assert args.reasoning_effort == "high"
     args = tracker.parse_args(["ca", "-nn", "solm", "probe"])
-    assert args.no_note and args.model == "gpt-6.1-sol" and args.reasoning_effort == "medium"
+    assert args.no_note and args.model == "gpt-6.2-sol" and args.reasoning_effort == "medium"
     args = tracker.parse_args(["ca", "-sol", "-h", "probe"])
-    assert args.model == "gpt-6.1-sol" and args.reasoning_effort == "high"
+    assert args.model == "gpt-6.2-sol" and args.reasoning_effort == "high"
     assert tracker.parse_args(["ca"]).prompt == []
     assert tracker.parse_args([]).command is None
     assert tracker.parse_args(["ca", "unknownh"]).prompt == ["unknownh"]
@@ -168,20 +168,20 @@ def test_catalog_class_support(tracker):
     import agent_model_catalog as catalog
     assert catalog.REASONING_EFFORTS[3].flags == ("-xh", "-xhigh", "--xhigh")
     assert catalog.REASONING_EFFORTS[4].flags == ("-max", "--max")
-    assert catalog.supported_efforts("codex", "sol") == ("low", "medium", "high", "xhigh", "max")
-    assert catalog.resolve_effort("codex", "sol", "ultra") == "max"
+    assert catalog.supported_efforts("codex", "sol") == ("low", "medium", "high", "xhigh", "max", "ultra")
+    assert catalog.resolve_effort("codex", "sol", "ultra") == "ultra"
     assert catalog.resolve_effort("grok", "grok45", "xhigh") == "high"
     assert catalog.resolve_effort("grok", "comp", "high") == ""
     assert catalog.supported_efforts("codex", "custom-model") == ("low", "medium", "high", "xhigh")
     assert catalog.supported_efforts("missing", "custom-model") == ()
-    assert catalog.resolve_model_effort_flag("codex", "solxh") == ("gpt-6.1-sol", "xhigh")
-    assert catalog.resolve_model_effort_flag("codex", "solultra") == ("gpt-6.1-sol", "ultra")
+    assert catalog.resolve_model_effort_flag("codex", "solxh") == ("gpt-6.2-sol", "xhigh")
+    assert catalog.resolve_model_effort_flag("codex", "solultra") == ("gpt-6.2-sol", "ultra")
     assert catalog.resolve_model_effort_flag("codex", "solinvalid") is None
     print(None, file=sys.stderr)
 
 
 ALL_SELECTORS = [
-    *[(command, "solh", "gpt-6.1-sol", "high") for command in ("ca", "cx", "cr", "cra", "cac", "oa", "ora", "oac", "na", "nr", "nra", "nac")],
+    *[(command, "solh", "gpt-6.2-sol", "high") for command in ("ca", "cx", "cr", "cra", "cac", "oa", "ora", "oac", "na", "nr", "nra", "nac")],
     *[(command, "opush", "opus[1m]", "high") for command in ("cca", "ccr", "ccra", "ccc")],
     *[(command, "grokm", "grok-4.7", "medium") for command in ("ga", "gr", "gra", "gac")],
     *[(command, "localh", "local-fixture", "high") for command in ("qa", "qr", "qra", "qac")],
@@ -319,7 +319,7 @@ def test_numbered_selectors(tracker, family, instance):
     args = tracker.parse_args([f"{family}{instance}", "solm", "probe"])
     assert args.codex_account_instance == str(instance)
     assert args.persist_codex_account_instance == (family in {"ca", "cx"})
-    assert args.model == "gpt-6.1-sol" and args.reasoning_effort == "medium"
+    assert args.model == "gpt-6.2-sol" and args.reasoning_effort == "medium"
     print(None, file=sys.stderr)
 
 
@@ -351,7 +351,7 @@ def test_native_pickers_forward_selectors(tracker, launch_spy, monkeypatch, comm
     print(None, file=sys.stderr)
 
 
-@pytest.mark.parametrize("selector,expected", [("solultra", "max"), ("grok45xh", "high"), ("comph", None)])
+@pytest.mark.parametrize("selector,expected", [("61solultra", "max"), ("grok45xh", "high"), ("comph", None)])
 def test_runtime_support_limits(tracker, launch_spy, selector, expected):
     """Clamp unavailable tiers and omit reasoning on models that do not support it.
 
@@ -360,10 +360,10 @@ def test_runtime_support_limits(tracker, launch_spy, selector, expected):
     Returns: None.
     """
     print(f"tracker={tracker} launch_spy={launch_spy} selector={selector} expected={expected}", file=sys.stderr)
-    args = tracker.parse_args(["ca" if selector.startswith("sol") else "ga", selector, "probe"])
+    args = tracker.parse_args(["ca" if selector.startswith("61sol") else "ga", selector, "probe"])
     assert args.func(args) == 127
     argv = launch_spy[0][0][1]
-    if selector.startswith("sol"):
+    if selector.startswith("61sol"):
         assert 'model_reasoning_effort="max"' in argv
     elif expected is None:
         assert "--reasoning-effort" not in argv
@@ -410,7 +410,7 @@ def test_future_effort_needs_only_effort_definition(tracker, monkeypatch):
     effort = catalog.ReasoningEffort("deep", "d", "future fixture depth")
     monkeypatch.setattr(catalog, "REASONING_EFFORTS", (*catalog.REASONING_EFFORTS, effort))
     args = tracker.parse_args(["ca", "sold", "probe"])
-    assert args.model == "gpt-6.1-sol" and args.reasoning_effort == "deep"
+    assert args.model == "gpt-6.2-sol" and args.reasoning_effort == "deep"
     assert tracker.parse_args(["ca", "-d", "probe"]).reasoning_effort == "deep"
     assert tracker._normalize_transfer_effort("-d") == "deep"
     assert "future fixture depth" in render_reference(tracker._build_parser(), tracker.AGENT_TYPES, topic="ca")
@@ -449,4 +449,46 @@ def test_retained_defaults_and_busy_queue(tracker, launch_spy, monkeypatch):
     assert queued[0][1]["model"] == "local-fixture"
     assert queued[0][1]["reasoning_effort"] == "medium"
     assert launch_spy[0] == []
+    print(None, file=sys.stderr)
+
+
+@pytest.mark.parametrize("command", ["ca", "cx2", "cr", "cac", "oa", "na"])
+@pytest.mark.parametrize("selector,model,effort", [
+    ("solxh", "gpt-6.2-sol", "xhigh"),
+    ("astramax", "gpt-6.2-astra", "max"),
+    ("61solxh", "gpt-6.1-sol", "xhigh"),
+    ("6astrah", "gpt-6-astra", "high"),
+])
+def test_gpt62_and_legacy_composed_selectors(tracker, command, selector, model, effort):
+    """Parse current and legacy model selectors with their reasoning tier.
+
+    Parameters: tracker - dispatcher; command - frontend; selector - combined alias;
+        model - expected model id; effort - expected reasoning tier.
+    Returns: None.
+    """
+    print(f"tracker={tracker} command={command} selector={selector} model={model} effort={effort}", file=sys.stderr)
+    args = tracker.parse_args([command, selector, "test", "prompt"])
+    assert (args.model, args.reasoning_effort, args.prompt) == (model, effort, ["test", "prompt"]), selector
+    print(None, file=sys.stderr)
+
+
+@pytest.mark.parametrize("selector,model,effort", [
+    ("solultra", "gpt-6.2-sol", "ultra"),
+    ("astraxh", "gpt-6.2-astra", "xhigh"),
+    ("61solxh", "gpt-6.1-sol", "xhigh"),
+    ("61terrahigh", "gpt-6.1-terra", "high"),
+])
+def test_versioned_models_reach_runtime(tracker, launch_spy, selector, model, effort):
+    """Forward model IDs and reasoning tiers from selectors to the runtime.
+
+    Parameters: tracker - dispatcher; launch_spy - isolated launcher; selector - combined alias;
+        model - expected runtime ID; effort - expected runtime reasoning level.
+    Returns: None.
+    """
+    print(f"tracker={tracker} launch_spy={launch_spy} selector={selector} model={model} effort={effort}", file=sys.stderr)
+    args = tracker.parse_args(["ca", selector, "probe"])
+    assert args.func(args) == 127
+    argv = launch_spy[0][0][1]
+    assert argv[argv.index("-m") + 1] == model, selector
+    assert f'model_reasoning_effort="{effort}"' in argv, selector
     print(None, file=sys.stderr)

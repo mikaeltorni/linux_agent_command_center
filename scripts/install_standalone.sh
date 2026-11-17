@@ -105,6 +105,7 @@ preinstall_agent_command_center_runtime() {
   fi
   run_as_target rm -f "$bin_dir/agent_command_center_activation.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/agent_model_catalog.py" "$bin_dir/agent_model_catalog.py"
+  run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/codex_model_definitions.py" "$bin_dir/codex_model_definitions.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/acc_help.py" "$bin_dir/acc_help.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/active_harnesses.py" "$bin_dir/active_harnesses.py"
   run_as_target install -D -m 0755 "$SCRIPT_DIR/scripts/acc_help_overlay.py" "$bin_dir/acc-help-overlay"
