@@ -1831,7 +1831,7 @@ def _transfer_model_options() -> dict[str, list[tuple[str, str, bool]]]:
 
 
 _TRANSFER_DEFAULT_EFFORTS = {
-    "ca": DEFAULT_EFFORTS.get("codex", "high"),
+    "ca": DEFAULT_EFFORTS.get("codex", "medium"),
     "qa": "low",
     "oa": "high",
     "na": "high",
@@ -6872,7 +6872,7 @@ def launch_agent(
     if kind == "codex":
         selected_model = resolve_codex_default_model(selected_model, env)
         if not reasoning_effort and not resume:
-            reasoning_effort = DEFAULT_EFFORTS.get("codex", "high")
+            reasoning_effort = DEFAULT_EFFORTS.get("codex", "medium")
             append_log(
                 "codex default reasoning effort applied "
                 f"effort={reasoning_effort} model={selected_model or ''}"
@@ -10269,7 +10269,7 @@ def _build_parser():
     parser_ca.add_argument("--model", default="")
     _add_reasoning_effort_flags(
         parser_ca,
-        default=DEFAULT_EFFORTS.get("codex", "high"),
+        default=DEFAULT_EFFORTS.get("codex", "medium"),
         include_max=True,
         include_ultra=True,
     )
