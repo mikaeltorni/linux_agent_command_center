@@ -93,8 +93,16 @@ def test_rate_limit_probe_uses_shared_ca_gpt6_low_argv(monkeypatch):
 def test_spawn_rate_limit_probe_is_quiet_and_pinned_to_instance(
     monkeypatch, tmp_path
 ):
-    """The probe runs in a quiet tmux session and schedules exact cleanup."""
+    """Start a pinned probe and clean only its private resources.
+
+    Parameters: monkeypatch - pytest isolation fixture; tmp_path - temporary project.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
     tracker = load_tracker()
+    private = tmp_path / "probe-home"
+    private.mkdir()
+    monkeypatch.setattr(tracker, "_prepare_rate_limit_probe_home", lambda _id: private)
     captured: dict[str, object] = {}
     monkeypatch.setattr(
         tracker.shutil,
@@ -130,6 +138,7 @@ def test_spawn_rate_limit_probe_is_quiet_and_pinned_to_instance(
         "env",
         "ACC_CODEX_INSTANCE=3",
         "ACC_RATE_LIMIT_PROBE=1",
+        f"ACC_RATE_LIMIT_CODEX_HOME={private}",
         "AGENT_COMMAND_CENTER_SESSION_RUN=1",
         "CODEX_AGENT_SKIP_TRACKER=1",
         "ATTS_SUPPRESS_ANNOUNCEMENTS=1",
@@ -141,17 +150,26 @@ def test_spawn_rate_limit_probe_is_quiet_and_pinned_to_instance(
         "tmux",
         "run-shell",
         "-b",
-        "sleep 60; tmux kill-session -t acc-ratelimit-3-test",
+        f"sleep 60; tmux kill-session -t acc-ratelimit-3-test; rm -rf -- {private}",
     ]
     assert captured["cleanup_kwargs"]["stdout"] is tracker.subprocess.DEVNULL
     assert captured["cleanup_kwargs"]["stderr"] is tracker.subprocess.DEVNULL
+    print(None)
 
 
 def test_rate_limit_probe_closes_its_session_if_cleanup_cannot_be_scheduled(
     monkeypatch, tmp_path
 ):
-    """A probe is not left behind when its one-minute cleanup cannot start."""
+    """Close the probe and delete its private home when scheduling fails.
+
+    Parameters: monkeypatch - pytest isolation fixture; tmp_path - temporary project.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
     tracker = load_tracker()
+    private = tmp_path / "probe-home"
+    private.mkdir()
+    monkeypatch.setattr(tracker, "_prepare_rate_limit_probe_home", lambda _id: private)
     calls = []
     monkeypatch.setattr(tracker.shutil, "which", lambda name: "/usr/bin/tmux")
     monkeypatch.setattr(
@@ -161,12 +179,20 @@ def test_rate_limit_probe_closes_its_session_if_cleanup_cannot_be_scheduled(
     monkeypatch.setattr(tracker, "create_tmux_agent_session", lambda *_args, **_kwargs: 0)
 
     def fake_run(argv, **kwargs):
+        """Record a cleanup call and simulate failure then success.
+
+        Parameters: argv - command arguments; kwargs - process options.
+        Returns: fake process result.
+        """
+        print(f"argv={argv} kwargs={kwargs}")
         calls.append(argv)
 
         class Result:
             returncode = 1 if len(calls) == 1 else 0
 
-        return Result()
+        result = Result()
+        print(result)
+        return result
 
     monkeypatch.setattr(tracker.subprocess, "run", fake_run)
 
@@ -176,10 +202,12 @@ def test_rate_limit_probe_closes_its_session_if_cleanup_cannot_be_scheduled(
             "tmux",
             "run-shell",
             "-b",
-            "sleep 60; tmux kill-session -t acc-ratelimit-3-test",
+            f"sleep 60; tmux kill-session -t acc-ratelimit-3-test; rm -rf -- {private}",
         ],
         ["tmux", "kill-session", "-t", "acc-ratelimit-3-test"],
     ]
+    assert not private.exists()
+    print(None)
 
 
 def test_rate_limit_probe_launch_skips_title_summarization(monkeypatch, tmp_path):

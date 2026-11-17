@@ -245,6 +245,7 @@ MANAGEMENT_COMMANDS: dict[str, str] = {
     "raw-launch": "internal: launch a runtime without front-end parsing",
     "capture-runtime-session-id": "internal: record the runtime session id of a pane",
     "reassert-session-title": "internal: restore a pane title after the runtime clears it",
+    "_auto-rate-limit-worker": "internal: monitor idle Codex account windows",
     "queue-worker": "internal: drain the Local/Qwen launch queue",
     "process-pending-qwen-interrupts": "internal: deliver queued Local interrupts",
     "turn-start": "internal: mark the start of a queued turn",
@@ -276,6 +277,7 @@ MANAGEMENT_EXAMPLES: dict[str, tuple[str, ...]] = {
     "s": (
         "acc s                          refresh harnesses; probe idle Codex windows (metadata refresh avoids console scraping; full windows checked after 50 seconds)",
         "acc s -nn                       same refresh; unverified windows are deferred and probes add no notes",
+        "acc s --automatic               check idle Codex accounts only using existing status; the monitor checks periodically",
     ),
     "sessions": ('acc sessions rename SESSION_ID "New summary"',),
     "dws": (

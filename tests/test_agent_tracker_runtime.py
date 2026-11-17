@@ -4052,6 +4052,7 @@ def test_monitor_runs_inside_independent_status_publisher(monkeypatch):
         return 0
 
     monkeypatch.setattr(tracker, "background_status_publisher", background)
+    monkeypatch.setattr(tracker, "background_idle_codex_probes", lambda: __import__("contextlib").nullcontext())
     monkeypatch.setattr(tracker, "background_activity_publisher", activity_background)
     monkeypatch.setattr(tracker, "_monitor_loop", monitor_loop)
     assert tracker.cmd_monitor(None) == 0

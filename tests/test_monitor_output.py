@@ -64,6 +64,7 @@ def test_monitor_keeps_bulk_traces_out_of_terminal(monkeypatch, capfd, failed_sc
     monkeypatch.setattr(tracker, 'RuntimeSourceGuard', lambda paths: object())
     monkeypatch.setattr(tracker, 'loaded_runtime_source_paths', lambda: [])
     monkeypatch.setattr(tracker, 'background_status_publisher', background)
+    monkeypatch.setattr(tracker, "background_idle_codex_probes", lambda: nullcontext())
     changes = iter([False, True])
     monkeypatch.setattr(tracker, 'reexec_monitor_if_runtime_changed', lambda guard, **kwargs: next(changes))
     monkeypatch.setattr(tracker, 'locked_state', lambda: nullcontext(state))
