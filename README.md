@@ -779,9 +779,25 @@ Use `--` if a literal prompt must start with an option-looking word.
   retries failures after 60 seconds, up to five attempts in ten minutes. Probe
   panes close after one minute.
   `acc s -nn` runs the same refresh; probe turns do not create Phrase Automation
-  notes. The optional graphical-login startup uses the same checks. Codex
-  terminals retain the account label and rate-limit styling without a separate
-  reset countdown.
+  notes. The optional graphical-login startup uses the same checks.
+  While the ACC tracker is running, a quiet worker checks existing Codex usage
+  observations every minute. It starts a probe only for a full, verified idle 5h
+  or weekly window whose account has no open Codex instances; the status
+  poller's own dedicated consoles do not count as user instances. Sliding reset
+  times require observations over at least 50 seconds for account metadata or
+  three minutes for rounded pane data. Stale or unverified data is deferred,
+  and attempts are limited to once per account per ten minutes. Other provider
+  accounts are never probed by this worker. `acc s --automatic` performs one
+  such check without refreshing other providers; ambiguous sliding timers need
+  the tracker's repeated observations.
+
+  Each probe uses low reasoning, a short prompt and private Codex home with a
+  minimal instruction, no project or global `AGENTS.md`, and no skill catalog.
+  Plugins, hooks and additional agent capabilities are disabled for this run;
+  ordinary launches keep their settings. The private home links to the selected
+  account's file-based `auth.json`, so accounts using only a keyring are skipped
+  until file-based login is available. Codex terminals retain the account label
+  and rate-limit styling without a separate reset countdown.
 - ACC owns worktree lag calculation in `scripts/worktree_behind.py`, installed
   as `~/.local/bin/worktree_behind.py`. Its public Python entrypoints are
   `compute_behind_count(path)` and `WorktreeBehindCache` (`prime(paths)`,
