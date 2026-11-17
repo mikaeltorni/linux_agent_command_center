@@ -1,0 +1,402 @@
+"""Public checks for the Mistral Vibe launcher family."""
+
+import os
+import re
+from pathlib import Path
+import subprocess
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def test_vibe_commands_are_in_public_help():
+    """Expose both Vibe launch aliases and numbered instances in ACC help.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    result = subprocess.run(
+        ["python3", str(ROOT / "scripts/codex-agent-tracker"), "help"],
+        cwd=ROOT, env={**os.environ, "PYTHONPATH": str(ROOT / "scripts")},
+        text=True, capture_output=True, check=True,
+    )
+    for command in ("va", "vx", "vx1", "vx2"):
+        assert re.search(rf"(?<![\w-]){command}(?![\w-])", result.stdout), command
+    print(None)
+
+
+def test_public_vibe_launch_aliases_accept_empty_and_multiword_prompts(monkeypatch):
+    """Route both aliases and numbered launches through the tracked runtime.
+
+    Parameters: monkeypatch - isolated substitutes for terminal and runtime effects.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import importlib.util
+    from importlib.machinery import SourceFileLoader
+    import sys
+
+    sys.path.insert(0, str(ROOT / "scripts"))
+    spec = importlib.util.spec_from_loader("vibe_tracker_test", SourceFileLoader("vibe_tracker_test", str(ROOT / "scripts/codex-agent-tracker")))
+    tracker = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tracker)
+    launches = []
+    monkeypatch.setattr(tracker, "launch_agent", lambda kind, prompt, **kwargs: launches.append((kind, prompt)) or 0)
+    monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda *args: None)
+    monkeypatch.setattr(tracker, "summarized_prompt_title", lambda *args, **kwargs: "test")
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda *args: str(ROOT))
+    monkeypatch.setattr(tracker, "launch_feature_key", lambda: "test")
+    for tokens, expected in ((["va"], ""), (["vx", "fix", "the", "tests"], "fix the tests"), (["vx1", "fix", "one"], "fix one"), (["vx2", "fix", "two"], "fix two")):
+        args = tracker.parse_args(tokens)
+        assert args.func(args) == 0, tokens
+        kind, prompt = launches[-1]
+        assert kind == "vibe", tokens
+        assert (expected in prompt if expected else prompt == ""), tokens
+    print(None)
+
+
+def test_vibe_registers_native_skill_and_session_surfaces():
+    """Expose Vibe's native instruction, skill and tracked session owners.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    import sys
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import programming_prompts
+    import tracker_sessions
+
+    spec = programming_prompts.HARNESS_BY_NAME["va"]
+    home = Path("/isolated")
+    assert home / ".vibe/AGENTS.md" in spec.instruction_paths(home)
+    assert spec.skill_path(home, skill_name="testing") == home / ".vibe/skills/testing"
+    assert "vibe" in tracker_sessions.SESSION_KINDS
+    print(None)
+
+
+def test_vibe_resume_uses_native_syntax():
+    """Restore the recorded Vibe conversation with its native resume option.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    import sys
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import tracker_sessions
+
+    result = tracker_sessions.build_restore_command(
+        {"kind": "vibe", "launch_command": ["/bin/vibe", "--yolo", "fix it"]},
+        runtime_session_id="session-123",
+    )
+    assert result == ["/bin/vibe", "--yolo", "--resume", "session-123"]
+    print(None)
+
+
+def test_vibe_hook_install_preserves_existing_hooks_and_is_idempotent(tmp_path):
+    """Install the session hook without replacing existing user hook content.
+
+    Parameters: tmp_path - isolated Vibe home.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    home = tmp_path / "vibe"
+    home.mkdir()
+    hooks = home / "hooks.toml"
+    existing = '[[hooks]]\nname = "existing"\ntype = "session_start"\ncommand = "true"\n'
+    hooks.write_text(existing)
+    for _ in range(2):
+        result = subprocess.run(["python3", str(ROOT / "scripts/vibe_session_hook.py"), "--install", str(home)], text=True, capture_output=True)
+        assert result.returncode == 0, result.stderr
+    import tomllib
+    parsed = tomllib.loads(hooks.read_text())
+    assert hooks.read_text().startswith(existing)
+    assert [item["name"] for item in parsed["hooks"]] == ["existing", "acc-session-id"]
+    print(None)
+
+
+def test_vibe_hook_records_only_the_current_top_level_session(monkeypatch):
+    """Associate the hook's native ID only with its matching Vibe tmux row.
+
+    Parameters: monkeypatch - isolated registry and tmux substitutes.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import sys
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import vibe_session_hook
+    recorded = []
+    monkeypatch.setenv("ACC_VIBE_SESSION_ID", "a")
+    monkeypatch.setattr(vibe_session_hook, "get_session", lambda identifier: {"id": identifier, "kind": "vibe"})
+    monkeypatch.setattr(vibe_session_hook, "persist_runtime_session_id_for_entry", lambda entry, candidate: recorded.append((entry["id"], candidate)))
+    vibe_session_hook.capture({"hook_event_name": "session_start", "session_id": "native-a", "parent_session_id": None})
+    vibe_session_hook.capture({"hook_event_name": "session_start", "session_id": "nested", "parent_session_id": "native-a"})
+    assert recorded == [("a", "native-a")]
+    print(None)
+
+
+def test_vibe_runtime_forwards_model_as_environment(monkeypatch):
+    """Pass an interactive model alias via Vibe's environment, not a headless flag.
+
+    Parameters: monkeypatch - isolated substitutes for state and process launch.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import importlib.util
+    from importlib.machinery import SourceFileLoader
+    from contextlib import nullcontext
+    import sys
+    sys.path.insert(0, str(ROOT / "scripts"))
+    spec = importlib.util.spec_from_loader("vibe_runtime_test", SourceFileLoader("vibe_runtime_test", str(ROOT / "scripts/codex-agent-tracker")))
+    tracker = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tracker)
+    calls = []
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda *args: str(ROOT))
+    monkeypatch.setattr(tracker, "locked_state", lambda: nullcontext({}))
+    monkeypatch.setattr(tracker, "active_project_instance_number", lambda *args: 1)
+    monkeypatch.setattr(tracker, "agent_metadata_env", lambda *args: {})
+    monkeypatch.setattr(tracker, "attach_phrase_automation_linkage", lambda *args, **kwargs: None)
+    monkeypatch.setattr(tracker, "exec_agent_command", lambda kind, path, env, command: calls.append((kind, env, list(command))))
+    assert tracker.launch_agent("vibe", "fix tests", model="devstral", no_skills=True) == 127
+    kind, env, command = calls[0]
+    assert kind == "vibe"
+    assert env["VIBE_ACTIVE_MODEL"] == "devstral"
+    assert env["VIBE_ENABLED_SKILLS"] == "[]"
+    assert env["VIBE_DISABLED_SKILLS"] == '["*"]'
+    assert command[-2:] == ["--yolo", "fix tests"]
+    assert "--model" not in command and "-m" not in command
+    print(None)
+
+
+def test_vibe_hook_rejects_user_name_collision(tmp_path):
+    """Leave an unrelated hook intact when it uses ACC's reserved name.
+
+    Parameters: tmp_path - isolated Vibe home.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    hooks = tmp_path / "hooks.toml"
+    original = '[[hooks]]\nname="acc-session-id"\ntype="session_start"\ncommand="user-command"\n'
+    hooks.write_text(original)
+    result = subprocess.run(["python3", str(ROOT / "scripts/vibe_session_hook.py"), "--install", str(tmp_path)], capture_output=True, text=True)
+    assert result.returncode != 0
+    assert hooks.read_text() == original
+    print(None)
+
+
+def test_vibe_skill_registration_honors_custom_home(monkeypatch, tmp_path):
+    """Install instructions and skills where the active VIBE_HOME loads them.
+
+    Parameters: monkeypatch - isolated environment override; tmp_path - custom Vibe home.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import sys
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import programming_prompts
+    monkeypatch.setenv("VIBE_HOME", str(tmp_path))
+    spec = programming_prompts.HARNESS_BY_NAME["va"]
+    assert spec.instruction_paths(Path.home()) == (tmp_path / "AGENTS.md",)
+    assert spec.skill_path(Path.home(), skill_name="testing") == tmp_path / "skills/testing"
+    print(None)
+
+
+def test_vibe_goal_is_sent_as_text_instead_of_an_unknown_slash_command(monkeypatch):
+    """Keep goal-enabled prompts usable in Vibe and honor explicit opt-out.
+
+    Parameters: monkeypatch - isolates settings and runtime process effects.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import importlib.util
+    from importlib.machinery import SourceFileLoader
+    import sys
+    sys.path.insert(0, str(ROOT / "scripts"))
+    spec = importlib.util.spec_from_loader("vibe_goal_test", SourceFileLoader("vibe_goal_test", str(ROOT / "scripts/codex-agent-tracker")))
+    tracker = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tracker)
+    prompts = []
+    monkeypatch.setattr(tracker, "goal_default_enabled", lambda: True)
+    monkeypatch.setattr(tracker, "launch_agent", lambda kind, prompt, **kwargs: prompts.append(prompt) or 0)
+    monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda *args: None)
+    monkeypatch.setattr(tracker, "summarized_prompt_title", lambda *args, **kwargs: "test")
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda *args: str(ROOT))
+    monkeypatch.setattr(tracker, "launch_feature_key", lambda: "test")
+    for tokens in (["va", "fix", "tests"], ["vx", "-ng", "fix", "tests"]):
+        args = tracker.parse_args(tokens)
+        assert args.func(args) == 0
+    assert prompts[0] == "Goal: fix tests"
+    assert prompts[1] == "fix tests"
+    print(None)
+
+
+def test_vibe_hooks_keep_parallel_session_ids_separate(tmp_path):
+    """Persist independent native identities for parallel sessions in one repo.
+
+    Parameters: tmp_path - isolated ACC registry.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    import json
+    import sys
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import tracker_sessions
+    for identifier in ("one", "two"):
+        tracker_sessions.record_session(kind="vibe", project_path="/repo", project_name="repo", summary=identifier,
+                                        tmux_name=f"acc-vibe-{identifier}", session_id=identifier, root=tmp_path)
+    for identifier, native in (("two", "native-two"), ("one", "native-one")):
+        env = {**os.environ, "CODEX_AGENT_TRACKER_STATE_DIR": str(tmp_path), "ACC_VIBE_SESSION_ID": identifier}
+        payload = json.dumps({"hook_event_name": "session_start", "session_id": native, "parent_session_id": None})
+        result = subprocess.run(["python3", str(ROOT / "scripts/vibe_session_hook.py")], input=payload, env=env, text=True, capture_output=True)
+        assert result.returncode == 0, result.stderr
+    assert tracker_sessions.get_session("one", root=tmp_path)["runtime_session_id"] == "native-one"
+    assert tracker_sessions.get_session("two", root=tmp_path)["runtime_session_id"] == "native-two"
+    print(None)
+
+
+def test_vibe_wrapped_launch_assigns_identity_before_session_start(monkeypatch, tmp_path):
+    """Propagate each ACC session ID into the corresponding Vibe process.
+
+    Parameters: monkeypatch - isolated tmux stubs; tmp_path - isolated session registry.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import sys
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import tracker_sessions
+    live = set()
+    commands = []
+    monkeypatch.setattr(tracker_sessions.shutil, "which", lambda name: "/usr/bin/tmux")
+    monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda name: name in live)
+    monkeypatch.setattr(tracker_sessions, "create_tmux_agent_session", lambda name, path, argv: live.add(name) or commands.append(argv) or 0)
+    monkeypatch.setattr(tracker_sessions, "spawn_detached_runtime_session_id_capture", lambda **kwargs: None)
+    monkeypatch.setattr(tracker_sessions, "apply_session_window_title", lambda *args: None)
+    monkeypatch.setattr(tracker_sessions, "should_attach_in_new_terminal", lambda **kwargs: True)
+    monkeypatch.setattr(tracker_sessions, "attach_session_in_new_terminal", lambda *args, **kwargs: 0)
+    monkeypatch.setattr(tracker_sessions, "close_launching_kitty_window", lambda: None)
+    for prompt in ("first", "second"):
+        assert tracker_sessions.wrap_launch_in_tmux(kind="vibe", project_path="/repo", project_name="repo", env={},
+            command=["vibe-acc", "--yolo", prompt], summary=prompt, tracker_executable="/bin/acc", root=tmp_path) == 0
+    rows = tracker_sessions.list_sessions(root=tmp_path)
+    assert len(rows) == 2
+    assert all(row["launch_env"]["ACC_VIBE_SESSION_ID"] == row["id"] for row in rows)
+    assert len({row["id"] for row in rows}) == 2
+    assert all("ACC_VIBE_SESSION_ID" in " ".join(command) for command in commands)
+    print(None)
+
+
+def test_vibe_skill_selector_installs_and_reports_publicly(tmp_path):
+    """Enable a catalog skill for Vibe and verify its native files and status.
+
+    Parameters: tmp_path - isolated user home and tracker settings.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    home = tmp_path / "home"
+    home.mkdir()
+    prompts = tmp_path / "programming-prompts"
+    source = prompts / "programming_prompt_rewritten_with_evals/prompts/programming-skills/testing/SKILL.md"
+    source.parent.mkdir(parents=True)
+    source.write_text("---\nname: testing\ndescription: test skill\n---\n# Testing\n")
+    builder = prompts / "scripts/global_instructions.py"
+    builder.parent.mkdir()
+    builder.write_text("from collections import namedtuple\n"
+        "Instruction = type('Instruction', (namedtuple('Base', 'key text source', defaults=['']),), {'markers': lambda self: ('<!-- programming-prompts:' + self.key + ':start -->', '<!-- programming-prompts:' + self.key + ':end -->')})\n"
+        "policy_section = lambda instruction: instruction.text.strip()\n"
+        "write_instructions = lambda path, instructions, **kwargs: (path.parent.mkdir(parents=True, exist_ok=True), path.write_text(''.join(i.markers()[0] + '\\n' + policy_section(i) + '\\n' + i.markers()[1] + '\\n' for i in instructions)), True)[-1]\n")
+    env = {**os.environ, "HOME": str(home), "CODEX_AGENT_TRACKER_STATE_DIR": str(home / "state"),
+           "PROGRAMMING_PROMPTS_DIR": str(prompts), "PYTHONPATH": str(ROOT / "scripts")}
+    env.pop("VIBE_HOME", None)
+    tracker = str(ROOT / "scripts/codex-agent-tracker")
+    enabled = subprocess.run(["python3", tracker, "pp", "enable", "-v2", "-va", "--skill", "v2:testing"], env=env, text=True, capture_output=True)
+    assert enabled.returncode == 0, enabled.stderr
+    assert (home / ".vibe/skills/testing/SKILL.md").is_file()
+    assert "v2:testing" in (home / ".vibe/AGENTS.md").read_text()
+    checked = subprocess.run(["python3", tracker, "pp", "status", "-va", "--skill", "v2:testing", "--check"], env=env, text=True, capture_output=True)
+    assert checked.returncode == 0, checked.stderr
+    assert "v2:testing in-use harnesses=va" in checked.stdout
+    assert not (home / ".codex/AGENTS.md").exists()
+    print(None)
+
+
+def test_vibe_restore_accepts_only_captured_session_identity():
+    """Restore the recorded native ID without substituting a different session.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    import importlib.util
+    from importlib.machinery import SourceFileLoader
+    import sys
+    sys.path.insert(0, str(ROOT / "scripts"))
+    spec = importlib.util.spec_from_loader("vibe_restore_test", SourceFileLoader("vibe_restore_test", str(ROOT / "scripts/codex-agent-tracker")))
+    tracker = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tracker)
+    entry = {"kind": "vibe", "runtime_session_id": "native-one", "launch_env": {}}
+    assert tracker.runtime_session_id_exists(entry, "native-one")
+    assert not tracker.runtime_session_id_exists(entry, "native-two")
+    print(None)
+
+
+def test_vibe_supergoal_uses_shared_optional_repository_parser():
+    """Treat bare -sg as the shared default rather than requiring a repository.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    import importlib.util
+    from importlib.machinery import SourceFileLoader
+    import sys
+    sys.path.insert(0, str(ROOT / "scripts"))
+    spec = importlib.util.spec_from_loader("vibe_supergoal_test", SourceFileLoader("vibe_supergoal_test", str(ROOT / "scripts/codex-agent-tracker")))
+    tracker = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tracker)
+    args = tracker.parse_args(["va", "-sg"])
+    assert args.supergoal_repo == tracker.SUPERGOAL_DEFAULT_PROMPT_TOKEN
+    print(None)
+
+
+def test_installed_vibe_emits_matching_session_hook(tmp_path):
+    """Exercise the real Vibe hook using an isolated home and blocked proxy.
+
+    Parameters: tmp_path - isolated Vibe home, ACC registry and export.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    import json
+    import shutil
+    import sys
+    import pytest
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import tracker_sessions
+    vibe = shutil.which("vibe")
+    if not vibe:
+        pytest.skip("native Vibe is not installed")
+    home = tmp_path / "home"
+    project = tmp_path / "project"
+    binary = home / ".local/bin"
+    binary.mkdir(parents=True)
+    project.mkdir()
+    hook = binary / "acc-vibe-hook"
+    shutil.copy2(ROOT / "scripts/vibe_session_hook.py", hook)
+    hook.chmod(0o755)
+    state = tmp_path / "state"
+    vibe_home = home / ".vibe"
+    env = {**os.environ, "HOME": str(home), "VIBE_HOME": str(vibe_home), "PYTHONPATH": str(ROOT / "scripts"),
+           "CODEX_AGENT_TRACKER_STATE_DIR": str(state), "ACC_VIBE_SESSION_ID": "real-smoke", "MISTRAL_API_KEY": "fixture",
+           "HTTPS_PROXY": "http://127.0.0.1:9", "HTTP_PROXY": "http://127.0.0.1:9"}
+    tracker_sessions.record_session(kind="vibe", project_path=str(project), project_name="test", summary="test",
+                                    tmux_name="acc-vibe-real-smoke", session_id="real-smoke", root=state)
+    configured = subprocess.run([str(hook), "--install", str(vibe_home)], env=env, text=True, capture_output=True)
+    assert configured.returncode == 0, configured.stderr
+    export = tmp_path / "export"
+    result = subprocess.run([vibe, "--workdir", str(project), "--trust", "--time-limit", "3", "--output-dir", str(export),
+                             "-p", "test"], env=env, text=True, capture_output=True, timeout=20)
+    assert result.returncode == 3, (result.returncode, result.stderr)
+    metadata = json.loads((export / "export.json").read_text())
+    row = tracker_sessions.get_session("real-smoke", root=state)
+    assert metadata["session_id"] and row["runtime_session_id"] == metadata["session_id"]
+    print(None)

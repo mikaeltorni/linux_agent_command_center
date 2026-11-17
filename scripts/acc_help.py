@@ -83,6 +83,11 @@ class HarnessFamily:
 
 HARNESS_FAMILIES: tuple[HarnessFamily, ...] = (
     HarnessFamily(
+        kind="vibe", title="Mistral Vibe",
+        summary="Native Vibe; sign in on first launch. va1/vx1, va2/vx2 and up to va9/vx9 start independent sessions sharing the same Vibe login. Select a model alias with --model or VIBE_ACTIVE_MODEL. Goal mode sends 'Goal:' text; Vibe has no Codex native goal state. -ns disables native skills for the launch; global AGENTS.md remains active.",
+        commands=(HarnessCommand("va", "launch Vibe interactively"), HarnessCommand("vx", "alias for va")),
+    ),
+    HarnessFamily(
         kind="codex",
         title="Codex",
         summary="Native Codex CLI through the tracked codex wrapper (--yolo). Extra ChatGPT logins: `acc ca instance create/list/remove`; `acc ca instance login N` opens that account's sign-in console, where Enter starts the ChatGPT browser login (one console per account, nothing opens a browser on its own); a numbered fresh launch such as `ca2` or `cx2`, or the launch-free switch `cat2`, changes the default reused by plain `ca`, `cx`, and by a bare `codex` run. `cr2`, `cac2`, `codex2` (raw CLI on that account), session retargeting, and `ACC_CODEX_INSTANCE` override without changing that default. `acc ca instance retarget N --session ID` (or `--tmux NAME`) resumes the same conversation and native goal, preserving status, budget, and usage; `--no-reload` prepares the switch without restarting the pane.",
@@ -326,6 +331,11 @@ GLOBAL_ENVIRONMENT: dict[str, str] = {
     "AGENT_COMMAND_CENTER_QWEN_HANDOFF_DELAY": "seconds to wait before handing a queued Local run to the runtime",
     "AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT": "1 recreates wrapped panes at login; 0 keeps registry rows inactive",
     "CLAUDE_CODE_OAUTH_TOKEN_FILE": "private file containing an optional long-lived token for ACC Claude launches (default ~/.config/claude-code/oauth-token)",
+    "VIBE_HOME": "Vibe configuration, skills and login home (default ~/.vibe)",
+    "VIBE_ACTIVE_MODEL": "Vibe model alias for new sessions (defaults to Vibe configuration)",
+    "VIBE_ENABLED_SKILLS": "Vibe skill allowlist; ACC sets an empty list for va -ns",
+    "VIBE_DISABLED_SKILLS": "Vibe skill denylist; ACC sets a wildcard for va -ns",
+    "ACC_VIBE_SESSION_ID": "internal ACC registry id used by the Vibe session-start hook",
     "ACC_CODEX_INSTANCE": "ChatGPT Codex account instance id (ca1/ca2 pin this; 1 is ~/.codex; extra homes from acc ca instance create)",
     "ACC_PROJECT_SHORTCUTS_FILE": "JSON project-path shortcuts file (default ~/projects/phrase_automation/default.json)",
     "ACC_PROJECT_SHORTCUT_PATH": "internal cache of the project path selected by the shortcut helper; do not set manually",

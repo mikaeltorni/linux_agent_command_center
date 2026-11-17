@@ -237,6 +237,11 @@ CLAUDE_COMMIT_INSTRUCTION = (
     "tree has no uncommitted changes left. Start now and run to completion."
 )
 AGENT_TYPES = {
+    "vibe": {
+        "display": "Mistral Vibe", "command": str(Path.home() / ".local/bin/vibe-acc"),
+        "args": ["--yolo"], "codex_home": str(Path.home() / ".vibe"),
+        "queue": False, "model_env": "VIBE_ACTIVE_MODEL",
+    },
     "codex": {
         "display": "Codex Agent",
         "command": str(Path.home() / ".local/bin/codex"),
@@ -470,6 +475,7 @@ def reexec_monitor_if_runtime_changed(
 
 # Front-end labels persisted on notes created by fresh terminal launches.
 AGENT_HARNESS_FOR_KIND = {
+    "vibe": "va",
     "codex": "ca",
     "openrouter": "oa",
     "nvidia": "na",
@@ -1287,7 +1293,7 @@ def _exec_agent_command_impl(
             merged_env.pop(var, None)
     require_git_project_root(project_path)
     os.chdir(project_path)
-    if kind in {"claude", "cline", "grok", "opencode"}:
+    if kind in {"claude", "cline", "grok", "opencode", "vibe"}:
         token = f"{kind}-{os.getpid()}-{time.time_ns()}"
         merged_env["CODEX_AGENT_RUN_ID"] = token
         if kind == "grok":
@@ -1363,7 +1369,11 @@ def exec_agent_command(kind: str, project_path: str, env: dict[str, str], comman
 
     Grok's tmux decision is logged when session wrapping is enabled so a runtime
     log can distinguish the intended tracked session from a direct fallback.
+
+    Parameters: kind - runtime kind; project_path - project directory; env - launch metadata; command - runtime arguments.
+    Returns: None when the process is replaced or the child returns.
     """
+    print(f"kind={kind} project_path={project_path} env={ {k: '<redacted>' if any(t in k.upper() for t in ('KEY', 'TOKEN', 'SECRET', 'PASSWORD', 'CREDENTIAL', 'AUTH')) else v for k, v in env.items()} } command={command}", file=sys.stderr)
     transfer_receiver = bool(
         str(env.get(ACC_TRANSFER_SOURCE_TMUX_ENV) or "").strip()
     )
@@ -1408,10 +1418,13 @@ def exec_agent_command(kind: str, project_path: str, env: dict[str, str], comman
     # executable instead of re-dispatching through raw-launch (which would
     # recurse). tmux-wrapped kinds reach session-exec with SESSION_RUN set and
     # never hit this direct branch.
-    if kind in {"claude", "cline", "grok", "opencode"}:
+    if kind in {"claude", "cline", "grok", "opencode", "vibe"}:
         env = dict(env)
         env["AGENT_COMMAND_CENTER_RAW_LAUNCH"] = "1"
+        if kind == "vibe":
+            env["ACC_VIBE_SESSION_ID"] = ""
     _exec_agent_command_impl(kind, project_path, env, command)
+    print(None, file=sys.stderr)
 
 
 def _is_informational_agent_command(command: list[str]) -> bool:
@@ -2899,8 +2912,14 @@ def apply_codex_instance_arg(args) -> None:
 
 
 def _normalize_goal_argv(argv: list[str]) -> list[str]:
-    """Normalize goal shortcut arguments before parsing."""
-    if not argv or argv[0] not in {"ca", "cap", "cr", "ka", "qa", "qr", "oa", "na", "nr"}:
+    """Normalize optional supergoal operands before dispatch parsing.
+
+    Parameters: argv - command and raw arguments.
+    Returns: arguments with omitted supergoal operands made explicit.
+    """
+    print(f"argv={argv}", file=sys.stderr)
+    if not argv or argv[0] not in {"va", "vx", "ca", "cap", "cr", "ka", "qa", "qr", "oa", "na", "nr"}:
+        print(argv, file=sys.stderr)
         return argv
 
     normalized: list[str] = []
@@ -2925,6 +2944,7 @@ def _normalize_goal_argv(argv: list[str]) -> list[str]:
         else:
             normalized.append(arg)
         index += 1
+    print(normalized, file=sys.stderr)
     return normalized
 
 
@@ -3166,18 +3186,13 @@ def agent_metadata_env(
 ) -> dict[str, str]:
     """Build wrapper and persistent-session metadata for an agent launch.
 
-    Args:
-        kind: Agent runtime kind, such as codex, qwen, or api.
-        project_path: Absolute project path assigned to the launch.
-        project_name: Human-readable project name.
-        instance_number: Project-local instance number for this runtime kind.
-        completion_message: Optional spoken completion message for special commands.
-    Returns:
-        Environment variables consumed by wrappers and tracker start events.
+    Parameters: kind - runtime kind; project_path - launch directory; project_name - display name; instance_number - project instance; completion_message - optional announcement.
+    Returns: environment variables consumed by wrappers and tracker events.
 
     Synthetic rate-limit probes carry their dedicated marker plus lifecycle
     suppression through this curated environment into the native CLI wrapper.
     """
+    print(f"kind={kind} project_path={project_path} project_name={project_name} instance_number={instance_number} completion_message={completion_message}", file=sys.stderr)
     label = f"{project_name} instance {instance_number}"
     env = {
         "CODEX_AGENT_LABEL": label,
@@ -3195,6 +3210,9 @@ def agent_metadata_env(
         env["CODEX_AGENT_SKIP_TRACKER"] = "1"
         env["ATTS_SUPPRESS_ANNOUNCEMENTS"] = "1"
         append_log("rate-limit probe metadata preserves quiet child settings")
+    if kind == "vibe":
+        env["VIBE_HOME"] = os.environ.get("VIBE_HOME", str(Path.home() / ".vibe"))
+        env["CODEX_HOME"] = env["VIBE_HOME"]
     if kind == "codex":
         selected = resolve_selected_instance()
         env["CODEX_HOME"] = str(selected["home"])
@@ -3258,6 +3276,7 @@ def agent_metadata_env(
         env["CODEX__TTS_VOICE"] = opencode_voice
     else:
         env["CODEX__TTS_VOICE"] = os.environ.get("QWEN_CODEX_TTS_VOICE", "af_heart")
+    print({key: "<redacted>" if any(word in key.upper() for word in ("TOKEN", "SECRET", "PASSWORD", "CREDENTIAL", "AUTH")) else value for key, value in env.items()}, file=sys.stderr)
     return env
 
 
@@ -3941,17 +3960,28 @@ def _codex_rollout_matches_launch(path: Path, entry: dict) -> bool:
 
 
 def runtime_session_id_exists(entry: dict, session_id: str) -> bool:
-    """Return whether ``session_id`` exists on disk and is not the pre-launch snapshot."""
+    """Validate an upstream session identifier for an ACC registry row.
+
+    Parameters: entry - session registry row; session_id - upstream identifier.
+    Returns: whether the exact session can be safely selected for restore.
+    """
+    print(f"entry={ {key: ('<redacted>' if key == 'launch_env' else value) for key, value in entry.items()} } session_id={session_id}", file=sys.stderr)
     runtime_id = str(session_id or "").strip()
     if not runtime_id:
+        print(False, file=sys.stderr)
         return False
     if runtime_id == str(entry.get("pre_launch_runtime_session_id") or "").strip():
+        print(False, file=sys.stderr)
         return False
     kind = str(entry.get("kind") or "")
     project_path = str(entry.get("project_path") or "")
     launch_env = dict(entry.get("launch_env") or {})
     codex_home = launch_env.get("CODEX_HOME") or AGENT_TYPES.get(kind, {}).get("codex_home", "")
     created_at = _entry_created_at_epoch(entry)
+    if kind == "vibe":
+        result = runtime_id == str(entry.get("runtime_session_id") or "").strip()
+        print(result, file=sys.stderr)
+        return result
     if kind == "grok":
         from urllib.parse import quote
 
@@ -3961,23 +3991,33 @@ def runtime_session_id_exists(entry: dict, session_id: str) -> bool:
             encoded = quote(project_path, safe="")
         session_dir = Path(codex_home) / "sessions" / encoded / runtime_id
         if not session_dir.is_dir():
+            print(False, file=sys.stderr)
             return False
         if created_at is not None:
             try:
-                return session_dir.stat().st_mtime >= created_at - 2.0
+                result = session_dir.stat().st_mtime >= created_at - 2.0
+                print(result, file=sys.stderr)
+                return result
             except OSError:
+                print(False, file=sys.stderr)
                 return False
+        print(True, file=sys.stderr)
         return True
     if kind == "claude":
         root = Path.home() / ".claude" / "projects"
         matches = list(root.glob(f"*/{runtime_id}.jsonl"))
         if not matches:
+            print(False, file=sys.stderr)
             return False
         if created_at is None:
+            print(True, file=sys.stderr)
             return True
         try:
-            return max(path.stat().st_mtime for path in matches) >= created_at - 2.0
+            result = max(path.stat().st_mtime for path in matches) >= created_at - 2.0
+            print(result, file=sys.stderr)
+            return result
         except OSError:
+            print(False, file=sys.stderr)
             return False
     if kind == "cline":
         try:
@@ -3993,8 +4033,11 @@ def runtime_session_id_exists(entry: dict, session_id: str) -> bool:
             )
             entries = json.loads(result.stdout or "[]") if result.returncode == 0 else []
         except (OSError, ValueError, subprocess.TimeoutExpired):
+            print(False, file=sys.stderr)
             return False
-        return any(str(item.get("sessionId") or "") == runtime_id for item in entries if isinstance(item, dict))
+        result = any(str(item.get("sessionId") or "") == runtime_id for item in entries if isinstance(item, dict))
+        print(result, file=sys.stderr)
+        return result
     if kind == "opencode":
         import sqlite3
 
@@ -4005,6 +4048,7 @@ def runtime_session_id_exists(entry: dict, session_id: str) -> bool:
             wanted = project_path
         db_path = Path.home() / ".local/share/opencode" / "opencode.db"
         if not db_path.is_file():
+            print(False, file=sys.stderr)
             return False
         try:
             with sqlite3.connect(db_path) as connection:
@@ -4013,37 +4057,51 @@ def runtime_session_id_exists(entry: dict, session_id: str) -> bool:
                     (runtime_id, wanted),
                 ).fetchone()
         except sqlite3.Error:
+            print(False, file=sys.stderr)
             return False
         if not row:
+            print(False, file=sys.stderr)
             return False
         if created_at is None:
+            print(True, file=sys.stderr)
             return True
         try:
-            return (int(row[0]) / 1000.0) >= created_at - 2.0
+            result = (int(row[0]) / 1000.0) >= created_at - 2.0
+            print(result, file=sys.stderr)
+            return result
         except (TypeError, ValueError, OSError):
+            print(False, file=sys.stderr)
             return False
     if kind in {"codex", "qwen", "openrouter", "nvidia", "api"}:
         root = session_root_for_kind(kind, codex_home)
         if not root.is_dir():
+            print(False, file=sys.stderr)
             return False
         try:
             matches = [path for path in root.rglob(f"*{runtime_id}*.jsonl") if path.is_file()]
         except OSError:
+            print(False, file=sys.stderr)
             return False
         if not matches:
+            print(False, file=sys.stderr)
             return False
         if kind == "codex" and not any(
             _codex_rollout_matches_launch(path, entry) for path in matches
         ):
+            print(False, file=sys.stderr)
             return False
         if created_at is None:
+            print(True, file=sys.stderr)
             return True
         try:
-            return max(path.stat().st_mtime for path in matches) >= created_at - 2.0
+            result = max(path.stat().st_mtime for path in matches) >= created_at - 2.0
+            print(result, file=sys.stderr)
+            return result
         except OSError:
+            print(False, file=sys.stderr)
             return False
+    print(False, file=sys.stderr)
     return False
-
 
 def resolve_runtime_session_id_for_restore(entry: dict) -> str:
     """Resolve a runtime session id for restore, preferring a validated stored id."""
@@ -6837,7 +6895,14 @@ def launch_agent(
     executable = AGENT_TYPES[kind]["command"]
     command = [executable, *AGENT_TYPES[kind].get("args", [])]
     command.extend(programming_prompt_launch_args(kind, no_skills=no_skills))
-    command.extend(runtime_selector_args(kind, selected_model, reasoning_effort))
+    if kind == "vibe":
+        if selected_model:
+            env["VIBE_ACTIVE_MODEL"] = selected_model
+        if no_skills:
+            env["VIBE_ENABLED_SKILLS"] = "[]"
+            env["VIBE_DISABLED_SKILLS"] = '["*"]'
+    else:
+        command.extend(runtime_selector_args(kind, selected_model, reasoning_effort))
     copy_prompt = prompt
     prompt = annotate_agent_prompt(kind, prompt, no_skills=no_skills)
     command, prompt = apply_image_inputs(kind, command, prompt, image_paths or [])
@@ -6852,6 +6917,10 @@ def launch_agent(
         elif kind == "cline":
             if session_id:
                 command.extend(["--id", session_id])
+        elif kind == "vibe":
+            command.append("--resume")
+            if session_id:
+                command.append(session_id)
         elif kind == "claude":
             command.append("--continue" if prompt else "--resume")
         else:
@@ -7452,6 +7521,46 @@ def cmd_copy_prompt(args) -> int:
     append_log(f"prompt copied to clipboard length={len(prompt)}")
     notify_prompt_copied()
     return 0
+
+
+def vibe_goal_text(prompt: str) -> str:
+    """Express ACC's goal prefix as text understood by Vibe's interactive CLI.
+
+    Parameters: prompt - prepared ACC prompt, potentially prefixed with /goal.
+    Returns: Vibe-compatible prompt preserving the user's goal.
+    """
+    print(f"prompt={prompt}", file=sys.stderr)
+    if prompt == "/goal" or prompt.startswith("/goal "):
+        result = "Goal: " + prompt[len("/goal"):].lstrip()
+    else:
+        result = prompt
+    print(result, file=sys.stderr)
+    return result
+
+
+def cmd_launch_vibe(args) -> int:
+    """Launch Vibe interactively with ACC prompt and session conventions.
+
+    Parameters: args - parsed Vibe launcher options and prompt tokens.
+    Returns: runtime launch status, or the supergoal response status.
+    """
+    print(f"args={args}", file=sys.stderr)
+    raw_prompt, prompt, supergoal_only = prepare_codex_prompt(args, allow_empty=True)
+    if supergoal_only:
+        print(prompt)
+        print(0, file=sys.stderr)
+        return 0
+    if not raw_prompt:
+        prompt = ""
+    else:
+        prompt = vibe_goal_text(prompt)
+        project = resolve_project_root()
+        set_terminal_prompt_title(summarized_prompt_title(raw_prompt, project, feature_key=launch_feature_key()))
+    result = launch_agent("vibe", prompt, model=getattr(args, "model", None),
+                          note_text=launch_note_text(args, raw_prompt),
+                          no_skills=getattr(args, "no_skills", False))
+    print(result, file=sys.stderr)
+    return result
 
 
 def cmd_launch_codex(args) -> int:
@@ -10167,6 +10276,15 @@ def _build_parser():
     parser_ca.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_ca.set_defaults(func=cmd_launch_codex)
 
+    parser_va = sub.add_parser("va", aliases=["vx"], add_help=False)
+    parser_va.add_argument("--help", action="help")
+    _add_goal_flags(parser_va)
+    _add_note_flags(parser_va)
+    parser_va.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
+    parser_va.add_argument("--model", default="", help="Vibe model alias (VIBE_ACTIVE_MODEL)")
+    parser_va.add_argument("prompt", nargs=argparse.REMAINDER)
+    parser_va.set_defaults(func=cmd_launch_vibe)
+
     parser_cap = sub.add_parser("cap", add_help=False)
     parser_cap.add_argument("--help", action="help")
     _add_goal_flags(parser_cap, include_no_skills=False)
@@ -10552,6 +10670,20 @@ def split_trailing_title_override(prompt_parts: list[str]) -> tuple[list[str], s
     return result
 
 
+def _normalize_vibe_instance_argv(argv: list[str]) -> list[str]:
+    """Route numbered Vibe session shortcuts to the shared Vibe parser.
+
+    Parameters: argv - raw dispatcher arguments.
+    Returns: arguments with a numbered Vibe launch alias normalized.
+    """
+    print(f"argv={argv}", file=sys.stderr)
+    result = list(argv)
+    if result and re.fullmatch(r"v[ax][1-9]", result[0]):
+        result[0] = result[0][:2]
+    print(result, file=sys.stderr)
+    return result
+
+
 def parse_args(argv=None):
     """Parse tracker arguments through the shared normalization helpers.
 
@@ -10563,6 +10695,7 @@ def parse_args(argv=None):
     parsed_argv, instance_id, persist_instance = _normalize_codex_instance_argv(
         argv if argv is not None else sys.argv[1:]
     )
+    parsed_argv = _normalize_vibe_instance_argv(parsed_argv)
     parsed_argv = _normalize_model_argv(parsed_argv, parser)
     parsed_argv = _normalize_goal_argv(parsed_argv)
     args = parser.parse_args(parsed_argv)
@@ -10571,6 +10704,7 @@ def parse_args(argv=None):
         and isinstance(args.prompt, list)
         and args.func in (
             cmd_launch_codex,
+            cmd_launch_vibe,
             cmd_launch_claude,
             cmd_launch_cline,
             cmd_launch_grok,
