@@ -16,6 +16,7 @@ import select
 import secrets
 import socket
 import termios
+import tempfile
 import tty
 import time
 import html as html_module
@@ -491,41 +492,30 @@ CODEX_PROGRAMMING_PROMPT_HARNESS_FOR_KIND = {
 
 
 def programming_prompt_launch_args(kind: str, *, no_skills: bool = False) -> list[str]:
-    """Build per-harness Codex skill filtering arguments for one launch.
+    """Select per-launch Codex instruction and skill configuration.
 
-    The filter is intentionally added only for an explicit disabled state, so
-    an unconfigured or enabled harness keeps the runtime's normal skill
-    catalog and other harnesses remain unaffected.
-
-    Args:
-        kind: Agent runtime kind.
-        no_skills: Omit ACC's skill-filter override for this launch.
-
-    Returns:
-        Runtime arguments for an explicit disabled state, or an empty list.
+    Parameters: kind - runtime kind; no_skills - omit the normal skill filter.
+    Returns: runtime configuration arguments for this launch.
     """
+    print(f"kind={kind} no_skills={no_skills}", file=sys.stderr)
     harness_name = CODEX_PROGRAMMING_PROMPT_HARNESS_FOR_KIND.get(kind)
-    if harness_name is None:
-        return []
-    if no_skills:
-        append_log(
-            f"programming prompt skill filter skipped kind={kind} "
-            "reason=no-skills"
-        )
-        return []
-    if os.environ.get(RATE_LIMIT_PROBE_ENV, "").strip().lower() in TRUTHY:
-        append_log(
-            f"programming prompt skill filter skipped kind={kind} "
-            f"reason={RATE_LIMIT_PROBE_ENV}"
-        )
-        return []
-    override = codex_skill_config_override(harness_name, settings_path=SETTINGS_FILE)
-    if override is None:
-        return []
-    append_log(
-        f"programming prompt skill filter applied harness={harness_name} kind={kind}"
-    )
-    return ["-c", override]
+    result = []
+    if kind == "codex" and os.environ.get(RATE_LIMIT_PROBE_ENV, "").strip().lower() in TRUTHY:
+        result = ["-c", "cli_auth_credentials_store=\"file\"", "-c", "project_doc_max_bytes=0", "-c", "skills.include_instructions=false",
+                  "-c", "skills.bundled.enabled=false", "-c", "skills.max_context_tokens=1",
+                  "--enable", "skip_host_skill_discovery", "--disable", "plugins",
+                  "--disable", "hooks", "--disable", "apps", "--disable", "multi_agent",
+                  "--disable", "shell_tool", "--disable", "unified_exec", "--disable", "sleep_tool"]
+        private_home = os.environ.get("ACC_RATE_LIMIT_CODEX_HOME", "")
+        if private_home:
+            instructions = str(Path(private_home) / "probe-instructions.txt")
+            result.extend(["-c", f"model_instructions_file={json.dumps(instructions)}"])
+    elif harness_name is not None and not no_skills:
+        override = codex_skill_config_override(harness_name, settings_path=SETTINGS_FILE)
+        if override is not None:
+            result = ["-c", override]
+    print(result, file=sys.stderr)
+    return result
 # Codex-derived runtimes expose the native repeatable ``--image`` input. The
 # remaining interactive harnesses receive the same absolute paths in their
 # prompt so their built-in file/image readers can inspect the cached files.
@@ -1285,7 +1275,8 @@ def _exec_agent_command_impl(
     if kind == "cline":
         for var in CLINE_HUB_ENV_VARS:
             merged_env.pop(var, None)
-    require_git_project_root(project_path)
+    if not (kind == "codex" and merged_env.get(RATE_LIMIT_PROBE_ENV, "").strip().lower() in TRUTHY):
+        require_git_project_root(project_path)
     os.chdir(project_path)
     if kind in {"claude", "cline", "grok", "opencode"}:
         token = f"{kind}-{os.getpid()}-{time.time_ns()}"
@@ -3164,20 +3155,12 @@ def agent_metadata_env(
     instance_number: int,
     completion_message: str = "",
 ) -> dict[str, str]:
-    """Build wrapper and persistent-session metadata for an agent launch.
+    """Build wrapper metadata, isolating synthetic Codex probes when requested.
 
-    Args:
-        kind: Agent runtime kind, such as codex, qwen, or api.
-        project_path: Absolute project path assigned to the launch.
-        project_name: Human-readable project name.
-        instance_number: Project-local instance number for this runtime kind.
-        completion_message: Optional spoken completion message for special commands.
-    Returns:
-        Environment variables consumed by wrappers and tracker start events.
-
-    Synthetic rate-limit probes carry their dedicated marker plus lifecycle
-    suppression through this curated environment into the native CLI wrapper.
+    Parameters: kind - runtime kind; project_path - project directory; project_name - project label; instance_number - project-local number; completion_message - optional speech text.
+    Returns: environment values passed to the runtime.
     """
+    print(f"kind={kind} project_path={project_path} project_name={project_name} instance_number={instance_number} completion_message={completion_message}", file=sys.stderr)
     label = f"{project_name} instance {instance_number}"
     env = {
         "CODEX_AGENT_LABEL": label,
@@ -3198,6 +3181,8 @@ def agent_metadata_env(
     if kind == "codex":
         selected = resolve_selected_instance()
         env["CODEX_HOME"] = str(selected["home"])
+        if os.environ.get(RATE_LIMIT_PROBE_ENV, "").strip().lower() in TRUTHY:
+            env["CODEX_HOME"] = os.environ.get("ACC_RATE_LIMIT_CODEX_HOME") or env["CODEX_HOME"]
         env[ACC_CODEX_INSTANCE_ENV] = str(selected["id"])
         append_log(
             "selected Codex account instance "
@@ -3258,6 +3243,7 @@ def agent_metadata_env(
         env["CODEX__TTS_VOICE"] = opencode_voice
     else:
         env["CODEX__TTS_VOICE"] = os.environ.get("QWEN_CODEX_TTS_VOICE", "af_heart")
+    print({key: "<redacted>" if any(part in key.upper() for part in ("TOKEN", "SECRET", "PASSWORD", "CREDENTIAL", "AUTH")) else value for key, value in env.items()}, file=sys.stderr)
     return env
 
 
@@ -5971,6 +5957,59 @@ def monitor_console():
     print(None)
 
 
+@contextmanager
+def background_idle_codex_probes():
+    """Run the quiet automatic worker during the monitor lifetime.
+
+    Parameters: none.
+    Returns: context covering the background worker.
+    """
+    print("parameters=none", file=sys.stderr)
+    worker = None
+    try:
+        worker = subprocess.Popen(
+            [sys.executable, str(Path(__file__).resolve()), "_auto-rate-limit-worker"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+    except OSError as exc:
+        append_log(f"automatic Codex worker failed to start: {exc}")
+    try:
+        yield
+    finally:
+        if worker is not None:
+            worker.terminate()
+            try:
+                worker.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                worker.kill()
+                worker.wait()
+    print(None, file=sys.stderr)
+
+
+def cmd_auto_rate_limit_worker(args) -> int:
+    """Check idle Codex accounts in a private working directory every minute.
+
+    Parameters: args - parsed internal worker arguments.
+    Returns: zero after its monitor stops.
+    """
+    print(f"args={args}", file=sys.stderr)
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    parent = os.getppid()
+    with (STATE_DIR / "auto-rate-limit-worker.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        previous = {}
+        directory = STATE_DIR / "auto-rate-limit-work"
+        directory.mkdir(mode=0o700, exist_ok=True)
+        while os.getppid() == parent:
+            try:
+                _automatic_codex_probes(str(directory), previous)
+            except Exception as exc:
+                append_log(f"automatic Codex probe check failed error={exc}")
+            time.sleep(60)
+    print(0, file=sys.stderr)
+    return 0
+
+
 def cmd_monitor(_args) -> int:
     """Run the dashboard without sending internal stdout traces through tmux.
 
@@ -5984,7 +6023,7 @@ def cmd_monitor(_args) -> int:
     # must not compete with interactive panes on the shared tmux server.
     # Keep stderr untouched, and join workers before restoring stdout.
     with monitor_console() as output:
-        with background_status_publisher(load_state, list_sessions), background_activity_publisher():
+        with background_status_publisher(load_state, list_sessions), background_activity_publisher(), background_idle_codex_probes():
             result = _monitor_loop(runtime_guard, output=output)
     print(result)
     return result
@@ -6835,7 +6874,10 @@ def launch_agent(
     if selected_model:
         env["CODEX_AGENT_MODEL_NAME"] = spoken_model_name(kind, selected_model)
     executable = AGENT_TYPES[kind]["command"]
-    command = [executable, *AGENT_TYPES[kind].get("args", [])]
+    runtime_args = AGENT_TYPES[kind].get("args", [])
+    if kind == "codex" and os.environ.get(RATE_LIMIT_PROBE_ENV, "").strip().lower() in TRUTHY:
+        runtime_args = ["--sandbox", "read-only", "--ask-for-approval", "never"]
+    command = [executable, *runtime_args]
     command.extend(programming_prompt_launch_args(kind, no_skills=no_skills))
     command.extend(runtime_selector_args(kind, selected_model, reasoning_effort))
     copy_prompt = prompt
@@ -7032,24 +7074,55 @@ def _rate_limit_probe_tmux_name(instance_id: int) -> str:
     return f"{RATE_LIMIT_PROBE_TMUX_PREFIX}{instance_id}-{secrets.token_hex(6)}"
 
 
-def _spawn_rate_limit_probe(instance_id: int, project_path: str) -> bool:
-    """Start one quiet, self-cleaning tmux Codex probe.
+def _prepare_rate_limit_probe_home(instance_id: int) -> Path | None:
+    """Create an isolated Codex home linked only to the selected login file.
 
-    The child re-enters the normal ``ca`` parser so model selection, prompt
-    handling, and the provider wrapper remain shared with ordinary launches.
-    The environment marker only disables programming-prompt flags,
-    annotations, title summarization, and wrapper announcements for this
-    synthetic probe. The cleanup command targets only the unique tmux session
-    created for this account and runs after one minute.
+    Parameters: instance_id - registered Codex account id.
+    Returns: private home path, or None when file-based login is unavailable.
     """
+    print(f"instance_id={instance_id}", file=sys.stderr)
+    try:
+        account = resolve_instance(instance_id)
+        auth = Path(account["home"]).expanduser() / "auth.json"
+        if not auth.is_file():
+            print(None, file=sys.stderr)
+            return None
+        private = Path(tempfile.mkdtemp(prefix="acc-codex-home-"))
+        try:
+            (private / "auth.json").symlink_to(auth.resolve())
+            (private / "probe-instructions.txt").write_text("No tools.", encoding="utf-8")
+        except OSError:
+            shutil.rmtree(private, ignore_errors=True)
+            raise
+    except (OSError, KeyError, CodexInstanceError) as exc:
+        append_log(f"rate-limit probe home unavailable instance={instance_id} error={exc}")
+        print(None, file=sys.stderr)
+        return None
+    print(private, file=sys.stderr)
+    return private
+
+
+def _spawn_rate_limit_probe(instance_id: int, project_path: str) -> bool:
+    """Start a quiet Codex probe with a private account home and cleanup.
+
+    Parameters: instance_id - registered account id; project_path - working directory.
+    Returns: True when the tmux probe and cleanup were started.
+    """
+    print(f"instance_id={instance_id} project_path={project_path}", file=sys.stderr)
     if not shutil.which("tmux"):
         append_log(f"rate-limit probe skipped instance={instance_id} reason=tmux-missing")
+        print(False, file=sys.stderr)
+        return False
+    private_home = _prepare_rate_limit_probe_home(instance_id)
+    if private_home is None:
+        print(False, file=sys.stderr)
         return False
     tmux_name = _rate_limit_probe_tmux_name(instance_id)
     inner_argv = [
         "env",
         f"{ACC_CODEX_INSTANCE_ENV}={instance_id}",
         f"{RATE_LIMIT_PROBE_ENV}=1",
+        f"ACC_RATE_LIMIT_CODEX_HOME={private_home}",
         "AGENT_COMMAND_CENTER_SESSION_RUN=1",
         "CODEX_AGENT_SKIP_TRACKER=1",
         "ATTS_SUPPRESS_ANNOUNCEMENTS=1",
@@ -7067,16 +7140,21 @@ def _spawn_rate_limit_probe(instance_id: int, project_path: str) -> bool:
             f"rate-limit probe tmux creation failed instance={instance_id} "
             f"error={exc}"
         )
+        shutil.rmtree(private_home, ignore_errors=True)
+        print(False, file=sys.stderr)
         return False
     if status != 0:
         append_log(
             f"rate-limit probe tmux creation failed instance={instance_id} "
             f"tmux={tmux_name} status={status}"
         )
+        shutil.rmtree(private_home, ignore_errors=True)
+        print(False, file=sys.stderr)
         return False
     cleanup = (
         f"sleep {RATE_LIMIT_PROBE_DURATION_SECONDS}; "
-        f"tmux kill-session -t {shlex.quote(tmux_name)}"
+        f"tmux kill-session -t {shlex.quote(tmux_name)}; "
+        f"rm -rf -- {shlex.quote(str(private_home))}"
     )
     try:
         result = subprocess.run(
@@ -7091,6 +7169,8 @@ def _spawn_rate_limit_probe(instance_id: int, project_path: str) -> bool:
             f"tmux={tmux_name} error={exc}"
         )
         _close_rate_limit_probe_session(instance_id, tmux_name)
+        shutil.rmtree(private_home, ignore_errors=True)
+        print(False, file=sys.stderr)
         return False
     if result.returncode != 0:
         append_log(
@@ -7098,11 +7178,14 @@ def _spawn_rate_limit_probe(instance_id: int, project_path: str) -> bool:
             f"tmux={tmux_name} status={result.returncode}"
         )
         _close_rate_limit_probe_session(instance_id, tmux_name)
+        shutil.rmtree(private_home, ignore_errors=True)
+        print(False, file=sys.stderr)
         return False
     append_log(
         f"rate-limit probe spawned instance={instance_id} tmux={tmux_name} "
         f"model={RATE_LIMIT_PROBE_MODEL} cleanup_seconds={RATE_LIMIT_PROBE_DURATION_SECONDS}"
     )
+    print(True, file=sys.stderr)
     return True
 
 
@@ -7228,13 +7311,13 @@ def _codex_probe_window(window, observed_at: float, now: float, authoritative: b
     return result
 
 
-def _codex_probe_sample(status, account: dict, now: float) -> dict:
+def _codex_probe_sample(status, account: dict, now: float, *, full_only: bool = False) -> dict:
     """Extract this registered account's independent current window states.
 
-    Parameters: status - shared poller document; account - registered Codex account; now - current epoch seconds.
+    Parameters: status - shared poller document; account - registered Codex account; now - current epoch seconds; full_only - reject idle windows with nonzero reported usage.
     Returns: per-window classification, reset and observation time, or an empty dict.
     """
-    print(f"status={status} account={account} now={now}", file=sys.stderr)
+    print(f"status={status} account={account} now={now} full_only={full_only}", file=sys.stderr)
     result = {}
     clis = status.get("clis") if isinstance(status, dict) else None
     codex = clis.get("codex") if isinstance(clis, dict) else None
@@ -7256,6 +7339,8 @@ def _codex_probe_sample(status, account: dict, now: float) -> dict:
             for window in windows:
                 if isinstance(window, dict) and window.get("label") in ("5h", "week"):
                     state, reset = _codex_probe_window(window, observed, now, authoritative)
+                    if full_only and state == "idle" and window.get("used_percent") != 0:
+                        state = "unknown"
                     label = window["label"]
                     result[label] = (("unknown", None, observed, entry.get("source"))
                                      if label in result else (state, reset, observed, entry.get("source")))
@@ -7383,14 +7468,157 @@ def _start_registered_codex_probes(project_path: str) -> bool:
     return succeeded
 
 
+def _status_poller_panes() -> set[str]:
+    """Find the configured status poller's dedicated Codex tmux panes.
+
+    Parameters: none.
+    Returns: pane identifiers belonging to the poller's Codex windows.
+    """
+    print("parameters=none", file=sys.stderr)
+    root = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    path = root / "agentic-cli-status" / "config.json"
+    session = "agentic-cli-status"
+    try:
+        config = json.loads(path.read_text(encoding="utf-8"))
+        session = str(config.get("tmux", {}).get("session") or session)
+    except (OSError, ValueError, AttributeError):
+        pass
+    panes = set()
+    try:
+        result = subprocess.run(["tmux", "list-panes", "-a", "-F", "#{pane_id}\t#{session_name}\t#{window_name}"],
+                                capture_output=True, text=True, timeout=3, check=False)
+        if result.returncode == 0:
+            for line in (result.stdout or "").splitlines():
+                parts = line.split("\t")
+                if len(parts) == 3 and parts[1] == session and re.fullmatch(r"codex(?:-[0-9]+)?", parts[2]):
+                    panes.add(parts[0])
+    except (OSError, subprocess.SubprocessError):
+        pass
+    print(panes, file=sys.stderr)
+    return panes
+
+
+def _codex_account_has_live_instance(account: dict) -> bool:
+    """Check whether a registered account has an open local Codex process or pane.
+
+    Parameters: account - registered account row with id and home.
+    Returns: True when an instance is present or its ownership is uncertain.
+    """
+    print(f"account={account}", file=sys.stderr)
+    account_home = str(Path(str(account.get("home") or "")).expanduser().resolve())
+    account_id = str(account.get("id") or "")
+    if not account.get("home") or not account_id:
+        print(True, file=sys.stderr)
+        return True
+    for row in list_sessions():
+        if str(row.get("kind") or "").lower() != "codex":
+            continue
+        name = str(row.get("tmux_name") or "")
+        if not name or not tmux_has_session(name):
+            continue
+        env = row.get("launch_env") or {}
+        if not isinstance(env, dict):
+            print(True, file=sys.stderr)
+            return True
+        home = str(env.get("CODEX_HOME") or "")
+        ident = str(env.get(ACC_CODEX_INSTANCE_ENV) or "")
+        if (home and str(Path(home).expanduser().resolve()) == account_home) or ident == account_id or (not home and not ident):
+            print(True, file=sys.stderr)
+            return True
+    poller_panes = _status_poller_panes()
+    for process in all_processes().values():
+        cmdline = process.get("cmdline") or []
+        if not cmdline or not any(Path(part).name in ("codex", "codex-native") for part in cmdline[:3]):
+            continue
+        env = read_environ(process["pid"])
+        if not env:
+            print(True, file=sys.stderr)
+            return True
+        if env.get("TMUX_PANE") in poller_panes and env.get("CODEX_AGENT_SKIP_TRACKER") == "1":
+            continue
+        home = str(Path(env.get("CODEX_HOME") or Path.home() / ".codex").expanduser().resolve())
+        if home == account_home:
+            print(True, file=sys.stderr)
+            return True
+    print(False, file=sys.stderr)
+    return False
+
+
+def _automatic_codex_probes(project_path: str, previous: dict | None = None) -> bool:
+    """Probe verified idle Codex windows while their accounts have no instances.
+
+    Parameters: project_path - probe working directory; previous - prior monitor observations.
+    Returns: True when current observations were processed safely.
+    """
+    print(f"project_path={project_path} previous={previous}", file=sys.stderr)
+    cache = previous if previous is not None else {}
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    ledger_path = STATE_DIR / "auto-rate-limit-attempts.json"
+    with (STATE_DIR / "auto-rate-limit-attempts.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            attempts = json.loads(ledger_path.read_text(encoding="utf-8")) if ledger_path.exists() else {}
+            if not isinstance(attempts, dict):
+                raise ValueError("invalid attempt ledger")
+        except (OSError, ValueError) as exc:
+            append_log(f"automatic Codex probes deferred: attempt ledger unavailable: {exc}")
+            print(False, file=sys.stderr)
+            return False
+        status = read_rate_limit_status()
+        now = time.time()
+        for row in list_instances():
+            try:
+                ident = int(row.get("id"))
+            except (ValueError, TypeError, AttributeError):
+                continue
+            if ident <= 0:
+                continue
+            key = str(ident)
+            record = cache.setdefault(key, {})
+            if _codex_account_has_live_instance(row):
+                record.pop("sample", None)
+                continue
+            sample = _codex_probe_sample(status, row, now, full_only=True)
+            prior = record.get("sample", {})
+            states = {label: data[0] for label, data in sample.items()}
+            retained = dict(sample)
+            for label, state in tuple(states.items()):
+                if state == "observe" and label in prior:
+                    first, latest = prior[label], sample[label]
+                    states[label] = _codex_observed_window_state(first, latest)
+                    minimum = 45 if first[3] == "codex_metadata" else 180
+                    if first[3] == latest[3] and latest[2] - first[2] < minimum:
+                        retained[label] = first
+            record["sample"] = retained
+            attempted = attempts.get(key, 0)
+            if not isinstance(attempted, (int, float)) or isinstance(attempted, bool) or not math.isfinite(attempted):
+                attempted = now
+            if "idle" not in states.values() or now - attempted < 600:
+                continue
+            if _codex_account_has_live_instance(row):
+                record.pop("sample", None)
+                continue
+            attempts[key] = now
+            temporary = ledger_path.with_name(f"{ledger_path.name}.{os.getpid()}.tmp")
+            temporary.write_text(json.dumps(attempts), encoding="utf-8")
+            os.replace(temporary, ledger_path)
+            _spawn_rate_limit_probe(ident, project_path)
+    print(True, file=sys.stderr)
+    return True
+
+
 def cmd_rate_limit_start(args) -> int:
     """Refresh harnesses and probe Codex accounts whose windows need starting.
 
-    Parameters: args - parsed ``s`` command namespace, including the note opt-out.
-    Returns: zero when all account probes and the shared harness poll succeed; otherwise one, or two outside a Git project.
+    Parameters: args - parsed ``s`` command namespace, including automatic and note options.
+    Returns: zero on success, one on failed checks, or two outside a Git project for manual runs.
     """
     print(f"args={args}", file=sys.stderr)
     project_path = resolve_project_root()
+    if getattr(args, "automatic", False):
+        result = 0 if _automatic_codex_probes(project_path) else 1
+        print(result, file=sys.stderr)
+        return result
     try:
         require_git_project_root(project_path)
     except SystemExit:
@@ -9759,6 +9987,7 @@ def _build_parser():
     sub.add_parser("reset").set_defaults(func=cmd_reset)
     sub.add_parser("watch-sessions-once").set_defaults(func=cmd_watch_sessions_once)
     sub.add_parser("monitor").set_defaults(func=cmd_monitor)
+    sub.add_parser("_auto-rate-limit-worker", help=argparse.SUPPRESS).set_defaults(func=cmd_auto_rate_limit_worker)
 
     model_status = sub.add_parser("model-status")
     model_status.add_argument("--json", action="store_true")
@@ -10186,6 +10415,7 @@ def _build_parser():
         "s",
         help="refresh harnesses and probe Codex accounts with idle rate-limit windows",
     )
+    rate_limit_start.add_argument("--automatic", action="store_true", help="check idle Codex accounts without refreshing other providers")
     _add_note_flags(rate_limit_start)
     rate_limit_start.set_defaults(func=cmd_rate_limit_start)
 
