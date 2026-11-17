@@ -140,6 +140,7 @@ configure_codex_agent_tracker() {
   run_as_target install -D -m 0644 "$scripts_source/tracker_research.py" "$bin_dir/tracker_research.py"
   run_as_target install -D -m 0644 "$scripts_source/session_worktree.py" "$bin_dir/session_worktree.py"
   run_as_target install -D -m 0644 "$scripts_source/tracker_sessions.py" "$bin_dir/tracker_sessions.py"
+  run_as_target install -D -m 0755 "$scripts_source/vibe_session_hook.py" "$bin_dir/acc-vibe-hook"
   run_as_target install -D -m 0644 "$scripts_source/session_prompt_history.py" "$bin_dir/session_prompt_history.py"
   run_as_target install -D -m 0644 "$scripts_source/session_skills.py" "$bin_dir/session_skills.py"
   run_as_target install -D -m 0644 "$scripts_source/tracker_phrase_automation.py" "$bin_dir/tracker_phrase_automation.py"
@@ -416,11 +417,25 @@ EOF
   # cat1..cat9 switch the persisted login without launching anything, so a
   # following bare `codex` run (benchmarks, Harbor) bills the intended account.
   local acc_front_ends=(ca cx cap cca cla qa ga oa na oca cr ccr clr qr gr nr ocr cra ccra clra qra gra ora nra fr acc cac ccc clac qac gac ocac oac nac)
-  acc_front_ends+=(at sp vol sil gd)
+  acc_front_ends+=(va vx at sp vol sil gd)
   local instance_id
   for instance_id in 1 2 3 4 5 6 7 8 9; do
-    acc_front_ends+=("ca${instance_id}" "cx${instance_id}" "cr${instance_id}" "cac${instance_id}" "cat${instance_id}")
+    acc_front_ends+=("va${instance_id}" "vx${instance_id}" "ca${instance_id}" "cx${instance_id}" "cr${instance_id}" "cac${instance_id}" "cat${instance_id}")
   done
+  # Isolated ACC entrypoint leaves the native uv-installed vibe binary intact.
+  run_as_target tee "$bin_dir/vibe-acc" >/dev/null <<'VIBE_WRAPPER'
+#!/usr/bin/env bash
+set -euo pipefail
+if [ "${AGENT_COMMAND_CENTER_SESSION_RUN:-0}" != 1 ] && [ "${AGENT_COMMAND_CENTER_RAW_LAUNCH:-0}" != 1 ]; then
+  exec "$HOME/.local/bin/agent-command-center" raw-launch --kind vibe -- "$0" "$@"
+fi
+if ! "$HOME/.local/bin/acc-vibe-hook" --install "${VIBE_HOME:-$HOME/.vibe}" >/dev/null 2>&1; then
+  printf '%s\n' 'ACC could not configure the Vibe session hook; check hooks.toml.' >&2
+  exit 1
+fi
+exec "$HOME/.local/bin/vibe" "$@"
+VIBE_WRAPPER
+  run_as_target chmod +x "$bin_dir/vibe-acc"
   for command_name in "${acc_front_ends[@]}"; do
     run_as_target tee "$bin_dir/$command_name" >/dev/null <<EOF
 #!/usr/bin/env bash
