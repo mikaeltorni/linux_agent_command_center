@@ -129,6 +129,7 @@ configure_codex_agent_tracker() {
   # command from an installed ACC runtime.
   run_as_target rm -f "$bin_dir/agent_command_center_activation.py"
   run_as_target install -D -m 0644 "$scripts_source/agent_model_catalog.py" "$bin_dir/agent_model_catalog.py"
+  run_as_target install -D -m 0644 "$scripts_source/codex_model_definitions.py" "$bin_dir/codex_model_definitions.py"
   run_as_target install -D -m 0644 "$scripts_source/acc_help.py" "$bin_dir/acc_help.py"
   run_as_target install -D -m 0644 "$scripts_source/active_harnesses.py" "$bin_dir/active_harnesses.py"
   run_as_target install -D -m 0755 "$scripts_source/acc_help_overlay.py" "$bin_dir/acc-help-overlay"

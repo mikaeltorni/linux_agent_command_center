@@ -37,6 +37,8 @@ def test_catalog_contains_current_exact_model_ids():
     catalog = load_module("agent_model_catalog_test", SCRIPTS / "agent_model_catalog.py")
 
     assert [spec.model for spec in catalog.MODEL_CATALOGS["codex"]] == [
+        "gpt-6.2-astra",
+        "gpt-6.2-sol",
         "gpt-6-astra",
         "gpt-6.1-sol",
         "gpt-6-luna",
@@ -74,6 +76,8 @@ def test_codex_account_model_catalog_removes_pre_gpt6_selectors():
         "codex_agent_tracker_retired_codex_test", SCRIPTS / "codex-agent-tracker"
     )
     expected_codex_models = [
+        "gpt-6.2-astra",
+        "gpt-6.2-sol",
         "gpt-6-astra",
         "gpt-6.1-sol",
         "gpt-6-luna",
@@ -173,6 +177,8 @@ def test_gpt_6_1_terra_short_aliases_select_the_exact_model():
     )
 
     assert [spec.model for spec in catalog.MODEL_CATALOGS["codex"]] == [
+        "gpt-6.2-astra",
+        "gpt-6.2-sol",
         "gpt-6-astra",
         "gpt-6.1-sol",
         "gpt-6-luna",
@@ -200,17 +206,22 @@ def test_gpt_6_1_terra_short_aliases_select_the_exact_model():
 
 
 def test_gpt6_astra_aliases_parse_to_exact_id():
-    """-astra, -6 and the long -gpt-6-astra flag all select GPT-6 Astra."""
+    """Resolve current and legacy GPT-6 aliases across launcher families.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none", file=sys.stderr)
     tracker = load_module("codex_agent_tracker_gpt6_astra", SCRIPTS / "codex-agent-tracker")
     catalog = load_module("agent_model_catalog_gpt6_luna", SCRIPTS / "agent_model_catalog.py")
 
-    assert tracker.parse_args(["ca", "-astra", "fix"]).model == "gpt-6-astra"
+    assert tracker.parse_args(["ca", "-astra", "fix"]).model == "gpt-6.2-astra"
     assert tracker.parse_args(["ca", "-6", "fix"]).model == "gpt-6-astra"
     assert tracker.parse_args(["ca", "-gpt-6", "fix"]).model == "gpt-6-astra"
     assert tracker.parse_args(["ca", "-gpt-6-astra", "fix"]).model == "gpt-6-astra"
     assert tracker.parse_args(["ca", "-luna", "fix"]).model == "gpt-6-luna"
     assert tracker.parse_args(["ca", "-gpt-6-luna", "fix"]).model == "gpt-6-luna"
-    assert tracker.parse_args(["ca", "-sol", "fix"]).model == "gpt-6.1-sol"
+    assert tracker.parse_args(["ca", "-sol", "fix"]).model == "gpt-6.2-sol"
     assert tracker.parse_args(["ca", "-gpt-6.1-sol", "fix"]).model == "gpt-6.1-sol"
     assert tracker.parse_args(["ca", "-gpt-6-sol", "fix"]).model == "gpt-6.1-sol"
     assert catalog.supported_efforts("codex", "gpt-6-luna") == (
@@ -221,14 +232,15 @@ def test_gpt6_astra_aliases_parse_to_exact_id():
         "max",
     )
     # Every Codex-flag front-end shares the catalog, and the prompt survives.
-    assert tracker.parse_args(["oa", "-astra", "fix"]).model == "gpt-6-astra"
+    assert tracker.parse_args(["oa", "-astra", "fix"]).model == "gpt-6.2-astra"
     assert tracker.parse_args(["na", "-6", "fix"]).model == "gpt-6-astra"
-    assert tracker.parse_args(["cac", "-astra"]).model == "gpt-6-astra"
+    assert tracker.parse_args(["cac", "-astra"]).model == "gpt-6.2-astra"
     assert tracker.parse_args(["ca", "-6", "fix", "the", "bug"]).prompt == [
         "fix",
         "the",
         "bug",
     ]
+    print(None, file=sys.stderr)
 
 
 def test_bare_codex_parser_leaves_default_resolution_to_launch():
@@ -606,10 +618,17 @@ def test_catalog_resolve_grok_short_flags():
 
 
 def test_installer_copies_model_catalog_module():
-    """Clean installs should place the catalog beside the tracker executable."""
-    source = (ROOT / "lib" / "codex_agent_tracker.sh").read_text(encoding="utf-8")
+    """Verify both installer paths copy the model catalog and its data module.
 
-    assert 'agent_model_catalog.py" "$bin_dir/agent_model_catalog.py"' in source
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none", file=sys.stderr)
+    for path in (ROOT / "lib" / "codex_agent_tracker.sh", ROOT / "scripts" / "install_standalone.sh"):
+        source = path.read_text(encoding="utf-8")
+        for name in ("agent_model_catalog.py", "codex_model_definitions.py"):
+            assert f'{name}" "$bin_dir/{name}"' in source, (path, name)
+    print(None, file=sys.stderr)
 
 
 def test_spoken_model_name_uses_catalog_labels():
