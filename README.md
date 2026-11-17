@@ -2611,7 +2611,8 @@ phase and sessions with a future auto-continue deadline appear; ordinary
 completed, stopped, and waiting sessions are omitted. The window stays hidden
 when neither an agent is running nor a resume is scheduled, and appears again
 when one becomes eligible while the desktop is idle. Scheduled cards show their
-resume countdown.
+resume countdown. Cards wrap into wider rows when the available space permits,
+while crowded displays cycle through the cards above the pinned activity grid.
 Each compact card uses its whole background as a segmented workflow progress
 bar, with the phase and progress details on the right. Muted phase colors and
 a brighter lower edge distinguish completed phases, the current step, and
