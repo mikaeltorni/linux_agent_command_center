@@ -2306,3 +2306,33 @@ def test_activity_token_labels_at_magnitude_boundaries():
         assert expected in texts, (count, texts)
         assert any(text.startswith("W") and text.endswith("  " + expected) for text in texts), (count, texts)
     print(None)
+
+
+def test_afk_cards_use_available_vertical_space(monkeypatch):
+    """Wrap five agents into wider cards when the viewport has room.
+
+    Parameters: monkeypatch - isolated icon and desktop probes.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import importlib.util
+    from unittest.mock import MagicMock
+    monkeypatch.setitem(sys.modules, "tkinter", MagicMock())
+    monkeypatch.setitem(sys.modules, "tkinter.font", MagicMock())
+    spec = importlib.util.spec_from_file_location("afk_card_layout", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "provider_icon", lambda *args: None)
+    monkeypatch.setattr(module, "TclError", RuntimeError)
+    for height, expected_rows in ((1200, 2), (900, 1)):
+        canvas = MagicMock()
+        canvas.winfo_width.return_value = 2048
+        canvas.winfo_height.return_value = height
+        entries = [{"phase": "RUNNING", "workspace": 5, "title": f"Agent {i}"} for i in range(5)]
+        module.draw_dashboard(canvas, {"entries": entries})
+        cards = [call.args for call in canvas.create_rectangle.call_args_list if call.kwargs.get("fill") == "#142235"]
+        assert len(cards) == 5
+        assert len({card[1] for card in cards}) == expected_rows, (height, cards)
+        footer = next(call.args[1] for call in canvas.create_text.call_args_list if call.kwargs.get("text") == "DAILY ACTIVITY")
+        assert max(card[3] for card in cards) <= footer, (height, cards, footer)
+    print(None)
