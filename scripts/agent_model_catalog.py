@@ -22,7 +22,7 @@ COMMIT_DEFAULT_MODELS = {
 # No-flag defaults when the runtime's model env var is unset. Kinds not listed
 # here keep an empty fallback so the native CLI can apply its own config.
 DEFAULT_MODELS = {
-    "codex": "gpt-6.1-terra",
+    "codex": "gpt-6.2-sol",
     "grok": "grok-4.6",
 }
 

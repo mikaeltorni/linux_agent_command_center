@@ -251,8 +251,8 @@ def test_bare_codex_parser_leaves_default_resolution_to_launch():
     assert tracker.parse_args(["cx", "fix"]).model == ""
 
 
-def test_codex_account_launchers_share_terra_medium_defaults():
-    """Bare and numbered Codex launchers share the Terra/medium defaults.
+def test_codex_account_launchers_share_sol_medium_defaults():
+    """Bare and numbered Codex launchers share the Sol/medium defaults.
 
     Parameters: none.
     Returns: None.
@@ -278,9 +278,9 @@ def test_codex_account_launchers_share_terra_medium_defaults():
         assert args.reasoning_effort == "medium", command
         assert args.prompt == ["finish", "the", "task"], command
 
-    assert tracker.default_model_for_kind("codex") == "gpt-6.1-terra"
+    assert tracker.default_model_for_kind("codex") == "gpt-6.2-sol"
     assert tracker.DEFAULT_EFFORTS["codex"] == "medium"
-    assert "gpt-6.1-terra [default model; visual reasoning and computer use; medium by default, max supported]" in (
+    assert "gpt-6.2-sol [default model; medium by default; ultra reasoning]" in (
         tracker.format_model_list("codex", "ca")
     )
     print(None, file=sys.stderr)
@@ -327,15 +327,15 @@ def _stub_codex_launch_exec(tracker, monkeypatch, commands: list) -> None:
     )
 
 
-def test_no_flag_ca_and_cx_argv_pin_terra_medium(monkeypatch):
-    """No-flag ca/cx put Terra and medium reasoning on the Codex argv.
+def test_no_flag_ca_and_cx_argv_pin_sol_medium(monkeypatch):
+    """No-flag ca/cx put Sol and medium reasoning on the Codex argv.
 
     Parameters: monkeypatch - pytest monkeypatch fixture.
     Returns: None.
     """
     print(f"monkeypatch={monkeypatch}", file=sys.stderr)
     tracker = load_module(
-        "codex_agent_tracker_ca_argv_terra_high", SCRIPTS / "codex-agent-tracker"
+        "codex_agent_tracker_ca_argv_sol_medium", SCRIPTS / "codex-agent-tracker"
     )
     commands = []
     _stub_codex_launch_exec(tracker, monkeypatch, commands)
@@ -346,13 +346,13 @@ def test_no_flag_ca_and_cx_argv_pin_terra_medium(monkeypatch):
             tracker.parse_args([front_end, "probe", "the", "default"])
         )
         assert result == 127, front_end
-        _assert_codex_argv_pins_model_effort(commands[0], "gpt-6.1-terra", "medium")
+        _assert_codex_argv_pins_model_effort(commands[0], "gpt-6.2-sol", "medium")
         assert commands[0][-1] == "probe the default"
     print(None, file=sys.stderr)
 
 
 def test_ca_explicit_model_and_effort_flags_override_defaults_on_argv(monkeypatch):
-    """Explicit model and effort flags override Terra/medium launch defaults.
+    """Explicit model and effort flags override Sol/medium launch defaults.
 
     Parameters: monkeypatch - pytest monkeypatch fixture.
     Returns: None.
@@ -479,8 +479,8 @@ def test_launch_agent_uses_selected_model_and_native_flags(monkeypatch):
     print(None, file=sys.stderr)
 
 
-def test_default_codex_launch_pins_terra_for_selected_account(monkeypatch):
-    """A selected Codex account launches with the GPT-6.1 Terra default.
+def test_default_codex_launch_pins_sol_for_selected_account(monkeypatch):
+    """A selected Codex account launches with the GPT-6.2 Sol default.
 
     Parameters: monkeypatch - pytest monkeypatch fixture.
     Returns: None.
@@ -513,14 +513,14 @@ def test_default_codex_launch_pins_terra_for_selected_account(monkeypatch):
 
     assert commands[0][1][tracker.ACC_CODEX_INSTANCE_ENV] == "3"
     assert commands[0][2][1:3] == ["--yolo", "-m"]
-    assert commands[0][2][3] == "gpt-6.1-terra"
-    _assert_codex_argv_pins_model_effort(commands[0][2], "gpt-6.1-terra", "medium")
+    assert commands[0][2][3] == "gpt-6.2-sol"
+    _assert_codex_argv_pins_model_effort(commands[0][2], "gpt-6.2-sol", "medium")
     assert commands[0][2][-1] == "fix the bug"
     print(None, file=sys.stderr)
 
 
-def test_default_codex_launch_uses_terra_when_account_has_capacity(monkeypatch):
-    """A healthy selected account uses the same GPT-6.1 Terra default.
+def test_default_codex_launch_uses_sol_when_account_has_capacity(monkeypatch):
+    """A healthy selected account uses the same GPT-6.2 Sol default.
 
     Parameters: monkeypatch - pytest monkeypatch fixture.
     Returns: None.
@@ -552,8 +552,8 @@ def test_default_codex_launch_uses_terra_when_account_has_capacity(monkeypatch):
     tracker.launch_agent("codex", "use the configured default")
 
     assert commands[0][1:3] == ["--yolo", "-m"]
-    assert commands[0][3] == "gpt-6.1-terra"
-    _assert_codex_argv_pins_model_effort(commands[0], "gpt-6.1-terra", "medium")
+    assert commands[0][3] == "gpt-6.2-sol"
+    _assert_codex_argv_pins_model_effort(commands[0], "gpt-6.2-sol", "medium")
     assert commands[0][-1] == "use the configured default"
     print(None, file=sys.stderr)
 

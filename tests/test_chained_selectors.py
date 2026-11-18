@@ -428,7 +428,7 @@ def test_model_spelling_wins_suffix_collision(tracker, monkeypatch):
     spec = catalog.ModelSpec("solh", "fixture/solar-h", "Solar H")
     monkeypatch.setitem(catalog.MODEL_CATALOGS, "codex", (*catalog.MODEL_CATALOGS["codex"], spec))
     args = tracker.parse_args(["ca", "-solh", "probe"])
-    assert args.model == "fixture/solar-h" and args.reasoning_effort == "xhigh"
+    assert args.model == "fixture/solar-h" and args.reasoning_effort == "medium"
     assert tracker.parse_args(["ca", "solh", "probe"]).prompt == ["solh", "probe"]
     print(None, file=sys.stderr)
 
