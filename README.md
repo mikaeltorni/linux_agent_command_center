@@ -1817,9 +1817,9 @@ worktree identity — for example `·2`. A session with fewer than two linked
 worktrees has no mark. The GNOME agent status taskbar does not show this mark.
 
 To rename the AI summary, focus a tracked CLI window on the X11 desktop and
-press **F2**. An empty inline editor appears near the top, inside that window.
-The draft and caret update as you type; arrow keys, Home, End, Backspace and
-Delete edit the draft. **Enter** saves the replacement; **Esc** cancels and
+press **F2**. The inline editor opens with the current summary and the caret
+at the end. Press **Shift+F2** to start with an empty draft. Use the arrow
+keys, Home, End, Backspace and Delete to edit the draft. **Enter** saves the replacement; **Esc** cancels and
 keeps the original summary. An empty draft also leaves the summary unchanged.
 Editing keys are captured by the editor while it is open. The saved summary
 updates the window title and the linked Phrase Automation In Progress entry,
