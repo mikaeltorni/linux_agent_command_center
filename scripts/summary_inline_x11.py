@@ -2,6 +2,10 @@
 import ctypes as C
 from summary_rename import SummaryEditor, session_for_outline, rename_summary
 
+SHIFT_MASK = 1
+LOCK_MASKS = (0, 2, 16, 18)  # CapsLock and NumLock combinations
+
+
 class KeyEvent(C.Structure):
     _fields_ = [('type', C.c_int), ('serial', C.c_ulong), ('send_event', C.c_int),
                ('display', C.c_void_p), ('window', C.c_ulong), ('root', C.c_ulong),
@@ -93,8 +97,9 @@ class InlineSummaryController:
         print(f'self={object.__repr__(self)} frames={tuple(frames)}')
         wanted = {host.spec.x11_id for host in frames.values()}
         for window in wanted - self.grabbed:
-            for mask in (0, 2, 16, 18):  # tolerate CapsLock and NumLock
-                self.lib.XGrabKey(self.display.dpy, self.f2, mask, window, False, 1, 1)
+            for lock_mask in LOCK_MASKS:
+                for mask in (lock_mask, lock_mask | SHIFT_MASK):
+                    self.lib.XGrabKey(self.display.dpy, self.f2, mask, window, False, 1, 1)
         for window in self.grabbed - wanted:
             self.lib.XUngrabKey(self.display.dpy, self.f2, 1 << 15, window)
         self.grabbed = wanted
@@ -110,7 +115,7 @@ class InlineSummaryController:
                 if symbol == 'F2':
                     host = next((h for h in frames.values() if h.spec.x11_id == event.key.window), None)
                     if host is not None:
-                        self.begin(host)
+                        self.begin(host, clear=bool(event.key.state & SHIFT_MASK))
             else:
                 action, value = self.editor.key(symbol, text)
                 if action in ('save', 'cancel'):
@@ -125,16 +130,17 @@ class InlineSummaryController:
         self.lib.XFlush(self.display.dpy)
         print(None)
 
-    def begin(self, host):
+    def begin(self, host, *, clear=False):
         """Open an editor only for a registered terminal identity.
 
-        Parameters: self - controller; host - selected terminal frame host.
+        Parameters: self - controller; host - selected terminal frame host;
+            clear - whether to start with an empty draft.
         Returns: None.
         """
-        print(f'self={object.__repr__(self)} host={host}')
+        print(f'self={object.__repr__(self)} host={host} clear={clear}')
         entry = session_for_outline(host.spec.note_id)
         if entry is not None and self.lib.XGrabKeyboard(self.display.dpy, host.spec.x11_id, False, 1, 1, 0) == 0:
-            self.editor = SummaryEditor(entry['id'], '')
+            self.editor = SummaryEditor(entry['id'], '' if clear else entry['summary'])
             self.host = host
             self.banner = self.banner_factory(self.display, host.spec.note_id, align='left', y_offset=32)
         print(None)

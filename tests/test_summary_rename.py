@@ -73,7 +73,8 @@ class SummaryRenameTests(unittest.TestCase):
         controller = InlineSummaryController(display, lib, banner, MagicMock())
         host = SimpleNamespace(spec=SimpleNamespace(x11_id=42, note_id='acc-test'), last_frame=None)
         controller.poll({'acc-test': host})
-        self.assertEqual([call.args[3] for call in lib.XGrabKey.call_args_list], [42] * 4)
+        self.assertEqual({(call.args[2], call.args[3]) for call in lib.XGrabKey.call_args_list},
+                         {(mask, 42) for mask in (0, 1, 2, 3, 16, 17, 18, 19)})
         with patch('summary_inline_x11.session_for_outline', return_value={'id': 'test', 'summary': 'Original'}):
             controller.begin(host)
         self.assertEqual(controller.editor.session_id, 'test')
@@ -81,26 +82,6 @@ class SummaryRenameTests(unittest.TestCase):
         lib.XUngrabKeyboard.assert_called_once()
         banner.return_value.destroy.assert_called_once()
         self.assertIsNone(controller.editor)
-        print(None)
-
-    def test_cli_editor_opens_blank(self):
-        """Open a replacement draft without copying the generated summary.
-
-        Parameters: self - the test case.
-        Returns: None.
-        """
-        print(f'self={object.__repr__(self)}')
-        from summary_inline_x11 import InlineSummaryController
-        lib, display = MagicMock(), MagicMock()
-        lib.XGrabKeyboard.return_value = 0
-        controller = InlineSummaryController(display, lib, MagicMock(), MagicMock())
-        host = SimpleNamespace(spec=SimpleNamespace(x11_id=42, note_id='acc-test'), last_frame=None)
-        with patch('summary_inline_x11.session_for_outline', return_value={'id': 'test', 'summary': 'Original'}):
-            controller.begin(host)
-        self.assertEqual(controller.editor.value, '')
-        controller.editor.key('a', 'a')
-        self.assertEqual(controller.editor.key('Return', ''), ('save', 'a'))
-        controller.finish()
         print(None)
 
     def test_editor_stays_at_terminal_top_inside_frame(self):
@@ -134,20 +115,28 @@ class SummaryRenameTests(unittest.TestCase):
         print(f'self={object.__repr__(self)}')
         import ctypes as C
         from summary_inline_x11 import InlineSummaryController, Event
-        for exit_key, expected in [('Return', 'abc'), ('Escape', 'Original')]:
-            with self.subTest(exit_key=exit_key), tempfile.TemporaryDirectory() as directory:
+        cases = [
+            (0, [('Left', ''), ('Left', ''), ('Right', ''), ('x', 'x')], 'Return', 'Originaxl'),
+            (19, [('a', 'a'), ('b', 'b'), ('c', 'c')], 'Return', 'abc'),
+            (1, [], 'Return', 'Original'),
+            (0, [('x', 'x')], 'Escape', 'Original'),
+        ]
+        for state, edits, exit_key, expected in cases:
+            with self.subTest(state=state, exit_key=exit_key), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 sessions.record_session(kind='codex', project_path='/tmp/demo', project_name='demo', summary='Original', tmux_name='acc-test', session_id='test', root=root)
                 lib, display, banner = MagicMock(), MagicMock(), MagicMock()
                 lib.XGrabKeyboard.return_value = 0
-                lib.XPending.side_effect = [1, 1, 1, 1, 1, 0]
+                keys = [('F2', ''), *edits, (exit_key, '')]
+                lib.XPending.side_effect = [1] * len(keys) + [0]
                 source = Event()
                 source.key.type = 2
                 source.key.window = 42
+                source.key.state = state
                 lib.XNextEvent.side_effect = lambda dpy, pointer: C.memmove(pointer, C.byref(source), C.sizeof(source))
                 controller = InlineSummaryController(display, lib, banner, MagicMock())
                 host = SimpleNamespace(spec=SimpleNamespace(x11_id=42, note_id='acc-test'), last_frame=None)
-                with patch('summary_inline_x11.session_for_outline', return_value={'id': 'test', 'summary': 'Original'}), patch('summary_inline_x11.decode_key', side_effect=[('F2', ''), ('a', 'a'), ('b', 'b'), ('c', 'c'), (exit_key, '')]), patch('summary_inline_x11.rename_summary', side_effect=lambda session_id, text: rename.rename_summary(session_id, text, root=root)), patch('summary_rename.apply_session_window_title'):
+                with patch('summary_inline_x11.session_for_outline', return_value={'id': 'test', 'summary': 'Original'}), patch('summary_inline_x11.decode_key', side_effect=keys), patch('summary_inline_x11.rename_summary', side_effect=lambda session_id, text: rename.rename_summary(session_id, text, root=root)), patch('summary_rename.apply_session_window_title'):
                     controller.poll({'acc-test': host})
                 self.assertEqual(sessions.get_session('test', root=root)['summary'], expected)
                 self.assertIsNone(controller.editor)
