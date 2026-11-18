@@ -36,7 +36,7 @@ import json
 import os
 import sqlite3
 import time
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable
@@ -494,14 +494,16 @@ def _workflow_presentation(row: dict[str, Any], registry_entry: dict[str, Any]) 
     return result
 
 
-def _refresh_payload_workflows(payload: dict[str, Any], registry_rows: Iterable[dict[str, Any]]) -> bool:
-    """Refresh scoped UI rows immediately before their atomic publication.
+def _refresh_payload_workflows(
+    payload: dict[str, Any], registry_rows: Iterable[dict[str, Any]], *, refresh_prompt: bool = False,
+) -> bool:
+    """Refresh scoped workflow and context fields before atomic publication.
 
     Parameters: payload - taskbar document; registry_rows - sessions owning the
-        plans to refresh, without probing processes or transcripts.
+        plans to refresh; refresh_prompt - reread the transcript at a workflow notification.
     Returns: True when a matched session's display fields changed.
     """
-    print(f"payload={object.__repr__(payload)} registry_rows={registry_rows}")
+    print(f"payload={object.__repr__(payload)} registry_rows={registry_rows} refresh_prompt={refresh_prompt}")
     registry = {str(row.get("id") or ""): row for row in registry_rows if row.get("id")}
     changed = False
     for provider in payload.get("providers") or []:
@@ -510,6 +512,12 @@ def _refresh_payload_workflows(payload: dict[str, Any], registry_rows: Iterable[
             if owner is None:
                 continue
             fields = _workflow_presentation(agent, owner)
+            if fields["phase"] in RUNNING_PHASES:
+                fields.update(_session_context_presentation(
+                    owner, bool(agent.get("goal_active")), refresh_prompt=refresh_prompt,
+                ))
+            elif agent.get("session_context") is not None:
+                fields["session_context"] = None
             if any(agent.get(key) != value for key, value in fields.items()):
                 agent.update(fields)
                 changed = True
@@ -519,16 +527,19 @@ def _refresh_payload_workflows(payload: dict[str, Any], registry_rows: Iterable[
     return changed
 
 
-_CONTEXT_PROMPT_CACHE: dict[tuple[str, str, str, str], tuple[float, list[str]]] = {}
+_CONTEXT_PROMPT_CACHE: dict[tuple[str, str, str, str], tuple[float, int, list[str]]] = {}
 
 
-def session_context(registry_entry: dict[str, Any], goal_active: bool) -> dict[str, str] | None:
-    """Read the exact session's active goal or most recent human prompt.
+def _session_context_presentation(
+    registry_entry: dict[str, Any], goal_active: bool, *, refresh_prompt: bool = False,
+) -> dict[str, Any]:
+    """Read the exact session's goal state and current display text.
 
-    Parameters: registry_entry - session identity and account environment; goal_active - observed goal state.
-    Returns: a bounded goal or prompt display record, or None when unavailable.
+    Parameters: registry_entry - session identity and account environment; goal_active - fallback goal observation;
+        refresh_prompt - bypass the cached prompt list after a workflow notification.
+    Returns: the published goal flag and bounded display context.
     """
-    print(f"registry_entry={object.__repr__(registry_entry)} goal_active={goal_active}")
+    print(f"registry_entry={object.__repr__(registry_entry)} goal_active={goal_active} refresh_prompt={refresh_prompt}")
     kind = str(registry_entry.get("kind") or "").lower()
     runtime_id = str(registry_entry.get("runtime_session_id") or "").strip()
     env = registry_entry.get("launch_env") or {}
@@ -536,14 +547,19 @@ def session_context(registry_entry: dict[str, Any], goal_active: bool) -> dict[s
     default_home = Path.home() / ".codex" if kind in {"codex", "qwen", "openrouter", "nvidia", "api"} else ""
     home = str(env.get("CODEX_HOME") or default_home).strip()
     objective = ""
+    goal_known = False
     if runtime_id and home and kind in {"codex", "qwen", "openrouter", "nvidia", "api", "grok"}:
         database = Path(home).expanduser() / "goals_1.sqlite"
         if database.is_file():
             try:
-                with sqlite3.connect(f"{database.as_uri()}?mode=ro", uri=True, timeout=0.1) as connection:
-                    found = connection.execute("SELECT objective FROM thread_goals WHERE thread_id = ? AND status = 'active'", (runtime_id,)).fetchone()
-                if found and isinstance(found[0], str):
-                    objective = found[0]
+                with closing(sqlite3.connect(f"{database.as_uri()}?mode=ro", uri=True, timeout=0.1)) as connection:
+                    found = connection.execute(
+                        "SELECT status, objective FROM thread_goals WHERE thread_id = ?", (runtime_id,),
+                    ).fetchone()
+                goal_known = True
+                goal_active = bool(found and found[0] == "active")
+                if goal_active and isinstance(found[1], str):
+                    objective = found[1]
             except (OSError, sqlite3.Error, ValueError):
                 pass
     if not objective and kind == "grok" and runtime_id and Path(runtime_id).name == runtime_id:
@@ -553,29 +569,38 @@ def session_context(registry_entry: dict[str, Any], goal_active: bool) -> dict[s
                 path = project / runtime_id / "goal" / "state.json"
                 if path.is_file():
                     state = json.loads(path.read_text(encoding="utf-8"))
-                    if isinstance(state, dict) and state.get("status") == "active":
-                        objective = str(state.get("objective") or state.get("goal") or "")
+                    if isinstance(state, dict) and state.get("status"):
+                        goal_known = True
+                        goal_active = state["status"] == "active"
+                        if goal_active:
+                            objective = str(state.get("objective") or state.get("goal") or "")
                     break
         except (OSError, ValueError, TypeError):
             pass
-    result = None
+    context = None
     if objective.strip():
-        result = {"kind": "goal", "text": " ".join(objective.split())[:240]}
+        context = {"kind": "goal", "text": " ".join(objective.split())[:240]}
     else:
         from session_prompt_history import prompts_for_session
         cache_key = (kind, runtime_id, home or str(env.get("GROK_HOME") or ""), str(registry_entry.get("copy_prompt") or ""))
         cached = _CONTEXT_PROMPT_CACHE.get(cache_key)
+        source = workflow_source(registry_entry)
+        requested_at = read_workflow_request_time(source) if source is not None else 0
         now = time.monotonic()
-        if cached is None or now - cached[0] >= 5:
+        if refresh_prompt or cached is None or now - cached[0] >= 5 or cached[1] != requested_at:
             prompts = prompts_for_session(registry_entry)
-            _CONTEXT_PROMPT_CACHE[cache_key] = (now, prompts)
+            _CONTEXT_PROMPT_CACHE[cache_key] = (now, requested_at, prompts)
         else:
-            prompts = cached[1]
+            prompts = cached[2]
         visible = [item.strip() for item in prompts if isinstance(item, str) and item.strip() and not item.lstrip().startswith(("<codex_internal_context", "<environment_context", "<INSTRUCTIONS>"))]
         if visible:
-            goal_prompt = next((item[6:].strip() for item in reversed(visible) if item.startswith("/goal ")), "") if goal_active else ""
-            chosen = goal_prompt or visible[-1]
-            result = {"kind": "goal" if goal_prompt else "prompt", "text": " ".join(chosen.split())[:240]}
+            latest = visible[-1]
+            goal_prompt = next((item[6:] for item in reversed(visible) if item.startswith("/goal ")), "") if goal_active else ""
+            if goal_prompt:
+                context = {"kind": "goal", "text": " ".join(goal_prompt.split())[:240]}
+            elif not (latest.startswith("/goal ") and goal_known):
+                context = {"kind": "prompt", "text": " ".join(latest.split())[:240]}
+    result = {"goal_active": goal_active, "session_context": context}
     print(result)
     return result
 
@@ -663,7 +688,7 @@ def _agent_row(
     }
     result.update(_workflow_presentation(result, registry_entry))
     if result["phase"] in RUNNING_PHASES:
-        result["session_context"] = session_context(registry_entry, bool(result["goal_active"]))
+        result.update(_session_context_presentation(registry_entry, bool(result["goal_active"])))
     print(result)
     return result
 
@@ -897,7 +922,7 @@ def publish_workflow_request(registry_entry: dict[str, Any], *, state_dir: Path 
         return False
     with _model_payload_lock(target):
         payload = read_model_status_payload(target)
-        changed = _refresh_payload_workflows(payload, [registry_entry])
+        changed = _refresh_payload_workflows(payload, [registry_entry], refresh_prompt=True)
         if changed:
             payload["updated_at"] = datetime.now(timezone.utc).isoformat()
             _write_model_document(payload, target)
