@@ -42,6 +42,8 @@ from agent_model_catalog import (
     DEFAULT_MODELS,
     DEFAULT_EFFORTS,
     HARNESS_SELECTORS,
+    VIBE_MODELS,
+    vibe_model_environment,
     effort_specs,
     normalize_reasoning_effort,
     MODEL_FLAG_COMMAND_KINDS,
@@ -6916,6 +6918,15 @@ def launch_agent(
     """
     print(f"kind={kind} prompt={prompt} resume={resume} reasoning_effort={reasoning_effort} completion_message={completion_message} model={model} session_id={session_id} interactive={interactive} resume_all={resume_all} note_text={note_text} image_paths={image_paths} no_skills={no_skills}", file=sys.stderr)
     selected_model = model
+    vibe_env = {}
+    if kind == "vibe":
+        try:
+            vibe_env = vibe_model_environment(model, reasoning_effort)
+        except ValueError as exc:
+            print(f"acc: {exc}", file=sys.stderr)
+            print(2, file=sys.stderr)
+            return 2
+        selected_model = vibe_env.get("VIBE_ACTIVE_MODEL")
     if kind == "claude" and not selected_model:
         selected_model = default_model_for_kind(kind) or None
     pin_resume_cwd = resume and kind in CODEX_STYLE_KINDS and not resume_all
@@ -6948,7 +6959,7 @@ def launch_agent(
                 "codex default reasoning effort applied "
                 f"effort={reasoning_effort} model={selected_model or ''}"
             )
-    if reasoning_effort:
+    if reasoning_effort and kind != "vibe":
         reasoning_effort = resolve_effort(kind, selected_model or default_model_for_kind(kind), reasoning_effort) or None
     attach_phrase_automation_linkage(
         kind,
@@ -6970,8 +6981,7 @@ def launch_agent(
     command = [executable, *runtime_args]
     command.extend(programming_prompt_launch_args(kind, no_skills=no_skills))
     if kind == "vibe":
-        if selected_model:
-            env["VIBE_ACTIVE_MODEL"] = selected_model
+        env.update(vibe_env)
         if no_skills:
             env["VIBE_ENABLED_SKILLS"] = "[]"
             env["VIBE_DISABLED_SKILLS"] = '["*"]'
@@ -7818,7 +7828,8 @@ def cmd_launch_vibe(args) -> int:
         prompt = vibe_goal_text(prompt)
         project = resolve_project_root()
         set_terminal_prompt_title(summarized_prompt_title(raw_prompt, project, feature_key=launch_feature_key()))
-    result = launch_agent("vibe", prompt, model=getattr(args, "model", None),
+    result = launch_agent("vibe", prompt, model=args.model,
+                          reasoning_effort=args.reasoning_effort,
                           note_text=launch_note_text(args, raw_prompt),
                           no_skills=getattr(args, "no_skills", False))
     print(result, file=sys.stderr)
@@ -10544,7 +10555,16 @@ def _build_parser():
     _add_goal_flags(parser_va)
     _add_note_flags(parser_va)
     parser_va.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
-    parser_va.add_argument("--model", default="", help="Vibe model alias (VIBE_ACTIVE_MODEL)")
+    vibe_models = parser_va.add_mutually_exclusive_group()
+    vibe_models.add_argument("--model", default="", help="Vibe model alias (VIBE_ACTIVE_MODEL)")
+    for flag, label, alias, _, levels in VIBE_MODELS:
+        vibe_models.add_argument(flag, dest="model", action="store_const", const=alias,
+                                 help=f"{label} ({alias}), thinking: {', '.join(levels)}")
+    vibe_efforts = parser_va.add_mutually_exclusive_group()
+    for effort in effort_specs():
+        if any(effort.name in levels for _, _, _, _, levels in VIBE_MODELS):
+            vibe_efforts.add_argument(*effort.flags, dest="reasoning_effort", action="store_const",
+                                      const=effort.name, help=f"use {effort.name} thinking with a supported Vibe model")
     parser_va.add_argument("prompt", nargs=argparse.REMAINDER)
     parser_va.set_defaults(func=cmd_launch_vibe)
 
