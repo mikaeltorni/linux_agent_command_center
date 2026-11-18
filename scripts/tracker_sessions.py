@@ -40,6 +40,7 @@ from acc_workspace_placement import (
     current_window_id,
     current_window_wm_class,
     default_placement_monitor,
+    place_terminal_process,
     resolve_project_placement,
     schedule_terminal_placement,
     schedule_window_placement,
@@ -2623,8 +2624,8 @@ def spawn_terminal_with_command(
     project assignment independently of the issuing desktop. An unassigned
     monitor uses GNOME's primary display when available. A connected saved
     session monitor takes precedence on reopen. Automatic Notes startup
-    avoids monitor 1 and requires a connected alternative. An unassigned
-    transfer uses its source window's workspace when available.
+    avoids monitor 1 and reports the mapped, placed XIDs for a shared grid.
+    An unassigned transfer uses its source window's workspace when available.
 
     Parameters: shell_command - command executed by the terminal's login
         shell; title - initial desktop window title; kind - agent kind used
@@ -2653,7 +2654,8 @@ def spawn_terminal_with_command(
     if workspace is None:
         workspace = _transfer_source_workspace(launch_env)
     monitor = saved_monitor if saved_monitor is not None else default_placement_monitor(placement.monitor if placement else None)
-    if os.environ.get("PHRASE_AUTOMATION_STARTUP_RESTORE") == "1":
+    startup_restore = os.environ.get("PHRASE_AUTOMATION_STARTUP_RESTORE") == "1"
+    if startup_restore:
         monitor = startup_restore_monitor(monitor)
         if monitor is None:
             print("startup restore skipped: no connected monitor other than monitor 1", file=sys.stderr)
@@ -2710,7 +2712,14 @@ def spawn_terminal_with_command(
                 except OSError:
                     pass
             pid = int(getattr(process, "pid", 0) or 0)
-            if pid:
+            if startup_restore:
+                ready_windows: list[str] = []
+                place_terminal_process(
+                    pid, workspace=workspace, monitor=monitor,
+                    tile=placement.tile if placement else None, ready_windows=ready_windows,
+                )
+                print("ACC_STARTUP_READY_WINDOWS=" + " ".join(ready_windows))
+            elif pid:
                 schedule_terminal_placement(
                     pid,
                     workspace=workspace,

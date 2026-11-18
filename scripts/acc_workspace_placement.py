@@ -407,34 +407,38 @@ def _window_ids_for_pid(
     *,
     xdotool: str,
     run: Callable[..., subprocess.CompletedProcess[str]],
+    wait: bool = True,
 ) -> list[str]:
-    """Return the visible X11 window ids owned by one spawned process.
+    """Find visible X11 windows owned by a spawned terminal.
 
-    Args:
-        pid: Spawned terminal process id.
-        xdotool: Resolved ``xdotool`` executable path.
-        run: Injectable subprocess runner.
-
-    Returns:
-        Window id strings, empty when the lookup failed or timed out.
+    Parameters: pid - terminal process id; xdotool - executable path;
+        run - command runner; wait - let xdotool wait for a visible match.
+    Returns: Window ids as strings, or an empty list without a match.
     """
+    print(f"pid={pid} xdotool={xdotool} run={run} wait={wait}")
+    flags = ["--sync"] if wait else []
     try:
         search = run(
-            [xdotool, "search", "--sync", "--onlyvisible", "--pid", str(pid)],
+            [xdotool, "search", *flags, "--onlyvisible", "--pid", str(pid)],
             check=False,
             capture_output=True,
             text=True,
-            timeout=20,
+            timeout=20 if wait else 2,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         logger.warning("terminal window lookup failed pid=%s: %s", pid, exc)
+        print([])
         return []
     if search.returncode != 0:
-        logger.warning(
-            "terminal window lookup rejected pid=%s status=%s", pid, search.returncode
-        )
+        if wait:
+            logger.warning(
+                "terminal window lookup rejected pid=%s status=%s", pid, search.returncode
+            )
+        print([])
         return []
-    return [line.strip() for line in (search.stdout or "").splitlines() if line.strip()]
+    window_ids = [line.strip() for line in (search.stdout or "").splitlines() if line.strip()]
+    print(window_ids)
+    return window_ids
 
 
 def _window_desktop(
@@ -713,6 +717,7 @@ def _place_windows(
     monitor: int | None = None,
     tile: str | None = None,
     auto_grid: bool = False,
+    ready_windows: list[str] | None = None,
     which: Callable[[str], str | None] | None = None,
     run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
     sleep: Callable[[float], None] = time.sleep,
@@ -729,22 +734,24 @@ def _place_windows(
     Missing tools or a failed lookup soft-fail without disturbing any other
     window.
 
-    Args:
-        lookup: Callable receiving ``(xdotool, run)`` and returning window ids.
+    Parameters: lookup: Callable receiving ``(xdotool, run)`` and returning window ids.
         target: Human-readable target description used in logs.
         workspace: 1-based target workspace, or ``None`` to leave the desktop.
         monitor: 1-based target monitor, or ``None`` to leave the monitor.
         tile: Half-screen tile mode, or ``None`` to leave the window untiled.
         auto_grid: Retile the new window's application group after placement.
+        ready_windows: Optional collector for windows that completed placement.
         which: Injectable executable lookup.
         run: Injectable subprocess runner.
         sleep: Injectable sleep used between workspace rescans.
         attempts: Maximum workspace rescan rounds before giving up.
         delay: Seconds waited between workspace rescan rounds.
 
-    Returns:
-        ``True`` when at least one window was placed successfully.
+    Returns: True when at least one window was placed successfully.
     """
+    print(f"lookup={lookup} target={target} workspace={workspace} monitor={monitor} tile={tile} "
+          f"auto_grid={auto_grid} ready_windows={ready_windows} which={which} run={run} "
+          f"sleep={sleep} attempts={attempts} delay={delay}")
     workspace = _normalized_workspace(workspace)
     monitor = _normalized_monitor(monitor)
     tile = _normalized_tile(tile)
@@ -767,6 +774,7 @@ def _place_windows(
             bool(xdotool),
             bool(gdbus),
         )
+        print(False)
         return False
     if workspace is not None:
         # Settling the workspace first also gives the real Kitty window time to
@@ -794,18 +802,20 @@ def _place_windows(
     placed = 0
     for window_id in window_ids:
         moved = workspace_verified
+        actions_succeeded = True
         for method_name in hotkey_methods:
-            moved = (
-                _call_window_hotkey_method(
-                    window_id,
-                    method_name,
-                    xdotool=xdotool,
-                    gdbus=gdbus,
-                    run=run,
-                    background=True,
-                )
-                or moved
+            succeeded = _call_window_hotkey_method(
+                window_id,
+                method_name,
+                xdotool=xdotool,
+                gdbus=gdbus,
+                run=run,
+                background=True,
             )
+            actions_succeeded = actions_succeeded and succeeded
+            moved = moved or succeeded
+        if ready_windows is not None and (workspace is None or workspace_verified) and actions_succeeded:
+            ready_windows.append(window_id)
         if auto_grid and (workspace is None or workspace_verified):
             moved = tile_window_group(window_id, gdbus=gdbus, run=run) or moved
         if moved:
@@ -820,7 +830,9 @@ def _place_windows(
             tile,
             placed,
         )
-    return placed > 0
+    result = placed > 0
+    print(result)
+    return result
 
 
 def place_terminal_window(
@@ -972,6 +984,7 @@ def place_terminal_process(
     workspace: int | None = None,
     monitor: int | None = None,
     tile: str | None = None,
+    ready_windows: list[str] | None = None,
     which: Callable[[str], str | None] | None = None,
     run: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
     sleep: Callable[[float], None] = time.sleep,
@@ -985,35 +998,42 @@ def place_terminal_process(
     exactly where a Notes-originated launch would. Missing tools or a failed
     lookup soft-fail without disturbing any other window.
 
-    Args:
-        pid: Spawned terminal process id.
+    Parameters: pid: Spawned terminal process id.
         workspace: 1-based target workspace, or ``None`` to leave the desktop.
         monitor: 1-based target monitor, or ``None`` to leave the monitor.
         tile: Half-screen tile mode, or ``None`` to leave the window untiled.
+        ready_windows: Optional collector for mapped and placed XIDs. Suppresses individual tiling.
         which: Injectable executable lookup.
         run: Injectable subprocess runner.
         sleep: Injectable sleep used between workspace rescans.
         attempts: Maximum workspace rescan rounds before giving up.
         delay: Seconds waited between workspace rescan rounds.
 
-    Returns:
-        ``True`` when at least one window was placed successfully.
+    Returns: True when at least one window was placed successfully.
     """
+    print(f"pid={pid} workspace={workspace} monitor={monitor} tile={tile} ready_windows={ready_windows} "
+          f"which={which} run={run} sleep={sleep} attempts={attempts} delay={delay}")
     if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
+        print(False)
         return False
-    return _place_windows(
-        lambda xdotool, runner: _window_ids_for_pid(pid, xdotool=xdotool, run=runner),
+    result = _place_windows(
+        lambda xdotool, runner: _window_ids_for_pid(
+            pid, xdotool=xdotool, run=runner, wait=ready_windows is None
+        ),
         target=f"pid={pid}",
         workspace=workspace,
         monitor=monitor,
         tile=tile,
-        auto_grid=True,
+        auto_grid=ready_windows is None,
+        ready_windows=ready_windows,
         which=which,
         run=run,
         sleep=sleep,
         attempts=attempts,
         delay=delay,
     )
+    print(result)
+    return result
 
 
 def place_terminal_process_on_monitor(
