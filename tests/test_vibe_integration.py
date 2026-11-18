@@ -23,6 +23,14 @@ def test_vibe_commands_are_in_public_help():
     )
     for command in ("va", "vx", "vx1", "vx2"):
         assert re.search(rf"(?<![\w-]){command}(?![\w-])", result.stdout), command
+    detail = subprocess.run(
+        ["python3", str(ROOT / "scripts/codex-agent-tracker"), "help", "va"],
+        cwd=ROOT, env={**os.environ, "PYTHONPATH": str(ROOT / "scripts")},
+        text=True, capture_output=True, check=True,
+    ).stdout
+    for flag in ("-ml4", "-53", "-53f", "-l", "-m", "-h", "-max"):
+        assert re.search(rf"(?<![\w-]){flag}(?![\w-])", detail), flag
+    assert "Mistral Medium 3.5" not in detail
     print(None)
 
 
@@ -167,6 +175,32 @@ def test_vibe_runtime_forwards_model_as_environment(monkeypatch):
     assert env["VIBE_DISABLED_SKILLS"] == '["*"]'
     assert command[-2:] == ["--yolo", "fix tests"]
     assert "--model" not in command and "-m" not in command
+    monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda *args: None)
+    monkeypatch.setattr(tracker, "summarized_prompt_title", lambda *args, **kwargs: "test")
+    for alias, flag, model, provider_id, levels in (
+        ("va", "-ml4", "mistral-large-4-0-3", "mistral-large-4-0", ("low", "medium", "high")),
+        ("vx1", "-53", "glm-5-3", "zai-glm-5-3", ("low", "high", "max")),
+        ("vx2", "-53f", "zai-glm-5-3-flash", "zai-glm-5-3-flash", ("low", "high", "max")),
+    ):
+        for level in levels:
+            effort_flag = "-max" if level == "max" else "-" + level[0]
+            args = tracker.parse_args([alias, flag, effort_flag, "fix", "tests"])
+            assert args.func(args) == 127
+            _, env, command = calls[-1]
+            assert env["VIBE_ACTIVE_MODEL"] == model
+            prefix = f"VIBE_MODELS__{model}__"
+            assert env[prefix + "THINKING"] == level
+            assert env[prefix + "NAME"] == provider_id
+            assert command[-1].endswith("fix tests")
+        unsupported = "--max" if flag == "-ml4" else "--medium"
+        args = tracker.parse_args([alias, flag, unsupported])
+        count = len(calls)
+        assert args.func(args) == 2
+        assert len(calls) == count
+    args = tracker.parse_args(["vx", "-53f"])
+    assert args.func(args) == 127
+    assert calls[-1][1]["VIBE_ACTIVE_MODEL"] == "zai-glm-5-3-flash"
+    assert not any(key.endswith("__THINKING") for key in calls[-1][1])
     print(None)
 
 
