@@ -2,6 +2,7 @@
 
 import subprocess
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -79,6 +80,7 @@ def desktop(monkeypatch):
     monkeypatch.setattr(sessions, '_foreground_terminal_exited', lambda *a: False)
     monkeypatch.setattr(sessions.subprocess, 'Popen', lambda *a, **kw: SimpleNamespace(pid=9876))
     monkeypatch.setattr(sessions, 'schedule_terminal_placement', lambda target, **kw: state['calls'].append((target, kw)))
+    monkeypatch.setattr(sessions, 'place_terminal_process', lambda target, **kw: state['calls'].append((target, kw)))
     monkeypatch.setattr(sessions, 'schedule_window_placement', lambda target, **kw: state['calls'].append((target, kw)))
     monkeypatch.setattr(sessions, 'current_window_id', lambda: '654')
     monkeypatch.setattr(sessions, 'spawn_detached_title_reassert', lambda *a, **kw: None)
@@ -494,4 +496,26 @@ def test_startup_reopen_waits_when_no_other_display(tmp_path, monkeypatch, deskt
     monkeypatch.setattr(sessions, 'ensure_session_live', lambda *a, **kw: sessions.get_session('one', root=tmp_path))
     assert sessions.attach_session_in_new_terminal('one', root=tmp_path, route_monitor=True) == 1
     assert desktop['calls'] == []
+    print(None)
+
+
+@pytest.mark.parametrize('window_ids', [['321'], []])
+def test_startup_attach_reports_windows_after_placement(tmp_path, monkeypatch, desktop, capsys, window_ids):
+    """Report the placed XIDs from startup attach without scheduling an early grid.
+
+    Parameters: tmp_path - isolated registry; monkeypatch - desktop mocks; desktop - monitor fixture;
+        capsys - captured output; window_ids - mapped windows reported by placement.
+    Returns: None.
+    """
+    print(f'tmp_path={tmp_path} monkeypatch={monkeypatch} desktop={desktop} capsys={capsys} window_ids={window_ids}')
+    seed_session(tmp_path)
+    monkeypatch.setenv('PHRASE_AUTOMATION_STARTUP_RESTORE', '1')
+    monkeypatch.setattr(sessions, 'ensure_session_live', lambda *a, **kw: sessions.get_session('one', root=tmp_path))
+    place = Mock(side_effect=lambda pid, **kw: kw['ready_windows'].extend(window_ids))
+    monkeypatch.setattr(sessions, 'place_terminal_process', place, raising=False)
+
+    assert sessions.attach_session_in_new_terminal('one', root=tmp_path, route_monitor=True) == 0
+    place.assert_called_once_with(9876, workspace=5, monitor=2, tile='left', ready_windows=window_ids)
+    assert desktop['calls'] == []
+    assert f"ACC_STARTUP_READY_WINDOWS={' '.join(window_ids)}\n" in capsys.readouterr().out
     print(None)

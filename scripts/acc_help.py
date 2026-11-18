@@ -331,6 +331,7 @@ GLOBAL_ENVIRONMENT: dict[str, str] = {
     "ATTS_VOLUME_PERCENT": "TTS playback volume percent; wins over the saved setting and the fallback",
     "AGENT_COMMAND_CENTER_QWEN_PARALLELISM": "how many Local/Qwen runs the queue worker may run at once",
     "AGENT_COMMAND_CENTER_QWEN_HANDOFF_DELAY": "seconds to wait before handing a queued Local run to the runtime",
+    "PHRASE_AUTOMATION_STARTUP_RESTORE": "internal Notes login attach mode; waits for window placement and reports X11 window IDs for the startup grid",
     "AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT": "1 recreates wrapped panes at login; 0 keeps registry rows inactive",
     "CLAUDE_CODE_OAUTH_TOKEN_FILE": "private file containing an optional long-lived token for ACC Claude launches (default ~/.config/claude-code/oauth-token)",
     "VIBE_HOME": "Vibe configuration, skills and login home (default ~/.vibe)",
