@@ -826,3 +826,70 @@ def test_active_goal_uses_default_codex_home_when_not_overridden(tmp_path, monke
     result = build_model_status_payload(rows, registry, now=NOW)["providers"][0]["agents"][0]
     assert result["session_context"] == {"kind": "goal", "text": "Goal in default account"}
     print(None)
+
+
+def test_plain_prompt_replaces_completed_goal_in_published_context(tmp_path, monkeypatch):
+    """Publish a plain native follow-up even with a warm cache and old goal flag.
+
+    Parameters: tmp_path - isolated account and taskbar output; monkeypatch - fixed cache clock.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    import sqlite3
+
+    import acc_model_status_bar
+    from acc_model_status_bar import publish_workflow_request
+    from agent_workflow_status import restart_registered_workflow
+
+    monkeypatch.setattr("acc_model_status_bar.time.monotonic", lambda: 100)
+    home = tmp_path / "account"
+    (home / "sessions").mkdir(parents=True)
+    plan = tmp_path / "tmp/workflow/goal-followup.md"
+    transcript = home / "sessions/rollout-goal-followup.jsonl"
+    database = home / "goals_1.sqlite"
+    registry = {"id": "goal-followup", "kind": "codex", "tmux_name": "acc-goal-followup",
+                "project_path": str(tmp_path), "runtime_session_id": "goal-followup",
+                "copy_prompt": "/goal Ship the feature",
+                "launch_env": {"CODEX_HOME": str(home), "ACC_WORKFLOW_FILE": str(plan)}}
+    row = {"kind": "codex", "phase": "RUNNING", "tmux_name": "acc-goal-followup", "goal_active": True}
+    target = tmp_path / PAYLOAD_FILENAME
+    with sqlite3.connect(database) as db:
+        db.execute("CREATE TABLE thread_goals (thread_id TEXT, status TEXT, objective TEXT)")
+        db.execute("INSERT INTO thread_goals VALUES ('goal-followup', 'active', 'Ship the feature')")
+    payload = publish_model_status([row], [registry], now=NOW, state_dir=tmp_path, harness_rates=[])
+    assert payload["providers"][0]["agents"][0]["session_context"] == {
+        "kind": "goal", "text": "Ship the feature",
+    }
+
+    with sqlite3.connect(database) as db:
+        db.execute("UPDATE thread_goals SET status = 'complete'")
+    payload = publish_model_status([row], [registry], now=NOW, state_dir=tmp_path, harness_rates=[])
+    previous_context = payload["providers"][0]["agents"][0]["session_context"]
+    stale_cache = acc_model_status_bar._CONTEXT_PROMPT_CACHE.copy()
+
+    records = [
+        {"type": "event_msg", "payload": {"type": "task_complete", "turn_id": "old-goal"}},
+        {"type": "event_msg", "payload": {"type": "task_started", "turn_id": "plain"}},
+        {"type": "response_item", "payload": {
+            "type": "message", "role": "user", "content": [{"type": "input_text", "text": "<codex_internal_context>goal</codex_internal_context>"}],
+            "internal_chat_message_metadata_passthrough": {"content_item_kinds": ["goal.internal_context"]},
+        }},
+        {"type": "response_item", "payload": {
+            "type": "message", "role": "user", "content": [{"type": "input_text", "text": "Check the shipped changes"}],
+            "internal_chat_message_metadata_passthrough": {"content_item_kinds": ["user.text"]},
+        }},
+    ]
+    transcript.write_text("".join(json.dumps(record) + "\n" for record in records))
+    assert restart_registered_workflow(registry, NOW.timestamp(), tmp_path, turn_id="plain")
+    expected = {"kind": "prompt", "text": "Check the shipped changes"}
+    agent = read_model_status_payload(target)["providers"][0]["agents"][0]
+    assert agent["session_context"] == expected
+    assert agent["goal_active"] is False
+    assert previous_context is None
+    assert not publish_workflow_request(registry, state_dir=tmp_path)
+
+    # The periodic publisher may have its own cache when a prompt hook writes the update.
+    monkeypatch.setattr(acc_model_status_bar, "_CONTEXT_PROMPT_CACHE", stale_cache)
+    payload = publish_model_status([row], [registry], now=NOW, state_dir=tmp_path, harness_rates=[])
+    assert payload["providers"][0]["agents"][0]["session_context"] == expected
+    print(None)
