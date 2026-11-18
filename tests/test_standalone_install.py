@@ -1403,6 +1403,7 @@ set -euo pipefail
 TARGET_HOME="{tmp_path}"
 AGENT_COMMAND_CENTER_COMMAND=acc
 PROGRAMMING_PROMPTS_DIR="{tmp_path}/absent-source"
+export PYTHONPATH="{ROOT_DIR}/scripts"
 unset ACC_PP_DEFAULT_SKILLS
 msg() {{ :; }}
 log() {{ :; }}
