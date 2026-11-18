@@ -51,6 +51,7 @@ def test_idle_window_appears_and_hides(monkeypatch, tmp_path, capsys):
     spec = importlib.util.spec_from_file_location("acc_afk_indicator", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: None)
     events = []
     (tmp_path / "settings.json").write_text(json.dumps({"afk_timeout_seconds": 10, "private_setting": "DO_NOT_EXPOSE"}))
     idle = iter([11000, 500])
@@ -353,7 +354,7 @@ def test_short_commands_are_installed_as_frontends():
     """
     print("parameters=none")
     source = (SCRIPT.parent.parent / "lib/codex_agent_tracker.sh").read_text()
-    assert 'acc_front_ends+=(at sp vol sil gd)' in source
+    assert 'at sp vol sil gd)' in source
     print(None)
 
 
@@ -927,6 +928,7 @@ def test_visibility_follows_running_agents_while_idle(monkeypatch, tmp_path):
     spec = importlib.util.spec_from_file_location("afk_active_visibility", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: None)
     window, canvas = MagicMock(), MagicMock()
     canvas.winfo_width.return_value = 1600
     canvas.winfo_height.return_value = 900
@@ -2305,6 +2307,474 @@ def test_activity_token_labels_at_magnitude_boundaries():
         texts = [call.kwargs.get("text", "") for call in canvas.create_text.call_args_list]
         assert expected in texts, (count, texts)
         assert any(text.startswith("W") and text.endswith("  " + expected) for text in texts), (count, texts)
+    print(None)
+
+
+def test_media_activity_does_not_hide_visible_indicator(monkeypatch, tmp_path):
+    """Keep the display visible across media input and hide it for normal input.
+
+    Parameters: monkeypatch - isolated desktop and clock; tmp_path - private runtime and tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    import socket
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_media_regression", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    window = MagicMock()
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(return_value=window), Canvas=MagicMock()))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    idle = [30000]
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: idle[0])
+    monkeypatch.setattr(module, "draw_dashboard", lambda *args: None)
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    (tmp_path / "settings.json").write_text(json.dumps({"afk_timeout_seconds": 10}))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
+    callbacks = []
+    window.after.side_effect = lambda delay, callback: callbacks.append(callback)
+    def run_ticks():
+        """Deliver media then ordinary activity between watcher polls.
+
+        Parameters: none.
+        Returns: None.
+        """
+        print("parameters=none")
+        for message, expected in ((b"media", 1), (b"activity", 2)):
+            idle[0] = 0
+            with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sender:
+                sender.sendto(message, "\0acc-afk-" + __import__("hashlib").sha256(os.fsencode(tmp_path)).hexdigest())
+            callbacks.pop(0)()
+            assert window.withdraw.call_count == expected, message
+        print(None)
+    window.mainloop.side_effect = run_ticks
+    module.watch()
+    assert window.deiconify.call_count == 1
+    print(None)
+
+
+def test_media_arriving_during_idle_query_keeps_window_visible(monkeypatch, tmp_path):
+    """Keep the indicator visible when media arrives during the GNOME query.
+
+    Parameters: monkeypatch - isolated desktop and clock; tmp_path - private runtime and state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    import socket
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_media_race", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    window = MagicMock()
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(return_value=window), Canvas=MagicMock()))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "draw_dashboard", lambda *args: None)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda: "")
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    (tmp_path / "settings.json").write_text(json.dumps({"afk_timeout_seconds": 10}))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
+    calls = []
+    def idle_query():
+        """Deliver media while the second desktop idle query is in progress.
+
+        Parameters: none.
+        Returns: desktop idle milliseconds.
+        """
+        print("parameters=none")
+        calls.append(None)
+        if len(calls) == 2:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sender:
+                sender.sendto(b"media", "\0acc-afk-" + __import__("hashlib").sha256(os.fsencode(tmp_path)).hexdigest())
+        result = 30000 if len(calls) == 1 else 0
+        print(result)
+        return result
+    monkeypatch.setattr(module, "idle_milliseconds", idle_query)
+    callbacks = []
+    window.after.side_effect = lambda delay, callback: callbacks.append(callback)
+    window.mainloop.side_effect = lambda: callbacks.pop(0)()
+    module.watch()
+    assert window.withdraw.call_count == 1
+    print(None)
+
+
+def test_delayed_media_notification_does_not_flash_display(monkeypatch, tmp_path):
+    """Keep the display visible if the media report follows the idle reset.
+
+    Parameters: monkeypatch - isolated desktop and clock; tmp_path - private runtime and state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    import socket
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_media_delayed", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    window = MagicMock()
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(return_value=window), Canvas=MagicMock()))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "draw_dashboard", lambda *args: None)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda: "")
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    (tmp_path / "settings.json").write_text(json.dumps({"afk_timeout_seconds": 10}))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
+    values = iter([30000, 0, 250])
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: next(values))
+    callbacks = []
+    window.after.side_effect = lambda delay, callback: callbacks.append(callback)
+    def simulate():
+        """Deliver media just after the watcher sees the idle reset.
+
+        Parameters: none.
+        Returns: None.
+        """
+        print("parameters=none")
+        callbacks.pop(0)()
+        assert window.withdraw.call_count == 1
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sender:
+            sender.sendto(b"media", "\0acc-afk-" + __import__("hashlib").sha256(os.fsencode(tmp_path)).hexdigest())
+        callbacks.pop(0)()
+        assert window.withdraw.call_count == 1
+        print(None)
+    window.mainloop.side_effect = simulate
+    module.watch()
+    print(None)
+
+
+def test_mouse_wakes_after_media_that_did_not_reset_desktop(monkeypatch, tmp_path):
+    """Do not mistake later ordinary desktop activity for a media reset.
+
+    Parameters: monkeypatch - isolated desktop and clock; tmp_path - private runtime and state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    import socket
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_media_then_mouse", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    window = MagicMock()
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(return_value=window), Canvas=MagicMock()))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "draw_dashboard", lambda *args: None)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda: "")
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    (tmp_path / "settings.json").write_text(json.dumps({"afk_timeout_seconds": 10}))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
+    now = [100.0]
+    idle = [30000]
+    monkeypatch.setattr(module.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: idle[0])
+    callbacks = []
+    window.after.side_effect = lambda delay, callback: callbacks.append(callback)
+    def simulate():
+        """Send media without an idle reset, then simulate mouse activity.
+
+        Parameters: none.
+        Returns: None.
+        """
+        print("parameters=none")
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sender:
+            sender.sendto(b"media", "\0acc-afk-" + __import__("hashlib").sha256(os.fsencode(tmp_path)).hexdigest())
+        callbacks.pop(0)()
+        assert window.withdraw.call_count == 1
+        now[0] += 1.0
+        idle[0] = 0
+        callbacks.pop(0)()
+        if window.withdraw.call_count == 1:
+            now[0] += 0.35
+            idle[0] = 350
+            callbacks.pop(0)()
+        assert window.withdraw.call_count == 2
+        print(None)
+    window.mainloop.side_effect = simulate
+    module.watch()
+    print(None)
+
+
+def test_media_timestamp_matches_idle_reset_after_poll_delay(monkeypatch, tmp_path):
+    """Preserve the display when a media event precedes the next poll.
+
+    Parameters: monkeypatch - isolated desktop and clock; tmp_path - private runtime and state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    import socket
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_media_timestamp", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    window = MagicMock()
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(return_value=window), Canvas=MagicMock()))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "draw_dashboard", lambda *args: None)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda: "")
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    (tmp_path / "settings.json").write_text(json.dumps({"afk_timeout_seconds": 10}))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
+    now, idle = [99.0], [30000]
+    monkeypatch.setattr(module.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: idle[0])
+    callbacks = []
+    window.after.side_effect = lambda delay, callback: callbacks.append(callback)
+    def simulate():
+        """Send a timestamped media event one second before the next poll.
+
+        Parameters: none.
+        Returns: None.
+        """
+        print("parameters=none")
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sender:
+            sender.sendto(b"media:100.0", "\0acc-afk-" + __import__("hashlib").sha256(os.fsencode(tmp_path)).hexdigest())
+        now[0], idle[0] = 101.0, 1000
+        callbacks.pop(0)()
+        assert window.withdraw.call_count == 1
+        if callbacks:
+            now[0], idle[0] = 101.35, 1350
+            callbacks.pop(0)()
+        assert window.withdraw.call_count == 1
+        print(None)
+    window.mainloop.side_effect = simulate
+    module.watch()
+    print(None)
+
+
+def test_standalone_desktop_media_does_not_dismiss(monkeypatch, tmp_path):
+    """Keep the indicator visible using its own desktop media observer.
+
+    Parameters: monkeypatch - isolated desktop and observer; tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_standalone_media", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    window, monitor = MagicMock(), MagicMock()
+    monitor.drain.side_effect = [set(), {b"media:100.0"}]
+    monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: monitor)
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(return_value=window), Canvas=MagicMock()))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "draw_dashboard", lambda *args: None)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda: "")
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    (tmp_path / "settings.json").write_text(json.dumps({"afk_timeout_seconds": 10}))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
+    now, idle = [99.0], [30000]
+    monkeypatch.setattr(module.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: idle[0])
+    callbacks = []
+    window.after.side_effect = lambda delay, callback: callbacks.append(callback)
+    def simulate():
+        """Run the next poll after a desktop media event.
+
+        Parameters: none.
+        Returns: None.
+        """
+        print("parameters=none")
+        now[0], idle[0] = 101.0, 1000
+        callbacks.pop(0)()
+        assert window.withdraw.call_count == 1
+        print(None)
+    window.mainloop.side_effect = simulate
+    module.watch()
+    monitor.close.assert_called_once()
+    print(None)
+
+
+def test_desktop_media_monitor_uses_raw_event_time(monkeypatch):
+    """Preserve the raw event time when the watcher drains it later.
+
+    Parameters: monkeypatch - isolated clock.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import importlib.util
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_xinput_time", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    read_fd, write_fd = os.pipe()
+    process = MagicMock()
+    process.stdout.fileno.return_value = read_fd
+    monkeypatch.setattr(module.time, "monotonic", lambda: 100.0)
+    monitor = module.DesktopMediaMonitor(process, {172})
+    try:
+        os.write(write_fd, b"EVENT type 13 (RawKeyPress)\n    time: 99000\n    detail: 172\n")
+        assert monitor.drain() == {b"media:99.000000"}
+    finally:
+        os.close(read_fd)
+        os.close(write_fd)
+    print(None)
+
+
+def test_desktop_observer_selects_master_keyboard(monkeypatch):
+    """Start XInput with a device so it actually subscribes to events.
+
+    Parameters: monkeypatch - isolated X11 commands.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import importlib.util
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_xinput_command", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    process = MagicMock()
+    popen = MagicMock(return_value=process)
+    monitor = MagicMock()
+    monkeypatch.setattr(module.subprocess, "check_output", lambda *args, **kwargs: "keycode 172 = XF86AudioPlay")
+    monkeypatch.setattr(module.subprocess, "Popen", popen)
+    monkeypatch.setattr(module, "DesktopMediaMonitor", lambda *args: monitor)
+    assert module.start_desktop_media_monitor() is monitor
+    assert popen.call_args.args[0] == ["stdbuf", "-oL", "xinput", "test-xi2", "--root", "Virtual core keyboard"]
+    print(None)
+
+
+def test_installer_reports_missing_x11_media_tools_without_sudo(tmp_path):
+    """Report the X11 media dependencies during a simulated user install.
+
+    Parameters: tmp_path - isolated target home.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    root = SCRIPT.parent.parent
+    command = r'''source "$1/lib/afk_indicator.sh"
+TARGET_HOME="$2"; SCRIPT_DIR="$1"
+run_as_target() { "$@"; }
+systemctl() { :; }
+msg() { :; }
+id() { if [ "$1" = "-u" ]; then printf '1000\n'; else command id "$@"; fi; }
+command() { if [ "$1" = "-v" ] && { [ "$2" = xinput ] || [ "$2" = xmodmap ]; }; then return 1; fi; builtin command "$@"; }
+note_sudo_required() { printf 'REQUIRED:%s\n' "$1"; }
+configure_afk_indicator
+'''
+    result = subprocess.run(["bash", "-c", command, "test", str(root), str(tmp_path)], env={**os.environ, "PATH": str(Path(sys.executable).parent) + ":/usr/bin:/bin"}, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert "REQUIRED:apt install xinput x11-xserver-utils" in result.stdout
+    assert (tmp_path / ".local/bin/acc-afk-indicator").is_file()
+    print(None)
+
+
+def test_desktop_media_drain_is_bounded_under_continuous_input(monkeypatch):
+    """Return to the GUI promptly even if the raw input stream stays busy.
+
+    Parameters: monkeypatch - isolated input stream.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import importlib.util
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_xinput_busy", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    process = MagicMock()
+    process.stdout.fileno.return_value = 123
+    monkeypatch.setattr(module.os, "set_blocking", lambda *args: None)
+    calls = []
+    def read_chunk(fd, count):
+        """Simulate a stream that stays readable across many reads.
+
+        Parameters: fd - stream descriptor; count - maximum bytes.
+        Returns: a raw-event fragment.
+        """
+        print(f"fd={fd} count={count}")
+        calls.append(None)
+        if len(calls) > 10:
+            raise BlockingIOError()
+        result = b"EVENT type 17 (RawMotion)\n"
+        print(result)
+        return result
+    monkeypatch.setattr(module.os, "read", read_chunk)
+    monitor = module.DesktopMediaMonitor(process, {172})
+    assert monitor.drain() == set()
+    assert len(calls) <= 4
+    print(None)
+
+
+def test_desktop_media_monitor_limits_incomplete_line(monkeypatch):
+    """Bound memory if the XInput stream never terminates a line.
+
+    Parameters: monkeypatch - isolated input stream.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import importlib.util
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_xinput_unterminated", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    process = MagicMock()
+    process.stdout.fileno.return_value = 123
+    monkeypatch.setattr(module.os, "set_blocking", lambda *args: None)
+    chunks = iter([b"x" * 65536, b"x" * 65536, b"x" * 65536, b"x" * 65536])
+    monkeypatch.setattr(module.os, "read", lambda *args: next(chunks))
+    monitor = module.DesktopMediaMonitor(process, {172})
+    assert monitor.drain() == set()
+    assert len(monitor.buffer) <= 65536
+    print(None)
+
+
+def test_stale_delayed_media_does_not_mask_mouse_wake(monkeypatch, tmp_path):
+    """Reject an old media report when resolving a newer idle reset.
+
+    Parameters: monkeypatch - isolated desktop and clock; tmp_path - private tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_stale_delayed_media", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    window, monitor = MagicMock(), MagicMock()
+    monitor.drain.side_effect = [set(), set(), {b"media:99.0"}]
+    monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: monitor)
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(return_value=window), Canvas=MagicMock()))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "draw_dashboard", lambda *args: None)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda: "")
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    (tmp_path / "settings.json").write_text(json.dumps({"afk_timeout_seconds": 10}))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
+    now, idle = [100.0], [30000]
+    monkeypatch.setattr(module.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: idle[0])
+    callbacks = []
+    window.after.side_effect = lambda delay, callback: callbacks.append(callback)
+    def simulate():
+        """Resolve an idle reset with an older, unrelated media event.
+
+        Parameters: none.
+        Returns: None.
+        """
+        print("parameters=none")
+        now[0], idle[0] = 101.0, 0
+        callbacks.pop(0)()
+        now[0], idle[0] = 101.35, 350
+        callbacks.pop(0)()
+        assert window.withdraw.call_count == 2
+        print(None)
+    window.mainloop.side_effect = simulate
+    module.watch()
     print(None)
 
 

@@ -1133,10 +1133,10 @@ def captured_activity(receiver):
     """Consume pending activity signals from the current user.
 
     Parameters: receiver - optional local datagram socket.
-    Returns: whether a valid signal was received.
+    Returns: the set of authenticated activity kinds received.
     """
     print(f"receiver={receiver}")
-    result = False
+    result = set()
     if receiver is not None:
         for _ in range(256):
             try:
@@ -1146,8 +1146,106 @@ def captured_activity(receiver):
             for level, kind, value in credentials:
                 if level == socket.SOL_SOCKET and kind == socket.SCM_CREDENTIALS and len(value) >= struct.calcsize("3i"):
                     _, uid, _ = struct.unpack("3i", value[:struct.calcsize("3i")])
-                    if uid == os.getuid() and data == b"activity":
-                        result = True
+                    if uid == os.getuid() and (data in (b"activity", b"media") or data.startswith(b"media:")):
+                        result.add(data)
+    print(result)
+    return result
+
+
+
+class DesktopMediaMonitor:
+    """Read XInput raw media key events without grabbing the desktop."""
+
+    def __init__(self, process, media_codes):
+        """Retain a raw-event process and the keycodes mapped to media actions.
+
+        Parameters: self - monitor; process - XInput process; media_codes - recognized X keycodes.
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)} process={process} media_codes={media_codes}")
+        self.process = process
+        self.media_codes = media_codes
+        self.buffer = b""
+        self.raw_key = False
+        self.event_time = None
+        os.set_blocking(process.stdout.fileno(), False)
+        print(None)
+
+    def drain(self):
+        """Read available raw events and return timestamped media notifications.
+
+        Parameters: self - monitor.
+        Returns: set of media notifications.
+        """
+        print(f"self={self}")
+        result = set()
+        try:
+            for _ in range(4):
+                chunk = os.read(self.process.stdout.fileno(), 65536)
+                if not chunk:
+                    break
+                self.buffer += chunk
+        except BlockingIOError:
+            pass
+        except OSError:
+            pass
+        lines = self.buffer.split(b"\n")
+        self.buffer = lines.pop()[-65536:]
+        for line in lines:
+            if b"EVENT type" in line:
+                self.raw_key = b"RawKeyPress" in line or b"RawKeyRelease" in line
+                self.event_time = None
+            elif self.raw_key:
+                time_match = re.search(rb"time:\s*(\d+)", line)
+                if time_match:
+                    self.event_time = int(time_match.group(1))
+                match = re.search(rb"detail:\s*(\d+)", line)
+                if match:
+                    if int(match.group(1)) in self.media_codes:
+                        now = time.monotonic()
+                        age = ((int(now * 1000) - self.event_time) & 0xffffffff) / 1000 if self.event_time is not None else 0
+                        timestamp = now - age if age <= 5 else now
+                        result.add(f"media:{timestamp:.6f}".encode())
+                    self.raw_key = False
+        print(result)
+        return result
+
+    def close(self):
+        """Stop the observer process and release its output pipe.
+
+        Parameters: self - monitor.
+        Returns: None.
+        """
+        print(f"self={self}")
+        self.process.terminate()
+        try:
+            self.process.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+            self.process.wait()
+        self.process.stdout.close()
+        print(None)
+
+
+def start_desktop_media_monitor():
+    """Start an XInput observer when the X11 desktop tools are available.
+
+    Parameters: none.
+    Returns: media monitor or None when unavailable.
+    """
+    print("parameters=none")
+    result = None
+    try:
+        mapping = subprocess.check_output(["xmodmap", "-pke"], text=True, stderr=subprocess.DEVNULL, timeout=2)
+        names = ("XF86Audio", "XF86Eject", "XF86Music", "XF86Media")
+        codes = {int(match.group(1)) for line in mapping.splitlines()
+                 if any(name in line for name in names)
+                 for match in [re.match(r"\s*keycode\s+(\d+)\s*=", line)] if match}
+        if codes:
+            process = subprocess.Popen(["stdbuf", "-oL", "xinput", "test-xi2", "--root", "Virtual core keyboard"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            result = DesktopMediaMonitor(process, codes)
+    except (OSError, subprocess.SubprocessError):
+        pass
     print(result)
     return result
 
@@ -1173,7 +1271,12 @@ def watch():
     window.update_idletasks()
     visible = False
     receiver = activity_socket()
+    media_monitor = start_desktop_media_monitor()
     last_captured = None
+    previous_idle = None
+    idle_offset = 0
+    media_pending = None
+    pending_reset = None
 
     def tick():
         """Refresh idle state and the published status.
@@ -1182,10 +1285,51 @@ def watch():
         Returns: None.
         """
         print("parameters=none")
-        nonlocal visible, geometry, last_captured
-        if captured_activity(receiver):
-            last_captured = time.monotonic()
+        nonlocal visible, geometry, last_captured, previous_idle, idle_offset, media_pending, pending_reset
+        activity = captured_activity(receiver)
         idle = idle_milliseconds()
+        activity.update(captured_activity(receiver))
+        if media_monitor is not None:
+            activity.update(media_monitor.drain())
+        if b"activity" in activity:
+            last_captured = time.monotonic()
+            idle_offset = 0
+            media_pending = None
+            pending_reset = None
+        elif visible:
+            received_at = time.monotonic()
+            media_times = [received_at] if b"media" in activity else []
+            for message in activity:
+                if message.startswith(b"media:"):
+                    try:
+                        timestamp = float(message[6:])
+                    except ValueError:
+                        continue
+                    if math.isfinite(timestamp) and received_at - 5 <= timestamp <= received_at:
+                        media_times.append(timestamp)
+            if media_times:
+                media_pending = max(media_times)
+        if pending_reset is not None:
+            saved_idle, reset_time = pending_reset
+            idle_offset = saved_idle if (media_pending is not None and abs(media_pending - reset_time) < 0.35 and b"activity" not in activity) else 0
+            pending_reset = None
+            media_pending = None
+        if idle is not None:
+            if previous_idle is not None and idle < previous_idle:
+                if media_pending is not None and abs(time.monotonic() - idle / 1000 - media_pending) < 0.35:
+                    idle_offset += previous_idle
+                elif visible and (receiver is not None or media_monitor is not None) and not activity:
+                    pending_reset = (idle_offset + previous_idle, time.monotonic() - idle / 1000)
+                    media_pending = None
+                    previous_idle = idle
+                    window.after(350, tick)
+                    print(None)
+                    return
+                else:
+                    idle_offset = 0
+                media_pending = None
+            previous_idle = idle
+            idle += idle_offset
         state = Path(os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR", Path.home() / ".local/state/codex-agent-tracker"))
         timeout = read_afk_timeout(state / "settings.json")
         is_idle = (idle is not None and idle >= timeout * 1000
@@ -1222,6 +1366,8 @@ def watch():
     finally:
         if receiver is not None:
             receiver.close()
+        if media_monitor is not None:
+            media_monitor.close()
     print(None)
 
 
