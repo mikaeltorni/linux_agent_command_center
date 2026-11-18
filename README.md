@@ -2615,6 +2615,10 @@ when neither an agent is running nor a resume is scheduled, and appears again
 when one becomes eligible while the desktop is idle. Scheduled cards show their
 resume countdown. Cards wrap into wider rows when the available space permits,
 while crowded displays cycle through the cards above the pinned activity grid.
+Playback and volume media keys keep the display visible and continue controlling
+media; ordinary keyboard or pointer activity dismisses it. On X11, standalone
+media-key detection uses `xinput` and `xmodmap` (provided by the `xinput` and
+`x11-xserver-utils` packages); the installer reports missing packages.
 Each compact card uses its whole background as a segmented workflow progress
 bar, with the phase and progress details on the right. Muted phase colors and
 a brighter lower edge distinguish completed phases, the current step, and
