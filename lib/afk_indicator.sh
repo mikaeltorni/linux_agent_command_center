@@ -27,6 +27,14 @@ configure_afk_indicator() {
       msg 'AFK indicator requires Cairo and Pango libraries for smooth text'
     fi
   fi
+  if ! command -v xinput >/dev/null 2>&1 || ! command -v xmodmap >/dev/null 2>&1; then
+    if [ "$(id -u)" -eq 0 ]; then
+      apt-get install -y xinput x11-xserver-utils || { printf '1\n' >&2; return 1; }
+    else
+      note_sudo_required 'apt install xinput x11-xserver-utils'
+      msg 'AFK media-key detection on X11 requires xinput and xmodmap'
+    fi
+  fi
   run_as_target mkdir -p "$bin_dir" "$unit_dir" || { printf '1\n' >&2; return 1; }
   run_as_target cp "$SCRIPT_DIR/scripts/acc_afk_indicator.py" "$bin_dir/acc-afk-indicator" || { printf '1\n' >&2; return 1; }
   run_as_target chmod +x "$bin_dir/acc-afk-indicator" || { printf '1\n' >&2; return 1; }
