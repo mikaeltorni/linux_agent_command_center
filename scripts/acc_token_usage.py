@@ -296,28 +296,32 @@ def _codex_increments(path: Path, harness: str) -> tuple[TokenIncrement, ...]:
 
 
 def format_compact_tokens(value: object) -> str:
-    """Return a short token count such as ``12``, ``131k``, or ``6.8M``."""
-    if value is None or isinstance(value, bool):
-        return "n/a"
-    try:
-        amount = int(value)
-    except (TypeError, ValueError):
-        return "n/a"
-    if amount < 0:
-        return "n/a"
-    if amount < 1000:
-        return str(amount)
-    scaled = float(amount)
-    suffixes = ("k", "M", "B", "T")
-    index = -1
-    while scaled >= 1000 and index < len(suffixes) - 1:
-        scaled /= 1000
-        index += 1
-    if scaled >= 10:
-        text = f"{scaled:.0f}"
-    else:
-        text = f"{scaled:.1f}".replace(".0", "")
-    return f"{text}{suffixes[index]}"
+    """Format a token count using whole thousands and compact larger units.
+
+    Parameters: value - token count to format.
+    Returns: compact label or n/a for invalid values.
+    """
+    print(f"value={value}")
+    result = "n/a"
+    if value is not None and not isinstance(value, bool):
+        try:
+            amount = int(value)
+        except (TypeError, ValueError):
+            pass
+        else:
+            if 0 <= amount < 1000:
+                result = str(amount)
+            elif amount >= 1000:
+                scaled = float(amount)
+                suffixes = ("k", "M", "B", "T")
+                index = -1
+                while scaled >= 1000 and index < len(suffixes) - 1:
+                    scaled /= 1000
+                    index += 1
+                text = f"{scaled:.0f}" if index == 0 or scaled >= 10 else f"{scaled:.1f}".replace(".0", "")
+                result = f"{text}{suffixes[index]}"
+    print(result)
+    return result
 
 
 def _claude_increments(path: Path, harness: str) -> tuple[TokenIncrement, ...]:
