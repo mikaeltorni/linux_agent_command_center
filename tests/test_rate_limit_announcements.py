@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 from importlib.machinery import SourceFileLoader
 import importlib.util
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -73,8 +74,9 @@ def watch(monkeypatch, tmp_path):
         print(f"pane={pane} kind={kind} instance={instance} pid={pid}")
         env = {"ACC_CODEX_INSTANCE": instance, "CODEX_AGENT_FEATURE_KEY": "fk", "CODEX_HOME": "/isolated/account"}
         context["rows"] = [{"id": "session", "kind": kind, "tmux_name": "acc-test", "project_path": "/projects/widget", "launch_env": env}]
+        # A completion hook belongs to the recovered turn, not the next blocked turn.
         context["state"]["agents"] = {"token": {"token": "token", "kind": kind, "feature_key": "fk", "codex_instance": instance,
-            "project_name": "widget", "project_path": "/projects/widget", "voice": "af_sky", "codex_home": "/isolated/account", "pid": pid, "active_completed_at": (NOW - timedelta(seconds=5)).isoformat()}}
+            "project_name": "widget", "project_path": "/projects/widget", "voice": "af_sky", "codex_home": "/isolated/account", "pid": pid, "active_completed_at": (NOW - timedelta(seconds=5)).isoformat() if pane.startswith("Worked") else None}}
         context["panes"]["acc-test"] = pane
         args = tracker.parse_args(["watch-sessions-once"])
         result = args.func(args)
@@ -98,7 +100,7 @@ def test_countdown_announces_once_across_ticks_and_saved_state(watch):
     assert run(pane) == 0
     assert len(context["speech"]) == 1
     args, kwargs = context["speech"][0]
-    assert args[args.index("--text") + 1] == "Codex instance 2 rate limited. Reset in 2 minutes."
+    assert args[args.index("--text") + 1].startswith("Codex instance 2 rate limited. Reset in 2 minutes at ")
     assert args[args.index("--voice") + 1] == "af_sky"
     assert args[args.index("--codex-home") + 1] == "/isolated/account"
     assert kwargs == {"terminal_pid": 123, "announce_workspace": False}
@@ -151,7 +153,7 @@ def test_account_limits_use_the_affected_cx_only(watch):
     run("› \n", instance="1")
     assert len(context["speech"]) == 1
     assert "Codex instance 1" in context["speech"][0][0][2]
-    assert "Reset in 1 minute." in context["speech"][0][0][2]
+    assert "Reset in 1 minute at " in context["speech"][0][0][2]
     context["now"] += timedelta(seconds=60)
     run("› \n", instance="1")
     assert len(context["speech"]) == 1
@@ -252,7 +254,7 @@ def test_missing_process_uses_registered_voice_without_workspace(watch):
     context["speech"].clear()
     assert tracker.announce_rate_limits_once(context["state"], context["rows"]) == 1
     args, kwargs = context["speech"][0]
-    assert args[2] == "Codex instance 2 rate limited. Reset in 2 minutes."
+    assert args[2].startswith("Codex instance 2 rate limited. Reset in 2 minutes at ")
     assert args[args.index("--codex-home") + 1] == "/isolated/account"
     assert "--workspace" not in args
     assert kwargs == {"terminal_pid": None, "announce_workspace": False}
@@ -429,7 +431,7 @@ def test_reset_duration_wording(watch, countdown, expected):
     _, context, run = watch
     run(f"Personal usage limit reached (Auto-continue is enabled)\nResuming in {countdown}\n")
     assert len(context["speech"]) == 1
-    assert context["speech"][0][0][2] == f"Codex instance 2 rate limited. Reset in {expected}."
+    assert context["speech"][0][0][2].startswith(f"Codex instance 2 rate limited. Reset in {expected} at ")
     print(None)
 
 
@@ -462,4 +464,39 @@ def test_rate_speech_disables_engine_workspace_only_for_that_call(watch, monkeyp
     tracker.spawn_agent_tts(["voice", "--text", "Ordinary announcement"], terminal_pid=pid)
     assert len(calls) == 2
     assert calls[1][1]["env"]["ATTS_ANNOUNCE_WORKSPACE"] == "1"
+    print(None)
+
+
+@pytest.mark.parametrize("zone,start,digital,spoken", [
+    ("UTC", datetime(2026, 10, 8, 9, 22, tzinfo=timezone.utc), "13:37", "13 37"),
+    ("Europe/Helsinki", datetime(2026, 10, 8, 9, 22, tzinfo=timezone.utc), "16:37", "16 37"),
+    ("UTC", datetime(2026, 10, 8, 8, 50, tzinfo=timezone.utc), "13:05", "13 oh 5"),
+    ("UTC", datetime(2026, 10, 8, 8, 45, tzinfo=timezone.utc), "13:00", "13 hundred"),
+    ("UTC", datetime(2026, 10, 8, 4, 45, tzinfo=timezone.utc), "09:00", "9 o'clock"),
+    ("UTC", datetime(2026, 10, 8, 4, 50, tzinfo=timezone.utc), "09:05", "9 oh 5"),
+    ("UTC", datetime(2026, 10, 8, 7, 45, tzinfo=timezone.utc), "12:00", "noon"),
+    ("UTC", datetime(2026, 10, 8, 19, 45, tzinfo=timezone.utc), "00:00", "midnight"),
+    ("UTC", datetime(2026, 10, 8, 19, 50, tzinfo=timezone.utc), "00:05", "0 oh 5"),
+])
+def test_reset_announcement_includes_local_digital_clock(watch, monkeypatch, zone, start, digital, spoken):
+    """Record a digital deadline and speak it as a natural local clock time.
+
+    Parameters: watch - isolated public runner; monkeypatch - isolated replacements; zone - local timezone;
+        start - current UTC instant; digital - expected clock display; spoken - expected speech text.
+    Returns: None.
+    """
+    print(f"watch={watch} monkeypatch={monkeypatch} zone={zone} start={start} digital={digital} spoken={spoken}")
+    tracker, context, run = watch
+    messages = []
+    try:
+        with monkeypatch.context() as scoped:
+            scoped.setenv("TZ", zone)
+            time.tzset()
+            scoped.setattr(tracker, "append_log", messages.append)
+            context["now"] = start
+            run("Personal usage limit reached (Auto-continue is enabled)\nResuming in 4h15m\n")
+            assert context["speech"][0][0][2] == f"Codex instance 2 rate limited. Reset in 4 hours and 15 minutes at {spoken}."
+            assert any(f"text=Codex instance 2 rate limited. Reset in 4 hours and 15 minutes at {digital}." in message for message in messages)
+    finally:
+        time.tzset()
     print(None)
