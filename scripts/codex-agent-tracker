@@ -10043,9 +10043,9 @@ class EnvironmentCommands:
         Parameters: self - registry; subparsers - dispatcher subparser action.
         Returns: None.
         """
-        print(f"self={object.__repr__(self)} subparsers={subparsers}")
+        print(f"self={object.__repr__(self)} subparsers={subparsers}", file=sys.stderr)
         self.subparsers = subparsers
-        print(None)
+        print(None, file=sys.stderr)
 
     def add(self, name, description, handler, aliases=()):
         """Register one environment command and its help metadata.
@@ -10053,11 +10053,11 @@ class EnvironmentCommands:
         Parameters: self - registry; name - command name; description - help text; handler - dispatcher callback; aliases - alternate command names.
         Returns: the new argument parser for adding operands.
         """
-        print(f"self={self} name={name} description={description} handler={handler} aliases={aliases}")
+        print(f"self={self} name={name} description={description} handler={handler} aliases={aliases}", file=sys.stderr)
         parser = self.subparsers.add_parser(name, help=description, aliases=list(aliases))
         parser.acc_environment_description = description
         parser.set_defaults(func=handler)
-        print(parser)
+        print(parser, file=sys.stderr)
         return parser
 
 
