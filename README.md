@@ -560,16 +560,19 @@ in-progress window matches, the command prints `no instances detected that are
 in progress with these ids, or at all` and exits non-zero without waiting.
 
 ```bash
-ca "prompt for OpenAI Codex"  # auto-/goal; without selectors, defaults to GPT-6.1 Terra with medium reasoning
+ca "prompt for OpenAI Codex"  # auto-/goal; without selectors, defaults to GPT-6.2 Sol with medium reasoning
+ca -sol "run with GPT-6.2 Sol"
 ca -gpt-6.2-sol "run with GPT-6.2 Sol"
 ca -gpt-6.2-astra "run with GPT-6.2 Astra"
 ca solxh "GPT-6.2 Sol with extra-high reasoning"
 ca astramax "GPT-6.2 Astra with max reasoning"
 ca 61solxh "legacy GPT-6.1 Sol with extra-high reasoning"
+ca -61sol "run with legacy GPT-6.1 Sol"
 ca -gpt-6.1-sol "run with legacy GPT-6.1 Sol (max reasoning)"
+ca -6astra "run with legacy GPT-6 Astra"
 ca -gpt-6-astra "run with legacy GPT-6 Astra"
 # The older -gpt-6-sol spelling also selects GPT-6.1 Sol.
-ca -gpt-6.1-terra "run with GPT-6.1 Terra (the default model)"
+ca -gpt-6.1-terra "run with GPT-6.1 Terra"
 ca -terra "short alias for GPT-6.1 Terra"
 ca -terrah "run GPT-6.1 Terra with high reasoning"
 ca -terramax "run GPT-6.1 Terra with max reasoning"
