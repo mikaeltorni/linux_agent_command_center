@@ -4505,7 +4505,31 @@ def rate_limit_announcement_text(row: dict, agent: dict, deadline: float, at: da
         hours, minutes = divmod(minutes, 60)
         parts = [f"{value} {unit}{'s' if value != 1 else ''}" for value, unit in
                  ((days, "day"), (hours, "hour"), (minutes, "minute")) if value]
-        result += f" Reset in {' and '.join(parts)}."
+        clock = datetime.fromtimestamp(deadline).strftime("%H:%M")
+        result += f" Reset in {' and '.join(parts)} at {clock}."
+    print(result)
+    return result
+
+
+def rate_limit_clock_speech(deadline: float) -> str:
+    """Express a local 24-hour reset time clearly for the speech engine.
+
+    Parameters: deadline - reset instant as epoch seconds.
+    Returns: naturally spoken 24-hour clock wording.
+    """
+    print(f"deadline={deadline}")
+    local = datetime.fromtimestamp(deadline)
+    hour, minute = local.hour, local.minute
+    if hour == 0 and minute == 0:
+        result = "midnight"
+    elif minute == 0 and hour <= 12:
+        result = "noon" if hour == 12 else f"{hour} o'clock"
+    elif minute == 0:
+        result = f"{hour} hundred"
+    elif minute < 10:
+        result = f"{hour} oh {minute}"
+    else:
+        result = f"{hour} {minute}"
     print(result)
     return result
 
@@ -4567,7 +4591,11 @@ def announce_rate_limits_once(state: dict, registry_rows: list[dict]) -> int:
             continue
         row, deadline, env = candidate
         agent = agents.get(row.get("run_token")) or {}
-        speech = rate_limit_announcement_text(row, agent, deadline, at)
+        message = rate_limit_announcement_text(row, agent, deadline, at)
+        speech = message
+        if deadline and deadline > at.timestamp():
+            digital_clock = datetime.fromtimestamp(deadline).strftime("%H:%M")
+            speech = message.removesuffix(f"at {digital_clock}.") + f"at {rate_limit_clock_speech(deadline)}."
         engine_args = ["voice", "--text", speech, "--voice", agent.get("voice") or voice_for_kind(str(row.get("kind") or ""), env)]
         home = agent.get("codex_home") or env.get("CODEX_HOME")
         if home:
@@ -4578,7 +4606,7 @@ def announce_rate_limits_once(state: dict, registry_rows: list[dict]) -> int:
             str(item.get("tmux_name") or "") for item, _ in blocked
         })}
         announced += 1
-        append_log(f"queued rate limit announce key={key} deadline={deadline}")
+        append_log(f"queued rate limit announce key={key} deadline={deadline} text={message}")
     print(announced)
     return announced
 
