@@ -991,6 +991,14 @@ def draw_dashboard(canvas, snapshot):
     header_background = canvas.create_rectangle(0, 0, width, top, fill="#0a1421", outline="")
     canvas.tag_lower(header_background)
     canvas.addtag_all("afk-header")
+    footer_top = max(0, height - 230 * scale)
+    max_columns = min(5, max(1, int((width - 2 * margin) // (300 * scale))))
+    columns_for_view = max_columns
+    for candidate in range(1, max_columns + 1):
+        required = sum(int(35 * scale) + ((len(agents) + candidate - 1) // candidate) * (card_height + gap) + gap for agents in groups.values())
+        if top + required <= footer_top:
+            columns_for_view = candidate
+            break
     cursor = top
     for workspace, agents in sorted(groups.items(), key=lambda item: (item[0] == 0, item[0])):
         heading = f"WORKSPACE {workspace}" if workspace else "UNASSIGNED WORKSPACE"
@@ -998,7 +1006,7 @@ def draw_dashboard(canvas, snapshot):
         group_label = "TRACKED" if any(queued_seconds(agent) is not None for agent in agents) else "ACTIVE"
         canvas.create_text(width - margin, cursor, anchor="ne", text=f"{len(agents)} {group_label}", fill="#5ee5af", font=("Sans", int(10 * scale), "bold"))
         cursor += int(35 * scale)
-        columns = min(5, len(agents), max(1, int((width - 2 * margin) // (300 * scale))))
+        columns = min(columns_for_view, len(agents))
         card_width = min((width - margin * 2 - gap * (columns - 1)) / columns, 900 * scale)
         for index, row in enumerate(agents):
             x = margin + (index % columns) * (card_width + gap)
@@ -1082,7 +1090,6 @@ def draw_dashboard(canvas, snapshot):
                 context_text = clip_card_text(compact_context_images(context["text"]), max(20, int((card_width - 40 * scale) / (7 * scale))))
                 canvas.create_text(x + 20 * scale, y + 121 * scale, anchor="nw", text=fit_card_text(canvas, context_text, card_width - 40 * scale, int(10 * scale)), fill="#c59af4" if is_goal else "#a9bac8", font=("Sans", int(10 * scale)), width=card_width - 40 * scale)
         cursor += ((len(agents) + columns - 1) // columns) * (card_height + gap) + gap
-    footer_top = max(0, height - 230 * scale)
     visible_height = max(1, footer_top - top)
     overflow = max(0, cursor - footer_top)
     if overflow:

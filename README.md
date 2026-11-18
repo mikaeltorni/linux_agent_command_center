@@ -511,6 +511,12 @@ subcommand options, with examples where available. Use `acc projects add --help`
 for argparse's registration usage alone. `AGENTS.md` requires terminal help and
 saved help checks to stay current whenever the command interface changes.
 
+### Mistral Vibe
+
+`va` and `vx` open the native Mistral Vibe agent in the current project; run either without a prompt to complete Vibe's first-time sign-in. `va "fix the tests"` and `vx "fix the tests"` start tracked sessions with a prompt. `va1`–`va9` and `vx1`–`vx9` are numbered launch shortcuts for separate concurrent sessions using the same Vibe home and login. Use `acc sessions browse` to reopen a tracked session. Set `VIBE_HOME` to use another Vibe configuration and login, and use `--model ALIAS` or `VIBE_ACTIVE_MODEL` to select a configured model alias.
+
+The installer installs Vibe through the setup repository's `vibe_cli` component. ACC registers programming skills and global instructions in Vibe's native home; `acc pp enable -v2 -va --skill testing` enables a selected catalog skill. Vibe handles ACC's default goal mode as `Goal:` prompt text; it does not provide Codex's native persistent goal state. `-ng` disables that prefix and `-ns` disables Vibe skill loading for the launch while leaving global `AGENTS.md` instructions in place. Vibe's session-start hook records the native conversation ID for ACC restore.
+
 ### CLI window ids and `acc w`
 
 Every outlined CLI session receives a permanent numeric id, starting at 0,
@@ -554,23 +560,25 @@ in-progress window matches, the command prints `no instances detected that are
 in progress with these ids, or at all` and exits non-zero without waiting.
 
 ```bash
-ca "prompt for OpenAI Codex"  # auto-/goal; without selectors, defaults to GPT-6.1 Terra with high reasoning
-ca -gpt-6-astra "run with GPT-6 Astra (newest flagship; max reasoning + ultra)"
-ca -gpt-6.1-sol "run with GPT-6.1 Sol (max reasoning)"
-ca -sol "short alias for GPT-6.1 Sol"
-ca solh "use GPT-6.1 Sol with high reasoning"
-ca -solm "use GPT-6.1 Sol with medium reasoning"
-# The earlier long Sol spelling remains a compatibility alias and now selects GPT-6.1 Sol.
+ca "prompt for OpenAI Codex"  # auto-/goal; without selectors, defaults to GPT-6.1 Terra with medium reasoning
+ca -gpt-6.2-sol "run with GPT-6.2 Sol"
+ca -gpt-6.2-astra "run with GPT-6.2 Astra"
+ca solxh "GPT-6.2 Sol with extra-high reasoning"
+ca astramax "GPT-6.2 Astra with max reasoning"
+ca 61solxh "legacy GPT-6.1 Sol with extra-high reasoning"
+ca -gpt-6.1-sol "run with legacy GPT-6.1 Sol (max reasoning)"
+ca -gpt-6-astra "run with legacy GPT-6 Astra"
+# The older -gpt-6-sol spelling also selects GPT-6.1 Sol.
 ca -gpt-6.1-terra "run with GPT-6.1 Terra (the default model)"
 ca -terra "short alias for GPT-6.1 Terra"
 ca -terrah "run GPT-6.1 Terra with high reasoning"
 ca -terramax "run GPT-6.1 Terra with max reasoning"
 ca -gpt-6-luna "run with GPT-6 Luna (alternate model; max supported)"
 ca -luna "short alias for GPT-6 Luna"
-ca -astra "short alias for GPT-6 Astra"
+ca -astra "short alias for GPT-6.2 Astra"
 ca -6 "shortest alias for GPT-6 Astra"
 ca ls                      # list supported Codex models
-ca -m "prompt with medium reasoning"  # -l/-low/--low, -m/-medium/--medium, -h/-high/--high, or -xh/-xhigh/--xhigh; default: -h
+ca -m "prompt with medium reasoning"  # -l/-low/--low, -m/-medium/--medium, -h/-high/--high, or -xh/-xhigh/--xhigh; default: -m
 ca -g "ask the repo /goal question"
 ca "fix upload retries" -t "uPLOAD retry fix"  # uses "UPLOAD retry fix" as the title without AI summarization
 ga --image /tmp/screenshot.png "inspect this screenshot before fixing the issue"
@@ -642,14 +650,14 @@ model and effort selector syntax, including numbered `caN`, `cxN`, `crN`, and
 Local, Cline and OpenCode use configured-model aliases; add named models to
 their catalog to expose additional combined selectors automatically. ACC
 clamps effort to model support and omits it for nonreasoning models such as
-Grok Composer. Sol's highest supported tier is max. OpenCode retains its
+Grok Composer. GPT-6.2 Sol and Astra support ultra; legacy GPT-6.1 Sol stops at max. OpenCode retains its
 native high/max variants. The runtime/provider must offer the selected model. Provider wrappers apply
 their default model through config, allowing an explicit model selection to
 override it without duplicating native `--model` arguments.
 
-To add a model, add one `ModelSpec` to the harness catalog in
-`scripts/agent_model_catalog.py`, with its exact runtime id, aliases, and
-optional `efforts` tuple. Its aliases and exact id immediately gain combined
+To add a Codex model, add its ID, label, aliases, and effort count to
+`scripts/codex_model_definitions.py`; other harnesses use `ModelSpec` entries
+in `scripts/agent_model_catalog.py`. Its aliases and exact id immediately gain combined
 selectors and appear in `acc help`; generated shell commands need no changes.
 `HarnessSelectors` owns each runtime's native flags and effort mapping, and
 `ReasoningEffort` owns standalone flags, suffixes, transfer aliases and help
@@ -779,9 +787,25 @@ Use `--` if a literal prompt must start with an option-looking word.
   retries failures after 60 seconds, up to five attempts in ten minutes. Probe
   panes close after one minute.
   `acc s -nn` runs the same refresh; probe turns do not create Phrase Automation
-  notes. The optional graphical-login startup uses the same checks. Codex
-  terminals retain the account label and rate-limit styling without a separate
-  reset countdown.
+  notes. The optional graphical-login startup uses the same checks.
+  While the ACC tracker is running, a quiet worker checks existing Codex usage
+  observations every minute. It starts a probe only for a full, verified idle 5h
+  or weekly window whose account has no open Codex instances; the status
+  poller's own dedicated consoles do not count as user instances. Sliding reset
+  times require observations over at least 50 seconds for account metadata or
+  three minutes for rounded pane data. Stale or unverified data is deferred,
+  and attempts are limited to once per account per ten minutes. Other provider
+  accounts are never probed by this worker. `acc s --automatic` performs one
+  such check without refreshing other providers; ambiguous sliding timers need
+  the tracker's repeated observations.
+
+  Each probe uses low reasoning, a short prompt and private Codex home with a
+  minimal instruction, no project or global `AGENTS.md`, and no skill catalog.
+  Plugins, hooks and additional agent capabilities are disabled for this run;
+  ordinary launches keep their settings. The private home links to the selected
+  account's file-based `auth.json`, so accounts using only a keyring are skipped
+  until file-based login is available. Codex terminals retain the account label
+  and rate-limit styling without a separate reset countdown.
 - ACC owns worktree lag calculation in `scripts/worktree_behind.py`, installed
   as `~/.local/bin/worktree_behind.py`. Its public Python entrypoints are
   `compute_behind_count(path)` and `WorktreeBehindCache` (`prime(paths)`,
@@ -2589,7 +2613,8 @@ phase and sessions with a future auto-continue deadline appear; ordinary
 completed, stopped, and waiting sessions are omitted. The window stays hidden
 when neither an agent is running nor a resume is scheduled, and appears again
 when one becomes eligible while the desktop is idle. Scheduled cards show their
-resume countdown.
+resume countdown. Cards wrap into wider rows when the available space permits,
+while crowded displays cycle through the cards above the pinned activity grid.
 Each compact card uses its whole background as a segmented workflow progress
 bar, with the phase and progress details on the right. Muted phase colors and
 a brighter lower edge distinguish completed phases, the current step, and

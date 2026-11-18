@@ -222,8 +222,18 @@ class HarnessSpec:
     skill_invocation_prefix: str | None = None
 
     def home_path(self, home: Path) -> Path:
-        """Return this harness's configuration home below ``home``."""
-        return home / self.home_relative
+        """Resolve this harness's native configuration directory.
+
+        Parameters: self - harness specification; home - target user home.
+        Returns: configuration home, honoring VIBE_HOME for the current user.
+        """
+        print(f"self={self} home={home}", file=sys.stderr)
+        if self.name == "va" and home == Path.home() and os.environ.get("VIBE_HOME"):
+            result = Path(os.environ["VIBE_HOME"]).expanduser()
+        else:
+            result = home / self.home_relative
+        print(result, file=sys.stderr)
+        return result
 
     def skill_path(
         self,
@@ -262,8 +272,16 @@ class HarnessSpec:
         return tuple(dict.fromkeys(paths))
 
     def instruction_paths(self, home: Path) -> tuple[Path, ...]:
-        """Return all native global-instruction files for this harness."""
-        paths = tuple(home / relative for relative in self.instruction_files)
+        """Resolve native global instruction files for the target harness.
+
+        Parameters: self - harness specification; home - target user home.
+        Returns: deduplicated native instruction paths.
+        """
+        print(f"self={self} home={home}", file=sys.stderr)
+        if self.name == "va":
+            paths = (self.home_path(home) / "AGENTS.md",)
+        else:
+            paths = tuple(home / relative for relative in self.instruction_files)
         if self.name == "ca":
             paths += tuple(path / "AGENTS.md" for path in _codex_account_homes(home))
         if home == Path.home():
@@ -273,7 +291,9 @@ class HarnessSpec:
                 paths += (Path(os.environ["CODEX_HOME"]).expanduser() / "AGENTS.md",)
             if self.name == "ga" and os.environ.get("GROK_HOME"):
                 paths += (Path(os.environ["GROK_HOME"]).expanduser() / "AGENTS.md",)
-        return tuple(dict.fromkeys(paths))
+        result = tuple(dict.fromkeys(paths))
+        print(result, file=sys.stderr)
+        return result
 
 
 # Keep this catalog aligned with the user-facing harness families in acc_help.py.
@@ -288,6 +308,10 @@ HARNESS_SPECS: tuple[HarnessSpec, ...] = (
         "skills/" + SKILL_NAME,
         extra_skill_relatives=(".codex-api/skills/" + SKILL_NAME, ".agents/skills/" + SKILL_NAME),
         skill_invocation_prefix="$",
+    ),
+    HarnessSpec(
+        "va", "Mistral Vibe", ".vibe", (".vibe/AGENTS.md",),
+        "skills/" + SKILL_NAME, skill_invocation_prefix="/",
     ),
     HarnessSpec(
         "cca",

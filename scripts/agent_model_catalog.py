@@ -121,7 +121,7 @@ def normalize_reasoning_effort(value: str | None) -> str | None:
 
 # Effort applied when the user passes no -l/-m/-h/-xh flag at all.
 DEFAULT_EFFORTS: dict[str, str] = {
-    "codex": "high",
+    "codex": "medium",
     "grok": "medium",
 }
 
@@ -361,9 +361,10 @@ def resolve_model_effort_flag(kind: str, value: str) -> tuple[str, str] | None:
     if resolve_model_flag(kind, normalized) is not None:
         print(None, file=sys.stderr)
         return None
-    for effort in sorted(effort_specs(), key=lambda item: len(item.suffix), reverse=True):
-        if normalized.endswith(effort.suffix):
-            model = resolve_model_flag(kind, normalized[:-len(effort.suffix)])
+    suffixes = sorted(((suffix, effort) for effort in effort_specs() for suffix in {effort.suffix, effort.name}), key=lambda item: len(item[0]), reverse=True)
+    for suffix, effort in suffixes:
+        if normalized.endswith(suffix):
+            model = resolve_model_flag(kind, normalized[:-len(suffix)])
             if model is not None:
                 result = model, effort.name
                 print(result, file=sys.stderr)

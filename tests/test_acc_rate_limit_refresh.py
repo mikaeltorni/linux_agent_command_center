@@ -179,6 +179,9 @@ def test_acc_s_pins_instance_two_probe_to_its_codex_home(monkeypatch, tmp_path):
     monkeypatch.setattr(tracker, "resolve_project_root", lambda: str(tmp_path))
     monkeypatch.setattr(tracker, "require_git_project_root", lambda _path: None)
     monkeypatch.setattr(tracker, "list_instances", lambda: [{"id": 2}])
+    private = tmp_path / "probe-home"
+    private.mkdir()
+    monkeypatch.setattr(tracker, "_prepare_rate_limit_probe_home", lambda _id: private)
     now = tracker.time.time()
     monkeypatch.setattr(tracker, "read_rate_limit_status", lambda: {"clis": {"codex": {"instances": [
         {"id": 2, "observed_at": now, "windows": [
@@ -215,6 +218,7 @@ def test_acc_s_pins_instance_two_probe_to_its_codex_home(monkeypatch, tmp_path):
     assert launched_sessions[0][1] == str(tmp_path)
     assert launched_sessions[0][3] is True
     assert "ACC_CODEX_INSTANCE=2" in launched_sessions[0][2]
+    assert f"ACC_RATE_LIMIT_CODEX_HOME={private}" in launched_sessions[0][2]
     assert launched_sessions[0][2][-7:-1] == [
         "/home/test/.local/bin/acc",
         "ca",
@@ -309,6 +313,7 @@ def test_acc_s_help_explains_all_harness_and_account_refresh(
     assert "skip rolling" in output
     assert "unverified windows are deferred" in output
     assert "acc s -nn" in output
+    assert "acc s --automatic" in output
     assert poller_calls == []
     assert probe_calls == []
     print(None)

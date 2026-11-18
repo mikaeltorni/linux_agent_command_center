@@ -63,7 +63,7 @@ from tracker_project_context import (
 logger = get_logger(__name__)
 
 SESSION_KINDS = frozenset(
-    {"codex", "claude", "cline", "qwen", "api", "grok", "openrouter", "nvidia", "opencode"}
+    {"codex", "claude", "cline", "qwen", "api", "grok", "openrouter", "nvidia", "opencode", "vibe"}
 )
 # Kinds wrapped in a dedicated detached ``acc-*`` tmux session at launch time.
 # Keep this aligned with SESSION_KINDS so front-ends and native wrappers share
@@ -703,7 +703,7 @@ def build_restore_command(
             kind,
         )
     observed_model = str(entry.get("observed_model") or "").strip()
-    if observed_model:
+    if observed_model and kind != "vibe":
         model_id = _canonical_observed_model(kind, observed_model)
         if model_id != observed_model:
             logger.info(
@@ -743,6 +743,10 @@ def build_restore_command(
             command.extend(["--resume", runtime_id])
         else:
             command.append("--resume")
+    elif kind == "vibe":
+        command.append("--resume")
+        if runtime_id:
+            command.append(runtime_id)
     elif kind == "opencode":
         if runtime_id:
             command.extend(["--session", runtime_id])
@@ -3723,13 +3727,14 @@ def wrap_launch_in_tmux(
 ) -> int:
     """Create a detached tmux session for an agent launch and attach to it.
 
-    Spawns ``tracker_executable session-exec`` inside tmux so Claude/Cline/Grok
-    lifecycle tracking still runs in the session process. The wrapper process
-    replaces itself with ``tmux attach`` on success.
+    Parameters: kind - runtime; project_path - working directory; project_name - display name; env - launch environment; command - native arguments; summary - session title; tracker_executable - dispatcher path; copy_prompt - original prompt; pre_launch_runtime_session_id - previous native id; log_fn - optional logger; root - optional registry root.
+    Returns: attach or launch status; successful in-place attachment replaces the process.
     """
+    print(f"kind={kind} project_path={project_path} project_name={project_name} env={ {k: '<redacted>' if any(t in k.upper() for t in ('KEY', 'TOKEN', 'SECRET', 'PASSWORD', 'CREDENTIAL', 'AUTH')) else v for k, v in env.items()} } command={command} summary={summary} tracker_executable={tracker_executable} copy_prompt={copy_prompt} pre_launch_runtime_session_id={pre_launch_runtime_session_id} log_fn={log_fn} root={root}", file=sys.stderr)
     _log = log_fn or (lambda _message: None)
     if not shutil.which("tmux"):
         _log("sessions enabled but tmux missing; falling back to direct exec")
+        print(2, file=sys.stderr)
         return 2
     session_id = uuid.uuid4().hex
     tmux_name = build_tmux_session_name(kind, session_id)
@@ -3737,6 +3742,8 @@ def wrap_launch_in_tmux(
         session_id = uuid.uuid4().hex
         tmux_name = build_tmux_session_name(kind, session_id)
     env = dict(env)
+    if kind == "vibe":
+        env["ACC_VIBE_SESSION_ID"] = session_id
     env["ACC_WORKFLOW_FILE"] = str(
         Path(project_path) / "tmp" / "workflow" / f"{session_id}.md"
     )
@@ -3778,6 +3785,7 @@ def wrap_launch_in_tmux(
             f"Failed to create tmux session '{tmux_name}' (exit {rc}).",
             file=sys.stderr,
         )
+        print(rc, file=sys.stderr)
         return rc
     transfer_source_tmux = str(env.get(ACC_TRANSFER_SOURCE_TMUX_ENV) or "").strip()
     if transfer_source_tmux:
@@ -3797,6 +3805,7 @@ def wrap_launch_in_tmux(
     apply_session_window_title(tmux_name, launch_title)
     if not tmux_has_session(tmux_name):
         print(f"tmux session '{tmux_name}' no longer exists.", file=sys.stderr)
+        print(1, file=sys.stderr)
         return 1
     if should_attach_in_new_terminal(
         launch_env=env,
@@ -3820,13 +3829,17 @@ def wrap_launch_in_tmux(
                 session_id,
                 tmux_name,
             )
+            print(0, file=sys.stderr)
             return 0
         if not os.environ.get("TMUX"):
             close_launching_kitty_window()
+        print(rc, file=sys.stderr)
         return rc
     logger.info("routing in-place attach session=%s tmux=%s", session_id, tmux_name)
     # attach_tmux_session execs; placement and reassert both run in detached
     # children that must be scheduled before this process is replaced.
     place_current_window_for_project(project_path, launch_env=env)
     spawn_detached_title_reassert(session_id, tracker_executable=tracker_executable)
-    return attach_tmux_session(tmux_name, window_title=launch_title)
+    result = attach_tmux_session(tmux_name, window_title=launch_title)
+    print(result, file=sys.stderr)
+    return result
