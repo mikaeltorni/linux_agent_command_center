@@ -397,6 +397,44 @@ def codex_limit_lines(status, instance_count):
     return result
 
 
+def vibe_limit_line(status, now):
+    """Format the Vibe monthly allowance for the AFK usage panel.
+
+    Parameters: status - taskbar status document; now - current epoch seconds.
+    Returns: the Vibe row when a current reading exists, otherwise None.
+    """
+    print(f"status={status} now={now}")
+    clis = status.get("clis")
+    vibe = clis.get("vibe") if isinstance(clis, dict) else None
+    result = None
+    if isinstance(vibe, dict) and vibe.get("available") is True and not vibe.get("stale") and not vibe.get("error"):
+        windows = vibe.get("windows")
+        for window in windows if isinstance(windows, list) else ():
+            if not isinstance(window, dict) or window.get("label") != "month":
+                continue
+            used = finite_number(window.get("used_percent"))
+            if used is None or used < 0:
+                continue
+            reset = finite_number(window.get("resets_at"))
+            remaining = f"{max(0, 100 - used):.2f}".rstrip("0").rstrip(".")
+            summary = f"Monthly allowance {remaining}% left"
+            reset_text = "Reset time unavailable"
+            if reset is not None:
+                try:
+                    when = datetime.fromtimestamp(reset).astimezone().strftime("%d %b %Y %H:%M %Z")
+                    if reset <= now:
+                        summary = "Monthly allowance refreshing"
+                        reset_text = f"Reset due · {when}"
+                    else:
+                        reset_text = f"Resets {when}"
+                except (OverflowError, OSError, ValueError):
+                    pass
+            result = ("Mistral Vibe", "#ffb46d", [(summary, reset_text, "#b6c8d8")])
+            break
+    print(result)
+    return result
+
+
 def clip_card_text(value, limit):
     """Fit a card field on one line while indicating omitted text.
 
@@ -962,12 +1000,15 @@ def draw_dashboard(canvas, snapshot):
     declared = snapshot.get("codex_instance_count", 1)
     instance_count = max(declared if isinstance(declared, int) and not isinstance(declared, bool) else 1, len(accounts) if isinstance(accounts, list) else 0)
     limit_lines = codex_limit_lines(codex_status, instance_count)
+    vibe_line = vibe_limit_line(codex_status, time.time()) if isinstance(codex_status, dict) else None
+    if vibe_line:
+        limit_lines.append(vibe_line)
     rate_top = 97 * scale
     limit_rows = sum(max(1, (len(windows) + 1) // 2) for _, _, windows in limit_lines)
     rate_bottom = (135 + 50 * limit_rows) * scale
     canvas.create_rectangle(48 * scale, rate_top, width - 48 * scale, rate_bottom, fill="#101f2d", outline="#294455", width=2)
     canvas.create_rectangle(48 * scale, rate_top, 53 * scale, rate_bottom, fill="#5ee5af", outline="")
-    canvas.create_text(68 * scale, (107) * scale, anchor="nw", text="CODEX USAGE  /  OBSERVED RATE", fill="#7d9aab", font=("Sans", int(10 * scale), "bold"))
+    canvas.create_text(68 * scale, (107) * scale, anchor="nw", text="AGENT USAGE  /  CODEX OBSERVED RATE" if vibe_line else "CODEX USAGE  /  OBSERVED RATE", fill="#7d9aab", font=("Sans", int(10 * scale), "bold"))
     limit_row = 0
     detail_start = 200 * scale
     detail_width = max(1, (width - 48 * scale - detail_start - 16 * scale) / 2)
