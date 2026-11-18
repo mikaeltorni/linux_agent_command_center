@@ -368,7 +368,7 @@ for _pp_harness in ("CA", "CCA", "CLA", "QA", "OA", "NA", "OCA", "GA"):
 # string as registered on the dispatcher subparsers.
 FLAG_DOCS: dict[str, str] = {
     "--image": "attach an image file to the prompt (repeatable)",
-    "-ic": "attach a clipboard PNG or JPEG after prompt text on the same line (Codex runtimes)",
+    "-i": "attach a clipboard PNG or JPEG after prompt text on the same line (Codex runtimes)",
     "-g": "force the default /goal prefix on",
     "-ng": "force the default /goal prefix off",
     "-ns": "skip ACC-selected skill instructions for this run",
