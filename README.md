@@ -1637,10 +1637,14 @@ scan. All tracked harness families share this path, including providers that
 report a throttle without publishing an account countdown.
 
 The message names the harness instance and known reset time, for example:
-“Codex instance 2 rate limited. Reset in 2 minutes.” Other harnesses use
-names such as “Claude instance 1” and “OpenRouter instance 1”. Reset timing
-is included only when known, rounded up to whole minutes. Rate-limit speech
-omits project and workspace announcements. Speech uses the session's configured
+“Codex instance 2 rate limited. Reset in 4 hours and 15 minutes at thirteen
+thirty-seven.” The tracker log records the same local reset time in 24-hour
+digital form, such as `13:37`; speech uses natural clock wording, including
+“oh” for single-digit minutes and “midnight” or “noon” when appropriate.
+Other harnesses use names such as “Claude instance 1” and “OpenRouter instance
+1”. Reset timing is included only when known, rounded up to whole minutes.
+Rate-limit speech omits project and workspace announcements. Speech uses the
+session's configured
 voice and the existing `agent-tts` engine and mute settings, and is queued
 asynchronously so it cannot hold up tracking. Other announcement types retain
 their configured workspace behavior.
