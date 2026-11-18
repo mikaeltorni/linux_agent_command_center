@@ -112,7 +112,7 @@ def test_vibe_hook_install_preserves_existing_hooks_and_is_idempotent(tmp_path):
     import tomllib
     parsed = tomllib.loads(hooks.read_text())
     assert hooks.read_text().startswith(existing)
-    assert [item["name"] for item in parsed["hooks"]] == ["existing", "acc-session-id", "acc-turn-start", "acc-turn-complete"]
+    assert [item["name"] for item in parsed["hooks"]] == ["existing", "acc-session-id", "acc-turn-start", "acc-turn-complete", "acc-turn-failed"]
     print(None)
 
 
@@ -458,5 +458,96 @@ def test_vibe_hook_upgrades_existing_session_hook_without_duplication(tmp_path):
         assert result.returncode == 0, result.stderr
     entries = tomllib.loads(hooks.read_text())["hooks"]
     assert hooks.read_text().startswith(original)
-    assert [(item["name"], item.get("match")) for item in entries] == [("acc-session-id", None), ("acc-turn-start", "main"), ("acc-turn-complete", "main")]
+    assert [(item["name"], item.get("match")) for item in entries] == [("acc-session-id", None), ("acc-turn-start", "main"), ("acc-turn-complete", "main"), ("acc-turn-failed", "turn_failed")]
+    print(None)
+
+
+def test_vibe_failed_turn_uses_current_journal_identity(tmp_path):
+    """Finish only a currently failed native turn with its verified identity.
+
+    Parameters: tmp_path - isolated Vibe journal and fake ACC dispatcher.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    import json
+    home = tmp_path / "home"
+    binary = home / ".local/bin"
+    binary.mkdir(parents=True)
+    dispatcher = binary / "codex-agent-tracker"
+    dispatcher.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$HOME/calls"\n')
+    dispatcher.chmod(0o755)
+    journal = home / ".vibe/logs/session/unified/session-a/journal"
+    journal.mkdir(parents=True)
+    stream = journal / "0000000000000001.jsonl"
+    event = {"hook_event_name": "notification", "notification_type": "turn_failed", "session_id": "session-a", "parent_session_id": None, "transcript_path": str(journal.parent)}
+    env = {**os.environ, "HOME": str(home), "CODEX_AGENT_RUN_ID": "run-a"}
+    hook = str(ROOT / "scripts/vibe_session_hook.py")
+    for status, session, expected in (("failed", "session-a", True), ("in_progress", "session-a", False), ("failed", "session-b", False)):
+        state = {"type": "projection_delta", "payload": {"delta": [{"state": {"latestTurn": {"id": "turn-a", "sessionId": session, "status": status}}}]}}
+        stream.write_text(json.dumps(state) + "\n")
+        calls = home / "calls"
+        calls.unlink(missing_ok=True)
+        result = subprocess.run(["python3", hook], input=json.dumps(event), env=env, capture_output=True, text=True)
+        assert result.returncode == 0, (status, session, result.stderr)
+        if expected:
+            assert calls.read_text().strip() == "turn-complete --token run-a --turn-id turn-a --status 1"
+        else:
+            assert not calls.exists(), (status, session)
+    old = {"type": "projection_delta", "payload": {"delta": [{"state": {"latestTurn": {"id": "old", "sessionId": "session-a", "status": "failed"}}}]}}
+    new = {"type": "projection_delta", "payload": {"delta": [{"state": {"latestTurn": {"id": "new", "sessionId": "session-a", "status": "in_progress"}}}]}}
+    stream.write_text(json.dumps(old) + "\n" + json.dumps(new) + "\n")
+    result = subprocess.run(["python3", hook], input=json.dumps(event), env=env, capture_output=True, text=True)
+    assert result.returncode == 0 and not (home / "calls").exists()
+    print(None)
+
+
+def test_installed_vibe_failed_turn_forwards_journal_id(tmp_path):
+    """Forward a real local-provider failure with Vibe's current turn ID.
+
+    Parameters: tmp_path - isolated Vibe home and local failing HTTP server.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    import shutil
+    import socket
+    import sys
+    import pytest
+    vibe = shutil.which("vibe")
+    if not vibe:
+        pytest.skip("native Vibe is not installed")
+    home = tmp_path / "home"
+    project = tmp_path / "project"
+    binary = home / ".local/bin"
+    binary.mkdir(parents=True)
+    project.mkdir()
+    hook = binary / "acc-vibe-hook"
+    shutil.copy2(ROOT / "scripts/vibe_session_hook.py", hook)
+    hook.chmod(0o755)
+    dispatcher = binary / "codex-agent-tracker"
+    dispatcher.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$HOME/calls"\n')
+    dispatcher.chmod(0o755)
+    vibe_home = home / ".vibe"
+    vibe_home.mkdir()
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    (vibe_home / "config.toml").write_text(f'[[providers]]\nname="mistral"\napi_base="http://127.0.0.1:{port}/v1"\napi_key_env_var="MISTRAL_API_KEY"\nbackend="mistral"\n')
+    env = {**os.environ, "HOME": str(home), "VIBE_HOME": str(vibe_home), "PYTHONPATH": str(ROOT / "scripts"),
+           "CODEX_AGENT_TRACKER_STATE_DIR": str(tmp_path / "state"), "CODEX_AGENT_RUN_ID": "failure-run", "MISTRAL_API_KEY": "fixture",
+           "NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost"}
+    configured = subprocess.run([str(hook), "--install", str(vibe_home)], env=env, text=True, capture_output=True)
+    assert configured.returncode == 0, configured.stderr
+    server = subprocess.Popen([sys.executable, "-m", "http.server", str(port), "--bind", "127.0.0.1", "--directory", str(tmp_path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        result = subprocess.run([vibe, "--workdir", str(project), "--trust", "--time-limit", "15", "-p", "test"], env=env, text=True, capture_output=True, timeout=35)
+        assert result.returncode == 2, (result.returncode, result.stderr)
+        calls = (home / "calls").read_text().splitlines()
+        starts = [line for line in calls if line.startswith("turn-start ")]
+        failures = [line for line in calls if line.startswith("turn-complete ")]
+        assert len(starts) == len(failures) == 1, calls
+        turn_id = starts[0].split("--turn-id ", 1)[1].split(" ", 1)[0]
+        assert failures[0] == f"turn-complete --token failure-run --turn-id {turn_id} --status 1"
+    finally:
+        server.terminate()
+        server.wait(timeout=5)
     print(None)

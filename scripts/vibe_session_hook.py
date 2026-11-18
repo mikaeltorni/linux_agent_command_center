@@ -12,7 +12,8 @@ import tomllib
 from tracker_sessions import get_session, persist_runtime_session_id_for_entry
 
 HOOK_NAME = "acc-session-id"
-HOOK_TYPES = {HOOK_NAME: "session_start", "acc-turn-start": "pre_agent", "acc-turn-complete": "post_agent"}
+HOOK_TYPES = {HOOK_NAME: "session_start", "acc-turn-start": "pre_agent", "acc-turn-complete": "post_agent", "acc-turn-failed": "notification"}
+HOOK_MATCHES = {"acc-turn-start": "main", "acc-turn-complete": "main", "acc-turn-failed": "turn_failed"}
 HOOK_COMMAND = '"$HOME/.local/bin/acc-vibe-hook" >/dev/null 2>&1'
 
 
@@ -39,7 +40,7 @@ def install(home: Path) -> None:
         name = hook.get("name")
         if name in HOOK_TYPES:
             if (hook.get("type") != HOOK_TYPES[name] or hook.get("command") != HOOK_COMMAND
-                    or (name != HOOK_NAME and hook.get("match") != "main")):
+                    or (name in HOOK_MATCHES and hook.get("match") != HOOK_MATCHES[name])):
                 raise ValueError(f"existing {name} hook is not managed by ACC")
             present.add(name)
     missing = [name for name in HOOK_TYPES if name not in present]
@@ -48,7 +49,7 @@ def install(home: Path) -> None:
         return
     updated = original.rstrip() + "\n"
     for name in missing:
-        matcher = 'match = "main"\n' if name != HOOK_NAME else ""
+        matcher = f'match = "{HOOK_MATCHES[name]}"\n' if name in HOOK_MATCHES else ""
         updated += (f'\n[[hooks]]\nname = "{name}"\ntype = "{HOOK_TYPES[name]}"\n'
                     + matcher + "command = '\"$HOME/.local/bin/acc-vibe-hook\" >/dev/null 2>&1'\n")
     tomllib.loads(updated)
@@ -66,6 +67,44 @@ def install(home: Path) -> None:
     print(None, file=sys.stderr)
 
 
+def failed_turn_id(payload: dict) -> str:
+    """Read the latest failed turn identity from Vibe's session journal.
+
+    Parameters: payload - notification containing the session and transcript path.
+    Returns: the failed turn ID, or an empty string when the evidence is unavailable.
+    """
+    print(f"payload={payload}", file=sys.stderr)
+    session = payload.get("session_id")
+    transcript = payload.get("transcript_path")
+    result = ""
+    if not isinstance(session, str) or not session or not isinstance(transcript, str) or not transcript:
+        print(result, file=sys.stderr)
+        return result
+    try:
+        files = sorted((Path(transcript) / "journal").glob("*.jsonl"), reverse=True)
+        for path in files:
+            for line in reversed(path.read_text(encoding="utf-8").splitlines()):
+                record = json.loads(line)
+                if record.get("type") != "projection_delta":
+                    continue
+                for delta in reversed(record.get("payload", {}).get("delta", [])):
+                    if not isinstance(delta, dict):
+                        continue
+                    state = delta.get("state")
+                    latest = state.get("latestTurn") if isinstance(state, dict) else None
+                    if not isinstance(latest, dict):
+                        continue
+                    turn_id = latest.get("id")
+                    if latest.get("sessionId") == session and latest.get("status") == "failed" and isinstance(turn_id, str):
+                        result = turn_id.strip()
+                    print(result, file=sys.stderr)
+                    return result
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+    print(result, file=sys.stderr)
+    return result
+
+
 def capture(payload: dict) -> None:
     """Forward root-agent turn events or record the native session identity.
 
@@ -77,15 +116,24 @@ def capture(payload: dict) -> None:
         print(None, file=sys.stderr)
         return
     event = payload.get("hook_event_name")
-    if event in {"pre_agent", "post_agent"}:
+    if event in {"pre_agent", "post_agent", "notification"}:
+        if event == "notification" and payload.get("notification_type") != "turn_failed":
+            print(None, file=sys.stderr)
+            return
         token = os.environ.get("CODEX_AGENT_RUN_ID", "").strip()
         if token:
             command = [str(Path.home() / ".local/bin/codex-agent-tracker")]
             if event == "pre_agent":
                 command += ["turn-start", "--token", token, "--turn-id", str(payload.get("turn_id") or ""),
                             "--prompt", str(payload.get("prompt") or "")]
-            else:
+            elif event == "post_agent":
                 command += ["turn-complete", "--token", token, "--status", "0"]
+            else:
+                turn_id = failed_turn_id(payload)
+                if not turn_id:
+                    print(None, file=sys.stderr)
+                    return
+                command += ["turn-complete", "--token", token, "--turn-id", turn_id, "--status", "1"]
             subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                            stderr=subprocess.DEVNULL, check=False, timeout=10)
         print(None, file=sys.stderr)
