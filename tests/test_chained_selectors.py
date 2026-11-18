@@ -492,3 +492,23 @@ def test_versioned_models_reach_runtime(tracker, launch_spy, selector, model, ef
     assert argv[argv.index("-m") + 1] == model, selector
     assert f'model_reasoning_effort="{effort}"' in argv, selector
     print(None, file=sys.stderr)
+
+
+@pytest.mark.parametrize("selector,model", [
+    ("-sol", "gpt-6.2-sol"),
+    ("-astra", "gpt-6.2-astra"),
+    ("-61sol", "gpt-6.1-sol"),
+    ("-6astra", "gpt-6-astra"),
+])
+def test_versioned_dash_selectors_reach_codex(tracker, launch_spy, selector, model):
+    """Forward each current and legacy dash selector to Codex.
+
+    Parameters: tracker - dispatcher; launch_spy - isolated launcher; selector - model flag; model - expected model ID.
+    Returns: None.
+    """
+    print(f"tracker={tracker} launch_spy={launch_spy} selector={selector} model={model}", file=sys.stderr)
+    args = tracker.parse_args(["ca", selector, "probe"])
+    assert args.func(args) == 127
+    argv = launch_spy[0][0][1]
+    assert argv[argv.index("-m") + 1] == model, selector
+    print(None, file=sys.stderr)
