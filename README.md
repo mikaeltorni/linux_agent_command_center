@@ -2103,7 +2103,10 @@ another connected monitor is used. If no alternative can be verified, the
 window is not reopened automatically. Manual reopening continues to use the
 remembered monitor. Historical and ambiguous bookmarks are not launched; a
 note without an identifiable saved conversation remains available for explicit
-recovery.
+recovery. When Notes reopens sessions through `acc sessions attach SESSION_ID`
+at login, ACC waits for each terminal window to map and finish placement.
+Notes then applies the Super+T grid in one background request across the
+restored windows' workspaces and monitors.
 ACC's separate `sessions restore` bulk-history opt-in remains disabled by
 default; it is not needed for this In Progress recovery.
 
