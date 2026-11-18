@@ -585,7 +585,7 @@ ca -m "prompt with medium reasoning"  # -l/-low/--low, -m/-medium/--medium, -h/-
 ca -g "ask the repo /goal question"
 ca "fix upload retries" -t "uPLOAD retry fix"  # uses "UPLOAD retry fix" as the title without AI summarization
 ga --image /tmp/screenshot.png "inspect this screenshot before fixing the issue"
-ca -ic "inspect the image I copied"
+ca -i "inspect the image I copied"
 cca -opus-5 "run with Claude Opus 5"
 cca -sonnet-5 "run with Claude Sonnet 5"
 cca -fable-5 "run with Claude Fable 5"
@@ -929,11 +929,11 @@ Use `--` if a literal prompt must start with an option-looking word.
   colors the focused in-progress terminal's own phase border teal to match;
   other terminal borders continue to show their phase or rate-limit colors.
 - Fresh `ca`, `oa`, `na`, `cca`, `cla`, `ga`, `qa`, and `oca` launches accept
-  repeatable `--image FILE` options and `-ic`/`--image-clipboard` before the prompt.
+  repeatable `--image FILE` options and `-i`/`--image-clipboard` before the prompt.
   The clipboard option reads a PNG or JPEG image and saves it under
   `~/.local/state/codex-agent-tracker/clipboard-images/` with private file
   permissions, so queued launches keep the image after the clipboard changes.
-  One `-ic` attaches exactly one saved image from the clipboard; the prompt
+  One `-i` attaches exactly one saved image from the clipboard; the prompt
   remains text even when it contains commas or multiple words. Codex-derived
   runtimes submit the prompt text before its image attachments and show image
   labels after the text on the same logical line, for example
