@@ -83,11 +83,15 @@ acc_install_lmstudio() {
 #
 # Explicit selectors preserve unrelated choices. Retire the generic skill even
 # when its source has been deleted; ACC's managed-block cleanup owns migration.
+# Parameters: none.
+# Returns: zero on successful configuration, or a failure status.
 acc_configure_programming_prompts() {
-  install_global_instruction_tool || return 1
+  printf 'parameters=none\n' >&2
+  install_global_instruction_tool || { printf '1\n' >&2; return 1; }
   local command_path="$TARGET_HOME/.local/bin/$AGENT_COMMAND_CENTER_COMMAND"
   if [[ ! -x "$command_path" ]]; then
     log "error" "Programming-prompt configuration command missing: $command_path"
+    printf '1\n' >&2
     return 1
   fi
   local prompts_dir="${PROGRAMMING_PROMPTS_DIR:-$TARGET_HOME/projects/programming_prompts}"
@@ -114,20 +118,67 @@ with os.fdopen(fd, "w") as stream:
 os.replace(temporary, path)
 print("1" if initialize else "0")
 PYDEFAULTS
-)" || return 1
+)" || { printf '1\n' >&2; return 1; }
   msg "Retiring generic programming instructions after provider setup"
   run_as_target env \
     HOME="$TARGET_HOME" \
     PROGRAMMING_PROMPTS_DIR="$prompts_dir" \
-    "$command_path" pp disable --skill general-programming-guidelines || return 1
+    "$command_path" pp disable --skill general-programming-guidelines || { printf '1\n' >&2; return 1; }
   if [[ "$initialize" == "1" ]]; then
     msg "Enabling initial programming policy defaults"
     run_as_target env HOME="$TARGET_HOME" PROGRAMMING_PROMPTS_DIR="$prompts_dir" \
-      "$command_path" pp enable --both --skill "$default_skills" || return 1
+      "$command_path" pp enable --both --skill "$default_skills" || { printf '1\n' >&2; return 1; }
   fi
+  # Copy a pre-existing Codex selection only when Vibe has no prior choices.
+  # The selector owns native skill installation; the marker preserves later edits.
+  run_as_target env HOME="$TARGET_HOME" PROGRAMMING_PROMPTS_DIR="$prompts_dir" \
+    PYTHONPATH="$TARGET_HOME/.local/bin${PYTHONPATH:+:$PYTHONPATH}" \
+    python3 - "$command_path" "$pp_settings" <<'PYVIBE' || { printf '1\n' >&2; return 1; }
+import subprocess
+import sys
+from pathlib import Path
+import programming_prompts as pp
+
+path = Path(sys.argv[2])
+settings = pp._read_settings(path)
+config = settings.setdefault("programming_prompts", {})
+if not config.get("vibe_skills_initialized"):
+    home = Path.home()
+    catalogs = {family.key: pp.discover_skill_specs(family.key, home=home, settings=settings)
+                for family in pp.PROMPT_SPECS}
+    skills = [skill for group in catalogs.values() for skill in group
+              if skill.skill_name != pp.SKILL_NAME]
+    previous = any(pp._configured_status(settings, family.key, "va") is not None
+                   for family in pp.PROMPT_SPECS)
+    previous = previous or any(pp._configured_skill_status(settings, skill, "va") is not None
+                               or pp._skill_has_managed_content(pp.HARNESS_BY_NAME["va"], home, skill)
+                               for skill in skills)
+    pending = config.get("vibe_skills_pending")
+    if pending is None:
+        pending = {}
+        if not previous:
+            for family in pp.PROMPT_SPECS:
+                selected = [skill.key for skill in catalogs[family.key]
+                            if skill.skill_name != pp.SKILL_NAME and
+                            pp._effective_skill_status(home, settings, {}, pp.HARNESS_BY_NAME["ca"], skill)]
+                if selected:
+                    pending[family.key] = selected
+        config["vibe_skills_pending"] = pending
+        pp._write_settings(path, settings)
+    for family, selected in pending.items():
+        flags = {"original": [], "v2": ["-v2"], "linux": ["-linux"]}[family]
+        subprocess.run([sys.argv[1], "pp", "enable", *flags, "-va", "--skill", ",".join(selected)], check=True)
+    settings = pp._read_settings(path)
+    config = settings.setdefault("programming_prompts", {})
+    config["vibe_skills_initialized"] = True
+    config.pop("vibe_skills_pending", None)
+    pp._write_settings(path, settings)
+PYVIBE
   msg "Rebuilding configured global instructions for every harness"
   run_as_target env HOME="$TARGET_HOME" PROGRAMMING_PROMPTS_DIR="$prompts_dir" \
-    "$command_path" pp rebuild
+    "$command_path" pp rebuild || { printf '1\n' >&2; return 1; }
+  printf "0\n" >&2
+  return 0
 }
 
 # acc_postflight - retire obsolete numbered wrappers and report skipped root

@@ -4,6 +4,7 @@ import os
 import re
 from pathlib import Path
 import subprocess
+import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -550,4 +551,65 @@ def test_installed_vibe_failed_turn_forwards_journal_id(tmp_path):
     finally:
         server.terminate()
         server.wait(timeout=5)
+    print(None)
+
+
+@pytest.mark.parametrize("preexisting_vibe_choice", [False, True])
+def test_installer_migrates_existing_codex_skills_once(tmp_path, preexisting_vibe_choice):
+    """Initialize Vibe from existing Codex choices without undoing later changes.
+
+    Parameters: tmp_path - isolated home and settings; preexisting_vibe_choice - whether Vibe already has a disabled selection.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} preexisting_vibe_choice={preexisting_vibe_choice}")
+    home = tmp_path / "home"
+    command = home / ".local/bin/acc"
+    command.parent.mkdir(parents=True)
+    command.write_text(f'#!/bin/sh\nexec python3 "{ROOT}/scripts/codex-agent-tracker" "$@"\n')
+    command.chmod(0o755)
+    prompts = tmp_path / "prompts"
+    source = prompts / "programming_prompt_rewritten_with_evals/prompts/programming-skills/testing/SKILL.md"
+    source.parent.mkdir(parents=True)
+    source.write_text("---\nname: testing\ndescription: test skill\n---\n# Testing\n")
+    builder = prompts / "scripts/global_instructions.py"
+    builder.parent.mkdir()
+    builder.write_text("from collections import namedtuple\n"
+        "Instruction = type('Instruction', (namedtuple('Base', 'key text source', defaults=['']),), {'markers': lambda self: ('<!-- programming-prompts:' + self.key + ':start -->', '<!-- programming-prompts:' + self.key + ':end -->')})\n"
+        "policy_section = lambda instruction: instruction.text.strip()\n"
+        "ensure_codex_instruction_budget = lambda *args: None\n"
+        "write_instructions = lambda path, instructions, **kwargs: (path.parent.mkdir(parents=True, exist_ok=True), path.write_text(''.join(i.markers()[0] + '\\n' + policy_section(i) + '\\n' + i.markers()[1] + '\\n' for i in instructions)), True)[-1]\n")
+    env = {**os.environ, "HOME": str(home), "PYTHONPATH": str(ROOT / "scripts"),
+           "PROGRAMMING_PROMPTS_DIR": str(prompts)}
+    env.pop("VIBE_HOME", None)
+    env.pop("CODEX_HOME", None)
+    env.pop("CODEX_AGENT_TRACKER_STATE_DIR", None)
+    select = subprocess.run([str(command), "pp", "enable", "-v2", "-ca", "--skill", "v2:testing"],
+                            env=env, text=True, capture_output=True)
+    assert select.returncode == 0, select.stderr
+    if preexisting_vibe_choice:
+        disabled = subprocess.run([str(command), "pp", "disable", "-v2", "-va", "--skill", "v2:testing"],
+                                  env=env, text=True, capture_output=True)
+        assert disabled.returncode == 0, disabled.stderr
+    script = f'''source "{ROOT}/installer/components.sh"
+TARGET_HOME="{home}"
+AGENT_COMMAND_CENTER_COMMAND=acc
+msg() {{ :; }}
+log() {{ :; }}
+install_global_instruction_tool() {{ :; }}
+run_as_target() {{ "$@"; }}
+acc_configure_programming_prompts
+'''
+    run = subprocess.run(["bash", "-c", script], env=env, text=True, capture_output=True)
+    assert run.returncode == 0, run.stderr
+    check = subprocess.run([str(command), "pp", "status", "-va", "--skill", "v2:testing", "--check"],
+                           env=env, text=True, capture_output=True)
+    assert check.returncode == (1 if preexisting_vibe_choice else 0), check.stdout[-1000:] + check.stderr[-1000:]
+    disable = subprocess.run([str(command), "pp", "disable", "-v2", "-va", "--skill", "v2:testing"],
+                             env=env, text=True, capture_output=True)
+    assert disable.returncode == 0, disable.stderr
+    rerun = subprocess.run(["bash", "-c", script], env=env, text=True, capture_output=True)
+    assert rerun.returncode == 0, rerun.stderr
+    check = subprocess.run([str(command), "pp", "status", "-va", "--skill", "v2:testing", "--check"],
+                           env=env, text=True, capture_output=True)
+    assert check.returncode == 1, check.stdout + check.stderr
     print(None)
