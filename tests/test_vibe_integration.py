@@ -112,7 +112,7 @@ def test_vibe_hook_install_preserves_existing_hooks_and_is_idempotent(tmp_path):
     import tomllib
     parsed = tomllib.loads(hooks.read_text())
     assert hooks.read_text().startswith(existing)
-    assert [item["name"] for item in parsed["hooks"]] == ["existing", "acc-session-id"]
+    assert [item["name"] for item in parsed["hooks"]] == ["existing", "acc-session-id", "acc-turn-start", "acc-turn-complete"]
     print(None)
 
 
@@ -383,20 +383,80 @@ def test_installed_vibe_emits_matching_session_hook(tmp_path):
     hook = binary / "acc-vibe-hook"
     shutil.copy2(ROOT / "scripts/vibe_session_hook.py", hook)
     hook.chmod(0o755)
+    dispatcher = binary / "codex-agent-tracker"
+    dispatcher.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$HOME/calls"\n')
+    dispatcher.chmod(0o755)
     state = tmp_path / "state"
     vibe_home = home / ".vibe"
     env = {**os.environ, "HOME": str(home), "VIBE_HOME": str(vibe_home), "PYTHONPATH": str(ROOT / "scripts"),
-           "CODEX_AGENT_TRACKER_STATE_DIR": str(state), "ACC_VIBE_SESSION_ID": "real-smoke", "MISTRAL_API_KEY": "fixture",
+           "CODEX_AGENT_TRACKER_STATE_DIR": str(state), "ACC_VIBE_SESSION_ID": "real-smoke", "CODEX_AGENT_RUN_ID": "real-run", "MISTRAL_API_KEY": "fixture",
            "HTTPS_PROXY": "http://127.0.0.1:9", "HTTP_PROXY": "http://127.0.0.1:9"}
     tracker_sessions.record_session(kind="vibe", project_path=str(project), project_name="test", summary="test",
                                     tmux_name="acc-vibe-real-smoke", session_id="real-smoke", root=state)
     configured = subprocess.run([str(hook), "--install", str(vibe_home)], env=env, text=True, capture_output=True)
     assert configured.returncode == 0, configured.stderr
     export = tmp_path / "export"
-    result = subprocess.run([vibe, "--workdir", str(project), "--trust", "--time-limit", "3", "--output-dir", str(export),
-                             "-p", "test"], env=env, text=True, capture_output=True, timeout=20)
+    result = subprocess.run([vibe, "--workdir", str(project), "--trust", "--time-limit", "10", "--output-dir", str(export),
+                             "-p", "test"], env=env, text=True, capture_output=True, timeout=35)
     assert result.returncode == 3, (result.returncode, result.stderr)
     metadata = json.loads((export / "export.json").read_text())
     row = tracker_sessions.get_session("real-smoke", root=state)
     assert metadata["session_id"] and row["runtime_session_id"] == metadata["session_id"]
+    assert "turn-start --token real-run" in (home / "calls").read_text()
+    print(None)
+
+
+def test_vibe_turn_hooks_forward_root_events_and_ignore_subagents(tmp_path):
+    """Forward Vibe's root turn start and finish to ACC without stdout protocol noise.
+
+    Parameters: tmp_path - isolated Vibe home and fake dispatcher.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    import json
+    import tomllib
+    home = tmp_path / "home"
+    binary = home / ".local/bin"
+    binary.mkdir(parents=True)
+    dispatcher = binary / "codex-agent-tracker"
+    dispatcher.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$HOME/calls"\n')
+    dispatcher.chmod(0o755)
+    env = {**os.environ, "HOME": str(home), "CODEX_AGENT_RUN_ID": "run-1"}
+    hook = str(ROOT / "scripts/vibe_session_hook.py")
+    installed = subprocess.run(["python3", hook, "--install", str(home / ".vibe")], env=env, capture_output=True, text=True)
+    assert installed.returncode == 0, installed.stderr
+    hooks = tomllib.loads((home / ".vibe/hooks.toml").read_text())["hooks"]
+    assert {h["type"] for h in hooks} >= {"session_start", "pre_agent", "post_agent"}
+    for event in (
+        {"hook_event_name": "pre_agent", "session_id": "session", "parent_session_id": None, "turn_id": "turn-1", "prompt": "repair tests"},
+        {"hook_event_name": "pre_agent", "session_id": "child", "parent_session_id": "session", "turn_id": "child-1", "prompt": "ignore"},
+        {"hook_event_name": "post_agent", "session_id": "session", "parent_session_id": None},
+    ):
+        result = subprocess.run(["python3", hook], input=json.dumps(event), env=env, capture_output=True, text=True)
+        assert result.returncode == 0, result.stderr
+        assert not result.stdout
+    assert (home / "calls").read_text().splitlines() == [
+        "turn-start --token run-1 --turn-id turn-1 --prompt repair tests",
+        "turn-complete --token run-1 --status 0",
+    ]
+    print(None)
+
+
+def test_vibe_hook_upgrades_existing_session_hook_without_duplication(tmp_path):
+    """Add missing lifecycle hooks to an existing ACC session hook safely.
+
+    Parameters: tmp_path - existing Vibe configuration directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    import tomllib
+    hooks = tmp_path / "hooks.toml"
+    original = '[[hooks]]\nname = "acc-session-id"\ntype = "session_start"\ncommand = \'"$HOME/.local/bin/acc-vibe-hook" >/dev/null 2>&1\'\n'
+    hooks.write_text(original)
+    for _ in range(2):
+        result = subprocess.run(["python3", str(ROOT / "scripts/vibe_session_hook.py"), "--install", str(tmp_path)], capture_output=True, text=True)
+        assert result.returncode == 0, result.stderr
+    entries = tomllib.loads(hooks.read_text())["hooks"]
+    assert hooks.read_text().startswith(original)
+    assert [(item["name"], item.get("match")) for item in entries] == [("acc-session-id", None), ("acc-turn-start", "main"), ("acc-turn-complete", "main")]
     print(None)

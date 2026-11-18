@@ -3,6 +3,7 @@
 
 import json
 import os
+import subprocess
 from pathlib import Path
 import sys
 import tempfile
@@ -11,6 +12,7 @@ import tomllib
 from tracker_sessions import get_session, persist_runtime_session_id_for_entry
 
 HOOK_NAME = "acc-session-id"
+HOOK_TYPES = {HOOK_NAME: "session_start", "acc-turn-start": "pre_agent", "acc-turn-complete": "post_agent"}
 HOOK_COMMAND = '"$HOME/.local/bin/acc-vibe-hook" >/dev/null 2>&1'
 
 
@@ -30,15 +32,25 @@ def install(home: Path) -> None:
     hooks = config.get("hooks", [])
     if not isinstance(hooks, list):
         raise ValueError("Vibe hooks must be an array")
+    present = set()
     for hook in hooks:
-        if hook.get("name") == HOOK_NAME:
-            if hook.get("type") != "session_start" or hook.get("command") != HOOK_COMMAND:
-                raise ValueError(f"existing {HOOK_NAME} hook is not managed by ACC")
-            print(None, file=sys.stderr)
-            return
-    stanza = ('\n[[hooks]]\nname = "acc-session-id"\ntype = "session_start"\n'
-              "command = '\"$HOME/.local/bin/acc-vibe-hook\" >/dev/null 2>&1'\n")
-    updated = original.rstrip() + "\n" + stanza
+        if not isinstance(hook, dict):
+            raise ValueError("invalid Vibe hook entry")
+        name = hook.get("name")
+        if name in HOOK_TYPES:
+            if (hook.get("type") != HOOK_TYPES[name] or hook.get("command") != HOOK_COMMAND
+                    or (name != HOOK_NAME and hook.get("match") != "main")):
+                raise ValueError(f"existing {name} hook is not managed by ACC")
+            present.add(name)
+    missing = [name for name in HOOK_TYPES if name not in present]
+    if not missing:
+        print(None, file=sys.stderr)
+        return
+    updated = original.rstrip() + "\n"
+    for name in missing:
+        matcher = 'match = "main"\n' if name != HOOK_NAME else ""
+        updated += (f'\n[[hooks]]\nname = "{name}"\ntype = "{HOOK_TYPES[name]}"\n'
+                    + matcher + "command = '\"$HOME/.local/bin/acc-vibe-hook\" >/dev/null 2>&1'\n")
     tomllib.loads(updated)
     mode = path.stat().st_mode & 0o777 if path.exists() else 0o600
     name = ""
@@ -55,13 +67,30 @@ def install(home: Path) -> None:
 
 
 def capture(payload: dict) -> None:
-    """Record the native session ID on its own matching ACC tmux session.
+    """Forward root-agent turn events or record the native session identity.
 
     Parameters: payload - decoded Vibe lifecycle hook event.
     Returns: None after processing or ignoring the event.
     """
     print(f"payload={payload}", file=sys.stderr)
-    if payload.get("hook_event_name") != "session_start" or payload.get("parent_session_id"):
+    if payload.get("parent_session_id"):
+        print(None, file=sys.stderr)
+        return
+    event = payload.get("hook_event_name")
+    if event in {"pre_agent", "post_agent"}:
+        token = os.environ.get("CODEX_AGENT_RUN_ID", "").strip()
+        if token:
+            command = [str(Path.home() / ".local/bin/codex-agent-tracker")]
+            if event == "pre_agent":
+                command += ["turn-start", "--token", token, "--turn-id", str(payload.get("turn_id") or ""),
+                            "--prompt", str(payload.get("prompt") or "")]
+            else:
+                command += ["turn-complete", "--token", token, "--status", "0"]
+            subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, check=False, timeout=10)
+        print(None, file=sys.stderr)
+        return
+    if event != "session_start":
         print(None, file=sys.stderr)
         return
     runtime_id = payload.get("session_id")
@@ -92,7 +121,7 @@ def main(arguments: list[str]) -> int:
             capture(payload)
         else:
             raise ValueError("expected --install VIBE_HOME or a hook payload")
-    except (OSError, ValueError, tomllib.TOMLDecodeError) as exc:
+    except (OSError, ValueError, subprocess.TimeoutExpired, tomllib.TOMLDecodeError) as exc:
         print(f"Vibe hook: {exc}", file=sys.stderr)
         print(1, file=sys.stderr)
         return 1
