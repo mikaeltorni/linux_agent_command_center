@@ -2668,6 +2668,14 @@ Unknown plans do not show a weekly forecast; their weekly usage and reset remain
 visible. Enterprise/Edu flexible pricing has no fixed limits, but the account
 plan label alone does not identify whether flexible pricing applies.
 
+When the sibling taskbar poller has a current Mistral Vibe reading, the AFK
+display also shows the monthly Vibe Code allowance remaining and the local
+reset date and time. Sign in with `va`, then run
+`bash ../linux_taskbar_agentic_coding_cli_status_bar/install.sh --select vibe_monitor`
+from the ACC checkout and restart the poller with
+`systemctl --user restart agentic-cli-status.service`. The AFK display uses
+the same status file as the taskbar. No browser cookie is required.
+
 Forecasts show the projected limit time and its hours-and-minutes difference
 from reset. Red means the projection is before reset; green means it is at or
 after reset. A projection after reset is an extrapolation at the current rate,
