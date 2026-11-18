@@ -2806,3 +2806,41 @@ def test_afk_cards_use_available_vertical_space(monkeypatch):
         footer = next(call.args[1] for call in canvas.create_text.call_args_list if call.kwargs.get("text") == "DAILY ACTIVITY")
         assert max(card[3] for card in cards) <= footer, (height, cards, footer)
     print(None)
+
+
+def test_afk_dashboard_shows_vibe_allowance_and_reset(monkeypatch):
+    """Render the Vibe monthly window from the shared taskbar snapshot.
+
+    Parameters: monkeypatch - isolated canvas fonts and fixed clock.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import importlib.util
+    from datetime import datetime
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    spec = importlib.util.spec_from_file_location("afk_vibe_usage", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module.time, "time", lambda: 1794996464)
+    monkeypatch.setattr(module.tkfont, "Font", lambda **kwargs: SimpleNamespace(measure=lambda text: len(text) * 7))
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 1920
+    canvas.winfo_height.return_value = 1080
+    reset = 1796083200
+    known = {"available": True, "windows": [{"label": "month", "used_percent": 17.5, "resets_at": reset}]}
+    when = datetime.fromtimestamp(reset).astimezone().strftime("%d %b %Y %H:%M %Z")
+    for vibe, expected in (
+        (known, {"Mistral Vibe", "Monthly allowance 82.5% left", f"Resets {when}"}),
+        ({**known, "windows": [{"label": "month", "used_percent": 100}]},
+         {"Mistral Vibe", "Monthly allowance 0% left", "Reset time unavailable"}),
+        ({**known, "stale": True}, set()),
+        ({"available": False, "windows": []}, set()),
+    ):
+        canvas.reset_mock()
+        module.draw_dashboard(canvas, {"codex_status": {"clis": {"vibe": vibe}}})
+        texts = {call.kwargs.get("text") for call in canvas.create_text.call_args_list}
+        assert expected <= texts, (vibe, texts)
+        assert ("Mistral Vibe" in texts) == bool(expected), (vibe, texts)
+    print(None)
