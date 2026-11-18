@@ -7019,6 +7019,8 @@ def launch_agent(
         command.append("-i")
         if prompt:
             command.append(prompt)
+    elif kind == "codex" and os.environ.get(RATE_LIMIT_PROBE_ENV, "").strip().lower() in TRUTHY:
+        command.extend(["exec", "--skip-git-repo-check", prompt])
     elif prompt:
         command.append(cline_positional_prompt(prompt) if kind == "cline" else prompt)
     exec_agent_command(

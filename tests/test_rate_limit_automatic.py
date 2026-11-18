@@ -435,3 +435,27 @@ def test_automatic_s_never_probes_nonfull_expired_observation(monkeypatch, tmp_p
     assert probes == []
     assert polls == []
     print(None)
+
+
+def test_probe_public_launch_uses_noninteractive_codex_exec(monkeypatch, tmp_path):
+    """Send the probe through noninteractive Codex so trust prompts cannot block it.
+
+    Parameters: monkeypatch - pytest isolation fixture; tmp_path - isolated project.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    from contextlib import nullcontext
+    from test_acc_rate_limit_refresh import load_tracker_module
+    tracker = load_tracker_module()
+    commands = []
+    monkeypatch.setenv("ACC_RATE_LIMIT_PROBE", "1")
+    monkeypatch.delenv("ACC_CODEX_INSTANCE", raising=False)
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda _cwd=None: str(tmp_path))
+    monkeypatch.setattr(tracker, "human_project_name", lambda _path: "test")
+    monkeypatch.setattr(tracker, "locked_state", lambda: nullcontext({"agents": {}}))
+    monkeypatch.setattr(tracker, "agent_metadata_env", lambda *_args: {})
+    monkeypatch.setattr(tracker, "attach_phrase_automation_linkage", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(tracker, "exec_agent_command", lambda _kind, _path, _env, command: commands.append(list(command)))
+    assert tracker.main(["ca", "-ng", "-nn", "-6", "-l", "Do not think. Say nothing."]) == 127
+    assert commands[0][-3:] == ["exec", "--skip-git-repo-check", "Do not think. Say nothing."]
+    print(None)
