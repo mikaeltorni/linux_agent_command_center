@@ -974,6 +974,19 @@ WORKSPACE_BADGE_COLORS = (
 )
 
 
+def workspace_number(row):
+    """Read a valid workspace number or the sentinel for an unassigned card.
+
+    Parameters: row - published agent session.
+    Returns: positive workspace number or zero.
+    """
+    print(f"row={row}")
+    workspace = row.get("workspace")
+    result = workspace if isinstance(workspace, int) and not isinstance(workspace, bool) and workspace > 0 else 0
+    print(result)
+    return result
+
+
 def draw_dashboard(canvas, snapshot):
     """Draw a color-coded card for every published agent on the dashboard.
 
@@ -1031,121 +1044,114 @@ def draw_dashboard(canvas, snapshot):
         limit_row += max(1, (len(windows) + 1) // 2)
     gap, margin, top = int(20 * scale), int(48 * scale), int((165 + 50 * limit_rows) * scale)
     card_height = int(155 * scale)
-    groups = {}
-    for row in rows:
-        workspace = row.get("workspace")
-        workspace = workspace if isinstance(workspace, int) and not isinstance(workspace, bool) and workspace > 0 else 0
-        groups.setdefault(workspace, []).append(row)
+    cards = [(workspace_number(row), row) for row in rows]
+    cards.sort(key=lambda card: (card[0] == 0, card[0]))
     header_background = canvas.create_rectangle(0, 0, width, top, fill="#0a1421", outline="")
     canvas.tag_lower(header_background)
     canvas.addtag_all("afk-header")
     footer_top = max(0, height - 230 * scale)
-    max_columns = min(5, max(1, int((width - 2 * margin) // (300 * scale))))
-    columns_for_view = max_columns
-    for candidate in range(1, max_columns + 1):
-        required = sum(((len(agents) + candidate - 1) // candidate) * (card_height + gap) + gap for agents in groups.values())
-        if top + required <= footer_top:
-            columns_for_view = candidate
+    max_columns = min(5, max(1, len(cards)), max(1, int((width - 2 * margin) // (300 * scale))))
+    card_stride = card_height + gap
+    for columns in range(1, max_columns + 1):
+        row_count = math.ceil(len(cards) / columns)
+        cards_bottom = top + max(0, row_count * card_stride - gap)
+        if cards_bottom <= footer_top:
             break
-    cursor = top
-    for workspace, agents in sorted(groups.items(), key=lambda item: (item[0] == 0, item[0])):
+    card_width = min((width - margin * 2 - gap * (columns - 1)) / columns, 900 * scale)
+    badge_size = int(11 * scale)
+    for index, (workspace, row) in enumerate(cards):
+        x = margin + (index % columns) * (card_width + gap)
+        y = top + (index // columns) * card_stride
         badge = f"W{workspace}" if workspace else "W?"
         badge_color = WORKSPACE_BADGE_COLORS[min(workspace, len(WORKSPACE_BADGE_COLORS)) - 1] if workspace else "#9a9996"
-        badge_size = int(11 * scale)
         badge_width = measure_card_text(canvas, badge, badge_size, True)
-        columns = min(columns_for_view, len(agents))
-        card_width = min((width - margin * 2 - gap * (columns - 1)) / columns, 900 * scale)
-        for index, row in enumerate(agents):
-            x = margin + (index % columns) * (card_width + gap)
-            y = cursor + (index // columns) * (card_height + gap)
-            phase = str(row.get("phase") or "UNKNOWN").upper()
-            queued = queued_seconds(row) is not None
-            color = "#f5c451" if queued else palette.get(phase, "#8ca3bb")
-            kind = str(row.get("kind") or "agent").upper()
-            title = str(row.get("title") or "").strip()
-            if not title or title == str(row.get("tmux_name") or row.get("key") or ""):
-                title = f"{kind.title()} session"
-            max_title = max(12, min(38, int((card_width - 40 * scale) / (14 * scale))))
-            title = clip_card_text(title, max_title)
-            project = str(row.get("project_path") or row.get("worktree") or "No project")
-            project = clip_card_text(Path(project).name or project, max_title + 5)
-            duration = None if queued else elapsed_run_time(row.get("run_started_at"), datetime.now(timezone.utc))
-            model = str(row.get("model") or "")
-            branch = str(row.get("branch") or "")
-            progress_label, fraction, eta = session_progress(row)
-            canvas.create_rectangle(x + 4 * scale, y + 5 * scale, x + card_width + 4 * scale, y + card_height + 5 * scale, fill="#071019", outline="")
-            canvas.create_rectangle(x, y, x + card_width, y + card_height, fill="#142235", outline="#344d63", width=2)
-            blocks = workflow_segments(row.get("workflow"), card_width)
-            field_colors = {"#5ca8ff": "#1b344e", "#ae81ff": "#322b4a", "#37d3be": "#173d3c", "#eeab57": "#443524", "#ffc64f": "#453b27", "#484d59": "#242c39", "#303440": "#192534"}
-            if blocks:
-                for start, end, block_color in blocks:
-                    canvas.create_rectangle(x + start, y, x + end, y + card_height, fill=field_colors.get(block_color, "#192534"), outline="", tags="progress-field")
-                    canvas.create_rectangle(x + start, y + card_height - 9 * scale, x + end, y + card_height, fill=block_color, outline="")
-            else:
-                canvas.create_rectangle(x, y + card_height - 9 * scale, x + card_width, y + card_height, fill="#303440", outline="")
-                if fraction is not None and fraction > 0:
-                    canvas.create_rectangle(x, y, x + card_width * fraction, y + card_height, fill="#453b27", outline="", tags="progress-field")
-                    canvas.create_rectangle(x, y + card_height - 9 * scale, x + card_width * fraction, y + card_height, fill="#ffc64f", outline="")
-            canvas.create_rectangle(x, y, x + card_width, y + card_height, fill="", outline="#344d63", width=2)
-            canvas.create_rectangle(x, y, x + card_width, y + 6, fill=color, outline=color)
-            icon = provider_icon(canvas, row.get("kind"), scale)
-            if icon is not None:
-                canvas.create_image(x + 30 * scale, y + 24 * scale, image=icon, anchor="center")
-            title_inset = (50 if icon is not None else 20) * scale
-            title_width = max(1, card_width - title_inset - 28 * scale - badge_width)
-            title_size = int(16 * scale)
-            canvas.create_text(x + title_inset, y + 12 * scale, anchor="nw",
-                               text=fit_card_text(canvas, title, title_width, title_size, True),
-                               fill="#f2f7ff", font=("Sans", title_size, "bold"), width=title_width)
-            canvas.create_text(x + card_width - 20 * scale, y + 12 * scale, anchor="ne",
-                               text=badge, fill=badge_color, font=("Sans", badge_size, "bold"))
-            if duration:
-                canvas.create_text(x + 20 * scale, y + 39 * scale, anchor="nw", text=fit_card_text(canvas, duration, card_width - 40 * scale, int(12 * scale), True), fill=color, font=("Sans", int(12 * scale), "bold"), width=card_width - 40 * scale)
-            left_width = card_width * 0.52 - 20 * scale
-            detail_width = card_width * 0.43 - 20 * scale
-            if card_width < 450 * scale:
-                phase_label, separator, count_label = progress_label.partition("  ·  ")
-                phase_label = clip_card_text(phase_label, max(8, int(detail_width / (7 * scale))))
-                progress_label = phase_label + (" · " + count_label if separator else "")
-            canvas.create_text(x + 20 * scale, y + 65 * scale, anchor="nw", text=fit_card_text(canvas, project, left_width, int(11 * scale)), fill="#d5e2f0", font=("Sans", int(11 * scale)), width=left_width)
-            tag = codex_instance_tag(row.get("codex_instance"), instance_count) if kind == "CODEX" else None
-            if tag:
-                canvas.create_text(x + 20 * scale, y + 90 * scale, anchor="nw", text=tag[0], fill=tag[1], font=("Sans", int(11 * scale), "bold"), width=40 * scale)
-                model_x, model_width = x + 60 * scale, max(1, left_width - 40 * scale)
-                model_text = "  •  ".join(part for part in (model, branch) if part)
-            else:
-                model_x, model_width = x + 20 * scale, left_width
-                model_text = "  •  ".join(part for part in (kind, model, branch) if part)
-            effort = str(row.get("reasoning_effort") or "").strip().lower()
-            effort_colors = {"minimal": "#70e7a4", "low": "#42e68b", "medium": "#b5dd59", "high": "#ffc64f", "xhigh": "#ff9860", "max": "#f37cbd", "ultra": "#c39bff"}
-            if effort in effort_colors:
-                model_text = "  •  ".join(part for part in (("" if tag else kind), model) if part)
-                effort_label = effort.upper()
-                effort_width = measure_card_text(canvas, effort_label, int(10 * scale), True)
-                gap_width = 8 * scale
-                available_model = max(1, model_width - effort_width - gap_width)
-                fitted_model = fit_card_text(canvas, model_text, available_model, int(11 * scale))
-                measured_model = measure_card_text(canvas, fitted_model, int(11 * scale))
-                canvas.create_text(model_x, y + 90 * scale, anchor="nw", text=fitted_model, fill="#95a8bd", font=("Sans", int(11 * scale)), width=available_model)
-                effort_x = model_x + min(measured_model, available_model) + gap_width
-                canvas.create_text(effort_x, y + 90 * scale, anchor="nw", text=effort_label, fill=effort_colors[effort], font=("Sans", int(10 * scale), "bold"))
-                branch_x = effort_x + effort_width + gap_width
-                branch_width = max(0, model_x + model_width - branch_x)
-                if branch and branch_width > 10 * scale:
-                    branch_text = fit_card_text(canvas, "• " + branch, branch_width, int(11 * scale))
-                    canvas.create_text(branch_x, y + 90 * scale, anchor="nw", text=branch_text, fill="#95a8bd", font=("Sans", int(11 * scale)), width=branch_width)
-            else:
-                canvas.create_text(model_x, y + 90 * scale, anchor="nw", text=fit_card_text(canvas, model_text, model_width, int(11 * scale)), fill="#95a8bd", font=("Sans", int(11 * scale)), width=model_width)
-            canvas.create_text(x + card_width - 20 * scale, y + 65 * scale, anchor="ne", text=fit_card_text(canvas, progress_label, detail_width, int(10 * scale), True), fill="#e1e8ec", font=("Sans", int(10 * scale), "bold"), width=detail_width, justify="right")
-            canvas.create_text(x + card_width - 20 * scale, y + 95 * scale, anchor="ne", text=fit_card_text(canvas, eta, detail_width, int(11 * scale)), fill="#c1d2df", font=("Sans", int(11 * scale)), width=detail_width, justify="right")
-            context = row.get("session_context")
-            if isinstance(context, dict) and isinstance(context.get("text"), str) and context["text"].strip():
-                is_goal = context.get("kind") == "goal"
-                context_text = clip_card_text(compact_context_images(context["text"]), max(20, int((card_width - 40 * scale) / (7 * scale))))
-                canvas.create_text(x + 20 * scale, y + 121 * scale, anchor="nw", text=fit_card_text(canvas, context_text, card_width - 40 * scale, int(10 * scale)), fill="#c59af4" if is_goal else "#a9bac8", font=("Sans", int(10 * scale)), width=card_width - 40 * scale)
-        cursor += ((len(agents) + columns - 1) // columns) * (card_height + gap) + gap
+        phase = str(row.get("phase") or "UNKNOWN").upper()
+        queued = queued_seconds(row) is not None
+        color = "#f5c451" if queued else palette.get(phase, "#8ca3bb")
+        kind = str(row.get("kind") or "agent").upper()
+        title = str(row.get("title") or "").strip()
+        if not title or title == str(row.get("tmux_name") or row.get("key") or ""):
+            title = f"{kind.title()} session"
+        max_title = max(12, min(38, int((card_width - 40 * scale) / (14 * scale))))
+        title = clip_card_text(title, max_title)
+        project = str(row.get("project_path") or row.get("worktree") or "No project")
+        project = clip_card_text(Path(project).name or project, max_title + 5)
+        duration = None if queued else elapsed_run_time(row.get("run_started_at"), datetime.now(timezone.utc))
+        model = str(row.get("model") or "")
+        branch = str(row.get("branch") or "")
+        progress_label, fraction, eta = session_progress(row)
+        canvas.create_rectangle(x + 4 * scale, y + 5 * scale, x + card_width + 4 * scale, y + card_height + 5 * scale, fill="#071019", outline="")
+        canvas.create_rectangle(x, y, x + card_width, y + card_height, fill="#142235", outline="#344d63", width=2)
+        blocks = workflow_segments(row.get("workflow"), card_width)
+        field_colors = {"#5ca8ff": "#1b344e", "#ae81ff": "#322b4a", "#37d3be": "#173d3c", "#eeab57": "#443524", "#ffc64f": "#453b27", "#484d59": "#242c39", "#303440": "#192534"}
+        if blocks:
+            for start, end, block_color in blocks:
+                canvas.create_rectangle(x + start, y, x + end, y + card_height, fill=field_colors.get(block_color, "#192534"), outline="", tags="progress-field")
+                canvas.create_rectangle(x + start, y + card_height - 9 * scale, x + end, y + card_height, fill=block_color, outline="")
+        else:
+            canvas.create_rectangle(x, y + card_height - 9 * scale, x + card_width, y + card_height, fill="#303440", outline="")
+            if fraction is not None and fraction > 0:
+                canvas.create_rectangle(x, y, x + card_width * fraction, y + card_height, fill="#453b27", outline="", tags="progress-field")
+                canvas.create_rectangle(x, y + card_height - 9 * scale, x + card_width * fraction, y + card_height, fill="#ffc64f", outline="")
+        canvas.create_rectangle(x, y, x + card_width, y + card_height, fill="", outline="#344d63", width=2)
+        canvas.create_rectangle(x, y, x + card_width, y + 6, fill=color, outline=color)
+        icon = provider_icon(canvas, row.get("kind"), scale)
+        if icon is not None:
+            canvas.create_image(x + 30 * scale, y + 24 * scale, image=icon, anchor="center")
+        title_inset = (50 if icon is not None else 20) * scale
+        title_width = max(1, card_width - title_inset - 28 * scale - badge_width)
+        title_size = int(16 * scale)
+        canvas.create_text(x + title_inset, y + 12 * scale, anchor="nw",
+                           text=fit_card_text(canvas, title, title_width, title_size, True),
+                           fill="#f2f7ff", font=("Sans", title_size, "bold"), width=title_width)
+        canvas.create_text(x + card_width - 20 * scale, y + 12 * scale, anchor="ne",
+                           text=badge, fill=badge_color, font=("Sans", badge_size, "bold"))
+        if duration:
+            canvas.create_text(x + 20 * scale, y + 39 * scale, anchor="nw", text=fit_card_text(canvas, duration, card_width - 40 * scale, int(12 * scale), True), fill=color, font=("Sans", int(12 * scale), "bold"), width=card_width - 40 * scale)
+        left_width = card_width * 0.52 - 20 * scale
+        detail_width = card_width * 0.43 - 20 * scale
+        if card_width < 450 * scale:
+            phase_label, separator, count_label = progress_label.partition("  ·  ")
+            phase_label = clip_card_text(phase_label, max(8, int(detail_width / (7 * scale))))
+            progress_label = phase_label + (" · " + count_label if separator else "")
+        canvas.create_text(x + 20 * scale, y + 65 * scale, anchor="nw", text=fit_card_text(canvas, project, left_width, int(11 * scale)), fill="#d5e2f0", font=("Sans", int(11 * scale)), width=left_width)
+        tag = codex_instance_tag(row.get("codex_instance"), instance_count) if kind == "CODEX" else None
+        if tag:
+            canvas.create_text(x + 20 * scale, y + 90 * scale, anchor="nw", text=tag[0], fill=tag[1], font=("Sans", int(11 * scale), "bold"), width=40 * scale)
+            model_x, model_width = x + 60 * scale, max(1, left_width - 40 * scale)
+            model_text = "  •  ".join(part for part in (model, branch) if part)
+        else:
+            model_x, model_width = x + 20 * scale, left_width
+            model_text = "  •  ".join(part for part in (kind, model, branch) if part)
+        effort = str(row.get("reasoning_effort") or "").strip().lower()
+        effort_colors = {"minimal": "#70e7a4", "low": "#42e68b", "medium": "#b5dd59", "high": "#ffc64f", "xhigh": "#ff9860", "max": "#f37cbd", "ultra": "#c39bff"}
+        if effort in effort_colors:
+            model_text = "  •  ".join(part for part in (("" if tag else kind), model) if part)
+            effort_label = effort.upper()
+            effort_width = measure_card_text(canvas, effort_label, int(10 * scale), True)
+            gap_width = 8 * scale
+            available_model = max(1, model_width - effort_width - gap_width)
+            fitted_model = fit_card_text(canvas, model_text, available_model, int(11 * scale))
+            measured_model = measure_card_text(canvas, fitted_model, int(11 * scale))
+            canvas.create_text(model_x, y + 90 * scale, anchor="nw", text=fitted_model, fill="#95a8bd", font=("Sans", int(11 * scale)), width=available_model)
+            effort_x = model_x + min(measured_model, available_model) + gap_width
+            canvas.create_text(effort_x, y + 90 * scale, anchor="nw", text=effort_label, fill=effort_colors[effort], font=("Sans", int(10 * scale), "bold"))
+            branch_x = effort_x + effort_width + gap_width
+            branch_width = max(0, model_x + model_width - branch_x)
+            if branch and branch_width > 10 * scale:
+                branch_text = fit_card_text(canvas, "• " + branch, branch_width, int(11 * scale))
+                canvas.create_text(branch_x, y + 90 * scale, anchor="nw", text=branch_text, fill="#95a8bd", font=("Sans", int(11 * scale)), width=branch_width)
+        else:
+            canvas.create_text(model_x, y + 90 * scale, anchor="nw", text=fit_card_text(canvas, model_text, model_width, int(11 * scale)), fill="#95a8bd", font=("Sans", int(11 * scale)), width=model_width)
+        canvas.create_text(x + card_width - 20 * scale, y + 65 * scale, anchor="ne", text=fit_card_text(canvas, progress_label, detail_width, int(10 * scale), True), fill="#e1e8ec", font=("Sans", int(10 * scale), "bold"), width=detail_width, justify="right")
+        canvas.create_text(x + card_width - 20 * scale, y + 95 * scale, anchor="ne", text=fit_card_text(canvas, eta, detail_width, int(11 * scale)), fill="#c1d2df", font=("Sans", int(11 * scale)), width=detail_width, justify="right")
+        context = row.get("session_context")
+        if isinstance(context, dict) and isinstance(context.get("text"), str) and context["text"].strip():
+            is_goal = context.get("kind") == "goal"
+            context_text = clip_card_text(compact_context_images(context["text"]), max(20, int((card_width - 40 * scale) / (7 * scale))))
+            canvas.create_text(x + 20 * scale, y + 121 * scale, anchor="nw", text=fit_card_text(canvas, context_text, card_width - 40 * scale, int(10 * scale)), fill="#c59af4" if is_goal else "#a9bac8", font=("Sans", int(10 * scale)), width=card_width - 40 * scale)
     visible_height = max(1, footer_top - top)
-    overflow = max(0, cursor - footer_top)
+    overflow = max(0, cards_bottom - footer_top)
     if overflow:
         canvas.addtag_all("afk-cards")
         canvas.dtag("afk-header", "afk-cards")
