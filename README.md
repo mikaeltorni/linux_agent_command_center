@@ -1700,28 +1700,26 @@ The public orchestration commands are
 `agent-command-center clarify --voice <voice> --project-name <name>`.
 `ATTS_ANNOUNCE_WORKSPACE=0` disables the workspace suffix.
 
-The runtime's end message hook triggers finish TTS. The tracker forwards that
-hook through `agent-command-center turn-complete`; its `finish` command only
-retires a wrapper when the process exits. Session log `task_complete` events
-update the run timer and queue without producing per-agent done speech.
-Opening a background terminal or closing a saved session in Phrase Automation
-also leaves per-agent done speech to the end hook. The global running-to-zero
-announcement below is independent of that hook.
+The runtime's end message hook triggers finish TTS through
+`agent-command-center turn-complete`. The `finish` command retires a wrapper
+when its process exits. Native session `task_complete` records update the
+run timer and queue and can reserve the global announcement while the end hook
+arrives. Opening a background terminal or closing a saved session in Phrase
+Automation leaves ordinary per-agent completion speech to the end hook.
 
-Whenever the shared running-agent count drops from a positive number to zero,
-ACC announces “All agents finished.” This includes completion, rate limits,
-interruptions, waiting for input, and the last running window closing or
-disappearing. Both the background status publisher and public lifecycle/watch
-commands observe the transition; native starts are recorded even when a whole
-turn arrives in one scan. Idle sessions and the brief completed-task display
-do not count as running work.
+When the last running agent completes, ACC plays one announcement, such as
+“All agents finished with Project widget done with testing.” The tracker uses
+the last agent's completion message, cached feature title, or usual fallback
+wording. If the status publisher sees a tracked completion first, it gives the
+end hook up to 10 seconds to deliver the announcement, then uses the same
+wording itself. A late hook for that turn does not replay the message.
 
-When the end hook observes the transition first, its done announcement appends
-the sentence: “Project widget done with testing. All agents finished.” Other
-paths queue the sentence separately, without waiting for an end hook. A shared
-persisted record prevents repeat polling, concurrent observers, stale snapshots,
-and late hooks from repeating it. Resuming work rearms the next transition;
-starting up with no work does not announce. Silent mode still mutes this speech.
+When the running count reaches zero without a completion message, ACC says
+“All agents finished.” This covers cases such as a rate limit, interruption,
+waiting for input, or a window disappearing. Idle sessions and the brief
+completed-task display do not count as running work. Resuming work rearms the
+next transition, and starting with no work stays quiet. Silent mode mutes
+these announcements.
 
 ### Silent mode
 
