@@ -484,28 +484,35 @@ def workflow_interaction(progress: WorkflowProgress) -> dict:
     return result
 
 
-def parse_native_workflow_prompt(item: dict) -> tuple[str, float] | None:
-    """Extract actual user prompts while excluding instructions and goal envelopes.
+def parse_native_workflow_prompt(item: dict, started_turn: str = '') -> tuple[str, float] | None:
+    """Read user messages that can change the workflow activity.
 
-    Parameters: item - decoded native rollout record.
-    Returns: parsed activity and UTC epoch, or None for non-prompt records.
+    Parameters: item - decoded native rollout record; started_turn - observed native turn id.
+    Returns: activity and UTC epoch, or None if the message leaves the workflow unchanged.
     """
-    print(f'item={item}')
+    print(f'item={item} started_turn={started_turn}')
     result = None
     payload = item.get('payload') or {}
     if not isinstance(payload, dict):
         print(None)
         return None
     text = ''
+    turn_id = payload.get('turn_id')
     if item.get('type') == 'event_msg' and payload.get('type') == 'user_message':
         text = payload.get('message', '')
     elif item.get('type') == 'response_item' and payload.get('type') == 'message' and payload.get('role') == 'user':
         text = ' '.join(c.get('text', '') for c in payload.get('content', []) if isinstance(c, dict))
+        metadata = payload.get('internal_chat_message_metadata_passthrough')
+        if isinstance(metadata, dict):
+            turn_id = metadata.get('turn_id')
     if isinstance(text, str) and text and not text.lstrip().startswith(('# AGENTS.md', '<environment_context>', '<codex_internal_context')):
         try:
             stamp = datetime.fromisoformat(item['timestamp'].replace('Z', '+00:00'))
-            if stamp.tzinfo:
-                result = workflow_prompt_mode(text), stamp.timestamp()
+            mode = workflow_prompt_mode(text)
+            # The native start already established this turn's task boundary.
+            # A message within it can add evidence without requiring a new plan.
+            if stamp.tzinfo and (mode != 'task' or not started_turn or turn_id != started_turn):
+                result = mode, stamp.timestamp()
         except (KeyError, ValueError, TypeError, AttributeError):
             pass
     print(result)
@@ -645,7 +652,7 @@ class NativeWorkflowStarts:
                     if not any(word in line for word in (b'"task_started"', b'"task_complete"', b'"turn_aborted"', b'"user_message"', b'"role": "user"', b'"role":"user"')):
                         continue
                     try:
-                        prompt = parse_native_workflow_prompt(json.loads(line))
+                        prompt = parse_native_workflow_prompt(json.loads(line), cursor['turn'])
                     except (ValueError, TypeError):
                         prompt = None
                     if prompt:
