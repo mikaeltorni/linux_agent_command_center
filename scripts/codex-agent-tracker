@@ -4961,7 +4961,7 @@ def process_session_line(state: dict, path: Path, line: str) -> bool:
     context_by_path = state.setdefault("session_context", {})
     context = context_by_path.setdefault(path_key, {})
 
-    native_prompt = parse_native_workflow_prompt(item)
+    native_prompt = parse_native_workflow_prompt(item, context.get('turn_id', ''))
     if native_prompt and item.get('type') == 'response_item':
         agent = best_agent_for_session(state, path, context.get('cwd'))
         context['workflow_mode'] = native_prompt[0]
@@ -5065,8 +5065,8 @@ def process_session_line(state: dict, path: Path, line: str) -> bool:
         context["last_user_message_timestamp"] = timestamp
         message = payload.get("message") or ""
         agent = best_agent_for_session(state, path, context.get("cwd"))
-        if message and agent.get("token"):
-            context['workflow_mode'] = workflow_prompt_mode(message)
+        if native_prompt and agent.get("token"):
+            context['workflow_mode'] = native_prompt[0]
             restart_agent_workflow(agent, timestamp or now(), message, turn_id=context.get('turn_id', ''))
         maybe_mark_phrase_automation_note_done(agent, message, log=append_log)
         agent["task_description"] = normalize_task_description(message)
@@ -5147,7 +5147,7 @@ def recover_registered_session_turns(state: dict, files: list[Path]) -> None:
                             continue
                         if item.get("type") in {"session_meta", "turn_context"}:
                             cwd = payload.get("cwd") or cwd
-                        prompt = parse_native_workflow_prompt(item)
+                        prompt = parse_native_workflow_prompt(item, latest_start[0] if latest_start else '')
                         if prompt:
                             latest_mode = prompt[0]
                             latest_prompt_at = prompt[1]

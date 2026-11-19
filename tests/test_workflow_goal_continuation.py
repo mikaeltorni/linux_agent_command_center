@@ -173,3 +173,56 @@ def test_goal_continuation_cannot_make_an_unupdated_user_plan_current(session, t
     write_plan(plan, 'in_progress', clock['epoch'] + 1)
     assert model.agent_workflow_payload(row)['label'] == '3.2 Write code · 1 out of 3'
     print(None)
+
+
+@pytest.mark.parametrize('source', ['scanner', 'observer', 'recovery'])
+@pytest.mark.parametrize('goal', [True, False])
+def test_native_steering_keeps_visible_workflow_progress(session, tmp_path, source, goal):
+    """Replay the folder-picker update within an already-started native turn.
+
+    Parameters: session - isolated public tracker; tmp_path - private account;
+        source - scanner, independent observer, or startup recovery; goal - goal-triggered turn.
+    Returns: None.
+    """
+    print(f'session={session} tmp_path={tmp_path} source={source} goal={goal}')
+    tracker, state, row, plan, second, clock, path = native_fixture(session, tmp_path)
+    epoch = clock['epoch']
+    turn = '01a1f3ec-25bd-7bc1-810a-a0550ea6ec36'
+    start = goal_start(epoch, turn) if goal else native_event('task_started', epoch, turn)
+    update = json.dumps({
+        'timestamp': datetime.fromtimestamp(epoch + 245, timezone.utc).isoformat(),
+        'type': 'response_item',
+        'payload': {'type': 'message', 'role': 'user', 'content': [
+            {'type': 'input_text', 'text': 'it just freezes there not showing any folders anymore'}],
+            'internal_chat_message_metadata_passthrough': {'turn_id': turn,
+                'content_item_kinds': ['user.text'],
+                'content_item_metadata': [{'provenance': {'type': 'user'}}]}}}) + '\n'
+    original = write_plan(plan, 'in_progress', epoch + 37)
+    other = second.read_bytes()
+    host, _ = _host_with_mock_display()
+    host.set_workflow_project(str(plan))
+    observer = workflow.NativeWorkflowStarts(tmp_path)
+    observer.refresh(state, [row])
+    observer.poll()
+    if source == 'scanner':
+        tracker.process_session_line(state, path, start)
+        tracker.process_session_line(state, path, update)
+    else:
+        with path.open('a') as stream:
+            stream.write(start + update)
+        if source == 'recovery':
+            tracker.recover_registered_session_turns(state, [path])
+        else:
+            observer.poll()
+
+    expected = '3.2 Write code · 1 out of 3'
+    assert model.agent_workflow_payload(row)['label'] == expected
+    host._refresh_workflow()
+    assert host.workflow.spec.text() == expected
+    assert plan.read_text() == original
+    assert second.read_bytes() == other
+    assert workflow.read_workflow_request_time(plan) == int(epoch * 1_000_000_000)
+
+    tracker.process_session_line(state, path, native_event('task_started', epoch + 300, 'next-task'))
+    assert model.agent_workflow_payload(row)['label'] == 'Establish worktree · Awaiting plan'
+    print(None)
