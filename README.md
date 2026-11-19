@@ -2634,11 +2634,13 @@ bash install.sh --uninstall codex_wrapper
 ### AFK agent status display (prototype)
 
 The optional `afk_indicator` installer component shows published ACC agent
-statuses as color-coded agent cards grouped by the workspace used by the ACC
-status bar after desktop inactivity. Only sessions in the tracker’s `RUNNING`
-phase and sessions with a future auto-continue deadline appear; ordinary
-completed, stopped, and waiting sessions are omitted. The window stays hidden
-when neither an agent is running nor a resume is scheduled, and appears again
+statuses as color-coded agent cards after desktop inactivity. Each card has
+a workspace badge in its top-right corner, such as `W4` or `W5`, using the
+bottom taskbar's colors. Unassigned sessions show a gray `W?` and sort last.
+Cards follow workspace order in one grid and can share a row across workspaces.
+Only sessions in the tracker’s `RUNNING` phase and sessions with a future
+auto-continue deadline appear. The window stays hidden when neither an agent
+is running nor a resume is scheduled, and appears again
 when one becomes eligible while the desktop is idle. Scheduled cards show their
 resume countdown. Cards wrap into wider rows when the available space permits,
 while crowded displays cycle through the cards above the pinned activity grid.
@@ -2716,8 +2718,10 @@ packages. Other desktops and primary-monitor placement on Wayland have not
 been verified. When cards exceed the available space, the display automatically
 cycles through overlapping views of them while the activity grid stays fixed.
 
-The component is selected by default and can be deselected in the installer or
-managed separately:
+The component is selected by default. The service runs
+`acc-afk-indicator --watch` for the idle dashboard. Running `acc-afk-indicator`
+with no arguments prints the current status snapshot to the terminal. Use the
+installer and ACC timeout commands to manage the display:
 
 ```bash
 bash install.sh --select afk_indicator
