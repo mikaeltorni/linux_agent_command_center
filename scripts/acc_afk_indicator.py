@@ -869,7 +869,6 @@ def draw_daily_activity(canvas, activity, top, width, scale):
     stars = daily.get("stars", {}) if isinstance(daily.get("stars"), dict) else {}
     tokens = daily.get("tokens", {}) if isinstance(daily.get("tokens"), dict) else {}
     margin = 48 * scale
-    canvas.create_text(margin, top, anchor="nw", text="DAILY ACTIVITY", fill="#b7c9d8", font=("Sans", int(13 * scale), "bold"))
     canvas.create_text(width - margin, top, anchor="ne", text="★ STARS  /  COMMITS  /  TOKENS", fill="#7d9aab", font=("Sans", int(10 * scale), "bold"))
     header_y = top + 32 * scale
     start_y = header_y + 20 * scale

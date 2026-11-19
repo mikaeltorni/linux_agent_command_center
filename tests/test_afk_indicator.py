@@ -1661,10 +1661,11 @@ def test_afk_shows_shared_daily_activity_at_bottom(monkeypatch, tmp_path):
     (tmp_path / "daily_activity.json").write_text(json.dumps({"daily": {"commits": {day: 7}, "stars": {day: 2}, "tokens": {day: 12000}}}))
     module.watch()
     calls = canvas.create_text.call_args_list
-    heading = next(call for call in calls if call.kwargs.get("text") == "DAILY ACTIVITY")
+    heading = next(call for call in calls if call.kwargs.get("text") == "★ STARS  /  COMMITS  /  TOKENS")
     agent = next(call for call in calls if call.kwargs.get("text") == "Sample session")
     assert heading.args[1] > agent.args[1]
     texts = [str(call.kwargs.get("text", "")) for call in calls]
+    assert "DAILY ACTIVITY" not in texts, texts
     assert "★ STARS  /  COMMITS  /  TOKENS" in texts, texts
     assert "★2  7  12K" in texts, texts
     assert any(text.startswith("W") and "12K" in text for text in texts), texts
@@ -1850,7 +1851,7 @@ def test_daily_activity_is_pinned_for_sparse_and_crowded_sessions(monkeypatch):
         canvas.winfo_width.return_value = 1600
         canvas.winfo_height.return_value = 900
         module.draw_dashboard(canvas, {"entries": [{"phase": "RUNNING", "workspace": i + 1} for i in range(count)]})
-        heading = next(call for call in canvas.create_text.call_args_list if call.kwargs.get("text") == "DAILY ACTIVITY")
+        heading = next(call for call in canvas.create_text.call_args_list if call.kwargs.get("text") == "★ STARS  /  COMMITS  /  TOKENS")
         positions.append(heading.args[1])
     assert positions[0] == positions[1]
     assert 600 <= positions[0] < 900
@@ -1880,10 +1881,10 @@ def test_crowded_afk_cards_cycle_behind_pinned_activity(monkeypatch):
         module.draw_dashboard(canvas, {"entries": rows})
         offsets.append(canvas.move.call_args.args[2])
         canvas.dtag.assert_called_once_with("afk-header", "afk-cards")
-        heading = next(call for call in canvas.create_text.call_args_list if call.kwargs.get("text") == "DAILY ACTIVITY")
+        heading = next(call for call in canvas.create_text.call_args_list if call.kwargs.get("text") == "★ STARS  /  COMMITS  /  TOKENS")
         assert heading.args[1] == 670
         raised = next(i for i, call in enumerate(canvas.mock_calls) if call[0] == "tag_raise")
-        footer = next(i for i, call in enumerate(canvas.mock_calls) if call[0] == "create_text" and call.kwargs.get("text") == "DAILY ACTIVITY")
+        footer = next(i for i, call in enumerate(canvas.mock_calls) if call[0] == "create_text" and call.kwargs.get("text") == "★ STARS  /  COMMITS  /  TOKENS")
         assert raised < footer
     assert offsets[0] == 0 and offsets[2] < offsets[1] < offsets[0]
     print(None)
@@ -2029,7 +2030,7 @@ def test_afk_header_reclaims_space_below_clock(monkeypatch):
     panel = next(call for call in canvas.create_rectangle.call_args_list if call.kwargs.get("fill") == "#101f2d")
     separator = next(call for call in canvas.create_line.call_args_list if call.kwargs.get("fill") == "#2b4053")
     workspace = next(call for call in canvas.create_text.call_args_list if call.kwargs.get("text") == "WORKSPACE 1")
-    footer = next(call for call in canvas.create_text.call_args_list if call.kwargs.get("text") == "DAILY ACTIVITY")
+    footer = next(call for call in canvas.create_text.call_args_list if call.kwargs.get("text") == "★ STARS  /  COMMITS  /  TOKENS")
     assert separator.args[1] == 80
     assert panel.args[1] == 97
     assert workspace.args[1] == 215
@@ -2803,7 +2804,7 @@ def test_afk_cards_use_available_vertical_space(monkeypatch):
         cards = [call.args for call in canvas.create_rectangle.call_args_list if call.kwargs.get("fill") == "#142235"]
         assert len(cards) == 5
         assert len({card[1] for card in cards}) == expected_rows, (height, cards)
-        footer = next(call.args[1] for call in canvas.create_text.call_args_list if call.kwargs.get("text") == "DAILY ACTIVITY")
+        footer = next(call.args[1] for call in canvas.create_text.call_args_list if call.kwargs.get("text") == "★ STARS  /  COMMITS  /  TOKENS")
         assert max(card[3] for card in cards) <= footer, (height, cards, footer)
     print(None)
 
