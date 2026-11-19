@@ -390,8 +390,8 @@ def test_watcher_draws_detailed_agent_cards(monkeypatch, tmp_path):
     print(None)
 
 
-def test_watcher_groups_agents_by_published_workspace(monkeypatch, tmp_path):
-    """Group live agents using workspace bar data and show their context.
+def test_watcher_draws_workspace_badges_on_agent_cards(monkeypatch, tmp_path):
+    """Draw workspace badges from taskbar metadata on the matching cards.
 
     Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated tracker state.
     Returns: None.
@@ -409,16 +409,34 @@ def test_watcher_groups_agents_by_published_workspace(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    sessions = [
+        ("Build feature", 4, "W4", "#8997fb"),
+        ("Review changes", 5, "W5", "#9792fb"),
+        ("Check result", 9, "W9", "#c084fc"),
+        ("Unassigned task", None, "W?", "#9a9996"),
+    ]
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [
-        {"tmux_name": "acc-one", "phase": "RUNNING", "kind": "codex", "last_activity_ago": "2m"},
-        {"tmux_name": "acc-two", "phase": "RUNNING", "kind": "codex", "last_activity_ago": "5m"}]}))
+        {"tmux_name": f"acc-{index}", "phase": "RUNNING", "kind": "codex"}
+        for index in range(len(sessions))
+    ]}))
     (tmp_path / "model_status_bar.json").write_text(json.dumps({"providers": [{"agents": [
-        {"tmux_name": "acc-one", "workspace": 2, "title": "Build feature", "model": "gpt-test", "branch": "feat/demo"},
-        {"tmux_name": "acc-two", "workspace": 5, "title": "Review changes", "model": "gpt-other"}]}]}))
+        {"tmux_name": f"acc-{index}", "workspace": workspace, "title": title,
+         "model": "gpt-test", "branch": "feat/demo"}
+        for index, (title, workspace, _, _) in enumerate(sessions)
+    ]}]}))
     module.watch()
-    texts = " ".join(str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list)
-    for expected in ("WORKSPACE 2", "WORKSPACE 5", "Build feature", "Review changes", "gpt-test", "feat/demo"):
-        assert expected.lower() in texts.lower(), (expected, texts)
+    calls = canvas.create_text.call_args_list
+    labels = {call.kwargs.get("text"): call for call in calls}
+    assert "WORKSPACE 4" not in labels and "UNASSIGNED WORKSPACE" not in labels
+    assert "1 ACTIVE" not in labels
+    for title, _, label, color in sessions:
+        badge = labels[label]
+        name = labels[title]
+        assert badge.kwargs["anchor"] == "ne"
+        assert badge.kwargs["fill"] == color
+        assert badge.args[1] == name.args[1]
+        assert badge.args[0] > name.args[0] + name.kwargs["width"]
+    assert any("gpt-test" in label and "feat/demo" in label for label in labels)
     print(None)
 
 
@@ -616,7 +634,7 @@ def test_watcher_shows_only_running_sessions(monkeypatch, tmp_path):
     (tmp_path / "model_status_bar.json").write_text(json.dumps({"providers": [{"agents": [{"tmux_name": "active-work", "title": "Active work"}]}]}))
     module.watch()
     texts = " ".join(str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list)
-    assert "Active work" in texts and "1 ACTIVE" in texts
+    assert "Active work" in texts and "W?" in texts
     assert "AGENTS TRACKED" not in texts
     assert any(call.kwargs.get("anchor") == "ne" and ":" in str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list)
     for excluded in ("finished-work", "stopped-work", "waiting-work", "unknown-work"):
@@ -2028,11 +2046,11 @@ def test_afk_header_reclaims_space_below_clock(monkeypatch):
     module.draw_dashboard(canvas, {"spotify_title": "Artist - Song", "entries": [{"phase": "RUNNING", "workspace": 1}]})
     panel = next(call for call in canvas.create_rectangle.call_args_list if call.kwargs.get("fill") == "#101f2d")
     separator = next(call for call in canvas.create_line.call_args_list if call.kwargs.get("fill") == "#2b4053")
-    workspace = next(call for call in canvas.create_text.call_args_list if call.kwargs.get("text") == "WORKSPACE 1")
+    workspace = next(call for call in canvas.create_text.call_args_list if call.kwargs.get("text") == "W1")
     footer = next(call for call in canvas.create_text.call_args_list if call.kwargs.get("text") == "DAILY ACTIVITY")
     assert separator.args[1] == 80
     assert panel.args[1] == 97
-    assert workspace.args[1] == 215
+    assert workspace.args[1] == 227
     assert footer.args[1] == 670
     print(None)
 

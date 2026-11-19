@@ -967,6 +967,13 @@ def compact_context_images(text):
     return result
 
 
+# Match the bottom taskbar's panelWorkspaceColor gradient from W1 through W8.
+WORKSPACE_BADGE_COLORS = (
+    "#60a5fa", "#6ea0fa", "#7b9cfb", "#8997fb",
+    "#9792fb", "#a58dfb", "#b289fc", "#c084fc",
+)
+
+
 def draw_dashboard(canvas, snapshot):
     """Draw a color-coded card for every published agent on the dashboard.
 
@@ -1036,17 +1043,16 @@ def draw_dashboard(canvas, snapshot):
     max_columns = min(5, max(1, int((width - 2 * margin) // (300 * scale))))
     columns_for_view = max_columns
     for candidate in range(1, max_columns + 1):
-        required = sum(int(35 * scale) + ((len(agents) + candidate - 1) // candidate) * (card_height + gap) + gap for agents in groups.values())
+        required = sum(((len(agents) + candidate - 1) // candidate) * (card_height + gap) + gap for agents in groups.values())
         if top + required <= footer_top:
             columns_for_view = candidate
             break
     cursor = top
     for workspace, agents in sorted(groups.items(), key=lambda item: (item[0] == 0, item[0])):
-        heading = f"WORKSPACE {workspace}" if workspace else "UNASSIGNED WORKSPACE"
-        canvas.create_text(margin, cursor, anchor="nw", text=heading, fill="#b7c9d8", font=("Sans", int(13 * scale), "bold"))
-        group_label = "TRACKED" if any(queued_seconds(agent) is not None for agent in agents) else "ACTIVE"
-        canvas.create_text(width - margin, cursor, anchor="ne", text=f"{len(agents)} {group_label}", fill="#5ee5af", font=("Sans", int(10 * scale), "bold"))
-        cursor += int(35 * scale)
+        badge = f"W{workspace}" if workspace else "W?"
+        badge_color = WORKSPACE_BADGE_COLORS[min(workspace, len(WORKSPACE_BADGE_COLORS)) - 1] if workspace else "#9a9996"
+        badge_size = int(11 * scale)
+        badge_width = measure_card_text(canvas, badge, badge_size, True)
         columns = min(columns_for_view, len(agents))
         card_width = min((width - margin * 2 - gap * (columns - 1)) / columns, 900 * scale)
         for index, row in enumerate(agents):
@@ -1085,7 +1091,14 @@ def draw_dashboard(canvas, snapshot):
             icon = provider_icon(canvas, row.get("kind"), scale)
             if icon is not None:
                 canvas.create_image(x + 30 * scale, y + 24 * scale, image=icon, anchor="center")
-            canvas.create_text(x + (50 if icon is not None else 20) * scale, y + 12 * scale, anchor="nw", text=fit_card_text(canvas, title, card_width - (70 if icon is not None else 40) * scale, int(16 * scale), True), fill="#f2f7ff", font=("Sans", int(16 * scale), "bold"), width=card_width - (70 if icon is not None else 40) * scale)
+            title_inset = (50 if icon is not None else 20) * scale
+            title_width = max(1, card_width - title_inset - 28 * scale - badge_width)
+            title_size = int(16 * scale)
+            canvas.create_text(x + title_inset, y + 12 * scale, anchor="nw",
+                               text=fit_card_text(canvas, title, title_width, title_size, True),
+                               fill="#f2f7ff", font=("Sans", title_size, "bold"), width=title_width)
+            canvas.create_text(x + card_width - 20 * scale, y + 12 * scale, anchor="ne",
+                               text=badge, fill=badge_color, font=("Sans", badge_size, "bold"))
             if duration:
                 canvas.create_text(x + 20 * scale, y + 39 * scale, anchor="nw", text=fit_card_text(canvas, duration, card_width - 40 * scale, int(12 * scale), True), fill=color, font=("Sans", int(12 * scale), "bold"), width=card_width - 40 * scale)
             left_width = card_width * 0.52 - 20 * scale
