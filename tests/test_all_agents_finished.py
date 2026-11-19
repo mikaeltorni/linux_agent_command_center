@@ -1,17 +1,21 @@
 """Verify final-agent wording through public lifecycle commands without audio."""
 from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
+import json
 from importlib.machinery import SourceFileLoader
 import importlib.util
 from pathlib import Path
 
 import pytest
 
+import agent_status_publisher as publisher
+
 
 @pytest.mark.parametrize("other_active", [False, True])
 @pytest.mark.parametrize("completion_message", ["Project widget done with testing", ""])
 @pytest.mark.parametrize("project_path", ["", "/repo/widget"])
-def test_last_turn_appends_all_agents_finished(monkeypatch, tmp_path, other_active, completion_message, project_path):
-    """Append the final-agent sentence only after the last active turn ends.
+def test_last_turn_combines_all_agents_finished(monkeypatch, tmp_path, other_active, completion_message, project_path):
+    """Speak one combined announcement after the last active turn ends.
 
     Parameters: monkeypatch - isolated replacements; tmp_path - scratch state; other_active - sibling turn state; completion_message - explicit or fallback message; project_path - optional project folder.
     Returns: None.
@@ -66,9 +70,8 @@ def test_last_turn_appends_all_agents_finished(monkeypatch, tmp_path, other_acti
     if other_active:
         assert message == completion_message
     else:
-        assert message.endswith(". All agents finished.")
         fallback = "codex finished on widget" if project_path else "Finished working on Project widget"
-        assert message == f"{completion_message or fallback}. All agents finished."
+        assert message == f"All agents finished with {completion_message or fallback}."
     # Duplicate and stale end hooks must not repeat the suffix or alter siblings.
     assert finish.func(finish) == 0
     assert len(calls) == 1
@@ -80,5 +83,69 @@ def test_last_turn_appends_all_agents_finished(monkeypatch, tmp_path, other_acti
         assert state["agents"]["other"]["active_turn"] is False
         assert len(calls) == 2
         final_message = calls[-1][calls[-1].index("--completion-message") + 1]
-        assert final_message == "Other done. All agents finished."
+        assert final_message == "All agents finished with Other done."
+    print(None)
+
+
+@pytest.mark.parametrize("hook_timing", ["before-timeout", "after-timeout", "cached-after-timeout", "footer"])
+def test_publisher_leaves_one_announcement_for_the_last_turn(monkeypatch, tmp_path, hook_timing):
+    """Exercise a native completion observed by the publisher ahead of the public end hook.
+
+    Parameters: monkeypatch - external-effect replacements; tmp_path - shared isolated ledger; hook_timing - completion evidence and delay before hook delivery.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path} hook_timing={hook_timing}")
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    path = Path(__file__).resolve().parents[1] / "scripts/codex-agent-tracker"
+    loader = SourceFileLoader("tracker_publisher_first", str(path))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    tracker = importlib.util.module_from_spec(spec)
+    loader.exec_module(tracker)
+    calls = []
+    monkeypatch.setattr(tracker, "spawn_agent_tts", lambda argv, **kwargs: calls.append(argv))
+    monkeypatch.setattr(tracker, "announce_prompt_start_async", lambda *args: None)
+    monkeypatch.setattr(tracker, "append_log", lambda *args: None)
+    monkeypatch.setattr(tracker, "reset_prompt_workflow", lambda *args: False)
+    monkeypatch.setattr(tracker, "finish_agent_workflow", lambda *args: None)
+    monkeypatch.setattr(publisher, "publish_model_status_bar", lambda *args, **kwargs: None)
+    monkeypatch.setattr(publisher, "remember_finished_cli_windows", lambda *args, **kwargs: None)
+    monkeypatch.setattr(publisher, "attach_task_estimates", lambda *args, **kwargs: None)
+    monkeypatch.setattr(publisher.subprocess, "Popen", lambda argv, **kwargs: calls.append(argv))
+    monkeypatch.setattr(publisher.shutil, "which", lambda name: "/mock/agent-tts")
+    message = "Project widget done with testing!"
+    cached = hook_timing == "cached-after-timeout"
+    monkeypatch.setattr(tracker, "stored_completion_message", lambda *args: message if cached else "")
+    agent = {"token": "last", "kind": "codex", "voice": "af_sky",
+             "completion_message": "" if cached else message}
+    tracker.STATE_FILE.write_text(json.dumps({"boot_id": tracker.boot_id(), "agents": {"last": agent}}))
+    start = tracker.parse_args(["turn-start", "--token", "last", "--turn-id", "turn-1"])
+    assert start.func(start) == 0
+    observed_at = datetime.now(timezone.utc)
+    state = tracker.load_state()
+    agent = state["agents"]["last"]
+    if hook_timing != "footer":
+        agent.update(active_turn=False, session_completion_pending_hook=True,
+                     session_completion_turn_id="turn-1", active_completed_at=observed_at.isoformat())
+        tracker.STATE_FILE.write_text(json.dumps(state))
+    entries = [publisher.AgentStatusEntry(key="last", run_token="last", tmux_name="acc-last",
+               phase="DONE", last_activity_at=observed_at, ready_completed_at=observed_at,
+               phase_reason="completed-footer")]
+    monkeypatch.setattr(publisher, "build_agent_status_entries", lambda *args, **kwargs: entries)
+    publisher.publish_agent_status_tick(state, [], now=observed_at, state_dir=tmp_path,
+                                       apply_outlines=False, activity_state={}, rate_limit_status={})
+    assert calls == []
+    if hook_timing.endswith("after-timeout"):
+        for seconds in (11, 12):
+            publisher.publish_agent_status_tick(
+                state, [], now=observed_at + timedelta(seconds=seconds), state_dir=tmp_path,
+                apply_outlines=False, activity_state={}, rate_limit_status={},
+                completion_text=tracker.agent_completion_text,
+            )
+            assert len(calls) == 1
+    expected = "All agents finished with Project widget done with testing!"
+    finish = tracker.parse_args(["turn-complete", "--token", "last", "--turn-id", "turn-1"])
+    assert finish.func(finish) == 0
+    assert finish.func(finish) == 0
+    assert len(calls) == 1
+    assert calls[0][calls[0].index("--completion-message") + 1] == expected
     print(None)

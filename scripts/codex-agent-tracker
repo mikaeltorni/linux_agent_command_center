@@ -104,7 +104,18 @@ from rate_limit_timer import read_status as read_rate_limit_status, timer_for_ki
 from agent_workflow_status import (restart_registered_workflow, finish_registered_workflow,
     native_workflow_continuation, workflow_prompt_mode, parse_native_workflow_prompt)
 from acc_activity_stats import background_activity_publisher
-from agent_status_publisher import announce_zero_running_agents, background_status_publisher, claim_all_agents_finished, codex_thread_has_active_goal, hook_running_snapshot, provider_error_message, publish_agent_status_tick, read_status_snapshot
+from agent_status_publisher import (
+    all_agents_finished_message,
+    announce_finished_transition,
+    announce_zero_running_agents,
+    background_status_publisher,
+    claim_all_agents_finished,
+    codex_thread_has_active_goal,
+    hook_running_snapshot,
+    provider_error_message,
+    publish_agent_status_tick,
+    read_status_snapshot,
+)
 from tracker_sessions import (
     SESSION_KINDS,
     TITLE_RESCAN_INTERVAL_SECONDS,
@@ -846,8 +857,8 @@ def locked_state():
         tmp = STATE_FILE.with_suffix(".tmp")
         tmp.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         tmp.replace(STATE_FILE)
-        if claim_all_agents_finished(hook_running_snapshot(state, state_dir=STATE_DIR), state_dir=STATE_DIR):
-            announce_zero_running_agents(STATE_DIR)
+        snapshot = hook_running_snapshot(state, state_dir=STATE_DIR)
+        announce_finished_transition(state, snapshot, STATE_DIR, agent_completion_text)
         fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
     print(None)
 
@@ -6004,7 +6015,7 @@ def cmd_watch_sessions_once(_args) -> int:
         # phrase_automation reloads). Best-effort so a display/X11 issue never
         # aborts the one-shot watch path.
         try:
-            publish_agent_status_tick(state, list_sessions())
+            publish_agent_status_tick(state, list_sessions(), completion_text=agent_completion_text)
             announce_rate_limits_once(state, list_sessions())
         except Exception as exc:  # pragma: no cover - defensive monitor boundary
             append_log(f"agent status publish failed error={exc}")
@@ -6115,7 +6126,7 @@ def cmd_monitor(_args) -> int:
     # must not compete with interactive panes on the shared tmux server.
     # Keep stderr untouched, and join workers before restoring stdout.
     with monitor_console() as output:
-        with background_status_publisher(load_state, list_sessions), background_activity_publisher(), background_idle_codex_probes():
+        with background_status_publisher(load_state, list_sessions, agent_completion_text), background_activity_publisher(), background_idle_codex_probes():
             result = _monitor_loop(runtime_guard, output=output)
     print(result)
     return result
@@ -9205,15 +9216,23 @@ def cmd_turn_start(args) -> int:
     return 0
 
 
-def final_turn_completion_message(state: dict, agent: dict) -> str:
-    """Append the all-finished sentence when this hook claims the running-to-zero transition.
+def final_turn_completion_message(state: dict, agent: dict) -> str | None:
+    """Include the last turn’s completion text in the all-finished announcement.
 
     Parameters: state - locked tracker state after completion; agent - completed agent metadata.
-    Returns: completion message with the final-agent suffix once per transition, or the original explicit message; missing per-agent speech queues the global sentence separately.
+    Returns: combined text for the final turn, original explicit text for an earlier finish, or None when fallback already announced the transition.
     """
     print(f"state={state} agent={agent}")
     message = agent.get("completion_message", "").strip()
-    if not claim_all_agents_finished(hook_running_snapshot(state, state_dir=STATE_DIR), state_dir=STATE_DIR):
+    snapshot = hook_running_snapshot(state, state_dir=STATE_DIR)
+    claim = claim_all_agents_finished(
+        snapshot, state_dir=STATE_DIR,
+        completed_hook=(agent.get("token", ""), agent.get("active_started_at") or ""),
+    )
+    if claim is None:
+        print(None)
+        return None
+    if not claim:
         print(message)
         return message
     finish_key = agent.get("queue_id") or agent.get("token", "")
@@ -9221,9 +9240,21 @@ def final_turn_completion_message(state: dict, agent: dict) -> str:
         announce_zero_running_agents(STATE_DIR)
         print(message)
         return message
+    result = all_agents_finished_message(agent_completion_text(agent))
+    print(result)
+    return result
+
+
+def agent_completion_text(agent: dict) -> str:
+    """Resolve the final agent's normal spoken completion text.
+
+    Parameters: agent - finished turn's voice and project metadata.
+    Returns: explicit speech, a cached feature title, or the usual generic agent wording.
+    """
+    print(f"agent={agent}")
     project_path = agent.get("project_path") or agent.get("cwd", "")
     project_name = agent.get("project_name", "")
-    message = message or stored_completion_message(
+    message = agent.get("completion_message", "").strip() or stored_completion_message(
         project_name, project_path, agent.get("feature_key", "")
     )
     if not message:
@@ -9235,9 +9266,8 @@ def final_turn_completion_message(state: dict, agent: dict) -> str:
             message = f"Finished working on Project {project_name}"
         else:
             message = f"{display_label} ended"
-    result = f"{message.rstrip('.!?')}. All agents finished."
-    print(result)
-    return result
+    print(message)
+    return message
 
 
 def cmd_turn_complete(args) -> int:
@@ -9323,24 +9353,26 @@ def cmd_turn_complete(args) -> int:
                 append_log(f"finish speech suppressed for active goal token={completed_agent.get('token', '')}")
             elif not interrupted:
                 finish_key = queue_id or completed_agent.get("token", "") or token
-                announce_finish_once(
-                    state,
-                    finish_key,
-                    voice_label(
-                        completed_agent.get("agent_display", ""),
-                        completed_agent.get("label", ""),
-                        completed_agent.get("kind", ""),
-                    ),
-                    completed_agent.get("voice", ""),
-                    completed_agent.get("codex_home", ""),
-                    completed_agent.get("project_name", ""),
-                    completed_agent.get("project_path") or completed_agent.get("cwd", ""),
-                    completed_agent.get("task_description", ""),
-                    final_turn_completion_message(state, completed_agent),
-                    completed_agent.get("model_name", ""),
-                    completed_agent.get("feature_key", ""),
-                    int(completed_agent.get("child_pid") or completed_agent.get("pid") or 0),
-                )
+                completion_message = final_turn_completion_message(state, completed_agent)
+                if completion_message is not None:
+                    announce_finish_once(
+                        state,
+                        finish_key,
+                        voice_label(
+                            completed_agent.get("agent_display", ""),
+                            completed_agent.get("label", ""),
+                            completed_agent.get("kind", ""),
+                        ),
+                        completed_agent.get("voice", ""),
+                        completed_agent.get("codex_home", ""),
+                        completed_agent.get("project_name", ""),
+                        completed_agent.get("project_path") or completed_agent.get("cwd", ""),
+                        completed_agent.get("task_description", ""),
+                        completion_message,
+                        completed_agent.get("model_name", ""),
+                        completed_agent.get("feature_key", ""),
+                        int(completed_agent.get("child_pid") or completed_agent.get("pid") or 0),
+                    )
             else:
                 append_log(f"finish speech suppressed for interrupted turn token={completed_agent.get('token', '')}")
             if completed_agent.get("kind") == "qwen":
