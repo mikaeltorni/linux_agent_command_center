@@ -1029,7 +1029,9 @@ Use `--` if a literal prompt must start with an option-looking word.
   the agent updates its assigned plan. Explicit `continue`, `cont` and `resume`,
   automatic goal continuations and reboot recovery retain the task's measured
   progress and resume its first unfinished action. Native recovery reconstructs
-  older checkpoints from the session's actual task history.
+  older checkpoints from the session's actual task history. A Codex message
+  attached to an already-started native turn keeps the existing plan visible
+  while the agent incorporates the update in the same plan.
   Every agent turn reads that same authoritative plan, including questions,
   status requests and approval replies. Questions show a separate blue
   `Question` / `Question answered` indicator while retaining task counts and
