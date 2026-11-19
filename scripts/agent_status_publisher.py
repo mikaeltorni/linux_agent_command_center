@@ -1796,13 +1796,54 @@ def publish_model_status_bar(
     print(None)
 
 
-def claim_all_agents_finished(snapshot: dict[str, Any], *, state_dir: Path | None = None) -> bool:
-    """Claim one announcement when running work and between-turn active goals reach zero.
+def awaiting_finish_hooks(
+    state: dict[str, Any], snapshot: dict[str, Any]
+) -> dict[str, str]:
+    """Identify voiced completions that may still receive a native end hook.
 
-    Parameters: snapshot - timestamped lifecycle rows; state_dir - isolated tracker directory.
-    Returns: True only for the first observation of a running-to-zero transition outside an active goal's between-turn gap.
+    Parameters: state - tracker lifecycle state; snapshot - observed phases and completion evidence.
+    Returns: run tokens and turn start timestamps, most recent completion first.
     """
-    print(f"snapshot={snapshot} state_dir={state_dir}")
+    print(f"state={object.__repr__(state)} snapshot={object.__repr__(snapshot)}")
+    agents = state.get("agents", {})
+    retired = state.get("retired_end_hook_agents", {})
+    completed = {
+        row.get("run_token"): row.get("ready_completed_at")
+        for row in snapshot.get("entries", [])
+        if row.get("phase") == PHASE_DONE and row.get("phase_reason") in {"completed-footer", "settled-empty-prompt"}
+    }
+    pending = [
+        (token, agent) for token, agent in {**retired, **agents}.items()
+        if agent.get("voice") and (
+            agent.get("session_completion_pending_hook")
+            or (agent.get("active_turn") and token in completed)
+        )
+    ]
+    pending.sort(
+        key=lambda item: (
+            item[1].get("active_completed_at") if item[1].get("session_completion_pending_hook")
+            else completed.get(item[0])
+        ) or item[1].get("active_started_at") or "",
+        reverse=True,
+    )
+    result = {token: agent.get("active_started_at") or "" for token, agent in pending}
+    print(result)
+    return result
+
+
+def claim_all_agents_finished(
+    snapshot: dict[str, Any],
+    *,
+    state_dir: Path | None = None,
+    awaiting_hooks: dict[str, str] | None = None,
+    completed_hook: tuple[str, str] | None = None,
+) -> bool | str | None:
+    """Claim the transition once, giving a pending native end hook time to include its text.
+
+    Parameters: snapshot - timestamped lifecycle rows; state_dir - isolated tracker directory; awaiting_hooks - voiced turns awaiting end hooks; completed_hook - token and start time of the delivered end hook.
+    Returns: True for a new claim, a run token for a claim covering a timed-out hook, False without a claim, or None when this hook was already covered.
+    """
+    print(f"snapshot={snapshot} state_dir={state_dir} awaiting_hooks={awaiting_hooks} completed_hook={completed_hook}")
     base = state_dir or default_state_dir()
     base.mkdir(parents=True, exist_ok=True)
     stamp = _parse_iso(snapshot.get("updated_at")) or datetime.now(timezone.utc)
@@ -1820,10 +1861,32 @@ def claim_all_agents_finished(snapshot: dict[str, Any], *, state_dir: Path | Non
             previous = json.loads(path.read_text())
         except (OSError, ValueError):
             previous = {}
+        if previous.get("boot_id") != boot:
+            previous = {}
         prior_stamp = _parse_iso(previous.get("updated_at"))
-        if previous.get("boot_id") != boot or prior_stamp is None or stamp > prior_stamp:
-            result = previous.get("boot_id") == boot and bool(previous.get("running")) and not running
+        covered = previous.get("covered_hooks", {})
+        already_covered = completed_hook is not None and covered.get(completed_hook[0]) == completed_hook[1]
+        if already_covered:
+            result = None
+        elif prior_stamp is None or stamp > prior_stamp:
+            result = bool(previous.get("running")) and not running
             record = {"updated_at": stamp.isoformat(), "running": running, "boot_id": boot}
+            pending = next(
+                ((token, started_at) for token, started_at in (awaiting_hooks or {}).items()
+                 if covered.get(token) != started_at),
+                None,
+            )
+            if result and pending:
+                waiting_since = _parse_iso(previous.get("waiting_since")) or stamp
+                if stamp - waiting_since < timedelta(seconds=10):
+                    result = False
+                    record.update(running=True, waiting_since=waiting_since.isoformat())
+                else:
+                    token, started_at = pending
+                    covered[token] = started_at
+                    result = token
+            if covered:
+                record["covered_hooks"] = covered
             temporary = path.with_suffix(".tmp")
             temporary.write_text(json.dumps(record))
             temporary.replace(path)
@@ -1857,19 +1920,60 @@ def hook_running_snapshot(state: dict[str, Any], *, state_dir: Path | None = Non
         if row and observed_at is not None and checked_at is not None and observed_at > checked_at:
             goal_active = bool(row.get("goal_active"))
         rows.append({"run_token": token, "phase": PHASE_RUNNING if running else PHASE_DONE,
+                     "phase_reason": "" if newer_turn else row.get("phase_reason", ""),
+                     "ready_completed_at": "" if newer_turn else row.get("ready_completed_at", ""),
                      "goal_active": goal_active})
     result = {"updated_at": datetime.now(timezone.utc).isoformat(), "entries": rows}
     print(result)
     return result
 
 
-def announce_zero_running_agents(state_dir: Path) -> None:
-    """Queue the global completion sentence without delaying lifecycle polling.
+def all_agents_finished_message(completion_message: str) -> str:
+    """Build one announcement from optional final-agent completion text.
 
-    Parameters: state_dir - tracker directory owning mute, speed and volume controls.
+    Parameters: completion_message - final agent's spoken completion text.
+    Returns: punctuated text for a single announcement.
+    """
+    print(f"completion_message={completion_message}")
+    text = completion_message.strip()
+    result = f"All agents finished with {text}" if text else "All agents finished"
+    if not result.endswith((".", "!", "?")):
+        result += "."
+    print(result)
+    return result
+
+
+def announce_finished_transition(
+    state: dict[str, Any],
+    snapshot: dict[str, Any],
+    state_dir: Path,
+    completion_text: Callable[[dict[str, Any]], str] | None = None,
+) -> None:
+    """Queue a running-to-zero announcement from a lifecycle observer.
+
+    Parameters: state - tracker's lifecycle state; snapshot - current phases; state_dir - tracker directory; completion_text - optional resolver for the final agent's cached or fallback wording.
     Returns: None.
     """
-    print(f"state_dir={state_dir}")
+    print(f"state={object.__repr__(state)} snapshot={object.__repr__(snapshot)} state_dir={state_dir} completion_text={completion_text}")
+    claim = claim_all_agents_finished(
+        snapshot, state_dir=state_dir, awaiting_hooks=awaiting_finish_hooks(state, snapshot),
+    )
+    if isinstance(claim, str):
+        agent = state.get("agents", {}).get(claim) or state["retired_end_hook_agents"][claim]
+        message = completion_text(agent) if completion_text else agent.get("completion_message", "")
+        announce_zero_running_agents(state_dir, message, agent.get("voice", ""))
+    elif claim:
+        announce_zero_running_agents(state_dir)
+    print(None)
+
+
+def announce_zero_running_agents(state_dir: Path, completion_message: str = "", voice: str = "") -> None:
+    """Queue the global completion sentence without delaying lifecycle polling.
+
+    Parameters: state_dir - tracker directory owning mute, speed and volume controls; completion_message - optional last-agent text; voice - optional final agent voice.
+    Returns: None.
+    """
+    print(f"state_dir={state_dir} completion_message={completion_message} voice={voice}")
     local = Path.home() / ".local/bin/agent-tts"
     engine = str(local) if local.is_file() else shutil.which("agent-tts")
     if engine:
@@ -1879,8 +1983,8 @@ def announce_zero_running_agents(state_dir: Path) -> None:
         environment["ATTS_ANNOUNCE_WORKSPACE"] = "0"
         try:
             subprocess.Popen(
-                [engine, "announce", "--event", "finish", "--completion-message", "All agents finished.",
-                 "--voice", os.environ.get("CODEX_TTS_VOICE") or os.environ.get("CODEX__TTS_VOICE") or "af_bella"],
+                [engine, "announce", "--event", "finish", "--completion-message", all_agents_finished_message(completion_message),
+                 "--voice", voice or os.environ.get("CODEX_TTS_VOICE") or os.environ.get("CODEX__TTS_VOICE") or "af_bella"],
                 env=environment, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL, start_new_session=True,
             )
@@ -1903,6 +2007,7 @@ def publish_agent_status_tick(
     work_history: WorkHistory | None = None,
     rate_limit_status: dict[str, Any] | None = None,
     harness_rates: list[dict[str, object]] | None = None,
+    completion_text: Callable[[dict[str, Any]], str] | None = None,
 ) -> dict[str, Any]:
     """Derive, publish, and optionally outline agent lifecycle status.
 
@@ -1920,10 +2025,11 @@ def publish_agent_status_tick(
         rate_limit_status: Optional poller document for tests. Runtime reads
             the same status file as the terminal's rate-limit banner.
         harness_rates: Latest background rate rows, avoiding a synchronous scan.
+        completion_text: Optional resolver for final-agent speech when the end hook times out.
 
     Returns: The snapshot document that was written; running-to-zero transitions queue one completion sentence.
     """
-    print(f"state={object.__repr__(state)} registry_rows={object.__repr__(registry_rows)} now={now} capture_pane={capture_pane} tmux_has_session={tmux_has_session} state_dir={state_dir} apply_outlines={apply_outlines} outline_sync={outline_sync} activity_state={object.__repr__(activity_state)} work_history={work_history} rate_limit_status={object.__repr__(rate_limit_status)} harness_rates={harness_rates}")
+    print(f"state={object.__repr__(state)} registry_rows={object.__repr__(registry_rows)} now={now} capture_pane={capture_pane} tmux_has_session={tmux_has_session} state_dir={state_dir} apply_outlines={apply_outlines} outline_sync={outline_sync} activity_state={object.__repr__(activity_state)} work_history={work_history} rate_limit_status={object.__repr__(rate_limit_status)} harness_rates={harness_rates} completion_text={completion_text}")
     base = state_dir or default_state_dir()
     reference = now or datetime.now(timezone.utc)
     if reference.tzinfo is None:
@@ -1987,8 +2093,7 @@ def publish_agent_status_tick(
         for entry in entries if entry.tmux_name
     }
     write_status_snapshot(snapshot, path=snapshot_path(base))
-    if claim_all_agents_finished(snapshot, state_dir=base):
-        announce_zero_running_agents(base)
+    announce_finished_transition(state, snapshot, base, completion_text)
     publish_model_status_bar(entries, registry_rows, now=reference, state_dir=base,
                              harness_rates=harness_rates)
     if apply_outlines:
@@ -2026,18 +2131,20 @@ def _refresh_harness_rates(stop: threading.Event, rate_state: dict[str, Any]) ->
 def background_status_publisher(
     read_state: Callable[[], dict[str, Any]],
     read_registry: Callable[[], list[dict[str, Any]]],
+    completion_text: Callable[[dict[str, Any]], str] | None = None,
 ):
     """Publish input/status changes every 200 ms independently of slow scans.
 
     Parameters: read_state - read an atomically saved tracker snapshot without acquiring
             the scanner's long-held write lock. The worker never saves it.
         read_registry: Read the current session registry, including new panes.
+        completion_text: Optional final-agent speech resolver for a missing end hook.
 
     Returns: Context yielding the sole status-publishing thread owned by this monitor. The caller
         must not also publish ticks while it is alive. Shutdown wakes its wait
         immediately; a blocked external probe cannot prevent process exit.
     """
-    print(f"read_state={read_state} read_registry={read_registry}")
+    print(f"read_state={read_state} read_registry={read_registry} completion_text={completion_text}")
     stop = threading.Event()
     rate_state: dict[str, Any] = {"rows": []}
 
@@ -2074,8 +2181,9 @@ def background_status_publisher(
         while not stop.is_set():
             started = time.monotonic()
             try:
-                publish_agent_status_tick(read_state(), read_registry(),
-                                           harness_rates=rate_state["rows"])
+                reference = datetime.now(timezone.utc)
+                publish_agent_status_tick(read_state(), read_registry(), now=reference,
+                                          harness_rates=rate_state["rows"], completion_text=completion_text)
             except Exception as exc:  # best-effort display boundary
                 logger.warning("background status publish failed: %s", exc)
             # Avoid busy-spinning when a tick itself takes longer than 200 ms.

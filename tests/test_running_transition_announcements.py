@@ -184,8 +184,8 @@ def test_public_wrapper_exit_announces_zero_without_waiting_for_poll(tmp_path, m
     print(None)
 
 
-def test_native_start_and_end_in_one_public_scan_announces(tmp_path, monkeypatch):
-    """Observe a complete native turn even when both events arrive in one scan.
+def test_native_start_and_end_in_one_public_scan_waits_for_end_hook(tmp_path, monkeypatch):
+    """Reserve the combined announcement when both native events arrive in one scan.
 
     Parameters: tmp_path - isolated tracker state; monkeypatch - external-effect replacements.
     Returns: None.
@@ -210,7 +210,9 @@ def test_native_start_and_end_in_one_public_scan_announces(tmp_path, monkeypatch
         monkeypatch.setattr(tracker, name, lambda *args: 0)
     monkeypatch.setattr(tracker, "append_log", lambda *args: None)
     monkeypatch.setattr(tracker, "list_sessions", lambda: [])
-    monkeypatch.setattr(tracker, "publish_agent_status_tick", lambda *args: None)
+    monkeypatch.setattr(tracker, "publish_agent_status_tick", lambda *args, **kwargs: None)
+    monkeypatch.setattr(tracker, "spawn_agent_tts", lambda argv, **kwargs: calls.append(argv))
+    monkeypatch.setattr(tracker, "stored_completion_message", lambda *args: "Project widget done with testing")
     monkeypatch.setattr(tracker, "announce_rate_limits_once", lambda *args: None)
     monkeypatch.setattr(tracker, "update_stopped_agents_from_panes", lambda *args, **kwargs: 0)
     monkeypatch.setattr(tracker, "best_agent_for_session", lambda state, *args: state["agents"]["run"])
@@ -235,6 +237,9 @@ def test_native_start_and_end_in_one_public_scan_announces(tmp_path, monkeypatch
     args = tracker.parse_args(["watch-sessions-once"])
     assert args.func(args) == 0
     assert tracker.load_state()["agents"]["run"]["active_turn"] is False
+    assert calls == []
+    finish = tracker.parse_args(["turn-complete", "--token", "run", "--turn-id", "one"])
+    assert finish.func(finish) == 0
     assert len(calls) == 1
-    assert "All agents finished." in calls[0]
+    assert "All agents finished with Project widget done with testing." in calls[0]
     print(None)

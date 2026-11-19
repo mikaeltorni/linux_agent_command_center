@@ -4012,15 +4012,16 @@ def test_monitor_runs_inside_independent_status_publisher(monkeypatch):
     active = []
 
     @contextmanager
-    def background(state_reader, registry_reader):
+    def background(state_reader, registry_reader, completion_text):
         """Keep the publisher active for the entire tracker loop.
 
-        Parameters: state_reader - tracker state query; registry_reader - session query.
+        Parameters: state_reader - tracker state query; registry_reader - session query; completion_text - resolver for pending completion speech.
         Returns: context marking the publisher's lifetime.
         """
-        print(f"state_reader={state_reader} registry_reader={registry_reader}")
+        print(f"state_reader={state_reader} registry_reader={registry_reader} completion_text={completion_text}")
         assert state_reader is tracker.load_state
         assert registry_reader is tracker.list_sessions
+        assert completion_text is tracker.agent_completion_text
         active.append(True)
         yield
         active.pop()
