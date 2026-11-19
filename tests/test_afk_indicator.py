@@ -546,7 +546,7 @@ def test_watcher_tracks_primary_monitor_changes(monkeypatch, tmp_path):
 
 
 def test_workspace_cards_fit_the_primary_display(monkeypatch, tmp_path):
-    """Fit representative workspace groups and long titles within the window.
+    """Fit long titles beside their workspace badges within the window.
 
     Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated state directory.
     Returns: None.
@@ -573,8 +573,12 @@ def test_workspace_cards_fit_the_primary_display(monkeypatch, tmp_path):
     cards = [call for call in canvas.create_rectangle.call_args_list if call.kwargs.get("fill") == "#142235"]
     assert len(cards) == 10
     assert max(call.args[3] for call in cards) <= 1944
-    titles = [call.kwargs["text"] for call in canvas.create_text.call_args_list if "long agent" in str(call.kwargs.get("text", "")) and call.kwargs.get("width", 9999) < 700]
-    assert len(titles) == 5 and all(len(title) <= 24 for title in titles)
+    titles = [call for call in canvas.create_text.call_args_list if call.kwargs.get("text", "").startswith("A long agent")]
+    badges = [call for call in canvas.create_text.call_args_list if call.kwargs.get("text") in {"W4", "W5", "W?"}]
+    assert len(titles) == len(badges) == len(cards)
+    for title, badge, card in zip(titles, badges, cards):
+        assert title.kwargs["text"].endswith("…")
+        assert title.args[0] + title.kwargs["width"] < badge.args[0] < card.args[2]
     print(None)
 
 
@@ -1889,7 +1893,7 @@ def test_crowded_afk_cards_cycle_behind_pinned_activity(monkeypatch):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     monkeypatch.setattr(module, "provider_icon", lambda *args: None)
-    rows = [{"phase": "RUNNING", "workspace": i + 1} for i in range(20)]
+    rows = [{"phase": "RUNNING", "workspace": i + 1} for i in range(40)]
     offsets = []
     for tick in (0, 8, 16):
         monkeypatch.setattr(module.time, "monotonic", lambda: tick)
@@ -2862,4 +2866,38 @@ def test_afk_dashboard_shows_vibe_allowance_and_reset(monkeypatch):
         texts = {call.kwargs.get("text") for call in canvas.create_text.call_args_list}
         assert expected <= texts, (vibe, texts)
         assert ("Mistral Vibe" in texts) == bool(expected), (vibe, texts)
+    print(None)
+
+
+def test_workspace_sorted_cards_share_rows(monkeypatch):
+    """Lay out workspace-sorted agent cards without breaking at workspace boundaries.
+
+    Parameters: monkeypatch - isolated desktop probes.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import importlib.util
+    from unittest.mock import MagicMock
+    spec = importlib.util.spec_from_file_location("afk_workspace_rows", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "provider_icon", lambda *args: None)
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 1600
+    canvas.winfo_height.return_value = 900
+    entries = [
+        {"title": title, "phase": "RUNNING", "workspace": workspace}
+        for title, workspace in [
+            ("Five", 5), ("First four", 4), ("Unknown", None), ("Second four", 4), ("Nine", 9),
+        ]
+    ]
+    module.draw_dashboard(canvas, {"entries": entries})
+
+    titles = {entry["title"] for entry in entries}
+    cards = [call for call in canvas.create_text.call_args_list if call.kwargs.get("text") in titles]
+    assert [card.kwargs["text"] for card in cards] == ["First four", "Second four", "Five", "Nine", "Unknown"]
+    assert cards[0].args[1] == cards[1].args[1] == cards[2].args[1]
+    assert cards[0].args[0] < cards[1].args[0] < cards[2].args[0]
+    assert cards[2].args[1] < cards[3].args[1] == cards[4].args[1]
+    assert cards[3].args[0] == cards[0].args[0] < cards[4].args[0]
     print(None)
