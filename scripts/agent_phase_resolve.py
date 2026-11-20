@@ -103,8 +103,8 @@ DEFAULT_INACTIVE_DONE_SECONDS = 120.0
 
 _TEXT_BOX_LINE_RE = re.compile(r"^(?:[│┃]\s*)?([›❯>])\s*")
 _CODEX_MODEL_STATUS_LINE_RE = re.compile(
-    r"^gpt[-\w. ]+\s+(?:low|medium|high|xhigh|max)\s+·\s+"
-    r"\+\d+\s+-\d+(?:\s+·.*)?$",
+    r"^gpt[-\w. ]+\s+(?P<effort>default|minimal|low|medium|high|xhigh|max|ultra)"
+    r"(?:\s+(?:Fast|Flex|Priority))?(?:\s+·\s+.+)?$",
     re.IGNORECASE,
 )
 _TRAILING_STATUS_CHROME_RE = re.compile(
@@ -419,7 +419,7 @@ def _is_codex_post_composer_footer_line(line: str) -> bool:
         line: One captured pane line.
 
     Returns:
-        True for the GPT model/diff summary or its warning row.
+        True for the GPT model and reasoning summary or its warning row.
     """
     stripped = line.strip()
     return bool(
@@ -520,6 +520,29 @@ def _live_text_box_line_indices(lines: list[str]) -> tuple[int, int] | None:
         if _looks_like_agent_output_line(lines[index]):
             return None
     return prompt_index, bottom
+
+
+def codex_footer_reasoning_effort(pane_text: str) -> str:
+    """Read the current effort from the Codex status line below its composer.
+
+    Parameters: pane_text - captured text from a live Codex pane.
+    Returns: lowercase effort label, or an empty string without a recognizable footer.
+    """
+    print(f"pane_text={pane_text}")
+    lines = pane_text.splitlines()
+    result = ""
+    for index in range(len(lines) - 1, -1, -1):
+        line = lines[index].strip()
+        match = _CODEX_MODEL_STATUS_LINE_RE.fullmatch(line)
+        if match:
+            composer = _live_text_box_line_indices(lines)
+            if composer and any(not part.strip() for part in lines[composer[1] + 1 : index]):
+                result = match["effort"].lower()
+            break
+        if not (_is_trailing_status_chrome(line) or _is_codex_post_composer_footer_line(line)):
+            break
+    print(result)
+    return result
 
 
 # Grey hint text CLIs render inside an *empty* input box. A pane capture keeps

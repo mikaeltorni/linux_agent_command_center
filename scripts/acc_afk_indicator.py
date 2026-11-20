@@ -197,7 +197,7 @@ def workspace_snapshot(snapshot, bar, models, efforts=None):
     """Join the workspace bar's metadata to the published status entries.
 
     Parameters: snapshot - agent status document; bar - model status bar document; models - tmux to actual model mapping; efforts - tmux to recorded effort mapping.
-    Returns: status document with workspace, title, model and branch information.
+    Returns: status document with workspace, title, model, branch and current effort.
     """
     print(f"snapshot={snapshot} bar={bar} models={models} efforts={efforts}")
     providers = bar.get("providers", [])
@@ -211,7 +211,7 @@ def workspace_snapshot(snapshot, bar, models, efforts=None):
     result = {"entries": [{**metadata.get(row.get("tmux_name"), {}), **row} for row in entries if isinstance(row, dict)] if isinstance(entries, list) else [], "codex_instance_count": bar.get("codex_instance_count", 1)}
     for row in result["entries"]:
         row["model"] = display_model(row.get("kind"), models.get(row.get("tmux_name")) or row.get("model"))
-        row["reasoning_effort"] = (efforts or {}).get(row.get("tmux_name")) or row.get("reasoning_effort")
+        row["reasoning_effort"] = row.get("reasoning_effort") or (efforts or {}).get(row.get("tmux_name"))
     print(result)
     return result
 

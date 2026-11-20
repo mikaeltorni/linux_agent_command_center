@@ -46,7 +46,7 @@ from agent_activity_age import (
     activity_ages_for_entries,
 )
 from agent_note_tags import note_tags_for_entries
-from agent_task_estimation import TaskTimeHistory, attach_task_estimates
+from agent_task_estimation import TaskTimeHistory, attach_task_estimates, task_time_dimensions
 from agent_phase_resolve import (
     PHASE_DONE,
     PHASE_DRAFT,
@@ -58,6 +58,7 @@ from agent_phase_resolve import (
     PHASE_RUNNING,
     PHASE_STOPPED,
     codex_footer_elapsed_seconds,
+    codex_footer_reasoning_effort,
     live_text_box_present,
     live_text_box_has_draft,
     pane_has_active_goal,
@@ -94,8 +95,9 @@ from stale_pane_monitor import (
 from codex_account_instances import selected_instance_id
 from worktree_activity import newest_change_epochs
 from worktree_behind import WorktreeBehindCache
-from session_worktree import latest_worktree_for_kind
+from session_prompt_history import CODEX_TRANSCRIPT_KINDS
 from session_skills import attach_session_skills
+from session_worktree import latest_worktree_for_kind
 
 _worktree_behind_cache = WorktreeBehindCache()
 _SESSION_WORKTREE_KINDS = frozenset(
@@ -810,9 +812,10 @@ class AgentStatusEntry:
     # A confirmed end event, distinct from quiet-pane DONE estimates.
     ready_completed_at: datetime | None = None
     task_time_estimate: dict[str, Any] | None = None
+    reasoning_effort: str = ""
 
     def as_dict(self, *, now: datetime | None = None) -> dict[str, Any]:
-        """Serialize the display clock and the separate task clock for consumers.
+        """Serialize display and task clocks plus the current reasoning label.
 
         Parameters: self - status entry; now - reference UTC time for derived ages.
         Returns: JSON-friendly status row with display and task start instants.
@@ -866,6 +869,8 @@ class AgentStatusEntry:
                 if self.queued_reset_at is not None else ""
             ),
         }
+        if self.reasoning_effort:
+            payload["reasoning_effort"] = self.reasoning_effort
         if self.task_time_estimate is not None:
             payload["task_time_estimate"] = self.task_time_estimate
         if self.codex_instance:
@@ -1402,9 +1407,12 @@ def build_agent_status_entries(
         )
         display_started_at = (goal_started_at if native_goal_active and task_started_at is not None
                               and goal_started_at is not None else task_started_at)
+        live_effort = codex_footer_reasoning_effort(pane_text) if kind in CODEX_TRANSCRIPT_KINDS else ""
+        _, launch_effort = task_time_dimensions(reg)
         entries.append(
             AgentStatusEntry(
                 key=key,
+                reasoning_effort=live_effort or launch_effort,
                 phase=decision.phase,
                 last_activity_at=last_activity,
                 run_token=run_token,

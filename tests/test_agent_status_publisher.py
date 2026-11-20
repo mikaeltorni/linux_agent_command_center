@@ -662,6 +662,44 @@ def test_publish_tick_writes_snapshot_without_outlines(tmp_path: Path, monkeypat
     print(None)
 
 
+def test_publish_tick_refreshes_codex_reasoning_effort(tmp_path, monkeypatch):
+    """Publish each live effort change while retaining the saved launch selector.
+
+    Parameters: tmp_path - isolated tracker state; monkeypatch - environment fixture.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    name = "acc-codex-effort"
+    launch = ['codex', '-c', 'model_reasoning_effort="high"']
+    registry = [{"id": "effort", "kind": "codex", "tmux_name": name, "launch_command": launch}]
+    activity = {}
+    prompt = "› Ask Codex to do anything\n\n"
+    status = "  GPT-6.2-Sol {} · Context 66% left · No changes\n  ? for shortcuts\n"
+    cases = [
+        (prompt + status.format("high"), "high"),
+        (prompt + status.format("xhigh"), "xhigh"),
+        (prompt + "  GPT-6.2-Sol medium Fast · +2 -1\n  ⚠ 4 warnings · f2 to view\n", "medium"),
+        (prompt + "  GPT-6.2-Sol default\n  ? for shortcuts\n", "default"),
+        (status.format("xhigh") + prompt, "high"),
+        ("› Draft begins here\n  GPT-6.2-Sol xhigh · Context 66% left · No changes\n", "high"),
+    ]
+    for offset, (pane, expected) in enumerate(cases):
+        snapshot = publish_agent_status_tick(
+            {"agents": {}}, registry, now=_now() + timedelta(seconds=offset),
+            capture_pane=lambda _: pane, tmux_has_session=lambda _: True,
+            state_dir=tmp_path, apply_outlines=False, activity_state=activity,
+            harness_rates=[],
+        )
+        status_row = snapshot["by_tmux"][name]
+        bar = json.loads((tmp_path / "model_status_bar.json").read_text())
+        bar_row = bar["providers"][0]["agents"][0]
+        assert status_row.get("reasoning_effort") == expected, pane
+        assert bar_row.get("reasoning_effort") == expected, pane
+    assert launch == ['codex', '-c', 'model_reasoning_effort="high"']
+    print(None)
+
+
 def test_publish_tick_records_a_finished_instance_and_skips_a_running_one(
     tmp_path: Path, monkeypatch,
 ):
