@@ -806,16 +806,19 @@ Use `--` if a literal prompt must start with an option-looking word.
   panes close after one minute.
   `acc s -nn` runs the same refresh; probe turns do not create Phrase Automation
   notes. The optional graphical-login startup uses the same checks.
-  While the ACC tracker is running, a quiet worker checks existing Codex usage
-  observations every minute. It starts a probe only for a full, verified idle 5h
-  or weekly window whose account has no open Codex instances; the status
-  poller's own dedicated consoles do not count as user instances. Sliding reset
-  times require observations over at least 50 seconds for account metadata or
-  three minutes for rounded pane data. Stale or unverified data is deferred,
-  and attempts are limited to once per account per ten minutes. Other provider
-  accounts are never probed by this worker. `acc s --automatic` performs one
-  such check without refreshing other providers; ambiguous sliding timers need
-  the tracker's repeated observations.
+  While the ACC tracker is running, it checks existing Codex usage observations
+  every minute. If a 5h or weekly window expires and the account has no open
+  Codex instances, the worker starts the next timer as soon as it can verify
+  the rollover. A fresh account reading can still show usage from the expired
+  window. The status poller's consoles and temporary metadata readers do not
+  count as open instances. A full window with a sliding reset time takes at
+  least two observations, roughly one minute apart for account metadata or
+  three minutes apart for rounded pane data. Stale or unverified data is
+  deferred, and attempts are limited to once per account per ten minutes.
+  `acc s --automatic` performs one check using existing Codex status. The
+  tracker's repeated checks also resolve ambiguous sliding timers. Both
+  automatic paths use only Codex accounts and leave other providers' polling
+  alone.
 
   Each probe uses low reasoning, a short prompt and private Codex home with a
   minimal instruction, no project or global `AGENTS.md`, and no skill catalog.
