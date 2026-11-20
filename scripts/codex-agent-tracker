@@ -7625,35 +7625,137 @@ def _status_poller_panes() -> set[str]:
 
 
 def _is_codex_status_reader(
-    command: list[str], parent_command: list[str], pane: str | None, skip_tracker: str | None, poller_panes: set[str],
+    metadata_command: bool, parent_program: str, pane: str | None, skip_tracker: str | None, poller_panes: set[str],
 ) -> bool:
     """Recognize the status poller's dedicated Codex console or metadata reader.
 
-    Parameters: command - candidate Codex argv; parent_command - parent process argv; pane - candidate's tmux pane;
-        skip_tracker - candidate's tracker bypass setting; poller_panes - tmux panes owned by the status poller.
+    Parameters: metadata_command - whether the child uses the metadata reader argv; parent_program - basename of the parent executable;
+        pane - candidate tmux pane; skip_tracker - tracker bypass setting; poller_panes - tmux panes owned by the status poller.
     Returns: True if the process belongs to status polling.
     """
-    print(f"command={command} parent_command={parent_command} pane={pane} skip_tracker={skip_tracker} poller_panes={poller_panes}", file=sys.stderr)
-    metadata_reader = (
-        command[1:] == ["app-server", "--stdio"]
-        and bool(parent_command)
-        and Path(parent_command[0]).name == "agentic-cli-status"
+    print(f"metadata_command={metadata_command} parent_program={parent_program} pane={pane} skip_tracker={skip_tracker} poller_panes={poller_panes}", file=sys.stderr)
+    result = skip_tracker == "1" and (
+        pane in poller_panes or (metadata_command and parent_program == "agentic-cli-status")
     )
-    result = skip_tracker == "1" and (pane in poller_panes or metadata_reader)
+    print(result, file=sys.stderr)
+    return result
+
+
+def _codex_editor_has_open_rollout(pid: int) -> bool:
+    """Check whether the editor bridge has loaded a conversation.
+
+    Parameters: pid - verified Codex editor bridge process identifier.
+    Returns: True if there is an open rollout or its file descriptors cannot be inspected.
+    """
+    print(f"pid={pid}", file=sys.stderr)
+    result = False
+    try:
+        for descriptor in Path(f"/proc/{pid}/fd").iterdir():
+            try:
+                filename = descriptor.readlink().name.removesuffix(" (deleted)")
+            except FileNotFoundError:
+                continue
+            if filename.startswith("rollout-") and filename.endswith(".jsonl"):
+                result = True
+                break
+    except OSError:
+        result = True
+    print(result, file=sys.stderr)
+    return result
+
+
+def _is_idle_codex_editor(pid: int, executable: str, editor_command: bool, parent_pid: int | None) -> bool:
+    """Recognize Cursor's unloaded OpenAI extension bridge.
+
+    Parameters: pid - candidate process ID; executable - native executable path; editor_command - whether the child uses the editor app-server argv;
+        parent_pid - candidate parent process ID.
+    Returns: True only for the recognized bridge with no open conversation.
+    """
+    print(f"pid={pid} executable={executable} editor_command={editor_command} parent_pid={parent_pid}", file=sys.stderr)
+    result = False
+    if parent_pid and editor_command and re.search(r"/\.cursor/extensions/openai\.chatgpt-[^/]+/bin/[^/]+/codex$", executable):
+        # Electron replaces argv[0] with a process title. Verify its executable
+        # from procfs rather than comparing that title with the binary name.
+        try:
+            parent_program = Path(f"/proc/{parent_pid}/exe").readlink().name
+        except OSError:
+            parent_program = ""
+        result = parent_program == "cursor" and not _codex_editor_has_open_rollout(pid)
+    print(result, file=sys.stderr)
+    return result
+
+
+def _is_idle_tracked_codex(agent, wrapper_pid: int, account_home: str, feature: str) -> bool:
+    """Verify a completed Codex turn against its live wrapper and account.
+
+    Parameters: agent - tracker record retrieved by the child's run token; wrapper_pid - live wrapper process ID;
+        account_home - canonical home of the Codex process; feature - feature key from the process environment.
+    Returns: True when the exact tracked run has finished and is awaiting input.
+    """
+    print(f"agent={object.__repr__(agent)} wrapper_pid={wrapper_pid} account_home={account_home} feature={feature}", file=sys.stderr)
+    result = bool(
+        isinstance(agent, dict) and agent.get("kind") == "codex" and agent.get("pid") == wrapper_pid
+        and agent.get("codex_home") and Path(agent["codex_home"]).expanduser().resolve() == Path(account_home)
+        and (agent.get("feature_key") or "") == feature
+        and agent.get("active_turn") is False and agent.get("active_completed_at")
+        and not agent.get("active_turn_id") and not agent.get("session_completion_pending_hook")
+    )
     print(result, file=sys.stderr)
     return result
 
 
 def _codex_account_has_live_instance(account: dict) -> bool:
-    """Check whether a registered account has an open local Codex process or pane.
+    """Check for active or unverified Codex work on this account.
 
     Parameters: account - registered account row with id and home.
-    Returns: True when an instance is present or its ownership is uncertain.
+    Returns: True when work is active, starting or cannot be ruled out.
     """
     print(f"account={account}", file=sys.stderr)
-    account_home = str(Path(str(account.get("home") or "")).expanduser().resolve())
     account_id = str(account.get("id") or "")
     if not account.get("home") or not account_id:
+        print(True, file=sys.stderr)
+        return True
+    account_home = str(Path(account["home"]).expanduser().resolve())
+    agents = load_state()["agents"]
+    poller_panes = _status_poller_panes()
+    processes = all_processes()
+    busy = set()
+    idle_wrappers = set()
+    idle_features = set()
+    for process in processes.values():
+        command = process.get("cmdline") or []
+        if not any(Path(part).name in ("codex", "codex-native") for part in command[:3]):
+            continue
+        pid = process["pid"]
+        env = read_environ(pid)
+        if not env:
+            print(True, file=sys.stderr)
+            return True
+        home = str(Path(env.get("CODEX_HOME") or Path.home() / ".codex").expanduser().resolve())
+        if home != account_home:
+            continue
+        parent_pid = process.get("ppid")
+        parent_command = processes.get(parent_pid, {}).get("cmdline") or []
+        parent_program = Path(parent_command[0]).name if parent_command else ""
+        if _is_codex_status_reader(
+            command[1:] == ["app-server", "--stdio"], parent_program,
+            env.get("TMUX_PANE"), env.get("CODEX_AGENT_SKIP_TRACKER"), poller_panes,
+        ):
+            continue
+        editor_command = command[-2:] == ["app-server", "--analytics-default-enabled"]
+        if _is_idle_codex_editor(pid, command[0], editor_command, parent_pid):
+            continue
+        agent = agents.get(env.get("CODEX_AGENT_RUN_ID"))
+        feature = env.get("CODEX_AGENT_FEATURE_KEY") or ""
+        # The native child inherits the run token exported by its wrapper.
+        # The live wrapper itself appears separately in /proc without that token.
+        if parent_pid in processes and _is_idle_tracked_codex(agent, parent_pid, account_home, feature):
+            idle_wrappers.add(parent_pid)
+            if feature:
+                idle_features.add(feature)
+        else:
+            busy.add(pid)
+    if busy - idle_wrappers:
         print(True, file=sys.stderr)
         return True
     for row in list_sessions():
@@ -7669,33 +7771,15 @@ def _codex_account_has_live_instance(account: dict) -> bool:
         home = str(env.get("CODEX_HOME") or "")
         ident = str(env.get(ACC_CODEX_INSTANCE_ENV) or "")
         if (home and str(Path(home).expanduser().resolve()) == account_home) or ident == account_id or (not home and not ident):
-            print(True, file=sys.stderr)
-            return True
-    poller_panes = _status_poller_panes()
-    processes = all_processes()
-    for process in processes.values():
-        cmdline = process.get("cmdline") or []
-        if not cmdline or not any(Path(part).name in ("codex", "codex-native") for part in cmdline[:3]):
-            continue
-        env = read_environ(process["pid"])
-        if not env:
-            print(True, file=sys.stderr)
-            return True
-        parent_command = processes.get(process.get("ppid"), {}).get("cmdline") or []
-        if _is_codex_status_reader(
-            cmdline, parent_command, env.get("TMUX_PANE"), env.get("CODEX_AGENT_SKIP_TRACKER"), poller_panes,
-        ):
-            continue
-        home = str(Path(env.get("CODEX_HOME") or Path.home() / ".codex").expanduser().resolve())
-        if home == account_home:
-            print(True, file=sys.stderr)
-            return True
+            if env.get("CODEX_AGENT_FEATURE_KEY") not in idle_features:
+                print(True, file=sys.stderr)
+                return True
     print(False, file=sys.stderr)
     return False
 
 
 def _automatic_codex_probes(project_path: str, previous: dict | None = None) -> bool:
-    """Probe verified idle Codex windows while their accounts have no instances.
+    """Probe verified idle Codex windows while their accounts have no active work.
 
     Parameters: project_path - probe working directory; previous - prior monitor observations.
     Returns: True when current observations were processed safely.
@@ -7752,6 +7836,8 @@ def _automatic_codex_probes(project_path: str, previous: dict | None = None) -> 
             temporary = ledger_path.with_name(f"{ledger_path.name}.{os.getpid()}.tmp")
             temporary.write_text(json.dumps(attempts), encoding="utf-8")
             os.replace(temporary, ledger_path)
+            idle_windows = ",".join(label for label, state in states.items() if state == "idle")
+            append_log(f"automatic Codex probe launching instance={ident} idle_windows={idle_windows}")
             _spawn_rate_limit_probe(ident, project_path)
     print(True, file=sys.stderr)
     return True
@@ -10645,7 +10731,7 @@ def _build_parser():
         "s",
         help="refresh harnesses and probe Codex accounts with idle rate-limit windows",
     )
-    rate_limit_start.add_argument("--automatic", action="store_true", help="check for expired or idle windows on Codex accounts with no open instances")
+    rate_limit_start.add_argument("--automatic", action="store_true", help="check for expired or idle windows on Codex accounts with no active work")
     _add_note_flags(rate_limit_start)
     rate_limit_start.set_defaults(func=cmd_rate_limit_start)
 

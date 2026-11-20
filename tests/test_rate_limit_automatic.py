@@ -541,3 +541,69 @@ def test_worker_starts_next_window_after_expiry(monkeypatch, tmp_path, expired_u
     assert stopped.value.code == 0
     assert polls == []
     print(None)
+
+
+@pytest.mark.parametrize(("agent_changes", "editor_conversation", "expected"), [
+    ({}, False, True),
+    ({"active_turn": True}, False, False),
+    ({"active_completed_at": ""}, False, False),
+    ({"session_completion_pending_hook": True}, False, False),
+    ({"pid": 99}, False, False),
+    ({}, True, False),
+])
+def test_automatic_s_checks_work_in_open_codex_sessions(
+    monkeypatch, tmp_path, agent_changes, editor_conversation, expected,
+):
+    """Allow a completed CX1 pane to stay open without probing during uncertain or active work.
+
+    Parameters: monkeypatch - pytest isolation fixture; tmp_path - isolated project; agent_changes - edits to the tracked run;
+        editor_conversation - whether the editor bridge has an open conversation; expected - whether the account should probe.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path} agent_changes={agent_changes} editor_conversation={editor_conversation} expected={expected}")
+    tracker, polls, probes = prepare_tracker(monkeypatch, tmp_path)
+    home = str(tmp_path / ".codex")
+    now = tracker.time.time()
+    monkeypatch.setattr(tracker, "list_instances", lambda: [{"id": 1, "home": home}])
+    monkeypatch.setattr(tracker, "read_rate_limit_status", lambda: {"clis": {"codex": {"instances": [
+        {"id": 1, "timer_home": home, "timer_observed_at": now,
+         "timer_windows": [{"label": "5h", "used_percent": 0, "resets_at": None}]},
+    ]}}})
+    env = {"CODEX_HOME": home, "ACC_CODEX_INSTANCE": "1", "CODEX_AGENT_FEATURE_KEY": "fixture", "TMUX_PANE": "%1"}
+    monkeypatch.setattr(tracker, "list_sessions", lambda: [
+        {"kind": "codex", "tmux_name": "acc-codex-fixture", "launch_env": env},
+    ])
+    monkeypatch.setattr(tracker, "tmux_has_session", lambda name: name == "acc-codex-fixture")
+    monkeypatch.setattr(tracker, "_status_poller_panes", lambda: set())
+    monkeypatch.setattr(tracker, "all_processes", lambda: {
+        10: {"pid": 10, "ppid": 9, "cmdline": ["bash", "/home/test/.local/bin/codex"]},
+        11: {"pid": 11, "ppid": 10, "cmdline": ["/opt/codex-native"]},
+        20: {"pid": 20, "ppid": 9, "cmdline": ["Cursor --type=utility --extension-host"]},
+        21: {"pid": 21, "ppid": 20, "cmdline": [
+            "/home/test/.cursor/extensions/openai.chatgpt-26.1111.21308-linux-x64/bin/linux-x86_64/codex",
+            "-c", "features.code_mode_host=true", "app-server", "--analytics-default-enabled",
+        ]},
+    })
+    monkeypatch.setattr(tracker, "read_environ", lambda pid: {
+        10: env, 11: {**env, "CODEX_AGENT_RUN_ID": "codex-fixture"}, 21: {"CODEX_HOME": home},
+    }[pid])
+    agent = {"pid": 10, "kind": "codex", "codex_home": home, "feature_key": "fixture",
+             "active_turn": False, "active_completed_at": "2026-11-19T09:00:00+00:00", **agent_changes}
+    monkeypatch.setattr(tracker, "load_state", lambda: {"agents": {"codex-fixture": agent}})
+    descriptors = tmp_path / "editor-fds"
+    descriptors.mkdir()
+    if editor_conversation:
+        (descriptors / "9").symlink_to(tmp_path / "rollout-fixture.jsonl")
+    original_iterdir = Path.iterdir
+    original_readlink = Path.readlink
+    monkeypatch.setattr(Path, "iterdir", lambda path: original_iterdir(
+        descriptors if path == Path("/proc/21/fd") else path
+    ))
+    monkeypatch.setattr(Path, "readlink", lambda path: (
+        Path("/opt/Cursor/cursor") if path == Path("/proc/20/exe") else original_readlink(path)
+    ))
+
+    assert tracker.main(["s", "--automatic"]) == 0
+    assert probes == ([(1, str(tmp_path))] if expected else [])
+    assert polls == []
+    print(None)
