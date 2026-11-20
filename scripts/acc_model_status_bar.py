@@ -686,6 +686,8 @@ def _agent_row(
         "goal_active": bool(row.get("goal_active")),
         "queued_reset_at": str(row.get("queued_reset_at") or "").strip(),
     }
+    if row.get("reasoning_effort"):
+        result["reasoning_effort"] = row["reasoning_effort"]
     result.update(_workflow_presentation(result, registry_entry))
     if result["phase"] in RUNNING_PHASES:
         result.update(_session_context_presentation(registry_entry, bool(result["goal_active"])))

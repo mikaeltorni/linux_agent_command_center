@@ -1783,7 +1783,7 @@ def test_afk_heading_shows_no_song_when_spotify_is_idle(monkeypatch, tmp_path):
 
 
 def test_afk_shows_reasoning_effort_with_distinct_colors(monkeypatch, tmp_path):
-    """Show each session's launch reasoning effort next to its model in its own color.
+    """Show current effort and retain the launch fallback for older status rows.
 
     Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated tracker state.
     Returns: None.
@@ -1803,15 +1803,16 @@ def test_afk_shows_reasoning_effort_with_distinct_colors(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "spotify_playback_title", lambda: None)
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING", "tmux_name": "one", "kind": "codex"}, {"phase": "RUNNING", "tmux_name": "two", "kind": "codex"}]}))
+    (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING", "tmux_name": "one", "kind": "codex"}, {"phase": "RUNNING", "tmux_name": "two", "kind": "codex", "reasoning_effort": "xhigh"}]}))
     (tmp_path / "sessions").mkdir()
-    (tmp_path / "sessions/registry.json").write_text(json.dumps({"sessions": {"1": {"tmux_name": "one", "launch_command": ["codex", "-m", "gpt-6.1-terra", "-c", "model_reasoning_effort=low"]}, "2": {"tmux_name": "two", "launch_env": {"CODEX_AGENT_REASONING_EFFORT": "xhigh"}}}}))
+    (tmp_path / "sessions/registry.json").write_text(json.dumps({"sessions": {"1": {"tmux_name": "one", "launch_command": ["codex", "-m", "gpt-6.1-terra", "-c", "model_reasoning_effort=low"]}, "2": {"tmux_name": "two", "launch_env": {"CODEX_AGENT_REASONING_EFFORT": "high"}}}}))
     module.watch()
     calls = canvas.create_text.call_args_list
     low = next(call for call in calls if call.kwargs.get("text") == "LOW")
     high = next(call for call in calls if call.kwargs.get("text") == "XHIGH")
     assert low.kwargs["fill"] == "#42e68b"
     assert high.kwargs["fill"] != low.kwargs["fill"]
+    assert all(call.kwargs.get("text") != "HIGH" for call in calls)
     assert any("GPT-6.1 Terra" in str(call.kwargs.get("text", "")) for call in calls)
     print(None)
 
