@@ -55,7 +55,7 @@ def test_codex_help_documents_native_goal_preservation() -> None:
 
 
 def test_rate_limit_help_explains_automatic_rollover():
-    """Document automatic expiry checks and their open-instance guard.
+    """Document automatic expiry checks and their active-work guard.
 
     Parameters: none.
     Returns: None.
@@ -65,7 +65,7 @@ def test_rate_limit_help_explains_automatic_rollover():
         reference = _reference(topic)
         assert "acc s --automatic" in reference
         assert "expired or idle windows using existing Codex status" in reference
-        assert "skip accounts with open instances" in reference
+        assert "skip accounts with active or unverified work" in reference
     print(None)
 
 
