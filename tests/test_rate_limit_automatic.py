@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+import pytest
+
 from test_acc_rate_limit_refresh import prepare_tracker
 
 
@@ -417,8 +419,8 @@ def test_monitor_survives_automatic_worker_launch_failure(monkeypatch):
     print(None)
 
 
-def test_automatic_s_never_probes_nonfull_expired_observation(monkeypatch, tmp_path):
-    """Ignore an expired reading until the account actually reports full usage.
+def test_automatic_s_never_probes_nonfull_expired_pane_observation(monkeypatch, tmp_path):
+    """Require a full remaining allowance for expiry inferred from a pane reading.
 
     Parameters: monkeypatch - pytest isolation fixture; tmp_path - temporary project.
     Returns: None.
@@ -458,4 +460,84 @@ def test_probe_public_launch_uses_noninteractive_codex_exec(monkeypatch, tmp_pat
     monkeypatch.setattr(tracker, "exec_agent_command", lambda _kind, _path, _env, command: commands.append(list(command)))
     assert tracker.main(["ca", "-ng", "-nn", "-6", "-l", "Do not think. Say nothing."]) == 127
     assert commands[0][-3:] == ["exec", "--skip-git-repo-check", "Do not think. Say nothing."]
+    print(None)
+
+
+@pytest.mark.parametrize(("expired_usage", "poller_reader"), [(7, False), (0, True)])
+def test_worker_starts_next_window_after_expiry(monkeypatch, tmp_path, expired_usage, poller_reader):
+    """Run the worker through two five-hour rollovers without manually running acc s.
+
+    Parameters: monkeypatch - pytest isolation fixture; tmp_path - temporary project;
+        expired_usage - last usage still reported for the ended window; poller_reader - whether the status reader is running.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path} expired_usage={expired_usage} poller_reader={poller_reader}")
+    tracker, polls, probes = prepare_tracker(monkeypatch, tmp_path)
+    homes = [str(tmp_path / f"codex-{ident}") for ident in (1, 2)]
+    rows = [{"id": ident, "home": home} for ident, home in enumerate(homes, 1)]
+    first_end = 1_000_000
+    second_end = first_end + 60 + 18_000
+    samples = iter([
+        (first_end - 60, first_end - 60, first_end, 7, 0),
+        (first_end, first_end - 1, first_end, 7, 0),
+        (first_end + 60, first_end + 60, first_end, expired_usage, 1),
+        (first_end + 120, first_end + 120, second_end, 0, 1),
+        (first_end + 180, first_end + 180, second_end, 0, 1),
+        (second_end + 60, second_end + 60, second_end, expired_usage, 2),
+    ])
+    tick = [next(samples)]
+    reader_cmd = ["/usr/bin/codex-native", "app-server", "--stdio"]
+    processes = {
+        10: {"pid": 10, "cmdline": ["/usr/bin/agentic-cli-status", "poll"]},
+        12: {"pid": 12, "ppid": 99, "cmdline": reader_cmd},
+    }
+    if poller_reader:
+        processes[11] = {"pid": 11, "ppid": 10, "cmdline": reader_cmd}
+
+    def status():
+        """Publish matching metadata for the current worker tick.
+
+        Parameters: none.
+        Returns: poller status for both Codex accounts.
+        """
+        print("parameters=none")
+        _, observed, reset, used, _ = tick[0]
+        result = {"clis": {"codex": {"instances": [
+            {"id": row["id"], "timer_home": row["home"], "timer_observed_at": observed,
+             "timer_windows": [{"label": "5h", "used_percent": used, "resets_at": reset}]}
+            for row in rows
+        ]}}}
+        print(result)
+        return result
+
+    def advance(seconds):
+        """Assert the current tick's launches and advance the fake worker clock.
+
+        Parameters: seconds - delay requested by the worker.
+        Returns: None.
+        """
+        print(f"seconds={seconds}")
+        assert seconds == 60
+        _, _, _, _, expected = tick[0]
+        assert probes == [(1, str(tracker.STATE_DIR / "auto-rate-limit-work"))] * expected, tick[0]
+        next_tick = next(samples, None)
+        if next_tick is None:
+            raise SystemExit(0)
+        tick[0] = next_tick
+        print(None)
+
+    monkeypatch.setattr(tracker.time, "time", lambda: tick[0][0])
+    monkeypatch.setattr(tracker.time, "sleep", advance)
+    monkeypatch.setattr(tracker, "read_rate_limit_status", status)
+    monkeypatch.setattr(tracker, "list_instances", lambda: rows)
+    monkeypatch.setattr(tracker, "list_sessions", lambda: [])
+    monkeypatch.setattr(tracker, "_status_poller_panes", lambda: set())
+    monkeypatch.setattr(tracker, "all_processes", lambda: processes)
+    monkeypatch.setattr(tracker, "read_environ", lambda pid: {
+        "CODEX_HOME": homes[pid - 11], "CODEX_AGENT_SKIP_TRACKER": "1",
+    })
+    with pytest.raises(SystemExit) as stopped:
+        tracker.main(["_auto-rate-limit-worker"])
+    assert stopped.value.code == 0
+    assert polls == []
     print(None)
