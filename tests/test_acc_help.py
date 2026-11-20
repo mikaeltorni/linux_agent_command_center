@@ -53,6 +53,22 @@ def test_codex_help_documents_native_goal_preservation() -> None:
     print(None)
 
 
+
+def test_rate_limit_help_explains_automatic_rollover():
+    """Document automatic expiry checks and their open-instance guard.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    for topic in (None, "s"):
+        reference = _reference(topic)
+        assert "acc s --automatic" in reference
+        assert "expired or idle windows using existing Codex status" in reference
+        assert "skip accounts with open instances" in reference
+    print(None)
+
+
 def _reference(topic: str | None = None) -> str:
     """Render the full reference against the live dispatcher parser."""
     return acc_help.render_reference(

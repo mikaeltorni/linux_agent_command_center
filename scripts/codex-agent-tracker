@@ -7410,21 +7410,25 @@ def _valid_codex_observation(entry, account: dict, now: float) -> bool:
     return result
 
 
-def _codex_probe_window(window, observed_at: float, now: float, authoritative: bool) -> tuple[str, float | None]:
+def _codex_probe_window(window, observed_at: float, now: float, authoritative: bool, *, automatic: bool = False) -> tuple[str, float | None]:
     """Classify one observed Codex reset as rolling, idle, ambiguous or unknown.
 
-    Parameters: window - parsed status window; observed_at - reading timestamp; now - current epoch seconds; authoritative - whether the reading comes from account metadata.
+    Parameters: window - parsed status window; observed_at - reading timestamp; now - current epoch seconds; authoritative - whether the reading comes from account metadata; automatic - require a full window for expiry inferred from pane data.
     Returns: classification and reset timestamp when available.
     """
-    print(f"window={window} observed_at={observed_at} now={now} authoritative={authoritative}", file=sys.stderr)
+    print(f"window={window} observed_at={observed_at} now={now} authoritative={authoritative} automatic={automatic}", file=sys.stderr)
     result = ("unknown", None)
     accepted = _validated_codex_window(window, authoritative)
     if accepted is not None:
         duration, used, reset = accepted
         if reset is None:
             result = ("idle", None)
-        elif reset <= now and reset <= observed_at:
-            result = ("idle", reset)
+        elif reset <= observed_at:
+            # Account metadata collected after the reset may still report
+            # usage from the ended window. Rounded pane readings cannot
+            # establish a rollover with nonzero usage on their own.
+            if authoritative or not automatic or used == 0:
+                result = ("idle", reset)
         elif reset <= now or reset - observed_at > duration + 180:
             result = ("unknown", reset)
         elif used > 0:
@@ -7435,13 +7439,13 @@ def _codex_probe_window(window, observed_at: float, now: float, authoritative: b
     return result
 
 
-def _codex_probe_sample(status, account: dict, now: float, *, full_only: bool = False) -> dict:
+def _codex_probe_sample(status, account: dict, now: float, *, automatic: bool = False) -> dict:
     """Extract this registered account's independent current window states.
 
-    Parameters: status - shared poller document; account - registered Codex account; now - current epoch seconds; full_only - reject idle windows with nonzero reported usage.
+    Parameters: status - shared poller document; account - registered Codex account; now - current epoch seconds; automatic - apply the stricter pane-based expiry rule.
     Returns: per-window classification, reset and observation time, or an empty dict.
     """
-    print(f"status={status} account={account} now={now} full_only={full_only}", file=sys.stderr)
+    print(f"status={status} account={account} now={now} automatic={automatic}", file=sys.stderr)
     result = {}
     clis = status.get("clis") if isinstance(status, dict) else None
     codex = clis.get("codex") if isinstance(clis, dict) else None
@@ -7462,9 +7466,7 @@ def _codex_probe_sample(status, account: dict, now: float, *, full_only: bool = 
         if isinstance(windows, list):
             for window in windows:
                 if isinstance(window, dict) and window.get("label") in ("5h", "week"):
-                    state, reset = _codex_probe_window(window, observed, now, authoritative)
-                    if full_only and state == "idle" and window.get("used_percent") != 0:
-                        state = "unknown"
+                    state, reset = _codex_probe_window(window, observed, now, authoritative, automatic=automatic)
                     label = window["label"]
                     result[label] = (("unknown", None, observed, entry.get("source"))
                                      if label in result else (state, reset, observed, entry.get("source")))
@@ -7622,6 +7624,26 @@ def _status_poller_panes() -> set[str]:
     return panes
 
 
+def _is_codex_status_reader(
+    command: list[str], parent_command: list[str], pane: str | None, skip_tracker: str | None, poller_panes: set[str],
+) -> bool:
+    """Recognize the status poller's dedicated Codex console or metadata reader.
+
+    Parameters: command - candidate Codex argv; parent_command - parent process argv; pane - candidate's tmux pane;
+        skip_tracker - candidate's tracker bypass setting; poller_panes - tmux panes owned by the status poller.
+    Returns: True if the process belongs to status polling.
+    """
+    print(f"command={command} parent_command={parent_command} pane={pane} skip_tracker={skip_tracker} poller_panes={poller_panes}", file=sys.stderr)
+    metadata_reader = (
+        command[1:] == ["app-server", "--stdio"]
+        and bool(parent_command)
+        and Path(parent_command[0]).name == "agentic-cli-status"
+    )
+    result = skip_tracker == "1" and (pane in poller_panes or metadata_reader)
+    print(result, file=sys.stderr)
+    return result
+
+
 def _codex_account_has_live_instance(account: dict) -> bool:
     """Check whether a registered account has an open local Codex process or pane.
 
@@ -7650,7 +7672,8 @@ def _codex_account_has_live_instance(account: dict) -> bool:
             print(True, file=sys.stderr)
             return True
     poller_panes = _status_poller_panes()
-    for process in all_processes().values():
+    processes = all_processes()
+    for process in processes.values():
         cmdline = process.get("cmdline") or []
         if not cmdline or not any(Path(part).name in ("codex", "codex-native") for part in cmdline[:3]):
             continue
@@ -7658,7 +7681,10 @@ def _codex_account_has_live_instance(account: dict) -> bool:
         if not env:
             print(True, file=sys.stderr)
             return True
-        if env.get("TMUX_PANE") in poller_panes and env.get("CODEX_AGENT_SKIP_TRACKER") == "1":
+        parent_command = processes.get(process.get("ppid"), {}).get("cmdline") or []
+        if _is_codex_status_reader(
+            cmdline, parent_command, env.get("TMUX_PANE"), env.get("CODEX_AGENT_SKIP_TRACKER"), poller_panes,
+        ):
             continue
         home = str(Path(env.get("CODEX_HOME") or Path.home() / ".codex").expanduser().resolve())
         if home == account_home:
@@ -7702,7 +7728,7 @@ def _automatic_codex_probes(project_path: str, previous: dict | None = None) -> 
             if _codex_account_has_live_instance(row):
                 record.pop("sample", None)
                 continue
-            sample = _codex_probe_sample(status, row, now, full_only=True)
+            sample = _codex_probe_sample(status, row, now, automatic=True)
             prior = record.get("sample", {})
             states = {label: data[0] for label, data in sample.items()}
             retained = dict(sample)
@@ -10619,7 +10645,7 @@ def _build_parser():
         "s",
         help="refresh harnesses and probe Codex accounts with idle rate-limit windows",
     )
-    rate_limit_start.add_argument("--automatic", action="store_true", help="check idle Codex accounts without refreshing other providers")
+    rate_limit_start.add_argument("--automatic", action="store_true", help="check for expired or idle windows on Codex accounts with no open instances")
     _add_note_flags(rate_limit_start)
     rate_limit_start.set_defaults(func=cmd_rate_limit_start)
 
