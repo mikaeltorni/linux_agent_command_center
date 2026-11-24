@@ -108,6 +108,10 @@ _SESSION_WORKTREE_KINDS = frozenset(
 logger = get_logger(__name__)
 
 SNAPSHOT_FILENAME = "agent_status_snapshot.json"
+READINESS_FIELDS = (
+    "ready_completed_at", "ready_run_seen", "ready_footer_last",
+    "display_run_started_at",
+)
 ATTENTION_PULSES_FILENAME = "attention_pulses.json"
 DEFAULT_ATTENTION_TTL_SECONDS = 120.0
 _RUNTIME_STARTED_AT = datetime.now(timezone.utc).isoformat()
@@ -1049,7 +1053,7 @@ def build_agent_status_entries(
         rate_limit_status: Poller document for account-specific blocks. None
             leaves one-shot direct builders independent of the live poller.
 
-    Returns: Status rows for live sessions (and linked non-live DONE when still tracked).
+    Returns: Live and tracked linked status rows, with proven finishes retained in pane activity.
     """
     print(f"state={object.__repr__(state)} registry_rows={object.__repr__(registry_rows)} now={now} capture_pane={capture_pane} tmux_has_session={tmux_has_session} attention_pulse_at={attention_pulse_at} activity_state={object.__repr__(activity_state)} idle_done_threshold_seconds={idle_done_threshold_seconds} inactive_done_seconds={inactive_done_seconds} work_history={work_history} tmux_session_starts={tmux_session_starts} rate_limit_status={object.__repr__(rate_limit_status)}")
     reference = now or datetime.now(timezone.utc)
@@ -1374,10 +1378,12 @@ def build_agent_status_entries(
                     ready_stamp = reference
                     ready_run_seen = False
                     logger.info("ready completion confirmed by footer session=%s", tmux_name)
+            if (not active_turn and hook_end is not None
+                    and (hook_start is None or hook_end >= hook_start)
+                    and (ready_stamp is None or (hook_start is not None and hook_start > ready_stamp))):
+                ready_stamp = hook_end
+                ready_run_seen = False
             ready_completed_at = ready_stamp
-            if ready_completed_at is None and not active_turn and hook_end is not None:
-                if hook_start is None or hook_end >= hook_start:
-                    ready_completed_at = hook_end
         pane_store.setdefault(tmux_name, {}).update({
             "ready_run_seen": ready_run_seen,
             "ready_completed_at": ready_stamp.isoformat() if ready_stamp else "",
@@ -2001,7 +2007,7 @@ def publish_agent_status_tick(
         now: Reference clock.
         capture_pane: Injectable pane capture.
         tmux_has_session: Injectable live probe.
-        state_dir: Tracker state directory for snapshot + attention pulses.
+        state_dir: Tracker directory for snapshots, durable readiness, and attention pulses.
         apply_outlines: When True, drive ACC-owned Kitty outlines.
         outline_sync: Injectable outline syncer for tests.
         activity_state: Injectable activity store for tests.
@@ -2024,26 +2030,35 @@ def publish_agent_status_tick(
         state_dir=base
     )
     pane_store = _pane_activity if activity_state is None else activity_state
-    missing = {str(row.get("tmux_name") or "") for row in registry_rows} - pane_store.keys() - {""}
+    registered = {
+        str(row["tmux_name"]).strip(): str(row.get("id") or "")
+        for row in registry_rows if row.get("tmux_name")
+    }
+    for name in tuple(pane_store):
+        if (name not in registered
+                or pane_store[name].get("session_id", registered[name]) != registered[name]):
+            del pane_store[name]
+    missing = registered.keys() - pane_store.keys() - {""}
     if missing:
         previous = read_status_snapshot(snapshot_path(base))
         saved = previous.get("readiness") or {}
         for name in missing:
             row = saved.get(name) if isinstance(saved, dict) else None
-            if isinstance(row, dict):
-                pane_store[name] = {key: row.get(key) for key in (
-                    "ready_completed_at", "ready_run_seen", "ready_footer_last",
-                    "display_run_started_at",
-                )}
-            else:
-                # Earlier snapshots already distinguish proven completions
-                # from idle estimates; do not infer readiness from work age.
+            row = row if isinstance(row, dict) else {}
+            if row.get("session_id", registered[name]) != registered[name]:
+                continue
+            readiness = {key: row[key] for key in READINESS_FIELDS if key in row}
+            if not readiness.get("ready_completed_at") and "session_id" not in row:
+                # Older publishers exposed hook-only proof in the live row
+                # without copying it to the readiness record.
                 entry = (previous.get("by_tmux") or {}).get(name) or {}
                 if _parse_iso(entry.get("ready_completed_at")) is not None:
-                    pane_store[name] = {"ready_completed_at": entry["ready_completed_at"]}
-        if any(name in pane_store for name in missing):
-            logger.info("restored confirmed readiness state sessions=%d",
-                        sum(name in pane_store for name in missing))
+                    readiness["ready_completed_at"] = entry["ready_completed_at"]
+            if readiness:
+                pane_store[name] = {**readiness, "session_id": registered[name]}
+        restored = sum(name in pane_store for name in missing)
+        if restored:
+            logger.info("restored readiness state sessions=%d", restored)
     entries = build_agent_status_entries(
         state,
         registry_rows,
@@ -2068,15 +2083,25 @@ def publish_agent_status_tick(
             entry.task_time_estimate = row.get("task_time_estimate")
     except (OSError, sqlite3.Error, ValueError) as exc:
         logger.warning("task time estimates unavailable: %s", exc)
-    # Preserve completion proof and display clocks independently. Never restore
-    # viewport fingerprints as evidence of fresh work.
-    snapshot["readiness"] = {
-        entry.tmux_name: {key: pane_store.get(entry.tmux_name, {}).get(key) for key in (
-            "ready_completed_at", "ready_run_seen", "ready_footer_last",
-            "display_run_started_at",
-        )}
-        for entry in entries if entry.tmux_name
-    }
+    # A boot poll can run before the terminals are reopened. Keep completion
+    # proof for registered conversations even while their live rows are absent.
+    snapshot["readiness"] = {}
+    for name, session_id in registered.items():
+        pane = pane_store.get(name)
+        if pane is None:
+            continue
+        if name not in snapshot["by_tmux"]:
+            # Drop in-flight evidence from the old process.
+            completed_at = pane.get("ready_completed_at")
+            if not completed_at:
+                del pane_store[name]
+                continue
+            pane = pane_store[name] = {"ready_completed_at": completed_at}
+        pane["session_id"] = session_id
+        snapshot["readiness"][name] = {
+            "session_id": session_id,
+            **{key: pane.get(key) for key in READINESS_FIELDS},
+        }
     write_status_snapshot(snapshot, path=snapshot_path(base))
     announce_finished_transition(state, snapshot, base, completion_text)
     publish_model_status_bar(entries, registry_rows, now=reference, state_dir=base,
