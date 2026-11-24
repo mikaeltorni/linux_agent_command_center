@@ -268,35 +268,21 @@ def reset_countdown(value, now):
     return result
 
 
-def forecast_text(window, observed_at, generated_at, stale):
-    """Compare the published exhaustion projection with its matching reset.
+def forecast_text(window, now, stale):
+    """Format a current projected limit and its difference from reset.
 
-    Parameters: window - rate-limit window; observed_at - account observation epoch; generated_at - forecast generation epoch; stale - stale account flag.
-    Returns: forecast description and display color.
+    Parameters: window - published rate-limit window; now - current epoch seconds; stale - stale account flag.
+    Returns: forecast text or None, with the display color.
     """
-    print(f"window={window} observed_at={observed_at} generated_at={generated_at} stale={stale}")
+    print(f"window={window} now={now} stale={stale}")
+    deadline = finite_number(window.get("exhaustion_at"))
+    expires = finite_number(window.get("exhaustion_valid_until"))
     state = window.get("exhaustion_state")
-    reset = finite_number(window.get("resets_at"))
-    seconds = finite_number(window.get("exhaustion_seconds"))
-    generated = finite_number(generated_at)
-    observed = finite_number(observed_at)
-    deadline = None
-    if not stale and state != "stale" and seconds is not None and seconds >= 0:
-        deadline = (generated if generated is not None else time.time()) + seconds
-    elif not stale and state == "after_reset":
-        baseline = window.get("usage_baseline")
-        baseline = baseline if isinstance(baseline, dict) else {}
-        old = finite_number(baseline.get("used_percent"))
-        old_time = finite_number(baseline.get("observed_at"))
-        used = finite_number(window.get("used_percent"))
-        if old is not None and old_time is not None and observed is not None and used is not None and 0 <= old < used <= 100 and 0 < old_time < observed:
-            deadline = observed + (100 - used) * (observed - old_time) / (used - old)
-    result = ("rate unavailable" if stale or state == "stale" else "not expected before reset · time unavailable" if state == "after_reset" else "estimating rate", "#b6c8d8")
-    if deadline is not None and math.isfinite(deadline):
-        try:
-            when = local_timestamp(deadline)
-            if when is None:
-                raise ValueError("invalid forecast time")
+    result = (None, "#b6c8d8")
+    if not stale and state in ("active", "after_reset") and deadline is not None and expires is not None and min(deadline, expires) > now:
+        when = local_timestamp(deadline)
+        if when is not None:
+            reset = finite_number(window.get("resets_at"))
             color = "#b6c8d8"
             difference = ""
             if reset is not None:
@@ -306,10 +292,6 @@ def forecast_text(window, observed_at, generated_at, stale):
                 difference = f" · {minutes // 60:02d}:{minutes % 60:02d} {direction} reset"
                 color = "#ff7185" if delta < 0 else "#42e68b"
             result = (f"Projected limit {when}{difference}", color)
-        except (OverflowError, OSError, ValueError):
-            pass
-    elif not stale and state == "after_reset":
-        result = (result[0], "#42e68b")
     print(result)
     return result
 
@@ -350,7 +332,7 @@ def show_weekly_forecast(account):
 
 
 def codex_limit_lines(status, instance_count):
-    """Summarize each Codex account window with its own forecast color.
+    """Summarize each Codex account window with its current forecast.
 
     Parameters: status - taskbar poller's status document; instance_count - registered Codex account count.
     Returns: labeled account rows with colors and window details.
@@ -380,7 +362,7 @@ def codex_limit_lines(status, instance_count):
                 if remaining_percent == 0 or (is_weekly and not show_weekly_forecast(account)):
                     forecast, color = None, "#b6c8d8"
                 else:
-                    forecast, color = forecast_text(window, account.get("observed_at"), status.get("generated_at"), bool(account.get("stale")))
+                    forecast, color = forecast_text(window, now, bool(account.get("stale")))
                 remaining = f"{remaining_percent}% left" if remaining_percent is not None else "usage unavailable"
                 countdown = reset_countdown(window.get("resets_at"), now)
                 countdown_label = f"  ·  {countdown}" if countdown else ""
