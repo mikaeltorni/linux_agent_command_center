@@ -2125,6 +2125,11 @@ restored windows' workspaces and monitors.
 ACC's separate `sessions restore` bulk-history opt-in remains disabled by
 default; it is not needed for this In Progress recovery.
 
+Finished tasks keep their unread state across reboot. Once a session's CLI
+window reopens, its flashing outline and bottom-bar completion indicator
+resume with the same finish. Focusing that terminal acknowledges the completion,
+and acknowledged completions stay cleared after a reboot.
+
 The tracker samples attached terminals every five seconds and waits ten
 seconds after opening a session for launch placement to settle before saving.
 Leave a moved terminal open for a polling interval before closing it. Display
