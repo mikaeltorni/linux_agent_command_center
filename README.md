@@ -807,16 +807,18 @@ Use `--` if a literal prompt must start with an option-looking word.
   `acc s -nn` runs the same refresh; probe turns do not create Phrase Automation
   notes. The optional graphical-login startup uses the same checks.
   While the ACC tracker is running, it checks existing Codex usage observations
-  every minute. If a 5h or weekly window expires, the worker starts the next
+  every two seconds. If a 5h or weekly window expires, the worker starts the next
   timer once it verifies the rollover and the account has no active or
   unverified work. Tracked Codex terminals can stay open after their turns
   finish. A session that is starting or whose state is unknown still blocks
   the probe. The status poller's consoles and metadata readers, and Cursor's
   OpenAI extension bridge when it has no open conversation, also allow the
   probe. A fresh account reading can still show usage from the expired window.
-  A full window with a sliding reset time takes at
-  least two observations, roughly one minute apart for account metadata or
-  three minutes apart for rounded pane data. Stale or unverified data is
+  The status poller reads Codex metadata at a known reset and requests one
+  five-second follow-up if the new full window could be sliding. ACC can
+  confirm a sliding reset from that pair. Actual timing depends on the poll
+  interval and the Codex request. Rounded pane readings still require about
+  three minutes of observations. Stale or unverified data is
   deferred, and attempts are limited to once per account per ten minutes.
   `acc s --automatic` performs one check using existing Codex status. The
   tracker's repeated checks also resolve ambiguous sliding timers. Both
