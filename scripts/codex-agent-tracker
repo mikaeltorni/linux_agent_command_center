@@ -112,8 +112,11 @@ from agent_status_publisher import (
     claim_all_agents_finished,
     codex_thread_has_active_goal,
     hook_running_snapshot,
-    provider_error_message,
     publish_agent_status_tick,
+    rate_limit_announcement_deadline,
+    rate_limit_announcement_text,
+    rate_limit_instance_key,
+    rate_limit_speech_text,
     read_status_snapshot,
 )
 from tracker_sessions import (
@@ -4391,6 +4394,8 @@ def stop_rate_limited_turns(
         agent["active_completed_at"] = completed_at
         agent["active_turn_id"] = ""
         agent["show_until"] = completed_at
+        agent["rate_limited_turn_at"] = agent.get("active_started_at")
+        agent["rate_limited_turn_deadline"] = limited.deadline
         stopped += 1
         append_log(
             f"rate limit ended turn token={agent.get('token', '')} "
@@ -4398,58 +4403,6 @@ def stop_rate_limited_turns(
         )
     print(stopped)
     return stopped
-
-
-def rate_limit_announcement_deadline(row: dict, status: dict, at: datetime) -> float | None:
-    """Resolve genuine throttling evidence and its optional reset deadline.
-
-    Parameters: row - published lifecycle entry; status - account quota document;
-        at - reference UTC instant.
-    Returns: reset epoch, zero for a limit without timing, or None without evidence.
-    """
-    print(f"row={row} status={object.__repr__(status)} at={at}")
-    result = None
-    if row.get("phase") == "RATE":
-        reason = row.get("phase_reason")
-        if reason == "auto-continue-reset":
-            try:
-                deadline = datetime.fromisoformat(row.get("queued_reset_at") or "").timestamp()
-                if deadline > at.timestamp():
-                    result = deadline
-            except (TypeError, ValueError):
-                pass
-        elif reason == "rate-limit-poller":
-            timer = timer_for_kind(
-                str(row.get("kind") or ""), instance=row.get("codex_instance"),
-                status=status, now=at.timestamp(),
-            )
-            if timer is not None:
-                result = float(timer.deadline)
-        elif reason == "provider-error":
-            pane = capture_pane_tail(str(row.get("tmux_name") or ""))
-            if pane is not None:
-                error = provider_error_message(pane)
-                if error and re.search(
-                    r"\b429\b|too many requests|rate[ -]?limit|usage limit|quota exceeded|"
-                    r"insufficient (?:quota|credits)", error, re.IGNORECASE,
-                ):
-                    result = 0.0
-    print(result)
-    return result
-
-
-def rate_limit_instance_key(row: dict) -> str:
-    """Identify the shared harness account independently of terminal sessions.
-
-    Parameters: row - lifecycle identity containing kind and optional CX account.
-    Returns: stable harness/account key matching the terminal's instance identity.
-    """
-    print(f"row={row}")
-    kind = str(row.get("kind") or "")
-    instance = str(row.get("codex_instance") or "1") if kind == "codex" else "1"
-    result = f"{kind}:{instance}"
-    print(result)
-    return result
 
 
 def migrate_rate_limit_announcements(announcements: dict) -> None:
@@ -4498,55 +4451,6 @@ def recovered_rate_limit_instance(rows: list[dict], status: dict, at: datetime, 
     return result
 
 
-def rate_limit_announcement_text(row: dict, agent: dict, deadline: float, at: datetime) -> str:
-    """Compose a concise harness/account message with known reset timing.
-
-    Parameters: row - lifecycle identity; agent - tracked session metadata retained for caller compatibility;
-        deadline - reset epoch or zero when unknown; at - reference UTC instant.
-    Returns: complete spoken rate-limit message.
-    """
-    print(f"row={row} agent={object.__repr__(agent)} deadline={deadline} at={at}")
-    kind = str(row.get("kind") or "")
-    names = {"codex": "Codex", "claude": "Claude", "grok": "Grok", "openrouter": "OpenRouter",
-             "nvidia": "NVIDIA", "qwen": "Local", "opencode": "OpenCode", "cline": "Cline", "api": "API"}
-    instance = rate_limit_instance_key(row).rsplit(":", 1)[1]
-    result = f"{names.get(kind, kind)} instance {instance} rate limited."
-    remaining = max(0, deadline - at.timestamp()) if deadline else 0
-    if remaining:
-        minutes = max(1, math.ceil(remaining / 60))
-        days, minutes = divmod(minutes, 1440)
-        hours, minutes = divmod(minutes, 60)
-        parts = [f"{value} {unit}{'s' if value != 1 else ''}" for value, unit in
-                 ((days, "day"), (hours, "hour"), (minutes, "minute")) if value]
-        clock = datetime.fromtimestamp(deadline).strftime("%H:%M")
-        result += f" Reset in {' and '.join(parts)} at {clock}."
-    print(result)
-    return result
-
-
-def rate_limit_clock_speech(deadline: float) -> str:
-    """Express a local 24-hour reset time clearly for the speech engine.
-
-    Parameters: deadline - reset instant as epoch seconds.
-    Returns: naturally spoken 24-hour clock wording.
-    """
-    print(f"deadline={deadline}")
-    local = datetime.fromtimestamp(deadline)
-    hour, minute = local.hour, local.minute
-    if hour == 0 and minute == 0:
-        result = "midnight"
-    elif minute == 0 and hour <= 12:
-        result = "noon" if hour == 12 else f"{hour} o'clock"
-    elif minute == 0:
-        result = f"{hour} hundred"
-    elif minute < 10:
-        result = f"{hour} oh {minute}"
-    else:
-        result = f"{hour} {minute}"
-    print(result)
-    return result
-
-
 def announce_rate_limits_once(state: dict, registry_rows: list[dict]) -> int:
     """Queue speech once per rate-limit episode under the tracker state lock.
 
@@ -4565,6 +4469,14 @@ def announce_rate_limits_once(state: dict, registry_rows: list[dict]) -> int:
         return 0
     announcements = state.setdefault("rate_limit_announcements", {})
     migrate_rate_limit_announcements(announcements)
+    combined_rates = read_status_snapshot(STATE_DIR / "all-finished-transition.json").get("combined_rates", {})
+    imported = state.setdefault("combined_rate_announcements", {})
+    for key, record in combined_rates.items():
+        stamp = record["announced_at"]
+        if imported.get(key) != stamp and stamp <= snapshot["updated_at"]:
+            imported[key] = stamp
+            if stamp >= announcements.get(key, {}).get("announced_at", ""):
+                announcements[key] = record
     status = read_rate_limit_status()
     agents = state.get("agents") or {}
     announced = 0
@@ -4576,7 +4488,7 @@ def announce_rate_limits_once(state: dict, registry_rows: list[dict]) -> int:
         key = rate_limit_instance_key(row)
         groups.setdefault(key, []).append(row)
     for key, rows in groups.items():
-        blocked = [(row, rate_limit_announcement_deadline(row, status, at)) for row in rows]
+        blocked = [(row, rate_limit_announcement_deadline(row, status, at, capture=capture_pane_tail)) for row in rows]
         blocked = [(row, deadline) for row, deadline in blocked if deadline is not None]
         if not blocked:
             if recovered_rate_limit_instance(rows, status, at, announcements.get(key)):
@@ -4613,11 +4525,8 @@ def announce_rate_limits_once(state: dict, registry_rows: list[dict]) -> int:
             continue
         row, deadline, env = candidate
         agent = agents.get(row.get("run_token")) or {}
-        message = rate_limit_announcement_text(row, agent, deadline, at)
-        speech = message
-        if deadline and deadline > at.timestamp():
-            digital_clock = datetime.fromtimestamp(deadline).strftime("%H:%M")
-            speech = message.removesuffix(f"at {digital_clock}.") + f"at {rate_limit_clock_speech(deadline)}."
+        message = rate_limit_announcement_text(row, deadline, at)
+        speech = rate_limit_speech_text(message, deadline, at)
         engine_args = ["voice", "--text", speech, "--voice", agent.get("voice") or voice_for_kind(str(row.get("kind") or ""), env)]
         home = agent.get("codex_home") or env.get("CODEX_HOME")
         if home:

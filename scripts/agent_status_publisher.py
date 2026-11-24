@@ -23,6 +23,7 @@ from __future__ import annotations
 import hashlib
 import fcntl
 import json
+import math
 import os
 import re
 import shutil
@@ -1187,12 +1188,12 @@ def build_agent_status_entries(
                 (previous_pane.get("ready_run_seen") and new_footer)
                 or previous_pane.get("ready_completed_at")
             )
-            and (completed_footer or confirmed_completion)
+            and (completed_footer or (confirmed_completion and reset_at is None))
             and decision.phase not in {PHASE_STOPPED, PHASE_INTERRUPTED, PHASE_DRAFT, PHASE_ATTN}
             and decision.reason != "in-flight-footer"
         ):
             # A proven finish survives a scrolled-away footer and idle redraws;
-            # a real spinner, new hook, draft, or attention still takes priority.
+            # a fresh countdown, spinner, new hook, draft, or attention takes priority.
             decision = LifecycleDecision(PHASE_DONE, "completed-footer")
         hook_end = _parse_iso((agent or {}).get("active_completed_at"))
         if (
@@ -1822,27 +1823,148 @@ def awaiting_finish_hooks(
     return result
 
 
+def rate_limit_announcement_deadline(row: dict, status: dict, at: datetime, *, capture: Callable[[str], str | None] = capture_pane_tail) -> float | None:
+    """Resolve genuine throttling evidence and its optional reset deadline.
+
+    Parameters: row - published lifecycle entry; status - account quota document;
+        at - reference UTC instant; capture - pane reader for provider error evidence.
+    Returns: reset epoch, zero for a limit without timing, or None without evidence.
+    """
+    print(f"row={row} status={object.__repr__(status)} at={at} capture={capture}")
+    result = None
+    if row.get("phase") == "RATE" and "rate_speech_deadline" in row:
+        deadline = row["rate_speech_deadline"]
+        if deadline is not None and (deadline == 0 or deadline > at.timestamp()):
+            result = deadline
+    elif row.get("phase") == "RATE":
+        reason = row.get("phase_reason")
+        if reason == "auto-continue-reset":
+            try:
+                deadline = datetime.fromisoformat(row.get("queued_reset_at") or "").timestamp()
+                if deadline > at.timestamp():
+                    result = deadline
+            except (TypeError, ValueError):
+                pass
+        elif reason == "rate-limit-poller":
+            timer = timer_for_kind(
+                str(row.get("kind") or ""), instance=row.get("codex_instance"),
+                status=status, now=at.timestamp(),
+            )
+            if timer is not None:
+                result = float(timer.deadline)
+        elif reason == "provider-error":
+            pane = capture(str(row.get("tmux_name") or ""))
+            if pane is not None:
+                error = provider_error_message(pane)
+                if error and re.search(
+                    r"\b429\b|too many requests|rate[ -]?limit|usage limit|quota exceeded|"
+                    r"insufficient (?:quota|credits)", error, re.IGNORECASE,
+                ):
+                    result = 0.0
+    print(result)
+    return result
+
+
+def rate_limit_instance_key(row: dict) -> str:
+    """Identify the shared harness account independently of terminal sessions.
+
+    Parameters: row - lifecycle identity containing kind and optional CX account.
+    Returns: stable harness/account key matching the terminal's instance identity.
+    """
+    print(f"row={row}")
+    kind = str(row.get("kind") or "")
+    instance = str(row.get("codex_instance") or "1") if kind == "codex" else "1"
+    result = f"{kind}:{instance}"
+    print(result)
+    return result
+
+
+def rate_limit_announcement_text(row: dict, deadline: float, at: datetime) -> str:
+    """Compose a concise harness/account message with known reset timing.
+
+    Parameters: row - lifecycle identity;
+        deadline - reset epoch or zero when unknown; at - reference UTC instant.
+    Returns: complete spoken rate-limit message.
+    """
+    print(f"row={row} deadline={deadline} at={at}")
+    kind = str(row.get("kind") or "")
+    names = {"codex": "Codex", "claude": "Claude", "grok": "Grok", "openrouter": "OpenRouter",
+             "nvidia": "NVIDIA", "qwen": "Local", "opencode": "OpenCode", "cline": "Cline", "api": "API"}
+    instance = rate_limit_instance_key(row).rsplit(":", 1)[1]
+    result = f"{names.get(kind, kind)} instance {instance} rate limited."
+    remaining = max(0, deadline - at.timestamp()) if deadline else 0
+    if remaining:
+        minutes = max(1, math.ceil(remaining / 60))
+        days, minutes = divmod(minutes, 1440)
+        hours, minutes = divmod(minutes, 60)
+        parts = [f"{value} {unit}{'s' if value != 1 else ''}" for value, unit in
+                 ((days, "day"), (hours, "hour"), (minutes, "minute")) if value]
+        clock = datetime.fromtimestamp(deadline).strftime("%H:%M")
+        result += f" Reset in {' and '.join(parts)} at {clock}."
+    print(result)
+    return result
+
+
+def rate_limit_clock_speech(deadline: float) -> str:
+    """Express a local 24-hour reset time clearly for the speech engine.
+
+    Parameters: deadline - reset instant as epoch seconds.
+    Returns: naturally spoken 24-hour clock wording.
+    """
+    print(f"deadline={deadline}")
+    local = datetime.fromtimestamp(deadline)
+    hour, minute = local.hour, local.minute
+    if hour == 0 and minute == 0:
+        result = "midnight"
+    elif minute == 0 and hour <= 12:
+        result = "noon" if hour == 12 else f"{hour} o'clock"
+    elif minute == 0:
+        result = f"{hour} hundred"
+    elif minute < 10:
+        result = f"{hour} oh {minute}"
+    else:
+        result = f"{hour} {minute}"
+    print(result)
+    return result
+
+
+def rate_limit_speech_text(message: str, deadline: float, at: datetime) -> str:
+    """Convert the logged reset clock to speech-friendly wording.
+
+    Parameters: message - alert containing a digital clock if timed; deadline - reset epoch or zero; at - reference UTC instant.
+    Returns: spoken rate-limit alert.
+    """
+    print(f"message={message} deadline={deadline} at={at}")
+    result = message
+    if deadline and deadline > at.timestamp():
+        digital_clock = datetime.fromtimestamp(deadline).strftime("%H:%M")
+        result = message.removesuffix(f"at {digital_clock}.") + f"at {rate_limit_clock_speech(deadline)}."
+    print(result)
+    return result
+
+
 def claim_all_agents_finished(
     snapshot: dict[str, Any],
     *,
     state_dir: Path | None = None,
     awaiting_hooks: dict[str, str] | None = None,
     completed_hook: tuple[str, str] | None = None,
-) -> bool | str | None:
+) -> bool | str | dict | None:
     """Claim the transition once, giving a pending native end hook time to include its text.
 
     Parameters: snapshot - timestamped lifecycle rows; state_dir - isolated tracker directory; awaiting_hooks - voiced turns awaiting end hooks; completed_hook - token and start time of the delivered end hook.
-    Returns: True for a new claim, a run token for a claim covering a timed-out hook, False without a claim, or None when this hook was already covered.
+    Returns: True for a generic claim, a rate-limited row or timed-out hook token for a combined claim, False without a claim, or None when this hook was already covered.
     """
     print(f"snapshot={snapshot} state_dir={state_dir} awaiting_hooks={awaiting_hooks} completed_hook={completed_hook}")
     base = state_dir or default_state_dir()
     base.mkdir(parents=True, exist_ok=True)
     stamp = _parse_iso(snapshot.get("updated_at")) or datetime.now(timezone.utc)
-    running = any(
-        row.get("phase") == PHASE_RUNNING
-        or (row.get("phase") == PHASE_DONE and row.get("goal_active"))
+    running = {
+        row.get("run_token") or row.get("key") or row.get("tmux_name") or ""
         for row in snapshot.get("entries", [])
-    )
+        if row.get("phase") == PHASE_RUNNING
+        or (row.get("phase") == PHASE_DONE and row.get("goal_active"))
+    }
     boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
     path = base / "all-finished-transition.json"
     result = False
@@ -1861,13 +1983,32 @@ def claim_all_agents_finished(
             result = None
         elif prior_stamp is None or stamp > prior_stamp:
             result = bool(previous.get("running")) and not running
-            record = {"updated_at": stamp.isoformat(), "running": running, "boot_id": boot}
+            record = {"updated_at": stamp.isoformat(), "running": bool(running),
+                      "running_tokens": sorted(running) if running else previous.get("running_tokens", []),
+                      "boot_id": boot}
+            combined_rates = previous.get("combined_rates", {})
+            rate_row = next(
+                (row for row in snapshot.get("entries", [])
+                 if row.get("phase") == "RATE" and row.get("rate_speech_deadline") is not None
+                 and (row.get("run_token") or row.get("key") or row.get("tmux_name")) in record["running_tokens"]),
+                None,
+            )
             pending = next(
                 ((token, started_at) for token, started_at in (awaiting_hooks or {}).items()
                  if covered.get(token) != started_at),
                 None,
             )
-            if result and pending:
+            if result and rate_row and not completed_hook:
+                key = rate_limit_instance_key(rate_row)
+                token = rate_row.get("run_token")
+                if token and "turn_started_at" in rate_row:
+                    covered[token] = rate_row["turn_started_at"]
+                combined_rates[key] = {
+                    "announced_at": stamp.isoformat(), "reset_at": rate_row["rate_speech_deadline"],
+                    "sessions": [rate_row["tmux_name"]] if rate_row.get("tmux_name") else [],
+                }
+                result = rate_row
+            elif result and pending:
                 waiting_since = _parse_iso(previous.get("waiting_since")) or stamp
                 if stamp - waiting_since < timedelta(seconds=10):
                     result = False
@@ -1876,6 +2017,8 @@ def claim_all_agents_finished(
                     token, started_at = pending
                     covered[token] = started_at
                     result = token
+            if combined_rates:
+                record["combined_rates"] = combined_rates
             if covered:
                 record["covered_hooks"] = covered
             temporary = path.with_suffix(".tmp")
@@ -1910,10 +2053,18 @@ def hook_running_snapshot(state: dict[str, Any], *, state_dir: Path | None = Non
         # no further Stop hook arrives. Do not keep an old hook deferral alive.
         if row and observed_at is not None and checked_at is not None and observed_at > checked_at:
             goal_active = bool(row.get("goal_active"))
-        rows.append({"run_token": token, "phase": PHASE_RUNNING if running else PHASE_DONE,
-                     "phase_reason": "" if newer_turn else row.get("phase_reason", ""),
-                     "ready_completed_at": "" if newer_turn else row.get("ready_completed_at", ""),
-                     "goal_active": goal_active})
+        stopped_by_limit = started is not None and agent.get("rate_limited_turn_at") == agent.get("active_started_at")
+        if not newer_turn and row.get("phase") == "RATE":
+            rows.append(row)
+        elif not running and stopped_by_limit:
+            rows.append({**row, "run_token": token, "phase": "RATE", "kind": agent.get("kind"),
+                         "codex_instance": agent.get("codex_instance"), "turn_started_at": agent["active_started_at"],
+                         "rate_speech_deadline": agent["rate_limited_turn_deadline"]})
+        else:
+            rows.append({"run_token": token, "phase": PHASE_RUNNING if running else PHASE_DONE,
+                         "phase_reason": "" if newer_turn else row.get("phase_reason", ""),
+                         "ready_completed_at": "" if newer_turn else row.get("ready_completed_at", ""),
+                         "goal_active": goal_active})
     result = {"updated_at": datetime.now(timezone.utc).isoformat(), "entries": rows}
     print(result)
     return result
@@ -1949,7 +2100,14 @@ def announce_finished_transition(
     claim = claim_all_agents_finished(
         snapshot, state_dir=state_dir, awaiting_hooks=awaiting_finish_hooks(state, snapshot),
     )
-    if isinstance(claim, str):
+    if isinstance(claim, dict):
+        agent = state.get("agents", {}).get(claim.get("run_token")) or {}
+        at = _parse_iso(snapshot["updated_at"])
+        deadline = claim["rate_speech_deadline"]
+        message = rate_limit_announcement_text(claim, deadline, at)
+        announce_zero_running_agents(state_dir, rate_limit_speech_text(message, deadline, at),
+                                     agent.get("voice", ""), rate_limited=True)
+    elif isinstance(claim, str):
         agent = state.get("agents", {}).get(claim) or state["retired_end_hook_agents"][claim]
         message = completion_text(agent) if completion_text else agent.get("completion_message", "")
         announce_zero_running_agents(state_dir, message, agent.get("voice", ""))
@@ -1958,13 +2116,15 @@ def announce_finished_transition(
     print(None)
 
 
-def announce_zero_running_agents(state_dir: Path, completion_message: str = "", voice: str = "") -> None:
+def announce_zero_running_agents(state_dir: Path, completion_message: str = "", voice: str = "", *, rate_limited: bool = False) -> None:
     """Queue the global completion sentence without delaying lifecycle polling.
 
-    Parameters: state_dir - tracker directory owning mute, speed and volume controls; completion_message - optional last-agent text; voice - optional final agent voice.
+    Parameters: state_dir - tracker directory owning mute, speed and volume controls; completion_message - optional last-agent text; voice - optional final agent voice; rate_limited - speak a rate notice after the finish prefix.
     Returns: None.
     """
-    print(f"state_dir={state_dir} completion_message={completion_message} voice={voice}")
+    print(f"state_dir={state_dir} completion_message={completion_message} voice={voice} rate_limited={rate_limited}")
+    message = (f"All agents finished. {completion_message}" if rate_limited
+               else all_agents_finished_message(completion_message))
     local = Path.home() / ".local/bin/agent-tts"
     engine = str(local) if local.is_file() else shutil.which("agent-tts")
     if engine:
@@ -1974,7 +2134,7 @@ def announce_zero_running_agents(state_dir: Path, completion_message: str = "", 
         environment["ATTS_ANNOUNCE_WORKSPACE"] = "0"
         try:
             subprocess.Popen(
-                [engine, "announce", "--event", "finish", "--completion-message", all_agents_finished_message(completion_message),
+                [engine, "announce", "--event", "finish", "--completion-message", message,
                  "--voice", voice or os.environ.get("CODEX_TTS_VOICE") or os.environ.get("CODEX__TTS_VOICE") or "af_bella"],
                 env=environment, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL, start_new_session=True,
@@ -2059,6 +2219,7 @@ def publish_agent_status_tick(
         restored = sum(name in pane_store for name in missing)
         if restored:
             logger.info("restored readiness state sessions=%d", restored)
+    quota = read_rate_limit_status() if rate_limit_status is None else rate_limit_status
     entries = build_agent_status_entries(
         state,
         registry_rows,
@@ -2068,9 +2229,7 @@ def publish_agent_status_tick(
         attention_pulse_at=pulses,
         activity_state=activity_state,
         work_history=history,
-        rate_limit_status=(
-            read_rate_limit_status() if rate_limit_status is None else rate_limit_status
-        ),
+        rate_limit_status=quota,
     )
     history.flush(now=reference)
     log_phase_transitions(entries)
@@ -2102,8 +2261,21 @@ def publish_agent_status_tick(
             "session_id": session_id,
             **{key: pane.get(key) for key in READINESS_FIELDS},
         }
-    write_status_snapshot(snapshot, path=snapshot_path(base))
+    quiet = {row.get("tmux_name") for row in registry_rows
+             if str((row.get("launch_env") or {}).get("ATTS_SUPPRESS_ANNOUNCEMENTS") or "").lower()
+             in {"1", "true", "yes", "y", "on", "shutdown", "poweroff"}}
+    for row in snapshot["entries"]:
+        name = row.get("tmux_name")
+        if row.get("phase") == "RATE" and name and name not in quiet and not name.startswith("acc-ratelimit-"):
+            agent = state.get("agents", {}).get(row.get("run_token"))
+            if agent:
+                row["turn_started_at"] = agent.get("active_started_at") or ""
+            row["rate_speech_deadline"] = rate_limit_announcement_deadline(
+                row, quota, reference, capture=capture_pane or capture_pane_tail,
+            )
+    # Publish the coverage before exposing the snapshot to the standalone rate watcher.
     announce_finished_transition(state, snapshot, base, completion_text)
+    write_status_snapshot(snapshot, path=snapshot_path(base))
     publish_model_status_bar(entries, registry_rows, now=reference, state_dir=base,
                              harness_rates=harness_rates)
     if apply_outlines:

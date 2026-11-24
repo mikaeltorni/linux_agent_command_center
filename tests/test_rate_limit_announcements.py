@@ -60,7 +60,7 @@ def watch(monkeypatch, tmp_path):
         return snapshot
 
     monkeypatch.setattr(tracker, "publish_agent_status_tick", tick)
-    monkeypatch.setattr(tracker, "read_status_snapshot", lambda: publisher.read_status_snapshot(tmp_path / "snapshot.json"))
+    monkeypatch.setattr(tracker, "read_status_snapshot", lambda path=None: publisher.read_status_snapshot(path or tmp_path / "snapshot.json"))
     monkeypatch.setattr(tracker, "capture_pane_tail", lambda name: context["panes"].get(name), raising=False)
     monkeypatch.setattr(tracker, "resolve_agent_workspace_number", lambda agent, rows: "3", raising=False)
     monkeypatch.setattr(tracker, "read_rate_limit_status", lambda: context["status"])
@@ -110,7 +110,9 @@ def test_countdown_announces_once_across_ticks_and_saved_state(watch):
     run(pane.replace("2m", "1m58s"))
     assert len(context["speech"]) == 1
     run("Worked for 4s · 1:34 AM\n› \n")
-    run(pane)
+    assert not context["state"]["rate_limit_announcements"]
+    context["now"] += timedelta(minutes=2)
+    run(pane.replace("2m", "3m"))
     assert len(context["speech"]) == 2
     print(None)
 
@@ -343,7 +345,10 @@ def test_healthy_sibling_does_not_rearm_blocked_instance(multi_watch, reverse):
         run(mixed)
         assert len(context["speech"]) == 1
     run([("acc-a", "codex", "2", healthy), ("acc-b", "codex", "2", healthy)])
-    run([("acc-a", "codex", "2", pane), ("acc-b", "codex", "2", pane)])
+    assert not context["state"]["rate_limit_announcements"]
+    context["now"] += timedelta(minutes=2, seconds=1)
+    new_block = pane.replace("2m", "3m")
+    run([("acc-a", "codex", "2", new_block), ("acc-b", "codex", "2", new_block)])
     assert len(context["speech"]) == 2
     print(None)
 
@@ -528,4 +533,85 @@ def test_new_quota_window_announces_after_reset_with_closed_sibling(multi_watch)
     assert context["speech"][-1][0][2].startswith("Codex instance 2 rate limited. Reset in 30 minutes at ")
     assert run([remaining]) == 0
     assert len(context["speech"]) == 2
+    print(None)
+
+
+@pytest.mark.parametrize("reset_known", [False, True])
+def test_last_running_agent_rate_limit_is_one_announcement(watch, monkeypatch, tmp_path, reset_known):
+    """Exercise the real publisher and watcher when the final agent hits a limit.
+
+    Parameters: watch - isolated public tracker; monkeypatch - external effect stubs; tmp_path - state root; reset_known - countdown or provider error.
+    Returns: None.
+    """
+    print(f"watch={watch} monkeypatch={monkeypatch} tmp_path={tmp_path} reset_known={reset_known}")
+    tracker, context, run = watch
+    monkeypatch.setattr(tracker, "STATE_DIR", tmp_path)
+    monkeypatch.setattr(tracker, "append_log", print)
+    monkeypatch.setattr(publisher, "publish_model_status_bar", lambda *args, **kwargs: None)
+    monkeypatch.setattr(publisher, "remember_finished_cli_windows", lambda *args, **kwargs: None)
+    monkeypatch.setattr(publisher, "attach_task_estimates", lambda *args, **kwargs: None)
+    monkeypatch.setattr(publisher, "list_acc_tmux_session_starts", lambda: {})
+    original_popen = publisher.subprocess.Popen
+
+    def capture_speech(argv, **kwargs):
+        """Capture speech process requests while leaving display probes available.
+
+        Parameters: argv - process arguments; kwargs - process options.
+        Returns: real process handle for non-speech calls, or None for a recorded clip.
+        """
+        print(f"argv={argv} kwargs={list(kwargs)}")
+        if Path(argv[0]).name == "agent-tts":
+            context["speech"].append((argv, kwargs))
+            print(None)
+            return None
+        result = original_popen(argv, **kwargs)
+        print(result)
+        return result
+
+    monkeypatch.setattr(publisher.subprocess, "Popen", capture_speech)
+    monkeypatch.setattr(publisher.shutil, "which", lambda name: "/mock/agent-tts")
+
+    def publish(state, rows, *, completion_text=None):
+        """Run real transition handling with a controlled pane and poller.
+
+        Parameters: state - tracker state; rows - registry; completion_text - task wording resolver.
+        Returns: published lifecycle snapshot.
+        """
+        print(f"state={state} rows={rows} completion_text={completion_text}")
+        if context["panes"]["acc-test"].startswith("• Working"):
+            state["agents"]["token"].update(active_turn=True, active_turn_id="one",
+                                          active_started_at=(NOW - timedelta(minutes=1)).isoformat())
+        result = publisher.publish_agent_status_tick(
+            state, rows, now=context["now"], state_dir=tmp_path,
+            capture_pane=context["panes"].get, tmux_has_session=lambda name: name in context["panes"],
+            activity_state=context["activity"], rate_limit_status=context["status"], apply_outlines=False,
+            completion_text=completion_text,
+        )
+        print(result)
+        return result
+
+    monkeypatch.setattr(tracker, "publish_agent_status_tick", publish)
+    monkeypatch.setattr(tracker, "read_status_snapshot", lambda path=None: publisher.read_status_snapshot(path or publisher.snapshot_path(tmp_path)))
+    kind = "codex" if reset_known else "grok"
+    context["now"] += timedelta(seconds=15)
+    assert run("• Working (1m · esc to interrupt)\n› \n", kind=kind) == 0
+    assert tracker.read_status_snapshot()["entries"][0]["phase"] == "RUNNING"
+    assert context["speech"] == []
+    context["now"] += timedelta(seconds=1)
+    pane = ("Personal usage limit reached (Auto-continue is enabled)\nResuming in 2m\n"
+            if reset_known else "■ API Error: 429 Too Many Requests\n› \n")
+    assert run(pane, kind=kind) == 0
+    assert tracker.read_status_snapshot()["entries"][0]["phase"] == "RATE"
+    assert context["speech"][0][1]["env"]["ATTS_ANNOUNCE_WORKSPACE"] == "0"
+    spoken = [argv[argv.index("--completion-message") + 1] if "--completion-message" in argv
+              else argv[argv.index("--text") + 1] for argv, _ in context["speech"]]
+    if reset_known:
+        assert len(spoken) == 1 and spoken[0].startswith(
+            "All agents finished. Codex instance 2 rate limited. Reset in 2 minutes at "
+        ), spoken
+    else:
+        assert spoken == ["All agents finished. Grok instance 1 rate limited."]
+    context["now"] += timedelta(seconds=1)
+    assert run(pane, kind=kind) == 0
+    assert len(context["speech"]) == 1
     print(None)
