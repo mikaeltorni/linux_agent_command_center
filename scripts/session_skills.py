@@ -336,13 +336,11 @@ def session_skill_reads(entry: dict, *, state_dir: Path | None = None) -> list[s
             _save(target, state)
         # Only a session-private assigned source may associate a panel with
         # skills. A project-wide fallback would borrow another session's list.
-        env = entry.get('launch_env') or {}
-        source = str(env.get('ACC_WORKFLOW_FILE') or '') if isinstance(env, dict) else ''
-        project = Path(str(entry.get('project_path') or ''))
-        candidate = Path(source)
-        if (candidate.is_absolute() and candidate.parent == project / 'tmp' / 'workflow'
-                and candidate.name == f"{entry.get('id')}.md"):
-            _save(root / f'workflow-{_key(source)}.json', {'session': key, 'names': names})
+        from agent_workflow_status import assigned_workflow_path
+
+        source = assigned_workflow_path(entry, state_dir)
+        if source is not None:
+            _save(root / f'workflow-{_key(str(source))}.json', {'session': key, 'names': names})
     result = list(names)
     print(result)
     return result

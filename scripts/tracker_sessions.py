@@ -3753,9 +3753,9 @@ def wrap_launch_in_tmux(
     env = dict(env)
     if kind == "vibe":
         env["ACC_VIBE_SESSION_ID"] = session_id
-    env["ACC_WORKFLOW_FILE"] = str(
-        Path(project_path) / "tmp" / "workflow" / f"{session_id}.md"
-    )
+    from agent_workflow_status import session_workflow_path
+
+    env["ACC_WORKFLOW_FILE"] = str(session_workflow_path(session_id, Path(project_path), root))
     logger.info("workflow file assigned session=%s project=%s", session_id, project_path)
     wrapped_command, runtime_session_id = prepare_wrapped_launch_command(kind, command)
     inner = session_exec_argv(

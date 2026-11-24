@@ -1,13 +1,14 @@
 """Read measured phases and per-feature cycles from one launch-project plan.
 
-Wrapped sessions use ``tmp/workflow/<session-id>.md``; legacy sessions use
-``tmp/workflow.md``. Readers never rewrite plans or invent progress.
+Wrapped sessions store plans in tracker state. Readers also support older
+project-local plans and never rewrite plans or invent progress.
 """
 
 from __future__ import annotations
 
 import fcntl
 import json
+import os
 import re
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
@@ -199,6 +200,46 @@ class WorkflowProgress:
         result = f'{label}{separator}{completed} out of {total}' if total else label
         print(result)
         return result
+
+
+def session_workflow_path(session_id: str, project: Path, state_dir: Path | None = None) -> Path:
+    """Build a private workflow path outside the launch project.
+
+    Parameters: session_id - registry identity; project - launch directory;
+        state_dir - optional tracker state override.
+    Returns: absolute Markdown path for the registered session.
+    """
+    print(f'session_id={session_id} project={project} state_dir={state_dir}')
+    default = Path.home() / '.local/state/codex-agent-tracker'
+    state = state_dir or Path(os.environ.get('CODEX_AGENT_TRACKER_STATE_DIR') or default)
+    directory = (state / 'workflow').resolve()
+    if directory.is_relative_to(project.resolve()):
+        directory = (default / 'workflow').resolve()
+    if directory.is_relative_to(project.resolve()):
+        raise ValueError('workflow state must be outside the launch project')
+    result = directory / f'{session_id}.md'
+    print(result)
+    return result
+
+
+def assigned_workflow_path(row: dict, state_dir: Path | None = None) -> Path | None:
+    """Validate an assigned workflow path against its registry session.
+
+    Parameters: row - registry metadata; state_dir - optional tracker state override.
+    Returns: the assigned plan, including legacy sessions, or None.
+    """
+    print(f'row={object.__repr__(row)} state_dir={state_dir}')
+    project = Path(str(row.get('project_path') or ''))
+    env = row.get('launch_env') or {}
+    session_id = str(row.get('id') or '')
+    candidate = Path(str(env.get('ACC_WORKFLOW_FILE') or '')) if isinstance(env, dict) else Path()
+    result = None
+    if project.is_absolute() and session_id and candidate.is_absolute() and candidate.name == f'{session_id}.md':
+        legacy = project / 'tmp' / 'workflow' / candidate.name
+        if candidate == legacy or candidate == session_workflow_path(session_id, project, state_dir):
+            result = candidate
+    print(result)
+    return result
 
 
 def _plan_path(source: str | Path) -> Path:

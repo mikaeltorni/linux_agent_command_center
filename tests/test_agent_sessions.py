@@ -3223,7 +3223,18 @@ def test_create_tmux_agent_session_quiet_suppresses_tmux_output(monkeypatch):
 
 
 def test_two_sequential_wraps_keep_first_session_live(monkeypatch, tmp_path):
-    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    """Keep two wrapped sessions live with independent workflow files outside the checkout.
+
+    Parameters: monkeypatch - isolated launch environment; tmp_path - test storage.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    from agent_workflow_status import restart_registered_workflow
+
+    project = tmp_path / "repo"
+    project.mkdir()
+    state = tmp_path / "tracker"
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(state))
     monkeypatch.delenv("TMUX", raising=False)
     created: list[str] = []
     live_sessions: set[str] = set()
@@ -3256,12 +3267,12 @@ def test_two_sequential_wraps_keep_first_session_live(monkeypatch, tmp_path):
     )
 
     common = {
-        "project_path": "/repo",
+        "project_path": str(project),
         "project_name": "repo",
         "env": {},
         "command": ["codex", "work"],
         "tracker_executable": "/bin/agent-command-center",
-        "root": tmp_path,
+        "root": state,
     }
     assert tracker_sessions.wrap_launch_in_tmux(kind="codex", summary="first", **common) == 0
     first_name = created[0]
@@ -3269,14 +3280,21 @@ def test_two_sequential_wraps_keep_first_session_live(monkeypatch, tmp_path):
     assert len(created) == 2
     assert created[0] != created[1]
     assert first_name in live_sessions
-    rows = tracker_sessions.list_sessions(root=tmp_path)
+    rows = tracker_sessions.list_sessions(root=state)
     assert len(rows) == 2
     workflow_files = {row["launch_env"]["ACC_WORKFLOW_FILE"] for row in rows}
     assert len(workflow_files) == 2
-    assert all(path.startswith("/repo/tmp/workflow/") for path in workflow_files)
+    for row in rows:
+        plan = Path(row["launch_env"]["ACC_WORKFLOW_FILE"])
+        assert plan == state / "workflow" / f"{row['id']}.md"
+        assert restart_registered_workflow(row, 1.0, state)
+        assert plan.with_suffix(".request.json").is_file()
+        assert plan.with_suffix(".request.lock").is_file()
+    assert not tuple(project.iterdir())
     assert all(path.endswith(".md") for path in workflow_files)
     assert tracker_sessions.session_status(rows[0]) == "live"
     assert tracker_sessions.session_status(rows[1]) == "live"
+    print(None)
 
 
 def test_notes_wrap_attaches_in_place_even_with_other_live_sessions(monkeypatch, tmp_path, capsys):

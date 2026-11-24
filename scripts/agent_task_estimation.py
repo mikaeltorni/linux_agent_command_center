@@ -18,7 +18,7 @@ from pathlib import Path
 from statistics import median, quantiles
 from typing import Any, Callable
 
-from agent_workflow_status import (WorkflowProgress, read_workflow_progress, read_workflow_request_time,
+from agent_workflow_status import (WorkflowProgress, assigned_workflow_path, read_workflow_progress, read_workflow_request_time,
                                    workflow_current_code_step, STAGE_LABELS)
 
 HISTORY_FILENAME = 'task_time_history.sqlite3'
@@ -27,18 +27,18 @@ MAX_OBSERVATION_GAP = 30.0
 
 
 def workflow_source(row: dict[str, Any]) -> Path | None:
-    """Resolve only this registry session's private plan, or its legacy plan."""
+    """Resolve the registered session's plan or its legacy project fallback.
+
+    Parameters: row - registry session metadata.
+    Returns: plan path, or None without an absolute project directory.
+    """
+    print(f'row={object.__repr__(row)}')
     project = Path(str(row.get('project_path') or ''))
-    if not project.is_absolute():
-        return None
-    env = row.get('launch_env') or {}
-    candidate = Path(str(env.get('ACC_WORKFLOW_FILE') or '')) if isinstance(env, dict) else Path()
-    session_id = str(row.get('id') or '')
-    if (session_id and candidate.is_absolute()
-            and candidate.parent == project / 'tmp' / 'workflow'
-            and candidate.name == f'{session_id}.md'):
-        return candidate
-    return project / 'tmp' / 'workflow.md'
+    result = None
+    if project.is_absolute():
+        result = assigned_workflow_path(row) or project / 'tmp' / 'workflow.md'
+    print(result)
+    return result
 
 
 def _identity(progress: WorkflowProgress) -> str:

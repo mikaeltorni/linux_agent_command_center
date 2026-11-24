@@ -3422,16 +3422,24 @@ def test_outline_publisher_routes_each_project_workflow_to_its_terminal(tmp_path
     }
 
 
-def test_outline_publisher_prefers_the_sessions_own_workflow_file(tmp_path):
-    """Two agents in one repository must not show each other's task status."""
+def test_outline_publisher_prefers_the_sessions_own_workflow_file(tmp_path, monkeypatch):
+    """Route the external plan to the registered session's outline.
+
+    Parameters: tmp_path - isolated project and state root; monkeypatch - environment override.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    project = tmp_path / "project"
+    state = tmp_path / "state"
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(state))
     syncer = MagicMock()
     entry = AgentStatusEntry(
         key="session-one", phase="RUNNING", last_activity_at=_now(),
-        kind="codex", tmux_name="acc-codex-one", project_path=str(tmp_path),
+        kind="codex", tmux_name="acc-codex-one", project_path=str(project),
     )
-    plan = tmp_path / "tmp/workflow/session-one.md"
+    plan = state / "workflow/session-one.md"
     registry = [{
-        "id": "session-one", "tmux_name": "acc-codex-one",
+        "id": "session-one", "tmux_name": "acc-codex-one", "project_path": str(project),
         "launch_env": {"ACC_WORKFLOW_FILE": str(plan)},
     }]
 
@@ -3441,12 +3449,13 @@ def test_outline_publisher_prefers_the_sessions_own_workflow_file(tmp_path):
         "acc-codex-one": str(plan)
     }
     registry[0]["launch_env"]["ACC_WORKFLOW_FILE"] = str(
-        tmp_path / "tmp/workflow/another-session.md"
+        state / "workflow/another-session.md"
     )
     apply_outlines_from_entries([entry], outline_sync=syncer, registry_rows=registry)
     assert syncer.sync.call_args.kwargs["workflow_projects"] == {
-        "acc-codex-one": str(tmp_path)
+        "acc-codex-one": str(project)
     }
+    print(None)
 
 
 @pytest.mark.parametrize("date", ["Sep 27 at 10:39 AM", "Yesterday at 10:39 AM", "1:33 AM"])
