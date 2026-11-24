@@ -1008,8 +1008,9 @@ Use `--` if a literal prompt must start with an option-looking word.
   first appearance in the plan, including skipped features, and documentation
   uses the next number after the last feature. Counts measure completed code
   actions across the planned features; skipped actions are excluded.
-  ACC gives each wrapped session its own `tmp/workflow/<session-id>.md` inside
-  the launch project, so simultaneous tasks keep separate plans. The initial
+  ACC gives each wrapped session its own workflow plan under
+  `~/.local/state/codex-agent-tracker/workflow/`, or the configured tracker
+  state directory. Request, lock and completion files stay beside that plan. The initial
   plan retains the four-row `## Tasks` table and adds `## Microsteps` with
   `Step`, `Phase`, `Feature`, `Stage`, `Action`, `Status`, and `Evidence`.
   The outer order is 1 Establish worktree, 2 Plan, 3 Write code, then
@@ -1924,7 +1925,7 @@ Common environment overrides:
 | `ACC_CODEX_INSTANCE` | `1` | ChatGPT Codex account instance for `ca`/`cx`/`cr`/`cac` and bare `codex` (`ca2` or `cx2` sets this to 2; `1` is `~/.codex`) |
 | `AGENT_COMMAND_CENTER_USE_EXTERNAL_KITTY_DESCRIPTION` | `1` | use `kitty-terminal-description` for prompt title summaries when installed |
 | `PROGRAMMING_PROMPTS_DIR` | `~/projects/programming_prompts` | source tree used by `acc pp`; skills are discovered below the configured family roots |
-| `ACC_WORKFLOW_FILE` | per wrapped session | private workflow plan in the launch project's `tmp/workflow/`, passed to the agent and used by its terminal overlay |
+| `ACC_WORKFLOW_FILE` | per wrapped session | absolute path to a private plan in tracker state, passed to the agent and used by its terminal overlay |
 | `ACC_PP_DEFAULT_SKILLS` | `v2:commits,v2:worktree,v2:workflow,v2:docs,v2:testing,v2:srp,v2:commenting,v2:logging,v2:debug` | evidence-backed V2 policies enabled after provider setup across ACC harnesses; manually selected skills remain intact |
 | `ACC_PP_<HARNESS>` | unset | ORIGINAL per-harness prompt action override; use `CA`, `CCA`, `CLA`, `QA`, `OA`, `NA`, `OCA`, or `GA` |
 | `ACC_PP_V2_<HARNESS>` | unset | V2 per-harness prompt action override using the same harness suffixes |
