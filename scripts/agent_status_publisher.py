@@ -1684,15 +1684,11 @@ def apply_outlines_from_entries(
 ) -> dict[str, str]:
     """Apply Kitty edge outlines for published status entries.
 
-    Args:
-        entries: Latest status rows (live ones with tmux names get outlines).
-        outline_sync: Injectable syncer for tests.
-        registry_rows: Session registry rows used to locate notes documents
-            for the tags box and each session's workflow file (read-only).
-
-    Returns:
-        Applied fingerprint map from the outline syncer.
+    Parameters: entries - latest live status rows; outline_sync - optional test syncer;
+        registry_rows - registry rows for notes and session-specific workflow plans.
+    Returns: outline fingerprints keyed by outline identity.
     """
+    print(f"entries={object.__repr__(entries)} outline_sync={outline_sync} registry_rows={object.__repr__(registry_rows)}")
     syncer = outline_sync or _get_outline_sync()
     live = [e for e in entries if (e.tmux_name or "").strip()]
     rows = worktree_annotated_rows(live)
@@ -1700,15 +1696,11 @@ def apply_outlines_from_entries(
     phases: dict[str, str] = {}
     note_tmux: dict[str, str] = {}
     workflow_projects: dict[str, str] = {}
-    workflow_by_tmux: dict[str, tuple[str, str]] = {}
-    for registry_row in registry_rows or ():
-        tmux_name = str(registry_row.get("tmux_name") or "").strip()
-        launch_env = registry_row.get("launch_env") or {}
-        if tmux_name and isinstance(launch_env, dict):
-            workflow_by_tmux[tmux_name] = (
-                str(registry_row.get("id") or "").strip(),
-                str(launch_env.get("ACC_WORKFLOW_FILE") or "").strip(),
-            )
+    from agent_workflow_status import assigned_workflow_path
+
+    workflow_by_tmux = {
+        str(row.get("tmux_name") or "").strip(): row for row in registry_rows or ()
+    }
     for entry in live:
         outline_id = (entry.note_id or entry.tmux_name or entry.key).strip()
         if not outline_id:
@@ -1717,21 +1709,9 @@ def apply_outlines_from_entries(
         if entry.tmux_name:
             note_tmux[outline_id] = entry.tmux_name
         if entry.project_path:
-            project = Path(entry.project_path)
-            session_id, workflow_file = workflow_by_tmux.get(
-                entry.tmux_name, ("", "")
-            )
-            candidate = Path(workflow_file)
-            expected_dir = project / "tmp" / "workflow"
-            if (
-                session_id
-                and candidate.is_absolute()
-                and candidate.parent == expected_dir
-                and candidate.name == f"{session_id}.md"
-            ):
-                workflow_projects[outline_id] = str(candidate)
-            else:
-                workflow_projects[outline_id] = entry.project_path
+            row = workflow_by_tmux.get(entry.tmux_name, {})
+            plan = assigned_workflow_path(row) if row.get("project_path") == entry.project_path else None
+            workflow_projects[outline_id] = str(plan) if plan else entry.project_path
     try:
         banners = terminal_banners_for_entries(rows)
     except Exception as exc:  # pragma: no cover - defensive boundary
@@ -1748,7 +1728,7 @@ def apply_outlines_from_entries(
         logger.warning("note tags unavailable: %s", exc)
         tags = {}
     try:
-        return syncer.sync(
+        result = syncer.sync(
             notes=notes,
             phases=phases,
             note_tmux=note_tmux,
@@ -1763,7 +1743,9 @@ def apply_outlines_from_entries(
         )
     except Exception as exc:  # pragma: no cover - defensive boundary
         logger.warning("outline apply failed: %s", exc)
-        return {}
+        result = {}
+    print(result)
+    return result
 
 
 @log_call(logger)

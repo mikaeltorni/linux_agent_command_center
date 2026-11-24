@@ -10,8 +10,8 @@ it, then write and read back the workflow plan before detailed investigation,
 regression-test authoring, or implementation. A commentary plan or a Feature
 ledger alone does not satisfy this requirement.
 
-ACC launches provide an absolute `ACC_WORKFLOW_FILE` under the **launch
-project's** `tmp/workflow/` directory. Retain that exact path before entering
+ACC launches provide an absolute `ACC_WORKFLOW_FILE` in the tracker state
+directory outside the launch repository. Retain that exact path before entering
 the task worktree and use it for every phase, microstep and ledger update.
 Create its parent directory if needed. Keep the selected workflow's four-row
 `## Tasks` table and concrete `## Microsteps` table; do not create a substitute
