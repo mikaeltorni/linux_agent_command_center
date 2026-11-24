@@ -10,6 +10,7 @@ Installed beside the ACC tracker as ``worktree_behind.py`` for downstream UIs.
 from __future__ import annotations
 
 import subprocess
+import sys
 import threading
 import time
 from collections.abc import Iterable
@@ -132,7 +133,7 @@ def compute_unpushed_count(
         timeout - maximum seconds per Git command.
     Returns: a non-negative count, or None when the checkout or branch is unavailable.
     """
-    print(f"worktree_path={worktree_path}, runner={runner}, timeout={timeout}")
+    print(f"worktree_path={worktree_path}, runner={runner}, timeout={timeout}", file=sys.stderr)
     resolved = _resolve_path(worktree_path)
     count = None
     if resolved is not None:
@@ -144,7 +145,7 @@ def compute_unpushed_count(
             ).strip()
             if count_text.isdecimal():
                 count = int(count_text)
-    print(count)
+    print(count, file=sys.stderr)
     return count
 
 
@@ -185,7 +186,7 @@ class WorktreeBehindCache:
         """
         print(f"self={object.__repr__(self)}, ttl_seconds={ttl_seconds}, runner={runner}, "
               f"logger={logger}, on_update={on_update}, thread_factory={thread_factory}, "
-              f"compute_count={compute_count}")
+              f"compute_count={compute_count}", file=sys.stderr)
         self._compute_count = compute_count
         self._ttl = max(float(ttl_seconds), 0.0)
         self._runner = runner
@@ -195,7 +196,7 @@ class WorktreeBehindCache:
         self._lock = threading.Lock()
         # path -> (count_or_None, computed_at_monotonic, refresh_in_flight)
         self._entries: dict[str, tuple[int | None, float, bool]] = {}
-        print(None)
+        print(None, file=sys.stderr)
 
     def peek(self, worktree_path: str | Path | None) -> int | None:
         """Return the cached behind-count without any Git work or scheduling.
@@ -286,7 +287,7 @@ class WorktreeBehindCache:
         Parameters: self - cache; key - resolved checkout path.
         Returns: None.
         """
-        print(f"self={object.__repr__(self)}, key={key}")
+        print(f"self={object.__repr__(self)}, key={key}", file=sys.stderr)
         count = self._compute_count(key, runner=self._runner)
         with self._lock:
             previous = self._entries.get(key)
@@ -299,4 +300,4 @@ class WorktreeBehindCache:
                 self._on_update()
             except Exception as error:  # pragma: no cover - defensive UI boundary
                 self._logger.warning("worktree behind on_update failed path=%s error=%s", key, error)
-        print(None)
+        print(None, file=sys.stderr)
