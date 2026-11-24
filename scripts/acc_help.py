@@ -278,6 +278,7 @@ MANAGEMENT_EXAMPLES: dict[str, tuple[str, ...]] = {
         "acc s                          refresh harnesses; probe idle Codex windows (metadata refresh avoids console scraping; full windows checked after 50 seconds)",
         "acc s -nn                       same refresh; unverified windows are deferred and probes add no notes",
         "acc s --automatic               check for expired or idle windows using existing Codex status; skip accounts with active or unverified work",
+        "The tracker checks published Codex status every two seconds.",
     ),
     "sessions": ('acc sessions rename SESSION_ID "New summary"',),
     "dws": (

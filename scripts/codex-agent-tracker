@@ -6090,7 +6090,7 @@ def background_idle_codex_probes():
 
 
 def cmd_auto_rate_limit_worker(args) -> int:
-    """Check idle Codex accounts in a private working directory every minute.
+    """Check locally published Codex windows every two seconds.
 
     Parameters: args - parsed internal worker arguments.
     Returns: zero after its monitor stops.
@@ -6108,7 +6108,7 @@ def cmd_auto_rate_limit_worker(args) -> int:
                 _automatic_codex_probes(str(directory), previous)
             except Exception as exc:
                 append_log(f"automatic Codex probe check failed error={exc}")
-            time.sleep(60)
+            time.sleep(2)
     print(0, file=sys.stderr)
     return 0
 
@@ -6933,6 +6933,7 @@ def launch_agent(
     Returns: runtime status code, including validation or cancellation results.
     """
     print(f"kind={kind} prompt={prompt} resume={resume} reasoning_effort={reasoning_effort} completion_message={completion_message} model={model} session_id={session_id} interactive={interactive} resume_all={resume_all} note_text={note_text} image_paths={image_paths} no_skills={no_skills}", file=sys.stderr)
+    rate_limit_probe = kind == "codex" and os.environ.get(RATE_LIMIT_PROBE_ENV, "").strip().lower() in TRUTHY
     selected_model = model
     vibe_env = {}
     if kind == "vibe":
@@ -6952,8 +6953,12 @@ def launch_agent(
         else resolve_project_root(os.getcwd())
     )
     project_name = human_project_name(project_path)
-    with locked_state() as state:
-        instance = active_project_instance_number(state, project_path, kind)
+    if rate_limit_probe:
+        # The isolated request never registers a session or displays its number.
+        instance = 1
+    else:
+        with locked_state() as state:
+            instance = active_project_instance_number(state, project_path, kind)
     try:
         env = agent_metadata_env(
             kind,
@@ -6992,7 +6997,7 @@ def launch_agent(
         env["CODEX_AGENT_MODEL_NAME"] = spoken_model_name(kind, selected_model)
     executable = AGENT_TYPES[kind]["command"]
     runtime_args = AGENT_TYPES[kind].get("args", [])
-    if kind == "codex" and os.environ.get(RATE_LIMIT_PROBE_ENV, "").strip().lower() in TRUTHY:
+    if rate_limit_probe:
         runtime_args = ["--sandbox", "read-only", "--ask-for-approval", "never"]
     command = [executable, *runtime_args]
     command.extend(programming_prompt_launch_args(kind, no_skills=no_skills))
@@ -7045,7 +7050,7 @@ def launch_agent(
         command.append("-i")
         if prompt:
             command.append(prompt)
-    elif kind == "codex" and os.environ.get(RATE_LIMIT_PROBE_ENV, "").strip().lower() in TRUTHY:
+    elif rate_limit_probe:
         command.extend(["exec", "--skip-git-repo-check", prompt])
     elif prompt:
         command.append(cline_positional_prompt(prompt) if kind == "cline" else prompt)
@@ -7489,10 +7494,14 @@ def _codex_observed_window_state(first: tuple, second: tuple) -> str:
     result = "unknown"
     if second[0] in ("rolling", "idle"):
         result = second[0]
-    elif first[1] is not None and second[1] is not None and first[3] == second[3]:
+    elif first[1] is not None and second[1] is not None and first[3] == second[3] and second[0] == "observe":
         elapsed = second[2] - first[2]
         drift = second[1] - first[1]
-        if first[3] == "codex_metadata" and elapsed >= 45:
+        # Precise metadata can distinguish a sliding timestamp after one
+        # five-second follow-up. Leave fixed and rounded clocks conservative.
+        if first[3] == "codex_metadata" and first[0] == "observe" and elapsed >= 5 and drift >= 3 and abs(drift - elapsed) <= 2:
+            result = "idle"
+        elif first[3] == "codex_metadata" and elapsed >= 45:
             if abs(drift) <= 5:
                 result = "rolling"
             elif drift >= 30 and abs(drift - elapsed) <= 20:
@@ -7814,10 +7823,13 @@ def _automatic_codex_probes(project_path: str, previous: dict | None = None) -> 
                 continue
             key = str(ident)
             record = cache.setdefault(key, {})
+            sample = _codex_probe_sample(status, row, now, automatic=True)
+            if not any(data[0] in ("idle", "observe") for data in sample.values()):
+                record.pop("sample", None)
+                continue
             if _codex_account_has_live_instance(row):
                 record.pop("sample", None)
                 continue
-            sample = _codex_probe_sample(status, row, now, automatic=True)
             prior = record.get("sample", {})
             states = {label: data[0] for label, data in sample.items()}
             retained = dict(sample)
