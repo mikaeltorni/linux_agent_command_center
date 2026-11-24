@@ -99,7 +99,15 @@ def test_native_stop_without_end_hook_announces(tmp_path, monkeypatch, ending):
     assert after["entries"][0]["phase"] == ("DONE" if ending == "closed" else ending)
     assert agent["active_turn"] is True
     assert len(calls) == 1
-    assert "All agents finished." in calls[0]
+    spoken = calls[0][calls[0].index("--completion-message") + 1]
+    if ending == "RATE":
+        assert spoken.startswith("All agents finished. Codex instance 2 rate limited. Reset in 2 minutes at ")
+        hook_view = publisher.hook_running_snapshot(state, state_dir=tmp_path)
+        assert publisher.claim_all_agents_finished(
+            hook_view, state_dir=tmp_path, completed_hook=("run", agent["active_started_at"]),
+        ) is None
+    else:
+        assert spoken == "All agents finished."
     publisher.publish_agent_status_tick(state, registry, now=current + timedelta(seconds=2), rate_limit_status=status, **kwargs)
     assert len(calls) == 1
     # A later end hook must observe the already claimed zero transition.
