@@ -1584,3 +1584,69 @@ def test_interrupted_red_edges_remain_visible_inside_focused_selector(monkeypatc
         if focused and display.place.call_count:
             assert display.place.call_args_list[0].args[1:3] == (4, 4)
     print(None)
+
+
+def test_titlebar_paints_checkout_counts_left_of_the_clock(monkeypatch):
+    """Pass published checkout data through the AGE wire format and Xft paint.
+
+    Parameters: monkeypatch - test-only replacements for X11 and cached Git data.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import ctypes
+    from dataclasses import replace
+    import agent_status_publisher as publisher
+    import kitty_outline_helper as helper
+    from agent_activity_age import activity_ages_for_entries
+    from worktree_behind import WorktreeBehindCache
+
+    behind = WorktreeBehindCache(thread_factory=lambda _target: None)
+    unpushed = WorktreeBehindCache(thread_factory=lambda _target: None)
+    behind.put("/repo/worktree", 3)
+    unpushed.put("/repo/worktree", 2)
+    unpushed.put("/repo/main", 8)
+    monkeypatch.setattr(publisher, "_worktree_behind_cache", behind)
+    monkeypatch.setattr(publisher, "_worktree_unpushed_cache", unpushed, raising=False)
+    monkeypatch.setattr(publisher, "newest_change_epochs", lambda _paths: {})
+    rows = publisher.annotate_worktree_changes([{
+        "tmux_name": "n1", "project_path": "/repo/main", "worktree_path": "/repo/worktree",
+        "last_activity_at": "2023-11-14T22:13:20+00:00",
+    }])
+    driver_age = activity_ages_for_entries(rows)["n1"]
+    app = object.__new__(OutlineHelperApp)
+    app.frames = {}
+    app._ages = {}
+    app._handle_age(build_frame_age_line("n1", driver_age).split())
+    age = app._ages["n1"]
+    now = 1_700_000_125
+    assert age.text(now) == "↑2 ↓3 · 2m ago"
+    assert driver_age.text(now) == age.text(now)
+    assert driver_age.fingerprint() != replace(driver_age, unpushed=0).fingerprint()
+    running = replace(driver_age, running=True, behind=0, estimate_label="~5m left")
+    app._handle_age(build_frame_age_line("n1", running).split())
+    assert app._ages["n1"].text(now) == "↑2 · 2:05 · ~5m left"
+    app._handle_age(build_frame_age_line("n1", replace(driver_age, unpushed=0)).split())
+    assert app._ages["n1"].text(now) == "↓3 · 2m ago"
+
+    xft, x11 = MagicMock(), MagicMock()
+    monkeypatch.setattr(helper, "_XFT", xft)
+    monkeypatch.setattr(helper, "_X11", x11)
+    display = MagicMock()
+    display.text_extents.side_effect = lambda value: (len(value) * 6, 14, 11)
+    colors = {(94, 234, 174): ctypes.c_int(1), (255, 184, 92): ctypes.c_int(2),
+              age.rgb: ctypes.c_int(3)}
+    display.xft_color.side_effect = colors.__getitem__
+    host = TerminalBannerHost(display, "n1", align="right")
+    host.update_spec(age)
+    host._ensure_window = lambda: True
+    host._draw = object()
+
+    text = age.text(now)
+    assert host.place(0, 0, 400, 4, None, None, now=now) == len(text) * 6 + 2 * BANNER_PAD_X
+    calls = [call.args for call in xft.XftDrawStringUtf8.call_args_list]
+    assert [(args[1]._obj.value, args[3], args[5].decode()) for args in calls] == [
+        (1, BANNER_PAD_X, "↑2 "),
+        (2, BANNER_PAD_X + 18, "↓3 "),
+        (3, BANNER_PAD_X + 36, "· 2m ago"),
+    ]
+    print(None)

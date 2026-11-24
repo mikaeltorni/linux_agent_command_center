@@ -245,3 +245,41 @@ def test_behind_timeout_is_unknown(tmp_path):
     def runner(*args, **kwargs):
         raise subprocess.TimeoutExpired(args[0], 1)
     assert compute_behind_count(tmp_path, runner=runner) is None
+
+
+def test_unpushed_count_follows_checkout_and_remote_tracking_refs(tmp_path):
+    """Count unpublished commits on the checked-out branch using local Git.
+
+    Parameters: tmp_path - isolated Git fixture directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    from worktree_behind import compute_unpushed_count
+
+    repo = _init_repo(tmp_path)
+    wt = _add_worktree(repo, "unpublished")
+    assert compute_unpushed_count(wt) == 1
+    remote = tmp_path / "remote.git"
+    _git(repo, "init", "--bare", str(remote))
+    _git(repo, "remote", "add", "origin", str(remote))
+    _git(repo, "push", "origin", "HEAD:refs/heads/main")
+    assert compute_unpushed_count(wt) == 0
+
+    _commit(repo, "primary-only")
+    _commit(wt, "one")
+    _commit(wt, "two")
+    assert compute_unpushed_count(wt) == 2
+    cache = _inline_cache(compute_count=compute_unpushed_count)
+    cache.prime([wt])
+    assert cache.peek(wt) == 2
+    assert compute_unpushed_count(repo) == 1
+
+    _git(wt, "push", "origin", "HEAD~1:refs/heads/shared")
+    assert compute_unpushed_count(wt) == 1
+    _git(wt, "push", "-u", "origin", "HEAD:refs/heads/unpublished")
+    assert compute_unpushed_count(wt) == 0
+    _git(wt, "checkout", "--detach")
+    assert compute_unpushed_count(wt) is None
+    assert compute_unpushed_count(None) is None
+    assert compute_unpushed_count(tmp_path) is None
+    print(None)

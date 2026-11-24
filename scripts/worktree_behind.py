@@ -1,9 +1,9 @@
-"""ACC-owned local Git worktree lag calculation and asynchronous TTL cache.
+"""ACC-owned local Git worktree counts and asynchronous TTL cache.
 
-Use ``compute_behind_count(path)`` for one lookup, or ``cache.prime(paths)``
-then ``cache.peek(path)`` for non-blocking UI reads. Counts are commits reachable
-from the primary checkout's branch but absent from the worktree HEAD. No fetch,
-merge, or index update runs. Detached primary checkouts return None.
+Use ``compute_behind_count(path)`` for primary-branch lag or
+``compute_unpushed_count(path)`` for commits absent from all tracked remote
+branches. Use ``cache.prime(paths)`` then ``cache.peek(path)`` for non-blocking
+UI reads. All Git probes are local and read-only.
 
 Installed beside the ACC tracker as ``worktree_behind.py`` for downstream UIs.
 """
@@ -120,8 +120,36 @@ def compute_behind_count(
     return max(behind, 0)
 
 
+def compute_unpushed_count(
+    worktree_path: str | Path | None,
+    *,
+    runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+    timeout: float = _GIT_TIMEOUT_SECONDS,
+) -> int | None:
+    """Count the checked-out branch's commits absent from all tracked remote branches.
+
+    Parameters: worktree_path - any directory in the checkout; runner - Git subprocess runner;
+        timeout - maximum seconds per Git command.
+    Returns: a non-negative count, or None when the checkout or branch is unavailable.
+    """
+    print(f"worktree_path={worktree_path}, runner={runner}, timeout={timeout}")
+    resolved = _resolve_path(worktree_path)
+    count = None
+    if resolved is not None:
+        branch = _run_git(runner, resolved, ["symbolic-ref", "-q", "HEAD"], timeout=timeout).strip()
+        if branch:
+            count_text = _run_git(
+                runner, resolved, ["rev-list", "--count", branch, "--not", "--remotes"],
+                timeout=timeout,
+            ).strip()
+            if count_text.isdecimal():
+                count = int(count_text)
+    print(count)
+    return count
+
+
 class WorktreeBehindCache:
-    """TTL cache of per-checkout behind-counts, refreshed off the hotkey thread.
+    """TTL cache of per-checkout Git counts, refreshed off the hotkey thread.
 
     Usage from a renderer is two calls per paint::
 
@@ -146,29 +174,28 @@ class WorktreeBehindCache:
         logger: Logger | None = None,
         on_update: Callable[[], None] | None = None,
         thread_factory: Callable[[Callable[[], None]], None] | None = None,
+        compute_count: Callable[..., int | None] = compute_behind_count,
     ) -> None:
         """Create an empty cache.
 
-        Args:
-            ttl_seconds: How long a computed count stays fresh.
-            runner: Subprocess runner used for Git lookups (injectable).
-            logger: Centralized debug logger; defaults to ACC's centralized logger.
-            on_update: Optional callback fired (off the caller's thread) after a
-                background refresh *changed* a stored count, so the overlay can
-                repaint. Never fired for a refresh that confirmed the old value,
-                so a list of idle worktrees causes no repaint traffic.
-            thread_factory: Starts a background worker for a zero-argument
-                callable. Defaults to a daemon :class:`threading.Thread`; tests
-                pass ``lambda target: target()`` to run refreshes inline.
+        Parameters: self - cache; ttl_seconds - freshness period; runner - Git subprocess runner;
+            logger - optional cache diagnostics logger; on_update - callback when a count changes;
+            thread_factory - optional worker launcher; compute_count - Git count operation.
+        Returns: None.
         """
+        print(f"self={object.__repr__(self)}, ttl_seconds={ttl_seconds}, runner={runner}, "
+              f"logger={logger}, on_update={on_update}, thread_factory={thread_factory}, "
+              f"compute_count={compute_count}")
+        self._compute_count = compute_count
         self._ttl = max(float(ttl_seconds), 0.0)
         self._runner = runner
         self._logger = logger or get_logger(__name__)
         self._on_update = on_update
         self._thread_factory = thread_factory
         self._lock = threading.Lock()
-        # path -> (behind_or_None, computed_at_monotonic, refresh_in_flight)
+        # path -> (count_or_None, computed_at_monotonic, refresh_in_flight)
         self._entries: dict[str, tuple[int | None, float, bool]] = {}
+        print(None)
 
     def peek(self, worktree_path: str | Path | None) -> int | None:
         """Return the cached behind-count without any Git work or scheduling.
@@ -256,18 +283,20 @@ class WorktreeBehindCache:
     def _refresh_one(self, key: str) -> None:
         """Recompute one path's count and clear its in-flight flag.
 
-        Args:
-            key: Resolved checkout path.
+        Parameters: self - cache; key - resolved checkout path.
+        Returns: None.
         """
-        behind = compute_behind_count(key, runner=self._runner)
+        print(f"self={object.__repr__(self)}, key={key}")
+        count = self._compute_count(key, runner=self._runner)
         with self._lock:
             previous = self._entries.get(key)
-            self._entries[key] = (behind, time.monotonic(), False)
-        changed = previous is None or previous[0] != behind
+            self._entries[key] = (count, time.monotonic(), False)
+        changed = previous is None or previous[0] != count
         if changed:
-            self._logger.info("worktree behind changed path=%s behind=%s", key, behind)
+            self._logger.info("worktree count changed probe=%s path=%s count=%s", self._compute_count, key, count)
         if changed and self._on_update is not None:
             try:
                 self._on_update()
             except Exception as error:  # pragma: no cover - defensive UI boundary
                 self._logger.warning("worktree behind on_update failed path=%s error=%s", key, error)
+        print(None)
