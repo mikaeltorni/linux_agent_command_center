@@ -13,8 +13,12 @@ class KeyEvent(C.Structure):
                ('y', C.c_int), ('x_root', C.c_int), ('y_root', C.c_int),
                ('state', C.c_uint), ('keycode', C.c_uint), ('same_screen', C.c_int)]
 
+class ButtonEvent(C.Structure):
+    # XButtonEvent and XKeyEvent differ only in the name of the detail field.
+    _fields_ = KeyEvent._fields_[:-2] + [('button', C.c_uint), ('same_screen', C.c_int)]
+
 class Event(C.Union):
-    _fields_ = [('type', C.c_int), ('key', KeyEvent), ('pad', C.c_long * 24)]
+    _fields_ = [('type', C.c_int), ('key', KeyEvent), ('button', ButtonEvent), ('pad', C.c_long * 24)]
 
 
 def bind_keys(lib):
@@ -89,7 +93,7 @@ class InlineSummaryController:
         print(None)
 
     def poll(self, frames):
-        """Update terminal-local grabs and consume available editor key events.
+        """Update keyboard grabs and route queued editor keys and workflow clicks.
 
         Parameters: self - controller; frames - current outline frame mapping.
         Returns: None.
@@ -108,6 +112,11 @@ class InlineSummaryController:
         event = Event()
         while self.lib.XPending(self.display.dpy):
             self.lib.XNextEvent(self.display.dpy, C.byref(event))
+            if event.type == 4 and event.button.button == 1:
+                panel = next((host.workflow for host in frames.values()
+                              if host.workflow.win == event.button.window), None)
+                if panel is not None:
+                    panel.toggle_workflow_details()
             if event.type != 2:
                 continue
             symbol, text = decode_key(self.lib, event.key)

@@ -1650,3 +1650,75 @@ def test_titlebar_paints_checkout_counts_left_of_the_clock(monkeypatch):
         (3, BANNER_PAD_X + 36, "· 2m ago"),
     ]
     print(None)
+
+
+def test_completed_question_box_toggles_details_from_x11_click(monkeypatch):
+    """Click the completed panel and inspect the resulting draw calls.
+
+    Parameters: monkeypatch - isolated X11 and Xft bindings.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import ctypes
+    from types import SimpleNamespace
+
+    import kitty_outline_helper as helper
+    from summary_inline_x11 import Event, InlineSummaryController
+
+    x11, display = MagicMock(), MagicMock()
+    monkeypatch.setattr(helper, "_X11", x11)
+    display.text_extents.side_effect = lambda text: (len(text) * 7, 14, 11)
+    panel = TerminalBannerHost(display, "question", align="right")
+    panel.win = 10
+    panel._ensure_window = lambda: True
+    panel._paint = MagicMock()
+    spec = helper.WorkflowProgressSpec(
+        (("Write code", "complete"),), ended="Complete",
+        interaction_mode="question", interaction_state="complete",
+        code_summaries=({"number": "1.2", "summary": "Workstation profile", "status": "complete"},),
+        loaded_skills=("setup-repository-guidelines",),
+    )
+    panel.update_spec(spec)
+    host = SimpleNamespace(spec=SimpleNamespace(x11_id=42), workflow=panel)
+    controller = InlineSummaryController(display, x11, MagicMock(), MagicMock())
+    panel.place(0, 0, 800, 4, None, None, now=1)
+    expanded = panel._paint.call_args.args[0]
+    assert expanded.splitlines()[0] == "Question answered · Complete"
+    assert "Completed:\n1 · Workstation profile" in expanded
+    assert "setup-repository-guidelines" in expanded
+    assert display.paint_progress.call_count == 1
+    expanded_height = display.place.call_args.args[4]
+
+    event = Event()
+    event.type = 4
+    event.button.x, event.button.y = 2, expanded_height - 2
+    x11.XNextEvent.side_effect = lambda dpy, pointer: ctypes.memmove(pointer, ctypes.byref(event), ctypes.sizeof(event))
+    for button, window, expected in (
+        (1, 11, expanded),
+        (3, 10, expanded),
+        (1, 10, "Question answered · Complete"),
+        (1, 10, expanded),
+    ):
+        event.button.button = button
+        event.button.window = window
+        display.paint_progress.reset_mock()
+        x11.XPending.side_effect = [1, 0]
+        controller.poll({"question": host})
+        panel.place(0, 0, 800, 4, None, None, now=1.1)
+        assert panel._paint.call_args.args[0] == expected, (button, window)
+        if expected != expanded:
+            width, height = display.place.call_args.args[3:5]
+            assert height == 8 + 6 + 14 + 2 * helper.BANNER_PAD_Y
+            pixels = display.paint_progress.call_args.args[1]
+            center = width // 2
+            assert tuple((x - center, y - height, span, size) for x, y, span, size, _ in pixels) == (
+                (-3, -3, 2, 1), (2, -3, 2, 1), (-2, -2, 2, 1), (1, -2, 2, 1), (-1, -1, 3, 1),
+            )
+            assert all(rect[3] == 8 for rect in display.paint_progress.call_args_list[0].args[1])
+            event.button.x, event.button.y = width - 2, 1
+        elif display.paint_progress.called:
+            assert display.paint_progress.call_count == 1
+            assert display.place.call_args.args[4] == expanded_height
+
+    x11.XGrabButton.assert_called_once()
+    print(None)

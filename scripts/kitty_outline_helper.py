@@ -418,6 +418,14 @@ _X11.XCloseDisplay.argtypes = [DisplayPtr]
 _X11.XSetErrorHandler.argtypes = [ctypes.c_void_p]
 _X11.XSetErrorHandler.restype = ctypes.c_void_p
 _X11.XSelectInput.argtypes = [DisplayPtr, Window, ctypes.c_long]
+_X11.XGrabButton.argtypes = [
+    DisplayPtr, ctypes.c_uint, ctypes.c_uint, Window, ctypes.c_int,
+    ctypes.c_uint, ctypes.c_int, ctypes.c_int, Window, ctypes.c_ulong,
+]
+_X11.XUngrabButton.argtypes = [DisplayPtr, ctypes.c_uint, ctypes.c_uint, Window]
+BUTTON_PRESS_MASK = 1 << 2
+ANY_MODIFIER = 1 << 15
+GRAB_MODE_ASYNC = 1
 _X11.XClearWindow.argtypes = [DisplayPtr, Window]
 _X11.XSetWindowBackground.argtypes = [DisplayPtr, Window, ctypes.c_ulong]
 _X11.XSetWindowBackgroundPixmap.argtypes = [DisplayPtr, Window, ctypes.c_ulong]
@@ -1776,6 +1784,43 @@ class TerminalBannerHost:
     that age label.
     """
 
+    _workflow_click_window = 0
+    _workflow_collapsed = False
+
+    def _set_workflow_clickable(self, enabled: bool) -> None:
+        """Bind left-click to the entire completed question window.
+
+        Parameters: self - banner host; enabled - whether the panel has collapsible details.
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)} enabled={enabled}")
+        if self._workflow_click_window != self.win:
+            # Recreating a destroyed window also discards its X11 grabs.
+            self._workflow_click_window = 0
+        if enabled and not self._workflow_click_window:
+            _X11.XGrabButton(
+                self.display.dpy, 1, ANY_MODIFIER, self.win, False, BUTTON_PRESS_MASK,
+                GRAB_MODE_ASYNC, GRAB_MODE_ASYNC, 0, 0,
+            )
+            self._workflow_click_window = self.win
+        elif not enabled and self._workflow_click_window:
+            _X11.XUngrabButton(self.display.dpy, 1, ANY_MODIFIER, self.win)
+            self._workflow_click_window = 0
+        if not enabled:
+            self._workflow_collapsed = False
+        print(None)
+
+    def toggle_workflow_details(self) -> None:
+        """Flip detail visibility for the next placement of a visible completion box.
+
+        Parameters: self - banner host for the clicked X11 window.
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)}")
+        if self._visible and self.win and self._workflow_click_window == self.win:
+            self._workflow_collapsed = not self._workflow_collapsed
+        print(None)
+
     def __init__(
         self,
         display: X11Display,
@@ -1893,12 +1938,19 @@ class TerminalBannerHost:
             return 0
         workflow = isinstance(self.spec, WorkflowProgressSpec)
         status_text = replace(self.spec, loaded_skills=()).text(moment) if workflow else text
+        caption, _, details = text.partition("\n")
+        clickable = workflow and caption == "Question answered · Complete" and bool(details.strip())
+        collapsed = clickable and self._workflow_collapsed
+        if collapsed:
+            status_text = caption
         lines = status_text.splitlines() or ['']
         extents = [self.display.text_extents(line) for line in lines]
         if not all(extents) or not self._ensure_window():
             self.hide()
             print(0)
             return 0
+        if self._workflow_click_window != (self.win if clickable else 0):
+            self._set_workflow_clickable(clickable)
         text_width = max(item[0] for item in extents if item is not None)
         line_height = max(item[1] for item in extents if item is not None)
         ascent = max(item[2] for item in extents if item is not None)
@@ -1907,7 +1959,7 @@ class TerminalBannerHost:
         )
         if workflow:
             box_width = min(max(1, int(width) - 2 * thickness), max(280, text_width + 2 * BANNER_PAD_X))
-            if self.spec.loaded_skills:
+            if self.spec.loaded_skills and not collapsed:
                 lines.extend(['', *wrap_skill_lines(self.spec.loaded_skills,
                                                    max(1, box_width - 2 * BANNER_PAD_X),
                                                    self.display.text_extents)])
@@ -1961,6 +2013,13 @@ class TerminalBannerHost:
         if isinstance(self.spec, WorkflowProgressSpec):
             self._paint_progress(progress_rects)
         self._paint(text, ascent)
+        if collapsed and box_width >= 7:
+            # Draw the chevron within the existing bottom padding.
+            center = box_width // 2
+            self.display.paint_progress(self.win, tuple(
+                (center + dx, box_height + dy, length, 1, self.spec.rgb)
+                for dx, dy, length in ((-3, -3, 2), (2, -3, 2), (-2, -2, 2), (1, -2, 2), (-1, -1, 3))
+            ))
         self._last_text = text
         self._last_box = box
         self._last_parent = parent
@@ -2372,6 +2431,8 @@ class OutlineFrameHost:
         if project_path == self.workflow_project:
             print(None)
             return
+        if self.workflow._workflow_click_window:
+            self.workflow._set_workflow_clickable(False)
         self.workflow_project = project_path
         self._workflow_checked_at = float("-inf")
         self._refresh_workflow()
