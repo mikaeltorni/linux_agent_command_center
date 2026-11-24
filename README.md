@@ -1739,11 +1739,15 @@ wording. If the status publisher sees a tracked completion first, it gives the
 end hook up to 10 seconds to deliver the announcement, then uses the same
 wording itself. A late hook for that turn does not replay the message.
 
-When the running count reaches zero without a completion message, ACC says
-“All agents finished.” This covers cases such as a rate limit, interruption,
-waiting for input, or a window disappearing. Idle sessions and the brief
-completed-task display do not count as running work. Resuming work rearms the
-next transition, and starting with no work stays quiet. Silent mode mutes
+If a rate limit stops the last running agent, ACC includes the reason in the
+same announcement, for example, “All agents finished. Codex instance 2 rate
+limited. Reset in 2 minutes.” When other agents are still running, the limit
+keeps its own announcement.
+
+When the running count reaches zero without a known completion or rate-limit
+reason, ACC says “All agents finished.” Idle sessions and the brief
+completed-task display do not count as running work. Resuming work rearms
+the next transition, and starting with no work stays quiet. Silent mode mutes
 these announcements.
 
 ### Silent mode
