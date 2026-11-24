@@ -1681,11 +1681,12 @@ their configured workspace behavior.
 
 All sessions on one harness instance share a persistent announcement record:
 opening another terminal, countdown ticks and tracker restarts do not repeat
-the same announcement. Each CX account remains independent. Recovery rearms
-the instance only when all its observed sessions are running or done, every
-previously blocked session is present, captures are available and the account
-quota is unblocked. A healthy sibling, missing pane, unsent draft or interruption
-cannot rearm a still-blocked or unobserved instance. Missing or stale status
+the same announcement. Each CX account remains independent. A fresh timed
+block after the saved reset can announce even if an earlier terminal has closed.
+Otherwise, recovery rearms the instance only when all its observed sessions
+are running or done, every previously blocked session is present, captures
+are available and the account quota is unblocked. A healthy sibling, missing
+pane, unsent draft or interruption cannot rearm an instance on its own. Missing or stale status
 snapshots preserve the deduplication state; existing session records migrate
 without replaying their announcements. Quiet account probes,
 drafts, ordinary task prose, capacity notices and unrelated server failures
