@@ -1706,12 +1706,16 @@ The public orchestration commands are
 `agent-command-center clarify --voice <voice> --project-name <name>`.
 `ATTS_ANNOUNCE_WORKSPACE=0` disables the workspace suffix.
 
-The runtime's end message hook triggers finish TTS through
-`agent-command-center turn-complete`. The `finish` command retires a wrapper
-when its process exits. Native session `task_complete` records update the
-run timer and queue and can reserve the global announcement while the end hook
-arrives. Opening a background terminal or closing a saved session in Phrase
-Automation leaves ordinary per-agent completion speech to the end hook.
+The runtime's end hook triggers finish TTS. Both
+`agent-command-center turn-complete` and `agent-command-center announce --event finish`
+use the same completion handler for a tracked turn. A direct announcement
+matches the inherited run token and, when recorded, the launch feature key.
+The first matching hook queues the speech immediately. The `finish` command
+retires a wrapper when its process exits. Native session `task_complete`
+records update the run timer and queue and can reserve the global announcement
+while the end hook arrives. Opening a background terminal or closing a saved
+session in Phrase Automation leaves ordinary per-agent completion speech to
+the end hook.
 
 When the last running agent completes, ACC plays one announcement, such as
 “All agents finished with Project widget done with testing.” The tracker uses
