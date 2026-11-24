@@ -39,13 +39,13 @@ def watch(monkeypatch, tmp_path):
     monkeypatch.setattr(tracker, "now", lambda: context["now"].isoformat())
     monkeypatch.setattr(tracker.time, "time", lambda: context["now"].timestamp())
 
-    def tick(state, rows):
+    def tick(state, rows, *, completion_text=None):
         """Publish the real lifecycle result without desktop or network effects.
 
-        Parameters: state - tracker state; rows - registry sessions.
+        Parameters: state - tracker state; rows - registry sessions; completion_text - optional completion speech resolver.
         Returns: published snapshot.
         """
-        print(f"state={state} rows={rows}")
+        print(f"state={state} rows={rows} completion_text={completion_text}")
         snapshot = context["snapshot"]
         if snapshot is None:
             entries = publisher.build_agent_status_entries(
@@ -499,4 +499,33 @@ def test_reset_announcement_includes_local_digital_clock(watch, monkeypatch, zon
             assert any(f"text=Codex instance 2 rate limited. Reset in 4 hours and 15 minutes at {digital}." in message for message in messages)
     finally:
         time.tzset()
+    print(None)
+
+
+def test_new_quota_window_announces_after_reset_with_closed_sibling(multi_watch):
+    """Speak again when a new quota window blocks after the prior reset.
+
+    Parameters: multi_watch - public watcher with controlled poller data and panes.
+    Returns: None.
+    """
+    print(f"multi_watch={multi_watch}")
+    context, run = multi_watch
+    window = {"label": "5h", "used_percent": 100, "resets_at": NOW.timestamp() + 120}
+    context["status"] = {"clis": {"codex": {"instances": [{"id": 2, "windows": [window]}]}}}
+    first = ("acc-old", "codex", "2", "› \n")
+    remaining = ("acc-live", "codex", "2", "› \n")
+    assert run([first, remaining]) == 0
+    assert len(context["speech"]) == 1
+    context["state"] = json.loads(json.dumps(context["state"]))
+    context["now"] += timedelta(seconds=60)
+    assert run([remaining]) == 0
+    assert len(context["speech"]) == 1
+
+    context["now"] += timedelta(minutes=2)
+    window["resets_at"] = context["now"].timestamp() + 1800
+    assert run([remaining]) == 0
+    assert len(context["speech"]) == 2
+    assert context["speech"][-1][0][2].startswith("Codex instance 2 rate limited. Reset in 30 minutes at ")
+    assert run([remaining]) == 0
+    assert len(context["speech"]) == 2
     print(None)

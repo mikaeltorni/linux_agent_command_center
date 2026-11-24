@@ -4548,7 +4548,7 @@ def rate_limit_clock_speech(deadline: float) -> str:
 
 
 def announce_rate_limits_once(state: dict, registry_rows: list[dict]) -> int:
-    """Queue speech once per shared harness instance under the tracker state lock.
+    """Queue speech once per rate-limit episode under the tracker state lock.
 
     Parameters: state - mutable tracker state; registry_rows - launch metadata.
     Returns: count of rate-limit announcements queued this tick.
@@ -4584,11 +4584,20 @@ def announce_rate_limits_once(state: dict, registry_rows: list[dict]) -> int:
             continue
         if key in announcements:
             record = announcements[key]
-            if isinstance(record, dict):
-                record["sessions"] = sorted(set(record.get("sessions") or []) | {
-                    str(row.get("tmux_name") or "") for row, _ in blocked
-                })
-            continue
+            last_reset = record.get("reset_at") if isinstance(record, dict) else None
+            # A known reset followed by a new timed block is enough to rearm,
+            # even if a previously blocked terminal has since closed.
+            new_window = (
+                isinstance(last_reset, (int, float))
+                and 0 < last_reset <= at.timestamp()
+                and any(deadline > at.timestamp() for _, deadline in blocked)
+            )
+            if not new_window:
+                if isinstance(record, dict):
+                    record["sessions"] = sorted(set(record.get("sessions") or []) | {
+                        str(row.get("tmux_name") or "") for row, _ in blocked
+                    })
+                continue
         if not agent_tts_available():
             continue
         # A quiet sibling cannot suppress an eligible session, and a healthy
@@ -4615,9 +4624,11 @@ def announce_rate_limits_once(state: dict, registry_rows: list[dict]) -> int:
             engine_args.extend(["--codex-home", str(home)])
         pid = agent.get("pid")
         spawn_agent_tts(engine_args, terminal_pid=pid, announce_workspace=False)
-        announcements[key] = {"announced_at": at.isoformat(), "sessions": sorted({
-            str(item.get("tmux_name") or "") for item, _ in blocked
-        })}
+        announcements[key] = {
+            "announced_at": at.isoformat(),
+            "reset_at": max(deadline for _, deadline in blocked),
+            "sessions": sorted({str(item.get("tmux_name") or "") for item, _ in blocked}),
+        }
         announced += 1
         append_log(f"queued rate limit announce key={key} deadline={deadline} text={message}")
     print(announced)
