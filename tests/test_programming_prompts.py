@@ -786,3 +786,49 @@ def test_explicit_v2_baseline_does_not_require_an_original_selection(tmp_path):
     assert all(result.skill_statuses("v2")["testing"].values())
     assert all(result.skill_statuses("v2")["docs"].values())
     assert not result.skills_by_family["original"]
+
+
+def test_vibe_global_workflow_starts_before_investigation(tmp_path: Path):
+    """Check the Vibe startup instruction follows workflow selection and rebuilds.
+
+    Parameters: tmp_path - isolated policy catalog, home, and ACC settings.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    prompts = tmp_path / "prompts"
+    original = prompts / "skills/workflow/SKILL.md"
+    original.parent.mkdir(parents=True)
+    original.write_text("# Original workflow\n", encoding="utf-8")
+    _write_dynamic_v2_sources(prompts, ("commenting", "workflow"))
+    home = tmp_path / "home"
+    vibe_file = home / ".vibe/AGENTS.md"
+    codex_file = home / ".codex/AGENTS.md"
+    options = {
+        "home": home,
+        "settings_path": home / "settings.json",
+        "selectors": ["va", "ca"],
+        "environ": {"PROGRAMMING_PROMPTS_DIR": str(prompts)},
+    }
+    start = "## Policy: vibe-workflow-startup\n"
+    pp.apply_action("enable", version="v2", skill_selectors=["commenting"], **options)
+    assert start not in vibe_file.read_text(encoding="utf-8")
+
+    for version in ("original", "v2"):
+        pp.apply_action("enable", version=version, skill_selectors=["workflow"], **options)
+        current = vibe_file.read_text(encoding="utf-8")
+        lead = current.index(start)
+        first_workflow = current.index(f"## Policy: {'v2:' if version == 'v2' else ''}workflow\n")
+        assert lead < current.index("ACC_WORKFLOW_FILE", lead)
+        assert current.index("before detailed investigation", lead) < first_workflow
+        assert current.count(start) == 1
+        assert start not in codex_file.read_text(encoding="utf-8")
+    pp.apply_action("rebuild", **options)
+    assert vibe_file.read_text(encoding="utf-8") == current
+
+    pp.apply_action("disable", version="original", skill_selectors=["workflow"], **options)
+    assert start in vibe_file.read_text(encoding="utf-8")
+    pp.apply_action("disable", version="v2", skill_selectors=["workflow"], **options)
+    current = vibe_file.read_text(encoding="utf-8")
+    assert start not in current
+    assert "## Policy: v2:commenting" in current
+    print(None)

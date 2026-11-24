@@ -1665,7 +1665,17 @@ def save_instruction_snapshot(
     *,
     environ: Mapping[str, str] | None = None,
 ) -> tuple[Path, ...]:
-    """Save the harness selection to every registered native instance home."""
+    """Save the harness selection to every registered native instance home.
+
+    Parameters: harness - native harness; home - target user's home; settings - persisted
+        selections; skills_by_family - available policy descriptors; environ - optional environment.
+    Returns: native instruction paths changed by this snapshot.
+    """
+    print(
+        f"harness={harness.name} home={home} settings={tuple(settings)} "
+        f"skills_by_family={tuple(skills_by_family)} environ={None if environ is None else tuple(environ)}",
+        file=sys.stderr,
+    )
     root = prompts_root(home, environ)
     builder = _instruction_builder(root)
     instructions = []
@@ -1677,6 +1687,19 @@ def save_instruction_snapshot(
             if _effective_skill_status(home, settings, {}, harness, skill):
                 source = _skill_source_path(skill, root)
                 instructions.append(builder.Instruction(key, _source_body(source), str(source.resolve())))
+    if harness.name == "va":
+        startup_key = "vibe-workflow-startup"
+        owned_keys.append(startup_key)
+        if any(item.key in {"workflow", "v2:workflow"} for item in instructions):
+            instructions.insert(0, builder.Instruction(
+                startup_key,
+                "Start the selected workflow on the first task turn. "
+                "Selection is the invocation. Read the launch directory and the assigned "
+                "`ACC_WORKFLOW_FILE` at startup. For a new task, read project guidance, "
+                "establish the selected editing worktree when needed, then write and read back the plan "
+                "before detailed investigation, testing, or edits. For a continuation, read "
+                "the same plan and resume its first unfinished action.",
+            ))
     changed = []
     for path in harness.instruction_paths(home):
         if instructions and path.suffix == ".mdc" and not path.exists():
@@ -1690,7 +1713,9 @@ def save_instruction_snapshot(
         if harness.name in {"ca", "qa", "oa", "na"}:
             budget = max(1048576, (path.stat().st_size if path.exists() else 0) + 65536)
             builder.ensure_codex_instruction_budget(path.parent, budget)
-    return tuple(changed)
+    result = tuple(changed)
+    print(result, file=sys.stderr)
+    return result
 
 
 def _build_result(
