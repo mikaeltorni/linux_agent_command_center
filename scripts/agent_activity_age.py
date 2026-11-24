@@ -222,6 +222,23 @@ def task_estimate_label(row: Mapping) -> str:
     return result
 
 
+def format_age_with_commit_counts(token: str, unpushed: int | None, behind: int | None) -> str:
+    """Prefix a clock token with its positive commit counts in display order.
+
+    Parameters: token - rendered clock; unpushed - local-only commits; behind - primary branch lag.
+    Returns: the clock with optional up and down counters.
+    """
+    print(f"token={token}, unpushed={unpushed}, behind={behind}")
+    badges = []
+    if unpushed and unpushed > 0:
+        badges.append(f"↑{unpushed}")
+    if behind and behind > 0:
+        badges.append(f"↓{behind}")
+    result = f"{' '.join(badges)} · {token}" if badges and token else token
+    print(result)
+    return result
+
+
 @dataclass(frozen=True)
 class ActivityAgeBanner:
     """One metadata label pinned to a terminal's top-right corner.
@@ -235,7 +252,8 @@ class ActivityAgeBanner:
             ``/goal``.
         running: True renders the live ``12:34`` run timer instead of the
             ``5m ago`` age token.
-        behind: Optional local commits-behind count, displayed left of the time.
+        behind: Optional main checkout lag count, displayed left of the time.
+        unpushed: Optional local-only commit count, displayed before the lag count.
         estimate_label: ACC local remaining-work forecast shown beside timed tasks.
         waiting_reset: True counts down to ``since`` with a leading minus sign.
     """
@@ -246,6 +264,7 @@ class ActivityAgeBanner:
     waiting_reset: bool = False
     behind: int | None = None
     estimate_label: str = ""
+    unpushed: int | None = None
 
     @classmethod
     def for_run(cls, since: int, *, goal: bool = False) -> "ActivityAgeBanner":
@@ -267,11 +286,12 @@ class ActivityAgeBanner:
         )
 
     def text(self, now: float | None = None) -> str:
-        """Return the rendered token for this instant.
+        """Render the activity clock and its Git badges.
 
-        Returns:
-            ``"12:34"`` for a live run, else the ``"5m ago"`` age token.
+        Parameters: self - activity banner; now - display time or the current clock when None.
+        Returns: the clock token with optional commit badges or forecast.
         """
+        print(f"self={self}, now={now}")
         if self.waiting_reset:
             moment = time.time() if now is None else float(now)
             token = f"-{format_run_timer(max(self.since - moment, 0))}"
@@ -281,45 +301,38 @@ class ActivityAgeBanner:
             token = activity_age_text(self.since, now)
         if token and self.estimate_label and (self.running or self.waiting_reset):
             token = f"{token} · {self.estimate_label}"
-        return f"↓{self.behind} · {token}" if self.behind and self.behind > 0 and token else token
+        result = format_age_with_commit_counts(token, self.unpushed, self.behind)
+        print(result)
+        return result
 
     def fingerprint(self) -> str:
-        """Return the stable render identity used to skip redundant writes.
+        """Return the stable identity for skipping redundant writes.
 
-        The mode is part of the identity: a run finishing swaps the timer for
-        the age token at the same instant, and that must still redraw.
+        Parameters: self - activity banner.
+        Returns: the clock, display mode, Git counts and forecast identity.
         """
+        print(f"self={self}")
         r, g, b = self.rgb
         mode = "wait" if self.waiting_reset else "run" if self.running else "ago"
-        return f"{int(self.since)}|{r:02x}{g:02x}{b:02x}|{mode}|{self.behind or 0}|{self.estimate_label}"
+        result = (
+            f"{int(self.since)}|{r:02x}{g:02x}{b:02x}|{mode}|"
+            f"{self.behind or 0}|{self.estimate_label}|{self.unpushed or 0}"
+        )
+        print(result)
+        return result
 
 
 def activity_ages_for_entries(entries: Any) -> dict[str, ActivityAgeBanner]:
-    """Map published status rows to their grey top-right age label.
+    """Pick the liveliest published row's clock and Git counts for each outline.
 
-    A live run wins over any age: its ticking timer is the whole point of the
-    label while the agent is working. For every other run the worktree's own
-    file-change instant wins over terminal activity, since "how long ago was
-    this instance edited" is what the age is meant to answer — clamped to the
-    run's own start, because no terminal can be older than itself.
+    A live run takes precedence over activity age. Otherwise use the checkout's
+    file-change instant when available. Prefer a live tmux row over a registry
+    bookmark with the same outline ID.
 
-    Args:
-        entries: Published agent status rows (dict-like) carrying
-            ``run_started_at``/``run_active`` (a live run's timer),
-            ``goal_active`` (that timer's purple), ``last_change_at``
-            (preferred age instant), ``last_activity_at`` (fallback), and an
-            outline id (``note_id`` or ``tmux_name``).
-
-    One note can be published twice — once for its live tmux session and once
-    as a session-less registry row — so rows are ranked and the liveliest one
-    wins instead of whichever happened to be published last. A stale duplicate
-    used to overwrite a running terminal's timer with a days-old file age.
-
-    Returns:
-        Mapping of outline id to its label: the ticking run timer while the
-        run is live, else the grey file-change age. Rows without a usable id or
-        instant are simply absent, so those terminals show no label.
+    Parameters: entries - published status rows with outline IDs, clock metadata and Git counts.
+    Returns: a mapping of outline IDs to banners with usable clock instants.
     """
+    print(f"entries={entries}")
     ages: dict[str, ActivityAgeBanner] = {}
     ranks: dict[str, tuple[int, int, float]] = {}
     for entry in entries or ():
@@ -338,11 +351,15 @@ def activity_ages_for_entries(entries: Any) -> dict[str, ActivityAgeBanner]:
         )
         if outline_id in ranks and ranks[outline_id] >= rank:
             continue
-        behind = entry.get("worktree_behind")
-        if isinstance(behind, int) and not isinstance(behind, bool) and behind > 0:
-            banner = replace(banner, behind=behind)
+        counts = {
+            field: value
+            for field in ("behind", "unpushed")
+            if type(value := entry.get(f"worktree_{field}")) is int and value > 0
+        }
+        banner = replace(banner, **counts)
         ages[outline_id] = banner
         ranks[outline_id] = rank
+    print(ages)
     return ages
 
 

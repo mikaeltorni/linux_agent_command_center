@@ -621,43 +621,36 @@ def build_frame_progress_line(note_id: str, in_progress: bool) -> str:
 
 
 def build_frame_age_line(note_id: str, age: Any | None) -> str:
-    """Build one AGE line for the top-right activity/run-timer label.
+    """Encode a clock and optional Git and forecast data for the outline helper.
 
-    Only the absolute instant crosses the pipe; the helper re-renders the token
-    from it on its own poll, so an idle terminal costs no traffic. A live run
-    adds the trailing ``run`` or ``wait`` mode so the helper ticks a run timer
-    or reset countdown instead of an ``N ago`` age. Age lines omit the token
-    for compatibility with older helpers. An optional base64 forecast follows
-    the mode and commits-behind fields.
-
-    Args:
-        note_id: Stable outline id the label belongs to.
-        age: A label-like object with ``since``, ``rgb``, and an optional
-            ``running`` flag, or None to clear.
-
-    Returns:
-        A single protocol line without a trailing newline.
+    Parameters: note_id - stable outline ID; age - clock metadata, or None to clear.
+    Returns: one AGE protocol line without a trailing newline.
     """
+    print(f"note_id={note_id}, age={age}")
     outline_id = (note_id or "").strip()
     if age is None:
-        return f"AGE {outline_id} -"
+        line = f"AGE {outline_id} -"
+        print(line)
+        return line
     r, g, b = age.rgb
     line = f"AGE {outline_id} {r} {g} {b} {int(age.since)}"
-    if getattr(age, "running", False):
-        line = f"{line} run"
-    elif getattr(age, "waiting_reset", False):
-        line = f"{line} wait"
-    behind = getattr(age, "behind", None)
-    if behind and behind > 0:
-        if not (getattr(age, "running", False) or getattr(age, "waiting_reset", False)):
-            line = f"{line} ago"
-        line = f"{line} {int(behind)}"
+    mode = "run" if getattr(age, "running", False) else "wait" if getattr(age, "waiting_reset", False) else "ago"
+    behind = getattr(age, "behind", None) or 0
+    unpushed = getattr(age, "unpushed", None) or 0
     estimate_label = getattr(age, "estimate_label", "")
+    if mode != "ago" or behind > 0 or estimate_label or unpushed > 0:
+        line += f" {mode}"
+    if behind > 0 or estimate_label or unpushed > 0:
+        line += f" {int(behind)}"
     if estimate_label:
-        mode = "run" if getattr(age, "running", False) else "wait" if getattr(age, "waiting_reset", False) else "ago"
-        line = f"AGE {outline_id} {r} {g} {b} {int(age.since)} {mode} {int(behind or 0)}"
         line += " " + base64.b64encode(estimate_label.encode("utf-8")).decode("ascii")
+    elif unpushed > 0:
+        line += " -"
+    if unpushed > 0:
+        line += f" {int(unpushed)}"
+    print(line)
     return line
+
 
 
 def build_frame_tags_line(note_id: str, tags: Any | None) -> str:

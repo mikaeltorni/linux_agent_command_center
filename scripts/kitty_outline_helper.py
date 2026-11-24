@@ -153,12 +153,14 @@ try:
     from agent_activity_age import (  # type: ignore
         ACTIVITY_AGE_RGB,
         activity_age_text,
+        format_age_with_commit_counts,
         format_run_timer,
         run_timer_text,
         task_estimate_label,
     )
 except ImportError:  # pragma: no cover - age label disabled without the module
     ACTIVITY_AGE_RGB = (0x7D, 0x82, 0x8C)
+    format_age_with_commit_counts = lambda token, *_counts: token
 
     def task_estimate_label(row: dict) -> str:
         """Hide forecasts when the shared numeric-label formatter is unavailable.
@@ -198,6 +200,8 @@ BANNER_FONT_CANDIDATES = (
     "sans:bold:size=10",
 )
 BANNER_BG_RGB = (0x14, 0x14, 0x18)
+UNPUSHED_COUNT_RGB = (94, 234, 174)
+BEHIND_COUNT_RGB = (255, 184, 92)
 BANNER_OPACITY = 0.92
 BANNER_PAD_X = 10
 BANNER_PAD_Y = 3
@@ -785,7 +789,8 @@ class AgeSpec:
             start while ``running``, else the last file change.
         rgb: Text color (the notes app's metadata grey, or RUNNING yellow).
         running: True renders the ``12:34`` run timer instead of ``5m ago``.
-        behind: Optional local commits-behind count, displayed left of the time.
+        behind: Optional main checkout lag count, displayed left of the time.
+        unpushed: Optional local-only commit count, displayed before the lag count.
         estimate_label: ACC local remaining-work forecast shown beside timed tasks.
         waiting_reset: True renders a negative countdown to ``since``.
     """
@@ -796,12 +801,13 @@ class AgeSpec:
     waiting_reset: bool = False
     behind: int | None = None
     estimate_label: str = ""
+    unpushed: int | None = None
 
     def text(self, now: float | None = None) -> str:
         """Render a timer or age with a numeric forecast and no diagnostic chatter.
 
         Parameters: self - received timer metadata; now - display time or None for the current clock.
-        Returns: the rendered timer/age with optional behind count and numeric forecast.
+        Returns: the rendered timer/age with optional Git counts and numeric forecast.
         """
         print(f"self={object.__repr__(self)} now={now}")
         if self.waiting_reset:
@@ -814,7 +820,7 @@ class AgeSpec:
         estimate = task_estimate_label({'task_time_estimate': {'status': 'estimated', 'label': self.estimate_label}})
         if token and estimate and (self.running or self.waiting_reset):
             token = f"{token} · {estimate}"
-        result = f"↓{self.behind} · {token}" if self.behind and self.behind > 0 and token else token
+        result = format_age_with_commit_counts(token, self.unpushed, self.behind)
         print(result)
         return result
 
@@ -1989,22 +1995,30 @@ class TerminalBannerHost:
         if font is None or self._draw is None or _XFT is None or self.spec is None:
             print(None)
             return
-        color = self.display.xft_color(self.spec.rgb)
-        if color is None:
-            print(None)
-            return
         for index, line in enumerate(text.splitlines()):
-            encoded = line.encode("utf-8")
-            _XFT.XftDrawStringUtf8(
-                self._draw,
-                ctypes.byref(color),
-                font,
-                BANNER_PAD_X,
-                BANNER_PAD_Y + ascent + index * self._line_height
-                + (14 if isinstance(self.spec, WorkflowProgressSpec) else 0),
-                encoded,
-                len(encoded),
-            )
+            runs = [(line, self.spec.rgb)]
+            if isinstance(self.spec, AgeSpec):
+                badges, separator, clock = line.partition(" · ")
+                if separator and badges.startswith(("↑", "↓")):
+                    runs = [
+                        (f"{badge} ", UNPUSHED_COUNT_RGB if badge.startswith("↑") else BEHIND_COUNT_RGB)
+                        for badge in badges.split()
+                    ]
+                    runs.append((f"· {clock}", self.spec.rgb))
+            prefix = ""
+            baseline = (BANNER_PAD_Y + ascent + index * self._line_height
+                        + (14 if isinstance(self.spec, WorkflowProgressSpec) else 0))
+            for run, rgb in runs:
+                extents = self.display.text_extents(prefix) if prefix else None
+                color = self.display.xft_color(rgb)
+                if color is not None:
+                    encoded = run.encode("utf-8")
+                    _XFT.XftDrawStringUtf8(
+                        self._draw, ctypes.byref(color), font,
+                        BANNER_PAD_X + (extents[0] if extents else 0),
+                        baseline, encoded, len(encoded),
+                    )
+                prefix += run
         _X11.XFlush(self.display.dpy)
         print(None)
 
@@ -3215,19 +3229,18 @@ class OutlineHelperApp:
             self._place_host(host)
 
     def _handle_age(self, parts: list[str]) -> None:
-        """Apply one ``AGE`` protocol line.
+        """Apply an AGE protocol line to the helper's titlebar state.
 
-        ``AGE <note_id> -`` clears the label; otherwise the line carries
-        ``<r> <g> <b> <since_epoch> [run|wait|ago] [behind]`` and the helper renders from
-        that instant on every placement tick: age, run time, or reset wait.
-
-        Args:
-            parts: Whitespace-split protocol line.
+        Parameters: self - outline helper; parts - tokens from the AGE line,
+            including optional mode, behind count, forecast, and unpushed count.
+        Returns: None.
         """
+        print(f"self={object.__repr__(self)}, parts={parts}")
         note_id = parts[1]
         spec: AgeSpec | None = None
         if parts[2] != "-":
             if len(parts) < 6:
+                print(None)
                 return
             try:
                 rgb = (
@@ -3237,6 +3250,7 @@ class OutlineHelperApp:
                 )
                 since = int(float(parts[5]))
             except ValueError:
+                print(None)
                 return
             mode = parts[6].strip().lower() if len(parts) > 6 else ""
             try:
@@ -3244,12 +3258,18 @@ class OutlineHelperApp:
             except ValueError:
                 behind = None
             estimate_label = ""
-            if len(parts) > 8:
+            if len(parts) > 8 and parts[8] != "-":
                 try:
                     estimate_label = base64.b64decode(parts[8], validate=True).decode("utf-8")
                 except (ValueError, UnicodeError):
+                    print(None)
                     return
+            try:
+                unpushed = max(int(parts[9]), 0) if len(parts) > 9 else None
+            except ValueError:
+                unpushed = None
             spec = AgeSpec(
+                unpushed=unpushed,
                 estimate_label=estimate_label,
                 behind=behind, since=since, rgb=rgb, running=mode == "run",
                 waiting_reset=mode == "wait",
@@ -3262,6 +3282,7 @@ class OutlineHelperApp:
         if host is not None:
             host.set_age(spec)
             self._place_host(host)
+        print(None)
 
     def _handle_tags(self, parts: list[str]) -> None:
         """Apply one ``TAGS`` protocol line.

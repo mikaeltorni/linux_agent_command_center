@@ -94,12 +94,13 @@ from stale_pane_monitor import (
 )
 from codex_account_instances import selected_instance_id
 from worktree_activity import newest_change_epochs
-from worktree_behind import WorktreeBehindCache
+from worktree_behind import WorktreeBehindCache, compute_unpushed_count
 from session_prompt_history import CODEX_TRANSCRIPT_KINDS
 from session_skills import attach_session_skills
 from session_worktree import latest_worktree_for_kind
 
 _worktree_behind_cache = WorktreeBehindCache()
+_worktree_unpushed_cache = WorktreeBehindCache(compute_count=compute_unpushed_count)
 _SESSION_WORKTREE_KINDS = frozenset(
     {"api", "claude", "codex", "grok", "nvidia", "openrouter", "qwen"}
 )
@@ -954,21 +955,12 @@ def annotate_worktree_changes(
     *,
     now: datetime | None = None,
 ) -> list[dict[str, Any]]:
-    """Attach each row's worktree file-change instant to published instance data.
+    """Attach file-change times and local Git counts for each agent checkout.
 
-    "When did this instance last change" is answered by the files themselves
-    (newest dirty mtime, else the HEAD commit) rather than by terminal
-    activity, which also moves when a terminal is merely opened or redrawn.
-
-    Args:
-        rows: Published status rows carrying ``worktree_path`` or ``project_path``.
-        now: Reference clock for the rendered ``N ago`` token.
-
-    Returns:
-        The same rows, each with ``last_change_at`` (ISO or ``""``) and
-        ``last_change_ago`` (``"5m ago"`` or ``""``) and ``worktree_behind``
-        (a cached non-negative count, or None while unavailable) set.
+    Parameters: rows - status rows with a worktree or project path; now - reference clock.
+    Returns: the same rows with file-change fields and cached behind and unpushed counts.
     """
+    print(f"rows={rows}, now={now}")
     reference = now or datetime.now(timezone.utc)
     if reference.tzinfo is None:
         reference = reference.replace(tzinfo=timezone.utc)
@@ -978,11 +970,13 @@ def annotate_worktree_changes(
     ]
     epochs = newest_change_epochs(worktree_paths)
     _worktree_behind_cache.prime(worktree_paths)
+    _worktree_unpushed_cache.prime(worktree_paths)
     for row in rows:
         worktree_path = str(
             row.get("worktree_path") or row.get("project_path") or ""
         ).strip()
         row["worktree_behind"] = _worktree_behind_cache.peek(worktree_path)
+        row["worktree_unpushed"] = _worktree_unpushed_cache.peek(worktree_path)
         epoch = epochs.get(worktree_path, 0)
         if epoch > 0:
             row["last_change_at"] = datetime.fromtimestamp(
@@ -992,6 +986,7 @@ def annotate_worktree_changes(
         else:
             row["last_change_at"] = ""
             row["last_change_ago"] = ""
+    print(rows)
     return rows
 
 
