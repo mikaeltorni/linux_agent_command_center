@@ -66,6 +66,7 @@ def test_rate_limit_help_explains_automatic_rollover():
         assert "acc s --automatic" in reference
         assert "expired or idle windows using existing Codex status" in reference
         assert "skip accounts with active or unverified work" in reference
+        assert "published Codex status every two seconds" in reference
     print(None)
 
 

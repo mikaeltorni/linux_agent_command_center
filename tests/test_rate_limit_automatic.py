@@ -446,7 +446,6 @@ def test_probe_public_launch_uses_noninteractive_codex_exec(monkeypatch, tmp_pat
     Returns: None.
     """
     print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
-    from contextlib import nullcontext
     from test_acc_rate_limit_refresh import load_tracker_module
     tracker = load_tracker_module()
     commands = []
@@ -454,7 +453,7 @@ def test_probe_public_launch_uses_noninteractive_codex_exec(monkeypatch, tmp_pat
     monkeypatch.delenv("ACC_CODEX_INSTANCE", raising=False)
     monkeypatch.setattr(tracker, "resolve_project_root", lambda _cwd=None: str(tmp_path))
     monkeypatch.setattr(tracker, "human_project_name", lambda _path: "test")
-    monkeypatch.setattr(tracker, "locked_state", lambda: nullcontext({"agents": {}}))
+    monkeypatch.setattr(tracker, "locked_state", lambda: pytest.fail("the untracked probe must skip the session lock"))
     monkeypatch.setattr(tracker, "agent_metadata_env", lambda *_args: {})
     monkeypatch.setattr(tracker, "attach_phrase_automation_linkage", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(tracker, "exec_agent_command", lambda _kind, _path, _env, command: commands.append(list(command)))
@@ -517,7 +516,7 @@ def test_worker_starts_next_window_after_expiry(monkeypatch, tmp_path, expired_u
         Returns: None.
         """
         print(f"seconds={seconds}")
-        assert seconds == 60
+        assert seconds == 2
         _, _, _, _, expected = tick[0]
         assert probes == [(1, str(tracker.STATE_DIR / "auto-rate-limit-work"))] * expected, tick[0]
         next_tick = next(samples, None)
@@ -605,5 +604,54 @@ def test_automatic_s_checks_work_in_open_codex_sessions(
 
     assert tracker.main(["s", "--automatic"]) == 0
     assert probes == ([(1, str(tmp_path))] if expected else [])
+    assert polls == []
+    print(None)
+
+
+@pytest.mark.parametrize(("label", "duration", "sliding"), [
+    ("5h", 18_000, True), ("week", 604_800, True), ("5h", 18_000, False),
+])
+def test_worker_launches_on_first_verified_fast_rollover(
+    monkeypatch, tmp_path, label, duration, sliding,
+):
+    """Verify prompt launch on a fresh sliding pair and never on duplicate or fixed readings.
+
+    Parameters: monkeypatch - test isolation; tmp_path - test state; label - quota window; duration - quota seconds;
+        sliding - whether the second metadata reset moves with its observation.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path} label={label} duration={duration} sliding={sliding}")
+    tracker, polls, probes = prepare_tracker(monkeypatch, tmp_path)
+    start = 1_000_000
+    home = str(tmp_path / "account")
+    row = {"id": 1, "timer_home": home, "timer_observed_at": start,
+           "timer_windows": [{"label": label, "used_percent": 0, "resets_at": start + duration}]}
+    current = [start]
+
+    def advance(seconds):
+        """Advance two-second ticks and publish a distinct observation after five seconds.
+
+        Parameters: seconds - requested sleep interval.
+        Returns: None.
+        """
+        print(f"seconds={seconds}")
+        if current[0] >= start + 6:
+            assert probes == ([(1, str(tracker.STATE_DIR / "auto-rate-limit-work"))] if sliding else [])
+            raise SystemExit(0)
+        assert probes == []
+        current[0] += seconds
+        if current[0] >= start + 6:
+            row["timer_observed_at"] = start + 5
+            row["timer_windows"][0]["resets_at"] = start + duration + (5 if sliding else 0)
+        print(None)
+
+    monkeypatch.setattr(tracker.time, "time", lambda: current[0])
+    monkeypatch.setattr(tracker.time, "sleep", advance)
+    monkeypatch.setattr(tracker, "read_rate_limit_status", lambda: {"clis": {"codex": {"instances": [row]}}})
+    monkeypatch.setattr(tracker, "list_instances", lambda: [{"id": 1, "home": home}])
+    monkeypatch.setattr(tracker, "_codex_account_has_live_instance", lambda _row: False)
+    with pytest.raises(SystemExit) as stopped:
+        tracker.main(["_auto-rate-limit-worker"])
+    assert stopped.value.code == 0
     assert polls == []
     print(None)
