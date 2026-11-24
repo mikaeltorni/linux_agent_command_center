@@ -2693,9 +2693,11 @@ Directly below the heading, the Codex usage section shows each account on one
 row, with its 5h and weekly
 windows side by side. Each available window shows its local reset time and a
 live hours:minutes:seconds countdown; an elapsed reset is labeled “reset due”.
-When the displayed remaining allowance is 0%, its projected limit is omitted. The
-five-hour forecast appears when the separate agentic CLI status poller has a
-usable rate. The weekly forecast is shown for Pro accounts only: [OpenAI's
+The projected limit appears when ACC tracks a running agent on that Codex
+account and the status poller measures rising quota usage during the current run.
+The display keeps showing the allowance and reset countdown while the account
+is idle or its projection is unavailable. A window with 0% remaining has no
+projection. The weekly forecast is shown for Pro accounts only: [OpenAI's
 pricing documentation](https://learn.chatgpt.com/docs/pricing#what-are-the-usage-limits-for-my-plan)
 says Pro currently has no five-hour limit, while Plus and Standard Business do.
 Unknown plans do not show a weekly forecast; their weekly usage and reset remain
@@ -2711,11 +2713,9 @@ from the ACC checkout and restart the poller with
 the same status file as the taskbar. No browser cookie is required.
 
 Forecasts show the projected limit time and its hours-and-minutes difference
-from reset. Red means the projection is before reset; green means it is at or
-after reset. A projection after reset is an extrapolation at the current rate,
-not a prediction of the next reset cycle. Unavailable or stale rates are labeled
-rather than given a fabricated time. A
-large local clock updates once per second at the right of the header. The window is
+from reset. Red means the projection is before reset. Green means the current
+rate would exhaust the allowance at or after reset. A large local clock
+updates once per second at the right of the header. The window is
 centered at 90% of the primary monitor size with 80% opacity on X11. It hides
 when keyboard or mouse activity resumes and refreshes the displayed status while
 visible. Phrase Automation also reports keyboard and pointer input it captures
@@ -2757,7 +2757,6 @@ setting shortcuts include `sp` (speech speed), `vol` (speech volume), `sil`
 
 The setting is persistent and changes apply to the running indicator on its next
 poll. The display depends on ACC's tracker publishing its agent snapshot and
-model-status document. Forecasts estimate the observed consumption rate from
-two readings of the same account and reset window, not a guaranteed deadline.
-When a rate cannot be determined, the display says it is estimating; a projected
-limit beyond the reset is labeled as not expected before reset.
+model-status document. The quota projections use two recent readings from
+the same account and reset window. They expire when the poller's activity or
+usage evidence expires.
