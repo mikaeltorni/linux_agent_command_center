@@ -12,9 +12,22 @@ import tomllib
 from tracker_sessions import get_session, persist_runtime_session_id_for_entry
 
 HOOK_NAME = "acc-session-id"
-HOOK_TYPES = {HOOK_NAME: "session_start", "acc-turn-start": "pre_agent", "acc-turn-complete": "post_agent", "acc-turn-failed": "notification"}
-HOOK_MATCHES = {"acc-turn-start": "main", "acc-turn-complete": "main", "acc-turn-failed": "turn_failed"}
+WORKFLOW_HOOK = "acc-workflow-startup"
+HOOK_TYPES = {
+    HOOK_NAME: "session_start",
+    "acc-turn-start": "pre_agent",
+    "acc-turn-complete": "post_agent",
+    "acc-turn-failed": "notification",
+    WORKFLOW_HOOK: "pre_agent",
+}
+HOOK_MATCHES = {
+    "acc-turn-start": "main",
+    "acc-turn-complete": "main",
+    "acc-turn-failed": "turn_failed",
+    WORKFLOW_HOOK: "main",
+}
 HOOK_COMMAND = '"$HOME/.local/bin/acc-vibe-hook" >/dev/null 2>&1'
+HOOK_COMMANDS = {WORKFLOW_HOOK: '"$HOME/.local/bin/acc-vibe-hook" --workflow-context 2>/dev/null'}
 
 
 def install(home: Path) -> None:
@@ -39,7 +52,7 @@ def install(home: Path) -> None:
             raise ValueError("invalid Vibe hook entry")
         name = hook.get("name")
         if name in HOOK_TYPES:
-            if (hook.get("type") != HOOK_TYPES[name] or hook.get("command") != HOOK_COMMAND
+            if (hook.get("type") != HOOK_TYPES[name] or hook.get("command") != HOOK_COMMANDS.get(name, HOOK_COMMAND)
                     or (name in HOOK_MATCHES and hook.get("match") != HOOK_MATCHES[name])):
                 raise ValueError(f"existing {name} hook is not managed by ACC")
             present.add(name)
@@ -50,8 +63,9 @@ def install(home: Path) -> None:
     updated = original.rstrip() + "\n"
     for name in missing:
         matcher = f'match = "{HOOK_MATCHES[name]}"\n' if name in HOOK_MATCHES else ""
+        command = HOOK_COMMANDS.get(name, HOOK_COMMAND)
         updated += (f'\n[[hooks]]\nname = "{name}"\ntype = "{HOOK_TYPES[name]}"\n'
-                    + matcher + "command = '\"$HOME/.local/bin/acc-vibe-hook\" >/dev/null 2>&1'\n")
+                    + matcher + f"command = '{command}'\n")
     tomllib.loads(updated)
     mode = path.stat().st_mode & 0o777 if path.exists() else 0o600
     name = ""
@@ -152,8 +166,37 @@ def capture(payload: dict) -> None:
     print(None, file=sys.stderr)
 
 
+def workflow_startup_context(payload: dict) -> str:
+    """Supply the native Vibe turn with startup instructions for an uncreated plan.
+
+    Parameters: payload - decoded Vibe lifecycle hook event.
+    Returns: workflow startup context, or an empty string when it does not apply.
+    """
+    print(f"payload={payload}", file=sys.stderr)
+    if payload.get("hook_event_name") != "pre_agent" or payload.get("parent_session_id"):
+        print("", file=sys.stderr)
+        return ""
+    plan = Path(os.environ.get("ACC_WORKFLOW_FILE", ""))
+    if not plan.is_absolute() or plan.exists():
+        print("", file=sys.stderr)
+        return ""
+    home = Path(os.environ.get("VIBE_HOME") or Path.home() / ".vibe").expanduser()
+    try:
+        instructions = (home / "AGENTS.md").read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        print("", file=sys.stderr)
+        return ""
+    marker = "programming-prompts:vibe-workflow-startup"
+    _, _, block = instructions.partition(f"<!-- {marker}:start -->")
+    body, end, _ = block.partition(f"<!-- {marker}:end -->")
+    startup = body.partition("\n\n")[2].strip()
+    result = f"Your assigned workflow plan is `{plan}` and needs to be created. {startup}" if end and startup else ""
+    print(result, file=sys.stderr)
+    return result
+
+
 def main(arguments: list[str]) -> int:
-    """Dispatch installation or a native hook event from standard input.
+    """Install the hooks or handle a native lifecycle event from standard input.
 
     Parameters: arguments - command-line arguments following the executable.
     Returns: zero on success or one for invalid input or installation failure.
@@ -162,13 +205,18 @@ def main(arguments: list[str]) -> int:
     try:
         if len(arguments) == 2 and arguments[0] == "--install":
             install(Path(arguments[1]).expanduser())
-        elif not arguments:
+        elif not arguments or arguments == ["--workflow-context"]:
             payload = json.load(sys.stdin)
             if not isinstance(payload, dict):
                 raise ValueError("invalid hook payload")
-            capture(payload)
+            if arguments:
+                context = workflow_startup_context(payload)
+                if context:
+                    print(json.dumps({"hook_specific_output": {"additional_context": context}}))
+            else:
+                capture(payload)
         else:
-            raise ValueError("expected --install VIBE_HOME or a hook payload")
+            raise ValueError("expected --install VIBE_HOME, --workflow-context, or a hook payload")
     except (OSError, ValueError, subprocess.TimeoutExpired, tomllib.TOMLDecodeError) as exc:
         print(f"Vibe hook: {exc}", file=sys.stderr)
         print(1, file=sys.stderr)
