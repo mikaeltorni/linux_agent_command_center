@@ -1687,6 +1687,19 @@ def save_instruction_snapshot(
             if _effective_skill_status(home, settings, {}, harness, skill):
                 source = _skill_source_path(skill, root)
                 instructions.append(builder.Instruction(key, _source_body(source), str(source.resolve())))
+    if harness.name == "va":
+        startup_key = "vibe-workflow-startup"
+        owned_keys.append(startup_key)
+        if any(item.key in {"workflow", "v2:workflow"} for item in instructions):
+            instructions.insert(0, builder.Instruction(
+                startup_key,
+                "Start the selected workflow on the first task turn. "
+                "Selection is the invocation. Read the launch directory and the assigned "
+                "`ACC_WORKFLOW_FILE` at startup. For a new task, read project guidance, "
+                "establish the selected editing worktree when needed, then write and read back the plan "
+                "before detailed investigation, testing, or edits. For a continuation, read "
+                "the same plan and resume its first unfinished action.",
+            ))
     changed = []
     for path in harness.instruction_paths(home):
         if instructions and path.suffix == ".mdc" and not path.exists():
