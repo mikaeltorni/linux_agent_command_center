@@ -121,7 +121,14 @@ def test_vibe_hook_install_preserves_existing_hooks_and_is_idempotent(tmp_path):
     import tomllib
     parsed = tomllib.loads(hooks.read_text())
     assert hooks.read_text().startswith(existing)
-    assert [item["name"] for item in parsed["hooks"]] == ["existing", "acc-session-id", "acc-turn-start", "acc-turn-complete", "acc-turn-failed"]
+    assert [item["name"] for item in parsed["hooks"]] == [
+        "existing", "acc-session-id", "acc-turn-start", "acc-turn-complete",
+        "acc-turn-failed", "acc-workflow-startup",
+    ]
+    workflow = parsed["hooks"][-1]
+    assert workflow["type"] == "pre_agent" and workflow["match"] == "main"
+    assert "--workflow-context" in workflow["command"]
+    assert ">/dev/null" not in workflow["command"].replace("2>/dev/null", "")
     print(None)
 
 
@@ -493,7 +500,11 @@ def test_vibe_hook_upgrades_existing_session_hook_without_duplication(tmp_path):
         assert result.returncode == 0, result.stderr
     entries = tomllib.loads(hooks.read_text())["hooks"]
     assert hooks.read_text().startswith(original)
-    assert [(item["name"], item.get("match")) for item in entries] == [("acc-session-id", None), ("acc-turn-start", "main"), ("acc-turn-complete", "main"), ("acc-turn-failed", "turn_failed")]
+    assert [(item["name"], item.get("match")) for item in entries] == [
+        ("acc-session-id", None), ("acc-turn-start", "main"),
+        ("acc-turn-complete", "main"), ("acc-turn-failed", "turn_failed"),
+        ("acc-workflow-startup", "main"),
+    ]
     print(None)
 
 
@@ -646,4 +657,55 @@ acc_configure_programming_prompts
     check = subprocess.run([str(command), "pp", "status", "-va", "--skill", "v2:testing", "--check"],
                            env=env, text=True, capture_output=True)
     assert check.returncode == 1, check.stdout + check.stderr
+    print(None)
+
+
+def test_vibe_workflow_hook_supplies_the_missing_plan_path(tmp_path):
+    """Pass selected workflow context to a root turn when its plan is missing.
+
+    Parameters: tmp_path - isolated Vibe home and assigned workflow path.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    import json
+
+    home = tmp_path / "vibe"
+    home.mkdir()
+    instructions = home / "AGENTS.md"
+    plan = tmp_path / "session-plan.md"
+    env = {**os.environ, "VIBE_HOME": str(home), "ACC_WORKFLOW_FILE": str(plan)}
+    executable = str(ROOT / "scripts/vibe_session_hook.py")
+    payload = {"hook_event_name": "pre_agent", "session_id": "root", "prompt": "Investigate the fixture"}
+    managed = (
+        "<!-- programming-prompts:vibe-workflow-startup:start -->\n"
+        "## Policy: vibe-workflow-startup\n\n"
+        "Read `ACC_WORKFLOW_FILE` before detailed investigation.\n"
+        "<!-- programming-prompts:vibe-workflow-startup:end -->\n"
+    )
+    instructions.write_text(managed, encoding="utf-8")
+    result = subprocess.run(
+        ["python3", executable, "--workflow-context"],
+        input=json.dumps(payload), env=env, capture_output=True, text=True, check=True,
+    )
+    context = json.loads(result.stdout)["hook_specific_output"]
+    assert "prompt" not in context
+    assert str(plan) in context["additional_context"]
+    assert "before detailed investigation" in context["additional_context"]
+    assert not plan.exists()
+
+    for case in ("child", "present", "unselected", "unassigned"):
+        event = {**payload, "parent_session_id": "root"} if case == "child" else payload
+        if case == "present":
+            plan.touch()
+        if case == "unselected":
+            plan.unlink()
+            instructions.write_text("Personal instructions\n", encoding="utf-8")
+        if case == "unassigned":
+            instructions.write_text(managed, encoding="utf-8")
+            env["ACC_WORKFLOW_FILE"] = ""
+        result = subprocess.run(
+            ["python3", executable, "--workflow-context"],
+            input=json.dumps(event), env=env, capture_output=True, text=True, check=True,
+        )
+        assert result.stdout == "", case
     print(None)
