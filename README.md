@@ -830,19 +830,20 @@ Use `--` if a literal prompt must start with an option-looking word.
   account's file-based `auth.json`, so accounts using only a keyring are skipped
   until file-based login is available. Codex terminals retain the account label
   and rate-limit styling without a separate reset countdown.
-- ACC owns worktree lag calculation in `scripts/worktree_behind.py`, installed
-  as `~/.local/bin/worktree_behind.py`. Its public Python entrypoints are
-  `compute_behind_count(path)` and `WorktreeBehindCache` (`prime(paths)`,
-  `peek(path)`, `put(path, count)`). It uses local Git only and counts commits
-  from the main checkout's branch that the worktree lacks; no fetch or merge
-  runs. Refreshes run in background threads with a 60-second cache lifetime.
-  Terminal status resolves the linked worktree from validated provider tool
-  activity, publishes it as `worktree_path`, and calculates `worktree_behind`
-  there (an integer, or `null` while unknown). A positive count appears
-  immediately left of the top-right time,
-  for example `↓3 · 5m ago` or `↓3 · 0:07` during a run. Zero and unknown
-  counts show no badge. Existing launch commands (`ca`, `cx`, and the other
-  harnesses) display it automatically; no new CLI command is required.
+- Outlined agent terminals automatically show positive Git counts before the
+  top-right clock, for example `↑2 ↓3 · 5m ago`. Mint `↑2` counts commits
+  reachable from the agent's checked-out branch that are absent from all
+  locally known remote branches. Amber `↓3` counts commits the checkout is
+  missing from the main checkout's branch. Zero and unavailable counts are
+  hidden. With no remote-tracking branches, all commits on the checked-out
+  branch count as local. A detached HEAD has no `↑` count.
+- ACC resolves the linked checkout from agent activity and publishes it as
+  `worktree_path` alongside `worktree_unpushed` and `worktree_behind`
+  (integers or `null`). The installed `worktree_behind.py` module provides
+  `compute_unpushed_count(path)` and `compute_behind_count(path)`. Both use
+  local Git. `WorktreeBehindCache` refreshes them in the background with a
+  60-second cache lifetime and provides `prime(paths)`, `peek(path)`, and
+  `put(path, count)`. Launch normally with `ca`, `cx`, or another ACC harness.
 - Every outlined agent terminal also shows a grey `5m ago` label at the
   **top-right** of its titlebar, in the same style the notes app uses for its
   row ages. It measures when the session's **worktree files last changed** —
