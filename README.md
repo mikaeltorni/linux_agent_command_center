@@ -1045,7 +1045,11 @@ Use `--` if a literal prompt must start with an option-looking word.
   Every agent turn reads that same authoritative plan, including questions,
   status requests and approval replies. Questions show a separate blue
   `Question` / `Question answered` indicator while retaining task counts and
-  plan bytes. A completed response with unfinished task steps shows
+  plan bytes. In the Kitty workflow overlay, click anywhere in the
+  `Question answered · Complete` box to hide its details. Click the box again
+  to restore them. The collapsed box keeps the progress strip and headline,
+  with a small down arrow centered in the bottom padding.
+  A completed response with unfinished task steps shows
   `Task pending` and the next action; it does not mark those steps skipped or
   complete. Clear question/status wording and continuation commands are
   recognized locally; other prompts follow the new-task path.
