@@ -1665,7 +1665,17 @@ def save_instruction_snapshot(
     *,
     environ: Mapping[str, str] | None = None,
 ) -> tuple[Path, ...]:
-    """Save the harness selection to every registered native instance home."""
+    """Save the harness selection to every registered native instance home.
+
+    Parameters: harness - native harness; home - target user's home; settings - persisted
+        selections; skills_by_family - available policy descriptors; environ - optional environment.
+    Returns: native instruction paths changed by this snapshot.
+    """
+    print(
+        f"harness={harness.name} home={home} settings={tuple(settings)} "
+        f"skills_by_family={tuple(skills_by_family)} environ={None if environ is None else tuple(environ)}",
+        file=sys.stderr,
+    )
     root = prompts_root(home, environ)
     builder = _instruction_builder(root)
     instructions = []
@@ -1690,7 +1700,9 @@ def save_instruction_snapshot(
         if harness.name in {"ca", "qa", "oa", "na"}:
             budget = max(1048576, (path.stat().st_size if path.exists() else 0) + 65536)
             builder.ensure_codex_instruction_budget(path.parent, budget)
-    return tuple(changed)
+    result = tuple(changed)
+    print(result, file=sys.stderr)
+    return result
 
 
 def _build_result(
