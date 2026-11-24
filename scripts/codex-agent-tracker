@@ -6589,10 +6589,9 @@ def completion_has_active_goal(feature_key: str, codex_home: str, runtime_id: st
 def cmd_announce(args) -> int:
     """Speak a start or finish announcement by delegating to the agent-tts engine.
 
-    The tracker keeps the two agent-orchestration concerns it owns — summarizing
-    a finished prompt into a spoken feature label (via OpenRouter) and de-duping
-    re-fired announcements against tracker state — then hands the wording,
-    workspace suffix, synthesis, and playback to the ``agent-tts`` engine.
+    A direct Stop announcement from a registered wrapper uses the same
+    completion operation as its lifecycle hook. Standalone speech keeps
+    its existing summary and duplicate handling.
 
     Parameters: args - parsed argparse namespace describing the announcement.
     Returns: zero after speech delegation or suppression for an active goal/duplicate.
@@ -6600,13 +6599,19 @@ def cmd_announce(args) -> int:
     print(f"args={args}")
     codex_home = Path(args.codex_home).expanduser()
     feature_key = getattr(args, "feature_key", "") or ""
+    explicit_message = (args.completion_message or "").strip()
+    run_token = os.environ.get("CODEX_AGENT_RUN_ID", "")
+    if args.event == "finish" and run_token and complete_tracked_turn(
+        "", run_token, "", 0, feature_key=feature_key, completion_message=explicit_message,
+    ):
+        print(0)
+        return 0
     if args.event == "finish" and completion_has_active_goal(
         feature_key, str(codex_home), feature_key
     ):
         append_log(f"finish speech suppressed for active goal feature_key={feature_key}")
         print(0)
         return 0
-    explicit_message = (args.completion_message or "").strip()
     model_name = getattr(args, "model_name", "") or ""
     # De-dupe BEFORE building the (potentially OpenRouter-backed, CPU-heavy)
     # finish summary so re-fired hooks neither resummarize nor replay the chime.
@@ -9389,12 +9394,36 @@ def cmd_turn_complete(args) -> int:
     Returns: zero after processing or rejecting a stale end hook.
     """
     print(f'args={args}')
-    queue_id = args.queue_id
-    token = getattr(args, "token", "") or ""
-    turn_id = getattr(args, "turn_id", "") or ""
+    complete_tracked_turn(
+        args.queue_id, getattr(args, "token", "") or "", getattr(args, "turn_id", "") or "", args.status,
+    )
+    print(0)
+    return 0
+
+
+def complete_tracked_turn(
+    queue_id: str,
+    token: str,
+    turn_id: str,
+    status: int,
+    *,
+    feature_key: str | None = None,
+    completion_message: str = "",
+) -> bool:
+    """Finish a tracked turn and queue its speech under the shared lifecycle lock.
+
+    Parameters: queue_id - optional queue item selector; token - tracked wrapper identity;
+        turn_id - optional native turn identity; status - native exit status;
+        feature_key - direct hook launch key to check against the wrapper, or None for a lifecycle command;
+        completion_message - optional explicit wording from a direct finish hook.
+    Returns: True when the tracked wrapper matched, including repeats and stale hooks.
+    """
+    print(f"queue_id={queue_id} token={token} turn_id={turn_id} status={status} "
+          f"feature_key={feature_key} completion_message={completion_message}")
     if not queue_id and not token:
-        print(0)
-        return 0
+        print(False)
+        return False
+    matched = False
     should_spawn_interrupt_processor = False
     with locked_state() as state:
         prune_retired_end_hook_agents(state)
@@ -9402,15 +9431,19 @@ def cmd_turn_complete(args) -> int:
         if queue_id:
             for item in state.get("qwen_queue", []):
                 if item.get("id") == queue_id and item.get("status") in {"queued", "running"}:
-                    item["status"] = "done" if args.status == 0 else "failed"
+                    item["status"] = "done" if status == 0 else "failed"
                     item["finished_at"] = now()
-                    append_log(f"queue complete {queue_id} status={args.status}")
+                    append_log(f"queue complete {queue_id} status={status}")
                     break
         candidates = list(state.get("agents", {}).values()) + list(
             state.get("retired_end_hook_agents", {}).values()
         )
         for agent in candidates:
             if (queue_id and agent.get("queue_id") == queue_id) or (token and agent.get("token") == token):
+                launch_key = agent.get("feature_key")
+                if feature_key is not None and launch_key and feature_key != launch_key:
+                    continue
+                matched = True
                 pending_hook = bool(agent.get("session_completion_pending_hook"))
                 active_turn_id = agent.get("active_turn_id", "") or (
                     agent.get("session_completion_turn_id", "") if pending_hook else ""
@@ -9441,7 +9474,7 @@ def cmd_turn_complete(args) -> int:
                     append_log(f"retired end hook consumed token={agent.get('token', '')}")
                 append_log(
                     f"turn complete {agent.get('kind')} {agent.get('label')} "
-                    f"source=hook turn_id={turn_id or active_turn_id or '-'} status={args.status}"
+                    f"source=hook turn_id={turn_id or active_turn_id or '-'} status={status}"
                 )
                 break
         if completed_agent:
@@ -9460,13 +9493,16 @@ def cmd_turn_complete(args) -> int:
             interrupted = native_abort is not None and (started_at is None or started_at <= native_abort)
             if not goal_active:
                 finish_agent_workflow(completed_agent, completed_agent.get('active_completed_at') or now(),
-                                      'Interrupted' if interrupted or args.status != 0 else 'Complete')
+                                      'Interrupted' if interrupted or status != 0 else 'Complete')
             if goal_active:
                 append_log(f"finish speech suppressed for active goal token={completed_agent.get('token', '')}")
             elif not interrupted:
                 finish_key = queue_id or completed_agent.get("token", "") or token
-                completion_message = final_turn_completion_message(state, completed_agent)
-                if completion_message is not None:
+                speech_agent = completed_agent
+                if completion_message:
+                    speech_agent = {**completed_agent, "completion_message": completion_message}
+                speech_text = final_turn_completion_message(state, speech_agent)
+                if speech_text is not None:
                     announce_finish_once(
                         state,
                         finish_key,
@@ -9480,7 +9516,7 @@ def cmd_turn_complete(args) -> int:
                         completed_agent.get("project_name", ""),
                         completed_agent.get("project_path") or completed_agent.get("cwd", ""),
                         completed_agent.get("task_description", ""),
-                        completion_message,
+                        speech_text,
                         completed_agent.get("model_name", ""),
                         completed_agent.get("feature_key", ""),
                         int(completed_agent.get("child_pid") or completed_agent.get("pid") or 0),
@@ -9493,8 +9529,8 @@ def cmd_turn_complete(args) -> int:
         update_all_finished_announcement(state)
     if should_spawn_interrupt_processor:
         spawn_pending_qwen_interrupt_processor()
-    print(0)
-    return 0
+    print(matched)
+    return matched
 
 
 def cmd_process_pending_qwen_interrupts(args) -> int:
