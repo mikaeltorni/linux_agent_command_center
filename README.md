@@ -1101,6 +1101,11 @@ Use `--` if a literal prompt must start with an option-looking word.
   Requests run in the background. Test (`.1`) and commit (`.3`) rows do not
   receive separate descriptions. The current feature's code description
   appears directly below the status caption, including while its tests run.
+  For work spanning repositories, use `repository/feature` in each Feature
+  cell and name the files or components being changed in its `3.2` Action.
+  The outline displays the repository and full action in the active, Todo,
+  and Completed sections. Those descriptions are available as soon as the
+  plan is ready and wrap to fit narrow terminals.
   Description rows use whole feature numbers (`3`, `4`, etc.); the status
   caption keeps its substep number (`3.1`, `3.2`, or `3.3`). When timing history
   is available, the running description has its own `~3m left` suffix to the
@@ -1119,18 +1124,18 @@ Use `--` if a literal prompt must start with an option-looking word.
 
   ```text
   3.1 Write tests · 0 out of 6 · ~7m left
-  3 · Shared terminal classification filter · ~3m left
+  3 · agent_command_center · Update scripts/kitty_outline_helper.py · ~3m left
 
   Todo:
-  4 · Tmux restore binding fix
+  4 · linux_hotkey_setup · Update the tmux restore keybinding
   ```
 
   Once both features finish:
 
   ```text
   Completed:
-  3 · Shared terminal classification filter
-  4 · Tmux restore binding fix
+  3 · agent_command_center · Update scripts/kitty_outline_helper.py
+  4 · linux_hotkey_setup · Update the tmux restore keybinding
 
   prompt_engineering, skill2, skill3
   ```
@@ -1160,7 +1165,7 @@ Use `--` if a literal prompt must start with an option-looking word.
   share the saved session observations with the terminal panel. Offline checks:
   `python3 -m pytest tests/test_session_skills.py tests/test_session_skill_panel.py -q`.
 
-  Descriptions and request claims are cached in
+  Generated descriptions for unqualified features and their request claims are cached in
   `$CODEX_AGENT_TRACKER_STATE_DIR/workflow-summary-cache.sqlite3` (by default
   `~/.local/state/codex-agent-tracker/workflow-summary-cache.sqlite3`). Plans
   stay untouched. Each session/feature/code-text revision is requested once,
