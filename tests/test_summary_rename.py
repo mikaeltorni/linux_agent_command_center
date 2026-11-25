@@ -1,4 +1,5 @@
 """Public regression checks for focused summary editing."""
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -42,6 +43,35 @@ class SummaryRenameTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     rename.rename_summary(target, text, root=root)
                 self.assertEqual(sessions.get_session('test', root=root)['summary'], 'Original')
+        print(None)
+
+    def test_taskbar_rename_subprocess(self):
+        """Save one taskbar title through the installed helper's subprocess interface.
+
+        Parameters: self - the test case.
+        Returns: None.
+        """
+        print(f'self={object.__repr__(self)}')
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            command = [sys.executable, str(Path(rename.__file__)), directory]
+            for session_id in ('hovered', 'other'):
+                sessions.record_session(kind='codex', project_path=directory, project_name='demo',
+                                        summary='Same title', tmux_name=f'acc-{session_id}-rename-test',
+                                        session_id=session_id, root=root)
+            subprocess.run([*command, 'hovered', '-  Renamed café'],
+                           capture_output=True, text=True, check=True)
+            self.assertEqual(sessions.get_session('hovered', root=root)['summary'], '- Renamed café')
+            self.assertEqual(sessions.get_session('other', root=root)['summary'], 'Same title')
+            for args, message in [
+                (['hovered'], 'Expected tracker state directory, session id and summary'),
+                (['hovered', '   '], 'Summary cannot be blank'),
+                (['unknown', 'New'], 'Unknown session'),
+            ]:
+                result = subprocess.run([*command, *args], capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0, args)
+                self.assertIn(message, result.stderr)
+                self.assertEqual(sessions.get_session('hovered', root=root)['summary'], '- Renamed café')
         print(None)
 
     def test_inline_editor_accepts_text(self):
