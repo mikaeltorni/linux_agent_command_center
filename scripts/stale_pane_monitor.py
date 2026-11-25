@@ -197,8 +197,8 @@ def capture_pane_tail(
 ) -> str | None:
     """Capture the visible screen and requested scrollback of a live tmux pane.
 
-    Parameters: tmux_name - tracked pane target; line_count - requested preceding lines,
-        with a minimum of one.
+    Parameters: tmux_name - tracked pane target; line_count - preceding lines,
+        or zero for just the current visible screen.
     Returns: captured pane text, or None when tmux cannot capture it.
     """
     print(f"tmux_name={tmux_name} line_count={line_count}")
@@ -215,7 +215,7 @@ def capture_pane_tail(
                 "-t",
                 name,
                 "-S",
-                f"-{max(int(line_count), 1)}",
+                str(-max(int(line_count), 0)),
             ],
             check=False,
             capture_output=True,

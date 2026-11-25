@@ -112,7 +112,16 @@ logger = get_logger(__name__)
 SNAPSHOT_FILENAME = "agent_status_snapshot.json"
 READINESS_FIELDS = (
     "ready_completed_at", "ready_run_seen", "ready_footer_last",
-    "display_run_started_at",
+    "display_run_started_at", "awaiting_user_answer",
+)
+AWAITING_USER_ANSWER = "awaiting-user-answer"
+_VIBE_INPUT_LINE = re.compile(
+    r"^\s*[\u2800-\u28ff]+\s+User input required(?:…|\.\.\.)\s*\(",
+    re.MULTILINE,
+)
+_VIBE_QUESTION_CHROME = re.compile(
+    r"^\s*■\s+Asking \d+ questions?\b|^\s*│[^\n]*Enter (?:select|submit)[^\n]*Esc cancel",
+    re.MULTILINE,
 )
 ATTENTION_PULSES_FILENAME = "attention_pulses.json"
 DEFAULT_ATTENTION_TTL_SECONDS = 120.0
@@ -1107,7 +1116,10 @@ def build_agent_status_entries(
             note_id = str(agent.get("phrase_automation_note_id") or "").strip()
         if not note_id:
             note_id = _note_id_from_registry(reg)
-        pane_text = capture(tmux_name) or ""
+        kind = str((agent or {}).get("kind") or reg.get("kind") or "").strip()
+        pane_sample = (capture_pane_tail(tmux_name, line_count=0)
+                       if kind == "vibe" and capture_pane is None else capture(tmux_name))
+        pane_text = pane_sample or ""
         reset_at = (
             queued_reset_at(pane_text, now=reference)
             if str(reg.get("kind") or (agent or {}).get("kind") or "") == "codex"
@@ -1161,7 +1173,6 @@ def build_agent_status_entries(
             idle_done_threshold_seconds=idle_done_threshold_seconds,
             inactive_done_seconds=inactive_done_seconds,
         )
-        kind = str((agent or {}).get("kind") or reg.get("kind") or "").strip()
         codex_instance = _codex_instance_from_registry(reg) or _codex_instance_from_agent(
             agent
         )
@@ -1241,6 +1252,16 @@ def build_agent_status_entries(
             task_seen=bool(hook_start or hook_end or previous_pane.get("ready_run_seen")
                            or confirmed_completion or previous_pane.get("display_run_started_at")),
         )
+        if kind == "vibe":
+            awaiting_answer = (
+                bool(previous_pane.get("awaiting_user_answer")) if not pane_text.strip()
+                else bool(_VIBE_INPUT_LINE.search(pane_text) and _VIBE_QUESTION_CHROME.search(pane_text))
+            )
+            pane_store[tmux_name]["awaiting_user_answer"] = awaiting_answer
+            if awaiting_answer:
+                decision = LifecycleDecision(PHASE_ATTN, AWAITING_USER_ANSWER)
+                limited = False
+                reset_at = None
         run_token = ""
         if isinstance(agent, dict):
             run_token = str(agent.get("token") or agent.get("queue_id") or "").strip()
@@ -1977,6 +1998,7 @@ def claim_all_agents_finished(
         row.get("run_token") or row.get("key") or row.get("tmux_name") or ""
         for row in snapshot.get("entries", [])
         if row.get("phase") == PHASE_RUNNING
+        or row.get("phase_reason") == AWAITING_USER_ANSWER
         or (row.get("phase") == PHASE_DONE and row.get("goal_active"))
     }
     boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
@@ -2068,7 +2090,8 @@ def hook_running_snapshot(state: dict[str, Any], *, state_dir: Path | None = Non
         if row and observed_at is not None and checked_at is not None and observed_at > checked_at:
             goal_active = bool(row.get("goal_active"))
         stopped_by_limit = started is not None and agent.get("rate_limited_turn_at") == agent.get("active_started_at")
-        if not newer_turn and row.get("phase") == "RATE":
+        if not newer_turn and (row.get("phase") == "RATE" or (
+                agent.get("active_turn") and row.get("phase_reason") == AWAITING_USER_ANSWER)):
             rows.append(row)
         elif not running and stopped_by_limit:
             rows.append({**row, "run_token": token, "phase": "RATE", "kind": agent.get("kind"),
@@ -2076,7 +2099,8 @@ def hook_running_snapshot(state: dict[str, Any], *, state_dir: Path | None = Non
                          "rate_speech_deadline": agent["rate_limited_turn_deadline"]})
         else:
             rows.append({"run_token": token, "phase": PHASE_RUNNING if running else PHASE_DONE,
-                         "phase_reason": "" if newer_turn else row.get("phase_reason", ""),
+                         "phase_reason": "" if newer_turn or row.get("phase_reason") == AWAITING_USER_ANSWER
+                         else row.get("phase_reason", ""),
                          "ready_completed_at": "" if newer_turn else row.get("ready_completed_at", ""),
                          "goal_active": goal_active})
     result = {"updated_at": datetime.now(timezone.utc).isoformat(), "entries": rows}
@@ -2158,6 +2182,36 @@ def announce_zero_running_agents(state_dir: Path, completion_message: str = "", 
     print(None)
 
 
+def announce_vibe_question(registry_entry: dict[str, Any], state_dir: Path) -> None:
+    """Queue the shared clarification speech for a newly blocked Vibe pane.
+
+    Parameters: registry_entry - asking session's metadata; state_dir - tracker
+        state used by the speech engine for shared audio settings.
+    Returns: None after queuing speech or when the engine is unavailable.
+    """
+    print(f"registry_entry={object.__repr__(registry_entry)} state_dir={state_dir}")
+    local = Path.home() / ".local/bin/agent-tts"
+    engine = str(local) if local.is_file() else shutil.which("agent-tts")
+    if engine:
+        environment = dict(os.environ)
+        environment["CODEX_AGENT_TRACKER_STATE_DIR"] = str(state_dir)
+        environment["ATTS_STATE_DIR"] = os.environ.get("ATTS_STATE_DIR") or str(state_dir)
+        launch_env = registry_entry.get("launch_env") or {}
+        voice = (str(launch_env.get("CLAUDE_CLARIFY_VOICE") or "").strip()
+                 or os.environ.get("CLAUDE_CLARIFY_VOICE", "").strip() or "af_jessica")
+        try:
+            subprocess.Popen(
+                [engine, "clarify", "--voice", voice,
+                 "--project-name", str(registry_entry.get("project_name") or ""),
+                 "--project-path", str(registry_entry.get("project_path") or "")],
+                env=environment, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, start_new_session=True,
+            )
+        except OSError:
+            pass
+    print(None)
+
+
 def publish_agent_status_tick(
     state: dict[str, Any],
     registry_rows: list[dict[str, Any]],
@@ -2233,6 +2287,7 @@ def publish_agent_status_tick(
         restored = sum(name in pane_store for name in missing)
         if restored:
             logger.info("restored readiness state sessions=%d", restored)
+    previous_questions = {name for name, pane in pane_store.items() if pane.get("awaiting_user_answer")}
     quota = read_rate_limit_status() if rate_limit_status is None else rate_limit_status
     entries = build_agent_status_entries(
         state,
@@ -2324,6 +2379,11 @@ def publish_agent_status_tick(
     # Publish the coverage before exposing the snapshot to the standalone rate watcher.
     announce_finished_transition(state, snapshot, base, completion_text)
     write_status_snapshot(snapshot, path=snapshot_path(base))
+    for session in registry_rows:
+        name = session.get("tmux_name")
+        if (name not in previous_questions and name not in quiet
+                and snapshot["by_tmux"].get(name, {}).get("phase_reason") == AWAITING_USER_ANSWER):
+            announce_vibe_question(session, base)
     publish_model_status_bar(entries, registry_rows, now=reference, state_dir=base,
                              harness_rates=harness_rates)
     if apply_outlines:
