@@ -437,15 +437,15 @@ def clip_card_text(value, limit):
     return result
 
 
-def queued_seconds(row):
+def queued_seconds(row, now):
     """Read a future auto-continue deadline from a published session.
 
-    Parameters: row - session with an optional queued reset timestamp.
+    Parameters: row - session with an optional queued reset timestamp; now - frame time in UTC.
     Returns: seconds until automatic resume, or None without a future deadline.
     """
-    print(f"row={row}")
+    print(f"row={row} now={now}")
     deadline = parse_iso_instant(row.get("queued_reset_at"))
-    remaining = math.ceil((deadline - datetime.now(timezone.utc)).total_seconds()) if deadline else 0
+    remaining = math.ceil((deadline - now).total_seconds()) if deadline else 0
     result = remaining if remaining > 0 else None
     print(result)
     return result
@@ -534,15 +534,20 @@ def elapsed_run_time(started_at, now):
     return result
 
 
-def running_entries(snapshot):
-    """Select running sessions and those with a future auto-continue deadline.
+def dashboard_entries(snapshot, now):
+    """Select running and scheduled sessions with their current wait times.
 
-    Parameters: snapshot - decoded tracker status document.
-    Returns: list of running or scheduled session rows.
+    Parameters: snapshot - decoded tracker status document; now - current time in UTC.
+    Returns: list of session rows paired with remaining wait seconds or None.
     """
-    print(f"snapshot={snapshot}")
+    print(f"snapshot={snapshot} now={now}")
     rows = snapshot.get("entries", [])
-    result = [row for row in rows if isinstance(row, dict) and (run_phase_is_active(row.get("phase")) or queued_seconds(row) is not None)] if isinstance(rows, list) else []
+    result = []
+    for row in rows if isinstance(rows, list) else ():
+        if isinstance(row, dict):
+            wait_seconds = queued_seconds(row, now)
+            if wait_seconds is not None or run_phase_is_active(row.get("phase")):
+                result.append((row, wait_seconds))
     print(result)
     return result
 
@@ -970,7 +975,7 @@ def workspace_number(row):
 
 
 def draw_dashboard(canvas, snapshot):
-    """Draw a color-coded card for every published agent on the dashboard.
+    """Draw active cards above scheduled cards, ordered by workspace within each group.
 
     Parameters: canvas - Tk drawing surface; snapshot - published agent status document.
     Returns: None.
@@ -981,7 +986,8 @@ def draw_dashboard(canvas, snapshot):
         canvas._afk_frame_images.clear()
     width = max(canvas.winfo_width(), 1)
     height = max(canvas.winfo_height(), 1)
-    rows = running_entries(snapshot)
+    now = datetime.now(timezone.utc)
+    rows = dashboard_entries(snapshot, now)
     scale = max(0.1, min(2.0, max(1.0, width / 1600), width / 800, height / 600))
     palette = {"RUNNING": "#42e68b", "DONE": "#58d9aa", "WAITING": "#f5c451", "STOPPED": "#ff7185", "ERROR": "#ff7185", "DRAFT": "#a78bfa"}
     canvas.create_rectangle(0, 0, width, 7, fill="#5ee5af", outline="")
@@ -1003,15 +1009,15 @@ def draw_dashboard(canvas, snapshot):
     instance_count = max(declared if isinstance(declared, int) and not isinstance(declared, bool) else 1, len(accounts) if isinstance(accounts, list) else 0)
     active_instances = {
         str(row["codex_instance"])
-        for row in rows
+        for row, wait_seconds in rows
         if str(row.get("kind") or "").lower() == "codex"
-        and run_phase_is_active(row.get("phase"))
+        and wait_seconds is None
         and row.get("codex_instance")
     }
     limit_lines = codex_limit_lines(codex_status, instance_count, active_instances)
     vibe_active = any(
-        str(row.get("kind") or "").lower() == "vibe" and run_phase_is_active(row.get("phase"))
-        for row in rows
+        str(row.get("kind") or "").lower() == "vibe" and wait_seconds is None
+        for row, wait_seconds in rows
     )
     vibe_line = vibe_limit_line(codex_status, time.time(), vibe_active) if isinstance(codex_status, dict) else None
     if vibe_line:
@@ -1037,30 +1043,35 @@ def draw_dashboard(canvas, snapshot):
         limit_row += max(1, (len(windows) + 1) // 2)
     gap, margin, top = int(20 * scale), int(48 * scale), int((165 + 50 * limit_rows) * scale)
     card_height = int(155 * scale)
-    cards = [(workspace_number(row), row) for row in rows]
-    cards.sort(key=lambda card: (card[0] == 0, card[0]))
+    cards = [(workspace_number(row), row, wait_seconds) for row, wait_seconds in rows]
+    cards.sort(key=lambda card: (card[2] is not None, card[0] == 0, card[0]))
+    active_count = sum(wait_seconds is None for _, _, wait_seconds in cards)
+    waiting_count = len(cards) - active_count
+    section_gap = gap if active_count and waiting_count else 0
     header_background = canvas.create_rectangle(0, 0, width, top, fill="#0a1421", outline="")
     canvas.tag_lower(header_background)
     canvas.addtag_all("afk-header")
     footer_top = max(0, height - 230 * scale)
-    max_columns = min(5, max(1, len(cards)), max(1, int((width - 2 * margin) // (300 * scale))))
+    max_columns = min(5, max(1, active_count, waiting_count), max(1, int((width - 2 * margin) // (300 * scale))))
     card_stride = card_height + gap
     for columns in range(1, max_columns + 1):
-        row_count = math.ceil(len(cards) / columns)
-        cards_bottom = top + max(0, row_count * card_stride - gap)
+        active_rows = math.ceil(active_count / columns)
+        waiting_rows = math.ceil(waiting_count / columns)
+        cards_bottom = top + max(0, (active_rows + waiting_rows) * card_stride - gap) + section_gap
         if cards_bottom <= footer_top:
             break
     card_width = min((width - margin * 2 - gap * (columns - 1)) / columns, 900 * scale)
     badge_size = int(11 * scale)
-    for index, (workspace, row) in enumerate(cards):
-        x = margin + (index % columns) * (card_width + gap)
-        y = top + (index // columns) * card_stride
+    for index, (workspace, row, wait_seconds) in enumerate(cards):
+        queued = wait_seconds is not None
+        group_index = index - active_count if queued else index
+        group_top = top + active_rows * card_stride + section_gap if queued else top
+        x = margin + (group_index % columns) * (card_width + gap)
+        y = group_top + (group_index // columns) * card_stride
         badge = f"W{workspace}" if workspace else "W?"
         badge_color = WORKSPACE_BADGE_COLORS[min(workspace, len(WORKSPACE_BADGE_COLORS)) - 1] if workspace else "#9a9996"
         badge_width = measure_card_text(canvas, badge, badge_size, True)
         phase = str(row.get("phase") or "UNKNOWN").upper()
-        wait_seconds = queued_seconds(row)
-        queued = wait_seconds is not None
         color = "#f5c451" if queued else palette.get(phase, "#8ca3bb")
         kind = str(row.get("kind") or "agent").upper()
         title = str(row.get("title") or "").strip()
@@ -1075,7 +1086,7 @@ def draw_dashboard(canvas, snapshot):
             minutes, seconds = divmod(remainder, 60)
             duration = f"-{hours}:{minutes:02d}:{seconds:02d}" if hours else f"-{minutes}:{seconds:02d}"
         else:
-            duration = elapsed_run_time(row.get("run_started_at"), datetime.now(timezone.utc))
+            duration = elapsed_run_time(row.get("run_started_at"), now)
         model = str(row.get("model") or "")
         branch = str(row.get("branch") or "")
         progress_label, fraction, eta = session_progress(row)
@@ -1395,7 +1406,7 @@ def watch():
         is_idle = (idle is not None and idle >= timeout * 1000
                    and (last_captured is None or time.monotonic() - last_captured >= timeout))
         status = read_snapshot(state / "agent_status_snapshot.json") if is_idle else {}
-        should_show = is_idle and bool(running_entries(status))
+        should_show = is_idle and bool(dashboard_entries(status, datetime.now(timezone.utc)))
         if should_show:
             registry = state / "sessions/registry.json"
             snapshot = workspace_snapshot(status, read_snapshot(state / "model_status_bar.json"), read_session_models(registry), read_session_efforts(registry))
