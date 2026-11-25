@@ -1854,6 +1854,79 @@ def test_a_terminal_without_a_goal_publishes_the_plain_yellow_timer():
     assert activity_ages_for_entries([row])["acc-claude-plain"].rgb == RUN_TIMER_RGB
 
 
+def test_a_vibe_goal_mode_launch_publishes_an_active_goal(tmp_path):
+    """Vibe has no native goal store; its ``Goal:`` launch prompt is the goal.
+
+    Parameters: tmp_path - isolated ACC state directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    now = _now()
+    registry = [
+        {
+            "id": "sess-vibe-goal",
+            "kind": "vibe",
+            "tmux_name": "acc-vibe-goal",
+            "created_at": (now - timedelta(minutes=30)).isoformat(),
+            "copy_prompt": "Goal: fix tests",
+        }
+    ]
+    pane = _claude_working_pane("✻ Harmonizing… (2m 33s · ↓ 8.0k tokens)")
+
+    entries = build_agent_status_entries(
+        {"agents": {}},
+        registry,
+        now=now,
+        capture_pane=lambda _name: pane,
+        tmux_has_session=lambda name: name == "acc-vibe-goal",
+        activity_state={},
+        work_history=WorkHistory.load(state_dir=tmp_path),
+    )
+
+    assert entries[0].goal_active is True
+    row = build_status_snapshot(entries, now=now)["entries"][0]
+    assert row["run_active"] is True
+    assert row["goal_active"] is True
+    assert activity_ages_for_entries([row])["acc-vibe-goal"].rgb == GOAL_TIMER_RGB
+    print(None)
+
+
+def test_a_vibe_launch_without_goal_mode_keeps_the_yellow_timer(tmp_path):
+    """Only a ``Goal:`` prompt drives a vibe session; plain launches stay yellow.
+
+    Parameters: tmp_path - isolated ACC state directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    now = _now()
+    registry = [
+        {
+            "id": "sess-vibe-plain",
+            "kind": "vibe",
+            "tmux_name": "acc-vibe-plain",
+            "created_at": (now - timedelta(minutes=30)).isoformat(),
+            "copy_prompt": "fix tests",
+        }
+    ]
+    pane = _claude_working_pane("✻ Harmonizing… (2m 33s · ↓ 8.0k tokens)")
+
+    entries = build_agent_status_entries(
+        {"agents": {}},
+        registry,
+        now=now,
+        capture_pane=lambda _name: pane,
+        tmux_has_session=lambda name: name == "acc-vibe-plain",
+        activity_state={},
+        work_history=WorkHistory.load(state_dir=tmp_path),
+    )
+
+    assert entries[0].goal_active is False
+    row = build_status_snapshot(entries, now=now)["entries"][0]
+    assert row["goal_active"] is False
+    assert activity_ages_for_entries([row])["acc-vibe-plain"].rgb == RUN_TIMER_RGB
+    print(None)
+
+
 def test_prose_mentioning_the_interrupt_key_is_not_in_progress():
     """Transcript prose quoting the hint must not fake a running turn."""
     pane = _codex_working_pane(
@@ -3924,4 +3997,177 @@ def test_completion_survives_boot_before_terminal_is_reopened(
     replacement = tick(restarted + timedelta(minutes=2), True, {"agents": {}})
     assert replacement["by_tmux"][name]["ready_completed_at"] == ""
     assert syncer.sync.call_args.kwargs["completion_ids"] == {}
+    print(None)
+
+
+def test_vibe_question_picker_publishes_attention_and_speaks_once(tmp_path, monkeypatch):
+    """Publish and speak for the terminal blocked at Vibe's question picker.
+
+    Parameters: tmp_path - isolated tracker state; monkeypatch - command and environment fixture.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("CLAUDE_CLARIFY_VOICE", "test-voice")
+    monkeypatch.setenv("TMUX", "/tmp/example/default,100,1")
+    monkeypatch.setenv("TMUX_PANE", "%8")
+    monkeypatch.setenv("WINDOWID", "123456")
+    spawn = MagicMock()
+    pane_lookup = MagicMock(side_effect=[
+        publisher.subprocess.CompletedProcess([], 0, stdout="%37\n"),
+        publisher.subprocess.CompletedProcess([], 1, stdout=""),
+    ])
+    monkeypatch.setattr(publisher, "subprocess", MagicMock(wraps=publisher.subprocess, Popen=spawn, run=pane_lookup))
+    names = ["acc-vibe-question", "acc-vibe-sibling"]
+    now = _now()
+    project = str(tmp_path)
+    registry = [
+        {"id": name, "kind": "vibe", "tmux_name": name, "project_name": "Sample",
+         "project_path": project, "launch_env": {"CODEX_AGENT_FEATURE_KEY": name}}
+        for name in names
+    ]
+    state = {"agents": {
+        name: {"token": name, "kind": "vibe", "feature_key": name, "active_turn": True,
+               "active_started_at": now.isoformat()}
+        for name in names
+    }}
+    question = (
+        "■ Asking 2 questions\n\n"
+        "⠋⠁ User input required… (39m25s Esc/Ctrl+C to interrupt)\n"
+        "┌──────────────────────────────────────────────┐\n"
+        "│ Which interface would you prefer?            │\n"
+        "│ Enter select  Esc cancel                     │\n"
+        "└──────────────────────────────────────────────┘\n"
+    )
+    work = "• Working (42s • esc to interrupt)\n"
+    activity = {}
+    cases = [
+        (work, PHASE_RUNNING, 0, False),
+        (question, PHASE_ATTN, 1, False),
+        (question.replace("Enter select", "Enter submit"), PHASE_ATTN, 1, False),
+        (None, PHASE_ATTN, 1, False),
+        (question, PHASE_ATTN, 1, True),
+        (work, PHASE_RUNNING, 1, False),
+        (question, PHASE_ATTN, 2, False),
+    ]
+    for seconds, (pane, phase, speech_count, restart) in enumerate(cases):
+        if restart:
+            activity = {}
+        snapshot = publish_agent_status_tick(
+            state, registry, now=now + timedelta(seconds=seconds * 20),
+            capture_pane=lambda name: pane if name == names[0] else work,
+            tmux_has_session=lambda name: name in names, state_dir=tmp_path,
+            apply_outlines=False, activity_state=activity, rate_limit_status={},
+        )
+        waiting = snapshot["by_tmux"][names[0]]
+        assert waiting["phase"] == phase, (seconds, waiting)
+        assert waiting["active_turn"] is True
+        assert snapshot["by_tmux"][names[1]]["phase"] == PHASE_RUNNING
+        assert spawn.call_count == speech_count
+        if phase == PHASE_ATTN:
+            assert waiting["phase_reason"] == "awaiting-user-answer"
+            assert waiting["run_active"] is False
+    assert [call.args[0] for call in pane_lookup.call_args_list] == [
+        ["tmux", "display-message", "-p", "-t", "=acc-vibe-question:", "#{pane_id}"],
+    ] * 2
+    for call, pane in zip(spawn.call_args_list, ("%37", "")):
+        assert call.kwargs["env"].get("TMUX_PANE", "") == pane
+        assert call.kwargs["env"].get("TMUX")
+        assert "WINDOWID" not in call.kwargs["env"]
+        command = call.args[0]
+        assert Path(command[0]).name == "agent-tts"
+        assert command[1] == "clarify"
+        assert command[command.index("--voice") + 1] == "test-voice"
+        assert command[command.index("--project-name") + 1] == "Sample"
+        assert command[command.index("--project-path") + 1] == project
+    print(None)
+
+
+def test_vibe_questions_respect_quiet_launch_and_prevent_false_finish(tmp_path, monkeypatch):
+    """Hold completion while a quiet Vibe session still awaits an answer.
+
+    Parameters: tmp_path - isolated tracker state; monkeypatch - command and environment fixture.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    spawn = MagicMock()
+    monkeypatch.setattr(publisher, "subprocess", MagicMock(wraps=publisher.subprocess, Popen=spawn))
+    name = "acc-vibe-quiet"
+    now = _now()
+    registry = [{"id": "quiet", "kind": "vibe", "tmux_name": name,
+                 "launch_env": {"ATTS_SUPPRESS_ANNOUNCEMENTS": "1"}}]
+    activity = {}
+    for seconds, (pane, phase) in enumerate([
+        ("• Working (17s • esc to interrupt)\n", PHASE_RUNNING),
+        ("■ Asking 1 question\n⠋ User input required… (20s Esc/Ctrl+C to interrupt)\n", PHASE_ATTN),
+        ("■ Asking 1 question\n⠋ User input required… (20s Esc/Ctrl+C to interrupt)\n", PHASE_ATTN),
+        ("■ Asking 1 question\n⠋ Working… (55s Esc/Ctrl+C to interrupt)\n", PHASE_RUNNING),
+    ]):
+        snapshot = publish_agent_status_tick(
+            {"agents": {}}, registry, now=now + timedelta(seconds=seconds * 20),
+            capture_pane=lambda _: pane, tmux_has_session=lambda _: True, state_dir=tmp_path,
+            apply_outlines=False, activity_state=activity, rate_limit_status={},
+        )
+        assert snapshot["by_tmux"][name]["phase"] == phase, (seconds, snapshot["by_tmux"][name])
+        spawn.assert_not_called()
+    print(None)
+
+
+@pytest.mark.parametrize(
+    ("kind", "question"),
+    [
+        ("vibe", "■ Asking 1 question\n⠋ User input required… (20s Esc/Ctrl+C to interrupt)\n│ Enter select  Esc cancel │"),
+        ("codex", "Question 1/1\n  1. Keep the current design\n  2. Use a new design\nenter to submit answer | tab to add notes"),
+    ],
+)
+def test_terminal_clock_freezes_through_question_and_resumes_without_wait(tmp_path, monkeypatch, kind, question):
+    """Freeze the published terminal clock through capture loss and publisher restart.
+
+    Parameters: tmp_path - isolated tracker state; monkeypatch - notification stub;
+        kind - harness name; question - native question-picker chrome.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} kind={kind} question={question}")
+    from kitty_outline import build_frame_age_line
+    from kitty_outline_helper import OutlineHelperApp
+
+    monkeypatch.setattr(publisher, "announce_vibe_question", MagicMock())
+    now = _now()
+    name = f"acc-{kind}-question-clock"
+    rows = [{"id": name, "kind": kind, "tmux_name": name,
+             "launch_env": {"CODEX_AGENT_FEATURE_KEY": name}}]
+    state = {"agents": {name: {
+        "token": name, "kind": kind, "feature_key": name, "active_turn": True,
+        "active_started_at": now.isoformat(),
+    }}}
+    work = "• Working (8s • esc to interrupt)"
+    activity = {}
+    app = object.__new__(OutlineHelperApp)
+    app._ages = {}
+    app.frames = {}
+    cases = (
+        (10, work, "0:10", True, False),
+        (20, question, "0:20", False, False),
+        (90, None, "0:20", False, False),
+        (120, question, "0:20", False, True),
+        (180, work, "0:20", True, False),
+        (200, work, "0:40", True, False),
+    )
+    for elapsed, pane, expect, running, restarted in cases:
+        if restarted:
+            activity = {}
+        at = now + timedelta(seconds=elapsed)
+        snapshot = publish_agent_status_tick(
+            state, rows, now=at, capture_pane=lambda _: pane,
+            tmux_has_session=lambda _: True, state_dir=tmp_path,
+            apply_outlines=False, activity_state=activity, rate_limit_status={},
+        )
+        row = snapshot["by_tmux"][name]
+        assert row["run_active"] is running, (kind, elapsed, row)
+        ages = activity_ages_for_entries([row])
+        app._handle_age(build_frame_age_line(name, ages[name]).split())
+        assert app._ages[name].text(at.timestamp()) == expect, (kind, elapsed, row)
+        if not running:
+            assert app._ages[name].text(at.timestamp() + 3600) == expect
     print(None)

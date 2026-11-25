@@ -37,7 +37,7 @@ Components:
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Mapping
 
 from acc_logging_utils import get_logger
@@ -164,3 +164,46 @@ def resolve_run_started_at(
         record.get("token"),
     )
     return None
+
+
+def resolve_paused_run_clock(
+    started_at: datetime | None, *, now: datetime, running: bool, waiting: bool,
+    native_started_at: datetime | None, previous: dict[str, Any] | None,
+) -> tuple[datetime | None, int | None, dict[str, Any]]:
+    """Preserve active elapsed time while the agent waits for input.
+
+    Parameters: started_at - current display clock source; now - tracker sample;
+        running - whether work is active; waiting - whether the agent is blocked;
+        native_started_at - turn identity if known; previous - prior clock state.
+    Returns: adjusted start, fixed elapsed seconds while waiting, and saved clock state.
+    """
+    print(f"started_at={started_at} now={now} running={running} waiting={waiting} native_started_at={native_started_at} previous={previous}")
+    memo = previous if isinstance(previous, dict) else {}
+    old_turn = parse_iso_instant(memo.get("native_started_at"))
+    same_turn = old_turn is None or native_started_at is None or old_turn == native_started_at
+    old_start = parse_iso_instant(memo.get("display_start")) if same_turn else None
+    wait_start = parse_iso_instant(memo.get("wait_start")) if same_turn else None
+    offset = memo.get("offset", 0) if same_turn else 0
+    if type(offset) not in (int, float) or not -32_503_680_000 < offset < 32_503_680_000:
+        offset = 0
+    state: dict[str, Any] = {}
+    paused_elapsed = None
+    adjusted = started_at
+    if waiting:
+        wait_start = wait_start or now
+        base = old_start or started_at or native_started_at or wait_start
+        paused_elapsed = max(0, int((wait_start - base).total_seconds()))
+        adjusted = None
+        state = {"display_start": base.isoformat(), "wait_start": wait_start.isoformat(), "offset": offset}
+    elif running and started_at is not None:
+        if old_start is not None and wait_start is not None:
+            elapsed = max(0, (wait_start - old_start).total_seconds())
+            offset = (now - timedelta(seconds=elapsed) - started_at).total_seconds()
+        adjusted = started_at + timedelta(seconds=offset)
+        state = {"display_start": adjusted.isoformat(), "offset": offset}
+    turn = native_started_at or old_turn
+    if state and turn is not None:
+        state["native_started_at"] = turn.isoformat()
+    result = (adjusted, paused_elapsed, state)
+    print(result)
+    return result

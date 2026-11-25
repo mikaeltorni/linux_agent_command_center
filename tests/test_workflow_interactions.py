@@ -98,7 +98,8 @@ def test_question_preserves_task_and_has_distinct_indicator(session, tmp_path, s
         'ready_completed_at':datetime.fromtimestamp(clock['epoch']+2,timezone.utc).isoformat()}],
         [row],worktree_for=lambda _:str(tmp_path))
     assert snapshot['providers'][0]['agents'][0]['workflow']['label']==after['label']
-    assert plan.read_text()==original and other.read_bytes()==other_bytes
+    assert plan.read_text() == original + f'\n\n> Follow-up received: {prompt}\n'
+    assert other.read_bytes() == other_bytes
     print(None)
 
 

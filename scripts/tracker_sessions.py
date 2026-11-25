@@ -72,8 +72,9 @@ SESSION_KINDS = frozenset(
 TMUX_WRAP_KINDS = SESSION_KINDS
 CODEX_STYLE_RESUME_KINDS = frozenset({"codex", "qwen", "openrouter", "nvidia", "api"})
 # Agent kinds whose transcripts expose a live cwd/worktree outside Codex
-# rollouts (Claude Code per-record ``cwd``, Grok history absolute paths).
-TRANSCRIPT_WORKTREE_KINDS = frozenset({"claude", "grok"})
+# rollouts (Claude Code per-record ``cwd``, Grok history absolute paths, Vibe
+# journal/chunk tool-call arguments).
+TRANSCRIPT_WORKTREE_KINDS = frozenset({"claude", "grok", "vibe"})
 # Codex-style kinds whose native launcher wrapper already injects its own
 # ``-m <model>`` (and provider/config flags) on every invocation. Re-adding the
 # model to their resume argv makes the underlying ``codex`` CLI see ``--model``

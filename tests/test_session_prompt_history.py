@@ -606,3 +606,28 @@ def test_prompt_history_popup_refreshes_indicators_from_scroll_position():
     )
     assert above.text == "… 3 lines available above"
     assert below.text == "… 3 lines below"
+
+
+def test_vibe_goal_for_session_reads_the_goal_prefix_of_the_latest_prompt():
+    """A goal-mode vibe launch yields its objective after the ``Goal:`` prefix.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    entry = {"kind": "vibe", "copy_prompt": "Goal: fix tests"}
+    assert session_prompt_history.vibe_goal_for_session(entry) == "fix tests"
+    print(None)
+
+
+def test_vibe_goal_for_session_ignores_non_goal_and_non_vibe_sessions():
+    """Plain vibe prompts and other kinds never count as an active vibe goal.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    assert session_prompt_history.vibe_goal_for_session({"kind": "vibe", "copy_prompt": "fix tests"}) == ""
+    assert session_prompt_history.vibe_goal_for_session({"kind": "vibe"}) == ""
+    assert session_prompt_history.vibe_goal_for_session({"kind": "codex", "copy_prompt": "Goal: fix tests"}) == ""
+    print(None)

@@ -552,7 +552,14 @@ explicitly, select one of the listed models by shortcut or native alias.
 Omit the thinking flag to use Vibe's configured level. These options apply to
 the launch.
 
-The installer installs Vibe through the setup repository's `vibe_cli` component. ACC registers programming skills and global instructions in Vibe's native home; `acc pp enable -v2 -va --skill testing` enables a selected catalog skill. On upgrade, the installer initializes Vibe from Codex's selected catalog skills if Vibe has no prior skill choices; subsequent Vibe selections are preserved. Vibe handles ACC's default goal mode as `Goal:` prompt text; it does not provide Codex's native persistent goal state. `-ng` disables that prefix and `-ns` disables Vibe skill loading for the launch while leaving global `AGENTS.md` instructions in place. Vibe's session-start hook records the native conversation ID for ACC restore; main-agent turn hooks update ACC activity on each prompt and response. On a failed turn, ACC reads the latest failed turn ID from Vibe's session journal before updating activity, so a delayed notification cannot end a newer turn.
+The installer installs Vibe through the setup repository's `vibe_cli` component. ACC registers programming skills and global instructions in Vibe's native home; `acc pp enable -v2 -va --skill testing` enables a selected catalog skill. On upgrade, the installer initializes Vibe from Codex's selected catalog skills if Vibe has no prior skill choices; subsequent Vibe selections are preserved. Vibe handles ACC's default goal mode as `Goal:` prompt text; it does not provide Codex's native persistent goal state, so ACC tracks that `Goal:` prompt as the session's active goal (goal indicator and purple run timer). `-ng` disables that prefix and `-ns` disables Vibe skill loading for the launch while leaving global `AGENTS.md` instructions in place. Vibe's session-start hook records the native conversation ID for ACC restore; main-agent turn hooks update ACC activity on each prompt and response. On a failed turn, ACC reads the latest failed turn ID from Vibe's session journal before updating activity, so a delayed notification cannot end a newer turn.
+
+When Vibe opens its interactive question picker, ACC announces that the project
+needs your input through the same speech engine as Claude Code. The announcement
+plays once while the picker remains open and follows the existing TTS mute
+settings. The tracker uses the asking terminal's workspace when it can resolve
+it. The bottom taskbar shows the session in its **Awaiting answers** row. Click
+its tile to focus the terminal and answer there.
 
 Selecting workflow for Vibe adds a startup instruction to its global
 `AGENTS.md`. When ACC has assigned a plan path and the file is missing, a Vibe
@@ -1072,33 +1079,34 @@ Use `--` if a literal prompt must start with an option-looking word.
   From the first tracked terminal frame, an assigned source with a missing,
   unreadable or invalid plan shows a charcoal strip and `Awaiting plan`.
   Actual agent-written rows replace it with measured progress as soon as they
-  are readable. ACC does not create plans or invent completed counts. Switching
-  session sources refreshes the display immediately, so a new session never
-  inherits an earlier session's progress.
-  New implementation requests show `Establish worktree · Awaiting plan` until
-  the agent updates its assigned plan. Explicit `continue`, `cont` and `resume`,
-  automatic goal continuations and reboot recovery retain the task's measured
-  progress and resume its first unfinished action. Native recovery reconstructs
-  older checkpoints from the session's actual task history. A Codex message
-  attached to an already-started native turn keeps the existing plan visible
-  while the agent incorporates the update in the same plan.
-  Every agent turn reads that same authoritative plan, including questions,
-  status requests and approval replies. Questions show a separate blue
-  `Question` / `Question answered` indicator while retaining task counts and
-  plan bytes. In the Kitty workflow overlay, click anywhere in the
+  are readable. Switching session sources refreshes the display immediately.
+
+  Submit a prompt in a wrapped agent terminal such as `ca`. When the agent
+  is idle, ACC archives the preceding plan as a sibling `*.previous.md` file
+  and reserves a fresh Markdown file at the same `ACC_WORKFLOW_FILE` path.
+  The next display frame shows `Establish worktree · Awaiting plan` until
+  the agent writes its workflow tables. This includes a new `/goal`, a
+  question, or an explicit `continue`, `cont` or `resume` prompt. A resume
+  can bring unfinished actions and evidence into the new plan from the archive.
+  Automatic goal continuations and reboot recovery reuse the current plan.
+
+  Submitting a follow-up during active work keeps the current file and
+  displays `Updating plan` with the existing task counts. ACC records the
+  incoming text in the existing file, and the agent updates the relevant rows.
+  The Kitty overlay and taskbar read those updates as they are saved. Questions
+  can also show `Question` or `Question answered` without changing measured
+  task counts. In the Kitty workflow overlay, click anywhere in the
   `Question answered · Complete` box to hide its details. Click the box again
   to restore them. The collapsed box keeps the progress strip and headline,
   with a small down arrow centered in the bottom padding.
   A completed response with unfinished task steps shows
   `Task pending` and the next action; it does not mark those steps skipped or
-  complete. Clear question/status wording and continuation commands are
-  recognized locally; other prompts follow the new-task path.
+  complete.
   The prompt hook, native scanner and independent observer share session-owned
   checkpoints. Changed plans/checkpoints refresh on the next terminal frame,
   and taskbar publication rechecks them before writing. Other sessions remain
   independent. Regression checks:
-  `python3 -m pytest tests/test_workflow_interactions.py
-  tests/test_workflow_goal_continuation.py tests/test_workflow_followup_reset.py -q`.
+  `python3 -m pytest tests/test_workflow_turn_plans.py tests/test_native_workflow_start.py -q`.
   While a stage is `in_progress`, its yellow segment smoothly pulses from
   100% opacity to 30% and back every three seconds. The overlay animates it
   automatically; the caption and other segments stay steady. Completed,
@@ -1649,6 +1657,27 @@ The publisher marks this as `token_metric: "processed"` and refreshes existing
 per-source aggregates from available histories without discarding missing
 sources or counting copied Codex sessions twice.
 
+Vibe has no local token counter, so its tokens come from the Mistral admin
+console instead: `scripts/vibe_admin_usage.py` scrapes the workspace usage
+page's `usage.costTimeseries` API
+(`https://admin.mistral.ai/organization/workspaces/<id>/usage?view=costs`)
+with headless Chrome and a throwaway copy of the logged-in Chrome profile —
+the live browser profile is never opened. It sums the `vibe` usage rows
+(input + output + cached) per local calendar day, caches them in
+`$CODEX_AGENT_TRACKER_STATE_DIR/vibe_admin_usage.json`, and scrapes at most
+once per local day (the activity publisher drives the refresh; failures back
+off for 15 minutes). If the admin session is logged out the state records
+`login_required: true` — open the usage page once in Chrome to log in, then
+the daily refresh resumes on its own. `acc_token_usage` merges the cached days
+into `daily_token_usage.json` (`daily` / `by_project` under the `vibe-admin://`
+source) and reports a `vibe_admin` status block (`enabled`, `login_required`,
+`fetched_day`, `error`) in the payload, so Vibe tokens count toward the same
+daily/total token graph as the other harnesses. Set
+`ACC_VIBE_ADMIN_WORKSPACE_ID` to override the workspace id (default
+`6b685734-9baf-462e-b0d0-4136b5dc5c63`) and `ACC_VIBE_ADMIN_USAGE=0` to disable
+the scrape. Refresh manually with
+`python3 vibe_admin_usage.py --refresh [--force] [--state-dir DIR]`.
+
 Cursor token rates are not published. The sibling taskbar poller already
 scrapes Cursor spending-pool percents from `/api/usage-summary` and
 `/api/dashboard/get-sand-usage-status` (included request units, not token
@@ -1985,7 +2014,7 @@ Common environment overrides:
 | `ACC_CODEX_INSTANCE` | `1` | ChatGPT Codex account instance for `ca`/`cx`/`cr`/`cac` and bare `codex` (`ca2` or `cx2` sets this to 2; `1` is `~/.codex`) |
 | `AGENT_COMMAND_CENTER_USE_EXTERNAL_KITTY_DESCRIPTION` | `1` | use `kitty-terminal-description` for prompt title summaries when installed |
 | `PROGRAMMING_PROMPTS_DIR` | `~/projects/programming_prompts` | source tree used by `acc pp`; skills are discovered below the configured family roots |
-| `ACC_WORKFLOW_FILE` | per wrapped session | absolute path to a private plan in tracker state, passed to the agent and used by its terminal overlay |
+| `ACC_WORKFLOW_FILE` | per wrapped session | stable path to the current plan in tracker state, refreshed for idle prompts and updated in place for active follow-ups |
 | `ACC_PP_DEFAULT_SKILLS` | `v2:commits,v2:worktree,v2:workflow,v2:docs,v2:testing,v2:srp,v2:commenting,v2:logging,v2:debug` | evidence-backed V2 policies enabled after provider setup across ACC harnesses; manually selected skills remain intact |
 | `ACC_PP_<HARNESS>` | unset | ORIGINAL per-harness prompt action override; use `CA`, `CCA`, `CLA`, `QA`, `OA`, `NA`, `OCA`, or `GA` |
 | `ACC_PP_V2_<HARNESS>` | unset | V2 per-harness prompt action override using the same harness suffixes |
@@ -2244,7 +2273,9 @@ assignment with `acc ws N` affects future launches without moving existing
 windows.
 A command-line launch from a generic Kitty still opens a new
 `kitty-acc-agent-<kind>` window even when the project has Phrase notes env
-vars, so Grok/Codex/Claude keep their own taskbar icons. If that Kitty process
+vars, so every provider — Grok, Codex, Claude, Mistral Vibe, and the rest —
+keeps its own taskbar icon. Vibe windows use the mistral mark that the ACC
+taskbar already shows for vibe CLI sessions. If that Kitty process
 exits before its window maps — for example when GLX cannot create a context —
 ACC tries the next installed emulator, starting with GNOME Terminal, and
 closes the console you typed in only after a replacement stays up. When every
@@ -2712,13 +2743,14 @@ The optional `afk_indicator` installer component shows published ACC agent
 statuses as color-coded agent cards after desktop inactivity. Each card has
 a workspace badge in its top-right corner, such as `W4` or `W5`, using the
 bottom taskbar's colors. Unassigned sessions show a gray `W?` and sort last.
-Cards follow workspace order in one grid and can share a row across workspaces.
-Only sessions in the tracker’s `RUNNING` phase and sessions with a future
-auto-continue deadline appear. The window stays hidden when neither an agent
-is running nor a resume is scheduled, and appears again
-when one becomes eligible while the desktop is idle. Scheduled cards show their
-resume countdown. Cards wrap into wider rows when the available space permits,
-while crowded displays cycle through the cards above the pinned activity grid.
+Cards follow workspace order within each group and can share a row across
+workspaces. Sessions that need a reply flash in an **Awaiting answers** group
+above the running sessions, with vertical space between the groups. Sessions
+with a future auto-continue deadline sit below running sessions. Their cards
+show an amber countdown such as `-4:12` in the elapsed-time position. The
+indicator opens after desktop inactivity when a session is running, awaiting
+an answer, or scheduled to resume. Cards wrap into wider rows when space
+permits. Crowded displays cycle cards above the pinned activity grid.
 Playback and volume media keys keep the display visible and continue controlling
 media; ordinary keyboard or pointer activity dismisses it. On X11, standalone
 media-key detection uses `xinput` and `xmodmap` (provided by the `xinput` and
@@ -2773,8 +2805,12 @@ visible. Enterprise/Edu flexible pricing has no fixed limits, but the account
 plan label alone does not identify whether flexible pricing applies.
 
 When the sibling taskbar poller has a current Mistral Vibe reading, the AFK
-display also shows the monthly Vibe Code allowance remaining and the local
-reset date and time. Sign in with `va`, then run
+display also shows a `Mistral Vibe` row styled like the Codex account rows:
+the monthly window's remaining percentage, a live countdown and the local
+reset time on one line, with a rate detail underneath. While a Vibe session
+is running, the poller estimates when the monthly allowance will run out and
+the detail shows the projected limit (red when it falls before reset) or the
+observed rate, the same as the Codex windows. Sign in with `va`, then run
 `bash ../linux_taskbar_agentic_coding_cli_status_bar/install.sh --select vibe_monitor`
 from the ACC checkout and restart the poller with
 `systemctl --user restart agentic-cli-status.service`. The AFK display uses
@@ -2797,6 +2833,11 @@ if their runtime libraries are missing, the installer reports the required
 packages. Other desktops and primary-monitor placement on Wayland have not
 been verified. When cards exceed the available space, the display automatically
 cycles through overlapping views of them while the activity grid stays fixed.
+
+The Agent Usage panel uses minutes and seconds below one hour (`59:59`), hours
+and minutes from one hour to under 36 hours (`35h59m`), and days and hours
+from 36 hours onward (`1d13h`).
+This applies to reset countdowns and projected offsets before or after reset.
 
 The component is selected by default. The service runs
 `acc-afk-indicator --watch` for the idle dashboard. Running `acc-afk-indicator`

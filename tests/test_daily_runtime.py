@@ -1,0 +1,221 @@
+"""Regression checks for the shared daily runtime and AFK calendar."""
+
+import importlib.util
+import json
+import sqlite3
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from unittest.mock import MagicMock
+
+from acc_activity_stats import publish_activity_snapshot
+
+
+def test_daily_activity_publishes_parallel_runtime_across_local_midnight(tmp_path):
+    """Persist summed active agent time by day without counting a tracker outage.
+
+    Parameters: tmp_path - isolated tracker state.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    from acc_daily_runtime import RuntimeLedger
+
+    ledger = RuntimeLedger(tmp_path)
+    midnight = datetime(2026, 9, 24)
+    start = midnight - timedelta(seconds=2)
+    ledger.observe(start.timestamp(), {"codex": 2, "vibe": 1})
+    ledger.observe((midnight + timedelta(seconds=3)).timestamp(), {})
+    ledger.observe((midnight + timedelta(seconds=40)).timestamp(), {"codex": 1})
+    ledger.observe((midnight + timedelta(seconds=42)).timestamp(), {})
+    ledger = RuntimeLedger(tmp_path)
+    ledger.observe((midnight + timedelta(seconds=100)).timestamp(), {})
+    output = tmp_path / "daily_activity.json"
+    snapshot = publish_activity_snapshot(
+        tmp_path / "projects.json", tmp_path / "notes.conf",
+        tmp_path / "daily_token_usage.json", output,
+    )
+    entries = snapshot["daily"]["runtime"]
+    assert entries["2026-09-23"] == {"seconds": 6, "label": "6s", "color": "#ffbe85", "estimated": False}
+    assert entries["2026-09-24"]["seconds"] == 11
+    assert entries["2026-09-24"]["estimated"] is False
+    print(None)
+
+
+def test_afk_draws_runtime_with_published_color():
+    """Render the shared duration beside the existing token data.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    source = Path(__file__).resolve().parents[1] / "scripts/acc_afk_indicator.py"
+    spec = importlib.util.spec_from_file_location("afk_daily_runtime", source)
+    indicator = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(indicator)
+    canvas = MagicMock()
+    today = date.today().isoformat()
+    indicator.draw_daily_activity(canvas, {"daily": {"tokens": {today: 1000}, "runtime": {
+        today: {"seconds": 28800, "label": "8:00", "color": "#78ff67", "estimated": False},
+    }}}, 0, 1920, 1)
+    labels = [call.kwargs for call in canvas.create_text.call_args_list]
+    assert any(label["text"] == "8:00" and label["fill"] == "#78ff67" for label in labels)
+    assert any(label["text"] == "1K" for label in labels)
+    print(None)
+
+
+def test_daily_snapshot_recovers_retained_native_turns_without_counting_idle_or_copies(tmp_path):
+    """Recover intervals from each native format with trustworthy turn boundaries.
+
+    Parameters: tmp_path - isolated tracker and transcript files.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    home, state = tmp_path / "home", tmp_path / "state"
+    start = datetime(2026, 9, 24, 12)
+    finish = start + timedelta(minutes=2)
+    stamp = start.isoformat()
+    end = finish.isoformat()
+    codex = [
+        {"type": "event_msg", "timestamp": stamp, "payload": {"type": "task_started", "turn_id": "turn-1"}},
+        {"type": "response_item", "timestamp": (start + timedelta(seconds=20)).isoformat(),
+         "payload": {"type": "function_call", "name": "request_user_input", "call_id": "ask"}},
+        {"type": "response_item", "timestamp": (start + timedelta(seconds=80)).isoformat(),
+         "payload": {"type": "function_call_output", "call_id": "ask"}},
+        {"type": "event_msg", "timestamp": end, "payload": {"type": "task_complete", "turn_id": "turn-1", "duration_ms": 120000}},
+        {"type": "event_msg", "timestamp": end, "payload": {"type": "task_started", "turn_id": "unfinished"}},
+    ]
+    records = {
+        ".codex/sessions/rollout-1.jsonl": codex,
+        ".codex-account-2/archived_sessions/rollout-1.jsonl": codex,
+        ".codex-qwen/sessions/rollout-2.jsonl": [
+            {"type": "event_msg", "timestamp": stamp, "payload": {"type": "task_started", "turn_id": "local-1"}},
+            {"type": "event_msg", "timestamp": end, "payload": {"type": "turn_aborted", "turn_id": "local-1"}},
+        ],
+        ".claude/projects/app/chat.jsonl": [
+            {"type": "system", "subtype": "turn_duration", "timestamp": end, "durationMs": 30000, "uuid": "claude-turn"},
+        ],
+        ".grok/sessions/example/conversation/events.jsonl": [
+            {"type": "turn_started", "ts": stamp, "session_id": "grok-session", "turn_number": 4},
+            {"type": "phase_changed", "ts": (start + timedelta(seconds=30)).isoformat(), "phase": "permission_prompt"},
+            {"type": "phase_changed", "ts": (start + timedelta(seconds=90)).isoformat(), "phase": "waiting_for_model"},
+            {"type": "turn_ended", "ts": end},
+        ],
+    }
+    for filename, rows in records.items():
+        path = home / filename
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    projection = home / ".vibe/logs/session/a/runtime/generations/1/projection-state.json"
+    projection.parent.mkdir(parents=True)
+    projection.write_text(json.dumps({"session_api": {"turn_outcomes": {
+        "vibe-turn": {"startedAt": start.timestamp() * 1000, "completedAt": start.timestamp() * 1000 + 10000}
+    }}}))
+    database = home / ".local/share/opencode/opencode.db"
+    database.parent.mkdir(parents=True)
+    with sqlite3.connect(database) as conn:
+        conn.execute("CREATE TABLE message (id TEXT, session_id TEXT, data TEXT)")
+        conn.execute("INSERT INTO message VALUES (?, ?, ?)", ("open-1", "open-session", json.dumps({
+            "role": "assistant", "time": {"created": start.timestamp() * 1000, "completed": start.timestamp() * 1000 + 20000},
+        })))
+    output = state / "daily_activity.json"
+    args = (state / "projects.json", state / "notes.conf", state / "daily_token_usage.json", output)
+    for _ in range(2):
+        result = publish_activity_snapshot(*args, history_home=home)
+        assert result["daily"]["runtime"]["2026-09-24"]["seconds"] == 300
+        assert result["daily"]["runtime"]["2026-09-24"]["estimated"] is False
+    # Reopening the cache should notice a finished turn appended after the first scan.
+    with (home / ".codex/sessions/rollout-1.jsonl").open("a") as stream:
+        stream.write(json.dumps({
+            "type": "event_msg", "timestamp": (finish + timedelta(seconds=15)).isoformat(),
+            "payload": {"type": "task_complete", "turn_id": "unfinished"},
+        }) + "\n")
+    refreshed = publish_activity_snapshot(*args, history_home=home)["daily"]["runtime"]
+    assert refreshed["2026-09-24"]["seconds"] == 315
+    print(None)
+
+
+def test_older_token_only_days_are_gray_and_recalibrate_from_observed_runs(tmp_path):
+    """Update older estimates as matched measured time and tokens accumulate.
+
+    Parameters: tmp_path - isolated tracker and empty native history home.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    past, measured = "2026-09-21", "2026-09-22"
+    output = tmp_path / "daily_activity.json"
+    tokens = tmp_path / "daily_token_usage.json"
+    tokens.write_text(json.dumps({
+        "daily": {past: 30000, measured: 30000},
+        "daily_by_harness": {"codex": {past: 30000, measured: 30000}},
+    }))
+    args = (tmp_path / "projects.json", tmp_path / "notes.conf", tokens, output)
+    before = publish_activity_snapshot(*args, history_home=tmp_path)["daily"]["runtime"]
+    assert before[past]["estimated"] is True
+    (tmp_path / "daily_agent_runtime.json").write_text(json.dumps({"daily": {measured: {"codex": 600}}}))
+    after = publish_activity_snapshot(*args, history_home=tmp_path)["daily"]["runtime"]
+    assert after[past] == {"seconds": 600, "label": "~0:10", "color": "#b1b6bc", "estimated": True}
+    assert after[measured]["seconds"] == 600
+    assert after[measured]["estimated"] is False
+    assert before[past]["seconds"] != after[past]["seconds"]
+    print(None)
+
+
+def test_usage_publication_keeps_cline_and_api_calibration_cohorts(tmp_path):
+    """Publish dated Cline processed tokens without mixing API with Codex.
+
+    Parameters: tmp_path - isolated CLI homes and tracker state.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    from acc_token_usage import calendar_day, collect_usage, daily_payload_path
+
+    start = datetime(2026, 10, 4, 12)
+    native = tmp_path / ".cline/data/sessions/app/turn.messages.json"
+    native.parent.mkdir(parents=True)
+    native.write_text(json.dumps({"messages": [{
+        "role": "assistant", "ts": start.timestamp() * 1000,
+        "metrics": {"inputTokens": 3200, "outputTokens": 100, "cacheReadTokens": 500, "cacheWriteTokens": 200},
+    }]}))
+    rollout = tmp_path / ".codex-api/sessions/rollout-api.jsonl"
+    rollout.parent.mkdir(parents=True)
+    rollout.write_text(json.dumps({
+        "timestamp": start.isoformat(), "type": "event_msg",
+        "payload": {"type": "token_count", "info": {"total_token_usage": {"total_tokens": 9000}}},
+    }) + "\n")
+    state = tmp_path / "state"
+    result = collect_usage(tmp_path, state_dir=state)
+    day = calendar_day(start.timestamp())
+    assert result.daily == {day: 13000}
+    assert json.loads(daily_payload_path(state).read_text())["daily_by_harness"] == {
+        "api": {day: 9000}, "cline": {day: 4000},
+    }
+    print(None)
+
+
+def test_native_turn_fills_monitor_gap_without_counting_the_same_time_twice(tmp_path):
+    """Combine durable observations with the uncovered portions of a native turn.
+
+    Parameters: tmp_path - isolated CLI home, ledger and activity snapshot.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    from acc_daily_runtime import RuntimeLedger
+    home, state = tmp_path / "home", tmp_path / "state"
+    log = home / ".codex/sessions/rollout-gap.jsonl"
+    log.parent.mkdir(parents=True)
+    begin = datetime(2026, 10, 4, 12)
+    log.write_text("".join(json.dumps({
+        "timestamp": (begin + timedelta(seconds=elapsed)).isoformat(), "type": "event_msg",
+        "payload": {"type": kind, "turn_id": "turn"},
+    }) + "\n" for elapsed, kind in [(0, "task_started"), (120, "task_complete")]))
+    ledger = RuntimeLedger(state)
+    at = begin.timestamp()
+    ledger.observe(at, {"codex": 2})
+    ledger.observe(at + 10, {})
+    after_gap = RuntimeLedger(state)
+    after_gap.observe(at + 110, {"codex": 1})
+    after_gap.observe(at + 120, {})
+    data = publish_activity_snapshot(state / "projects.json", state / "notes.conf",
+                                     state / "daily_token_usage.json", state / "daily_activity.json",
+                                     history_home=home)
+    assert data["daily"]["runtime"]["2026-10-04"]["seconds"] == 130
+    print(None)

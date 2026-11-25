@@ -5,11 +5,13 @@ import json
 import os
 import re
 import subprocess
-import tempfile
 import threading
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+
+import vibe_admin_usage
+from acc_daily_runtime import daily_runtime_cells, write_activity_json
 
 
 ACTIVITY_FILENAME = "daily_activity.json"
@@ -99,13 +101,15 @@ def star_day_counts(entries, repositories):
     return result
 
 
-def publish_activity_snapshot(registry_path, notes_config_path, token_path, output_path, runner=subprocess.run):
-    """Publish shared daily commit, star and token activity without changing notes.
+def publish_activity_snapshot(
+    registry_path, notes_config_path, token_path, output_path, runner=subprocess.run, *, history_home=None,
+):
+    """Publish shared daily commit, star, token and runtime activity without changing notes.
 
-    Parameters: registry_path - ACC project metadata; notes_config_path - optional notes Git configuration; token_path - ACC token snapshot; output_path - destination; runner - subprocess runner.
+    Parameters: registry_path - ACC project metadata; notes_config_path - optional notes Git configuration; token_path - ACC token snapshot; output_path - destination; runner - subprocess runner; history_home - optional isolated native log root.
     Returns: the atomically published workspace and per-project activity snapshot.
     """
-    print(f"registry_path={registry_path} notes_config_path={notes_config_path} token_path={token_path} output_path={output_path} runner={runner}")
+    print(f"registry_path={registry_path} notes_config_path={notes_config_path} token_path={token_path} output_path={output_path} runner={runner} history_home={history_home}")
     try:
         registry = json.loads(Path(registry_path).read_text(encoding="utf-8"))
         registry = registry if isinstance(registry, dict) else {}
@@ -184,18 +188,16 @@ def publish_activity_snapshot(registry_path, notes_config_path, token_path, outp
                 for day, amount in days_map.items():
                     if isinstance(day, str) and type(amount) is int and amount > 0:
                         clean_tokens[day] = clean_tokens.get(day, 0) + amount
-    result = {"updated_at": datetime.now(timezone.utc).isoformat(), "daily": {"commits": all_commits, "stars": all_stars, "tokens": clean_tokens}, "projects": by_project, "aliases": aliases}
     destination = Path(output_path)
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, temporary = tempfile.mkstemp(prefix=".daily-activity-", dir=destination.parent)
-    try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
-            json.dump(result, stream, ensure_ascii=False)
-            stream.write("\n")
-        os.replace(temporary, destination)
-    finally:
-        if os.path.exists(temporary):
-            os.unlink(temporary)
+    daily = {"commits": all_commits, "stars": all_stars, "tokens": clean_tokens}
+    runtime = daily_runtime_cells(
+        destination.parent, tokens=clean_tokens,
+        tokens_by_harness=token_data.get("daily_by_harness"), history_home=history_home,
+    )
+    if runtime:
+        daily["runtime"] = runtime
+    result = {"updated_at": datetime.now(timezone.utc).isoformat(), "daily": daily, "projects": by_project, "aliases": aliases}
+    write_activity_json(destination, result)
     print(result)
     return result
 
@@ -222,6 +224,13 @@ def background_activity_publisher():
         registry = Path(os.environ.get("ACC_PROJECTS_FILE", config_root / "agent-command-center/projects.json"))
         notes_config = Path(os.environ.get("PHRASE_AUTOMATION_NOTES_GIT_CONFIG", home / ".config/phrase-automation/notes-git.conf"))
         while not stop.is_set():
+            try:
+                # Refresh the cached Vibe admin daily tokens (scrapes at most
+                # once per local day) so the token graph includes Vibe usage.
+                if vibe_admin_usage.scraping_enabled():
+                    vibe_admin_usage.refresh_state(state)
+            except Exception as error:
+                print(f"vibe admin usage refresh unavailable: {error}")
             try:
                 publish_activity_snapshot(registry, notes_config, state / "daily_token_usage.json", state / ACTIVITY_FILENAME)
             except (OSError, ValueError, TypeError) as error:

@@ -11,7 +11,7 @@ Snapshot shape (additive/forward-compatible)::
       "updated_at": "<iso>",
       "entries": [ {key, phase, last_activity_at, last_activity_ago,
                     project_path, worktree_path, last_change_at, last_change_ago,
-                    run_started_at, run_active,
+                    run_started_at, run_active, paused_elapsed_seconds,
                     run_token, kind, tmux_name, note_id, active_turn}, ... ],
       "by_note_id": { "<note_id>": {phase, last_activity_at, ...} },
       "by_tmux": { "<tmux_name>": { ... } }
@@ -69,7 +69,10 @@ from agent_phase_resolve import (
     require_task_start,
     strip_live_text_box_draft,
 )
-from agent_run_start import resolve_display_run_started_at, resolve_run_started_at, run_phase_is_active
+from agent_run_start import (
+    resolve_display_run_started_at, resolve_paused_run_clock, resolve_run_started_at,
+    run_phase_is_active,
+)
 from agent_work_history import (
     WorkHistory,
     load_work_history,
@@ -95,16 +98,17 @@ from stale_pane_monitor import (
 )
 from codex_account_instances import selected_instance_id
 import codex_failover
+from acc_daily_runtime import RuntimeLedger
 from worktree_activity import newest_change_epochs
 from worktree_behind import WorktreeBehindCache, compute_unpushed_count
-from session_prompt_history import CODEX_TRANSCRIPT_KINDS
+from session_prompt_history import CODEX_TRANSCRIPT_KINDS, vibe_goal_for_session
 from session_skills import attach_session_skills
 from session_worktree import latest_worktree_for_kind
 
 _worktree_behind_cache = WorktreeBehindCache()
 _worktree_unpushed_cache = WorktreeBehindCache(compute_count=compute_unpushed_count)
 _SESSION_WORKTREE_KINDS = frozenset(
-    {"api", "claude", "codex", "grok", "nvidia", "openrouter", "qwen"}
+    {"api", "claude", "codex", "grok", "nvidia", "openrouter", "qwen", "vibe"}
 )
 
 logger = get_logger(__name__)
@@ -112,8 +116,50 @@ logger = get_logger(__name__)
 SNAPSHOT_FILENAME = "agent_status_snapshot.json"
 READINESS_FIELDS = (
     "ready_completed_at", "ready_run_seen", "ready_footer_last",
-    "display_run_started_at",
+    "display_run_started_at", "awaiting_user_answer", "run_clock",
 )
+AWAITING_USER_ANSWER = "awaiting-user-answer"
+_VIBE_INPUT_LINE = re.compile(
+    r"^\s*[\u2800-\u28ff]+\s+User input required(?:…|\.\.\.)\s*\(",
+    re.MULTILINE,
+)
+_VIBE_QUESTION_CHROME = re.compile(
+    r"^\s*■\s+Asking \d+ questions?\b|^\s*│[^\n]*Enter (?:select|submit)[^\n]*Esc cancel",
+    re.MULTILINE,
+)
+_CODEX_QUESTION_CONTROL = re.compile(r"\benter to submit (?:answer|all)\b", re.IGNORECASE)
+_CLAUDE_QUESTION_CONTROL = re.compile(
+    r"\benter to (?:select|submit|confirm)\b.*\besc to cancel\b", re.IGNORECASE
+)
+_NATIVE_QUESTION_STATUS = re.compile(
+    r"^\s*[│┃◦•⠋ ]*\s*(?:waiting for (?:your answer|user input)|user input required)[.!… ]*$",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+def pane_awaits_answer(kind: str, pane_text: str, previous: bool) -> bool:
+    """Detect terminal-local question controls or retain the last successful capture.
+
+    Parameters: kind - harness kind; pane_text - captured pane and nearby output;
+        previous - preceding question state used if capture is missing.
+    Returns: whether this terminal is blocked on a user response.
+    """
+    print(f"kind={kind} pane_text={object.__repr__(pane_text)} previous={previous}")
+    if not pane_text.strip():
+        result = previous
+    elif kind == "vibe":
+        result = bool(_VIBE_INPUT_LINE.search(pane_text) and _VIBE_QUESTION_CHROME.search(pane_text))
+    else:
+        tail = "\n".join([line for line in pane_text.splitlines() if line.strip()][-8:])
+        if kind in CODEX_TRANSCRIPT_KINDS:
+            result = bool(_CODEX_QUESTION_CONTROL.search(tail))
+        elif kind == "claude":
+            result = bool(_CLAUDE_QUESTION_CONTROL.search(tail))
+        else:
+            result = bool(_NATIVE_QUESTION_STATUS.search(tail))
+    print(result)
+    return result
+
 ATTENTION_PULSES_FILENAME = "attention_pulses.json"
 DEFAULT_ATTENTION_TTL_SECONDS = 120.0
 _RUNTIME_STARTED_AT = datetime.now(timezone.utc).isoformat()
@@ -820,12 +866,13 @@ class AgentStatusEntry:
     ready_completed_at: datetime | None = None
     task_time_estimate: dict[str, Any] | None = None
     reasoning_effort: str = ""
+    paused_elapsed_seconds: int | None = None
 
     def as_dict(self, *, now: datetime | None = None) -> dict[str, Any]:
         """Serialize display and task clocks plus the current reasoning label.
 
         Parameters: self - status entry; now - reference UTC time for derived ages.
-        Returns: JSON-friendly status row with display and task start instants.
+        Returns: JSON-friendly status row with display and task clocks.
         """
         print(f"self={object.__repr__(self)} now={now}")
         reference = now or datetime.now(timezone.utc)
@@ -876,6 +923,8 @@ class AgentStatusEntry:
                 if self.queued_reset_at is not None else ""
             ),
         }
+        if self.paused_elapsed_seconds is not None:
+            payload["paused_elapsed_seconds"] = self.paused_elapsed_seconds
         if self.reasoning_effort:
             payload["reasoning_effort"] = self.reasoning_effort
         if self.task_time_estimate is not None:
@@ -1107,7 +1156,10 @@ def build_agent_status_entries(
             note_id = str(agent.get("phrase_automation_note_id") or "").strip()
         if not note_id:
             note_id = _note_id_from_registry(reg)
-        pane_text = capture(tmux_name) or ""
+        kind = str((agent or {}).get("kind") or reg.get("kind") or "").strip()
+        pane_sample = (capture_pane_tail(tmux_name, line_count=0)
+                       if kind == "vibe" and capture_pane is None else capture(tmux_name))
+        pane_text = pane_sample or ""
         reset_at = (
             queued_reset_at(pane_text, now=reference)
             if str(reg.get("kind") or (agent or {}).get("kind") or "") == "codex"
@@ -1161,7 +1213,6 @@ def build_agent_status_entries(
             idle_done_threshold_seconds=idle_done_threshold_seconds,
             inactive_done_seconds=inactive_done_seconds,
         )
-        kind = str((agent or {}).get("kind") or reg.get("kind") or "").strip()
         codex_instance = _codex_instance_from_registry(reg) or _codex_instance_from_agent(
             agent
         )
@@ -1241,6 +1292,14 @@ def build_agent_status_entries(
             task_seen=bool(hook_start or hook_end or previous_pane.get("ready_run_seen")
                            or confirmed_completion or previous_pane.get("display_run_started_at")),
         )
+        awaiting_answer = pane_awaits_answer(
+            kind, pane_text, bool(previous_pane.get("awaiting_user_answer")),
+        )
+        pane_store[tmux_name]["awaiting_user_answer"] = awaiting_answer
+        if awaiting_answer:
+            decision = LifecycleDecision(PHASE_ATTN, AWAITING_USER_ANSWER)
+            limited = False
+            reset_at = None
         run_token = ""
         if isinstance(agent, dict):
             run_token = str(agent.get("token") or agent.get("queue_id") or "").strip()
@@ -1408,8 +1467,18 @@ def build_agent_status_entries(
                 reg, reference, task_started_at, session_starts.get(tmux_name)
             )
         )
+        # Vibe has no native goal store; a goal-mode launch sends the
+        # objective as "Goal: ..." text, which is that session's active goal.
+        vibe_goal_active = kind == "vibe" and bool(vibe_goal_for_session(reg))
         display_started_at = (goal_started_at if native_goal_active and task_started_at is not None
                               and goal_started_at is not None else task_started_at)
+        display_started_at, paused_elapsed, clock_state = resolve_paused_run_clock(
+            display_started_at, now=reference, running=run_phase_is_active(decision.phase),
+            waiting=decision.phase == PHASE_ATTN,
+            native_started_at=_parse_iso((agent or {}).get("active_started_at")),
+            previous=previous_pane.get("run_clock"),
+        )
+        pane_store[tmux_name]["run_clock"] = clock_state
         live_effort = codex_footer_reasoning_effort(pane_text) if kind in CODEX_TRANSCRIPT_KINDS else ""
         _, launch_effort = task_time_dimensions(reg)
         entries.append(
@@ -1428,6 +1497,7 @@ def build_agent_status_entries(
                 project_path=_project_path_for(reg, agent),
                 worktree_path=_worktree_path_for(reg, agent),
                 run_started_at=display_started_at,
+                paused_elapsed_seconds=paused_elapsed,
                 task_started_at=task_started_at,
                 last_worked_at=last_worked_at,
                 ready_completed_at=ready_completed_at,
@@ -1435,6 +1505,7 @@ def build_agent_status_entries(
                 goal_active=(
                     pane_has_active_goal(pane_text)
                     or native_goal_active
+                    or vibe_goal_active
                 ),
                 queued_reset_at=reset_at,
             )
@@ -1973,6 +2044,7 @@ def claim_all_agents_finished(
         row.get("run_token") or row.get("key") or row.get("tmux_name") or ""
         for row in snapshot.get("entries", [])
         if row.get("phase") == PHASE_RUNNING
+        or row.get("phase_reason") == AWAITING_USER_ANSWER
         or (row.get("phase") == PHASE_DONE and row.get("goal_active"))
     }
     boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
@@ -2064,7 +2136,8 @@ def hook_running_snapshot(state: dict[str, Any], *, state_dir: Path | None = Non
         if row and observed_at is not None and checked_at is not None and observed_at > checked_at:
             goal_active = bool(row.get("goal_active"))
         stopped_by_limit = started is not None and agent.get("rate_limited_turn_at") == agent.get("active_started_at")
-        if not newer_turn and row.get("phase") == "RATE":
+        if not newer_turn and (row.get("phase") == "RATE" or (
+                agent.get("active_turn") and row.get("phase_reason") == AWAITING_USER_ANSWER)):
             rows.append(row)
         elif not running and stopped_by_limit:
             rows.append({**row, "run_token": token, "phase": "RATE", "kind": agent.get("kind"),
@@ -2072,7 +2145,8 @@ def hook_running_snapshot(state: dict[str, Any], *, state_dir: Path | None = Non
                          "rate_speech_deadline": agent["rate_limited_turn_deadline"]})
         else:
             rows.append({"run_token": token, "phase": PHASE_RUNNING if running else PHASE_DONE,
-                         "phase_reason": "" if newer_turn else row.get("phase_reason", ""),
+                         "phase_reason": "" if newer_turn or row.get("phase_reason") == AWAITING_USER_ANSWER
+                         else row.get("phase_reason", ""),
                          "ready_completed_at": "" if newer_turn else row.get("ready_completed_at", ""),
                          "goal_active": goal_active})
     result = {"updated_at": datetime.now(timezone.utc).isoformat(), "entries": rows}
@@ -2154,6 +2228,50 @@ def announce_zero_running_agents(state_dir: Path, completion_message: str = "", 
     print(None)
 
 
+def announce_vibe_question(registry_entry: dict[str, Any], state_dir: Path) -> None:
+    """Queue shared clarification speech with the asking terminal as its context.
+
+    Parameters: registry_entry - asking session's metadata; state_dir - tracker
+        state used by the speech engine for shared audio settings.
+    Returns: None after queuing speech or when the engine is unavailable.
+    """
+    print(f"registry_entry={object.__repr__(registry_entry)} state_dir={state_dir}")
+    local = Path.home() / ".local/bin/agent-tts"
+    engine = str(local) if local.is_file() else shutil.which("agent-tts")
+    if engine:
+        environment = dict(os.environ)
+        environment["CODEX_AGENT_TRACKER_STATE_DIR"] = str(state_dir)
+        environment["ATTS_STATE_DIR"] = os.environ.get("ATTS_STATE_DIR") or str(state_dir)
+        environment.pop("WINDOWID", None)
+        environment.pop("TMUX_PANE", None)
+        environment["TMUX"] = environment.get("TMUX") or "tracked"
+        name = str(registry_entry.get("tmux_name") or "")
+        try:
+            result = subprocess.run(
+                ["tmux", "display-message", "-p", "-t", f"={name}:", "#{pane_id}"],
+                capture_output=True, text=True, check=False, timeout=1,
+            )
+            pane = result.stdout.strip()
+            if result.returncode == 0 and re.fullmatch(r"%\d+", pane):
+                environment["TMUX_PANE"] = pane
+        except (OSError, subprocess.TimeoutExpired):
+            pass  # The engine can still speak with an unknown workspace.
+        launch_env = registry_entry.get("launch_env") or {}
+        voice = (str(launch_env.get("CLAUDE_CLARIFY_VOICE") or "").strip()
+                 or os.environ.get("CLAUDE_CLARIFY_VOICE", "").strip() or "af_jessica")
+        try:
+            subprocess.Popen(
+                [engine, "clarify", "--voice", voice,
+                 "--project-name", str(registry_entry.get("project_name") or ""),
+                 "--project-path", str(registry_entry.get("project_path") or "")],
+                env=environment, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, start_new_session=True,
+            )
+        except OSError:
+            pass
+    print(None)
+
+
 def publish_agent_status_tick(
     state: dict[str, Any],
     registry_rows: list[dict[str, Any]],
@@ -2229,6 +2347,7 @@ def publish_agent_status_tick(
         restored = sum(name in pane_store for name in missing)
         if restored:
             logger.info("restored readiness state sessions=%d", restored)
+    previous_questions = {name for name, pane in pane_store.items() if pane.get("awaiting_user_answer")}
     quota = read_rate_limit_status() if rate_limit_status is None else rate_limit_status
     entries = build_agent_status_entries(
         state,
@@ -2320,6 +2439,11 @@ def publish_agent_status_tick(
     # Publish the coverage before exposing the snapshot to the standalone rate watcher.
     announce_finished_transition(state, snapshot, base, completion_text)
     write_status_snapshot(snapshot, path=snapshot_path(base))
+    for session in registry_rows:
+        name = session.get("tmux_name")
+        if (session.get("kind") == "vibe" and name not in previous_questions and name not in quiet
+                and snapshot["by_tmux"].get(name, {}).get("phase_reason") == AWAITING_USER_ANSWER):
+            announce_vibe_question(session, base)
     publish_model_status_bar(entries, registry_rows, now=reference, state_dir=base,
                              harness_rates=harness_rates)
     if apply_outlines:
@@ -2403,13 +2527,22 @@ def background_status_publisher(
         Returns: None.
         """
         print("parameters=none")
+        ledger = RuntimeLedger(default_state_dir())
         logger.info("background status publisher started interval=0.2s")
         while not stop.is_set():
             started = time.monotonic()
             try:
                 reference = datetime.now(timezone.utc)
-                publish_agent_status_tick(read_state(), read_registry(), now=reference,
-                                          harness_rates=rate_state["rows"], completion_text=completion_text)
+                snapshot = publish_agent_status_tick(
+                    read_state(), read_registry(), now=reference,
+                    harness_rates=rate_state["rows"], completion_text=completion_text,
+                )
+                active_counts: dict[str, int] = {}
+                for entry in snapshot["entries"]:
+                    if entry["run_active"]:
+                        kind = entry["kind"]
+                        active_counts[kind] = active_counts.get(kind, 0) + 1
+                ledger.observe(reference.timestamp(), active_counts)
             except Exception as exc:  # best-effort display boundary
                 logger.warning("background status publish failed: %s", exc)
             # Avoid busy-spinning when a tick itself takes longer than 200 ms.

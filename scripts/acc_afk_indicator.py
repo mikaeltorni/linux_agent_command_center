@@ -18,6 +18,7 @@ from tkinter import font as tkfont
 from pathlib import Path
 from datetime import date, datetime, timedelta, timezone
 
+from agent_activity_age import format_run_timer
 from agent_run_start import parse_iso_instant, run_phase_is_active
 from agent_model_catalog import model_specs, spoken_model_name
 from agent_task_estimation import task_time_dimensions
@@ -246,6 +247,26 @@ def local_timestamp(value):
     return result
 
 
+def format_usage_duration(duration):
+    """Format a usage panel duration at the precision appropriate to its length.
+
+    Parameters: duration - finite nonnegative duration in seconds.
+    Returns: days and hours from 36 hours, hours and minutes from one hour, or MM:SS below one hour.
+    """
+    print(f"duration={duration}")
+    hours, remainder = divmod(int(duration), 3600)
+    if hours >= 36:
+        days, remaining_hours = divmod(hours, 24)
+        result = f"{days}d{remaining_hours}h"
+    elif hours >= 1:
+        result = f"{hours}h{remainder // 60}m"
+    else:
+        minutes, seconds = divmod(min(math.ceil(duration), 3599), 60)
+        result = f"{minutes:02d}:{seconds:02d}"
+    print(result)
+    return result
+
+
 def reset_countdown(value, now):
     """Format the live time remaining before a published usage reset.
 
@@ -257,13 +278,11 @@ def reset_countdown(value, now):
     reference = finite_number(now)
     result = None
     if epoch is not None and reference is not None and local_timestamp(epoch) is not None:
-        remaining = math.ceil(epoch - reference)
+        remaining = epoch - reference
         if remaining <= 0:
             result = "reset due"
         else:
-            hours, remainder = divmod(remaining, 3600)
-            minutes, seconds = divmod(remainder, 60)
-            result = f"{hours}:{minutes:02d}:{seconds:02d}"
+            result = format_usage_duration(remaining)
     print(result)
     return result
 
@@ -287,9 +306,9 @@ def quota_rate_text(window, now, stale, active):
             difference = ""
             if reset is not None:
                 delta = deadline - reset
-                minutes = math.ceil(abs(delta) / 60)
+                offset = format_usage_duration(abs(delta))
                 direction = "before" if delta < 0 else "after" if delta > 0 else "at"
-                difference = f" · {minutes // 60:02d}:{minutes % 60:02d} {direction} reset"
+                difference = f" · {offset} {direction} reset"
                 color = "#ff7185" if delta < 0 else "#42e68b"
             result = (f"Projected limit {when}{difference}", color)
     if result[0] is None and active:
@@ -389,40 +408,37 @@ def codex_limit_lines(status, instance_count, active_instances):
     return result
 
 
-def vibe_limit_line(status, now):
-    """Format the Vibe monthly allowance for the AFK usage panel.
+def vibe_limit_line(status, now, active=False):
+    """Summarize the Vibe monthly window like a Codex account row, with rate detail.
 
-    Parameters: status - taskbar status document; now - current epoch seconds.
+    Parameters: status - taskbar status document; now - current epoch seconds; active - whether a Vibe session is currently running.
     Returns: the Vibe row when a current reading exists, otherwise None.
     """
-    print(f"status={status} now={now}")
+    print(f"status={status} now={now} active={active}")
     clis = status.get("clis")
     vibe = clis.get("vibe") if isinstance(clis, dict) else None
     result = None
     if isinstance(vibe, dict) and vibe.get("available") is True and not vibe.get("stale") and not vibe.get("error"):
         windows = vibe.get("windows")
         for window in windows if isinstance(windows, list) else ():
-            if not isinstance(window, dict) or window.get("label") != "month":
+            if not isinstance(window, dict):
                 continue
             used = finite_number(window.get("used_percent"))
-            if used is None or used < 0:
-                continue
-            reset = finite_number(window.get("resets_at"))
-            remaining = f"{max(0, 100 - used):.2f}".rstrip("0").rstrip(".")
-            summary = f"Monthly allowance {remaining}% left"
-            reset_text = "Reset time unavailable"
-            if reset is not None:
-                try:
-                    when = datetime.fromtimestamp(reset).astimezone().strftime("%d %b %Y %H:%M %Z")
-                    if reset <= now:
-                        summary = "Monthly allowance refreshing"
-                        reset_text = f"Reset due · {when}"
-                    else:
-                        reset_text = f"Resets {when}"
-                except (OverflowError, OSError, ValueError):
-                    pass
-            result = ("Mistral Vibe", "#ffb46d", [(summary, reset_text, "#b6c8d8")])
-            break
+            reset = local_timestamp(window.get("resets_at"))
+            if used is not None or reset is not None:
+                label = str(window.get("label") or "month")
+                remaining_percent = max(0, min(100, round(100 - used))) if used is not None else None
+                if remaining_percent == 0:
+                    rate_detail, color = None, "#b6c8d8"
+                else:
+                    rate_detail, color = quota_rate_text(window, now, bool(vibe.get("stale")), active)
+                remaining = f"{remaining_percent}% left" if remaining_percent is not None else "usage unavailable"
+                countdown = reset_countdown(window.get("resets_at"), now)
+                countdown_label = f"  ·  {countdown}" if countdown else ""
+                reset_label = f"reset {reset}" if reset else "reset unavailable"
+                summary = f"{label} {remaining}{countdown_label}  ·  {reset_label}"
+                result = ("Mistral Vibe", "#ffb46d", [(summary, rate_detail, color)])
+                break
     print(result)
     return result
 
@@ -440,15 +456,15 @@ def clip_card_text(value, limit):
     return result
 
 
-def queued_seconds(row):
+def queued_seconds(row, now):
     """Read a future auto-continue deadline from a published session.
 
-    Parameters: row - session with an optional queued reset timestamp.
+    Parameters: row - session with an optional queued reset timestamp; now - frame time in UTC.
     Returns: seconds until automatic resume, or None without a future deadline.
     """
-    print(f"row={row}")
+    print(f"row={row} now={now}")
     deadline = parse_iso_instant(row.get("queued_reset_at"))
-    remaining = math.ceil((deadline - datetime.now(timezone.utc)).total_seconds()) if deadline else 0
+    remaining = math.ceil((deadline - now).total_seconds()) if deadline else 0
     result = remaining if remaining > 0 else None
     print(result)
     return result
@@ -477,12 +493,6 @@ def session_progress(row):
         eta = f"~{minutes // 60}h {minutes % 60}m left" if minutes >= 60 else f"~{minutes}m left"
     else:
         eta = "Estimating time"
-    queued = queued_seconds(row)
-    if queued is not None:
-        hours, rest = divmod(queued, 3600)
-        minutes, seconds = divmod(rest, 60)
-        clock = f"{hours}:{minutes:02d}:{seconds:02d}" if hours else f"{minutes}:{seconds:02d}"
-        eta = f"Resumes in {clock}"
     result = (label, fraction, eta)
     print(result)
     return result
@@ -543,15 +553,32 @@ def elapsed_run_time(started_at, now):
     return result
 
 
-def running_entries(snapshot):
-    """Select running sessions and those with a future auto-continue deadline.
+def awaiting_answer(row):
+    """Recognize a session paused at a question for the user.
 
-    Parameters: snapshot - decoded tracker status document.
-    Returns: list of running or scheduled session rows.
+    Parameters: row - published lifecycle row.
+    Returns: whether this row is waiting for an answer.
     """
-    print(f"snapshot={snapshot}")
+    print(f"row={row}")
+    result = row.get("phase") == "ATTN" and row.get("phase_reason") == "awaiting-user-answer"
+    print(result)
+    return result
+
+
+def dashboard_entries(snapshot, now):
+    """Select running, scheduled and unanswered question sessions.
+
+    Parameters: snapshot - decoded tracker status document; now - current time in UTC.
+    Returns: list of session rows paired with remaining wait seconds or None.
+    """
+    print(f"snapshot={snapshot} now={now}")
     rows = snapshot.get("entries", [])
-    result = [row for row in rows if isinstance(row, dict) and (run_phase_is_active(row.get("phase")) or queued_seconds(row) is not None)] if isinstance(rows, list) else []
+    result = []
+    for row in rows if isinstance(rows, list) else ():
+        if isinstance(row, dict):
+            wait_seconds = queued_seconds(row, now)
+            if wait_seconds is not None or awaiting_answer(row) or run_phase_is_active(row.get("phase")):
+                result.append((row, wait_seconds))
     print(result)
     return result
 
@@ -738,7 +765,7 @@ def provider_icon(canvas, kind, scale):
     Returns: Tk image, or None when artwork is unavailable.
     """
     print(f"canvas={canvas} kind={kind} scale={scale}")
-    names = {"codex", "claude", "grok", "qwen", "openrouter", "nvidia", "opencode", "cline", "api"}
+    names = {"codex", "claude", "grok", "qwen", "openrouter", "nvidia", "opencode", "cline", "api", "vibe"}
     name = str(kind or "").lower()
     name = name if name in names else "generic"
     size = max(1, round(20 * scale))
@@ -860,12 +887,16 @@ def draw_daily_activity(canvas, activity, top, width, scale):
     commits = daily.get("commits", {}) if isinstance(daily.get("commits"), dict) else {}
     stars = daily.get("stars", {}) if isinstance(daily.get("stars"), dict) else {}
     tokens = daily.get("tokens", {}) if isinstance(daily.get("tokens"), dict) else {}
+    runtime = daily.get("runtime") if isinstance(daily.get("runtime"), dict) else {}
     margin = 48 * scale
-    canvas.create_text(width - margin, top, anchor="ne", text="★ STARS  /  COMMITS  /  TOKENS", fill="#7d9aab", font=("Sans", int(10 * scale), "bold"))
+    heading = "★ STARS  /  COMMITS  /  TOKENS"
+    if runtime:
+        heading += "  /  AGENT TIME"
+    canvas.create_text(width - margin, top, anchor="ne", text=heading, fill="#7d9aab", font=("Sans", int(10 * scale), "bold"))
     header_y = top + 32 * scale
     start_y = header_y + 20 * scale
     cell_width = (width - 2 * margin - 46 * scale) / 12
-    cell_height = 22 * scale
+    cell_height = (32 if runtime else 22) * scale
     today = date.today()
     sunday = today - timedelta(days=(today.weekday() + 1) % 7)
     weekly = []
@@ -903,10 +934,17 @@ def draw_daily_activity(canvas, activity, top, width, scale):
             meter_bottom = y + cell_height - 3 * scale
             if weekly[week] and meter_bottom > meter_top:
                 canvas.create_rectangle(x + cell_width * .72, max(y, meter_top), x + cell_width - 3 * scale, meter_bottom, fill="#235d61", outline="", tags="activity-token-meter")
+            run = runtime.get(key) if day <= today else None
+            has_run = (isinstance(run, dict) and isinstance(run.get("label"), str)
+                       and re.fullmatch(r"#[0-9a-fA-F]{6}", str(run.get("color", ""))))
             if count or star or token:
                 token_text = format_activity_tokens(token)
                 label = "  ".join(part for part in (f"★{star}" if star else "", str(count) if count else "", token_text if token else "") if part)
-                canvas.create_text(x + cell_width / 2, y + (cell_height - 3 * scale) / 2, text=label, fill="#e0f4ef", font=("Sans", int(8 * scale), "bold"))
+                label_y = y + (8 * scale if has_run else (cell_height - 3 * scale) / 2)
+                canvas.create_text(x + cell_width / 2, label_y, text=label, fill="#e0f4ef", font=("Sans", int(8 * scale), "bold"))
+            if has_run:
+                timer_y = y + (21 * scale if count or star or token else (cell_height - 3 * scale) / 2)
+                canvas.create_text(x + cell_width / 2, timer_y, text=run["label"], fill=run["color"], font=("Sans", int(9 * scale), "bold"), tags="activity-runtime")
     result = start_y + 7 * cell_height + 24 * scale
     print(result)
     return result
@@ -979,7 +1017,7 @@ def workspace_number(row):
 
 
 def draw_dashboard(canvas, snapshot):
-    """Draw a color-coded card for every published agent on the dashboard.
+    """Draw active cards above scheduled cards, ordered by workspace within each group.
 
     Parameters: canvas - Tk drawing surface; snapshot - published agent status document.
     Returns: None.
@@ -990,7 +1028,8 @@ def draw_dashboard(canvas, snapshot):
         canvas._afk_frame_images.clear()
     width = max(canvas.winfo_width(), 1)
     height = max(canvas.winfo_height(), 1)
-    rows = running_entries(snapshot)
+    now = datetime.now(timezone.utc)
+    rows = dashboard_entries(snapshot, now)
     scale = max(0.1, min(2.0, max(1.0, width / 1600), width / 800, height / 600))
     palette = {"RUNNING": "#42e68b", "DONE": "#58d9aa", "WAITING": "#f5c451", "STOPPED": "#ff7185", "ERROR": "#ff7185", "DRAFT": "#a78bfa"}
     canvas.create_rectangle(0, 0, width, 7, fill="#5ee5af", outline="")
@@ -1012,13 +1051,17 @@ def draw_dashboard(canvas, snapshot):
     instance_count = max(declared if isinstance(declared, int) and not isinstance(declared, bool) else 1, len(accounts) if isinstance(accounts, list) else 0)
     active_instances = {
         str(row["codex_instance"])
-        for row in rows
+        for row, _ in rows
         if str(row.get("kind") or "").lower() == "codex"
         and run_phase_is_active(row.get("phase"))
         and row.get("codex_instance")
     }
     limit_lines = codex_limit_lines(codex_status, instance_count, active_instances)
-    vibe_line = vibe_limit_line(codex_status, time.time()) if isinstance(codex_status, dict) else None
+    vibe_active = any(
+        str(row.get("kind") or "").lower() == "vibe" and run_phase_is_active(row.get("phase"))
+        for row, _ in rows
+    )
+    vibe_line = vibe_limit_line(codex_status, time.time(), vibe_active) if isinstance(codex_status, dict) else None
     if vibe_line:
         limit_lines.append(vibe_line)
     rate_top = 97 * scale
@@ -1042,30 +1085,69 @@ def draw_dashboard(canvas, snapshot):
         limit_row += max(1, (len(windows) + 1) // 2)
     gap, margin, top = int(20 * scale), int(48 * scale), int((165 + 50 * limit_rows) * scale)
     card_height = int(155 * scale)
-    cards = [(workspace_number(row), row) for row in rows]
-    cards.sort(key=lambda card: (card[0] == 0, card[0]))
+    cards = sorted(
+        ((workspace_number(row), row, wait) for row, wait in rows),
+        key=lambda card: (card[0] == 0, card[0]),
+    )
+    questions, running, queued_cards = [], [], []
+    for card in cards:
+        workspace, row, wait_seconds = card
+        section = questions if awaiting_answer(row) else queued_cards if wait_seconds is not None else running
+        section.append(card)
+    sections = [(label, group) for label, group in (
+        ("AWAITING ANSWERS", questions), ("RUNNING AGENTS" if questions else "", running), ("", queued_cards)
+    ) if group]
     header_background = canvas.create_rectangle(0, 0, width, top, fill="#0a1421", outline="")
     canvas.tag_lower(header_background)
     canvas.addtag_all("afk-header")
-    footer_top = max(0, height - 230 * scale)
-    max_columns = min(5, max(1, len(cards)), max(1, int((width - 2 * margin) // (300 * scale))))
+    activity = snapshot.get("daily_activity") or {}
+    daily = activity.get("daily") if isinstance(activity, dict) else None
+    runtime = daily.get("runtime") if isinstance(daily, dict) else None
+    footer_height = 300 if isinstance(runtime, dict) and runtime else 230
+    footer_top = max(0, height - footer_height * scale)
+    max_columns = min(5, max([1, *(len(group) for _, group in sections)]),
+                      max(1, int((width - 2 * margin) // (300 * scale))))
     card_stride = card_height + gap
+    heading_height = 24 * scale
+    cards_bottom = top
     for columns in range(1, max_columns + 1):
-        row_count = math.ceil(len(cards) / columns)
-        cards_bottom = top + max(0, row_count * card_stride - gap)
+        section_tops = []
+        cards_bottom = top
+        for label, group in sections:
+            section_tops.append(cards_bottom)
+            cards_bottom += (heading_height if label else 0) + math.ceil(len(group) / columns) * card_stride + gap
+        cards_bottom -= 2 * gap if sections else 0
         if cards_bottom <= footer_top:
             break
     card_width = min((width - margin * 2 - gap * (columns - 1)) / columns, 900 * scale)
     badge_size = int(11 * scale)
-    for index, (workspace, row) in enumerate(cards):
+    frame_time = time.monotonic()
+    question_color = "#ffc456" if int(frame_time) % 2 == 0 else "#b88132"
+    pin_questions = bool(questions and len(sections) > 1
+                         and cards_bottom > footer_top and section_tops[1] + card_stride <= footer_top)
+    if pin_questions:
+        canvas.create_rectangle(0, top, width, section_tops[1], fill="#0a1421", outline="")
+    layout = []
+    for (label, group), group_top in zip(sections, section_tops):
+        for index, card in enumerate(group):
+            layout.append((card, label, index, group_top))
+    for ((workspace, row, wait_seconds), label, index, group_top) in layout:
+        asking = label == "AWAITING ANSWERS"
+        queued = wait_seconds is not None
+        if index == 0:
+            if pin_questions and not asking and group_top == section_tops[1]:
+                canvas.addtag_all("afk-header")
+            if label:
+                canvas.create_text(margin, group_top, anchor="nw", text=label,
+                                   fill="#ffc456" if asking else "#95a8bd",
+                                   font=("Sans", badge_size, "bold"))
         x = margin + (index % columns) * (card_width + gap)
-        y = top + (index // columns) * card_stride
+        y = group_top + (heading_height if label else 0) + (index // columns) * card_stride
         badge = f"W{workspace}" if workspace else "W?"
         badge_color = WORKSPACE_BADGE_COLORS[min(workspace, len(WORKSPACE_BADGE_COLORS)) - 1] if workspace else "#9a9996"
         badge_width = measure_card_text(canvas, badge, badge_size, True)
         phase = str(row.get("phase") or "UNKNOWN").upper()
-        queued = queued_seconds(row) is not None
-        color = "#f5c451" if queued else palette.get(phase, "#8ca3bb")
+        color = question_color if asking else "#f5c451" if queued else palette.get(phase, "#8ca3bb")
         kind = str(row.get("kind") or "agent").upper()
         title = str(row.get("title") or "").strip()
         if not title or title == str(row.get("tmux_name") or row.get("key") or ""):
@@ -1074,7 +1156,14 @@ def draw_dashboard(canvas, snapshot):
         title = clip_card_text(title, max_title)
         project = str(row.get("project_path") or row.get("worktree") or "No project")
         project = clip_card_text(Path(project).name or project, max_title + 5)
-        duration = None if queued else elapsed_run_time(row.get("run_started_at"), datetime.now(timezone.utc))
+        if queued:
+            hours, remainder = divmod(wait_seconds, 3600)
+            minutes, seconds = divmod(remainder, 60)
+            duration = f"-{hours}:{minutes:02d}:{seconds:02d}" if hours else f"-{minutes}:{seconds:02d}"
+        elif type(row.get("paused_elapsed_seconds")) is int:
+            duration = format_run_timer(row["paused_elapsed_seconds"])
+        else:
+            duration = elapsed_run_time(row.get("run_started_at"), now)
         model = str(row.get("model") or "")
         branch = str(row.get("branch") or "")
         progress_label, fraction, eta = session_progress(row)
@@ -1142,13 +1231,15 @@ def draw_dashboard(canvas, snapshot):
         else:
             canvas.create_text(model_x, y + 90 * scale, anchor="nw", text=fit_card_text(canvas, model_text, model_width, int(11 * scale)), fill="#95a8bd", font=("Sans", int(11 * scale)), width=model_width)
         canvas.create_text(x + card_width - 20 * scale, y + 65 * scale, anchor="ne", text=fit_card_text(canvas, progress_label, detail_width, int(10 * scale), True), fill="#e1e8ec", font=("Sans", int(10 * scale), "bold"), width=detail_width, justify="right")
-        canvas.create_text(x + card_width - 20 * scale, y + 95 * scale, anchor="ne", text=fit_card_text(canvas, eta, detail_width, int(11 * scale)), fill="#c1d2df", font=("Sans", int(11 * scale)), width=detail_width, justify="right")
+        if not queued:
+            canvas.create_text(x + card_width - 20 * scale, y + 95 * scale, anchor="ne", text=fit_card_text(canvas, eta, detail_width, int(11 * scale)), fill="#c1d2df", font=("Sans", int(11 * scale)), width=detail_width, justify="right")
         context = row.get("session_context")
         if isinstance(context, dict) and isinstance(context.get("text"), str) and context["text"].strip():
             is_goal = context.get("kind") == "goal"
             context_text = clip_card_text(compact_context_images(context["text"]), max(20, int((card_width - 40 * scale) / (7 * scale))))
             canvas.create_text(x + 20 * scale, y + 121 * scale, anchor="nw", text=fit_card_text(canvas, context_text, card_width - 40 * scale, int(10 * scale)), fill="#c59af4" if is_goal else "#a9bac8", font=("Sans", int(10 * scale)), width=card_width - 40 * scale)
-    visible_height = max(1, footer_top - top)
+    scroll_top = section_tops[1] if pin_questions else top
+    visible_height = max(1, footer_top - scroll_top)
     overflow = max(0, cards_bottom - footer_top)
     if overflow:
         canvas.addtag_all("afk-cards")
@@ -1156,11 +1247,11 @@ def draw_dashboard(canvas, snapshot):
         # Overlap consecutive views so a card split across an edge is later visible whole.
         step = max(1, visible_height / 2)
         pages = math.ceil(overflow / step) + 1
-        offset = min(overflow, (int(time.monotonic() // 8) % pages) * step)
+        offset = min(overflow, (int(frame_time // 8) % pages) * step)
         canvas.move("afk-cards", 0, -offset)
         canvas.tag_raise("afk-header")
     canvas.create_rectangle(0, footer_top, width, height, fill="#0a1421", outline="")
-    draw_daily_activity(canvas, snapshot.get("daily_activity", {}), footer_top, width, scale)
+    draw_daily_activity(canvas, activity, footer_top, width, scale)
     canvas.configure(scrollregion=(0, 0, width, height))
     print(None)
 
@@ -1393,7 +1484,7 @@ def watch():
         is_idle = (idle is not None and idle >= timeout * 1000
                    and (last_captured is None or time.monotonic() - last_captured >= timeout))
         status = read_snapshot(state / "agent_status_snapshot.json") if is_idle else {}
-        should_show = is_idle and bool(running_entries(status))
+        should_show = is_idle and bool(dashboard_entries(status, datetime.now(timezone.utc)))
         if should_show:
             registry = state / "sessions/registry.json"
             snapshot = workspace_snapshot(status, read_snapshot(state / "model_status_bar.json"), read_session_models(registry), read_session_efforts(registry))

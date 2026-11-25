@@ -192,3 +192,67 @@ def test_microstep_changes_refresh_bar_even_when_caption_is_unchanged(tmp_path, 
     assert host.workflow.spec.text() == 'Write code 2 out of 4\nSkipped: Unselected helper'
     assert host.workflow.spec.rectangles(280) != before
     print(None)
+
+
+STALE_TASKS = '''## Tasks
+| Order | Task | Status | Details |
+| --- | --- | --- | --- |
+| 1 | Establish worktree | complete | WT ready |
+| 2 | Plan | in_progress | stale outer row |
+| 3 | Write code | pending | stale outer row |
+| 4 | Write documentation | pending | stale outer row |
+'''
+STALE_MICRO = '''## Microsteps
+| Step | Phase | Feature | Stage | Action | Status | Evidence |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | Write code | f | 3.1 | Baseline tests | complete | passed |
+| 2 | Write code | f | 3.2 | Implement | complete | passed |
+| 3 | Write code | f | 3.3 | Commit | complete | abc1234 |
+| 4 | Write documentation | - | - | README | complete | done |
+| 5 | Write documentation | - | - | Docs commit | complete | def5678 |
+'''
+
+
+def test_stale_task_rows_reconcile_to_complete_from_microsteps(tmp_path):
+    """A plan whose microsteps all finished reports Complete, not a stale Plan row.
+
+    Parameters: tmp_path - isolated workflow project.
+    Returns: None.
+    """
+    print(f'tmp_path={tmp_path}')
+    progress = read_workflow_progress(plan(tmp_path, STALE_TASKS + STALE_MICRO))
+    assert progress.stage == 'Complete'
+    assert progress.label == 'Complete'
+    assert progress.counts == (7, 7)
+    assert all(status == 'complete' for _, status in progress.tasks)
+    print(None)
+
+
+def test_stale_plan_row_advances_to_running_code_microstep(tmp_path):
+    """An in-progress code microstep moves the stage past a stale Plan row.
+
+    Parameters: tmp_path - isolated workflow project.
+    Returns: None.
+    """
+    print(f'tmp_path={tmp_path}')
+    content = (STALE_TASKS + STALE_MICRO).replace(
+        '| 1 | Write code | f | 3.1 | Baseline tests | complete | passed |',
+        '| 1 | Write code | f | 3.1 | Baseline tests | in_progress | running |')
+    progress = read_workflow_progress(plan(tmp_path, content))
+    assert progress.stage == 'Write code'
+    assert progress.label == '3.1 Write tests · 2 out of 3'
+    print(None)
+
+
+def test_plan_without_started_microsteps_stays_in_plan(tmp_path):
+    """A fresh plan whose microsteps are all pending still shows the Plan phase.
+
+    Parameters: tmp_path - isolated workflow project.
+    Returns: None.
+    """
+    print(f'tmp_path={tmp_path}')
+    content = (STALE_TASKS + STALE_MICRO).replace('| complete |', '| pending |')
+    progress = read_workflow_progress(plan(tmp_path, content))
+    assert progress.stage == 'Plan'
+    assert progress.label == '2 Plan'
+    print(None)

@@ -577,6 +577,15 @@ def _session_context_presentation(
                     break
         except (OSError, ValueError, TypeError):
             pass
+    if kind == "vibe":
+        # Vibe has no native goal store; ACC's goal-mode launch prompt
+        # ("Goal: ...") is that session's active goal.
+        from session_prompt_history import vibe_goal_for_session
+        vibe_goal = vibe_goal_for_session(registry_entry)
+        if vibe_goal:
+            goal_known = True
+            goal_active = True
+            objective = vibe_goal
     context = None
     if objective.strip():
         context = {"kind": "goal", "text": " ".join(objective.split())[:240]}
@@ -642,7 +651,7 @@ def _agent_row(
             str(registry_entry.get("project_path") or ""),
             str(env.get("CODEX_HOME") or ""),
         )
-        if runtime_id and kind in {"codex", "qwen", "openrouter", "nvidia", "api", "claude", "grok"}
+        if runtime_id and kind in {"codex", "qwen", "openrouter", "nvidia", "api", "claude", "grok", "vibe"}
         else []
     )
     active_root = linked_worktree_root(worktree)

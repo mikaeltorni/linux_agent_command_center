@@ -84,7 +84,7 @@ class HarnessFamily:
 HARNESS_FAMILIES: tuple[HarnessFamily, ...] = (
     HarnessFamily(
         kind="vibe", title="Mistral Vibe",
-        summary="Native Vibe; sign in on first launch. va1/vx1, va2/vx2 and up to va9/vx9 start independent sessions sharing the same Vibe login. Use -ml4 with -l/-m/-h, or -53 / -53f with -l/-h/-max. For example: vx2 -53f -max fix tests. Select other aliases with --model or VIBE_ACTIVE_MODEL. Goal mode sends 'Goal:' text; Vibe has no Codex native goal state. -ns disables native skills for the launch; global AGENTS.md remains active.",
+        summary="Native Vibe; sign in on first launch. va1/vx1, va2/vx2 and up to va9/vx9 start independent sessions sharing the same Vibe login. Use -ml4 with -l/-m/-h, or -53 / -53f with -l/-h/-max. For example: vx2 -53f -max fix tests. Select other aliases with --model or VIBE_ACTIVE_MODEL. Goal mode sends 'Goal:' text, which ACC tracks as the session's active goal (goal indicator and purple run timer); Vibe has no Codex native goal state. -ns disables native skills for the launch; global AGENTS.md remains active.",
         commands=(HarnessCommand("va", "launch Vibe interactively"), HarnessCommand("vx", "alias for va")),
     ),
     HarnessFamily(
@@ -334,12 +334,15 @@ GLOBAL_ENVIRONMENT: dict[str, str] = {
     "AGENT_COMMAND_CENTER_QWEN_HANDOFF_DELAY": "seconds to wait before handing a queued Local run to the runtime",
     "PHRASE_AUTOMATION_STARTUP_RESTORE": "internal Notes login attach mode; waits for window placement and reports X11 window IDs for the startup grid",
     "AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT": "1 recreates wrapped panes at login; 0 keeps registry rows inactive",
+    "CLAUDE_CLARIFY_VOICE": "shared Claude and Vibe clarification voice (default af_jessica). For Vibe, set it in the ACC tracker environment",
     "CLAUDE_CODE_OAUTH_TOKEN_FILE": "private file containing an optional long-lived token for ACC Claude launches (default ~/.config/claude-code/oauth-token)",
     "VIBE_HOME": "Vibe configuration, skills and login home (default ~/.vibe)",
     "VIBE_ACTIVE_MODEL": "Vibe model alias for new sessions (defaults to Vibe configuration)",
     "VIBE_ENABLED_SKILLS": "Vibe skill allowlist; ACC sets an empty list for va -ns",
     "VIBE_DISABLED_SKILLS": "Vibe skill denylist; ACC sets a wildcard for va -ns",
     "ACC_VIBE_SESSION_ID": "internal ACC registry id used by the Vibe session-start hook",
+    "ACC_VIBE_ADMIN_WORKSPACE_ID": "Mistral admin workspace id whose usage page feeds Vibe tokens into the daily token totals (default 6b685734-9baf-462e-b0d0-4136b5dc5c63)",
+    "ACC_VIBE_ADMIN_USAGE": "set to 0 to disable the daily admin.mistral.ai Vibe token scrape (default enabled)",
     "ACC_CODEX_INSTANCE": "ChatGPT Codex account instance id (ca1/ca2 pin this; 1 is ~/.codex; extra homes from acc ca instance create)",
     "ACC_PROJECT_SHORTCUTS_FILE": "JSON project-path shortcuts file (default ~/projects/phrase_automation/default.json)",
     "ACC_PROJECT_SHORTCUT_PATH": "internal cache of the project path selected by the shortcut helper; do not set manually",

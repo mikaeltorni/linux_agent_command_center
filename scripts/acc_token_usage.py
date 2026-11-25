@@ -6,6 +6,10 @@ OpenCode, and Gemini history shapes Phrase Automation used to scan, plus Grok
 CLI ``inference_done`` records, but it
 does not import or call that project. Counters are reported values only —
 records without a usage field are skipped, never estimated from prompt text.
+Vibe usage is different: it has no local counter, so the ``vibe`` harness is
+fed from the Mistral admin usage console (``admin.mistral.ai`` … ``view=costs``)
+scraped once per local day by ``vibe_admin_usage`` and merged here from its
+cached state, so Vibe tokens count toward the same daily/total token graph.
 
 Codex-family homes map to harness ids (``.codex`` / ``.codex-account-N`` →
 ``codex``, ``.codex-qwen`` → ``qwen``, and so on) so numbered instances never
@@ -31,6 +35,8 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Sequence
 
 from acc_logging_utils import get_logger, log_call
+
+import vibe_admin_usage
 
 logger = get_logger(__name__)
 
@@ -116,34 +122,27 @@ def calendar_day(timestamp: float) -> str:
 
 
 def harness_kind_for_root(name: str) -> str:
-    """Map a CLI home directory name to an ACC harness kind.
+    """Map provider homes and retained usage identifiers to ACC harnesses.
 
-    Numbered Codex accounts (``.codex-account-2``) stay on the Codex harness.
-    Dedicated Codex-family homes keep their own kind.
-
-    Args:
-        name: Basename of a home directory such as ``.codex-account-2``.
-
-    Returns:
-        Harness kind string, or empty when the name is not a known CLI home.
+    Parameters: name - native home basename or retained source label.
+    Returns: harness kind, or an empty string for an unknown source.
     """
-    if name == ".codex-qwen":
-        return "qwen"
-    if name == ".codex-openrouter":
-        return "openrouter"
-    if name == ".codex-nvidia":
-        return "nvidia"
-    if name.startswith(".codex"):
-        return "codex"
-    if name.startswith(".claude"):
-        return "claude"
-    if name == ".grok":
-        return "grok"
-    if name.startswith(".cline"):
-        return "cline"
-    if name == ".gemini":
-        return "gemini"
-    return ""
+    print(f"name={name}")
+    known = {
+        ".codex-qwen": "qwen",
+        ".codex-openrouter": "openrouter",
+        ".codex-nvidia": "nvidia",
+        ".codex-api": "api",
+        ".grok": "grok",
+        ".gemini": "gemini",
+        "opencode": "opencode",
+        "vibe-admin": "vibe",
+    }
+    result = known.get(name, "")
+    if not result:
+        result = next((kind for kind in ("codex", "claude", "cline") if name.startswith("." + kind)), "")
+    print(result)
+    return result
 
 
 def parse_timestamp(value: object) -> float | None:
@@ -495,6 +494,37 @@ def _grok_increments(path: Path) -> tuple[TokenIncrement, ...]:
     return tuple(increments)
 
 
+def _cline_increments(path: Path) -> tuple[TokenIncrement, ...]:
+    """Read dated assistant usage counters from Cline's retained messages.
+
+    Parameters: path - native message transcript.
+    Returns: generated and processed token counts for the recorded messages.
+    """
+    print(f"path={path}")
+    result = []
+    try:
+        document = json.loads(path.read_bytes())
+        messages = document.get("messages", []) if isinstance(document, dict) else []
+        for message in messages:
+            if not isinstance(message, dict) or message.get("role") != "assistant":
+                continue
+            metrics = message.get("metrics")
+            at = parse_timestamp(message.get("ts"))
+            if not isinstance(metrics, dict) or at is None or not math.isfinite(at) or not 0 < at < 32_503_680_000:
+                continue
+            output = metrics.get("outputTokens")
+            generated = output if type(output) is int and output > 0 else 0
+            inputs = (metrics.get(key) for key in ("inputTokens", "cacheReadTokens", "cacheWriteTokens"))
+            processed = generated + sum(value for value in inputs if type(value) is int and value > 0)
+            if processed:
+                result.append(TokenIncrement(at, generated, "cline", "", str(path), processed))
+    except (OSError, ValueError, TypeError) as error:
+        logger.debug("Cannot read Cline usage path=%s error=%s", path, error)
+    increments = tuple(result)
+    print(increments)
+    return increments
+
+
 def _cached_file(
     path: Path, loader: Callable[[], tuple[TokenIncrement, ...]],
 ) -> tuple[TokenIncrement, ...]:
@@ -599,24 +629,28 @@ def _read_source_state(path: Path) -> dict[str, dict[str, dict[str, int]]]:
 def _unique_project_maps(
     sources: dict[str, dict[str, dict[str, int]]],
     identifiers: dict[str, str],
-) -> list[dict[str, dict[str, int]]]:
-    """Choose one most-complete snapshot for each copied Codex session ID."""
-    selected: dict[str, dict[str, dict[str, int]]] = {}
+) -> list[tuple[str, dict[str, dict[str, int]]]]:
+    """Select the most complete retained usage snapshot of each native source.
+
+    Parameters: sources - source paths with project day counts; identifiers -
+        source paths with provider home or registry label.
+    Returns: harness and deduplicated project usage maps.
+    """
+    print(f"sources={object.__repr__(sources)} identifiers={object.__repr__(identifiers)}")
+    selected = {}
+    harnesses = {account: harness_kind_for_root(account) for account in set(identifiers.values())}
     for path, projects in sources.items():
         name = Path(path).name
         account = identifiers.get(path, "")
-        harness = harness_kind_for_root(account) if account else ""
-        key = (
-            f"{harness}:{name}"
-            if harness == "codex" and name.startswith("rollout-")
-            else path
-        )
-        previous = selected.get(key)
+        harness = harnesses.get(account, "")
+        key = f"{harness}:{name}" if harness == "codex" and name.startswith("rollout-") else path
         total = sum(sum(days.values()) for days in projects.values())
-        previous_total = sum(sum(days.values()) for days in previous.values()) if previous else -1
-        if total > previous_total:
-            selected[key] = projects
-    return list(selected.values())
+        previous = selected.get(key)
+        if previous is None or total > previous[0]:
+            selected[key] = (total, harness, projects)
+    result = [(kind, projects) for _, kind, projects in selected.values()]
+    print(f"result sources={len(result)}")
+    return result
 
 
 def _merge_project_maps(
@@ -643,21 +677,67 @@ def _daily_from_projects(by_project: dict[str, dict[str, int]]) -> dict[str, int
     return totals
 
 
+def _local_noon_timestamp(day: str) -> float:
+    """Return the Unix timestamp of local noon on an ISO calendar day.
+
+    Daily aggregates are anchored mid-day so ``calendar_day`` maps them back
+    to the same local day regardless of timezone offset.
+
+    Args:
+        day: ISO local date string such as ``2026-11-25``.
+
+    Returns:
+        Epoch seconds at 12:00 local time on that day.
+    """
+    return datetime.fromisoformat(f"{day}T12:00:00").timestamp()
+
+
+def _vibe_admin_increments(
+    base: Path,
+) -> tuple[dict[str, Any], tuple[TokenIncrement, ...]]:
+    """Read the cached Vibe admin daily tokens and convert them to increments.
+
+    The scrape itself runs once per local day from the activity publisher (see
+    ``acc_activity_stats``); this read-only path only loads the cached state so
+    the fast token scan never blocks on the network.
+
+    Args:
+        base: ACC tracker state directory holding ``vibe_admin_usage.json``.
+
+    Returns:
+        ``(state, increments)`` where increments carry harness ``vibe``, one
+        per cached local day, anchored at local noon.
+    """
+    if not vibe_admin_usage.scraping_enabled():
+        return {}, tuple()
+    state = vibe_admin_usage.load_state(base)
+    identifier = f"{vibe_admin_usage.VIBE_SOURCE_PREFIX}{vibe_admin_usage.workspace_id()}"
+    increments = tuple(
+        TokenIncrement(
+            timestamp=_local_noon_timestamp(day),
+            tokens=amount,
+            harness="vibe",
+            project="",
+            source=identifier,
+            processed_tokens=amount,
+        )
+        for day, amount in sorted(vibe_admin_usage.daily_map(state).items())
+    )
+    return state, increments
+
+
 def collect_usage(
     home: Path | None = None,
     *,
     state_dir: Path | None = None,
 ) -> UsageSnapshot:
-    """Walk CLI histories, retain missing sources, and publish daily totals.
+    """Walk native histories and publish retained workspace and harness totals.
 
-    Args:
-        home: Directory containing CLI history trees.
-        state_dir: ACC tracker state directory for retained sources and the
-            document Phrase Automation reads.
-
-    Returns:
-        Live increments plus aggregated daily/project totals.
+    Parameters: home - optional isolated CLI history root; state_dir - tracker
+        directory for retained and published usage.
+    Returns: current token deltas and retained daily/project totals.
     """
+    print(f"home={home} state_dir={state_dir}")
     root = resolve_usage_home(home)
     base = tracker_state_dir(state_dir)
     state_path = base / SOURCE_STATE_FILENAME
@@ -726,9 +806,30 @@ def collect_usage(
     grok_log = root / ".grok" / "logs" / "unified.jsonl"
     remember(grok_log, _cached_file(grok_log, lambda: _grok_increments(grok_log)), ".grok")
 
+    for path in (root / ".cline/data/sessions").rglob("*.messages.json"):
+        remember(path, _cached_file(path, lambda current=path: _cline_increments(current)), ".cline")
+
+    vibe_state, vibe_increments = _vibe_admin_increments(base)
+    if vibe_increments:
+        identifier = vibe_increments[0].source
+        by_source[identifier] = vibe_increments
+        sources[identifier] = _increments_to_projects(vibe_increments)
+        identifiers.setdefault(identifier, "vibe-admin")
+    else:
+        for stale in [key for key in sources if key.startswith(vibe_admin_usage.VIBE_SOURCE_PREFIX)]:
+            sources.pop(stale, None)
+            identifiers.pop(stale, None)
+
     unique_maps = _unique_project_maps(sources, identifiers)
-    by_project = _merge_project_maps(unique_maps)
+    by_project = _merge_project_maps(projects for _, projects in unique_maps)
     daily = _daily_from_projects(by_project)
+    daily_by_harness: dict[str, dict[str, int]] = {}
+    for kind, projects in unique_maps:
+        if not kind:
+            continue
+        counts = daily_by_harness.setdefault(kind, {})
+        for day, count in _daily_from_projects(projects).items():
+            counts[day] = counts.get(day, 0) + count
     increments = _unique_codex_copies(by_source)
     _write_json_object(state_path, sources)
     _write_json_object(ids_path, identifiers)
@@ -736,7 +837,14 @@ def collect_usage(
         "updated_at": datetime.now(timezone.utc).isoformat(),
         "token_metric": "processed",
         "daily": daily,
+        "daily_by_harness": daily_by_harness,
         "by_project": by_project,
+        "vibe_admin": {
+            "enabled": vibe_admin_usage.scraping_enabled(),
+            "login_required": vibe_admin_usage.needs_login(vibe_state),
+            "fetched_day": vibe_state.get("fetched_day"),
+            "error": vibe_state.get("error"),
+        },
     }
     _write_json_object(base / DAILY_PAYLOAD_FILENAME, payload)
     logger.debug(
@@ -747,7 +855,9 @@ def collect_usage(
         len(increments),
         base / DAILY_PAYLOAD_FILENAME,
     )
-    return UsageSnapshot(increments=increments, daily=daily, by_project=by_project)
+    result = UsageSnapshot(increments=increments, daily=daily, by_project=by_project)
+    print(f"increments={len(increments)} daily={daily} by_project={by_project}")
+    return result
 
 
 def scan_token_increments(home: Path | None = None, *, state_dir: Path | None = None) -> list[TokenIncrement]:

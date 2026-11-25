@@ -1248,7 +1248,7 @@ def test_afk_card_shows_active_session_context(monkeypatch, tmp_path):
 
 
 def test_running_cards_show_matching_provider_logos(monkeypatch, tmp_path):
-    """Render the bundled Codex and Claude logos beside running card titles.
+    """Render the bundled Codex, Claude, and Vibe logos beside running card titles.
 
     Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated tracker state.
     Returns: None.
@@ -1268,14 +1268,16 @@ def test_running_cards_show_matching_provider_logos(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    rows = [{"tmux_name": "one", "phase": "RUNNING", "kind": "codex"}, {"tmux_name": "two", "phase": "RUNNING", "kind": "claude"}, {"tmux_name": "done", "phase": "DONE", "kind": "grok"}]
+    rows = [{"tmux_name": "one", "phase": "RUNNING", "kind": "codex"}, {"tmux_name": "two", "phase": "RUNNING", "kind": "claude"}, {"tmux_name": "vibe-one", "phase": "RUNNING", "kind": "vibe"}, {"tmux_name": "done", "phase": "DONE", "kind": "grok"}]
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": rows}))
     module.watch()
     files = [str(call.kwargs.get("file", "")) for call in tk.PhotoImage.call_args_list]
     assert any(path.endswith("codex.png") for path in files), files
     assert any(path.endswith("claude.png") for path in files), files
+    assert any(path.endswith("vibe.png") for path in files), files
     assert not any(path.endswith("grok.png") for path in files), files
-    assert canvas.create_image.call_count == 2
+    assert not any(path.endswith("generic.png") for path in files), files
+    assert canvas.create_image.call_count == 3
     print(None)
 
 
@@ -1289,7 +1291,7 @@ def test_afk_installer_bundles_provider_logos():
     root = SCRIPT.parent.parent
     installer = (root / "lib" / "afk_indicator.sh").read_text()
     assert "assets/afk-icons" in installer and ".local/share/acc-afk-icons" in installer
-    for kind in ("codex", "claude", "grok", "qwen", "openrouter", "nvidia", "opencode", "cline", "api", "generic"):
+    for kind in ("codex", "claude", "grok", "qwen", "openrouter", "nvidia", "opencode", "cline", "api", "vibe", "generic"):
         assert (root / "assets" / "afk-icons" / f"{kind}.png").is_file(), kind
     print(None)
 
@@ -1392,8 +1394,8 @@ def test_limit_forecasts_show_local_time_color_and_reset_difference(monkeypatch,
     calls = canvas.create_text.call_args_list
     before = next(call for call in calls if "Projected limit" in str(call.kwargs.get("text", "")) and datetime.fromtimestamp(now + 3600).strftime("%H:%M") in str(call.kwargs.get("text", "")))
     after = next(call for call in calls if "Projected limit" in str(call.kwargs.get("text", "")) and datetime.fromtimestamp(now + 10800).strftime("%H:%M") in str(call.kwargs.get("text", "")))
-    assert "02:00" in before.kwargs["text"] and before.kwargs["fill"] == "#ff7185", before
-    assert "01:00" in after.kwargs["text"] and after.kwargs["fill"] == "#42e68b", after
+    assert " · 2h0m before reset" in before.kwargs["text"] and before.kwargs["fill"] == "#ff7185", before
+    assert " · 1h0m after reset" in after.kwargs["text"] and after.kwargs["fill"] == "#42e68b", after
     print(None)
 
 
@@ -1949,6 +1951,8 @@ def test_afk_shows_queued_resume_but_not_ordinary_idle(monkeypatch, tmp_path):
     spec = importlib.util.spec_from_file_location("afk_queued_resume", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "provider_icon", lambda *args: None)
+    monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: None)
     canvas, window = MagicMock(), MagicMock()
     canvas.winfo_width.return_value = 1600
     canvas.winfo_height.return_value = 900
@@ -1959,13 +1963,22 @@ def test_afk_shows_queued_resume_but_not_ordinary_idle(monkeypatch, tmp_path):
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     status = tmp_path / "agent_status_snapshot.json"
-    deadline = (datetime.now(timezone.utc) + timedelta(minutes=4, seconds=12)).isoformat()
+    now = datetime.now(timezone.utc)
+    clock = MagicMock(wraps=datetime)
+    clock.now.return_value = now
+    monkeypatch.setattr(module, "datetime", clock)
+    deadline = (now + timedelta(minutes=4, seconds=12)).isoformat()
     status.write_text(json.dumps({"entries": [{"phase": "WAITING", "title": "Scheduled task", "queued_reset_at": deadline}, {"phase": "DONE", "title": "Idle task"}]}))
     module.watch()
     window.deiconify.assert_called_once()
     texts = [str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list]
     assert "Scheduled task" in texts and "Idle task" not in texts, texts
-    assert any("Resumes in 4:" in text for text in texts), texts
+    timer = next((call for call in canvas.create_text.call_args_list if call.kwargs.get("text") == "-4:12"), None)
+    assert timer is not None, texts
+    title = next(call for call in canvas.create_text.call_args_list if call.kwargs.get("text") == "Scheduled task")
+    assert timer.args == (title.args[0], title.args[1] + 27)
+    assert timer.kwargs["fill"] == "#f5c451"
+    assert all("Resumes in" not in text and text != "Estimating time" for text in texts), texts
     canvas.reset_mock()
     window.reset_mock()
     status.write_text(json.dumps({"entries": [{"phase": "DONE", "title": "Idle task"}, {"phase": "WAITING", "queued_reset_at": "bad deadline"}, {"phase": "WAITING", "queued_reset_at": (datetime.now(timezone.utc) - timedelta(seconds=5)).isoformat()}]}))
@@ -2381,15 +2394,18 @@ def test_afk_reset_countdown_ticks_in_real_time(monkeypatch, tmp_path):
         print(None)
     window.after.side_effect = next_tick
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
-    status = {"generated_at": now, "clis": {"codex": {"instances": [{"id": 1, "windows": [{"label": "5h", "used_percent": 20, "resets_at": now + 3600}, {"label": "week", "used_percent": 40, "resets_at": now + 90061}, {"label": "missing", "used_percent": 10}, {"label": "past", "used_percent": 10, "resets_at": now - 5}]}]}}}
+    status = {"generated_at": now, "clis": {"codex": {"instances": [{"id": 1, "windows": [{"label": "5h", "used_percent": 20, "resets_at": now + 3600}, {"label": "week", "used_percent": 40, "resets_at": now + 90061}, {"label": "long", "used_percent": 40, "resets_at": now + 129600}, {"label": "longer", "used_percent": 40, "resets_at": now + 133200}, {"label": "missing", "used_percent": 10}, {"label": "past", "used_percent": 10, "resets_at": now - 5}]}]}}}
     path = tmp_path / "agentic-cli-status/status.json"
     path.parent.mkdir()
     path.write_text(json.dumps(status))
     module.watch()
     texts = [str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list]
-    assert any("5h" in text and "1:00:00" in text for text in texts), texts
-    assert any("5h" in text and "0:59:59" in text for text in texts), texts
-    assert any("week" in text and "25:01:01" in text for text in texts), texts
+    assert any("5h" in text and " · 1h0m · " in text for text in texts), texts
+    assert any("5h" in text and " · 59:59 · " in text for text in texts), texts
+    assert any("week" in text and " · 25h1m · " in text for text in texts), texts
+    assert any("longer" in text and " · 1d13h · " in text for text in texts), texts
+    assert any("long" in text and " · 1d12h · " in text for text in texts), texts
+    assert any("long" in text and " · 35h59m · " in text for text in texts), texts
     assert any("missing" in text and "reset unavailable" in text for text in texts), texts
     assert any("past" in text and "reset due" in text for text in texts), texts
     print(None)
@@ -2425,7 +2441,7 @@ def test_afk_hides_forecast_when_displayed_remaining_is_zero(monkeypatch, tmp_pa
     module.watch()
     texts = [str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list]
     assert sum("0% left" in text and "reset" in text for text in texts) == 2, texts
-    assert any("1:00:00" in text for text in texts), texts
+    assert any(" · 1h0m · " in text for text in texts), texts
     assert sum("Projected limit" in text for text in texts) == 1, texts
     assert any("1% left" in text for text in texts), texts
     print(None)
@@ -2951,8 +2967,8 @@ def test_afk_cards_use_available_vertical_space(monkeypatch):
     print(None)
 
 
-def test_afk_dashboard_shows_vibe_allowance_and_reset(monkeypatch):
-    """Render the Vibe monthly window from the shared taskbar snapshot.
+def test_afk_dashboard_shows_vibe_monthly_line_like_codex(monkeypatch):
+    """Render the Vibe monthly window in the same style as the Codex limit lines.
 
     Parameters: monkeypatch - isolated canvas fonts and fixed clock.
     Returns: None.
@@ -2966,18 +2982,23 @@ def test_afk_dashboard_shows_vibe_allowance_and_reset(monkeypatch):
     spec = importlib.util.spec_from_file_location("afk_vibe_usage", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    monkeypatch.setattr(module.time, "time", lambda: 1794996464)
+    now = 1794996464
+    monkeypatch.setattr(module.time, "time", lambda: now)
     monkeypatch.setattr(module.tkfont, "Font", lambda **kwargs: SimpleNamespace(measure=lambda text: len(text) * 7))
     canvas = MagicMock()
     canvas.winfo_width.return_value = 1920
     canvas.winfo_height.return_value = 1080
     reset = 1796083200
+    reset_label = datetime.fromtimestamp(reset).astimezone().strftime("%a %H:%M")
+    countdown = "12d13h"
     known = {"available": True, "windows": [{"label": "month", "used_percent": 17.5, "resets_at": reset}]}
-    when = datetime.fromtimestamp(reset).astimezone().strftime("%d %b %Y %H:%M %Z")
+    summary = f"month 82% left · {countdown} · reset {reset_label}"
     for vibe, expected in (
-        (known, {"Mistral Vibe", "Monthly allowance 82.5% left", f"Resets {when}"}),
-        ({**known, "windows": [{"label": "month", "used_percent": 100}]},
-         {"Mistral Vibe", "Monthly allowance 0% left", "Reset time unavailable"}),
+        (known, {"Mistral Vibe", summary}),
+        ({**known, "windows": [{"label": "month", "used_percent": 100, "resets_at": reset}]},
+         {"Mistral Vibe", f"month 0% left · {countdown} · reset {reset_label}"}),
+        ({**known, "windows": [{"label": "month", "used_percent": 42}]},
+         {"Mistral Vibe", "month 58% left · reset unavailable"}),
         ({**known, "stale": True}, set()),
         ({"available": False, "windows": []}, set()),
     ):
@@ -2986,6 +3007,53 @@ def test_afk_dashboard_shows_vibe_allowance_and_reset(monkeypatch):
         texts = {call.kwargs.get("text") for call in canvas.create_text.call_args_list}
         assert expected <= texts, (vibe, texts)
         assert ("Mistral Vibe" in texts) == bool(expected), (vibe, texts)
+    print(None)
+
+
+def test_afk_dashboard_vibe_line_shows_rate_estimation(monkeypatch):
+    """Show the projected monthly limit and observed rate on the Vibe AFK line.
+
+    Parameters: monkeypatch - isolated canvas fonts and fixed clock.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import importlib.util
+    from datetime import datetime
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    spec = importlib.util.spec_from_file_location("afk_vibe_forecast", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    now = 1794996464
+    monkeypatch.setattr(module.time, "time", lambda: now)
+    monkeypatch.setattr(module, "provider_icon", lambda *args: None)
+    monkeypatch.setattr(module.tkfont, "Font", lambda **kwargs: SimpleNamespace(measure=lambda text: len(text) * 7))
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 1920
+    canvas.winfo_height.return_value = 1080
+    reset = 1796083200
+    projected = {"label": "month", "used_percent": 50, "resets_at": reset,
+                 "exhaustion_at": now + 3600, "exhaustion_valid_until": now + 30, "exhaustion_state": "active"}
+    when = datetime.fromtimestamp(now + 3600).astimezone().strftime("%a %H:%M")
+    canvas.reset_mock()
+    module.draw_dashboard(canvas, {"codex_status": {"clis": {"vibe": {"available": True, "windows": [projected]}}}})
+    texts = {call.kwargs.get("text") for call in canvas.create_text.call_args_list}
+    assert "Mistral Vibe" in texts and any(text.startswith("month 50% left") for text in texts), texts
+    assert any(text.startswith("Projected limit") and when in text and " · 12d12h before reset" in text for text in texts), texts
+
+    canvas.reset_mock()
+    running = {"entries": [{"kind": "vibe", "phase": "RUNNING", "workspace": 1, "title": "Vibe session"}]}
+    plain = {"available": True, "windows": [{"label": "month", "used_percent": 50, "resets_at": reset}]}
+    module.draw_dashboard(canvas, {**running, "codex_status": {"clis": {"vibe": plain}}})
+    texts = {call.kwargs.get("text") for call in canvas.create_text.call_args_list}
+    assert "Observed rate · estimating" in texts, texts
+    assert not any(text.startswith("Projected limit") for text in texts), texts
+
+    canvas.reset_mock()
+    module.draw_dashboard(canvas, {"codex_status": {"clis": {"vibe": plain}}})
+    texts = {call.kwargs.get("text") for call in canvas.create_text.call_args_list}
+    assert "Mistral Vibe" in texts and "Observed rate · estimating" not in texts, texts
     print(None)
 
 
@@ -3020,4 +3088,127 @@ def test_workspace_sorted_cards_share_rows(monkeypatch):
     assert cards[0].args[0] < cards[1].args[0] < cards[2].args[0]
     assert cards[2].args[1] < cards[3].args[1] == cards[4].args[1]
     assert cards[3].args[0] == cards[0].args[0] < cards[4].args[0]
+    print(None)
+
+
+def test_waiting_cards_start_a_spaced_group_below_active_cards(monkeypatch):
+    """Place waiting cards in their own row beneath the active sessions.
+
+    Parameters: monkeypatch - isolated desktop probes.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import importlib.util
+    from datetime import datetime, timedelta, timezone
+    from unittest.mock import MagicMock
+
+    spec = importlib.util.spec_from_file_location("afk_waiting_group", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "provider_icon", lambda *args: None)
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 1600
+    canvas.winfo_height.return_value = 900
+    deadline = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+    entries = [
+        {"title": "Wait two", "workspace": 2, "phase": "WAITING", "queued_reset_at": deadline},
+        {"title": "Active six", "workspace": 6, "phase": "RUNNING"},
+        {"title": "Wait one", "workspace": 1, "phase": "WAITING", "queued_reset_at": deadline},
+        {"title": "Active five", "workspace": 5, "phase": "RUNNING"},
+        {"title": "Active four", "workspace": 4, "phase": "RUNNING"},
+        {"title": "Active three", "workspace": 3, "phase": "RUNNING"},
+    ]
+    module.draw_dashboard(canvas, {"entries": entries})
+
+    titles = {entry["title"] for entry in entries}
+    cards = [call for call in canvas.create_text.call_args_list if call.kwargs.get("text") in titles]
+    assert [card.kwargs["text"] for card in cards] == [
+        "Active three", "Active four", "Active five", "Active six", "Wait one", "Wait two",
+    ]
+    active_y = cards[0].args[1]
+    waiting_y = cards[4].args[1]
+    assert all(card.args[1] == active_y for card in cards[:4])
+    assert cards[5].args[1] == waiting_y
+    assert waiting_y - active_y > 155 + 20  # Card height and normal row gap at scale 1.
+    assert cards[4].args[0] == cards[0].args[0]
+    assert cards[5].args[0] == cards[1].args[0]
+    canvas.move.assert_not_called()
+    print(None)
+
+
+def test_question_cards_pulse_above_running_and_scheduled_sessions(monkeypatch):
+    """Show question cards in a spaced top group with a changing highlight.
+
+    Parameters: monkeypatch - isolated clocks and desktop probes.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import importlib.util
+    from datetime import datetime, timedelta, timezone
+    from unittest.mock import MagicMock
+
+    spec = importlib.util.spec_from_file_location("afk_questions", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "provider_icon", lambda *args: None)
+    deadline = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+    question = {"title": "Needs an answer", "workspace": 5, "kind": "vibe",
+                "phase": "ATTN", "phase_reason": "awaiting-user-answer"}
+    entries = [
+        {"title": "Running", "workspace": 1, "phase": "RUNNING"},
+        {"title": "Scheduled", "workspace": 2, "phase": "RATE", "queued_reset_at": deadline},
+        question,
+        {"title": "Other attention", "workspace": 3, "phase": "ATTN", "phase_reason": "attention-pulse"},
+    ]
+    highlights = []
+    for tick in (0, 1):
+        monkeypatch.setattr(module.time, "monotonic", lambda: tick)
+        canvas = MagicMock()
+        canvas.winfo_width.return_value = 1600
+        canvas.winfo_height.return_value = 1100
+        module.draw_dashboard(canvas, {"entries": entries})
+        captions = {call.kwargs.get("text"): call for call in canvas.create_text.call_args_list}
+        assert "Other attention" not in captions
+        question_y = captions["Needs an answer"].args[1]
+        assert captions["AWAITING ANSWERS"].args[1] < question_y
+        assert captions["RUNNING AGENTS"].args[1] > question_y + 155
+        assert captions["Running"].args[1] > question_y + 175
+        assert captions["Scheduled"].args[1] > captions["Running"].args[1]
+        highlights.append(next(
+            call.kwargs["fill"] for call in canvas.create_rectangle.call_args_list
+            if call.args[1] == question_y - 12 and call.args[3] == question_y - 6
+        ))
+    assert highlights[0] != highlights[1]
+    print(None)
+
+
+def test_afk_watcher_stays_visible_for_an_unanswered_question(monkeypatch, tmp_path):
+    """Keep the idle dashboard up when the question is the only live activity.
+
+    Parameters: monkeypatch - isolated desktop and clock; tmp_path - private tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from unittest.mock import MagicMock
+
+    spec = importlib.util.spec_from_file_location("afk_question_only", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    window, canvas, draw = MagicMock(), MagicMock(), MagicMock()
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(return_value=window), Canvas=MagicMock(return_value=canvas)))
+    monkeypatch.setattr(module, "primary_geometry", lambda: None)
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 600000)
+    monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: None)
+    monkeypatch.setattr(module, "activity_socket", lambda: None)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda: None)
+    monkeypatch.setattr(module, "draw_dashboard", draw)
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    row = {"kind": "vibe", "phase": "ATTN", "phase_reason": "awaiting-user-answer"}
+    path = tmp_path / "agent_status_snapshot.json"
+    path.write_text(json.dumps({"entries": [row]}))
+    module.watch()
+    window.deiconify.assert_called_once()
+    assert draw.call_args.args[1]["entries"][0]["phase_reason"] == "awaiting-user-answer"
     print(None)
