@@ -320,6 +320,46 @@ def test_controller_sends_clickable_once_until_it_changes():
     print(None)
 
 
+def test_clickable_state_is_resent_when_the_helper_respawns():
+    """A respawned outline helper must receive CLICKABLE again.
+
+    The controller dedups lines per note id; on helper respawn it clears the
+    other per-note maps so everything is re-sent. ``_clickables`` must be
+    cleared there too, otherwise the fresh helper never grabs the banner
+    window and clicks stop working until the monitor restarts.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    import threading
+
+    client = object.__new__(OutlineFrameController)
+    client._active = {"n1"}
+    client._labels = {"n1": "fp"}
+    client._clickables = {"n1": "1"}
+    client._ages = {}
+    client._tags = {}
+    client._workflows = {}
+    client._progress = {}
+    client._lock = threading.Lock()
+    client._logger = None
+    dead = MagicMock()
+    dead.poll.return_value = 0
+    fresh = MagicMock()
+    fresh.poll.return_value = None
+    client._process = dead
+    client._spawn = lambda: fresh
+
+    stdin = client._ensure()
+    assert stdin is fresh.stdin
+    assert client._clickables == {}
+    assert client.clickable("n1", True) is True
+    written = [call.args[0] for call in fresh.stdin.write.call_args_list]
+    assert written == ["CLICKABLE n1 1\n"]
+    print(None)
+
+
 def test_helper_clickable_verb_stores_and_applies_flag(monkeypatch):
     """CLICKABLE lines update the remembered flag and the live frame host.
 

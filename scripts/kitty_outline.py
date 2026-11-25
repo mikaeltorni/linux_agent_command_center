@@ -1912,9 +1912,12 @@ class OutlineFrameController:
                 try:
                     self._process = self._spawn()
                     # A new helper has no prior frame or label state. Send all
-                    # desired sources again on this sync, including workflow.
+                    # desired sources again on this sync, including workflow
+                    # and the CLICKABLE banner flags (the fresh helper has not
+                    # grabbed any CX banner yet).
                     self._active.clear()
                     self._labels.clear()
+                    self._clickables.clear()
                     self._ages.clear()
                     self._tags.clear()
                     self._workflows.clear()
