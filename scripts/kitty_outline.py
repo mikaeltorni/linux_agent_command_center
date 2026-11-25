@@ -606,6 +606,23 @@ def build_frame_label_line(note_id: str, timer: Any | None) -> str:
     return f"LABEL {outline_id} {r} {g} {b} {int(timer.deadline)} {prefix}"
 
 
+def build_frame_clickable_line(note_id: str, enabled: bool) -> str:
+    """Build one CLICKABLE line for the top-left CX banner click target.
+
+    Args:
+        note_id: Stable outline id the banner belongs to.
+        enabled: True to make the banner record left-clicks.
+
+    Returns:
+        A single protocol line without a trailing newline.
+    """
+    outline_id = (note_id or "").strip()
+    line = f"CLICKABLE {outline_id} {1 if enabled else 0}"
+    print(f"note_id={note_id} enabled={enabled}")
+    print(line)
+    return line
+
+
 def build_frame_progress_line(note_id: str, in_progress: bool) -> str:
     """Build one PROGRESS line for an outlined CLI window.
 
@@ -1830,6 +1847,8 @@ class OutlineFrameController:
         self._active: set[str] = set()
         # note_id → last sent top-left banner fingerprint.
         self._labels: dict[str, str] = {}
+        # note_id → last sent CLICKABLE token ("1"/"0").
+        self._clickables: dict[str, str] = {}
         # note_id → last sent top-right activity-age fingerprint.
         self._ages: dict[str, str] = {}
         # note_id → last sent tags-box fingerprint.
@@ -1954,6 +1973,31 @@ class OutlineFrameController:
                 self._labels.pop(note_id, None)
             else:
                 self._labels[note_id] = fingerprint
+        return ok
+
+    def clickable(self, note_id: str, enabled: bool) -> bool:
+        """Set whether one note's top-left CX banner accepts failover clicks.
+
+        Unchanged tokens are not re-sent.
+
+        Args:
+            note_id: Stable outline id.
+            enabled: True to grab and record left-clicks on the banner.
+
+        Returns:
+            True when a line was written or the state was already current.
+        """
+        if not note_id:
+            return False
+        token = "1" if enabled else "0"
+        if self._clickables.get(note_id) == token:
+            return True
+        ok = self._write(build_frame_clickable_line(note_id, enabled))
+        if ok:
+            if enabled:
+                self._clickables[note_id] = token
+            else:
+                self._clickables.pop(note_id, None)
         return ok
 
     def age(self, note_id: str, age: Any | None) -> bool:
@@ -2086,6 +2130,7 @@ class OutlineFrameController:
         if ok:
             self._active.discard(note_id)
             self._labels.pop(note_id, None)
+            self._clickables.pop(note_id, None)
             self._ages.pop(note_id, None)
             self._tags.pop(note_id, None)
             self._workflows.pop(note_id, None)
@@ -2105,6 +2150,7 @@ class OutlineFrameController:
         if ok:
             self._active.clear()
             self._labels.clear()
+            self._clickables.clear()
             self._ages.clear()
             self._tags.clear()
             self._workflows.clear()
@@ -2120,6 +2166,7 @@ class OutlineFrameController:
         tags: Mapping[str, Any] | None = None,
         workflow_projects: Mapping[str, str] | None = None,
         progress: Mapping[str, bool] | None = None,
+        clickable_labels: Collection[str] | None = None,
     ) -> None:
         """Apply frames for desired note→(x11_id, color); remove the rest.
 
@@ -2136,24 +2183,28 @@ class OutlineFrameController:
             progress: Optional note_id → whether the window is still in
                 progress. Sent before the frame so a finished window is not
                 numbered. Missing maps leave the helper's previous flag.
+            clickable_labels: Optional outline ids whose top-left CX banner
+                accepts failover clicks. Missing ids clear the click target.
 
         Parameters: self - the frame controller; desired - note id to window
             and color; timers - CX banners; ages - activity labels; tags -
             tag boxes; workflow_projects - plan paths; progress - in-progress
-            flags.
+            flags; clickable_labels - clickable CX banner ids.
 
         Returns: None.
         """
         print(
             f"self={object.__repr__(self)} desired={desired} timers={timers} "
             f"ages={ages} tags={tags} workflow_projects={workflow_projects} "
-            f"progress={progress}"
+            f"progress={progress} clickable_labels={clickable_labels}"
         )
+        clickable = set(clickable_labels or ())
         for note_id, (x11_id, color) in desired.items():
             if progress is not None:
                 self.progress(note_id, bool(progress.get(note_id, False)))
             self.upsert(note_id, x11_id, color)
             self.label(note_id, (timers or {}).get(note_id))
+            self.clickable(note_id, note_id in clickable)
             self.age(note_id, (ages or {}).get(note_id))
             self.tags(note_id, (tags or {}).get(note_id))
             self.workflow(note_id, (workflow_projects or {}).get(note_id, ""))
@@ -2427,6 +2478,7 @@ class KittyOutlineSync:
         workflow_projects: Mapping[str, str] | None = None,
         focused_window_id: int | None = None,
         completion_ids: Mapping[str, str] | None = None,
+        clickable_labels: Collection[str] | None = None,
     ) -> dict[str, str]:
         """Sync outlines to match the current In Progress notes and phases.
 
@@ -2451,6 +2503,8 @@ class KittyOutlineSync:
             focused_window_id: Optional X11 focus id override for tests or
                 callers that already sampled the active window. When omitted,
                 this monitor worker probes the active X11 window itself.
+            clickable_labels: Optional outline ids whose top-left CX banner
+                accepts failover clicks (``CLICKABLE`` protocol lines).
 
         Returns:
             Updated applied fingerprint map (also stored on ``self``).
@@ -2460,7 +2514,8 @@ class KittyOutlineSync:
             targets - resolved kitty windows; rate_limit_timers - CX banners;
             activity_ages - age labels; note_tags - tag boxes;
             workflow_projects - plan paths; focused_window_id - focused X11
-            window; completion_ids - done timestamps.
+            window; completion_ids - done timestamps;
+            clickable_labels - clickable CX banner ids.
 
         Returns: the applied fingerprint map.
         """
@@ -2469,7 +2524,8 @@ class KittyOutlineSync:
             f"note_tmux={note_tmux} targets={targets} "
             f"rate_limit_timers={rate_limit_timers} activity_ages={activity_ages} "
             f"note_tags={note_tags} workflow_projects={workflow_projects} "
-            f"focused_window_id={focused_window_id} completion_ids={completion_ids}"
+            f"focused_window_id={focused_window_id} completion_ids={completion_ids} "
+            f"clickable_labels={clickable_labels}"
         )
         resolved_notes: Sequence[OutlineNoteInput]
         if notes is not None:
@@ -2557,6 +2613,7 @@ class KittyOutlineSync:
                 frame_desired, rate_limit_timers, activity_ages, note_tags,
                 workflow_projects,
                 progress=progress_flags,
+                clickable_labels=clickable_labels,
             )
             if fingerprint != previous_frames:
                 self._frame_fingerprint = fingerprint

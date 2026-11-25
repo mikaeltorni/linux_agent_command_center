@@ -94,6 +94,7 @@ from stale_pane_monitor import (
     stale_pane_message,
 )
 from codex_account_instances import selected_instance_id
+import codex_failover
 from worktree_activity import newest_change_epochs
 from worktree_behind import WorktreeBehindCache, compute_unpushed_count
 from session_prompt_history import CODEX_TRANSCRIPT_KINDS
@@ -1720,10 +1721,18 @@ def apply_outlines_from_entries(
             plan = assigned_workflow_path(row) if row.get("project_path") == entry.project_path else None
             workflow_projects[outline_id] = str(plan) if plan else entry.project_path
     try:
-        banners = terminal_banners_for_entries(rows)
+        failover_targets = codex_failover.failover_targets_by_outline_id(
+            registry_rows or []
+        )
+        banners = terminal_banners_for_entries(rows, failover_targets=failover_targets)
     except Exception as exc:  # pragma: no cover - defensive boundary
         logger.warning("terminal banners unavailable: %s", exc)
         banners = {}
+    try:
+        clickable = codex_failover.clickable_outline_ids(registry_rows or [])
+    except Exception as exc:  # pragma: no cover - defensive boundary
+        logger.warning("clickable banners unavailable: %s", exc)
+        clickable = set()
     try:
         ages = activity_ages_for_entries(rows)
     except Exception as exc:  # pragma: no cover - defensive boundary
@@ -1743,6 +1752,7 @@ def apply_outlines_from_entries(
             activity_ages=ages,
             note_tags=tags,
             workflow_projects=workflow_projects,
+            clickable_labels=clickable,
             completion_ids={
                 (e.note_id or e.tmux_name or e.key).strip(): e.ready_completed_at.isoformat()
                 for e in live if e.phase == PHASE_DONE and e.ready_completed_at is not None
@@ -2232,6 +2242,40 @@ def publish_agent_status_tick(
         rate_limit_status=quota,
     )
     history.flush(now=reference)
+    # Banner clicks (CX failover cycle) and rate-limit auto failover are both
+    # driven from this tick so the monitor loop and the one-shot watch path
+    # behave identically. Both are best-effort: a failure must never abort
+    # status publishing.
+    try:
+        click_changes = codex_failover.process_outline_clicks(
+            base, registry_rows, root=base
+        )
+        for change in click_changes:
+            logger.info(
+                "codex failover click session=%s outline=%s target=%s",
+                change.get("session_id"),
+                change.get("outline_id"),
+                change.get("target"),
+            )
+    except Exception as exc:  # pragma: no cover - defensive boundary
+        logger.warning("outline click processing failed: %s", exc)
+    try:
+        failovers = codex_failover.auto_failover_once(
+            registry_rows,
+            quota=quota,
+            now=reference.timestamp(),
+            tmux_has_session=tmux_has_session,
+        )
+        for item in failovers:
+            logger.info(
+                "codex auto failover session=%s from=%s to=%s status=%s",
+                item.get("session_id"),
+                item.get("from_instance"),
+                item.get("to_instance"),
+                item.get("status"),
+            )
+    except Exception as exc:  # pragma: no cover - defensive boundary
+        logger.warning("codex auto failover failed: %s", exc)
     log_phase_transitions(entries)
     snapshot = build_status_snapshot(entries, now=reference)
     attach_session_skills(snapshot, registry_rows, state_dir=base)

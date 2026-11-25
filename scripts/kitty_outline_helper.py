@@ -16,6 +16,7 @@ Protocol (one UTF-8 command per line on stdin)::
     UPSERT <note_id> <x11_window_id> <r> <g> <b> <opacity> <thickness> [completion_iso]
     LABEL <note_id> <r> <g> <b> <deadline_epoch> <base64 prefix>
     LABEL <note_id> -
+    CLICKABLE <note_id> 0|1
     AGE <note_id> <r> <g> <b> <since_epoch>
     AGE <note_id> -
     TAGS <note_id> <r> <g> <b> <base64 names>
@@ -28,7 +29,10 @@ Protocol (one UTF-8 command per line on stdin)::
 
 ``LABEL`` owns the terminal's single top-left status banner. It can carry a
 static ``CXn`` account identity (deadline 0), a rate-limit countdown, or both
-as one composed prefix. ``AGE`` owns the grey top-right "last activity"
+as one composed prefix. ``CLICKABLE`` makes that banner's window accept a
+left-click (passive grab) and append one record to the tracker's
+``outline_clicks.jsonl``; the tracker cycles the session's Codex failover
+target from it. ``AGE`` owns the grey top-right "last activity"
 label, right-aligned but kept clear of the window's minimize/maximize/close
 buttons. ``TAGS`` owns a separate box immediately left of that age label
 with the linked note's catalog display names; an empty/cleared spec takes
@@ -1821,6 +1825,58 @@ class TerminalBannerHost:
             self._workflow_collapsed = not self._workflow_collapsed
         print(None)
 
+    def set_clickable(self, enabled: bool) -> None:
+        """Mark this banner window as a click target for the CX failover cycle.
+
+        Parameters: self - banner host; enabled - whether left-clicks on the
+            banner are grabbed and recorded.
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)} enabled={enabled}")
+        self.clickable = bool(enabled)
+        self._apply_click_grab()
+        print(None)
+
+    def _apply_click_grab(self) -> None:
+        """Synchronize the passive left-click grab with the current window.
+
+        The banner window is recreated whenever X11 drops it, so the grab is
+        re-applied on every placement and released when hidden or destroyed.
+
+        Parameters: self - banner host.
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)}")
+        if self.clickable and self.win and self._click_window != self.win:
+            if self._click_window:
+                _X11.XUngrabButton(self.display.dpy, 1, ANY_MODIFIER, self._click_window)
+            _X11.XGrabButton(
+                self.display.dpy, 1, ANY_MODIFIER, self.win, False, BUTTON_PRESS_MASK,
+                GRAB_MODE_ASYNC, GRAB_MODE_ASYNC, 0, 0,
+            )
+            self._click_window = self.win
+        elif not self.clickable and self._click_window:
+            _X11.XUngrabButton(self.display.dpy, 1, ANY_MODIFIER, self._click_window)
+            self._click_window = 0
+        print(None)
+
+    def record_click(self) -> bool:
+        """Append one click record for this banner to the tracker's journal.
+
+        Parameters: self - banner host whose window received the click.
+        Returns: True when the record was written; False is safe to ignore
+            inside the X11 event loop.
+        """
+        print(f"self={object.__repr__(self)}")
+        try:
+            from codex_failover import record_outline_click
+
+            result = record_outline_click(self.note_id)
+        except Exception:
+            result = False
+        print(result)
+        return result
+
     def __init__(
         self,
         display: X11Display,
@@ -1864,6 +1920,11 @@ class TerminalBannerHost:
         self._last_draw = 0.0
         self._visible = False
         self._line_height = 0
+        # CX-banner click target state: ``clickable`` is the desired state from
+        # the tracker; ``_click_window`` is the window currently holding the
+        # passive grab (recreated windows re-grab on the next placement).
+        self.clickable = False
+        self._click_window = 0
 
     def update_spec(
         self,
@@ -1951,6 +2012,9 @@ class TerminalBannerHost:
             return 0
         if self._workflow_click_window != (self.win if clickable else 0):
             self._set_workflow_clickable(clickable)
+        # Re-assert the CX-banner grab: the window may have been recreated
+        # since the last placement.
+        self._apply_click_grab()
         text_width = max(item[0] for item in extents if item is not None)
         line_height = max(item[1] for item in extents if item is not None)
         ascent = max(item[2] for item in extents if item is not None)
@@ -2092,10 +2156,18 @@ class TerminalBannerHost:
         self._visible = False
         self._last_box = None
         self._last_parent = None
+        if self._click_window:
+            self._apply_click_grab()
 
     def destroy(self) -> None:
         """Destroy the banner window and release its draw context."""
         self._destroy_draw()
+        if self._click_window:
+            try:
+                _X11.XUngrabButton(self.display.dpy, 1, ANY_MODIFIER, self._click_window)
+            except Exception:
+                pass
+            self._click_window = 0
         if self.win:
             self.display.destroy(self.win)
         self.win = 0
@@ -2397,6 +2469,17 @@ class OutlineFrameHost:
     def set_banner(self, banner: BannerSpec | None) -> None:
         """Set (or clear) the countdown shown at the frame's top-left corner."""
         self.banner.update_spec(banner)
+
+    def set_clickable(self, enabled: bool) -> None:
+        """Set whether the top-left CX banner accepts failover clicks.
+
+        Parameters: self - the frame host; enabled - click-target state from
+            the tracker's ``CLICKABLE`` line.
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)} enabled={enabled}")
+        self.banner.set_clickable(enabled)
+        print(None)
 
     def set_index(self, index: IndexSpec | None) -> None:
         """Set (or clear) the workspace number badge left of the CX banner."""
@@ -3077,6 +3160,8 @@ class OutlineHelperApp:
         # Banners can be pushed before (or after) the frame they belong to, so
         # the latest one per note is remembered and re-applied on UPSERT.
         self._banners: dict[str, BannerSpec] = {}
+        # Same late/early arrival for the CX-banner click-target flag.
+        self._clickable: dict[str, bool] = {}
         # Same late/early arrival problem for the top-right activity age.
         self._ages: dict[str, AgeSpec] = {}
         # And for the tags box left of that age label.
@@ -3147,6 +3232,7 @@ class OutlineHelperApp:
                 host.destroy()
             self.frames.clear()
             self._banners.clear()
+            self._clickable.clear()
             self._ages.clear()
             self._tags.clear()
             self._workflows.clear()
@@ -3157,6 +3243,7 @@ class OutlineHelperApp:
         if cmd == "REMOVE" and len(parts) >= 2:
             host = self.frames.pop(parts[1], None)
             self._banners.pop(parts[1], None)
+            self._clickable.pop(parts[1], None)
             self._ages.pop(parts[1], None)
             self._tags.pop(parts[1], None)
             self._workflows.pop(parts[1], None)
@@ -3172,6 +3259,10 @@ class OutlineHelperApp:
             return False
         if cmd == "LABEL" and len(parts) >= 3:
             self._handle_label(parts)
+            print(False)
+            return False
+        if cmd == "CLICKABLE" and len(parts) >= 3:
+            self._handle_clickable(parts)
             print(False)
             return False
         if cmd == "AGE" and len(parts) >= 3:
@@ -3215,6 +3306,7 @@ class OutlineHelperApp:
             else:
                 host.update_spec(spec)
             host.set_banner(self._banners.get(note_id))
+            host.set_clickable(self._clickable.get(note_id, False))
             host.set_age(self._ages.get(note_id))
             host.set_tags(self._tags.get(note_id))
             host.set_workflow_project(self._workflows.get(note_id, ""))
@@ -3291,6 +3383,29 @@ class OutlineHelperApp:
         if host is not None:
             host.set_banner(spec)
             self._place_host(host)
+
+    def _handle_clickable(self, parts: list[str]) -> None:
+        """Apply one ``CLICKABLE`` protocol line.
+
+        ``CLICKABLE <note_id> 1`` makes the frame's top-left CX banner grab
+        left-clicks and record them for the tracker; ``0`` releases the grab.
+        The flag is remembered so a late-arriving UPSERT re-applies it.
+
+        Args:
+            parts: Whitespace-split protocol line.
+        """
+        print(f"self={object.__repr__(self)} parts={parts}")
+        note_id = parts[1]
+        enabled = parts[2] == "1"
+        if enabled:
+            self._clickable[note_id] = True
+        else:
+            self._clickable.pop(note_id, None)
+        host = self.frames.get(note_id)
+        if host is not None:
+            host.set_clickable(enabled)
+            self._place_host(host)
+        print(None)
 
     def _handle_age(self, parts: list[str]) -> None:
         """Apply an AGE protocol line to the helper's titlebar state.

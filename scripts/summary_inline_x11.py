@@ -117,6 +117,15 @@ class InlineSummaryController:
                               if host.workflow.win == event.button.window), None)
                 if panel is not None:
                     panel.toggle_workflow_details()
+                else:
+                    # A clickable CX banner (CLICKABLE 1) records the click so
+                    # the tracker can cycle that session's failover target.
+                    banner = next((getattr(host, "banner", None) for host in frames.values()
+                                   if getattr(host, "banner", None) is not None
+                                   and host.banner.win == event.button.window
+                                   and host.banner.clickable), None)
+                    if banner is not None:
+                        banner.record_click()
             if event.type != 2:
                 continue
             symbol, text = decode_key(self.lib, event.key)

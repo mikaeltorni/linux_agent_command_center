@@ -818,6 +818,18 @@ Use `--` if a literal prompt must start with an option-looking word.
   even when only one of that kind is open (`GK1`, `CC1`, `QA1`, `OA1`, `NA1`,
   `OC1`, `CL1`, `AP1`). If that account is blocked, the same strip adds the
   limit color; non-Codex harnesses also show the limit reason/countdown.
+  When at least two ChatGPT logins are registered, a Codex terminal's `CXn`
+  label is clickable: each click on that top-left banner cycles the session's
+  automatic failover target through the other accounts and finally off
+  (`CX1→2`, then `CX1→3`, then plain `CX1`, …), shown as the `→N` suffix on
+  the label. While a target is set and the session's current account becomes
+  rate limited, the tracker automatically runs the same switch as the manual
+  `acc ca instance retarget N --session SESSION_ID` (rollout hard-link plus
+  `codex resume` in the attached pane), moving the conversation to the
+  target account. The target is stored per session in
+  `~/.local/state/codex-agent-tracker/sessions/registry.json`, so it is
+  remembered for that CLI session across tracker restarts and reboots, and
+  clicking again (or after a reboot) changes or disables it for that session.
   `instance` as the first `ca` word is reserved;
   quote a prompt that must start with that word.
 - `acc s` refreshes configured rate-limit harnesses through

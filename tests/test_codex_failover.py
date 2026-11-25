@@ -1,0 +1,437 @@
+"""Click-driven CX failover: banner clicks cycle, persist, and auto-retarget."""
+
+import ctypes as C
+import json
+import time
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+import pytest
+
+import codex_failover
+import tracker_sessions as sessions
+from kitty_outline import OutlineFrameController, build_frame_clickable_line
+from kitty_outline_helper import BannerSpec, OutlineHelperApp, TerminalBannerHost
+from rate_limit_timer import terminal_banners_for_entries
+
+
+@pytest.fixture
+def state(tmp_path, monkeypatch):
+    """Point the tracker state root and HOME at one isolated directory.
+
+    Parameters: tmp_path - pytest temp dir; monkeypatch - env fixture.
+    Returns: the isolated state root Path.
+    """
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    return tmp_path
+
+
+def _codex_row(state, instance="1", note_id="", tmux_name="acc-failover-test"):
+    """Record one codex session registry row pinned to one instance.
+
+    Parameters: state - state root; instance - ACC_CODEX_INSTANCE pin;
+        note_id - optional in-progress note id; tmux_name - tmux session name.
+    Returns: the registry row dict.
+    """
+    launch_env = {"ACC_CODEX_INSTANCE": str(instance)}
+    if note_id:
+        launch_env["PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID"] = note_id
+    return sessions.record_session(
+        kind="codex",
+        project_path=str(state),
+        project_name="test",
+        summary="failover row",
+        tmux_name=tmux_name,
+        launch_env=launch_env,
+        root=state,
+    )
+
+
+def test_next_failover_target_cycles_instances_then_off():
+    """Clicks walk the other instances in order and finally switch off.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    assert codex_failover.next_failover_target(0, 1, [1, 2, 3]) == 2
+    assert codex_failover.next_failover_target(2, 1, [1, 2, 3]) == 3
+    assert codex_failover.next_failover_target(3, 1, [1, 2, 3]) == 0
+    assert codex_failover.next_failover_target(0, 1, [1, 2]) == 2
+    assert codex_failover.next_failover_target(2, 1, [1, 2]) == 0
+    # A session already on the target falls back to the first other instance.
+    assert codex_failover.next_failover_target(2, 2, [1, 2, 3]) == 1
+    # A single registered instance leaves no failover choice.
+    assert codex_failover.next_failover_target(0, 1, [1]) == 0
+    print(None)
+
+
+def test_record_and_consume_outline_clicks_roundtrip(state):
+    """Clicks are journalled, consumed once, and the journal is cleared.
+
+    Parameters: state - isolated state root fixture.
+    Returns: None.
+    """
+    print(f"state={state}")
+    assert codex_failover.record_outline_click("note-1", state) is True
+    assert codex_failover.record_outline_click("acc-other", state) is True
+    assert codex_failover.record_outline_click("", state) is False
+
+    pending = codex_failover.read_pending_clicks(state)
+    assert [record["note_id"] for record in pending] == ["note-1", "acc-other"]
+
+    consumed = codex_failover.consume_outline_clicks(state)
+    assert consumed == pending
+    assert codex_failover.consume_outline_clicks(state) == []
+    print(None)
+
+
+def test_cycle_session_failover_persists_in_registry(state):
+    """Each cycle stores the next target in the on-disk session row.
+
+    Parameters: state - isolated state root fixture.
+    Returns: None.
+    """
+    print(f"state={state}")
+    row = _codex_row(state, instance="1")
+    assert codex_failover.cycle_session_failover(
+        row["id"], instance_ids=[1, 2, 3], root=state
+    ) == 2
+    stored = sessions.get_session(row["id"], root=state)
+    assert stored["codex_failover_target"] == 2
+    assert codex_failover.cycle_session_failover(
+        row["id"], instance_ids=[1, 2, 3], root=state
+    ) == 3
+    assert codex_failover.cycle_session_failover(
+        row["id"], instance_ids=[1, 2, 3], root=state
+    ) == 0
+    stored = sessions.get_session(row["id"], root=state)
+    assert "codex_failover_target" not in stored
+    print(None)
+
+
+def test_process_outline_clicks_cycles_the_clicked_session(state):
+    """A banner click on the note id cycles that session's failover target.
+
+    Parameters: state - isolated state root fixture.
+    Returns: None.
+    """
+    print(f"state={state}")
+    row = _codex_row(state, instance="1", note_id="note-9")
+    rows = sessions.list_sessions(root=state)
+    codex_failover.record_outline_click("note-9", state)
+    changes = codex_failover.process_outline_clicks(
+        state, rows, root=state, instance_ids=[1, 2, 3]
+    )
+    assert changes == [
+        {"session_id": row["id"], "outline_id": "note-9", "target": 2}
+    ]
+    assert sessions.get_session(row["id"], root=state)["codex_failover_target"] == 2
+
+    # Unknown outline ids are ignored and still consumed.
+    codex_failover.record_outline_click("note-unknown", state)
+    assert codex_failover.process_outline_clicks(
+        state, rows, root=state, instance_ids=[1, 2, 3]
+    ) == []
+    print(None)
+
+
+def test_failover_map_and_clickable_ids(state):
+    """Only Codex sessions with a real choice become clickable / suffixed.
+
+    Parameters: state - isolated state root fixture.
+    Returns: None.
+    """
+    print(f"state={state}")
+    row = _codex_row(state, instance="1", note_id="note-1")
+    other = sessions.record_session(
+        kind="grok",
+        project_path=str(state),
+        project_name="test",
+        summary="grok row",
+        tmux_name="acc-grok-test",
+        root=state,
+    )
+    codex_failover.set_session_failover_target(row["id"], 2, root=state)
+    rows = sessions.list_sessions(root=state)
+
+    targets = codex_failover.failover_targets_by_outline_id(rows)
+    assert targets == {"note-1": 2}
+
+    assert codex_failover.clickable_outline_ids(rows, instance_ids=[1, 2]) == {"note-1"}
+    assert codex_failover.clickable_outline_ids(rows, instance_ids=[1]) == set()
+    # A target equal to the current instance is not a choice: no suffix.
+    codex_failover.set_session_failover_target(row["id"], 1, root=state)
+    fresh_rows = sessions.list_sessions(root=state)
+    assert codex_failover.failover_targets_by_outline_id(fresh_rows) == {}
+    assert other["kind"] == "grok"
+    print(None)
+
+
+def test_instance_blocked_reads_the_accounts_own_poller_window():
+    """Only the exhausted instance counts as blocked, not its sibling.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    now = time.time()
+    status = {
+        "clis": {
+            "codex": {
+                "enabled": True,
+                "instances": [
+                    {
+                        "id": 1,
+                        "windows": [
+                            {"label": "5h", "resets_at": now + 3600, "used_percent": 100}
+                        ],
+                    },
+                    {
+                        "id": 2,
+                        "windows": [
+                            {"label": "5h", "resets_at": now + 3600, "used_percent": 40}
+                        ],
+                    },
+                ],
+            }
+        }
+    }
+    assert codex_failover.instance_blocked(1, status, now=now) is True
+    assert codex_failover.instance_blocked(2, status, now=now) is False
+    print(None)
+
+
+def test_auto_failover_retargets_only_blocked_live_sessions(state, monkeypatch):
+    """The existing retarget runs exactly for the blocked, live, targeted row.
+
+    Parameters: state - isolated state root fixture; monkeypatch - fixture.
+    Returns: None.
+    """
+    print(f"state={state}")
+    blocked_row = _codex_row(state, instance="1", tmux_name="acc-a")
+    healthy_row = _codex_row(state, instance="2", tmux_name="acc-b")
+    same_row = _codex_row(state, instance="2", tmux_name="acc-c")
+    dead_row = _codex_row(state, instance="1", tmux_name="acc-dead")
+    grok_row = sessions.record_session(
+        kind="grok",
+        project_path=str(state),
+        project_name="test",
+        summary="grok",
+        tmux_name="acc-g",
+        root=state,
+    )
+    codex_failover.set_session_failover_target(blocked_row["id"], 2, root=state)
+    codex_failover.set_session_failover_target(healthy_row["id"], 1, root=state)
+    codex_failover.set_session_failover_target(same_row["id"], 2, root=state)
+    codex_failover.set_session_failover_target(dead_row["id"], 2, root=state)
+    codex_failover.set_session_failover_target(grok_row["id"], 2, root=state)
+
+    monkeypatch.setattr(
+        codex_failover, "instance_blocked", lambda instance, _status, now=None: instance == 1
+    )
+    calls = []
+
+    def fake_retarget(session_id, target):
+        calls.append((session_id, target))
+        return 0
+
+    rows = sessions.list_sessions(root=state)
+    live = {"acc-a", "acc-b", "acc-c", "acc-g"}
+    performed = codex_failover.auto_failover_once(
+        rows,
+        quota={},
+        tmux_has_session=lambda name: name in live,
+        retarget_fn=fake_retarget,
+    )
+    # Only acc-a sits on the blocked instance 1 while targeting instance 2;
+    # acc-b runs on the healthy instance 2, acc-c targets itself, acc-dead is
+    # not live, and acc-g is not a Codex session.
+    assert performed == [
+        {
+            "session_id": blocked_row["id"],
+            "from_instance": 1,
+            "to_instance": 2,
+            "status": 0,
+        }
+    ]
+    assert calls == [(blocked_row["id"], 2)]
+    print(None)
+
+
+def test_terminal_banner_shows_the_failover_target_suffix():
+    """The top-left banner reads CX1→2 while a failover target is set.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    entries = [
+        {"note_id": "n1", "tmux_name": "acc-a", "kind": "codex", "codex_instance": "1"}
+    ]
+    banners = terminal_banners_for_entries(entries, status={}, failover_targets={"n1": 2})
+    assert banners["n1"].prefix == "CX1→2"
+    banners = terminal_banners_for_entries(entries, status={}, failover_targets={"n1": 1})
+    assert banners["n1"].prefix == "CX1"
+    banners = terminal_banners_for_entries(entries, status={})
+    assert banners["n1"].prefix == "CX1"
+    print(None)
+
+
+def test_build_frame_clickable_line():
+    """The CLICKABLE protocol line carries the note id and the 0/1 token.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    assert build_frame_clickable_line("n1", True) == "CLICKABLE n1 1"
+    assert build_frame_clickable_line("n1", False) == "CLICKABLE n1 0"
+    print(None)
+
+
+def test_controller_sends_clickable_once_until_it_changes():
+    """Unchanged click-target state is not re-sent on every poll.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    client = object.__new__(OutlineFrameController)
+    client._active = set()
+    client._labels = {}
+    client._clickables = {}
+    client._ages = {}
+    client._tags = {}
+    client._workflows = {}
+    client._progress = {}
+    written = []
+    client._write = lambda line: (written.append(line), True)[1]
+
+    assert client.clickable("n1", True) is True
+    assert client.clickable("n1", True) is True
+    assert client.clickable("n1", False) is True
+    assert client.remove("n1") is True
+
+    assert written == ["CLICKABLE n1 1", "CLICKABLE n1 0", "REMOVE n1"]
+    assert client._clickables == {}
+    print(None)
+
+
+def test_helper_clickable_verb_stores_and_applies_flag(monkeypatch):
+    """CLICKABLE lines update the remembered flag and the live frame host.
+
+    Parameters: monkeypatch - fixture.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    app = object.__new__(OutlineHelperApp)
+    app._clickable = {}
+    app.frames = {}
+    host = SimpleNamespace(set_clickable=MagicMock())
+    app.frames["n1"] = host
+    app._place_host = lambda _host: None
+
+    app._handle_clickable(["CLICKABLE", "n1", "1"])
+    assert app._clickable == {"n1": True}
+    host.set_clickable.assert_called_once_with(True)
+
+    app._handle_clickable(["CLICKABLE", "n1", "0"])
+    assert app._clickable == {}
+    host.set_clickable.assert_called_with(False)
+    print(None)
+
+
+def test_banner_record_click_appends_to_the_state_journal(state):
+    """A clicked CX banner writes one JSON record to outline_clicks.jsonl.
+
+    Parameters: state - isolated state root fixture.
+    Returns: None.
+    """
+    print(f"state={state}")
+    banner = TerminalBannerHost(MagicMock(), "n1", align="left")
+    assert banner.record_click() is True
+    records = codex_failover.read_pending_clicks(state)
+    assert len(records) == 1
+    assert records[0]["note_id"] == "n1"
+    assert isinstance(records[0]["at"], float)
+    print(None)
+
+
+def test_clickable_banner_grabs_and_regrabs_its_window(monkeypatch):
+    """The passive grab follows the banner window across recreations.
+
+    Parameters: monkeypatch - fixture.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import kitty_outline_helper as helper
+
+    fake_x11 = MagicMock()
+    monkeypatch.setattr(helper, "_X11", fake_x11)
+    display = MagicMock()
+    display.text_extents.return_value = (120, 14, 11)
+    banner = TerminalBannerHost(display, "n1", align="left")
+    banner.spec = BannerSpec(prefix="CX1", deadline=0, rgb=(192, 132, 252))
+    banner.win = 7
+    banner._draw = object()
+    banner._ensure_window = lambda: True
+    banner._paint = lambda text, ascent: None
+
+    banner.set_clickable(True)
+    assert banner._click_window == 7
+    assert fake_x11.XGrabButton.call_count == 1
+    assert fake_x11.XGrabButton.call_args[0][3] == 7
+
+    # A recreated window re-grabs on the next placement.
+    banner.win = 9
+    banner.place(100, 200, 800, thickness=4, parent=None, offset=None, now=1.0)
+    assert banner._click_window == 9
+    grabbed_windows = [call[0][3] for call in fake_x11.XGrabButton.call_args_list]
+    assert grabbed_windows == [7, 9]
+
+    banner.set_clickable(False)
+    assert banner._click_window == 0
+    assert fake_x11.XUngrabButton.call_count >= 1
+    print(None)
+
+
+def test_summary_controller_routes_banner_clicks_to_record(monkeypatch):
+    """A left click on a clickable CX banner records a click, not a workflow toggle.
+
+    Parameters: monkeypatch - fixture.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    from summary_inline_x11 import Event, InlineSummaryController
+
+    lib, display = MagicMock(), MagicMock()
+    lib.XPending.side_effect = [1, 0]
+    source = Event()
+    source.button.type = 4
+    source.button.button = 1
+    source.button.window = 7
+    lib.XNextEvent.side_effect = lambda dpy, pointer: C.memmove(
+        pointer, C.byref(source), C.sizeof(source)
+    )
+    controller = InlineSummaryController(display, lib, MagicMock(), MagicMock())
+    banner = SimpleNamespace(win=7, clickable=True, record_click=MagicMock())
+    workflow = SimpleNamespace(win=0, toggle_workflow_details=MagicMock())
+    host = SimpleNamespace(
+        spec=SimpleNamespace(x11_id=42, note_id="acc-a"), banner=banner, workflow=workflow
+    )
+
+    controller.poll({"acc-a": host})
+
+    banner.record_click.assert_called_once_with()
+    workflow.toggle_workflow_details.assert_not_called()
+
+    # A non-clickable banner records nothing.
+    banner.record_click.reset_mock()
+    banner.clickable = False
+    lib.XPending.side_effect = [1, 0]
+    controller.poll({"acc-a": host})
+    banner.record_click.assert_not_called()
+    print(None)
