@@ -143,6 +143,41 @@ def test_process_outline_clicks_cycles_the_clicked_session(state):
     print(None)
 
 
+def test_status_tick_publishes_each_click_before_automatic_failover(state, monkeypatch):
+    """Publish both CX2 labels immediately and honor off on a blocked account.
+
+    Parameters: state - isolated tracker registry; monkeypatch - patches external services.
+    Returns: None.
+    """
+    print(f"state={state} monkeypatch={monkeypatch}")
+    from agent_status_publisher import publish_agent_status_tick
+
+    note_id = "note-cx2"
+    row = _codex_row(state, instance="2", note_id=note_id)
+    session_id = row["id"]
+    codex_failover.set_session_failover_target(session_id, 1, root=state)
+    monkeypatch.setattr(codex_failover, "registered_instance_ids", lambda: [1, 2])
+    blocked = MagicMock(return_value=True)
+    retarget = MagicMock(return_value=0)
+    monkeypatch.setattr(codex_failover, "instance_blocked", blocked)
+    monkeypatch.setattr(codex_failover, "_default_retarget", retarget)
+    sync = MagicMock()
+
+    for expected_label, expected_target, account_blocked in (("CX2", 0, True), ("CX2→1", 1, False)):
+        blocked.return_value = account_blocked
+        assert codex_failover.record_outline_click(note_id, state)
+        publish_agent_status_tick(
+            {"agents": {}}, sessions.list_sessions(root=state), state_dir=state,
+            capture_pane=lambda _: "› \n", tmux_has_session=lambda _: True,
+            outline_sync=sync, activity_state={}, rate_limit_status={}, harness_rates=[],
+        )
+        assert codex_failover.session_failover_target(sessions.get_session(session_id, root=state)) == expected_target
+        retarget.assert_not_called()
+        assert sync.sync.call_args.kwargs["rate_limit_timers"][note_id].prefix == expected_label
+        assert note_id in sync.sync.call_args.kwargs["clickable_labels"]
+    print(None)
+
+
 def test_failover_map_and_clickable_ids(state):
     """Only Codex sessions with a real choice become clickable / suffixed.
 

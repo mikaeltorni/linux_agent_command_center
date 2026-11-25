@@ -166,6 +166,20 @@ def session_failover_target(row: Mapping[str, Any]) -> int:
     return result
 
 
+def _store_failover_target(row: dict[str, Any], target: int) -> None:
+    """Write the selected target into a session row under the registry lock.
+
+    Parameters: row - mutable session row; target - selected account id or zero for off.
+    Returns: None.
+    """
+    print(f"row={object.__repr__(row)} target={target}")
+    if target:
+        row[FAILOVER_FIELD] = target
+    else:
+        row.pop(FAILOVER_FIELD, None)
+    print(None)
+
+
 def set_session_failover_target(
     session_id: str,
     target: int,
@@ -193,11 +207,7 @@ def set_session_failover_target(
         if not entry or not isinstance(entry, dict):
             print(None)
             return None
-        if value:
-            entry[FAILOVER_FIELD] = value
-        else:
-            entry.pop(FAILOVER_FIELD, None)
-        data["sessions"][wanted] = entry
+        _store_failover_target(entry, value)
         result = dict(entry)
     print(result)
     return result
@@ -329,39 +339,29 @@ def registered_instance_ids() -> list[int]:
 def cycle_session_failover(
     session_id: str,
     *,
-    registry_rows: list[Mapping[str, Any]] | None = None,
     instance_ids: list[int] | None = None,
     root: Path | None = None,
 ) -> int:
-    """Advance one session's failover target to the next click state.
+    """Advance the persisted target by one step under the registry lock.
 
-    Parameters: session_id - ACC registry id; registry_rows - rows used to
-        resolve the current instance (loaded from disk when omitted);
-        instance_ids - registered instances (loaded when omitted); root -
-        optional tracker state root.
+    Parameters: session_id - ACC registry id; instance_ids - registered instances
+        (loaded when omitted); root - optional tracker state root.
     Returns: the newly persisted target (0 = off), or 0 unchanged when the
         session is unknown.
     """
-    print(
-        f"session_id={session_id} registry_rows={registry_rows} "
-        f"instance_ids={instance_ids} root={root}"
-    )
-    from tracker_sessions import get_session, list_sessions
+    print(f"session_id={session_id} instance_ids={instance_ids} root={root}")
+    from tracker_sessions import locked_registry
 
-    row = None
-    for candidate in registry_rows or list_sessions(root=root):
-        if str(candidate.get("id") or "") == str(session_id or "").strip():
-            row = dict(candidate)
-            break
-    if row is None:
-        row = get_session(session_id, root=root)
-    if row is None:
-        print(0)
-        return 0
+    wanted = str(session_id or "").strip()
     ids = instance_ids if instance_ids is not None else registered_instance_ids()
-    current = current_instance_of_row(row)
-    target = next_failover_target(session_failover_target(row), current, ids)
-    set_session_failover_target(session_id, target, root=root)
+    with locked_registry(root) as data:
+        row = data["sessions"].get(wanted)
+        if not isinstance(row, dict) or not row:
+            print(0)
+            return 0
+        current = current_instance_of_row(row)
+        target = next_failover_target(session_failover_target(row), current, ids)
+        _store_failover_target(row, target)
     print(target)
     return target
 
@@ -377,7 +377,7 @@ def process_outline_clicks(
 
     This is the tracker-side entrypoint of the click pipeline: the X11
     helper only appends to the clicks file; this function maps each click to
-    its session and persists the next failover target.
+    its session and persists the next failover target in journal order.
 
     Parameters: state_dir - tracker state root holding the clicks file;
         registry_rows - current session registry rows; root - optional
@@ -401,7 +401,6 @@ def process_outline_clicks(
             continue
         target = cycle_session_failover(
             session_id,
-            registry_rows=registry_rows,
             instance_ids=instance_ids,
             root=root,
         )

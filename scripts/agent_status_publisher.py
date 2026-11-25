@@ -2419,6 +2419,10 @@ def publish_agent_status_tick(
                 change.get("outline_id"),
                 change.get("target"),
             )
+        if click_changes:
+            from tracker_sessions import list_sessions
+
+            registry_rows = list_sessions(root=base)
     except Exception as exc:  # pragma: no cover - defensive boundary
         logger.warning("outline click processing failed: %s", exc)
     try:
