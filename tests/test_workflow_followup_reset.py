@@ -450,8 +450,8 @@ def test_background_taskbar_publication_does_not_wait_for_lifecycle_lock(session
         Returns: real published lifecycle snapshot.
         """
         print(f"received_state={received_state} received_rows={received_rows} options={options}")
+        options["now"] = datetime.fromtimestamp(clock["epoch"], timezone.utc)
         result = original(received_state, received_rows, state_dir=destination,
-                          now=datetime.fromtimestamp(clock["epoch"], timezone.utc),
                           capture_pane=lambda name: "› Ask Codex to do anything\n",
                           tmux_has_session=lambda name: True, apply_outlines=False,
                           activity_state={}, rate_limit_status={}, **options)
