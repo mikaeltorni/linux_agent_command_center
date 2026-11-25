@@ -195,7 +195,7 @@ def test_midturn_hook_without_native_turn_id_requires_a_plan_update(session):
     assert args.func(args) == 0
     assert agent_workflow_payload(row)["label"] == "Updating plan · 3.2 Write code · 1 out of 3"
     assert state["agents"]["owned"]["active_started_at"] == "preserved timer"
-    assert plan.read_text() == original
+    assert plan.read_text() == original + "\n\n> Follow-up received: Handle another case\n"
     write_plan(plan, "in_progress", clock["epoch"] + 1)
     clock["epoch"] += 2
     assert args.func(args) == 0
@@ -241,7 +241,7 @@ def test_native_user_message_preserves_progress_during_an_active_turn(session):
     path = plan.parent / "rollout.jsonl"
     tracker.process_session_line(state, path, line)
     assert agent_workflow_payload(row)["label"] == "Updating plan · 3.2 Write code · 1 out of 3"
-    assert plan.read_text() == original
+    assert plan.read_text() == original + "\n\n> Follow-up received: Also handle this case\n"
     revised = write_plan(plan, "in_progress", clock["epoch"] + 1)
     tracker.process_session_line(state, path, line)
     assert agent_workflow_payload(row)["available"] is True

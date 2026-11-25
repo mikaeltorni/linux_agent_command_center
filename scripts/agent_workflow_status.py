@@ -12,9 +12,11 @@ import os
 import re
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
+from html import escape
 from pathlib import Path
 
 WorkflowTask = tuple[str, str]
+PLAN_SIZE_LIMIT = 64_000
 PHASE_NAMES = ('Establish worktree', 'Plan', 'Write code', 'Write documentation')
 STAGE_LABELS = {'3.1': 'Write tests', '3.2': 'Write code', '3.3': 'Commit'}
 STATUSES = frozenset({'pending', 'in_progress', 'complete', 'skipped'})
@@ -309,6 +311,9 @@ def read_workflow_request(source: str | Path) -> dict:
                         result['retained_plan_requested_at_ns'] = retained
                     if document.get('steering') is True:
                         result['steering'] = True
+                    receipt = document.get('steering_receipt_ns')
+                    if type(receipt) is int and receipt > 0:
+                        result['steering_receipt_ns'] = receipt
     except (OSError, UnicodeError, ValueError):
         pass
     print(result)
@@ -327,19 +332,20 @@ def read_workflow_request_time(source: str | Path) -> int:
     return result
 
 
-def open_workflow_plan(plan: Path, requested_at_ns: int) -> None:
+def open_workflow_plan(plan: Path, requested_at_ns: int, last_receipt_ns: int = 0) -> None:
     """Reserve an empty plan for a user turn and preserve the previous file.
 
     Parameters: plan - stable Markdown path; requested_at_ns - turn boundary
-        in nanoseconds, used to identify its archive and recognize early writes.
+        in nanoseconds, used to identify its archive and recognize early writes;
+        last_receipt_ns - prior ACC append to the old plan, if any.
     Returns: None.
     """
-    print(f'plan={plan} requested_at_ns={requested_at_ns}')
+    print(f'plan={plan} requested_at_ns={requested_at_ns} last_receipt_ns={last_receipt_ns}')
     try:
         previous = plan.stat()
     except FileNotFoundError:
         previous = None
-    if previous is not None and previous.st_mtime_ns < requested_at_ns:
+    if previous is not None and (previous.st_mtime_ns < requested_at_ns or previous.st_mtime_ns == last_receipt_ns):
         archive = plan.with_name(f'{plan.stem}.{requested_at_ns}.previous.md')
         plan.rename(archive)
     try:
@@ -350,9 +356,38 @@ def open_workflow_plan(plan: Path, requested_at_ns: int) -> None:
     print(None)
 
 
+def append_workflow_followup(plan: Path, prompt: str, requested_at_ns: int, last_receipt_ns: int) -> int:
+    """Record a steering prompt in the existing file without changing measured rows.
+
+    Parameters: plan - assigned Markdown file; prompt - accepted user input;
+        requested_at_ns - event time; last_receipt_ns - previous ACC append time.
+    Returns: last ACC append timestamp, or zero when there is no applicable receipt.
+    """
+    print(f'plan={plan} prompt={prompt} requested_at_ns={requested_at_ns} last_receipt_ns={last_receipt_ns}')
+    text = ' '.join(prompt.split())
+    excerpt = text[:1000] + ('…' if len(text) > 1000 else '')
+    result = 0
+    if excerpt:
+        entry = f'\n\n> Follow-up received: {escape(excerpt, quote=False)}\n'.encode('utf-8')
+        try:
+            with os.fdopen(os.open(plan, os.O_RDWR | os.O_APPEND | os.O_NOFOLLOW), 'rb+') as stream:
+                observed = os.fstat(stream.fileno())
+                already_updated = observed.st_mtime_ns > requested_at_ns and observed.st_mtime_ns != last_receipt_ns
+                if not already_updated and 0 < observed.st_size <= PLAN_SIZE_LIMIT - len(entry):
+                    stream.seek(max(0, observed.st_size - len(entry)))
+                    if stream.read(len(entry)) != entry:
+                        stream.write(entry)
+                        stream.flush()
+                    result = os.fstat(stream.fileno()).st_mtime_ns
+        except OSError:
+            pass
+    print(result)
+    return result
+
+
 def record_workflow_request(source: str | Path, submitted_at: float, continuation: bool = False,
                             mode: str = '', turn_id: str = '', recovered_plan_ns: int | None = None, *,
-                            new_plan: bool = False, steering: bool = False) -> bool:
+                            new_plan: bool = False, steering: bool = False, prompt: str = '') -> bool:
     """Record turn time and reserve a new plan for a new user turn.
 
     Parameters: source - private workflow path; submitted_at - actual submission epoch;
@@ -360,10 +395,11 @@ def record_workflow_request(source: str | Path, submitted_at: float, continuatio
         mode - parsed task, continue or question activity; turn_id - native identity for reclassification;
         recovered_plan_ns - historical task boundary for a legacy checkpoint recovered from its rollout;
         new_plan - whether a live user-turn start owns a new Markdown file;
-        steering - whether a user prompt applies to a turn already in progress.
+        steering - whether a user prompt applies to a turn already in progress;
+        prompt - real user input to record in an existing plan during steering.
     Returns: True when a newer checkpoint was written, otherwise False.
     """
-    print(f'source={source} submitted_at={submitted_at} continuation={continuation} mode={mode} turn_id={turn_id} recovered_plan_ns={recovered_plan_ns} new_plan={new_plan} steering={steering}')
+    print(f'source={source} submitted_at={submitted_at} continuation={continuation} mode={mode} turn_id={turn_id} recovered_plan_ns={recovered_plan_ns} new_plan={new_plan} steering={steering} prompt={prompt}')
     plan = _plan_path(source)
     requested_at_ns = int(submitted_at * 1_000_000_000)
     if not plan.is_absolute():
@@ -397,14 +433,18 @@ def record_workflow_request(source: str | Path, submitted_at: float, continuatio
                 retained = recovered_plan_ns
             plan_requested = retained if current_mode in {'continue', 'question'} else requested_at_ns
             if new_plan and not same_turn:
-                open_workflow_plan(plan, requested_at_ns)
+                open_workflow_plan(plan, requested_at_ns, previous.get('steering_receipt_ns', 0))
                 plan_requested = requested_at_ns
             elif steering or same_turn:
                 plan_requested = recovered_plan_ns if migration else previous.get('plan_requested_at_ns', 0)
+            receipt = 0
+            if steering:
+                receipt = append_workflow_followup(plan, prompt, requested_at_ns,
+                    previous.get('steering_receipt_ns', 0))
             temporary.write_text(json.dumps({'requested_at_ns': requested_at_ns,
                 'plan_requested_at_ns': plan_requested, 'mode': current_mode,
                 'turn_id': turn_id, 'retained_plan_requested_at_ns': retained,
-                'steering': steering}) + '\n', encoding='utf-8')
+                'steering': steering, 'steering_receipt_ns': receipt}) + '\n', encoding='utf-8')
             temporary.replace(checkpoint)
     except OSError:
         print(False)
@@ -513,7 +553,7 @@ def workflow_request_source(row: dict) -> Path | None:
 def restart_registered_workflow(row: dict, submitted_at: float, state_dir: Path,
                                 continuation: bool = False, mode: str = '', turn_id: str = '',
                                 recovered_plan_ns: int | None = None, *, new_plan: bool = False,
-                                steering: bool = False) -> bool:
+                                steering: bool = False, prompt: str = '') -> bool:
     """Advance a UI checkpoint and directly refresh the owning taskbar row.
 
     Parameters: row - registered session; submitted_at - actual start epoch;
@@ -521,14 +561,15 @@ def restart_registered_workflow(row: dict, submitted_at: float, state_dir: Path,
         mode - parsed activity; turn_id - native turn identity;
         recovered_plan_ns - actual historical task boundary for legacy recovery;
         new_plan - whether the accepted user turn owns a fresh plan file;
-        steering - whether a user prompt applies to a turn already in progress.
+        steering - whether a user prompt applies to a turn already in progress;
+        prompt - accepted user text to record for active work.
     Returns: whether the session's checkpoint advanced.
     """
-    print(f'row={object.__repr__(row)} submitted_at={submitted_at} state_dir={state_dir} continuation={continuation} mode={mode} turn_id={turn_id} recovered_plan_ns={recovered_plan_ns} new_plan={new_plan} steering={steering}')
+    print(f'row={object.__repr__(row)} submitted_at={submitted_at} state_dir={state_dir} continuation={continuation} mode={mode} turn_id={turn_id} recovered_plan_ns={recovered_plan_ns} new_plan={new_plan} steering={steering} prompt={prompt}')
     source = workflow_request_source(row)
     result = source is not None and record_workflow_request(
         source, submitted_at, continuation, mode, turn_id, recovered_plan_ns,
-        new_plan=new_plan, steering=steering)
+        new_plan=new_plan, steering=steering, prompt=prompt)
     if result:
         try:
             from acc_model_status_bar import publish_workflow_request
@@ -578,11 +619,11 @@ def workflow_interaction(progress: WorkflowProgress) -> dict:
     return result
 
 
-def parse_native_workflow_prompt(item: dict, started_turn: str = '') -> tuple[str, float] | None:
+def parse_native_workflow_prompt(item: dict, started_turn: str = '') -> tuple[str, float, str] | None:
     """Read user messages that can change the workflow activity.
 
     Parameters: item - decoded native rollout record; started_turn - observed native turn id.
-    Returns: activity and UTC epoch for genuine user input, or None for other records.
+    Returns: activity, UTC epoch and text for genuine user input, or None for other records.
     """
     print(f'item={item} started_turn={started_turn}')
     result = None
@@ -618,7 +659,7 @@ def parse_native_workflow_prompt(item: dict, started_turn: str = '') -> tuple[st
             stamp = datetime.fromisoformat(item['timestamp'].replace('Z', '+00:00'))
             mode = workflow_prompt_mode(text)
             if stamp.tzinfo:
-                result = mode, stamp.timestamp()
+                result = mode, stamp.timestamp(), text.strip() or '[Image attachment]'
         except (KeyError, ValueError, TypeError, AttributeError):
             pass
     print(result)
@@ -639,11 +680,11 @@ def native_workflow_continuation(payload: dict) -> bool:
     return result
 
 
-def parse_native_goal_creation(item: dict) -> float | None:
+def parse_native_goal_creation(item: dict) -> tuple[float, str] | None:
     """Read a newly created active goal before its first native turn starts.
 
     Parameters: item - decoded native rollout record.
-    Returns: creation event time or None for status changes and other records.
+    Returns: creation event time and goal text, or None for other records.
     """
     print(f'item={item}')
     result = None
@@ -652,12 +693,13 @@ def parse_native_goal_creation(item: dict) -> float | None:
             and payload.get('type') == 'thread_goal_updated'):
         goal = payload.get('goal')
         if (isinstance(goal, dict) and goal.get('status') == 'active'
+                and isinstance(goal.get('objective'), str) and goal['objective'].strip()
                 and goal.get('tokensUsed') == 0 and goal.get('timeUsedSeconds') == 0
                 and type(goal.get('createdAt')) is int and goal['createdAt'] == goal.get('updatedAt')):
             try:
                 stamp = datetime.fromisoformat(item['timestamp'].replace('Z', '+00:00'))
                 if stamp.tzinfo and int(stamp.timestamp()) == goal['createdAt']:
-                    result = stamp.timestamp()
+                    result = stamp.timestamp(), goal['objective']
             except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
                 pass
     print(result)
@@ -788,14 +830,15 @@ class NativeWorkflowStarts:
                         continue
                     if not isinstance(item, dict):
                         continue
-                    goal_at = parse_native_goal_creation(item)
-                    if goal_at is not None:
+                    goal = parse_native_goal_creation(item)
+                    if goal is not None:
+                        goal_at, objective = goal
                         if cursor['active'] and (not latest or goal_at > latest[2]):
                             if bootstrap:
-                                latest_prompt = ('task', goal_at)
+                                latest_prompt = ('task', goal_at, objective)
                             else:
                                 changed += restart_registered_workflow(cursor['row'], goal_at, self.state_dir,
-                                    turn_id=cursor['turn'], steering=True)
+                                    turn_id=cursor['turn'], steering=True, prompt=objective)
                         else:
                             cursor['new_goal'] = True
                         continue
@@ -805,7 +848,7 @@ class NativeWorkflowStarts:
                             latest_prompt = prompt if latest else None
                         elif cursor['active']:
                             changed += restart_registered_workflow(cursor['row'], prompt[1], self.state_dir,
-                                mode=prompt[0], turn_id=cursor['turn'], steering=True)
+                                mode=prompt[0], turn_id=cursor['turn'], steering=True, prompt=prompt[2])
                         continue
                     event = parse_native_workflow_event(item)
                     if event is None:
@@ -832,7 +875,7 @@ class NativeWorkflowStarts:
                         latest[3], turn_id=latest[1], new_plan=not latest[3])
                     if latest_prompt:
                         changed += restart_registered_workflow(cursor['row'], latest_prompt[1], self.state_dir,
-                            mode=latest_prompt[0], turn_id=latest[1], steering=True)
+                            mode=latest_prompt[0], turn_id=latest[1], steering=True, prompt=latest_prompt[2])
             except OSError:
                 continue
         print(changed)
@@ -929,7 +972,7 @@ def read_workflow_progress(source: str | Path) -> WorkflowProgress:
         result = replace(result, interaction_mode=mode, interaction_state='complete' if ended else 'active')
     if request.get('steering') and progress.tasks and not ended:
         try:
-            if plan.stat().st_mtime_ns <= requested_at_ns:
+            if plan.stat().st_mtime_ns <= max(requested_at_ns, request.get('steering_receipt_ns', 0)):
                 result = replace(result, interaction_mode='steering', interaction_state='active')
         except OSError:
             pass
@@ -976,7 +1019,7 @@ def _read_current_workflow_plan(plan: Path, requested_at_ns: int) -> WorkflowPro
             result = WorkflowProgress(awaiting_update=True)
             print(result)
             return result
-        if metadata.st_size > 64_000:
+        if metadata.st_size > PLAN_SIZE_LIMIT:
             result = WorkflowProgress(awaiting_update=bool(requested_at_ns))
             print(result)
             return result

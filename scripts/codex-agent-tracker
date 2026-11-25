@@ -4863,7 +4863,7 @@ def restart_agent_workflow(agent: dict, submitted_at: float, prompt: str = "", d
             continue
         activity = mode or (workflow_prompt_mode(prompt) if prompt else '')
         result = restart_registered_workflow(row, submitted_at, STATE_DIR, continuation, activity,
-                                             turn_id, new_plan=new_plan, steering=steering)
+                                             turn_id, new_plan=new_plan, steering=steering, prompt=prompt)
         if result and prompt:
             agent["workflow_prompt_signature"] = signature
         print(result)
@@ -4904,7 +4904,7 @@ def process_session_line(state: dict, path: Path, line: str) -> bool:
         context['workflow_mode'] = native_prompt[0]
         if agent.get('token'):
             active = not closed_turn and bool(turn_id or agent.get('active_turn'))
-            restart_agent_workflow(agent, native_prompt[1], turn_id=turn_id if active else '',
+            restart_agent_workflow(agent, native_prompt[1], native_prompt[2], turn_id=turn_id if active else '',
                                    new_plan=not active, steering=active, mode=native_prompt[0])
         if item.get('type') == 'response_item':
             print(False)
@@ -4936,11 +4936,12 @@ def process_session_line(state: dict, path: Path, line: str) -> bool:
 
     payload_type = payload.get("type")
     if payload_type == "thread_goal_updated":
-        goal_at = parse_native_goal_creation(item)
-        if goal_at is not None:
+        goal = parse_native_goal_creation(item)
+        if goal is not None:
+            goal_at, objective = goal
             agent = best_agent_for_session(state, path, context.get("cwd"))
             if agent.get("active_turn") and agent.get("token"):
-                restart_agent_workflow(agent, goal_at, turn_id=turn_id, steering=True)
+                restart_agent_workflow(agent, goal_at, objective, turn_id=turn_id, steering=True)
             else:
                 context["workflow_new_goal"] = True
         print(False)
@@ -5082,6 +5083,7 @@ def recover_registered_session_turns(state: dict, files: list[Path]) -> None:
             latest_mode = ''
             plan_requested_ns = 0
             latest_prompt_at = 0.0
+            latest_prompt_text = ''
             new_goal = False
             cwd = ""
             try:
@@ -5098,15 +5100,15 @@ def recover_registered_session_turns(state: dict, files: list[Path]) -> None:
                             cwd = payload.get("cwd") or cwd
                         prompt = parse_native_workflow_prompt(item, latest_start[0] if latest_start else '')
                         if prompt and latest_start and latest_end is None:
-                            latest_mode = prompt[0]
-                            latest_prompt_at = prompt[1]
+                            latest_mode, latest_prompt_at, latest_prompt_text = prompt
                         if item.get("type") != "event_msg":
                             continue
                         if payload.get("type") == "thread_goal_updated":
-                            goal_at = parse_native_goal_creation(item)
-                            if goal_at is not None:
+                            goal = parse_native_goal_creation(item)
+                            if goal is not None:
                                 if latest_start and latest_end is None:
-                                    latest_mode, latest_prompt_at = 'task', goal_at
+                                    latest_mode = 'task'
+                                    latest_prompt_at, latest_prompt_text = goal
                                 else:
                                     new_goal = True
                         if payload.get("type") == "task_started":
@@ -5115,6 +5117,7 @@ def recover_registered_session_turns(state: dict, files: list[Path]) -> None:
                             new_goal = False
                             latest_mode = 'continue' if latest_start[2] else 'task'
                             latest_prompt_at = 0.0
+                            latest_prompt_text = ''
                             if latest_mode == 'task':
                                 started_at = parse_time(latest_start[1])
                                 if started_at:
@@ -5155,7 +5158,7 @@ def recover_registered_session_turns(state: dict, files: list[Path]) -> None:
                     restart_registered_workflow(row, max(started.timestamp(), latest_prompt_at), STATE_DIR,
                         mode=latest_mode, turn_id=latest_start[0], recovered_plan_ns=plan_requested_ns,
                         new_plan=latest_end is None and not latest_start[2] and not latest_prompt_at,
-                        steering=bool(latest_prompt_at))
+                        steering=bool(latest_prompt_at), prompt=latest_prompt_text if latest_end is None else '')
                 if latest_end is None:
                     # Version 2 could synthesize an end from quota polling
                     # while this exact native turn remained open. Re-read it
