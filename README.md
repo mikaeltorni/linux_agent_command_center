@@ -1060,33 +1060,34 @@ Use `--` if a literal prompt must start with an option-looking word.
   From the first tracked terminal frame, an assigned source with a missing,
   unreadable or invalid plan shows a charcoal strip and `Awaiting plan`.
   Actual agent-written rows replace it with measured progress as soon as they
-  are readable. ACC does not create plans or invent completed counts. Switching
-  session sources refreshes the display immediately, so a new session never
-  inherits an earlier session's progress.
-  New implementation requests show `Establish worktree · Awaiting plan` until
-  the agent updates its assigned plan. Explicit `continue`, `cont` and `resume`,
-  automatic goal continuations and reboot recovery retain the task's measured
-  progress and resume its first unfinished action. Native recovery reconstructs
-  older checkpoints from the session's actual task history. A Codex message
-  attached to an already-started native turn keeps the existing plan visible
-  while the agent incorporates the update in the same plan.
-  Every agent turn reads that same authoritative plan, including questions,
-  status requests and approval replies. Questions show a separate blue
-  `Question` / `Question answered` indicator while retaining task counts and
-  plan bytes. In the Kitty workflow overlay, click anywhere in the
+  are readable. Switching session sources refreshes the display immediately.
+
+  Submit a prompt in a wrapped agent terminal such as `ca`. When the agent
+  is idle, ACC archives the preceding plan as a sibling `*.previous.md` file
+  and reserves a fresh Markdown file at the same `ACC_WORKFLOW_FILE` path.
+  The next display frame shows `Establish worktree · Awaiting plan` until
+  the agent writes its workflow tables. This includes a new `/goal`, a
+  question, or an explicit `continue`, `cont` or `resume` prompt. A resume
+  can bring unfinished actions and evidence into the new plan from the archive.
+  Automatic goal continuations and reboot recovery reuse the current plan.
+
+  Submitting a follow-up during active work keeps the current file and
+  displays `Updating plan` with the existing task counts. ACC records the
+  incoming text in the existing file, and the agent updates the relevant rows.
+  The Kitty overlay and taskbar read those updates as they are saved. Questions
+  can also show `Question` or `Question answered` without changing measured
+  task counts. In the Kitty workflow overlay, click anywhere in the
   `Question answered · Complete` box to hide its details. Click the box again
   to restore them. The collapsed box keeps the progress strip and headline,
   with a small down arrow centered in the bottom padding.
   A completed response with unfinished task steps shows
   `Task pending` and the next action; it does not mark those steps skipped or
-  complete. Clear question/status wording and continuation commands are
-  recognized locally; other prompts follow the new-task path.
+  complete.
   The prompt hook, native scanner and independent observer share session-owned
   checkpoints. Changed plans/checkpoints refresh on the next terminal frame,
   and taskbar publication rechecks them before writing. Other sessions remain
   independent. Regression checks:
-  `python3 -m pytest tests/test_workflow_interactions.py
-  tests/test_workflow_goal_continuation.py tests/test_workflow_followup_reset.py -q`.
+  `python3 -m pytest tests/test_workflow_turn_plans.py tests/test_native_workflow_start.py -q`.
   While a stage is `in_progress`, its yellow segment smoothly pulses from
   100% opacity to 30% and back every three seconds. The overlay animates it
   automatically; the caption and other segments stay steady. Completed,
@@ -1969,7 +1970,7 @@ Common environment overrides:
 | `ACC_CODEX_INSTANCE` | `1` | ChatGPT Codex account instance for `ca`/`cx`/`cr`/`cac` and bare `codex` (`ca2` or `cx2` sets this to 2; `1` is `~/.codex`) |
 | `AGENT_COMMAND_CENTER_USE_EXTERNAL_KITTY_DESCRIPTION` | `1` | use `kitty-terminal-description` for prompt title summaries when installed |
 | `PROGRAMMING_PROMPTS_DIR` | `~/projects/programming_prompts` | source tree used by `acc pp`; skills are discovered below the configured family roots |
-| `ACC_WORKFLOW_FILE` | per wrapped session | absolute path to a private plan in tracker state, passed to the agent and used by its terminal overlay |
+| `ACC_WORKFLOW_FILE` | per wrapped session | stable path to the current plan in tracker state, refreshed for idle prompts and updated in place for active follow-ups |
 | `ACC_PP_DEFAULT_SKILLS` | `v2:commits,v2:worktree,v2:workflow,v2:docs,v2:testing,v2:srp,v2:commenting,v2:logging,v2:debug` | evidence-backed V2 policies enabled after provider setup across ACC harnesses; manually selected skills remain intact |
 | `ACC_PP_<HARNESS>` | unset | ORIGINAL per-harness prompt action override; use `CA`, `CCA`, `CLA`, `QA`, `OA`, `NA`, `OCA`, or `GA` |
 | `ACC_PP_V2_<HARNESS>` | unset | V2 per-harness prompt action override using the same harness suffixes |
