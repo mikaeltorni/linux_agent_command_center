@@ -474,12 +474,6 @@ def session_progress(row):
         eta = f"~{minutes // 60}h {minutes % 60}m left" if minutes >= 60 else f"~{minutes}m left"
     else:
         eta = "Estimating time"
-    queued = queued_seconds(row)
-    if queued is not None:
-        hours, rest = divmod(queued, 3600)
-        minutes, seconds = divmod(rest, 60)
-        clock = f"{hours}:{minutes:02d}:{seconds:02d}" if hours else f"{minutes}:{seconds:02d}"
-        eta = f"Resumes in {clock}"
     result = (label, fraction, eta)
     print(result)
     return result
@@ -1065,7 +1059,8 @@ def draw_dashboard(canvas, snapshot):
         badge_color = WORKSPACE_BADGE_COLORS[min(workspace, len(WORKSPACE_BADGE_COLORS)) - 1] if workspace else "#9a9996"
         badge_width = measure_card_text(canvas, badge, badge_size, True)
         phase = str(row.get("phase") or "UNKNOWN").upper()
-        queued = queued_seconds(row) is not None
+        wait_seconds = queued_seconds(row)
+        queued = wait_seconds is not None
         color = "#f5c451" if queued else palette.get(phase, "#8ca3bb")
         kind = str(row.get("kind") or "agent").upper()
         title = str(row.get("title") or "").strip()
@@ -1075,7 +1070,12 @@ def draw_dashboard(canvas, snapshot):
         title = clip_card_text(title, max_title)
         project = str(row.get("project_path") or row.get("worktree") or "No project")
         project = clip_card_text(Path(project).name or project, max_title + 5)
-        duration = None if queued else elapsed_run_time(row.get("run_started_at"), datetime.now(timezone.utc))
+        if queued:
+            hours, remainder = divmod(wait_seconds, 3600)
+            minutes, seconds = divmod(remainder, 60)
+            duration = f"-{hours}:{minutes:02d}:{seconds:02d}" if hours else f"-{minutes}:{seconds:02d}"
+        else:
+            duration = elapsed_run_time(row.get("run_started_at"), datetime.now(timezone.utc))
         model = str(row.get("model") or "")
         branch = str(row.get("branch") or "")
         progress_label, fraction, eta = session_progress(row)
@@ -1143,7 +1143,8 @@ def draw_dashboard(canvas, snapshot):
         else:
             canvas.create_text(model_x, y + 90 * scale, anchor="nw", text=fit_card_text(canvas, model_text, model_width, int(11 * scale)), fill="#95a8bd", font=("Sans", int(11 * scale)), width=model_width)
         canvas.create_text(x + card_width - 20 * scale, y + 65 * scale, anchor="ne", text=fit_card_text(canvas, progress_label, detail_width, int(10 * scale), True), fill="#e1e8ec", font=("Sans", int(10 * scale), "bold"), width=detail_width, justify="right")
-        canvas.create_text(x + card_width - 20 * scale, y + 95 * scale, anchor="ne", text=fit_card_text(canvas, eta, detail_width, int(11 * scale)), fill="#c1d2df", font=("Sans", int(11 * scale)), width=detail_width, justify="right")
+        if not queued:
+            canvas.create_text(x + card_width - 20 * scale, y + 95 * scale, anchor="ne", text=fit_card_text(canvas, eta, detail_width, int(11 * scale)), fill="#c1d2df", font=("Sans", int(11 * scale)), width=detail_width, justify="right")
         context = row.get("session_context")
         if isinstance(context, dict) and isinstance(context.get("text"), str) and context["text"].strip():
             is_goal = context.get("kind") == "goal"

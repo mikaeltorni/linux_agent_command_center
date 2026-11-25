@@ -1952,6 +1952,8 @@ def test_afk_shows_queued_resume_but_not_ordinary_idle(monkeypatch, tmp_path):
     spec = importlib.util.spec_from_file_location("afk_queued_resume", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "provider_icon", lambda *args: None)
+    monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: None)
     canvas, window = MagicMock(), MagicMock()
     canvas.winfo_width.return_value = 1600
     canvas.winfo_height.return_value = 900
@@ -1962,13 +1964,22 @@ def test_afk_shows_queued_resume_but_not_ordinary_idle(monkeypatch, tmp_path):
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     status = tmp_path / "agent_status_snapshot.json"
-    deadline = (datetime.now(timezone.utc) + timedelta(minutes=4, seconds=12)).isoformat()
+    now = datetime.now(timezone.utc)
+    clock = MagicMock(wraps=datetime)
+    clock.now.return_value = now
+    monkeypatch.setattr(module, "datetime", clock)
+    deadline = (now + timedelta(minutes=4, seconds=12)).isoformat()
     status.write_text(json.dumps({"entries": [{"phase": "WAITING", "title": "Scheduled task", "queued_reset_at": deadline}, {"phase": "DONE", "title": "Idle task"}]}))
     module.watch()
     window.deiconify.assert_called_once()
     texts = [str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list]
     assert "Scheduled task" in texts and "Idle task" not in texts, texts
-    assert any("Resumes in 4:" in text for text in texts), texts
+    timer = next((call for call in canvas.create_text.call_args_list if call.kwargs.get("text") == "-4:12"), None)
+    assert timer is not None, texts
+    title = next(call for call in canvas.create_text.call_args_list if call.kwargs.get("text") == "Scheduled task")
+    assert timer.args == (title.args[0], title.args[1] + 27)
+    assert timer.kwargs["fill"] == "#f5c451"
+    assert all("Resumes in" not in text and text != "Estimating time" for text in texts), texts
     canvas.reset_mock()
     window.reset_mock()
     status.write_text(json.dumps({"entries": [{"phase": "DONE", "title": "Idle task"}, {"phase": "WAITING", "queued_reset_at": "bad deadline"}, {"phase": "WAITING", "queued_reset_at": (datetime.now(timezone.utc) - timedelta(seconds=5)).isoformat()}]}))
