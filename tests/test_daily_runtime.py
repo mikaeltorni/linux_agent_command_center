@@ -328,6 +328,14 @@ def test_afk_weekly_runtime_headers_and_meter_geometry(monkeypatch):
     assert first_time[0].args[1] == second_token[0].args[1] == 52
     assert second_time[0].args[1] == first_token[0].args[1] == 164
     assert first_time[0].kwargs["fill"] != first_token[0].kwargs["fill"]
+    assert first_time[0].kwargs["fill"] == "#303756"
+    for meter in first_time:
+        x1, y1, x2, y2 = meter.args
+        cell = next(call for call in rectangles if not call.kwargs.get("tags")
+                    and call.args[0] == x1 and call.args[1] <= y1 < call.args[3])
+        assert x2 < cell.args[2] and y2 == cell.args[3]
+    daily_token = next(call for call in canvas.mock_calls if call.kwargs.get("text") == "1K")
+    assert next(i for i, call in enumerate(canvas.mock_calls) if call.kwargs.get("tags") == "activity-time-meter") < canvas.mock_calls.index(daily_token)
     assert first_time[0].args[2] - first_time[0].args[0] == pytest.approx(
         first_token[0].args[2] - first_token[0].args[0]
     )
