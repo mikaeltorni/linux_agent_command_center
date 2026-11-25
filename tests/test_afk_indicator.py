@@ -1,5 +1,6 @@
 """Public checks for the AFK status indicator."""
 import json
+import math
 import os
 import subprocess
 import sys
@@ -2951,8 +2952,8 @@ def test_afk_cards_use_available_vertical_space(monkeypatch):
     print(None)
 
 
-def test_afk_dashboard_shows_vibe_allowance_and_reset(monkeypatch):
-    """Render the Vibe monthly window from the shared taskbar snapshot.
+def test_afk_dashboard_shows_vibe_monthly_line_like_codex(monkeypatch):
+    """Render the Vibe monthly window in the same style as the Codex limit lines.
 
     Parameters: monkeypatch - isolated canvas fonts and fixed clock.
     Returns: None.
@@ -2966,18 +2967,25 @@ def test_afk_dashboard_shows_vibe_allowance_and_reset(monkeypatch):
     spec = importlib.util.spec_from_file_location("afk_vibe_usage", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    monkeypatch.setattr(module.time, "time", lambda: 1794996464)
+    now = 1794996464
+    monkeypatch.setattr(module.time, "time", lambda: now)
     monkeypatch.setattr(module.tkfont, "Font", lambda **kwargs: SimpleNamespace(measure=lambda text: len(text) * 7))
     canvas = MagicMock()
     canvas.winfo_width.return_value = 1920
     canvas.winfo_height.return_value = 1080
     reset = 1796083200
+    reset_label = datetime.fromtimestamp(reset).astimezone().strftime("%a %H:%M")
+    hours, remainder = divmod(math.ceil(reset - now), 3600)
+    minutes, seconds = divmod(remainder, 60)
+    countdown = f"{hours}:{minutes:02d}:{seconds:02d}"
     known = {"available": True, "windows": [{"label": "month", "used_percent": 17.5, "resets_at": reset}]}
-    when = datetime.fromtimestamp(reset).astimezone().strftime("%d %b %Y %H:%M %Z")
+    summary = f"month 82% left · {countdown} · reset {reset_label}"
     for vibe, expected in (
-        (known, {"Mistral Vibe", "Monthly allowance 82.5% left", f"Resets {when}"}),
-        ({**known, "windows": [{"label": "month", "used_percent": 100}]},
-         {"Mistral Vibe", "Monthly allowance 0% left", "Reset time unavailable"}),
+        (known, {"Mistral Vibe", summary}),
+        ({**known, "windows": [{"label": "month", "used_percent": 100, "resets_at": reset}]},
+         {"Mistral Vibe", f"month 0% left · {countdown} · reset {reset_label}"}),
+        ({**known, "windows": [{"label": "month", "used_percent": 42}]},
+         {"Mistral Vibe", "month 58% left · reset unavailable"}),
         ({**known, "stale": True}, set()),
         ({"available": False, "windows": []}, set()),
     ):
@@ -2986,6 +2994,53 @@ def test_afk_dashboard_shows_vibe_allowance_and_reset(monkeypatch):
         texts = {call.kwargs.get("text") for call in canvas.create_text.call_args_list}
         assert expected <= texts, (vibe, texts)
         assert ("Mistral Vibe" in texts) == bool(expected), (vibe, texts)
+    print(None)
+
+
+def test_afk_dashboard_vibe_line_shows_rate_estimation(monkeypatch):
+    """Show the projected monthly limit and observed rate on the Vibe AFK line.
+
+    Parameters: monkeypatch - isolated canvas fonts and fixed clock.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import importlib.util
+    from datetime import datetime
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    spec = importlib.util.spec_from_file_location("afk_vibe_forecast", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    now = 1794996464
+    monkeypatch.setattr(module.time, "time", lambda: now)
+    monkeypatch.setattr(module, "provider_icon", lambda *args: None)
+    monkeypatch.setattr(module.tkfont, "Font", lambda **kwargs: SimpleNamespace(measure=lambda text: len(text) * 7))
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 1920
+    canvas.winfo_height.return_value = 1080
+    reset = 1796083200
+    projected = {"label": "month", "used_percent": 50, "resets_at": reset,
+                 "exhaustion_at": now + 3600, "exhaustion_valid_until": now + 30, "exhaustion_state": "active"}
+    when = datetime.fromtimestamp(now + 3600).astimezone().strftime("%a %H:%M")
+    canvas.reset_mock()
+    module.draw_dashboard(canvas, {"codex_status": {"clis": {"vibe": {"available": True, "windows": [projected]}}}})
+    texts = {call.kwargs.get("text") for call in canvas.create_text.call_args_list}
+    assert "Mistral Vibe" in texts and any(text.startswith("month 50% left") for text in texts), texts
+    assert any(text.startswith("Projected limit") and when in text and "before reset" in text for text in texts), texts
+
+    canvas.reset_mock()
+    running = {"entries": [{"kind": "vibe", "phase": "RUNNING", "workspace": 1, "title": "Vibe session"}]}
+    plain = {"available": True, "windows": [{"label": "month", "used_percent": 50, "resets_at": reset}]}
+    module.draw_dashboard(canvas, {**running, "codex_status": {"clis": {"vibe": plain}}})
+    texts = {call.kwargs.get("text") for call in canvas.create_text.call_args_list}
+    assert "Observed rate · estimating" in texts, texts
+    assert not any(text.startswith("Projected limit") for text in texts), texts
+
+    canvas.reset_mock()
+    module.draw_dashboard(canvas, {"codex_status": {"clis": {"vibe": plain}}})
+    texts = {call.kwargs.get("text") for call in canvas.create_text.call_args_list}
+    assert "Mistral Vibe" in texts and "Observed rate · estimating" not in texts, texts
     print(None)
 
 

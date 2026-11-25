@@ -2775,8 +2775,12 @@ visible. Enterprise/Edu flexible pricing has no fixed limits, but the account
 plan label alone does not identify whether flexible pricing applies.
 
 When the sibling taskbar poller has a current Mistral Vibe reading, the AFK
-display also shows the monthly Vibe Code allowance remaining and the local
-reset date and time. Sign in with `va`, then run
+display also shows a `Mistral Vibe` row styled like the Codex account rows:
+the monthly window's remaining percentage, a live countdown and the local
+reset time on one line, with a rate detail underneath. While a Vibe session
+is running, the poller estimates when the monthly allowance will run out and
+the detail shows the projected limit (red when it falls before reset) or the
+observed rate, the same as the Codex windows. Sign in with `va`, then run
 `bash ../linux_taskbar_agentic_coding_cli_status_bar/install.sh --select vibe_monitor`
 from the ACC checkout and restart the poller with
 `systemctl --user restart agentic-cli-status.service`. The AFK display uses

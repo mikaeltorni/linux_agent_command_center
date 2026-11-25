@@ -389,40 +389,37 @@ def codex_limit_lines(status, instance_count, active_instances):
     return result
 
 
-def vibe_limit_line(status, now):
-    """Format the Vibe monthly allowance for the AFK usage panel.
+def vibe_limit_line(status, now, active=False):
+    """Summarize the Vibe monthly window like a Codex account row, with rate detail.
 
-    Parameters: status - taskbar status document; now - current epoch seconds.
+    Parameters: status - taskbar status document; now - current epoch seconds; active - whether a Vibe session is currently running.
     Returns: the Vibe row when a current reading exists, otherwise None.
     """
-    print(f"status={status} now={now}")
+    print(f"status={status} now={now} active={active}")
     clis = status.get("clis")
     vibe = clis.get("vibe") if isinstance(clis, dict) else None
     result = None
     if isinstance(vibe, dict) and vibe.get("available") is True and not vibe.get("stale") and not vibe.get("error"):
         windows = vibe.get("windows")
         for window in windows if isinstance(windows, list) else ():
-            if not isinstance(window, dict) or window.get("label") != "month":
+            if not isinstance(window, dict):
                 continue
             used = finite_number(window.get("used_percent"))
-            if used is None or used < 0:
-                continue
-            reset = finite_number(window.get("resets_at"))
-            remaining = f"{max(0, 100 - used):.2f}".rstrip("0").rstrip(".")
-            summary = f"Monthly allowance {remaining}% left"
-            reset_text = "Reset time unavailable"
-            if reset is not None:
-                try:
-                    when = datetime.fromtimestamp(reset).astimezone().strftime("%d %b %Y %H:%M %Z")
-                    if reset <= now:
-                        summary = "Monthly allowance refreshing"
-                        reset_text = f"Reset due · {when}"
-                    else:
-                        reset_text = f"Resets {when}"
-                except (OverflowError, OSError, ValueError):
-                    pass
-            result = ("Mistral Vibe", "#ffb46d", [(summary, reset_text, "#b6c8d8")])
-            break
+            reset = local_timestamp(window.get("resets_at"))
+            if used is not None or reset is not None:
+                label = str(window.get("label") or "month")
+                remaining_percent = max(0, min(100, round(100 - used))) if used is not None else None
+                if remaining_percent == 0:
+                    rate_detail, color = None, "#b6c8d8"
+                else:
+                    rate_detail, color = quota_rate_text(window, now, bool(vibe.get("stale")), active)
+                remaining = f"{remaining_percent}% left" if remaining_percent is not None else "usage unavailable"
+                countdown = reset_countdown(window.get("resets_at"), now)
+                countdown_label = f"  ·  {countdown}" if countdown else ""
+                reset_label = f"reset {reset}" if reset else "reset unavailable"
+                summary = f"{label} {remaining}{countdown_label}  ·  {reset_label}"
+                result = ("Mistral Vibe", "#ffb46d", [(summary, rate_detail, color)])
+                break
     print(result)
     return result
 
@@ -1018,7 +1015,11 @@ def draw_dashboard(canvas, snapshot):
         and row.get("codex_instance")
     }
     limit_lines = codex_limit_lines(codex_status, instance_count, active_instances)
-    vibe_line = vibe_limit_line(codex_status, time.time()) if isinstance(codex_status, dict) else None
+    vibe_active = any(
+        str(row.get("kind") or "").lower() == "vibe" and run_phase_is_active(row.get("phase"))
+        for row in rows
+    )
+    vibe_line = vibe_limit_line(codex_status, time.time(), vibe_active) if isinstance(codex_status, dict) else None
     if vibe_line:
         limit_lines.append(vibe_line)
     rate_top = 97 * scale
