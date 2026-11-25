@@ -2784,7 +2784,11 @@ metadata is unavailable, it shows the track alone. When playback is idle it
 shows “No song playing” without the icon. At the
 bottom, a pinned twelve-week activity grid uses ACC’s shared daily commit, star and
 token snapshot, the same source used by Phrase Automation Notes. Weeks run
-newest first; their headers and teal meters summarize weekly token usage. Token
+newest first. Each header shows total tokens and active agent time for that
+week through the latest elapsed day. The amber time meter on the left and
+the teal token meter on the right are equally wide. Each fills from the
+bottom relative to the busiest visible week for its metric. A time total that
+includes estimated days starts with `~`. Token
 totals of one billion or more use two decimal places (for example, `1.50B`);
 million totals below 100 million use one decimal (for example, `99.9M`),
 while totals from 100 million to below one billion use whole millions (for
