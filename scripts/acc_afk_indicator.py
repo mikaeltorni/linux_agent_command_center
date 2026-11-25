@@ -868,12 +868,16 @@ def draw_daily_activity(canvas, activity, top, width, scale):
     commits = daily.get("commits", {}) if isinstance(daily.get("commits"), dict) else {}
     stars = daily.get("stars", {}) if isinstance(daily.get("stars"), dict) else {}
     tokens = daily.get("tokens", {}) if isinstance(daily.get("tokens"), dict) else {}
+    runtime = daily.get("runtime") if isinstance(daily.get("runtime"), dict) else {}
     margin = 48 * scale
-    canvas.create_text(width - margin, top, anchor="ne", text="★ STARS  /  COMMITS  /  TOKENS", fill="#7d9aab", font=("Sans", int(10 * scale), "bold"))
+    heading = "★ STARS  /  COMMITS  /  TOKENS"
+    if runtime:
+        heading += "  /  AGENT TIME"
+    canvas.create_text(width - margin, top, anchor="ne", text=heading, fill="#7d9aab", font=("Sans", int(10 * scale), "bold"))
     header_y = top + 32 * scale
     start_y = header_y + 20 * scale
     cell_width = (width - 2 * margin - 46 * scale) / 12
-    cell_height = 22 * scale
+    cell_height = (32 if runtime else 22) * scale
     today = date.today()
     sunday = today - timedelta(days=(today.weekday() + 1) % 7)
     weekly = []
@@ -911,10 +915,17 @@ def draw_daily_activity(canvas, activity, top, width, scale):
             meter_bottom = y + cell_height - 3 * scale
             if weekly[week] and meter_bottom > meter_top:
                 canvas.create_rectangle(x + cell_width * .72, max(y, meter_top), x + cell_width - 3 * scale, meter_bottom, fill="#235d61", outline="", tags="activity-token-meter")
+            run = runtime.get(key) if day <= today else None
+            has_run = (isinstance(run, dict) and isinstance(run.get("label"), str)
+                       and re.fullmatch(r"#[0-9a-fA-F]{6}", str(run.get("color", ""))))
             if count or star or token:
                 token_text = format_activity_tokens(token)
                 label = "  ".join(part for part in (f"★{star}" if star else "", str(count) if count else "", token_text if token else "") if part)
-                canvas.create_text(x + cell_width / 2, y + (cell_height - 3 * scale) / 2, text=label, fill="#e0f4ef", font=("Sans", int(8 * scale), "bold"))
+                label_y = y + (8 * scale if has_run else (cell_height - 3 * scale) / 2)
+                canvas.create_text(x + cell_width / 2, label_y, text=label, fill="#e0f4ef", font=("Sans", int(8 * scale), "bold"))
+            if has_run:
+                timer_y = y + (21 * scale if count or star or token else (cell_height - 3 * scale) / 2)
+                canvas.create_text(x + cell_width / 2, timer_y, text=run["label"], fill=run["color"], font=("Sans", int(9 * scale), "bold"), tags="activity-runtime")
     result = start_y + 7 * cell_height + 24 * scale
     print(result)
     return result
@@ -1070,7 +1081,11 @@ def draw_dashboard(canvas, snapshot):
     header_background = canvas.create_rectangle(0, 0, width, top, fill="#0a1421", outline="")
     canvas.tag_lower(header_background)
     canvas.addtag_all("afk-header")
-    footer_top = max(0, height - 230 * scale)
+    activity = snapshot.get("daily_activity") or {}
+    daily = activity.get("daily") if isinstance(activity, dict) else None
+    runtime = daily.get("runtime") if isinstance(daily, dict) else None
+    footer_height = 300 if isinstance(runtime, dict) and runtime else 230
+    footer_top = max(0, height - footer_height * scale)
     max_columns = min(5, max([1, *(len(group) for _, group in sections)]),
                       max(1, int((width - 2 * margin) // (300 * scale))))
     card_stride = card_height + gap
@@ -1215,7 +1230,7 @@ def draw_dashboard(canvas, snapshot):
         canvas.move("afk-cards", 0, -offset)
         canvas.tag_raise("afk-header")
     canvas.create_rectangle(0, footer_top, width, height, fill="#0a1421", outline="")
-    draw_daily_activity(canvas, snapshot.get("daily_activity", {}), footer_top, width, scale)
+    draw_daily_activity(canvas, activity, footer_top, width, scale)
     canvas.configure(scrollregion=(0, 0, width, height))
     print(None)
 
