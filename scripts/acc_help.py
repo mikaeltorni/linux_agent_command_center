@@ -334,6 +334,7 @@ GLOBAL_ENVIRONMENT: dict[str, str] = {
     "AGENT_COMMAND_CENTER_QWEN_HANDOFF_DELAY": "seconds to wait before handing a queued Local run to the runtime",
     "PHRASE_AUTOMATION_STARTUP_RESTORE": "internal Notes login attach mode; waits for window placement and reports X11 window IDs for the startup grid",
     "AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT": "1 recreates wrapped panes at login; 0 keeps registry rows inactive",
+    "CLAUDE_CLARIFY_VOICE": "shared Claude and Vibe clarification voice (default af_jessica). For Vibe, set it in the ACC tracker environment",
     "CLAUDE_CODE_OAUTH_TOKEN_FILE": "private file containing an optional long-lived token for ACC Claude launches (default ~/.config/claude-code/oauth-token)",
     "VIBE_HOME": "Vibe configuration, skills and login home (default ~/.vibe)",
     "VIBE_ACTIVE_MODEL": "Vibe model alias for new sessions (defaults to Vibe configuration)",
