@@ -1,7 +1,7 @@
 """Read measured phases and per-feature cycles from one launch-project plan.
 
-Wrapped sessions store plans in tracker state. Readers also support older
-project-local plans and never rewrite plans or invent progress.
+Wrapped sessions store plans in tracker state. A new user turn archives its
+previous plan. Readers also support older project-local plans.
 """
 
 from __future__ import annotations
@@ -320,17 +320,42 @@ def read_workflow_request_time(source: str | Path) -> int:
     return result
 
 
+def open_workflow_plan(plan: Path, requested_at_ns: int) -> None:
+    """Reserve an empty plan for a user turn and preserve the previous file.
+
+    Parameters: plan - stable Markdown path; requested_at_ns - turn boundary
+        in nanoseconds, used to identify its archive and recognize early writes.
+    Returns: None.
+    """
+    print(f'plan={plan} requested_at_ns={requested_at_ns}')
+    try:
+        previous = plan.stat()
+    except FileNotFoundError:
+        previous = None
+    if previous is not None and previous.st_mtime_ns < requested_at_ns:
+        archive = plan.with_name(f'{plan.stem}.{requested_at_ns}.previous.md')
+        plan.rename(archive)
+    try:
+        os.close(os.open(plan, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+    except FileExistsError:
+        # A fast agent may have already written its plan for this turn.
+        pass
+    print(None)
+
+
 def record_workflow_request(source: str | Path, submitted_at: float, continuation: bool = False,
-                            mode: str = '', turn_id: str = '', recovered_plan_ns: int | None = None) -> bool:
-    """Record turn time, retaining plan freshness for automatic goal continuation.
+                            mode: str = '', turn_id: str = '', recovered_plan_ns: int | None = None,
+                            new_plan: bool = False) -> bool:
+    """Record turn time and reserve a new plan for a new user turn.
 
     Parameters: source - private workflow path; submitted_at - actual submission epoch;
         continuation - whether this turn continues the existing user objective;
         mode - parsed task, continue or question activity; turn_id - native identity for reclassification;
-        recovered_plan_ns - historical task boundary for a legacy checkpoint recovered from its rollout.
+        recovered_plan_ns - historical task boundary for a legacy checkpoint recovered from its rollout;
+        new_plan - whether a live user-turn start owns a new Markdown file.
     Returns: True when a newer checkpoint was written, otherwise False.
     """
-    print(f'source={source} submitted_at={submitted_at} continuation={continuation} mode={mode} turn_id={turn_id} recovered_plan_ns={recovered_plan_ns}')
+    print(f'source={source} submitted_at={submitted_at} continuation={continuation} mode={mode} turn_id={turn_id} recovered_plan_ns={recovered_plan_ns} new_plan={new_plan}')
     plan = _plan_path(source)
     requested_at_ns = int(submitted_at * 1_000_000_000)
     if not plan.is_absolute():
@@ -357,6 +382,11 @@ def record_workflow_request(source: str | Path, submitted_at: float, continuatio
             if migration:
                 retained = recovered_plan_ns
             plan_requested = retained if current_mode in {'continue', 'question'} else requested_at_ns
+            if new_plan and not same_turn:
+                open_workflow_plan(plan, requested_at_ns)
+                plan_requested = requested_at_ns
+            elif same_turn:
+                plan_requested = previous['plan_requested_at_ns']
             temporary.write_text(json.dumps({'requested_at_ns': requested_at_ns,
                 'plan_requested_at_ns': plan_requested, 'mode': current_mode,
                 'turn_id': turn_id, 'retained_plan_requested_at_ns': retained}) + '\n', encoding='utf-8')
@@ -467,18 +497,20 @@ def workflow_request_source(row: dict) -> Path | None:
 
 def restart_registered_workflow(row: dict, submitted_at: float, state_dir: Path,
                                 continuation: bool = False, mode: str = '', turn_id: str = '',
-                                recovered_plan_ns: int | None = None) -> bool:
+                                recovered_plan_ns: int | None = None, new_plan: bool = False) -> bool:
     """Advance a UI checkpoint and directly refresh the owning taskbar row.
 
     Parameters: row - registered session; submitted_at - actual start epoch;
         state_dir - display payload directory; continuation - preserve the existing goal's plan;
         mode - parsed activity; turn_id - native turn identity;
-        recovered_plan_ns - actual historical task boundary for legacy recovery.
+        recovered_plan_ns - actual historical task boundary for legacy recovery;
+        new_plan - whether the accepted user turn owns a fresh plan file.
     Returns: whether the session's checkpoint advanced.
     """
-    print(f'row={object.__repr__(row)} submitted_at={submitted_at} state_dir={state_dir} continuation={continuation} mode={mode} turn_id={turn_id} recovered_plan_ns={recovered_plan_ns}')
+    print(f'row={object.__repr__(row)} submitted_at={submitted_at} state_dir={state_dir} continuation={continuation} mode={mode} turn_id={turn_id} recovered_plan_ns={recovered_plan_ns} new_plan={new_plan}')
     source = workflow_request_source(row)
-    result = source is not None and record_workflow_request(source, submitted_at, continuation, mode, turn_id, recovered_plan_ns)
+    result = source is not None and record_workflow_request(
+        source, submitted_at, continuation, mode, turn_id, recovered_plan_ns, new_plan=new_plan)
     if result:
         try:
             from acc_model_status_bar import publish_workflow_request
@@ -689,6 +721,7 @@ class NativeWorkflowStarts:
                 lines = data.split(b'\n')
                 cursor['pending'] = lines.pop()
                 latest = None
+                latest_prompt = None
                 for line in lines:
                     if not any(word in line for word in (b'"task_started"', b'"task_complete"', b'"turn_aborted"', b'"user_message"', b'"role": "user"', b'"role":"user"')):
                         continue
@@ -697,9 +730,11 @@ class NativeWorkflowStarts:
                     except (ValueError, TypeError):
                         prompt = None
                     if prompt:
-                        changed += restart_registered_workflow(cursor['row'], prompt[1], self.state_dir,
-                            mode=prompt[0], turn_id=cursor['turn'])
-                        latest = None
+                        if bootstrap:
+                            latest_prompt = prompt if latest else None
+                        else:
+                            changed += restart_registered_workflow(cursor['row'], prompt[1], self.state_dir,
+                                mode=prompt[0], turn_id=cursor['turn'])
                         continue
                     event = parse_native_workflow_event(line.decode('utf-8', errors='replace'))
                     if event is None:
@@ -708,15 +743,21 @@ class NativeWorkflowStarts:
                         cursor['turn'] = event[1]
                         if bootstrap:
                             latest = event
+                            latest_prompt = None
                         else:
-                            changed += restart_registered_workflow(cursor['row'], event[2], self.state_dir, event[3], turn_id=event[1])
+                            changed += restart_registered_workflow(cursor['row'], event[2], self.state_dir,
+                                event[3], turn_id=event[1], new_plan=not event[3])
                     elif cursor['turn'] == event[1]:
                         finish_registered_workflow(cursor['row'], event[2], self.state_dir,
                             'Interrupted' if event[0] == 'turn_aborted' else 'Complete')
                         if latest and latest[1] == event[1]:
                             latest = None
                 if latest:
-                    changed += restart_registered_workflow(cursor['row'], latest[2], self.state_dir, latest[3], turn_id=latest[1])
+                    changed += restart_registered_workflow(cursor['row'], latest[2], self.state_dir,
+                        latest[3], turn_id=latest[1], new_plan=not latest[3])
+                    if latest_prompt:
+                        changed += restart_registered_workflow(cursor['row'], latest_prompt[1], self.state_dir,
+                            mode=latest_prompt[0], turn_id=latest[1])
             except OSError:
                 continue
         print(changed)
@@ -803,7 +844,9 @@ def read_workflow_progress(source: str | Path) -> WorkflowProgress:
     result = _completed_workflow_progress(progress, requested_at_ns, completion)
     mode = request.get('mode', '')
     ended = completion.get('requested_at_ns') == requested_at_ns and bool(requested_at_ns)
-    if mode == 'question':
+    if mode == 'question' and progress.awaiting_update and not ended:
+        result = progress
+    elif mode == 'question':
         result = replace(progress, interaction_mode=mode, interaction_state='complete' if ended else 'active')
     elif progress.tasks and any(status in {'pending', 'in_progress'} for _, status in progress.tasks):
         result = replace(progress, interaction_mode=mode, interaction_state='complete' if ended else 'active', task_pending=ended)

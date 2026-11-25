@@ -145,14 +145,12 @@ def test_new_prompt_resets_old_plan_in_menu_and_terminal(session, kind, finished
     assert host.workflow.spec.text() == progress["label"]
     assert host.workflow.spec.tasks == ()
     assert host.workflow.spec.rectangles(100, now=0) == ((0, 100, (255, 198, 79)),)
-    assert plan.read_text() == original
+    assert plan.read_text() == ""
+    archives = list(plan.parent.glob("first.*.previous.md"))
+    assert len(archives) == 1 and archives[0].read_text() == original
     assert second.read_text() == second_original
     other = dict(row, id="second", launch_env={"ACC_WORKFLOW_FILE": str(second)})
     assert agent_workflow_payload(other)["label"] == "Complete"
-    if finished:
-        archive = plan.with_name("first.finished.md")
-        plan.rename(archive)
-        assert archive.read_text() == original
     write_plan(plan, "in_progress", clock["epoch"] + 1)
     clock["poll"] += 1
     host._refresh_workflow()
@@ -355,7 +353,9 @@ def test_prompt_resets_ui_before_tracker_lock_is_available(session, monkeypatch,
         assert visible["task_time_estimate"] is None
         assert state["agents"]["owned"]["active_turn"] is False
         assert agent_workflow_payload(dict(row, id="second", launch_env={"ACC_WORKFLOW_FILE": str(second)}))["label"] == "Complete"
-        assert plan.read_text() == original
+        assert plan.read_text() == ""
+        archives = list(plan.parent.glob("first.*.previous.md"))
+        assert len(archives) == 1 and archives[0].read_text() == original
         assert second.read_text() == other
         if update_while_blocked:
             write_plan(plan, "in_progress", clock["epoch"] + 1)
@@ -450,8 +450,8 @@ def test_background_taskbar_publication_does_not_wait_for_lifecycle_lock(session
         Returns: real published lifecycle snapshot.
         """
         print(f"received_state={received_state} received_rows={received_rows} options={options}")
+        options["now"] = datetime.fromtimestamp(clock["epoch"], timezone.utc)
         result = original(received_state, received_rows, state_dir=destination,
-                          now=datetime.fromtimestamp(clock["epoch"], timezone.utc),
                           capture_pane=lambda name: "› Ask Codex to do anything\n",
                           tmux_has_session=lambda name: True, apply_outlines=False,
                           activity_state={}, rate_limit_status={}, **options)

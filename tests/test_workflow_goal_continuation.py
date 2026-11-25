@@ -111,7 +111,9 @@ def test_goal_continuations_preserve_plan_and_both_displays(session, tmp_path, s
     assert model.agent_workflow_payload(row)['label'] == 'Establish worktree · Awaiting plan'
     assert model.agent_workflow_payload(dict(row, id='second', launch_env={
         'ACC_WORKFLOW_FILE': str(second)}))['label'] == 'Complete'
-    assert 'retained baseline' in plan.read_text()
+    assert plan.read_text() == ''
+    archives = list(plan.parent.glob('first.*.previous.md'))
+    assert len(archives) == 1 and 'retained baseline' in archives[0].read_text()
     print(None)
 
 
@@ -133,7 +135,12 @@ def test_attribution_controls_plan_reset_through_native_scanner(session, tmp_pat
     expected = ('3.2 Write code · 1 out of 3' if attribution == {'turn_trigger': 'goal'}
                 else 'Establish worktree · Awaiting plan')
     assert model.agent_workflow_payload(row)['label'] == expected
-    assert plan.read_text() == original
+    if attribution == {'turn_trigger': 'goal'}:
+        assert plan.read_text() == original
+    else:
+        assert plan.read_text() == ''
+        archives = list(plan.parent.glob('first.*.previous.md'))
+        assert len(archives) == 1 and archives[0].read_text() == original
     print(None)
 
 
