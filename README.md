@@ -1817,10 +1817,10 @@ limited. Reset in 2 minutes.” When other agents are still running, the limit
 keeps its own announcement.
 
 When the running count reaches zero without a known completion or rate-limit
-reason, ACC says “All agents finished.” Idle sessions and the brief
-completed-task display do not count as running work. Resuming work rearms
-the next transition, and starting with no work stays quiet. Silent mode mutes
-these announcements.
+reason, ACC says “All agents finished.” A new tracked turn, an in-flight
+terminal indicator, or a pending answer can arm the next announcement.
+Idle startup, terminal redraws, and goal indicators on completed sessions
+stay quiet. Silent mode mutes these announcements.
 
 ### Silent mode
 
