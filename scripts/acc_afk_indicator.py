@@ -949,12 +949,18 @@ def draw_daily_activity(canvas, activity, top, width, scale):
             token = tokens.get(key, 0) if day <= today else 0
             token = max(0, int(token)) if isinstance(token, (int, float)) and math.isfinite(token) else 0
             intensity = min(1.0, count / peak)
-            color = "#%02x%02x%02x" % (int(19 + 26 * intensity), int(39 + 119 * intensity), int(52 + 75 * intensity))
+            cell_rgb = (int(19 + 26 * intensity), int(39 + 119 * intensity), int(52 + 75 * intensity))
+            color = "#%02x%02x%02x" % cell_rgb
+            # Tk rectangles use opaque colors, so composite the 32% time tint
+            # over the cell before painting it beneath the text.
+            time_color = "#%02x%02x%02x" % tuple(
+                round(base * .68 + tint * .32) for base, tint in zip(cell_rgb, (110, 89, 158))
+            )
             canvas.create_rectangle(x, y, x + cell_width - 3 * scale, y + cell_height - 3 * scale, fill=color, outline="")
             meter_bottom = y + cell_height - 3 * scale
             right = x + cell_width - 3 * scale
             for fraction, left_edge, fill, tag in (
-                (weekly_seconds[week] / seconds_peak, x, "#75502f", "activity-time-meter"),
+                (weekly_seconds[week] / seconds_peak, x, time_color, "activity-time-meter"),
                 (weekly_tokens[week] / token_peak, right - meter_width, "#235d61", "activity-token-meter"),
             ):
                 meter_top = start_y + 7 * cell_height * (1 - fraction)
