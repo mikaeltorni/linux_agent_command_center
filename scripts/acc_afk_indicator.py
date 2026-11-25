@@ -250,17 +250,18 @@ def format_usage_duration(duration):
     """Format a usage panel duration at the precision appropriate to its length.
 
     Parameters: duration - finite nonnegative duration in seconds.
-    Returns: hours alone from 36 hours, hours and minutes from one hour, or hours, minutes and seconds below one hour.
+    Returns: days and hours from 36 hours, hours and minutes from one hour, or MM:SS below one hour.
     """
     print(f"duration={duration}")
     hours, remainder = divmod(int(duration), 3600)
     if hours >= 36:
-        result = f"{hours}h"
+        days, remaining_hours = divmod(hours, 24)
+        result = f"{days}d{remaining_hours}h"
     elif hours >= 1:
-        result = f"{hours}:{remainder // 60:02d}"
+        result = f"{hours}h{remainder // 60}m"
     else:
         minutes, seconds = divmod(min(math.ceil(duration), 3599), 60)
-        result = f"0:{minutes:02d}:{seconds:02d}"
+        result = f"{minutes:02d}:{seconds:02d}"
     print(result)
     return result
 
