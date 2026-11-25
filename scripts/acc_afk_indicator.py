@@ -534,8 +534,20 @@ def elapsed_run_time(started_at, now):
     return result
 
 
+def awaiting_answer(row):
+    """Recognize a session paused at a question for the user.
+
+    Parameters: row - published lifecycle row.
+    Returns: whether this row is waiting for an answer.
+    """
+    print(f"row={row}")
+    result = row.get("phase") == "ATTN" and row.get("phase_reason") == "awaiting-user-answer"
+    print(result)
+    return result
+
+
 def dashboard_entries(snapshot, now):
-    """Select running and scheduled sessions with their current wait times.
+    """Select running, scheduled and unanswered question sessions.
 
     Parameters: snapshot - decoded tracker status document; now - current time in UTC.
     Returns: list of session rows paired with remaining wait seconds or None.
@@ -546,7 +558,7 @@ def dashboard_entries(snapshot, now):
     for row in rows if isinstance(rows, list) else ():
         if isinstance(row, dict):
             wait_seconds = queued_seconds(row, now)
-            if wait_seconds is not None or run_phase_is_active(row.get("phase")):
+            if wait_seconds is not None or awaiting_answer(row) or run_phase_is_active(row.get("phase")):
                 result.append((row, wait_seconds))
     print(result)
     return result
@@ -1009,15 +1021,15 @@ def draw_dashboard(canvas, snapshot):
     instance_count = max(declared if isinstance(declared, int) and not isinstance(declared, bool) else 1, len(accounts) if isinstance(accounts, list) else 0)
     active_instances = {
         str(row["codex_instance"])
-        for row, wait_seconds in rows
+        for row, _ in rows
         if str(row.get("kind") or "").lower() == "codex"
-        and wait_seconds is None
+        and run_phase_is_active(row.get("phase"))
         and row.get("codex_instance")
     }
     limit_lines = codex_limit_lines(codex_status, instance_count, active_instances)
     vibe_active = any(
-        str(row.get("kind") or "").lower() == "vibe" and wait_seconds is None
-        for row, wait_seconds in rows
+        str(row.get("kind") or "").lower() == "vibe" and run_phase_is_active(row.get("phase"))
+        for row, _ in rows
     )
     vibe_line = vibe_limit_line(codex_status, time.time(), vibe_active) if isinstance(codex_status, dict) else None
     if vibe_line:
@@ -1043,36 +1055,65 @@ def draw_dashboard(canvas, snapshot):
         limit_row += max(1, (len(windows) + 1) // 2)
     gap, margin, top = int(20 * scale), int(48 * scale), int((165 + 50 * limit_rows) * scale)
     card_height = int(155 * scale)
-    cards = [(workspace_number(row), row, wait_seconds) for row, wait_seconds in rows]
-    cards.sort(key=lambda card: (card[2] is not None, card[0] == 0, card[0]))
-    active_count = sum(wait_seconds is None for _, _, wait_seconds in cards)
-    waiting_count = len(cards) - active_count
-    section_gap = gap if active_count and waiting_count else 0
+    cards = sorted(
+        ((workspace_number(row), row, wait) for row, wait in rows),
+        key=lambda card: (card[0] == 0, card[0]),
+    )
+    questions, running, queued_cards = [], [], []
+    for card in cards:
+        workspace, row, wait_seconds = card
+        section = questions if awaiting_answer(row) else queued_cards if wait_seconds is not None else running
+        section.append(card)
+    sections = [(label, group) for label, group in (
+        ("AWAITING ANSWERS", questions), ("RUNNING AGENTS" if questions else "", running), ("", queued_cards)
+    ) if group]
     header_background = canvas.create_rectangle(0, 0, width, top, fill="#0a1421", outline="")
     canvas.tag_lower(header_background)
     canvas.addtag_all("afk-header")
     footer_top = max(0, height - 230 * scale)
-    max_columns = min(5, max(1, active_count, waiting_count), max(1, int((width - 2 * margin) // (300 * scale))))
+    max_columns = min(5, max([1, *(len(group) for _, group in sections)]),
+                      max(1, int((width - 2 * margin) // (300 * scale))))
     card_stride = card_height + gap
+    heading_height = 24 * scale
+    cards_bottom = top
     for columns in range(1, max_columns + 1):
-        active_rows = math.ceil(active_count / columns)
-        waiting_rows = math.ceil(waiting_count / columns)
-        cards_bottom = top + max(0, (active_rows + waiting_rows) * card_stride - gap) + section_gap
+        section_tops = []
+        cards_bottom = top
+        for label, group in sections:
+            section_tops.append(cards_bottom)
+            cards_bottom += (heading_height if label else 0) + math.ceil(len(group) / columns) * card_stride + gap
+        cards_bottom -= 2 * gap if sections else 0
         if cards_bottom <= footer_top:
             break
     card_width = min((width - margin * 2 - gap * (columns - 1)) / columns, 900 * scale)
     badge_size = int(11 * scale)
-    for index, (workspace, row, wait_seconds) in enumerate(cards):
+    frame_time = time.monotonic()
+    question_color = "#ffc456" if int(frame_time) % 2 == 0 else "#b88132"
+    pin_questions = bool(questions and len(sections) > 1
+                         and cards_bottom > footer_top and section_tops[1] + card_stride <= footer_top)
+    if pin_questions:
+        canvas.create_rectangle(0, top, width, section_tops[1], fill="#0a1421", outline="")
+    layout = []
+    for (label, group), group_top in zip(sections, section_tops):
+        for index, card in enumerate(group):
+            layout.append((card, label, index, group_top))
+    for ((workspace, row, wait_seconds), label, index, group_top) in layout:
+        asking = label == "AWAITING ANSWERS"
         queued = wait_seconds is not None
-        group_index = index - active_count if queued else index
-        group_top = top + active_rows * card_stride + section_gap if queued else top
-        x = margin + (group_index % columns) * (card_width + gap)
-        y = group_top + (group_index // columns) * card_stride
+        if index == 0:
+            if pin_questions and not asking and group_top == section_tops[1]:
+                canvas.addtag_all("afk-header")
+            if label:
+                canvas.create_text(margin, group_top, anchor="nw", text=label,
+                                   fill="#ffc456" if asking else "#95a8bd",
+                                   font=("Sans", badge_size, "bold"))
+        x = margin + (index % columns) * (card_width + gap)
+        y = group_top + (heading_height if label else 0) + (index // columns) * card_stride
         badge = f"W{workspace}" if workspace else "W?"
         badge_color = WORKSPACE_BADGE_COLORS[min(workspace, len(WORKSPACE_BADGE_COLORS)) - 1] if workspace else "#9a9996"
         badge_width = measure_card_text(canvas, badge, badge_size, True)
         phase = str(row.get("phase") or "UNKNOWN").upper()
-        color = "#f5c451" if queued else palette.get(phase, "#8ca3bb")
+        color = question_color if asking else "#f5c451" if queued else palette.get(phase, "#8ca3bb")
         kind = str(row.get("kind") or "agent").upper()
         title = str(row.get("title") or "").strip()
         if not title or title == str(row.get("tmux_name") or row.get("key") or ""):
@@ -1161,7 +1202,8 @@ def draw_dashboard(canvas, snapshot):
             is_goal = context.get("kind") == "goal"
             context_text = clip_card_text(compact_context_images(context["text"]), max(20, int((card_width - 40 * scale) / (7 * scale))))
             canvas.create_text(x + 20 * scale, y + 121 * scale, anchor="nw", text=fit_card_text(canvas, context_text, card_width - 40 * scale, int(10 * scale)), fill="#c59af4" if is_goal else "#a9bac8", font=("Sans", int(10 * scale)), width=card_width - 40 * scale)
-    visible_height = max(1, footer_top - top)
+    scroll_top = section_tops[1] if pin_questions else top
+    visible_height = max(1, footer_top - scroll_top)
     overflow = max(0, cards_bottom - footer_top)
     if overflow:
         canvas.addtag_all("afk-cards")
@@ -1169,7 +1211,7 @@ def draw_dashboard(canvas, snapshot):
         # Overlap consecutive views so a card split across an edge is later visible whole.
         step = max(1, visible_height / 2)
         pages = math.ceil(overflow / step) + 1
-        offset = min(overflow, (int(time.monotonic() // 8) % pages) * step)
+        offset = min(overflow, (int(frame_time // 8) % pages) * step)
         canvas.move("afk-cards", 0, -offset)
         canvas.tag_raise("afk-header")
     canvas.create_rectangle(0, footer_top, width, height, fill="#0a1421", outline="")

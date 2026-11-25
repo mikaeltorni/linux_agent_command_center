@@ -3134,3 +3134,81 @@ def test_waiting_cards_start_a_spaced_group_below_active_cards(monkeypatch):
     assert cards[5].args[0] == cards[1].args[0]
     canvas.move.assert_not_called()
     print(None)
+
+
+def test_question_cards_pulse_above_running_and_scheduled_sessions(monkeypatch):
+    """Show question cards in a spaced top group with a changing highlight.
+
+    Parameters: monkeypatch - isolated clocks and desktop probes.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import importlib.util
+    from datetime import datetime, timedelta, timezone
+    from unittest.mock import MagicMock
+
+    spec = importlib.util.spec_from_file_location("afk_questions", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "provider_icon", lambda *args: None)
+    deadline = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+    question = {"title": "Needs an answer", "workspace": 5, "kind": "vibe",
+                "phase": "ATTN", "phase_reason": "awaiting-user-answer"}
+    entries = [
+        {"title": "Running", "workspace": 1, "phase": "RUNNING"},
+        {"title": "Scheduled", "workspace": 2, "phase": "RATE", "queued_reset_at": deadline},
+        question,
+        {"title": "Other attention", "workspace": 3, "phase": "ATTN", "phase_reason": "attention-pulse"},
+    ]
+    highlights = []
+    for tick in (0, 1):
+        monkeypatch.setattr(module.time, "monotonic", lambda: tick)
+        canvas = MagicMock()
+        canvas.winfo_width.return_value = 1600
+        canvas.winfo_height.return_value = 1100
+        module.draw_dashboard(canvas, {"entries": entries})
+        captions = {call.kwargs.get("text"): call for call in canvas.create_text.call_args_list}
+        assert "Other attention" not in captions
+        question_y = captions["Needs an answer"].args[1]
+        assert captions["AWAITING ANSWERS"].args[1] < question_y
+        assert captions["RUNNING AGENTS"].args[1] > question_y + 155
+        assert captions["Running"].args[1] > question_y + 175
+        assert captions["Scheduled"].args[1] > captions["Running"].args[1]
+        highlights.append(next(
+            call.kwargs["fill"] for call in canvas.create_rectangle.call_args_list
+            if call.args[1] == question_y - 12 and call.args[3] == question_y - 6
+        ))
+    assert highlights[0] != highlights[1]
+    print(None)
+
+
+def test_afk_watcher_stays_visible_for_an_unanswered_question(monkeypatch, tmp_path):
+    """Keep the idle dashboard up when the question is the only live activity.
+
+    Parameters: monkeypatch - isolated desktop and clock; tmp_path - private tracker state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from unittest.mock import MagicMock
+
+    spec = importlib.util.spec_from_file_location("afk_question_only", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    window, canvas, draw = MagicMock(), MagicMock(), MagicMock()
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(return_value=window), Canvas=MagicMock(return_value=canvas)))
+    monkeypatch.setattr(module, "primary_geometry", lambda: None)
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 600000)
+    monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: None)
+    monkeypatch.setattr(module, "activity_socket", lambda: None)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda: None)
+    monkeypatch.setattr(module, "draw_dashboard", draw)
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    row = {"kind": "vibe", "phase": "ATTN", "phase_reason": "awaiting-user-answer"}
+    path = tmp_path / "agent_status_snapshot.json"
+    path.write_text(json.dumps({"entries": [row]}))
+    module.watch()
+    window.deiconify.assert_called_once()
+    assert draw.call_args.args[1]["entries"][0]["phase_reason"] == "awaiting-user-answer"
+    print(None)
