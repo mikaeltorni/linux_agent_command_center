@@ -554,6 +554,13 @@ the launch.
 
 The installer installs Vibe through the setup repository's `vibe_cli` component. ACC registers programming skills and global instructions in Vibe's native home; `acc pp enable -v2 -va --skill testing` enables a selected catalog skill. On upgrade, the installer initializes Vibe from Codex's selected catalog skills if Vibe has no prior skill choices; subsequent Vibe selections are preserved. Vibe handles ACC's default goal mode as `Goal:` prompt text; it does not provide Codex's native persistent goal state, so ACC tracks that `Goal:` prompt as the session's active goal (goal indicator and purple run timer). `-ng` disables that prefix and `-ns` disables Vibe skill loading for the launch while leaving global `AGENTS.md` instructions in place. Vibe's session-start hook records the native conversation ID for ACC restore; main-agent turn hooks update ACC activity on each prompt and response. On a failed turn, ACC reads the latest failed turn ID from Vibe's session journal before updating activity, so a delayed notification cannot end a newer turn.
 
+When Vibe opens its interactive question picker, ACC announces that the project
+needs your input through the same speech engine as Claude Code. The announcement
+plays once while the picker remains open and follows the existing TTS mute
+settings. The tracker uses the asking terminal's workspace when it can resolve
+it. The bottom taskbar shows the session in its **Awaiting answers** row. Click
+its tile to focus the terminal and answer there.
+
 Selecting workflow for Vibe adds a startup instruction to its global
 `AGENTS.md`. When ACC has assigned a plan path and the file is missing, a Vibe
 turn-start hook supplies that path before the first model call. Refresh Vibe's
@@ -2737,14 +2744,13 @@ statuses as color-coded agent cards after desktop inactivity. Each card has
 a workspace badge in its top-right corner, such as `W4` or `W5`, using the
 bottom taskbar's colors. Unassigned sessions show a gray `W?` and sort last.
 Cards follow workspace order within each group and can share a row across
-workspaces. Active sessions appear first. Sessions with a future auto-continue
-deadline appear in a separate group below them, with extra vertical space when
-both groups are present. Waiting cards show an amber countdown such as `-4:12`
-in the same position as the green elapsed time on active cards. The indicator
-opens after desktop inactivity if any session is active or scheduled to resume,
-including when every eligible session is waiting. Cards wrap into wider rows
-when the available space permits, while crowded displays cycle through the
-cards above the pinned activity grid.
+workspaces. Sessions that need a reply flash in an **Awaiting answers** group
+above the running sessions, with vertical space between the groups. Sessions
+with a future auto-continue deadline sit below running sessions. Their cards
+show an amber countdown such as `-4:12` in the elapsed-time position. The
+indicator opens after desktop inactivity when a session is running, awaiting
+an answer, or scheduled to resume. Cards wrap into wider rows when space
+permits. Crowded displays cycle cards above the pinned activity grid.
 Playback and volume media keys keep the display visible and continue controlling
 media; ordinary keyboard or pointer activity dismisses it. On X11, standalone
 media-key detection uses `xinput` and `xmodmap` (provided by the `xinput` and
