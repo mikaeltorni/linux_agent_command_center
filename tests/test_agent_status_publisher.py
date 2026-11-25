@@ -4171,3 +4171,67 @@ def test_terminal_clock_freezes_through_question_and_resumes_without_wait(tmp_pa
         if not running:
             assert app._ages[name].text(at.timestamp() + 3600) == expect
     print(None)
+
+
+def test_provider_retry_pauses_runtime_accumulation_and_preserves_quota_countdown(tmp_path):
+    """Exclude quota waits from a resumed run's console clock and daily aggregate.
+
+    Parameters: tmp_path - isolated tracker state and provider snapshots.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    from acc_daily_runtime import RuntimeLedger
+    from acc_activity_stats import publish_activity_snapshot
+    from agent_activity_age import run_timer_text
+
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    name = "acc-codex-quota-clock"
+    rows = [{"id": name, "kind": "codex", "tmux_name": name,
+             "launch_env": {"CODEX_AGENT_FEATURE_KEY": name}}]
+    state = {"agents": {name: {
+        "token": name, "kind": "codex", "feature_key": name, "active_turn": True,
+        "active_started_at": now.isoformat(),
+    }}}
+    work = "• Working (8s • esc to interrupt)"
+    rate = work + "\nError: API Error: 429 rate limit exceeded; retrying after a delay"
+    queue = "Personal usage limit reached (Auto-continue is enabled)\n◦ Resuming in 10s • esc to interrupt"
+    activity, ledger = {}, RuntimeLedger(tmp_path)
+    cases = (
+        (0, work, PHASE_RUNNING, "0:00"),
+        (10, work, PHASE_RUNNING, "0:10"),
+        (20, rate, "RATE", "0:20"),
+        (30, None, "RATE", "0:20"),
+        (40, queue, "RATE", "0:20"),
+        (50, work, PHASE_RUNNING, "0:20"),
+        (60, work, PHASE_RUNNING, "0:30"),
+        (70, rate, "RATE", "0:40"),
+    )
+    for seconds, pane, phase, expect in cases:
+        at = now + timedelta(seconds=seconds)
+        if pane is None:
+            activity = {}
+        snapshot = publish_agent_status_tick(
+            state, rows, now=at, capture_pane=lambda _: pane,
+            tmux_has_session=lambda _: True, state_dir=tmp_path,
+            apply_outlines=False, activity_state=activity, rate_limit_status={},
+        )
+        row = snapshot["by_tmux"][name]
+        assert row["phase"] == phase, (seconds, row)
+        ledger.observe(at.timestamp(), {"codex": 1} if row["run_active"] else {})
+        if phase == "RATE":
+            assert row["paused_elapsed_seconds"] == int(expect.rsplit(":", 1)[-1])
+            if pane != queue:
+                age = activity_ages_for_entries([row])[name]
+                assert age.text(at.timestamp() + 400) == expect
+            else:
+                assert row["queued_reset_at"] == (at + timedelta(seconds=10)).isoformat()
+                assert activity_ages_for_entries([row])[name].text(at.timestamp()) == "-0:10"
+        else:
+            origin = datetime.fromisoformat(row["run_started_at"]).timestamp()
+            assert run_timer_text(int(origin), at.timestamp()) == expect
+    payload = publish_activity_snapshot(
+        tmp_path / "projects.json", tmp_path / "notes.conf",
+        tmp_path / "tokens.json", tmp_path / "daily_activity.json",
+    )
+    assert sum(item["seconds"] for item in payload["daily"]["runtime"].values()) == 40
+    print(None)

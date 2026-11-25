@@ -8,13 +8,14 @@ from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 
 from acc_token_usage import harness_kind_for_root, parse_timestamp, resolve_usage_home
+from rate_limit_timer import is_rate_limit_error
 
 Span = tuple[str, float, float]
 _START = {"task_started", "turn_started"}
 _END = {"task_complete", "turn_complete", "turn_aborted"}
 _CODEX_EVENTS = _START | _END
 _CACHE_FILENAME = "daily_agent_runtime_history.sqlite3"
-_CACHE_SCHEMA = 1
+_CACHE_SCHEMA_BY_KIND = {"codex": 2, "api": 2, "qwen": 2, "openrouter": 2, "nvidia": 2, "claude": 2, "opencode": 2}
 
 
 def timed_records(
@@ -77,23 +78,57 @@ def active_segments(identity: str, start: float, end: float, waits: list[tuple[f
     return result
 
 
+def _is_dated_quota_error(record: dict) -> bool:
+    """Inspect native provider error status, code, and message fields.
+
+    Parameters: record - typed native error event and optional error payload.
+    Returns: whether that error represents rate-limited work.
+    """
+    print(f"record={object.__repr__(record)}")
+    detail = record.get("error")
+    if not isinstance(detail, dict):
+        detail = {}
+    fields = ("status", "statusCode", "status_code", "http_status_code", "code", "type", "message")
+    parts = [str(row.get(key) or "") for row in (record, detail) for key in fields]
+    parts.append(str(record.get("codex_error_info") or ""))
+    result = is_rate_limit_error(" ".join(parts))
+    print(result)
+    return result
+
+
+def _retry_end(record: dict, start: float) -> float | None:
+    """Read an explicit retry delay attached to a dated provider error.
+
+    Parameters: record - native error fields; start - error epoch in seconds.
+    Returns: retry deadline in epoch seconds if the source recorded one.
+    """
+    print(f"record={object.__repr__(record)} start={start}")
+    duration = record.get("retry_in_ms", record.get("retryInMs"))
+    result = start + duration / 1000 if type(duration) in (int, float) and 0 < duration < 31_536_000_000 else None
+    print(result)
+    return result
+
+
 def codex_spans(path: Path) -> list[Span]:
-    """Recover complete and interrupted Codex-family turns, minus answer waits.
+    """Recover complete and interrupted Codex-family turns, minus answer and quota waits.
 
     Parameters: path - Codex rollout.
     Returns: closed active intervals with stable native turn keys.
     """
     print(f"path={path}")
-    markers = tuple(f'"{name}"'.encode() for name in _CODEX_EVENTS) + (b'"request_user_input"',)
+    errors = {"error", "stream_error"}
+    markers = tuple(f'"{name}"'.encode() for name in _CODEX_EVENTS | errors) + (b'"request_user_input"',)
     seen = set()
     started = None
+    quota_since = None
     turn = ""
     questions = {}
     waits = []
     result = []
     for row in timed_records(
         path, markers,
-        lambda line: bool(questions) and (b'"function_call_output"' in line or b'"custom_tool_call_output"' in line),
+        lambda line: (bool(questions) and (b'"function_call_output"' in line or b'"custom_tool_call_output"' in line))
+        or (quota_since is not None and b'"token_count"' in line),
     ):
         payload = row.get("payload")
         if not isinstance(payload, dict):
@@ -102,7 +137,8 @@ def codex_spans(path: Path) -> list[Span]:
         if not isinstance(event, str):
             continue
         # Most tool output lines have no timing value.
-        if event not in _CODEX_EVENTS and payload.get("name") != "request_user_input" and not questions:
+        if (event not in _CODEX_EVENTS | errors and payload.get("name") != "request_user_input"
+                and not questions and quota_since is None):
             continue
         at = timestamp(row.get("timestamp"))
         if at is None:
@@ -110,7 +146,7 @@ def codex_spans(path: Path) -> list[Span]:
         turn_id = payload.get("turn_id") or ""
         if row.get("type") == "event_msg" and event in _START:
             started, turn = at, turn_id
-            questions, waits = {}, []
+            questions, waits, quota_since = {}, [], None
         elif row.get("type") == "event_msg" and event in _END:
             if turn_id and turn and turn_id != turn:
                 continue
@@ -120,11 +156,23 @@ def codex_spans(path: Path) -> list[Span]:
                 beginning = at - duration / 1000
             identity = "codex:" + str(turn_id or f"{path.stem}:{beginning}")
             if beginning is not None and identity not in seen:
-                result.extend(active_segments(identity, beginning, at, waits + [(ask, at) for ask in questions.values()]))
+                waiting = waits + [(ask, at) for ask in questions.values()]
+                if quota_since is not None:
+                    waiting.append((quota_since, at))
+                result.extend(active_segments(identity, beginning, at, waiting))
                 seen.add(identity)
             started, turn = None, ""
-            questions, waits = {}, []
+            questions, waits, quota_since = {}, [], None
         elif started is not None:
+            if row.get("type") == "event_msg" and event in errors and _is_dated_quota_error(payload):
+                retry_end = _retry_end(payload, at)
+                if retry_end is not None:
+                    waits.append((at, retry_end))
+                elif quota_since is None:
+                    quota_since = at
+            elif event == "token_count" and quota_since is not None and payload.get("info"):
+                waits.append((quota_since, at))
+                quota_since = None
             call = payload.get("call_id")
             if isinstance(call, str) and event in {"function_call", "custom_tool_call"} and payload.get("name") == "request_user_input":
                 questions[call] = at
@@ -135,25 +183,47 @@ def codex_spans(path: Path) -> list[Span]:
 
 
 def claude_spans(path: Path) -> list[Span]:
-    """Recover Claude's dated turn durations and remove retained question waits.
+    """Recover Claude's dated turn durations and remove retained question and quota waits.
 
     Parameters: path - Claude Code project transcript.
     Returns: closed runtime intervals.
     """
     print(f"path={path}")
     pending = {}
+    quota_since = None
     waits = []
     result = []
-    markers = (b'"turn_duration"', b'"AskUserQuestion"')
-    for row in timed_records(path, markers, lambda line: bool(pending) and b'"tool_result"' in line):
+    markers = (b'"turn_duration"', b'"AskUserQuestion"', b'"api_error"')
+    for row in timed_records(
+        path, markers, lambda line: (bool(pending) and b'"tool_result"' in line)
+        or (quota_since is not None and b'"assistant"' in line),
+    ):
+        if row.get("subtype") == "api_error" and _is_dated_quota_error(row):
+            at = timestamp(row.get("timestamp"))
+            if at is not None:
+                retry_end = _retry_end(row, at)
+                if retry_end is not None:
+                    waits.append((at, retry_end))
+                elif quota_since is None:
+                    quota_since = at
+            continue
+        if (quota_since is not None and row.get("type") == "assistant"
+                and not row.get("error") and not row.get("isApiErrorMessage")):
+            at = timestamp(row.get("timestamp"))
+            if at is not None:
+                waits.append((quota_since, at))
+                quota_since = None
         if row.get("subtype") == "turn_duration":
             end = timestamp(row.get("timestamp"))
             duration = row.get("durationMs")
             if end is not None and type(duration) in (int, float) and 0 < duration < 31_536_000_000:
                 start = end - duration / 1000
                 identity = "claude:" + str(row.get("uuid") or f"{path.stem}:{end}")
-                result.extend(active_segments(identity, start, end, waits + [(ask, end) for ask in pending.values()]))
-            waits, pending = [], {}
+                waiting = waits + [(ask, end) for ask in pending.values()]
+                if quota_since is not None:
+                    waiting.append((quota_since, end))
+                result.extend(active_segments(identity, start, end, waiting))
+            waits, pending, quota_since = [], {}, None
             continue
         message = row.get("message")
         content = message.get("content") if isinstance(message, dict) else None
@@ -281,12 +351,15 @@ def opencode_spans(path: Path) -> list[Span]:
     result = []
     with sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=1) as db:
         rows = db.execute("""
-            SELECT id, json_extract(data, '$.time.created'), json_extract(data, '$.time.completed')
+            SELECT id, json_extract(data, '$.time.created'), json_extract(data, '$.time.completed'),
+                   json_extract(data, '$.error.data.statusCode')
             FROM message
             WHERE json_valid(data) AND json_extract(data, '$.role') = 'assistant'
                 AND json_extract(data, '$.time.completed') IS NOT NULL
         """)
-        for key, first, last in rows:
+        for key, first, last, error_status in rows:
+            if error_status in (429, "429"):
+                continue
             start = parse_timestamp(first)
             end = parse_timestamp(last)
             if start is not None and end is not None and 0 < start < end < 32_503_680_000:
@@ -345,7 +418,7 @@ def collect_runtime_spans(home: Path | None, state_dir: Path) -> Iterator[tuple[
                 try:
                     stats = [(stat.st_ino, stat.st_mtime_ns, stat.st_size) for stat in
                              (item.stat() for item in (path, *sidecars))]
-                    signature = json.dumps([_CACHE_SCHEMA, kind, stats])
+                    signature = json.dumps([_CACHE_SCHEMA_BY_KIND.get(kind, 1), kind, stats])
                     key = str(path)
                     if signatures.get(key) == signature:
                         continue

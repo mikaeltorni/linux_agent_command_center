@@ -85,6 +85,7 @@ from kitty_outline import (
     outline_notes_from_status_entries,
 )
 from rate_limit_timer import (
+    is_rate_limit_error,
     read_status as read_rate_limit_status,
     terminal_banners_for_entries,
     timer_for_kind,
@@ -117,6 +118,7 @@ SNAPSHOT_FILENAME = "agent_status_snapshot.json"
 READINESS_FIELDS = (
     "ready_completed_at", "ready_run_seen", "ready_footer_last",
     "display_run_started_at", "awaiting_user_answer", "run_clock",
+    "rate_wait_active", "queued_reset_at",
 )
 AWAITING_USER_ANSWER = "awaiting-user-answer"
 _VIBE_INPUT_LINE = re.compile(
@@ -297,7 +299,8 @@ def provider_error_message(pane_text: str) -> str | None:
                 r"^\s*(?:(?:■\s*|Error:\s*)(?:API Error|unexpected status|rate limit|"
                 r"usage limit|insufficient (?:quota|credits)|quota exceeded|"
                 r"error communicating with (?:the )?(?:API|server)|"
-                r"stream disconnected|request failed|HTTP\s+[45]\d\d)|API Error:)",
+                r"stream disconnected|request failed|HTTP\s+[45]\d\d)|API Error:|"
+                r"(?:⎿\s*)?(?:you['’]ve|you have) hit your limit\b)",
                 line, re.IGNORECASE,
             ):
                 result = line.strip()
@@ -322,6 +325,9 @@ def resolve_provider_wait(
     expired = False
     provider_error = provider_error_message(pane_text)
     prior_limit = _parse_iso(previous_pane.get("rate_limit_deadline"))
+    prior_reset = _parse_iso(previous_pane.get("queued_reset_at"))
+    if not pane_text.strip() and reset_at is None and prior_reset is not None and prior_reset > now:
+        reset_at = prior_reset
     if limit_timer is not None and limit_timer.deadline > now.timestamp():
         pane_state["rate_limit_deadline"] = datetime.fromtimestamp(
             limit_timer.deadline, timezone.utc
@@ -334,7 +340,6 @@ def resolve_provider_wait(
             pane_state.pop("rate_limit_deadline", None)
             pane_state.pop("rate_limit_error", None)
     if reset_at is not None:
-        prior_reset = _parse_iso(previous_pane.get("queued_reset_at"))
         if prior_reset is not None:
             reset_at = min(reset_at, prior_reset)
         if limit_timer is not None and limit_timer.deadline > now.timestamp():
@@ -361,6 +366,13 @@ def resolve_provider_wait(
             # exact native turn can still be working. A visible wait/error
             # remains authoritative for this particular terminal.
             decision = LifecycleDecision("RATE", "rate-limit-poller")
+        elif not expired and provider_error and is_rate_limit_error(provider_error):
+            # A provider can leave the turn open and the spinner visible while
+            # it waits to retry. The terminal's own quota error wins.
+            decision = LifecycleDecision("RATE", "provider-error")
+        elif (not pane_text.strip() and previous_pane.get("rate_wait_active")
+              and not expired and (prior_reset is None or prior_reset > now)):
+            decision = LifecycleDecision("RATE", "provider-wait-capture-unavailable")
         elif expired and decision.reason not in {"in-flight-footer", "active-turn-hook"}:
             decision = LifecycleDecision(PHASE_DONE, "rate-limit-reset")
         elif provider_error and decision.reason not in {"completed-footer", "in-flight-footer", "active-turn-hook"}:
@@ -368,6 +380,7 @@ def resolve_provider_wait(
     if decision.phase == PHASE_INTERRUPTED:
         # A retry clock describes quota availability, not resumed work.
         reset_at = None
+    pane_state["rate_wait_active"] = decision.phase == "RATE"
     result = decision, reset_at
     print(result)
     return result
@@ -1300,6 +1313,7 @@ def build_agent_status_entries(
             decision = LifecycleDecision(PHASE_ATTN, AWAITING_USER_ANSWER)
             limited = False
             reset_at = None
+            pane_store[tmux_name]["rate_wait_active"] = False
         run_token = ""
         if isinstance(agent, dict):
             run_token = str(agent.get("token") or agent.get("queue_id") or "").strip()
@@ -1474,7 +1488,7 @@ def build_agent_status_entries(
                               and goal_started_at is not None else task_started_at)
         display_started_at, paused_elapsed, clock_state = resolve_paused_run_clock(
             display_started_at, now=reference, running=run_phase_is_active(decision.phase),
-            waiting=decision.phase == PHASE_ATTN,
+            waiting=decision.phase in {PHASE_ATTN, "RATE"},
             native_started_at=_parse_iso((agent or {}).get("active_started_at")),
             previous=previous_pane.get("run_clock"),
         )
@@ -1937,10 +1951,7 @@ def rate_limit_announcement_deadline(row: dict, status: dict, at: datetime, *, c
             pane = capture(str(row.get("tmux_name") or ""))
             if pane is not None:
                 error = provider_error_message(pane)
-                if error and re.search(
-                    r"\b429\b|too many requests|rate[ -]?limit|usage limit|quota exceeded|"
-                    r"insufficient (?:quota|credits)", error, re.IGNORECASE,
-                ):
+                if error and is_rate_limit_error(error):
                     result = 0.0
     print(result)
     return result
