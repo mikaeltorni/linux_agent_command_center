@@ -169,12 +169,19 @@ def runtime_cell(seconds: float, *, estimated: bool = False) -> dict:
 
     Parameters: seconds - positive active agent-seconds for a local date;
         estimated - whether any of that total came from token counts.
-    Returns: JSON-friendly duration, display label, color, and estimate flag.
+    Returns: JSON-friendly duration, color, estimate flag, and elapsed label
+        in seconds, minutes:seconds, or total hours and minutes.
     """
     print(f"seconds={seconds} estimated={estimated}")
     rounded = max(1, round(seconds))
-    hours, remainder = divmod(rounded, 3600)
-    label = f"{hours}:{remainder // 60:02d}" if rounded >= 60 else f"{rounded}s"
+    total_minutes, remaining_seconds = divmod(rounded, 60)
+    hours, minutes = divmod(total_minutes, 60)
+    if hours:
+        label = f"{hours}h{minutes:02d}min"
+    elif minutes:
+        label = f"{minutes}:{remaining_seconds:02d}"
+    else:
+        label = f"{remaining_seconds}s"
     fraction = min(seconds / FULL_COLOR_SECONDS, 1.0)
     low, high = (255, 190, 133), (120, 255, 103)
     color = "#" + "".join(f"{round(a + (b - a) * fraction):02x}" for a, b in zip(low, high))
