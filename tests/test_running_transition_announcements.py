@@ -251,3 +251,63 @@ def test_native_start_and_end_in_one_public_scan_waits_for_end_hook(tmp_path, mo
     assert len(calls) == 1
     assert "All agents finished with Project widget done with testing." in calls[0]
     print(None)
+
+
+@pytest.mark.parametrize(
+    "idle_row",
+    [
+        {"phase": "DONE", "kind": "vibe", "goal_active": True},
+        {"phase": "DONE", "kind": "codex", "goal_active": True},
+        {"phase": "RUNNING", "kind": "vibe", "phase_reason": "recent-pane-activity"},
+        {"phase": "RUNNING", "kind": "vibe", "phase_reason": "empty-prompt-grace"},
+        {"phase": "RUNNING", "kind": "vibe", "phase_reason": "inactive-shell-grace"},
+    ],
+)
+def test_idle_observations_cannot_rearm_completion(tmp_path, monkeypatch, idle_row):
+    """Play once across idle polling gaps, then play again for a real new turn.
+
+    Parameters: tmp_path - shared transition state; monkeypatch - external-effect replacements;
+        idle_row - transient goal or pane evidence without a new turn.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} idle_row={idle_row}")
+    start = datetime.now(timezone.utc)
+    entries = []
+    spoken = []
+    monkeypatch.setattr(publisher, "build_agent_status_entries", lambda *args, **kwargs: entries)
+    monkeypatch.setattr(publisher, "publish_model_status_bar", lambda *args, **kwargs: None)
+    monkeypatch.setattr(publisher, "remember_finished_cli_windows", lambda *args, **kwargs: None)
+    monkeypatch.setattr(publisher, "attach_task_estimates", lambda *args, **kwargs: None)
+    monkeypatch.setattr(
+        publisher.subprocess, "Popen",
+        lambda argv, **kwargs: spoken.append(argv[argv.index("--completion-message") + 1]),
+    )
+    monkeypatch.setattr(publisher.shutil, "which", lambda name: "/mock/agent-tts")
+
+    idle_vibe_goal = {"phase": "DONE", "kind": "vibe", "goal_active": True}
+    footer_run = {"phase": "RUNNING", "kind": "vibe", "phase_reason": "in-flight-footer"}
+    native_run = {**footer_run, "phase_reason": "recent-pane-activity", "active_turn": True}
+    observations = [
+        (0, [footer_run], 0),
+        (1, [{"phase": "DONE"}], 1),
+        (10, [idle_row], 1),
+        (11, [], 1),
+        (70, [idle_row], 1),
+        (71, [], 1),
+        (130, [native_run, idle_vibe_goal], 1),
+        (131, [{**native_run, "active_turn": False}, idle_vibe_goal], 1),
+        (132, [{"phase": "DONE"}, idle_vibe_goal], 2),
+        (190, [idle_row], 2),
+        (191, [], 2),
+    ]
+    for seconds, rows, count in observations:
+        now = start + timedelta(seconds=seconds)
+        entries[:] = [
+            publisher.AgentStatusEntry(key=str(index), tmux_name=f"acc-{index}", last_activity_at=now, **row)
+            for index, row in enumerate(rows)
+        ]
+        publisher.publish_agent_status_tick(
+            {}, [], now=now, state_dir=tmp_path, apply_outlines=False, activity_state={}, rate_limit_status={},
+        )
+        assert spoken == ["All agents finished."] * count, (seconds, rows)
+    print(None)
