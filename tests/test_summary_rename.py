@@ -1,4 +1,5 @@
 """Public regression checks for focused summary editing."""
+import os
 import subprocess
 import sys
 import tempfile
@@ -46,7 +47,7 @@ class SummaryRenameTests(unittest.TestCase):
         print(None)
 
     def test_taskbar_rename_subprocess(self):
-        """Save one taskbar title through the installed helper's subprocess interface.
+        """Save one taskbar title through the public ACC sessions rename command.
 
         Parameters: self - the test case.
         Returns: None.
@@ -54,21 +55,23 @@ class SummaryRenameTests(unittest.TestCase):
         print(f'self={object.__repr__(self)}')
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            command = [sys.executable, str(Path(rename.__file__)), directory]
+            env = {**os.environ, 'CODEX_AGENT_TRACKER_STATE_DIR': directory}
+            tracker = Path(rename.__file__).with_name('codex-agent-tracker')
+            command = [sys.executable, str(tracker), 'sessions', 'rename', '--']
             for session_id in ('hovered', 'other'):
                 sessions.record_session(kind='codex', project_path=directory, project_name='demo',
                                         summary='Same title', tmux_name=f'acc-{session_id}-rename-test',
                                         session_id=session_id, root=root)
             subprocess.run([*command, 'hovered', '-  Renamed café'],
-                           capture_output=True, text=True, check=True)
+                           env=env, capture_output=True, text=True, check=True)
             self.assertEqual(sessions.get_session('hovered', root=root)['summary'], '- Renamed café')
             self.assertEqual(sessions.get_session('other', root=root)['summary'], 'Same title')
             for args, message in [
-                (['hovered'], 'Expected tracker state directory, session id and summary'),
+                (['hovered'], 'required'),
                 (['hovered', '   '], 'Summary cannot be blank'),
                 (['unknown', 'New'], 'Unknown session'),
             ]:
-                result = subprocess.run([*command, *args], capture_output=True, text=True)
+                result = subprocess.run([*command, *args], env=env, capture_output=True, text=True)
                 self.assertNotEqual(result.returncode, 0, args)
                 self.assertIn(message, result.stderr)
                 self.assertEqual(sessions.get_session('hovered', root=root)['summary'], '- Renamed café')

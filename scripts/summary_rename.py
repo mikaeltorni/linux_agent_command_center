@@ -1,5 +1,4 @@
 """Session summary mutations and inline editor operations."""
-import sys
 from pathlib import Path
 from tracker_sessions import (
     locked_registry, session_window_title, apply_session_window_title,
@@ -114,40 +113,3 @@ class SummaryEditor:
         result = self.value[:self.cursor] + '▏' + self.value[self.cursor:]
         print(result)
         return result
-
-def _parse_taskbar_args(args: list[str]) -> tuple[Path, str, str]:
-    """Read the taskbar bridge's positional arguments.
-
-    Parameters: args - tracker state directory, session id and draft summary.
-    Returns: state directory path, session id and draft summary.
-    """
-    print(f'args={args}')
-    if len(args) != 3:
-        raise ValueError('Expected tracker state directory, session id and summary')
-    root, session_id, summary = args
-    result = (Path(root), session_id, summary)
-    print(result)
-    return result
-
-
-def _run_taskbar_rename(args: list[str]) -> int:
-    """Apply a taskbar rename using the shared summary operation.
-
-    Parameters: args - subprocess arguments without the program name.
-    Returns: process exit status.
-    """
-    print(f'args={args}')
-    try:
-        root, session_id, summary = _parse_taskbar_args(args)
-        rename_summary(session_id, summary, root=root)
-    except (ValueError, OSError) as error:
-        print(error, file=sys.stderr)
-        status = 1
-    else:
-        status = 0
-    print(status)
-    return status
-
-
-if __name__ == '__main__':
-    raise SystemExit(_run_taskbar_rename(sys.argv[1:]))
