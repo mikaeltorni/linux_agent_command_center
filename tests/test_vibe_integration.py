@@ -660,19 +660,22 @@ acc_configure_programming_prompts
     print(None)
 
 
-def test_vibe_workflow_hook_supplies_the_missing_plan_path(tmp_path):
-    """Pass selected workflow context to a root turn when its plan is missing.
+@pytest.mark.parametrize("reserved", [False, True])
+def test_vibe_workflow_hook_supplies_the_missing_plan_path(tmp_path, reserved):
+    """Pass selected workflow context when a root turn awaits an authored plan.
 
-    Parameters: tmp_path - isolated Vibe home and assigned workflow path.
+    Parameters: tmp_path - isolated Vibe home and workflow path; reserved - whether ACC opened an empty file.
     Returns: None.
     """
-    print(f"tmp_path={tmp_path}")
+    print(f"tmp_path={tmp_path} reserved={reserved}")
     import json
 
     home = tmp_path / "vibe"
     home.mkdir()
     instructions = home / "AGENTS.md"
     plan = tmp_path / "session-plan.md"
+    if reserved:
+        plan.touch()
     env = {**os.environ, "VIBE_HOME": str(home), "ACC_WORKFLOW_FILE": str(plan)}
     executable = str(ROOT / "scripts/vibe_session_hook.py")
     payload = {"hook_event_name": "pre_agent", "session_id": "root", "prompt": "Investigate the fixture"}
@@ -691,12 +694,14 @@ def test_vibe_workflow_hook_supplies_the_missing_plan_path(tmp_path):
     assert "prompt" not in context
     assert str(plan) in context["additional_context"]
     assert "before detailed investigation" in context["additional_context"]
-    assert not plan.exists()
+    assert plan.exists() == reserved
+    if reserved:
+        assert plan.read_bytes() == b""
 
     for case in ("child", "present", "unselected", "unassigned"):
         event = {**payload, "parent_session_id": "root"} if case == "child" else payload
         if case == "present":
-            plan.touch()
+            plan.write_text("# Workflow\n", encoding="utf-8")
         if case == "unselected":
             plan.unlink()
             instructions.write_text("Personal instructions\n", encoding="utf-8")

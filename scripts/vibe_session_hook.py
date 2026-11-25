@@ -167,7 +167,7 @@ def capture(payload: dict) -> None:
 
 
 def workflow_startup_context(payload: dict) -> str:
-    """Supply the native Vibe turn with startup instructions for an uncreated plan.
+    """Supply startup instructions while the assigned workflow awaits its tables.
 
     Parameters: payload - decoded Vibe lifecycle hook event.
     Returns: workflow startup context, or an empty string when it does not apply.
@@ -177,7 +177,16 @@ def workflow_startup_context(payload: dict) -> str:
         print("", file=sys.stderr)
         return ""
     plan = Path(os.environ.get("ACC_WORKFLOW_FILE", ""))
-    if not plan.is_absolute() or plan.exists():
+    if not plan.is_absolute():
+        print("", file=sys.stderr)
+        return ""
+    try:
+        if plan.stat().st_size:
+            print("", file=sys.stderr)
+            return ""
+    except FileNotFoundError:
+        pass
+    except OSError:
         print("", file=sys.stderr)
         return ""
     home = Path(os.environ.get("VIBE_HOME") or Path.home() / ".vibe").expanduser()
@@ -190,7 +199,7 @@ def workflow_startup_context(payload: dict) -> str:
     _, _, block = instructions.partition(f"<!-- {marker}:start -->")
     body, end, _ = block.partition(f"<!-- {marker}:end -->")
     startup = body.partition("\n\n")[2].strip()
-    result = f"Your assigned workflow plan is `{plan}` and needs to be created. {startup}" if end and startup else ""
+    result = f"Write the workflow tables now at your assigned path `{plan}`. {startup}" if end and startup else ""
     print(result, file=sys.stderr)
     return result
 
