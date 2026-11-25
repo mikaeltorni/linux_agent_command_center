@@ -738,7 +738,7 @@ def provider_icon(canvas, kind, scale):
     Returns: Tk image, or None when artwork is unavailable.
     """
     print(f"canvas={canvas} kind={kind} scale={scale}")
-    names = {"codex", "claude", "grok", "qwen", "openrouter", "nvidia", "opencode", "cline", "api"}
+    names = {"codex", "claude", "grok", "qwen", "openrouter", "nvidia", "opencode", "cline", "api", "vibe"}
     name = str(kind or "").lower()
     name = name if name in names else "generic"
     size = max(1, round(20 * scale))
