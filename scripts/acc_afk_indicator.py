@@ -268,13 +268,13 @@ def reset_countdown(value, now):
     return result
 
 
-def forecast_text(window, now, stale):
-    """Format a current projected limit and its difference from reset.
+def quota_rate_text(window, now, stale, active):
+    """Format a projected limit or the current status of an active account's rate.
 
-    Parameters: window - published rate-limit window; now - current epoch seconds; stale - stale account flag.
-    Returns: forecast text or None, with the display color.
+    Parameters: window - published rate-limit window; now - current epoch seconds; stale - stale account flag; active - whether a session is running on this account.
+    Returns: rate detail or None, with the display color.
     """
-    print(f"window={window} now={now} stale={stale}")
+    print(f"window={window} now={now} stale={stale} active={active}")
     deadline = finite_number(window.get("exhaustion_at"))
     expires = finite_number(window.get("exhaustion_valid_until"))
     state = window.get("exhaustion_state")
@@ -292,6 +292,14 @@ def forecast_text(window, now, stale):
                 difference = f" · {minutes // 60:02d}:{minutes % 60:02d} {direction} reset"
                 color = "#ff7185" if delta < 0 else "#42e68b"
             result = (f"Projected limit {when}{difference}", color)
+    if result[0] is None and active:
+        if stale:
+            rate = "unavailable"
+        elif state == "flat" and expires is not None and expires > now:
+            rate = "0%/h"
+        else:
+            rate = "estimating"
+        result = (f"Observed rate · {rate}", "#b6c8d8")
     print(result)
     return result
 
@@ -331,13 +339,13 @@ def show_weekly_forecast(account):
     return result
 
 
-def codex_limit_lines(status, instance_count):
-    """Summarize each Codex account window with its current forecast.
+def codex_limit_lines(status, instance_count, active_instances):
+    """Summarize each Codex account window with its quota and rate detail.
 
-    Parameters: status - taskbar poller's status document; instance_count - registered Codex account count.
+    Parameters: status - taskbar poller's status document; instance_count - registered Codex account count; active_instances - IDs of accounts with an active session.
     Returns: labeled account rows with colors and window details.
     """
-    print(f"status={status} instance_count={instance_count}")
+    print(f"status={status} instance_count={instance_count} active_instances={active_instances}")
     clis = status.get("clis")
     codex = clis.get("codex") if isinstance(clis, dict) else {}
     codex = codex if isinstance(codex, dict) else {}
@@ -348,6 +356,8 @@ def codex_limit_lines(status, instance_count):
     for account in accounts:
         if not isinstance(account, dict):
             continue
+        instance = account.get("id", codex.get("selected", 1) if account is codex else None)
+        active = str(instance) in active_instances
         pieces = []
         windows = account.get("windows") or []
         for window in windows:
@@ -360,15 +370,15 @@ def codex_limit_lines(status, instance_count):
                 is_weekly = label.strip().casefold() in {"week", "weekly", "7d", "7-day"}
                 remaining_percent = max(0, min(100, round(100 - used))) if used is not None else None
                 if remaining_percent == 0 or (is_weekly and not show_weekly_forecast(account)):
-                    forecast, color = None, "#b6c8d8"
+                    rate_detail, color = None, "#b6c8d8"
                 else:
-                    forecast, color = forecast_text(window, now, bool(account.get("stale")))
+                    rate_detail, color = quota_rate_text(window, now, bool(account.get("stale")), active)
                 remaining = f"{remaining_percent}% left" if remaining_percent is not None else "usage unavailable"
                 countdown = reset_countdown(window.get("resets_at"), now)
                 countdown_label = f"  ·  {countdown}" if countdown else ""
                 reset_label = f"reset {reset}" if reset else "reset unavailable"
                 summary = f"{label} {remaining}{countdown_label}  ·  {reset_label}"
-                pieces.append((summary, forecast, color))
+                pieces.append((summary, rate_detail, color))
         if pieces:
             tag = codex_instance_tag(account.get("id"), count)
             label, label_color = tag if tag else (f"Codex {account.get('id', '')}".strip(), "#c0e1d6")
@@ -1000,7 +1010,14 @@ def draw_dashboard(canvas, snapshot):
     accounts = codex.get("instances", []) if isinstance(codex, dict) else []
     declared = snapshot.get("codex_instance_count", 1)
     instance_count = max(declared if isinstance(declared, int) and not isinstance(declared, bool) else 1, len(accounts) if isinstance(accounts, list) else 0)
-    limit_lines = codex_limit_lines(codex_status, instance_count)
+    active_instances = {
+        str(row["codex_instance"])
+        for row in rows
+        if str(row.get("kind") or "").lower() == "codex"
+        and run_phase_is_active(row.get("phase"))
+        and row.get("codex_instance")
+    }
+    limit_lines = codex_limit_lines(codex_status, instance_count, active_instances)
     vibe_line = vibe_limit_line(codex_status, time.time()) if isinstance(codex_status, dict) else None
     if vibe_line:
         limit_lines.append(vibe_line)
@@ -1016,12 +1033,12 @@ def draw_dashboard(canvas, snapshot):
     for account, account_color, windows in limit_lines:
         y = (132 + 50 * limit_row) * scale
         canvas.create_text(68 * scale, y, anchor="nw", text=account, fill=account_color, font=("Sans", int(11 * scale), "bold"))
-        for index, (summary, forecast, line_color) in enumerate(windows):
+        for index, (summary, detail, line_color) in enumerate(windows):
             x = detail_start + (index % 2) * (detail_width + 16 * scale)
             window_y = y + (index // 2) * 50 * scale
             canvas.create_text(x, window_y, anchor="nw", text=fit_card_text(canvas, summary, detail_width, int(11 * scale), True), fill="#c0e1d6", font=("Sans", int(11 * scale), "bold"), width=detail_width)
-            if forecast is not None:
-                canvas.create_text(x, window_y + 21 * scale, anchor="nw", text=fit_card_text(canvas, forecast, detail_width, int(10 * scale)), fill=line_color, font=("Sans", int(10 * scale)), width=detail_width)
+            if detail is not None:
+                canvas.create_text(x, window_y + 21 * scale, anchor="nw", text=fit_card_text(canvas, detail, detail_width, int(10 * scale)), fill=line_color, font=("Sans", int(10 * scale)), width=detail_width)
         limit_row += max(1, (len(windows) + 1) // 2)
     gap, margin, top = int(20 * scale), int(48 * scale), int((165 + 50 * limit_rows) * scale)
     card_height = int(155 * scale)

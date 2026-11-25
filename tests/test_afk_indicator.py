@@ -472,6 +472,91 @@ def test_afk_watcher_displays_codex_rate_status(monkeypatch, tmp_path):
     print(None)
 
 
+def test_afk_shows_observed_rate_for_each_running_codex_account(monkeypatch, tmp_path):
+    """Render the appropriate quota rate while any session on an account is running.
+
+    Parameters: monkeypatch - isolated desktop and clock; tmp_path - isolated tracker and poller state.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from datetime import datetime, timedelta, timezone
+    from unittest.mock import MagicMock
+
+    spec = importlib.util.spec_from_file_location("afk_active_rate", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 1800
+    canvas.winfo_height.return_value = 1200
+    window = MagicMock()
+    monkeypatch.setattr(module, "tk", MagicMock(Tk=MagicMock(return_value=window), Canvas=MagicMock(return_value=canvas)))
+    monkeypatch.setattr(module, "primary_geometry", lambda: "1920x1080+0+0")
+    monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
+    monkeypatch.setattr(module, "spotify_playback_title", lambda: None)
+    monkeypatch.setattr(module, "activity_socket", lambda: None)
+    monkeypatch.setattr(module, "start_desktop_media_monitor", lambda: None)
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    now = 1795600987
+    monkeypatch.setattr(module.time, "time", lambda: now)
+
+    running = {"kind": "codex", "phase": "RUNNING", "run_active": True}
+    entries = [
+        {**running, "codex_instance": "1", "title": "Waiting for background terminal"},
+        {"kind": "codex", "phase": "DONE", "codex_instance": "1"},
+        {**running, "codex_instance": "2"},
+        {"kind": "codex", "phase": "RATE", "codex_instance": "3",
+         "queued_reset_at": (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()},
+        {**running, "kind": "grok", "codex_instance": "3"},
+        {**running, "codex_instance": "4"},
+        {**running, "codex_instance": "5"},
+    ]
+    tracker = tmp_path / "agent_status_snapshot.json"
+    tracker.write_text(json.dumps({"entries": entries}))
+    usage = {"label": "5h", "used_percent": 82, "resets_at": now + 14400}
+    flat = {"exhaustion_state": "flat", "exhaustion_valid_until": now + 30}
+    projected = {"exhaustion_state": "active", "exhaustion_at": now + 1800,
+                 "exhaustion_valid_until": now + 30}
+    poller = tmp_path / "agentic-cli-status/status.json"
+    poller.parent.mkdir()
+    poller.write_text(json.dumps({"clis": {"codex": {"instances": [
+        {"id": 1, "windows": [{**usage, **flat}]},
+        {"id": 2, "windows": [{**usage, **projected}]},
+        {"id": 3, "windows": [{**usage, **flat}]},
+        {"id": 4, "windows": [{**usage, **flat, "exhaustion_valid_until": now}]},
+        {"id": 5, "stale": True, "windows": [{**usage, **flat}]},
+    ]}}}))
+
+    monkeypatch.setattr(sys, "argv", [str(SCRIPT), "--watch"])
+    module.main()
+    calls = canvas.create_text.call_args_list
+    expected = {
+        "CX1": "Observed rate · 0%/h",
+        "CX2": "Projected limit",
+        "CX3": None,
+        "CX4": "Observed rate · estimating",
+        "CX5": "Observed rate · unavailable",
+    }
+    for account, rate in expected.items():
+        account_label = next(call for call in calls if call.kwargs.get("text") == account)
+        row_text = [call.kwargs["text"] for call in calls
+                    if call.args[1] == account_label.args[1] + 21 * (1800 / 1600)]
+        if rate is None:
+            assert not row_text, (account, row_text)
+        else:
+            assert any(text.startswith(rate) for text in row_text), (account, row_text)
+
+    entries[0]["phase"] = "DONE"
+    tracker.write_text(json.dumps({"entries": entries}))
+    canvas.create_text.reset_mock()
+    window.after.call_args.args[1]()
+    texts = [str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list]
+    assert "Observed rate · 0%/h" not in texts
+    assert any(text.startswith("Projected limit") for text in texts)
+    print(None)
+
+
 def test_afk_forecasts_are_visible_without_hover(monkeypatch, tmp_path):
     """Display measured before-reset and after-reset projections without interaction.
 
