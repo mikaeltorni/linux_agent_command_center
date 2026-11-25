@@ -311,13 +311,13 @@ def test_afk_weekly_runtime_headers_and_meter_geometry(monkeypatch):
     headers = {call.kwargs["text"]: call.args[0]
                for call in canvas.create_text.call_args_list
                if call.kwargs["text"].startswith("W")}
-    assert {"W48  1K  ~26h00min", "W47  2K  13h00min", "W46  0K  0s"} <= headers.keys()
+    assert {"W48  1K  ~26h00m", "W47  2K  13h00m", "W46  0K  0s"} <= headers.keys()
 
     rectangles = canvas.create_rectangle.call_args_list
     time_meters = [call for call in rectangles if call.kwargs.get("tags") == "activity-time-meter"]
     token_meters = [call for call in rectangles if call.kwargs.get("tags") == "activity-token-meter"]
-    first_center = headers["W48  1K  ~26h00min"]
-    second_center = headers["W47  2K  13h00min"]
+    first_center = headers["W48  1K  ~26h00m"]
+    second_center = headers["W47  2K  13h00m"]
     first_time = [call for call in time_meters if call.args[2] < first_center]
     second_time = [call for call in time_meters if first_center < call.args[0] < second_center]
     first_token = [call for call in token_meters if first_center < call.args[0] < second_center]
