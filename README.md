@@ -1,4 +1,26 @@
-# Agent Command Center
+# Agent Command Center — Linux coding-agent workspace
+
+[![Last commit: 2026-11-25](docs/badges/last-commit.svg)](https://github.com/mikaeltorni/agent_command_center/commits/master)
+[![Commits in 30 days: 475](docs/badges/commit-activity.svg)](https://github.com/mikaeltorni/agent_command_center/graphs/commit-activity)
+[![Open issues: 0](docs/badges/issues.svg)](https://github.com/mikaeltorni/agent_command_center/issues)
+
+GitHub default-branch activity measured on 2026-11-25.
+
+Agent Command Center is a Linux terminal workspace for launching, tracking, and resuming coding-agent sessions across projects and providers.
+
+[Installation](#installation) · [Session commands](#usage) · [Architecture](#architecture) · [Troubleshooting](#troubleshooting)
+
+## Inspect the coding-agent installer
+
+From the checkout, list the available components before applying a selection:
+
+```bash
+bash install.sh --list-components
+```
+
+The component list identifies session tracking, command wrappers, and optional
+integrations. The [Linux CLI Setup installer](https://github.com/mikaeltorni/linux_codex_claude_code_setup)
+owns installation of the native provider CLIs.
 
 The `qwen3_8_27b_model` component is optional and off by default. Select it with
 `bash install.sh --select qwen3_8_27b_model`, or enable it in the standalone or
