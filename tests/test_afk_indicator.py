@@ -1249,7 +1249,7 @@ def test_afk_card_shows_active_session_context(monkeypatch, tmp_path):
 
 
 def test_running_cards_show_matching_provider_logos(monkeypatch, tmp_path):
-    """Render the bundled Codex and Claude logos beside running card titles.
+    """Render the bundled Codex, Claude, and Vibe logos beside running card titles.
 
     Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated tracker state.
     Returns: None.
@@ -1269,14 +1269,16 @@ def test_running_cards_show_matching_provider_logos(monkeypatch, tmp_path):
     monkeypatch.setattr(module, "idle_milliseconds", lambda: 400000)
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    rows = [{"tmux_name": "one", "phase": "RUNNING", "kind": "codex"}, {"tmux_name": "two", "phase": "RUNNING", "kind": "claude"}, {"tmux_name": "done", "phase": "DONE", "kind": "grok"}]
+    rows = [{"tmux_name": "one", "phase": "RUNNING", "kind": "codex"}, {"tmux_name": "two", "phase": "RUNNING", "kind": "claude"}, {"tmux_name": "vibe-one", "phase": "RUNNING", "kind": "vibe"}, {"tmux_name": "done", "phase": "DONE", "kind": "grok"}]
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": rows}))
     module.watch()
     files = [str(call.kwargs.get("file", "")) for call in tk.PhotoImage.call_args_list]
     assert any(path.endswith("codex.png") for path in files), files
     assert any(path.endswith("claude.png") for path in files), files
+    assert any(path.endswith("vibe.png") for path in files), files
     assert not any(path.endswith("grok.png") for path in files), files
-    assert canvas.create_image.call_count == 2
+    assert not any(path.endswith("generic.png") for path in files), files
+    assert canvas.create_image.call_count == 3
     print(None)
 
 
@@ -1290,7 +1292,7 @@ def test_afk_installer_bundles_provider_logos():
     root = SCRIPT.parent.parent
     installer = (root / "lib" / "afk_indicator.sh").read_text()
     assert "assets/afk-icons" in installer and ".local/share/acc-afk-icons" in installer
-    for kind in ("codex", "claude", "grok", "qwen", "openrouter", "nvidia", "opencode", "cline", "api", "generic"):
+    for kind in ("codex", "claude", "grok", "qwen", "openrouter", "nvidia", "opencode", "cline", "api", "vibe", "generic"):
         assert (root / "assets" / "afk-icons" / f"{kind}.png").is_file(), kind
     print(None)
 
