@@ -55,8 +55,8 @@ def native_fixture(session, tmp_path):
     return result
 
 
-def test_native_goal_start_resets_public_scanner_without_prompt_hook(session, tmp_path):
-    """Reproduce CX3's task_started with no user_message or prompt command.
+def test_native_user_start_resets_public_scanner_without_prompt_hook(session, tmp_path):
+    """Reproduce an unattributed task_started with no user_message or prompt command.
 
     Parameters: session - isolated lifecycle; tmp_path - isolated account root.
     Returns: None.
@@ -69,7 +69,9 @@ def test_native_goal_start_resets_public_scanner_without_prompt_hook(session, tm
     assert model.agent_workflow_payload(row)['label'] == 'Establish worktree · Awaiting plan'
     assert model.agent_workflow_payload(dict(row, id='second', launch_env={
         'ACC_WORKFLOW_FILE': str(second)}))['label'] == 'Complete'
-    assert plan.read_text() == original
+    assert plan.read_text() == ''
+    archives = list(plan.parent.glob('first.*.previous.md'))
+    assert len(archives) == 1 and archives[0].read_text() == original
     assert state['agents']['owned']['active_turn_id'] == TURN
     print(None)
 
@@ -118,17 +120,19 @@ def test_native_start_reaches_both_displays_while_status_tick_is_blocked(session
             with path.open('a') as stream:
                 stream.write(native_event('task_started', clock['epoch']))
             deadline = started + 0.5
-            while time.perf_counter() < deadline and not workflow.read_workflow_request_time(plan):
+            menu = json.loads(target.read_text())['providers'][0]['agents'][0]
+            while time.perf_counter() < deadline and menu['phase'] != 'RUNNING':
                 time.sleep(0.01)
+                menu = json.loads(target.read_text())['providers'][0]['agents'][0]
             clock['poll'] += 0.01
             host._refresh_workflow()
-            menu = json.loads(target.read_text())['providers'][0]['agents'][0]
             assert host.workflow.spec.text() == 'Establish worktree · Awaiting plan'
             assert menu['workflow']['label'] == host.workflow.spec.text()
             assert menu['phase'] == 'RUNNING'
             assert menu['ready_completed_at'] == ''
             assert not release.is_set()
-            assert second.read_text() == plan.read_text()
+            assert plan.read_text() == ''
+            assert second.read_text() == next(plan.parent.glob('first.*.previous.md')).read_text()
     finally:
         release.set()
     print(None)

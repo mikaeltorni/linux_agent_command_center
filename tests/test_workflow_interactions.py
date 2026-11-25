@@ -11,6 +11,7 @@ import agent_workflow_status as workflow
 from test_kitty_outline import _host_with_mock_display
 from test_native_workflow_start import native_event, native_fixture
 from test_workflow_followup_reset import session, submit_prompt, write_plan
+from test_workflow_goal_continuation import goal_start
 
 
 @pytest.fixture(autouse=True)
@@ -26,7 +27,7 @@ def offline(monkeypatch):
 
 @pytest.mark.parametrize('prompt', ['continue', 'cont', 'resume', 'Continue after reboot'])
 def test_continue_keeps_task_and_survives_end(session, prompt):
-    """Resume retained progress instead of requiring a replacement task plan.
+    """Resume earlier work after authoring a new workflow for an idle prompt.
     Parameters: session - isolated tracker; prompt - explicit continuation.
     Returns: None.
     """
@@ -34,6 +35,9 @@ def test_continue_keeps_task_and_survives_end(session, prompt):
     tracker, state, row, plan, other, clock = session
     original = write_plan(plan, 'in_progress', clock['epoch'] - 1)
     assert submit_prompt(tracker, 'resume-turn', prompt) == 0
+    assert model.agent_workflow_payload(row)['label'] == 'Establish worktree · Awaiting plan'
+    assert next(plan.parent.glob('first.*.previous.md')).read_text() == original
+    write_plan(plan, 'in_progress', clock['epoch'] + 1)
     progress = model.agent_workflow_payload(row)
     assert progress['label'] == '3.2 Write code · 1 out of 3'
     assert progress['interaction']['mode'] == 'continue'
@@ -58,14 +62,16 @@ def test_question_preserves_task_and_has_distinct_indicator(session, tmp_path, s
     original = write_plan(plan,'in_progress',clock['epoch']-1)
     other_bytes=other.read_bytes()
     prompt='What remains unfinished after reboot?'
-    start=native_event('task_started',clock['epoch'],'question-turn')
+    start=goal_start(clock['epoch'],'question-turn')
     message=json.dumps({'timestamp':datetime.fromtimestamp(clock['epoch']+.1,timezone.utc).isoformat(),
         'type':'response_item','payload':{'type':'message','role':'user',
         'content':[{'type':'input_text','text':prompt}]}})+'\n'
     observer=workflow.NativeWorkflowStarts(tmp_path)
     observer.refresh(state,[row]);observer.poll()
     if source=='hook':
-        submit_prompt(tracker,'question-turn',prompt)
+        tracker.process_session_line(state,path,start)
+        clock['epoch'] += .1
+        submit_prompt(tracker,'',prompt)
     elif source=='scanner':
         tracker.process_session_line(state,path,start)
         tracker.process_session_line(state,path,message)
@@ -122,7 +128,7 @@ def test_question_without_plan_still_has_conversational_status(session):
     tracker,_,row,plan,_,clock=session
     submit_prompt(tracker,'q','What is the status?')
     progress=model.agent_workflow_payload(row)
-    assert progress['label']=='Question'
+    assert progress['label']=='Establish worktree · Awaiting plan'
     assert progress['available'] is False
     workflow.record_workflow_completion(plan,clock['epoch']+2,'Complete')
     progress=model.agent_workflow_payload(row)
@@ -141,7 +147,6 @@ def test_reboot_migrates_legacy_goal_checkpoint_from_native_history(session,tmp_
     print(f'session={session} tmp_path={tmp_path}')
     tracker,state,row,plan,_,clock,path=native_fixture(session,tmp_path)
     start=native_event('task_started',clock['epoch']-10,'original')
-    from test_workflow_goal_continuation import goal_start
     resumed=goal_start(clock['epoch']+2,'resumed')
     path.write_text(start+resumed)
     original=write_plan(plan,'in_progress',clock['epoch']-1)

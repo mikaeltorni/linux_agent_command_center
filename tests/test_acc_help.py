@@ -373,6 +373,19 @@ def test_rs_alias_uses_request_shutdown_handler_and_is_documented() -> None:
     print(None)
 
 
+def test_env_topic_explains_the_stable_workflow_path() -> None:
+    """Show how an idle submission changes the Markdown behind the assignment.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    block = _reference("env").split("ACC_WORKFLOW_FILE", 1)[1].split("\n\n", 1)[0]
+    assert "idle prompt opens a fresh file" in block
+    assert "archives its predecessor" in block
+    print(None)
+
+
 def test_clipboard_help_keeps_goal_text_ahead_of_images() -> None:
     """Describe clipboard attachment placement in the public terminal reference.
 

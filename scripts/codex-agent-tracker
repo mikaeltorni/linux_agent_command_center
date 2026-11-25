@@ -4836,15 +4836,16 @@ def refresh_agent_window_title(state: dict, path: Path, context: dict) -> None:
 
 
 def restart_agent_workflow(agent: dict, submitted_at: str, prompt: str = "", deduplicate: bool = False,
-                           continuation: bool = False, turn_id: str = '') -> bool:
+                           continuation: bool = False, turn_id: str = '', new_plan: bool = False) -> bool:
     """Invalidate stale progress for the registered session owning a prompt.
 
     Parameters: agent - tracked launcher identity; submitted_at - actual submission timestamp;
         prompt - submitted text; deduplicate - ignore repeated hooks without native turn IDs;
-        continuation - preserve plan freshness for an automatic goal turn; turn_id - native identity.
+        continuation - preserve plan freshness for an automatic goal turn; turn_id - native identity;
+        new_plan - whether a new user turn owns a fresh Markdown file.
     Returns: True when this session's prompt checkpoint advanced, otherwise False.
     """
-    print(f"agent={agent} submitted_at={submitted_at} prompt={prompt} deduplicate={deduplicate} continuation={continuation} turn_id={turn_id}")
+    print(f"agent={agent} submitted_at={submitted_at} prompt={prompt} deduplicate={deduplicate} continuation={continuation} turn_id={turn_id} new_plan={new_plan}")
     signature = hashlib.sha256(prompt.encode()).hexdigest()
     if deduplicate and agent.get("workflow_prompt_signature") == signature:
         print(False)
@@ -4862,7 +4863,8 @@ def restart_agent_workflow(agent: dict, submitted_at: str, prompt: str = "", ded
         if not isinstance(env, dict) or env.get("CODEX_AGENT_FEATURE_KEY") != feature_key:
             continue
         mode = workflow_prompt_mode(prompt) if prompt else ''
-        result = restart_registered_workflow(row, timestamp.timestamp(), STATE_DIR, continuation, mode, turn_id)
+        result = restart_registered_workflow(row, timestamp.timestamp(), STATE_DIR, continuation, mode,
+                                             turn_id, new_plan=new_plan)
         if result:
             agent["workflow_prompt_signature"] = signature
         print(result)
@@ -4949,7 +4951,8 @@ def process_session_line(state: dict, path: Path, line: str) -> bool:
         agent = best_agent_for_session(state, path, context.get("cwd"))
         if agent.get("token"):
             restart_agent_workflow(agent, context["task_started_at"],
-                                   continuation=context["workflow_continuation"], turn_id=context['turn_id'])
+                                   continuation=context["workflow_continuation"], turn_id=context['turn_id'],
+                                   new_plan=not context["workflow_continuation"])
         context["pending_task_started"] = True
         # Native task_started precedes turn_context, sometimes by minutes
         # while the first response waits. Registry identity already proves
@@ -9200,7 +9203,8 @@ def reset_prompt_workflow(agent: dict, turn_id: str, prompt: str, submitted_at: 
     if duplicate and (turn_id or not prompt):
         print(False)
         return False
-    result = restart_agent_workflow(agent, submitted_at, prompt, deduplicate=duplicate, turn_id=turn_id)
+    result = restart_agent_workflow(agent, submitted_at, prompt, deduplicate=duplicate, turn_id=turn_id,
+                                    new_plan=not duplicate)
     print(result)
     return result
 

@@ -26,9 +26,12 @@ workflow. Actual use requires the agent-authored tables to appear and advance
 at that assigned path. Never create fabricated completed rows or a launcher
 plan to conceal a missing agent plan.
 
-For a follow-up that changes the task, verify the checkout again and update the
-assigned plan before investigation, checks or edits. After completion, archive
-the finished plan beside it and write a fresh plan at the same assigned path.
+When an idle prompt starts a new turn, ACC archives the previous plan and
+opens a fresh file at the same assigned path. Write and read back the new
+workflow tables before investigation, checks or edits, including for questions.
+For an explicit request to resume, bring relevant evidence and checkout
+details from the archive into the new plan. Automatic continuations use the
+current file. Verify the checkout again when a follow-up changes the task.
 During unfinished work, extend the existing queue and preserve completed
 evidence. Read the authoritative plan at the start of every turn, including
 continue/resume, reboot recovery, questions, status and approval replies.

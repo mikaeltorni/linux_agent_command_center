@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 
 import pytest
 
@@ -38,6 +39,7 @@ def test_completed_question_reports_unreported_stages(session, tmp_path, plan_ki
         plan.unlink()
     elif plan_kind == 'invalid':
         plan.write_text('A response without workflow tables.')
+        os.utime(plan, (clock['epoch'] - 1, clock['epoch'] - 1))
     original = plan.read_bytes() if plan.exists() else None
     other = second.read_bytes()
     observer = workflow.NativeWorkflowStarts(tmp_path)
@@ -67,7 +69,9 @@ def test_completed_question_reports_unreported_stages(session, tmp_path, plan_ki
           'ready_completed_at': '2026-06-10T12:00:02+00:00'}],
         [row], worktree_for=lambda _: str(tmp_path))
     assert snapshot['providers'][0]['agents'][0]['workflow']['skipped_text'] == progress['skipped_text']
-    assert (plan.read_bytes() if plan.exists() else None) == original
+    assert plan.read_bytes() == b''
+    archived = [p.read_bytes() for p in plan.parent.glob('first.*.previous.md')]
+    assert archived == ([] if original is None else [original])
     assert second.read_bytes() == other
     # A repeated completion must not disturb this display; a new start must reset it.
     with path.open('a') as stream:
