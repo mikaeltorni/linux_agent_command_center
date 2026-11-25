@@ -126,7 +126,7 @@ class WorkflowCodeSummaries:
         """Read a ready plan once and dispatch immutable summary revisions to workers.
 
         Parameters: self - reader; source - absolute launch directory or Markdown plan.
-        Returns: ordered code rows with current status, number and cached description.
+        Returns: ordered code rows with current status, number and authored or cached description.
         """
         print(f'self={object.__repr__(self)} source={source}')
         path = _plan_path(source)
@@ -139,6 +139,11 @@ class WorkflowCodeSummaries:
         rows = []
         active_keys = set()
         for row in code_rows:
+            repository, _, feature = row['feature'].partition('/')
+            if repository and feature:
+                rows.append({'number': row['number'], 'feature': row['feature'], 'status': row['status'],
+                             'summary': f"{repository} · {row['action']}"})
+                continue
             revision = hashlib.sha256(row['action'].encode()).hexdigest()
             key = (str(path.resolve()), row['feature'], revision)
             active_keys.add(key)

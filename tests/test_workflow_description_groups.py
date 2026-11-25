@@ -175,3 +175,59 @@ def test_screenshot_finished_list_keeps_bar_and_shrinks_panel(tmp_path, monkeypa
     # A finished plan without available feature labels still needs its status.
     assert WorkflowProgressSpec(progress.tasks, progress.microsteps).text() == 'Complete'
     print(None)
+
+
+@pytest.mark.parametrize('second', [False, True])
+def test_repository_scope_survives_description_group_changes(tmp_path, monkeypatch, second):
+    """Show the full edit scope for the active, Todo and Completed features.
+
+    Parameters: tmp_path - isolated plan and cache; monkeypatch - offline label generator;
+        second - whether the first repository's change is complete.
+    Returns: None.
+    """
+    print(f'tmp_path={tmp_path} monkeypatch={monkeypatch} second={second}')
+    plan = cycle_plan(tmp_path, stage='3.2', second=second)
+    first = 'Update scripts/parser.py and tests/test_parser_argument_validation.py'
+    next_action = 'Update README.md and docs/installation.md'
+    plan.write_text(plan.read_text().replace('| parser |', '| parser-repo/metadata |')
+                    .replace('| integration |', '| integration-repo/metadata |')
+                    .replace(r'3.2 | Update parser \| dispatch', f'3.2 | {first}', 1)
+                    .replace(r'3.2 | Update parser \| dispatch', f'3.2 | {next_action}', 1))
+    generate = MagicMock(return_value='Metadata gap closure')
+    monkeypatch.setattr(summaries, 'summarize_code_action', generate)
+    reader = summaries.WorkflowCodeSummaries(executor=ImmediateExecutor(), cache_path=tmp_path / 'cache.sqlite3')
+    progress = read_workflow_progress(plan)
+    rendered = WorkflowProgressSpec(progress.tasks, progress.microsteps, code_summaries=reader.read(plan))
+    first_line = f'3 · parser-repo · {first}'
+    second_line = f'4 · integration-repo · {next_action}'
+    expected = [second_line, '', 'Completed:', first_line] if second else [first_line, '', 'Todo:', second_line]
+    assert rendered.text().splitlines()[1:] == expected
+    generate.assert_not_called()
+    print(None)
+
+
+def test_workflow_banner_wraps_long_edit_paths():
+    """Keep an authored description visible within a narrow terminal.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print('parameters=none')
+    from kitty_outline_helper import TerminalBannerHost
+
+    description = 'parser-repo · Update scripts/parser.py and tests/test_parser_argument_validation.py'
+    display = MagicMock()
+    display.text_extents.side_effect = lambda line: (len(line) * 8, 14, 11)
+    banner = TerminalBannerHost(display, 'scope')
+    banner.spec = WorkflowProgressSpec((('Write code', 'complete'),), code_summaries=(
+        {'number': '3.2', 'status': 'complete', 'summary': description},
+    ))
+    banner.win = 10
+    banner._ensure_window = MagicMock(return_value=True)
+    banner._paint = MagicMock()
+    banner.place(100, 200, 410, 4, None, None, now=1)
+    lines = banner._paint.call_args.args[0].splitlines()
+    assert ' '.join(lines[1:]) == f'3 · {description}'
+    assert len(lines) > 2
+    assert all(len(line) * 8 <= 380 for line in lines)
+    print(None)

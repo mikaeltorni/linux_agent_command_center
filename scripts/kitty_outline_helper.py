@@ -1959,9 +1959,12 @@ class TerminalBannerHost:
         )
         if workflow:
             box_width = min(max(1, int(width) - 2 * thickness), max(280, text_width + 2 * BANNER_PAD_X))
+            text_area = max(1, box_width - 2 * BANNER_PAD_X)
+            lines = [part for line, extent in zip(lines, extents)
+                     for part in (wrap_skill_lines((line,), text_area, self.display.text_extents)
+                                  if extent and extent[0] > text_area else [line])]
             if self.spec.loaded_skills and not collapsed:
-                lines.extend(['', *wrap_skill_lines(self.spec.loaded_skills,
-                                                   max(1, box_width - 2 * BANNER_PAD_X),
+                lines.extend(['', *wrap_skill_lines(self.spec.loaded_skills, text_area,
                                                    self.display.text_extents)])
             text = '\n'.join(lines)
             box_height = 8 + 6 + line_height * len(lines) + 2 * BANNER_PAD_Y
