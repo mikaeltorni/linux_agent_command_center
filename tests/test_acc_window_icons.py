@@ -8,7 +8,11 @@ import acc_window_icons as icons
 
 
 def test_every_session_provider_has_a_distinct_window_class():
-    """All wrapped runtime kinds should receive their own stable Kitty class."""
+    """All wrapped runtime kinds should receive their own stable Kitty class.
+
+    Parameters: none.
+    Returns: None after asserting every kind maps to a distinct branded class.
+    """
     classes = {
         kind: icons.window_class_for_kind(kind)
         for kind in (
@@ -21,6 +25,7 @@ def test_every_session_provider_has_a_distinct_window_class():
             "opencode",
             "openrouter",
             "qwen",
+            "vibe",
         )
     }
 
@@ -30,7 +35,11 @@ def test_every_session_provider_has_a_distinct_window_class():
 
 
 def test_ensure_provider_window_icon_writes_isolated_entry(tmp_path: Path):
-    """ACC files must not reuse or overwrite Phrase Automation's namespace."""
+    """ACC files must not reuse or overwrite Phrase Automation's namespace.
+
+    Parameters: tmp_path - pytest fixture providing an isolated data home.
+    Returns: None after asserting the codex icon, desktop entry, and isolation.
+    """
     wm_class = icons.ensure_provider_window_icon("codex", data_home=tmp_path)
 
     assert wm_class == "kitty-acc-agent-codex"
@@ -45,7 +54,11 @@ def test_ensure_provider_window_icon_writes_isolated_entry(tmp_path: Path):
 
 
 def test_window_can_attach_in_place_only_for_branded_classes():
-    """Generic Kitty must not keep a command-line agent; Phrase/ACC brands may."""
+    """Generic Kitty must not keep a command-line agent; Phrase/ACC brands may.
+
+    Parameters: none.
+    Returns: None after asserting the in-place attach rules per window class.
+    """
     assert icons.window_can_attach_in_place("grok", "kitty") is False
     assert icons.window_can_attach_in_place("grok", "") is False
     assert icons.window_can_attach_in_place("grok", None) is False
@@ -54,12 +67,39 @@ def test_window_can_attach_in_place_only_for_branded_classes():
     assert icons.window_can_attach_in_place("grok", "kitty-acc-agent-grok") is True
     assert icons.window_can_attach_in_place("codex", "kitty-acc-agent-grok") is False
     assert icons.window_can_attach_in_place("grok", "kitty-acc-agent-codex") is False
+    assert icons.window_can_attach_in_place("vibe", "kitty") is False
+    assert icons.window_can_attach_in_place("vibe", "kitty-acc-agent-vibe") is True
+    assert icons.window_can_attach_in_place("vibe", "kitty-acc-agent-codex") is False
 
 
 def test_install_all_provider_window_icons_is_idempotent(tmp_path: Path):
-    """A clean install and later refresh should produce the same complete set."""
+    """A clean install and later refresh should produce the same complete set.
+
+    Parameters: tmp_path - pytest fixture providing an isolated data home.
+    Returns: None after asserting idempotent installation of every provider entry.
+    """
     expected = len(icons.PROVIDER_ICONS)
 
     assert icons.install_all_provider_window_icons(data_home=tmp_path) == expected
     assert icons.install_all_provider_window_icons(data_home=tmp_path) == expected
     assert len(list((tmp_path / "applications").glob("agent-command-center-*.desktop"))) == expected
+
+
+def test_vibe_window_icon_uses_the_mistral_mark(tmp_path: Path):
+    """Vibe sessions must brand their kitty window with the taskbar's mistral mark.
+
+    Parameters: tmp_path - pytest fixture providing an isolated data home.
+    Returns: None after asserting the vibe class, mistral artwork, and desktop entry.
+    """
+    wm_class = icons.ensure_provider_window_icon("vibe", data_home=tmp_path)
+
+    assert wm_class == "kitty-acc-agent-vibe"
+    icon = tmp_path / "agent-command-center/agent-icons/vibe.svg"
+    entry = tmp_path / "applications/agent-command-center-vibe.desktop"
+    svg = icon.read_text(encoding="utf-8")
+    assert "#FA500F" in svg
+    assert "#FFAF01" in svg
+    desktop = entry.read_text(encoding="utf-8")
+    assert "StartupWMClass=kitty-acc-agent-vibe" in desktop
+    assert "Name=Mistral Vibe (ACC)" in desktop
+    assert str(icon) in desktop
