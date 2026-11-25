@@ -1,4 +1,4 @@
-"""Exercise the workflow panel through a real isolated X11 server."""
+"""Exercise terminal overlays through a real isolated X11 server."""
 
 import os
 import select
@@ -136,4 +136,48 @@ def test_workflow_panel_survives_idle_ticks_and_x11_exposure(workflow_display):
         assert helper._X11.XGetPixel(image, 0, 0) == display.pixel_for((92, 168, 255))
     finally:
         helper._X11.XDestroyImage(image)
+    print(None)
+
+
+def test_codex_badge_cycles_two_queued_x11_clicks(workflow_display, tmp_path, monkeypatch):
+    """Click the rendered CX2 badge twice before the tracker processes either click.
+
+    Parameters: workflow_display - disposable X11 display; tmp_path - isolated registry;
+        monkeypatch - environment patcher.
+    Returns: None.
+    """
+    print(f"workflow_display={workflow_display} tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    import codex_failover
+    import tracker_sessions
+
+    monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
+    note_id = "note-cx2"
+    row = tracker_sessions.record_session(
+        kind="codex", project_path=str(tmp_path), project_name="test", summary="CX2",
+        tmux_name="acc-codex-x11-test", root=tmp_path,
+        launch_env={"ACC_CODEX_INSTANCE": "2", "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": note_id},
+    )
+    session_id = row["id"]
+    codex_failover.set_session_failover_target(session_id, 1, root=tmp_path)
+    display = workflow_display
+    parent = display.create_strip((0, 0, 0), 1)
+    offset = (0, 0, 800, 600)
+    display.place(parent, *offset, (0, 0, 0), 1)
+    frame = helper.OutlineFrameHost(display, helper.FrameSpec(note_id, parent, (0, 0, 0), 1, 4))
+    frame.set_banner(helper.BannerSpec("CX2→1", 0, (192, 132, 252)))
+    frame.set_clickable(True)
+    assert frame.banner.place(0, 0, 800, 4, parent, offset) > 0
+    controller = InlineSummaryController(display, helper._X11, None, None)
+    subprocess.run(
+        ["xdotool", "mousemove", "--window", str(frame.banner.win), "6", "6",
+         "click", "--repeat", "2", "1"],
+        check=True, timeout=5,
+    )
+    controller.poll({note_id: frame})
+
+    changes = codex_failover.process_outline_clicks(
+        tmp_path, tracker_sessions.list_sessions(root=tmp_path), root=tmp_path, instance_ids=[1, 2],
+    )
+    assert [change["target"] for change in changes] == [0, 1]
+    assert codex_failover.session_failover_target(tracker_sessions.get_session(session_id, root=tmp_path)) == 1
     print(None)
