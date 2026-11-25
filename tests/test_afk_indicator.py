@@ -3089,3 +3089,48 @@ def test_workspace_sorted_cards_share_rows(monkeypatch):
     assert cards[2].args[1] < cards[3].args[1] == cards[4].args[1]
     assert cards[3].args[0] == cards[0].args[0] < cards[4].args[0]
     print(None)
+
+
+def test_waiting_cards_start_a_spaced_group_below_active_cards(monkeypatch):
+    """Place waiting cards in their own row beneath the active sessions.
+
+    Parameters: monkeypatch - isolated desktop probes.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import importlib.util
+    from datetime import datetime, timedelta, timezone
+    from unittest.mock import MagicMock
+
+    spec = importlib.util.spec_from_file_location("afk_waiting_group", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "provider_icon", lambda *args: None)
+    canvas = MagicMock()
+    canvas.winfo_width.return_value = 1600
+    canvas.winfo_height.return_value = 900
+    deadline = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+    entries = [
+        {"title": "Wait two", "workspace": 2, "phase": "WAITING", "queued_reset_at": deadline},
+        {"title": "Active six", "workspace": 6, "phase": "RUNNING"},
+        {"title": "Wait one", "workspace": 1, "phase": "WAITING", "queued_reset_at": deadline},
+        {"title": "Active five", "workspace": 5, "phase": "RUNNING"},
+        {"title": "Active four", "workspace": 4, "phase": "RUNNING"},
+        {"title": "Active three", "workspace": 3, "phase": "RUNNING"},
+    ]
+    module.draw_dashboard(canvas, {"entries": entries})
+
+    titles = {entry["title"] for entry in entries}
+    cards = [call for call in canvas.create_text.call_args_list if call.kwargs.get("text") in titles]
+    assert [card.kwargs["text"] for card in cards] == [
+        "Active three", "Active four", "Active five", "Active six", "Wait one", "Wait two",
+    ]
+    active_y = cards[0].args[1]
+    waiting_y = cards[4].args[1]
+    assert all(card.args[1] == active_y for card in cards[:4])
+    assert cards[5].args[1] == waiting_y
+    assert waiting_y - active_y > 155 + 20  # Card height and normal row gap at scale 1.
+    assert cards[4].args[0] == cards[0].args[0]
+    assert cards[5].args[0] == cards[1].args[0]
+    canvas.move.assert_not_called()
+    print(None)
