@@ -177,7 +177,7 @@ def runtime_cell(seconds: float, *, estimated: bool = False) -> dict:
     total_minutes, remaining_seconds = divmod(rounded, 60)
     hours, minutes = divmod(total_minutes, 60)
     if hours:
-        label = f"{hours}h{minutes:02d}min"
+        label = f"{hours}h{minutes:02d}m"
     elif minutes:
         label = f"{minutes}:{remaining_seconds:02d}"
     else:
