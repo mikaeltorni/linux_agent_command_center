@@ -64,6 +64,18 @@ def _text_content(content: Any) -> str:
     return "\n".join(part for part in parts if part).strip()
 
 
+CODEX_INTERNAL_CONTENT_PREFIX = "<codex_internal_context"
+
+
+def _is_codex_internal_content(text: str) -> bool:
+    """Detect injected Codex internal content that is read but never printed.
+
+    Parameters: text - extracted user-record text from a transcript.
+    Returns: True when the text is a Codex internal content block such as ``<codex_internal_context source="user_goal">``.
+    """
+    return text.lstrip().startswith(CODEX_INTERNAL_CONTENT_PREFIX)
+
+
 def _user_prompt(record: dict[str, Any], kind: str) -> str:
     """Extract one real user turn, leaving assistant and tool records out."""
     payload = record.get("payload")
@@ -270,7 +282,11 @@ def _codex_work_intervals(entry: dict[str, Any]) -> list[tuple[datetime, datetim
 
 
 def prompts_for_session(entry: dict[str, Any]) -> list[str]:
-    """Return all available human prompts for one ACC registry row, oldest first."""
+    """Return all available human prompts for one ACC registry row, oldest first.
+
+    Codex internal content records are still read from the transcript but are
+    never returned here.
+    """
     initial = str(entry.get("copy_prompt") or "").strip()
     kind = str(entry.get("kind") or "")
     runtime_id = str(entry.get("runtime_session_id") or "").strip()
@@ -290,7 +306,8 @@ def prompts_for_session(entry: dict[str, Any]) -> list[str]:
         typed_user_prompts: list[str] = []
         for record in _records(_transcript_files(entry)):
             if text := _user_prompt(record, kind):
-                event_prompts.append(text)
+                if not _is_codex_internal_content(text):
+                    event_prompts.append(text)
             payload = record.get("payload")
             if (
                 record.get("type") == "response_item"
@@ -299,6 +316,8 @@ def prompts_for_session(entry: dict[str, Any]) -> list[str]:
                 and payload.get("role") == "user"
             ):
                 if text := _text_content(payload.get("content")):
+                    if _is_codex_internal_content(text):
+                        continue
                     metadata = payload.get("internal_chat_message_metadata_passthrough")
                     kinds = metadata.get("content_item_kinds") if isinstance(metadata, dict) else None
                     if isinstance(kinds, list):
@@ -389,7 +408,8 @@ def conversation_for_session(
     """Return ordered, human-readable user and agent turns for one runtime id.
 
     Prompt extraction remains the compatibility path for providers without a
-    transcript. Tool calls, tool results, and injected Codex context are omitted.
+    transcript. Tool calls, tool results, and injected Codex context — including
+    untyped ``<codex_internal_context>`` records — are read but omitted.
     ``include_metadata`` retains timestamps, phases, model ids, and reasoning
     effort from each Codex-family ``turn_context`` for its prompt and reply.
     """
@@ -417,12 +437,15 @@ def conversation_for_session(
             stamp = _timestamp_text(record.get("timestamp")) if include_metadata else ""
             if record.get("type") == "event_msg" and payload.get("type") == "user_message":
                 if text := _text_content(payload.get("message")):
-                    event_users.append((index, text, stamp, current_model, current_effort))
+                    if not _is_codex_internal_content(text):
+                        event_users.append((index, text, stamp, current_model, current_effort))
             if record.get("type") != "response_item" or payload.get("type") != "message":
                 continue
             role = payload.get("role")
             text = _text_content(payload.get("content"))
             if not text:
+                continue
+            if role == "user" and _is_codex_internal_content(text):
                 continue
             if role == "assistant":
                 agents.append((

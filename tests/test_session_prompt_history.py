@@ -631,3 +631,65 @@ def test_vibe_goal_for_session_ignores_non_goal_and_non_vibe_sessions():
     assert session_prompt_history.vibe_goal_for_session({"kind": "vibe"}) == ""
     assert session_prompt_history.vibe_goal_for_session({"kind": "codex", "copy_prompt": "Goal: fix tests"}) == ""
     print(None)
+
+
+def test_codex_history_never_prints_untyped_internal_content(tmp_path):
+    """Read untyped internal content records but keep them out of the printed history.
+
+    Parameters: tmp_path - isolated transcript root fixture.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    home = tmp_path / "codex"
+    _write(home / "sessions" / "rollout-internal-untyped.jsonl", [
+        {"type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "<codex_internal_context source=\"user_goal\">goal</codex_internal_context>"}]}},
+        {"type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "real prompt"}]}},
+    ])
+    entry = {"kind": "codex", "runtime_session_id": "internal-untyped", "launch_env": {"CODEX_HOME": str(home)}}
+    assert session_prompt_history.prompts_for_session(entry) == ["real prompt"]
+    assert session_prompt_history.conversation_for_session(entry) == [
+        {"role": "user", "text": "real prompt"},
+    ]
+    assert session_prompt_history.discussion_for_session(entry) == [
+        {"role": "user", "text": "real prompt"},
+    ]
+    print(None)
+
+
+def test_codex_history_drops_internal_content_when_it_is_the_only_record(tmp_path):
+    """A session whose only user record is internal content prints no prompt.
+
+    Parameters: tmp_path - isolated transcript root fixture.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    home = tmp_path / "codex"
+    _write(home / "sessions" / "rollout-internal-only.jsonl", [
+        {"type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "<codex_internal_context source=\"user_goal\">goal</codex_internal_context>"}]}},
+    ])
+    entry = {"kind": "codex", "runtime_session_id": "internal-only", "launch_env": {"CODEX_HOME": str(home)}}
+    assert session_prompt_history.prompts_for_session(entry) == []
+    assert session_prompt_history.conversation_for_session(entry) == []
+    with_prompt = dict(entry, copy_prompt="original launch")
+    assert session_prompt_history.prompts_for_session(with_prompt) == ["original launch"]
+    print(None)
+
+
+def test_codex_history_skips_internal_content_event_messages(tmp_path):
+    """Internal content delivered as a user_message event is also not printed.
+
+    Parameters: tmp_path - isolated transcript root fixture.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    home = tmp_path / "codex"
+    _write(home / "sessions" / "rollout-internal-event.jsonl", [
+        {"type": "event_msg", "payload": {"type": "user_message", "message": "<codex_internal_context>context</codex_internal_context>"}},
+        {"type": "event_msg", "payload": {"type": "user_message", "message": "hello"}},
+    ])
+    entry = {"kind": "codex", "runtime_session_id": "internal-event", "launch_env": {"CODEX_HOME": str(home)}}
+    assert session_prompt_history.prompts_for_session(entry) == ["hello"]
+    assert session_prompt_history.conversation_for_session(entry) == [
+        {"role": "user", "text": "hello"},
+    ]
+    print(None)
