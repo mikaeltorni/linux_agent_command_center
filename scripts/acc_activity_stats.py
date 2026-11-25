@@ -101,13 +101,15 @@ def star_day_counts(entries, repositories):
     return result
 
 
-def publish_activity_snapshot(registry_path, notes_config_path, token_path, output_path, runner=subprocess.run):
+def publish_activity_snapshot(
+    registry_path, notes_config_path, token_path, output_path, runner=subprocess.run, *, history_home=None,
+):
     """Publish shared daily commit, star, token and runtime activity without changing notes.
 
-    Parameters: registry_path - ACC project metadata; notes_config_path - optional notes Git configuration; token_path - ACC token snapshot; output_path - destination; runner - subprocess runner.
+    Parameters: registry_path - ACC project metadata; notes_config_path - optional notes Git configuration; token_path - ACC token snapshot; output_path - destination; runner - subprocess runner; history_home - optional isolated native log root.
     Returns: the atomically published workspace and per-project activity snapshot.
     """
-    print(f"registry_path={registry_path} notes_config_path={notes_config_path} token_path={token_path} output_path={output_path} runner={runner}")
+    print(f"registry_path={registry_path} notes_config_path={notes_config_path} token_path={token_path} output_path={output_path} runner={runner} history_home={history_home}")
     try:
         registry = json.loads(Path(registry_path).read_text(encoding="utf-8"))
         registry = registry if isinstance(registry, dict) else {}
@@ -188,7 +190,10 @@ def publish_activity_snapshot(registry_path, notes_config_path, token_path, outp
                         clean_tokens[day] = clean_tokens.get(day, 0) + amount
     destination = Path(output_path)
     daily = {"commits": all_commits, "stars": all_stars, "tokens": clean_tokens}
-    runtime = daily_runtime_cells(destination.parent)
+    runtime = daily_runtime_cells(
+        destination.parent, tokens=clean_tokens,
+        tokens_by_harness=token_data.get("daily_by_harness"), history_home=history_home,
+    )
     if runtime:
         daily["runtime"] = runtime
     result = {"updated_at": datetime.now(timezone.utc).isoformat(), "daily": daily, "projects": by_project, "aliases": aliases}

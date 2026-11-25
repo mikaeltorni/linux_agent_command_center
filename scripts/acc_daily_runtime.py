@@ -4,14 +4,21 @@ from __future__ import annotations
 import json
 import math
 import os
+import sqlite3
 import tempfile
+from bisect import bisect_right
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
+from statistics import median
+
+from acc_runtime_history import collect_runtime_spans
 
 RUNTIME_FILENAME = "daily_agent_runtime.json"
 MAX_SAMPLE_GAP_SECONDS = 15
 CHECKPOINT_SECONDS = 30
 FULL_COLOR_SECONDS = 8 * 3600
+DEFAULT_PROCESSED_TOKENS_PER_SECOND = 2000
+CALIBRATION_DAYS = 28
 
 
 def read_runtime(state_dir: Path) -> dict:
@@ -68,6 +75,37 @@ def local_day_slices(start: float, end: float):
     return result
 
 
+def _observed_windows(ledger: dict, path: Path) -> list[tuple[float, float]]:
+    """Read coverage checkpoints, with a migration for the original ledger.
+
+    Parameters: ledger - decoded monitor state; path - ledger file location.
+    Returns: ordered, non-overlapping coverage intervals.
+    """
+    print(f"ledger={ledger} path={path}")
+    coverage = ledger.get("coverage")
+    if not isinstance(coverage, list):
+        first = ledger.get("first_observed_at")
+        try:
+            saved = path.stat().st_mtime
+        except OSError:
+            saved = 0
+        coverage = [[first, saved]]
+    candidates = [
+        tuple(row) for row in coverage
+        if isinstance(row, list) and len(row) == 2
+        and all(type(value) in (int, float) for value in row)
+        and 0 < row[0] < row[1] < 32_503_680_000
+    ]
+    result: list[tuple[float, float]] = []
+    for start, end in sorted(candidates):
+        if result and start <= result[-1][1]:
+            result[-1] = (result[-1][0], max(end, result[-1][1]))
+        else:
+            result.append((start, end))
+    print(result)
+    return result
+
+
 class RuntimeLedger:
     """Accumulate independent agent-seconds from consecutive tracker samples."""
 
@@ -81,8 +119,8 @@ class RuntimeLedger:
         self.path = state_dir / RUNTIME_FILENAME
         stored = read_runtime(state_dir)
         self.first_observed_at = stored.get("first_observed_at")
-        daily = stored.get("daily")
-        self.daily = daily if isinstance(daily, dict) else {}
+        self.daily = validated_runtime_days(stored.get("daily"))
+        self.coverage = _observed_windows(stored, self.path)
         self.previous_at = None
         self.previous_counts = {}
         self.saved_at = None
@@ -102,8 +140,13 @@ class RuntimeLedger:
             self.first_observed_at = at
             self.dirty = True
         if previous is None or at > previous:
-            if previous is not None and at - previous <= MAX_SAMPLE_GAP_SECONDS and self.previous_counts:
-                for day, seconds in local_day_slices(previous, at):
+            if previous is not None and at - previous <= MAX_SAMPLE_GAP_SECONDS:
+                if self.coverage and self.coverage[-1][1] >= previous:
+                    self.coverage[-1] = (self.coverage[-1][0], max(self.coverage[-1][1], at))
+                else:
+                    self.coverage.append((previous, at))
+                slices = local_day_slices(previous, at) if self.previous_counts else ()
+                for day, seconds in slices:
                     totals = self.daily.setdefault(day, {})
                     for kind, count in self.previous_counts.items():
                         totals[kind] = totals.get(kind, 0) + count * seconds
@@ -112,26 +155,32 @@ class RuntimeLedger:
             self.previous_at = at
             self.previous_counts = dict(active_counts)
             if self.dirty and (stopped or self.saved_at is None or at - self.saved_at >= CHECKPOINT_SECONDS):
-                write_activity_json(self.path, {"first_observed_at": self.first_observed_at, "daily": self.daily})
+                write_activity_json(self.path, {
+                    "first_observed_at": self.first_observed_at,
+                    "coverage": self.coverage, "daily": self.daily,
+                })
                 self.saved_at = at
                 self.dirty = False
         print(None)
 
 
-def runtime_cell(seconds: float) -> dict:
+def runtime_cell(seconds: float, *, estimated: bool = False) -> dict:
     """Calculate the shared duration label and active-time color.
 
-    Parameters: seconds - positive active agent-seconds for a local date.
+    Parameters: seconds - positive active agent-seconds for a local date;
+        estimated - whether any of that total came from token counts.
     Returns: JSON-friendly duration, display label, color, and estimate flag.
     """
-    print(f"seconds={seconds}")
+    print(f"seconds={seconds} estimated={estimated}")
     rounded = max(1, round(seconds))
     hours, remainder = divmod(rounded, 3600)
     label = f"{hours}:{remainder // 60:02d}" if rounded >= 60 else f"{rounded}s"
     fraction = min(seconds / FULL_COLOR_SECONDS, 1.0)
     low, high = (255, 190, 133), (120, 255, 103)
     color = "#" + "".join(f"{round(a + (b - a) * fraction):02x}" for a, b in zip(low, high))
-    result = {"seconds": rounded, "label": label, "color": color, "estimated": False}
+    if estimated:
+        color, label = "#b1b6bc", "~" + label
+    result = {"seconds": rounded, "label": label, "color": color, "estimated": estimated}
     print(result)
     return result
 
@@ -159,14 +208,119 @@ def validated_runtime_days(daily: object) -> dict[str, dict[str, float]]:
     return result
 
 
-def daily_runtime_cells(state_dir: Path) -> dict[str, dict]:
-    """Read the ledger and format all recorded local days for both displays.
+def _token_day_counts(raw: object) -> dict[str, int]:
+    """Accept positive integer token totals only on ISO local calendar days.
 
-    Parameters: state_dir - tracker state directory.
-    Returns: date-to-display-cell mapping.
+    Parameters: raw - decoded token day map from ACC.
+    Returns: validated token totals.
     """
-    print(f"state_dir={state_dir}")
-    days = validated_runtime_days(read_runtime(state_dir).get("daily"))
-    result = {day: runtime_cell(sum(kinds.values())) for day, kinds in days.items()}
+    print(f"raw={raw}")
+    result = {}
+    for day, count in raw.items() if isinstance(raw, dict) else ():
+        try:
+            parsed = date.fromisoformat(day)
+        except (TypeError, ValueError):
+            continue
+        if day == parsed.isoformat() and type(count) is int and 0 < count <= 10**18:
+            result[day] = count
+    print(result)
+    return result
+
+
+def _tokens_per_second(tokens: dict[str, int], seconds: dict[str, float], today: str) -> float | None:
+    """Calibrate from recent completed dates with both measured time and usage.
+
+    Parameters: tokens - processed token counts by day; seconds - measured
+        runtime by day; today - current local date, excluded from calibration.
+    Returns: median sustained processed tokens per second, if available.
+    """
+    print(f"tokens={tokens} seconds={seconds} today={today}")
+    eligible = sorted(day for day, amount in seconds.items() if day < today and amount >= 60 and day in tokens)
+    rates = [tokens[day] / seconds[day] for day in eligible[-CALIBRATION_DAYS:]]
+    result = median(rates) if rates else None
+    print(result)
+    return result
+
+
+def daily_runtime_cells(
+    state_dir: Path, *, tokens: dict | None = None, tokens_by_harness: dict | None = None,
+    history_home: Path | None = None,
+) -> dict[str, dict]:
+    """Combine sampled activity, native measurements and gray token estimates.
+
+    Parameters: state_dir - tracker state directory; tokens - workspace
+        processed tokens by day; tokens_by_harness - processed tokens by
+        harness and day; history_home - optional isolated native log root.
+    Returns: shared date-to-display-cell mapping.
+    """
+    print(f"state_dir={state_dir} tokens={tokens} tokens_by_harness={tokens_by_harness} history_home={history_home}")
+    ledger = read_runtime(state_dir)
+    days = validated_runtime_days(ledger.get("daily"))
+    coverage = _observed_windows(ledger, state_dir / RUNTIME_FILENAME)
+    coverage_ends = [end for _, end in coverage]
+    now = datetime.now().timestamp()
+    try:
+        for kind, (_, start, end) in collect_runtime_spans(history_home, state_dir):
+            end = min(end, now)
+            cursor = start
+            # Skip covered prefixes quickly. A retained turn can straddle a
+            # tracker restart, so preserve only the spans outside its samples.
+            index = bisect_right(coverage_ends, cursor)
+            while cursor < end:
+                covered_start, covered_end = coverage[index] if index < len(coverage) else (end, end)
+                uncovered_end = min(end, covered_start)
+                if cursor < uncovered_end:
+                    day = datetime.fromtimestamp(cursor).date()
+                    slices = ((day.isoformat(), uncovered_end - cursor),) if day == datetime.fromtimestamp(uncovered_end).date() else local_day_slices(cursor, uncovered_end)
+                    for day_key, elapsed in slices:
+                        measured = days.setdefault(day_key, {})
+                        measured[kind] = measured.get(kind, 0) + elapsed
+                cursor = covered_end
+                index += 1
+    except (OSError, ValueError, TypeError, sqlite3.Error) as exc:
+        print(f"runtime history unavailable: {exc}")
+
+    today = date.today().isoformat()
+    total_tokens = _token_day_counts(tokens)
+    harness_tokens = {
+        kind: _token_day_counts(counts)
+        for kind, counts in (tokens_by_harness.items() if isinstance(tokens_by_harness, dict) else ())
+    }
+    measured_totals = {day: sum(kinds.values()) for day, kinds in days.items()}
+    recorded_tokens = {}
+    matched_seconds = {}
+    estimates = {}
+    for kind, counts in harness_tokens.items():
+        for day, count in counts.items():
+            recorded_tokens[day] = recorded_tokens.get(day, 0) + count
+            if kind in days.get(day, {}):
+                matched_seconds.setdefault(day, {})[kind] = days[day][kind]
+    paired_tokens = {
+        day: sum(harness_tokens[kind][day] for kind in kinds)
+        for day, kinds in matched_seconds.items()
+    }
+    workspace_rate = (
+        _tokens_per_second(paired_tokens, {day: sum(kinds.values()) for day, kinds in matched_seconds.items()}, today)
+        or _tokens_per_second(total_tokens, measured_totals, today)
+        or DEFAULT_PROCESSED_TOKENS_PER_SECOND
+    )
+    for kind, counts in harness_tokens.items():
+        tier_seconds = {day: kinds[kind] for day, kinds in matched_seconds.items() if kind in kinds}
+        rate = _tokens_per_second(counts, tier_seconds, today) or workspace_rate
+        for day, count in counts.items():
+            if day < today and kind not in days.get(day, {}):
+                estimates[day] = estimates.get(day, 0) + count / rate
+    for day, count in total_tokens.items():
+        if day < today and day not in measured_totals and count > recorded_tokens.get(day, 0):
+            unassigned = count - recorded_tokens.get(day, 0)
+            estimates[day] = estimates.get(day, 0) + unassigned / workspace_rate
+
+    result = {
+        day: runtime_cell(
+            measured_totals.get(day, 0) + estimates.get(day, 0),
+            estimated=day in estimates,
+        )
+        for day in sorted(measured_totals.keys() | estimates.keys())
+    }
     print(result)
     return result

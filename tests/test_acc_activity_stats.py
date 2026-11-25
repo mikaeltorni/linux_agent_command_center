@@ -55,7 +55,10 @@ def test_publishes_workspace_and_project_activity_without_touching_notes(tmp_pat
         print(result)
         return result
     result = publish_activity_snapshot(registry, config, tokens, output, runner=runner)
-    assert result["daily"] == {"commits": {day: 3}, "stars": {day: 1}, "tokens": {day: 300}}
+    assert result["daily"]["commits"] == {day: 3}
+    assert result["daily"]["stars"] == {day: 1}
+    assert result["daily"]["tokens"] == {day: 300}
+    assert result["daily"]["runtime"][day]["estimated"] is True
     assert result["projects"][str(project)]["commits"] == {day: 2}
     assert result["projects"][str(project)]["stars"] == {day: 1}
     assert result["projects"][str(project)]["tokens"] == {day: 200}
