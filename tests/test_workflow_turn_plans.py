@@ -145,3 +145,76 @@ def test_active_prompt_keeps_plan_visible_and_refreshes_in_place(session, tmp_pa
     assert plan.read_text() == updated and plan.stat().st_ino == inode
     assert other.read_bytes() == other_bytes
     print(None)
+
+
+@pytest.mark.parametrize('route', ['scanner', 'observer', 'startup', 'recovery'])
+def test_new_native_goal_from_idle_opens_a_plan_but_its_continuation_reuses_it(session, tmp_path, route):
+    """Distinguish the launcher's explicit /goal from goal-attributed continuation.
+
+    Parameters: session - isolated tracker; tmp_path - private account;
+        route - incremental scanner or observer, or either startup recovery.
+    Returns: None.
+    """
+    print(f'session={session} tmp_path={tmp_path} route={route}')
+    from test_workflow_goal_continuation import goal_start
+
+    tracker, state, row, plan, _, clock, rollout = native_fixture(session, tmp_path)
+    state['agents']['owned']['active_turn'] = False
+    epoch = clock['epoch']
+    old = plan.read_bytes()
+    launch = json.dumps({'timestamp': tracker.now(), 'type': 'event_msg',
+        'payload': {'type': 'thread_goal_updated', 'threadId': row['runtime_session_id'],
+            'goal': {'threadId': row['runtime_session_id'], 'objective': 'Check the catalog',
+                'status': 'active', 'tokensUsed': 0, 'timeUsedSeconds': 0,
+                'createdAt': int(epoch), 'updatedAt': int(epoch)}}}) + '\n'
+    start = goal_start(epoch + .1, 'new-goal-turn')
+    observer = NativeWorkflowStarts(tmp_path)
+    if route == 'observer':
+        observer.refresh(state, [row])
+        observer.poll()
+    if route == 'scanner':
+        tracker.process_session_line(state, rollout, launch)
+        tracker.process_session_line(state, rollout, start)
+    else:
+        with rollout.open('a') as stream:
+            stream.write(launch + start)
+        if route == 'recovery':
+            tracker.recover_registered_session_turns(state, [rollout])
+        else:
+            observer.refresh(state, [row])
+            observer.poll()
+    assert plan.is_file() and plan.read_bytes() == b''
+    assert list(plan.parent.glob('first.*.previous.md'))[0].read_bytes() == old
+    assert model.agent_workflow_payload(row)['label'] == 'Establish worktree · Awaiting plan'
+    written = write_plan(plan, 'in_progress', epoch + 1)
+    inode = plan.stat().st_ino
+    steering = json.loads(launch)
+    steering['timestamp'] = datetime.fromtimestamp(epoch + 2, timezone.utc).isoformat()
+    steering['payload']['goal'].update(createdAt=int(epoch + 2), updatedAt=int(epoch + 2))
+    message = json.dumps(steering) + '\n'
+    if route in {'scanner', 'recovery'}:
+        tracker.process_session_line(state, rollout, message)
+    else:
+        with rollout.open('a') as stream:
+            stream.write(message)
+        observer.poll()
+    assert model.agent_workflow_payload(row)['label'] == 'Updating plan · 3.2 Write code · 1 out of 3'
+    assert plan.stat().st_ino == inode and plan.read_text() == written
+    write_plan(plan, 'in_progress', epoch + 3)
+    end = native_event('task_complete', epoch + 5, 'new-goal-turn')
+    continued = goal_start(epoch + 6, 'automatic')
+    steering['timestamp'] = datetime.fromtimestamp(epoch + 6, timezone.utc).isoformat()
+    steering['payload']['goal'].update(tokensUsed=650, timeUsedSeconds=4, updatedAt=int(epoch + 6))
+    resume = json.dumps(steering) + '\n'
+    if route in {'scanner', 'recovery'}:
+        tracker.process_session_line(state, rollout, end)
+        tracker.process_session_line(state, rollout, resume)
+        tracker.process_session_line(state, rollout, continued)
+    else:
+        with rollout.open('a') as stream:
+            stream.write(end + resume + continued)
+        observer.poll()
+    assert plan.read_text() == written and plan.stat().st_ino == inode
+    assert len(list(plan.parent.glob('first.*.previous.md'))) == 1
+    assert model.agent_workflow_payload(row)['label'] == '3.2 Write code · 1 out of 3'
+    print(None)

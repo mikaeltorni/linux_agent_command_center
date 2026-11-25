@@ -639,17 +639,41 @@ def native_workflow_continuation(payload: dict) -> bool:
     return result
 
 
-def parse_native_workflow_event(line: str) -> tuple[str, str, float, bool] | None:
+def parse_native_goal_creation(item: dict) -> float | None:
+    """Read a newly created active goal before its first native turn starts.
+
+    Parameters: item - decoded native rollout record.
+    Returns: creation event time or None for status changes and other records.
+    """
+    print(f'item={item}')
+    result = None
+    payload = item.get('payload')
+    if (item.get('type') == 'event_msg' and isinstance(payload, dict)
+            and payload.get('type') == 'thread_goal_updated'):
+        goal = payload.get('goal')
+        if (isinstance(goal, dict) and goal.get('status') == 'active'
+                and goal.get('tokensUsed') == 0 and goal.get('timeUsedSeconds') == 0
+                and type(goal.get('createdAt')) is int and goal['createdAt'] == goal.get('updatedAt')):
+            try:
+                stamp = datetime.fromisoformat(item['timestamp'].replace('Z', '+00:00'))
+                if stamp.tzinfo and int(stamp.timestamp()) == goal['createdAt']:
+                    result = stamp.timestamp()
+            except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
+                pass
+    print(result)
+    return result
+
+
+def parse_native_workflow_event(item: dict) -> tuple[str, str, float, bool] | None:
     """Convert a native lifecycle record into a validated UI event.
 
-    Parameters: line - complete native JSONL record.
+    Parameters: item - decoded native rollout record.
     Returns: event selector, turn id, epoch and continuation flag, or None for unrelated/bad records.
     """
-    print(f'line={line}')
+    print(f'item={item}')
     result = None
     try:
-        item = json.loads(line)
-        payload = item.get('payload') if isinstance(item, dict) else None
+        payload = item.get('payload')
         if (item.get('type') == 'event_msg' and isinstance(payload, dict)
                 and payload.get('type') in {'task_started', 'task_complete', 'turn_aborted'}
                 and isinstance(payload.get('turn_id'), str) and payload['turn_id']):
@@ -713,10 +737,10 @@ class NativeWorkflowStarts:
                     active = bool(context.get('turn_id') and context['turn_id'] != context.get('last_completed_turn_id'))
                     start = None
                     if active:
-                        start = parse_native_workflow_event(json.dumps({'type': 'event_msg',
+                        start = parse_native_workflow_event({'type': 'event_msg',
                             'timestamp': context.get('task_started_at'), 'payload': {
                             'type': 'task_started', 'turn_id': context['turn_id'],
-                            'turn_attribution': {'turn_trigger': 'goal' if context.get('workflow_continuation') else 'user'}}}))
+                            'turn_attribution': {'turn_trigger': 'goal' if context.get('workflow_continuation') else 'user'}}})
                     self.cursors[path] = {'identity': (row['id'], str(home), native),
                         'row': row, 'inode': None, 'offset': 0, 'pending': b'', 'mtime': 0,
                         'turn': context.get('turn_id', ''), 'active': active, 'start': start}
@@ -755,12 +779,27 @@ class NativeWorkflowStarts:
                 latest = cursor.pop('start', None) if bootstrap else None
                 latest_prompt = None
                 for line in lines:
-                    if not any(word in line for word in (b'"task_started"', b'"task_complete"', b'"turn_aborted"', b'"user_message"', b'"role": "user"', b'"role":"user"')):
+                    if not any(word in line for word in (b'"task_started"', b'"task_complete"', b'"turn_aborted"',
+                            b'"thread_goal_updated"', b'"user_message"', b'"role": "user"', b'"role":"user"')):
                         continue
                     try:
-                        prompt = parse_native_workflow_prompt(json.loads(line), cursor['turn'])
+                        item = json.loads(line)
                     except (ValueError, TypeError):
-                        prompt = None
+                        continue
+                    if not isinstance(item, dict):
+                        continue
+                    goal_at = parse_native_goal_creation(item)
+                    if goal_at is not None:
+                        if cursor['active'] and (not latest or goal_at > latest[2]):
+                            if bootstrap:
+                                latest_prompt = ('task', goal_at)
+                            else:
+                                changed += restart_registered_workflow(cursor['row'], goal_at, self.state_dir,
+                                    turn_id=cursor['turn'], steering=True)
+                        else:
+                            cursor['new_goal'] = True
+                        continue
+                    prompt = parse_native_workflow_prompt(item, cursor['turn'])
                     if prompt:
                         if bootstrap:
                             latest_prompt = prompt if latest else None
@@ -768,10 +807,12 @@ class NativeWorkflowStarts:
                             changed += restart_registered_workflow(cursor['row'], prompt[1], self.state_dir,
                                 mode=prompt[0], turn_id=cursor['turn'], steering=True)
                         continue
-                    event = parse_native_workflow_event(line.decode('utf-8', errors='replace'))
+                    event = parse_native_workflow_event(item)
                     if event is None:
                         continue
                     if event[0] == 'task_started':
+                        if cursor.pop('new_goal', False):
+                            event = (*event[:3], False)
                         cursor['turn'] = event[1]
                         cursor['active'] = True
                         if bootstrap:

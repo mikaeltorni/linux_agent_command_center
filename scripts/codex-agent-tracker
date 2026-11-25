@@ -102,7 +102,7 @@ from session_prompt_history import discussion_for_session, prompts_for_session, 
 from stale_pane_monitor import capture_pane_tail, native_interruption_times, resolve_agent_workspace_number, update_stopped_agents_from_panes
 from rate_limit_timer import read_status as read_rate_limit_status, timer_for_kind
 from agent_workflow_status import (restart_registered_workflow, finish_registered_workflow,
-    native_workflow_continuation, workflow_prompt_mode, parse_native_workflow_prompt)
+    native_workflow_continuation, workflow_prompt_mode, parse_native_workflow_prompt, parse_native_goal_creation)
 from acc_activity_stats import background_activity_publisher
 from agent_status_publisher import (
     all_agents_finished_message,
@@ -4835,12 +4835,12 @@ def refresh_agent_window_title(state: dict, path: Path, context: dict) -> None:
     )
 
 
-def restart_agent_workflow(agent: dict, submitted_at: str, prompt: str = "", deduplicate: bool = False,
+def restart_agent_workflow(agent: dict, submitted_at: float, prompt: str = "", deduplicate: bool = False,
                            continuation: bool = False, turn_id: str = '', new_plan: bool = False,
                            steering: bool = False, mode: str = '') -> bool:
     """Invalidate stale progress for the registered session owning a prompt.
 
-    Parameters: agent - tracked launcher identity; submitted_at - actual submission timestamp;
+    Parameters: agent - tracked launcher identity; submitted_at - actual submission epoch;
         prompt - submitted text; deduplicate - ignore repeated hooks without native turn IDs;
         continuation - preserve plan freshness for an automatic goal turn; turn_id - native identity;
         new_plan - whether a new user turn owns a fresh Markdown file;
@@ -4857,16 +4857,12 @@ def restart_agent_workflow(agent: dict, submitted_at: str, prompt: str = "", ded
     if not feature_key:
         print(False)
         return False
-    timestamp = parse_time(submitted_at)
-    if timestamp is None:
-        print(False)
-        return False
     for row in list_sessions():
         env = row.get("launch_env") or {}
         if not isinstance(env, dict) or env.get("CODEX_AGENT_FEATURE_KEY") != feature_key:
             continue
         activity = mode or (workflow_prompt_mode(prompt) if prompt else '')
-        result = restart_registered_workflow(row, timestamp.timestamp(), STATE_DIR, continuation, activity,
+        result = restart_registered_workflow(row, submitted_at, STATE_DIR, continuation, activity,
                                              turn_id, new_plan=new_plan, steering=steering)
         if result and prompt:
             agent["workflow_prompt_signature"] = signature
@@ -4908,7 +4904,7 @@ def process_session_line(state: dict, path: Path, line: str) -> bool:
         context['workflow_mode'] = native_prompt[0]
         if agent.get('token'):
             active = not closed_turn and bool(turn_id or agent.get('active_turn'))
-            restart_agent_workflow(agent, item['timestamp'], turn_id=turn_id if active else '',
+            restart_agent_workflow(agent, native_prompt[1], turn_id=turn_id if active else '',
                                    new_plan=not active, steering=active, mode=native_prompt[0])
         if item.get('type') == 'response_item':
             print(False)
@@ -4939,6 +4935,17 @@ def process_session_line(state: dict, path: Path, line: str) -> bool:
         return False
 
     payload_type = payload.get("type")
+    if payload_type == "thread_goal_updated":
+        goal_at = parse_native_goal_creation(item)
+        if goal_at is not None:
+            agent = best_agent_for_session(state, path, context.get("cwd"))
+            if agent.get("active_turn") and agent.get("token"):
+                restart_agent_workflow(agent, goal_at, turn_id=turn_id, steering=True)
+            else:
+                context["workflow_new_goal"] = True
+        print(False)
+        return False
+
     if payload_type == "token_count":
         kind = session_kind(path)
         info = payload.get("info") or {}
@@ -4955,11 +4962,13 @@ def process_session_line(state: dict, path: Path, line: str) -> bool:
     if payload_type == "task_started":
         context["task_started_at"] = item.get("timestamp", "")
         context["turn_id"] = payload.get("turn_id") or context.get("turn_id", "")
-        context["workflow_continuation"] = native_workflow_continuation(payload)
+        new_goal = context.pop("workflow_new_goal", False)
+        context["workflow_continuation"] = native_workflow_continuation(payload) and not new_goal
         context['workflow_mode'] = 'continue' if context['workflow_continuation'] else 'task'
         agent = best_agent_for_session(state, path, context.get("cwd"))
-        if agent.get("token"):
-            restart_agent_workflow(agent, context["task_started_at"],
+        started = parse_time(context["task_started_at"])
+        if agent.get("token") and started is not None:
+            restart_agent_workflow(agent, started.timestamp(),
                                    continuation=context["workflow_continuation"], turn_id=context['turn_id'],
                                    new_plan=not context["workflow_continuation"])
         context["pending_task_started"] = True
@@ -5073,6 +5082,7 @@ def recover_registered_session_turns(state: dict, files: list[Path]) -> None:
             latest_mode = ''
             plan_requested_ns = 0
             latest_prompt_at = 0.0
+            new_goal = False
             cwd = ""
             try:
                 with path.open(encoding="utf-8") as stream:
@@ -5092,9 +5102,17 @@ def recover_registered_session_turns(state: dict, files: list[Path]) -> None:
                             latest_prompt_at = prompt[1]
                         if item.get("type") != "event_msg":
                             continue
+                        if payload.get("type") == "thread_goal_updated":
+                            goal_at = parse_native_goal_creation(item)
+                            if goal_at is not None:
+                                if latest_start and latest_end is None:
+                                    latest_mode, latest_prompt_at = 'task', goal_at
+                                else:
+                                    new_goal = True
                         if payload.get("type") == "task_started":
                             latest_start = (payload.get("turn_id") or "", item.get("timestamp", ""),
-                                            native_workflow_continuation(payload))
+                                            native_workflow_continuation(payload) and not new_goal)
+                            new_goal = False
                             latest_mode = 'continue' if latest_start[2] else 'task'
                             latest_prompt_at = 0.0
                             if latest_mode == 'task':
@@ -9207,10 +9225,11 @@ def reset_prompt_workflow(agent: dict, turn_id: str, prompt: str, submitted_at: 
     print(f"agent={agent} turn_id={turn_id} prompt={prompt} submitted_at={submitted_at}")
     duplicate = bool(agent.get("active_turn") and
                      (not turn_id or agent.get("active_turn_id", "") == turn_id))
-    if duplicate and not prompt:
+    timestamp = parse_time(submitted_at)
+    if timestamp is None or (duplicate and not prompt):
         print(False)
         return False
-    result = restart_agent_workflow(agent, submitted_at, prompt, deduplicate=duplicate, turn_id=turn_id,
+    result = restart_agent_workflow(agent, timestamp.timestamp(), prompt, deduplicate=duplicate, turn_id=turn_id,
                                     new_plan=not duplicate, steering=duplicate)
     print(result)
     return result
