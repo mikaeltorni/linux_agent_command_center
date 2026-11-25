@@ -2834,6 +2834,10 @@ packages. Other desktops and primary-monitor placement on Wayland have not
 been verified. When cards exceed the available space, the display automatically
 cycles through overlapping views of them while the activity grid stays fixed.
 
+The Agent Usage panel shows seconds for durations under one hour, hours and
+minutes from one hour up to 36 hours, and whole hours from 36 hours onward.
+This applies to reset countdowns and projected offsets before or after reset.
+
 The component is selected by default. The service runs
 `acc-afk-indicator --watch` for the idle dashboard. Running `acc-afk-indicator`
 with no arguments prints the current status snapshot to the terminal. Use the
