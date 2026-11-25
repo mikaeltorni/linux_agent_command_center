@@ -83,8 +83,8 @@ def test_question_preserves_task_and_has_distinct_indicator(session, tmp_path, s
             observer=workflow.NativeWorkflowStarts(tmp_path);observer.refresh(state,[row])
         observer.poll()
     current=model.agent_workflow_payload(row)
-    assert current['label']=='Question · 3.2 Write code · 1 out of 3'
-    assert current['interaction']=={'mode':'question','state':'active','label':'Question'}
+    assert current['label']=='Updating plan · 3.2 Write code · 1 out of 3'
+    assert current['interaction']=={'mode':'steering','state':'active','label':'Updating plan'}
     host,_=_host_with_mock_display();host.set_workflow_project(str(plan))
     assert host.workflow.spec.text().splitlines()[0]==current['label']
     workflow.record_workflow_completion(plan,clock['epoch']+2,'Complete')

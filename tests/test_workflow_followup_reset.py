@@ -157,7 +157,7 @@ def test_new_prompt_resets_old_plan_in_menu_and_terminal(session, kind, finished
     assert agent_workflow_payload(row)["label"] == "3.2 Write code · 1 out of 3"
     assert host.workflow.spec.text() == "3.2 Write code · 1 out of 3"
     assert "retained baseline" in plan.read_text()
-    assert submit_prompt(tracker, "new", "Duplicate hook") == 0
+    assert submit_prompt(tracker, "new", "Implement the follow-up") == 0
     assert agent_workflow_payload(row)["available"] is True
     print(None)
 
@@ -193,7 +193,7 @@ def test_midturn_hook_without_native_turn_id_requires_a_plan_update(session):
     state["agents"]["owned"]["active_started_at"] = "preserved timer"
     args = tracker.parse_args(["turn-start", "--token", "owned", "--prompt", "Handle another case"])
     assert args.func(args) == 0
-    assert agent_workflow_payload(row)["label"] == "Establish worktree · Awaiting plan"
+    assert agent_workflow_payload(row)["label"] == "Updating plan · 3.2 Write code · 1 out of 3"
     assert state["agents"]["owned"]["active_started_at"] == "preserved timer"
     assert plan.read_text() == original
     write_plan(plan, "in_progress", clock["epoch"] + 1)
@@ -202,7 +202,7 @@ def test_midturn_hook_without_native_turn_id_requires_a_plan_update(session):
     assert agent_workflow_payload(row)["available"] is True
     args.prompt = "A different follow-up"
     assert args.func(args) == 0
-    assert agent_workflow_payload(row)["available"] is False
+    assert agent_workflow_payload(row)["label"] == "Updating plan · 3.2 Write code · 1 out of 3"
     print(None)
 
 
@@ -227,7 +227,7 @@ def test_unknown_token_and_unassigned_plan_cannot_reset_another_session(session)
     print(None)
 
 
-def test_native_user_message_resets_during_an_active_turn(session):
+def test_native_user_message_preserves_progress_during_an_active_turn(session):
     """Recognize a steering prompt even when no new turn-start hook arrives.
 
     Parameters: session - isolated tracked session and its owning plan.
@@ -240,7 +240,7 @@ def test_native_user_message_resets_during_an_active_turn(session):
                        "payload": {"type": "user_message", "message": "Also handle this case"}})
     path = plan.parent / "rollout.jsonl"
     tracker.process_session_line(state, path, line)
-    assert agent_workflow_payload(row)["label"] == "Establish worktree · Awaiting plan"
+    assert agent_workflow_payload(row)["label"] == "Updating plan · 3.2 Write code · 1 out of 3"
     assert plan.read_text() == original
     revised = write_plan(plan, "in_progress", clock["epoch"] + 1)
     tracker.process_session_line(state, path, line)
@@ -371,7 +371,7 @@ def test_prompt_resets_ui_before_tracker_lock_is_available(session, monkeypatch,
     revised = write_plan(plan, "in_progress", clock["epoch"] + 1)
     host._refresh_workflow()
     assert host.workflow.spec.text() == "3.2 Write code · 1 out of 3"
-    assert submit_prompt(tracker, "next", "Duplicate hook") == 0
+    assert submit_prompt(tracker, "next", "Fix the display") == 0
     assert agent_workflow_payload(row)["available"] is True
     assert plan.read_text() == revised
     print(None)
