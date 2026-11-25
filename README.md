@@ -1942,6 +1942,11 @@ updates the window title and the linked Phrase Automation In Progress entry,
 preserving the task text and worktree identity. In Notes, **F2** edits the AI
 summary only for a selected In Progress task with a registered ACC session.
 
+From the GNOME ACC taskbar, hover a registered agent's instance tile and
+press **F2**. The title becomes an editable field in the same hover card,
+with the current title selected. Type the new title and press **Enter** to
+save, or **Esc** to cancel.
+
 The same operation is available from the shared CLI:
 
 ```bash
