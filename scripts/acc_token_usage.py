@@ -6,6 +6,10 @@ OpenCode, and Gemini history shapes Phrase Automation used to scan, plus Grok
 CLI ``inference_done`` records, but it
 does not import or call that project. Counters are reported values only —
 records without a usage field are skipped, never estimated from prompt text.
+Vibe usage is different: it has no local counter, so the ``vibe`` harness is
+fed from the Mistral admin usage console (``admin.mistral.ai`` … ``view=costs``)
+scraped once per local day by ``vibe_admin_usage`` and merged here from its
+cached state, so Vibe tokens count toward the same daily/total token graph.
 
 Codex-family homes map to harness ids (``.codex`` / ``.codex-account-N`` →
 ``codex``, ``.codex-qwen`` → ``qwen``, and so on) so numbered instances never
@@ -31,6 +35,8 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Sequence
 
 from acc_logging_utils import get_logger, log_call
+
+import vibe_admin_usage
 
 logger = get_logger(__name__)
 
@@ -643,6 +649,55 @@ def _daily_from_projects(by_project: dict[str, dict[str, int]]) -> dict[str, int
     return totals
 
 
+def _local_noon_timestamp(day: str) -> float:
+    """Return the Unix timestamp of local noon on an ISO calendar day.
+
+    Daily aggregates are anchored mid-day so ``calendar_day`` maps them back
+    to the same local day regardless of timezone offset.
+
+    Args:
+        day: ISO local date string such as ``2026-11-25``.
+
+    Returns:
+        Epoch seconds at 12:00 local time on that day.
+    """
+    return datetime.fromisoformat(f"{day}T12:00:00").timestamp()
+
+
+def _vibe_admin_increments(
+    base: Path,
+) -> tuple[dict[str, Any], tuple[TokenIncrement, ...]]:
+    """Read the cached Vibe admin daily tokens and convert them to increments.
+
+    The scrape itself runs once per local day from the activity publisher (see
+    ``acc_activity_stats``); this read-only path only loads the cached state so
+    the fast token scan never blocks on the network.
+
+    Args:
+        base: ACC tracker state directory holding ``vibe_admin_usage.json``.
+
+    Returns:
+        ``(state, increments)`` where increments carry harness ``vibe``, one
+        per cached local day, anchored at local noon.
+    """
+    if not vibe_admin_usage.scraping_enabled():
+        return {}, tuple()
+    state = vibe_admin_usage.load_state(base)
+    identifier = f"{vibe_admin_usage.VIBE_SOURCE_PREFIX}{vibe_admin_usage.workspace_id()}"
+    increments = tuple(
+        TokenIncrement(
+            timestamp=_local_noon_timestamp(day),
+            tokens=amount,
+            harness="vibe",
+            project="",
+            source=identifier,
+            processed_tokens=amount,
+        )
+        for day, amount in sorted(vibe_admin_usage.daily_map(state).items())
+    )
+    return state, increments
+
+
 def collect_usage(
     home: Path | None = None,
     *,
@@ -726,6 +781,17 @@ def collect_usage(
     grok_log = root / ".grok" / "logs" / "unified.jsonl"
     remember(grok_log, _cached_file(grok_log, lambda: _grok_increments(grok_log)), ".grok")
 
+    vibe_state, vibe_increments = _vibe_admin_increments(base)
+    if vibe_increments:
+        identifier = vibe_increments[0].source
+        by_source[identifier] = vibe_increments
+        sources[identifier] = _increments_to_projects(vibe_increments)
+        identifiers.setdefault(identifier, "vibe-admin")
+    else:
+        for stale in [key for key in sources if key.startswith(vibe_admin_usage.VIBE_SOURCE_PREFIX)]:
+            sources.pop(stale, None)
+            identifiers.pop(stale, None)
+
     unique_maps = _unique_project_maps(sources, identifiers)
     by_project = _merge_project_maps(unique_maps)
     daily = _daily_from_projects(by_project)
@@ -737,6 +803,12 @@ def collect_usage(
         "token_metric": "processed",
         "daily": daily,
         "by_project": by_project,
+        "vibe_admin": {
+            "enabled": vibe_admin_usage.scraping_enabled(),
+            "login_required": vibe_admin_usage.needs_login(vibe_state),
+            "fetched_day": vibe_state.get("fetched_day"),
+            "error": vibe_state.get("error"),
+        },
     }
     _write_json_object(base / DAILY_PAYLOAD_FILENAME, payload)
     logger.debug(

@@ -11,6 +11,8 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
+import vibe_admin_usage
+
 
 ACTIVITY_FILENAME = "daily_activity.json"
 
@@ -222,6 +224,13 @@ def background_activity_publisher():
         registry = Path(os.environ.get("ACC_PROJECTS_FILE", config_root / "agent-command-center/projects.json"))
         notes_config = Path(os.environ.get("PHRASE_AUTOMATION_NOTES_GIT_CONFIG", home / ".config/phrase-automation/notes-git.conf"))
         while not stop.is_set():
+            try:
+                # Refresh the cached Vibe admin daily tokens (scrapes at most
+                # once per local day) so the token graph includes Vibe usage.
+                if vibe_admin_usage.scraping_enabled():
+                    vibe_admin_usage.refresh_state(state)
+            except Exception as error:
+                print(f"vibe admin usage refresh unavailable: {error}")
             try:
                 publish_activity_snapshot(registry, notes_config, state / "daily_token_usage.json", state / ACTIVITY_FILENAME)
             except (OSError, ValueError, TypeError) as error:

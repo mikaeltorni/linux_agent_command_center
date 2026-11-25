@@ -1649,6 +1649,27 @@ The publisher marks this as `token_metric: "processed"` and refreshes existing
 per-source aggregates from available histories without discarding missing
 sources or counting copied Codex sessions twice.
 
+Vibe has no local token counter, so its tokens come from the Mistral admin
+console instead: `scripts/vibe_admin_usage.py` scrapes the workspace usage
+page's `usage.costTimeseries` API
+(`https://admin.mistral.ai/organization/workspaces/<id>/usage?view=costs`)
+with headless Chrome and a throwaway copy of the logged-in Chrome profile —
+the live browser profile is never opened. It sums the `vibe` usage rows
+(input + output + cached) per local calendar day, caches them in
+`$CODEX_AGENT_TRACKER_STATE_DIR/vibe_admin_usage.json`, and scrapes at most
+once per local day (the activity publisher drives the refresh; failures back
+off for 15 minutes). If the admin session is logged out the state records
+`login_required: true` — open the usage page once in Chrome to log in, then
+the daily refresh resumes on its own. `acc_token_usage` merges the cached days
+into `daily_token_usage.json` (`daily` / `by_project` under the `vibe-admin://`
+source) and reports a `vibe_admin` status block (`enabled`, `login_required`,
+`fetched_day`, `error`) in the payload, so Vibe tokens count toward the same
+daily/total token graph as the other harnesses. Set
+`ACC_VIBE_ADMIN_WORKSPACE_ID` to override the workspace id (default
+`6b685734-9baf-462e-b0d0-4136b5dc5c63`) and `ACC_VIBE_ADMIN_USAGE=0` to disable
+the scrape. Refresh manually with
+`python3 vibe_admin_usage.py --refresh [--force] [--state-dir DIR]`.
+
 Cursor token rates are not published. The sibling taskbar poller already
 scrapes Cursor spending-pool percents from `/api/usage-summary` and
 `/api/dashboard/get-sand-usage-status` (included request units, not token

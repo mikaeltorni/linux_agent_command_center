@@ -340,6 +340,8 @@ GLOBAL_ENVIRONMENT: dict[str, str] = {
     "VIBE_ENABLED_SKILLS": "Vibe skill allowlist; ACC sets an empty list for va -ns",
     "VIBE_DISABLED_SKILLS": "Vibe skill denylist; ACC sets a wildcard for va -ns",
     "ACC_VIBE_SESSION_ID": "internal ACC registry id used by the Vibe session-start hook",
+    "ACC_VIBE_ADMIN_WORKSPACE_ID": "Mistral admin workspace id whose usage page feeds Vibe tokens into the daily token totals (default 6b685734-9baf-462e-b0d0-4136b5dc5c63)",
+    "ACC_VIBE_ADMIN_USAGE": "set to 0 to disable the daily admin.mistral.ai Vibe token scrape (default enabled)",
     "ACC_CODEX_INSTANCE": "ChatGPT Codex account instance id (ca1/ca2 pin this; 1 is ~/.codex; extra homes from acc ca instance create)",
     "ACC_PROJECT_SHORTCUTS_FILE": "JSON project-path shortcuts file (default ~/projects/phrase_automation/default.json)",
     "ACC_PROJECT_SHORTCUT_PATH": "internal cache of the project path selected by the shortcut helper; do not set manually",
