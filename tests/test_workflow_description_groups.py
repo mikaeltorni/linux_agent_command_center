@@ -206,19 +206,20 @@ def test_repository_scope_survives_description_group_changes(tmp_path, monkeypat
     print(None)
 
 
-def test_workflow_banner_wraps_long_edit_paths():
+def test_workflow_banner_wraps_long_edit_paths(monkeypatch):
     """Keep an authored description visible within a narrow terminal.
 
-    Parameters: none.
+    Parameters: monkeypatch - isolated X11 bindings for the completed panel's click grab.
     Returns: None.
     """
-    print('parameters=none')
-    from kitty_outline_helper import TerminalBannerHost
+    print(f'monkeypatch={monkeypatch}')
+    import kitty_outline_helper as helper
 
     description = 'parser-repo · Update scripts/parser.py and tests/test_parser_argument_validation.py'
+    monkeypatch.setattr(helper, '_X11', MagicMock())
     display = MagicMock()
     display.text_extents.side_effect = lambda line: (len(line) * 8, 14, 11)
-    banner = TerminalBannerHost(display, 'scope')
+    banner = helper.TerminalBannerHost(display, 'scope')
     banner.spec = WorkflowProgressSpec((('Write code', 'complete'),), code_summaries=(
         {'number': '3.2', 'status': 'complete', 'summary': description},
     ))
