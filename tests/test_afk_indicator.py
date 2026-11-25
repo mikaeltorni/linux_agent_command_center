@@ -1,6 +1,5 @@
 """Public checks for the AFK status indicator."""
 import json
-import math
 import os
 import subprocess
 import sys
@@ -1395,8 +1394,8 @@ def test_limit_forecasts_show_local_time_color_and_reset_difference(monkeypatch,
     calls = canvas.create_text.call_args_list
     before = next(call for call in calls if "Projected limit" in str(call.kwargs.get("text", "")) and datetime.fromtimestamp(now + 3600).strftime("%H:%M") in str(call.kwargs.get("text", "")))
     after = next(call for call in calls if "Projected limit" in str(call.kwargs.get("text", "")) and datetime.fromtimestamp(now + 10800).strftime("%H:%M") in str(call.kwargs.get("text", "")))
-    assert "02:00" in before.kwargs["text"] and before.kwargs["fill"] == "#ff7185", before
-    assert "01:00" in after.kwargs["text"] and after.kwargs["fill"] == "#42e68b", after
+    assert " · 2:00 before reset" in before.kwargs["text"] and before.kwargs["fill"] == "#ff7185", before
+    assert " · 1:00 after reset" in after.kwargs["text"] and after.kwargs["fill"] == "#42e68b", after
     print(None)
 
 
@@ -2395,15 +2394,17 @@ def test_afk_reset_countdown_ticks_in_real_time(monkeypatch, tmp_path):
         print(None)
     window.after.side_effect = next_tick
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
-    status = {"generated_at": now, "clis": {"codex": {"instances": [{"id": 1, "windows": [{"label": "5h", "used_percent": 20, "resets_at": now + 3600}, {"label": "week", "used_percent": 40, "resets_at": now + 90061}, {"label": "missing", "used_percent": 10}, {"label": "past", "used_percent": 10, "resets_at": now - 5}]}]}}}
+    status = {"generated_at": now, "clis": {"codex": {"instances": [{"id": 1, "windows": [{"label": "5h", "used_percent": 20, "resets_at": now + 3600}, {"label": "week", "used_percent": 40, "resets_at": now + 90061}, {"label": "long", "used_percent": 40, "resets_at": now + 129600}, {"label": "missing", "used_percent": 10}, {"label": "past", "used_percent": 10, "resets_at": now - 5}]}]}}}
     path = tmp_path / "agentic-cli-status/status.json"
     path.parent.mkdir()
     path.write_text(json.dumps(status))
     module.watch()
     texts = [str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list]
-    assert any("5h" in text and "1:00:00" in text for text in texts), texts
+    assert any("5h" in text and " · 1:00 · " in text for text in texts), texts
     assert any("5h" in text and "0:59:59" in text for text in texts), texts
-    assert any("week" in text and "25:01:01" in text for text in texts), texts
+    assert any("week" in text and " · 25:01 · " in text for text in texts), texts
+    assert any("long" in text and " · 36h · " in text for text in texts), texts
+    assert any("long" in text and " · 35:59 · " in text for text in texts), texts
     assert any("missing" in text and "reset unavailable" in text for text in texts), texts
     assert any("past" in text and "reset due" in text for text in texts), texts
     print(None)
@@ -2439,7 +2440,7 @@ def test_afk_hides_forecast_when_displayed_remaining_is_zero(monkeypatch, tmp_pa
     module.watch()
     texts = [str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list]
     assert sum("0% left" in text and "reset" in text for text in texts) == 2, texts
-    assert any("1:00:00" in text for text in texts), texts
+    assert any(" · 1:00 · " in text for text in texts), texts
     assert sum("Projected limit" in text for text in texts) == 1, texts
     assert any("1% left" in text for text in texts), texts
     print(None)
@@ -2988,9 +2989,7 @@ def test_afk_dashboard_shows_vibe_monthly_line_like_codex(monkeypatch):
     canvas.winfo_height.return_value = 1080
     reset = 1796083200
     reset_label = datetime.fromtimestamp(reset).astimezone().strftime("%a %H:%M")
-    hours, remainder = divmod(math.ceil(reset - now), 3600)
-    minutes, seconds = divmod(remainder, 60)
-    countdown = f"{hours}:{minutes:02d}:{seconds:02d}"
+    countdown = "301h"
     known = {"available": True, "windows": [{"label": "month", "used_percent": 17.5, "resets_at": reset}]}
     summary = f"month 82% left · {countdown} · reset {reset_label}"
     for vibe, expected in (
@@ -3040,7 +3039,7 @@ def test_afk_dashboard_vibe_line_shows_rate_estimation(monkeypatch):
     module.draw_dashboard(canvas, {"codex_status": {"clis": {"vibe": {"available": True, "windows": [projected]}}}})
     texts = {call.kwargs.get("text") for call in canvas.create_text.call_args_list}
     assert "Mistral Vibe" in texts and any(text.startswith("month 50% left") for text in texts), texts
-    assert any(text.startswith("Projected limit") and when in text and "before reset" in text for text in texts), texts
+    assert any(text.startswith("Projected limit") and when in text and " · 300h before reset" in text for text in texts), texts
 
     canvas.reset_mock()
     running = {"entries": [{"kind": "vibe", "phase": "RUNNING", "workspace": 1, "title": "Vibe session"}]}
