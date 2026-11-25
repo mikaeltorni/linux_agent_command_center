@@ -190,15 +190,21 @@ def pane_run_phase(pane_text: str) -> tuple[str, str] | None:
     return None
 
 
-@log_call(logger)
 def capture_pane_tail(
     tmux_name: str,
     *,
     line_count: int = 40,
 ) -> str | None:
-    """Capture the bottom of one live tmux session pane."""
+    """Capture the visible screen and requested scrollback of a live tmux pane.
+
+    Parameters: tmux_name - tracked pane target; line_count - preceding lines,
+        or zero for just the current visible screen.
+    Returns: captured pane text, or None when tmux cannot capture it.
+    """
+    print(f"tmux_name={tmux_name} line_count={line_count}")
     name = (tmux_name or "").strip()
     if not name or not shutil.which("tmux"):
+        print(None)
         return None
     try:
         result = subprocess.run(
@@ -209,7 +215,7 @@ def capture_pane_tail(
                 "-t",
                 name,
                 "-S",
-                f"-{max(int(line_count), 1)}",
+                str(-max(int(line_count), 0)),
             ],
             check=False,
             capture_output=True,
@@ -217,10 +223,11 @@ def capture_pane_tail(
         )
     except OSError as exc:
         logger.warning("capture-pane failed tmux=%s: %s", name, exc)
+        print(None)
         return None
-    if result.returncode != 0:
-        return None
-    return result.stdout
+    pane = result.stdout if result.returncode == 0 else None
+    print(pane)
+    return pane
 
 
 @log_call(logger)
