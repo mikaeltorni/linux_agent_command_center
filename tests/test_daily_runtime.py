@@ -54,10 +54,10 @@ def test_afk_draws_runtime_with_published_color():
     canvas = MagicMock()
     today = date.today().isoformat()
     indicator.draw_daily_activity(canvas, {"daily": {"tokens": {today: 1000}, "runtime": {
-        today: {"seconds": 28800, "label": "8h00min", "color": "#78ff67", "estimated": False},
+        today: {"seconds": 28800, "label": "8h00m", "color": "#78ff67", "estimated": False},
     }}}, 0, 1920, 1)
     labels = [call.kwargs for call in canvas.create_text.call_args_list]
-    assert any(label["text"] == "8h00min" and label["fill"] == "#78ff67" for label in labels)
+    assert any(label["text"] == "8h00m" and label["fill"] == "#78ff67" for label in labels)
     assert any(label["text"] == "1K" for label in labels)
     print(None)
 
@@ -266,9 +266,9 @@ def test_daily_snapshot_formats_elapsed_agent_time(tmp_path):
         "2026-09-20": (18, "18s"),
         "2026-09-21": (60, "1:00"),
         "2026-09-22": (3599, "59:59"),
-        "2026-09-23": (3600, "1h00min"),
-        "2026-09-24": (5039, "1h23min"),
-        "2026-09-25": (266460, "74h01min"),
+        "2026-09-23": (3600, "1h00m"),
+        "2026-09-24": (5039, "1h23m"),
+        "2026-09-25": (266460, "74h01m"),
     }
     ledger = {day: {"codex": seconds} for day, (seconds, _) in cases.items()}
     (tmp_path / "daily_agent_runtime.json").write_text(json.dumps({"daily": ledger}))
