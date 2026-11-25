@@ -219,3 +219,37 @@ def test_native_turn_fills_monitor_gap_without_counting_the_same_time_twice(tmp_
                                      history_home=home)
     assert data["daily"]["runtime"]["2026-10-04"]["seconds"] == 130
     print(None)
+
+
+def test_historical_rate_limit_retries_subtract_retained_wait_intervals(tmp_path):
+    """Subtract recorded backoff durations rather than counting them as work.
+
+    Parameters: tmp_path - isolated native transcripts and ACC state.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    root = tmp_path / "home"
+    start = datetime(2026, 10, 4, 12)
+    error_at = (start + timedelta(seconds=20)).isoformat()
+    end_at = (start + timedelta(seconds=120)).isoformat()
+    native = {
+        ".codex/sessions/rollout-retry.jsonl": [
+            {"type": "event_msg", "timestamp": start.isoformat(), "payload": {"type": "task_started", "turn_id": "cx"}},
+            {"type": "event_msg", "timestamp": error_at, "payload": {"type": "stream_error", "status": 429, "retry_in_ms": 60000}},
+            {"type": "event_msg", "timestamp": end_at, "payload": {"type": "task_complete", "turn_id": "cx"}},
+        ],
+        ".claude/projects/app/session.jsonl": [
+            {"type": "system", "subtype": "api_error", "timestamp": error_at, "error": {"status": 429}, "retryInMs": 25000},
+            {"type": "system", "subtype": "turn_duration", "timestamp": end_at, "durationMs": 120000},
+        ],
+    }
+    for name, rows in native.items():
+        path = root / name
+        path.parent.mkdir(parents=True)
+        path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    result = publish_activity_snapshot(
+        tmp_path / "projects.json", tmp_path / "notes.conf",
+        tmp_path / "tokens.json", tmp_path / "daily_activity.json", history_home=root,
+    )
+    assert result["daily"]["runtime"]["2026-10-04"]["seconds"] == 155
+    print(None)

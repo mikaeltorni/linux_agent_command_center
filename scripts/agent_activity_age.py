@@ -374,19 +374,19 @@ def _entry_banner(entry: Mapping) -> tuple[ActivityAgeBanner | None, float]:
     Returns: frame banner and ranking instant, or None and zero when unknown.
     """
     print(f"entry={entry}")
-    paused = entry.get("paused_elapsed_seconds")
-    if type(paused) is int and paused >= 0:
-        color = GOAL_TIMER_RGB if entry.get("goal_active") else RUN_TIMER_RGB
-        result = (ActivityAgeBanner(since=paused, rgb=color, paused=True),
-                  parse_activity_epoch(entry.get("last_activity_at")))
-        print(result)
-        return result
     reset_at = parse_activity_epoch(entry.get("queued_reset_at"))
     if reset_at > time.time():
         result = (ActivityAgeBanner(
             since=reset_at, rgb=QUEUED_RESET_RGB, waiting_reset=True,
             estimate_label=task_estimate_label(entry)
         ), reset_at)
+        print(result)
+        return result
+    paused = entry.get("paused_elapsed_seconds")
+    if type(paused) is int and paused >= 0:
+        color = GOAL_TIMER_RGB if entry.get("goal_active") else RUN_TIMER_RGB
+        result = (ActivityAgeBanner(since=paused, rgb=color, paused=True),
+                  parse_activity_epoch(entry.get("last_activity_at")))
         print(result)
         return result
     if entry.get("run_active"):

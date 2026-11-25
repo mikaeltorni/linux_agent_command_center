@@ -39,10 +39,30 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping
+
+_RATE_LIMIT_ERROR = re.compile(
+    r"\b429\b|too many requests|rate[ _-]?limit|usage[ _-]?limit|quota exceeded|"
+    r"insufficient (?:quota|credits)|(?:you['’]ve|you have) hit your limit",
+    re.IGNORECASE,
+)
+
+
+def is_rate_limit_error(message: str) -> bool:
+    """Classify a known provider error as rate or quota exhaustion.
+
+    Parameters: message - text from a trusted provider status or error field.
+    Returns: True for quota, throttle, or standard HTTP 429 errors.
+    """
+    print(f"message={object.__repr__(message)}")
+    result = bool(_RATE_LIMIT_ERROR.search(message))
+    print(result)
+    return result
+
 
 # Poller state document shared with the taskbar indicator. Both the Rust poller
 # and the GNOME extension resolve it through XDG_STATE_HOME, so ACC must too.
