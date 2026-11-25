@@ -2183,7 +2183,7 @@ def announce_zero_running_agents(state_dir: Path, completion_message: str = "", 
 
 
 def announce_vibe_question(registry_entry: dict[str, Any], state_dir: Path) -> None:
-    """Queue the shared clarification speech for a newly blocked Vibe pane.
+    """Queue shared clarification speech with the asking terminal as its context.
 
     Parameters: registry_entry - asking session's metadata; state_dir - tracker
         state used by the speech engine for shared audio settings.
@@ -2196,6 +2196,20 @@ def announce_vibe_question(registry_entry: dict[str, Any], state_dir: Path) -> N
         environment = dict(os.environ)
         environment["CODEX_AGENT_TRACKER_STATE_DIR"] = str(state_dir)
         environment["ATTS_STATE_DIR"] = os.environ.get("ATTS_STATE_DIR") or str(state_dir)
+        environment.pop("WINDOWID", None)
+        environment.pop("TMUX_PANE", None)
+        environment["TMUX"] = environment.get("TMUX") or "tracked"
+        name = str(registry_entry.get("tmux_name") or "")
+        try:
+            result = subprocess.run(
+                ["tmux", "display-message", "-p", "-t", f"={name}:", "#{pane_id}"],
+                capture_output=True, text=True, check=False, timeout=1,
+            )
+            pane = result.stdout.strip()
+            if result.returncode == 0 and re.fullmatch(r"%\d+", pane):
+                environment["TMUX_PANE"] = pane
+        except (OSError, subprocess.TimeoutExpired):
+            pass  # The engine can still speak with an unknown workspace.
         launch_env = registry_entry.get("launch_env") or {}
         voice = (str(launch_env.get("CLAUDE_CLARIFY_VOICE") or "").strip()
                  or os.environ.get("CLAUDE_CLARIFY_VOICE", "").strip() or "af_jessica")

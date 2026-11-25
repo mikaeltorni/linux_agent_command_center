@@ -4009,8 +4009,15 @@ def test_vibe_question_picker_publishes_attention_and_speaks_once(tmp_path, monk
     print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("CLAUDE_CLARIFY_VOICE", "test-voice")
+    monkeypatch.setenv("TMUX", "/tmp/example/default,100,1")
+    monkeypatch.setenv("TMUX_PANE", "%8")
+    monkeypatch.setenv("WINDOWID", "123456")
     spawn = MagicMock()
-    monkeypatch.setattr(publisher, "subprocess", MagicMock(wraps=publisher.subprocess, Popen=spawn))
+    pane_lookup = MagicMock(side_effect=[
+        publisher.subprocess.CompletedProcess([], 0, stdout="%37\n"),
+        publisher.subprocess.CompletedProcess([], 1, stdout=""),
+    ])
+    monkeypatch.setattr(publisher, "subprocess", MagicMock(wraps=publisher.subprocess, Popen=spawn, run=pane_lookup))
     names = ["acc-vibe-question", "acc-vibe-sibling"]
     now = _now()
     project = str(tmp_path)
@@ -4060,7 +4067,13 @@ def test_vibe_question_picker_publishes_attention_and_speaks_once(tmp_path, monk
         if phase == PHASE_ATTN:
             assert waiting["phase_reason"] == "awaiting-user-answer"
             assert waiting["run_active"] is False
-    for call in spawn.call_args_list:
+    assert [call.args[0] for call in pane_lookup.call_args_list] == [
+        ["tmux", "display-message", "-p", "-t", "=acc-vibe-question:", "#{pane_id}"],
+    ] * 2
+    for call, pane in zip(spawn.call_args_list, ("%37", "")):
+        assert call.kwargs["env"].get("TMUX_PANE", "") == pane
+        assert call.kwargs["env"].get("TMUX")
+        assert "WINDOWID" not in call.kwargs["env"]
         command = call.args[0]
         assert Path(command[0]).name == "agent-tts"
         assert command[1] == "clarify"
