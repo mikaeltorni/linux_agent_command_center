@@ -1854,6 +1854,79 @@ def test_a_terminal_without_a_goal_publishes_the_plain_yellow_timer():
     assert activity_ages_for_entries([row])["acc-claude-plain"].rgb == RUN_TIMER_RGB
 
 
+def test_a_vibe_goal_mode_launch_publishes_an_active_goal(tmp_path):
+    """Vibe has no native goal store; its ``Goal:`` launch prompt is the goal.
+
+    Parameters: tmp_path - isolated ACC state directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    now = _now()
+    registry = [
+        {
+            "id": "sess-vibe-goal",
+            "kind": "vibe",
+            "tmux_name": "acc-vibe-goal",
+            "created_at": (now - timedelta(minutes=30)).isoformat(),
+            "copy_prompt": "Goal: fix tests",
+        }
+    ]
+    pane = _claude_working_pane("✻ Harmonizing… (2m 33s · ↓ 8.0k tokens)")
+
+    entries = build_agent_status_entries(
+        {"agents": {}},
+        registry,
+        now=now,
+        capture_pane=lambda _name: pane,
+        tmux_has_session=lambda name: name == "acc-vibe-goal",
+        activity_state={},
+        work_history=WorkHistory.load(state_dir=tmp_path),
+    )
+
+    assert entries[0].goal_active is True
+    row = build_status_snapshot(entries, now=now)["entries"][0]
+    assert row["run_active"] is True
+    assert row["goal_active"] is True
+    assert activity_ages_for_entries([row])["acc-vibe-goal"].rgb == GOAL_TIMER_RGB
+    print(None)
+
+
+def test_a_vibe_launch_without_goal_mode_keeps_the_yellow_timer(tmp_path):
+    """Only a ``Goal:`` prompt drives a vibe session; plain launches stay yellow.
+
+    Parameters: tmp_path - isolated ACC state directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    now = _now()
+    registry = [
+        {
+            "id": "sess-vibe-plain",
+            "kind": "vibe",
+            "tmux_name": "acc-vibe-plain",
+            "created_at": (now - timedelta(minutes=30)).isoformat(),
+            "copy_prompt": "fix tests",
+        }
+    ]
+    pane = _claude_working_pane("✻ Harmonizing… (2m 33s · ↓ 8.0k tokens)")
+
+    entries = build_agent_status_entries(
+        {"agents": {}},
+        registry,
+        now=now,
+        capture_pane=lambda _name: pane,
+        tmux_has_session=lambda name: name == "acc-vibe-plain",
+        activity_state={},
+        work_history=WorkHistory.load(state_dir=tmp_path),
+    )
+
+    assert entries[0].goal_active is False
+    row = build_status_snapshot(entries, now=now)["entries"][0]
+    assert row["goal_active"] is False
+    assert activity_ages_for_entries([row])["acc-vibe-plain"].rgb == RUN_TIMER_RGB
+    print(None)
+
+
 def test_prose_mentioning_the_interrupt_key_is_not_in_progress():
     """Transcript prose quoting the hint must not fake a running turn."""
     pane = _codex_working_pane(

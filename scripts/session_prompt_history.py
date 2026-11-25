@@ -363,6 +363,26 @@ def prompts_for_session(entry: dict[str, Any]) -> list[str]:
     return prompts
 
 
+VIBE_GOAL_PREFIX = "Goal: "
+
+
+def vibe_goal_for_session(entry: dict[str, Any]) -> str:
+    """Return the active goal objective of a Vibe session launched in goal mode.
+
+    Parameters: entry - ACC registry row for one session.
+    Returns: the objective after the ``Goal:`` prefix of the latest prompt, or an empty string when the session is not a goal-driven Vibe session.
+    """
+    print(f"entry={entry}")
+    result = ""
+    if str(entry.get("kind") or "").strip().lower() == "vibe":
+        prompts = [item.strip() for item in prompts_for_session(entry) if isinstance(item, str) and item.strip()]
+        latest = prompts[-1] if prompts else ""
+        if latest.startswith(VIBE_GOAL_PREFIX):
+            result = latest[len(VIBE_GOAL_PREFIX):].strip()
+    print(result)
+    return result
+
+
 def conversation_for_session(
     entry: dict[str, Any], *, include_metadata: bool = False,
 ) -> list[dict[str, str]]:
