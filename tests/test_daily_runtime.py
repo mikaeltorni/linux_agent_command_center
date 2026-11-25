@@ -281,3 +281,54 @@ def test_daily_snapshot_formats_elapsed_agent_time(tmp_path):
     for day, (seconds, expected) in cases.items():
         assert runtime[day]["label"] == expected, f"{day}: {seconds} seconds"
     print(None)
+
+
+def test_afk_weekly_runtime_headers_and_meter_geometry(monkeypatch):
+    """Draw each weekly runtime total and its left meter from the published daily seconds.
+
+    Parameters: monkeypatch - isolated calendar date.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import acc_afk_indicator as indicator
+    import pytest
+
+    monkeypatch.setattr(indicator, "date", MagicMock(wraps=date))
+    indicator.date.today.return_value = date(2026, 11, 25)
+    canvas = MagicMock()
+    indicator.draw_daily_activity(canvas, {"daily": {
+        "tokens": {"2026-11-22": 1000, "2026-11-21": 2000},
+        "runtime": {
+            "2026-11-22": {"seconds": 86400},
+            "2026-11-25": {"seconds": 7200, "estimated": True},
+            "2026-11-21": {"seconds": 46800},
+            "2026-11-15": {"seconds": float("nan")},
+            "2026-11-16": {"seconds": -100},
+            "2026-11-28": {"seconds": 86400},
+        },
+    }}, 0, 1600, 1)
+
+    headers = {call.kwargs["text"]: call.args[0]
+               for call in canvas.create_text.call_args_list
+               if call.kwargs["text"].startswith("W")}
+    assert {"W48  1K  ~26h00min", "W47  2K  13h00min", "W46  0K  0s"} <= headers.keys()
+
+    rectangles = canvas.create_rectangle.call_args_list
+    time_meters = [call for call in rectangles if call.kwargs.get("tags") == "activity-time-meter"]
+    token_meters = [call for call in rectangles if call.kwargs.get("tags") == "activity-token-meter"]
+    first_center = headers["W48  1K  ~26h00min"]
+    second_center = headers["W47  2K  13h00min"]
+    first_time = [call for call in time_meters if call.args[2] < first_center]
+    second_time = [call for call in time_meters if first_center < call.args[0] < second_center]
+    first_token = [call for call in token_meters if first_center < call.args[0] < second_center]
+    second_token = [call for call in token_meters if call.args[0] > second_center]
+    assert len(first_time) == len(second_token) == 7
+    assert len(second_time) == len(first_token) == 4
+    assert len(time_meters) == len(first_time) + len(second_time)
+    assert first_time[0].args[1] == second_token[0].args[1] == 52
+    assert second_time[0].args[1] == first_token[0].args[1] == 164
+    assert first_time[0].kwargs["fill"] != first_token[0].kwargs["fill"]
+    assert first_time[0].args[2] - first_time[0].args[0] == pytest.approx(
+        first_token[0].args[2] - first_token[0].args[0]
+    )
+    print(None)

@@ -18,6 +18,7 @@ from tkinter import font as tkfont
 from pathlib import Path
 from datetime import date, datetime, timedelta, timezone
 
+from acc_daily_runtime import runtime_cell
 from agent_activity_age import format_run_timer
 from agent_run_start import parse_iso_instant, run_phase_is_active
 from agent_model_catalog import model_specs, spoken_model_name
@@ -876,7 +877,7 @@ def format_activity_tokens(count):
 
 
 def draw_daily_activity(canvas, activity, top, width, scale):
-    """Draw the shared twelve-week activity grid below the agent cards.
+    """Draw the twelve-week activity grid with opposing runtime and token meters.
 
     Parameters: canvas - Tk drawing surface; activity - published activity document; top - vertical position; width - canvas width; scale - display scale.
     Returns: the bottom edge of the grid.
@@ -899,20 +900,40 @@ def draw_daily_activity(canvas, activity, top, width, scale):
     cell_height = (32 if runtime else 22) * scale
     today = date.today()
     sunday = today - timedelta(days=(today.weekday() + 1) % 7)
-    weekly = []
+    weekly_tokens = []
+    weekly_seconds = []
     for week in range(12):
         start = sunday - timedelta(weeks=week)
-        total = 0
+        token_total = 0
+        seconds_total = 0
+        estimated = False
         for offset in range(7):
             day = start + timedelta(days=offset)
-            value = tokens.get(day.isoformat(), 0) if day <= today else 0
+            if day > today:
+                break
+            key = day.isoformat()
+            value = tokens.get(key, 0)
             if isinstance(value, (int, float)) and math.isfinite(value):
-                total += max(0, int(value))
-        weekly.append(total)
+                token_total += max(0, int(value))
+            run = runtime.get(key)
+            seconds = run.get("seconds") if isinstance(run, dict) else None
+            if type(seconds) in (int, float) and math.isfinite(seconds) and seconds > 0:
+                seconds_total += seconds
+                estimated |= run.get("estimated") is True
+        weekly_tokens.append(token_total)
+        weekly_seconds.append(seconds_total)
         x = margin + 46 * scale + week * cell_width
-        label = f"W{(start + timedelta(days=1)).isocalendar().week:02d}  {format_activity_tokens(total) if total else '0K'}"
-        canvas.create_text(x + cell_width / 2, header_y, text=label, fill="#91b2bf", font=("Sans", int(9 * scale), "bold"))
-    weekly_peak = max(weekly + [1])
+        label = f"W{(start + timedelta(days=1)).isocalendar().week:02d}  {format_activity_tokens(token_total) if token_total else '0K'}"
+        font_size = max(1, int(9 * scale))
+        if runtime:
+            elapsed = runtime_cell(seconds_total, estimated=estimated)["label"] if seconds_total else "0s"
+            label += f"  {elapsed}"
+            while font_size > 1 and measure_card_text(canvas, label, font_size, True) > cell_width - 3 * scale:
+                font_size -= 1
+        canvas.create_text(x + cell_width / 2, header_y, text=label, fill="#91b2bf", font=("Sans", font_size, "bold"))
+    token_peak = max(weekly_tokens) or 1
+    seconds_peak = max(weekly_seconds) or 1
+    meter_width = cell_width * .28 - 3 * scale
     peak = max([int(value) for value in commits.values() if isinstance(value, (int, float)) and math.isfinite(value)] + [1])
     for weekday, name in enumerate(("SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT")):
         y = start_y + weekday * cell_height
@@ -930,10 +951,15 @@ def draw_daily_activity(canvas, activity, top, width, scale):
             intensity = min(1.0, count / peak)
             color = "#%02x%02x%02x" % (int(19 + 26 * intensity), int(39 + 119 * intensity), int(52 + 75 * intensity))
             canvas.create_rectangle(x, y, x + cell_width - 3 * scale, y + cell_height - 3 * scale, fill=color, outline="")
-            meter_top = start_y + 7 * cell_height * (1 - weekly[week] / weekly_peak)
             meter_bottom = y + cell_height - 3 * scale
-            if weekly[week] and meter_bottom > meter_top:
-                canvas.create_rectangle(x + cell_width * .72, max(y, meter_top), x + cell_width - 3 * scale, meter_bottom, fill="#235d61", outline="", tags="activity-token-meter")
+            right = x + cell_width - 3 * scale
+            for fraction, left_edge, fill, tag in (
+                (weekly_seconds[week] / seconds_peak, x, "#75502f", "activity-time-meter"),
+                (weekly_tokens[week] / token_peak, right - meter_width, "#235d61", "activity-token-meter"),
+            ):
+                meter_top = start_y + 7 * cell_height * (1 - fraction)
+                if meter_width > 0 and meter_bottom > meter_top:
+                    canvas.create_rectangle(left_edge, max(y, meter_top), left_edge + meter_width, meter_bottom, fill=fill, outline="", tags=tag)
             run = runtime.get(key) if day <= today else None
             has_run = (isinstance(run, dict) and isinstance(run.get("label"), str)
                        and re.fullmatch(r"#[0-9a-fA-F]{6}", str(run.get("color", ""))))
