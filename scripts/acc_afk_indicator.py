@@ -246,6 +246,25 @@ def local_timestamp(value):
     return result
 
 
+def format_usage_duration(duration):
+    """Format a usage panel duration at the precision appropriate to its length.
+
+    Parameters: duration - finite nonnegative duration in seconds.
+    Returns: hours alone from 36 hours, hours and minutes from one hour, or hours, minutes and seconds below one hour.
+    """
+    print(f"duration={duration}")
+    hours, remainder = divmod(int(duration), 3600)
+    if hours >= 36:
+        result = f"{hours}h"
+    elif hours >= 1:
+        result = f"{hours}:{remainder // 60:02d}"
+    else:
+        minutes, seconds = divmod(min(math.ceil(duration), 3599), 60)
+        result = f"0:{minutes:02d}:{seconds:02d}"
+    print(result)
+    return result
+
+
 def reset_countdown(value, now):
     """Format the live time remaining before a published usage reset.
 
@@ -257,13 +276,11 @@ def reset_countdown(value, now):
     reference = finite_number(now)
     result = None
     if epoch is not None and reference is not None and local_timestamp(epoch) is not None:
-        remaining = math.ceil(epoch - reference)
+        remaining = epoch - reference
         if remaining <= 0:
             result = "reset due"
         else:
-            hours, remainder = divmod(remaining, 3600)
-            minutes, seconds = divmod(remainder, 60)
-            result = f"{hours}:{minutes:02d}:{seconds:02d}"
+            result = format_usage_duration(remaining)
     print(result)
     return result
 
@@ -287,9 +304,9 @@ def quota_rate_text(window, now, stale, active):
             difference = ""
             if reset is not None:
                 delta = deadline - reset
-                minutes = math.ceil(abs(delta) / 60)
+                offset = format_usage_duration(abs(delta))
                 direction = "before" if delta < 0 else "after" if delta > 0 else "at"
-                difference = f" · {minutes // 60:02d}:{minutes % 60:02d} {direction} reset"
+                difference = f" · {offset} {direction} reset"
                 color = "#ff7185" if delta < 0 else "#42e68b"
             result = (f"Projected limit {when}{difference}", color)
     if result[0] is None and active:
