@@ -916,3 +916,45 @@ def test_vibe_goal_mode_prompt_is_presented_as_an_active_goal():
     assert result == {"goal_active": False,
                       "session_context": {"kind": "prompt", "text": "fix tests"}}
     print(None)
+
+
+def test_payload_lists_vibe_session_worktrees_from_transcript(tmp_path, monkeypatch):
+    """Vibe rows resolve linked worktrees from the Vibe journal/chunks.
+
+    Parameters: tmp_path - isolated repo and Vibe home; monkeypatch - env patcher.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    from test_session_worktree import _repo_with_worktree, _write_vibe_transcripts
+
+    repo, worktree = _repo_with_worktree(tmp_path)
+    vibe_home = tmp_path / "vibe"
+    session_id = "vibe-payload-1"
+    _write_vibe_transcripts(vibe_home, session_id, worktree, repo)
+    monkeypatch.setenv("VIBE_HOME", str(vibe_home))
+    rows = [
+        {
+            "key": "vibe-1",
+            "kind": "vibe",
+            "phase": "RUNNING",
+            "tmux_name": "acc-vibe-1",
+            "active_turn": True,
+        }
+    ]
+    registry = [
+        {
+            "id": "s-vibe-1",
+            "tmux_name": "acc-vibe-1",
+            "kind": "vibe",
+            "summary": "Write random code",
+            "project_name": "installation_scripts",
+            "project_path": str(repo),
+            "runtime_session_id": session_id,
+            "launch_env": {"CODEX_HOME": str(vibe_home)},
+        }
+    ]
+    payload = build_model_status_payload(rows, registry, now=NOW)
+    agent = payload["providers"][0]["agents"][0]
+    assert agent["worktree_count"] == 1
+    assert str(worktree.resolve()) in agent["worktrees"]
+    print(None)

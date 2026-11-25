@@ -651,7 +651,7 @@ def _agent_row(
             str(registry_entry.get("project_path") or ""),
             str(env.get("CODEX_HOME") or ""),
         )
-        if runtime_id and kind in {"codex", "qwen", "openrouter", "nvidia", "api", "claude", "grok"}
+        if runtime_id and kind in {"codex", "qwen", "openrouter", "nvidia", "api", "claude", "grok", "vibe"}
         else []
     )
     active_root = linked_worktree_root(worktree)
