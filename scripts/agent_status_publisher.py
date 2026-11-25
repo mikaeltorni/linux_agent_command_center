@@ -58,6 +58,7 @@ from agent_phase_resolve import (
     PHASE_INTERRUPTED,
     PHASE_RUNNING,
     PHASE_STOPPED,
+    REASON_RECENT_PANE_ACTIVITY,
     codex_footer_elapsed_seconds,
     codex_footer_reasoning_effort,
     live_text_box_present,
@@ -2035,6 +2036,37 @@ def rate_limit_speech_text(message: str, deadline: float, at: datetime) -> str:
     return result
 
 
+def completion_running_tokens(
+    entries: list[dict[str, Any]], *, was_running: bool, previous_tokens: list[str],
+) -> set[str]:
+    """Find the sessions that start or sustain a completion cycle.
+
+    Parameters: entries - current lifecycle rows; was_running - whether a cycle is armed;
+        previous_tokens - session identities from the last running observation.
+    Returns: identities with current evidence of ongoing work or a pending answer.
+    """
+    print(f"entries={entries} was_running={was_running} previous_tokens={previous_tokens}")
+    inferred_reasons = {REASON_RECENT_PANE_ACTIVITY, "empty-prompt-grace", "inactive-shell-grace"}
+    running = set()
+    for row in entries:
+        token = row.get("run_token") or row.get("key") or row.get("tmux_name") or ""
+        phase = row.get("phase")
+        reason = row.get("phase_reason")
+        if phase == PHASE_RUNNING and (
+            row.get("active_turn") or reason not in inferred_reasons
+            or (was_running and token in previous_tokens)
+        ):
+            running.add(token)
+        elif reason == AWAITING_USER_ANSWER:
+            running.add(token)
+        elif was_running and phase == PHASE_DONE and row.get("goal_active") and row.get("kind") != "vibe":
+            # Native goals can resume between turns. Vibe's goal flag comes
+            # from its last prompt and stays set after that prompt completes.
+            running.add(token)
+    print(running)
+    return running
+
+
 def claim_all_agents_finished(
     snapshot: dict[str, Any],
     *,
@@ -2042,7 +2074,7 @@ def claim_all_agents_finished(
     awaiting_hooks: dict[str, str] | None = None,
     completed_hook: tuple[str, str] | None = None,
 ) -> bool | str | dict | None:
-    """Claim the transition once, giving a pending native end hook time to include its text.
+    """Claim the end of an observed work cycle once, allowing time for a native end hook.
 
     Parameters: snapshot - timestamped lifecycle rows; state_dir - isolated tracker directory; awaiting_hooks - voiced turns awaiting end hooks; completed_hook - token and start time of the delivered end hook.
     Returns: True for a generic claim, a rate-limited row or timed-out hook token for a combined claim, False without a claim, or None when this hook was already covered.
@@ -2051,13 +2083,6 @@ def claim_all_agents_finished(
     base = state_dir or default_state_dir()
     base.mkdir(parents=True, exist_ok=True)
     stamp = _parse_iso(snapshot.get("updated_at")) or datetime.now(timezone.utc)
-    running = {
-        row.get("run_token") or row.get("key") or row.get("tmux_name") or ""
-        for row in snapshot.get("entries", [])
-        if row.get("phase") == PHASE_RUNNING
-        or row.get("phase_reason") == AWAITING_USER_ANSWER
-        or (row.get("phase") == PHASE_DONE and row.get("goal_active"))
-    }
     boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
     path = base / "all-finished-transition.json"
     result = False
@@ -2075,9 +2100,14 @@ def claim_all_agents_finished(
         if already_covered:
             result = None
         elif prior_stamp is None or stamp > prior_stamp:
-            result = bool(previous.get("running")) and not running
+            was_running = bool(previous.get("running"))
+            previous_tokens = previous.get("running_tokens", [])
+            running = completion_running_tokens(
+                snapshot.get("entries", []), was_running=was_running, previous_tokens=previous_tokens,
+            )
+            result = was_running and not running
             record = {"updated_at": stamp.isoformat(), "running": bool(running),
-                      "running_tokens": sorted(running) if running else previous.get("running_tokens", []),
+                      "running_tokens": sorted(running) if running else previous_tokens,
                       "boot_id": boot}
             combined_rates = previous.get("combined_rates", {})
             rate_row = next(
@@ -2156,6 +2186,8 @@ def hook_running_snapshot(state: dict[str, Any], *, state_dir: Path | None = Non
                          "rate_speech_deadline": agent["rate_limited_turn_deadline"]})
         else:
             rows.append({"run_token": token, "phase": PHASE_RUNNING if running else PHASE_DONE,
+                         "kind": agent.get("kind") or row.get("kind"),
+                         "active_turn": bool(agent.get("active_turn")),
                          "phase_reason": "" if newer_turn or row.get("phase_reason") == AWAITING_USER_ANSWER
                          else row.get("phase_reason", ""),
                          "ready_completed_at": "" if newer_turn else row.get("ready_completed_at", ""),
