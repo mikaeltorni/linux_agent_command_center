@@ -226,7 +226,7 @@ def test_native_steering_keeps_visible_workflow_progress(session, tmp_path, sour
     assert model.agent_workflow_payload(row)['label'] == expected
     host._refresh_workflow()
     assert host.workflow.spec.text() == expected
-    assert plan.read_text() == original
+    assert plan.read_text() == original + '\n\n> Follow-up received: it just freezes there not showing any folders anymore\n'
     assert second.read_bytes() == other
     assert workflow.read_workflow_request_time(plan) == int((epoch + 245) * 1_000_000_000)
     assert workflow.read_workflow_request(plan)['plan_requested_at_ns'] == (0 if goal else int(epoch * 1_000_000_000))

@@ -128,11 +128,19 @@ def test_active_prompt_keeps_plan_visible_and_refreshes_in_place(session, tmp_pa
     assert json.loads(taskbar.read_text())['providers'][0]['agents'][0]['workflow'] == same_plan
     assert same_plan['completed'] == before['completed']
     assert same_plan['total'] == before['total']
-    assert plan.stat().st_ino == inode and plan.read_text() == initial
+    assert plan.stat().st_ino == inode
+    accepted = plan.read_text()
+    assert accepted.startswith(initial)
+    assert accepted.count(f'> Follow-up received: {prompt}\n') == 1
     assert not list(plan.parent.glob('first.*.previous.md'))
     host._refresh_workflow()
     assert host.workflow.spec.text().splitlines()[0] == same_plan['label']
-    updated = initial.replace('| retained baseline |', '| retained baseline and extra case |')
+    if route == 'hook':
+        tracker.process_session_line(state, rollout, message)
+    else:
+        submit_prompt(tracker, goal, prompt)
+    assert plan.read_text() == accepted
+    updated = accepted.replace('| retained baseline |', '| retained baseline and extra case |')
     plan.write_text(updated)
     host._refresh_workflow()
     after = model.agent_workflow_payload(row)
@@ -199,7 +207,8 @@ def test_new_native_goal_from_idle_opens_a_plan_but_its_continuation_reuses_it(s
             stream.write(message)
         observer.poll()
     assert model.agent_workflow_payload(row)['label'] == 'Updating plan · 3.2 Write code · 1 out of 3'
-    assert plan.stat().st_ino == inode and plan.read_text() == written
+    assert plan.stat().st_ino == inode
+    assert plan.read_text() == written + '\n\n> Follow-up received: Check the catalog\n'
     write_plan(plan, 'in_progress', epoch + 3)
     end = native_event('task_complete', epoch + 5, 'new-goal-turn')
     continued = goal_start(epoch + 6, 'automatic')
