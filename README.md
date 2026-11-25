@@ -2742,11 +2742,14 @@ Directly below the heading, the Codex usage section shows each account on one
 row, with its 5h and weekly
 windows side by side. Each available window shows its local reset time and a
 live hours:minutes:seconds countdown; an elapsed reset is labeled “reset due”.
-The projected limit appears when ACC tracks a running agent on that Codex
-account and the status poller measures rising quota usage during the current run.
-The display keeps showing the allowance and reset countdown while the account
-is idle or its projection is unavailable. A window with 0% remaining has no
-projection. The weekly forecast is shown for Pro accounts only: [OpenAI's
+An account with any running Codex session gets a rate detail under its
+allowance, including when the session is waiting on a background terminal.
+Rising usage shows a projected limit. Two fresh readings with equal usage
+show `Observed rate · 0%/h`. The display says `estimating` while it needs
+a fresh measurement and `unavailable` when the account reading is stale.
+Idle accounts still show their allowance and reset countdown. A window with
+0% remaining omits the rate detail. Weekly rate details appear for Pro
+accounts only: [OpenAI's
 pricing documentation](https://learn.chatgpt.com/docs/pricing#what-are-the-usage-limits-for-my-plan)
 says Pro currently has no five-hour limit, while Plus and Standard Business do.
 Unknown plans do not show a weekly forecast; their weekly usage and reset remain
