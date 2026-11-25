@@ -61,6 +61,23 @@ _OPENAI_MARK = """<g fill="currentColor">
     <path d="M32 5.5a12.5 12.5 0 0 1 12.5 12.5v10.5a7.5 7.5 0 0 1-15 0V18a2.5 2.5 0 0 0-5 0v10.5a12.5 12.5 0 0 0 25 0V18A17.5 17.5 0 0 0 32 .5v5Z" transform="rotate(300 32 32)"/>
   </g>"""
 
+# Official Mistral AI color mark (https://mistral.ai/favicon.svg) — the same
+# artwork the ACC taskbar shows for vibe CLI sessions — scaled from its 183
+# unit box into the 64 unit mark box used by build_provider_icon_svg. The mark
+# keeps its own palette, so the currentColor substitution is a no-op for it.
+_MISTRAL_MARK = """<g transform="scale(0.349727)">
+    <rect x="33" y="33" width="24" height="23" fill="#FFAF01"/>
+    <rect x="33" y="56" width="47" height="24" fill="#FF8204"/>
+    <rect x="33" y="80" width="118" height="23" fill="#FA500F"/>
+    <rect x="127" y="103" width="24" height="24" fill="#E10500"/>
+    <rect x="80" y="103" width="24" height="24" fill="#E10500"/>
+    <rect x="33" y="103" width="24" height="24" fill="#E10500"/>
+    <rect x="104" y="127" width="70" height="23" fill="#C4001D"/>
+    <rect x="10" y="127" width="70" height="23" fill="#C4001D"/>
+    <rect x="104" y="56" width="47" height="24" fill="#FF8204"/>
+    <rect x="127" y="33" width="24" height="23" fill="#FFAF01"/>
+  </g>"""
+
 PROVIDER_ICONS: dict[str, ProviderIcon] = {
     "codex": ProviderIcon("Codex", "#10a37f", _OPENAI_MARK),
     "api": ProviderIcon(
@@ -103,6 +120,7 @@ PROVIDER_ICONS: dict[str, ProviderIcon] = {
         "#615ced",
         '<path d="m32 4 22 18-22 38-22-38Z" fill="currentColor" opacity=".35"/><g fill="none" stroke="currentColor" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"><path d="m32 4 22 18-22 38-22-38ZM10 22h44M32 4 22 22l10 38M32 4l10 18-10 38"/></g>',
     ),
+    "vibe": ProviderIcon("Mistral Vibe", "#fa500f", _MISTRAL_MARK),
 }
 
 
