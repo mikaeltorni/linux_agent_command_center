@@ -2735,13 +2735,15 @@ The optional `afk_indicator` installer component shows published ACC agent
 statuses as color-coded agent cards after desktop inactivity. Each card has
 a workspace badge in its top-right corner, such as `W4` or `W5`, using the
 bottom taskbar's colors. Unassigned sessions show a gray `W?` and sort last.
-Cards follow workspace order in one grid and can share a row across workspaces.
-Only sessions in the tracker’s `RUNNING` phase and sessions with a future
-auto-continue deadline appear. The window stays hidden when neither an agent
-is running nor a resume is scheduled, and appears again
-when one becomes eligible while the desktop is idle. Scheduled cards show their
-resume countdown. Cards wrap into wider rows when the available space permits,
-while crowded displays cycle through the cards above the pinned activity grid.
+Cards follow workspace order within each group and can share a row across
+workspaces. Active sessions appear first. Sessions with a future auto-continue
+deadline appear in a separate group below them, with extra vertical space when
+both groups are present. Waiting cards show an amber countdown such as `-4:12`
+in the same position as the green elapsed time on active cards. The indicator
+opens after desktop inactivity if any session is active or scheduled to resume,
+including when every eligible session is waiting. Cards wrap into wider rows
+when the available space permits, while crowded displays cycle through the
+cards above the pinned activity grid.
 Playback and volume media keys keep the display visible and continue controlling
 media; ordinary keyboard or pointer activity dismisses it. On X11, standalone
 media-key detection uses `xinput` and `xmodmap` (provided by the `xinput` and
