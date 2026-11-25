@@ -636,16 +636,18 @@ def _load_xinerama() -> Any:
 def _load_xft() -> Any:
     """Return a configured ``libXft`` handle, or None when unavailable.
 
-    Returns:
-        ctypes CDLL for libXft with argtypes applied, or None when the library
-        is missing (outlines still work; only the banner is skipped).
+    Parameters: none.
+    Returns: ctypes CDLL with signatures applied, or None when banners cannot use Xft.
     """
+    print("parameters=none")
     name = ctypes.util.find_library("Xft")
     if not name:
+        print(None)
         return None
     try:
         xft = ctypes.CDLL(name)
     except OSError:
+        print(None)
         return None
     try:
         xft.XftFontOpenName.argtypes = [DisplayPtr, ctypes.c_int, ctypes.c_char_p]
@@ -657,6 +659,8 @@ def _load_xft() -> Any:
             Colormap,
         ]
         xft.XftDrawCreate.restype = ctypes.c_void_p
+        xft.XftDrawChange.argtypes = [ctypes.c_void_p, Window]
+        xft.XftDrawChange.restype = None
         xft.XftDrawDestroy.argtypes = [ctypes.c_void_p]
         xft.XftColorAllocValue.argtypes = [
             DisplayPtr,
@@ -683,7 +687,9 @@ def _load_xft() -> Any:
             ctypes.POINTER(XGlyphInfo),
         ]
     except AttributeError:  # pragma: no cover - unexpected libXft build
+        print(None)
         return None
+    print(xft)
     return xft
 
 
@@ -904,6 +910,23 @@ class WorkflowProgressSpec:
     interaction_state: str = ''
     task_pending: bool = False
 
+    @property
+    def progress(self) -> WorkflowProgress:
+        """Build the measured workflow state used by both panel views.
+
+        Parameters: self - workflow panel specification.
+        Returns: measured phases, steps, and interaction state.
+        """
+        print(f"self={object.__repr__(self)}")
+        result = WorkflowProgress(
+            self.tasks, self.microsteps, ended=self.ended,
+            unreported=self.unreported, skip_reason=self.skip_reason,
+            interaction_mode=self.interaction_mode, interaction_state=self.interaction_state,
+            task_pending=self.task_pending,
+        )
+        print(result)
+        return result
+
     def text(self, now: float | None = None) -> str:
         """Show measured progress with grouped feature descriptions or startup state.
 
@@ -916,10 +939,7 @@ class WorkflowProgressSpec:
         elif self.awaiting_plan:
             result = "Establish worktree · Awaiting plan" if self.awaiting_update else "Awaiting plan"
         else:
-            progress = WorkflowProgress(self.tasks, self.microsteps, ended=self.ended,
-                                        unreported=self.unreported, skip_reason=self.skip_reason,
-                                        interaction_mode=self.interaction_mode, interaction_state=self.interaction_state,
-                                        task_pending=self.task_pending)
+            progress = self.progress
             label = progress.label
             estimate_label = task_estimate_label({'task_time_estimate': {'status': 'estimated', 'label': self.estimate_label}})
             caption = f"{label} · {estimate_label}" if label and estimate_label else label
@@ -1394,27 +1414,31 @@ class X11Display:
         rgb: tuple[int, int, int],
         opacity: float,
         parent: int | None = None,
+        *,
+        background_pixmap: int = 0,
     ) -> None:
         """Move/resize one strip and refresh color/parenting.
 
-        Args:
-            win: Strip window id.
-            x: Left edge. Parent-relative when ``parent`` is given, otherwise
-                root coordinates.
-            y: Top edge (same coordinate space as ``x``).
-            w: Strip width in pixels.
-            h: Strip height in pixels.
-            rgb: Strip color.
-            opacity: Strip opacity (0.2–1.0).
-            parent: Terminal frame window to adopt the strip into. Children
-                clip and stack *with* their parent, so anything covering the
-                terminal covers the outline too. ``None`` leaves the strip a
-                root child (mapped only; never force-raised).
+        Parameters: self - open X11 display; win - strip window id; x - left
+            edge; y - top edge; w - width in pixels; h - height in pixels;
+            rgb - background color; opacity - strip opacity (0.2–1.0);
+            parent - terminal frame for parent-relative coordinates, or None
+            for root coordinates; background_pixmap - painted background to
+            install and release, or 0 for a solid strip.
+        Returns: None.
         """
-        pixel = self.pixel_for(rgb)
-        _X11.XSetWindowBackground(self.dpy, win, pixel)
-        if parent is not None:
-            self.reparent(win, parent, x, y)
+        print(f"self={object.__repr__(self)} win={win} x={x} y={y} w={w} h={h} "
+              f"rgb={rgb} opacity={opacity} parent={parent} background_pixmap={background_pixmap}")
+        if background_pixmap:
+            target_parent = self.root if parent is None else parent
+            if self.parent_of(win) != target_parent:
+                self.reparent(win, target_parent, x, y)
+            _X11.XSetWindowBackgroundPixmap(self.dpy, win, background_pixmap)
+            _X11.XFreePixmap(self.dpy, background_pixmap)
+        else:
+            _X11.XSetWindowBackground(self.dpy, win, self.pixel_for(rgb))
+            if parent is not None:
+                self.reparent(win, parent, x, y)
         _X11.XMoveResizeWindow(
             self.dpy,
             win,
@@ -1429,6 +1453,34 @@ class X11Display:
         _X11.XMapWindow(self.dpy, win)
         _X11.XRaiseWindow(self.dpy, win)  # top among the frame's own children
         _X11.XFlush(self.dpy)
+        print(None)
+
+    def create_banner_pixmap(self, win: int, width: int, height: int) -> int:
+        """Prepare a panel-sized background before touching the visible window.
+
+        Parameters: self - open X11 display; win - panel window; width - width
+            in pixels; height - height in pixels.
+        Returns: background pixmap owned by the caller, or 0 on allocation failure.
+        """
+        print(f"self={object.__repr__(self)} win={win} width={width} height={height}")
+        depth = _X11.XDefaultDepth(self.dpy, self.screen)
+        pixmap = _X11.XCreatePixmap(self.dpy, win, width, height, depth)
+        if pixmap:
+            self.paint_progress(pixmap, ((0, 0, width, height, BANNER_BG_RGB),))
+        print(pixmap)
+        return pixmap
+
+    def set_banner_drawable(self, draw: Any, drawable: int) -> None:
+        """Direct the existing Xft context to a window or its backing pixmap.
+
+        Parameters: self - open X11 display; draw - banner Xft context;
+            drawable - destination X11 window or pixmap id.
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)} draw={draw} drawable={drawable}")
+        if draw:
+            _XFT.XftDrawChange(draw, drawable)
+        print(None)
 
     def repaint_strip(self, win: int, rgb: tuple[int, int, int], opacity: float) -> None:
         """Update border pixels without remapping, moving, or raising the strip."""
@@ -1796,7 +1848,7 @@ class TerminalBannerHost:
     _workflow_collapsed = False
 
     def _set_workflow_clickable(self, enabled: bool) -> None:
-        """Bind left-click to the entire completed question window.
+        """Bind left-click to the entire completed workflow window.
 
         Parameters: self - banner host; enabled - whether the panel has collapsible details.
         Returns: None.
@@ -1814,8 +1866,9 @@ class TerminalBannerHost:
         elif not enabled and self._workflow_click_window:
             _X11.XUngrabButton(self.display.dpy, 1, ANY_MODIFIER, self.win)
             self._workflow_click_window = 0
-        if not enabled:
+        if not enabled and self._workflow_collapsed:
             self._workflow_collapsed = False
+            self._last_text = ""
         print(None)
 
     def toggle_workflow_details(self) -> None:
@@ -1937,13 +1990,21 @@ class TerminalBannerHost:
             | WorkflowProgressSpec | None
         ),
     ) -> None:
-        """Replace the banner content; ``None`` hides it on the next tick."""
+        """Replace the banner content and hide it when the spec is cleared.
+
+        Parameters: self - banner host; spec - next content, or None to hide.
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)} spec={spec}")
         if spec == self.spec:
+            print(None)
             return
         self.spec = spec
-        self._last_text = ""
+        if not isinstance(spec, WorkflowProgressSpec):
+            self._last_text = ""
         if spec is None:
             self.hide()
+        print(None)
 
     def _ensure_window(self) -> bool:
         """Create the banner window and its Xft draw context when needed.
@@ -1996,18 +2057,20 @@ class TerminalBannerHost:
             print(0)
             return 0
         moment = time.time() if now is None else now
-        text = self.spec.text(moment)
-        if not text:
+        workflow = isinstance(self.spec, WorkflowProgressSpec)
+        status_text = replace(self.spec, loaded_skills=()).text(moment) if workflow else self.spec.text(moment)
+        if not status_text and not (workflow and self.spec.loaded_skills):
             self.hide()
             print(0)
             return 0
-        workflow = isinstance(self.spec, WorkflowProgressSpec)
-        status_text = replace(self.spec, loaded_skills=()).text(moment) if workflow else text
-        caption, _, details = text.partition("\n")
-        clickable = workflow and caption == "Question answered · Complete" and bool(details.strip())
+        caption = self.spec.progress.label if workflow and not self.spec.awaiting_plan else ""
+        clickable = caption in {"Complete", "Question answered · Complete"} and (
+            status_text != caption or bool(self.spec.loaded_skills)
+        )
         collapsed = clickable and self._workflow_collapsed
         if collapsed:
             status_text = caption
+        text = status_text
         lines = status_text.splitlines() or ['']
         extents = [self.display.text_extents(line) for line in lines]
         if not all(extents) or not self._ensure_window():
@@ -2052,8 +2115,12 @@ class TerminalBannerHost:
         box_y = int(y) + thickness + self.y_offset
         box = (box_x, box_y, box_width, box_height)
         progress_rects = (self.spec.rectangles(max(1, box_width - 2 * BANNER_PAD_X), now=moment)
-                          if isinstance(self.spec, WorkflowProgressSpec) else ())
-        stale = (moment - self._last_draw) >= BANNER_REDRAW_SECONDS
+                          if workflow else ())
+        last_rects = getattr(self, "_last_progress_rects", ())
+        same_bar_layout = progress_rects == last_rects or (
+            tuple(rect[:2] for rect in progress_rects) == tuple(rect[:2] for rect in last_rects)
+        )
+        stale = not workflow and (moment - self._last_draw) >= BANNER_REDRAW_SECONDS
         if (
             self._visible
             and not stale
@@ -2061,14 +2128,21 @@ class TerminalBannerHost:
             and box == self._last_box
             and parent == self._last_parent
             and self.spec.rgb == self._last_rgb
+            and (not workflow or same_bar_layout)
         ):
-            if progress_rects != getattr(self, "_last_progress_rects", ()):
+            if progress_rects != last_rects:
                 self._paint_progress(progress_rects)
             print(box_width)
             return box_width
         place_x, place_y = box_x, box_y
         if parent is not None and offset is not None:
             place_x, place_y = box_x - offset[0], box_y - offset[1]
+        self._line_height = line_height
+        pixmap = self.display.create_banner_pixmap(self.win, box_width, box_height) if workflow else 0
+        if pixmap:
+            self.display.set_banner_drawable(self._draw, pixmap)
+            self._paint_workflow(pixmap, progress_rects, text, ascent, box_width, box_height, collapsed)
+            self.display.set_banner_drawable(self._draw, self.win)
         self.display.place(
             self.win,
             place_x,
@@ -2078,19 +2152,12 @@ class TerminalBannerHost:
             BANNER_BG_RGB,
             BANNER_OPACITY,
             parent=parent if offset is not None else None,
+            background_pixmap=pixmap,
         )
-        self._line_height = line_height
-        self._last_box = box
-        if isinstance(self.spec, WorkflowProgressSpec):
-            self._paint_progress(progress_rects)
-        self._paint(text, ascent)
-        if collapsed and box_width >= 7:
-            # Draw the chevron within the existing bottom padding.
-            center = box_width // 2
-            self.display.paint_progress(self.win, tuple(
-                (center + dx, box_height + dy, length, 1, self.spec.rgb)
-                for dx, dy, length in ((-3, -3, 2), (2, -3, 2), (-2, -2, 2), (1, -2, 2), (-1, -1, 3))
-            ))
+        if workflow and not pixmap:
+            self._paint_workflow(self.win, progress_rects, text, ascent, box_width, box_height, collapsed)
+        elif not workflow:
+            self._paint(text, ascent)
         self._last_text = text
         self._last_box = box
         self._last_parent = parent
@@ -2100,21 +2167,46 @@ class TerminalBannerHost:
         print(box_width)
         return box_width
 
-    def _paint_progress(self, rectangles: tuple) -> None:
-        """Paint and remember bar pixels without moving or clearing the panel.
+    def _paint_workflow(
+        self, drawable: int, rectangles: tuple, text: str, ascent: int,
+        width: int, height: int, collapsed: bool,
+    ) -> None:
+        """Compose the progress bar, caption and collapse chevron.
 
-        Parameters: self - banner host; rectangles - bar offsets, widths, colors.
+        Parameters: self - banner host; drawable - X11 window or pixmap;
+            rectangles - progress segments; text - lines to draw; ascent -
+            font baseline; width - panel width; height - panel height;
+            collapsed - whether to show the chevron.
         Returns: None.
         """
-        print(f"self={object.__repr__(self)} rectangles={rectangles}")
-        self.display.paint_progress(self.win, tuple(
+        print(f"self={object.__repr__(self)} drawable={drawable} rectangles={rectangles} "
+              f"text={text} ascent={ascent} width={width} height={height} collapsed={collapsed}")
+        self._paint_progress(rectangles, drawable)
+        self._paint(text, ascent)
+        if collapsed and width >= 7:
+            center = width // 2
+            self.display.paint_progress(drawable, tuple(
+                (center + dx, height + dy, length, 1, self.spec.rgb)
+                for dx, dy, length in ((-3, -3, 2), (2, -3, 2), (-2, -2, 2), (1, -2, 2), (-1, -1, 3))
+            ))
+        print(None)
+
+    def _paint_progress(self, rectangles: tuple, drawable: int | None = None) -> None:
+        """Paint and remember bar pixels without moving or clearing the panel.
+
+        Parameters: self - banner host; rectangles - bar offsets, widths, colors;
+            drawable - target pixmap, or None to paint the visible window.
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)} rectangles={rectangles} drawable={drawable}")
+        self.display.paint_progress(self.win if drawable is None else drawable, tuple(
             (BANNER_PAD_X + left, BANNER_PAD_Y, length, 8, rgb)
             for left, length, rgb in rectangles))
         self._last_progress_rects = rectangles
         print(None)
 
     def _paint(self, text: str, ascent: int) -> None:
-        """Draw each line onto the already cleared Xft banner window.
+        """Draw each line onto the current Xft banner drawable.
 
         Parameters: self - banner host; text - rendered banner or workflow caption;
             ascent - font baseline offset.

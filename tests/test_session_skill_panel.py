@@ -111,14 +111,15 @@ def test_skill_list_wraps_without_widening_panel(monkeypatch, terminal_width, co
     actual_width = banner.place(100, 200, terminal_width, 4, None, None, now=2)
     assert actual_width == original_width
     painted = [call.args[5].decode() for call in xft.XftDrawStringUtf8.call_args_list]
-    assert painted[:len(original_lines)] == original_lines
     if names:
+        assert painted[:len(original_lines)] == original_lines
         assert painted[len(original_lines)] == ''
         skill_lines = painted[len(original_lines) + 1:]
         assert all(len(line) * 8 <= original_width - 2 * helper.BANNER_PAD_X for line in skill_lines)
         assert ''.join(skill_lines).replace(' ', '') == ','.join(names).replace(' ', '')
         assert display.place.call_args.args[4] == original_height + (len(painted) - len(original_lines)) * 14
     else:
-        assert painted == original_lines
+        assert not painted
+        display.place.assert_called_once()
         assert display.place.call_args.args[4] == original_height
     print(None)
