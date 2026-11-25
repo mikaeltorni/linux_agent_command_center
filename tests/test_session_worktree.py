@@ -1241,3 +1241,187 @@ def test_codex_tool_output_worktree_listing_does_not_select_title(
     )
     assert listed.name not in title
     assert "no worktree" in title
+
+
+def _write_vibe_transcripts(vibe_home: Path, session_id: str, worktree: Path, repo: Path) -> None:
+    """Write a Vibe journal record and a chunk entry naming ``worktree``.
+
+    Parameters: vibe_home - fake VIBE_HOME; session_id - runtime id;
+        worktree - linked worktree to reference; repo - main checkout.
+    Returns: None.
+    """
+    print(f"vibe_home={vibe_home} session_id={session_id} worktree={worktree} repo={repo}")
+    root = vibe_home / "logs" / "session" / "unified" / session_id
+    journal = root / "journal"
+    chunks = root / "chunks"
+    journal.mkdir(parents=True)
+    chunks.mkdir(parents=True)
+    (journal / "0000000000000001.jsonl").write_text(
+        "\n".join(
+            [
+                json.dumps({"type": "user", "payload": {"method": "turn/start", "params": {"entries": []}}}),
+                json.dumps(
+                    {
+                        "type": "action_request",
+                        "payload": {
+                            "kind": "tool",
+                            "request": {
+                                "call": {
+                                    "name": "file_system.bash",
+                                    "type": "function",
+                                    "arguments": {"command": f"cd {worktree} && git status --short"},
+                                }
+                            },
+                        },
+                    }
+                ),
+                json.dumps(
+                    {
+                        "type": "action_request",
+                        "payload": {
+                            "kind": "tool",
+                            "request": {
+                                "call": {
+                                    "name": "file_system.write_file",
+                                    "type": "function",
+                                    "arguments": {"path": f"{worktree}/README.md", "content": "x"},
+                                }
+                            },
+                        },
+                    }
+                ),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (chunks / "aaaa.json").write_text(
+        json.dumps(
+            [
+                {
+                    "message": {
+                        "role": "assistant",
+                        "content": [
+                            {"type": "text", "text": f"working in {repo}"},
+                            {
+                                "type": "tool_call",
+                                "id": "call-1",
+                                "name": "file_system.bash",
+                                "arguments": {
+                                    "type": "json",
+                                    "value": {"command": f"cd {worktree} && pytest -q"},
+                                },
+                            },
+                        ],
+                    },
+                    "source": "assistant",
+                    "turn_index": 0,
+                },
+                {
+                    "message": {
+                        "role": "tool",
+                        "name": "file_system.bash",
+                        "tool_call_id": "call-1",
+                        "content": [{"type": "text", "text": "ok"}],
+                    },
+                    "source": "tool",
+                    "turn_index": 0,
+                },
+            ]
+        ),
+        encoding="utf-8",
+    )
+    print(None)
+
+
+def test_latest_worktree_for_kind_vibe_scans_journal_and_chunks(tmp_path, monkeypatch):
+    """Vibe journal tool calls and chunk tool_call parts select the linked worktree.
+
+    Parameters: tmp_path - isolated repo and Vibe home; monkeypatch - env patcher.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    repo, worktree = _repo_with_worktree(tmp_path)
+    vibe_home = tmp_path / "vibe"
+    session_id = "vibe-session-1"
+    _write_vibe_transcripts(vibe_home, session_id, worktree, repo)
+    monkeypatch.setenv("VIBE_HOME", str(vibe_home))
+
+    assert session_worktree.latest_worktree_for_kind(
+        "vibe", session_id, str(repo), str(vibe_home)
+    ) == str(worktree.resolve())
+    assert session_worktree.linked_worktrees_for_kind(
+        "vibe", session_id, str(repo), str(vibe_home)
+    ) == [str(worktree.resolve())]
+    print(None)
+
+
+def test_latest_worktree_for_kind_vibe_falls_back_to_main_checkout(tmp_path, monkeypatch):
+    """A Vibe session without worktree evidence keeps the launch checkout.
+
+    Parameters: tmp_path - isolated repo and Vibe home; monkeypatch - env patcher.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    repo, _worktree = _repo_with_worktree(tmp_path)
+    vibe_home = tmp_path / "vibe"
+    session_id = "vibe-session-plain"
+    root = vibe_home / "logs" / "session" / "unified" / session_id / "journal"
+    root.mkdir(parents=True)
+    (root / "0000000000000001.jsonl").write_text(
+        json.dumps(
+            {
+                "type": "action_request",
+                "payload": {
+                    "kind": "tool",
+                    "request": {
+                        "call": {
+                            "name": "file_system.bash",
+                            "type": "function",
+                            "arguments": {"command": f"cd {repo} && git status --short"},
+                        }
+                    },
+                },
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("VIBE_HOME", str(vibe_home))
+
+    assert session_worktree.latest_worktree_for_kind(
+        "vibe", session_id, str(repo), str(vibe_home)
+    ) == str(repo.resolve())
+    assert session_worktree.linked_worktrees_for_kind(
+        "vibe", session_id, str(repo), str(vibe_home)
+    ) == []
+    print(None)
+
+
+def test_vibe_session_window_title_uses_linked_worktree(tmp_path, monkeypatch):
+    """A vibe session title shows its transcript worktree instead of ``no worktree``.
+
+    Parameters: tmp_path - isolated repo and Vibe home; monkeypatch - env patcher.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    repo, worktree = _repo_with_worktree(tmp_path)
+    vibe_home = tmp_path / "vibe"
+    session_id = "vibe-title-1"
+    _write_vibe_transcripts(vibe_home, session_id, worktree, repo)
+    monkeypatch.setenv("VIBE_HOME", str(vibe_home))
+    monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda _name: False)
+
+    title = tracker_sessions.session_window_title(
+        {
+            "id": session_id,
+            "kind": "vibe",
+            "project_path": str(repo),
+            "runtime_session_id": session_id,
+            "summary": "Write random code",
+            "launch_env": {"CODEX_HOME": str(vibe_home)},
+        }
+    )
+    assert worktree.name in title
+    assert "no worktree" not in title
+    print(title)

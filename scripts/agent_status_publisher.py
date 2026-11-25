@@ -103,7 +103,7 @@ from session_worktree import latest_worktree_for_kind
 _worktree_behind_cache = WorktreeBehindCache()
 _worktree_unpushed_cache = WorktreeBehindCache(compute_count=compute_unpushed_count)
 _SESSION_WORKTREE_KINDS = frozenset(
-    {"api", "claude", "codex", "grok", "nvidia", "openrouter", "qwen"}
+    {"api", "claude", "codex", "grok", "nvidia", "openrouter", "qwen", "vibe"}
 )
 
 logger = get_logger(__name__)

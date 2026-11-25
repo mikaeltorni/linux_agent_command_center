@@ -322,6 +322,12 @@ def _provider_home_for_kind(kind: str, codex_home: str = "") -> str:
         )
     if normalized == "grok":
         return str(Path(os.environ.get("GROK_HOME") or Path.home() / ".grok").expanduser())
+    if normalized == "vibe":
+        return str(
+            Path(
+                os.environ.get("VIBE_HOME") or codex_home or Path.home() / ".vibe"
+            ).expanduser()
+        )
     return codex_home or ""
 
 
@@ -357,7 +363,7 @@ def linked_worktrees_for_kind(
     normalized = (kind or "").strip().lower()
     latest_worktree_for_kind(normalized, session_id, project_path, codex_home)
     project = _resolved_project_path(project_path)
-    cache_kind = normalized if normalized in {"claude", "grok"} else "codex"
+    cache_kind = normalized if normalized in {"claude", "grok", "vibe"} else "codex"
     key = _session_cache_key(
         cache_kind,
         session_id,
@@ -762,6 +768,132 @@ def _grok_tool_inputs(record: dict[str, Any]) -> Iterable[Any]:
         yield update.get("rawInput")
 
 
+def _vibe_session_files(session_id: str, vibe_home: str = "") -> list[Path]:
+    """Return Vibe transcript files for ``session_id``, oldest first.
+
+    Vibe stores each session under
+    ``$VIBE_HOME/logs/session/unified/<session-id>/`` (default ``~/.vibe``):
+    ``journal/*.jsonl`` segments hold live action records and rotate away, so
+    the persistent ``chunks/*.json`` message files are included as well.
+    Journal segments are numbered and chunk files hash-named, so name order is
+    a stable oldest-first approximation for both.
+
+    Args:
+        session_id: Vibe runtime session id recorded by ACC.
+        vibe_home: Optional Vibe home override (tests / alternate installs).
+
+    Returns:
+        Journal and chunk file paths ordered by name ascending (oldest first).
+    """
+    if not session_id:
+        return []
+    home = Path(
+        vibe_home or os.environ.get("VIBE_HOME") or Path.home() / ".vibe"
+    ).expanduser()
+    root = home / "logs" / "session" / "unified" / session_id
+    if not root.is_dir():
+        return []
+    try:
+        files = list((root / "journal").glob("*.jsonl")) + list((root / "chunks").glob("*.json"))
+        return sorted(files, key=lambda path: (path.parent.name, path.name))
+    except OSError as exc:
+        logger.warning("vibe transcript scan failed id=%s: %s", session_id, exc)
+        return []
+
+
+def _vibe_json_records(files: Iterable[Path], *, tail_only: bool) -> Iterable[dict[str, Any]]:
+    """Yield Vibe transcript entries from journal JSONL and chunk JSON files.
+
+    Journal segments are line-delimited action records; chunk files hold one
+    JSON array of ``{message: ...}`` entries (possibly pretty-printed), so each
+    file is first parsed whole and falls back to line-delimited JSON.
+
+    Args:
+        files: Vibe transcript paths ordered oldest first.
+        tail_only: Read bounded file tails after the process's cold full scan.
+
+    Yields:
+        Decoded journal records and chunk entries as dictionaries.
+    """
+    for path in files:
+        try:
+            text = _tail_text(path) if tail_only else path.read_text(encoding="utf-8", errors="replace")
+        except OSError as exc:
+            logger.warning("vibe transcript read failed path=%s: %s", path, exc)
+            continue
+        try:
+            whole = json.loads(text)
+        except (TypeError, ValueError):
+            whole = None
+        entries: Iterable[Any]
+        if isinstance(whole, list):
+            entries = whole
+        elif isinstance(whole, dict):
+            entries = [whole]
+        else:
+            entries = [line for line in text.splitlines() if line.strip()]
+        for entry in entries:
+            if isinstance(entry, str):
+                try:
+                    entry = json.loads(entry)
+                except (TypeError, ValueError):
+                    continue
+            if isinstance(entry, dict):
+                yield entry
+
+
+def _tail_text(path: Path, max_bytes: int = _TAIL_BYTES) -> str:
+    """Return the trailing text of ``path`` bounded to ``max_bytes``."""
+    try:
+        size = path.stat().st_size
+        with path.open("rb") as stream:
+            if size > max_bytes:
+                stream.seek(size - max_bytes)
+                stream.readline()  # drop the partial first line
+            data = stream.read(max_bytes)
+    except OSError as exc:
+        logger.warning("transcript tail read failed path=%s: %s", path, exc)
+        return ""
+    return data.decode("utf-8", errors="replace")
+
+
+def _vibe_tool_inputs(record: dict[str, Any]) -> Iterable[Any]:
+    """Yield only executed Vibe tool-call inputs, excluding outputs and chat text.
+
+    Journal action records wrap each executed call in ``payload.request.call``
+    (``name`` plus structured ``arguments`` holding file paths and shell
+    command text); chunk entries carry assistant ``tool_call`` content parts
+    with the same ``arguments``. Tool results, hook payloads and plain
+    assistant text are never scanned, mirroring the Grok input-only rule.
+
+    Args:
+        record: One Vibe journal record or chunk entry.
+
+    Yields:
+        Structured tool-call argument objects of executed tool actions.
+    """
+    payload = record.get("payload")
+    if isinstance(payload, dict) and payload.get("kind") == "tool":
+        request = payload.get("request")
+        if isinstance(request, dict):
+            call = request.get("call")
+            if isinstance(call, dict):
+                yield call
+        return
+    message = record.get("message")
+    if not isinstance(message, dict):
+        return
+    content = message.get("content")
+    if not isinstance(content, list):
+        return
+    for part in content:
+        if isinstance(part, dict) and part.get("type") == "tool_call":
+            arguments = part.get("arguments")
+            if isinstance(arguments, dict):
+                value = arguments.get("value")
+                yield value if isinstance(value, dict) else arguments
+
+
 def _record_linked_roots(values: Iterable[Any]) -> set[str]:
     """Return linked worktree roots referenced by one tool-action record."""
     roots: set[str] = set()
@@ -778,18 +910,22 @@ def _provider_worktree_evidence(
     files: Iterable[Path],
     *,
     tail_only: bool,
+    loader: Any = None,
 ) -> tuple[Counter[str], dict[str, int]]:
     """Count provider tool records per linked root and retain recency order."""
     counts: Counter[str] = Counter()
     last_seen: dict[str, int] = {}
     sequence = 0
-    for record in _jsonl_records(files, tail_only=tail_only):
+    load = loader or _jsonl_records
+    for record in load(files, tail_only=tail_only):
         sequence += 1
         if kind == "claude":
             values: list[Any] = list(_claude_tool_inputs(record))
             cwd = record.get("cwd")
             if isinstance(cwd, str):
                 values.append(cwd)
+        elif kind == "vibe":
+            values = list(_vibe_tool_inputs(record))
         else:
             values = list(_grok_tool_inputs(record))
         for root in _record_linked_roots(values):
@@ -848,7 +984,7 @@ def latest_worktree_for_kind(
         valid worktree is found in the session's records.
     """
     normalized = (kind or "").strip().lower()
-    if normalized not in {"claude", "grok"}:
+    if normalized not in {"claude", "grok", "vibe"}:
         return latest_worktree_for_session(session_id, project_path, codex_home)
     fallback = Path(project_path).expanduser()
     try:
@@ -863,6 +999,15 @@ def latest_worktree_for_kind(
             ).expanduser()
         )
         files = _claude_session_files(session_id, provider_home)
+    elif normalized == "vibe":
+        provider_home = str(
+            Path(
+                os.environ.get("VIBE_HOME")
+                or codex_home
+                or Path.home() / ".vibe"
+            ).expanduser()
+        )
+        files = _vibe_session_files(session_id, provider_home)
     else:
         provider_home = str(
             Path(os.environ.get("GROK_HOME") or Path.home() / ".grok").expanduser()
@@ -873,16 +1018,17 @@ def latest_worktree_for_kind(
     # has no transcript file yet.
     tail_only = _scan_tail_only(key) if files else False
     counts, last_seen = _provider_worktree_evidence(
-        normalized, files, tail_only=tail_only
+        normalized, files, tail_only=tail_only,
+        loader=_vibe_json_records if normalized == "vibe" else None,
     )
     minimum_hits = 2 if normalized == "grok" else 1
     _remember_all_worktrees(key, (root for root, hits in counts.items() if hits >= minimum_hits))
-    # Claude tool records are sequenced and provider-owned, so the newest
-    # linked target represents a deliberate move. Grok streams noisier tool
-    # updates and retains the repeated/dominant-root requirement.
+    # Claude and Vibe tool records are sequenced and provider-owned, so the
+    # newest linked target represents a deliberate move. Grok streams noisier
+    # tool updates and retains the repeated/dominant-root requirement.
     selected = (
         _latest_root(last_seen)
-        if normalized == "claude"
+        if normalized in {"claude", "vibe"}
         else _dominant_root(counts, last_seen)
     )
     if selected and counts[selected] >= minimum_hits:
