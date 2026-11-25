@@ -636,16 +636,18 @@ def _load_xinerama() -> Any:
 def _load_xft() -> Any:
     """Return a configured ``libXft`` handle, or None when unavailable.
 
-    Returns:
-        ctypes CDLL for libXft with argtypes applied, or None when the library
-        is missing (outlines still work; only the banner is skipped).
+    Parameters: none.
+    Returns: ctypes CDLL with signatures applied, or None when banners cannot use Xft.
     """
+    print("parameters=none")
     name = ctypes.util.find_library("Xft")
     if not name:
+        print(None)
         return None
     try:
         xft = ctypes.CDLL(name)
     except OSError:
+        print(None)
         return None
     try:
         xft.XftFontOpenName.argtypes = [DisplayPtr, ctypes.c_int, ctypes.c_char_p]
@@ -683,7 +685,9 @@ def _load_xft() -> Any:
             ctypes.POINTER(XGlyphInfo),
         ]
     except AttributeError:  # pragma: no cover - unexpected libXft build
+        print(None)
         return None
+    print(xft)
     return xft
 
 
