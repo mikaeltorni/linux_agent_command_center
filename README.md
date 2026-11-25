@@ -2802,7 +2802,7 @@ adds the time of concurrent agents together and splits runs at local
 midnight. The duration ranges from soft orange to bright green at eight
 agent-hours. Labels show seconds below a minute (`18s`), minutes and
 seconds below an hour (`59:59`), and total hours and minutes from one
-hour onward (`1h00min`, `1h23min`, `74h01min`). A gray label prefixed
+hour onward (`1h00m`, `1h23m`, `74h01m`). A gray label prefixed
 with `~` includes estimated time.
 
 The tracker records active time during live sessions. The console and AFK
