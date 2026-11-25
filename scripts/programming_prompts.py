@@ -809,10 +809,8 @@ def codex_skill_config_override(
 ) -> str | None:
     """Return a Codex ``-c`` override for explicitly disabled skills.
 
-    Codex's skill catalog is assembled from global roots and installed plugins,
-    including locations outside the ACC harness home.  This override disables
-    the programming-prompt catalog for the selected harness at session start
-    without changing the shared installation used by other harnesses.
+    The filter applies saved ACC policy selections at launch. A matching
+    standalone skill registered by the native installer remains available on demand.
 
     Parameters: harness_name - ACC harness; settings_path - optional persistent settings file;
         home - optional target home; environ - optional source discovery environment.
@@ -829,6 +827,10 @@ def codex_skill_config_override(
         return None
     target_home = home or Path.home()
     settings = _read_settings(settings_path or default_settings_path(target_home))
+    root = prompts_root(target_home, environ)
+    # The standalone setup installer owns these registrations below the shared
+    # Codex root. ACC policy selections use separate, flat skill paths.
+    standalone_root = target_home / ".agents/skills/programming-prompts"
     disabled_names: list[str] = []
     for family in PROMPT_SPECS:
         skills = discover_skill_specs(
@@ -854,6 +856,10 @@ def codex_skill_config_override(
             skill_status = _configured_skill_status(settings, skill, normalized_name)
             family_status = _configured_status(settings, skill.family, normalized_name)
             if skill_status is False or (skill_status is None and family_status is False):
+                if family.key == "original":
+                    native_body = standalone_root / skill.skill_name / "SKILL.md"
+                    if native_body.is_file() and native_body.resolve() == _skill_source_path(skill, root).resolve():
+                        continue
                 disabled_names.extend(skill.config_names)
     if not disabled_names:
         print(None, file=sys.stderr)

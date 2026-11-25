@@ -18,6 +18,7 @@ import json
 import os
 import sys
 import time
+import tomllib
 from types import SimpleNamespace
 
 import pytest
@@ -879,6 +880,55 @@ def test_launch_agent_filters_global_programming_skills_when_ca_is_disabled(monk
     assert command[3].startswith("skills.config=")
     assert "general-programming-guidelines" in command[3]
     assert command[-1] == "probe"
+
+
+@pytest.mark.parametrize(
+    ("kind", "harness"),
+    [("codex", "ca"), ("api", "ca"), ("qwen", "qa"), ("openrouter", "oa"), ("nvidia", "na")],
+)
+def test_codex_launch_filter_keeps_installer_owned_skills(monkeypatch, tmp_path, kind, harness):
+    """Keep installer-owned Codex skills available independently of ACC policy toggles.
+
+    Parameters: monkeypatch - runtime patcher; tmp_path - isolated files; kind - runtime kind; harness - corresponding ACC harness.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path} kind={kind} harness={harness}")
+    tracker = load_tracker_module()
+    home = tmp_path / "home"
+    prompts = tmp_path / "prompts"
+    installed = home / ".agents/skills/programming-prompts"
+    installed.mkdir(parents=True)
+    native_names = {"ssh-vm", "init-project", "setup-repository-guidelines"}
+    policy_names = {"general-programming-guidelines", "policy-only", "different-source"}
+    for name in sorted(native_names | policy_names):
+        directory = prompts / "skills" / name
+        directory.mkdir(parents=True)
+        (directory / "SKILL.md").write_text(f"---\nname: {name}\n---\n")
+        if name in native_names:
+            (installed / name).symlink_to(directory, target_is_directory=True)
+    unrelated = installed / "different-source"
+    unrelated.mkdir()
+    (unrelated / "SKILL.md").write_text("unrelated skill")
+
+    settings = tmp_path / "settings.json"
+    settings.write_text(json.dumps({
+        "programming_prompts": {
+            "versions": {"original": {harness: False}},
+            "skills": {"original": {"ssh-vm": {"enabled": {harness: False}}}},
+        },
+    }))
+    monkeypatch.setattr(tracker, "SETTINGS_FILE", settings)
+    monkeypatch.setattr(Path, "home", lambda: home)
+    monkeypatch.setenv("PROGRAMMING_PROMPTS_DIR", str(prompts))
+    monkeypatch.delenv(tracker.RATE_LIMIT_PROBE_ENV, raising=False)
+
+    flag, value = tracker.programming_prompt_launch_args(kind)
+    assert flag == "-c"
+    assert tomllib.loads(value)["skills"]["config"] == [
+        {"name": name, "enabled": False} for name in sorted(policy_names)
+    ]
+    assert tracker.programming_prompt_launch_args(kind, no_skills=True) == []
+    print(None)
 
 
 def test_launch_agent_preserves_prompt_with_native_skill_delivery(monkeypatch, tmp_path):
