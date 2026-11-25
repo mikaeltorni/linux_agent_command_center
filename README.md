@@ -2232,7 +2232,9 @@ assignment with `acc ws N` affects future launches without moving existing
 windows.
 A command-line launch from a generic Kitty still opens a new
 `kitty-acc-agent-<kind>` window even when the project has Phrase notes env
-vars, so Grok/Codex/Claude keep their own taskbar icons. If that Kitty process
+vars, so every provider — Grok, Codex, Claude, Mistral Vibe, and the rest —
+keeps its own taskbar icon. Vibe windows use the mistral mark that the ACC
+taskbar already shows for vibe CLI sessions. If that Kitty process
 exits before its window maps — for example when GLX cannot create a context —
 ACC tries the next installed emulator, starting with GNOME Terminal, and
 closes the console you typed in only after a replacement stays up. When every
