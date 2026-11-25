@@ -32,15 +32,16 @@ workflow tables before investigation, checks or edits, including for questions.
 For an explicit request to resume, bring relevant evidence and checkout
 details from the archive into the new plan. Automatic continuations use the
 current file. Verify the checkout again when a follow-up changes the task.
-During unfinished work, extend the existing queue and preserve completed
-evidence. Read the authoritative plan at the start of every turn, including
+When a prompt arrives during active work, read and update the current file
+before acting on it. Add changed requirements to the existing queue and record
+questions or clarifications in the relevant row's evidence. Preserve completed
+work and the current checkout. Read the authoritative plan at the start of every turn, including
 continue/resume, reboot recovery, questions, status and approval replies.
 Continue from its first unfinished microstep in the retained checkout; never
 restart or archive an unfinished task because a response ended.
-Questions use a separate interaction indicator and preserve task progress.
-Only a new implementation request requires a fresh plan update; a question or
-continuation does not reset measured task progress. Ending a response does not
-complete pending task steps.
+Questions use a separate interaction indicator and preserve task progress
+when they arrive during active work. Ending a response does not complete
+pending task steps.
 
 When investigating instruction activation, verify both delivery and use:
 run `acc pp status --skill v2:workflow --check` (all harnesses and registered
