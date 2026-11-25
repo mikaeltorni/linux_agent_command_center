@@ -11,7 +11,7 @@ Snapshot shape (additive/forward-compatible)::
       "updated_at": "<iso>",
       "entries": [ {key, phase, last_activity_at, last_activity_ago,
                     project_path, worktree_path, last_change_at, last_change_ago,
-                    run_started_at, run_active,
+                    run_started_at, run_active, paused_elapsed_seconds,
                     run_token, kind, tmux_name, note_id, active_turn}, ... ],
       "by_note_id": { "<note_id>": {phase, last_activity_at, ...} },
       "by_tmux": { "<tmux_name>": { ... } }
@@ -69,7 +69,10 @@ from agent_phase_resolve import (
     require_task_start,
     strip_live_text_box_draft,
 )
-from agent_run_start import resolve_display_run_started_at, resolve_run_started_at, run_phase_is_active
+from agent_run_start import (
+    resolve_display_run_started_at, resolve_paused_run_clock, resolve_run_started_at,
+    run_phase_is_active,
+)
 from agent_work_history import (
     WorkHistory,
     load_work_history,
@@ -113,7 +116,7 @@ logger = get_logger(__name__)
 SNAPSHOT_FILENAME = "agent_status_snapshot.json"
 READINESS_FIELDS = (
     "ready_completed_at", "ready_run_seen", "ready_footer_last",
-    "display_run_started_at", "awaiting_user_answer",
+    "display_run_started_at", "awaiting_user_answer", "run_clock",
 )
 AWAITING_USER_ANSWER = "awaiting-user-answer"
 _VIBE_INPUT_LINE = re.compile(
@@ -124,6 +127,39 @@ _VIBE_QUESTION_CHROME = re.compile(
     r"^\s*■\s+Asking \d+ questions?\b|^\s*│[^\n]*Enter (?:select|submit)[^\n]*Esc cancel",
     re.MULTILINE,
 )
+_CODEX_QUESTION_CONTROL = re.compile(r"\benter to submit (?:answer|all)\b", re.IGNORECASE)
+_CLAUDE_QUESTION_CONTROL = re.compile(
+    r"\benter to (?:select|submit|confirm)\b.*\besc to cancel\b", re.IGNORECASE
+)
+_NATIVE_QUESTION_STATUS = re.compile(
+    r"^\s*[│┃◦•⠋ ]*\s*(?:waiting for (?:your answer|user input)|user input required)[.!… ]*$",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+def pane_awaits_answer(kind: str, pane_text: str, previous: bool) -> bool:
+    """Detect terminal-local question controls or retain the last successful capture.
+
+    Parameters: kind - harness kind; pane_text - captured pane and nearby output;
+        previous - preceding question state used if capture is missing.
+    Returns: whether this terminal is blocked on a user response.
+    """
+    print(f"kind={kind} pane_text={object.__repr__(pane_text)} previous={previous}")
+    if not pane_text.strip():
+        result = previous
+    elif kind == "vibe":
+        result = bool(_VIBE_INPUT_LINE.search(pane_text) and _VIBE_QUESTION_CHROME.search(pane_text))
+    else:
+        tail = "\n".join([line for line in pane_text.splitlines() if line.strip()][-8:])
+        if kind in CODEX_TRANSCRIPT_KINDS:
+            result = bool(_CODEX_QUESTION_CONTROL.search(tail))
+        elif kind == "claude":
+            result = bool(_CLAUDE_QUESTION_CONTROL.search(tail))
+        else:
+            result = bool(_NATIVE_QUESTION_STATUS.search(tail))
+    print(result)
+    return result
+
 ATTENTION_PULSES_FILENAME = "attention_pulses.json"
 DEFAULT_ATTENTION_TTL_SECONDS = 120.0
 _RUNTIME_STARTED_AT = datetime.now(timezone.utc).isoformat()
@@ -830,12 +866,13 @@ class AgentStatusEntry:
     ready_completed_at: datetime | None = None
     task_time_estimate: dict[str, Any] | None = None
     reasoning_effort: str = ""
+    paused_elapsed_seconds: int | None = None
 
     def as_dict(self, *, now: datetime | None = None) -> dict[str, Any]:
         """Serialize display and task clocks plus the current reasoning label.
 
         Parameters: self - status entry; now - reference UTC time for derived ages.
-        Returns: JSON-friendly status row with display and task start instants.
+        Returns: JSON-friendly status row with display and task clocks.
         """
         print(f"self={object.__repr__(self)} now={now}")
         reference = now or datetime.now(timezone.utc)
@@ -886,6 +923,8 @@ class AgentStatusEntry:
                 if self.queued_reset_at is not None else ""
             ),
         }
+        if self.paused_elapsed_seconds is not None:
+            payload["paused_elapsed_seconds"] = self.paused_elapsed_seconds
         if self.reasoning_effort:
             payload["reasoning_effort"] = self.reasoning_effort
         if self.task_time_estimate is not None:
@@ -1253,16 +1292,14 @@ def build_agent_status_entries(
             task_seen=bool(hook_start or hook_end or previous_pane.get("ready_run_seen")
                            or confirmed_completion or previous_pane.get("display_run_started_at")),
         )
-        if kind == "vibe":
-            awaiting_answer = (
-                bool(previous_pane.get("awaiting_user_answer")) if not pane_text.strip()
-                else bool(_VIBE_INPUT_LINE.search(pane_text) and _VIBE_QUESTION_CHROME.search(pane_text))
-            )
-            pane_store[tmux_name]["awaiting_user_answer"] = awaiting_answer
-            if awaiting_answer:
-                decision = LifecycleDecision(PHASE_ATTN, AWAITING_USER_ANSWER)
-                limited = False
-                reset_at = None
+        awaiting_answer = pane_awaits_answer(
+            kind, pane_text, bool(previous_pane.get("awaiting_user_answer")),
+        )
+        pane_store[tmux_name]["awaiting_user_answer"] = awaiting_answer
+        if awaiting_answer:
+            decision = LifecycleDecision(PHASE_ATTN, AWAITING_USER_ANSWER)
+            limited = False
+            reset_at = None
         run_token = ""
         if isinstance(agent, dict):
             run_token = str(agent.get("token") or agent.get("queue_id") or "").strip()
@@ -1435,6 +1472,13 @@ def build_agent_status_entries(
         vibe_goal_active = kind == "vibe" and bool(vibe_goal_for_session(reg))
         display_started_at = (goal_started_at if native_goal_active and task_started_at is not None
                               and goal_started_at is not None else task_started_at)
+        display_started_at, paused_elapsed, clock_state = resolve_paused_run_clock(
+            display_started_at, now=reference, running=run_phase_is_active(decision.phase),
+            waiting=decision.phase == PHASE_ATTN,
+            native_started_at=_parse_iso((agent or {}).get("active_started_at")),
+            previous=previous_pane.get("run_clock"),
+        )
+        pane_store[tmux_name]["run_clock"] = clock_state
         live_effort = codex_footer_reasoning_effort(pane_text) if kind in CODEX_TRANSCRIPT_KINDS else ""
         _, launch_effort = task_time_dimensions(reg)
         entries.append(
@@ -1453,6 +1497,7 @@ def build_agent_status_entries(
                 project_path=_project_path_for(reg, agent),
                 worktree_path=_worktree_path_for(reg, agent),
                 run_started_at=display_started_at,
+                paused_elapsed_seconds=paused_elapsed,
                 task_started_at=task_started_at,
                 last_worked_at=last_worked_at,
                 ready_completed_at=ready_completed_at,
@@ -2396,7 +2441,7 @@ def publish_agent_status_tick(
     write_status_snapshot(snapshot, path=snapshot_path(base))
     for session in registry_rows:
         name = session.get("tmux_name")
-        if (name not in previous_questions and name not in quiet
+        if (session.get("kind") == "vibe" and name not in previous_questions and name not in quiet
                 and snapshot["by_tmux"].get(name, {}).get("phase_reason") == AWAITING_USER_ANSWER):
             announce_vibe_question(session, base)
     publish_model_status_bar(entries, registry_rows, now=reference, state_dir=base,

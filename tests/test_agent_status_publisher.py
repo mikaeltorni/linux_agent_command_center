@@ -4112,3 +4112,62 @@ def test_vibe_questions_respect_quiet_launch_and_prevent_false_finish(tmp_path, 
         assert snapshot["by_tmux"][name]["phase"] == phase, (seconds, snapshot["by_tmux"][name])
         spawn.assert_not_called()
     print(None)
+
+
+@pytest.mark.parametrize(
+    ("kind", "question"),
+    [
+        ("vibe", "■ Asking 1 question\n⠋ User input required… (20s Esc/Ctrl+C to interrupt)\n│ Enter select  Esc cancel │"),
+        ("codex", "Question 1/1\n  1. Keep the current design\n  2. Use a new design\nenter to submit answer | tab to add notes"),
+    ],
+)
+def test_terminal_clock_freezes_through_question_and_resumes_without_wait(tmp_path, monkeypatch, kind, question):
+    """Freeze the published terminal clock through capture loss and publisher restart.
+
+    Parameters: tmp_path - isolated tracker state; monkeypatch - notification stub;
+        kind - harness name; question - native question-picker chrome.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} kind={kind} question={question}")
+    from kitty_outline import build_frame_age_line
+    from kitty_outline_helper import OutlineHelperApp
+
+    monkeypatch.setattr(publisher, "announce_vibe_question", MagicMock())
+    now = _now()
+    name = f"acc-{kind}-question-clock"
+    rows = [{"id": name, "kind": kind, "tmux_name": name,
+             "launch_env": {"CODEX_AGENT_FEATURE_KEY": name}}]
+    state = {"agents": {name: {
+        "token": name, "kind": kind, "feature_key": name, "active_turn": True,
+        "active_started_at": now.isoformat(),
+    }}}
+    work = "• Working (8s • esc to interrupt)"
+    activity = {}
+    app = object.__new__(OutlineHelperApp)
+    app._ages = {}
+    app.frames = {}
+    cases = (
+        (10, work, "0:10", True, False),
+        (20, question, "0:20", False, False),
+        (90, None, "0:20", False, False),
+        (120, question, "0:20", False, True),
+        (180, work, "0:20", True, False),
+        (200, work, "0:40", True, False),
+    )
+    for elapsed, pane, expect, running, restarted in cases:
+        if restarted:
+            activity = {}
+        at = now + timedelta(seconds=elapsed)
+        snapshot = publish_agent_status_tick(
+            state, rows, now=at, capture_pane=lambda _: pane,
+            tmux_has_session=lambda _: True, state_dir=tmp_path,
+            apply_outlines=False, activity_state=activity, rate_limit_status={},
+        )
+        row = snapshot["by_tmux"][name]
+        assert row["run_active"] is running, (kind, elapsed, row)
+        ages = activity_ages_for_entries([row])
+        app._handle_age(build_frame_age_line(name, ages[name]).split())
+        assert app._ages[name].text(at.timestamp()) == expect, (kind, elapsed, row)
+        if not running:
+            assert app._ages[name].text(at.timestamp() + 3600) == expect
+    print(None)

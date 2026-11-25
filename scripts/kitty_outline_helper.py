@@ -805,6 +805,7 @@ class AgeSpec:
         unpushed: Optional local-only commit count, displayed before the lag count.
         estimate_label: ACC local remaining-work forecast shown beside timed tasks.
         waiting_reset: True renders a negative countdown to ``since``.
+        paused: True treats ``since`` as a fixed elapsed duration.
     """
 
     since: int
@@ -814,6 +815,7 @@ class AgeSpec:
     behind: int | None = None
     estimate_label: str = ""
     unpushed: int | None = None
+    paused: bool = False
 
     def text(self, now: float | None = None) -> str:
         """Render a timer or age with a numeric forecast and no diagnostic chatter.
@@ -822,7 +824,9 @@ class AgeSpec:
         Returns: the rendered timer/age with optional Git counts and numeric forecast.
         """
         print(f"self={object.__repr__(self)} now={now}")
-        if self.waiting_reset:
+        if self.paused:
+            token = format_run_timer(self.since)
+        elif self.waiting_reset:
             moment = time.time() if now is None else float(now)
             token = f"-{format_run_timer(max(self.since - moment, 0))}"
         elif self.running:
@@ -3451,7 +3455,7 @@ class OutlineHelperApp:
                 unpushed=unpushed,
                 estimate_label=estimate_label,
                 behind=behind, since=since, rgb=rgb, running=mode == "run",
-                waiting_reset=mode == "wait",
+                waiting_reset=mode == "wait", paused=mode == "pause",
             )
         if spec is None:
             self._ages.pop(note_id, None)
