@@ -158,6 +158,7 @@ configure_codex_agent_tracker() {
   run_as_target install -D -m 0644 "$scripts_source/acc_project_registry.py" "$bin_dir/acc_project_registry.py"
   run_as_target install -D -m 0644 "$scripts_source/acc_project_commands.py" "$bin_dir/acc_project_commands.py"
   run_as_target install -D -m 0644 "$scripts_source/codex_account_instances.py" "$bin_dir/codex_account_instances.py"
+  run_as_target install -D -m 0644 "$scripts_source/codex_failover.py" "$bin_dir/codex_failover.py"
   run_as_target install -D -m 0644 "$scripts_source/rate_limit_timer.py" "$bin_dir/rate_limit_timer.py"
   run_as_target install -D -m 0644 "$scripts_source/acc_rate_limit_windows.py" "$bin_dir/acc_rate_limit_windows.py"
   acc_install_rate_limit_window_hotkeys "$bin_dir"

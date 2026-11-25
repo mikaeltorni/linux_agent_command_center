@@ -1384,6 +1384,7 @@ def test_helper_reads_completion_identity_from_optional_upsert_field(monkeypatch
     app.display = MagicMock()
     app.frames = {}
     app._banners, app._ages, app._tags, app._workflows = {}, {}, {}, {}
+    app._clickable = {}
     app._place_host = MagicMock()
     host = MagicMock()
     monkeypatch.setattr(helper, "OutlineFrameHost", lambda _display, spec, **_kwargs: host)

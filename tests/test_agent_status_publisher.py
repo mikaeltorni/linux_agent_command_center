@@ -113,7 +113,7 @@ def test_outline_publisher_sends_terminal_banners_to_the_shared_frame_host(
     monkeypatch.setattr(
         publisher,
         "terminal_banners_for_entries",
-        lambda _entries: {"note-2": banner},
+        lambda _entries, **_kwargs: {"note-2": banner},
     )
     syncer = MagicMock()
     syncer.sync.return_value = {"note-2": "fingerprint"}

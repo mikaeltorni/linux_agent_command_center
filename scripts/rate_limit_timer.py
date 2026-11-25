@@ -620,18 +620,20 @@ def terminal_banners_for_entries(
     *,
     status: Mapping[str, Any] | None = None,
     now: float | None = None,
+    failover_targets: Mapping[str, int] | None = None,
 ) -> dict[str, TerminalBanner]:
     """Compose identity tags with applicable reset timing and limit state.
 
     This is the sole producer for the existing top-left rate-limit label host.
     Codex reset countdowns are omitted while limit colors and credit notices
-    remain visible. Other blocked harnesses retain their countdowns.
+    remain visible. Other blocked harnesses retain their countdowns. A Codex
+    session with a failover target shows it on the identity tag (``CX1→2``).
 
-    Parameters: entries - published status rows keyed by note_id or tmux_name; status - optional pre-read poller snapshot; now - optional epoch time.
+    Parameters: entries - published status rows keyed by note_id or tmux_name; status - optional pre-read poller snapshot; now - optional epoch time; failover_targets - optional outline id → failover target instance id.
 
     Returns: outline ids mapped to one identity/countdown banner for the terminal display.
     """
-    print(f"entries={entries} status={status} now={now}")
+    print(f"entries={entries} status={status} now={now} failover_targets={failover_targets}")
     rows = list(entries or ())
     document = status if status is not None else read_status()
     timers = (
@@ -654,6 +656,14 @@ def terminal_banners_for_entries(
             continue
         timer = timers.get(outline_id)
         instance_tag = _instance_tag(entry)
+        if instance_tag and failover_targets:
+            kind = str(entry.get("kind") or "").strip().lower()
+            try:
+                target = int(failover_targets.get(outline_id) or 0)
+            except (TypeError, ValueError):
+                target = 0
+            if kind == "codex" and target > 0 and target != _identity_instance_id(kind, entry):
+                instance_tag = f"{instance_tag}→{target}"
         if timer is None and not instance_tag:
             continue
         hide_reset = timer is not None and timer.cli == "codex" and timer.deadline > 0
