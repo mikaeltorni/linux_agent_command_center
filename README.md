@@ -1095,10 +1095,11 @@ Use `--` if a literal prompt must start with an option-looking word.
   incoming text in the existing file, and the agent updates the relevant rows.
   The Kitty overlay and taskbar read those updates as they are saved. Questions
   can also show `Question` or `Question answered` without changing measured
-  task counts. In the Kitty workflow overlay, click anywhere in the
-  `Question answered · Complete` box to hide its details. Click the box again
-  to restore them. The collapsed box keeps the progress strip and headline,
-  with a small down arrow centered in the bottom padding.
+  task counts. Click anywhere in a completed Kitty workflow box to collapse
+  its details, including the completed actions and skill names. The compact
+  box keeps the progress strip, a `Complete` or
+  `Question answered · Complete` headline, and a small down arrow.
+  Click the compact box to reopen the details.
   A completed response with unfinished task steps shows
   `Task pending` and the next action; it does not mark those steps skipped or
   complete.
