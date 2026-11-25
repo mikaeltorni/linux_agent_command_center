@@ -814,19 +814,18 @@ def codex_skill_config_override(
     the programming-prompt catalog for the selected harness at session start
     without changing the shared installation used by other harnesses.
 
-    Args:
-        harness_name: ACC harness family, such as ``ca`` or ``oa``.
-        settings_path: Persistent ACC settings file; defaults to the user's
-            standard tracker settings path.
-        home: Target home used for dynamic skill discovery.
-        environ: Optional environment mapping containing the checkout override.
-
-    Returns:
-        A complete ``skills.config=...`` value for Codex's ``-c`` option, or
-        ``None`` when the harness is enabled, unconfigured, or unsupported.
+    Parameters: harness_name - ACC harness; settings_path - optional persistent settings file;
+        home - optional target home; environ - optional source discovery environment.
+    Returns: the Codex TOML override, or None when no filter applies.
     """
+    print(
+        f"harness_name={harness_name} settings_path={settings_path} home={home} "
+        f"environment_keys={None if environ is None else tuple(environ)}",
+        file=sys.stderr,
+    )
     normalized_name = (harness_name or "").strip().lower()
     if normalized_name not in HARNESS_BY_NAME:
+        print(None, file=sys.stderr)
         return None
     target_home = home or Path.home()
     settings = _read_settings(settings_path or default_settings_path(target_home))
@@ -857,9 +856,12 @@ def codex_skill_config_override(
             if skill_status is False or (skill_status is None and family_status is False):
                 disabled_names.extend(skill.config_names)
     if not disabled_names:
+        print(None, file=sys.stderr)
         return None
     entries = ",".join(f'{{name="{name}",enabled=false}}' for name in dict.fromkeys(disabled_names))
-    return f"skills.config=[{entries}]"
+    result = f"skills.config=[{entries}]"
+    print(result, file=sys.stderr)
+    return result
 
 
 def _skill_has_managed_content(harness: HarnessSpec, home: Path, skill: SkillSpec) -> bool:
