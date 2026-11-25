@@ -54,10 +54,10 @@ def test_afk_draws_runtime_with_published_color():
     canvas = MagicMock()
     today = date.today().isoformat()
     indicator.draw_daily_activity(canvas, {"daily": {"tokens": {today: 1000}, "runtime": {
-        today: {"seconds": 28800, "label": "8:00", "color": "#78ff67", "estimated": False},
+        today: {"seconds": 28800, "label": "8h00min", "color": "#78ff67", "estimated": False},
     }}}, 0, 1920, 1)
     labels = [call.kwargs for call in canvas.create_text.call_args_list]
-    assert any(label["text"] == "8:00" and label["fill"] == "#78ff67" for label in labels)
+    assert any(label["text"] == "8h00min" and label["fill"] == "#78ff67" for label in labels)
     assert any(label["text"] == "1K" for label in labels)
     print(None)
 
@@ -152,7 +152,7 @@ def test_older_token_only_days_are_gray_and_recalibrate_from_observed_runs(tmp_p
     assert before[past]["estimated"] is True
     (tmp_path / "daily_agent_runtime.json").write_text(json.dumps({"daily": {measured: {"codex": 600}}}))
     after = publish_activity_snapshot(*args, history_home=tmp_path)["daily"]["runtime"]
-    assert after[past] == {"seconds": 600, "label": "~0:10", "color": "#b1b6bc", "estimated": True}
+    assert after[past] == {"seconds": 600, "label": "~10:00", "color": "#b1b6bc", "estimated": True}
     assert after[measured]["seconds"] == 600
     assert after[measured]["estimated"] is False
     assert before[past]["seconds"] != after[past]["seconds"]
@@ -252,4 +252,32 @@ def test_historical_rate_limit_retries_subtract_retained_wait_intervals(tmp_path
         tmp_path / "tokens.json", tmp_path / "daily_activity.json", history_home=root,
     )
     assert result["daily"]["runtime"]["2026-10-04"]["seconds"] == 155
+    print(None)
+
+
+def test_daily_snapshot_formats_elapsed_agent_time(tmp_path):
+    """Publish compact labels for short and arbitrarily long calendar durations.
+
+    Parameters: tmp_path - isolated tracker and native history directory.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    cases = {
+        "2026-09-20": (18, "18s"),
+        "2026-09-21": (60, "1:00"),
+        "2026-09-22": (3599, "59:59"),
+        "2026-09-23": (3600, "1h00min"),
+        "2026-09-24": (5039, "1h23min"),
+        "2026-09-25": (266460, "74h01min"),
+    }
+    ledger = {day: {"codex": seconds} for day, (seconds, _) in cases.items()}
+    (tmp_path / "daily_agent_runtime.json").write_text(json.dumps({"daily": ledger}))
+    snapshot = publish_activity_snapshot(
+        tmp_path / "projects.json", tmp_path / "notes.conf",
+        tmp_path / "daily_token_usage.json", tmp_path / "daily_activity.json",
+        history_home=tmp_path,
+    )
+    runtime = snapshot["daily"]["runtime"]
+    for day, (seconds, expected) in cases.items():
+        assert runtime[day]["label"] == expected, f"{day}: {seconds} seconds"
     print(None)
