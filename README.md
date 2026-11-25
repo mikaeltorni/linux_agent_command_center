@@ -2783,8 +2783,46 @@ totals of one billion or more use two decimal places (for example, `1.50B`);
 million totals below 100 million use one decimal (for example, `99.9M`),
 while totals from 100 million to below one billion use whole millions (for
 example, `999M`).
-Daily cells and their heading list stars, commits, then tokens. ACC
-refreshes the snapshot in the background while the tracker monitor runs.
+Daily cells show stars, commits, tokens, and active agent time. ACC refreshes
+the shared snapshot in the background while the tracker monitor runs.
+
+#### Daily agent time
+
+Both calendars read `daily.runtime` from
+`$CODEX_AGENT_TRACKER_STATE_DIR/daily_activity.json`. Each local date has
+`seconds`, a display `label`, its `color`, and an `estimated` flag.
+The calendars show the most recent twelve weeks where space allows. ACC
+adds the time of concurrent agents together and splits runs at local
+midnight. The duration ranges from soft orange to bright green at eight
+agent-hours, displays seconds below a minute, and uses hours and minutes
+thereafter. A gray label prefixed with `~` includes estimated time.
+
+The tracker records active time during live sessions. The console and AFK
+elapsed clocks hold during an answer or rate-limit wait and resume for the
+same turn when work starts again. The quota reset countdown still shows the
+time until an available reset deadline.
+
+For older dates and gaps in tracker coverage, ACC reads retained native
+timing and subtracts waits when the records supply the evidence. Remaining
+token-only days use the harness's median processed-token rate from up to 28
+completed dates with both runtime and token totals. ACC uses a workspace
+rate for a harness without its own samples and seeds the estimate at 2,000
+processed tokens per second before any matching data exists. Estimates are
+recomputed as the shared snapshot refreshes.
+
+| Harness | Historical source |
+| --- | --- |
+| Codex and direct OpenAI API | Local Codex rollout lifecycle events and dated aborts. OpenAI's usage API provides bucketed requests and token totals. [Codex lifecycle](https://github.com/openai/codex/blob/main/codex-rs/docs/protocol_v1.md), [OpenAI usage API](https://platform.openai.com/docs/api-reference/usage/completions) |
+| Local Qwen, OpenRouter, NVIDIA | ACC launches these with the Codex runtime and reads their separate local rollouts. Backend request timing describes individual generations. [LM Studio REST stats](https://lmstudio.ai/docs/developer/rest/endpoints), [OpenRouter generation metadata](https://openrouter.ai/docs/api/api-reference/generations/get-generation), [NVIDIA NIM latency](https://docs.nvidia.com/nim/benchmarking/llm/metrics) |
+| Claude Code | Dated `turn_duration` records from local transcripts. Anthropic documents a separate active-time telemetry counter for sessions that export it. [Claude Code monitoring](https://code.claude.com/docs/en/monitoring-usage#active-time-counter) |
+| Grok | Locally retained Build session turn and phase events, including explicit permission waits. [Grok Build](https://docs.x.ai/build/overview) |
+| Mistral Vibe | Turn outcomes in saved session projections and input waits with journal timestamps. [Vibe session storage](https://github.com/mistralai/mistral-vibe/blob/main/vibe/plugins/builtins/vibe/skills/vibe/SKILL.md) |
+| OpenCode | Completed assistant message spans from the local database. [OpenCode message schema](https://github.com/anomalyco/opencode/blob/v1.17.13/packages/opencode/src/session/message-v2.ts) |
+| Cline | Dated assistant token counters. The retained interactive sessions lack reliable active-turn boundaries for this calculation. [Cline task history](https://docs.cline.bot/core-workflows/task-management), [Cline hooks](https://docs.cline.bot/customization/hooks) |
+
+The scanner opens history read-only and caches timing from unchanged sources.
+Incomplete histories can leave unrecorded work or waits. Days without
+recorded durations or token counts have no duration label.
 
 Directly below the heading, the Codex usage section shows each account on one
 row, with its 5h and weekly
