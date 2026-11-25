@@ -95,6 +95,7 @@ from stale_pane_monitor import (
 )
 from codex_account_instances import selected_instance_id
 import codex_failover
+from acc_daily_runtime import RuntimeLedger
 from worktree_activity import newest_change_epochs
 from worktree_behind import WorktreeBehindCache, compute_unpushed_count
 from session_prompt_history import CODEX_TRANSCRIPT_KINDS, vibe_goal_for_session
@@ -2481,13 +2482,22 @@ def background_status_publisher(
         Returns: None.
         """
         print("parameters=none")
+        ledger = RuntimeLedger(default_state_dir())
         logger.info("background status publisher started interval=0.2s")
         while not stop.is_set():
             started = time.monotonic()
             try:
                 reference = datetime.now(timezone.utc)
-                publish_agent_status_tick(read_state(), read_registry(), now=reference,
-                                          harness_rates=rate_state["rows"], completion_text=completion_text)
+                snapshot = publish_agent_status_tick(
+                    read_state(), read_registry(), now=reference,
+                    harness_rates=rate_state["rows"], completion_text=completion_text,
+                )
+                active_counts: dict[str, int] = {}
+                for entry in snapshot["entries"]:
+                    if entry["run_active"]:
+                        kind = entry["kind"]
+                        active_counts[kind] = active_counts.get(kind, 0) + 1
+                ledger.observe(reference.timestamp(), active_counts)
             except Exception as exc:  # best-effort display boundary
                 logger.warning("background status publish failed: %s", exc)
             # Avoid busy-spinning when a tick itself takes longer than 200 ms.

@@ -154,6 +154,7 @@ configure_codex_agent_tracker() {
   run_as_target install -D -m 0644 "$scripts_source/acc_token_usage.py" "$bin_dir/acc_token_usage.py"
   run_as_target install -D -m 0644 "$scripts_source/vibe_admin_usage.py" "$bin_dir/vibe_admin_usage.py"
   run_as_target install -D -m 0644 "$scripts_source/acc_activity_stats.py" "$bin_dir/acc_activity_stats.py"
+  run_as_target install -D -m 0644 "$scripts_source/acc_daily_runtime.py" "$bin_dir/acc_daily_runtime.py"
   run_as_target install -D -m 0644 "$scripts_source/acc_workspace_placement.py" "$bin_dir/acc_workspace_placement.py"
   run_as_target install -D -m 0644 "$scripts_source/acc_session_monitors.py" "$bin_dir/acc_session_monitors.py"
   run_as_target install -D -m 0644 "$scripts_source/acc_project_registry.py" "$bin_dir/acc_project_registry.py"
