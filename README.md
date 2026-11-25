@@ -2834,8 +2834,9 @@ packages. Other desktops and primary-monitor placement on Wayland have not
 been verified. When cards exceed the available space, the display automatically
 cycles through overlapping views of them while the activity grid stays fixed.
 
-The Agent Usage panel shows seconds for durations under one hour, hours and
-minutes from one hour up to 36 hours, and whole hours from 36 hours onward.
+The Agent Usage panel uses minutes and seconds below one hour (`59:59`), hours
+and minutes from one hour to under 36 hours (`35h59m`), and days and hours
+from 36 hours onward (`1d13h`).
 This applies to reset countdowns and projected offsets before or after reset.
 
 The component is selected by default. The service runs
