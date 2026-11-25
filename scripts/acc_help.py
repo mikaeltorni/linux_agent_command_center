@@ -84,7 +84,7 @@ class HarnessFamily:
 HARNESS_FAMILIES: tuple[HarnessFamily, ...] = (
     HarnessFamily(
         kind="vibe", title="Mistral Vibe",
-        summary="Native Vibe; sign in on first launch. va1/vx1, va2/vx2 and up to va9/vx9 start independent sessions sharing the same Vibe login. Use -ml4 with -l/-m/-h, or -53 / -53f with -l/-h/-max. For example: vx2 -53f -max fix tests. Select other aliases with --model or VIBE_ACTIVE_MODEL. Goal mode sends 'Goal:' text; Vibe has no Codex native goal state. -ns disables native skills for the launch; global AGENTS.md remains active.",
+        summary="Native Vibe; sign in on first launch. va1/vx1, va2/vx2 and up to va9/vx9 start independent sessions sharing the same Vibe login. Use -ml4 with -l/-m/-h, or -53 / -53f with -l/-h/-max. For example: vx2 -53f -max fix tests. Select other aliases with --model or VIBE_ACTIVE_MODEL. Goal mode sends 'Goal:' text, which ACC tracks as the session's active goal (goal indicator and purple run timer); Vibe has no Codex native goal state. -ns disables native skills for the launch; global AGENTS.md remains active.",
         commands=(HarnessCommand("va", "launch Vibe interactively"), HarnessCommand("vx", "alias for va")),
     ),
     HarnessFamily(

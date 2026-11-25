@@ -96,7 +96,7 @@ from stale_pane_monitor import (
 from codex_account_instances import selected_instance_id
 from worktree_activity import newest_change_epochs
 from worktree_behind import WorktreeBehindCache, compute_unpushed_count
-from session_prompt_history import CODEX_TRANSCRIPT_KINDS
+from session_prompt_history import CODEX_TRANSCRIPT_KINDS, vibe_goal_for_session
 from session_skills import attach_session_skills
 from session_worktree import latest_worktree_for_kind
 
@@ -1407,6 +1407,9 @@ def build_agent_status_entries(
                 reg, reference, task_started_at, session_starts.get(tmux_name)
             )
         )
+        # Vibe has no native goal store; a goal-mode launch sends the
+        # objective as "Goal: ..." text, which is that session's active goal.
+        vibe_goal_active = kind == "vibe" and bool(vibe_goal_for_session(reg))
         display_started_at = (goal_started_at if native_goal_active and task_started_at is not None
                               and goal_started_at is not None else task_started_at)
         live_effort = codex_footer_reasoning_effort(pane_text) if kind in CODEX_TRANSCRIPT_KINDS else ""
@@ -1434,6 +1437,7 @@ def build_agent_status_entries(
                 goal_active=(
                     pane_has_active_goal(pane_text)
                     or native_goal_active
+                    or vibe_goal_active
                 ),
                 queued_reset_at=reset_at,
             )

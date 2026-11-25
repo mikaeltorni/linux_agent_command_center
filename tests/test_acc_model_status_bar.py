@@ -893,3 +893,26 @@ def test_plain_prompt_replaces_completed_goal_in_published_context(tmp_path, mon
     payload = publish_model_status([row], [registry], now=NOW, state_dir=tmp_path, harness_rates=[])
     assert payload["providers"][0]["agents"][0]["session_context"] == expected
     print(None)
+
+
+def test_vibe_goal_mode_prompt_is_presented_as_an_active_goal():
+    """A vibe launch in goal mode reports an active goal, not a plain prompt.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    import acc_model_status_bar
+    registry_entry = {
+        "id": "vibe-goal", "kind": "vibe", "tmux_name": "acc-vibe-goal",
+        "runtime_session_id": "vibe-goal", "copy_prompt": "Goal: fix tests",
+        "launch_env": {},
+    }
+    result = acc_model_status_bar._session_context_presentation(registry_entry, False)
+    assert result == {"goal_active": True,
+                      "session_context": {"kind": "goal", "text": "fix tests"}}
+    plain = dict(registry_entry, copy_prompt="fix tests")
+    result = acc_model_status_bar._session_context_presentation(plain, False)
+    assert result == {"goal_active": False,
+                      "session_context": {"kind": "prompt", "text": "fix tests"}}
+    print(None)
