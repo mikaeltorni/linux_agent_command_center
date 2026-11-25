@@ -18,6 +18,7 @@ from tkinter import font as tkfont
 from pathlib import Path
 from datetime import date, datetime, timedelta, timezone
 
+from agent_activity_age import format_run_timer
 from agent_run_start import parse_iso_instant, run_phase_is_active
 from agent_model_catalog import model_specs, spoken_model_name
 from agent_task_estimation import task_time_dimensions
@@ -1159,6 +1160,8 @@ def draw_dashboard(canvas, snapshot):
             hours, remainder = divmod(wait_seconds, 3600)
             minutes, seconds = divmod(remainder, 60)
             duration = f"-{hours}:{minutes:02d}:{seconds:02d}" if hours else f"-{minutes}:{seconds:02d}"
+        elif type(row.get("paused_elapsed_seconds")) is int:
+            duration = format_run_timer(row["paused_elapsed_seconds"])
         else:
             duration = elapsed_run_time(row.get("run_started_at"), now)
         model = str(row.get("model") or "")

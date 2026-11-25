@@ -256,6 +256,7 @@ class ActivityAgeBanner:
         unpushed: Optional local-only commit count, displayed before the lag count.
         estimate_label: ACC local remaining-work forecast shown beside timed tasks.
         waiting_reset: True counts down to ``since`` with a leading minus sign.
+        paused: True treats ``since`` as a fixed elapsed duration.
     """
 
     since: int
@@ -265,6 +266,7 @@ class ActivityAgeBanner:
     behind: int | None = None
     estimate_label: str = ""
     unpushed: int | None = None
+    paused: bool = False
 
     @classmethod
     def for_run(cls, since: int, *, goal: bool = False) -> "ActivityAgeBanner":
@@ -292,7 +294,9 @@ class ActivityAgeBanner:
         Returns: the clock token with optional commit badges or forecast.
         """
         print(f"self={self}, now={now}")
-        if self.waiting_reset:
+        if self.paused:
+            token = format_run_timer(self.since)
+        elif self.waiting_reset:
             moment = time.time() if now is None else float(now)
             token = f"-{format_run_timer(max(self.since - moment, 0))}"
         elif self.running:
@@ -313,7 +317,7 @@ class ActivityAgeBanner:
         """
         print(f"self={self}")
         r, g, b = self.rgb
-        mode = "wait" if self.waiting_reset else "run" if self.running else "ago"
+        mode = "pause" if self.paused else "wait" if self.waiting_reset else "run" if self.running else "ago"
         result = (
             f"{int(self.since)}|{r:02x}{g:02x}{b:02x}|{mode}|"
             f"{self.behind or 0}|{self.estimate_label}|{self.unpushed or 0}"
@@ -345,7 +349,7 @@ def activity_ages_for_entries(entries: Any) -> dict[str, ActivityAgeBanner]:
         if banner is None:
             continue
         rank = (
-            1 if banner.running or banner.waiting_reset else 0,
+            1 if banner.running or banner.waiting_reset or banner.paused else 0,
             1 if str(entry.get("tmux_name") or "").strip() else 0,
             since,
         )
@@ -364,28 +368,36 @@ def activity_ages_for_entries(entries: Any) -> dict[str, ActivityAgeBanner]:
 
 
 def _entry_banner(entry: Mapping) -> tuple[ActivityAgeBanner | None, float]:
-    """Resolve one published row's label and the instant it was built from.
+    """Resolve one published row's timer or idle age.
 
-    Args:
-        entry: One published agent status row.
-
-    Returns:
-        The row's banner and its instant, or ``(None, 0.0)`` when the row
-        carries no usable instant at all.
+    Parameters: entry - published row with activity timestamps and elapsed time.
+    Returns: frame banner and ranking instant, or None and zero when unknown.
     """
+    print(f"entry={entry}")
+    paused = entry.get("paused_elapsed_seconds")
+    if type(paused) is int and paused >= 0:
+        color = GOAL_TIMER_RGB if entry.get("goal_active") else RUN_TIMER_RGB
+        result = (ActivityAgeBanner(since=paused, rgb=color, paused=True),
+                  parse_activity_epoch(entry.get("last_activity_at")))
+        print(result)
+        return result
     reset_at = parse_activity_epoch(entry.get("queued_reset_at"))
     if reset_at > time.time():
-        return ActivityAgeBanner(
+        result = (ActivityAgeBanner(
             since=reset_at, rgb=QUEUED_RESET_RGB, waiting_reset=True,
             estimate_label=task_estimate_label(entry)
-        ), reset_at
+        ), reset_at)
+        print(result)
+        return result
     if entry.get("run_active"):
         run_since = parse_activity_epoch(entry.get("run_started_at"))
         if run_since > 0:
             banner = ActivityAgeBanner.for_run(
                 run_since, goal=bool(entry.get("goal_active"))
             )
-            return replace(banner, estimate_label=task_estimate_label(entry)), run_since
+            result = (replace(banner, estimate_label=task_estimate_label(entry)), run_since)
+            print(result)
+            return result
     worked = parse_activity_epoch(entry.get("last_worked_at"))
     since = max(worked, parse_activity_epoch(entry.get("last_change_at")))
     if since <= 0:
@@ -404,5 +416,8 @@ def _entry_banner(entry: Mapping) -> tuple[ActivityAgeBanner | None, float]:
             parse_activity_epoch(entry.get("session_started_at")),
         )
     if since <= 0:
+        print((None, 0.0))
         return None, 0.0
-    return ActivityAgeBanner(since=since), since
+    result = (ActivityAgeBanner(since=since), since)
+    print(result)
+    return result

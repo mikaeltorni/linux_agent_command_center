@@ -651,7 +651,10 @@ def build_frame_age_line(note_id: str, age: Any | None) -> str:
         return line
     r, g, b = age.rgb
     line = f"AGE {outline_id} {r} {g} {b} {int(age.since)}"
-    mode = "run" if getattr(age, "running", False) else "wait" if getattr(age, "waiting_reset", False) else "ago"
+    if getattr(age, "paused", False):
+        mode = "pause"
+    else:
+        mode = "run" if getattr(age, "running", False) else "wait" if getattr(age, "waiting_reset", False) else "ago"
     behind = getattr(age, "behind", None) or 0
     unpushed = getattr(age, "unpushed", None) or 0
     estimate_label = getattr(age, "estimate_label", "")
