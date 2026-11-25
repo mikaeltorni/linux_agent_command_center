@@ -1449,7 +1449,11 @@ Use `--` if a literal prompt must start with an option-looking word.
   for every harness. Selectors such as `acc pp disable -ca -cca` still limit
   the operation to Codex and Claude.
   Codex selection covers registered account homes and the shared `.agents/skills`
-  directory as well as the primary home. After updating the workflow/worktree
+  directory as well as the primary home. The standalone setup installer
+  registers on-demand skills such as `$ssh-vm` under
+  `~/.agents/skills/programming-prompts/`. New Codex launches can use those
+  skills with Original programming policies disabled.
+  After updating the workflow/worktree
   sources in `programming_prompts`, run `acc pp rebuild` to refresh every saved
   selection across all harnesses and registered Codex accounts; verify with
   `acc pp status --skill v2:workflow,v2:worktree --check`. No harness flag means
