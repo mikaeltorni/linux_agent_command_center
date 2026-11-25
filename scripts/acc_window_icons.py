@@ -107,7 +107,11 @@ PROVIDER_ICONS: dict[str, ProviderIcon] = {
 
 
 def window_class_for_kind(kind: str) -> str | None:
-    """Return the ACC-owned Kitty class for a supported session kind."""
+    """Return the ACC-owned Kitty class for a supported session kind.
+
+    Parameters: kind - session kind such as ``codex`` or ``vibe``.
+    Returns: the ``kitty-acc-agent-<kind>`` class, or None for an unknown kind.
+    """
     normalized = (kind or "").strip().lower()
     if normalized not in PROVIDER_ICONS:
         return None
@@ -122,6 +126,9 @@ def window_can_attach_in_place(kind: str, wm_class: str | None) -> bool:
     attach in place: command-line launches inherit a project's Phrase notes
     env vars, and attaching inside the launching Kitty leaves Grok (and the
     other providers) looking like a normal terminal.
+
+    Parameters: kind - session kind being launched; wm_class - the existing window's WM_CLASS.
+    Returns: True when the window already carries this kind's branded class.
     """
     cls = (wm_class or "").strip()
     if not cls:
@@ -134,22 +141,38 @@ def window_can_attach_in_place(kind: str, wm_class: str | None) -> bool:
 
 
 def _data_home() -> Path:
-    """Return the current user's freedesktop data directory."""
+    """Return the current user's freedesktop data directory.
+
+    Parameters: none.
+    Returns: the ``XDG_DATA_HOME`` path, defaulting to ``~/.local/share``.
+    """
     return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
 
 
 def icon_directory(data_home: Path | None = None) -> Path:
-    """Return the directory containing generated ACC window icons."""
+    """Return the directory containing generated ACC window icons.
+
+    Parameters: data_home - optional data-home override for tests.
+    Returns: the ``agent-command-center/agent-icons`` directory path.
+    """
     return (data_home or _data_home()) / "agent-command-center" / "agent-icons"
 
 
 def applications_directory(data_home: Path | None = None) -> Path:
-    """Return the freedesktop application-entry directory."""
+    """Return the freedesktop application-entry directory.
+
+    Parameters: data_home - optional data-home override for tests.
+    Returns: the ``applications`` directory path.
+    """
     return (data_home or _data_home()) / "applications"
 
 
 def build_provider_icon_svg(kind: str) -> str:
-    """Render the standalone provider icon SVG for ``kind``."""
+    """Render the standalone provider icon SVG for ``kind``.
+
+    Parameters: kind - provider key present in ``PROVIDER_ICONS``.
+    Returns: the complete SVG document text with the provider mark embedded.
+    """
     spec = PROVIDER_ICONS[kind]
     mark = spec.mark.replace("currentColor", spec.color)
     return (
@@ -163,7 +186,11 @@ def build_provider_icon_svg(kind: str) -> str:
 
 
 def build_desktop_entry(kind: str, icon_path: Path) -> str:
-    """Render the hidden desktop entry binding ``kind`` to ``icon_path``."""
+    """Render the hidden desktop entry binding ``kind`` to ``icon_path``.
+
+    Parameters: kind - provider key present in ``PROVIDER_ICONS``; icon_path - installed SVG icon path.
+    Returns: the ``.desktop`` entry text with ``StartupWMClass`` set to the kind's class.
+    """
     spec = PROVIDER_ICONS[kind]
     wm_class = window_class_for_kind(kind)
     return (
@@ -180,7 +207,11 @@ def build_desktop_entry(kind: str, icon_path: Path) -> str:
 
 
 def _write_if_changed(path: Path, content: str) -> bool:
-    """Write ``content`` atomically enough for idempotent user configuration."""
+    """Write ``content`` atomically enough for idempotent user configuration.
+
+    Parameters: path - destination file; content - exact text to store.
+    Returns: True when the file was created or its content changed.
+    """
     if path.is_file() and path.read_text(encoding="utf-8") == content:
         return False
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -197,6 +228,9 @@ def ensure_provider_window_icon(
 
     Failures are intentionally non-fatal: a session must still open when a
     home directory is read-only or a desktop shell ignores freedesktop entries.
+
+    Parameters: kind - session kind to brand; data_home - optional data-home override for tests.
+    Returns: the installed ``kitty-acc-agent-<kind>`` class, or None when unsupported or unwritable.
     """
     normalized = (kind or "").strip().lower()
     wm_class = window_class_for_kind(normalized)
@@ -221,7 +255,11 @@ def ensure_provider_window_icon(
 
 
 def install_all_provider_window_icons(*, data_home: Path | None = None) -> int:
-    """Install every known provider icon and return the successful count."""
+    """Install every known provider icon and return the successful count.
+
+    Parameters: data_home - optional data-home override for tests.
+    Returns: the number of providers whose icon and desktop entry installed successfully.
+    """
     return sum(
         ensure_provider_window_icon(kind, data_home=data_home) is not None
         for kind in PROVIDER_ICONS
@@ -229,7 +267,11 @@ def install_all_provider_window_icons(*, data_home: Path | None = None) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Install all icons for the standalone installer's ``--install-all`` call."""
+    """Install all icons for the standalone installer's ``--install-all`` call.
+
+    Parameters: argv - command-line arguments, only ``["--install-all"]`` is accepted.
+    Returns: 0 when every provider installed, 2 on usage error, 1 on partial failure.
+    """
     arguments = list(sys.argv[1:] if argv is None else argv)
     if arguments != ["--install-all"]:
         print("usage: acc_window_icons.py --install-all", file=sys.stderr)
