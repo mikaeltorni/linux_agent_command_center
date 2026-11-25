@@ -1397,20 +1397,15 @@ class X11Display:
     ) -> None:
         """Move/resize one strip and refresh color/parenting.
 
-        Args:
-            win: Strip window id.
-            x: Left edge. Parent-relative when ``parent`` is given, otherwise
-                root coordinates.
-            y: Top edge (same coordinate space as ``x``).
-            w: Strip width in pixels.
-            h: Strip height in pixels.
-            rgb: Strip color.
-            opacity: Strip opacity (0.2–1.0).
-            parent: Terminal frame window to adopt the strip into. Children
-                clip and stack *with* their parent, so anything covering the
-                terminal covers the outline too. ``None`` leaves the strip a
-                root child (mapped only; never force-raised).
+        Parameters: self - open X11 display; win - strip window id; x - left
+            edge; y - top edge; w - width in pixels; h - height in pixels;
+            rgb - background color; opacity - strip opacity (0.2–1.0);
+            parent - terminal frame for parent-relative coordinates, or None
+            for root coordinates.
+        Returns: None.
         """
+        print(f"self={object.__repr__(self)} win={win} x={x} y={y} w={w} h={h} "
+              f"rgb={rgb} opacity={opacity} parent={parent}")
         pixel = self.pixel_for(rgb)
         _X11.XSetWindowBackground(self.dpy, win, pixel)
         if parent is not None:
@@ -1429,6 +1424,7 @@ class X11Display:
         _X11.XMapWindow(self.dpy, win)
         _X11.XRaiseWindow(self.dpy, win)  # top among the frame's own children
         _X11.XFlush(self.dpy)
+        print(None)
 
     def repaint_strip(self, win: int, rgb: tuple[int, int, int], opacity: float) -> None:
         """Update border pixels without remapping, moving, or raising the strip."""
@@ -1937,13 +1933,20 @@ class TerminalBannerHost:
             | WorkflowProgressSpec | None
         ),
     ) -> None:
-        """Replace the banner content; ``None`` hides it on the next tick."""
+        """Replace the banner content and hide it when the spec is cleared.
+
+        Parameters: self - banner host; spec - next content, or None to hide.
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)} spec={spec}")
         if spec == self.spec:
+            print(None)
             return
         self.spec = spec
         self._last_text = ""
         if spec is None:
             self.hide()
+        print(None)
 
     def _ensure_window(self) -> bool:
         """Create the banner window and its Xft draw context when needed.
