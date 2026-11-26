@@ -30,9 +30,8 @@ Protocol (one UTF-8 command per line on stdin)::
 ``LABEL`` owns the terminal's single top-left status banner. It can carry a
 static ``CXn`` account identity (deadline 0), a rate-limit countdown, or both
 as one composed prefix. ``CLICKABLE`` makes that banner's window accept a
-left-click (passive grab) and append one record to the tracker's
-``outline_clicks.jsonl``; the tracker cycles the session's Codex failover
-target from it. ``AGE`` owns the grey top-right "last activity"
+left-click (passive grab), persist the session's next Codex failover target,
+and update the banner locally. ``AGE`` owns the grey top-right "last activity"
 label, right-aligned but kept clear of the window's minimize/maximize/close
 buttons. ``TAGS`` owns a separate box immediately left of that age label
 with the linked note's catalog display names; an empty/cleared spec takes
@@ -62,6 +61,7 @@ import ctypes
 import ctypes.util
 import json
 import os
+import re
 import select
 import shutil
 import subprocess
@@ -793,6 +793,33 @@ class BannerSpec:
     def text(self, now: float | None = None) -> str:
         """Return the rendered banner text for the given moment."""
         return timer_text(self.prefix, self.deadline, now)
+
+
+def parse_codex_banner(prefix: str) -> tuple[int, str] | None:
+    """Extract the live Codex account and trailing status from a banner.
+
+    Parameters: prefix - base banner text, possibly with a failover arrow.
+    Returns: account id and trailing status text, or None for other banners.
+    """
+    print(f"prefix={prefix}")
+    match = re.fullmatch(r"CX([1-9][0-9]*)(?:→[1-9][0-9]*)?( · .*)?", prefix)
+    result = (int(match[1]), match[2] or "") if match else None
+    print(result)
+    return result
+
+
+def codex_banner_prefix(instance: int, target: int, status: str) -> str:
+    """Compose a parsed account badge with its selected target.
+
+    Parameters: instance - live account id; target - destination or zero;
+        status - the preserved trailing status text.
+    Returns: the complete banner prefix.
+    """
+    print(f"instance={instance} target={target} status={status}")
+    arrow = f"→{target}" if target else ""
+    result = f"CX{instance}{arrow}{status}"
+    print(result)
+    return result
 
 
 @dataclass(frozen=True)
@@ -1846,6 +1873,7 @@ class TerminalBannerHost:
 
     _workflow_click_window = 0
     _workflow_collapsed = False
+    _clicked_target: tuple[int, int] | None = None
 
     def _set_workflow_clickable(self, enabled: bool) -> None:
         """Bind left-click to the entire completed workflow window.
@@ -1886,11 +1914,13 @@ class TerminalBannerHost:
         """Mark this banner window as a click target for the CX failover cycle.
 
         Parameters: self - banner host; enabled - whether left-clicks on the
-            banner are grabbed and recorded.
+            banner select a failover target.
         Returns: None.
         """
         print(f"self={object.__repr__(self)} enabled={enabled}")
         self.clickable = bool(enabled)
+        if not self.clickable:
+            self._clicked_target = None
         self._apply_click_grab()
         print(None)
 
@@ -1918,21 +1948,32 @@ class TerminalBannerHost:
         print(None)
 
     def record_click(self) -> bool:
-        """Append one click record for this banner to the tracker's journal.
+        """Persist one click and prepare the resulting badge for the next paint.
 
         Parameters: self - banner host whose window received the click.
-        Returns: True when the record was written; False is safe to ignore
-            inside the X11 event loop.
+        Returns: True after persisting and updating the badge, False on a stale
+            banner or a registry error.
         """
         print(f"self={object.__repr__(self)}")
-        try:
-            from codex_failover import record_outline_click
+        spec = self.spec
+        account = parse_codex_banner(spec.prefix) if isinstance(spec, BannerSpec) else None
+        if not self.clickable or account is None:
+            print(False)
+            return False
+        from codex_failover import cycle_outline_failover
 
-            result = record_outline_click(self.note_id)
-        except Exception:
-            result = False
-        print(result)
-        return result
+        instance, status = account
+        try:
+            target = cycle_outline_failover(self.note_id, instance)
+        except (OSError, ValueError):
+            target = None
+        if target is None:
+            print(False)
+            return False
+        self._clicked_target = (instance, target)
+        self.spec = replace(spec, prefix=codex_banner_prefix(instance, target, status))
+        print(True)
+        return True
 
     def __init__(
         self,
@@ -1990,12 +2031,19 @@ class TerminalBannerHost:
             | WorkflowProgressSpec | None
         ),
     ) -> None:
-        """Replace the banner content and hide it when the spec is cleared.
+        """Apply banner content while preserving a locally selected CX target.
 
         Parameters: self - banner host; spec - next content, or None to hide.
         Returns: None.
         """
         print(f"self={object.__repr__(self)} spec={spec}")
+        if self._clicked_target is not None:
+            instance, target = self._clicked_target
+            account = parse_codex_banner(spec.prefix) if isinstance(spec, BannerSpec) else None
+            if account is not None and account[0] == instance:
+                spec = replace(spec, prefix=codex_banner_prefix(instance, target, account[1]))
+            else:
+                self._clicked_target = None
         if spec == self.spec:
             print(None)
             return
@@ -3279,11 +3327,11 @@ class OutlineHelperApp:
         buffer = ""
         last_poll = 0.0
         while True:
+            self.summary_editor.poll(self.frames, self._place_host)
             now = time.monotonic()
             if now - last_poll >= POLL_SECONDS:
                 self._poll_geometries()
                 last_poll = now
-            self.summary_editor.poll(self.frames)
             # Wait only until the next poll is due — never a 50ms floor that
             # would cap a 120 Hz outline path at ~20 Hz.
             timeout = outline_select_timeout(

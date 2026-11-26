@@ -2404,10 +2404,8 @@ def publish_agent_status_tick(
         rate_limit_status=quota,
     )
     history.flush(now=reference)
-    # Banner clicks (CX failover cycle) and rate-limit auto failover are both
-    # driven from this tick so the monitor loop and the one-shot watch path
-    # behave identically. Both are best-effort: a failure must never abort
-    # status publishing.
+    # Drain pending records from older outline helpers. New helpers persist
+    # and display clicks independently of the status tick.
     try:
         click_changes = codex_failover.process_outline_clicks(
             base, registry_rows, root=base
@@ -2430,6 +2428,7 @@ def publish_agent_status_tick(
             registry_rows,
             quota=quota,
             now=reference.timestamp(),
+            root=base,
             tmux_has_session=tmux_has_session,
         )
         for item in failovers:

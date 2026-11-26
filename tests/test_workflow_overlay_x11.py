@@ -139,8 +139,8 @@ def test_workflow_panel_survives_idle_ticks_and_x11_exposure(workflow_display):
     print(None)
 
 
-def test_codex_badge_cycles_two_queued_x11_clicks(workflow_display, tmp_path, monkeypatch):
-    """Click the rendered CX2 badge twice before the tracker processes either click.
+def test_codex_badge_repaints_after_each_x11_click(workflow_display, tmp_path, monkeypatch):
+    """Paint and persist each CX2 click without waiting for the status publisher.
 
     Parameters: workflow_display - disposable X11 display; tmp_path - isolated registry;
         monkeypatch - environment patcher.
@@ -151,6 +151,7 @@ def test_codex_badge_cycles_two_queued_x11_clicks(workflow_display, tmp_path, mo
     import tracker_sessions
 
     monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
+    monkeypatch.setattr(codex_failover, "registered_instance_ids", lambda: [1, 2])
     note_id = "note-cx2"
     row = tracker_sessions.record_session(
         kind="codex", project_path=str(tmp_path), project_name="test", summary="CX2",
@@ -158,26 +159,37 @@ def test_codex_badge_cycles_two_queued_x11_clicks(workflow_display, tmp_path, mo
         launch_env={"ACC_CODEX_INSTANCE": "2", "PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID": note_id},
     )
     session_id = row["id"]
-    codex_failover.set_session_failover_target(session_id, 1, root=tmp_path)
     display = workflow_display
     parent = display.create_strip((0, 0, 0), 1)
     offset = (0, 0, 800, 600)
     display.place(parent, *offset, (0, 0, 0), 1)
     frame = helper.OutlineFrameHost(display, helper.FrameSpec(note_id, parent, (0, 0, 0), 1, 4))
-    frame.set_banner(helper.BannerSpec("CX2→1", 0, (192, 132, 252)))
+    purple = (192, 132, 252)
+    frame.set_banner(helper.BannerSpec("CX2 · Credits", 0, purple))
     frame.set_clickable(True)
     assert frame.banner.place(0, 0, 800, 4, parent, offset) > 0
     controller = InlineSummaryController(display, helper._X11, None, None)
-    subprocess.run(
-        ["xdotool", "mousemove", "--window", str(frame.banner.win), "6", "6",
-         "click", "--repeat", "2", "1"],
-        check=True, timeout=5,
-    )
-    controller.poll({note_id: frame})
-
-    changes = codex_failover.process_outline_clicks(
-        tmp_path, tracker_sessions.list_sessions(root=tmp_path), root=tmp_path, instance_ids=[1, 2],
-    )
-    assert [change["target"] for change in changes] == [0, 1]
-    assert codex_failover.session_failover_target(tracker_sessions.get_session(session_id, root=tmp_path)) == 1
+    for previous, expected, target in (
+        ("CX2", "CX2→1", 1),
+        ("CX2→1", "CX2", 0),
+        ("CX2", "CX2→1", 1),
+    ):
+        subprocess.run(
+            ["xdotool", "mousemove", "--window", str(frame.banner.win), "6", "6", "click", "1"],
+            check=True, timeout=5,
+        )
+        with patch.object(frame.banner, "_paint", wraps=frame.banner._paint) as paint:
+            controller.poll(
+                {note_id: frame},
+                lambda host: host.banner.place(0, 0, 800, 4, parent, offset),
+            )
+            assert [call.args[0] for call in paint.call_args_list] == [f"{expected} · Credits"]
+        saved = tracker_sessions.get_session(session_id, root=tmp_path)
+        assert codex_failover.session_failover_target(saved) == target
+        # A publisher tick already in flight must not restore its old suffix.
+        frame.set_banner(helper.BannerSpec(f"{previous} · Credits", 0, purple))
+        assert frame.banner.spec.prefix == f"{expected} · Credits"
+    # An account change invalidates the click state from the old account.
+    frame.set_banner(helper.BannerSpec("CX1", 0, purple))
+    assert frame.banner.spec.prefix == "CX1"
     print(None)
