@@ -462,14 +462,16 @@ def agent_workflow_payload(registry_entry: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
-def _workflow_presentation(row: dict[str, Any], registry_entry: dict[str, Any]) -> dict[str, Any]:
+def _workflow_presentation(
+    row: dict[str, Any], registry_entry: dict[str, Any], observed_at: datetime | None,
+) -> dict[str, Any]:
     """Project fresh workflow data without changing tracker lifecycle records.
 
     Parameters: row - current display or lifecycle fields; registry_entry - owning
-        session with its private workflow path.
+        session with its private workflow path; observed_at - lifecycle snapshot time.
     Returns: workflow and completion fields for this display observation.
     """
-    print(f"row={row} registry_entry={registry_entry}")
+    print(f"row={row} registry_entry={registry_entry} observed_at={observed_at}")
     workflow = agent_workflow_payload(registry_entry)
     awaiting_prompt = (not workflow["available"]
                        and workflow["label"] == "Establish worktree · Awaiting plan")
@@ -477,8 +479,11 @@ def _workflow_presentation(row: dict[str, Any], registry_entry: dict[str, Any]) 
     completed_at = parse_iso_instant(row.get("ready_completed_at"))
     source = workflow_source(registry_entry)
     requested_at_ns = read_workflow_request_time(source) if source is not None else 0
-    stale_completion = (phase == "DONE" and bool(requested_at_ns) and
-                        (completed_at is None or requested_at_ns > int(completed_at.timestamp() * 1_000_000_000)))
+    # An idle observation can lack confirmed completion, for example after
+    # restoring a terminal. Its timestamp still supersedes older requests.
+    done_at = completed_at or observed_at
+    stale_completion = (phase == "DONE" and done_at is not None
+                        and requested_at_ns > int(done_at.timestamp() * 1_000_000_000))
     result = {
         "phase": "RUNNING" if stale_completion else phase,
         "ready_completed_at": "" if stale_completion else _published_timestamp(row.get("ready_completed_at")),
@@ -505,13 +510,14 @@ def _refresh_payload_workflows(
     """
     print(f"payload={object.__repr__(payload)} registry_rows={registry_rows} refresh_prompt={refresh_prompt}")
     registry = {str(row.get("id") or ""): row for row in registry_rows if row.get("id")}
+    observed_at = parse_iso_instant(payload.get("lifecycle_observed_at") or payload.get("updated_at"))
     changed = False
     for provider in payload.get("providers") or []:
         for agent in provider.get("agents") or []:
             owner = registry.get(str(agent.get("session_id") or ""))
             if owner is None:
                 continue
-            fields = _workflow_presentation(agent, owner)
+            fields = _workflow_presentation(agent, owner, observed_at)
             if fields["phase"] in RUNNING_PHASES:
                 fields.update(_session_context_presentation(
                     owner, bool(agent.get("goal_active")), refresh_prompt=refresh_prompt,
@@ -618,6 +624,7 @@ def _agent_row(
     row: dict[str, Any],
     registry_entry: dict[str, Any],
     *,
+    observed_at: datetime,
     worktree_for: Callable[[str], str] | None,
     workspaces: dict[str, int] | None = None,
     project_tags: dict[str, str] | None = None,
@@ -625,11 +632,12 @@ def _agent_row(
     """Build a display row, suppressing completion from before a pending prompt.
 
     Parameters: row - lifecycle snapshot; registry_entry - owning session metadata;
+        observed_at - lifecycle snapshot time;
         worktree_for - optional pane cwd probe; workspaces - project workspace map;
         project_tags - project label map.
     Returns: published taskbar row without modifying lifecycle state.
     """
-    print(f"row={row} registry_entry={registry_entry} worktree_for={worktree_for} workspaces={workspaces} project_tags={project_tags}")
+    print(f"row={row} registry_entry={registry_entry} observed_at={observed_at} worktree_for={worktree_for} workspaces={workspaces} project_tags={project_tags}")
     kind = str(row.get("kind") or registry_entry.get("kind") or "").strip().lower()
     tmux_name = str(row.get("tmux_name") or "").strip()
     env = registry_entry.get("launch_env") if isinstance(registry_entry.get("launch_env"), dict) else {}
@@ -697,7 +705,7 @@ def _agent_row(
     }
     if row.get("reasoning_effort"):
         result["reasoning_effort"] = row["reasoning_effort"]
-    result.update(_workflow_presentation(result, registry_entry))
+    result.update(_workflow_presentation(result, registry_entry, observed_at))
     if result["phase"] in RUNNING_PHASES:
         result.update(_session_context_presentation(registry_entry, bool(result["goal_active"])))
     print(result)
@@ -766,20 +774,15 @@ def build_model_status_payload(
 ) -> dict[str, Any]:
     """Group live agent status rows by provider for the dock indicator.
 
-    Args:
-        entries: ``AgentStatusEntry`` objects or published snapshot rows.
-        registry_rows: ACC session registry rows (for titles and worktrees).
-        now: Reference clock for ``updated_at``.
-        worktree_for: Optional tmux-name → live pane cwd probe. When omitted the
-            registry ``project_path`` is used (no subprocess in the monitor tick).
-        harness_rates: Optional per-harness tok/s rows from
-            :func:`acc_token_usage.build_published_harness_rates`.
-        codex_instance_count: Registered ChatGPT account count for CX tag colors.
-
-    Returns:
-        A JSON-ready document with ``providers`` (each holding ``agents``),
-        ``harness_rates``, ``total_live``, and ``total_running``.
+    Parameters: entries - lifecycle objects or published snapshot rows;
+        registry_rows - ACC sessions owning display metadata; now - reference
+        clock; worktree_for - optional live pane cwd probe (defaults to the
+        registered project path); harness_rates - optional per-harness token
+        rates; codex_instance_count - registered ChatGPT accounts for CX colors.
+    Returns: A JSON-ready document with ``providers`` (each holding ``agents``),
+        ``harness_rates``, ``total_live``, ``total_running``, and the lifecycle observation time.
     """
+    print(f"entries={object.__repr__(entries)} registry_rows={object.__repr__(registry_rows)} now={now} worktree_for={worktree_for} harness_rates={harness_rates} codex_instance_count={codex_instance_count}")
     reference = now or datetime.now(timezone.utc)
     if reference.tzinfo is None:
         reference = reference.replace(tzinfo=timezone.utc)
@@ -796,6 +799,7 @@ def build_model_status_payload(
         agent = _agent_row(
             row,
             registry_entry,
+            observed_at=reference,
             worktree_for=worktree_for,
             workspaces=workspaces,
             project_tags=project_tags,
@@ -829,8 +833,10 @@ def build_model_status_payload(
         )
         total_live += len(agents)
         total_running += running
+    observed_at = reference.astimezone(timezone.utc).isoformat()
     payload = {
-        "updated_at": reference.astimezone(timezone.utc).isoformat(),
+        "updated_at": observed_at,
+        "lifecycle_observed_at": observed_at,
         "providers": providers,
         "harness_rates": list(harness_rates or []),
         "codex_instance_count": max(1, codex_instance_count),
@@ -850,6 +856,7 @@ def build_model_status_payload(
         total_running,
         live_clocks,
     )
+    print(payload)
     return payload
 
 
