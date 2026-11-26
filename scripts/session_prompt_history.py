@@ -17,7 +17,13 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 
 from acc_logging_utils import get_logger
-from session_worktree import _claude_session_files, _grok_session_files, _session_files
+from session_worktree import (
+    _claude_session_files,
+    _grok_session_files,
+    _session_files,
+    _vibe_json_records,
+    _vibe_session_files,
+)
 from tracker_sessions import ensure_gui_session_env
 
 logger = get_logger(__name__)
@@ -132,6 +138,11 @@ def _transcript_files(entry: dict[str, Any]) -> list[Path]:
         return _grok_session_files(
             runtime_id,
             str(env.get("GROK_HOME") or env.get("CODEX_HOME") or ""),
+        )
+    if kind == "vibe":
+        return _vibe_session_files(
+            runtime_id,
+            str(env.get("VIBE_HOME") or env.get("CODEX_HOME") or ""),
         )
     return []
 
@@ -256,6 +267,20 @@ def _records(files: Iterable[Path]) -> Iterable[dict[str, Any]]:
             logger.warning("prompt history transcript read failed path=%s error=%s", path, exc)
 
 
+def _vibe_chat_records(entry: dict[str, Any]) -> Iterable[dict[str, Any]]:
+    """Yield Vibe chunk message entries (user and assistant roles), oldest first.
+
+    Parameters: entry - ACC registry row for one vibe session.
+    Returns: an iterator over chunk entries that carry a ``message`` dict with a
+        chat role, skipping journal action records and full journal mirrors so
+        each message appears once.
+    """
+    for record in _vibe_json_records(_transcript_files(entry), tail_only=False):
+        message = record.get("message")
+        if isinstance(message, dict) and message.get("role") in {"user", "assistant"}:
+            yield record
+
+
 def _codex_work_intervals(entry: dict[str, Any]) -> list[tuple[datetime, datetime]]:
     """Pair native turn lifecycle events, excluding unconfirmed or malformed runs."""
     intervals: list[tuple[datetime, datetime]] = []
@@ -362,6 +387,13 @@ def prompts_for_session(entry: dict[str, Any]) -> list[str]:
                 prompts.append(text)
         if chunks:
             prompts.append("".join(chunks).strip())
+    elif kind == "vibe":
+        prompts = []
+        for record in _vibe_chat_records(entry):
+            message = record["message"]
+            if message.get("role") == "user" and record.get("source") != "injection":
+                if text := _text_content(message.get("content")):
+                    prompts.append(text)
     else:
         prompts = [
             prompt
@@ -414,7 +446,7 @@ def conversation_for_session(
     effort from each Codex-family ``turn_context`` for its prompt and reply.
     """
     kind = str(entry.get("kind") or "")
-    records = list(_records(_transcript_files(entry))) if kind not in {"cline", "opencode"} else []
+    records = list(_records(_transcript_files(entry))) if kind not in {"cline", "opencode", "vibe"} else []
     turns: list[dict[str, str]] = []
     if kind in CODEX_TRANSCRIPT_KINDS:
         typed_users: list[tuple[int, str, str, str, str]] = []
@@ -578,6 +610,16 @@ def conversation_for_session(
                         turn["at"] = stamp
                     turns.append(turn)
         flush_chunks()
+    elif kind == "vibe":
+        for record in _vibe_chat_records(entry):
+            message = record["message"]
+            role = message.get("role")
+            if role == "user" and record.get("source") == "injection":
+                continue
+            # _text_content keeps only text parts, so assistant reasoning and
+            # tool_call parts never enter the printed history.
+            if text := _text_content(message.get("content")):
+                turns.append({"role": "agent" if role == "assistant" else "user", "text": text})
     else:
         turns = [{"role": "user", "text": text} for text in prompts_for_session(entry)]
 
