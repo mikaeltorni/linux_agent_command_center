@@ -139,8 +139,27 @@ def test_workflow_panel_survives_idle_ticks_and_x11_exposure(workflow_display):
     print(None)
 
 
+def badge_background(display, window):
+    """Read an X11 pixel from the unlettered corner of the badge.
+
+    Parameters: display - disposable X11 display; window - rendered badge id.
+    Returns: the background pixel in the display's colormap.
+    """
+    print(f"display={display} window={window}")
+    image = helper._X11.XGetImage(
+        display.dpy, window, 1, 1, 1, 1, -1, helper.Z_PIXMAP,
+    )
+    assert image
+    try:
+        pixel = helper._X11.XGetPixel(image, 0, 0)
+    finally:
+        helper._X11.XDestroyImage(image)
+    print(pixel)
+    return pixel
+
+
 def test_codex_badge_repaints_after_each_x11_click(workflow_display, tmp_path, monkeypatch):
-    """Paint and persist each CX2 click without waiting for the status publisher.
+    """Paint the label and background immediately as each CX2 click persists.
 
     Parameters: workflow_display - disposable X11 display; tmp_path - isolated registry;
         monkeypatch - environment patcher.
@@ -168,6 +187,9 @@ def test_codex_badge_repaints_after_each_x11_click(workflow_display, tmp_path, m
     frame.set_banner(helper.BannerSpec("CX2 · Credits", 0, purple))
     frame.set_clickable(True)
     assert frame.banner.place(0, 0, 800, 4, parent, offset) > 0
+    charcoal = display.pixel_for((0x14, 0x14, 0x18))
+    teal = display.pixel_for((0x0D, 0x39, 0x35))
+    assert badge_background(display, frame.banner.win) == charcoal
     controller = InlineSummaryController(display, helper._X11, None, None)
     for previous, expected, target in (
         ("CX2", "CX2→1", 1),
@@ -184,6 +206,7 @@ def test_codex_badge_repaints_after_each_x11_click(workflow_display, tmp_path, m
                 lambda host: host.banner.place(0, 0, 800, 4, parent, offset),
             )
             assert [call.args[0] for call in paint.call_args_list] == [f"{expected} · Credits"]
+        assert badge_background(display, frame.banner.win) == (teal if target else charcoal)
         saved = tracker_sessions.get_session(session_id, root=tmp_path)
         assert codex_failover.session_failover_target(saved) == target
         # A publisher tick already in flight must not restore its old suffix.
@@ -192,4 +215,29 @@ def test_codex_badge_repaints_after_each_x11_click(workflow_display, tmp_path, m
     # An account change invalidates the click state from the old account.
     frame.set_banner(helper.BannerSpec("CX1", 0, purple))
     assert frame.banner.spec.prefix == "CX1"
+    print(None)
+
+
+def test_restored_codex_badge_uses_persisted_target_background(workflow_display):
+    """Paint active and inactive labels correctly on a newly created badge.
+
+    Parameters: workflow_display - disposable X11 display.
+    Returns: None.
+    """
+    print(f"workflow_display={workflow_display}")
+    display = workflow_display
+    parent = display.create_strip((0, 0, 0), 1)
+    offset = (0, 0, 800, 600)
+    display.place(parent, *offset, (0, 0, 0), 1)
+    for index, (prefix, background) in enumerate((
+        ("CX2→1", (0x0D, 0x39, 0x35)),
+        ("CX2", (0x14, 0x14, 0x18)),
+        ("CX2→2", (0x14, 0x14, 0x18)),
+        ("GK1 · Credits", (0x14, 0x14, 0x18)),
+    )):
+        banner = helper.TerminalBannerHost(display, f"restored-{index}")
+        banner.update_spec(helper.BannerSpec(prefix, 0, (192, 132, 252)))
+        assert banner.place(0, 0, 800, 4, parent, offset) > 0
+        assert badge_background(display, banner.win) == display.pixel_for(background), prefix
+        banner.destroy()
     print(None)

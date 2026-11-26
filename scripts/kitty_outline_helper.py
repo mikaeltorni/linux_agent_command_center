@@ -71,6 +71,7 @@ import textwrap
 import time
 from session_skills import workflow_skill_reads
 from dataclasses import dataclass, replace
+from functools import cached_property
 from pathlib import Path
 from typing import Any, Callable
 
@@ -204,6 +205,7 @@ BANNER_FONT_CANDIDATES = (
     "sans:bold:size=10",
 )
 BANNER_BG_RGB = (0x14, 0x14, 0x18)
+CODEX_FAILOVER_BG_RGB = (0x0D, 0x39, 0x35)
 UNPUSHED_COUNT_RGB = (94, 234, 174)
 BEHIND_COUNT_RGB = (255, 184, 92)
 BANNER_OPACITY = 0.92
@@ -794,16 +796,34 @@ class BannerSpec:
         """Return the rendered banner text for the given moment."""
         return timer_text(self.prefix, self.deadline, now)
 
+    @cached_property
+    def background_rgb(self) -> tuple[int, int, int]:
+        """Select the background for the account target shown on this badge.
 
-def parse_codex_banner(prefix: str) -> tuple[int, str] | None:
-    """Extract the live Codex account and trailing status from a banner.
+        Parameters: self - banner spec with its published or locally updated label.
+        Returns: teal when a different Codex account is targeted, otherwise charcoal.
+        """
+        print(f"self={self}")
+        account = parse_codex_banner(self.prefix)
+        background = BANNER_BG_RGB
+        if account is not None:
+            instance, target, _ = account
+            if target and target != instance:
+                background = CODEX_FAILOVER_BG_RGB
+        print(background)
+        return background
+
+
+def parse_codex_banner(prefix: str) -> tuple[int, int, str] | None:
+    """Extract the live Codex account, failover target and trailing status.
 
     Parameters: prefix - base banner text, possibly with a failover arrow.
-    Returns: account id and trailing status text, or None for other banners.
+    Returns: account id, target id (zero for off), and trailing status text,
+        or None for other banners.
     """
     print(f"prefix={prefix}")
-    match = re.fullmatch(r"CX([1-9][0-9]*)(?:→[1-9][0-9]*)?( · .*)?", prefix)
-    result = (int(match[1]), match[2] or "") if match else None
+    match = re.fullmatch(r"CX([1-9][0-9]*)(?:→([1-9][0-9]*))?( · .*)?", prefix)
+    result = (int(match[1]), int(match[2] or 0), match[3] or "") if match else None
     print(result)
     return result
 
@@ -1962,7 +1982,7 @@ class TerminalBannerHost:
             return False
         from codex_failover import cycle_outline_failover
 
-        instance, status = account
+        instance, _, status = account
         try:
             target = cycle_outline_failover(self.note_id, instance)
         except (OSError, ValueError):
@@ -2041,7 +2061,7 @@ class TerminalBannerHost:
             instance, target = self._clicked_target
             account = parse_codex_banner(spec.prefix) if isinstance(spec, BannerSpec) else None
             if account is not None and account[0] == instance:
-                spec = replace(spec, prefix=codex_banner_prefix(instance, target, account[1]))
+                spec = replace(spec, prefix=codex_banner_prefix(instance, target, account[2]))
             else:
                 self._clicked_target = None
         if spec == self.spec:
@@ -2090,7 +2110,7 @@ class TerminalBannerHost:
         offset: tuple[int, int, int, int] | None,
         now: float | None = None,
     ) -> int:
-        """Position the banner and wrap skills within the status-defined panel width.
+        """Position the banner and paint the background for its current content.
 
         Parameters: self - banner host; x - terminal left edge; y - terminal
             top edge; width - terminal width; thickness - outline inset;
@@ -2191,13 +2211,14 @@ class TerminalBannerHost:
             self.display.set_banner_drawable(self._draw, pixmap)
             self._paint_workflow(pixmap, progress_rects, text, ascent, box_width, box_height, collapsed)
             self.display.set_banner_drawable(self._draw, self.win)
+        background = self.spec.background_rgb if isinstance(self.spec, BannerSpec) else BANNER_BG_RGB
         self.display.place(
             self.win,
             place_x,
             place_y,
             box_width,
             box_height,
-            BANNER_BG_RGB,
+            background,
             BANNER_OPACITY,
             parent=parent if offset is not None else None,
             background_pixmap=pixmap,
