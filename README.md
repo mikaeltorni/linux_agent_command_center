@@ -828,10 +828,11 @@ Use `--` if a literal prompt must start with an option-looking word.
   When at least two ChatGPT logins are registered, a Codex terminal's `CXn`
   label is clickable: each click on that top-left banner cycles the session's
   automatic failover target through the other accounts and finally off
-  (`CX1→2`, then `CX1→3`, then plain `CX1`, …), shown as the `→N` suffix on
-  the label. While a target is set and the session's current account becomes
-  rate limited, the tracker automatically runs the same switch as the manual
-  `acc ca instance retarget N --session SESSION_ID` (rollout hard-link plus
+  (`CX1→2`, then `CX1→3`, then plain `CX1`, …). The `→N` suffix names the
+  target account and the badge turns dark teal while automatic transfer is on.
+  Turning it off restores the charcoal background. If the current account
+  becomes rate limited while a target is set, the tracker uses the same switch
+  as `acc ca instance retarget N --session SESSION_ID` (rollout hard-link plus
   `codex resume` in the attached pane), moving the conversation to the
   target account. The target is stored per session in
   `~/.local/state/codex-agent-tracker/sessions/registry.json`, so it is
