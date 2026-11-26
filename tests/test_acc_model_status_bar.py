@@ -663,6 +663,63 @@ def test_idle_row_plain_render_keeps_phase_word():
     assert "RUNNING" not in plain.split("\n", 1)[-1]
 
 
+@pytest.mark.parametrize(("request_offset", "expected_phase", "expected_running"), [
+    (-3600, "DONE", 0),
+    (1, "RUNNING", 1),
+])
+def test_vibe_idle_status_outlasts_an_older_workflow_request(
+    tmp_path, request_offset, expected_phase, expected_running,
+):
+    """Keep an observed idle terminal idle unless a newer prompt arrived.
+
+    Parameters: tmp_path - isolated tracker state; request_offset - seconds after
+        the idle observation; expected_phase - taskbar phase; expected_running - provider count.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} request_offset={request_offset} expected_phase={expected_phase} expected_running={expected_running}")
+    from acc_model_status_bar import publish_workflow_request
+    from agent_workflow_status import record_workflow_request
+    from test_workflow_progress import PHASES
+
+    plan = tmp_path / "tmp" / "workflow" / "idle-vibe.md"
+    owner = {"id": "idle-vibe", "tmux_name": "acc-vibe-idle", "kind": "vibe",
+             "project_path": str(tmp_path), "launch_env": {"ACC_WORKFLOW_FILE": str(plan)}}
+    idle = {"kind": "vibe", "tmux_name": owner["tmux_name"], "phase": "DONE",
+            "phase_reason": "inactive-shell-timeout", "ready_completed_at": "",
+            "active_turn": False, "run_active": False}
+    target = payload_path(tmp_path)
+    prior = build_model_status_payload([idle], [owner], now=NOW)
+    write_model_status_payload(prior, path=target)
+
+    assert record_workflow_request(plan, NOW.timestamp() + request_offset, new_plan=True)
+    if request_offset < 0:
+        plan.write_text(PHASES.replace("in_progress", "complete").replace("pending", "complete"))
+    rebuilt = build_model_status_payload([idle], [owner], now=NOW)
+    publish_workflow_request(owner, state_dir=tmp_path)
+    refreshed = read_model_status_payload(target)
+    write_model_status_payload(prior, path=target, registry_rows=[owner])
+    rewritten = read_model_status_payload(target)
+
+    for publication, payload in (
+        ("build", rebuilt), ("direct refresh", refreshed), ("locked rewrite", rewritten),
+    ):
+        provider = payload["providers"][0]
+        assert provider["agents"][0]["phase"] == expected_phase, publication
+        assert provider["agents"][0]["ready_completed_at"] == "", publication
+        assert provider["running"] == payload["total_running"] == expected_running, publication
+        assert provider["live"] == 1, publication
+
+    next_observation = NOW + timedelta(seconds=2)
+    payload = build_model_status_payload([idle], [owner], now=next_observation)
+    assert payload["providers"][0]["agents"][0]["phase"] == "DONE"
+    assert payload["total_running"] == 0
+    running = dict(idle, phase="RUNNING", phase_reason="in-flight-footer", run_active=True)
+    payload = build_model_status_payload([running], [owner], now=next_observation)
+    assert payload["providers"][0]["agents"][0]["phase"] == "RUNNING"
+    assert payload["total_running"] == 1
+    print(None)
+
+
 def test_task_progress_uses_each_sessions_launch_plan(tmp_path):
     from test_workflow_progress import PHASES, MICRO
     plans = tmp_path / 'tmp/workflow'
