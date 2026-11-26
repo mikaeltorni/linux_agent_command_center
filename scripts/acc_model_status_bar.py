@@ -766,20 +766,15 @@ def build_model_status_payload(
 ) -> dict[str, Any]:
     """Group live agent status rows by provider for the dock indicator.
 
-    Args:
-        entries: ``AgentStatusEntry`` objects or published snapshot rows.
-        registry_rows: ACC session registry rows (for titles and worktrees).
-        now: Reference clock for ``updated_at``.
-        worktree_for: Optional tmux-name → live pane cwd probe. When omitted the
-            registry ``project_path`` is used (no subprocess in the monitor tick).
-        harness_rates: Optional per-harness tok/s rows from
-            :func:`acc_token_usage.build_published_harness_rates`.
-        codex_instance_count: Registered ChatGPT account count for CX tag colors.
-
-    Returns:
-        A JSON-ready document with ``providers`` (each holding ``agents``),
+    Parameters: entries - lifecycle objects or published snapshot rows;
+        registry_rows - ACC sessions owning display metadata; now - reference
+        clock; worktree_for - optional live pane cwd probe (defaults to the
+        registered project path); harness_rates - optional per-harness token
+        rates; codex_instance_count - registered ChatGPT accounts for CX colors.
+    Returns: A JSON-ready document with ``providers`` (each holding ``agents``),
         ``harness_rates``, ``total_live``, and ``total_running``.
     """
+    print(f"entries={object.__repr__(entries)} registry_rows={object.__repr__(registry_rows)} now={now} worktree_for={worktree_for} harness_rates={harness_rates} codex_instance_count={codex_instance_count}")
     reference = now or datetime.now(timezone.utc)
     if reference.tzinfo is None:
         reference = reference.replace(tzinfo=timezone.utc)
@@ -850,6 +845,7 @@ def build_model_status_payload(
         total_running,
         live_clocks,
     )
+    print(payload)
     return payload
 
 
