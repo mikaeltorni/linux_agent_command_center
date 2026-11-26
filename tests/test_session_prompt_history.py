@@ -693,3 +693,97 @@ def test_codex_history_skips_internal_content_event_messages(tmp_path):
         {"role": "user", "text": "hello"},
     ]
     print(None)
+
+
+def _write_vibe_session(vibe_home, session_id, chunk_entries, journal_records=()):
+    """Write one fake Vibe session transcript with chunk and journal files.
+
+    Parameters: vibe_home - fake VIBE_HOME root; session_id - runtime session id;
+        chunk_entries - list of chunk entry dicts; journal_records - journal JSONL records.
+    Returns: None.
+    """
+    print(f"vibe_home={vibe_home} session_id={session_id} chunk_entries={chunk_entries} journal_records={journal_records}")
+    root = vibe_home / "logs" / "session" / "unified" / session_id
+    (root / "chunks").mkdir(parents=True)
+    (root / "chunks" / "aaaa.json").write_text(json.dumps(chunk_entries) + "\n", encoding="utf-8")
+    if journal_records:
+        (root / "journal").mkdir(parents=True)
+        _write(root / "journal" / "0000000000000001.jsonl", journal_records)
+    print(None)
+
+
+def test_vibe_history_reads_user_prompts_and_agent_replies_from_chunks(tmp_path):
+    """Vibe chunk entries yield user prompts and assistant text in order.
+
+    Parameters: tmp_path - isolated Vibe home fixture.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    home = tmp_path / "vibe"
+    _write_vibe_session(home, "vibe-1", [
+        {"message": {"role": "user", "content": [{"type": "text", "text": "Goal: build it"}]}, "source": "history", "turn_index": 0},
+        {"message": {"role": "assistant", "content": [
+            {"type": "reasoning", "content": [{"type": "text", "text": "private thinking"}]},
+            {"type": "text", "text": "working on it"},
+            {"type": "tool_call", "id": "call-1", "name": "bash", "arguments": {"command": "ls"}},
+        ]}, "source": "assistant", "turn_index": 0},
+        {"message": {"role": "tool", "content": [{"type": "text", "text": "tool output"}]}, "source": "tool", "turn_index": 0},
+        {"message": {"role": "user", "content": [{"type": "text", "text": "Runtime notification: background process stopped"}]}, "source": "injection", "turn_index": 0},
+        {"message": {"role": "user", "content": [{"type": "text", "text": "continue"}]}, "source": "history", "turn_index": 1},
+        {"message": {"role": "assistant", "content": [{"type": "text", "text": "done"}]}, "source": "assistant", "turn_index": 1},
+    ], journal_records=[
+        {"type": "action_request", "payload": {"kind": "tool", "request": {"call": {"name": "bash", "arguments": {"command": "ls"}}}}},
+    ])
+    entry = {"kind": "vibe", "runtime_session_id": "vibe-1", "launch_env": {"VIBE_HOME": str(home)}}
+    assert session_prompt_history.prompts_for_session(entry) == ["Goal: build it", "continue"]
+    assert session_prompt_history.conversation_for_session(entry) == [
+        {"role": "user", "text": "Goal: build it"},
+        {"role": "agent", "text": "working on it"},
+        {"role": "user", "text": "continue"},
+        {"role": "agent", "text": "done"},
+    ]
+    assert session_prompt_history.discussion_for_session(entry) == [
+        {"role": "user", "text": "Goal: build it"},
+        {"role": "work", "text": "Agent finished after 1 message"},
+        {"role": "agent", "text": "working on it"},
+        {"role": "user", "text": "continue"},
+        {"role": "work", "text": "Agent finished after 1 message"},
+        {"role": "agent", "text": "done"},
+    ]
+    print(None)
+
+
+def test_vibe_history_falls_back_to_copy_prompt_without_transcript(tmp_path):
+    """A vibe session with no transcript still shows its launch prompt.
+
+    Parameters: tmp_path - isolated Vibe home fixture.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    entry = {"kind": "vibe", "runtime_session_id": "vibe-missing",
+             "launch_env": {"VIBE_HOME": str(tmp_path)}, "copy_prompt": "Goal: original"}
+    assert session_prompt_history.prompts_for_session(entry) == ["Goal: original"]
+    assert session_prompt_history.conversation_for_session(entry) == [
+        {"role": "user", "text": "Goal: original"},
+    ]
+    assert session_prompt_history.vibe_goal_for_session(entry) == "original"
+    print(None)
+
+
+def test_vibe_goal_for_session_uses_latest_transcript_prompt(tmp_path):
+    """The goal objective comes from the latest real vibe prompt, not injections.
+
+    Parameters: tmp_path - isolated Vibe home fixture.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    home = tmp_path / "vibe"
+    _write_vibe_session(home, "vibe-goal", [
+        {"message": {"role": "user", "content": [{"type": "text", "text": "Goal: fix tests"}]}, "source": "history", "turn_index": 0},
+        {"message": {"role": "assistant", "content": [{"type": "text", "text": "on it"}]}, "source": "assistant", "turn_index": 0},
+        {"message": {"role": "user", "content": [{"type": "text", "text": "Goal: ship the fix"}]}, "source": "history", "turn_index": 1},
+        {"message": {"role": "user", "content": [{"type": "text", "text": "Runtime notification: noise"}]}, "source": "injection", "turn_index": 1},
+    ])
+    entry = {"kind": "vibe", "runtime_session_id": "vibe-goal", "launch_env": {"VIBE_HOME": str(home)}}
+    assert session_prompt_history.vibe_goal_for_session(entry) == "ship the fix"
+    print(None)
