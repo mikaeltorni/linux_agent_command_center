@@ -1619,6 +1619,12 @@ updates. If its saved state is missing, old completions start acknowledged;
 only a confirmed finish within 30 seconds can create an initial unread mark.
 Saved unread turns continue glowing until selected across Shell reloads.
 
+The number beside each provider icon counts running turns. An idle terminal
+stays in the menu, and its provider shows zero when all its terminals are idle.
+In `model-status --json`, `lifecycle_observed_at` records when the tracker
+observed the terminal states. `updated_at` also advances on workflow-only
+updates, such as when a new prompt resets the taskbar progress.
+
 For Codex panes on the visible auto-continue screen, `model-status` shows a
 negative countdown such as `-4:01:42` until the queued turn resumes. Its JSON
 row carries `queued_reset_at`, derived from Codex's pane countdown so workspace
