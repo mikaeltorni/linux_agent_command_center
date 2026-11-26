@@ -92,13 +92,14 @@ class InlineSummaryController:
         self.f2 = lib.XKeysymToKeycode(display.dpy, lib.XStringToKeysym(b'F2'))
         print(None)
 
-    def poll(self, frames):
-        """Update keyboard grabs and route queued editor keys and workflow clicks.
+    def poll(self, frames, on_banner_update=None):
+        """Route queued editor keys and redraw a changed account banner.
 
-        Parameters: self - controller; frames - current outline frame mapping.
+        Parameters: self - controller; frames - current outline frame mapping;
+            on_banner_update - optional redraw callable for the clicked frame.
         Returns: None.
         """
-        print(f'self={object.__repr__(self)} frames={tuple(frames)}')
+        print(f'self={object.__repr__(self)} frames={tuple(frames)} on_banner_update={on_banner_update}')
         wanted = {host.spec.x11_id for host in frames.values()}
         for window in wanted - self.grabbed:
             for lock_mask in LOCK_MASKS:
@@ -118,14 +119,12 @@ class InlineSummaryController:
                 if panel is not None:
                     panel.toggle_workflow_details()
                 else:
-                    # A clickable CX banner (CLICKABLE 1) records the click so
-                    # the tracker can cycle that session's failover target.
-                    banner = next((getattr(host, "banner", None) for host in frames.values()
-                                   if getattr(host, "banner", None) is not None
-                                   and host.banner.win == event.button.window
-                                   and host.banner.clickable), None)
-                    if banner is not None:
-                        banner.record_click()
+                    clicked = next((host for host in frames.values()
+                                    if getattr(host, "banner", None) is not None
+                                    and host.banner.win == event.button.window
+                                    and host.banner.clickable), None)
+                    if clicked is not None and clicked.banner.record_click() and on_banner_update is not None:
+                        on_banner_update(clicked)
             if event.type != 2:
                 continue
             symbol, text = decode_key(self.lib, event.key)

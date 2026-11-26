@@ -175,6 +175,17 @@ def test_status_tick_publishes_each_click_before_automatic_failover(state, monke
         retarget.assert_not_called()
         assert sync.sync.call_args.kwargs["rate_limit_timers"][note_id].prefix == expected_label
         assert note_id in sync.sync.call_args.kwargs["clickable_labels"]
+
+    blocked.return_value = True
+    stale_rows = sessions.list_sessions(root=state)
+    # The helper can turn failover off after the tracker has read its rows.
+    assert codex_failover.cycle_outline_failover(note_id, 2) == 0
+    publish_agent_status_tick(
+        {"agents": {}}, stale_rows, state_dir=state,
+        capture_pane=lambda _: "› \n", tmux_has_session=lambda _: True,
+        outline_sync=sync, activity_state={}, rate_limit_status={}, harness_rates=[],
+    )
+    retarget.assert_not_called()
     print(None)
 
 
@@ -424,19 +435,23 @@ def test_helper_clickable_verb_stores_and_applies_flag(monkeypatch):
     print(None)
 
 
-def test_banner_record_click_appends_to_the_state_journal(state):
-    """A clicked CX banner writes one JSON record to outline_clicks.jsonl.
+def test_banner_ignores_a_click_during_account_change(state, monkeypatch):
+    """A stale CX2 banner cannot change the session now registered on CX1.
 
-    Parameters: state - isolated state root fixture.
+    Parameters: state - isolated state root fixture; monkeypatch - patches account discovery.
     Returns: None.
     """
-    print(f"state={state}")
-    banner = TerminalBannerHost(MagicMock(), "n1", align="left")
-    assert banner.record_click() is True
-    records = codex_failover.read_pending_clicks(state)
-    assert len(records) == 1
-    assert records[0]["note_id"] == "n1"
-    assert isinstance(records[0]["at"], float)
+    print(f"state={state} monkeypatch={monkeypatch}")
+    monkeypatch.setattr(codex_failover, "registered_instance_ids", lambda: [1, 2])
+    row = _codex_row(state, instance="1", note_id="n1")
+    banner = TerminalBannerHost(MagicMock(), "n1")
+    banner.update_spec(BannerSpec("CX2", 0, (192, 132, 252)))
+    banner.set_clickable(True)
+    assert banner.record_click() is False
+    assert banner.spec.prefix == "CX2"
+    saved = sessions.get_session(row["id"], root=state)
+    assert codex_failover.session_failover_target(saved) == 0
+    assert codex_failover.read_pending_clicks(state) == []
     print(None)
 
 

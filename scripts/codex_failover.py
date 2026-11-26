@@ -18,10 +18,9 @@ The target lives in the session's own registry row
 (``sessions/registry.json`` on disk), so it is remembered for that CLI session
 across tracker restarts and machine reboots.
 
-Click transport: the X11 helper appends one JSON line per banner click to
-``outline_clicks.jsonl`` in the tracker state dir; the tracker consumes the
-file on its status tick. One writer (the helper), one reader (the tracker),
-one file — same pattern as the published window index.
+The X11 helper persists each click directly and can redraw the banner on its
+next paint. The tracker still consumes pending ``outline_clicks.jsonl`` records
+from older helpers.
 
 Stdlib only: the system-Python outline helper imports this module too.
 """
@@ -282,7 +281,7 @@ def outline_id_for_row(row: Mapping[str, Any]) -> str:
     Returns: the launch env's in-progress note id, else the tmux session
         name, else an empty string.
     """
-    print(f"row={row}")
+    print(f"row={object.__repr__(row)}")
     launch_env = row.get("launch_env") or {}
     note_id = ""
     if isinstance(launch_env, dict):
@@ -327,9 +326,9 @@ def registered_instance_ids() -> list[int]:
     """
     print("parameters=none")
     try:
-        from codex_account_instances import list_instances
+        from codex_account_instances import load_registry
 
-        result = sorted(int(row["id"]) for row in list_instances() if row.get("id"))
+        result = sorted(int(row["id"]) for row in load_registry()["instances"])
     except (OSError, TypeError, ValueError, KeyError):
         result = []
     print(result)
@@ -360,8 +359,52 @@ def cycle_session_failover(
             print(0)
             return 0
         current = current_instance_of_row(row)
-        target = next_failover_target(session_failover_target(row), current, ids)
-        _store_failover_target(row, target)
+        target = _cycle_failover_row(row, current, ids)
+    print(target)
+    return target
+
+
+def _cycle_failover_row(row: dict[str, Any], current: int, instance_ids: list[int]) -> int:
+    """Advance one mutable session row under the session registry lock.
+
+    Parameters: row - locked session row; current - active instance;
+        instance_ids - registered Codex instance ids.
+    Returns: the new target, with zero representing off.
+    """
+    print(f"row={object.__repr__(row)} current={current} instance_ids={instance_ids}")
+    target = next_failover_target(session_failover_target(row), current, instance_ids)
+    _store_failover_target(row, target)
+    print(target)
+    return target
+
+
+def cycle_outline_failover(outline_id: str, displayed_instance: int) -> int | None:
+    """Apply a banner click to the currently registered Codex session.
+
+    Parameters: outline_id - displayed frame identity; displayed_instance -
+        the account displayed on that frame when the click arrived.
+    Returns: the newly persisted target, or None when the frame is stale.
+    """
+    print(f"outline_id={outline_id} displayed_instance={displayed_instance}")
+    from tracker_sessions import locked_registry
+
+    ids = registered_instance_ids()
+    if len(set(ids)) < 2:
+        print(None)
+        return None
+    with locked_registry(state_root()) as data:
+        matches = (
+            row for row in data["sessions"].values()
+            if isinstance(row, dict)
+            and row.get("kind") == "codex"
+            and row.get("tmux_name")
+            and outline_id_for_row(row) == outline_id
+        )
+        row = max(matches, key=lambda item: item.get("last_opened_at") or "", default=None)
+        if row is None or current_instance_of_row(row) != displayed_instance:
+            print(None)
+            return None
+        target = _cycle_failover_row(row, displayed_instance, ids)
     print(target)
     return target
 
@@ -375,9 +418,8 @@ def process_outline_clicks(
 ) -> list[dict[str, Any]]:
     """Consume pending banner clicks and cycle each session's failover.
 
-    This is the tracker-side entrypoint of the click pipeline: the X11
-    helper only appends to the clicks file; this function maps each click to
-    its session and persists the next failover target in journal order.
+    Map each pending record from an older helper to its session and persist the
+    next failover target in journal order.
 
     Parameters: state_dir - tracker state root holding the clicks file;
         registry_rows - current session registry rows; root - optional
@@ -520,7 +562,8 @@ def auto_failover_once(
 
     Parameters: registry_rows - current session registry rows; quota - poller
         status document (read from disk when None); now - optional epoch
-        seconds; root - optional tracker state root; tmux_has_session -
+        seconds; root - optional registry root to recheck a target before
+        retargeting; tmux_has_session -
         injectable liveness probe; retarget_fn - injectable retarget runner.
     Returns: one record per performed failover with ``session_id``,
         ``from_instance``, ``to_instance`` and the retarget ``status``.
@@ -557,6 +600,12 @@ def auto_failover_once(
             continue
         if not instance_blocked(current, quota, now=moment):
             continue
+        if root is not None:
+            from tracker_sessions import list_sessions
+
+            latest = next((item for item in list_sessions(root=root) if item.get("id") == session_id), {})
+            if session_failover_target(latest) != target or current_instance_of_row(latest) != current:
+                continue
         status = runner(session_id, target)
         performed.append(
             {
