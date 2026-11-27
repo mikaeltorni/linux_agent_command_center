@@ -2803,8 +2803,10 @@ accounts are registered, their `CX1`, `CX2`, and other tags use the same colors
 as the status bar. Each card also shows an estimated remaining time when ACC has
 enough data; otherwise it says it is estimating. When available, a short active
 goal or latest human prompt appears below the session details; goal text is
-purple and prompt text is gray, without a separate label. Image-file paths in
-card context are replaced by numbered image markers; adjacent images share a
+purple and prompt text is gray, without a separate label. Image references in
+card context — `image file:` paths (Codex goals), `[Image #N]` placeholders
+(Codex prompts), and `@`-mentioned image files (Vibe prompts) — are replaced
+by numbered image markers; adjacent images share a
 marker. The status-bar hover
 and workspace menu also
 show this context for running sessions. At the top, the heading shows a music-note
