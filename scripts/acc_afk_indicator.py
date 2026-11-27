@@ -1001,18 +1001,27 @@ def draw_music_note(canvas, x, y, scale):
 
 
 def compact_context_images(text):
-    """Replace image attachment paths with numbered inline image markers.
+    """Replace image attachment references with numbered inline image markers.
 
-    Parameters: text - goal or prompt text containing optional image file references.
+    Matches the three reference shapes a session context text can carry:
+    ``image file: <path>`` (Codex goal objectives), ``[Image #N]`` placeholders
+    (Codex user-message text), and ``@``-mentions of image files (Vibe prompts).
+
+    Parameters: text - goal or prompt text containing optional image references.
     Returns: readable text with adjacent image references grouped in order.
     """
     print(f"text={text}")
-    pattern = re.compile(r"(?i)\bimage\s+file:\s*(?:file://)?(?:/|~/)[^\s]*?\.(?:png|jpe?g|gif|webp|bmp)(?=\s|$|[A-Za-z])")
+    pattern = re.compile(
+        r"(?i)\bimage\s+file:\s*(?:file://)?(?:/|~/)[^\s]*?\.(?:png|jpe?g|gif|webp|bmp)(?=\s|$|[A-Za-z])"
+        r"|\[Image\s+#(\d+)\]"
+        r"|@(?:'[^']*?\.(?:png|jpe?g|gif|webp|bmp)'|(?:/|~/)[^\s]*?\.(?:png|jpe?g|gif|webp|bmp)(?=\s|$|[A-Za-z]))"
+    )
     matches = list(pattern.finditer(text))
     parts = []
     previous_end = 0
     previous_marker = False
-    for number, match in enumerate(matches, 1):
+    for count, match in enumerate(matches, 1):
+        number = int(match.group(1)) if match.group(1) else count
         between = text[previous_end:match.start()]
         if previous_marker and not between.strip():
             parts[-1] += f",{number}"

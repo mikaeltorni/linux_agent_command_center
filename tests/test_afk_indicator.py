@@ -2379,13 +2379,21 @@ def test_afk_context_compacts_numbered_image_paths(monkeypatch, tmp_path):
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     status = tmp_path / "agent_status_snapshot.json"
-    for context, expected in (("image file: /home/mk/.codex/attachments/abc/image-1.pngthe font looks rough", "🖼 1 the font looks rough"), ("image file: /tmp/a.png image file: /tmp/b.jpg compare them and image file: /tmp/c.webp later", "🖼 1,2 compare them and 🖼 3 later")):
+    for context, expected in (
+        ("image file: /home/mk/.codex/attachments/abc/image-1.pngthe font looks rough", "🖼 1 the font looks rough"),
+        ("image file: /tmp/a.png image file: /tmp/b.jpg compare them and image file: /tmp/c.webp later", "🖼 1,2 compare them and 🖼 3 later"),
+        ("make it instead what is that 0.0 gb[Image #1] ok just add home directory", "make it instead what is that 0.0 gb🖼 1 ok just add home directory"),
+        ("two images [Image #1] and [Image #2] here", "two images 🖼 1 and 🖼 2 here"),
+        ("see @/tmp/shot.png and @'/tmp/my shot.png' done", "see 🖼 1 and 🖼 2 done"),
+        ("plain prompt without images", "plain prompt without images"),
+    ):
         canvas.reset_mock()
-        status.write_text(json.dumps({"entries": [{"phase": "RUNNING", "session_context": {"kind": "goal", "text": context}}]}))
+        status.write_text(json.dumps({"entries": [{"phase": "RUNNING", "session_context": {"kind": "prompt", "text": context}}]}))
         module.watch()
         texts = [str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list]
         assert expected in texts, (context, texts)
         assert all("/tmp/" not in text and "/home/mk/" not in text for text in texts), texts
+        assert all("[Image" not in text for text in texts), texts
     print(None)
 
 
