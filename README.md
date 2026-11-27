@@ -552,6 +552,11 @@ explicitly, select one of the listed models by shortcut or native alias.
 Omit the thinking flag to use Vibe's configured level. These options apply to
 the launch.
 
+Attach images with `va --image /tmp/screenshot.png "what is wrong here?"` or
+`vx -i "explain the copied screenshot"`. The paths are sent as `@` mentions, so
+vision-capable models (`-ml4`, `-53f`) receive the images natively; `-53` is
+text-only.
+
 The installer installs Vibe through the setup repository's `vibe_cli` component. ACC registers programming skills and global instructions in Vibe's native home; `acc pp enable -v2 -va --skill testing` enables a selected catalog skill. On upgrade, the installer initializes Vibe from Codex's selected catalog skills if Vibe has no prior skill choices; subsequent Vibe selections are preserved. Vibe handles ACC's default goal mode as `Goal:` prompt text; it does not provide Codex's native persistent goal state, so ACC tracks that `Goal:` prompt as the session's active goal (goal indicator and purple run timer). `-ng` disables that prefix and `-ns` disables Vibe skill loading for the launch while leaving global `AGENTS.md` instructions in place. Vibe's session-start hook records the native conversation ID for ACC restore; main-agent turn hooks update ACC activity on each prompt and response. On a failed turn, ACC reads the latest failed turn ID from Vibe's session journal before updating activity, so a delayed notification cannot end a newer turn.
 
 When Vibe opens its interactive question picker, ACC announces that the project
@@ -1000,7 +1005,7 @@ Use `--` if a literal prompt must start with an option-looking word.
   on every normal application window, including ACC agent terminals. ACC also
   colors the focused in-progress terminal's own phase border teal to match;
   other terminal borders continue to show their phase or rate-limit colors.
-- Fresh `ca`, `oa`, `na`, `cca`, `cla`, `ga`, `qa`, and `oca` launches accept
+- Fresh `ca`, `oa`, `na`, `cca`, `cla`, `ga`, `qa`, `oca`, and `va` launches accept
   repeatable `--image FILE` options and `-i`/`--image-clipboard` before the prompt.
   The clipboard option reads a PNG or JPEG image and saves it under
   `~/.local/state/codex-agent-tracker/clipboard-images/` with private file
@@ -1014,8 +1019,11 @@ Use `--` if a literal prompt must start with an option-looking word.
   These saved images remain there until you remove them. Codex-derived runtimes
   receive native image attachments; the other harnesses receive the validated
   absolute paths with an instruction to inspect them through their built-in
-  image/file reader. Missing paths or a clipboard without a PNG/JPEG image fail
-  before any agent starts.
+  image/file reader. Vibe launches receive the paths as `@` mentions, so image
+  files become native attachments when the selected model is vision-capable
+  (`-ml4`, `-53f`); ACC declares `supports_images` on the model overlay so the
+  active model accepts them. Missing paths or a clipboard without a PNG/JPEG
+  image fail before any agent starts.
 - `ca -<model>` and `cca -<model>` select an exact upstream model for that
   launch. Run `ca ls` or `cca ls` to print every supported flag and exact
   model ID. Bare `cca -opus`, `-sonnet`, and `-haiku` shorthands always target
