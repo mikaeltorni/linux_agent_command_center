@@ -477,19 +477,21 @@ def test_clickable_banner_grabs_and_regrabs_its_window(monkeypatch):
 
     banner.set_clickable(True)
     assert banner._click_window == 7
-    assert fake_x11.XGrabButton.call_count == 1
-    assert fake_x11.XGrabButton.call_args[0][3] == 7
+    assert fake_x11.XGrabButton.call_count == 2
+    grabbed = [(call[0][1], call[0][3]) for call in fake_x11.XGrabButton.call_args_list]
+    assert grabbed == [(1, 7), (3, 7)]
 
-    # A recreated window re-grabs on the next placement.
+    # A recreated window re-grabs both buttons on the next placement.
     banner.win = 9
     banner.place(100, 200, 800, thickness=4, parent=None, offset=None, now=1.0)
     assert banner._click_window == 9
-    grabbed_windows = [call[0][3] for call in fake_x11.XGrabButton.call_args_list]
-    assert grabbed_windows == [7, 9]
+    grabbed = [(call[0][1], call[0][3]) for call in fake_x11.XGrabButton.call_args_list]
+    assert grabbed == [(1, 7), (3, 7), (1, 9), (3, 9)]
 
     banner.set_clickable(False)
     assert banner._click_window == 0
-    assert fake_x11.XUngrabButton.call_count >= 1
+    ungrabs = {call[0][1] for call in fake_x11.XUngrabButton.call_args_list}
+    assert ungrabs == {1, 3}
     print(None)
 
 
@@ -529,4 +531,297 @@ def test_summary_controller_routes_banner_clicks_to_record(monkeypatch):
     lib.XPending.side_effect = [1, 0]
     controller.poll({"acc-a": host})
     banner.record_click.assert_not_called()
+    print(None)
+
+
+def test_next_failover_target_wrap_restarts_instead_of_off():
+    """wrap=True keeps the rotation going instead of switching off.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    assert codex_failover.next_failover_target(3, 1, [1, 2, 3], wrap=True) == 2
+    assert codex_failover.next_failover_target(2, 1, [1, 2], wrap=True) == 2
+    assert codex_failover.next_failover_target(0, 1, [1], wrap=True) == 0
+    print(None)
+
+
+def test_toggle_outline_failover_forever_persists_flag_and_target(state, monkeypatch):
+    """Right-click toggles the forever flag and guarantees a concrete target.
+
+    Parameters: state - isolated state root fixture; monkeypatch - patches account discovery.
+    Returns: None.
+    """
+    print(f"state={state} monkeypatch={monkeypatch}")
+    monkeypatch.setattr(codex_failover, "registered_instance_ids", lambda: [1, 2, 3])
+    row = _codex_row(state, instance="1", note_id="n1")
+    assert codex_failover.toggle_outline_failover_forever("n1", 1) == (2, True)
+    stored = sessions.get_session(row["id"], root=state)
+    assert stored["codex_failover_forever"] is True
+    assert stored["codex_failover_target"] == 2
+    # Toggling off keeps the target but clears the flag.
+    assert codex_failover.toggle_outline_failover_forever("n1", 1) == (2, False)
+    stored = sessions.get_session(row["id"], root=state)
+    assert "codex_failover_forever" not in stored
+    assert stored["codex_failover_target"] == 2
+    # A stale banner (different displayed account) changes nothing.
+    assert codex_failover.toggle_outline_failover_forever("n1", 2) is None
+    print(None)
+
+
+def test_forever_map_lists_only_flagged_codex_sessions(state):
+    """failover_forever_by_outline_id exposes the flag per outline id.
+
+    Parameters: state - isolated state root fixture.
+    Returns: None.
+    """
+    print(f"state={state}")
+    row = _codex_row(state, instance="1", note_id="n1", tmux_name="acc-a")
+    _codex_row(state, instance="2", note_id="n2", tmux_name="acc-b")
+    codex_failover.set_session_failover_forever(row["id"], True, root=state)
+    rows = sessions.list_sessions(root=state)
+    assert codex_failover.failover_forever_by_outline_id(rows) == {"n1": True}
+    print(None)
+
+
+def test_auto_failover_forever_cycles_without_clearing(state, monkeypatch):
+    """Forever rows retarget round-robin on every hit and never clear the target.
+
+    Parameters: state - isolated state root fixture; monkeypatch - fixture.
+    Returns: None.
+    """
+    print(f"state={state} monkeypatch={monkeypatch}")
+    row = _codex_row(state, instance="1", tmux_name="acc-forever", note_id="n9")
+    codex_failover.set_session_failover_forever(row["id"], True, root=state)
+    codex_failover.set_session_failover_target(row["id"], 2, root=state)
+    monkeypatch.setattr(codex_failover, "registered_instance_ids", lambda: [1, 2, 3])
+    monkeypatch.setattr(
+        codex_failover, "instance_blocked", lambda instance, _status, now=None: True
+    )
+    calls = []
+
+    def fake_retarget(session_id, target):
+        calls.append((session_id, target))
+        return 0
+
+    rows = sessions.list_sessions(root=state)
+    performed = codex_failover.auto_failover_once(
+        rows,
+        quota={},
+        root=state,
+        tmux_has_session=lambda name: True,
+        retarget_fn=fake_retarget,
+    )
+    assert performed == [
+        {
+            "session_id": row["id"],
+            "from_instance": 1,
+            "to_instance": 2,
+            "status": 0,
+        }
+    ]
+    stored = sessions.get_session(row["id"], root=state)
+    assert stored["codex_failover_target"] == 3
+    assert codex_failover.session_failover_forever(stored) is True
+
+    # The next tick after the switch moved the session onto instance 2
+    # cycles again instead of stopping.
+    monkeypatch.setattr(
+        codex_failover,
+        "current_instance_of_row",
+        lambda item: 2 if item.get("id") == row["id"] else 1,
+    )
+    rows = sessions.list_sessions(root=state)
+    performed = codex_failover.auto_failover_once(
+        rows,
+        quota={},
+        root=state,
+        tmux_has_session=lambda name: True,
+        retarget_fn=fake_retarget,
+    )
+    assert performed[0]["from_instance"] == 2
+    assert performed[0]["to_instance"] == 3
+    assert calls == [(row["id"], 2), (row["id"], 3)]
+    stored = sessions.get_session(row["id"], root=state)
+    assert stored["codex_failover_target"] == 1
+    assert codex_failover.session_failover_forever(stored) is True
+    print(None)
+
+
+def test_terminal_banner_shows_forever_marker():
+    """The banner reads CX1→2∞ while forever-cycling failover is on.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    entries = [
+        {"note_id": "n1", "tmux_name": "acc-a", "kind": "codex", "codex_instance": "1"}
+    ]
+    banners = terminal_banners_for_entries(
+        entries, status={}, failover_targets={"n1": 2}, failover_forever={"n1": True}
+    )
+    assert banners["n1"].prefix == "CX1→2∞"
+    banners = terminal_banners_for_entries(entries, status={}, failover_forever={"n1": True})
+    assert banners["n1"].prefix == "CX1∞"
+    banners = terminal_banners_for_entries(
+        entries, status={}, failover_targets={"n1": 2}
+    )
+    assert banners["n1"].prefix == "CX1→2"
+    print(None)
+
+
+def test_parse_and_compose_codex_banner_forever_marker():
+    """The ∞ marker round-trips through the parse and compose helpers.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    from kitty_outline_helper import codex_banner_prefix, parse_codex_banner
+
+    assert parse_codex_banner("CX1→2∞ · 5h") == (1, 2, True, " · 5h")
+    assert parse_codex_banner("CX1→2 · 5h") == (1, 2, False, " · 5h")
+    assert parse_codex_banner("CX1∞") == (1, 0, True, "")
+    assert parse_codex_banner("CX1") == (1, 0, False, "")
+    assert parse_codex_banner("GK1") is None
+    assert codex_banner_prefix(1, 2, " · 5h", forever=True) == "CX1→2∞ · 5h"
+    assert codex_banner_prefix(1, 0, "", forever=True) == "CX1∞"
+    assert codex_banner_prefix(1, 2, "") == "CX1→2"
+    print(None)
+
+
+def test_banner_background_teal_and_forever_flag():
+    """Teal background tracks the target; the forever flag tracks the marker.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    from kitty_outline_helper import BANNER_BG_RGB, CODEX_FAILOVER_BG_RGB, BannerSpec
+
+    spec = BannerSpec("CX1→2∞", 0, (192, 132, 252))
+    assert spec.background_rgb == CODEX_FAILOVER_BG_RGB
+    assert spec.cycle_forever is True
+    spec = BannerSpec("CX1→2", 0, (192, 132, 252))
+    assert spec.background_rgb == CODEX_FAILOVER_BG_RGB
+    assert spec.cycle_forever is False
+    spec = BannerSpec("CX1∞", 0, (192, 132, 252))
+    assert spec.background_rgb == BANNER_BG_RGB
+    assert spec.cycle_forever is True
+    print(None)
+
+
+def test_banner_record_right_click_toggles_forever_marker(state, monkeypatch):
+    """A right-click persists the toggle and repaints the badge with ∞.
+
+    Parameters: state - isolated state root fixture; monkeypatch - fixture.
+    Returns: None.
+    """
+    print(f"state={state} monkeypatch={monkeypatch}")
+    monkeypatch.setattr(codex_failover, "registered_instance_ids", lambda: [1, 2])
+    row = _codex_row(state, instance="1", note_id="n1")
+    banner = TerminalBannerHost(MagicMock(), "n1")
+    banner.update_spec(BannerSpec("CX1", 0, (192, 132, 252)))
+    banner.set_clickable(True)
+    assert banner.record_right_click() is True
+    assert banner.spec.prefix == "CX1→2∞"
+    saved = sessions.get_session(row["id"], root=state)
+    assert saved["codex_failover_forever"] is True
+    assert saved["codex_failover_target"] == 2
+    assert banner.record_right_click() is True
+    assert banner.spec.prefix == "CX1→2"
+    saved = sessions.get_session(row["id"], root=state)
+    assert "codex_failover_forever" not in saved
+    print(None)
+
+
+def test_banner_record_click_preserves_forever_marker(state, monkeypatch):
+    """A left-click cycles the target but keeps the ∞ forever marker.
+
+    Parameters: state - isolated state root fixture; monkeypatch - fixture.
+    Returns: None.
+    """
+    print(f"state={state} monkeypatch={monkeypatch}")
+    monkeypatch.setattr(codex_failover, "registered_instance_ids", lambda: [1, 2, 3])
+    row = _codex_row(state, instance="1", note_id="n1")
+    codex_failover.set_session_failover_forever(row["id"], True, root=state)
+    codex_failover.set_session_failover_target(row["id"], 2, root=state)
+    banner = TerminalBannerHost(MagicMock(), "n1")
+    banner.update_spec(BannerSpec("CX1→2∞", 0, (192, 132, 252)))
+    banner.set_clickable(True)
+    banner._clicked_forever = True
+    assert banner.record_click() is True
+    assert banner.spec.prefix == "CX1→3∞"
+    print(None)
+
+
+def test_banner_paints_purple_outline_only_in_forever_mode(monkeypatch):
+    """place() draws the purple square outline only when the ∞ marker is set.
+
+    Parameters: monkeypatch - fixture.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    import kitty_outline_helper as helper
+
+    monkeypatch.setattr(helper, "_X11", MagicMock())
+    display = MagicMock()
+    display.text_extents.return_value = (120, 14, 11)
+    banner = TerminalBannerHost(display, "n1", align="left")
+    banner.win = 7
+    banner._draw = object()
+    banner._ensure_window = lambda: True
+    banner._paint = lambda text, ascent: None
+
+    banner.spec = BannerSpec(prefix="CX1→2∞", deadline=0, rgb=(192, 132, 252))
+    banner.place(100, 200, 800, thickness=4, parent=None, offset=None, now=1.0)
+    display.paint_rect_outline.assert_called_once()
+    args = display.paint_rect_outline.call_args[0]
+    assert args[0] == 7
+    assert args[3] == helper.CODEX_FAILOVER_FOREVER_RGB
+
+    display.paint_rect_outline.reset_mock()
+    banner.spec = BannerSpec(prefix="CX1→2", deadline=0, rgb=(192, 132, 252))
+    banner.place(100, 200, 800, thickness=4, parent=None, offset=None, now=3.0)
+    display.paint_rect_outline.assert_not_called()
+    print(None)
+
+
+def test_summary_controller_routes_right_clicks_to_record_right_click(monkeypatch):
+    """A right click on a clickable CX banner toggles forever mode, not the target.
+
+    Parameters: monkeypatch - fixture.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    from summary_inline_x11 import Event, InlineSummaryController
+
+    lib, display = MagicMock(), MagicMock()
+    lib.XPending.side_effect = [1, 0]
+    source = Event()
+    source.button.type = 4
+    source.button.button = 3
+    source.button.window = 7
+    lib.XNextEvent.side_effect = lambda dpy, pointer: C.memmove(
+        pointer, C.byref(source), C.sizeof(source)
+    )
+    controller = InlineSummaryController(display, lib, MagicMock(), MagicMock())
+    banner = SimpleNamespace(
+        win=7,
+        clickable=True,
+        record_click=MagicMock(),
+        record_right_click=MagicMock(return_value=True),
+    )
+    workflow = SimpleNamespace(win=0, toggle_workflow_details=MagicMock())
+    host = SimpleNamespace(
+        spec=SimpleNamespace(x11_id=42, note_id="acc-a"), banner=banner, workflow=workflow
+    )
+
+    controller.poll({"acc-a": host}, on_banner_update=MagicMock())
+
+    banner.record_right_click.assert_called_once_with()
+    banner.record_click.assert_not_called()
+    workflow.toggle_workflow_details.assert_not_called()
     print(None)

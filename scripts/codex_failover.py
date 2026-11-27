@@ -14,6 +14,14 @@ ID])`` from :mod:`codex_account_instances`, i.e. what ``acc ca instance
 retarget`` does by hand — so the conversation is linked into the other
 account's home and the pane reloads with ``codex resume``.
 
+Right-clicking the same banner toggles a per-session *forever* flag instead:
+while it is on, every rate-limit hit retargets the session to the next
+registered instance in round-robin order and the stored target is advanced
+rather than cleared, so the automatic switch repeats for as long as the mode
+stays on. The banner marks the mode with a trailing ``∞`` after the
+``CXn→m`` badge, and the outline helper draws a purple square outline around
+the teal badge while it is active.
+
 The target lives in the session's own registry row
 (``sessions/registry.json`` on disk), so it is remembered for that CLI session
 across tracker restarts and machine reboots.
@@ -38,6 +46,10 @@ CLICKS_FILENAME = "outline_clicks.jsonl"
 #: Registry row field holding the failover target instance id. Absent or 0
 #: means failover is off for that session.
 FAILOVER_FIELD = "codex_failover_target"
+
+#: Registry row field marking forever-cycling failover. Present and truthy
+#: means every rate-limit hit advances the target instead of clearing it.
+FAILOVER_FOREVER_FIELD = "codex_failover_forever"
 
 
 def state_root(state_dir: Path | None = None) -> Path:
@@ -165,6 +177,61 @@ def session_failover_target(row: Mapping[str, Any]) -> int:
     return result
 
 
+def session_failover_forever(row: Mapping[str, Any]) -> bool:
+    """Return whether one registry row has forever-cycling failover on.
+
+    Parameters: row - one ACC session registry entry.
+    Returns: True when the forever flag is present and truthy.
+    """
+    print(f"row={row}")
+    result = bool(row.get(FAILOVER_FOREVER_FIELD))
+    print(result)
+    return result
+
+
+def _store_failover_forever(row: dict[str, Any], on: bool) -> None:
+    """Write the forever flag into a session row under the registry lock.
+
+    Parameters: row - mutable session row; on - True to enable forever mode.
+    Returns: None.
+    """
+    print(f"row={object.__repr__(row)} on={on}")
+    if on:
+        row[FAILOVER_FOREVER_FIELD] = True
+    else:
+        row.pop(FAILOVER_FOREVER_FIELD, None)
+    print(None)
+
+
+def set_session_failover_forever(
+    session_id: str,
+    on: bool,
+    root: Path | None = None,
+) -> dict[str, Any] | None:
+    """Persist one session's forever-cycling flag in the on-disk registry.
+
+    Parameters: session_id - ACC registry id; on - True to enable forever
+        cycling; root - optional tracker state root.
+    Returns: the updated registry row, or None when the id is unknown.
+    """
+    print(f"session_id={session_id} on={on} root={root}")
+    from tracker_sessions import locked_registry
+
+    wanted = str(session_id or "").strip()
+    if not wanted:
+        print(None)
+        return None
+    with locked_registry(root) as data:
+        entry = data.get("sessions", {}).get(wanted)
+        if not entry or not isinstance(entry, dict):
+            print(None)
+            return None
+        _store_failover_forever(entry, bool(on))
+        result = dict(entry)
+    print(result)
+    return result
+
+
 def _store_failover_target(row: dict[str, Any], target: int) -> None:
     """Write the selected target into a session row under the registry lock.
 
@@ -244,18 +311,22 @@ def next_failover_target(
     current_target: int,
     current_instance: int,
     instance_ids: list[int] | tuple[int, ...] | set[int],
+    *,
+    wrap: bool = False,
 ) -> int:
     """Compute the next failover target when the banner is clicked.
 
     Parameters: current_target - the session's current target (0 = off);
         current_instance - the instance the session runs on; instance_ids -
-        every registered instance id.
+        every registered instance id; wrap - True to restart at the first
+        other instance instead of switching off after the last one.
     Returns: the next target: the first other instance when off, the
-        following other instance when set, and 0 (off) after the last one.
+        following other instance when set, and 0 (off) after the last one,
+        or the first other instance again when ``wrap`` is set.
     """
     print(
         f"current_target={current_target} current_instance={current_instance} "
-        f"instance_ids={instance_ids}"
+        f"instance_ids={instance_ids} wrap={wrap}"
     )
     others = sorted({int(i) for i in instance_ids if int(i) != int(current_instance)})
     if not others:
@@ -269,7 +340,10 @@ def next_failover_target(
         result = others[0]
     else:
         position = others.index(target)
-        result = others[position + 1] if position + 1 < len(others) else 0
+        if position + 1 < len(others):
+            result = others[position + 1]
+        else:
+            result = others[0] if wrap else 0
     print(result)
     return result
 
@@ -409,6 +483,51 @@ def cycle_outline_failover(outline_id: str, displayed_instance: int) -> int | No
     return target
 
 
+def toggle_outline_failover_forever(
+    outline_id: str,
+    displayed_instance: int,
+) -> tuple[int, bool] | None:
+    """Toggle forever-cycling failover for the clicked banner's session.
+
+    Turning the mode on also guarantees a concrete target (the first other
+    instance when none is set), so the badge immediately shows the teal
+    background plus the forever marker. Turning it off keeps the target.
+
+    Parameters: outline_id - displayed frame identity; displayed_instance -
+        the account displayed on that frame when the right-click arrived.
+    Returns: the ``(target, forever)`` pair now persisted, or None when the
+        frame is stale.
+    """
+    print(f"outline_id={outline_id} displayed_instance={displayed_instance}")
+    from tracker_sessions import locked_registry
+
+    ids = registered_instance_ids()
+    if len(set(ids)) < 2:
+        print(None)
+        return None
+    with locked_registry(state_root()) as data:
+        matches = (
+            row for row in data["sessions"].values()
+            if isinstance(row, dict)
+            and row.get("kind") == "codex"
+            and row.get("tmux_name")
+            and outline_id_for_row(row) == outline_id
+        )
+        row = max(matches, key=lambda item: item.get("last_opened_at") or "", default=None)
+        if row is None or current_instance_of_row(row) != displayed_instance:
+            print(None)
+            return None
+        forever = not session_failover_forever(row)
+        _store_failover_forever(row, forever)
+        target = session_failover_target(row)
+        if forever and (target <= 0 or target == displayed_instance):
+            target = next_failover_target(target, displayed_instance, ids)
+            _store_failover_target(row, target)
+        result = (target, forever)
+    print(result)
+    return result
+
+
 def process_outline_clicks(
     state_dir: Path | None,
     registry_rows: list[Mapping[str, Any]],
@@ -474,6 +593,31 @@ def failover_targets_by_outline_id(
         outline_id = outline_id_for_row(row)
         if outline_id:
             result[outline_id] = target
+    print(result)
+    return result
+
+
+def failover_forever_by_outline_id(
+    registry_rows: list[Mapping[str, Any]],
+) -> dict[str, bool]:
+    """Map outline ids to their session's forever-cycling flag for rendering.
+
+    Parameters: registry_rows - current session registry rows.
+    Returns: outline id → True for Codex sessions with forever mode on;
+        sessions without the flag are absent.
+    """
+    print(f"registry_rows={registry_rows}")
+    result: dict[str, bool] = {}
+    for row in registry_rows:
+        if not isinstance(row, Mapping):
+            continue
+        if str(row.get("kind") or "").strip().lower() != "codex":
+            continue
+        if not session_failover_forever(row):
+            continue
+        outline_id = outline_id_for_row(row)
+        if outline_id:
+            result[outline_id] = True
     print(result)
     return result
 
@@ -558,7 +702,10 @@ def auto_failover_once(
     persisted failover target differs from that instance, run the existing
     retarget (rollout link + ``codex resume`` pane reload) once. A fixed
     target cannot ping-pong: after the switch the target equals the current
-    instance and no further automatic switch fires.
+    instance and no further automatic switch fires. Sessions with the
+    forever flag instead switch to the next other instance on every hit and
+    advance the stored target round-robin, so the switch repeats and the
+    target is never cleared while the mode stays on.
 
     Parameters: registry_rows - current session registry rows; quota - poller
         status document (read from disk when None); now - optional epoch
@@ -596,9 +743,19 @@ def auto_failover_once(
         if not probe(tmux_name):
             continue
         current = current_instance_of_row(row)
-        if current <= 0 or current == target:
+        if current <= 0:
+            continue
+        forever = session_failover_forever(row)
+        if not forever and current == target:
             continue
         if not instance_blocked(current, quota, now=moment):
+            continue
+        if forever:
+            ids = registered_instance_ids()
+            dest = target if 0 < target != current else next_failover_target(0, current, ids)
+        else:
+            dest = target
+        if dest <= 0 or dest == current:
             continue
         if root is not None:
             from tracker_sessions import list_sessions
@@ -606,12 +763,17 @@ def auto_failover_once(
             latest = next((item for item in list_sessions(root=root) if item.get("id") == session_id), {})
             if session_failover_target(latest) != target or current_instance_of_row(latest) != current:
                 continue
-        status = runner(session_id, target)
+        status = runner(session_id, dest)
+        if forever and root is not None:
+            store = next_failover_target(dest, current, ids, wrap=True)
+            if store == dest:
+                store = current
+            set_session_failover_target(session_id, store, root=root)
         performed.append(
             {
                 "session_id": session_id,
                 "from_instance": current,
-                "to_instance": target,
+                "to_instance": dest,
                 "status": status,
             }
         )

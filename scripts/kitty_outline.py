@@ -611,7 +611,8 @@ def build_frame_clickable_line(note_id: str, enabled: bool) -> str:
 
     Args:
         note_id: Stable outline id the banner belongs to.
-        enabled: True to make the banner record left-clicks.
+        enabled: True to make the banner record clicks: left-click cycles the
+            failover target, right-click toggles forever-cycling mode.
 
     Returns:
         A single protocol line without a trailing newline.

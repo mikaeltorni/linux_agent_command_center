@@ -838,6 +838,14 @@ Use `--` if a literal prompt must start with an option-looking word.
   `~/.local/state/codex-agent-tracker/sessions/registry.json`, so it is
   remembered for that CLI session across tracker restarts and reboots, and
   clicking again (or after a reboot) changes or disables it for that session.
+  Right-clicking the same `CXn` banner instead toggles the session's
+  forever-cycling mode (`codex_failover_forever` in the same registry row):
+  while it is on, every rate-limit hit switches the session to the next
+  registered account in round-robin order and the stored target is advanced
+  rather than cleared, so the automatic switch repeats for as long as the
+  mode stays on. The badge keeps its dark teal background and gains a trailing
+  `∞` marker (`CX1→2∞`) plus a purple square outline around the box;
+  right-clicking again turns the mode off.
   `instance` as the first `ca` word is reserved;
   quote a prompt that must start with that word.
 - `acc s` refreshes configured rate-limit harnesses through

@@ -31,7 +31,10 @@ Protocol (one UTF-8 command per line on stdin)::
 static ``CXn`` account identity (deadline 0), a rate-limit countdown, or both
 as one composed prefix. ``CLICKABLE`` makes that banner's window accept a
 left-click (passive grab), persist the session's next Codex failover target,
-and update the banner locally. ``AGE`` owns the grey top-right "last activity"
+and update the banner locally; a right-click toggles the session's
+forever-cycling failover instead, marked by a trailing ``∞`` on the badge and
+a purple square outline around the teal background. ``AGE`` owns the grey
+top-right "last activity"
 label, right-aligned but kept clear of the window's minimize/maximize/close
 buttons. ``TAGS`` owns a separate box immediately left of that age label
 with the linked note's catalog display names; an empty/cleared spec takes
@@ -206,6 +209,10 @@ BANNER_FONT_CANDIDATES = (
 )
 BANNER_BG_RGB = (0x14, 0x14, 0x18)
 CODEX_FAILOVER_BG_RGB = (0x0D, 0x39, 0x35)
+# Purple square outline drawn around a teal failover badge while the
+# session's forever-cycling mode is on (right-click on the banner).
+CODEX_FAILOVER_FOREVER_RGB = (0x9B, 0x59, 0xF0)
+FAILOVER_OUTLINE_THICKNESS = 2
 UNPUSHED_COUNT_RGB = (94, 234, 174)
 BEHIND_COUNT_RGB = (255, 184, 92)
 BANNER_OPACITY = 0.92
@@ -807,37 +814,59 @@ class BannerSpec:
         account = parse_codex_banner(self.prefix)
         background = BANNER_BG_RGB
         if account is not None:
-            instance, target, _ = account
+            instance, target, _, _ = account
             if target and target != instance:
                 background = CODEX_FAILOVER_BG_RGB
         print(background)
         return background
 
+    @cached_property
+    def cycle_forever(self) -> bool:
+        """Whether this badge marks forever-cycling failover.
 
-def parse_codex_banner(prefix: str) -> tuple[int, int, str] | None:
-    """Extract the live Codex account, failover target and trailing status.
+        Parameters: self - banner spec with its published or locally updated label.
+        Returns: True when the prefix carries the trailing ∞ forever marker.
+        """
+        print(f"self={self}")
+        account = parse_codex_banner(self.prefix)
+        result = bool(account is not None and account[2])
+        print(result)
+        return result
 
-    Parameters: prefix - base banner text, possibly with a failover arrow.
-    Returns: account id, target id (zero for off), and trailing status text,
-        or None for other banners.
+
+def parse_codex_banner(prefix: str) -> tuple[int, int, bool, str] | None:
+    """Extract the live Codex account, failover target, forever flag and status.
+
+    Parameters: prefix - base banner text, possibly with a failover arrow and
+        the ∞ forever marker.
+    Returns: account id, target id (zero for off), forever flag, and trailing
+        status text, or None for other banners.
     """
     print(f"prefix={prefix}")
-    match = re.fullmatch(r"CX([1-9][0-9]*)(?:→([1-9][0-9]*))?( · .*)?", prefix)
-    result = (int(match[1]), int(match[2] or 0), match[3] or "") if match else None
+    match = re.fullmatch(r"CX([1-9][0-9]*)(?:→([1-9][0-9]*))?(∞)?( · .*)?", prefix)
+    result = (
+        (int(match[1]), int(match[2] or 0), bool(match[3]), match[4] or "")
+        if match
+        else None
+    )
     print(result)
     return result
 
 
-def codex_banner_prefix(instance: int, target: int, status: str) -> str:
-    """Compose a parsed account badge with its selected target.
+def codex_banner_prefix(
+    instance: int, target: int, status: str, *, forever: bool = False
+) -> str:
+    """Compose a parsed account badge with its selected target and mode.
 
     Parameters: instance - live account id; target - destination or zero;
-        status - the preserved trailing status text.
+        status - the preserved trailing status text; forever - True to append
+        the ∞ forever-cycling marker after the badge.
     Returns: the complete banner prefix.
     """
-    print(f"instance={instance} target={target} status={status}")
+    print(f"instance={instance} target={target} status={status} forever={forever}")
     arrow = f"→{target}" if target else ""
-    result = f"CX{instance}{arrow}{status}"
+    marker = "∞" if forever else ""
+    result = f"CX{instance}{arrow}{marker}{status}"
     print(result)
     return result
 
@@ -1551,6 +1580,38 @@ class X11Display:
             _X11.XFillRectangle(self.dpy, win, gc, x, y, width, height)
         _X11.XFlush(self.dpy)
 
+    def paint_rect_outline(
+        self, win: int, width: int, height: int,
+        rgb: tuple[int, int, int], thickness: int = 2,
+    ) -> None:
+        """Draw a hollow rectangular outline along a window's inner edges.
+
+        Parameters: self - open X11 display; win - target window; width -
+            window width in pixels; height - window height in pixels; rgb -
+            outline color; thickness - stroke width in pixels.
+        Returns: None.
+        """
+        print(
+            f"self={object.__repr__(self)} win={win} width={width} "
+            f"height={height} rgb={rgb} thickness={thickness}"
+        )
+        gc = getattr(self, "_glow_gc", None)
+        if gc is None:
+            gc = self._glow_gc = _X11.XCreateGC(self.dpy, self.root, 0, None)
+        w = max(1, int(width))
+        h = max(1, int(height))
+        t = max(1, int(thickness))
+        _X11.XSetForeground(self.dpy, gc, self.pixel_for(rgb))
+        for x, y, rw, rh in (
+            (0, 0, w, t),
+            (0, h - t, w, t),
+            (0, 0, t, h),
+            (w - t, 0, t, h),
+        ):
+            _X11.XFillRectangle(self.dpy, win, gc, x, y, rw, rh)
+        _X11.XFlush(self.dpy)
+        print(None)
+
     def paint_ready_glow(
         self, win: int, edge: str, width: int, height: int,
         base: tuple[int, int, int], intensity: float,
@@ -1897,6 +1958,7 @@ class TerminalBannerHost:
     _workflow_click_window = 0
     _workflow_collapsed = False
     _clicked_target: tuple[int, int] | None = None
+    _clicked_forever: bool = False
 
     def _set_workflow_clickable(self, enabled: bool) -> None:
         """Bind left-click to the entire workflow window when it has details.
@@ -1936,22 +1998,26 @@ class TerminalBannerHost:
     def set_clickable(self, enabled: bool) -> None:
         """Mark this banner window as a click target for the CX failover cycle.
 
-        Parameters: self - banner host; enabled - whether left-clicks on the
-            banner select a failover target.
+        Parameters: self - banner host; enabled - whether clicks on the
+            banner are grabbed: left-click cycles the failover target,
+            right-click toggles forever-cycling mode.
         Returns: None.
         """
         print(f"self={object.__repr__(self)} enabled={enabled}")
         self.clickable = bool(enabled)
         if not self.clickable:
             self._clicked_target = None
+            self._clicked_forever = False
         self._apply_click_grab()
         print(None)
 
     def _apply_click_grab(self) -> None:
-        """Synchronize the passive left-click grab with the current window.
+        """Synchronize the passive click grabs with the current window.
 
-        The banner window is recreated whenever X11 drops it, so the grab is
-        re-applied on every placement and released when hidden or destroyed.
+        The banner window is recreated whenever X11 drops it, so the grabs
+        are re-applied on every placement and released when hidden or
+        destroyed. Button 1 (left) cycles the failover target; button 3
+        (right) toggles forever-cycling failover.
 
         Parameters: self - banner host.
         Returns: None.
@@ -1959,14 +2025,17 @@ class TerminalBannerHost:
         print(f"self={object.__repr__(self)}")
         if self.clickable and self.win and self._click_window != self.win:
             if self._click_window:
-                _X11.XUngrabButton(self.display.dpy, 1, ANY_MODIFIER, self._click_window)
-            _X11.XGrabButton(
-                self.display.dpy, 1, ANY_MODIFIER, self.win, False, BUTTON_PRESS_MASK,
-                GRAB_MODE_ASYNC, GRAB_MODE_ASYNC, 0, 0,
-            )
+                for button in (1, 3):
+                    _X11.XUngrabButton(self.display.dpy, button, ANY_MODIFIER, self._click_window)
+            for button in (1, 3):
+                _X11.XGrabButton(
+                    self.display.dpy, button, ANY_MODIFIER, self.win, False,
+                    BUTTON_PRESS_MASK, GRAB_MODE_ASYNC, GRAB_MODE_ASYNC, 0, 0,
+                )
             self._click_window = self.win
         elif not self.clickable and self._click_window:
-            _X11.XUngrabButton(self.display.dpy, 1, ANY_MODIFIER, self._click_window)
+            for button in (1, 3):
+                _X11.XUngrabButton(self.display.dpy, button, ANY_MODIFIER, self._click_window)
             self._click_window = 0
         print(None)
 
@@ -1985,7 +2054,7 @@ class TerminalBannerHost:
             return False
         from codex_failover import cycle_outline_failover
 
-        instance, _, status = account
+        instance, _, _, status = account
         try:
             target = cycle_outline_failover(self.note_id, instance)
         except (OSError, ValueError):
@@ -1994,7 +2063,42 @@ class TerminalBannerHost:
             print(False)
             return False
         self._clicked_target = (instance, target)
-        self.spec = replace(spec, prefix=codex_banner_prefix(instance, target, status))
+        self.spec = replace(
+            spec,
+            prefix=codex_banner_prefix(instance, target, status, forever=self._clicked_forever),
+        )
+        print(True)
+        return True
+
+    def record_right_click(self) -> bool:
+        """Persist one right-click toggling forever-cycling failover.
+
+        Parameters: self - banner host whose window received the right-click.
+        Returns: True after persisting and updating the badge, False on a
+            stale banner or a registry error.
+        """
+        print(f"self={object.__repr__(self)}")
+        spec = self.spec
+        account = parse_codex_banner(spec.prefix) if isinstance(spec, BannerSpec) else None
+        if not self.clickable or account is None:
+            print(False)
+            return False
+        from codex_failover import toggle_outline_failover_forever
+
+        instance, _, _, status = account
+        try:
+            result = toggle_outline_failover_forever(self.note_id, instance)
+        except (OSError, ValueError):
+            result = None
+        if result is None:
+            print(False)
+            return False
+        target, forever = result
+        self._clicked_target = (instance, target)
+        self._clicked_forever = forever
+        self.spec = replace(
+            spec, prefix=codex_banner_prefix(instance, target, status, forever=forever)
+        )
         print(True)
         return True
 
@@ -2046,6 +2150,7 @@ class TerminalBannerHost:
         # passive grab (recreated windows re-grab on the next placement).
         self.clickable = False
         self._click_window = 0
+        self._clicked_forever = False
 
     def update_spec(
         self,
@@ -2064,9 +2169,15 @@ class TerminalBannerHost:
             instance, target = self._clicked_target
             account = parse_codex_banner(spec.prefix) if isinstance(spec, BannerSpec) else None
             if account is not None and account[0] == instance:
-                spec = replace(spec, prefix=codex_banner_prefix(instance, target, account[2]))
+                spec = replace(
+                    spec,
+                    prefix=codex_banner_prefix(
+                        instance, target, account[3], forever=self._clicked_forever
+                    ),
+                )
             else:
                 self._clicked_target = None
+                self._clicked_forever = False
         if spec == self.spec:
             print(None)
             return
@@ -2230,6 +2341,14 @@ class TerminalBannerHost:
             self._paint_workflow(self.win, progress_rects, text, ascent, box_width, box_height, collapsed)
         elif not workflow:
             self._paint(text, ascent)
+            if isinstance(self.spec, BannerSpec) and self.spec.cycle_forever:
+                self.display.paint_rect_outline(
+                    self.win,
+                    box_width,
+                    box_height,
+                    CODEX_FAILOVER_FOREVER_RGB,
+                    FAILOVER_OUTLINE_THICKNESS,
+                )
         self._last_text = text
         self._last_box = box
         self._last_parent = parent

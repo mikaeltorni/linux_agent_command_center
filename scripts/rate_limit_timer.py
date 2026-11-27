@@ -641,19 +641,22 @@ def terminal_banners_for_entries(
     status: Mapping[str, Any] | None = None,
     now: float | None = None,
     failover_targets: Mapping[str, int] | None = None,
+    failover_forever: Mapping[str, bool] | None = None,
 ) -> dict[str, TerminalBanner]:
     """Compose identity tags with applicable reset timing and limit state.
 
     This is the sole producer for the existing top-left rate-limit label host.
     Codex reset countdowns are omitted while limit colors and credit notices
     remain visible. Other blocked harnesses retain their countdowns. A Codex
-    session with a failover target shows it on the identity tag (``CX1→2``).
+    session with a failover target shows it on the identity tag (``CX1→2``);
+    a session with forever-cycling failover adds the ``∞`` marker
+    (``CX1→2∞``), which the outline helper paints as a purple square outline.
 
-    Parameters: entries - published status rows keyed by note_id or tmux_name; status - optional pre-read poller snapshot; now - optional epoch time; failover_targets - optional outline id → failover target instance id.
+    Parameters: entries - published status rows keyed by note_id or tmux_name; status - optional pre-read poller snapshot; now - optional epoch time; failover_targets - optional outline id → failover target instance id; failover_forever - optional outline id → forever-cycling flag.
 
     Returns: outline ids mapped to one identity/countdown banner for the terminal display.
     """
-    print(f"entries={entries} status={status} now={now} failover_targets={failover_targets}")
+    print(f"entries={entries} status={status} now={now} failover_targets={failover_targets} failover_forever={failover_forever}")
     rows = list(entries or ())
     document = status if status is not None else read_status()
     timers = (
@@ -684,6 +687,8 @@ def terminal_banners_for_entries(
                 target = 0
             if kind == "codex" and target > 0 and target != _identity_instance_id(kind, entry):
                 instance_tag = f"{instance_tag}→{target}"
+        if instance_tag and failover_forever and failover_forever.get(outline_id):
+            instance_tag = f"{instance_tag}∞"
         if timer is None and not instance_tag:
             continue
         hide_reset = timer is not None and timer.cli == "codex" and timer.deadline > 0

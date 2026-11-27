@@ -113,17 +113,24 @@ class InlineSummaryController:
         event = Event()
         while self.lib.XPending(self.display.dpy):
             self.lib.XNextEvent(self.display.dpy, C.byref(event))
-            if event.type == 4 and event.button.button == 1:
+            if event.type == 4 and event.button.button in (1, 3):
                 panel = next((host.workflow for host in frames.values()
                               if host.workflow.win == event.button.window), None)
-                if panel is not None:
+                if panel is not None and event.button.button == 1:
                     panel.toggle_workflow_details()
                 else:
                     clicked = next((host for host in frames.values()
                                     if getattr(host, "banner", None) is not None
                                     and host.banner.win == event.button.window
                                     and host.banner.clickable), None)
-                    if clicked is not None and clicked.banner.record_click() and on_banner_update is not None:
+                    handler = None
+                    if clicked is not None:
+                        handler = (
+                            clicked.banner.record_click
+                            if event.button.button == 1
+                            else clicked.banner.record_right_click
+                        )
+                    if handler is not None and handler() and on_banner_update is not None:
                         on_banner_update(clicked)
             if event.type != 2:
                 continue
