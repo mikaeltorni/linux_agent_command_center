@@ -459,7 +459,7 @@ def test_popup_size_tracks_focused_window_geometry(monkeypatch):
         DialogFlags=SimpleNamespace(MODAL=1),
         ResponseType=SimpleNamespace(CLOSE=-4, DELETE_EVENT=-5, CANCEL=-6, NONE=0),
         WindowPosition=SimpleNamespace(CENTER=1),
-        PolicyType=SimpleNamespace(AUTOMATIC=1),
+        PolicyType=SimpleNamespace(AUTOMATIC=1, ALWAYS=2),
         ShadowType=SimpleNamespace(IN=1),
         ScrolledWindow=Mock(return_value=scrolled),
         TextView=Mock(return_value=text_view),
@@ -484,15 +484,31 @@ def test_popup_size_tracks_focused_window_geometry(monkeypatch):
     monkeypatch.setattr(session_prompt_history, "ensure_gui_session_env", Mock())
 
     assert session_prompt_history.show_prompt_history_popup("History", ["first"]) == 0
-    active_dialog.set_default_size.assert_called_once_with(900, 540)
-    active_dialog.move.assert_called_with(250, 130)
+    active_dialog.set_default_size.assert_called_once_with(750, 450)
+    active_dialog.move.assert_called_with(325, 175)
+    scrolled.set_policy.assert_called_once_with(2, 1)
     active_window.get_frame_extents.assert_called_once_with()
     display.get_monitor_at_window.assert_not_called()
 
     assert session_prompt_history.show_prompt_history_popup("History", ["first"]) == 0
-    fallback_dialog.set_default_size.assert_called_once_with(1080, 720)
-    fallback_dialog.move.assert_called_with(60, 40)
+    fallback_dialog.set_default_size.assert_called_once_with(900, 600)
+    fallback_dialog.move.assert_called_with(150, 100)
     display.get_primary_monitor.assert_called_once_with()
+    print(None)
+
+
+def test_popup_geometry_never_exceeds_three_quarters_of_the_screen():
+    """Cap the popup at 75% of the reference rect, centered within it.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    full_screen = SimpleNamespace(x=0, y=0, width=2400, height=1600)
+    assert session_prompt_history._popup_geometry(full_screen) == (1800, 1200, 300, 200)
+    tiled_window = SimpleNamespace(x=200, y=100, width=1000, height=600)
+    assert session_prompt_history._popup_geometry(tiled_window) == (750, 450, 325, 175)
+    assert session_prompt_history.POPUP_SCREEN_SHARE == 0.75
     print(None)
 
 

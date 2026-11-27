@@ -2148,11 +2148,13 @@ the shared CLI also supports `agent-command-center transfer --source-session ID 
 
 Run `agent-command-center prompt-history` from a wrapped ACC console to open a
 wide, scrollable popup with each user turn and its last completed agent reply.
-The popup uses 90% of the focused window’s width and height and is centered
-over it, leaving about 5% on each edge. When no active window is available,
-it uses 90% of the primary monitor’s work area. Phrase Automation’s §+H
-history overlay uses the same focused-window sizing and adjusts its page
-length to fit.
+The popup takes at most three quarters (75%) of the screen: it uses 75% of the
+focused window’s width and height and is centered over it, leaving about 12.5%
+on each edge, and when no active window is available it uses 75% of the primary
+monitor’s work area — so it never covers more than 3/4 of the screen. Taller
+content scrolls inside the popup behind an always-visible vertical scrollbar on
+its right edge, like a web page. Phrase Automation’s §+H history overlay uses
+the same focused-window centering and adjusts its page length to fit.
 Codex-family turns show the model and reasoning effort recorded for that prompt;
 these values follow model or effort changes made during the session. JSON `turns`
 include the per-turn `model` and `effort` fields when the transcript records them.

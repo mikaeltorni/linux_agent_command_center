@@ -4,8 +4,10 @@
 
 | Behavior | Public path | Saved case | Independently expected result |
 | --- | --- | --- | --- |
-| ACC dialog uses the focused window dimensions | `show_prompt_history_popup(title, prompts)` → `_run_history_popup` | `tests/test_session_prompt_history.py::test_popup_size_tracks_focused_window_geometry` | Focused frame 1000×600 at (200,100) on a 2400×1600 monitor yields 900×540 at (250,130): a 5% inset on every edge. |
-| Popup falls back when there is no active GDK window | Same public popup path | `tests/test_session_prompt_history.py::test_popup_size_tracks_focused_window_geometry` | Primary work area 1200×800 yields 1080×720 at (60,40). |
+| ACC dialog uses at most three quarters of the focused window | `show_prompt_history_popup(title, prompts)` → `_run_history_popup` → `_popup_geometry` | `tests/test_session_prompt_history.py::test_popup_size_tracks_focused_window_geometry` | Focused frame 1000×600 at (200,100) on a 2400×1600 monitor yields 750×450 at (325,175): 75% of the frame, centered with a 12.5% inset on every edge. |
+| Popup never exceeds 3/4 of the screen and centers within the reference rect | Same public popup path | `tests/test_session_prompt_history.py::test_popup_geometry_never_exceeds_three_quarters_of_the_screen` | Full-screen 2400×1600 rect yields 1800×1200 at (300,200); tiled 1000×600 rect at (200,100) yields 750×450 at (325,175); `POPUP_SCREEN_SHARE` is 0.75. |
+| Popup falls back to the primary monitor when there is no active GDK window | Same public popup path | `tests/test_session_prompt_history.py::test_popup_size_tracks_focused_window_geometry` | Primary work area 1200×800 yields 900×600 at (150,100). |
+| Vertical scrollbar is always visible on the right edge like a web page | Same public popup path | `tests/test_session_prompt_history.py::test_popup_size_tracks_focused_window_geometry` | The scrolled window policy is set to (ALWAYS, AUTOMATIC): a right-side vertical scrollbar, horizontal automatic. |
 
 ## Retained behavior
 
@@ -35,4 +37,4 @@ env -u ACC_CODEX_INSTANCE python3 -m pytest -q tests/test_session_prompt_history
 
 Pytest 9.0.3 is available as `python3 -m pytest`; this task worktree has no `.venv` interpreter.
 
-The previous 80% monitor sizing expectation last applied at c5f1c4c and is superseded by focused-window dimensions. The focused-frame regression uses a much larger 2400×1600 monitor to prove the window controls the result.
+The previous 80% monitor sizing expectation last applied at c5f1c4c and was superseded by focused-window dimensions. The previous 90% share (5% inset) is now superseded by the `POPUP_SCREEN_SHARE = 0.75` cap: the popup never takes more than 3/4 of the screen and taller content scrolls behind the always-visible right-edge scrollbar. The focused-frame regression uses a much larger 2400×1600 monitor to prove the window controls the result.
