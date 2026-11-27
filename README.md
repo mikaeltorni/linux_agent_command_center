@@ -2151,7 +2151,9 @@ wide, scrollable popup with each user turn and its last completed agent reply.
 The popup takes at most three quarters (75%) of the screen: it uses 75% of the
 focused window’s width and height and is centered over it, leaving about 12.5%
 on each edge, and when no active window is available it uses 75% of the primary
-monitor’s work area — so it never covers more than 3/4 of the screen. Taller
+monitor’s work area. A window geometry hint hard-caps it at 75% of the active
+monitor’s work area, so even a window frame larger than the screen — or a manual
+resize — can never push the popup past 3/4 of the screen. Taller
 content scrolls inside the popup behind an always-visible vertical scrollbar on
 its right edge, like a web page. Phrase Automation’s §+H history overlay uses
 the same focused-window centering and adjusts its page length to fit.
