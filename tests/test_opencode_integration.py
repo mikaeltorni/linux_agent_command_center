@@ -84,8 +84,13 @@ def test_cmd_launch_opencode_wraps_through_exec_agent_command(monkeypatch) -> No
     assert "--prompt" in wrapped["command"]
 
 
-def test_cmd_launch_opencode_uses_native_skill_command(monkeypatch, tmp_path) -> None:
-    """OpenCode's provider-specific path receives its slash skill command."""
+def test_cmd_launch_opencode_preserves_prompt_with_selected_skill(monkeypatch, tmp_path) -> None:
+    """Keep the complete OpenCode prompt when a skill is selected globally.
+
+    Parameters: monkeypatch - fixture that isolates runtime lookups; tmp_path - isolated settings and skill source directory.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}, tmp_path={tmp_path}")
     module = load_tracker()
     prompts = tmp_path / "programming-prompts"
     source = prompts / "programming_prompt_rewritten_with_evals" / "prompts" / "programming-skills" / "srp" / "SKILL.md"
@@ -122,6 +127,5 @@ def test_cmd_launch_opencode_uses_native_skill_command(monkeypatch, tmp_path) ->
     result = module.cmd_launch_opencode(module.parse_args(["oca", "fix", "it"]))
 
     assert result == 127
-    launched_prompt = wrapped["command"][-1]
-    assert launched_prompt.startswith("fix it\n\n")
-    assert launched_prompt.endswith("\n\n/srp")
+    assert wrapped["command"][-1] == "fix it"
+    print(None)
