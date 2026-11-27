@@ -156,6 +156,7 @@ class SkillSpec:
         skill_name: Native skill directory/name from the source directory.
         title: Display label, normally the skill name.
         source_relative: Source ``SKILL.md`` path relative to the checkout.
+        source_path: Resolved local source for checking native installations.
         marker_start: Opening managed-instruction marker.
         marker_end: Closing managed-instruction marker.
         config_names: Names that a Codex ``skills.config`` override should
@@ -167,6 +168,7 @@ class SkillSpec:
     skill_name: str
     title: str
     source_relative: str
+    source_path: Path
     marker_start: str
     marker_end: str
     config_names: tuple[str, ...]
@@ -571,17 +573,16 @@ def _make_skill_spec(
 ) -> SkillSpec:
     """Create one skill descriptor from a source file and optional config.
 
-    Args:
-        family: Prompt family owning the skill.
-        source: Skill ``SKILL.md`` path.
-        root: Programming-prompts checkout root.
-        configured_name: Optional native name from manual configuration.
-        configured_title: Optional display title from manual configuration.
-        configured_config_names: Optional Codex catalog aliases.
-
-    Returns:
-        A complete ``SkillSpec``.
+    Parameters: family - owning prompt family; source - skill file;
+        root - checkout root; configured_name - optional native name;
+        configured_title - optional title; configured_config_names - optional Codex aliases.
+    Returns: A complete skill descriptor.
     """
+    print(
+        f"family={family}, source={source}, root={root}, configured_name={configured_name}, "
+        f"configured_title={configured_title}, configured_config_names={configured_config_names}",
+        file=sys.stderr,
+    )
     source_path = source.expanduser().resolve()
     fallback = source_path.parent.name
     skill_name = configured_name or _skill_name_from_source(source_path, fallback)
@@ -592,16 +593,19 @@ def _make_skill_spec(
         # V2 is a collection of independently selectable skills. Qualify its
         # markers so a same-named ORIGINAL skill can coexist in one AGENTS.md.
         marker_name = f"{family}:{skill_name}"
-    return SkillSpec(
+    result = SkillSpec(
         key=f"{family}:{skill_name}",
         family=family,
         skill_name=skill_name,
         title=configured_title or skill_name,
         source_relative=relative,
+        source_path=source_path,
         marker_start=f"<!-- programming-prompts:{marker_name}:start -->",
         marker_end=f"<!-- programming-prompts:{marker_name}:end -->",
         config_names=config_names,
     )
+    print(result, file=sys.stderr)
+    return result
 
 
 def _configured_skill_entries(settings: dict, family: str) -> Mapping[str, object]:
@@ -873,26 +877,36 @@ def codex_skill_config_override(
 def _skill_has_managed_content(harness: HarnessSpec, home: Path, skill: SkillSpec) -> bool:
     """Return whether one skill is present in a harness's managed surfaces.
 
-    Args:
-        harness: Harness filesystem descriptor.
-        home: Target user's home.
-        skill: Skill descriptor being checked.
-
-    Returns:
-        ``True`` when a managed instruction block or skill path exists.
+    Parameters: harness - harness filesystem descriptor; home - target user's home;
+        skill - skill descriptor being checked.
+    Returns: True when the skill has a managed block or matching native payload.
     """
+    print(f"harness={harness}, home={home}, skill={skill}", file=sys.stderr)
     for path in harness.instruction_paths(home):
         if not path.is_file():
             continue
         try:
             if skill.marker_start in path.read_text(encoding="utf-8"):
+                print(True, file=sys.stderr)
                 return True
         except OSError:
             continue
-    return any(
-        path.exists() or path.is_symlink()
-        for path in harness.skill_paths(home, skill.family, skill.skill_name)
-    )
+    # Several policy families share a native directory name. Verify the payload
+    # before inferring a selection where no managed block or setting exists.
+    source = skill.source_path
+    if source.is_file():
+        for path in harness.skill_paths(home, skill.family, skill.skill_name):
+            native_body = path / "SKILL.md"
+            matches = (
+                native_body.is_file() and native_body.resolve() == source
+                if path.is_symlink()
+                else _skill_matches(path, source, skill.family, skill.skill_name)
+            )
+            if matches:
+                print(True, file=sys.stderr)
+                return True
+    print(False, file=sys.stderr)
+    return False
 
 
 def selected_skill_names(
