@@ -834,6 +834,29 @@ def _update_prompt_history_navigation(
     below_label.set_text(below_text)
 
 
+#: Maximum share of the reference rect (focused window, else the monitor work
+#: area) that the history popup may cover. The window rect never exceeds the
+#: screen, so the popup never takes more than this share of the screen; taller
+#: content scrolls behind the always-visible right-edge scrollbar.
+POPUP_SCREEN_SHARE = 0.75
+
+
+def _popup_geometry(rect) -> tuple[int, int, int, int]:
+    """Compute the popup size and top-left corner inside one reference rect.
+
+    Parameters: rect - focused window frame extents or monitor work area exposing x, y, width, and height.
+    Returns: (width, height, popup_x, popup_y) at POPUP_SCREEN_SHARE of the rect, centered within it.
+    """
+    print(f"rect={rect}")
+    width = max(1, int(rect.width * POPUP_SCREEN_SHARE))
+    height = max(1, int(rect.height * POPUP_SCREEN_SHARE))
+    popup_x = rect.x + (rect.width - width) // 2
+    popup_y = rect.y + (rect.height - height) // 2
+    result = (width, height, popup_x, popup_y)
+    print(result)
+    return result
+
+
 def _run_history_popup(title: str, body: str, message_starts: list[int]) -> int:
     """Show conversation with live line counts and message navigation.
 
@@ -852,15 +875,14 @@ def _run_history_popup(title: str, body: str, message_starts: list[int]) -> int:
     rect = active_window.get_frame_extents() if active_window is not None else None
     if rect is None or rect.width <= 0 or rect.height <= 0:
         rect = display.get_primary_monitor().get_workarea()
-    width = max(1, int(rect.width * 0.9))
-    height = max(1, int(rect.height * 0.9))
-    popup_x = rect.x + (rect.width - width) // 2
-    popup_y = rect.y + (rect.height - height) // 2
+    width, height, popup_x, popup_y = _popup_geometry(rect)
     dialog.set_default_size(width, height)
     dialog.add_button("Close", Gtk.ResponseType.CLOSE)
 
     scrolled = Gtk.ScrolledWindow()
-    scrolled.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+    # Vertical scrollbar always visible on the right edge, like a web page;
+    # word wrap makes the horizontal scrollbar unnecessary.
+    scrolled.set_policy(Gtk.PolicyType.ALWAYS, Gtk.PolicyType.AUTOMATIC)
     scrolled.set_shadow_type(Gtk.ShadowType.IN)
     text_view = Gtk.TextView()
     text_view.set_editable(False)
