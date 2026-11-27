@@ -29,7 +29,7 @@ def load_tracker():
     return module
 
 
-@pytest.mark.parametrize("command", ("ca", "cca", "ga", "cla", "oa", "na", "qa", "oca"))
+@pytest.mark.parametrize("command", ("ca", "cca", "ga", "cla", "oa", "na", "qa", "oca", "va"))
 def test_fresh_harness_parsers_accept_repeated_images(tmp_path, command):
     """Every Phrase Automation harness accepts images before a multi-word prompt."""
     tracker = load_tracker()
@@ -55,7 +55,7 @@ def test_fresh_harness_parsers_accept_repeated_images(tmp_path, command):
     assert args.prompt == ["inspect", "both", "images"]
 
 
-@pytest.mark.parametrize("command", ("ca", "cca", "ga", "cla", "oa", "na", "qa", "oca"))
+@pytest.mark.parametrize("command", ("ca", "cca", "ga", "cla", "oa", "na", "qa", "oca", "va"))
 @pytest.mark.parametrize("clipboard_flag", ("-i", "--image-clipboard"))
 def test_fresh_harness_parsers_accept_clipboard_image(command, clipboard_flag):
     """Accept the explicit clipboard shortcut on every fresh launcher parser.
@@ -214,6 +214,33 @@ def test_codex_family_gets_native_images_and_other_harnesses_get_context(tmp_pat
         assert "user-provided image attachments" in prompt
         assert first in prompt and second in prompt
 
+    command, prompt = tracker.apply_image_inputs(
+        "vibe",
+        ["/vibe"],
+        "inspect both images",
+        [first, second],
+    )
+    assert command == ["/vibe"]
+    assert prompt.startswith("inspect both images")
+    assert "user-provided image attachments" in prompt
+    assert f"- @{first}" in prompt and f"- @{second}" in prompt
+
+
+def test_vibe_mentions_quote_paths_with_spaces(tmp_path):
+    """Vibe @-mentions quote whitespace paths the way its own picker does."""
+    tracker = load_tracker()
+    plain = str((tmp_path / "screen.png").resolve())
+    spaced = str((tmp_path / "my screenshot.png").resolve())
+
+    assert tracker._vibe_image_mention(plain) == f"@{plain}"
+    assert tracker._vibe_image_mention(spaced) == f"@'{spaced}'"
+
+    command, prompt = tracker.apply_image_inputs(
+        "vibe", ["/vibe"], "inspect", [spaced]
+    )
+    assert command == ["/vibe"]
+    assert f"- @'{spaced}'" in prompt
+
 
 def test_launch_agent_applies_images_before_runtime_prompt(tmp_path, monkeypatch):
     """The shared launcher applies image inputs to every non-OpenCode runtime."""
@@ -238,7 +265,7 @@ def test_launch_agent_applies_images_before_runtime_prompt(tmp_path, monkeypatch
         lambda kind, _path, _env, command: launches.append((kind, command)),
     )
 
-    for kind in ("codex", "openrouter", "nvidia", "claude", "cline", "grok"):
+    for kind in ("codex", "openrouter", "nvidia", "claude", "cline", "grok", "vibe"):
         tracker.launch_agent(
             kind,
             "inspect this screenshot, then explain",
@@ -252,6 +279,8 @@ def test_launch_agent_applies_images_before_runtime_prompt(tmp_path, monkeypatch
     for kind, command in launches[3:]:
         assert "--image" not in command
         assert image in command[-1]
+    vibe_command = dict(launches)["vibe"]
+    assert f"@{image}" in vibe_command[-1]
 
 
 def test_qwen_queue_retains_images_until_the_gpu_slot_is_ready(tmp_path, monkeypatch):

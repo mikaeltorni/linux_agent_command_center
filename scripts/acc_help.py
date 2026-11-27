@@ -84,7 +84,7 @@ class HarnessFamily:
 HARNESS_FAMILIES: tuple[HarnessFamily, ...] = (
     HarnessFamily(
         kind="vibe", title="Mistral Vibe",
-        summary="Native Vibe; sign in on first launch. va1/vx1, va2/vx2 and up to va9/vx9 start independent sessions sharing the same Vibe login. Use -ml4 with -l/-m/-h, or -53 / -53f with -l/-h/-max. For example: vx2 -53f -max fix tests. Select other aliases with --model or VIBE_ACTIVE_MODEL. Goal mode sends 'Goal:' text, which ACC tracks as the session's active goal (goal indicator and purple run timer); Vibe has no Codex native goal state. -ns disables native skills for the launch; global AGENTS.md remains active.",
+        summary="Native Vibe; sign in on first launch. va1/vx1, va2/vx2 and up to va9/vx9 start independent sessions sharing the same Vibe login. Use -ml4 with -l/-m/-h, or -53 / -53f with -l/-h/-max. For example: vx2 -53f -max fix tests. Select other aliases with --model or VIBE_ACTIVE_MODEL. Goal mode sends 'Goal:' text, which ACC tracks as the session's active goal (goal indicator and purple run timer); Vibe has no Codex native goal state. -ns disables native skills for the launch; global AGENTS.md remains active. Attach images with repeatable --image FILE or -i/--image-clipboard; ACC sends them as @-mentions and declares supports_images on the model overlay, so vision-capable models (-ml4, -53f) receive the images natively.",
         commands=(HarnessCommand("va", "launch Vibe interactively"), HarnessCommand("vx", "alias for va")),
     ),
     HarnessFamily(
@@ -373,7 +373,7 @@ for _pp_harness in ("CA", "CCA", "CLA", "QA", "OA", "NA", "OCA", "GA"):
 # string as registered on the dispatcher subparsers.
 FLAG_DOCS: dict[str, str] = {
     "--image": "attach an image file to the prompt (repeatable)",
-    "-i": "attach a clipboard PNG or JPEG after prompt text on the same line (Codex runtimes)",
+    "-i": "attach a clipboard PNG or JPEG image to the launch; Codex runtimes show it after prompt text on the same line",
     "-g": "force the default /goal prefix on",
     "-ng": "force the default /goal prefix off",
     "-ns": "skip ACC-selected skill instructions for this run",
