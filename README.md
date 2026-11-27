@@ -1843,8 +1843,11 @@ keeps its own announcement.
 When the running count reaches zero without a known completion or rate-limit
 reason, ACC says “All agents finished.” A new tracked turn, an in-flight
 terminal indicator, or a pending answer can arm the next announcement.
-Idle startup, terminal redraws, and goal indicators on completed sessions
-stay quiet. Silent mode mutes these announcements.
+A hook-confirmed in-flight turn on any harness — including Mistral Vibe —
+keeps the running count above zero even while that terminal briefly shows a
+completed footer; only a real turn end, stop, interrupt, or rate-limit wait
+releases it. Idle startup, terminal redraws, and goal indicators on completed
+sessions stay quiet. Silent mode mutes these announcements.
 
 ### Silent mode
 
