@@ -7922,6 +7922,7 @@ def cmd_launch_vibe(args) -> int:
     result = launch_agent("vibe", prompt, model=args.model,
                           reasoning_effort=args.reasoning_effort,
                           note_text=launch_note_text(args, raw_prompt),
+                          image_paths=getattr(args, "images", []),
                           no_skills=getattr(args, "no_skills", False))
     print(result, file=sys.stderr)
     return result
@@ -9945,6 +9946,22 @@ def capture_clipboard_image() -> str:
     return str(image_path)
 
 
+def _vibe_image_mention(path: str) -> str:
+    """Render one absolute image path as a Vibe ``@`` file mention.
+
+    Vibe turns an @-mentioned image file in the prompt into a native image
+    attachment; bare paths stay plain text. Paths with whitespace are quoted
+    the way Vibe's own mention picker inserts them.
+
+    Parameters: path - validated absolute image path.
+    Returns: the @-mention token for the prompt.
+    """
+    print(f"path={path}", file=sys.stderr)
+    result = f"@'{path}'" if any(char.isspace() for char in path) else f"@{path}"
+    print(result, file=sys.stderr)
+    return result
+
+
 def apply_image_inputs(
     kind: str,
     command: list[str],
@@ -9955,31 +9972,34 @@ def apply_image_inputs(
 
     Codex-derived runtimes receive their native repeatable ``--image`` option.
     Their image option accepts multiple values, so ``--`` ends that option
-    before the launch path appends the positional prompt.
-    Other harnesses receive an explicit prompt appendix directing their built-in
-    file/image reader to each absolute cache path.
+    before the launch path appends the positional prompt. Vibe receives
+    ``@``-mentions of each absolute cache path so its image files become native
+    attachments. Other harnesses receive a plain prompt appendix directing
+    their built-in file/image reader to each absolute cache path.
 
-    Args:
-        kind: ACC runtime kind.
-        command: Command prefix before the prompt or resume subcommand.
-        prompt: Enriched agent prompt.
-        image_paths: Validated absolute image paths in user-selected order.
-
-    Returns:
-        A new ``(command, prompt)`` pair containing the image inputs.
+    Parameters: kind - ACC runtime kind; command - command prefix before the prompt or resume subcommand; prompt - enriched agent prompt; image_paths - validated absolute image paths in user-selected order.
+    Returns: a new ``(command, prompt)`` pair containing the image inputs.
     """
+    print(f"kind={kind} command={command} prompt={prompt} image_paths={image_paths}", file=sys.stderr)
     updated_command = list(command)
     if not image_paths:
+        print((updated_command, prompt), file=sys.stderr)
         return updated_command, prompt
     if kind in NATIVE_IMAGE_INPUT_KINDS:
         for image_path in image_paths:
             updated_command.extend(["--image", image_path])
         updated_command.append("--")
         append_log(f"image inputs attached kind={kind} count={len(image_paths)} mode=native")
+        print((updated_command, prompt), file=sys.stderr)
         return updated_command, prompt
-    rendered_paths = "\n".join(f"- {json.dumps(path)}" for path in image_paths)
+    if kind == "vibe":
+        rendered_paths = "\n".join(f"- {_vibe_image_mention(path)}" for path in image_paths)
+        append_log(f"image inputs attached kind={kind} count={len(image_paths)} mode=mention")
+    else:
+        rendered_paths = "\n".join(f"- {json.dumps(path)}" for path in image_paths)
+        append_log(f"image inputs attached kind={kind} count={len(image_paths)} mode=prompt")
     updated_prompt = f"{prompt}\n\n{IMAGE_CONTEXT_HEADER}\n{rendered_paths}"
-    append_log(f"image inputs attached kind={kind} count={len(image_paths)} mode=prompt")
+    print((updated_command, updated_prompt), file=sys.stderr)
     return updated_command, updated_prompt
 
 
@@ -10699,15 +10719,16 @@ def _build_parser():
     parser_va.add_argument("--help", action="help")
     _add_goal_flags(parser_va)
     _add_note_flags(parser_va)
+    _add_image_flags(parser_va)
     parser_va.add_argument("-sg", "--supergoal", dest="supergoal_repo", default="")
     vibe_models = parser_va.add_mutually_exclusive_group()
     vibe_models.add_argument("--model", default="", help="Vibe model alias (VIBE_ACTIVE_MODEL)")
-    for flag, label, alias, _, levels in VIBE_MODELS:
+    for flag, label, alias, _, levels, _vision in VIBE_MODELS:
         vibe_models.add_argument(flag, dest="model", action="store_const", const=alias,
                                  help=f"{label} ({alias}), thinking: {', '.join(levels)}")
     vibe_efforts = parser_va.add_mutually_exclusive_group()
     for effort in effort_specs():
-        if any(effort.name in levels for _, _, _, _, levels in VIBE_MODELS):
+        if any(effort.name in levels for *_, levels, _vision in VIBE_MODELS):
             vibe_efforts.add_argument(*effort.flags, dest="reasoning_effort", action="store_const",
                                       const=effort.name, help=f"use {effort.name} thinking with a supported Vibe model")
     parser_va.add_argument("prompt", nargs=argparse.REMAINDER)

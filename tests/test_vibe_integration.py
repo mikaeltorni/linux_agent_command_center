@@ -28,7 +28,7 @@ def test_vibe_commands_are_in_public_help():
         cwd=ROOT, env={**os.environ, "PYTHONPATH": str(ROOT / "scripts")},
         text=True, capture_output=True, check=True,
     ).stdout
-    for flag in ("-ml4", "-53", "-53f", "-l", "-m", "-h", "-max"):
+    for flag in ("-ml4", "-53", "-53f", "-l", "-m", "-h", "-max", "--image", "--image-clipboard"):
         assert re.search(rf"(?<![\w-]){flag}(?![\w-])", detail), flag
     assert "Mistral Medium 3.5" not in detail
     print(None)
@@ -61,6 +61,41 @@ def test_public_vibe_launch_aliases_accept_empty_and_multiword_prompts(monkeypat
         kind, prompt = launches[-1]
         assert kind == "vibe", tokens
         assert (expected in prompt if expected else prompt == ""), tokens
+    print(None)
+
+
+def test_vibe_launch_forwards_image_attachments(monkeypatch, tmp_path):
+    """Route va --image / -i attachments into the shared launch path.
+
+    Parameters: monkeypatch - isolated substitutes for terminal and runtime effects; tmp_path - image location.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from importlib.machinery import SourceFileLoader
+    import sys
+
+    sys.path.insert(0, str(ROOT / "scripts"))
+    spec = importlib.util.spec_from_loader("vibe_image_tracker_test", SourceFileLoader("vibe_image_tracker_test", str(ROOT / "scripts/codex-agent-tracker")))
+    tracker = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tracker)
+    launches = []
+    monkeypatch.setattr(tracker, "launch_agent", lambda kind, prompt, **kwargs: launches.append((kind, prompt, kwargs)) or 0)
+    monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda *args: None)
+    monkeypatch.setattr(tracker, "summarized_prompt_title", lambda *args, **kwargs: "test")
+    monkeypatch.setattr(tracker, "resolve_project_root", lambda *args: str(ROOT))
+    monkeypatch.setattr(tracker, "launch_feature_key", lambda: "test")
+    image = tmp_path / "shot.png"
+    image.write_bytes(b"png")
+    resolved = str(image.resolve())
+
+    args = tracker.parse_args(["va", "--image", resolved, "inspect", "the", "screenshot"])
+    assert args.images == [resolved]
+    assert args.func(args) == 0
+    kind, prompt, kwargs = launches[-1]
+    assert kind == "vibe"
+    assert kwargs["image_paths"] == [resolved]
+    assert "inspect the screenshot" in prompt
     print(None)
 
 
@@ -184,10 +219,10 @@ def test_vibe_runtime_forwards_model_as_environment(monkeypatch):
     assert "--model" not in command and "-m" not in command
     monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda *args: None)
     monkeypatch.setattr(tracker, "summarized_prompt_title", lambda *args, **kwargs: "test")
-    for alias, flag, model, provider_id, levels in (
-        ("va", "-ml4", "mistral-large-4-0-3", "mistral-large-4-0", ("low", "medium", "high")),
-        ("vx1", "-53", "glm-5-3", "zai-glm-5-3", ("low", "high", "max")),
-        ("vx2", "-53f", "zai-glm-5-3-flash", "zai-glm-5-3-flash", ("low", "high", "max")),
+    for alias, flag, model, provider_id, levels, vision in (
+        ("va", "-ml4", "mistral-large-4-0-3", "mistral-large-4-0", ("low", "medium", "high"), True),
+        ("vx1", "-53", "glm-5-3", "zai-glm-5-3", ("low", "high", "max"), False),
+        ("vx2", "-53f", "zai-glm-5-3-flash", "zai-glm-5-3-flash", ("low", "high", "max"), True),
     ):
         for level in levels:
             effort_flag = "-max" if level == "max" else "-" + level[0]
@@ -198,6 +233,7 @@ def test_vibe_runtime_forwards_model_as_environment(monkeypatch):
             prefix = f"VIBE_MODELS__{model}__"
             assert env[prefix + "THINKING"] == level
             assert env[prefix + "NAME"] == provider_id
+            assert env[prefix + "SUPPORTS_IMAGES"] == ("true" if vision else "false")
             assert command[-1].endswith("fix tests")
         unsupported = "--max" if flag == "-ml4" else "--medium"
         args = tracker.parse_args([alias, flag, unsupported])

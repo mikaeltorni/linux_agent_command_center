@@ -59,18 +59,22 @@ REASONING_EFFORTS = (
 EFFORT_LADDER = tuple(effort.name for effort in REASONING_EFFORTS)
 
 # Vibe's interactive picker aliases can differ from the provider's model ids.
+# The last field is the model's vision capability from Mistral's model catalog:
+# without it the env overlay leaves supports_images unset and Vibe offers the
+# active model no images.
 VIBE_MODELS = (
-    ("-ml4", "Mistral Large 4", "mistral-large-4-0-3", "mistral-large-4-0", ("low", "medium", "high")),
-    ("-53", "GLM-5.3", "glm-5-3", "zai-glm-5-3", ("low", "high", "max")),
-    ("-53f", "GLM-5.3 Flash", "zai-glm-5-3-flash", "zai-glm-5-3-flash", ("low", "high", "max")),
+    ("-ml4", "Mistral Large 4", "mistral-large-4-0-3", "mistral-large-4-0", ("low", "medium", "high"), True),
+    ("-53", "GLM-5.3", "glm-5-3", "zai-glm-5-3", ("low", "high", "max"), False),
+    ("-53f", "GLM-5.3 Flash", "zai-glm-5-3-flash", "zai-glm-5-3-flash", ("low", "high", "max"), True),
 )
 
 
 def vibe_model_environment(model: str | None, effort: str | None) -> dict[str, str]:
-    """Build the native interactive Vibe model and thinking overrides.
+    """Build the native interactive Vibe model, thinking and image-support overrides.
 
     Parameters: model - explicit Vibe alias; effort - requested thinking level.
-    Returns: overrides for the Vibe process and tracked session.
+    Returns: overrides for the Vibe process and tracked session, including the
+    model's SUPPORTS_IMAGES flag so vision-capable models receive image input.
     """
     print(f"model={model} effort={effort}", file=sys.stderr)
     result = {"VIBE_ACTIVE_MODEL": model} if model else {}
@@ -79,10 +83,12 @@ def vibe_model_environment(model: str | None, effort: str | None) -> dict[str, s
         preset = next((row for row in VIBE_MODELS if row[2] == selected), None)
         if preset is None:
             raise ValueError("Vibe thinking flags require -ml4, -53, -53f or the corresponding model alias")
-        flag, label, alias, provider_id, levels = preset
+        flag, label, alias, provider_id, levels, supports_images = preset
         if effort not in levels:
             raise ValueError(f"{label} ({flag}) supports {', '.join(levels)} thinking")
         # Vibe validates a model's identity fields before merging this overlay.
+        # SUPPORTS_IMAGES keeps the overlay a complete entry: without it the
+        # merged model reports supports_images=None and Vibe offers no images.
         prefix = f"VIBE_MODELS__{alias}__"
         result.update({
             "VIBE_ACTIVE_MODEL": alias,
@@ -90,6 +96,7 @@ def vibe_model_environment(model: str | None, effort: str | None) -> dict[str, s
             prefix + "NAME": provider_id,
             prefix + "PROVIDER": "mistral",
             prefix + "THINKING": effort,
+            prefix + "SUPPORTS_IMAGES": "true" if supports_images else "false",
         })
     print(result, file=sys.stderr)
     return result
