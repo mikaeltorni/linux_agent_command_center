@@ -1399,6 +1399,40 @@ def test_limit_forecasts_show_local_time_color_and_reset_difference(monkeypatch,
     print(None)
 
 
+def test_projected_limit_line_shows_countdown_timer_in_panel_format():
+    """Format the projected-limit countdown like the panel's other timers.
+
+    Parameters: none.
+    Returns: None.
+    """
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("afk_projected_timer", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    now = 1794480000
+    print(f"now={now}")
+    cases = [
+        (now + 3599, "59:59"),
+        (now + 1800, "30:00"),
+        (now + 3600, "1h0m"),
+        (now + 16920, "4h42m"),
+        (now + 37 * 3600, "1d13h"),
+    ]
+    for deadline, timer in cases:
+        print(f"deadline={deadline} timer={timer}")
+        window = {"exhaustion_state": "active", "exhaustion_at": deadline,
+                  "exhaustion_valid_until": now + 30, "resets_at": now + 10800}
+        text, color = module.quota_rate_text(window, now, False, True)
+        assert text.startswith("Projected limit") and f"  ·  {timer}" in text, (deadline, text)
+    window = {"exhaustion_state": "active", "exhaustion_at": now + 16920,
+              "exhaustion_valid_until": now + 30}
+    text, color = module.quota_rate_text(window, now, False, True)
+    assert "  ·  4h42m" in text and "reset" not in text, text
+    text, color = module.quota_rate_text({"exhaustion_state": "flat", "exhaustion_valid_until": now + 30}, now, False, True)
+    assert text == "Observed rate · 0%/h", text
+    print(None)
+
+
 def test_afk_hides_unmeasured_and_expired_limit_projections(monkeypatch, tmp_path):
     """Keep current forecasts green at reset and hide unsupported projections.
 
