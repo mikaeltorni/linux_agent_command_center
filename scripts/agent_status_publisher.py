@@ -2052,13 +2052,23 @@ def completion_running_tokens(
     """
     print(f"entries={entries} was_running={was_running} previous_tokens={previous_tokens}")
     inferred_reasons = {REASON_RECENT_PANE_ACTIVITY, "empty-prompt-grace", "inactive-shell-grace"}
+    # STOPPED/INTERRUPTED are deliberate endings and a RATE wait is announced
+    # through the combined rate path, so an in-flight turn flag does not
+    # sustain a cycle in those phases.
+    terminal_phases = {PHASE_STOPPED, PHASE_INTERRUPTED, "RATE"}
     running = set()
     for row in entries:
         token = row.get("run_token") or row.get("key") or row.get("tmux_name") or ""
         phase = row.get("phase")
         reason = row.get("phase_reason")
-        if phase == PHASE_RUNNING and (
-            row.get("active_turn") or reason not in inferred_reasons
+        if row.get("active_turn") and phase not in terminal_phases:
+            # A hook-confirmed in-flight turn is direct evidence for every
+            # harness, including Vibe: its pane can briefly show a completion
+            # footer while the turn is still active, and its goal flag stays
+            # set after that prompt completes.
+            running.add(token)
+        elif phase == PHASE_RUNNING and (
+            reason not in inferred_reasons
             or (was_running and token in previous_tokens)
         ):
             running.add(token)
