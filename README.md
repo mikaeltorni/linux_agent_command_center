@@ -2657,6 +2657,12 @@ persisted in `~/.local/state/codex-agent-tracker/settings.json` under
 `programming_prompts`; `default_skills` records the installation baseline from
 `ACC_PP_DEFAULT_SKILLS`. Reinstallation preserves configured choices.
 
+Original and V2 policies can share a native skill name. For a policy with no
+saved selection, ACC checks its managed instruction block or matches the
+installed skill to its source. When a source has been retired, `acc pp disable`
+can remove a managed copy whose contents match its saved instruction snapshot.
+Edited skill copies are kept.
+
 Fresh installs enable only real V2 policies with positive archived evaluation
 evidence. `debug_logs` stays selectable but outside the default until its
 focused positive run is scored. `logging-vague` is an evaluation control and
