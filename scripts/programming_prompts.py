@@ -1391,34 +1391,43 @@ def _install_skills(
 def _remove_skills(
     spec: HarnessSpec,
     home: Path,
-    source: Path | None,
+    source: Path,
     version: str = "original",
     skill_name: str | None = None,
     previous_bodies: tuple[str, ...] = (),
 ) -> bool:
     """Remove managed paths, using their prior block when source was retired.
 
-    Parameters: spec/home - harness target; source - optional canonical file;
-    version/skill_name - selected skill; previous_bodies - owned block payloads.
+    Parameters: spec - harness descriptor; home - harness user's home;
+    source - canonical path even if the file has been retired;
+    version - selected policy family; skill_name - native skill name;
+    previous_bodies - owned block payloads.
     Returns: whether any managed path was removed.
     """
+    print(
+        f"spec={spec}, home={home}, source={source}, version={version}, "
+        f"skill_name={skill_name}, previous_bodies={previous_bodies}",
+        file=sys.stderr,
+    )
     changed = False
+    source_present = source.is_file()
     for target in spec.skill_paths(home, version, skill_name):
         matches = _skill_matches(target, source, version, skill_name)
-        if not matches and source is None and target.is_dir() and not target.is_symlink():
+        if not matches and not source_present and target.is_dir() and not target.is_symlink():
             installed = target / "SKILL.md"
             try:
-                matches = installed.read_text(encoding="utf-8").strip() in previous_bodies
-            except OSError:
+                matches = _previous_source_matches(installed, source, version, skill_name, previous_bodies)
+            except (OSError, ValueError):
                 matches = False
         if not matches:
             continue
-        logger.info("removing managed skill path=%s source_present=%s", target, source is not None)
+        logger.info("removing managed skill path=%s source_present=%s", target, source_present)
         if target.is_symlink() or target.is_file():
             target.unlink()
         else:
             shutil.rmtree(target)
         changed = True
+    print(changed, file=sys.stderr)
     return changed
 
 
@@ -1801,27 +1810,22 @@ def apply_action(
     skill_selectors: Iterable[str] | None = None,
     append_log: LogFunction = noop_log,
 ) -> OperationResult:
-    """Enable or disable native programming prompts for selected harnesses.
+    """Configure, report, or rebuild native programming policies.
 
-    Args:
-        action: ``enable`` or ``disable``. ``status`` is accepted for callers
-            that only need the final report and performs no filesystem changes.
-        version: ``original`` or ``v2``; retained for compatibility.
-        versions: Families to operate on together.
-        both: Convenience flag selecting ORIGINAL and V2 together.
-        selectors: Harness names such as ``ca`` and ``cca``. Empty selectors
-            target every harness unless per-harness environment variables exist.
-        skill_selectors: Optional repeatable skill names. With no selectors,
-            every skill currently discovered in the selected families is used.
-        home: Target user's home; defaults to ``Path.home()``.
-        source: Authoritative ``SKILL.md`` for the selected version.
-        settings_path: Persistent settings file; defaults below ``home``.
-        environ: Environment mapping used for ``ACC_PP_<HARNESS>`` controls.
-        append_log: Tracker-facing logger for action and boundary diagnostics.
-
-    Returns:
-        An ``OperationResult`` containing every harness's final effective state.
+    Parameters: action - enable, disable, status, or rebuild; selectors - target harness names;
+        home - target user's home; source - optional authoritative skill file;
+        settings_path - persistent settings file; environ - harness controls;
+        version - selected family; versions - families to operate on together;
+        both - select original and V2 together; skill_selectors - optional names within the families;
+        append_log - tracker-facing logging callback.
+    Returns: every harness's final effective policy state.
     """
+    print(
+        f"action={action}, selectors={selectors}, home={home}, source={source}, "
+        f"settings_path={settings_path}, environment_keys={None if environ is None else tuple(environ)}, "
+        f"version={version}, versions={versions}, both={both}, skill_selectors={skill_selectors}, append_log={append_log}",
+        file=sys.stderr,
+    )
     normalized_action = (action or "").strip().lower()
     if normalized_action not in ACTION_NAMES:
         raise ProgrammingPromptError("pp action must be enable, disable, or status")
@@ -1875,7 +1879,7 @@ def apply_action(
         logger.info("using retired generic skill descriptor for cleanup")
     selected_skills = _select_skills(skills_by_family, selected_families, normalized_skill_selectors)
     if normalized_action == "status":
-        return _build_result(
+        result = _build_result(
             normalized_action,
             (),
             env_overrides,
@@ -1885,12 +1889,16 @@ def apply_action(
             selected_families[-1],
             skills_by_family,
         )
+        print(result, file=sys.stderr)
+        return result
     if normalized_action == "rebuild":
         targets = cli_selectors or HARNESS_NAMES
         for name in targets:
             save_instruction_snapshot(HARNESS_BY_NAME[name], target_home, settings, skills_by_family, environ=env)
-        return _build_result(normalized_action, targets, env_overrides, target_home, settings,
-                             controls_by_version, selected_families[-1], skills_by_family)
+        result = _build_result(normalized_action, targets, env_overrides, target_home, settings,
+                               controls_by_version, selected_families[-1], skills_by_family)
+        print(result, file=sys.stderr)
+        return result
     missing_families = [family for family in selected_families if not selected_skills.get(family)]
     if normalized_action == "enable" and missing_families and not normalized_skill_selectors:
         family = missing_families[0]
@@ -1966,7 +1974,7 @@ def apply_action(
                     _remove_skills(
                         harness,
                         target_home,
-                        skill_source if skill_source.is_file() else None,
+                        skill_source,
                         family,
                         skill.skill_name,
                         tuple(previous_bodies),
@@ -1983,7 +1991,7 @@ def apply_action(
     for name in changed:
         save_instruction_snapshot(HARNESS_BY_NAME[name], target_home, settings, skills_by_family, environ=env)
     _write_settings(settings_file, settings)
-    return _build_result(
+    result = _build_result(
         normalized_action,
         tuple(changed),
         env_overrides,
@@ -1993,3 +2001,5 @@ def apply_action(
         selected_families[-1],
         skills_by_family,
     )
+    print(result, file=sys.stderr)
+    return result
