@@ -974,13 +974,14 @@ class WorkflowProgressSpec:
         print(result)
         return result
 
-    def text(self, now: float | None = None) -> str:
+    def text(self, now: float | None = None, *, details: bool = True) -> str:
         """Show measured progress with grouped feature descriptions or startup state.
 
-        Parameters: self - progress specification; now - optional display time.
-        Returns: status and description sections, a blank line and observed session skill names.
+        Parameters: self - progress specification; now - optional display time;
+            details - whether to include task descriptions, skips, and observed skills.
+        Returns: the live headline alone or the expanded workflow text.
         """
-        print(f"self={object.__repr__(self)} now={now}")
+        print(f"self={object.__repr__(self)} now={now} details={details}")
         if self.awaiting_plan and self.interaction_mode == 'question':
             result = 'Question answered' if self.interaction_state == 'complete' else 'Question'
         elif self.awaiting_plan:
@@ -990,13 +991,15 @@ class WorkflowProgressSpec:
             label = progress.label
             estimate_label = task_estimate_label({'task_time_estimate': {'status': 'estimated', 'label': self.estimate_label}})
             caption = f"{label} · {estimate_label}" if label and estimate_label else label
-            descriptions = workflow_description_lines(progress, self.code_summaries, self.feature_estimates)
-            if label == 'Complete' and descriptions:
-                caption = ''
-            skip_lines = [wrapped for line in progress.skipped_text.splitlines()
-                          for wrapped in textwrap.wrap(line, width=64)]
-            result = "\n".join([caption, *skip_lines, *descriptions]).strip('\n')
-        if self.loaded_skills:
+            result = caption
+            if details:
+                descriptions = workflow_description_lines(progress, self.code_summaries, self.feature_estimates)
+                if label == 'Complete' and descriptions:
+                    caption = ''
+                skip_lines = [wrapped for line in progress.skipped_text.splitlines()
+                              for wrapped in textwrap.wrap(line, width=64)]
+                result = "\n".join([caption, *skip_lines, *descriptions]).strip('\n')
+        if details and self.loaded_skills:
             result += '\n\n' + '\n'.join(textwrap.wrap(', '.join(self.loaded_skills), width=64))
         print(result)
         return result
@@ -1896,7 +1899,7 @@ class TerminalBannerHost:
     _clicked_target: tuple[int, int] | None = None
 
     def _set_workflow_clickable(self, enabled: bool) -> None:
-        """Bind left-click to the entire completed workflow window.
+        """Bind left-click to the entire workflow window when it has details.
 
         Parameters: self - banner host; enabled - whether the panel has collapsible details.
         Returns: None.
@@ -1920,7 +1923,7 @@ class TerminalBannerHost:
         print(None)
 
     def toggle_workflow_details(self) -> None:
-        """Flip detail visibility for the next placement of a visible completion box.
+        """Flip detail visibility for the next placement of a visible workflow box.
 
         Parameters: self - banner host for the clicked X11 window.
         Returns: None.
@@ -2131,8 +2134,8 @@ class TerminalBannerHost:
             self.hide()
             print(0)
             return 0
-        caption = self.spec.progress.label if workflow and not self.spec.awaiting_plan else ""
-        clickable = caption in {"Complete", "Question answered · Complete"} and (
+        caption = self.spec.text(moment, details=False) if workflow else status_text
+        clickable = workflow and not self.spec.awaiting_plan and bool(caption) and (
             status_text != caption or bool(self.spec.loaded_skills)
         )
         collapsed = clickable and self._workflow_collapsed

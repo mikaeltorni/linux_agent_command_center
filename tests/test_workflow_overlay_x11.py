@@ -11,6 +11,7 @@ from unittest.mock import patch
 import pytest
 
 import kitty_outline_helper as helper
+from agent_workflow_status import WorkflowMicrostep
 from summary_inline_x11 import InlineSummaryController
 
 
@@ -27,7 +28,7 @@ def workflow_display(monkeypatch):
     read_fd, write_fd = os.pipe()
     with os.fdopen(read_fd, "rb") as number, os.fdopen(write_fd, "wb") as ready:
         with subprocess.Popen(
-            ["Xvfb", "-displayfd", str(ready.fileno()), "-screen", "0", "1024x768x24",
+            ["Xvfb", "-displayfd", str(ready.fileno()), "-screen", "0", "1600x1000x24",
              "-nolisten", "tcp"], pass_fds=(ready.fileno(),),
         ) as server:
             try:
@@ -45,6 +46,70 @@ def workflow_display(monkeypatch):
                     display.close()
             finally:
                 server.terminate()
+    print(None)
+
+
+@pytest.mark.parametrize("width,height", [(640, 360), (1280, 880)])
+def test_active_workflow_details_toggle_on_real_clicks(workflow_display, width, height):
+    """Hide Todo and Completed while the workflow keeps updating, then reopen them.
+
+    Parameters: workflow_display - disposable X11 display; width and height - terminal size.
+    Returns: None.
+    """
+    print(f"workflow_display={workflow_display} width={width} height={height}")
+    display = workflow_display
+    offset = (0, 0, width, height)
+    parent = display.create_strip((0, 0, 0), 1)
+    display.place(parent, *offset, (0, 0, 0), 1)
+    panel = helper.TerminalBannerHost(display, "active", align="right", y_offset=helper.WORKFLOW_PANEL_TOP)
+    frame = SimpleNamespace(spec=SimpleNamespace(x11_id=parent), workflow=panel)
+    controller = InlineSummaryController(display, helper._X11, None, None)
+    spec = helper.WorkflowProgressSpec(
+        (("Write documentation", "in_progress"),),
+        (
+            WorkflowMicrostep(1, "Write documentation", "Review install", "complete", ""),
+            WorkflowMicrostep(2, "Write documentation", "Update README", "in_progress", ""),
+            WorkflowMicrostep(3, "Write documentation", "Commit README", "pending", ""),
+        ),
+        estimate_label="~3m left",
+        loaded_skills=("setup-repository-guidelines",),
+    )
+    panel.update_spec(spec)
+    with patch.object(panel, "_paint", wraps=panel._paint) as paint:
+        panel.place(0, 0, width, 4, parent, offset, now=1)
+        expanded = display.window_geometry(panel.win)
+        text = paint.call_args.args[0]
+        assert "Todo:\nCommit README" in text
+        assert "Completed:\nReview install" in text
+        assert "setup-repository-guidelines" in text
+        subprocess.run(
+            ["xdotool", "mousemove", "--window", str(panel.win), "6", str(expanded[3] - 3), "click", "1"],
+            check=True, timeout=5,
+        )
+        controller.poll({"active": frame})
+        panel.place(0, 0, width, 4, parent, offset, now=2)
+        collapsed = display.window_geometry(panel.win)
+        assert collapsed[3] < expanded[3]
+        assert paint.call_args.args[0] == "Write documentation · Update README 1 out of 3 · ~3m left"
+
+        panel.update_spec(replace(
+            spec, estimate_label="~2m left", microsteps=(
+                spec.microsteps[0],
+                replace(spec.microsteps[1], status="complete"),
+                replace(spec.microsteps[2], status="in_progress"),
+            ),
+        ))
+        panel.place(0, 0, width, 4, parent, offset, now=3)
+        assert paint.call_args.args[0] == "Write documentation · Commit README 2 out of 3 · ~2m left"
+        subprocess.run(
+            ["xdotool", "mousemove", "--window", str(panel.win), "6", "6", "click", "1"],
+            check=True, timeout=5,
+        )
+        controller.poll({"active": frame})
+        panel.place(0, 0, width, 4, parent, offset, now=4)
+        reopened = paint.call_args.args[0]
+        assert "Completed:\nReview install\nUpdate README" in reopened
+        assert "setup-repository-guidelines" in reopened
     print(None)
 
 
