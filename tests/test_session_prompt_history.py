@@ -422,6 +422,25 @@ def test_escape_and_close_responses_dismiss_the_history_popup_successfully():
     assert session_prompt_history._popup_response_status(0, (-4, -6, -7)) == 0
 
 
+class _FakeGeometry:
+    """Capture the max size hints a window receives.
+
+    Parameters: none (constructor).
+    Returns: instance with max_width and max_height attributes.
+    """
+
+    def __init__(self):
+        """Initialize the hint fields to unset sentinels.
+
+        Parameters: self - the geometry double.
+        Returns: None.
+        """
+        print(f"self={self}")
+        self.max_width = -1
+        self.max_height = -1
+        print(self)
+
+
 def test_popup_size_tracks_focused_window_geometry(monkeypatch):
     """Size the public popup from focused frame extents with a primary fallback.
 
@@ -470,6 +489,7 @@ def test_popup_size_tracks_focused_window_geometry(monkeypatch):
         Display=SimpleNamespace(get_default=Mock(return_value=display)),
         Screen=SimpleNamespace(get_default=Mock(return_value=screen)),
         ModifierType=SimpleNamespace(CONTROL_MASK=1),
+        Geometry=_FakeGeometry,
         keyval_name=Mock(),
     )
     repository = ModuleType("gi.repository")
@@ -488,12 +508,16 @@ def test_popup_size_tracks_focused_window_geometry(monkeypatch):
     active_dialog.move.assert_called_with(325, 175)
     scrolled.set_policy.assert_called_once_with(2, 1)
     active_window.get_frame_extents.assert_called_once_with()
-    display.get_monitor_at_window.assert_not_called()
+    display.get_monitor_at_window.assert_called_once_with(active_window)
+    hints = active_dialog.set_geometry_hints.call_args[0][1]
+    assert (hints.max_width, hints.max_height) == (1800, 1200)
 
     assert session_prompt_history.show_prompt_history_popup("History", ["first"]) == 0
     fallback_dialog.set_default_size.assert_called_once_with(900, 600)
     fallback_dialog.move.assert_called_with(150, 100)
     display.get_primary_monitor.assert_called_once_with()
+    fallback_hints = fallback_dialog.set_geometry_hints.call_args[0][1]
+    assert (fallback_hints.max_width, fallback_hints.max_height) == (900, 600)
     print(None)
 
 
@@ -504,11 +528,34 @@ def test_popup_geometry_never_exceeds_three_quarters_of_the_screen():
     Returns: None.
     """
     print("parameters=none")
+    screen = SimpleNamespace(x=0, y=0, width=2400, height=1600)
     full_screen = SimpleNamespace(x=0, y=0, width=2400, height=1600)
-    assert session_prompt_history._popup_geometry(full_screen) == (1800, 1200, 300, 200)
+    assert session_prompt_history._popup_geometry(full_screen, screen) == (1800, 1200, 300, 200)
     tiled_window = SimpleNamespace(x=200, y=100, width=1000, height=600)
-    assert session_prompt_history._popup_geometry(tiled_window) == (750, 450, 325, 175)
+    assert session_prompt_history._popup_geometry(tiled_window, screen) == (750, 450, 325, 175)
     assert session_prompt_history.POPUP_SCREEN_SHARE == 0.75
+    print(None)
+
+
+def test_popup_geometry_caps_at_three_quarters_of_the_screen_workarea():
+    """Hard-cap the popup at 75% of the monitor work area, not the window frame.
+
+    A focused window's frame extents can exceed the screen (decorations,
+    overscan); the popup must still never take more than 75% of the screen
+    vertically or horizontally.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    screen = SimpleNamespace(x=0, y=0, width=2400, height=1600)
+    oversized_frame = SimpleNamespace(x=-16, y=-8, width=2432, height=1648)
+    width, height, popup_x, popup_y = session_prompt_history._popup_geometry(oversized_frame, screen)
+    assert (width, height) == (1800, 1200)
+    assert height <= int(screen.height * 0.75)
+    assert width <= int(screen.width * 0.75)
+    assert (popup_x, popup_y) == (300, 216)
+    assert session_prompt_history._screen_cap(screen) == (1800, 1200)
     print(None)
 
 

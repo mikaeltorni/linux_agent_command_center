@@ -834,22 +834,38 @@ def _update_prompt_history_navigation(
     below_label.set_text(below_text)
 
 
-#: Maximum share of the reference rect (focused window, else the monitor work
-#: area) that the history popup may cover. The window rect never exceeds the
-#: screen, so the popup never takes more than this share of the screen; taller
-#: content scrolls behind the always-visible right-edge scrollbar.
+#: Maximum share of the screen (monitor work area) that the history popup may
+#: cover. The popup is sized at this share of the focused window but hard-capped
+#: at this share of the screen, so it never takes more than 3/4 of the screen;
+#: taller content scrolls behind the always-visible right-edge scrollbar.
 POPUP_SCREEN_SHARE = 0.75
 
 
-def _popup_geometry(rect) -> tuple[int, int, int, int]:
+def _screen_cap(screen_rect) -> tuple[int, int]:
+    """Compute the hard maximum popup size from one monitor work area.
+
+    Parameters: screen_rect - monitor work area exposing width and height.
+    Returns: (max_width, max_height) at POPUP_SCREEN_SHARE of the work area.
+    """
+    print(f"screen_rect={screen_rect}")
+    result = (
+        max(1, int(screen_rect.width * POPUP_SCREEN_SHARE)),
+        max(1, int(screen_rect.height * POPUP_SCREEN_SHARE)),
+    )
+    print(result)
+    return result
+
+
+def _popup_geometry(rect, screen_rect) -> tuple[int, int, int, int]:
     """Compute the popup size and top-left corner inside one reference rect.
 
-    Parameters: rect - focused window frame extents or monitor work area exposing x, y, width, and height.
-    Returns: (width, height, popup_x, popup_y) at POPUP_SCREEN_SHARE of the rect, centered within it.
+    Parameters: rect - focused window frame extents exposing x, y, width, and height; screen_rect - monitor work area whose POPUP_SCREEN_SHARE share is the hard size cap.
+    Returns: (width, height, popup_x, popup_y) at POPUP_SCREEN_SHARE of the rect, capped at POPUP_SCREEN_SHARE of screen_rect, centered within the rect.
     """
-    print(f"rect={rect}")
-    width = max(1, int(rect.width * POPUP_SCREEN_SHARE))
-    height = max(1, int(rect.height * POPUP_SCREEN_SHARE))
+    print(f"rect={rect} screen_rect={screen_rect}")
+    max_width, max_height = _screen_cap(screen_rect)
+    width = min(max(1, int(rect.width * POPUP_SCREEN_SHARE)), max_width)
+    height = min(max(1, int(rect.height * POPUP_SCREEN_SHARE)), max_height)
     popup_x = rect.x + (rect.width - width) // 2
     popup_y = rect.y + (rect.height - height) // 2
     result = (width, height, popup_x, popup_y)
@@ -873,10 +889,21 @@ def _run_history_popup(title: str, body: str, message_starts: list[int]) -> int:
     display = Gdk.Display.get_default()
     active_window = Gdk.Screen.get_default().get_active_window()
     rect = active_window.get_frame_extents() if active_window is not None else None
+    monitor = display.get_monitor_at_window(active_window) if active_window is not None else None
+    screen_rect = monitor.get_workarea() if monitor is not None else None
+    if screen_rect is None or screen_rect.width <= 0 or screen_rect.height <= 0:
+        screen_rect = display.get_primary_monitor().get_workarea()
     if rect is None or rect.width <= 0 or rect.height <= 0:
-        rect = display.get_primary_monitor().get_workarea()
-    width, height, popup_x, popup_y = _popup_geometry(rect)
+        rect = screen_rect
+    width, height, popup_x, popup_y = _popup_geometry(rect, screen_rect)
     dialog.set_default_size(width, height)
+    # Hard cap: even when the window manager or the content's minimum size would
+    # enlarge the dialog, never let it exceed POPUP_SCREEN_SHARE of the screen.
+    max_width, max_height = _screen_cap(screen_rect)
+    hints = Gdk.Geometry()
+    hints.max_width = max_width
+    hints.max_height = max_height
+    dialog.set_geometry_hints(None, hints)
     dialog.add_button("Close", Gtk.ResponseType.CLOSE)
 
     scrolled = Gtk.ScrolledWindow()
