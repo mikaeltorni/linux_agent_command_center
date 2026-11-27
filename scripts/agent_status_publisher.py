@@ -1810,7 +1810,12 @@ def apply_outlines_from_entries(
         failover_targets = codex_failover.failover_targets_by_outline_id(
             registry_rows or []
         )
-        banners = terminal_banners_for_entries(rows, failover_targets=failover_targets)
+        failover_forever = codex_failover.failover_forever_by_outline_id(
+            registry_rows or []
+        )
+        banners = terminal_banners_for_entries(
+            rows, failover_targets=failover_targets, failover_forever=failover_forever
+        )
     except Exception as exc:  # pragma: no cover - defensive boundary
         logger.warning("terminal banners unavailable: %s", exc)
         banners = {}
