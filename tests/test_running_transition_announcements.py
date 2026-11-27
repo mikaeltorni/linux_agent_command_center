@@ -311,3 +311,49 @@ def test_idle_observations_cannot_rearm_completion(tmp_path, monkeypatch, idle_r
         )
         assert spoken == ["All agents finished."] * count, (seconds, rows)
     print(None)
+
+
+def test_vibe_in_flight_turn_survives_done_phase_flap(tmp_path):
+    """Keep the all-finished claim armed while a Vibe turn is still in flight.
+
+    Parameters: tmp_path - isolated transition ledger.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    moment = datetime.now(timezone.utc)
+    running = {"updated_at": moment.isoformat(), "entries": [
+        {"run_token": "codex-1", "phase": "RUNNING", "phase_reason": "active-turn-hook", "active_turn": True, "kind": "codex"},
+        {"run_token": "vibe-1", "phase": "RUNNING", "phase_reason": "active-turn-pane-write", "active_turn": True, "kind": "vibe", "goal_active": True},
+    ]}
+    assert publisher.claim_all_agents_finished(running, state_dir=tmp_path) is False
+    flap = {"updated_at": (moment + timedelta(seconds=1)).isoformat(), "entries": [
+        {"run_token": "codex-1", "phase": "DONE", "phase_reason": "completed-footer", "active_turn": False, "kind": "codex"},
+        {"run_token": "vibe-1", "phase": "DONE", "phase_reason": "completed-footer", "active_turn": True, "kind": "vibe", "goal_active": True},
+    ]}
+    assert publisher.claim_all_agents_finished(flap, state_dir=tmp_path) is False
+    finished = {"updated_at": (moment + timedelta(seconds=2)).isoformat(), "entries": [
+        {"run_token": "codex-1", "phase": "DONE", "phase_reason": "completed-footer", "active_turn": False, "kind": "codex"},
+        {"run_token": "vibe-1", "phase": "DONE", "phase_reason": "completed-hook", "active_turn": False, "kind": "vibe", "goal_active": True},
+    ]}
+    assert publisher.claim_all_agents_finished(finished, state_dir=tmp_path) is True
+    print(None)
+
+
+@pytest.mark.parametrize("ending", ["STOPPED", "INTERRUPTED"])
+def test_vibe_in_flight_turn_terminal_endings_still_announce(tmp_path, ending):
+    """Let a deliberate stop or interrupt of a Vibe turn still claim the finish.
+
+    Parameters: tmp_path - isolated transition ledger; ending - terminal phase name.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} ending={ending}")
+    moment = datetime.now(timezone.utc)
+    running = {"updated_at": moment.isoformat(), "entries": [
+        {"run_token": "vibe-1", "phase": "RUNNING", "phase_reason": "active-turn-pane-write", "active_turn": True, "kind": "vibe"},
+    ]}
+    assert publisher.claim_all_agents_finished(running, state_dir=tmp_path) is False
+    ended = {"updated_at": (moment + timedelta(seconds=1)).isoformat(), "entries": [
+        {"run_token": "vibe-1", "phase": ending, "phase_reason": "blocked-state", "active_turn": True, "kind": "vibe"},
+    ]}
+    assert publisher.claim_all_agents_finished(ended, state_dir=tmp_path) is True
+    print(None)
