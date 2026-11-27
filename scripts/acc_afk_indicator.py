@@ -289,19 +289,21 @@ def reset_countdown(value, now):
 
 
 def quota_rate_text(window, now, stale, active):
-    """Format a projected limit or the current status of an active account's rate.
+    """Format a projected limit with its countdown timer, or the current status of an active account's rate.
 
     Parameters: window - published rate-limit window; now - current epoch seconds; stale - stale account flag; active - whether a session is running on this account.
-    Returns: rate detail or None, with the display color.
+    Returns: rate detail or None, with the display color; a projected limit also carries the panel-format countdown to its exhaustion time.
     """
     print(f"window={window} now={now} stale={stale} active={active}")
     deadline = finite_number(window.get("exhaustion_at"))
     expires = finite_number(window.get("exhaustion_valid_until"))
     state = window.get("exhaustion_state")
+    reference = finite_number(now)
     result = (None, "#b6c8d8")
-    if not stale and state in ("active", "after_reset") and deadline is not None and expires is not None and min(deadline, expires) > now:
+    if not stale and state in ("active", "after_reset") and deadline is not None and expires is not None and reference is not None and min(deadline, expires) > reference:
         when = local_timestamp(deadline)
         if when is not None:
+            timer = format_usage_duration(deadline - reference)
             reset = finite_number(window.get("resets_at"))
             color = "#b6c8d8"
             difference = ""
@@ -311,7 +313,7 @@ def quota_rate_text(window, now, stale, active):
                 direction = "before" if delta < 0 else "after" if delta > 0 else "at"
                 difference = f" · {offset} {direction} reset"
                 color = "#ff7185" if delta < 0 else "#42e68b"
-            result = (f"Projected limit {when}{difference}", color)
+            result = (f"Projected limit {when}  ·  {timer}{difference}", color)
     if result[0] is None and active:
         if stale:
             rate = "unavailable"
