@@ -96,7 +96,7 @@ install_tracking_grok_wrapper
 
 @pytest.mark.parametrize("launch_mode", ["session", "direct"])
 def test_acc_grok_hooks_keep_registered_token_and_speak_each_turn(grok_launcher, launch_mode, monkeypatch):
-    """Keep ACC's token through Grok and speak each accepted parent turn once.
+    """Keep ACC's token through Grok and speak one aggregate for each last-agent turn.
 
     Parameters: grok_launcher - generated launcher fixture; launch_mode - tmux or
         direct ACC child; monkeypatch - isolated environment and dependency controls.
@@ -137,7 +137,10 @@ def test_acc_grok_hooks_keep_registered_token_and_speak_each_turn(grok_launcher,
         assert args[args.index("--project-name") + 1] == "Phrase automation"
         assert entry["terminal_pid"] > 0
         if args[args.index("--event") + 1] == "finish":
-            assert args[args.index("--completion-message") + 1] == "Optimize project list loading done"
+            assert (
+                args[args.index("--completion-message") + 1]
+                == "All agents finished with Optimize project list loading done."
+            )
     child = json.loads((grok_launcher / "child.json").read_text())
     assert child["CODEX_AGENT_SKIP_TRACKER"] == "1"
     assert child["ATTS_SUPPRESS_ANNOUNCEMENTS"] == "1"
