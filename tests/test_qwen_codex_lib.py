@@ -376,6 +376,75 @@ def test_base_qwen_wrapper_syncs_codex_to_resident_lmstudio_model():
     assert proc.returncode == 0, proc.stderr + proc.stdout
 
 
+
+def test_qwen_informational_probes_skip_lmstudio_without_model_profile(tmp_path):
+    """Run the generated launcher before a model profile has been selected.
+
+    Parameters: tmp_path - isolated home and model-selector fixture root.
+    Returns: None when all help and version flags dispatch without LM Studio.
+    """
+    print(f"tmp_path={tmp_path}")
+    home = tmp_path / "home"
+    bin_dir = home / ".local/bin"
+    raw_dir = home / ".local/codex-qwen/bin"
+    for directory in (bin_dir, raw_dir, home / ".lmstudio/bin"):
+        directory.mkdir(parents=True)
+    env = {**os.environ, "HOME": str(home), "TARGET_HOME": str(home), "PROBE_LOG": str(tmp_path / "model-calls")}
+    env.pop("CODEX_AGENT_LMSTUDIO_MODEL", None)
+    env.pop("CODEX_AGENT_QWEN_CONSOLE_MODEL", None)
+    env.pop("AGENT_COMMAND_CENTER_RAW_LAUNCH", None)
+    env.pop("AGENT_COMMAND_CENTER_SESSION_RUN", None)
+    install = subprocess.run(
+        ["bash", "-c", """
+set -euo pipefail
+source "$1"
+QWEN_CODEX_HOME="$TARGET_HOME/.codex-qwen"
+QWEN_CODEX_COMMAND=qwen
+QWEN_CODEX_LAUNCHER_COMMAND=qwen-local
+QWEN_CODEX_NPM_PREFIX="$TARGET_HOME/.local/codex-qwen"
+QWEN_CODEX_TTS_VOICE=af_heart
+QWEN_CODEX_LMSTUDIO_MODEL=qwen3.8-27b
+QWEN_CODEX_LOCAL_PROVIDER=lmstudio
+QWEN_CODEX_REASONING_EFFORT=high
+LMSTUDIO_USER_SERVICE_NAME=lmstudio-serve.service
+run_as_target() { "$@"; }
+write_qwen_wrapper
+""", "generate", str(QWEN_CODEX_LIB)],
+        env=env,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert install.returncode == 0, install.stderr
+
+    codex = raw_dir / "codex"
+    codex.write_text("#!/bin/bash\nprintf '%s\\n' \"${@: -1}\"\n")
+    codex.chmod(0o755)
+    dispatcher = bin_dir / "agent-command-center"
+    dispatcher.write_text(
+        '#!/bin/bash\nexport AGENT_COMMAND_CENTER_RAW_LAUNCH=1\n'
+        '[[ "$1 $2 $3 $4" = "raw-launch --kind qwen --" ]] || exit 2\n'
+        'shift 4\nexec "$@"\n'
+    )
+    dispatcher.chmod(0o755)
+    for command in (bin_dir / "lmstudio-model", home / ".lmstudio/bin/lms"):
+        command.write_text('#!/bin/bash\nprintf "%s\\n" "$0 $*" >> "$PROBE_LOG"\nexit 1\n')
+        command.chmod(0o755)
+
+    for flag in ("--version", "-V", "--help", "-h"):
+        result = subprocess.run(
+            [str(bin_dir / "qwen-local"), flag],
+            env=env,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        assert result.returncode == 0, (flag, result.stderr)
+        assert result.stdout.strip() == flag
+    assert not Path(env["PROBE_LOG"]).exists()
+    print(None)
+
+
 def test_base_qwen_wrapper_restores_terminal_modes_after_codex_exit():
     """The base qwen wrapper should clear terminal modes before returning to the shell."""
     source = QWEN_CODEX_LIB.read_text(encoding="utf-8")

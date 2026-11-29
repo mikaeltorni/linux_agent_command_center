@@ -146,7 +146,10 @@ install_qwen_codex_cli() {
 #   refresh path can deploy wrapper changes without touching user state.
 #   Depends on the QWEN_CODEX_* config variables being set by the caller.
 # Native model defaults use config so an explicit CLI --model can override them.
+# Parameters: none; reads launcher, target home, and provider settings from the installer.
+# Returns: the generated launcher installation status.
 write_qwen_wrapper() {
+  printf 'parameters=none\n' >&2
   run_as_target tee "$TARGET_HOME/.local/bin/$QWEN_CODEX_LAUNCHER_COMMAND" >/dev/null <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
@@ -454,7 +457,9 @@ sync_active_lmstudio_model() {
   fi
 }
 
-ensure_lmstudio_server
+if [ "\$acc_informational_probe" != 1 ]; then
+  ensure_lmstudio_server
+fi
 
 # Run the Local/Qwen Codex wrapper.
 run_qwen_codex() {
@@ -635,6 +640,9 @@ EOF
   for qwen_i in {1..10}; do
     run_as_target rm -f "$TARGET_HOME/.local/bin/qwen${qwen_i}"
   done
+  local status=$?
+  printf '%s\n' "$status" >&2
+  return "$status"
 }
 
 # setup_qwen_notify_hook — Component entry point for the Local/Qwen tracking layer.
