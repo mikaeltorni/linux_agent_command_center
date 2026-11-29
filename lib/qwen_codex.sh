@@ -461,7 +461,8 @@ if [ "\$acc_informational_probe" != 1 ]; then
   ensure_lmstudio_server
 fi
 
-# Run the Local/Qwen Codex wrapper.
+# Run the Local/Qwen Codex wrapper. ACC has already prepared LM Studio.
+# Configure the provider directly so Codex preserves the selected model.
 run_qwen_codex() {
   start_agent_tracking "\$@"
   local child_pid handoff_watcher_pid direct_watcher_pid queued_watcher_pid status selected_session_file marker_file direct_followup_session_id direct_followup_complete_count direct_followup_session_file qwen_model_arg
@@ -493,8 +494,7 @@ run_qwen_codex() {
     (
       trap - INT
       exec "$QWEN_CODEX_NPM_PREFIX/bin/codex" \\
-        --oss \\
-        --local-provider "$QWEN_CODEX_LOCAL_PROVIDER" \\
+        -c 'model_provider="$QWEN_CODEX_LOCAL_PROVIDER"' \\
         --profile qwen \\
         -c "model=\"\$qwen_model_arg\"" \\
         -c model_reasoning_effort="$QWEN_CODEX_REASONING_EFFORT" \\
@@ -521,8 +521,7 @@ run_qwen_codex() {
     (
       trap - INT
       exec "$QWEN_CODEX_NPM_PREFIX/bin/codex" \\
-        --oss \\
-        --local-provider "$QWEN_CODEX_LOCAL_PROVIDER" \\
+        -c 'model_provider="$QWEN_CODEX_LOCAL_PROVIDER"' \\
         --profile qwen \\
         -c "model=\"\$qwen_model_arg\"" \\
         -c model_reasoning_effort="$QWEN_CODEX_REASONING_EFFORT" \\
@@ -561,8 +560,7 @@ run_qwen_codex() {
     (
       trap - INT
       exec "$QWEN_CODEX_NPM_PREFIX/bin/codex" \\
-        --oss \\
-        --local-provider "$QWEN_CODEX_LOCAL_PROVIDER" \\
+        -c 'model_provider="$QWEN_CODEX_LOCAL_PROVIDER"' \\
         --profile qwen \\
         -c "model=\"\$qwen_model_arg\"" \\
         -c model_reasoning_effort="$QWEN_CODEX_REASONING_EFFORT" \\
@@ -586,8 +584,7 @@ run_qwen_codex() {
   (
     trap - INT
     exec "$QWEN_CODEX_NPM_PREFIX/bin/codex" \\
-      --oss \\
-      --local-provider "$QWEN_CODEX_LOCAL_PROVIDER" \\
+      -c 'model_provider="$QWEN_CODEX_LOCAL_PROVIDER"' \\
       --profile qwen \\
       -c "model=\"\$qwen_model_arg\"" \\
       -c model_reasoning_effort="$QWEN_CODEX_REASONING_EFFORT" \\

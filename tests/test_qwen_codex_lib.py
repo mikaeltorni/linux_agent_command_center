@@ -377,11 +377,11 @@ def test_base_qwen_wrapper_syncs_codex_to_resident_lmstudio_model():
 
 
 
-def test_qwen_informational_probes_skip_lmstudio_without_model_profile(tmp_path):
-    """Run the generated launcher before a model profile has been selected.
+def _generated_qwen_launcher(tmp_path):
+    """Create a generated launcher and direct-dispatch fixture in a test home.
 
-    Parameters: tmp_path - isolated home and model-selector fixture root.
-    Returns: None when all help and version flags dispatch without LM Studio.
+    Parameters: tmp_path - isolated test root.
+    Returns: home, wrapper path, raw executable path, and subprocess environment.
     """
     print(f"tmp_path={tmp_path}")
     home = tmp_path / "home"
@@ -389,11 +389,7 @@ def test_qwen_informational_probes_skip_lmstudio_without_model_profile(tmp_path)
     raw_dir = home / ".local/codex-qwen/bin"
     for directory in (bin_dir, raw_dir, home / ".lmstudio/bin"):
         directory.mkdir(parents=True)
-    env = {**os.environ, "HOME": str(home), "TARGET_HOME": str(home), "PROBE_LOG": str(tmp_path / "model-calls")}
-    env.pop("CODEX_AGENT_LMSTUDIO_MODEL", None)
-    env.pop("CODEX_AGENT_QWEN_CONSOLE_MODEL", None)
-    env.pop("AGENT_COMMAND_CENTER_RAW_LAUNCH", None)
-    env.pop("AGENT_COMMAND_CENTER_SESSION_RUN", None)
+    env = {"PATH": os.environ["PATH"], "HOME": str(home), "TARGET_HOME": str(home)}
     install = subprocess.run(
         ["bash", "-c", """
 set -euo pipefail
@@ -417,9 +413,6 @@ write_qwen_wrapper
     )
     assert install.returncode == 0, install.stderr
 
-    codex = raw_dir / "codex"
-    codex.write_text("#!/bin/bash\nprintf '%s\\n' \"${@: -1}\"\n")
-    codex.chmod(0o755)
     dispatcher = bin_dir / "agent-command-center"
     dispatcher.write_text(
         '#!/bin/bash\nexport AGENT_COMMAND_CENTER_RAW_LAUNCH=1\n'
@@ -427,13 +420,29 @@ write_qwen_wrapper
         'shift 4\nexec "$@"\n'
     )
     dispatcher.chmod(0o755)
-    for command in (bin_dir / "lmstudio-model", home / ".lmstudio/bin/lms"):
+    result = home, bin_dir / "qwen-local", raw_dir / "codex", env
+    print(result)
+    return result
+
+
+def test_qwen_informational_probes_skip_lmstudio_without_model_profile(tmp_path):
+    """Run the generated launcher before a model profile has been selected.
+
+    Parameters: tmp_path - isolated home and model-selector fixture root.
+    Returns: None when all help and version flags dispatch without LM Studio.
+    """
+    print(f"tmp_path={tmp_path}")
+    home, wrapper, codex, env = _generated_qwen_launcher(tmp_path)
+    env["PROBE_LOG"] = str(tmp_path / "model-calls")
+    codex.write_text("#!/bin/bash\nprintf '%s\\n' \"${@: -1}\"\n")
+    codex.chmod(0o755)
+    for command in (wrapper.with_name("lmstudio-model"), home / ".lmstudio/bin/lms"):
         command.write_text('#!/bin/bash\nprintf "%s\\n" "$0 $*" >> "$PROBE_LOG"\nexit 1\n')
         command.chmod(0o755)
 
     for flag in ("--version", "-V", "--help", "-h"):
         result = subprocess.run(
-            [str(bin_dir / "qwen-local"), flag],
+            [str(wrapper), flag],
             env=env,
             text=True,
             capture_output=True,
@@ -442,6 +451,47 @@ write_qwen_wrapper
         assert result.returncode == 0, (flag, result.stderr)
         assert result.stdout.strip() == flag
     assert not Path(env["PROBE_LOG"]).exists()
+    print(None)
+
+
+def test_generated_qwen_launch_preserves_selected_provider_and_model(tmp_path):
+    """Run Local/Qwen with a selected small model through the installed wrapper.
+
+    Parameters: tmp_path - isolated home and generated wrapper root.
+    Returns: None after checking default and explicitly pinned model launches.
+    """
+    print(f"tmp_path={tmp_path}")
+    home, wrapper, codex, env = _generated_qwen_launcher(tmp_path)
+    lms = home / ".lmstudio/bin/lms"
+    selector = wrapper.with_name("lmstudio-model")
+    lms.write_text('#!/bin/bash\nprintf "Server is running\\n"\n')
+    selector.write_text('#!/bin/bash\n[[ "$1" == --restore ]] || exit 2\nprintf "small-local-model\\n"\n')
+    codex.write_text('#!/bin/bash\nprintf "%s\\n" "$@"\n')
+    for path in (lms, selector, codex):
+        path.chmod(0o755)
+
+    for model, launch_env, prompt_args in (
+        ("small-local-model", env, ["hello"]),
+        (
+            "explicit-local-model",
+            {**env, "CODEX_AGENT_QWEN_CONSOLE_MODEL": "explicit-local-model"},
+            ["--model", "command-line-override", "hello"],
+        ),
+    ):
+        result = subprocess.run(
+            [str(wrapper), "exec", *prompt_args],
+            env=launch_env,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        assert result.returncode == 0, (model, result.stderr)
+        arguments = result.stdout.splitlines()
+        assert "--oss" not in arguments, arguments
+        assert "--local-provider" not in arguments, arguments
+        assert 'model_provider="lmstudio"' in arguments, arguments
+        assert f'model="{model}"' in arguments, arguments
+        assert arguments[-(len(prompt_args) + 1):] == ["exec", *prompt_args]
     print(None)
 
 
