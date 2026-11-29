@@ -678,6 +678,8 @@ qr -g "resume Local/Qwen with a /goal follow-up"
 acc
 ```
 
+Run `qwen-local --help` or `qwen-local --version` to inspect the installed Local/Qwen CLI before selecting a model in LM Studio.
+
 Combined model/effort selectors are composed from `ModelSpec` aliases and
 `ReasoningEffort` suffixes in `scripts/agent_model_catalog.py`; there is no
 separate list of combined commands. Model-specific supported effort tiers
