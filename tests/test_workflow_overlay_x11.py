@@ -322,7 +322,10 @@ def test_codex_badge_repaints_after_each_x11_click(workflow_display, tmp_path, m
     import tracker_sessions
 
     monkeypatch.setenv("AGENT_COMMAND_CENTER_STATE_DIR", str(tmp_path))
-    monkeypatch.setattr(codex_failover, "registered_instance_ids", lambda: [1, 2])
+    monkeypatch.setattr(
+        codex_failover, "available_cli_instances",
+        lambda: {"CX1": ("codex", 1), "CX2": ("codex", 2)},
+    )
     note_id = "note-cx2"
     row = tracker_sessions.record_session(
         kind="codex", project_path=str(tmp_path), project_name="test", summary="CX2",
