@@ -211,39 +211,51 @@ def test_workflow_panel_survives_idle_ticks_and_x11_exposure(workflow_display):
 def wait_for_workflow_panel(window, accepts):
     """Wait for the helper's workflow child to reach the expected X11 geometry.
 
-    Parameters: window - terminal X11 id; accepts - predicate on the panel's height.
-    Returns: the workflow panel's height in pixels.
+    Parameters: window - frame X11 id; accepts - predicate on the panel's width and height.
+    Returns: the workflow panel's width and height in pixels.
     """
     print(f"window={window} accepts={accepts}")
     deadline = time.monotonic() + 3
-    panel_height = None
+    size = None
     while time.monotonic() < deadline:
         tree = subprocess.check_output(
             ["xwininfo", "-id", str(window), "-children"], text=True, timeout=1,
         )
         panel = re.search(
-            rf"^\s+0x[\da-f]+[^\n]*?\s+\d+x(\d+)\+\d+\+{helper.WORKFLOW_PANEL_TOP + 4}\s",
+            rf'^\s+0x[\da-f]+ "phrase-outline-strip": \(\)\s+(\d+)x(\d+)\+\d+\+{helper.WORKFLOW_PANEL_TOP + 4}\s',
             tree, re.MULTILINE,
         )
         if panel:
-            panel_height = int(panel[1])
-            if accepts(panel_height):
-                print(panel_height)
-                return panel_height
+            size = (int(panel[1]), int(panel[2]))
+            if accepts(*size):
+                print(size)
+                return size
         time.sleep(0.02)
-    raise AssertionError(f"Workflow panel had height {panel_height}px for {accepts}")
+    raise AssertionError(f"Workflow panel measured {size}")
 
 
-def test_workflow_overlay_stays_within_console_after_resize(workflow_display, tmp_path):
+@pytest.mark.parametrize("title_height", [0, 37])
+def test_workflow_overlay_stays_within_console_after_resize(workflow_display, tmp_path, title_height):
     """Feed a long plan to the helper and measure the mapped child across resizes.
 
-    Parameters: workflow_display - private X11 server; tmp_path - isolated workflow plan.
+    Parameters: workflow_display - private X11 server; tmp_path - isolated workflow plan;
+        title_height - window-manager title bar height in pixels.
     Returns: None.
     """
-    print(f"workflow_display={workflow_display} tmp_path={tmp_path}")
+    print(f"workflow_display={workflow_display} tmp_path={tmp_path} title_height={title_height}")
     display = workflow_display
     terminal = display.create_strip((0, 0, 0), 1)
-    display.place(terminal, 0, 0, 840, 874, (0, 0, 0), 1)
+    frame = terminal
+    if title_height:
+        frame = display.create_strip((0, 0, 0), 1)
+        display.place(frame, 0, 0, 840, 874 + title_height, (0, 0, 0), 1)
+        subprocess.run(
+            ["xprop", "-id", str(terminal), "-f", "_NET_FRAME_EXTENTS", "32c",
+             "-set", "_NET_FRAME_EXTENTS", f"0, 0, {title_height}, 0"],
+            check=True, timeout=1,
+        )
+    parent = frame if title_height else None
+    display.place(terminal, 0, title_height, 840, 874, (0, 0, 0), 1, parent=parent)
     plan = tmp_path / "workflow.md"
     plan.write_text(
         "## Tasks\n"
@@ -270,16 +282,20 @@ def test_workflow_overlay_stays_within_console_after_resize(workflow_display, tm
                 f"UPSERT resize {terminal} 20 120 90 1 4\n"
             )
             app.stdin.flush()
-            expanded = wait_for_workflow_panel(terminal, lambda height: 225 < height <= 655)
-            for width, height in ((840, 301), (330, 221), (330, 119)):
-                display.place(terminal, 0, 0, width, height, (0, 0, 0), 1)
-                cap = min(height * 3 // 4, height - helper.WORKFLOW_PANEL_TOP - 8)
+            expanded = wait_for_workflow_panel(frame, lambda w, h: 0 < w <= 630 and 225 < h <= 655)
+            for width, height in ((840, 301), (330, 221), (330, 119), (319, 97), (840, 874)):
+                if parent:
+                    display.place(frame, 0, 0, width, height + title_height, (0, 0, 0), 1)
+                display.place(terminal, 0, title_height, width, height, (0, 0, 0), 1, parent=parent)
+                max_width = width * 3 // 4
+                max_height = min(height * 3 // 4, height + title_height - helper.WORKFLOW_PANEL_TOP - 8)
                 try:
-                    wait_for_workflow_panel(terminal, lambda panel_height: 0 < panel_height <= cap)
+                    wait_for_workflow_panel(frame, lambda w, h: 0 < w <= max_width and 0 < h <= max_height)
                 except AssertionError as error:
-                    raise AssertionError(f"{width}×{height} terminal, cap {cap}px: {error}") from error
-            display.place(terminal, 0, 0, 840, 874, (0, 0, 0), 1)
-            wait_for_workflow_panel(terminal, lambda height: height == expanded)
+                    raise AssertionError(
+                        f"{width}×{height} console, cap {max_width}×{max_height}: {error}"
+                    ) from error
+            wait_for_workflow_panel(frame, lambda w, h: (w, h) == expanded)
         finally:
             try:
                 app.communicate("QUIT\n", timeout=5)
