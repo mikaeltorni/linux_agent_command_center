@@ -1,5 +1,8 @@
 """Inline summary editing on existing X11 terminal frames."""
 import ctypes as C
+import hashlib
+import os
+import socket
 from summary_rename import SummaryEditor, session_for_outline, rename_summary
 
 SHIFT_MASK = 1
@@ -72,8 +75,25 @@ def decode_key(lib, event):
     return result
 
 
+def request_session_review(outline_id: str) -> None:
+    """Send one review request to the running desktop reviewer.
+
+    Parameters: outline_id - stable ACC frame identity.
+    Returns: None.
+    """
+    print(f'outline_id={outline_id}')
+    runtime = os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
+    address = "\0acc-terminal-review-" + hashlib.sha256(os.fsencode(runtime)).hexdigest()
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM | socket.SOCK_NONBLOCK) as sender:
+            sender.sendto(outline_id.encode(), address)
+    except OSError:
+        pass  # The optional desktop reviewer can be stopped.
+    print(None)
+
+
 class InlineSummaryController:
-    """Own passive F2 grabs, editor lifetime, and one frame-local banner."""
+    """Own passive F2 and F3 grabs, editor lifetime, and one frame-local banner."""
     def __init__(self, display, lib, banner_factory, spec_factory):
         """Store the renderer boundaries and bind the key APIs.
 
@@ -90,10 +110,11 @@ class InlineSummaryController:
         self.banner = None
         bind_keys(lib)
         self.f2 = lib.XKeysymToKeycode(display.dpy, lib.XStringToKeysym(b'F2'))
+        self.f3 = lib.XKeysymToKeycode(display.dpy, lib.XStringToKeysym(b'F3'))
         print(None)
 
     def poll(self, frames, on_banner_update=None):
-        """Route queued editor keys and redraw a changed account banner.
+        """Route editor and review input and redraw a changed account banner.
 
         Parameters: self - controller; frames - current outline frame mapping;
             on_banner_update - optional redraw callable for the clicked frame.
@@ -103,10 +124,14 @@ class InlineSummaryController:
         wanted = {host.spec.x11_id for host in frames.values()}
         for window in wanted - self.grabbed:
             for lock_mask in LOCK_MASKS:
+                if self.f3 and self.f3 != self.f2:
+                    self.lib.XGrabKey(self.display.dpy, self.f3, lock_mask, window, False, 1, 1)
                 for mask in (lock_mask, lock_mask | SHIFT_MASK):
                     self.lib.XGrabKey(self.display.dpy, self.f2, mask, window, False, 1, 1)
         for window in self.grabbed - wanted:
             self.lib.XUngrabKey(self.display.dpy, self.f2, 1 << 15, window)
+            if self.f3 and self.f3 != self.f2:
+                self.lib.XUngrabKey(self.display.dpy, self.f3, 1 << 15, window)
         self.grabbed = wanted
         if self.host is not None and self.host.spec.x11_id not in wanted:
             self.finish()
@@ -136,10 +161,12 @@ class InlineSummaryController:
                 continue
             symbol, text = decode_key(self.lib, event.key)
             if self.editor is None:
-                if symbol == 'F2':
+                if symbol in ('F2', 'F3'):
                     host = next((h for h in frames.values() if h.spec.x11_id == event.key.window), None)
-                    if host is not None:
+                    if host is not None and symbol == 'F2':
                         self.begin(host, clear=bool(event.key.state & SHIFT_MASK))
+                    elif host is not None and event.key.state in LOCK_MASKS:
+                        request_session_review(host.spec.note_id)
             else:
                 action, value = self.editor.key(symbol, text)
                 if action in ('save', 'cancel'):
