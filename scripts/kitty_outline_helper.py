@@ -224,6 +224,7 @@ CODEX_FAILOVER_FOREVER_RGB = (0x9B, 0x59, 0xF0)
 FAILOVER_OUTLINE_THICKNESS = 2
 UNPUSHED_COUNT_RGB = (94, 234, 174)
 BEHIND_COUNT_RGB = (255, 184, 92)
+REVIEW_BACKGROUND_RGB = (141, 27, 38)
 BANNER_OPACITY = 0.92
 BANNER_PAD_X = 10
 BANNER_PAD_Y = 3
@@ -845,6 +846,12 @@ class BannerSpec:
         result = bool(account is not None and account[2])
         print(result)
         return result
+
+
+class ReviewBadgeSpec(BannerSpec):
+    """Render the red titlebar control for opening outgoing commit review."""
+
+    background_rgb = REVIEW_BACKGROUND_RGB
 
 
 def parse_cli_banner(prefix: str) -> tuple[str, int | str, bool, str] | None:
@@ -2733,6 +2740,7 @@ class OutlineFrameHost:
             align="right",
             reserve=titlebar_button_zone_px(),
         )
+        self.review = TerminalBannerHost(display, spec.note_id, align="right")
         self.tags = TerminalBannerHost(
             display,
             spec.note_id,
@@ -2780,8 +2788,17 @@ class OutlineFrameHost:
         self.index.update_spec(index)
 
     def set_age(self, age: AgeSpec | None) -> None:
-        """Set (or clear) the grey activity age shown at the top-right corner."""
+        """Set the top-right activity metadata and its outgoing commit action.
+
+        Parameters: self - terminal frame; age - clock and Git counts or None.
+        Returns: None.
+        """
+        print(f"self={object.__repr__(self)} age={age}")
         self.age.update_spec(age)
+        pending = age is not None and bool(age.unpushed)
+        self.review.update_spec(ReviewBadgeSpec("REVIEW", 0, (255, 255, 255)) if pending else None)
+        self.review.set_clickable(pending)
+        print(None)
 
     def set_tags(self, tags: TagsSpec | None) -> None:
         """Set (or clear) the tags box immediately left of the age label.
@@ -3084,8 +3101,10 @@ class OutlineFrameHost:
         self.banner.place(x, y, width, thickness, parent, offset)
         self._place_window_id(parent, offset)
         age_width = self.age.place(x, y, width, thickness, parent, offset)
-        extra = age_width + TAGS_GAP_X if age_width else 0
-        self.tags.reserve = self.age.reserve + extra
+        self.review.reserve = self.age.reserve + age_width
+        review_width = self.review.place(x, y, width, thickness, parent, offset)
+        extra = age_width + review_width
+        self.tags.reserve = self.age.reserve + extra + (TAGS_GAP_X if extra else 0)
         self.tags.place(x, y, width, thickness, parent, offset)
         self._refresh_workflow()
         if self.workflow.spec is not None:
@@ -3188,6 +3207,7 @@ class OutlineFrameHost:
         self.index.hide()
         self.banner.hide()
         self.age.hide()
+        self.review.hide()
         self.tags.hide()
         self.workflow.hide()
         glyph = getattr(self, "window_id", None)
@@ -3211,6 +3231,7 @@ class OutlineFrameHost:
         self.index.destroy()
         self.banner.destroy()
         self.age.destroy()
+        self.review.destroy()
         self.tags.destroy()
         self.workflow.destroy()
         glyph = getattr(self, "window_id", None)

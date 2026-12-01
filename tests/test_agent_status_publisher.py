@@ -4348,3 +4348,26 @@ def test_provider_retry_pauses_runtime_accumulation_and_preserves_quota_countdow
     )
     assert sum(item["seconds"] for item in payload["daily"]["runtime"].values()) == 40
     print(None)
+
+
+def test_terminal_ahead_count_unions_session_worktree_commits(monkeypatch):
+    """Count outgoing commits across the focused terminal's worktrees once.
+
+    Parameters: monkeypatch - pytest isolation for background Git probes.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    from worktree_behind import WorktreeBehindCache
+
+    first, second = "/tmp/review-first", "/tmp/review-second"
+    cache = WorktreeBehindCache(thread_factory=lambda _work: None)
+    cache.put(first, frozenset({"duplicate", "first"}))
+    cache.put(second, frozenset({"duplicate", "second"}))
+    monkeypatch.setattr(publisher, "_review_commits_cache", cache, raising=False)
+    monkeypatch.setattr(publisher, "newest_change_epochs", lambda _paths: {})
+    rows = publisher.annotate_worktree_changes([
+        {"project_path": "/tmp/review-launch", "worktree_path": first,
+         "review_worktrees": [first, second]},
+    ])
+    assert rows[0]["worktree_unpushed"] == 3
+    print(None)

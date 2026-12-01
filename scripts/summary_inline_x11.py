@@ -139,6 +139,14 @@ class InlineSummaryController:
         while self.lib.XPending(self.display.dpy):
             self.lib.XNextEvent(self.display.dpy, C.byref(event))
             if event.type == 4 and event.button.button in (1, 3):
+                if event.button.button == 1:
+                    review = next((host for host in frames.values()
+                                   if getattr(host, "review", None) is not None
+                                   and host.review.clickable
+                                   and host.review.win == event.button.window), None)
+                    if review is not None:
+                        request_session_review(review.spec.note_id)
+                        continue
                 panel = next((host.workflow for host in frames.values()
                               if host.workflow.win == event.button.window), None)
                 if panel is not None and event.button.button == 1:

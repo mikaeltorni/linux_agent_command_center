@@ -426,7 +426,13 @@ def _host_with_mock_display(
     thickness: int = 4,
     x11_id: int = 0x42,
 ) -> tuple[OutlineFrameHost, MagicMock]:
-    """Build an OutlineFrameHost without opening a real X display."""
+    """Build an OutlineFrameHost without opening a real X display.
+
+    Parameters: rgb - outline color; opacity - outline opacity; thickness - strip width;
+        x11_id - simulated terminal window.
+    Returns: frame host and mock display.
+    """
+    print(f"rgb={rgb} opacity={opacity} thickness={thickness} x11_id={x11_id}")
     display = MagicMock()
     display.toplevel_ancestor.return_value = 0x100
     display.window_geometry.return_value = (10, 20, 800, 600)
@@ -449,6 +455,7 @@ def _host_with_mock_display(
     host.age = TerminalBannerHost(
         display, "n1", align="right", reserve=TITLEBAR_BUTTON_ZONE_PX
     )
+    host.review = TerminalBannerHost(display, "n1", align="right")
     host.tags = TerminalBannerHost(
         display, "n1", align="right", reserve=TITLEBAR_BUTTON_ZONE_PX
     )
@@ -457,6 +464,7 @@ def _host_with_mock_display(
     )
     host.workflow_project = ""
     host._workflow_checked_at = 0.0
+    print(host, display)
     return host, display
 
 
@@ -1722,4 +1730,31 @@ def test_completed_question_box_toggles_details_from_x11_click(monkeypatch):
             assert display.place.call_args.args[4] == expanded_height
 
     x11.XGrabButton.assert_called_once()
+    print(None)
+
+
+def test_review_badge_sits_immediately_left_of_positive_ahead_count():
+    """Render a red, clickable Review control beside the outgoing commit count.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    host, display = _host_with_mock_display()
+    display.text_extents.return_value = (60, 14, 11)
+    _prepare_corner_labels(host)
+    host.review._ensure_window = lambda: True
+    host.review._paint = lambda text, ascent: None
+    host.set_age(AgeSpec(since=1_000_000, unpushed=24))
+    host.place(100, 200, 800, 600)
+
+    left, top, width, _ = host.review._last_box
+    assert (left + width, top) == host.age._last_box[:2]
+    assert host.review.spec.text() == "REVIEW"
+    assert host.review.spec.background_rgb == (141, 27, 38)
+    assert host.review.clickable
+
+    host.set_age(AgeSpec(since=1_000_000, unpushed=0))
+    assert host.review.spec is None
+    assert not host.review.clickable
     print(None)
