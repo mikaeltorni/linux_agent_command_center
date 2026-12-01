@@ -198,7 +198,7 @@ uninstall_agent_tracker() {
   run_as_target systemctl --user daemon-reload 2>/dev/null || true
   acc_uninstall_rate_limit_window_hotkeys "$TARGET_HOME/.local/bin"
   acc_uninstall_window_select_hotkeys "$TARGET_HOME/.local/bin"
-  run_as_target rm -f "$config_dir/env"
+  run_as_target rm -f "$config_dir/env" "$TARGET_HOME/.config/opencode/plugins/acc-opencode-lifecycle.js"
   run_as_target rmdir "$config_dir" 2>/dev/null || true
 }
 

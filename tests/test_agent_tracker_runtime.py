@@ -89,22 +89,34 @@ def test_async_speech_uses_agent_terminal_context_not_monitor(monkeypatch, agent
 
 
 def test_prompt_start_speech_carries_tracked_agent_pid(monkeypatch):
-    """A monitor-detected start resolves the tracked process's terminal."""
+    """Resolve the target terminal and preserve the tracker’s start claim.
+
+    Parameters: monkeypatch - tracker side effects fixture.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
     tracker = load_tracker_module()
     calls = []
     monkeypatch.setattr(tracker, "spawn_agent_tts", lambda argv, **kwargs: calls.append(kwargs))
     tracker.announce_prompt_start_async({"pid": 123, "voice": "af_test", "kind": "codex", "label": "Codex"})
-    assert calls == [{"terminal_pid": 123}]
+    assert calls == [{"terminal_pid": 123, "playback_deduped": True}]
+    print(None)
 
 
 def test_finish_speech_carries_tracked_agent_pid(monkeypatch):
-    """The async finish boundary preserves the agent rather than monitor context."""
+    """Resolve the target terminal and preserve the tracker’s finish claim.
+
+    Parameters: monkeypatch - tracker side effects fixture.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
     tracker = load_tracker_module()
     calls = []
     monkeypatch.setattr(tracker, "spawn_agent_tts", lambda argv, **kwargs: calls.append(kwargs))
     monkeypatch.setattr(tracker, "stored_completion_message", lambda *args: "Project demo done")
     tracker.announce_finish_once({}, "token", "Codex", "af_test", "/private/codex", terminal_pid=123)
-    assert calls == [{"terminal_pid": 123}]
+    assert calls == [{"terminal_pid": 123, "playback_deduped": True}]
+    print(None)
 
 
 @pytest.mark.parametrize(
@@ -1876,8 +1888,13 @@ def test_turn_start_rearms_claude_finish_announcements(monkeypatch):
     assert len(starts) == 2
 
 
-def test_codex_session_events_defer_start_speech_to_prompt_hook(monkeypatch, tmp_path):
-    """Codex JSONL events track state but never substitute for the prompt hook."""
+def test_codex_session_events_supply_start_speech_when_hook_is_absent(monkeypatch, tmp_path):
+    """Announce real Codex rollout starts once when the hook is absent.
+
+    Parameters: monkeypatch - isolated tracker side effects; tmp_path - isolated rollout location.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
     tracker = load_tracker_module()
     agent = {
         "token": "codex-run",
@@ -1894,24 +1911,25 @@ def test_codex_session_events_defer_start_speech_to_prompt_hook(monkeypatch, tmp
     }
     state = {"agents": {"codex-run": agent}, "qwen_queue": [], "settings": {}}
     spawned = []
-    monkeypatch.setattr(tracker, "spawn_agent_tts", lambda args: spawned.append(args))
+    monkeypatch.setattr(tracker, "spawn_agent_tts", lambda args, **kwargs: spawned.append(args))
     monkeypatch.setattr(tracker, "append_log", lambda message: None)
     session_path = tmp_path / "rollout.jsonl"
 
-    # Session events still mark turns active, but only UserPromptSubmit speaks.
+    # The session event can claim speech before UserPromptSubmit arrives.
     tracker.announce_prompt_started(state, session_path, {"cwd": str(tmp_path), "turn_id": "turn-1"})
     assert agent["active_turn"] is True
-    assert spawned == []
+    assert len(spawned) == 1
 
     # The first turn completes, then the user submits a follow-up prompt.
     tracker.mark_agent_turn_completed(state, agent, session_path, {})
     tracker.announce_prompt_started(state, session_path, {"cwd": str(tmp_path), "turn_id": "turn-2"})
     assert agent["active_turn_id"] == "turn-2"
-    assert spawned == []
+    assert len(spawned) == 2
 
     # A replayed event for the same turn stays silent.
     tracker.announce_prompt_started(state, session_path, {"cwd": str(tmp_path), "turn_id": "turn-2", "announced_turn_id": "turn-2"})
-    assert spawned == []
+    assert len(spawned) == 2
+    print(None)
 
 
 def test_queue_commands_log_state_transitions(monkeypatch):
@@ -4265,7 +4283,13 @@ def test_foreign_account_rollout_cannot_end_another_project_turn(monkeypatch, tm
 @pytest.mark.parametrize("previous_context", [False, True])
 @pytest.mark.parametrize("end_type", ["task_complete", "turn_aborted"])
 def test_registered_task_starts_before_delayed_turn_context(monkeypatch, tmp_path, previous_context, end_type):
-    """Native start owns startup, even while the previous completed footer remains."""
+    """Preserve native start time and speech while a previous footer remains.
+
+    Parameters: monkeypatch - side effect fixture; tmp_path - isolated account home;
+        previous_context - whether an old turn was recorded; end_type - native stop or completion event.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path} previous_context={previous_context} end_type={end_type}")
     import agent_status_publisher as publisher
     from datetime import timedelta
     from agent_work_history import WorkHistory
@@ -4293,7 +4317,8 @@ def test_registered_task_starts_before_delayed_turn_context(monkeypatch, tmp_pat
     monkeypatch.setattr(tracker, "append_log", lambda _: None)
     monkeypatch.setattr(tracker, "refresh_agent_window_title", lambda *_: None)
     monkeypatch.setattr(tracker, "update_all_finished_announcement", lambda *_: None)
-    monkeypatch.setattr(tracker, "announce_prompt_start_async", lambda *_: pytest.fail("native start speech belongs to the hook"))
+    starts = []
+    monkeypatch.setattr(tracker, "announce_prompt_start_async", starts.append)
     tracker.process_session_line(state, path, json.dumps({"timestamp": started,
         "type": "event_msg", "payload": {"type": "task_started", "turn_id": "new"}}))
     assert agent["active_turn"] is True
@@ -4322,6 +4347,8 @@ def test_registered_task_starts_before_delayed_turn_context(monkeypatch, tmp_pat
         "payload": {"type": end_type, "turn_id": "new"}}))
     assert agent["active_turn"] is False
     assert tracker.parse_time(agent["active_started_at"]) == tracker.parse_time(started)
+    assert starts == [agent]
+    print(None)
 
 
 def test_startup_waits_for_exact_registry_identity_then_recovers(monkeypatch, tmp_path):
