@@ -4000,6 +4000,119 @@ def test_completion_survives_boot_before_terminal_is_reopened(
     print(None)
 
 
+@pytest.mark.parametrize("case", ["clarification", "optional", "older-turn", "complete-plan", "interrupted"])
+def test_vibe_text_clarification_updates_workflow_status(tmp_path, monkeypatch, case):
+    """Track a clarification after Vibe returns to its normal command prompt.
+
+    Parameters: tmp_path - isolated tracker and Vibe home; monkeypatch - dependency overrides;
+        case - observed response, turn ownership or completion boundary.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} case={case}")
+    import os
+
+    from agent_workflow_status import record_workflow_completion, record_workflow_request
+    from test_kitty_outline import _host_with_mock_display
+
+    state_dir = tmp_path / "state"
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(state_dir))
+    monkeypatch.setattr(publisher, "list_acc_tmux_session_starts", lambda: {})
+    monkeypatch.setattr(publisher, "announce_vibe_question", MagicMock())
+    monkeypatch.setattr(publisher, "announce_finished_transition", MagicMock())
+    vibe_home = tmp_path / "vibe"
+    native = vibe_home / "logs/session/unified/native"
+    generation = "0000000000000122"
+    checkpoint = native / "generations" / generation / "checkpoint.json"
+    checkpoint.parent.mkdir(parents=True)
+    (native / "CURRENT").write_text(json.dumps({"generation": generation, "session_id": "native"}))
+    reply = (
+        'One thing is genuinely blocking the implementation: your goal sentence ends mid-thought — "Rather ..." '
+        "— so I don't know what should happen instead of the infinite switching. Should a loop be detected and "
+        "the switch refused with a warning (keeping the current instance), capped after N rapid switches, or "
+        "something else? Once you complete that sentence, I'll run the 3.1 baseline checks."
+    )
+    if case == "optional":
+        reply = "The investigation is recorded. Would you also like a diagram?"
+    checkpoint.write_text(json.dumps({
+        "turn": {
+            "type": "terminal",
+            "turn_id": "older" if case == "older-turn" else "turn-1",
+            "outcome": {"type": "completed", "output": [{"type": "text", "text": reply}]},
+        },
+    }))
+    name = "acc-vibe-clarification"
+    plan = state_dir / "workflow" / "session.md"
+    rows = [{"id": "session", "kind": "vibe", "tmux_name": name, "runtime_session_id": "native",
+             "project_path": str(tmp_path / "repo"), "launch_env": {
+                 "VIBE_HOME": str(vibe_home), "ACC_WORKFLOW_FILE": str(plan), "CODEX_AGENT_FEATURE_KEY": name,
+             }}]
+    now = _now()
+    assert record_workflow_request(plan, (now - timedelta(seconds=20)).timestamp(), turn_id="turn-1")
+    remaining = "complete" if case == "complete-plan" else "pending"
+    original = (
+        "## Tasks\n| 1 | Establish worktree | complete | |\n| 2 | Plan | complete | |\n"
+        f"| 3 | Write code | {remaining} | |\n| 4 | Write documentation | {remaining} | |\n"
+    )
+    plan.write_text(original)
+    updated = (now - timedelta(seconds=15)).timestamp()
+    os.utime(plan, (updated, updated))
+    completed_at = now - timedelta(seconds=10)
+    assert record_workflow_completion(
+        plan, completed_at.timestamp(), "Interrupted" if case == "interrupted" else "Complete",
+    )
+    agent = {"token": name, "kind": "vibe", "feature_key": name, "active_turn": False,
+             "active_completed_at": completed_at.isoformat()}
+    state = {"agents": {name: agent}}
+    pane = [f"{reply}\n────────── Mistral Large 4[high] · auto approve ──\n>\n"]
+
+    def tick(at):
+        """Publish the current session to its public lifecycle and model payloads.
+
+        Parameters: at - current observation time.
+        Returns: the session's lifecycle row and model-status row.
+        """
+        print(f"at={at}")
+        snapshot = publish_agent_status_tick(
+            state, rows, now=at, capture_pane=lambda _: pane[0],
+            tmux_has_session=lambda _: True, state_dir=state_dir,
+            apply_outlines=False, activity_state={}, rate_limit_status={}, harness_rates=[],
+        )
+        document = json.loads((state_dir / "model_status_bar.json").read_text())
+        display = next(provider for provider in document["providers"] if provider["kind"] == "vibe")
+        result = snapshot["by_tmux"][name], display["agents"][0]
+        print(result)
+        return result
+
+    row, display = tick(now)
+    host, _ = _host_with_mock_display()
+    host.set_workflow_project(str(plan))
+    if case == "clarification":
+        assert (row["phase"], row["phase_reason"]) == (PHASE_ATTN, "awaiting-user-answer")
+        assert row["active_turn"] is False
+        assert (display["workflow"]["label"], display["workflow"]["fraction"]) == ("Awaiting input · Write code", 0.5)
+        assert display["workflow"]["task_complete"] is False
+        assert host.workflow.spec.text().splitlines()[0] == "Awaiting input · Write code"
+        pane[0] = None
+        row, display = tick(now + timedelta(seconds=1))
+        assert row["phase"] == PHASE_ATTN
+        assert display["workflow"]["label"] == "Awaiting input · Write code"
+        assert plan.read_text() == original
+
+        assert record_workflow_request(plan, (now + timedelta(seconds=2)).timestamp(), turn_id="turn-2", new_plan=True)
+        agent.update(active_turn=True, active_started_at=(now + timedelta(seconds=2)).isoformat())
+        pane[0] = "• Working (8s • esc to interrupt)"
+        row, display = tick(now + timedelta(seconds=3))
+        assert row["phase"] == PHASE_RUNNING
+        assert display["workflow"]["label"] == "Establish worktree · Awaiting plan"
+        host._refresh_workflow()
+        assert host.workflow.spec.text().splitlines()[0] == "Establish worktree · Awaiting plan"
+    else:
+        assert row["phase"] != PHASE_ATTN
+        assert "Awaiting input" not in host.workflow.spec.text()
+    publisher.announce_vibe_question.assert_not_called()
+    print(None)
+
+
 def test_vibe_question_picker_publishes_attention_and_speaks_once(tmp_path, monkeypatch):
     """Publish and speak for the terminal blocked at Vibe's question picker.
 
