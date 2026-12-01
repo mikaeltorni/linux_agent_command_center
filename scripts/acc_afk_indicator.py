@@ -889,10 +889,11 @@ def draw_daily_activity(canvas, activity, top, width, scale):
     daily = daily if isinstance(daily, dict) else {}
     commits = daily.get("commits", {}) if isinstance(daily.get("commits"), dict) else {}
     stars = daily.get("stars", {}) if isinstance(daily.get("stars"), dict) else {}
+    minus_stars = daily.get("minus_stars", {}) if isinstance(daily.get("minus_stars"), dict) else {}
     tokens = daily.get("tokens", {}) if isinstance(daily.get("tokens"), dict) else {}
     runtime = daily.get("runtime") if isinstance(daily.get("runtime"), dict) else {}
     margin = 48 * scale
-    heading = "★ STARS  /  COMMITS  /  TOKENS"
+    heading = "★ STARS  /  -★ REDSTARS  /  COMMITS  /  TOKENS"
     if runtime:
         heading += "  /  AGENT TIME"
     canvas.create_text(width - margin, top, anchor="ne", text=heading, fill="#7d9aab", font=("Sans", int(10 * scale), "bold"))
@@ -948,6 +949,8 @@ def draw_daily_activity(canvas, activity, top, width, scale):
             count = max(0, int(count)) if isinstance(count, (int, float)) and math.isfinite(count) else 0
             star = stars.get(key, 0) if day <= today else 0
             star = max(0, int(star)) if isinstance(star, (int, float)) and math.isfinite(star) else 0
+            minus = minus_stars.get(key, 0) if day <= today else 0
+            minus = max(0, int(minus)) if isinstance(minus, (int, float)) and math.isfinite(minus) else 0
             token = tokens.get(key, 0) if day <= today else 0
             token = max(0, int(token)) if isinstance(token, (int, float)) and math.isfinite(token) else 0
             intensity = min(1.0, count / peak)
@@ -971,13 +974,25 @@ def draw_daily_activity(canvas, activity, top, width, scale):
             run = runtime.get(key) if day <= today else None
             has_run = (isinstance(run, dict) and isinstance(run.get("label"), str)
                        and re.fullmatch(r"#[0-9a-fA-F]{6}", str(run.get("color", ""))))
-            if count or star or token:
+            if count or star or minus or token:
                 token_text = format_activity_tokens(token)
-                label = "  ".join(part for part in (f"★{star}" if star else "", str(count) if count else "", token_text if token else "") if part)
+                plain_label = "  ".join(part for part in (f"★{star}" if star else "", str(count) if count else "", token_text if token else "") if part)
+                red_label = f"-★{minus}" if minus else ""
                 label_y = y + (8 * scale if has_run else (cell_height - 3 * scale) / 2)
-                canvas.create_text(x + cell_width / 2, label_y, text=label, fill="#e0f4ef", font=("Sans", int(8 * scale), "bold"))
+                font_size = int(8 * scale)
+                font = ("Sans", font_size, "bold")
+                gap = measure_card_text(canvas, "  ", font_size, True)
+                plain_width = measure_card_text(canvas, plain_label, font_size, True) if plain_label else 0
+                red_width = measure_card_text(canvas, red_label, font_size, True) if red_label else 0
+                total = plain_width + (gap if plain_label and red_label else 0) + red_width
+                cursor = x + cell_width / 2 - total / 2
+                if plain_label:
+                    canvas.create_text(cursor, label_y, anchor="w", text=plain_label, fill="#e0f4ef", font=font)
+                    cursor += plain_width + gap
+                if red_label:
+                    canvas.create_text(cursor, label_y, anchor="w", text=red_label, fill="#ff6b6b", font=font, tags="activity-redstar")
             if has_run:
-                timer_y = y + (21 * scale if count or star or token else (cell_height - 3 * scale) / 2)
+                timer_y = y + (21 * scale if count or star or minus or token else (cell_height - 3 * scale) / 2)
                 canvas.create_text(x + cell_width / 2, timer_y, text=run["label"], fill=run["color"], font=("Sans", int(9 * scale), "bold"), tags="activity-runtime")
     result = start_y + 7 * cell_height + 24 * scale
     print(result)
