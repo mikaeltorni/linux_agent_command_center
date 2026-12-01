@@ -1,0 +1,67 @@
+"""OpenCode hook coverage at the provider event boundary."""
+
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_opencode_turns_forward_once_with_the_process_run_token(tmp_path):
+    """Cover separate OpenCode instances, child sessions and repeated status events.
+
+    Parameters: tmp_path - isolated tracker commands and call log.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node is required for the OpenCode plugin contract")
+    scripts = tmp_path / ".local/bin"
+    scripts.mkdir(parents=True)
+    tracker = scripts / "codex-agent-tracker"
+    tracker.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$TTS_TEST_CALLS"\n')
+    tracker.chmod(0o755)
+    calls = tmp_path / "calls"
+    plugin = ROOT / "scripts/acc-opencode-lifecycle.js"
+    assert plugin.is_file(), "OpenCode lifecycle plugin is missing"
+    module = tmp_path / "plugin.mjs"
+    shutil.copyfile(plugin, module)
+    script = """
+import { pathToFileURL } from 'node:url'
+const { AccOpenCodeLifecycle } = await import(pathToFileURL(process.argv[1]))
+const client = { session: { get: async ({ path }) =>
+  ({ data: { id: path.id, parentID: path.id === 'child' ? 'root' : undefined } }) } }
+const emit = (hooks, id, type, status) => hooks.event({
+  event: { type, properties: { sessionID: id, status: { type: status } } }
+})
+for (const token of ['opencode-1', 'opencode-2']) {
+  process.env.CODEX_AGENT_RUN_ID = token
+  const hooks = await AccOpenCodeLifecycle({ client })
+  await hooks['chat.message']({ sessionID: 'child', messageID: 'sub' })
+  await emit(hooks, 'child', 'session.status', 'idle')
+  await hooks['chat.message']({ sessionID: 'root', messageID: 'one' })
+  await emit(hooks, 'root', 'session.status', 'busy')
+  await emit(hooks, 'root', 'session.status', 'idle')
+  await emit(hooks, 'root', 'session.idle')
+  await hooks['chat.message']({ sessionID: 'root', messageID: 'two' })
+  await emit(hooks, 'root', 'session.idle')
+}
+process.env.ATTS_SUPPRESS_ANNOUNCEMENTS = '1'
+const quiet = await AccOpenCodeLifecycle({ client })
+if (Object.keys(quiet).length) throw new Error('quiet runtime installed hooks')
+"""
+    result = subprocess.run([node, "--input-type=module", "-e", script, str(module)],
+                            env={**os.environ, "HOME": str(tmp_path), "TTS_TEST_CALLS": str(calls)},
+                            capture_output=True, text=True, timeout=15)
+    assert result.returncode == 0, result.stderr
+    assert calls.read_text().splitlines() == [
+        f"{action} --token {token} --turn-id {message}" + (" --status 0" if action == "turn-complete" else "")
+        for token in ("opencode-1", "opencode-2")
+        for message in ("one", "two")
+        for action in ("turn-start", "turn-complete")
+    ]
+    print(None)

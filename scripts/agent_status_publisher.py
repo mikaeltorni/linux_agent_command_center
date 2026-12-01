@@ -2313,6 +2313,7 @@ def announce_zero_running_agents(state_dir: Path, completion_message: str = "", 
         environment["CODEX_AGENT_TRACKER_STATE_DIR"] = str(state_dir)
         environment["ATTS_STATE_DIR"] = os.environ.get("ATTS_STATE_DIR") or str(state_dir)
         environment["ATTS_ANNOUNCE_WORKSPACE"] = "0"
+        environment["ATTS_PLAYBACK_ALREADY_DEDUPED"] = "1"
         try:
             subprocess.Popen(
                 [engine, "announce", "--event", "finish", "--completion-message", message,

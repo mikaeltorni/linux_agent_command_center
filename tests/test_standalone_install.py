@@ -1199,6 +1199,8 @@ preinstall_agent_command_center_runtime
     dispatcher = tmp_path / ".local/bin/agent-command-center"
     assert dispatcher.exists(), "dispatcher missing from the unconditional preinstall"
     assert dispatcher.stat().st_mode & 0o111, "dispatcher must be executable"
+    plugin = tmp_path / ".config/opencode/plugins/acc-opencode-lifecycle.js"
+    assert plugin.read_bytes() == (ROOT_DIR / "scripts/acc-opencode-lifecycle.js").read_bytes()
     print(None)
 
 

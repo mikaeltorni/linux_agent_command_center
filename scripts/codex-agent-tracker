@@ -759,6 +759,7 @@ def run_agent_tts(
             env={
                 **os.environ,
                 **agent_tts_state_environment(),
+                **({"ATTS_PLAYBACK_ALREADY_DEDUPED": "1"} if args[:1] == ["announce"] else {}),
                 **({"ATTS_ANNOUNCE_WORKSPACE": "0"} if not announce_workspace else {}),
             },
             **streams,
@@ -772,19 +773,22 @@ def run_agent_tts(
 
 
 def spawn_agent_tts(args: list[str], *, terminal_pid: int | None = None,
-                    announce_workspace: bool = True) -> None:
+                    announce_workspace: bool = True, playback_deduped: bool = False) -> None:
     """Detach speech, optionally using a tracked process's terminal context.
 
     Parameters: args - engine arguments; terminal_pid - optional agent process supplying desktop identity only;
-        announce_workspace - retain configured suffix when true, suppress it for this call when false.
+        announce_workspace - retain configured suffix when true, suppress it for this call when false;
+        playback_deduped - the tracker already claimed this event.
     Returns: None.
     """
-    print(f"args={args} terminal_pid={terminal_pid} announce_workspace={announce_workspace}", file=sys.stderr)
+    print(f"args={args} terminal_pid={terminal_pid} announce_workspace={announce_workspace} playback_deduped={playback_deduped}", file=sys.stderr)
     if not agent_tts_available():
         append_log("agent-tts not installed; skipping async speech delegation")
         print(None, file=sys.stderr)
         return
     env = {**os.environ, **agent_tts_state_environment()}
+    if playback_deduped:
+        env["ATTS_PLAYBACK_ALREADY_DEDUPED"] = "1"
     if not announce_workspace:
         env["ATTS_ANNOUNCE_WORKSPACE"] = "0"
     if terminal_pid is not None:
@@ -794,6 +798,9 @@ def spawn_agent_tts(args: list[str], *, terminal_pid: int | None = None,
         for name in ("TMUX", "TMUX_PANE", "WINDOWID", "DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY"):
             if terminal_env.get(name):
                 env[name] = terminal_env[name]
+        if str(terminal_env.get("ATTS_SUPPRESS_ANNOUNCEMENTS") or "").lower() in TRUTHY:
+            print(None, file=sys.stderr)
+            return
         if not env.get("TMUX") and not env.get("WINDOWID"):
             # The engine treats a tmux context without a pane as unknown.
             env["TMUX"] = "unresolved"
@@ -4307,7 +4314,7 @@ def mark_agent_turn_started(state: dict, agent: dict, path: Path, context: dict)
                 print(False)
                 return False
             if (
-                stored.get("kind") == "codex"
+                stored.get("kind") in CODEX_FAMILY_KINDS
                 and stored.get("active_turn")
                 and not stored.get("active_turn_id")
             ):
@@ -4342,11 +4349,18 @@ def mark_agent_turn_started(state: dict, agent: dict, path: Path, context: dict)
 
 
 def mark_agent_turn_completed(state: dict, agent: dict, path: Path, context: dict) -> bool:
-    """End the session timer and reserve its turn for a later Stop hook."""
+    """End the native session timer and reserve the turn for a Stop hook.
+
+    Parameters: state - locked tracker state; agent - matched active agent;
+        path - native rollout; context - parsed turn metadata and outcome.
+    Returns: whether the native completion closed a tracked turn.
+    """
+    print(f"state={object.__repr__(state)} agent={object.__repr__(agent)} path={path} context={object.__repr__(context)}")
     token = agent.get("token") or state.setdefault("session_agent_tokens", {}).get(str(path), "")
     for stored in state.get("agents", {}).values():
         if stored is agent or (token and stored.get("token") == token):
             if not stored.get("active_turn") and not stored.get("active_turn_id"):
+                print(False)
                 return False
             stored["active_turn"] = False
             stored["active_completed_at"] = now()
@@ -4356,7 +4370,10 @@ def mark_agent_turn_completed(state: dict, agent: dict, path: Path, context: dic
             stored["session_completion_turn_id"] = stored.get("active_turn_id") or context.get("turn_id") or ""
             stored["active_turn_id"] = ""
             stored["show_until"] = now()
+            stored["session_completion_status"] = int(context.get("workflow_outcome") == "Interrupted")
+            print(True)
             return True
+    print(False)
     return False
 
 
@@ -4691,12 +4708,14 @@ def announce_prompt_start_async(agent: dict) -> None:
     (and the cached waveform) identical to the launch announcement, so every
     prompt of a session gets the same started/done announcement pair.
 
-    Args:
-        agent: Tracked agent record supplying voice and announcement metadata.
+    Parameters: agent - tracked agent supplying voice and terminal metadata.
+    Returns: None.
     """
+    print(f"agent={object.__repr__(agent)}", file=sys.stderr)
     voice = agent.get("voice", "")
     label = voice_label(agent.get("agent_display", ""), agent.get("label", ""), agent.get("kind", ""))
     if not voice or not label:
+        print(None, file=sys.stderr)
         return
     spawn_agent_tts(
         [
@@ -4715,43 +4734,31 @@ def announce_prompt_start_async(agent: dict) -> None:
             agent.get("model_name", ""),
         ],
         terminal_pid=int(agent.get("child_pid") or agent.get("pid") or 0),
+        playback_deduped=True,
     )
     append_log(f"queued prompt start announce label={label} project={agent.get('project_name', '')}")
 
+    print(None, file=sys.stderr)
+
 
 def announce_prompt_started(state: dict, path: Path, context: dict) -> None:
-    """Record and announce a detected prompt start.
+    """Announce a new native prompt when the scanner observes it first.
 
-    Launcher registration is intentionally silent. Native Codex session events
-    update state here but defer speech to ``UserPromptSubmit``; other runtimes
-    without that hook retain their session-event announcement fallback.
+    Parameters: state - locked tracker state; path - native rollout; context -
+        parsed session identity, turn identity and continuation status.
+    Returns: None.
     """
+    print(f"state={object.__repr__(state)} path={path} context={object.__repr__(context)}", file=sys.stderr)
     cwd = context.get("cwd")
     agent = best_agent_for_session(state, path, cwd)
     if not agent.get("token"):
         append_log(f"prompt start ignored untracked kind={session_kind(path)} cwd={cwd or ''}")
-        return
-    turn_id = context.get("turn_id") or ""
-    if turn_id and context.get("announced_turn_id") == turn_id:
-        return
-    if turn_id and context.get("last_completed_turn_id") == turn_id:
-        return
-    if not mark_agent_turn_started(state, agent, path, context):
-        return
-    if turn_id:
-        context["announced_turn_id"] = turn_id
-    label = agent.get("label") or AGENT_TYPES.get(session_kind(path), AGENT_TYPES["codex"])["display"]
-    append_log(f"prompt start {label} cwd={cwd or ''}")
-    if agent.get("kind") == "codex":
-        # Native Codex start speech belongs exclusively to UserPromptSubmit.
-        # The JSONL watcher remains a state fallback, but must not make launch
-        # timing look like a submitted message or duplicate the hook.
-        append_log(
-            f"prompt start speech deferred to hook token={agent.get('token', '')} "
-            f"turn_id={turn_id or '-'}"
-        )
-        return
-    announce_prompt_start_async(agent)
+    elif mark_agent_turn_started(state, agent, path, context):
+        label = agent.get("label") or AGENT_TYPES.get(session_kind(path), AGENT_TYPES["codex"])["display"]
+        append_log(f"prompt start {label} cwd={cwd or ''}")
+        if not context.get("workflow_continuation"):
+            announce_prompt_start_async(agent)
+    print(None, file=sys.stderr)
 
 
 def complete_agent_turn_from_session(state: dict, path: Path, context: dict) -> None:
@@ -5577,8 +5584,20 @@ def announce_finish_async(
     model_name: str = "",
     terminal_pid: int | None = None,
 ) -> None:
-    """Queue finish speech using ``terminal_pid`` when the tracker sends it."""
+    """Queue completion speech for a tracker-claimed lifecycle event.
+
+    Parameters: label - provider label; voice - Kokoro voice; codex_home - runtime home;
+        project_name - spoken name; current_project_path - working project;
+        task_description - fallback task; completion_message - explicit wording;
+        model_name - spoken model label; terminal_pid - tracked process.
+    Returns: None.
+    """
+    print(f"label={label} voice={voice} codex_home={codex_home} project_name={project_name} "
+          f"current_project_path={current_project_path} task_description={task_description} "
+          f"completion_message={completion_message} model_name={model_name} terminal_pid={terminal_pid}",
+          file=sys.stderr)
     if not voice:
+        print(None, file=sys.stderr)
         return
     spawn_agent_tts(
         [
@@ -5602,9 +5621,11 @@ def announce_finish_async(
             "--model-name",
             model_name,
         ],
+        playback_deduped=True,
         **({"terminal_pid": terminal_pid} if terminal_pid is not None else {}),
     )
     append_log(f"queued finish announce label={label} project={project_name} voice={voice}")
+    print(None, file=sys.stderr)
 
 
 # Removed: blanket "All sessions finished working" announcement.
@@ -5943,6 +5964,26 @@ def _maybe_rescan_live_titles(state: dict) -> int:
     return updated
 
 
+def deliver_overdue_native_completions() -> None:
+    """Deliver native finishes once the Stop hook grace period expires.
+
+    Parameters: none.
+    Returns: None after submitting overdue completions to the shared turn handler.
+    """
+    print("parameters=none", file=sys.stderr)
+    state = load_state()
+    reference = datetime.now(timezone.utc)
+    for agent in {**state.get("retired_end_hook_agents", {}), **state.get("agents", {})}.values():
+        if not agent.get("session_completion_pending_hook"):
+            continue
+        token = agent.get("token")
+        turn = agent.get("session_completion_turn_id")
+        finished_at = parse_time(agent.get("active_completed_at"))
+        if token and turn and finished_at and (reference - finished_at).total_seconds() >= 10:
+            complete_tracked_turn("", token, turn, agent.get("session_completion_status", 0), native_fallback=True)
+    print(None, file=sys.stderr)
+
+
 def cmd_watch_sessions_once(_args) -> int:
     """Scan lifecycle state and announce newly blocked sessions once.
 
@@ -5975,6 +6016,7 @@ def cmd_watch_sessions_once(_args) -> int:
         # without waiting for a Codex turn_context event.
         state["last_title_rescan_at"] = 0.0
         titles_fixed = _maybe_rescan_live_titles(state)
+    deliver_overdue_native_completions()
     print(f"Detected {count} prompt start(s).")
     if stopped:
         print(f"Announced {stopped} stopped agent(s).")
@@ -6120,6 +6162,7 @@ def _monitor_loop(runtime_guard: RuntimeSourceGuard, *, output=None) -> int:
             shutdown_requested = bool(state.get("shutdown_requested"))
             should_poweroff = shutdown_requested and not agents
 
+        deliver_overdue_native_completions()
         print("\033[2J\033[H", end="", file=output)
         print(f"Agent Command Center - {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}", file=output)
         print(f"State: {STATE_FILE}", file=output)
@@ -6579,7 +6622,7 @@ def cmd_announce(args) -> int:
     # explicit completion message (e.g. commit flows) also differentiates
     # distinct announcements.
     signature = "\0".join(
-        [args.label or "", model_name, args.task_description or "", explicit_message]
+        [str(codex_home), feature_key, args.label or "", model_name, args.task_description or "", explicit_message]
     )
     if announce_recently_spoken(args.event, args.project_name or "", signature):
         append_log(f"dedup announce event={args.event} project={args.project_name or ''}")
@@ -9247,8 +9290,8 @@ def cmd_turn_start(args) -> int:
     their lifecycle hooks forward each user prompt here. Re-arming the finish
     dedupe key on every new turn is what lets the matching ``turn-complete``
     speak again for the second and later prompts of an interactive session.
-    Launcher registration is silent, so every accepted prompt hook—including
-    the first—owns one start announcement.
+    The prompt hook and native scanner share one start per turn. Launcher
+    registration remains silent.
 
     Parameters: args - parsed token, native turn identifier and submitted prompt.
     Returns: zero after handling or ignoring the lifecycle hook.
@@ -9272,6 +9315,13 @@ def cmd_turn_start(args) -> int:
         if preview_reset and prompt and agent.get("feature_key") == preview.get("feature_key"):
             agent["workflow_prompt_signature"] = preview["workflow_prompt_signature"]
         active_turn_id = agent.get("active_turn_id", "")
+        if turn_id and turn_id in {
+            agent.get("session_completion_turn_id"), agent.get("last_completed_hook_turn_id"),
+        }:
+            print(0)
+            return 0
+        if agent.get("active_turn") and turn_id and not active_turn_id:
+            agent["active_turn_id"] = active_turn_id = turn_id
         if agent.get("active_turn") and (not turn_id or active_turn_id == turn_id):
             if not turn_id and prompt:
                 reset_prompt_workflow(agent, turn_id, prompt, submitted_at)
@@ -9376,17 +9426,19 @@ def complete_tracked_turn(
     *,
     feature_key: str | None = None,
     completion_message: str = "",
+    native_fallback: bool = False,
 ) -> bool:
     """Finish a tracked turn and queue its speech under the shared lifecycle lock.
 
     Parameters: queue_id - optional queue item selector; token - tracked wrapper identity;
         turn_id - optional native turn identity; status - native exit status;
         feature_key - direct hook launch key to check against the wrapper, or None for a lifecycle command;
-        completion_message - optional explicit wording from a direct finish hook.
+        completion_message - optional explicit wording from a direct finish hook;
+        native_fallback - claim only the same pending native completion.
     Returns: True when the tracked wrapper matched, including repeats and stale hooks.
     """
     print(f"queue_id={queue_id} token={token} turn_id={turn_id} status={status} "
-          f"feature_key={feature_key} completion_message={completion_message}")
+          f"feature_key={feature_key} completion_message={completion_message} native_fallback={native_fallback}")
     if not queue_id and not token:
         print(False)
         return False
@@ -9415,6 +9467,8 @@ def complete_tracked_turn(
                 active_turn_id = agent.get("active_turn_id", "") or (
                     agent.get("session_completion_turn_id", "") if pending_hook else ""
                 )
+                if native_fallback and (not pending_hook or turn_id != active_turn_id):
+                    break
                 if not agent.get("active_turn") and not pending_hook:
                     append_log(
                         f"turn complete ignored inactive token={token or agent.get('token', '')} "
@@ -9432,8 +9486,10 @@ def complete_tracked_turn(
                 if not pending_hook:
                     agent["active_completed_at"] = now()
                 agent["active_turn_id"] = ""
+                agent["last_completed_hook_turn_id"] = turn_id or active_turn_id
                 agent.pop("session_completion_pending_hook", None)
                 agent.pop("session_completion_turn_id", None)
+                agent.pop("session_completion_status", None)
                 agent["show_until"] = now()
                 retired = state.get("retired_end_hook_agents", {})
                 if retired.get(agent.get("token", "")) is agent:
@@ -9441,7 +9497,7 @@ def complete_tracked_turn(
                     append_log(f"retired end hook consumed token={agent.get('token', '')}")
                 append_log(
                     f"turn complete {agent.get('kind')} {agent.get('label')} "
-                    f"source=hook turn_id={turn_id or active_turn_id or '-'} status={status}"
+                    f"source={'rollout' if native_fallback else 'hook'} turn_id={turn_id or active_turn_id or '-'} status={status}"
                 )
                 break
         if completed_agent:
@@ -9457,7 +9513,9 @@ def complete_tracked_turn(
             completed_agent["goal_completion_checked_at"] = now()
             native_abort = native_interruption_times(state).get(completed_agent.get("token", ""))
             started_at = parse_time(completed_agent.get("active_started_at"))
-            interrupted = native_abort is not None and (started_at is None or started_at <= native_abort)
+            interrupted = (native_fallback and status != 0) or (
+                native_abort is not None and (started_at is None or started_at <= native_abort)
+            )
             if not goal_active:
                 finish_agent_workflow(completed_agent, completed_agent.get('active_completed_at') or now(),
                                       'Interrupted' if interrupted or status != 0 else 'Complete')
