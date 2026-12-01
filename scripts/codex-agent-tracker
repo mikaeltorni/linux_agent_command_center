@@ -104,6 +104,7 @@ from rate_limit_timer import read_status as read_rate_limit_status, timer_for_ki
 from agent_workflow_status import (restart_registered_workflow, finish_registered_workflow,
     native_workflow_continuation, workflow_prompt_mode, parse_native_workflow_prompt, parse_native_goal_creation)
 from acc_activity_stats import background_activity_publisher
+from acc_github_activity import background_github_activity_monitor
 from agent_status_publisher import (
     all_agents_finished_message,
     announce_finished_transition,
@@ -6077,7 +6078,7 @@ def cmd_monitor(_args) -> int:
     # must not compete with interactive panes on the shared tmux server.
     # Keep stderr untouched, and join workers before restoring stdout.
     with monitor_console() as output:
-        with background_status_publisher(load_state, list_sessions, agent_completion_text), background_activity_publisher(), background_idle_codex_probes():
+        with background_status_publisher(load_state, list_sessions, agent_completion_text), background_activity_publisher(), background_github_activity_monitor(), background_idle_codex_probes():
             result = _monitor_loop(runtime_guard, output=output)
     print(result)
     return result

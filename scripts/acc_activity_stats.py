@@ -11,28 +11,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import vibe_admin_usage
-from acc_daily_runtime import daily_runtime_cells, write_activity_json
+from acc_daily_runtime import daily_runtime_cells, github_slug, git_output, write_activity_json
+from acc_github_activity import GITHUB_ACTIVITY_FILENAME, read_activity_document
 
 
 ACTIVITY_FILENAME = "daily_activity.json"
 
-
-def git_output(repo, args, runner, timeout=1.0):
-    """Run one bounded, read-only Git query.
-
-    Parameters: repo - checkout directory; args - Git operands; runner - subprocess runner; timeout - seconds allowed.
-    Returns: stripped command output, or an empty string on failure.
-    """
-    print(f"repo={repo} args={args} runner={runner} timeout={timeout}")
-    result = ""
-    try:
-        completed = runner(["git", *args], cwd=str(repo), text=True, capture_output=True, check=False, timeout=timeout)
-        if completed.returncode == 0:
-            result = (completed.stdout or "").strip()
-    except (OSError, subprocess.SubprocessError, ValueError):
-        pass
-    print(result)
-    return result
+# git_output and github_slug are shared with the GitHub activity poller via
+# acc_daily_runtime (imported above) to avoid a circular import.
 
 
 def commit_day_counts(repo, runner=subprocess.run, days=84):
@@ -59,28 +45,14 @@ def commit_day_counts(repo, runner=subprocess.run, days=84):
     return result
 
 
-def github_slug(repo, runner):
-    """Resolve a GitHub origin slug without network access.
-
-    Parameters: repo - checkout path; runner - subprocess runner.
-    Returns: normalized owner/repository slug, or an empty string.
-    """
-    print(f"repo={repo} runner={runner}")
-    remote = git_output(repo, ["remote", "get-url", "origin"], runner)
-    match = re.search(r"(?:github\.com[:/])([^/\s]+)/([^/\s]+?)(?:\.git)?/?$", remote, re.IGNORECASE)
-    result = f"{match.group(1)}/{match.group(2)}".casefold() if match else ""
-    print(result)
-    return result
-
-
-def star_day_counts(entries, repositories):
-    """Count positive local-day star changes for selected repositories.
+def star_user_day_nets(entries, repositories):
+    """Net star changes per local day and GitHub username for selected repositories.
 
     Parameters: entries - decoded activity records; repositories - normalized GitHub slugs.
-    Returns: positive net star gains by local calendar date.
+    Returns: day to case-folded-username to net change mapping (+1 starred, -1 unstarred).
     """
     print(f"entries={entries} repositories={repositories}")
-    net = {}
+    nets = {}
     for item in entries if isinstance(entries, list) else []:
         required = ("kind", "repository", "username", "occurred_at", "detected_at")
         if not isinstance(item, dict) or not all(isinstance(item.get(name), str) and item[name] for name in required) or item["repository"].casefold() not in repositories:
@@ -93,10 +65,80 @@ def star_day_counts(entries, repositories):
             if instant.tzinfo is None:
                 instant = instant.replace(tzinfo=timezone.utc)
             day = instant.astimezone().date().isoformat()
-            net[day] = net.get(day, 0) + (1 if kind == "starred" else -1)
+            user = item["username"].casefold()
+            day_nets = nets.setdefault(day, {})
+            day_nets[user] = day_nets.get(user, 0) + (1 if kind == "starred" else -1)
         except ValueError:
             continue
-    result = {day: value for day, value in net.items() if value > 0}
+    print(nets)
+    return nets
+
+
+def star_day_counts(entries, repositories):
+    """Count days with net star gains, one per user who still holds the star.
+
+    A user who starred and unstarred on the same day cancels out; a different
+    remover keeps the day's minus star visible separately.
+
+    Parameters: entries - decoded activity records; repositories - normalized GitHub slugs.
+    Returns: star gainer count by local calendar date.
+    """
+    print(f"entries={entries} repositories={repositories}")
+    result = {}
+    for day, day_nets in star_user_day_nets(entries, repositories).items():
+        gains = sum(1 for net in day_nets.values() if net > 0)
+        if gains:
+            result[day] = gains
+    print(result)
+    return result
+
+
+def minus_star_day_counts(entries, repositories):
+    """Count REDSTAR removals per local day, one per user whose star is gone.
+
+    Parameters: entries - decoded activity records; repositories - normalized GitHub slugs.
+    Returns: removal count by local calendar date.
+    """
+    print(f"entries={entries} repositories={repositories}")
+    result = {}
+    for day, day_nets in star_user_day_nets(entries, repositories).items():
+        removals = sum(1 for net in day_nets.values() if net < 0)
+        if removals:
+            result[day] = removals
+    print(result)
+    return result
+
+
+def star_actor_days(entries, repositories):
+    """Name the users who added and removed stars per local day.
+
+    Parameters: entries - decoded activity records; repositories - normalized GitHub slugs.
+    Returns: day to {"added": usernames, "removed": usernames} mapping.
+    """
+    print(f"entries={entries} repositories={repositories}")
+    names = {}
+    for item in entries if isinstance(entries, list) else []:
+        if not isinstance(item, dict) or item.get("kind") not in ("starred", "unstarred"):
+            continue
+        if item.get("repository", "").casefold() not in repositories:
+            continue
+        username = item.get("username")
+        if not isinstance(username, str) or not username:
+            continue
+        try:
+            instant = datetime.fromisoformat(str(item.get("occurred_at") or "").replace("Z", "+00:00"))
+            if instant.tzinfo is None:
+                instant = instant.replace(tzinfo=timezone.utc)
+            day = instant.astimezone().date().isoformat()
+        except ValueError:
+            continue
+        names.setdefault((day, username.casefold()), username)
+    result = {}
+    for day, day_nets in star_user_day_nets(entries, repositories).items():
+        added = sorted(names[(day, user)] for user in day_nets if day_nets[user] > 0 and (day, user) in names)
+        removed = sorted(names[(day, user)] for user in day_nets if day_nets[user] < 0 and (day, user) in names)
+        if added or removed:
+            result[day] = {"added": added, "removed": removed}
     print(result)
     return result
 
@@ -161,6 +203,9 @@ def publish_activity_snapshot(
         paths.append(notes_repo)
     by_project = {}
     all_commits = {}
+    all_stars = {}
+    all_minus_stars = {}
+    all_star_actors = {}
     slugs = {}
     for repo in paths:
         counts = commit_day_counts(repo, runner=runner)
@@ -168,11 +213,20 @@ def publish_activity_snapshot(
             all_commits[day] = all_commits.get(day, 0) + count
         if repo in project_paths:
             slugs[str(repo)] = github_slug(repo, runner) if repo.is_dir() and (repo / ".git").exists() else ""
-            by_project[str(repo)] = {"commits": counts, "stars": {}, "tokens": {}}
-    entries = notes.get("github_activity", [])
+            by_project[str(repo)] = {"commits": counts, "stars": {}, "minus_stars": {}, "star_actors": {}, "tokens": {}}
+    # ACC's own poller is the source of GitHub activity; the notes document is
+    # only a legacy fallback for machines where the poller has not run yet.
+    state_entries = read_activity_document(Path(output_path).parent / "github_activity.json")
+    entries = state_entries if state_entries else notes.get("github_activity", [])
+    tracked_slugs = {slug for slug in slugs.values() if slug}
     for key, slug in slugs.items():
-        by_project[key]["stars"] = star_day_counts(entries, {slug}) if slug else {}
-    all_stars = star_day_counts(entries, {slug for slug in slugs.values() if slug})
+        if slug:
+            by_project[key]["stars"] = star_day_counts(entries, {slug})
+            by_project[key]["minus_stars"] = minus_star_day_counts(entries, {slug})
+            by_project[key]["star_actors"] = star_actor_days(entries, {slug})
+    all_stars = star_day_counts(entries, tracked_slugs)
+    all_minus_stars = minus_star_day_counts(entries, tracked_slugs)
+    all_star_actors = star_actor_days(entries, tracked_slugs)
     daily_tokens = token_data.get("daily") if isinstance(token_data.get("daily"), dict) else {}
     token_projects = token_data.get("by_project") if isinstance(token_data.get("by_project"), dict) else {}
     for key, project in by_project.items():
@@ -189,7 +243,7 @@ def publish_activity_snapshot(
                     if isinstance(day, str) and type(amount) is int and amount > 0:
                         clean_tokens[day] = clean_tokens.get(day, 0) + amount
     destination = Path(output_path)
-    daily = {"commits": all_commits, "stars": all_stars, "tokens": clean_tokens}
+    daily = {"commits": all_commits, "stars": all_stars, "minus_stars": all_minus_stars, "star_actors": all_star_actors, "tokens": clean_tokens}
     runtime = daily_runtime_cells(
         destination.parent, tokens=clean_tokens,
         tokens_by_harness=token_data.get("daily_by_harness"), history_home=history_home,
