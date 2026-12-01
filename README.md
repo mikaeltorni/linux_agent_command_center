@@ -1234,13 +1234,14 @@ Use `--` if a literal prompt must start with an option-looking word.
   tests/test_workflow_restored_summaries.py tests/test_workflow_description_groups.py -q`.
 
   The top-right workflow panel sits below the first terminal text line so the
-  goal remains visible. It uses at most 75% of the current console height,
-  including after a resize. The panel fits whole rows into the space below its
-  top edge and restores rows as the console grows. It names explicitly skipped
-  phases and test/code/commit steps under `Skipped:`. Task completion follows
-  the saved plan. ACC records response completion separately. Without a plan, a
-  non-question turn can still show `Skipped (not reported):` to identify missing
-  evidence. Existing task rows and their counts remain intact across response
+  goal remains visible. After every resize, the panel uses at most 75% of the
+  console's width and 75% of its height, measured inside the window frame.
+  The panel wraps text, fits whole rows below its top edge, and restores rows
+  as the console grows. It names explicitly skipped phases and test/code/commit
+  steps under `Skipped:`. Task completion follows the saved plan. ACC records
+  response completion separately. Without a plan, a non-question turn can
+  still show `Skipped (not reported):` to identify missing evidence. Existing
+  task rows and their counts remain intact across response
   boundaries. Session-owned `.request.json` and `.completion.json` checkpoints
   sit beside the assigned plan; the tracker does not rewrite the plan.
   Existing open tmux windows receive the update after runtime refresh:
