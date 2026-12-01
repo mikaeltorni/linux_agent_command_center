@@ -48,6 +48,13 @@ from agent_activity_age import (
 )
 from agent_note_tags import note_tags_for_entries
 from agent_task_estimation import TaskTimeHistory, attach_task_estimates, task_time_dimensions
+from agent_workflow_status import (
+    assigned_workflow_path,
+    read_workflow_completion,
+    read_workflow_progress,
+    read_workflow_request,
+    record_workflow_answer_wait,
+)
 from agent_phase_resolve import (
     PHASE_DONE,
     PHASE_DRAFT,
@@ -103,7 +110,7 @@ import codex_failover
 from acc_daily_runtime import RuntimeLedger
 from worktree_activity import newest_change_epochs
 from worktree_behind import WorktreeBehindCache, compute_unpushed_count
-from session_prompt_history import CODEX_TRANSCRIPT_KINDS, vibe_goal_for_session
+from session_prompt_history import CODEX_TRANSCRIPT_KINDS, vibe_goal_for_session, vibe_turn_asks_for_input
 from session_skills import attach_session_skills
 from session_worktree import latest_worktree_for_kind
 
@@ -162,6 +169,37 @@ def pane_awaits_answer(kind: str, pane_text: str, previous: bool) -> bool:
             result = bool(_NATIVE_QUESTION_STATUS.search(tail))
     print(result)
     return result
+
+
+def _vibe_workflow_awaits_answer(entry: dict[str, Any]) -> bool:
+    """Observe a Vibe text clarification and record it for the workflow displays.
+
+    Parameters: entry - live registry row owning the Vibe transcript and plan.
+    Returns: whether the current unfinished workflow is waiting for a reply.
+    """
+    print(f"entry={object.__repr__(entry)}")
+    plan = assigned_workflow_path(entry)
+    if plan is None:
+        print(False)
+        return False
+    request = read_workflow_request(plan)
+    completion = read_workflow_completion(plan)
+    epoch = request.get("requested_at_ns")
+    if (request.get("mode") not in {"task", "continue"} or not epoch
+            or completion.get("requested_at_ns") != epoch or completion.get("outcome") != "Complete"):
+        print(False)
+        return False
+    turn_id = request.get("turn_id", "")
+    if completion.get("awaiting_input") is not True and not vibe_turn_asks_for_input(entry, turn_id):
+        print(False)
+        return False
+    progress = read_workflow_progress(plan)
+    result = progress.task_pending and (
+        progress.interaction_state == "waiting" or record_workflow_answer_wait(plan, epoch, turn_id)
+    )
+    print(result)
+    return result
+
 
 ATTENTION_PULSES_FILENAME = "attention_pulses.json"
 DEFAULT_ATTENTION_TTL_SECONDS = 120.0
@@ -1310,7 +1348,10 @@ def build_agent_status_entries(
             kind, pane_text, bool(previous_pane.get("awaiting_user_answer")),
         )
         pane_store[tmux_name]["awaiting_user_answer"] = awaiting_answer
-        if awaiting_answer:
+        if awaiting_answer or (
+            kind == "vibe" and not active_turn and decision.phase in {PHASE_DONE, PHASE_DRAFT}
+            and _vibe_workflow_awaits_answer(reg)
+        ):
             decision = LifecycleDecision(PHASE_ATTN, AWAITING_USER_ANSWER)
             limited = False
             reset_at = None
@@ -1791,8 +1832,6 @@ def apply_outlines_from_entries(
     phases: dict[str, str] = {}
     note_tmux: dict[str, str] = {}
     workflow_projects: dict[str, str] = {}
-    from agent_workflow_status import assigned_workflow_path
-
     workflow_by_tmux = {
         str(row.get("tmux_name") or "").strip(): row for row in registry_rows or ()
     }
@@ -2504,6 +2543,7 @@ def publish_agent_status_tick(
     for session in registry_rows:
         name = session.get("tmux_name")
         if (session.get("kind") == "vibe" and name not in previous_questions and name not in quiet
+                and pane_store.get(name, {}).get("awaiting_user_answer")
                 and snapshot["by_tmux"].get(name, {}).get("phase_reason") == AWAITING_USER_ANSWER):
             announce_vibe_question(session, base)
     publish_model_status_bar(entries, registry_rows, now=reference, state_dir=base,

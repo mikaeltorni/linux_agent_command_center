@@ -56,15 +56,73 @@ def test_publishes_workspace_and_project_activity_without_touching_notes(tmp_pat
         return result
     result = publish_activity_snapshot(registry, config, tokens, output, runner=runner)
     assert result["daily"]["commits"] == {day: 3}
-    assert result["daily"]["stars"] == {day: 1}
+    assert result["daily"]["stars"] == {day: 2}
+    assert result["daily"]["minus_stars"] == {day: 1}
+    assert result["daily"]["star_actors"] == {day: {"added": ["a", "c"], "removed": ["b"]}}
     assert result["daily"]["tokens"] == {day: 300}
     assert result["daily"]["runtime"][day]["estimated"] is True
     assert result["projects"][str(project)]["commits"] == {day: 2}
-    assert result["projects"][str(project)]["stars"] == {day: 1}
+    assert result["projects"][str(project)]["stars"] == {day: 2}
+    assert result["projects"][str(project)]["minus_stars"] == {day: 1}
     assert result["projects"][str(project)]["tokens"] == {day: 200}
     assert str(hidden) not in result["projects"]
     assert json.loads(output.read_text()) == result
     assert notes_file.read_bytes() == original
+    print(None)
+
+
+def test_acc_state_file_is_the_activity_source_and_same_user_cancels(tmp_path, monkeypatch):
+    """Prefer ACC's own github_activity.json and net out a same-user star/unstar.
+
+    Parameters: tmp_path - isolated repositories, configuration and state; monkeypatch - isolated environment.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    monkeypatch.delenv("PHRASE_AUTOMATION_NOTES_FILE", raising=False)
+    project = tmp_path / "project"
+    notes = tmp_path / "notes"
+    for path in (project, notes):
+        (path / ".git").mkdir(parents=True)
+    day = "2026-09-24"
+    notes_file = notes / "notes.json"
+    notes_file.write_text(json.dumps({"github_activity": [
+        {"kind": "starred", "repository": "owner/project", "username": "legacy", "occurred_at": "2026-09-24T09:00:00+00:00", "detected_at": "2026-09-24T09:00:00+00:00"},
+    ]}))
+    (tmp_path / "github_activity.json").write_text(json.dumps({"entries": [
+        {"kind": "starred", "repository": "owner/project", "username": "same", "occurred_at": "2026-09-24T10:00:00+00:00", "detected_at": "2026-09-24T10:00:00+00:00"},
+        {"kind": "unstarred", "repository": "owner/project", "username": "same", "occurred_at": "2026-09-24T10:30:00+00:00", "detected_at": "2026-09-24T10:30:00+00:00"},
+        {"kind": "starred", "repository": "owner/project", "username": "adder", "occurred_at": "2026-09-24T11:00:00+00:00", "detected_at": "2026-09-24T11:00:00+00:00"},
+        {"kind": "unstarred", "repository": "owner/project", "username": "remover", "occurred_at": "2026-09-24T11:30:00+00:00", "detected_at": "2026-09-24T11:30:00+00:00"},
+    ]}))
+    registry = tmp_path / "projects.json"
+    registry.write_text(json.dumps({"notes_source": str(notes_file), "projects": [{"path": str(project)}]}))
+    config = tmp_path / "notes.conf"
+    config.write_text("mode=none\n")
+    tokens = tmp_path / "daily_token_usage.json"
+    tokens.write_text(json.dumps({"daily": {}}))
+    output = tmp_path / "activity.json"
+    def runner(args, **kwargs):
+        """Return deterministic Git metadata for the isolated fixture.
+
+        Parameters: args - Git command arguments; kwargs - subprocess options.
+        Returns: a completed fake Git command.
+        """
+        print(f"args={args} kwargs={kwargs}")
+        cwd = str(kwargs["cwd"])
+        if args[1:3] == ["config", "--get"]:
+            value = "person@example.com\n"
+        elif args[1:3] == ["remote", "get-url"]:
+            value = "https://github.com/owner/project.git\n" if cwd == str(project) else ""
+        else:
+            value = ""
+        result = subprocess.CompletedProcess(args, 0, stdout=value, stderr="")
+        print(result)
+        return result
+    result = publish_activity_snapshot(registry, config, tokens, output, runner=runner)
+    # same-user star+unstar cancels; adder and remover differ, so both show.
+    assert result["daily"]["stars"] == {day: 1}
+    assert result["daily"]["minus_stars"] == {day: 1}
+    assert result["daily"]["star_actors"] == {day: {"added": ["adder"], "removed": ["remover"]}}
     print(None)
 
 

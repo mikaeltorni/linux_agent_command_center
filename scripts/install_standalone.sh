@@ -134,6 +134,7 @@ preinstall_agent_command_center_runtime() {
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/acc_token_usage.py" "$bin_dir/acc_token_usage.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/vibe_admin_usage.py" "$bin_dir/vibe_admin_usage.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/acc_activity_stats.py" "$bin_dir/acc_activity_stats.py"
+  run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/acc_github_activity.py" "$bin_dir/acc_github_activity.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/acc_daily_runtime.py" "$bin_dir/acc_daily_runtime.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/acc_runtime_history.py" "$bin_dir/acc_runtime_history.py"
   run_as_target install -D -m 0644 "$SCRIPT_DIR/scripts/acc_workspace_placement.py" "$bin_dir/acc_workspace_placement.py"

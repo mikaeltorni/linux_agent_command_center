@@ -10,9 +10,11 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
 import subprocess
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
@@ -415,6 +417,67 @@ def prompts_for_session(entry: dict[str, Any]) -> list[str]:
 
 
 VIBE_GOAL_PREFIX = "Goal: "
+_VIBE_CLARIFICATION_DEPENDENCY = re.compile(
+    r"\b(?:once|after|when) you (?:answer|choose|clarify|complete|confirm|decide|pick|provide|"
+    r"reply|share|specify|tell me)\b[^.!?\n]{0,160}\b(?:I(?:['’]ll| will| can)|we can)\b"
+    r"|\bbefore I (?:can )?(?:continue|proceed|implement)\b"
+    r"|\bI need (?:your (?:answer|choice|confirmation|input)|you to (?:answer|choose|clarify|"
+    r"confirm|decide|specify))\b",
+    re.IGNORECASE,
+)
+
+
+@lru_cache(maxsize=128)
+def _vibe_checkpoint_asks_for_input(checkpoint: Path, turn_id: str) -> bool:
+    """Recognize a direct clarification in a completed native turn's final reply.
+
+    Parameters: checkpoint - immutable file from a published Vibe generation;
+        turn_id - native identity of the current ACC workflow request.
+    Returns: whether the reply asks a question and explicitly depends on user input.
+    """
+    print(f"checkpoint={checkpoint} turn_id={turn_id}")
+    try:
+        turn = json.loads(checkpoint.read_text(encoding="utf-8")).get("turn") or {}
+        outcome = turn.get("outcome") or {}
+        reply = _text_content(outcome.get("output")) if (
+            turn.get("type") == "terminal" and turn.get("turn_id") == turn_id
+            and outcome.get("type") == "completed"
+        ) else ""
+    except (OSError, UnicodeError, ValueError, AttributeError):
+        reply = ""
+    result = "?" in reply and bool(_VIBE_CLARIFICATION_DEPENDENCY.search(reply))
+    print(result)
+    return result
+
+
+def vibe_turn_asks_for_input(entry: dict[str, Any], turn_id: str) -> bool:
+    """Resolve the current Vibe generation for the registered session.
+
+    Parameters: entry - Vibe registry row with the native session and home;
+        turn_id - current native workflow request identity.
+    Returns: whether that exact turn ended with a direct clarification.
+    """
+    print(f"entry={object.__repr__(entry)} turn_id={turn_id}")
+    runtime_id = str(entry.get("runtime_session_id") or "")
+    if not turn_id or not re.fullmatch(r"[a-zA-Z0-9_-]+", runtime_id):
+        print(False)
+        return False
+    env = entry.get("launch_env") or {}
+    home = Path(env.get("VIBE_HOME") or os.environ.get("VIBE_HOME") or Path.home() / ".vibe").expanduser()
+    session = home / "logs/session/unified" / runtime_id
+    try:
+        current = json.loads((session / "CURRENT").read_text(encoding="utf-8"))
+        generation = current.get("generation")
+        result = (
+            current.get("session_id") == runtime_id
+            and isinstance(generation, str)
+            and bool(re.fullmatch(r"[0-9]{16}", generation))
+            and _vibe_checkpoint_asks_for_input(session / "generations" / generation / "checkpoint.json", turn_id)
+        )
+    except (OSError, UnicodeError, ValueError, AttributeError):
+        result = False
+    print(result)
+    return result
 
 
 def vibe_goal_for_session(entry: dict[str, Any]) -> str:
