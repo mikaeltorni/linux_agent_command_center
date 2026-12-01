@@ -1,9 +1,12 @@
 """Exercise terminal overlays through a real isolated X11 server."""
 
 import os
+import re
 import select
 import shutil
 import subprocess
+import sys
+import time
 from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -12,6 +15,7 @@ import pytest
 
 import kitty_outline_helper as helper
 from agent_workflow_status import WorkflowMicrostep
+from kitty_outline import build_frame_workflow_line
 from summary_inline_x11 import InlineSummaryController
 
 
@@ -201,6 +205,89 @@ def test_workflow_panel_survives_idle_ticks_and_x11_exposure(workflow_display):
         assert helper._X11.XGetPixel(image, 0, 0) == display.pixel_for((92, 168, 255))
     finally:
         helper._X11.XDestroyImage(image)
+    print(None)
+
+
+def wait_for_workflow_panel(window, accepts):
+    """Wait for the helper's workflow child to reach the expected X11 geometry.
+
+    Parameters: window - terminal X11 id; accepts - predicate on the panel's height.
+    Returns: the workflow panel's height in pixels.
+    """
+    print(f"window={window} accepts={accepts}")
+    deadline = time.monotonic() + 3
+    panel_height = None
+    while time.monotonic() < deadline:
+        tree = subprocess.check_output(
+            ["xwininfo", "-id", str(window), "-children"], text=True, timeout=1,
+        )
+        panel = re.search(
+            rf"^\s+0x[\da-f]+[^\n]*?\s+\d+x(\d+)\+\d+\+{helper.WORKFLOW_PANEL_TOP + 4}\s",
+            tree, re.MULTILINE,
+        )
+        if panel:
+            panel_height = int(panel[1])
+            if accepts(panel_height):
+                print(panel_height)
+                return panel_height
+        time.sleep(0.02)
+    raise AssertionError(f"Workflow panel had height {panel_height}px for {accepts}")
+
+
+def test_workflow_overlay_stays_within_console_after_resize(workflow_display, tmp_path):
+    """Feed a long plan to the helper and measure the mapped child across resizes.
+
+    Parameters: workflow_display - private X11 server; tmp_path - isolated workflow plan.
+    Returns: None.
+    """
+    print(f"workflow_display={workflow_display} tmp_path={tmp_path}")
+    display = workflow_display
+    terminal = display.create_strip((0, 0, 0), 1)
+    display.place(terminal, 0, 0, 840, 874, (0, 0, 0), 1)
+    plan = tmp_path / "workflow.md"
+    plan.write_text(
+        "## Tasks\n"
+        "| Order | Task | Status | Details |\n"
+        "| --- | --- | --- | --- |\n"
+        "| 4 | Write documentation | in_progress | |\n\n"
+        "## Microsteps\n"
+        "| Step | Phase | Feature | Stage | Action | Status | Evidence |\n"
+        "| --- | --- | --- | --- | --- | --- | --- |\n"
+        "| 1 | Write documentation | - | - | Update README | in_progress | |\n"
+        + "".join(
+            f"| {step} | Write documentation | - | - | Review installation notes for terminal {step} | complete | |\n"
+            for step in range(2, 20)
+        ),
+        encoding="utf-8",
+    )
+    with subprocess.Popen(
+        [sys.executable, helper.__file__], stdin=subprocess.PIPE, text=True,
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    ) as app:
+        try:
+            app.stdin.write(
+                f"{build_frame_workflow_line('resize', str(plan))}\n"
+                f"UPSERT resize {terminal} 20 120 90 1 4\n"
+            )
+            app.stdin.flush()
+            expanded = wait_for_workflow_panel(terminal, lambda height: 225 < height <= 655)
+            for width, height in ((840, 301), (330, 221), (330, 119)):
+                display.place(terminal, 0, 0, width, height, (0, 0, 0), 1)
+                cap = min(height * 3 // 4, height - helper.WORKFLOW_PANEL_TOP - 8)
+                try:
+                    wait_for_workflow_panel(terminal, lambda panel_height: 0 < panel_height <= cap)
+                except AssertionError as error:
+                    raise AssertionError(f"{width}×{height} terminal, cap {cap}px: {error}") from error
+            display.place(terminal, 0, 0, 840, 874, (0, 0, 0), 1)
+            wait_for_workflow_panel(terminal, lambda height: height == expanded)
+        finally:
+            try:
+                app.communicate("QUIT\n", timeout=5)
+            except subprocess.TimeoutExpired:
+                app.kill()
+                app.communicate()
+                raise
+    assert app.returncode == 0
     print(None)
 
 
