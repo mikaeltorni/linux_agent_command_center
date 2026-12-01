@@ -838,31 +838,31 @@ Use `--` if a literal prompt must start with an option-looking word.
   bound account as a purple `CXn` label in the top-left rate-limit banner.
   The label changes color when the account is rate limited; Codex itself shows
   its reset timer inside the terminal.
-  Other live ACC kinds keep a numbered two-letter identity on that same strip
-  even when only one of that kind is open (`GK1`, `CC1`, `QA1`, `OA1`, `NA1`,
-  `OC1`, `CL1`, `AP1`). If that account is blocked, the same strip adds the
-  limit color; non-Codex harnesses also show the limit reason/countdown.
-  When at least two ChatGPT logins are registered, a Codex terminal's `CXn`
-  label is clickable: each click on that top-left banner cycles the session's
-  automatic failover target through the other accounts and finally off
-  (`CX1→2`, then `CX1→3`, then plain `CX1`, …). The `→N` suffix names the
-  target account and the badge turns dark teal while automatic transfer is on.
-  Turning it off restores the charcoal background. If the current account
-  becomes rate limited while a target is set, the tracker uses the same switch
-  as `acc ca instance retarget N --session SESSION_ID` (rollout hard-link plus
-  `codex resume` in the attached pane), moving the conversation to the
-  target account. The target is stored per session in
-  `~/.local/state/codex-agent-tracker/sessions/registry.json`, so it is
-  remembered for that CLI session across tracker restarts and reboots, and
-  clicking again (or after a reboot) changes or disables it for that session.
-  Right-clicking the same `CXn` banner instead toggles the session's
-  forever-cycling mode (`codex_failover_forever` in the same registry row):
-  while it is on, every rate-limit hit switches the session to the next
-  registered account in round-robin order and the stored target is advanced
-  rather than cleared, so the automatic switch repeats for as long as the
-  mode stays on. The badge keeps its dark teal background and gains a trailing
-  `∞` marker (`CX1→2∞`) plus a purple square outline around the box;
-  right-clicking again turns the mode off.
+  The same top-left badge shows the CLI identity on other wrapped consoles,
+  including Mistral Vibe (`va`, `VB1`). When quota is exhausted, the badge
+  changes color and also shows the reset countdown where the poller supplies one.
+  **Left-click the badge** to schedule automatic failover. Each click walks
+  the other enabled, verified CLI logins from the taskbar status poller, then
+  turns the schedule off. For example, with two Codex logins and Vibe active,
+  a CX1 console cycles through `CX1→2`, `CX1→VB1`, then `CX1`. A Vibe
+  console can schedule `VB1→CX1` or `VB1→CX2`. Claude Code, Grok, OpenCode
+  Go and OpenRouter are selectable when the poller verifies their accounts.
+  The destination controls the badge background. Native Codex retargeting is
+  dark teal, a transfer into Codex is blue, and a transfer into Vibe is amber.
+  Off restores the charcoal background.
+  **Right-click the badge** to toggle recurring failover. The `∞` marker and
+  purple outline show that mode. It advances the destination after each
+  successful handoff and skips unavailable or quota-blocked destinations.
+  A one-time schedule waits for its selected destination to be usable.
+  Choices are saved per session in `sessions/registry.json` in the tracker
+  state directory and survive tracker restarts.
+  When the source hits its rate limit, Codex-to-Codex switching uses
+  `acc ca instance retarget N --session SESSION_ID` to resume the same
+  conversation in place. A provider change uses the existing
+  `acc transfer --source-session SESSION_ID --harness va` path to carry the
+  tmux transcript into a new console in the same worktree. A receiver on
+  Codex also gets the selected `--codex-instance N`. If context capture
+  or the receiver launch fails, the source remains available.
   `instance` as the first `ca` word is reserved;
   quote a prompt that must start with that word.
 - `acc s` refreshes configured rate-limit harnesses through
