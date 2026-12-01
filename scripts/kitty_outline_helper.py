@@ -148,8 +148,9 @@ except ImportError:  # pragma: no cover - keep helper best-effort
 LOGGER = get_logger("kitty_outline_helper")
 
 try:
-    from rate_limit_timer import timer_text  # type: ignore
+    from rate_limit_timer import cli_banner_identity, timer_text  # type: ignore
 except ImportError:  # pragma: no cover - banner disabled without the module
+    cli_banner_identity = lambda identity, _target, _forever: identity
 
     def timer_text(prefix: str, deadline: int, now: float | None = None) -> str:
         """Fallback banner text when the rate-limit module is unavailable."""
@@ -307,6 +308,7 @@ INDEX_BADGE_GAP_X = 6
 # Gap between the tags box and the age box so they read as two markers.
 TAGS_GAP_X = 6
 WORKFLOW_PANEL_TOP = 62
+WORKFLOW_TEXT_OFFSET = 14
 # Repaint cadence for an unchanged banner: cheap insurance against losing
 # content to an expose (strips select no events) without redrawing at the
 # outline's monitor-refresh poll rate.
@@ -811,11 +813,11 @@ class BannerSpec:
         Returns: teal when a different Codex account is targeted, otherwise charcoal.
         """
         print(f"self={self}")
-        account = parse_codex_banner(self.prefix)
+        account = parse_cli_banner(self.prefix)
         background = BANNER_BG_RGB
         if account is not None:
             instance, target, _, _ = account
-            if target and target != instance:
+            if instance.startswith("CX") and isinstance(target, int) and target and f"CX{target}" != instance:
                 background = CODEX_FAILOVER_BG_RGB
         print(background)
         return background
@@ -828,45 +830,30 @@ class BannerSpec:
         Returns: True when the prefix carries the trailing ∞ forever marker.
         """
         print(f"self={self}")
-        account = parse_codex_banner(self.prefix)
+        account = parse_cli_banner(self.prefix)
         result = bool(account is not None and account[2])
         print(result)
         return result
 
 
-def parse_codex_banner(prefix: str) -> tuple[int, int, bool, str] | None:
-    """Extract the live Codex account, failover target, forever flag and status.
+def parse_cli_banner(prefix: str) -> tuple[str, int | str, bool, str] | None:
+    """Parse a console badge and its optional failover arrow and mode.
 
-    Parameters: prefix - base banner text, possibly with a failover arrow and
-        the ∞ forever marker.
-    Returns: account id, target id (zero for off), forever flag, and trailing
-        status text, or None for other banners.
+    Parameters: prefix - banner text including any trailing quota status.
+    Returns: source badge, target tag or Codex number, repeat flag and status,
+        or None when there is no account identity.
     """
     print(f"prefix={prefix}")
-    match = re.fullmatch(r"CX([1-9][0-9]*)(?:→([1-9][0-9]*))?(∞)?( · .*)?", prefix)
-    result = (
-        (int(match[1]), int(match[2] or 0), bool(match[3]), match[4] or "")
-        if match
-        else None
+    match = re.fullmatch(
+        r"([A-Z]{2}[1-9][0-9]*)(?:→([A-Z]{2})?([1-9][0-9]*))?(∞)?( · .*)?",
+        prefix,
     )
-    print(result)
-    return result
-
-
-def codex_banner_prefix(
-    instance: int, target: int, status: str, *, forever: bool = False
-) -> str:
-    """Compose a parsed account badge with its selected target and mode.
-
-    Parameters: instance - live account id; target - destination or zero;
-        status - the preserved trailing status text; forever - True to append
-        the ∞ forever-cycling marker after the badge.
-    Returns: the complete banner prefix.
-    """
-    print(f"instance={instance} target={target} status={status} forever={forever}")
-    arrow = f"→{target}" if target else ""
-    marker = "∞" if forever else ""
-    result = f"CX{instance}{arrow}{marker}{status}"
+    result = None
+    if match:
+        identity, family, number, marker, status = match.groups()
+        if not number or family or identity.startswith("CX"):
+            target = f"{family}{number}" if family else int(number or 0)
+            result = (identity, target, bool(marker), status or "")
     print(result)
     return result
 
@@ -1957,7 +1944,7 @@ class TerminalBannerHost:
 
     _workflow_click_window = 0
     _workflow_collapsed = False
-    _clicked_target: tuple[int, int] | None = None
+    _clicked_target: tuple[str, int | str] | None = None
     _clicked_forever: bool = False
 
     def _set_workflow_clickable(self, enabled: bool) -> None:
@@ -1996,7 +1983,7 @@ class TerminalBannerHost:
         print(None)
 
     def set_clickable(self, enabled: bool) -> None:
-        """Mark this banner window as a click target for the CX failover cycle.
+        """Mark this banner window as a click target for the CLI failover cycle.
 
         Parameters: self - banner host; enabled - whether clicks on the
             banner are grabbed: left-click cycles the failover target,
@@ -2048,13 +2035,13 @@ class TerminalBannerHost:
         """
         print(f"self={object.__repr__(self)}")
         spec = self.spec
-        account = parse_codex_banner(spec.prefix) if isinstance(spec, BannerSpec) else None
+        account = parse_cli_banner(spec.prefix) if isinstance(spec, BannerSpec) else None
         if not self.clickable or account is None:
             print(False)
             return False
         from codex_failover import cycle_outline_failover
 
-        instance, _, _, status = account
+        instance, _, forever, status = account
         try:
             target = cycle_outline_failover(self.note_id, instance)
         except (OSError, ValueError):
@@ -2063,10 +2050,8 @@ class TerminalBannerHost:
             print(False)
             return False
         self._clicked_target = (instance, target)
-        self.spec = replace(
-            spec,
-            prefix=codex_banner_prefix(instance, target, status, forever=self._clicked_forever),
-        )
+        self._clicked_forever = forever
+        self.spec = replace(spec, prefix=cli_banner_identity(instance, target, forever) + status)
         print(True)
         return True
 
@@ -2079,7 +2064,7 @@ class TerminalBannerHost:
         """
         print(f"self={object.__repr__(self)}")
         spec = self.spec
-        account = parse_codex_banner(spec.prefix) if isinstance(spec, BannerSpec) else None
+        account = parse_cli_banner(spec.prefix) if isinstance(spec, BannerSpec) else None
         if not self.clickable or account is None:
             print(False)
             return False
@@ -2096,9 +2081,7 @@ class TerminalBannerHost:
         target, forever = result
         self._clicked_target = (instance, target)
         self._clicked_forever = forever
-        self.spec = replace(
-            spec, prefix=codex_banner_prefix(instance, target, status, forever=forever)
-        )
+        self.spec = replace(spec, prefix=cli_banner_identity(instance, target, forever) + status)
         print(True)
         return True
 
@@ -2159,7 +2142,7 @@ class TerminalBannerHost:
             | WorkflowProgressSpec | None
         ),
     ) -> None:
-        """Apply banner content while preserving a locally selected CX target.
+        """Apply banner content while awaiting the publisher’s confirmation of a local change.
 
         Parameters: self - banner host; spec - next content, or None to hide.
         Returns: None.
@@ -2167,17 +2150,15 @@ class TerminalBannerHost:
         print(f"self={object.__repr__(self)} spec={spec}")
         if self._clicked_target is not None:
             instance, target = self._clicked_target
-            account = parse_codex_banner(spec.prefix) if isinstance(spec, BannerSpec) else None
-            if account is not None and account[0] == instance:
-                spec = replace(
-                    spec,
-                    prefix=codex_banner_prefix(
-                        instance, target, account[3], forever=self._clicked_forever
-                    ),
-                )
-            else:
+            account = parse_cli_banner(spec.prefix) if isinstance(spec, BannerSpec) else None
+            if account is None or account[0] != instance or account[1:3] == (target, self._clicked_forever):
                 self._clicked_target = None
                 self._clicked_forever = False
+            else:
+                spec = replace(
+                    spec,
+                    prefix=cli_banner_identity(instance, target, self._clicked_forever) + account[3],
+                )
         if spec == self.spec:
             print(None)
             return
@@ -2223,17 +2204,21 @@ class TerminalBannerHost:
         parent: int | None,
         offset: tuple[int, int, int, int] | None,
         now: float | None = None,
+        *,
+        frame_height: int | None = None,
     ) -> int:
         """Position the banner and paint the background for its current content.
 
         Parameters: self - banner host; x - terminal left edge; y - terminal
             top edge; width - terminal width; thickness - outline inset;
             parent - frame window or None; offset - parent geometry or None;
-            now - optional epoch-seconds override.
+            now - optional epoch-seconds override; frame_height - visible
+            terminal height for fitting the workflow panel, when available.
         Returns: rendered box width in pixels, or 0 when nothing is shown.
         """
         print(f"self={object.__repr__(self)} x={x} y={y} width={width} "
-              f"thickness={thickness} parent={parent} offset={offset} now={now}")
+              f"thickness={thickness} parent={parent} offset={offset} now={now} "
+              f"frame_height={frame_height}")
         if self.spec is None:
             self.hide()
             print(0)
@@ -2279,8 +2264,17 @@ class TerminalBannerHost:
             if self.spec.loaded_skills and not collapsed:
                 lines.extend(['', *wrap_skill_lines(self.spec.loaded_skills, text_area,
                                                    self.display.text_extents)])
+            panel_padding = WORKFLOW_TEXT_OFFSET + 2 * BANNER_PAD_Y
+            if frame_height is not None:
+                # The visible frame supplies the cap; its X11 parent can include shadows.
+                max_height = min(frame_height * 3 // 4, frame_height - self.y_offset - 2 * thickness)
+                if max_height < panel_padding:
+                    self.hide()
+                    print(0)
+                    return 0
+                lines = lines[:(max_height - panel_padding) // line_height]
             text = '\n'.join(lines)
-            box_height = 8 + 6 + line_height * len(lines) + 2 * BANNER_PAD_Y
+            box_height = panel_padding + line_height * len(lines)
         else:
             box_height = line_height * len(lines) + 2 * BANNER_PAD_Y
         # Tucked just inside the outline; the right-aligned age additionally
@@ -2420,7 +2414,7 @@ class TerminalBannerHost:
                     runs.append((f"· {clock}", self.spec.rgb))
             prefix = ""
             baseline = (BANNER_PAD_Y + ascent + index * self._line_height
-                        + (14 if isinstance(self.spec, WorkflowProgressSpec) else 0))
+                        + (WORKFLOW_TEXT_OFFSET if isinstance(self.spec, WorkflowProgressSpec) else 0))
             for run, rgb in runs:
                 extents = self.display.text_extents(prefix) if prefix else None
                 color = self.display.xft_color(rgb)
@@ -2975,7 +2969,7 @@ class OutlineFrameHost:
             self._set_outline_visible(False)
             self.last_frame = desired.frame
             self.last_place_key = desired
-            self._place_labels(x, y, width, parent, offset)
+            self._place_labels(x, y, width, height, parent, offset)
             print(None)
             return
         was_outline_visible = getattr(self, "_outline_visible", True)
@@ -2985,7 +2979,7 @@ class OutlineFrameHost:
             # Stable DONE (etc.) poll tick: leave strips alone so the bottom
             # edge does not flash against the tmux status bar. The countdown
             # still ticks — it changes on its own clock, not the frame's.
-            self._place_labels(x, y, width, parent, offset)
+            self._place_labels(x, y, width, height, parent, offset)
             print(None)
             return
         if (
@@ -3005,7 +2999,7 @@ class OutlineFrameHost:
                     self.display.repaint_strip(win, desired.rgb, desired.opacity)
             _X11.XFlush(self.display.dpy)
             self.last_place_key = desired
-            self._place_labels(x, y, width, parent, offset)
+            self._place_labels(x, y, width, height, parent, offset)
             print(None)
             return
         if parent is None and not self._warned_no_sibling:
@@ -3031,7 +3025,7 @@ class OutlineFrameHost:
         if glow_opacity is not None:
             self._paint_ready_glow(rects, glow_opacity)
             _X11.XFlush(self.display.dpy)
-        self._place_labels(x, y, width, parent, offset)
+        self._place_labels(x, y, width, height, parent, offset)
         print(None)
 
     def _paint_ready_glow(
@@ -3048,6 +3042,7 @@ class OutlineFrameHost:
         x: int,
         y: int,
         width: int,
+        height: int,
         parent: int | None,
         offset: tuple[int, int, int, int] | None,
     ) -> None:
@@ -3061,13 +3056,13 @@ class OutlineFrameHost:
         unchanged.
 
         Parameters: self - the frame host; x - frame left edge; y - frame top
-            edge; width - frame width; parent - frame window, or None;
+            edge; width - frame width; height - frame height; parent - frame window, or None;
             offset - parent geometry for parent-relative coordinates.
 
         Returns: None.
         """
         print(
-            f"self={object.__repr__(self)} x={x} y={y} width={width} "
+            f"self={object.__repr__(self)} x={x} y={y} width={width} height={height} "
             f"parent={parent} offset={offset}"
         )
         thickness = self.spec.thickness
@@ -3080,7 +3075,7 @@ class OutlineFrameHost:
         self.tags.reserve = self.age.reserve + extra
         self.tags.place(x, y, width, thickness, parent, offset)
         self._refresh_workflow()
-        self.workflow.place(x, y, width, thickness, parent, offset)
+        self.workflow.place(x, y, width, thickness, parent, offset, frame_height=height)
         print(None)
 
     def _cx_token_width(self) -> tuple[str, int]:

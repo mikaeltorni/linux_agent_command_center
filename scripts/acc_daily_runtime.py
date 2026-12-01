@@ -4,7 +4,9 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import sqlite3
+import subprocess
 import tempfile
 from bisect import bisect_right
 from datetime import date, datetime, time, timedelta
@@ -19,6 +21,38 @@ CHECKPOINT_SECONDS = 30
 FULL_COLOR_SECONDS = 8 * 3600
 DEFAULT_PROCESSED_TOKENS_PER_SECOND = 2000
 CALIBRATION_DAYS = 28
+
+
+def git_output(repo, args, runner, timeout=1.0):
+    """Run one bounded, read-only Git query.
+
+    Parameters: repo - checkout directory; args - Git operands; runner - subprocess runner; timeout - seconds allowed.
+    Returns: stripped command output, or an empty string on failure.
+    """
+    print(f"repo={repo} args={args} runner={runner} timeout={timeout}")
+    result = ""
+    try:
+        completed = runner(["git", *args], cwd=str(repo), text=True, capture_output=True, check=False, timeout=timeout)
+        if completed.returncode == 0:
+            result = (completed.stdout or "").strip()
+    except (OSError, subprocess.SubprocessError, ValueError):
+        pass
+    print(result)
+    return result
+
+
+def github_slug(repo, runner):
+    """Resolve a GitHub origin slug without network access.
+
+    Parameters: repo - checkout path; runner - subprocess runner.
+    Returns: normalized owner/repository slug, or an empty string.
+    """
+    print(f"repo={repo} runner={runner}")
+    remote = git_output(repo, ["remote", "get-url", "origin"], runner)
+    match = re.search(r"(?:github\.com[:/])([^/\s]+)/([^/\s]+?)(?:\.git)?/?$", remote, re.IGNORECASE)
+    result = f"{match.group(1)}/{match.group(2)}".casefold() if match else ""
+    print(result)
+    return result
 
 
 def read_runtime(state_dir: Path) -> dict:

@@ -566,6 +566,12 @@ settings. The tracker uses the asking terminal's workspace when it can resolve
 it. The bottom taskbar shows the session in its **Awaiting answers** row. Click
 its tile to focus the terminal and answer there.
 
+When a Vibe reply ends the turn with a plain-text clarification that blocks an
+unfinished workflow, the workflow strip shows **Awaiting input** with the
+saved progress, and the session appears in **Awaiting answers**. Submit the
+answer in the same Vibe pane to clear the wait. Run `acc model-status --json`
+to inspect that session's `workflow` state.
+
 Selecting workflow for Vibe adds a startup instruction to its global
 `AGENTS.md`. When ACC has assigned a plan path and the file is missing, a Vibe
 turn-start hook supplies that path before the first model call. Refresh Vibe's
@@ -1228,9 +1234,11 @@ Use `--` if a literal prompt must start with an option-looking word.
   tests/test_workflow_restored_summaries.py tests/test_workflow_description_groups.py -q`.
 
   The top-right workflow panel sits below the first terminal text line so the
-  goal remains visible. The panel names explicitly skipped phases and test/code/
-  commit steps under `Skipped:`. Task completion follows the saved plan;
-  response completion is recorded separately. Without a reported plan, a
+  goal remains visible. It uses at most 75% of the current console height,
+  including after a resize. The panel fits whole rows into the space below its
+  top edge and restores rows as the console grows. It names explicitly skipped
+  phases and test/code/commit steps under `Skipped:`. Task completion follows
+  the saved plan. ACC records response completion separately. Without a plan, a
   non-question turn can still show `Skipped (not reported):` to identify missing
   evidence. Existing task rows and their counts remain intact across response
   boundaries. Session-owned `.request.json` and `.completion.json` checkpoints
@@ -1243,9 +1251,10 @@ Use `--` if a literal prompt must start with an option-looking word.
   acc model-status --json
   ```
 
-  This refresh preserves native prompt instructions. The public JSON adds
+  This refresh preserves native prompt instructions. In the public JSON,
   `workflow.interaction` contains `mode` (`task`, `continue`, `question`),
-  `state` (`active`, `complete`) and a display `label`. `workflow.task_complete`
+  `state` (`active`, `complete`, or `waiting` for a Vibe clarification)
+  and a display `label`. `workflow.task_complete`
   distinguishes task completion from an answered question.
   `workflow.skipped_text` remains available when there is an explanation. Regression checks:
   `python3 -m pytest tests/test_workflow_skipped_stages.py -q`.
@@ -2839,6 +2848,20 @@ while totals from 100 million to below one billion use whole millions (for
 example, `999M`).
 Daily cells show stars, commits, tokens, and active agent time. ACC refreshes
 the shared snapshot in the background while the tracker monitor runs.
+
+ACC itself is the source of GitHub star activity: the tracker monitor polls
+every registered project's origin stargazers through `gh` and records each
+`starred`, `unstarred`, and `forked` event — including the username of who
+removed a star — in
+`$CODEX_AGENT_TRACKER_STATE_DIR/github_activity.json`. The snapshot nets star
+changes per local day and user, so a user who stars and unstars on the same day
+cancels out, while a different remover keeps both visible: `daily.stars` counts
+gainers and `daily.minus_stars` counts removals, with `daily.star_actors`
+naming the `added` and `removed` usernames per day. In the AFK grid a removed
+star shows as a red `-★N` (-REDSTAR) beside the white `★N` gain. Phrase
+Automation Notes reads the same ACC document for its activity log and
+-REDSTAR notifications; the notes file's `github_activity` is only a legacy
+fallback when ACC has not published yet.
 
 #### Daily agent time
 

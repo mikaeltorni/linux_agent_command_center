@@ -73,8 +73,9 @@ STATUS_FILE_NAME = "status.json"
 # rate-limit surface (local models, direct API keys, Cline) and therefore get
 # no countdown: a timer there would be meaningless noise.
 KIND_TO_CLI: dict[str, str] = {
-    "claude": "claude_code",
     "codex": "codex",
+    "vibe": "vibe",
+    "claude": "claude_code",
     "grok": "grok",
     "opencode": "opencode_go",
     "openrouter": "openrouter",
@@ -93,6 +94,7 @@ KIND_IDENTITY_TAGS: dict[str, str] = {
     "opencode": "OC",
     "openrouter": "OA",
     "qwen": "QA",
+    "vibe": "VB",
 }
 
 # Window labels the terminal banner may show, most meaningful first. The user
@@ -461,6 +463,82 @@ def _instance_id(row: Mapping[str, Any]) -> int:
         return 0
 
 
+def available_cli_instances(
+    status: Mapping[str, Any] | None = None,
+) -> dict[str, tuple[str, int]]:
+    """Read verified login availability for CLIs with ACC console launchers.
+
+    Parameters: status - optional poller snapshot, read locally when omitted.
+    Returns: ordered badge tags mapped to their runtime kind and account id.
+    """
+    print(f"status={object.__repr__(status)}")
+    document = read_status() if status is None else status
+    clis = document.get("clis")
+    available: dict[str, tuple[str, int]] = {}
+    if isinstance(clis, Mapping):
+        for kind, cli in KIND_TO_CLI.items():
+            snapshot = clis.get(cli)
+            if not isinstance(snapshot, Mapping) or snapshot.get("enabled") is not True:
+                continue
+            accounts = snapshot.get("instances") if kind == "codex" else None
+            if isinstance(accounts, list) and accounts:
+                eligible = sorted({
+                    int(account["id"]) for account in accounts
+                    if usable_cli_account(account)
+                    and account.get("authenticated") is True
+                    and type(account.get("id")) is int and account["id"] > 0
+                })
+            else:
+                eligible = [1] if usable_cli_account(snapshot) and (
+                    kind != "codex" or snapshot.get("authenticated") is True
+                ) else []
+            for account_id in eligible:
+                available[f"{KIND_IDENTITY_TAGS[kind]}{account_id}"] = (kind, account_id)
+    print(available)
+    return available
+
+
+def usable_cli_account(account: object) -> bool:
+    """Check that the poller currently verifies an account's availability.
+
+    Parameters: account - one provider or account snapshot.
+    Returns: whether the account published usable live readings.
+    """
+    print(f"account={object.__repr__(account)}")
+    result = (
+        isinstance(account, Mapping)
+        and account.get("available") is True
+        and account.get("enabled") is not False
+        and account.get("authenticated") is not False
+        and account.get("stale") is not True
+        and not account.get("error")
+    )
+    print(result)
+    return result
+
+
+def cli_banner_identity(identity: str, target: int | str, forever: bool) -> str:
+    """Format the identity, optional failover target, and cycling mode.
+
+    Parameters: identity - current console tag; target - destination tag or legacy
+        Codex number, with zero meaning off; forever - whether repeat mode is on.
+    Returns: the complete badge identity before any status text.
+    """
+    print(f"identity={identity} target={target} forever={forever}")
+    destination = f"CX{target}" if isinstance(target, int) and target else str(target or "")
+    if destination == identity:
+        destination = ""
+    if identity.startswith("CX") and destination.startswith("CX"):
+        destination = destination[2:]
+    result = identity
+    if destination:
+        result += f"→{destination}"
+    if forever:
+        result += "∞"
+    print(result)
+    return result
+
+
 def timer_for_kind(
     kind: str,
     *,
@@ -640,19 +718,19 @@ def terminal_banners_for_entries(
     *,
     status: Mapping[str, Any] | None = None,
     now: float | None = None,
-    failover_targets: Mapping[str, int] | None = None,
+    failover_targets: Mapping[str, int | str] | None = None,
     failover_forever: Mapping[str, bool] | None = None,
 ) -> dict[str, TerminalBanner]:
     """Compose identity tags with applicable reset timing and limit state.
 
     This is the sole producer for the existing top-left rate-limit label host.
     Codex reset countdowns are omitted while limit colors and credit notices
-    remain visible. Other blocked harnesses retain their countdowns. A Codex
-    session with a failover target shows it on the identity tag (``CX1→2``);
+    remain visible. Other blocked harnesses retain their countdowns. A
+    session with a failover target shows it on the identity tag (``CX1→VB1``);
     a session with forever-cycling failover adds the ``∞`` marker
     (``CX1→2∞``), which the outline helper paints as a purple square outline.
 
-    Parameters: entries - published status rows keyed by note_id or tmux_name; status - optional pre-read poller snapshot; now - optional epoch time; failover_targets - optional outline id → failover target instance id; failover_forever - optional outline id → forever-cycling flag.
+    Parameters: entries - published status rows keyed by note_id or tmux_name; status - optional pre-read poller snapshot; now - optional epoch time; failover_targets - optional outline id → failover target tag or Codex number; failover_forever - optional outline id → forever-cycling flag.
 
     Returns: outline ids mapped to one identity/countdown banner for the terminal display.
     """
@@ -679,16 +757,12 @@ def terminal_banners_for_entries(
             continue
         timer = timers.get(outline_id)
         instance_tag = _instance_tag(entry)
-        if instance_tag and failover_targets:
-            kind = str(entry.get("kind") or "").strip().lower()
-            try:
-                target = int(failover_targets.get(outline_id) or 0)
-            except (TypeError, ValueError):
-                target = 0
-            if kind == "codex" and target > 0 and target != _identity_instance_id(kind, entry):
-                instance_tag = f"{instance_tag}→{target}"
-        if instance_tag and failover_forever and failover_forever.get(outline_id):
-            instance_tag = f"{instance_tag}∞"
+        if instance_tag:
+            instance_tag = cli_banner_identity(
+                instance_tag,
+                (failover_targets or {}).get(outline_id, 0),
+                bool((failover_forever or {}).get(outline_id)),
+            )
         if timer is None and not instance_tag:
             continue
         hide_reset = timer is not None and timer.cli == "codex" and timer.deadline > 0
