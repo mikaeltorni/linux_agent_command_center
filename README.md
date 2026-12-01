@@ -2842,6 +2842,20 @@ example, `999M`).
 Daily cells show stars, commits, tokens, and active agent time. ACC refreshes
 the shared snapshot in the background while the tracker monitor runs.
 
+ACC itself is the source of GitHub star activity: the tracker monitor polls
+every registered project's origin stargazers through `gh` and records each
+`starred`, `unstarred`, and `forked` event — including the username of who
+removed a star — in
+`$CODEX_AGENT_TRACKER_STATE_DIR/github_activity.json`. The snapshot nets star
+changes per local day and user, so a user who stars and unstars on the same day
+cancels out, while a different remover keeps both visible: `daily.stars` counts
+gainers and `daily.minus_stars` counts removals, with `daily.star_actors`
+naming the `added` and `removed` usernames per day. In the AFK grid a removed
+star shows as a red `-★N` (-REDSTAR) beside the white `★N` gain. Phrase
+Automation Notes reads the same ACC document for its activity log and
+-REDSTAR notifications; the notes file's `github_activity` is only a legacy
+fallback when ACC has not published yet.
+
 #### Daily agent time
 
 Both calendars read `daily.runtime` from
