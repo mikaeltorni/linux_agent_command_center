@@ -156,7 +156,7 @@ def test_status_tick_publishes_each_click_before_automatic_failover(state, monke
     row = _codex_row(state, instance="2", note_id=note_id)
     session_id = row["id"]
     codex_failover.set_session_failover_target(session_id, 1, root=state)
-    monkeypatch.setattr(codex_failover, "registered_instance_ids", lambda: [1, 2])
+    monkeypatch.setattr(codex_failover, "available_cli_instances", lambda: {"CX1": ("codex", 1), "CX2": ("codex", 2)})
     blocked = MagicMock(return_value=True)
     retarget = MagicMock(return_value=0)
     monkeypatch.setattr(codex_failover, "instance_blocked", blocked)
@@ -442,7 +442,7 @@ def test_banner_ignores_a_click_during_account_change(state, monkeypatch):
     Returns: None.
     """
     print(f"state={state} monkeypatch={monkeypatch}")
-    monkeypatch.setattr(codex_failover, "registered_instance_ids", lambda: [1, 2])
+    monkeypatch.setattr(codex_failover, "available_cli_instances", lambda: {"CX1": ("codex", 1), "CX2": ("codex", 2)})
     row = _codex_row(state, instance="1", note_id="n1")
     banner = TerminalBannerHost(MagicMock(), "n1")
     banner.update_spec(BannerSpec("CX2", 0, (192, 132, 252)))
@@ -554,7 +554,9 @@ def test_toggle_outline_failover_forever_persists_flag_and_target(state, monkeyp
     Returns: None.
     """
     print(f"state={state} monkeypatch={monkeypatch}")
-    monkeypatch.setattr(codex_failover, "registered_instance_ids", lambda: [1, 2, 3])
+    monkeypatch.setattr(codex_failover, "available_cli_instances", lambda: {
+        "CX1": ("codex", 1), "CX2": ("codex", 2), "CX3": ("codex", 3),
+    })
     row = _codex_row(state, instance="1", note_id="n1")
     assert codex_failover.toggle_outline_failover_forever("n1", 1) == (2, True)
     stored = sessions.get_session(row["id"], root=state)
@@ -679,16 +681,18 @@ def test_parse_and_compose_codex_banner_forever_marker():
     Returns: None.
     """
     print("parameters=none")
-    from kitty_outline_helper import codex_banner_prefix, parse_codex_banner
+    from kitty_outline_helper import parse_cli_banner
+    from rate_limit_timer import cli_banner_identity
 
-    assert parse_codex_banner("CX1→2∞ · 5h") == (1, 2, True, " · 5h")
-    assert parse_codex_banner("CX1→2 · 5h") == (1, 2, False, " · 5h")
-    assert parse_codex_banner("CX1∞") == (1, 0, True, "")
-    assert parse_codex_banner("CX1") == (1, 0, False, "")
-    assert parse_codex_banner("GK1") is None
-    assert codex_banner_prefix(1, 2, " · 5h", forever=True) == "CX1→2∞ · 5h"
-    assert codex_banner_prefix(1, 0, "", forever=True) == "CX1∞"
-    assert codex_banner_prefix(1, 2, "") == "CX1→2"
+    assert parse_cli_banner("CX1→2∞ · 5h") == ("CX1", 2, True, " · 5h")
+    assert parse_cli_banner("CX1→2 · 5h") == ("CX1", 2, False, " · 5h")
+    assert parse_cli_banner("CX1∞") == ("CX1", 0, True, "")
+    assert parse_cli_banner("CX1") == ("CX1", 0, False, "")
+    assert parse_cli_banner("GK1") == ("GK1", 0, False, "")
+    assert parse_cli_banner("VB1→CX2∞ · monthly") == ("VB1", "CX2", True, " · monthly")
+    assert cli_banner_identity("CX1", 2, True) + " · 5h" == "CX1→2∞ · 5h"
+    assert cli_banner_identity("CX1", 0, True) == "CX1∞"
+    assert cli_banner_identity("CX1", 2, False) == "CX1→2"
     print(None)
 
 
@@ -720,7 +724,7 @@ def test_banner_record_right_click_toggles_forever_marker(state, monkeypatch):
     Returns: None.
     """
     print(f"state={state} monkeypatch={monkeypatch}")
-    monkeypatch.setattr(codex_failover, "registered_instance_ids", lambda: [1, 2])
+    monkeypatch.setattr(codex_failover, "available_cli_instances", lambda: {"CX1": ("codex", 1), "CX2": ("codex", 2)})
     row = _codex_row(state, instance="1", note_id="n1")
     banner = TerminalBannerHost(MagicMock(), "n1")
     banner.update_spec(BannerSpec("CX1", 0, (192, 132, 252)))
@@ -744,7 +748,9 @@ def test_banner_record_click_preserves_forever_marker(state, monkeypatch):
     Returns: None.
     """
     print(f"state={state} monkeypatch={monkeypatch}")
-    monkeypatch.setattr(codex_failover, "registered_instance_ids", lambda: [1, 2, 3])
+    monkeypatch.setattr(codex_failover, "available_cli_instances", lambda: {
+        "CX1": ("codex", 1), "CX2": ("codex", 2), "CX3": ("codex", 3),
+    })
     row = _codex_row(state, instance="1", note_id="n1")
     codex_failover.set_session_failover_forever(row["id"], True, root=state)
     codex_failover.set_session_failover_target(row["id"], 2, root=state)
@@ -824,4 +830,67 @@ def test_summary_controller_routes_right_clicks_to_record_right_click(monkeypatc
     banner.record_right_click.assert_called_once_with()
     banner.record_click.assert_not_called()
     workflow.toggle_workflow_details.assert_not_called()
+    print(None)
+
+
+def test_console_clicks_cycle_all_available_cli_instances(state, monkeypatch):
+    """Cycle Codex accounts and other authenticated CLIs through console badges.
+
+    Parameters: state - isolated registry and status root; monkeypatch - environment fixture.
+    Returns: None.
+    """
+    print(f"state={state} monkeypatch={monkeypatch}")
+    monkeypatch.setenv("XDG_STATE_HOME", str(state))
+    status_path = state / "agentic-cli-status" / "status.json"
+    status_path.parent.mkdir()
+    status_path.write_text(json.dumps({"clis": {
+        "codex": {"enabled": True, "available": True, "instances": [
+            {"id": 2, "available": True, "authenticated": True},
+            {"id": 1, "available": True, "authenticated": True},
+            {"id": 3, "available": True, "authenticated": False},
+            {"id": 4, "available": False, "authenticated": True},
+        ]},
+        "vibe": {"enabled": True, "available": True},
+        "grok": {"enabled": True, "available": True},
+        "claude_code": {"enabled": False, "available": True},
+        "openrouter": {"enabled": True, "available": False},
+        "opencode_go": {"enabled": True, "available": True, "stale": True},
+        "cursor": {"enabled": True, "available": True},
+    }}))
+    cx = _codex_row(state, note_id="cx")
+    vb = sessions.record_session(
+        kind="vibe", project_path=str(state), project_name="test", summary="Vibe",
+        tmux_name="acc-vibe", root=state,
+    )
+    rows = sessions.list_sessions(root=state)
+    assert codex_failover.clickable_outline_ids(rows) == {"cx", "acc-vibe"}
+
+    for outline, identity, prefixes in (
+        ("cx", "CX1", ["CX1→2", "CX1→VB1", "CX1→GK1", "CX1"]),
+        ("acc-vibe", "VB1", ["VB1→CX1", "VB1→CX2", "VB1→GK1", "VB1"]),
+    ):
+        banner = TerminalBannerHost(MagicMock(), outline)
+        banner.set_clickable(True)
+        banner.update_spec(BannerSpec(identity, 0, (255, 255, 255)))
+        for expected in prefixes:
+            assert banner.record_click() is True, expected
+            assert banner.spec.prefix == expected
+        assert banner.record_right_click() is True
+        assert banner.spec.prefix == f"{prefixes[0]}∞"
+
+    targets = codex_failover.failover_targets_by_outline_id(sessions.list_sessions(root=state))
+    assert targets == {"cx": 2, "acc-vibe": "CX1"}
+    entries = [
+        {"note_id": "cx", "kind": "codex", "codex_instance": 1},
+        {"tmux_name": "acc-vibe", "kind": "vibe"},
+    ]
+    assert {key: badge.prefix for key, badge in terminal_banners_for_entries(
+        entries, status={}, failover_targets=targets,
+        failover_forever=codex_failover.failover_forever_by_outline_id(sessions.list_sessions(root=state)),
+    ).items()} == {"cx": "CX1→2∞", "acc-vibe": "VB1→CX1∞"}
+
+    assert codex_failover.cycle_outline_failover("cx", "VB1") is None
+    assert codex_failover.cycle_outline_failover("acc-vibe", "invalid") is None
+    assert codex_failover.session_failover_target(sessions.get_session(cx["id"], root=state)) == 2
+    assert codex_failover.session_failover_target(sessions.get_session(vb["id"], root=state)) == "CX1"
     print(None)

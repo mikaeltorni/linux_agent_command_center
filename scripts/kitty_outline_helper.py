@@ -148,8 +148,9 @@ except ImportError:  # pragma: no cover - keep helper best-effort
 LOGGER = get_logger("kitty_outline_helper")
 
 try:
-    from rate_limit_timer import timer_text  # type: ignore
+    from rate_limit_timer import cli_banner_identity, timer_text  # type: ignore
 except ImportError:  # pragma: no cover - banner disabled without the module
+    cli_banner_identity = lambda identity, _target, _forever: identity
 
     def timer_text(prefix: str, deadline: int, now: float | None = None) -> str:
         """Fallback banner text when the rate-limit module is unavailable."""
@@ -811,11 +812,11 @@ class BannerSpec:
         Returns: teal when a different Codex account is targeted, otherwise charcoal.
         """
         print(f"self={self}")
-        account = parse_codex_banner(self.prefix)
+        account = parse_cli_banner(self.prefix)
         background = BANNER_BG_RGB
         if account is not None:
             instance, target, _, _ = account
-            if target and target != instance:
+            if instance.startswith("CX") and isinstance(target, int) and target and f"CX{target}" != instance:
                 background = CODEX_FAILOVER_BG_RGB
         print(background)
         return background
@@ -828,45 +829,30 @@ class BannerSpec:
         Returns: True when the prefix carries the trailing ∞ forever marker.
         """
         print(f"self={self}")
-        account = parse_codex_banner(self.prefix)
+        account = parse_cli_banner(self.prefix)
         result = bool(account is not None and account[2])
         print(result)
         return result
 
 
-def parse_codex_banner(prefix: str) -> tuple[int, int, bool, str] | None:
-    """Extract the live Codex account, failover target, forever flag and status.
+def parse_cli_banner(prefix: str) -> tuple[str, int | str, bool, str] | None:
+    """Parse a console badge and its optional failover arrow and mode.
 
-    Parameters: prefix - base banner text, possibly with a failover arrow and
-        the ∞ forever marker.
-    Returns: account id, target id (zero for off), forever flag, and trailing
-        status text, or None for other banners.
+    Parameters: prefix - banner text including any trailing quota status.
+    Returns: source badge, target tag or Codex number, repeat flag and status,
+        or None when there is no account identity.
     """
     print(f"prefix={prefix}")
-    match = re.fullmatch(r"CX([1-9][0-9]*)(?:→([1-9][0-9]*))?(∞)?( · .*)?", prefix)
-    result = (
-        (int(match[1]), int(match[2] or 0), bool(match[3]), match[4] or "")
-        if match
-        else None
+    match = re.fullmatch(
+        r"([A-Z]{2}[1-9][0-9]*)(?:→([A-Z]{2})?([1-9][0-9]*))?(∞)?( · .*)?",
+        prefix,
     )
-    print(result)
-    return result
-
-
-def codex_banner_prefix(
-    instance: int, target: int, status: str, *, forever: bool = False
-) -> str:
-    """Compose a parsed account badge with its selected target and mode.
-
-    Parameters: instance - live account id; target - destination or zero;
-        status - the preserved trailing status text; forever - True to append
-        the ∞ forever-cycling marker after the badge.
-    Returns: the complete banner prefix.
-    """
-    print(f"instance={instance} target={target} status={status} forever={forever}")
-    arrow = f"→{target}" if target else ""
-    marker = "∞" if forever else ""
-    result = f"CX{instance}{arrow}{marker}{status}"
+    result = None
+    if match:
+        identity, family, number, marker, status = match.groups()
+        if not number or family or identity.startswith("CX"):
+            target = f"{family}{number}" if family else int(number or 0)
+            result = (identity, target, bool(marker), status or "")
     print(result)
     return result
 
@@ -1957,7 +1943,7 @@ class TerminalBannerHost:
 
     _workflow_click_window = 0
     _workflow_collapsed = False
-    _clicked_target: tuple[int, int] | None = None
+    _clicked_target: tuple[str, int | str] | None = None
     _clicked_forever: bool = False
 
     def _set_workflow_clickable(self, enabled: bool) -> None:
@@ -1996,7 +1982,7 @@ class TerminalBannerHost:
         print(None)
 
     def set_clickable(self, enabled: bool) -> None:
-        """Mark this banner window as a click target for the CX failover cycle.
+        """Mark this banner window as a click target for the CLI failover cycle.
 
         Parameters: self - banner host; enabled - whether clicks on the
             banner are grabbed: left-click cycles the failover target,
@@ -2048,13 +2034,13 @@ class TerminalBannerHost:
         """
         print(f"self={object.__repr__(self)}")
         spec = self.spec
-        account = parse_codex_banner(spec.prefix) if isinstance(spec, BannerSpec) else None
+        account = parse_cli_banner(spec.prefix) if isinstance(spec, BannerSpec) else None
         if not self.clickable or account is None:
             print(False)
             return False
         from codex_failover import cycle_outline_failover
 
-        instance, _, _, status = account
+        instance, _, forever, status = account
         try:
             target = cycle_outline_failover(self.note_id, instance)
         except (OSError, ValueError):
@@ -2063,10 +2049,8 @@ class TerminalBannerHost:
             print(False)
             return False
         self._clicked_target = (instance, target)
-        self.spec = replace(
-            spec,
-            prefix=codex_banner_prefix(instance, target, status, forever=self._clicked_forever),
-        )
+        self._clicked_forever = forever
+        self.spec = replace(spec, prefix=cli_banner_identity(instance, target, forever) + status)
         print(True)
         return True
 
@@ -2079,7 +2063,7 @@ class TerminalBannerHost:
         """
         print(f"self={object.__repr__(self)}")
         spec = self.spec
-        account = parse_codex_banner(spec.prefix) if isinstance(spec, BannerSpec) else None
+        account = parse_cli_banner(spec.prefix) if isinstance(spec, BannerSpec) else None
         if not self.clickable or account is None:
             print(False)
             return False
@@ -2096,9 +2080,7 @@ class TerminalBannerHost:
         target, forever = result
         self._clicked_target = (instance, target)
         self._clicked_forever = forever
-        self.spec = replace(
-            spec, prefix=codex_banner_prefix(instance, target, status, forever=forever)
-        )
+        self.spec = replace(spec, prefix=cli_banner_identity(instance, target, forever) + status)
         print(True)
         return True
 
@@ -2159,7 +2141,7 @@ class TerminalBannerHost:
             | WorkflowProgressSpec | None
         ),
     ) -> None:
-        """Apply banner content while preserving a locally selected CX target.
+        """Apply banner content while awaiting the publisher’s confirmation of a local change.
 
         Parameters: self - banner host; spec - next content, or None to hide.
         Returns: None.
@@ -2167,17 +2149,15 @@ class TerminalBannerHost:
         print(f"self={object.__repr__(self)} spec={spec}")
         if self._clicked_target is not None:
             instance, target = self._clicked_target
-            account = parse_codex_banner(spec.prefix) if isinstance(spec, BannerSpec) else None
-            if account is not None and account[0] == instance:
-                spec = replace(
-                    spec,
-                    prefix=codex_banner_prefix(
-                        instance, target, account[3], forever=self._clicked_forever
-                    ),
-                )
-            else:
+            account = parse_cli_banner(spec.prefix) if isinstance(spec, BannerSpec) else None
+            if account is None or account[0] != instance or account[1:3] == (target, self._clicked_forever):
                 self._clicked_target = None
                 self._clicked_forever = False
+            else:
+                spec = replace(
+                    spec,
+                    prefix=cli_banner_identity(instance, target, self._clicked_forever) + account[3],
+                )
         if spec == self.spec:
             print(None)
             return
