@@ -6,6 +6,7 @@ import socket
 from summary_rename import SummaryEditor, session_for_outline, rename_summary
 
 SHIFT_MASK = 1
+MOD1_MASK = 8  # X11 Mod1, normally Alt: Alt+left-click syncs the failover target
 LOCK_MASKS = (0, 2, 16, 18)  # CapsLock and NumLock combinations
 
 
@@ -158,11 +159,12 @@ class InlineSummaryController:
                                     and host.banner.clickable), None)
                     handler = None
                     if clicked is not None:
-                        handler = (
-                            clicked.banner.record_click
-                            if event.button.button == 1
-                            else clicked.banner.record_right_click
-                        )
+                        if event.button.button == 3:
+                            handler = clicked.banner.record_right_click
+                        elif event.button.state & MOD1_MASK:
+                            handler = clicked.banner.record_alt_click
+                        else:
+                            handler = clicked.banner.record_click
                     if handler is not None and handler() and on_banner_update is not None:
                         on_banner_update(clicked)
             if event.type != 2:

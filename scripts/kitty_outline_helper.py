@@ -31,7 +31,8 @@ Protocol (one UTF-8 command per line on stdin)::
 static ``CXn`` account identity (deadline 0), a rate-limit countdown, or both
 as one composed prefix. ``CLICKABLE`` makes that banner's window accept a
 left-click (passive grab), persist the session's next Codex failover target,
-and update the banner locally; a right-click toggles the session's
+and update the banner locally; an Alt+left-click persists the same next target
+on every console in the same CLI state; a right-click toggles the session's
 forever-cycling failover instead, marked by a trailing ``∞`` on the badge and
 a purple square outline around the teal background. ``AGE`` owns the grey
 top-right "last activity"
@@ -2005,6 +2006,7 @@ class TerminalBannerHost:
 
         Parameters: self - banner host; enabled - whether clicks on the
             banner are grabbed: left-click cycles the failover target,
+            Alt+left-click cycles it on every same-state console, and
             right-click toggles forever-cycling mode.
         Returns: None.
         """
@@ -2021,8 +2023,9 @@ class TerminalBannerHost:
 
         The banner window is recreated whenever X11 drops it, so the grabs
         are re-applied on every placement and released when hidden or
-        destroyed. Button 1 (left) cycles the failover target; button 3
-        (right) toggles forever-cycling failover.
+        destroyed. Button 1 (left) cycles the failover target, with Alt it
+        cycles the target on every same-state console; button 3 (right)
+        toggles forever-cycling failover.
 
         Parameters: self - banner host.
         Returns: None.
@@ -2097,6 +2100,36 @@ class TerminalBannerHost:
             print(False)
             return False
         target, forever = result
+        self._clicked_target = (instance, target)
+        self._clicked_forever = forever
+        self.spec = replace(spec, prefix=cli_banner_identity(instance, target, forever) + status)
+        print(True)
+        return True
+
+    def record_alt_click(self) -> bool:
+        """Persist one Alt+click syncing the target across same-state consoles.
+
+        Parameters: self - banner host whose window received the Alt+left-click.
+        Returns: True after persisting and updating the badge, False on a stale
+            banner or a registry error.
+        """
+        print(f"self={object.__repr__(self)}")
+        spec = self.spec
+        account = parse_cli_banner(spec.prefix) if isinstance(spec, BannerSpec) else None
+        if not self.clickable or account is None:
+            print(False)
+            return False
+        from codex_failover import cycle_outline_failover_group
+
+        instance, _, forever, status = account
+        try:
+            result = cycle_outline_failover_group(self.note_id, instance)
+        except (OSError, ValueError):
+            result = None
+        if result is None:
+            print(False)
+            return False
+        target, _synced = result
         self._clicked_target = (instance, target)
         self._clicked_forever = forever
         self.spec = replace(spec, prefix=cli_banner_identity(instance, target, forever) + status)
@@ -3713,7 +3746,8 @@ class OutlineHelperApp:
         """Apply one ``CLICKABLE`` protocol line.
 
         ``CLICKABLE <note_id> 1`` makes the frame's top-left CX banner grab
-        left-clicks and record them for the tracker; ``0`` releases the grab.
+        left-clicks (plain and Alt-modified) and record them for the tracker;
+        ``0`` releases the grab.
         The flag is remembered so a late-arriving UPSERT re-applies it.
 
         Args:
