@@ -117,6 +117,39 @@ class SummaryRenameTests(unittest.TestCase):
         self.assertIsNone(controller.editor)
         print(None)
 
+    def test_f3_requests_review_for_the_tracked_frame(self):
+        """Route plain F3 only for a matching ACC window.
+
+        Parameters: self - the test case.
+        Returns: None.
+        """
+        print(f'self={object.__repr__(self)}')
+        import ctypes as C
+        from summary_inline_x11 import Event, InlineSummaryController
+
+        lib, display = MagicMock(), MagicMock()
+        lib.XKeysymToKeycode.side_effect = [68, 69]
+        host = SimpleNamespace(spec=SimpleNamespace(x11_id=42, note_id='acc-test'))
+        controller = InlineSummaryController(display, lib, MagicMock(), MagicMock())
+        events = [Event(), Event(), Event()]
+        for event, window, state in zip(events, (99, 42, 42), (0, 1, 16)):
+            event.key.type = 2
+            event.key.window = window
+            event.key.state = state
+        pending = iter(events)
+        lib.XPending.side_effect = [1, 1, 1, 0]
+        lib.XNextEvent.side_effect = lambda _dpy, ptr: C.memmove(ptr, C.byref(next(pending)), C.sizeof(Event))
+        with patch('summary_inline_x11.socket.socket', create=True) as sender:
+            with patch('summary_inline_x11.decode_key', return_value=('F3', '')):
+                controller.poll({'acc-test': host})
+            sender.return_value.__enter__.return_value.sendto.assert_called_once()
+            payload = sender.return_value.__enter__.return_value.sendto.call_args.args[0]
+            self.assertEqual(payload, b'acc-test')
+        grabbed = {(call.args[1], call.args[2], call.args[3]) for call in lib.XGrabKey.call_args_list}
+        self.assertEqual({row for row in grabbed if row[0] == 69},
+                         {(69, mask, 42) for mask in (0, 2, 16, 18)})
+        print(None)
+
     def test_editor_stays_at_terminal_top_inside_frame(self):
         """Anchor inline editing just below the titlebar in the owning frame.
 
