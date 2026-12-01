@@ -227,3 +227,30 @@ class SummaryRenameTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+def test_review_control_click_uses_its_own_frame():
+    """Route a left click on REVIEW to the shared ACC review action.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    import ctypes as C
+    from summary_inline_x11 import Event, InlineSummaryController
+
+    lib, display = MagicMock(), MagicMock()
+    source = Event()
+    source.button.type = 4
+    source.button.window = 88
+    source.button.button = 1
+    lib.XPending.side_effect = [1, 0]
+    lib.XNextEvent.side_effect = lambda _dpy, ptr: C.memmove(ptr, C.byref(source), C.sizeof(source))
+    controller = InlineSummaryController(display, lib, MagicMock(), MagicMock())
+    frame = SimpleNamespace(spec=SimpleNamespace(x11_id=42, note_id="acc-review"),
+                            workflow=SimpleNamespace(win=77),
+                            review=SimpleNamespace(win=88, clickable=True))
+    with patch("summary_inline_x11.request_session_review") as review:
+        controller.poll({"acc-review": frame})
+        review.assert_called_once_with("acc-review")
+    print(None)

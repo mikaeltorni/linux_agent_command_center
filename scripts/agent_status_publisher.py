@@ -102,13 +102,14 @@ from codex_account_instances import selected_instance_id
 import codex_failover
 from acc_daily_runtime import RuntimeLedger
 from worktree_activity import newest_change_epochs
-from worktree_behind import WorktreeBehindCache, compute_unpushed_count
+from worktree_behind import WorktreeBehindCache, compute_unpushed_commits, compute_unpushed_count
 from session_prompt_history import CODEX_TRANSCRIPT_KINDS, vibe_goal_for_session
 from session_skills import attach_session_skills
-from session_worktree import latest_worktree_for_kind
+from session_worktree import latest_worktree_for_kind, linked_worktrees_for_kind
 
 _worktree_behind_cache = WorktreeBehindCache()
-_worktree_unpushed_cache = WorktreeBehindCache(compute_count=compute_unpushed_count)
+_worktree_unpushed_cache = WorktreeBehindCache(ttl_seconds=5, compute_count=compute_unpushed_count)
+_review_commits_cache = WorktreeBehindCache(ttl_seconds=5, compute_count=compute_unpushed_commits)
 _SESSION_WORKTREE_KINDS = frozenset(
     {"api", "claude", "codex", "grok", "nvidia", "openrouter", "qwen", "vibe"}
 )
@@ -870,6 +871,7 @@ class AgentStatusEntry:
     codex_instance: str = ""
     project_path: str = ""
     worktree_path: str = ""
+    review_worktrees: tuple[str, ...] = ()
     run_started_at: datetime | None = None
     task_started_at: datetime | None = None
     last_worked_at: datetime | None = None
@@ -937,6 +939,8 @@ class AgentStatusEntry:
                 if self.queued_reset_at is not None else ""
             ),
         }
+        if self.review_worktrees:
+            payload["review_worktrees"] = list(self.review_worktrees)
         if self.paused_elapsed_seconds is not None:
             payload["paused_elapsed_seconds"] = self.paused_elapsed_seconds
         if self.reasoning_effort:
@@ -1018,6 +1022,28 @@ def _worktree_path_for(
         return project_path
 
 
+def _review_worktrees_for(registry_row: dict[str, Any], agent: dict[str, Any] | None) -> tuple[str, ...]:
+    """Collect the tracked Git worktrees of one runtime session for review.
+
+    Parameters: registry_row - saved ACC session metadata; agent - current tracker row.
+    Returns: tracked paths, or an empty tuple when the active checkout is the only evidence.
+    """
+    print(f"registry_id={registry_row.get('id')} agent={object.__repr__(agent)}")
+    live = agent or {}
+    path = _project_path_for(registry_row, live)
+    runtime_id = registry_row.get("runtime_session_id") or live.get("runtime_session_id")
+    kind = str(registry_row.get("kind") or live.get("kind") or "").lower()
+    env = registry_row.get("launch_env") or live.get("launch_env") or {}
+    roots = ()
+    if path and runtime_id and kind in _SESSION_WORKTREE_KINDS:
+        try:
+            roots = tuple(linked_worktrees_for_kind(kind, str(runtime_id), path, env.get("CODEX_HOME") or ""))
+        except (OSError, ValueError, AttributeError) as error:
+            logger.debug("Cannot resolve review worktrees for %s: %s", runtime_id, error)
+    print(roots)
+    return roots
+
+
 @log_call(logger)
 def annotate_worktree_changes(
     rows: list[dict[str, Any]],
@@ -1039,13 +1065,22 @@ def annotate_worktree_changes(
     ]
     epochs = newest_change_epochs(worktree_paths)
     _worktree_behind_cache.prime(worktree_paths)
-    _worktree_unpushed_cache.prime(worktree_paths)
+    _worktree_unpushed_cache.prime(
+        path for path, row in zip(worktree_paths, rows) if not row.get("review_worktrees")
+    )
+    _review_commits_cache.prime(path for row in rows for path in row.get("review_worktrees", ()))
     for row in rows:
         worktree_path = str(
             row.get("worktree_path") or row.get("project_path") or ""
         ).strip()
         row["worktree_behind"] = _worktree_behind_cache.peek(worktree_path)
-        row["worktree_unpushed"] = _worktree_unpushed_cache.peek(worktree_path)
+        review_paths = row.get("review_worktrees")
+        if review_paths:
+            commits = [_review_commits_cache.peek(path) for path in review_paths]
+            ready = [value for value in commits if isinstance(value, frozenset)]
+            row["worktree_unpushed"] = len(frozenset().union(*ready)) if ready else None
+        else:
+            row["worktree_unpushed"] = _worktree_unpushed_cache.peek(worktree_path)
         epoch = epochs.get(worktree_path, 0)
         if epoch > 0:
             row["last_change_at"] = datetime.fromtimestamp(
@@ -1511,6 +1546,7 @@ def build_agent_status_entries(
                 codex_instance=codex_instance,
                 project_path=_project_path_for(reg, agent),
                 worktree_path=_worktree_path_for(reg, agent),
+                review_worktrees=_review_worktrees_for(reg, agent),
                 run_started_at=display_started_at,
                 paused_elapsed_seconds=paused_elapsed,
                 task_started_at=task_started_at,
@@ -1559,6 +1595,7 @@ def build_agent_status_entries(
                 codex_instance=_codex_instance_from_agent(agent),
                 project_path=_project_path_for({}, agent),
                 worktree_path=_worktree_path_for({}, agent),
+                review_worktrees=_review_worktrees_for({}, agent),
             )
         )
         seen_keys.add(token)

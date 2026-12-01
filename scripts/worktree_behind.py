@@ -149,6 +149,29 @@ def compute_unpushed_count(
     return count
 
 
+def compute_unpushed_commits(
+    path: str,
+    *,
+    runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+) -> frozenset[str] | None:
+    """Collect outgoing commit hashes for deduplicating across session branches.
+
+    Parameters: path - resolved checkout path; runner - Git subprocess runner.
+    Returns: the local-only commit hashes, or None without a readable branch.
+    """
+    print(f"path={path}, runner={runner}", file=sys.stderr)
+    branch = _run_git(runner, path, ["symbolic-ref", "-q", "HEAD"], timeout=_GIT_TIMEOUT_SECONDS).strip()
+    result = None
+    if branch:
+        hashes = _run_git(
+            runner, path, ["rev-list", branch, "--not", "--remotes"],
+            timeout=_GIT_TIMEOUT_SECONDS,
+        )
+        result = frozenset(hashes.splitlines())
+    print(result, file=sys.stderr)
+    return result
+
+
 class WorktreeBehindCache:
     """TTL cache of per-checkout Git counts, refreshed off the hotkey thread.
 
@@ -175,7 +198,7 @@ class WorktreeBehindCache:
         logger: Logger | None = None,
         on_update: Callable[[], None] | None = None,
         thread_factory: Callable[[Callable[[], None]], None] | None = None,
-        compute_count: Callable[..., int | None] = compute_behind_count,
+        compute_count: Callable[..., int | frozenset[str] | None] = compute_behind_count,
     ) -> None:
         """Create an empty cache.
 
@@ -194,11 +217,11 @@ class WorktreeBehindCache:
         self._on_update = on_update
         self._thread_factory = thread_factory
         self._lock = threading.Lock()
-        # path -> (count_or_None, computed_at_monotonic, refresh_in_flight)
-        self._entries: dict[str, tuple[int | None, float, bool]] = {}
+        # path -> (value, computed_at_monotonic, refresh_in_flight)
+        self._entries: dict[str, tuple[int | frozenset[str] | None, float, bool]] = {}
         print(None, file=sys.stderr)
 
-    def peek(self, worktree_path: str | Path | None) -> int | None:
+    def peek(self, worktree_path: str | Path | None) -> int | frozenset[str] | None:
         """Return the cached behind-count without any Git work or scheduling.
 
         Args:
@@ -248,7 +271,7 @@ class WorktreeBehindCache:
         for key in stale:
             self._spawn_refresh(key)
 
-    def put(self, worktree_path: str | Path | None, behind: int | None) -> None:
+    def put(self, worktree_path: str | Path | None, behind: int | frozenset[str] | None) -> None:
         """Store a count directly, marking it fresh.
 
         Lets tests (and any caller that already knows the answer) seed the cache
