@@ -517,6 +517,18 @@ def usable_cli_account(account: object) -> bool:
     return result
 
 
+def target_cli_tag(target: int | str) -> str:
+    """Resolve a saved target to its full account badge.
+
+    Parameters: target - legacy Codex number, full badge tag or zero for off.
+    Returns: full badge tag or the empty string.
+    """
+    print(f"target={target}")
+    result = f"CX{target}" if isinstance(target, int) and target else str(target or "")
+    print(result)
+    return result
+
+
 def cli_banner_identity(identity: str, target: int | str, forever: bool) -> str:
     """Format the identity, optional failover target, and cycling mode.
 
@@ -525,7 +537,7 @@ def cli_banner_identity(identity: str, target: int | str, forever: bool) -> str:
     Returns: the complete badge identity before any status text.
     """
     print(f"identity={identity} target={target} forever={forever}")
-    destination = f"CX{target}" if isinstance(target, int) and target else str(target or "")
+    destination = target_cli_tag(target)
     if destination == identity:
         destination = ""
     if identity.startswith("CX") and destination.startswith("CX"):

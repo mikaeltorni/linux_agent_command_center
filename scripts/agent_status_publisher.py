@@ -35,7 +35,7 @@ from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Mapping
 
 import agent_phase_resolve as _agent_phase_resolve_module
 import kitty_outline as _kitty_outline_module
@@ -1775,14 +1775,15 @@ def apply_outlines_from_entries(
     *,
     outline_sync: KittyOutlineSync | None = None,
     registry_rows: list[dict[str, Any]] | None = None,
+    quota: Mapping[str, Any] | None = None,
 ) -> dict[str, str]:
     """Apply Kitty edge outlines for published status entries.
 
     Parameters: entries - latest live status rows; outline_sync - optional test syncer;
-        registry_rows - registry rows for notes and session-specific workflow plans.
+        registry_rows - rows for notes and session-specific workflow plans; quota - optional status-poller snapshot.
     Returns: outline fingerprints keyed by outline identity.
     """
-    print(f"entries={object.__repr__(entries)} outline_sync={outline_sync} registry_rows={object.__repr__(registry_rows)}")
+    print(f"entries={object.__repr__(entries)} outline_sync={outline_sync} registry_rows={object.__repr__(registry_rows)} quota={object.__repr__(quota)}")
     syncer = outline_sync or _get_outline_sync()
     live = [e for e in entries if (e.tmux_name or "").strip()]
     rows = worktree_annotated_rows(live)
@@ -1814,13 +1815,13 @@ def apply_outlines_from_entries(
             registry_rows or []
         )
         banners = terminal_banners_for_entries(
-            rows, failover_targets=failover_targets, failover_forever=failover_forever
+            rows, status=quota, failover_targets=failover_targets, failover_forever=failover_forever
         )
     except Exception as exc:  # pragma: no cover - defensive boundary
         logger.warning("terminal banners unavailable: %s", exc)
         banners = {}
     try:
-        clickable = codex_failover.clickable_outline_ids(registry_rows or [])
+        clickable = codex_failover.clickable_outline_ids(registry_rows or [], status=quota)
     except Exception as exc:  # pragma: no cover - defensive boundary
         logger.warning("clickable banners unavailable: %s", exc)
         clickable = set()
@@ -2427,7 +2428,7 @@ def publish_agent_status_tick(
         )
         for change in click_changes:
             logger.info(
-                "codex failover click session=%s outline=%s target=%s",
+                "CLI failover click session=%s outline=%s target=%s",
                 change.get("session_id"),
                 change.get("outline_id"),
                 change.get("target"),
@@ -2448,14 +2449,14 @@ def publish_agent_status_tick(
         )
         for item in failovers:
             logger.info(
-                "codex auto failover session=%s from=%s to=%s status=%s",
+                "CLI auto failover session=%s from=%s to=%s status=%s",
                 item.get("session_id"),
                 item.get("from_instance"),
                 item.get("to_instance"),
                 item.get("status"),
             )
     except Exception as exc:  # pragma: no cover - defensive boundary
-        logger.warning("codex auto failover failed: %s", exc)
+        logger.warning("CLI auto failover failed: %s", exc)
     log_phase_transitions(entries)
     snapshot = build_status_snapshot(entries, now=reference)
     attach_session_skills(snapshot, registry_rows, state_dir=base)
@@ -2509,7 +2510,7 @@ def publish_agent_status_tick(
                              harness_rates=harness_rates)
     if apply_outlines:
         apply_outlines_from_entries(
-            entries, outline_sync=outline_sync, registry_rows=registry_rows
+            entries, outline_sync=outline_sync, registry_rows=registry_rows, quota=quota,
         )
     try:
         remember_finished_cli_windows(entries, state_dir=base)

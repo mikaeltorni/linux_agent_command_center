@@ -156,7 +156,7 @@ def test_status_tick_publishes_each_click_before_automatic_failover(state, monke
     row = _codex_row(state, instance="2", note_id=note_id)
     session_id = row["id"]
     codex_failover.set_session_failover_target(session_id, 1, root=state)
-    monkeypatch.setattr(codex_failover, "available_cli_instances", lambda: {"CX1": ("codex", 1), "CX2": ("codex", 2)})
+    monkeypatch.setattr(codex_failover, "available_cli_instances", lambda status=None: {"CX1": ("codex", 1), "CX2": ("codex", 2)})
     blocked = MagicMock(return_value=True)
     retarget = MagicMock(return_value=0)
     monkeypatch.setattr(codex_failover, "instance_blocked", blocked)
@@ -280,8 +280,11 @@ def test_auto_failover_retargets_only_blocked_live_sessions(state, monkeypatch):
     codex_failover.set_session_failover_target(dead_row["id"], 2, root=state)
     codex_failover.set_session_failover_target(grok_row["id"], 2, root=state)
 
+    monkeypatch.setattr(codex_failover, "available_cli_instances", lambda status=None: {
+        "CX1": ("codex", 1), "CX2": ("codex", 2),
+    })
     monkeypatch.setattr(
-        codex_failover, "instance_blocked", lambda instance, _status, now=None: instance == 1
+        codex_failover, "instance_blocked", lambda instance, _status, now=None, kind="codex": kind == "codex" and instance == 1
     )
     calls = []
 
@@ -442,7 +445,7 @@ def test_banner_ignores_a_click_during_account_change(state, monkeypatch):
     Returns: None.
     """
     print(f"state={state} monkeypatch={monkeypatch}")
-    monkeypatch.setattr(codex_failover, "available_cli_instances", lambda: {"CX1": ("codex", 1), "CX2": ("codex", 2)})
+    monkeypatch.setattr(codex_failover, "available_cli_instances", lambda status=None: {"CX1": ("codex", 1), "CX2": ("codex", 2)})
     row = _codex_row(state, instance="1", note_id="n1")
     banner = TerminalBannerHost(MagicMock(), "n1")
     banner.update_spec(BannerSpec("CX2", 0, (192, 132, 252)))
@@ -554,7 +557,7 @@ def test_toggle_outline_failover_forever_persists_flag_and_target(state, monkeyp
     Returns: None.
     """
     print(f"state={state} monkeypatch={monkeypatch}")
-    monkeypatch.setattr(codex_failover, "available_cli_instances", lambda: {
+    monkeypatch.setattr(codex_failover, "available_cli_instances", lambda status=None: {
         "CX1": ("codex", 1), "CX2": ("codex", 2), "CX3": ("codex", 3),
     })
     row = _codex_row(state, instance="1", note_id="n1")
@@ -597,9 +600,12 @@ def test_auto_failover_forever_cycles_without_clearing(state, monkeypatch):
     row = _codex_row(state, instance="1", tmux_name="acc-forever", note_id="n9")
     codex_failover.set_session_failover_forever(row["id"], True, root=state)
     codex_failover.set_session_failover_target(row["id"], 2, root=state)
-    monkeypatch.setattr(codex_failover, "registered_instance_ids", lambda: [1, 2, 3])
+    monkeypatch.setattr(codex_failover, "available_cli_instances", lambda status=None: {
+        "CX1": ("codex", 1), "CX2": ("codex", 2), "CX3": ("codex", 3),
+    })
+    blocked = {1}
     monkeypatch.setattr(
-        codex_failover, "instance_blocked", lambda instance, _status, now=None: True
+        codex_failover, "instance_blocked", lambda instance, _status, now=None, kind="codex": instance in blocked
     )
     calls = []
 
@@ -629,6 +635,8 @@ def test_auto_failover_forever_cycles_without_clearing(state, monkeypatch):
 
     # The next tick after the switch moved the session onto instance 2
     # cycles again instead of stopping.
+    blocked.clear()
+    blocked.add(2)
     monkeypatch.setattr(
         codex_failover,
         "current_instance_of_row",
@@ -724,7 +732,7 @@ def test_banner_record_right_click_toggles_forever_marker(state, monkeypatch):
     Returns: None.
     """
     print(f"state={state} monkeypatch={monkeypatch}")
-    monkeypatch.setattr(codex_failover, "available_cli_instances", lambda: {"CX1": ("codex", 1), "CX2": ("codex", 2)})
+    monkeypatch.setattr(codex_failover, "available_cli_instances", lambda status=None: {"CX1": ("codex", 1), "CX2": ("codex", 2)})
     row = _codex_row(state, instance="1", note_id="n1")
     banner = TerminalBannerHost(MagicMock(), "n1")
     banner.update_spec(BannerSpec("CX1", 0, (192, 132, 252)))
@@ -748,7 +756,7 @@ def test_banner_record_click_preserves_forever_marker(state, monkeypatch):
     Returns: None.
     """
     print(f"state={state} monkeypatch={monkeypatch}")
-    monkeypatch.setattr(codex_failover, "available_cli_instances", lambda: {
+    monkeypatch.setattr(codex_failover, "available_cli_instances", lambda status=None: {
         "CX1": ("codex", 1), "CX2": ("codex", 2), "CX3": ("codex", 3),
     })
     row = _codex_row(state, instance="1", note_id="n1")
@@ -893,4 +901,180 @@ def test_console_clicks_cycle_all_available_cli_instances(state, monkeypatch):
     assert codex_failover.cycle_outline_failover("acc-vibe", "invalid") is None
     assert codex_failover.session_failover_target(sessions.get_session(cx["id"], root=state)) == 2
     assert codex_failover.session_failover_target(sessions.get_session(vb["id"], root=state)) == "CX1"
+    print(None)
+
+
+def test_auto_failover_uses_existing_transfer_and_keeps_rotation(state, monkeypatch):
+    """A blocked CX schedules a Vibe receiver, which can later switch back to CX.
+
+    Parameters: state - isolated registry and poller roots; monkeypatch - subprocess fixture.
+    Returns: None.
+    """
+    print(f"state={state} monkeypatch={monkeypatch}")
+    now = 1000
+    source = _codex_row(state, note_id="cx")
+    quota = {"clis": {
+        "codex": {"enabled": True, "instances": [
+            {"id": 1, "authenticated": True, "available": True, "windows": [
+                {"label": "5h", "used_percent": 100, "resets_at": now + 600},
+            ]},
+            {"id": 2, "authenticated": True, "available": False},
+            {"id": 3, "authenticated": True, "available": True, "windows": [
+                {"label": "5h", "used_percent": 25, "resets_at": now + 600},
+            ]},
+        ]},
+        "vibe": {"enabled": True, "available": True, "windows": [
+            {"label": "month", "used_percent": 25, "resets_at": now + 1000},
+        ]},
+    }}
+    monkeypatch.setattr(codex_failover, "available_cli_instances",
+                        lambda status=None: __import__("rate_limit_timer").available_cli_instances(quota))
+    assert codex_failover.cycle_outline_failover("cx", "CX1") == 3
+    assert codex_failover.cycle_outline_failover("cx", "CX1") == "VB1"
+    assert codex_failover.toggle_outline_failover_forever("cx", "CX1") == ("VB1", True)
+
+    commands = []
+    receivers = []
+
+    def transfer(command, **kwargs):
+        """Simulate the existing transfer subprocess and its branded receiver row.
+
+        Parameters: command - transfer argv; kwargs - subprocess options.
+        Returns: the subprocess exit status.
+        """
+        print(f"command={command} kwargs={list(kwargs)}")
+        commands.append(command[2:])
+        if len(commands) == 1:
+            result = SimpleNamespace(returncode=1)
+            print(result)
+            return result
+        harness = command[command.index("--harness") + 1]
+        previous = sessions.get_session(command[command.index("--source-session") + 1], root=state)
+        receiver = sessions.record_session(
+            kind="vibe" if harness == "va" else "codex", project_path=str(state),
+            project_name="test", summary="receiver", tmux_name=f"acc-receiver-{len(commands)}",
+            launch_env={
+                sessions.ACC_TRANSFER_SOURCE_TMUX_ENV: previous["tmux_name"],
+                "ACC_CODEX_INSTANCE": command[-1] if harness == "ca" else "",
+            }, root=state,
+        )
+        sessions.mark_transfer_source_session(previous["tmux_name"], root=state)
+        receivers.append(receiver)
+        result = SimpleNamespace(returncode=0)
+        print(result)
+        return result
+
+    monkeypatch.setattr(codex_failover, "run_transfer_command", transfer)
+    native = MagicMock(return_value=0)
+    for moment, expected_status in ((now, 1), (now + 90, 0)):
+        result = codex_failover.auto_failover_once(
+            sessions.list_sessions(root=state), quota=quota, now=moment, root=state,
+            tmux_has_session=lambda _: True, retarget_fn=native,
+        )
+        assert result == [{"session_id": source["id"], "from_instance": "CX1",
+                           "to_instance": "VB1", "status": expected_status}]
+        assert codex_failover.session_failover_target(
+            sessions.get_session(source["id"], root=state)) == "VB1"
+        if expected_status:
+            assert receivers == []
+            assert codex_failover.auto_failover_once(
+                sessions.list_sessions(root=state), quota=quota, now=moment + 1,
+                root=state, tmux_has_session=lambda _: True, retarget_fn=native,
+            ) == []
+    assert commands == [
+        ["transfer", "--source-session", source["id"], "--harness", "va"],
+        ["transfer", "--source-session", source["id"], "--harness", "va"],
+    ]
+    assert codex_failover.cycle_outline_failover("cx", "CX1") is None
+    receiver = sessions.get_session(receivers[0]["id"], root=state)
+    assert codex_failover.session_failover_forever(receiver)
+    assert codex_failover.session_failover_target(receiver) == "CX1"
+
+    quota["clis"]["vibe"]["windows"][0]["used_percent"] = 100
+    # CX1 remains blocked. Recurring failover skips it and pins the eligible CX3.
+    result = codex_failover.auto_failover_once(
+        sessions.list_sessions(root=state), quota=quota, now=now + 95, root=state,
+        tmux_has_session=lambda _: True, retarget_fn=native,
+    )
+    assert result == [{"session_id": receiver["id"], "from_instance": "VB1",
+                       "to_instance": "CX3", "status": 0}]
+    assert commands[-1] == [
+        "transfer", "--source-session", receiver["id"], "--harness", "ca", "--codex-instance", "3",
+    ]
+    native.assert_not_called()
+    print(None)
+
+
+def test_cli_failover_background_distinguishes_cross_provider_destinations():
+    """Render a distinct active background for Vibe, Codex and native retargets.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    rgb = (192, 132, 252)
+    backgrounds = {BannerSpec(label, 0, rgb).background_rgb for label in (
+        "CX1", "CX1→2", "CX1→VB1", "VB1→CX2∞ · monthly",
+    )}
+    assert len(backgrounds) == 4
+    assert BannerSpec("VB1→CX2∞ · monthly", 0, rgb).cycle_forever
+    print(None)
+
+
+def test_scheduled_handoff_captures_the_existing_tmux_context(state, monkeypatch):
+    """Run the real transfer entrypoint in dry-run mode against an isolated pane.
+
+    Parameters: state - isolated registry and tmux socket directory; monkeypatch - fixtures.
+    Returns: None.
+    """
+    print(f"state={state} monkeypatch={monkeypatch}")
+    from pathlib import Path
+    from subprocess import run
+
+    monkeypatch.delenv("TMUX", raising=False)
+    monkeypatch.setenv("TMUX_TMPDIR", str(state))
+    source = _codex_row(state, note_id="cx")
+    name = source["tmux_name"]
+    sentinel = "Retain the task and this exact console context"
+    run(["tmux", "new-session", "-d", "-s", name, "-c", str(state),
+         f"printf '%s\\n' '{sentinel}'; tmux wait-for -S context-ready; exec sleep 30"],
+        check=True, timeout=5)
+    try:
+        run(["tmux", "wait-for", "context-ready"], check=True, timeout=5)
+        now = 1000
+        quota = {"clis": {
+            "codex": {"enabled": True, "available": True, "authenticated": True,
+                      "windows": [{"label": "5h", "used_percent": 100, "resets_at": now + 600}]},
+            "vibe": {"enabled": True, "available": True},
+        }}
+        monkeypatch.setattr(codex_failover, "available_cli_instances",
+                            lambda status=None: __import__("rate_limit_timer").available_cli_instances(quota))
+        assert codex_failover.cycle_outline_failover("cx", "CX1") == "VB1"
+        completed = []
+
+        def dry_run(command, **kwargs):
+            """Intercept only the receiver launch, leaving transfer planning intact.
+
+            Parameters: command - dispatcher argv; kwargs - subprocess options.
+            Returns: the completed dry-run process.
+            """
+            print(f"command={command} kwargs={list(kwargs)}")
+            result = run([*command, "--dry-run"], capture_output=True, text=True, **kwargs)
+            completed.append(result)
+            print(result)
+            return result
+
+        monkeypatch.setattr(codex_failover, "run_transfer_command", dry_run)
+        attempts = codex_failover.auto_failover_once(
+            sessions.list_sessions(root=state), quota=quota, now=now, root=state,
+        )
+        assert attempts == [{"session_id": source["id"], "from_instance": "CX1",
+                             "to_instance": "VB1", "status": 0}], completed
+        transcript_files = list((state / "tmp").glob("transfer-transcript*.md"))
+        assert len(transcript_files) == 1
+        assert sentinel in Path(transcript_files[0]).read_text()
+        assert str(transcript_files[0]) in completed[0].stdout
+        assert run(["tmux", "has-session", "-t", name], check=False, timeout=5).returncode == 0
+    finally:
+        run(["tmux", "kill-server"], check=False, timeout=5)
     print(None)

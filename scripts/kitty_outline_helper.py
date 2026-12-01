@@ -210,6 +210,14 @@ BANNER_FONT_CANDIDATES = (
 )
 BANNER_BG_RGB = (0x14, 0x14, 0x18)
 CODEX_FAILOVER_BG_RGB = (0x0D, 0x39, 0x35)
+CLI_FAILOVER_BG_RGB = {
+    "CX": (0x21, 0x36, 0x68),
+    "VB": (0x55, 0x2C, 0x15),
+    "CC": (0x54, 0x26, 0x3B),
+    "GK": (0x35, 0x2D, 0x4C),
+    "OC": (0x27, 0x39, 0x21),
+    "OA": (0x4B, 0x39, 0x18),
+}
 # Purple square outline drawn around a teal failover badge while the
 # session's forever-cycling mode is on (right-click on the banner).
 CODEX_FAILOVER_FOREVER_RGB = (0x9B, 0x59, 0xF0)
@@ -810,14 +818,17 @@ class BannerSpec:
         """Select the background for the account target shown on this badge.
 
         Parameters: self - banner spec with its published or locally updated label.
-        Returns: teal when a different Codex account is targeted, otherwise charcoal.
+        Returns: a destination color for cross-provider transfer, teal for native
+            CX retargeting, or charcoal when no transfer is set.
         """
         print(f"self={self}")
         account = parse_cli_banner(self.prefix)
         background = BANNER_BG_RGB
         if account is not None:
             instance, target, _, _ = account
-            if instance.startswith("CX") and isinstance(target, int) and target and f"CX{target}" != instance:
+            if isinstance(target, str) and target != instance:
+                background = CLI_FAILOVER_BG_RGB.get(target[:2], BANNER_BG_RGB)
+            elif isinstance(target, int) and target and f"CX{target}" != instance:
                 background = CODEX_FAILOVER_BG_RGB
         print(background)
         return background
