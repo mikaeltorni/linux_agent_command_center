@@ -477,13 +477,13 @@ speech through that fallback. The fast `tts-reconcile` path continues to reuse
 the prepared runtime without builds or downloads.
 
 Once TTS integration is enabled, every `acc ca instance create` and installed
-harness refresh runs the installed `tts-reconcile` helper. New Codex accounts
-receive lifecycle/attention hooks using the saved Codex voice; event-category
-settings and user hooks are preserved. `tts-reconcile` can also be run manually
-without downloads or builds. Removing the optional component disables automatic
-reconciliation and removes its managed hooks while retaining saved voices and
-the standalone speech engine. OpenCode announcements continue through the
-tracker without adding native OpenCode hooks.
+harness refresh runs `tts-reconcile`. This replaces duplicate managed entries
+and preserves user hooks, saved voices and event settings. Existing Codex
+accounts, Local/Qwen, API, OpenRouter and NVIDIA homes receive start, finish
+and attention hooks. Claude Code, Cline and Grok use their own configuration.
+Removing the optional component disables reconciliation and removes managed
+TTS hooks. ACC installs a separate OpenCode lifecycle plugin as part of the
+tracker so tracked OpenCode turns also use the shared speech engine.
 
 The standalone installer delegates Codex and Claude Code to their standalone
 setup repository. LM Studio serving and Local/Qwen remain separate ACC
@@ -1833,16 +1833,20 @@ The public orchestration commands are
 `agent-command-center clarify --voice <voice> --project-name <name>`.
 `ATTS_ANNOUNCE_WORKSPACE=0` disables the workspace suffix.
 
-The runtime's end hook triggers finish TTS. Both
+A tracked turn has one start and one finish claim. For Codex-family sessions,
+a prompt hook or a matching native rollout can claim the start. A native
+completion gives the Stop hook up to 10 seconds, then the tracker can
+announce the finish for that account even while other agents are running.
+Late and duplicate hooks share those claims. The account home and
+conversation isolate direct hook announcements in the same project.
+Independent turns can use identical wording and still play in sequence.
+
 `agent-command-center turn-complete` and `agent-command-center announce --event finish`
 use the same completion handler for a tracked turn. A direct announcement
 matches the inherited run token and, when recorded, the launch feature key.
-The first matching hook queues the speech immediately. The `finish` command
-retires a wrapper when its process exits. Native session `task_complete`
-records update the run timer and queue and can reserve the global announcement
-while the end hook arrives. Opening a background terminal or closing a saved
-session in Phrase Automation leaves ordinary per-agent completion speech to
-the end hook.
+The `finish` command retires a wrapper when its process exits. OpenCode
+uses its prompt and idle events through the ACC plugin. OpenCode subagents
+and quiet probes are excluded. Vibe uses its native agent hooks.
 
 When the last running agent completes, ACC plays one announcement, such as
 “All agents finished with Project widget done with testing.” The tracker uses
