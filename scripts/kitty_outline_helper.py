@@ -2216,20 +2216,20 @@ class TerminalBannerHost:
         offset: tuple[int, int, int, int] | None,
         now: float | None = None,
         *,
-        frame_height: int | None = None,
+        max_size: tuple[int, int] | None = None,
     ) -> int:
         """Position the banner and paint the background for its current content.
 
         Parameters: self - banner host; x - terminal left edge; y - terminal
             top edge; width - terminal width; thickness - outline inset;
             parent - frame window or None; offset - parent geometry or None;
-            now - optional epoch-seconds override; frame_height - visible
-            terminal height for fitting the workflow panel, when available.
+            now - optional epoch-seconds override; max_size - optional workflow
+            panel width and height limits in pixels.
         Returns: rendered box width in pixels, or 0 when nothing is shown.
         """
         print(f"self={object.__repr__(self)} x={x} y={y} width={width} "
               f"thickness={thickness} parent={parent} offset={offset} now={now} "
-              f"frame_height={frame_height}")
+              f"max_size={max_size}")
         if self.spec is None:
             self.hide()
             print(0)
@@ -2267,7 +2267,16 @@ class TerminalBannerHost:
             max(1, int(width) - 2 * thickness), text_width + 2 * BANNER_PAD_X
         )
         if workflow:
-            box_width = min(max(1, int(width) - 2 * thickness), max(280, text_width + 2 * BANNER_PAD_X))
+            panel_padding = WORKFLOW_TEXT_OFFSET + 2 * BANNER_PAD_Y
+            available_width = max(1, int(width) - 2 * thickness)
+            if max_size is not None:
+                max_width, max_height = max_size
+                if max_width < 1 or max_height < panel_padding:
+                    self.hide()
+                    print(0)
+                    return 0
+                available_width = min(available_width, max_width)
+            box_width = min(available_width, max(280, text_width + 2 * BANNER_PAD_X))
             text_area = max(1, box_width - 2 * BANNER_PAD_X)
             lines = [part for line, extent in zip(lines, extents)
                      for part in (wrap_skill_lines((line,), text_area, self.display.text_extents)
@@ -2275,15 +2284,8 @@ class TerminalBannerHost:
             if self.spec.loaded_skills and not collapsed:
                 lines.extend(['', *wrap_skill_lines(self.spec.loaded_skills, text_area,
                                                    self.display.text_extents)])
-            panel_padding = WORKFLOW_TEXT_OFFSET + 2 * BANNER_PAD_Y
-            if frame_height is not None:
-                # The visible frame supplies the cap; its X11 parent can include shadows.
-                max_height = min(frame_height * 3 // 4, frame_height - self.y_offset - 2 * thickness)
-                if max_height < panel_padding:
-                    self.hide()
-                    print(0)
-                    return 0
-                lines = lines[:(max_height - panel_padding) // line_height]
+            if max_size is not None:
+                lines = lines[:(max_size[1] - panel_padding) // line_height]
             text = '\n'.join(lines)
             box_height = panel_padding + line_height * len(lines)
         else:
@@ -3057,7 +3059,7 @@ class OutlineFrameHost:
         parent: int | None,
         offset: tuple[int, int, int, int] | None,
     ) -> None:
-        """Place the corner labels for the current terminal frame.
+        """Place the corner labels and fit the workflow panel to the console.
 
         The number badge is placed first because its rendered width decides how
         far the CX/rate-limit banner is indented; the gap between them keeps the
@@ -3086,7 +3088,16 @@ class OutlineFrameHost:
         self.tags.reserve = self.age.reserve + extra
         self.tags.place(x, y, width, thickness, parent, offset)
         self._refresh_workflow()
-        self.workflow.place(x, y, width, thickness, parent, offset, frame_height=height)
+        if self.workflow.spec is not None:
+            # The frame height includes the title bar. The client size measures
+            # the console itself, and the frame still controls the panel anchor.
+            client = offset if parent == self.spec.x11_id else self.display.window_geometry(self.spec.x11_id)
+            if client is None:
+                self.workflow.hide()
+            else:
+                max_width = client[2] * 3 // 4
+                max_height = min(client[3] * 3 // 4, height - self.workflow.y_offset - 2 * thickness)
+                self.workflow.place(x, y, width, thickness, parent, offset, max_size=(max_width, max_height))
         print(None)
 
     def _cx_token_width(self) -> tuple[str, int]:
