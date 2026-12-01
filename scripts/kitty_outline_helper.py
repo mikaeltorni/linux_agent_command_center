@@ -308,6 +308,7 @@ INDEX_BADGE_GAP_X = 6
 # Gap between the tags box and the age box so they read as two markers.
 TAGS_GAP_X = 6
 WORKFLOW_PANEL_TOP = 62
+WORKFLOW_TEXT_OFFSET = 14
 # Repaint cadence for an unchanged banner: cheap insurance against losing
 # content to an expose (strips select no events) without redrawing at the
 # outline's monitor-refresh poll rate.
@@ -2203,17 +2204,21 @@ class TerminalBannerHost:
         parent: int | None,
         offset: tuple[int, int, int, int] | None,
         now: float | None = None,
+        *,
+        frame_height: int | None = None,
     ) -> int:
         """Position the banner and paint the background for its current content.
 
         Parameters: self - banner host; x - terminal left edge; y - terminal
             top edge; width - terminal width; thickness - outline inset;
             parent - frame window or None; offset - parent geometry or None;
-            now - optional epoch-seconds override.
+            now - optional epoch-seconds override; frame_height - visible
+            terminal height for fitting the workflow panel, when available.
         Returns: rendered box width in pixels, or 0 when nothing is shown.
         """
         print(f"self={object.__repr__(self)} x={x} y={y} width={width} "
-              f"thickness={thickness} parent={parent} offset={offset} now={now}")
+              f"thickness={thickness} parent={parent} offset={offset} now={now} "
+              f"frame_height={frame_height}")
         if self.spec is None:
             self.hide()
             print(0)
@@ -2259,8 +2264,17 @@ class TerminalBannerHost:
             if self.spec.loaded_skills and not collapsed:
                 lines.extend(['', *wrap_skill_lines(self.spec.loaded_skills, text_area,
                                                    self.display.text_extents)])
+            panel_padding = WORKFLOW_TEXT_OFFSET + 2 * BANNER_PAD_Y
+            if frame_height is not None:
+                # The visible frame supplies the cap; its X11 parent can include shadows.
+                max_height = min(frame_height * 3 // 4, frame_height - self.y_offset - 2 * thickness)
+                if max_height < panel_padding:
+                    self.hide()
+                    print(0)
+                    return 0
+                lines = lines[:(max_height - panel_padding) // line_height]
             text = '\n'.join(lines)
-            box_height = 8 + 6 + line_height * len(lines) + 2 * BANNER_PAD_Y
+            box_height = panel_padding + line_height * len(lines)
         else:
             box_height = line_height * len(lines) + 2 * BANNER_PAD_Y
         # Tucked just inside the outline; the right-aligned age additionally
@@ -2400,7 +2414,7 @@ class TerminalBannerHost:
                     runs.append((f"· {clock}", self.spec.rgb))
             prefix = ""
             baseline = (BANNER_PAD_Y + ascent + index * self._line_height
-                        + (14 if isinstance(self.spec, WorkflowProgressSpec) else 0))
+                        + (WORKFLOW_TEXT_OFFSET if isinstance(self.spec, WorkflowProgressSpec) else 0))
             for run, rgb in runs:
                 extents = self.display.text_extents(prefix) if prefix else None
                 color = self.display.xft_color(rgb)
@@ -2955,7 +2969,7 @@ class OutlineFrameHost:
             self._set_outline_visible(False)
             self.last_frame = desired.frame
             self.last_place_key = desired
-            self._place_labels(x, y, width, parent, offset)
+            self._place_labels(x, y, width, height, parent, offset)
             print(None)
             return
         was_outline_visible = getattr(self, "_outline_visible", True)
@@ -2965,7 +2979,7 @@ class OutlineFrameHost:
             # Stable DONE (etc.) poll tick: leave strips alone so the bottom
             # edge does not flash against the tmux status bar. The countdown
             # still ticks — it changes on its own clock, not the frame's.
-            self._place_labels(x, y, width, parent, offset)
+            self._place_labels(x, y, width, height, parent, offset)
             print(None)
             return
         if (
@@ -2985,7 +2999,7 @@ class OutlineFrameHost:
                     self.display.repaint_strip(win, desired.rgb, desired.opacity)
             _X11.XFlush(self.display.dpy)
             self.last_place_key = desired
-            self._place_labels(x, y, width, parent, offset)
+            self._place_labels(x, y, width, height, parent, offset)
             print(None)
             return
         if parent is None and not self._warned_no_sibling:
@@ -3011,7 +3025,7 @@ class OutlineFrameHost:
         if glow_opacity is not None:
             self._paint_ready_glow(rects, glow_opacity)
             _X11.XFlush(self.display.dpy)
-        self._place_labels(x, y, width, parent, offset)
+        self._place_labels(x, y, width, height, parent, offset)
         print(None)
 
     def _paint_ready_glow(
@@ -3028,6 +3042,7 @@ class OutlineFrameHost:
         x: int,
         y: int,
         width: int,
+        height: int,
         parent: int | None,
         offset: tuple[int, int, int, int] | None,
     ) -> None:
@@ -3041,13 +3056,13 @@ class OutlineFrameHost:
         unchanged.
 
         Parameters: self - the frame host; x - frame left edge; y - frame top
-            edge; width - frame width; parent - frame window, or None;
+            edge; width - frame width; height - frame height; parent - frame window, or None;
             offset - parent geometry for parent-relative coordinates.
 
         Returns: None.
         """
         print(
-            f"self={object.__repr__(self)} x={x} y={y} width={width} "
+            f"self={object.__repr__(self)} x={x} y={y} width={width} height={height} "
             f"parent={parent} offset={offset}"
         )
         thickness = self.spec.thickness
@@ -3060,7 +3075,7 @@ class OutlineFrameHost:
         self.tags.reserve = self.age.reserve + extra
         self.tags.place(x, y, width, thickness, parent, offset)
         self._refresh_workflow()
-        self.workflow.place(x, y, width, thickness, parent, offset)
+        self.workflow.place(x, y, width, thickness, parent, offset, frame_height=height)
         print(None)
 
     def _cx_token_width(self) -> tuple[str, int]:
