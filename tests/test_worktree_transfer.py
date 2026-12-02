@@ -377,9 +377,13 @@ def test_cli_parser_accepts_source_session_without_explicit_worktree(
     assert tracker.run_cli(args) == 0
 
 
-def test_source_transfer_exports_receiver_close_authorization(tmp_path, monkeypatch):
-    """The launch path carries the selected source into receiver metadata."""
-    import argparse
+@pytest.mark.parametrize("with_phrase_automation", [True, False])
+def test_source_transfer_exports_receiver_close_authorization(tmp_path, monkeypatch, with_phrase_automation):
+    """Transfer a saved source while making its Notes retarget optional.
+    Parameters: tmp_path - isolated worktree; monkeypatch - launch and environment isolation; with_phrase_automation - whether the Notes CLI is available.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}, monkeypatch={monkeypatch}, with_phrase_automation={with_phrase_automation}")
     import importlib.util
     import os
     from importlib.machinery import SourceFileLoader
@@ -390,6 +394,15 @@ def test_source_transfer_exports_receiver_close_authorization(tmp_path, monkeypa
     assert spec is not None and spec.loader is not None
     tracker = importlib.util.module_from_spec(spec)
     loader.exec_module(tracker)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.delenv("PHRASE_AUTOMATION_PROJECT_DIR", raising=False)
+    monkeypatch.setenv(tracker.PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID_ENV, "stale")
+    monkeypatch.setenv(tracker.PHRASE_AUTOMATION_NOTES_FILE_ENV, "/stale.json")
+    if with_phrase_automation:
+        pa = tmp_path / "pa"
+        pa.write_text("#!/bin/sh\nexit 0\n")
+        pa.chmod(0o755)
     monkeypatch.setattr(
         tracker,
         "resolve_transfer_session",
@@ -426,10 +439,17 @@ def test_source_transfer_exports_receiver_close_authorization(tmp_path, monkeypa
             "",
         ),
     )
-    seen: dict[str, str] = {}
+    seen: dict[str, str | None] = {}
     marked: list[dict[str, object]] = []
 
     def launch(*_args, **_kwargs):
+        """Capture metadata sent to the receiving launcher.
+        Parameters: _args - launcher operands; _kwargs - launcher settings.
+        Returns: None, exits through SystemExit as a wrapped launcher does.
+        """
+        print(f"_args={_args}, _kwargs={_kwargs}")
+        seen["note"] = os.environ.get(tracker.PHRASE_AUTOMATION_IN_PROGRESS_NOTE_ID_ENV)
+        seen["notes_file"] = os.environ.get(tracker.PHRASE_AUTOMATION_NOTES_FILE_ENV)
         seen["source"] = os.environ[tracker.ACC_TRANSFER_SOURCE_TMUX_ENV]
         seen["instance"] = os.environ[tracker.ACC_CODEX_INSTANCE_ENV]
         seen["effort"] = _kwargs["reasoning_effort"]
@@ -453,7 +473,7 @@ def test_source_transfer_exports_receiver_close_authorization(tmp_path, monkeypa
         lambda note_id, **kwargs: marked.append(
             {"note_id": note_id, **kwargs}
         )
-        or True,
+        or with_phrase_automation,
     )
     monkeypatch.setattr(tracker, "set_terminal_prompt_title", lambda _title: None)
     monkeypatch.setattr(tracker, "summarized_prompt_title", lambda *_a, **_k: "title")
@@ -462,29 +482,16 @@ def test_source_transfer_exports_receiver_close_authorization(tmp_path, monkeypa
         "default_model_for_kind",
         lambda kind: "gpt-6-astra" if kind == "codex" else "",
     )
-    args = argparse.Namespace(
-        worktree="",
-        prompt="",
-        source_session="source-id",
-        session_id="",
-        compact=False,
-        harness="ca",
-        codex_instance=2,
-        model="",
-        effort="",
-        note_id="",
-        notes_file="",
-        note_text="",
-        dry_run=False,
-    )
-
-    assert tracker.cmd_transfer(args) == 0
+    args = tracker.parse_args(["transfer", "--source-session", "source-id", "--codex-instance", "2"])
+    assert tracker.run_cli(args) == 0
     assert seen == {
         "source": "acc-claude-source",
+        "note": "note-linked" if with_phrase_automation else None,
+        "notes_file": "/tmp/notes.json" if with_phrase_automation else None,
         "instance": "2",
         "effort": "max",
     }
-    assert marked == [
+    expected_updates = [
         {
             "note_id": "note-linked",
             "notes_file": "/tmp/notes.json",
@@ -496,6 +503,8 @@ def test_source_transfer_exports_receiver_close_authorization(tmp_path, monkeypa
             "log": tracker.append_log,
         }
     ]
+    assert marked == (expected_updates if with_phrase_automation else [])
+    print(None)
 
 
 def test_failed_transfer_launch_does_not_retarget_linked_note(tmp_path, monkeypatch):
