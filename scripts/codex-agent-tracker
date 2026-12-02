@@ -7027,11 +7027,6 @@ def launch_agent(
     if resume:
         if kind == "grok":
             command.extend(["--continue"])
-            if prompt:
-                if interactive:
-                    command.append(prompt)
-                else:
-                    command.extend(["--single", prompt])
         elif kind == "cline":
             if session_id:
                 command.extend(["--id", session_id])
@@ -7048,6 +7043,8 @@ def launch_agent(
             if resume_all:
                 command.append("--all")
         if prompt:
+            if kind == "grok" and not interactive:
+                command.append("--single")
             command.append(cline_positional_prompt(prompt) if kind == "cline" else prompt)
     elif kind == "grok" and prompt:
         if interactive:
@@ -8360,18 +8357,15 @@ def cmd_resume_grok(args) -> int:
         with locked_state() as state:
             instance = active_project_instance_number(state, project_path, "grok")
         env = agent_metadata_env("grok", project_path, project_name, instance)
+        model = args.model or default_model_for_kind("grok") or None
+        if model and not args.model:
+            append_log(f"grok model selected from GROK_CODEX_MODEL model={model}")
         command = [
             AGENT_TYPES["grok"]["command"],
             *AGENT_TYPES["grok"].get("args", []),
+            *runtime_selector_args("grok", model, args.reasoning_effort),
             "/resume",
         ]
-        model = args.model or default_model_for_kind("grok") or None
-        if model:
-            command[1:1] = ["-m", model]
-            if not args.model:
-                append_log(f"grok model selected from GROK_CODEX_MODEL model={model}")
-        if args.model:
-            command[1:1] = runtime_selector_args("grok", None, args.reasoning_effort)
         append_log("grok interactive resume picker requested")
         exec_agent_command("grok", project_path, env, command)
         _selector_result = 127
