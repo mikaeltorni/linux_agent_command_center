@@ -142,6 +142,67 @@ def read_activity_document(path):
     return result
 
 
+def merge_activity_entries(*sources):
+    """Union several raw or validated activity sources, deduped by entry key.
+
+    ACC's own poller only sees removals that happen after its first baseline,
+    so the legacy notes log is merged in: a star removed before ACC started
+    polling stays visible as a -REDSTAR instead of disappearing.
+
+    Parameters: *sources - decoded entry lists (raw dicts or valid entries).
+    Returns: validated entries in first-seen order.
+    """
+    print(f"sources={sources}")
+    seen = set()
+    result = []
+    for source in sources:
+        for item in source if isinstance(source, (list, tuple)) else []:
+            entry = valid_entry(item) if isinstance(item, dict) else None
+            if entry is None:
+                continue
+            key = entry_key(entry)
+            if key in seen:
+                continue
+            seen.add(key)
+            result.append(entry)
+    print(result)
+    return result
+
+
+def load_notes_activity(registry_path, notes_config_path):
+    """Read the legacy notes document's raw github_activity list.
+
+    Parameters: registry_path - ACC project metadata; notes_config_path - optional notes Git configuration.
+    Returns: raw ``github_activity`` list from the resolved notes file, or an empty list.
+    """
+    print(f"registry_path={registry_path} notes_config_path={notes_config_path}")
+    try:
+        registry = json.loads(Path(registry_path).read_text(encoding="utf-8"))
+        registry = registry if isinstance(registry, dict) else {}
+    except (OSError, ValueError):
+        registry = {}
+    config = {}
+    try:
+        for line in Path(notes_config_path).read_text(encoding="utf-8").splitlines():
+            if "=" in line and not line.lstrip().startswith("#"):
+                key, value = line.split("=", 1)
+                config[key.strip()] = value.strip()
+    except OSError:
+        pass
+    notes_repo = Path(config["repo_dir"]).expanduser().resolve(strict=False) if config.get("mode") == "git" and config.get("repo_dir") and config.get("repo_slug") else None
+    if notes_repo is not None and not (notes_repo / ".git").is_dir():
+        notes_repo = None
+    source = os.environ.get("PHRASE_AUTOMATION_NOTES_FILE") or registry.get("notes_source") or (notes_repo / "notes.json" if notes_repo else None)
+    try:
+        notes = json.loads(Path(source).read_text(encoding="utf-8")) if source else {}
+        notes = notes if isinstance(notes, dict) else {}
+    except (OSError, ValueError):
+        notes = {}
+    result = notes.get("github_activity", []) if isinstance(notes.get("github_activity"), list) else []
+    print(result)
+    return result
+
+
 def read_snapshots(state_dir):
     """Read persisted actor baselines keyed by normalized repository slug.
 
@@ -246,17 +307,17 @@ def registry_project_paths(registry_path):
     return result
 
 
-def poll_once(project_paths, state_dir, runner=subprocess.run, now=None):
+def poll_once(project_paths, state_dir, runner=subprocess.run, now=None, legacy_entries=()):
     """Poll every project origin once and append detected events to the state file.
 
-    Parameters: project_paths - checkout paths to poll; state_dir - ACC state directory; runner - subprocess runner; now - optional aware datetime for tests.
+    Parameters: project_paths - checkout paths to poll; state_dir - ACC state directory; runner - subprocess runner; now - optional aware datetime for tests; legacy_entries - raw legacy notes entries to keep merged into the source.
     Returns: list of newly recorded activity entries.
     """
-    print(f"project_paths={project_paths} state_dir={state_dir} runner={runner} now={now}")
+    print(f"project_paths={project_paths} state_dir={state_dir} runner={runner} now={now} legacy_entries={legacy_entries}")
     state = Path(state_dir)
     detected_at = (now or datetime.now(timezone.utc)).isoformat(timespec="seconds")
     snapshots = read_snapshots(state)
-    entries = read_activity_document(state / GITHUB_ACTIVITY_FILENAME)
+    entries = merge_activity_entries(read_activity_document(state / GITHUB_ACTIVITY_FILENAME), legacy_entries)
     seen = {entry_key(entry) for entry in entries}
     fresh = []
     for repo in project_paths if isinstance(project_paths, (list, tuple)) else []:
@@ -295,6 +356,7 @@ def background_github_activity_monitor(registry_path=None, state_dir=None, poll_
     config_root = Path(os.environ.get("XDG_CONFIG_HOME", home / ".config"))
     state = Path(state_dir or os.environ.get("CODEX_AGENT_TRACKER_STATE_DIR", home / ".local/state/codex-agent-tracker"))
     registry = Path(registry_path or os.environ.get("ACC_PROJECTS_FILE", config_root / "agent-command-center/projects.json"))
+    notes_config = Path(os.environ.get("PHRASE_AUTOMATION_NOTES_GIT_CONFIG", config_root / "phrase-automation/notes-git.conf"))
     interval = max(float(poll_seconds), 1.0)
     stop = threading.Event()
     def run():
@@ -306,7 +368,7 @@ def background_github_activity_monitor(registry_path=None, state_dir=None, poll_
         print("parameters=none")
         while not stop.is_set():
             try:
-                poll_once(registry_project_paths(registry), state)
+                poll_once(registry_project_paths(registry), state, legacy_entries=load_notes_activity(registry, notes_config))
             except (OSError, ValueError, TypeError) as error:
                 print(f"github activity poll unavailable: {error}")
             stop.wait(interval)

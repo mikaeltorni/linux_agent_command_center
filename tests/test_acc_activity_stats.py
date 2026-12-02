@@ -119,10 +119,11 @@ def test_acc_state_file_is_the_activity_source_and_same_user_cancels(tmp_path, m
         print(result)
         return result
     result = publish_activity_snapshot(registry, config, tokens, output, runner=runner)
-    # same-user star+unstar cancels; adder and remover differ, so both show.
-    assert result["daily"]["stars"] == {day: 1}
+    # same-user star+unstar cancels; adder and remover differ, so both show;
+    # the legacy notes entry unions in even though ACC's own file is non-empty.
+    assert result["daily"]["stars"] == {day: 2}
     assert result["daily"]["minus_stars"] == {day: 1}
-    assert result["daily"]["star_actors"] == {day: {"added": ["adder"], "removed": ["remover"]}}
+    assert result["daily"]["star_actors"] == {day: {"added": ["adder", "legacy"], "removed": ["remover"]}}
     print(None)
 
 

@@ -96,6 +96,49 @@ def test_poll_ignores_failed_fetches_and_dedupes(tmp_path):
     print(None)
 
 
+def test_merge_activity_entries_unions_and_dedupes_sources():
+    """Union ACC state and legacy notes entries, dropping invalid and duplicate keys.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    from acc_github_activity import merge_activity_entries
+    acc_entries = [
+        {"kind": "starred", "repository": "owner/project", "username": "alice", "occurred_at": "2026-09-24T10:00:00+00:00", "detected_at": "2026-09-24T10:00:00+00:00"},
+    ]
+    legacy = [
+        {"kind": "unstarred", "repository": "owner/project", "username": "yumiaura", "occurred_at": "2026-11-24T06:43:17+00:00", "detected_at": "2026-11-24T06:43:17+00:00"},
+        {"kind": "starred", "repository": "owner/project", "username": "alice", "occurred_at": "2026-09-24T10:00:00+00:00", "detected_at": "2026-09-24T10:00:00+00:00"},
+        {"kind": "starred", "repository": "owner/project"},
+    ]
+    merged = merge_activity_entries(acc_entries, legacy)
+    assert [(entry["kind"], entry["username"]) for entry in merged] == [
+        ("starred", "alice"),
+        ("unstarred", "yumiaura"),
+    ]
+    print(None)
+
+
+def test_poll_keeps_legacy_removals_in_the_state_file(tmp_path):
+    """Import legacy notes entries into ACC's own source file on every poll.
+
+    Parameters: tmp_path - isolated state and checkout.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path}")
+    repo = tmp_path / "project"
+    (repo / ".git").mkdir(parents=True)
+    state = tmp_path / "state"
+    legacy = [
+        {"kind": "unstarred", "repository": "mikaeltorni/programming_prompts", "username": "yumiaura", "occurred_at": "2026-11-24T06:43:17+00:00", "detected_at": "2026-11-24T06:43:17+00:00"},
+    ]
+    poll_once([repo], state, runner=_runner_factory(slug=""), now=datetime(2026, 12, 2, 0, 0, tzinfo=timezone.utc), legacy_entries=legacy)
+    entries = read_activity_document(state / GITHUB_ACTIVITY_FILENAME)
+    assert [(entry["kind"], entry["username"]) for entry in entries] == [("unstarred", "yumiaura")]
+    print(None)
+
+
 def test_registry_project_paths_skips_hidden_and_missing(tmp_path):
     """Resolve only visible, existing registered checkouts.
 
