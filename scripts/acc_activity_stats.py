@@ -12,7 +12,7 @@ from pathlib import Path
 
 import vibe_admin_usage
 from acc_daily_runtime import daily_runtime_cells, github_slug, git_output, write_activity_json
-from acc_github_activity import GITHUB_ACTIVITY_FILENAME, read_activity_document
+from acc_github_activity import GITHUB_ACTIVITY_FILENAME, merge_activity_entries, read_activity_document
 
 
 ACTIVITY_FILENAME = "daily_activity.json"
@@ -214,10 +214,13 @@ def publish_activity_snapshot(
         if repo in project_paths:
             slugs[str(repo)] = github_slug(repo, runner) if repo.is_dir() and (repo / ".git").exists() else ""
             by_project[str(repo)] = {"commits": counts, "stars": {}, "minus_stars": {}, "star_actors": {}, "tokens": {}}
-    # ACC's own poller is the source of GitHub activity; the notes document is
-    # only a legacy fallback for machines where the poller has not run yet.
-    state_entries = read_activity_document(Path(output_path).parent / "github_activity.json")
-    entries = state_entries if state_entries else notes.get("github_activity", [])
+    # ACC's own poller is the source of GitHub activity; the legacy notes log is
+    # unioned in so removals that happened before the poller's first baseline
+    # (which the GitHub API cannot report retroactively) stay visible.
+    entries = merge_activity_entries(
+        read_activity_document(Path(output_path).parent / GITHUB_ACTIVITY_FILENAME),
+        notes.get("github_activity", []),
+    )
     tracked_slugs = {slug for slug in slugs.values() if slug}
     for key, slug in slugs.items():
         if slug:
