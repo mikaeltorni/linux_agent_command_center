@@ -1870,7 +1870,9 @@ use the same completion handler for a tracked turn. A direct announcement
 matches the inherited run token and, when recorded, the launch feature key.
 The `finish` command retires a wrapper when its process exits. The OpenCode
 plugin forwards submitted prompt text and the native message ID so the tracker
-can associate workflow progress and speech with that turn. It reports an
+can associate workflow progress and speech with that turn. It also records the
+exact OpenCode conversation for reopening from the ACC session picker, even
+when that conversation predates the current wrapper. It reports an
 unsuccessful completion on idle after a matching assistant error. OpenCode
 questions and permission requests use the same project-based clarification
 speech as other tracked harnesses. OpenCode subagents and quiet probes are
