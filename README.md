@@ -1861,13 +1861,13 @@ limited. Reset in 2 minutes.” When other agents are still running, the limit
 keeps its own announcement.
 
 When the running count reaches zero without a known completion or rate-limit
-reason, ACC says “All agents finished.” A new tracked turn, an in-flight
-terminal indicator, or a pending answer can arm the next announcement.
-A hook-confirmed in-flight turn on any harness — including Mistral Vibe —
-keeps the running count above zero even while that terminal briefly shows a
-completed footer; only a real turn end, stop, interrupt, or rate-limit wait
-releases it. Idle startup, terminal redraws, and goal indicators on completed
-sessions stay quiet. Silent mode mutes these announcements.
+reason, ACC says “All agents finished.” A new tracked turn or an in-flight
+terminal indicator can arm the next announcement. A pending answer can hold
+the cycle open for the turn that was already running. A parked question, idle
+startup, terminal redraw, or completed goal stays quiet. A hook-confirmed
+in-flight turn stays active through transient completed footers until a turn
+end, stop, interrupt, or rate-limit wait. The standalone `agent-tts` engine
+coalesces repeated global playback requests and honors silent mode.
 
 ### Silent mode
 
