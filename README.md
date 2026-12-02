@@ -2,6 +2,8 @@
 
 This repository is part of [Mt_stack](https://github.com/mikaeltorni/mt_stack), a collection of independent Linux setup projects.
 
+Agent Command Center delegates coding-agent CLI setup to [Linux CLI Setup](https://github.com/mikaeltorni/linux_codex_claude_code_setup). The Mt_stack workstation installer prepares its owner checkout and installs tmux if the tracker is selected and tmux is absent. Speech announcements remain a selectable integration. [TTS Announcements](https://github.com/mikaeltorni/linux_codex_claude_code_tts_announcements)
+
 [![Last commit: 2026-11-25](docs/badges/last-commit.svg)](https://github.com/mikaeltorni/agent_command_center/commits/master)
 [![Commits in 30 days: 475](docs/badges/commit-activity.svg)](https://github.com/mikaeltorni/agent_command_center/graphs/commit-activity)
 [![Open issues: 0](docs/badges/issues.svg)](https://github.com/mikaeltorni/agent_command_center/issues)
