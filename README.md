@@ -1218,9 +1218,10 @@ Use `--` if a literal prompt must start with an option-looking word.
   Detection uses tool-call arguments and command exit status, without matching
   instruction text. Recognized readers are `cat`, `head`, `tail`, non-editing
   `sed`, `bat`, `less` and `more`, including static `tools.exec_command` calls
-  inside Codex code-mode events. Listed names come from the file's parent
-  directory. Mentions, directory listings, searches and failed reads do not
-  count. Instructions already embedded in the conversation have no separate
+  inside Codex code-mode events. Claude Code, Cline, Grok and OpenCode also
+  report successful native file reads from the recorded session. Listed names
+  come from the file's parent directory. Mentions, directory listings, searches
+  and failed reads do not count. Instructions already embedded in the conversation have no separate
   file-read evidence; observed reads do not prove that the agent followed them.
 
   Session observations and incremental transcript cursors are saved under
