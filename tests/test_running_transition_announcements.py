@@ -24,6 +24,7 @@ def test_published_last_running_transition_announces_once(tmp_path, monkeypatch,
     monkeypatch.setattr(publisher.subprocess, "Popen", lambda argv, **kwargs: calls.append((argv, kwargs)))
     monkeypatch.setattr(publisher.shutil, "which", lambda name: "/mock/agent-tts")
     monkeypatch.setenv("ATTS_STATE_DIR", str(tmp_path / "speech"))
+    monkeypatch.setenv("ATTS_PLAYBACK_ALREADY_DEDUPED", "1")
 
     def tick(phases):
         """Publish a real snapshot from controlled lifecycle results.
@@ -53,6 +54,7 @@ def test_published_last_running_transition_announces_once(tmp_path, monkeypatch,
     argv, options = calls[0]
     assert "All agents finished." in argv
     assert options["env"]["ATTS_STATE_DIR"] == str(tmp_path / "speech")
+    assert "ATTS_PLAYBACK_ALREADY_DEDUPED" not in options["env"]
     tick(phases)
     assert len(calls) == 1
     tick(["RUNNING"])
@@ -258,6 +260,7 @@ def test_native_start_and_end_in_one_public_scan_waits_for_end_hook(tmp_path, mo
     [
         {"phase": "DONE", "kind": "vibe", "goal_active": True},
         {"phase": "DONE", "kind": "codex", "goal_active": True},
+        {"phase": "ATTN", "kind": "vibe", "phase_reason": "awaiting-user-answer"},
         {"phase": "RUNNING", "kind": "vibe", "phase_reason": "recent-pane-activity"},
         {"phase": "RUNNING", "kind": "vibe", "phase_reason": "empty-prompt-grace"},
         {"phase": "RUNNING", "kind": "vibe", "phase_reason": "inactive-shell-grace"},
@@ -287,6 +290,7 @@ def test_idle_observations_cannot_rearm_completion(tmp_path, monkeypatch, idle_r
     idle_vibe_goal = {"phase": "DONE", "kind": "vibe", "goal_active": True}
     footer_run = {"phase": "RUNNING", "kind": "vibe", "phase_reason": "in-flight-footer"}
     native_run = {**footer_run, "phase_reason": "recent-pane-activity", "active_turn": True}
+    waiting = {"phase": "ATTN", "kind": "vibe", "phase_reason": "awaiting-user-answer"}
     observations = [
         (0, [footer_run], 0),
         (1, [{"phase": "DONE"}], 1),
@@ -296,7 +300,9 @@ def test_idle_observations_cannot_rearm_completion(tmp_path, monkeypatch, idle_r
         (71, [], 1),
         (130, [native_run, idle_vibe_goal], 1),
         (131, [{**native_run, "active_turn": False}, idle_vibe_goal], 1),
-        (132, [{"phase": "DONE"}, idle_vibe_goal], 2),
+        (132, [waiting, idle_vibe_goal], 1),
+        (143, [waiting, idle_vibe_goal], 1),
+        (144, [{"phase": "DONE"}, idle_vibe_goal], 2),
         (190, [idle_row], 2),
         (191, [], 2),
     ]
