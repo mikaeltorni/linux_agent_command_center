@@ -249,6 +249,7 @@ MANAGEMENT_COMMANDS: dict[str, str] = {
     "queue-worker": "internal: drain the Local/Qwen launch queue",
     "process-pending-qwen-interrupts": "internal: deliver queued Local interrupts",
     "turn-start": "internal: mark the start of a queued turn",
+    "turn-input": "internal: open or clear a request for input on an active OpenCode turn",
     "turn-complete": "internal: mark a queued turn finished",
     "set-child-pid": "internal: attach the runtime PID to a tracked note",
     "latest-session-id": "internal: resolve the newest runtime session id",
