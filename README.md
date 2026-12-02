@@ -537,6 +537,11 @@ saved help checks to stay current whenever the command interface changes.
 
 `va` and `vx` open the native Mistral Vibe agent in the current project; run either without a prompt to complete Vibe's first-time sign-in. `va "fix the tests"` and `vx "fix the tests"` start tracked sessions with a prompt. `va1`–`va9` and `vx1`–`vx9` are numbered launch shortcuts for separate concurrent sessions using the same Vibe home and login. Use `acc sessions browse` to reopen a tracked session. Set `VIBE_HOME` to use another Vibe configuration and login, and use `--model ALIAS` or `VIBE_ACTIVE_MODEL` to select a configured model alias.
 
+ACC starts and resumes Vibe without blocking on its startup update dialog. It
+dismisses any cached release notice and sets `VIBE_ENABLE_UPDATE_CHECKS=false`
+for the managed process. Run `vibe update` to check for and install releases
+when you're ready.
+
 Put the model and optional thinking flags before the prompt. The flags also
 work with numbered launches such as `vx2`.
 
