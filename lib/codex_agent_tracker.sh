@@ -435,10 +435,11 @@ set -euo pipefail
 if [ "${AGENT_COMMAND_CENTER_SESSION_RUN:-0}" != 1 ] && [ "${AGENT_COMMAND_CENTER_RAW_LAUNCH:-0}" != 1 ]; then
   exec "$HOME/.local/bin/agent-command-center" raw-launch --kind vibe -- "$0" "$@"
 fi
-if ! "$HOME/.local/bin/acc-vibe-hook" --install "${VIBE_HOME:-$HOME/.vibe}" >/dev/null 2>&1; then
+if ! "$HOME/.local/bin/acc-vibe-hook" --prepare-launch "${VIBE_HOME:-$HOME/.vibe}" >/dev/null 2>&1; then
   printf '%s\n' 'ACC could not configure the Vibe session hook; check hooks.toml.' >&2
   exit 1
 fi
+export VIBE_ENABLE_UPDATE_CHECKS=false
 exec "$HOME/.local/bin/vibe" "$@"
 VIBE_WRAPPER
   run_as_target chmod +x "$bin_dir/vibe-acc"

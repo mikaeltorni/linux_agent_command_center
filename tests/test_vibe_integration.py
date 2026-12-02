@@ -31,6 +31,83 @@ def test_vibe_commands_are_in_public_help():
     for flag in ("-ml4", "-53", "-53f", "-l", "-m", "-h", "-max", "--image", "--image-clipboard"):
         assert re.search(rf"(?<![\w-]){flag}(?![\w-])", detail), flag
     assert "Mistral Medium 3.5" not in detail
+    assert "vibe update" in detail
+    print(None)
+
+
+@pytest.mark.parametrize("cache_kind", ["clean", "pending", "older-dismissal", "dismissed", "legacy"])
+def test_generated_vibe_launcher_opens_without_an_update_prompt(tmp_path, cache_kind):
+    """Run the installed wrapper with fresh and existing native Vibe data.
+
+    Parameters: tmp_path - isolated installation and Vibe home; cache_kind - startup cache variant.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} cache_kind={cache_kind}")
+    import json
+    import shutil
+    import tomllib
+
+    binary = tmp_path / ".local/bin"
+    binary.mkdir(parents=True)
+    home = tmp_path / "custom-vibe"
+    home.mkdir()
+    settings = home / "config.toml"
+    settings.write_text('enable_update_checks = true\n')
+    cache = home / "cache.toml"
+    legacy = home / "update_cache.json"
+    unrelated = '[telemetry]\nlast_seen = "keep this"\n'
+    update = '[update_cache]\nlatest_version = "99.0.0"\nstored_at_timestamp = 100\n'
+    if cache_kind == "pending":
+        cache.write_text(f'{unrelated}\n{update}')
+    elif cache_kind in {"older-dismissal", "dismissed"}:
+        dismissed = "98.0.0" if cache_kind == "older-dismissal" else "99.0.0"
+        cache.write_text(f'{unrelated}\n{update}dismissed_version = "{dismissed}"\n')
+    elif cache_kind == "legacy":
+        cache.write_text(unrelated)
+        legacy.write_text(json.dumps({"latest_version": "99.0.0", "stored_at_timestamp": 100, "extra": "keep"}))
+    hook = binary / "acc-vibe-hook"
+    shutil.copy2(ROOT / "scripts/vibe_session_hook.py", hook)
+    hook.chmod(0o755)
+    native = binary / "vibe"
+    native.write_text('#!/bin/sh\nprintf "%s\\n" "${VIBE_ENABLE_UPDATE_CHECKS-unset}" "$@"\n')
+    native.chmod(0o755)
+    source = (ROOT / "lib/codex_agent_tracker.sh").read_text()
+    start = source.index('  run_as_target tee "$bin_dir/vibe-acc"')
+    end = source.index('  for command_name in ', start)
+    env = {**os.environ, "HOME": str(tmp_path), "VIBE_HOME": str(home), "PYTHONPATH": str(ROOT / "scripts")}
+    install = subprocess.run(
+        ["bash", "-c", 'bin_dir=$1\nrun_as_target() { "$@"; }\n' + source[start:end], "fixture", str(binary)],
+        env=env, text=True, capture_output=True,
+    )
+    assert install.returncode == 0, install.stderr
+
+    cases = (
+        ("AGENT_COMMAND_CENTER_SESSION_RUN", ["--resume", "existing-session"]),
+        ("AGENT_COMMAND_CENTER_RAW_LAUNCH", ["--yolo", "a multiword prompt"]),
+    )
+    first_cache = None
+    for mode, args in cases:
+        result = subprocess.run(
+            [str(binary / "vibe-acc"), *args],
+            env={**env, mode: "1", "VIBE_ENABLE_UPDATE_CHECKS": "true"}, text=True, capture_output=True,
+        )
+        assert result.returncode == 0, result.stderr
+        if cache_kind == "clean":
+            assert not cache.exists()
+        else:
+            assert cache.read_text().startswith(unrelated)
+        if cache_kind in {"pending", "older-dismissal", "dismissed"}:
+            assert tomllib.loads(cache.read_text())["update_cache"]["dismissed_version"] == "99.0.0"
+        if cache_kind == "legacy":
+            assert json.loads(legacy.read_text()) == {
+                "latest_version": "99.0.0", "stored_at_timestamp": 100, "extra": "keep", "dismissed_version": "99.0.0",
+            }
+        assert result.stdout.splitlines() == ["false", *args]
+        assert settings.read_text() == 'enable_update_checks = true\n'
+        if first_cache is None and cache.exists():
+            first_cache = cache.stat().st_mtime_ns
+        elif first_cache is not None:
+            assert cache.stat().st_mtime_ns == first_cache
     print(None)
 
 

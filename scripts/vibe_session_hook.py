@@ -3,6 +3,7 @@
 
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 import sys
@@ -28,6 +29,98 @@ HOOK_MATCHES = {
 }
 HOOK_COMMAND = '"$HOME/.local/bin/acc-vibe-hook" >/dev/null 2>&1'
 HOOK_COMMANDS = {WORKFLOW_HOOK: '"$HOME/.local/bin/acc-vibe-hook" --workflow-context 2>/dev/null'}
+
+
+def _pending_update(cache: dict) -> str:
+    """Validate a version record before applying Vibe's dismissal field.
+
+    Parameters: cache - decoded Vibe update cache section or legacy document.
+    Returns: the cached version to dismiss, or an empty string.
+    """
+    print(f"cache={object.__repr__(cache)}", file=sys.stderr)
+    version = cache.get("latest_version") if isinstance(cache, dict) else None
+    result = version if (
+        isinstance(version, str) and type(cache.get("stored_at_timestamp")) is int
+        and version != cache.get("dismissed_version")
+    ) else ""
+    print(result, file=sys.stderr)
+    return result
+
+
+def _replace_update_cache(path: Path, original: str, updated: str) -> None:
+    """Replace only the observed cache version using a same-directory atomic write.
+
+    Parameters: path - native cache file; original - observed text; updated - validated replacement.
+    Returns: None.
+    """
+    print(f"path={path} original={object.__repr__(original)} updated={object.__repr__(updated)}", file=sys.stderr)
+    if updated != original and not path.is_symlink():
+        temporary = None
+        try:
+            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as target:
+                temporary = Path(target.name)
+                target.write(updated)
+            temporary.chmod(path.stat().st_mode & 0o777)
+            if path.read_text(encoding="utf-8") == original:
+                temporary.replace(path)
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
+    print(None, file=sys.stderr)
+
+
+def _dismiss_update_toml(path: Path, original: str, document: dict, version: str) -> None:
+    """Apply Vibe's dismissal to its generated TOML while preserving other sections.
+
+    Parameters: path - cache file; original - native TOML text; document - parsed cache;
+        version - cached release to dismiss.
+    Returns: None after applying a verified edit or skipping an unrecognized layout.
+    """
+    print(f"path={path} original={object.__repr__(original)} document={object.__repr__(document)} version={version}", file=sys.stderr)
+    section = re.search(r"(?m)^[ \t]*\[update_cache\][ \t]*(?:#[^\n]*)?\n", original)
+    if section:
+        rest = original[section.end():]
+        following = re.search(r"(?m)^[ \t]*\[", rest)
+        end = following.start() if following else len(rest)
+        line = f"dismissed_version = {json.dumps(version)}"
+        body, replacements = re.subn(r"(?m)^[ \t]*dismissed_version[ \t]*=[^\r\n]*",
+                                     lambda _: line, rest[:end], count=1)
+        if not replacements:
+            body = line + "\n" + body
+        candidate = original[:section.end()] + body + rest[end:]
+        expected = {**document, "update_cache": {**document["update_cache"], "dismissed_version": version}}
+        if tomllib.loads(candidate) == expected:
+            _replace_update_cache(path, original, candidate)
+    print(None, file=sys.stderr)
+
+
+def dismiss_vibe_startup_update(home: Path) -> None:
+    """Continue past a cached release notice before Vibe opens the interactive session.
+
+    Parameters: home - Vibe home used by the managed launch.
+    Returns: None after updating the native dismissal or when no usable notice exists.
+    """
+    print(f"home={home}", file=sys.stderr)
+    try:
+        path = home / "cache.toml"
+        original = path.read_text(encoding="utf-8") if path.is_file() else ""
+        document = tomllib.loads(original)
+        cache = document.get("update_cache")
+        if isinstance(cache, dict) and cache:
+            version = _pending_update(cache)
+            if version:
+                _dismiss_update_toml(path, original, document, version)
+        else:
+            path = home / "update_cache.json"
+            original = path.read_text(encoding="utf-8")
+            cache = json.loads(original)
+            version = _pending_update(cache)
+            if version:
+                updated = json.dumps({**cache, "dismissed_version": version}, ensure_ascii=False) + "\n"
+                _replace_update_cache(path, original, updated)
+    except (OSError, ValueError):
+        pass  # The cache is optional and Vibe still owns its startup if the write is unavailable.
+    print(None, file=sys.stderr)
 
 
 def install(home: Path) -> None:
@@ -205,15 +298,18 @@ def workflow_startup_context(payload: dict) -> str:
 
 
 def main(arguments: list[str]) -> int:
-    """Install the hooks or handle a native lifecycle event from standard input.
+    """Install hooks, prepare a managed startup, or read a native event from standard input.
 
     Parameters: arguments - command-line arguments following the executable.
     Returns: zero on success or one for invalid input or installation failure.
     """
     print(f"arguments={arguments}", file=sys.stderr)
     try:
-        if len(arguments) == 2 and arguments[0] == "--install":
-            install(Path(arguments[1]).expanduser())
+        if len(arguments) == 2 and arguments[0] in {"--install", "--prepare-launch"}:
+            home = Path(arguments[1]).expanduser()
+            install(home)
+            if arguments[0] == "--prepare-launch":
+                dismiss_vibe_startup_update(home)
         elif not arguments or arguments == ["--workflow-context"]:
             payload = json.load(sys.stdin)
             if not isinstance(payload, dict):
@@ -225,7 +321,7 @@ def main(arguments: list[str]) -> int:
             else:
                 capture(payload)
         else:
-            raise ValueError("expected --install VIBE_HOME, --workflow-context, or a hook payload")
+            raise ValueError("expected --install VIBE_HOME, --prepare-launch VIBE_HOME, --workflow-context, or a hook payload")
     except (OSError, ValueError, subprocess.TimeoutExpired, tomllib.TOMLDecodeError) as exc:
         print(f"Vibe hook: {exc}", file=sys.stderr)
         print(1, file=sys.stderr)
