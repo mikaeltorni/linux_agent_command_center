@@ -1,7 +1,6 @@
 """Retain observed native skill-file reads, without inspecting instruction text.
 
-Only recognized file-reading tool inputs paired with successful command output
-count. A file path identifies its skill directory; availability, conversation
+Only recognized file reads with native success evidence count. A file path identifies its skill directory; availability, conversation
 mentions and injected instruction bodies are deliberately not evidence of use.
 """
 
@@ -14,14 +13,22 @@ import json
 import os
 import re
 import shlex
+import sqlite3
 import tempfile
 import threading
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
-from session_worktree import _session_files
+from session_worktree import _claude_session_files, _grok_session_files, _session_files
 
 _LOCK = threading.RLock()
+_NATIVE_READ_HOMES = {
+    'claude': ('CLAUDE_CONFIG_DIR', '.claude'),
+    'cline': ('CLINE_HOME', '.cline'),
+    'grok': ('GROK_HOME', '.grok'),
+    'opencode': ('XDG_DATA_HOME', '.local/share'),
+}
 _READERS = {'cat', 'head', 'tail', 'sed', 'bat', 'less', 'more'}
 _JS_COMMAND = re.compile(r'\btools\.exec_command\s*\(\s*\{\s*(?:"cmd"|\'cmd\'|cmd)\s*:\s*("(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|`[^`]*`)')
 
@@ -90,7 +97,7 @@ def _save(path: Path, data: dict) -> None:
 
 
 def require_session_scope(entry: dict) -> tuple[str, str, str] | None:
-    """Accept an exact Codex-compatible runtime and its native account home.
+    """Accept an exact native runtime and its account or data home.
 
     Parameters: entry - registry metadata for one session.
     Returns: kind, home and runtime identity, or None when not observable.
@@ -100,8 +107,13 @@ def require_session_scope(entry: dict) -> tuple[str, str, str] | None:
     runtime = str(entry.get('runtime_session_id') or '').strip()
     env = entry.get('launch_env')
     home = str(env.get('CODEX_HOME') or Path.home() / '.codex') if isinstance(env, dict) else str(Path.home() / '.codex')
+    if kind in _NATIVE_READ_HOMES:
+        variable, default = _NATIVE_READ_HOMES[kind]
+        native_env = env if isinstance(env, dict) else {}
+        home = str(native_env.get(variable) or (native_env.get('CODEX_HOME') if kind == 'grok' else '')
+                   or (os.environ.get(variable) if kind == 'claude' else '') or Path.home() / default)
     result = ((kind, str(Path(home).expanduser()), runtime)
-              if kind in {'codex', 'qwen', 'openrouter', 'nvidia', 'api'} and runtime
+              if (kind in _NATIVE_READ_HOMES or kind in {'codex', 'qwen', 'openrouter', 'nvidia', 'api'}) and runtime
               and all(char.isalnum() or char in '-_' for char in runtime) else None)
     print(result)
     return result
@@ -254,15 +266,117 @@ def _successful_output(output: Any) -> bool:
     return result
 
 
-def _scan_transcript(path: Path, state: dict) -> None:
-    """Consume complete appended records and merge confirmed reads into durable state.
+def _skill_path_name(value: object) -> str:
+    """Identify a skill from a native file-read operand.
 
-    Parameters: path - exact native rollout; state - mutable names, pending calls and offsets.
+    Parameters: value - provider-reported file path.
+    Returns: skill directory name or an empty string.
+    """
+    print(f'value={value}')
+    path = Path(value) if isinstance(value, str) else Path()
+    result = path.parent.name if path.name.lower() == 'skill.md' else ''
+    print(result)
+    return result
+
+
+def _observe_native_record(record: dict, provider: str, pending: dict, names: list) -> None:
+    """Pair native Claude or Grok file-read calls with their outcomes.
+
+    Parameters: record - native transcript item; provider - runtime kind;
+        pending - file-local outstanding tool ids; names - confirmed names.
     Returns: None.
     """
-    print(f'path={path} state={state}')
+    print(f'record={object.__repr__(record)} provider={provider} pending={pending} names={names}')
+    if provider == 'claude':
+        message = record.get('message')
+        if isinstance(message, dict) and isinstance(message.get('content'), list):
+            for part in message['content']:
+                if not isinstance(part, dict):
+                    continue
+                args = part.get('input')
+                if (message.get('role') == 'assistant' and part.get('type') == 'tool_use'
+                        and part.get('name') == 'Read' and isinstance(part.get('id'), str)
+                        and isinstance(args, dict)):
+                    if name := _skill_path_name(args.get('file_path')):
+                        pending[part['id']] = name
+                elif message.get('role') == 'user' and part.get('type') == 'tool_result':
+                    call_id = part.get('tool_use_id')
+                    name = pending.pop(call_id, '') if isinstance(call_id, str) else ''
+                    if name and not part.get('is_error') and 'content' in part and name not in names:
+                        names.append(name)
+    else:
+        params = record.get('params')
+        update = params.get('update') if isinstance(params, dict) else record.get('update')
+        if isinstance(update, dict) and update.get('sessionUpdate') in {'tool_call', 'tool_call_update'}:
+            call_id = update.get('toolCallId')
+            if isinstance(call_id, str):
+                args = update.get('rawInput')
+                if update.get('kind') == 'read' and isinstance(args, dict):
+                    if name := _skill_path_name(args.get('target_file')):
+                        pending[call_id] = name
+                status = update.get('status')
+                if status in ('completed', 'failed'):
+                    name = pending.pop(call_id, '')
+                    if name and status == 'completed' and name not in names:
+                        names.append(name)
+    print(None)
+
+
+def _snapshot_skill_paths(provider: str, home: str, runtime: str) -> list:
+    """Read the exact Cline or OpenCode snapshot for completed file reads.
+
+    Parameters: provider - runtime kind; home - native data directory;
+        runtime - validated native session id.
+    Returns: file paths from successful native read results.
+    """
+    print(f'provider={provider} home={home} runtime={runtime}')
+    result = []
+    try:
+        if provider == 'cline':
+            path = Path(home) / 'data/sessions' / runtime / f'{runtime}.messages.json'
+            document = json.loads(path.read_text(encoding='utf-8'))
+            messages = document.get('messages', []) if isinstance(document, dict) else []
+            for message in messages if isinstance(messages, list) else []:
+                if not isinstance(message, dict) or message.get('role') != 'user':
+                    continue
+                parts = message.get('content')
+                if not isinstance(parts, list):
+                    continue
+                for part in parts:
+                    if (isinstance(part, dict) and part.get('type') == 'tool_result'
+                            and part.get('name') == 'read_files' and not part.get('is_error')
+                            and isinstance(part.get('content'), list)):
+                        result.extend(item.get('query') for item in part['content']
+                                      if isinstance(item, dict) and item.get('success') is True)
+        else:
+            path = Path(home) / 'opencode/opencode.db'
+            if path.is_file():
+                with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True, timeout=0.1)) as db:
+                    result = [file for (file,) in db.execute(
+                        "SELECT json_extract(p.data, '$.state.input.filePath') FROM message AS m "
+                        "JOIN part AS p ON p.message_id = m.id WHERE m.session_id = ? "
+                        "AND json_extract(p.data, '$.type') = 'tool' "
+                        "AND json_extract(p.data, '$.tool') = 'read' "
+                        "AND json_extract(p.data, '$.state.status') = 'completed' "
+                        "AND lower(json_extract(p.data, '$.state.input.filePath')) LIKE '%/skill.md' "
+                        "ORDER BY p.time_created, p.rowid", (runtime,),
+                    )]
+    except (OSError, ValueError, sqlite3.Error):
+        pass
+    print(result)
+    return result
+
+
+def _scan_transcript(path: Path, state: dict, provider: str = 'codex') -> None:
+    """Consume complete appended records and merge confirmed reads into durable state.
+
+    Parameters: path - exact native rollout; state - mutable names, pending calls and offsets; provider - transcript format.
+    Returns: None.
+    """
+    print(f'path={path} state={state} provider={provider}')
     files = state.setdefault('files', {})
-    pending = state.setdefault('pending', {})
+    pending = (state.setdefault('pending', {}) if provider == 'codex' else
+               state.setdefault('native_pending', {}).setdefault(str(path), {}))
     names = state.setdefault('names', [])
     try:
         stat = path.stat()
@@ -274,6 +388,8 @@ def _scan_transcript(path: Path, state: dict) -> None:
             prefix_size = previous.get('prefix_size', 0)
             if prefix_size and hashlib.sha256(stream.read(prefix_size)).hexdigest() != previous.get('prefix'):
                 offset = 0
+            if offset == 0 and provider != 'codex':
+                pending.clear()
             stream.seek(offset)
             while True:
                 start = stream.tell()
@@ -284,6 +400,10 @@ def _scan_transcript(path: Path, state: dict) -> None:
                 try:
                     record = json.loads(line)
                 except (ValueError, UnicodeError):
+                    continue
+                if provider != 'codex':
+                    if isinstance(record, dict):
+                        _observe_native_record(record, provider, pending, names)
                     continue
                 payload = record.get('payload', record) if isinstance(record, dict) else None
                 if not isinstance(payload, dict):
@@ -327,10 +447,24 @@ def session_skill_reads(entry: dict, *, state_dir: Path | None = None) -> list[s
         fcntl.flock(lock, fcntl.LOCK_EX)
         target = root / f'{key}.json'
         state = _load(target)
-        for path in reversed(_session_files(scope[2], scope[1])):
-            if not path.stem.endswith('-' + scope[2]):
-                continue
-            _scan_transcript(path, state)
+        provider, home, runtime = scope
+        if provider == 'claude':
+            for path in _claude_session_files(runtime, home):
+                _scan_transcript(path, state, provider)
+        elif provider == 'grok':
+            for path in _grok_session_files(runtime, home):
+                if path.parent.name == runtime and path.name == 'updates.jsonl':
+                    _scan_transcript(path, state, provider)
+        elif provider in {'cline', 'opencode'}:
+            names = state.setdefault('names', [])
+            for path in _snapshot_skill_paths(provider, home, runtime):
+                if (name := _skill_path_name(path)) and name not in names:
+                    names.append(name)
+        else:
+            for path in reversed(_session_files(runtime, home)):
+                if not path.stem.endswith('-' + runtime):
+                    continue
+                _scan_transcript(path, state)
         names = state.get('names', [])
         if state:
             _save(target, state)
