@@ -2125,7 +2125,7 @@ def completion_running_tokens(
 
     Parameters: entries - current lifecycle rows; was_running - whether a cycle is armed;
         previous_tokens - session identities from the last running observation.
-    Returns: identities with current evidence of ongoing work or a pending answer.
+    Returns: active work identities and previously running turns held by a pending answer.
     """
     print(f"entries={entries} was_running={was_running} previous_tokens={previous_tokens}")
     inferred_reasons = {REASON_RECENT_PANE_ACTIVITY, "empty-prompt-grace", "inactive-shell-grace"}
@@ -2149,7 +2149,9 @@ def completion_running_tokens(
             or (was_running and token in previous_tokens)
         ):
             running.add(token)
-        elif reason == AWAITING_USER_ANSWER:
+        elif reason == AWAITING_USER_ANSWER and was_running and token in previous_tokens:
+            # A parked question can outlive a turn and reappear during restore
+            # or redraw. It extends an observed turn but cannot start one.
             running.add(token)
         elif was_running and phase == PHASE_DONE and row.get("goal_active") and row.get("kind") != "vibe":
             # Native goals can resume between turns. Vibe's goal flag comes
@@ -2351,7 +2353,9 @@ def announce_zero_running_agents(state_dir: Path, completion_message: str = "", 
         environment["CODEX_AGENT_TRACKER_STATE_DIR"] = str(state_dir)
         environment["ATTS_STATE_DIR"] = os.environ.get("ATTS_STATE_DIR") or str(state_dir)
         environment["ATTS_ANNOUNCE_WORKSPACE"] = "0"
-        environment["ATTS_PLAYBACK_ALREADY_DEDUPED"] = "1"
+        # Observer claims carry no native turn identity. Keep the engine's
+        # replay guard even when the launching process inherited a bypass.
+        environment.pop("ATTS_PLAYBACK_ALREADY_DEDUPED", None)
         try:
             subprocess.Popen(
                 [engine, "announce", "--event", "finish", "--completion-message", message,
