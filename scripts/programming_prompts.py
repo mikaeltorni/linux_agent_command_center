@@ -261,7 +261,13 @@ class HarnessSpec:
         version: str = "original",
         skill_name: str | None = None,
     ) -> tuple[Path, ...]:
-        """Return primary and legacy native skill paths for this harness."""
+        """Return the native skill paths managed for this harness.
+
+        Parameters: self - harness specification; home - target user home;
+            version - programming-prompt family; skill_name - optional native directory name.
+        Returns: primary, legacy and applicable alternate skill paths.
+        """
+        print(f"self={self} home={home} version={version} skill_name={skill_name}", file=sys.stderr)
         prompt = prompt_spec(version)
         native_name = skill_name or prompt.skill_name
         primary = self.skill_path(home, version, native_name)
@@ -271,7 +277,14 @@ class HarnessSpec:
         )
         if self.name == "ca":
             paths += tuple(path / "skills" / native_name for path in _codex_account_homes(home))
-        return tuple(dict.fromkeys(paths))
+        if home == Path.home():
+            if self.name == "cca" and os.environ.get("CLAUDE_CONFIG_DIR"):
+                paths += (Path(os.environ["CLAUDE_CONFIG_DIR"]).expanduser() / "skills" / native_name,)
+            if self.name == "ga" and os.environ.get("GROK_HOME"):
+                paths += (Path(os.environ["GROK_HOME"]).expanduser() / "skills" / native_name,)
+        result = tuple(dict.fromkeys(paths))
+        print(result, file=sys.stderr)
+        return result
 
     def instruction_paths(self, home: Path) -> tuple[Path, ...]:
         """Resolve native global instruction files for the target harness.
