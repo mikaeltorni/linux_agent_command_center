@@ -1875,8 +1875,12 @@ exact OpenCode conversation for reopening from the ACC session picker, even
 when that conversation predates the current wrapper. It reports an
 unsuccessful completion on idle after a matching assistant error. OpenCode
 questions and permission requests use the same project-based clarification
-speech as other tracked harnesses. OpenCode subagents and quiet probes are
-excluded. Vibe uses its native agent hooks.
+speech as other tracked harnesses. While an OpenCode request remains
+unanswered, ACC shows `ATTN` with the awaiting-user-answer reason in
+`acc model-status --json` and the session displays. The native plugin uses
+the internal `turn-input waiting|answered --token TOKEN --turn-id ID
+--request-id ID` command to update that state. OpenCode subagents and quiet
+probes are excluded. Vibe uses its native agent hooks.
 
 When the last running agent completes, ACC plays one announcement, such as
 “All agents finished with Project widget done with testing.” The tracker uses
