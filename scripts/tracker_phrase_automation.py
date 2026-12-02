@@ -54,17 +54,22 @@ def should_mark_phrase_automation_note_done(
     return bool(note_id)
 
 
-def resolve_pa_command() -> list[str]:
-    """Return the argv prefix used to invoke phrase_automation mark-done."""
+def resolve_pa_command(*, require_available: bool = False) -> list[str]:
+    """Resolve the installed Phrase Automation CLI or configured source launcher.
+    Parameters: require_available - return no command if neither launcher exists.
+    Returns: the argv prefix, empty when availability is required and unresolved.
+    """
+    print(f"require_available={require_available}", file=sys.stderr)
     pa = shutil.which("pa")
-    if pa:
-        return [pa]
     project_root = os.environ.get("PHRASE_AUTOMATION_PROJECT_DIR", "").strip()
-    if project_root:
-        candidate = os.path.join(project_root, "main.py")
-        if os.path.isfile(candidate):
-            return ["python3", candidate]
-    return ["pa"]
+    if pa:
+        command = [pa]
+    elif project_root and os.path.isfile(candidate := os.path.join(project_root, "main.py")):
+        command = ["python3", candidate]
+    else:
+        command = [] if require_available else ["pa"]
+    print(command, file=sys.stderr)
+    return command
 
 
 def mark_phrase_automation_note_done(
