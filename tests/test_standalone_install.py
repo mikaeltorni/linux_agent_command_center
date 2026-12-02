@@ -1199,6 +1199,17 @@ preinstall_agent_command_center_runtime
     dispatcher = tmp_path / ".local/bin/agent-command-center"
     assert dispatcher.exists(), "dispatcher missing from the unconditional preinstall"
     assert dispatcher.stat().st_mode & 0o111, "dispatcher must be executable"
+    environment = {"HOME": str(tmp_path), "PATH": os.defpath}
+    help_result = subprocess.run(
+        [str(dispatcher), "help"], cwd=tmp_path, env=environment, capture_output=True, text=True,
+    )
+    assert help_result.returncode == 0, help_result.stderr
+    assert "Agent Command Center" in help_result.stdout
+    sessions = subprocess.run(
+        [str(dispatcher), "sessions", "list"], cwd=tmp_path, env=environment, capture_output=True, text=True,
+    )
+    assert sessions.returncode == 0, sessions.stderr
+    assert not (tmp_path / ".local/bin/pa").exists()
     plugin = tmp_path / ".config/opencode/plugins/acc-opencode-lifecycle.js"
     assert plugin.read_bytes() == (ROOT_DIR / "scripts/acc-opencode-lifecycle.js").read_bytes()
     print(None)
