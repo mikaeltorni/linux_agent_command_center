@@ -1522,7 +1522,11 @@ Use `--` if a literal prompt must start with an option-looking word.
   directory as well as the primary home. The standalone setup installer
   registers on-demand skills such as `$ssh-vm` under
   `~/.agents/skills/programming-prompts/`. New Codex launches can use those
-  skills with Original programming policies disabled.
+  skills with Original programming policies disabled. Claude and Grok skill
+  selections also register native skills in the custom homes selected by
+  `CLAUDE_CONFIG_DIR` and `GROK_HOME`. Local/Qwen applies the same
+  saved-selection filter as the Codex launcher when starting a queued turn
+  or resuming directly. Its existing `-ns` option bypasses that launch filter.
   After updating the workflow/worktree
   sources in `programming_prompts`, run `acc pp rebuild` to refresh every saved
   selection across all harnesses and registered Codex accounts; verify with
@@ -1860,9 +1864,11 @@ Independent turns can use identical wording and still play in sequence.
 `agent-command-center turn-complete` and `agent-command-center announce --event finish`
 use the same completion handler for a tracked turn. A direct announcement
 matches the inherited run token and, when recorded, the launch feature key.
-The `finish` command retires a wrapper when its process exits. OpenCode
-uses its prompt and idle events through the ACC plugin. OpenCode subagents
-and quiet probes are excluded. Vibe uses its native agent hooks.
+The `finish` command retires a wrapper when its process exits. The OpenCode
+plugin forwards submitted prompt text and the native message ID so the tracker
+can associate workflow progress and speech with that turn. It reports an
+unsuccessful completion on idle after a matching assistant error. OpenCode
+subagents and quiet probes are excluded. Vibe uses its native agent hooks.
 
 When the last running agent completes, ACC plays one announcement, such as
 “All agents finished with Project widget done with testing.” The tracker uses
