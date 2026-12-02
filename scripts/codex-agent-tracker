@@ -128,6 +128,7 @@ from tracker_sessions import (
     TMUX_WRAP_KINDS,
     PruneNoCurrentSession,
     attach_session,
+    bind_opencode_runtime_session,
     browse_sessions_interactive,
     claimed_runtime_session_ids,
     close_transfer_source,
@@ -4002,10 +4003,11 @@ def runtime_session_id_exists(entry: dict, session_id: str) -> bool:
     if not runtime_id:
         print(False, file=sys.stderr)
         return False
-    if runtime_id == str(entry.get("pre_launch_runtime_session_id") or "").strip():
+    kind = str(entry.get("kind") or "")
+    bound_opencode_id = kind == "opencode" and runtime_id == entry.get("opencode_hook_session_id")
+    if not bound_opencode_id and runtime_id == str(entry.get("pre_launch_runtime_session_id") or "").strip():
         print(False, file=sys.stderr)
         return False
-    kind = str(entry.get("kind") or "")
     project_path = str(entry.get("project_path") or "")
     launch_env = dict(entry.get("launch_env") or {})
     codex_home = launch_env.get("CODEX_HOME") or AGENT_TYPES.get(kind, {}).get("codex_home", "")
@@ -4078,7 +4080,8 @@ def runtime_session_id_exists(entry: dict, session_id: str) -> bool:
             wanted = str(Path(project_path).resolve())
         except OSError:
             wanted = project_path
-        db_path = Path.home() / ".local/share/opencode" / "opencode.db"
+        data_home = Path(launch_env.get("XDG_DATA_HOME") or Path.home() / ".local/share").expanduser()
+        db_path = data_home / "opencode" / "opencode.db"
         if not db_path.is_file():
             print(False, file=sys.stderr)
             return False
@@ -4094,7 +4097,7 @@ def runtime_session_id_exists(entry: dict, session_id: str) -> bool:
         if not row:
             print(False, file=sys.stderr)
             return False
-        if created_at is None:
+        if bound_opencode_id or created_at is None:
             print(True, file=sys.stderr)
             return True
         try:
@@ -9320,6 +9323,12 @@ def cmd_turn_start(args) -> int:
         return 0
     submitted_at = now()
     preview = load_state().get("agents", {}).get(token) or {}
+    if preview.get("kind") == "opencode" and os.environ.get("CODEX_AGENT_RUN_ID") == token:
+        native_id = os.environ.get("ACC_OPENCODE_RUNTIME_ID", "")
+        if native_id:
+            bind_opencode_runtime_session(
+                os.environ.get("ACC_OPENCODE_SESSION_ID", ""), preview.get("feature_key", ""), native_id,
+            )
     preview_reset = reset_prompt_workflow(preview, turn_id, prompt, submitted_at)
     with locked_state() as state:
         agent = state.get("agents", {}).get(token)

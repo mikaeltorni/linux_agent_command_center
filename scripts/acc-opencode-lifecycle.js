@@ -27,13 +27,14 @@ export async function AccOpenCodeLifecycle({ client }) {
 
   /**
    * Submit a tracker event in order while keeping provider execution fail-open.
-   * Parameters: action - tracker subcommand; turn - native message id; extra - command options.
+   * Parameters: action - tracker subcommand; turn - native message id;
+   *   extra - command options; session - optional native root association.
    * Returns: a promise that settles after tracker dispatch.
    */
-  function dispatch(action, turn, extra = []) {
-    console.error("ACC OpenCode action=%s turn=%s optionCount=%s", action, turn, extra.length)
+  function dispatch(action, turn, extra = [], session = "") {
+    console.error("ACC OpenCode action=%s turn=%s optionCount=%s session=%s", action, turn, extra.length, session)
     pending = pending.then(() => run(tracker, [action, "--token", token, "--turn-id", turn, ...extra],
-      { timeout: 5000 })).catch((error) => console.error("ACC OpenCode lifecycle dispatch failed: %s", error.code))
+      { timeout: 5000, env: { ...process.env, ACC_OPENCODE_RUNTIME_ID: session } })).catch((error) => console.error("ACC OpenCode lifecycle dispatch failed: %s", error.code))
     console.error("ACC OpenCode dispatch queued")
     return pending
   }
@@ -58,7 +59,7 @@ export async function AccOpenCodeLifecycle({ client }) {
         }
         active.set(sessionID, { id: turn, status: 0, announced: new Set() })
         // Keep prompt content out of the plugin's diagnostic output.
-        await dispatch("turn-start", turn, prompt ? [`--prompt=${prompt}`] : [])
+        await dispatch("turn-start", turn, prompt ? [`--prompt=${prompt}`] : [], sessionID)
       }
       console.error("ACC OpenCode message complete")
     },
