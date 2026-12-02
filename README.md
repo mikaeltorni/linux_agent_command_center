@@ -1871,7 +1871,9 @@ The `finish` command retires a wrapper when its process exits. The OpenCode
 plugin forwards submitted prompt text and the native message ID so the tracker
 can associate workflow progress and speech with that turn. It reports an
 unsuccessful completion on idle after a matching assistant error. OpenCode
-subagents and quiet probes are excluded. Vibe uses its native agent hooks.
+questions and permission requests use the same project-based clarification
+speech as other tracked harnesses. OpenCode subagents and quiet probes are
+excluded. Vibe uses its native agent hooks.
 
 When the last running agent completes, ACC plays one announcement, such as
 “All agents finished with Project widget done with testing.” The tracker uses
