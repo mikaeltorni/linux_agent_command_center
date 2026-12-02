@@ -682,6 +682,7 @@ ga -grok-4.5 "run with Grok 4.5 (alias)"
 ga ls                      # list supported Grok models
 ga -g "run this task as a Grok goal"
 gr                         # open Grok's interactive recent-session picker
+gr grokh                   # open the same picker with high reasoning
 gr "continue this work"   # continue the newest Grok session in this project
 gra                        # compatibility alias for the Grok TUI session picker
 gac "commit the current repository with Grok"
