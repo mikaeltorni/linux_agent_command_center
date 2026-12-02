@@ -9360,6 +9360,7 @@ def cmd_turn_start(args) -> int:
         agent["active_turn"] = True
         agent["active_started_at"] = now()
         agent["active_turn_id"] = turn_id
+        agent.pop("opencode_input_requests", None)
         agent.pop("session_completion_pending_hook", None)
         agent.pop("session_completion_turn_id", None)
         agent["show_until"] = None
@@ -9426,6 +9427,26 @@ def agent_completion_text(agent: dict) -> str:
             message = f"{display_label} ended"
     print(message)
     return message
+
+
+def cmd_turn_input(args) -> int:
+    """Track unresolved OpenCode input requests for the current foreground turn.
+
+    Parameters: args - tracker token, active turn id, request id and input event.
+    Returns: zero after a matching update or an ignored stale event.
+    """
+    print(f"args={args}", file=sys.stderr)
+    with locked_state() as state:
+        agent = state.get("agents", {}).get(args.token)
+        if (agent and agent.get("kind") == "opencode" and agent.get("active_turn")
+                and agent.get("active_turn_id") == args.turn_id):
+            requests = agent.setdefault("opencode_input_requests", {})
+            if args.event == "waiting":
+                requests[args.request_id] = True
+            else:
+                requests.pop(args.request_id, None)
+    print(0, file=sys.stderr)
+    return 0
 
 
 def cmd_turn_complete(args) -> int:
@@ -9510,6 +9531,7 @@ def complete_tracked_turn(
                 if not pending_hook:
                     agent["active_completed_at"] = now()
                 agent["active_turn_id"] = ""
+                agent.pop("opencode_input_requests", None)
                 agent["last_completed_hook_turn_id"] = turn_id or active_turn_id
                 agent.pop("session_completion_pending_hook", None)
                 agent.pop("session_completion_turn_id", None)
@@ -11148,6 +11170,13 @@ def _build_parser():
     turn_start.add_argument("--turn-id", default="")
     turn_start.add_argument("--prompt", default="")
     turn_start.set_defaults(func=cmd_turn_start)
+
+    turn_input = sub.add_parser("turn-input")
+    turn_input.add_argument("event", choices=("waiting", "answered"))
+    turn_input.add_argument("--token", required=True, help="tracked OpenCode run token")
+    turn_input.add_argument("--turn-id", required=True, help="current native turn ID")
+    turn_input.add_argument("--request-id", required=True, help="native input request ID")
+    turn_input.set_defaults(func=cmd_turn_input)
 
     turn_complete = sub.add_parser("turn-complete")
     turn_complete.add_argument("--queue-id", default="")

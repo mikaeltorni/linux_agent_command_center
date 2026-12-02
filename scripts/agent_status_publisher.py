@@ -1383,7 +1383,9 @@ def build_agent_status_entries(
             kind, pane_text, bool(previous_pane.get("awaiting_user_answer")),
         )
         pane_store[tmux_name]["awaiting_user_answer"] = awaiting_answer
-        if awaiting_answer or (
+        native_input_wait = (kind == "opencode" and active_turn
+                             and bool((agent or {}).get("opencode_input_requests")))
+        if awaiting_answer or native_input_wait or (
             kind == "vibe" and not active_turn and decision.phase in {PHASE_DONE, PHASE_DRAFT}
             and _vibe_workflow_awaits_answer(reg)
         ):
