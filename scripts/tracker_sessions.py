@@ -1375,6 +1375,24 @@ def worktree_list_text_for_title(title: str, root: Path | None = None) -> str:
     return body.strip() or "No linked worktrees."
 
 
+def bind_opencode_runtime_session(acc_id: str, feature_key: str, runtime_id: str) -> None:
+    """Bind the OpenCode root conversation reported by its wrapped process.
+
+    Parameters: acc_id - ACC registry row id; feature_key - tracked process launch key;
+        runtime_id - OpenCode session id witnessed by the native plugin.
+    Returns: None.
+    """
+    print(f'acc_id={acc_id} feature_key={feature_key} runtime_id={runtime_id}', file=sys.stderr)
+    if acc_id and feature_key and re.fullmatch(r"ses_[a-zA-Z0-9]+", runtime_id):
+        with locked_registry() as data:
+            row = data["sessions"].get(acc_id)
+            if (row and row.get("kind") == "opencode"
+                    and (row.get("launch_env") or {}).get("CODEX_AGENT_FEATURE_KEY") == feature_key):
+                row["runtime_session_id"] = runtime_id
+                row["opencode_hook_session_id"] = runtime_id
+    print(None, file=sys.stderr)
+
+
 @log_call(logger)
 def update_runtime_session_id(
     acc_session_id: str,
@@ -1388,6 +1406,8 @@ def update_runtime_session_id(
     with locked_registry(root) as data:
         entry = data.get("sessions", {}).get(acc_session_id)
         if not entry:
+            return None
+        if entry.get("kind") == "opencode" and entry.get("opencode_hook_session_id") not in (None, runtime_id):
             return None
         if str(entry.get("runtime_session_id") or "").strip() == runtime_id:
             return dict(entry)
@@ -2777,20 +2797,28 @@ def restore_session(
     runtime_id_validator: Callable[[dict[str, Any], str], bool] | None = None,
     replace_live: bool = False,
 ) -> bool:
-    """Resume a conversation; replace_live respawns inside an existing pane.
+    """Resume a conversation, optionally inside an existing pane.
 
-    Build and validate the command before replacing any process. Keeping the
-    same tmux session/pane preserves terminal clients during explicit reloads.
+    Parameters: session_id - ACC registry id; root - optional state directory;
+        runtime_session_id - explicit native id; runtime_id_resolver - fallback
+        lookup; runtime_id_validator - exact native session check;
+        replace_live - whether to respawn a live pane.
+    Returns: whether the requested session is available or was restored.
     """
+    print(f"session_id={session_id} root={root} runtime_session_id={runtime_session_id} "
+          f"runtime_id_resolver={runtime_id_resolver} runtime_id_validator={runtime_id_validator} replace_live={replace_live}")
     entry = get_session(session_id, root=root)
     if not entry:
+        print(False)
         return False
     tmux_name = str(entry.get("tmux_name") or "")
     live = tmux_has_session(tmux_name)
     if live and not replace_live:
+        print(True)
         return True
     if not session_has_launch_metadata(entry):
         logger.warning("session restore missing launch metadata id=%s", session_id)
+        print(False)
         return False
     stored_id = str(entry.get("runtime_session_id") or "").strip()
     override_id = str(runtime_session_id or "").strip()
@@ -2815,6 +2843,10 @@ def restore_session(
                 stored_id,
                 session_id,
             )
+    if not runtime_id and entry.get("kind") == "opencode" and entry.get("opencode_hook_session_id"):
+        logger.warning("session restore could not validate the native OpenCode session id=%s", session_id)
+        print(False)
+        return False
     if not runtime_id and runtime_id_resolver:
         candidate = str(runtime_id_resolver(entry) or "").strip()
         if candidate:
@@ -2839,6 +2871,7 @@ def restore_session(
     )
     if not restore_command:
         logger.warning("session restore could not build resume command id=%s", session_id)
+        print(False)
         return False
     tracker_executable = str(entry.get("tracker_executable") or "").strip() or "agent-command-center"
     inner = session_exec_argv(
@@ -2861,6 +2894,7 @@ def restore_session(
                 logger.warning("session respawn failed id=%s: %s", session_id, result.stderr)
         except OSError as exc:
             logger.warning("session respawn failed id=%s: %s", session_id, exc)
+            print(False)
             return False
     else:
         rc = create_tmux_agent_session(tmux_name, restore_path, inner)
@@ -2871,6 +2905,7 @@ def restore_session(
             tmux_name,
             runtime_id or "(latest)",
         )
+    print(rc == 0)
     return rc == 0
 
 
@@ -3754,6 +3789,10 @@ def wrap_launch_in_tmux(
     env = dict(env)
     if kind == "vibe":
         env["ACC_VIBE_SESSION_ID"] = session_id
+    elif kind == "opencode":
+        env["ACC_OPENCODE_SESSION_ID"] = session_id
+        if os.environ.get("XDG_DATA_HOME"):
+            env.setdefault("XDG_DATA_HOME", os.environ["XDG_DATA_HOME"])
     from agent_workflow_status import session_workflow_path
 
     env["ACC_WORKFLOW_FILE"] = str(session_workflow_path(session_id, Path(project_path), root))
