@@ -1,5 +1,7 @@
 # Agent Command Center — Linux coding-agent workspace
 
+This repository is part of [Mt_stack](https://github.com/mikaeltorni/mt_stack), a collection of independent Linux setup projects.
+
 [![Last commit: 2026-11-25](docs/badges/last-commit.svg)](https://github.com/mikaeltorni/agent_command_center/commits/master)
 [![Commits in 30 days: 475](docs/badges/commit-activity.svg)](https://github.com/mikaeltorni/agent_command_center/graphs/commit-activity)
 [![Open issues: 0](docs/badges/issues.svg)](https://github.com/mikaeltorni/agent_command_center/issues)
@@ -367,13 +369,22 @@ sudo bash install.sh
 
 ### Standalone Install
 
-Use this when you only want Agent Command Center without the rest of the desktop installer.
+ACC launches, tracks, resumes, and transfers sessions independently of Phrase
+Automation. Notes integration is available when Phrase Automation is installed.
+Git read access is required to clone the private ACC repository.
+For a direct install, prepare the CLI setup, focused-window indicator and
+Programming Prompts sibling checkouts first.
 
 ```bash
 git clone https://github.com/mikaeltorni/agent_command_center.git ~/projects/agent_command_center
 cd ~/projects/agent_command_center
-sudo bash scripts/install_standalone.sh
+bash install.sh --list-components
+bash install.sh --default
+agent-command-center help
 ```
+
+The [Mt_stack workstation profile](https://github.com/mikaeltorni/mt_stack#install-the-workstation-profile)
+can also install ACC by itself or alongside Phrase Automation.
 
 The standalone installer:
 
@@ -2142,7 +2153,9 @@ temporary terminal while leaving the source tmux session running. Once the
 receiver tmux exists and its provider terminal has launched successfully, the
 temporary transfer-menu window closes automatically. Linked Phrase Automation
 notes are retargeted in the same transfer operation to the selected receiver's
-harness, model, reasoning effort, CX account, and worktree.
+harness, model, reasoning effort, CX account, and worktree. An ACC transfer
+ignores a saved Notes link when the optional Phrase Automation launcher is
+unavailable. The source session remains available to the receiver as usual.
 
 `agent-command-center transfer-stopped` opens a CX destination picker and then
 starts transfers together for each live Codex session pinned to a secondary
