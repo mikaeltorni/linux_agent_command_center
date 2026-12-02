@@ -2870,8 +2870,10 @@ gainers and `daily.minus_stars` counts removals, with `daily.star_actors`
 naming the `added` and `removed` usernames per day. In the AFK grid a removed
 star shows as a red `-★N` (-REDSTAR) beside the white `★N` gain. Phrase
 Automation Notes reads the same ACC document for its activity log and
--REDSTAR notifications; the notes file's `github_activity` is only a legacy
-fallback when ACC has not published yet.
+-REDSTAR notifications; the notes file's legacy `github_activity` is unioned
+into ACC's source (deduped by event key), so removals that happened before
+ACC's poller started — the GitHub API cannot report those retroactively —
+stay visible as -REDSTAR.
 
 #### Daily agent time
 
