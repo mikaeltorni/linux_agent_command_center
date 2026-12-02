@@ -8840,7 +8840,7 @@ def queue_qwen_turn(
 ) -> int:
     """Queue a Qwen turn and carry fresh-note linkage through slot waiting.
 
-    Parameters: prompt - task prompt; resume - whether to continue a session; session_id - conversation identifier; resume_all - whether to browse all repositories; completion_message - completion announcement; reasoning_effort - requested reasoning tier; note_text - original note prompt; image_paths - validated attached images; no_skills - whether to skip instruction injection; model - explicit model identifier.
+    Parameters: prompt - task prompt; resume - whether to continue a session; session_id - conversation identifier; resume_all - whether to browse all repositories; completion_message - completion announcement; reasoning_effort - requested reasoning tier; note_text - original note prompt; image_paths - validated attached images; no_skills - whether to bypass the launch-time skill filter; model - explicit model identifier.
     Returns: runtime status code, including validation or cancellation results.
     """
     print(f"prompt={prompt} resume={resume} session_id={session_id} resume_all={resume_all} completion_message={completion_message} reasoning_effort={reasoning_effort} note_text={note_text} image_paths={image_paths} no_skills={no_skills} model={model}", file=sys.stderr)
@@ -8880,6 +8880,7 @@ def queue_qwen_turn(
             "project_name": project_name,
             "prompt": prompt,
             "copy_prompt": copy_prompt,
+            "no_skills": no_skills,
             "image_paths": list(image_paths or []),
             "completion_message": completion_message or "",
             "resume": resume,
@@ -9029,6 +9030,7 @@ def cmd_resume_qwen(args) -> int:
         env = agent_metadata_env("qwen", project_path, project_name, instance)
         env["CODEX_AGENT_FOLLOWUP_CHAIN"] = "1"
         command = [AGENT_TYPES["qwen"]["command"], *AGENT_TYPES["qwen"].get("args", [])]
+        command.extend(programming_prompt_launch_args("qwen", no_skills=no_skills))
         if not resume_all:
             command.extend(["--cd", project_path])
         command.extend(runtime_selector_args("qwen", getattr(args, "model", None), getattr(args, "reasoning_effort", None)))
@@ -9191,6 +9193,7 @@ def wait_for_qwen_slot_and_exec(item_id: str) -> int:
                     if item.get(field):
                         env[env_name] = item[field]
                 command = [AGENT_TYPES["qwen"]["command"], *AGENT_TYPES["qwen"].get("args", [])]
+                command.extend(programming_prompt_launch_args("qwen", no_skills=item.get("no_skills", False)))
                 command.extend(runtime_selector_args("qwen", item.get("lmstudio_model"), item.get("reasoning_effort")))
                 command, queued_prompt = apply_image_inputs(
                     "qwen",
