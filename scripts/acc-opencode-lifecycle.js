@@ -5,6 +5,7 @@ import { join } from "node:path"
 import { promisify } from "node:util"
 
 const run = promisify(execFile)
+const attentionEvents = new Set(["question.asked", "permission.asked", "permission.v2.asked"])
 
 /**
  * Route foreground OpenCode turns for this ACC-launched process.
@@ -55,7 +56,7 @@ export async function AccOpenCodeLifecycle({ client }) {
             prompt += (prompt ? "\n" : "") + part.text
           }
         }
-        active.set(sessionID, { id: turn, status: 0 })
+        active.set(sessionID, { id: turn, status: 0, announced: new Set() })
         // Keep prompt content out of the plugin's diagnostic output.
         await dispatch("turn-start", turn, prompt ? [`--prompt=${prompt}`] : [])
       }
@@ -63,7 +64,7 @@ export async function AccOpenCodeLifecycle({ client }) {
     },
 
     /**
-     * Record matching assistant errors and end only an observed prompt in that session.
+     * Forward attention and terminal outcomes for the matching foreground turn.
      * Parameters: event - native OpenCode session event.
      * Returns: None.
      */
@@ -72,6 +73,17 @@ export async function AccOpenCodeLifecycle({ client }) {
       const message = event.type === "message.updated" ? event.properties?.info : undefined
       const session = message?.sessionID ?? event.properties?.sessionID
       const turn = active.get(session)
+      const request = event.properties?.id
+      if (turn && attentionEvents.has(event.type) && request && !turn.announced.has(request)) {
+        turn.announced.add(request)
+        // Clarification playback runs independently of the ordered lifecycle queue.
+        void run(tracker, ["clarify",
+          "--voice", process.env.CLAUDE_CLARIFY_VOICE?.trim() || "af_jessica",
+          "--codex-home", process.env.CODEX_HOME || join(homedir(), ".config/opencode"),
+          "--project-name", process.env.CODEX_AGENT_PROJECT_NAME || "",
+          "--project-path", process.env.CODEX_AGENT_PROJECT_PATH || process.cwd(),
+        ], { timeout: 30000 }).catch((error) => console.error("ACC OpenCode clarification failed: %s", error.code))
+      }
       if (turn && message?.role === "assistant" && message.parentID === turn.id) {
         if (message.error || message.time?.completed) {
           turn.status = message.error ? 1 : 0
