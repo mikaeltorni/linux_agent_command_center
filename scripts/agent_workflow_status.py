@@ -690,6 +690,42 @@ def workflow_ended_during_shutdown(completion: dict, requested_ns: int, boot_ns:
     return result
 
 
+def reopen_vibe_workflow(
+    row: dict, requested_ns: int, turn_id: str, completion: dict, state_dir: Path,
+) -> bool:
+    """Remove the superseded shutdown checkpoint for a verified native Vibe replay.
+
+    Parameters: row - registered Vibe session; requested_ns - saved request epoch;
+        turn_id - replayed native turn; completion - previously confirmed shutdown end;
+        state_dir - directory for the workflow display update.
+    Returns: whether the replay still owns the request and its older end was cleared.
+    """
+    print(f"row={object.__repr__(row)} requested_ns={requested_ns} turn_id={turn_id} "
+          f"completion={completion} state_dir={state_dir}", file=sys.stderr)
+    plan = workflow_request_source(row)
+    result = False
+    if row.get("kind") == "vibe" and plan is not None and completion.get("outcome") == "Interrupted":
+        try:
+            with plan.with_suffix(".request.lock").open("a") as lock:
+                fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+                request = read_workflow_request(plan)
+                if (requested_ns == request.get("requested_at_ns") == completion.get("requested_at_ns")
+                        and turn_id == request.get("turn_id")
+                        and completion == read_workflow_completion(plan)):
+                    plan.with_suffix(".completion.json").unlink()
+                    result = True
+        except OSError:
+            pass
+    if result:
+        try:
+            from acc_model_status_bar import publish_workflow_request
+            publish_workflow_request(row, state_dir=state_dir)
+        except (OSError, ValueError, TypeError):
+            pass
+    print(result, file=sys.stderr)
+    return result
+
+
 def finish_registered_workflow(
     row: dict, completed_at: float, state_dir: Path, outcome: str = 'Complete', *, live_end: bool = False,
 ) -> bool:
