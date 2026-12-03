@@ -147,6 +147,9 @@ turn clock for workflow estimates. Active window outlines stay yellow. Active
 labels always show elapsed time; older payloads with an unknown start show
 `--:--` instead of the lifecycle word RUNNING. Claude sessions use their visible
 `/goal active` status line for the same color.
+The taskbar model menu and `acc model-status` show dotted versions such as
+`GPT-6.2 Sol`, including for previously tracked sessions. ACC's start, finish, and
+voice announcements pronounce numeric dots as “point”.
 Live spinner detection trims unused trailing tmux screen rows before reading
 the last 15 footer lines. Compact Grok displays remain RUNNING while thinking,
 calling tools, or waiting for a subagent, even in tall terminal windows. This
