@@ -900,6 +900,18 @@ def _native_turn_can_continue(
     return result
 
 
+def vibe_home_at_project(home: str, project_path: str) -> str:
+    """Resolve the Vibe home using the directory where the provider runs.
+
+    Parameters: home - saved or configured Vibe home; project_path - provider launch directory.
+    Returns: the absolute Vibe home for this project.
+    """
+    print(f"home={home} project_path={project_path}", file=sys.stderr)
+    result = str(Path(project_path).absolute() / Path(home or Path.home() / ".vibe").expanduser())
+    print(result, file=sys.stderr)
+    return result
+
+
 def _boot_continuation(
     entry: dict[str, Any], runtime_id: str, boot_at: int, state_root: Path,
 ) -> tuple[str, str]:
@@ -948,8 +960,11 @@ def _boot_continuation(
         from session_worktree import vibe_turn_recovery_state
 
         turn_id = request.get("turn_id", "")
+        vibe_home = vibe_home_at_project(
+            env.get("VIBE_HOME") or env.get("CODEX_HOME") or "", str(entry.get("project_path") or ""),
+        )
         state, completed_ns = vibe_turn_recovery_state(
-            runtime_id, turn_id, env.get("VIBE_HOME") or env.get("CODEX_HOME") or "",
+            runtime_id, turn_id, vibe_home,
             boot_ns=boot_at, shutdown_interrupted=interrupted_by_shutdown,
             transcript_path=entry.get("vibe_transcript_path") or "",
             storage_root=env.get("VIBE_SESSION_LOGGING__SAVE_DIR") or "",
@@ -3216,6 +3231,11 @@ def restore_session(
                     session_id,
                 )
     restore_path, restore_env = session_restore_context(entry, runtime_id)
+    if kind == "vibe":
+        vibe_home = vibe_home_at_project(
+            restore_env.get("VIBE_HOME") or restore_env.get("CODEX_HOME") or "", restore_path,
+        )
+        restore_env["VIBE_HOME"] = restore_env["CODEX_HOME"] = vibe_home
     continuation = ""
     vibe_turn_to_watch = ""
     boot_at = 0
