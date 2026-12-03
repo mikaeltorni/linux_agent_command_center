@@ -2314,6 +2314,8 @@ continuation when Vibe's saved turn records a retryable provider failure or
 an interruption by the runtime. Vibe's ACC hook confirms the native conversation
 ID before the automatic prompt reaches the model. Completed work, canceled
 Vibe turns, and OpenCode turns awaiting input reopen without an added prompt.
+Interactive OpenCode continuations open in mini mode so the saved session
+receives the prompt on OpenCode 1.x.
 Ordinary manual attachment reopens the session without the login continuation.
 
 Finished tasks keep their unread state across reboot. Once a session's CLI
