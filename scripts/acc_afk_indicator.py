@@ -862,7 +862,7 @@ def format_activity_tokens(count):
 
 
 def draw_daily_activity(canvas, activity, top, width, scale):
-    """Draw the twelve-week activity grid with opposing runtime and token meters.
+    """Draw the twelve-week grid with colored star counts and weekly meters.
 
     Parameters: canvas - Tk drawing surface; activity - published activity document; top - vertical position; width - canvas width; scale - display scale.
     Returns: the bottom edge of the grid.
@@ -876,7 +876,7 @@ def draw_daily_activity(canvas, activity, top, width, scale):
     tokens = daily.get("tokens", {}) if isinstance(daily.get("tokens"), dict) else {}
     runtime = daily.get("runtime") if isinstance(daily.get("runtime"), dict) else {}
     margin = 48 * scale
-    heading = "★ STARS  /  -★ REDSTARS  /  COMMITS  /  TOKENS"
+    heading = "STARS GAINED  /  STARS LOST  /  COMMITS  /  TOKENS"
     if runtime:
         heading += "  /  AGENT TIME"
     canvas.create_text(width - margin, top, anchor="ne", text=heading, fill="#7d9aab", font=("Sans", int(10 * scale), "bold"))
@@ -958,22 +958,33 @@ def draw_daily_activity(canvas, activity, top, width, scale):
             has_run = (isinstance(run, dict) and isinstance(run.get("label"), str)
                        and re.fullmatch(r"#[0-9a-fA-F]{6}", str(run.get("color", ""))))
             if count or star or minus or token:
-                token_text = format_activity_tokens(token)
-                plain_label = "  ".join(part for part in (f"★{star}" if star else "", str(count) if count else "", token_text if token else "") if part)
-                red_label = f"-★{minus}" if minus else ""
+                plain_label = "  ".join(part for part in (
+                    str(count) if count else "", format_activity_tokens(token) if token else "",
+                ) if part)
+                labels = [
+                    (label, color, tag)
+                    for label, color, tag in (
+                        (f"★{minus}" if minus else "", "#ff6b6b", "activity-redstar"),
+                        (f"★{star}" if star else "", "#f6cf53", "activity-star"),
+                        (plain_label, "#e0f4ef", ""),
+                    )
+                    if label
+                ]
                 label_y = y + (8 * scale if has_run else (cell_height - 3 * scale) / 2)
-                font_size = int(8 * scale)
+                available = max(1, cell_width - 3 * scale)
+                font_size = max(1, int(8 * scale))
+                while True:
+                    gap = measure_card_text(canvas, "  ", font_size, True)
+                    widths = [measure_card_text(canvas, label, font_size, True) for label, _, _ in labels]
+                    total = sum(widths) + gap * (len(labels) - 1)
+                    if total <= available or font_size == 1:
+                        break
+                    font_size -= 1
+                cursor = x + (available - total) / 2
                 font = ("Sans", font_size, "bold")
-                gap = measure_card_text(canvas, "  ", font_size, True)
-                plain_width = measure_card_text(canvas, plain_label, font_size, True) if plain_label else 0
-                red_width = measure_card_text(canvas, red_label, font_size, True) if red_label else 0
-                total = plain_width + (gap if plain_label and red_label else 0) + red_width
-                cursor = x + cell_width / 2 - total / 2
-                if plain_label:
-                    canvas.create_text(cursor, label_y, anchor="w", text=plain_label, fill="#e0f4ef", font=font)
-                    cursor += plain_width + gap
-                if red_label:
-                    canvas.create_text(cursor, label_y, anchor="w", text=red_label, fill="#ff6b6b", font=font, tags="activity-redstar")
+                for (label, color, tag), label_width in zip(labels, widths):
+                    canvas.create_text(cursor, label_y, anchor="w", text=label, fill=color, font=font, tags=tag)
+                    cursor += label_width + gap
             if has_run:
                 timer_y = y + (21 * scale if count or star or minus or token else (cell_height - 3 * scale) / 2)
                 canvas.create_text(x + cell_width / 2, timer_y, text=run["label"], fill=run["color"], font=("Sans", int(9 * scale), "bold"), tags="activity-runtime")
