@@ -2311,12 +2311,14 @@ native turn before sending a continuation. A completed turn or a cancellation
 outside shutdown keeps the session idle even if ACC missed the end event.
 An eligible interrupted turn gets a short continuation prompt in the saved
 conversation and keeps its existing workflow plan. An abort recorded during
-shutdown remains eligible after reboot. Vibe handles recoverable open turns
-natively. ACC sends a continuation when Vibe's saved turn records a retryable
-provider failure or an interruption by the runtime. Vibe's ACC hook confirms the
-native conversation ID before the automatic prompt reaches the model. Completed
-work, canceled Vibe turns, and OpenCode turns awaiting input reopen without an
-added prompt.
+shutdown remains eligible after reboot. Grok's native shutdown event can also
+confirm the interruption if ACC missed it. Grok turns with a recorded
+completion, a manual cancellation, or an outstanding permission prompt stay
+idle. Vibe handles recoverable open turns natively. ACC sends a continuation
+when Vibe's saved turn records a retryable provider failure or an interruption
+by the runtime. Vibe's ACC hook confirms the native conversation ID before the
+automatic prompt reaches the model. Completed work, canceled Vibe turns, and
+OpenCode turns awaiting input reopen without an added prompt.
 Interactive OpenCode continuations open in mini mode so the saved session
 receives the prompt on OpenCode 1.x.
 Ordinary manual attachment reopens the session without the login continuation.
