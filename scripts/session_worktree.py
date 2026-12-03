@@ -955,25 +955,33 @@ def _vibe_json_records(files: Iterable[Path], *, tail_only: bool) -> Iterable[di
 
 
 def vibe_turn_can_continue(
-    session_id: str, turn_id: str, vibe_home: str, *, boot_ns: int, shutdown_interrupted: bool = False,
+    session_id: str, turn_id: str, vibe_home: str, *, boot_ns: int,
+    shutdown_interrupted: bool = False, transcript_path: str = "",
 ) -> bool:
     """Check whether Vibe needs a new turn to recover from a saved failure.
 
     Parameters: session_id - exact native conversation; turn_id - last ACC turn;
-        vibe_home - Vibe home saved at launch; boot_ns - current boot epoch in
-        nanoseconds; shutdown_interrupted - ACC confirmed shutdown at the turn's end.
+        vibe_home - Vibe home used when no native directory was saved; boot_ns - current boot epoch
+        in nanoseconds; shutdown_interrupted - ACC confirmed shutdown at the turn's end;
+        transcript_path - exact native transcript directory reported by Vibe, if saved.
     Returns: whether the same native turn ended on a recoverable failure.
     """
     print(f"session_id={session_id} turn_id={turn_id} vibe_home={vibe_home} boot_ns={boot_ns} "
-          f"shutdown_interrupted={shutdown_interrupted}", file=sys.stderr)
+          f"shutdown_interrupted={shutdown_interrupted} transcript_path={transcript_path}", file=sys.stderr)
     from agent_workflow_status import previous_shutdown_interrupted
 
     if not turn_id or not re.fullmatch(r"[a-fA-F0-9-]{36}", session_id):
         print(False, file=sys.stderr)
         return False
-    home = Path(vibe_home or Path.home() / ".vibe").expanduser()
-    root = home / "logs" / "session" / "unified" / session_id
     try:
+        if transcript_path:
+            root = Path(transcript_path)
+            if not root.is_absolute() or root.name != session_id:
+                print(False, file=sys.stderr)
+                return False
+        else:
+            home = Path(vibe_home or Path.home() / ".vibe").expanduser()
+            root = home / "logs" / "session" / "unified" / session_id
         pointer = json.loads((root / "CURRENT").read_text(encoding="utf-8"))
         generation = pointer["generation"]
         if not re.fullmatch(r"[0-9]+", generation) or pointer["session_id"] != session_id:

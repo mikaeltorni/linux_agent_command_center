@@ -10,7 +10,12 @@ import sys
 import tempfile
 import tomllib
 
-from tracker_sessions import BOOT_CONTINUATION_PROMPT, get_session, persist_runtime_session_id_for_entry
+from tracker_sessions import (
+    BOOT_CONTINUATION_PROMPT,
+    bind_vibe_runtime_session,
+    get_session,
+    persist_runtime_session_id_for_entry,
+)
 
 HOOK_NAME = "acc-session-id"
 WORKFLOW_HOOK = "acc-workflow-startup"
@@ -213,7 +218,7 @@ def failed_turn_id(payload: dict) -> str:
 
 
 def capture(payload: dict) -> None:
-    """Forward root-agent turn events or record the native session identity.
+    """Forward root-agent turn events or record the native session and its transcript directory.
 
     Parameters: payload - decoded Vibe lifecycle hook event.
     Returns: None after processing or ignoring the event.
@@ -255,7 +260,12 @@ def capture(payload: dict) -> None:
     acc_id = os.environ.get("ACC_VIBE_SESSION_ID", "").strip()
     entry = get_session(acc_id) if acc_id else None
     if entry and entry.get("kind") == "vibe":
-        persist_runtime_session_id_for_entry(entry, runtime_id)
+        transcript = payload.get("transcript_path")
+        path = Path(transcript) if isinstance(transcript, str) else None
+        if path is not None and path.is_absolute() and path.name == runtime_id:
+            bind_vibe_runtime_session(entry, runtime_id, path)
+        else:
+            persist_runtime_session_id_for_entry(entry, runtime_id)
     print(None, file=sys.stderr)
 
 
