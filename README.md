@@ -2329,6 +2329,10 @@ Cline 3 discards positional prompts when resuming by ID. ACC waits up to ten
 seconds for an empty chat composer in the newly restored, detached pane before
 sending the continuation. If the composer stays unavailable or a client
 attaches first, the session stays open for manual input.
+ACC reads the saved Claude Code transcript before continuing. A recorded turn
+end after a final reply, an unanswered question, or a pending plan approval
+keeps the session idle. Automatic continuation reuses the saved Claude
+conversation ID even when the original launch used `--fork-session`.
 Ordinary manual attachment reopens the session without the login continuation.
 
 Finished tasks keep their unread state across reboot. Once a session's CLI
