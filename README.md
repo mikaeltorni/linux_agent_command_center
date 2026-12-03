@@ -584,11 +584,10 @@ settings. The tracker uses the asking terminal's workspace when it can resolve
 it. The bottom taskbar shows the session in its **Awaiting answers** row. Click
 its tile to focus the terminal and answer there.
 
-When a Vibe reply ends the turn with a plain-text clarification that blocks an
-unfinished workflow, the workflow strip shows **Awaiting input** with the
-saved progress, and the session appears in **Awaiting answers**. Submit the
-answer in the same Vibe pane to clear the wait. Run `acc model-status --json`
-to inspect that session's `workflow` state.
+The **Awaiting answers** row reflects Vibe's live question picker. If the turn
+has ended and the workflow still has open steps, the terminal strip shows
+**Task pending** with the saved progress. Run `acc model-status --json` to
+inspect the session's phase and workflow state.
 
 Selecting workflow for Vibe adds a startup instruction to its global
 `AGENTS.md`. When ACC has assigned a plan path and the file is missing, a Vibe
@@ -1274,8 +1273,7 @@ Use `--` if a literal prompt must start with an option-looking word.
 
   This refresh preserves native prompt instructions. In the public JSON,
   `workflow.interaction` contains `mode` (`task`, `continue`, `question`),
-  `state` (`active`, `complete`, or `waiting` for a Vibe clarification)
-  and a display `label`. `workflow.task_complete`
+  `state` (`active` or `complete`) and a display `label`. `workflow.task_complete`
   distinguishes task completion from an answered question.
   `workflow.skipped_text` remains available when there is an explanation. Regression checks:
   `python3 -m pytest tests/test_workflow_skipped_stages.py -q`.
