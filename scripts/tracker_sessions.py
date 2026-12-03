@@ -895,7 +895,7 @@ def boot_continuation_prompt(entry: dict[str, Any], runtime_id: str) -> str:
 
         if vibe_turn_can_continue(
             runtime_id, request.get("turn_id", ""), env.get("VIBE_HOME") or env.get("CODEX_HOME") or "",
-            shutdown_interrupted=interrupted_by_shutdown,
+            boot_ns=boot_at, shutdown_interrupted=interrupted_by_shutdown,
         ):
             result = BOOT_CONTINUATION_PROMPT
     elif kind == "grok":
