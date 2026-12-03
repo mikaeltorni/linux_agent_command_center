@@ -684,6 +684,37 @@ def _strip_flag_values(command: list[str], flags: frozenset[str]) -> list[str]:
     return result
 
 
+def cline_storage_options(command: list[str]) -> tuple[list[str], dict[str, str]]:
+    """Keep Cline storage options intact when the saved prompt is removed.
+
+    Parameters: command - saved native Cline argv including the executable.
+    Returns: argv with joined storage options, and their values by long name.
+    """
+    print(f"command={command}", file=sys.stderr)
+    options = {}
+    normalized = command[:1]
+    index = 1
+    while index < len(command):
+        argument = command[index]
+        if argument == "--":
+            normalized.extend(command[index:])
+            break
+        flag, equals, value = argument.partition("=")
+        flag = "--cwd" if flag == "-c" else flag
+        if flag in {"--config", "--data-dir", "--cwd"}:
+            if not equals and index + 1 < len(command) and not command[index + 1].startswith("-"):
+                index += 1
+                value = command[index]
+            if value:
+                options[flag] = value.strip()
+                argument = f"{flag}={value}"
+        normalized.append(argument)
+        index += 1
+    result = (normalized, options)
+    print(result, file=sys.stderr)
+    return result
+
+
 def _vibe_restore_prefix(command: list[str], *, exact_resume: bool) -> list[str]:
     """Keep the Vibe executable and persistent options for interactive restore.
 
@@ -755,6 +786,8 @@ def build_restore_command(
             entry.get("id"),
             kind,
         )
+    if kind == "cline":
+        launch_command, _ = cline_storage_options(launch_command)
     observed_model = str(entry.get("observed_model") or "").strip()
     if observed_model and kind != "vibe":
         model_id = _canonical_observed_model(kind, observed_model)

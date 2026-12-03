@@ -134,6 +134,7 @@ from tracker_sessions import (
     bind_opencode_runtime_session,
     browse_sessions_interactive,
     claimed_runtime_session_ids,
+    cline_storage_options,
     close_transfer_source,
     create_tmux_agent_session,
     current_tmux_session_name,
@@ -4105,15 +4106,23 @@ def runtime_session_id_exists(entry: dict, session_id: str) -> bool:
         from acc_runtime_history import cline_local_session_exists
 
         cline_env = cline_clean_env({**os.environ, **launch_env})
-        command = list(entry.get("launch_command") or [])[1:]
-        options = command[:command.index("--")] if "--" in command else command
-        custom_storage = any(
-            argument.partition("=")[0] in {"--config", "--data-dir", "--cwd", "-c"} for argument in options
-        )
-        if (not custom_storage and cline_env.get("CLINE_SANDBOX", "").strip() != "1"
-                and cline_env.get("CLINE_SESSION_BACKEND_MODE", "").strip() in {"", "auto", "local"}
+        _, options = cline_storage_options(list(entry.get("launch_command") or []))
+        cwd = Path(project_path).absolute()
+        if options.get("--config"):
+            cline_env["CLINE_DIR"] = str(cwd / options["--config"])
+        if options.get("--data-dir") or cline_env.get("CLINE_SANDBOX", "").strip() == "1":
+            sandbox = (options.get("--data-dir") or cline_env.get("CLINE_SANDBOX_DATA_DIR", "").strip()
+                       or Path(tempfile.gettempdir()) / "cline-sandbox")
+            data = cwd / options.get("--cwd", "") / sandbox
+            cline_env.update(
+                CLINE_SANDBOX="1",
+                CLINE_SANDBOX_DATA_DIR=str(data),
+                CLINE_DATA_DIR=str(data),
+                CLINE_DB_DATA_DIR=str(data / "db"),
+                CLINE_SESSION_DATA_DIR=str(data / "sessions"),
+            )
+        if (cline_env.get("CLINE_SESSION_BACKEND_MODE", "").strip() in {"", "auto", "local"}
                 and not cline_env.get("CLINE_HUB_ADDRESS", "").strip()):
-            cwd = Path(project_path).absolute()
             home = cwd / (cline_env.get("CLINE_DIR", "").strip() or Path.home() / ".cline")
             data = cwd / (cline_env.get("CLINE_DATA_DIR", "").strip() or home / "data")
             database = cwd / (cline_env.get("CLINE_DB_DATA_DIR", "").strip() or data / "db") / "sessions.db"
