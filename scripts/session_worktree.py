@@ -964,7 +964,7 @@ def vibe_turn_can_continue(
         vibe_home - Vibe home used when no native directory was saved; boot_ns - current boot epoch
         in nanoseconds; shutdown_interrupted - ACC confirmed shutdown at the turn's end;
         transcript_path - exact native transcript directory reported by Vibe, if saved.
-    Returns: whether the same native turn ended on a recoverable failure.
+    Returns: whether the same native turn was interrupted or had a recoverable stream failure.
     """
     print(f"session_id={session_id} turn_id={turn_id} vibe_home={vibe_home} boot_ns={boot_ns} "
           f"shutdown_interrupted={shutdown_interrupted} transcript_path={transcript_path}", file=sys.stderr)
@@ -1011,9 +1011,14 @@ def vibe_turn_can_continue(
         if ended_ns >= boot_ns:
             print(False, file=sys.stderr)
             return False
-        incomplete_stream = status == "failed" and code == "incomplete_stream"
+        # The saved projection has the Harness error code before the app server
+        # translates it for clients. A transport failure may have no HTTP response.
+        shutdown_stream_failure = status == "failed" and (
+            code in {"model_stream_incomplete", "incomplete_stream"}
+            or (code == "model_stream_failed" and http_status is None)
+        )
         if (not shutdown_interrupted and ended_ns > 0
-                and (incomplete_stream or (status == "interrupted" and not reason))):
+                and (shutdown_stream_failure or (status == "interrupted" and not reason))):
             shutdown_interrupted = previous_shutdown_interrupted(ended_ns, boot_ns)
         result = (
             status == "interrupted" and (bool(reason) or shutdown_interrupted)
@@ -1021,7 +1026,7 @@ def vibe_turn_can_continue(
         ) or (
             status == "failed" and code == "model_stream_failed"
             and type(http_status) is int and (http_status == 408 or 500 <= http_status <= 599)
-        ) or (incomplete_stream and shutdown_interrupted)
+        ) or (shutdown_stream_failure and shutdown_interrupted)
     except (OSError, UnicodeError, ValueError, TypeError, KeyError, AttributeError):
         result = False
     print(result, file=sys.stderr)

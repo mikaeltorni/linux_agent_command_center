@@ -684,16 +684,20 @@ def _strip_flag_values(command: list[str], flags: frozenset[str]) -> list[str]:
     return result
 
 
-def _vibe_restore_prefix(command: list[str]) -> list[str]:
+def _vibe_restore_prefix(command: list[str], *, exact_resume: bool) -> list[str]:
     """Keep the Vibe executable and persistent options for interactive restore.
 
-    Parameters: command - nonempty Vibe argv from the session registry.
-    Returns: executable and options with their values, excluding old session selectors and prompt input.
+    Parameters: command - nonempty Vibe argv from the session registry;
+        exact_resume - whether a native session id selects the saved checkout.
+    Returns: executable and reusable options without saved prompts or session selectors,
+        and without worktree creation for an exact resume.
     """
-    print(f"command={command}", file=sys.stderr)
+    print(f"command={command} exact_resume={exact_resume}", file=sys.stderr)
     executable, *arguments = command
     result = [executable]
     omitted = {"-c", "--continue", "--resume", "-p", "--prompt", "--prompt-file"}
+    if exact_resume:
+        omitted.add("--worktree")
     required_value = {
         "--workdir", "--output", "--max-turns", "--max-price", "--max-tokens",
         "--time-limit", "--prompt-file", "--system-prompt-file", "--output-dir",
@@ -762,8 +766,9 @@ def build_restore_command(
                 model_id,
             )
         launch_command = _command_with_model(kind, launch_command, model_id)
+    runtime_id = str(runtime_session_id or "").strip()
     prefix = (
-        _vibe_restore_prefix(launch_command)
+        _vibe_restore_prefix(launch_command, exact_resume=bool(runtime_id))
         if kind == "vibe" and launch_command else launch_command_prefix(launch_command)
     )
     if kind in CODEX_STYLE_RESUME_KINDS:
@@ -780,7 +785,6 @@ def build_restore_command(
     if not prefix:
         print([])
         return []
-    runtime_id = str(runtime_session_id or "").strip()
     command = list(prefix)
     if continuation_prompt and kind == "grok":
         command = [arg for arg in command if arg not in {"--single", "--single-turn", "-p", "--print"}]
