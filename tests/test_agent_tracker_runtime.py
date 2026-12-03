@@ -3449,8 +3449,13 @@ def test_default_model_for_kind_reads_openrouter_and_nvidia_env(monkeypatch, tmp
     assert tracker.default_model_for_kind("grok") == "grok-4.6"
 
 
-def test_agent_metadata_env_includes_spoken_model_name(monkeypatch, tmp_path):
-    """Launcher env metadata should carry the spoken default model name."""
+def test_agent_metadata_env_keeps_dotted_model_version(monkeypatch, tmp_path):
+    """Keep punctuation in the model label produced for a fresh launch.
+
+    Parameters: monkeypatch - override launcher home; tmp_path - isolated runtime home.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
     tracker = load_tracker_module()
     codex_home = tmp_path / "codex"
     codex_home.mkdir()
@@ -3459,9 +3464,8 @@ def test_agent_metadata_env_includes_spoken_model_name(monkeypatch, tmp_path):
 
     env = tracker.agent_metadata_env("codex", "/repo", "Example Project", 1)
 
-    assert env["CODEX_AGENT_MODEL_NAME"] == tracker.spoken_model_name(
-        "codex", tracker.CODEX_DEFAULT_MODEL
-    )
+    assert env["CODEX_AGENT_MODEL_NAME"] == "GPT 6.2 Sol"
+    print(None)
 
 
 def _write_lmstudio_selection(home, selected):
@@ -4384,3 +4388,27 @@ def test_startup_waits_for_exact_registry_identity_then_recovers(monkeypatch, tm
     assert tracker.parse_time(agent["active_started_at"]) == tracker.parse_time(started)
     assert sibling["active_turn_id"] == "sibling-turn"
     assert sibling["active_started_at"] == "keep"
+
+
+def test_tts_delegation_pronounces_numeric_dots(monkeypatch):
+    """Pronounce decimal versions in synchronous and detached speech.
+
+    Parameters: monkeypatch - substitute the TTS engine process.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch}")
+    tracker = load_tracker_module()
+    calls = []
+    monkeypatch.setattr(tracker, "agent_tts_available", lambda: True)
+    monkeypatch.setattr(tracker.subprocess, "run", lambda argv, **kwargs: calls.append(argv[1:]) or argparse.Namespace(returncode=0))
+    monkeypatch.setattr(tracker.subprocess, "Popen", lambda argv, **kwargs: calls.append(argv[1:]))
+
+    announce = ["announce", "--model-name", "GPT 6.2 Sol"]
+    tracker.run_agent_tts(announce)
+    tracker.spawn_agent_tts(["voice", "--no-play", "--text", "GPT 6.2 Sol. Done."])
+    assert calls == [
+        ["announce", "--model-name", "GPT 6 point 2 Sol"],
+        ["voice", "--no-play", "--text", "GPT 6 point 2 Sol. Done."],
+    ]
+    assert announce[-1] == "GPT 6.2 Sol"
+    print(None)

@@ -21,7 +21,7 @@ from datetime import date, datetime, timedelta, timezone
 from acc_daily_runtime import runtime_cell
 from agent_activity_age import format_run_timer
 from agent_run_start import parse_iso_instant, run_phase_is_active
-from agent_model_catalog import model_specs, spoken_model_name
+from agent_model_catalog import display_model
 from agent_task_estimation import task_time_dimensions
 
 
@@ -174,23 +174,6 @@ def read_session_efforts(path):
                     result[str(row["tmux_name"])] = effort
     except (OSError, ValueError):
         pass
-    print(result)
-    return result
-
-
-def display_model(kind, model):
-    """Resolve known model IDs or speech labels to their visual catalog name.
-
-    Parameters: kind - agent provider; model - observed, selected, or spoken model name.
-    Returns: recognizable model label, preserving unknown model text.
-    """
-    print(f"kind={kind} model={model}")
-    value = str(model or "").strip()
-    result = value
-    for spec in model_specs(str(kind or "").lower()):
-        if value.casefold() in {str(item).casefold() for item in (spec.model, spec.label, spec.flag, *spec.aliases, spoken_model_name(str(kind or "").lower(), spec.model))}:
-            result = spec.label
-            break
     print(result)
     return result
 

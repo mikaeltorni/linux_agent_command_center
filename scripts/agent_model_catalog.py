@@ -420,10 +420,17 @@ def resolve_model_effort_flag(kind: str, value: str) -> tuple[str, str] | None:
 _SPOKEN_ACRONYMS = {"gpt": "GPT", "api": "API", "xs": "XS"}
 
 
-def _tts_ready_label(label: str) -> str:
-    """Return a label shaped for fast, natural TTS pronunciation."""
+def _space_model_label(label: str) -> str:
+    """Space the words in a model label while retaining version punctuation.
+
+    Parameters: label - model label.
+    Returns: space-separated model label.
+    """
+    print(f"label={label}", file=sys.stderr)
     words = [part for part in re.split(r"[\s-]+", label.strip()) if part]
-    return " ".join(words).replace(".", " point ")
+    result = " ".join(words)
+    print(result, file=sys.stderr)
+    return result
 
 
 # Vendor words that add nothing when spoken aloud: the launcher already says
@@ -451,22 +458,77 @@ def _drop_vendor_prefix(kind: str, spoken: str) -> str:
     return remainder or spoken
 
 
-def spoken_model_name(kind: str, model_id: str) -> str:
-    """Return the full spoken model name used in TTS announcements."""
+def model_metadata_label(kind: str, model_id: str) -> str:
+    """Humanize a model selector for tracker metadata.
+
+    Parameters: kind - provider; model_id - selected model ID or alias.
+    Returns: human-readable model name with dotted versions.
+    """
+    print(f"kind={kind} model_id={model_id}", file=sys.stderr)
     normalized = (model_id or "").strip()
     if not normalized:
+        print("", file=sys.stderr)
         return ""
     bare = normalized.removesuffix("[1m]")
     for spec in MODEL_CATALOGS.get(kind, ()):
         if {normalized, bare} & {spec.model, spec.model.removesuffix("[1m]"), spec.flag, *spec.aliases}:
-            return _drop_vendor_prefix(kind, _tts_ready_label(spec.label))
+            result = _drop_vendor_prefix(kind, _space_model_label(spec.label))
+            print(result, file=sys.stderr)
+            return result
     name = normalized.rsplit("/", 1)[-1].removesuffix(":free")
     words = [part for part in re.split(r"[-_]+", name) if part]
     spoken = " ".join(
         _SPOKEN_ACRONYMS.get(word.lower(), word[:1].upper() + word[1:] if word[:1].isalpha() else word)
         for word in words
     )
-    return _drop_vendor_prefix(kind, _tts_ready_label(spoken or normalized))
+    result = _drop_vendor_prefix(kind, _space_model_label(spoken or normalized))
+    print(result, file=sys.stderr)
+    return result
+
+
+def pronounce_decimal_points(text: str) -> str:
+    """Spell out periods between digits for speech.
+
+    Parameters: text - text to send to the speech engine.
+    Returns: speech text with numeric periods pronounced as point.
+    """
+    print(f"text={text}", file=sys.stderr)
+    result = re.sub(r"(?<=\d)\.(?=\d)", " point ", text)
+    print(result, file=sys.stderr)
+    return result
+
+
+def spoken_model_name(kind: str, model_id: str) -> str:
+    """Return a model name formatted for speech.
+
+    Parameters: kind - provider; model_id - selected model ID or alias.
+    Returns: speech-ready model name.
+    """
+    print(f"kind={kind} model_id={model_id}", file=sys.stderr)
+    result = pronounce_decimal_points(model_metadata_label(kind, model_id))
+    print(result, file=sys.stderr)
+    return result
+
+
+def display_model(kind: str | None, model: str | None) -> str:
+    """Resolve model metadata to a visual label, including older speech labels.
+
+    Parameters: kind - provider; model - model ID, visual label, or saved speech label.
+    Returns: catalog display label or original model text with dotted versions restored.
+    """
+    print(f"kind={kind} model={model}", file=sys.stderr)
+    value = re.sub(r"(?<=\d)\s+point\s+(?=\d)", ".", str(model or "").strip(), flags=re.IGNORECASE)
+    folded = value.casefold()
+    result = value
+    provider = str(kind or "").lower()
+    for spec in MODEL_CATALOGS.get(provider, ()):
+        if folded in {item.casefold() for item in (spec.label, *spec.spellings)} or (
+            folded == _drop_vendor_prefix(provider, spec.label.replace("-", " ")).casefold()
+        ):
+            result = spec.label
+            break
+    print(result, file=sys.stderr)
+    return result
 
 
 def format_model_list(kind: str, command: str) -> str:

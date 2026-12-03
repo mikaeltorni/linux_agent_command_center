@@ -1063,7 +1063,13 @@ def test_raw_launch_routes_a_native_wrapper_through_tmux(monkeypatch, tmp_path, 
 def test_raw_codex_default_launch_uses_luna_for_selected_account(
     monkeypatch, tmp_path, prompt_args
 ):
-    """Bare raw Codex launches use Luna without consulting account quota state."""
+    """Use the default Codex model and dotted label on a raw launch.
+
+    Parameters: monkeypatch - substitute the launch environment; tmp_path - isolated tracker state;
+        prompt_args - prompt words passed to Codex.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path} prompt_args={prompt_args}")
     tracker = load_tracker_module()
     monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
     monkeypatch.setattr(tracker, "resolve_project_root", lambda _path=None: "/repo")
@@ -1105,10 +1111,9 @@ def test_raw_codex_default_launch_uses_luna_for_selected_account(
         tracker.CODEX_DEFAULT_MODEL,
         *prompt_args,
     ]
-    assert captured["env"]["CODEX_AGENT_MODEL_NAME"] == tracker.spoken_model_name(
-        "codex", tracker.CODEX_DEFAULT_MODEL
-    )
+    assert captured["env"]["CODEX_AGENT_MODEL_NAME"] == "GPT 6.2 Sol"
     assert captured["env"][tracker.ACC_CODEX_INSTANCE_ENV] == "3"
+    print(None)
 
 
 def test_raw_codex_explicit_model_skips_rate_limit_fallback(monkeypatch, tmp_path):
