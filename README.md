@@ -2294,6 +2294,13 @@ so its final batch placement keeps the saved monitor instead of overriding it
 with the workspace's default monitor. Display discovery also works when the
 launcher runs inside a Python virtual environment without GNOME bindings.
 
+If a Vibe context transfer closes before ACC records a Vibe conversation ID,
+reopen its bookmark with **Super+S** or `acc sessions attach SESSION_ID`.
+Choose **Retry transfer** to open the saved prompt in the original worktree.
+Vibe may ask whether you trust that folder before it starts a conversation.
+Once Vibe reports a conversation ID, subsequent opens resume that conversation.
+Unstarted transfers require a manual retry after login.
+
 After graphical login following a reboot, Phrase Automation automatically
 reopens saved sessions for unbenched **In Progress** tasks, including sessions
 whose tmux panes disappeared. Recovery runs once per boot in a background
