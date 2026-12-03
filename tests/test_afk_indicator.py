@@ -1944,14 +1944,34 @@ def test_afk_daily_activity_shows_red_redstar_beside_star(monkeypatch):
     timer = next(call for call in calls if call.kwargs.get("tags") == "activity-runtime")
     weekday = (today.weekday() + 1) % 7
     row_top = 652 + weekday * 32
-    assert red.args[:2] == (96, row_top + 14.5)
-    assert yellow.args[1] == red.args[1]
+    cell_width = (800 - 2 * 48 - 46) / 12 - 3
+    center = 94 + cell_width / 2
+    assert red.args[1] == yellow.args[1] == row_top + 14.5
     assert other.args[1] < red.args[1] < timer.args[1]
-    assert timer.args[0] == other.args[0]
-    assert red.args[0] < yellow.args[0] < other.args[0]
-    assert all(call.kwargs.get("anchor") == "w" for call in (red, yellow, other))
-    cell_right = 94 + (800 - 2 * 48 - 46) / 12
-    assert 94 <= red.args[0] and other.args[0] + len(other.kwargs["text"]) * other.kwargs["font"][1] <= cell_right
+    assert other.args[0] == timer.args[0] == center
+    assert other.kwargs["anchor"] == timer.kwargs["anchor"] == "center"
+    assert 94 <= red.args[0] < yellow.args[0] < center
+    assert yellow.args[0] + len("★2") * yellow.kwargs["font"][1] <= center - len("37  5K") * other.kwargs["font"][1] / 2
+
+    for gained, lost in ((0, 0), (1, 0), (0, 1)):
+        canvas.reset_mock()
+        activity["daily"]["stars"] = {day: gained}
+        activity["daily"]["minus_stars"] = {day: lost}
+        module.draw_daily_activity(canvas, activity, 600, 3000, 1.0)
+        calls = canvas.create_text.call_args_list
+        left = 94
+        painted_width = (3000 - 2 * 48 - 46) / 12 - 3
+        for label in ("37  5K", "1:03"):
+            metric = next(call for call in calls if call.kwargs.get("text") == label)
+            assert metric.args[0] == left + painted_width / 2
+            assert metric.kwargs["anchor"] == "center"
+        star_calls = [call for call in calls if call.kwargs.get("tags") in ("activity-star", "activity-redstar")]
+        assert len(star_calls) == gained + lost
+        if star_calls:
+            single = star_calls[0]
+            drawn_width = len("★1") * single.kwargs["font"][1]
+            assert abs(single.args[0] + drawn_width / 2 - (left + painted_width / 4)) < 0.001
+            assert single.args[1] == row_top + 14.5
     print(None)
 
 def test_afk_heading_shows_playing_spotify_track(monkeypatch, tmp_path):
