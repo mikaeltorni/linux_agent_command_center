@@ -864,13 +864,14 @@ def _native_turn_can_continue(
     return result
 
 
-def boot_continuation_prompt(entry: dict[str, Any], runtime_id: str) -> str:
-    """Choose whether login can safely submit a new turn in a known conversation.
+def _boot_continuation(entry: dict[str, Any], runtime_id: str, boot_at: int) -> tuple[str, str]:
+    """Choose an immediate login continuation or a Vibe turn to watch during reopen.
 
-    Parameters: entry - saved ACC session metadata; runtime_id - resolved native id.
-    Returns: the continuation prompt, or an empty string for a regular reopen.
+    Parameters: entry - saved ACC session metadata; runtime_id - resolved native id;
+        boot_at - current boot epoch in nanoseconds.
+    Returns: immediate prompt and Vibe turn id to watch, each empty when unused.
     """
-    print(f"entry={object.__repr__(entry)} runtime_id={runtime_id}", file=sys.stderr)
+    print(f"entry={object.__repr__(entry)} runtime_id={runtime_id} boot_at={boot_at}", file=sys.stderr)
     from agent_workflow_status import (
         previous_shutdown_interrupted,
         read_workflow_completion,
@@ -882,24 +883,23 @@ def boot_continuation_prompt(entry: dict[str, Any], runtime_id: str) -> str:
     if (kind not in SESSION_KINDS or kind == "codex" or not runtime_id
             or runtime_id != entry.get("runtime_session_id")
             or TRANSFERRED_SOURCE_SESSION_TAG in (entry.get("session_tags") or ())):
-        print("", file=sys.stderr)
-        return ""
+        print(("", ""), file=sys.stderr)
+        return "", ""
     plan = workflow_request_source(entry)
     if plan is None:
-        print("", file=sys.stderr)
-        return ""
+        print(("", ""), file=sys.stderr)
+        return "", ""
     request = read_workflow_request(plan)
     requested_at = request.get("requested_at_ns", 0)
-    boot_at = time.time_ns() - time.clock_gettime_ns(time.CLOCK_BOOTTIME)
     if (not 0 < requested_at < boot_at or request.get("boot_continuation_ns", 0) >= boot_at
             or request.get("mode") == "question" or request.get("awaiting_input")):
-        print("", file=sys.stderr)
-        return ""
+        print(("", ""), file=sys.stderr)
+        return "", ""
     completion = read_workflow_completion(plan)
     ended = completion.get("requested_at_ns") == requested_at
     if ended and completion.get("outcome") != "Interrupted":
-        print("", file=sys.stderr)
-        return ""
+        print(("", ""), file=sys.stderr)
+        return "", ""
     interrupted_by_shutdown = (
         ended and completion["completed_at_ns"] < boot_at
         and (completion.get("shutdown_interrupted") is True
@@ -908,15 +908,20 @@ def boot_continuation_prompt(entry: dict[str, Any], runtime_id: str) -> str:
     may_resume_open_turn = not ended or interrupted_by_shutdown
     env = entry.get("launch_env") or {}
     result = ""
+    vibe_turn_to_watch = ""
     if kind == "vibe":
-        from session_worktree import vibe_turn_can_continue
+        from session_worktree import vibe_turn_recovery_state
 
-        if vibe_turn_can_continue(
-            runtime_id, request.get("turn_id", ""), env.get("VIBE_HOME") or env.get("CODEX_HOME") or "",
+        turn_id = request.get("turn_id", "")
+        state = vibe_turn_recovery_state(
+            runtime_id, turn_id, env.get("VIBE_HOME") or env.get("CODEX_HOME") or "",
             boot_ns=boot_at, shutdown_interrupted=interrupted_by_shutdown,
             transcript_path=entry.get("vibe_transcript_path") or "",
-        ):
+        )
+        if state == "prompt":
             result = BOOT_CONTINUATION_PROMPT
+        elif state == "open" and may_resume_open_turn:
+            vibe_turn_to_watch = turn_id
     elif kind == "grok":
         from session_worktree import grok_recovery_turn_state
 
@@ -961,8 +966,8 @@ def boot_continuation_prompt(entry: dict[str, Any], runtime_id: str) -> str:
 
             if not claude_turn_can_continue(runtime_id, env.get("CLAUDE_CONFIG_DIR") or "", requested_at, boot_at):
                 result = ""
-    print(result, file=sys.stderr)
-    return result
+    print((result, vibe_turn_to_watch), file=sys.stderr)
+    return result, vibe_turn_to_watch
 
 
 def session_restore_context(
@@ -3002,32 +3007,47 @@ def close_launching_kitty_window() -> bool:
     return True
 
 
-def _submit_cline_boot_prompt(tmux_name: str, prompt: str) -> bool:
-    """Submit a continuation only in the new detached Cline pane's chat composer.
+def _submit_boot_prompt(
+    tmux_name: str, prompt: str, *, vibe_interrupted: Callable[[], bool] | None = None,
+) -> bool:
+    """Submit a continuation to the newly restored detached pane's empty composer.
 
-    Parameters: tmux_name - exact restored session name; prompt - continuation text.
+    Parameters: tmux_name - exact restored session name; prompt - continuation text;
+        vibe_interrupted - optional native interruption check for a Vibe composer.
     Returns: whether tmux delivered the input to the pane.
     """
-    print(f"tmux_name={tmux_name} prompt={prompt}", file=sys.stderr)
+    print(f"tmux_name={tmux_name} prompt={prompt} vibe_interrupted={vibe_interrupted}", file=sys.stderr)
     target = f"={tmux_name}:0.0"
-    deadline = time.monotonic() + 10
+    deadline = time.monotonic() + (15 if vibe_interrupted is not None else 10)
     submitted = False
+    first_pane = None
     try:
         while time.monotonic() < deadline:
             snapshot = subprocess.run(
                 ["tmux", "display-message", "-p", "-t", target,
-                 "#{pane_id} #{pane_pid} #{session_attached}", ";",
+                 "#{pane_id} #{pane_pid} #{session_attached} #{alternate_on}", ";",
                  "capture-pane", "-p", "-t", target],
                 capture_output=True, text=True, errors="replace", timeout=2, check=False,
             )
             metadata, _, screen = snapshot.stdout.partition("\n")
-            pane = re.fullmatch(r"(%[0-9]+) ([0-9]+) 0", metadata)
+            pane = re.fullmatch(r"(%[0-9]+) ([0-9]+) 0 ([01])", metadata)
             if snapshot.returncode or pane is None:
                 break
-            if {"Ask anything...", "Plan something..."}.intersection(
-                line.strip() for line in screen.splitlines()[-8:]
-            ):
-                pane_id, pane_pid = pane.groups()
+            pane_id, pane_pid, alternate_screen = pane.groups()
+            if first_pane is None:
+                first_pane = (pane_id, pane_pid)
+            elif (pane_id, pane_pid) != first_pane:
+                break
+            lines = [line.strip() for line in screen.splitlines()[-8:]]
+            if vibe_interrupted is None:
+                ready = "Ask anything..." in lines or "Plan something..." in lines
+            else:
+                empty_composer = any(
+                    middle == ">" and top.startswith("─") and bottom.startswith("─")
+                    for top, middle, bottom in zip(lines, lines[1:], lines[2:])
+                )
+                ready = alternate_screen == "1" and empty_composer and vibe_interrupted()
+            if ready:
                 send = " ; ".join((
                     shlex.join(["send-keys", "-t", pane_id, "-l", prompt]),
                     shlex.join(["send-keys", "-t", pane_id, "Enter"]),
@@ -3038,13 +3058,15 @@ def _submit_cline_boot_prompt(tmux_name: str, prompt: str) -> bool:
                     f"#{{&&:#{{==:#{{pane_pid}},{pane_pid}}},"
                     "#{&&:#{==:#{pane_dead},0},#{==:#{pane_in_mode},0}}}}"
                 )
+                if vibe_interrupted is not None:
+                    guard = f"#{{&&:{guard},#{{alternate_on}}}}"
                 result = subprocess.run(
                     ["tmux", "if-shell", "-F", "-t", pane_id, guard, send],
                     capture_output=True, text=True, timeout=2, check=False,
                 )
                 submitted = result.returncode == 0 and result.stdout.strip() == "submitted"
                 break
-            time.sleep(0.2)
+            time.sleep(0.5 if vibe_interrupted is not None else 0.2)
     except (OSError, subprocess.TimeoutExpired):
         pass
     print(submitted, file=sys.stderr)
@@ -3143,6 +3165,8 @@ def restore_session(
                 )
     restore_path, restore_env = session_restore_context(entry, runtime_id)
     continuation = ""
+    vibe_turn_to_watch = ""
+    boot_at = 0
     if login_recovery:
         if not runtime_id or runtime_id in claimed_runtime_session_ids(
             str(entry.get("project_path") or ""), kind, exclude_session_id=session_id, root=root,
@@ -3151,7 +3175,8 @@ def restore_session(
             print(False, file=sys.stderr)
             return False
         if validated_stored_id or runtime_id != stored_id:
-            continuation = boot_continuation_prompt(entry, runtime_id)
+            boot_at = time.time_ns() - time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+            continuation, vibe_turn_to_watch = _boot_continuation(entry, runtime_id, boot_at)
     if kind == "vibe" and runtime_id:
         restore_env["ACC_VIBE_SESSION_ID"] = session_id
     restore_command = build_restore_command(
@@ -3176,6 +3201,7 @@ def restore_session(
         restore_env,
         restore_command,
     )
+    reopened_at_ns = time.time_ns() if vibe_turn_to_watch else 0
     if live:
         try:
             result = subprocess.run(
@@ -3206,13 +3232,27 @@ def restore_session(
             # Cline 3 discards positional prompts on --id resume. Deliver the
             # prompt after its chat composer opens and retain the same workflow.
             submitted_at = time.time_ns()
-            if _submit_cline_boot_prompt(tmux_name, continuation):
+            if _submit_boot_prompt(tmux_name, continuation):
                 plan = workflow_request_source(entry)
                 if plan is not None:
                     update_workflow_recovery(plan, boot_continuation_ns=submitted_at)
                 logger.info("session boot continuation requested id=%s", session_id)
             else:
                 logger.warning("Cline boot continuation did not reach a detached chat pane id=%s", session_id)
+        elif vibe_turn_to_watch:
+            from session_worktree import vibe_turn_recovery_state
+
+            submitted = _submit_boot_prompt(
+                tmux_name, BOOT_CONTINUATION_PROMPT,
+                vibe_interrupted=lambda: vibe_turn_recovery_state(
+                    runtime_id, vibe_turn_to_watch, restore_env.get("VIBE_HOME") or restore_env.get("CODEX_HOME") or "",
+                    boot_ns=boot_at, transcript_path=entry.get("vibe_transcript_path") or "",
+                    reopened_at_ns=reopened_at_ns,
+                ) == "prompt",
+            )
+            if submitted:
+                print(f"session boot continuation requested id={session_id} after Vibe ended its recovered turn",
+                      file=sys.stderr)
         elif continuation:
             logger.info("session boot continuation requested id=%s", session_id)
     print(rc == 0, file=sys.stderr)
