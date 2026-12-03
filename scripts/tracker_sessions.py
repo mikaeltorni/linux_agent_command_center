@@ -684,26 +684,41 @@ def _strip_flag_values(command: list[str], flags: frozenset[str]) -> list[str]:
     return result
 
 
-def _strip_vibe_resume_selectors(command: list[str]) -> list[str]:
-    """Remove saved native session selectors before Vibe restore chooses an ID.
+def _vibe_restore_prefix(command: list[str]) -> list[str]:
+    """Keep the Vibe executable and persistent options for interactive restore.
 
     Parameters: command - nonempty Vibe argv from the session registry.
-    Returns: the executable and all arguments other than old session selectors.
+    Returns: executable and options with their values, excluding old session selectors and prompt input.
     """
     print(f"command={command}", file=sys.stderr)
     executable, *arguments = command
     result = [executable]
-    resume_id_follows = False
-    for index, argument in enumerate(arguments):
+    omitted = {"-c", "--continue", "--resume", "-p", "--prompt", "--prompt-file"}
+    required_value = {
+        "--workdir", "--output", "--max-turns", "--max-price", "--max-tokens",
+        "--time-limit", "--prompt-file", "--system-prompt-file", "--output-dir",
+        "--agent", "--approval-policy", "--model", "--thinking", "--enabled-tools",
+        "--disabled-tools", "--add-dir", "--agent-socket",
+    }
+    optional_value = {"--resume", "-p", "--prompt", "--worktree"}
+    pending_option = ""
+    for argument in arguments:
         if argument == "--":
-            result.extend(arguments[index:])
             break
-        if resume_id_follows and not argument.startswith("-"):
-            resume_id_follows = False
+        if pending_option and (pending_option in required_value or not argument.startswith("-")):
+            if pending_option not in omitted:
+                result.append(argument)
+            pending_option = ""
             continue
-        resume_id_follows = argument == "--resume"
-        if (not resume_id_follows and argument not in {"-c", "--continue"}
-                and not argument.startswith("--resume=")):
+        pending_option = ""
+        if not argument.startswith("-"):
+            continue
+        option, assigned, _ = argument.partition("=")
+        if option.startswith("-p") and option != "-p":
+            continue
+        if not assigned and (option in required_value or option in optional_value):
+            pending_option = option
+        if option not in omitted:
             result.append(argument)
     print(result, file=sys.stderr)
     return result
@@ -747,9 +762,10 @@ def build_restore_command(
                 model_id,
             )
         launch_command = _command_with_model(kind, launch_command, model_id)
-    if kind == "vibe" and launch_command:
-        launch_command = _strip_vibe_resume_selectors(launch_command)
-    prefix = launch_command_prefix(launch_command)
+    prefix = (
+        _vibe_restore_prefix(launch_command)
+        if kind == "vibe" and launch_command else launch_command_prefix(launch_command)
+    )
     if kind in CODEX_STYLE_RESUME_KINDS:
         # Initial attachments already belong to the saved conversation.
         prefix = _strip_flag_values(prefix, frozenset({"--image", "-i"}))
@@ -768,8 +784,6 @@ def build_restore_command(
     command = list(prefix)
     if continuation_prompt and kind == "grok":
         command = [arg for arg in command if arg not in {"--single", "--single-turn", "-p", "--print"}]
-    elif continuation_prompt and kind == "vibe":
-        command = [arg for arg in command if arg != "-p"]
     elif continuation_prompt and kind == "claude":
         command = [arg for arg in command if arg not in {"-p", "--print", "--fork-session"}]
     elif continuation_prompt and kind == "opencode":
