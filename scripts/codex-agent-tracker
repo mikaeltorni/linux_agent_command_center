@@ -4079,7 +4079,11 @@ def runtime_session_id_exists(entry: dict, session_id: str) -> bool:
         return False
     kind = str(entry.get("kind") or "")
     bound_opencode_id = kind == "opencode" and runtime_id == entry.get("opencode_hook_session_id")
-    if not bound_opencode_id and runtime_id == str(entry.get("pre_launch_runtime_session_id") or "").strip():
+    options = {}
+    if kind == "cline":
+        _, options = cline_storage_options(list(entry.get("launch_command") or []))
+    if (not bound_opencode_id and runtime_id != options.get("--id")
+            and runtime_id == str(entry.get("pre_launch_runtime_session_id") or "").strip()):
         print(False, file=sys.stderr)
         return False
     project_path = str(entry.get("project_path") or "")
@@ -4132,7 +4136,6 @@ def runtime_session_id_exists(entry: dict, session_id: str) -> bool:
         from acc_runtime_history import cline_local_session_exists
 
         cline_env = cline_clean_env({**os.environ, **launch_env})
-        _, options = cline_storage_options(list(entry.get("launch_command") or []))
         cwd = Path(project_path).absolute()
         if options.get("--config"):
             cline_env["CLINE_DIR"] = str(cwd / options["--config"])
