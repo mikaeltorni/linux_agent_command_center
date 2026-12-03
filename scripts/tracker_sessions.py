@@ -891,6 +891,16 @@ def boot_continuation_prompt(entry: dict[str, Any], runtime_id: str) -> str:
                     or (native[2] == "turn_aborted" and not interrupted_by_shutdown)
                     or codex_thread_has_active_goal(entry)):
                 result = ""
+        elif kind == "opencode":
+            from acc_runtime_history import opencode_recovery_turn_state
+
+            env = entry.get("launch_env") or {}
+            data_home = Path(env.get("XDG_DATA_HOME") or Path.home() / ".local/share").expanduser()
+            native_state = opencode_recovery_turn_state(
+                data_home / "opencode" / "opencode.db", runtime_id, request.get("turn_id", ""), boot_at,
+            )
+            if native_state != "open" and not (native_state == "interrupted" and interrupted_by_shutdown):
+                result = ""
     print(result, file=sys.stderr)
     return result
 

@@ -4,7 +4,9 @@ from __future__ import annotations
 import json
 import math
 import sqlite3
+import sys
 from collections.abc import Callable, Iterable, Iterator
+from contextlib import closing
 from pathlib import Path
 
 from acc_token_usage import harness_kind_for_root, parse_timestamp, resolve_usage_home
@@ -365,6 +367,68 @@ def opencode_spans(path: Path) -> list[Span]:
             if start is not None and end is not None and 0 < start < end < 32_503_680_000:
                 result.append((f"opencode:{key}", start, end))
     print(result)
+    return result
+
+
+def opencode_recovery_turn_state(path: Path, session_id: str, turn_id: str, boot_ns: int) -> str:
+    """Read the state of the latest saved OpenCode prompt for boot recovery.
+
+    Parameters: path - native SQLite database; session_id - exact session id;
+        turn_id - ACC's saved user message id; boot_ns - current boot time.
+    Returns: open, interrupted, or an empty string when ineligible.
+    """
+    print(f"path={path} session_id={session_id} turn_id={turn_id} boot_ns={boot_ns}", file=sys.stderr)
+    if not turn_id:
+        print("", file=sys.stderr)
+        return ""
+    try:
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=1)) as db:
+            db.execute("BEGIN")
+            user = db.execute("""
+                SELECT id, time_created FROM message
+                WHERE session_id = ? AND json_extract(data, '$.role') = 'user'
+                ORDER BY time_created DESC, id DESC LIMIT 1
+            """, (session_id,)).fetchone()
+            if not user or user[0] != turn_id or not 0 < user[1] * 1_000_000 < boot_ns:
+                print("", file=sys.stderr)
+                return ""
+            last_reply = db.execute("""
+                SELECT id, time_created, json_extract(data, '$.finish'),
+                       json_extract(data, '$.time.completed'), json_extract(data, '$.error.name')
+                FROM message WHERE session_id = ? AND json_extract(data, '$.role') = 'assistant'
+                  AND json_extract(data, '$.parentID') = ?
+                ORDER BY time_created DESC, id DESC LIMIT 1
+            """, (session_id, turn_id)).fetchone()
+            if last_reply is None:
+                print("open", file=sys.stderr)
+                return "open"
+            message_id, created, finish, completed, error = last_reply
+            tools = db.execute("""
+                SELECT json_extract(data, '$.tool'), json_extract(data, '$.state.status'),
+                       json_extract(data, '$.metadata.providerExecuted'),
+                       json_extract(data, '$.state.metadata.interrupted')
+                FROM part WHERE session_id = ? AND message_id = ? AND json_extract(data, '$.type') = 'tool'
+            """, (session_id, message_id)).fetchall()
+    except (OSError, sqlite3.Error, TypeError, ValueError):
+        print("", file=sys.stderr)
+        return ""
+    waiting_for_input = any(
+        tool in {"question", "plan_exit"} and (status in {"pending", "running"} or bool(interrupted))
+        for tool, status, _, interrupted in tools
+    )
+    has_tool_calls = any(
+        not provider_executed and not (status == "error" and interrupted)
+        for _, status, provider_executed, interrupted in tools
+    )
+    result = ""
+    if not waiting_for_input and type(created) is int and 0 < created * 1_000_000 < boot_ns:
+        if (error == "MessageAbortedError" and type(completed) is int
+                and created <= completed and completed * 1_000_000 < boot_ns):
+            result = "interrupted"
+        elif (not error and finish != "error"
+                and (not completed or not finish or finish in ("tool-calls", "unknown") or has_tool_calls)):
+            result = "open"
+    print(result, file=sys.stderr)
     return result
 
 
