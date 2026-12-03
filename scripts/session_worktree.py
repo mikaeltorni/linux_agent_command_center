@@ -54,6 +54,60 @@ def _session_files(session_id: str, codex_home: str) -> list[Path]:
         return []
 
 
+def latest_provider_rollout_turn(session_id: str, codex_home: str) -> tuple[str, float, str] | None:
+    """Read the latest native turn boundary for a registered provider rollout.
+
+    Parameters: session_id - exact conversation ID; codex_home - saved provider home.
+    Returns: native turn ID, start epoch and final lifecycle event, or None without a unique rollout.
+    """
+    print(f"session_id={session_id} codex_home={codex_home}", file=sys.stderr)
+    from agent_workflow_status import parse_native_workflow_event
+
+    result = None
+    if not re.fullmatch(r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}", session_id):
+        print(result, file=sys.stderr)
+        return result
+    paths = _session_files(session_id, codex_home)
+    if len(paths) != 1:
+        print(result, file=sys.stderr)
+        return result
+    try:
+        with paths[0].open(encoding="utf-8") as stream:
+            meta = json.loads(stream.readline())
+            if meta.get("type") != "session_meta" or (meta.get("payload") or {}).get("id") != session_id:
+                print(result, file=sys.stderr)
+                return result
+            for line in stream:
+                if not any(marker in line for marker in ('"task_started"', '"task_complete"', '"turn_aborted"', '"thread_rolled_back"')):
+                    continue
+                try:
+                    item = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(item, dict) or item.get("type") != "event_msg":
+                    continue
+                payload = item.get("payload")
+                if not isinstance(payload, dict):
+                    continue
+                if payload.get("type") == "thread_rolled_back":
+                    result = None
+                    continue
+                if result and payload.get("type") in {"task_complete", "turn_aborted"} and not payload.get("turn_id"):
+                    item["payload"] = {**payload, "turn_id": result[0]}
+                event = parse_native_workflow_event(item)
+                if event is None:
+                    continue
+                selector, turn_id, timestamp, _continued = event
+                if selector == "task_started":
+                    result = (turn_id, timestamp, selector)
+                elif result and result[0] == turn_id:
+                    result = (turn_id, result[1], selector)
+    except (OSError, ValueError, AttributeError):
+        result = None
+    print(result, file=sys.stderr)
+    return result
+
+
 def _decode_json_string(value: str) -> str:
     """Decode a JSON-escaped string captured from a rollout payload."""
     try:

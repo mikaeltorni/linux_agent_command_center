@@ -843,8 +843,16 @@ def boot_continuation_prompt(entry: dict[str, Any], runtime_id: str) -> str:
         result = BOOT_CONTINUATION_PROMPT
         if kind in LAUNCHER_MODEL_KINDS:
             from agent_status_publisher import codex_thread_has_active_goal
+            from session_worktree import latest_provider_rollout_turn
 
-            if codex_thread_has_active_goal(entry):
+            provider_home = str((entry.get("launch_env") or {}).get("CODEX_HOME") or "")
+            native = latest_provider_rollout_turn(runtime_id, provider_home)
+            workflow_turn = request.get("turn_id")
+            if (not native or (workflow_turn and native[0] != workflow_turn)
+                    or not 0 < native[1] * 1_000_000_000 < boot_at
+                    or native[2] == "task_complete"
+                    or (native[2] == "turn_aborted" and not interrupted_by_shutdown)
+                    or codex_thread_has_active_goal(entry)):
                 result = ""
     print(result, file=sys.stderr)
     return result
