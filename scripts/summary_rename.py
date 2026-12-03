@@ -52,6 +52,37 @@ def session_for_outline(note_id: str, *, root: Path | None = None) -> dict | Non
     return result
 
 
+def word_left(value: str, cursor: int) -> int:
+    """Return the start of the current or previous whitespace-delimited word.
+
+    Parameters: value - draft text; cursor - current caret offset.
+    Returns: the caret offset at the word start.
+    """
+    print(f'value={value} cursor={cursor}')
+    while cursor > 0 and value[cursor - 1].isspace():
+        cursor -= 1
+    while cursor > 0 and not value[cursor - 1].isspace():
+        cursor -= 1
+    print(cursor)
+    return cursor
+
+
+def word_right(value: str, cursor: int) -> int:
+    """Return the start of the next whitespace-delimited word.
+
+    Parameters: value - draft text; cursor - current caret offset.
+    Returns: the caret offset past the current word and any following spaces.
+    """
+    print(f'value={value} cursor={cursor}')
+    end = len(value)
+    while cursor < end and not value[cursor].isspace():
+        cursor += 1
+    while cursor < end and value[cursor].isspace():
+        cursor += 1
+    print(cursor)
+    return cursor
+
+
 class SummaryEditor:
     """Hold the edited description independently of terminal input."""
     def __init__(self, session_id: str, initial: str):
@@ -64,52 +95,147 @@ class SummaryEditor:
         self.session_id = session_id
         self.value = initial
         self.cursor = len(initial)
+        self.anchor = None
+        print(None)
+
+    def selection(self) -> tuple[int, int] | None:
+        """Return the active selection range, if any.
+
+        Parameters: self - editor.
+        Returns: (low, high) caret bounds, or None when nothing is selected.
+        """
+        print(f'self={object.__repr__(self)}')
+        if self.anchor is None or self.anchor == self.cursor:
+            result = None
+        else:
+            result = (min(self.anchor, self.cursor), max(self.anchor, self.cursor))
+        print(result)
+        return result
+
+    def _move(self, target: int, *, select: bool) -> None:
+        """Move the caret, extending or clearing the selection.
+
+        Parameters: self - editor; target - new caret offset; select - whether
+            Shift held during the move extends the selection.
+        Returns: None.
+        """
+        print(f'self={object.__repr__(self)} target={target} select={select}')
+        if select:
+            if self.anchor is None:
+                self.anchor = self.cursor
+            self.cursor = target
+        else:
+            self.anchor = None
+            self.cursor = target
+        print(None)
+
+    def _delete_selection(self) -> None:
+        """Remove the active selection and place the caret at its start.
+
+        Parameters: self - editor.
+        Returns: None.
+        """
+        print(f'self={object.__repr__(self)}')
+        selected = self.selection()
+        if selected is not None:
+            low, high = selected
+            self.value = self.value[:low] + self.value[high:]
+            self.cursor = low
+            self.anchor = None
         print(None)
 
     def key(self, symbol: str, text: str) -> tuple[str, str]:
         """Apply a decoded key and report whether editing should finish.
 
-        Parameters: self - editor; symbol - X11 key name; text - decoded text.
+        Parameters: self - editor; symbol - X11 key name with Ctrl/Alt/Shift
+            prefixes; text - decoded text.
         Returns: action and current draft.
         """
         print(f'self={object.__repr__(self)} symbol={symbol} text={text}')
-        if symbol in ('Return', 'KP_Enter'):
+        modifiers = set()
+        base = symbol.lower()
+        for prefix in ('ctrl+', 'alt+', 'shift+'):
+            if prefix in base:
+                modifiers.add(prefix[:-1])
+                base = base.replace(prefix, '')
+        if base in ('return', 'kp_enter'):
             result = ('save', self.value)
-        elif symbol == 'Escape':
+        elif base == 'escape':
             result = ('cancel', self.value)
-        else:
-            if symbol == 'Left':
-                self.cursor = max(0, self.cursor - 1)
-            elif symbol == 'Right':
-                self.cursor = min(len(self.value), self.cursor + 1)
-            elif symbol in ('Home', 'Ctrl+a'):
-                self.cursor = 0
-            elif symbol in ('End', 'Ctrl+e'):
-                self.cursor = len(self.value)
-            elif symbol == 'Ctrl+u':
-                self.value = self.value[self.cursor:]
-                self.cursor = 0
-            elif symbol == 'BackSpace' and self.cursor:
+        elif base in ('left', 'right', 'home', 'end') or (
+            'ctrl' in modifiers and base in ('a', 'e')
+        ) or ('alt' in modifiers and base in ('b', 'f')):
+            word_jump = ('ctrl' in modifiers or 'alt' in modifiers) and base in ('left', 'right', 'b', 'f')
+            if base in ('left', 'b'):
+                target = word_left(self.value, self.cursor) if word_jump else max(0, self.cursor - 1)
+            elif base in ('right', 'f'):
+                target = word_right(self.value, self.cursor) if word_jump else min(len(self.value), self.cursor + 1)
+            elif base in ('home', 'a'):
+                target = 0
+            else:
+                target = len(self.value)
+            self._move(target, select='shift' in modifiers)
+            result = ('edit', self.value)
+        elif base == 'backspace' or ('ctrl' in modifiers and base == 'w'):
+            if self.selection() is not None:
+                self._delete_selection()
+            elif 'ctrl' in modifiers:
+                start = word_left(self.value, self.cursor)
+                self.value = self.value[:start] + self.value[self.cursor:]
+                self.cursor = start
+            elif self.cursor:
                 self.value = self.value[:self.cursor - 1] + self.value[self.cursor:]
                 self.cursor -= 1
-            elif symbol == 'Delete':
+            result = ('edit', self.value)
+        elif base == 'delete':
+            if self.selection() is not None:
+                self._delete_selection()
+            elif 'ctrl' in modifiers:
+                end = word_right(self.value, self.cursor)
+                self.value = self.value[:self.cursor] + self.value[end:]
+            elif self.cursor < len(self.value):
                 self.value = self.value[:self.cursor] + self.value[self.cursor + 1:]
-            elif text and text.isprintable() and not symbol.startswith('Ctrl+'):
-                available = 180 - len(self.value)
-                inserted = text[:available]
-                self.value = self.value[:self.cursor] + inserted + self.value[self.cursor:]
-                self.cursor += len(inserted)
+            result = ('edit', self.value)
+        elif 'ctrl' in modifiers and base == 'u':
+            if self.selection() is not None:
+                self._delete_selection()
+            else:
+                self.value = self.value[self.cursor:]
+                self.cursor = 0
+            result = ('edit', self.value)
+        elif 'ctrl' in modifiers and base == 'k':
+            if self.selection() is not None:
+                self._delete_selection()
+            else:
+                self.value = self.value[:self.cursor]
+            result = ('edit', self.value)
+        elif text and text.isprintable() and 'ctrl' not in modifiers and 'alt' not in modifiers:
+            self._delete_selection()
+            available = 180 - len(self.value)
+            inserted = text[:available]
+            self.value = self.value[:self.cursor] + inserted + self.value[self.cursor:]
+            self.cursor += len(inserted)
+            result = ('edit', self.value)
+        else:
             result = ('edit', self.value)
         print(result)
         return result
 
     def render(self) -> str:
-        """Render the live draft with an insertion caret.
+        """Render the live draft with an insertion caret and selection bounds.
 
         Parameters: self - editor.
-        Returns: draft text with its current caret position.
+        Returns: draft text with its current caret and selection markers.
         """
         print(f'self={object.__repr__(self)}')
-        result = self.value[:self.cursor] + '▏' + self.value[self.cursor:]
+        selected = self.selection()
+        if selected is None:
+            result = self.value[:self.cursor] + '▏' + self.value[self.cursor:]
+        else:
+            low, high = selected
+            if self.cursor <= low:
+                result = self.value[:low] + '▏▌' + self.value[low:high] + '▐' + self.value[high:]
+            else:
+                result = self.value[:low] + '▌' + self.value[low:high] + '▐▏' + self.value[high:]
         print(result)
         return result

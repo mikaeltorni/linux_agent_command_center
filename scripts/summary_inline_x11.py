@@ -6,6 +6,7 @@ import socket
 from summary_rename import SummaryEditor, session_for_outline, rename_summary
 
 SHIFT_MASK = 1
+CONTROL_MASK = 4
 MOD1_MASK = 8  # X11 Mod1, normally Alt: Alt+left-click syncs the failover target
 LOCK_MASKS = (0, 2, 16, 18)  # CapsLock and NumLock combinations
 
@@ -69,8 +70,16 @@ def decode_key(lib, event):
     elif 0xA0 <= symbol.value <= 0xFF:
         text = chr(symbol.value)
     symbol_name = (name or b'').decode('ascii', errors='replace')
-    if event.state & 4:
-        symbol_name = 'Ctrl+' + symbol_name.lower()
+    modifiers = []
+    if event.state & CONTROL_MASK:
+        modifiers.append('Ctrl')
+    if event.state & MOD1_MASK:
+        modifiers.append('Alt')
+    # Shift is already reflected in printable text; only non-text keys need it.
+    if event.state & SHIFT_MASK and (not text or not text.isprintable()):
+        modifiers.append('Shift')
+    if modifiers:
+        symbol_name = '+'.join(modifiers) + '+' + symbol_name.lower()
     result = (symbol_name, text)
     print(result)
     return result
@@ -170,10 +179,11 @@ class InlineSummaryController:
             if event.type != 2:
                 continue
             symbol, text = decode_key(self.lib, event.key)
+            base_key = symbol.split('+')[-1].lower()
             if self.editor is None:
-                if symbol in ('F2', 'F3'):
+                if base_key in ('f2', 'f3'):
                     host = next((h for h in frames.values() if h.spec.x11_id == event.key.window), None)
-                    if host is not None and symbol == 'F2':
+                    if host is not None and base_key == 'f2':
                         self.begin(host, clear=bool(event.key.state & SHIFT_MASK))
                     elif host is not None and event.key.state in LOCK_MASKS:
                         request_session_review(host.spec.note_id)
