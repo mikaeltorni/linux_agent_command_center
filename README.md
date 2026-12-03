@@ -2310,7 +2310,8 @@ can also recover an uncaptured conversation ID when exactly one native
 rollout matches the recorded launch. Sessions without a unique identity stay
 available for manual recovery. An eligible interrupted turn gets a
 short continuation prompt in the saved conversation and keeps its existing
-workflow plan. Vibe handles recoverable open turns natively. ACC sends a
+workflow plan. An abort recorded while the system is shutting down remains
+eligible after reboot. Vibe handles recoverable open turns natively. ACC sends a
 continuation when Vibe's saved turn records a retryable provider failure or
 an interruption by the runtime. Completed work, canceled Vibe turns and
 OpenCode turns awaiting input reopen without an added prompt. Ordinary manual
