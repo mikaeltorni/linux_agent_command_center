@@ -568,7 +568,7 @@ def record_workflow_completion(
 
     Parameters: source - absolute assigned plan; completed_at - actual end epoch;
         outcome - Complete or Interrupted; shutdown_interrupted - OS shutdown
-        was observed when the turn was interrupted.
+        was observed at this specific completion time.
     Returns: whether a new end checkpoint was written for the current request.
     """
     print(f'source={source} completed_at={completed_at} outcome={outcome} shutdown_interrupted={shutdown_interrupted}')
@@ -587,16 +587,16 @@ def record_workflow_completion(
                 return False
             same_request = previous.get('requested_at_ns') == requested
             prior_end = previous.get('completed_at_ns', 0) if same_request else 0
-            prior_shutdown = same_request and previous.get('shutdown_interrupted') is True
             new_shutdown_evidence = (
                 shutdown_interrupted and outcome == 'Interrupted'
-                and previous.get('outcome') == 'Interrupted' and not prior_shutdown
+                and previous.get('outcome') == 'Interrupted'
+                and previous.get('shutdown_interrupted') is not True
             )
             if prior_end > ended_ns or (prior_end == ended_ns and not new_shutdown_evidence):
                 print(False)
                 return False
             completion = {'requested_at_ns': requested, 'completed_at_ns': ended_ns, 'outcome': outcome}
-            if outcome == 'Interrupted' and (shutdown_interrupted or prior_shutdown):
+            if outcome == 'Interrupted' and shutdown_interrupted:
                 completion['shutdown_interrupted'] = True
             _write_workflow_completion(plan, completion)
     except OSError:
