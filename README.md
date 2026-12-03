@@ -2373,6 +2373,7 @@ journal can close the workflow during login or native reopen.
 If Vibe ends the same turn during login reopen because there is no work left
 to replay or the app server retired the turn on restart, ACC waits briefly for
 an empty composer in the new detached pane and submits a continuation there.
+Blank rows in Vibe's multiline composer count as empty.
 ACC can also continue work after a saved retryable provider failure. For a
 truncated stream, a connection failure without an HTTP response, or an
 interruption without a recognized restart reason, ACC can confirm shutdown
