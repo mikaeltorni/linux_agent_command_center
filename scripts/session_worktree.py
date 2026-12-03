@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 from collections import Counter
 from pathlib import Path
 from typing import Any, Iterable
@@ -840,6 +841,55 @@ def _vibe_json_records(files: Iterable[Path], *, tail_only: bool) -> Iterable[di
                     continue
             if isinstance(entry, dict):
                 yield entry
+
+
+def vibe_turn_can_continue(session_id: str, turn_id: str, vibe_home: str) -> bool:
+    """Check whether Vibe needs a new turn to recover from a saved failure.
+
+    Parameters: session_id - exact native conversation; turn_id - last ACC turn;
+        vibe_home - Vibe home saved at launch.
+    Returns: whether the same native turn ended on a recoverable failure.
+    """
+    print(f"session_id={session_id} turn_id={turn_id} vibe_home={vibe_home}", file=sys.stderr)
+    if not turn_id or not re.fullmatch(r"[a-fA-F0-9-]{36}", session_id):
+        print(False, file=sys.stderr)
+        return False
+    home = Path(vibe_home or Path.home() / ".vibe").expanduser()
+    root = home / "logs" / "session" / "unified" / session_id
+    try:
+        pointer = json.loads((root / "CURRENT").read_text(encoding="utf-8"))
+        generation = pointer["generation"]
+        if not re.fullmatch(r"[0-9]+", generation) or pointer["session_id"] != session_id:
+            print(False, file=sys.stderr)
+            return False
+        checkpoint = json.loads(
+            (root / "generations" / generation / "projection-state.json").read_text(encoding="utf-8")
+        )
+        projection = checkpoint["snapshot"]
+        for record in _vibe_json_records(sorted((root / "journal").glob("*.jsonl")), tail_only=False):
+            if record["sequence"] > checkpoint["snapshot_sequence"] and record["type"] == "projection_delta":
+                for delta in record["payload"]["delta"]:
+                    if isinstance(delta.get("state"), dict):
+                        projection = delta["state"]
+        turn = projection.get("latestTurn") or {}
+        if (turn.get("id") != turn_id or turn.get("sessionId") != session_id
+                or projection.get("activeCallbacks") or (projection.get("turnQueue") or {}).get("items")):
+            print(False, file=sys.stderr)
+            return False
+        reason = turn.get("reason")
+        error = turn.get("error") or {}
+        http_status = (error.get("details") or {}).get("httpStatus")
+        result = (
+            turn.get("status") == "interrupted" and bool(reason)
+            and reason not in {"client interrupt", "approval cancel_turn"}
+        ) or (
+            turn.get("status") == "failed" and error.get("code") == "model_stream_failed"
+            and type(http_status) is int and (http_status == 408 or 500 <= http_status <= 599)
+        )
+    except (OSError, UnicodeError, ValueError, TypeError, KeyError, AttributeError):
+        result = False
+    print(result, file=sys.stderr)
+    return result
 
 
 def _tail_text(path: Path, max_bytes: int = _TAIL_BYTES) -> str:

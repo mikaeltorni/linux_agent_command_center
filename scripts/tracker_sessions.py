@@ -82,6 +82,10 @@ TRANSCRIPT_WORKTREE_KINDS = frozenset({"claude", "grok", "vibe"})
 # times". Plain ``codex`` is intentionally excluded: its wrapper execs the raw
 # CLI with no injected model, so its resume argv must still carry ``-m``.
 LAUNCHER_MODEL_KINDS = frozenset({"qwen", "openrouter", "nvidia", "api"})
+BOOT_CONTINUATION_PROMPT = (
+    "Continue the interrupted work in this conversation. Use the existing workflow plan "
+    "and check the current state before repeating any action."
+)
 # Only the compatibility project-wide label expires. A keyed label belongs to
 # one launch session and remains its authoritative initialization title.
 FEATURE_LABEL_TTL_SECONDS = 2 * 60 * 60
@@ -686,15 +690,18 @@ def build_restore_command(
     *,
     runtime_session_id: str = "",
     resume_path: str = "",
+    continuation_prompt: str = "",
 ) -> list[str]:
     """Build agent argv that resumes in the session's default project.
 
     Parameters: entry - persisted ACC session metadata;
         runtime_session_id - native provider conversation identifier;
-        resume_path - primary checkout explicitly selected for Codex-style CLIs.
-    Returns: native resume argv without the initial prompt or its attachments.
+        resume_path - primary checkout explicitly selected for Codex-style CLIs;
+        continuation_prompt - new prompt for a verified interrupted turn.
+    Returns: native resume argv with any requested continuation prompt.
     """
-    print(f"entry={entry}, runtime_session_id={runtime_session_id}, resume_path={resume_path}")
+    print(f"entry={object.__repr__(entry)} runtime_session_id={runtime_session_id} "
+          f"resume_path={resume_path} continuation_prompt={continuation_prompt}", file=sys.stderr)
     kind = str(entry.get("kind") or "")
     raw_launch_command = list(entry.get("launch_command") or [])
     launch_command = _repair_launch_command_order(raw_launch_command)
@@ -732,6 +739,12 @@ def build_restore_command(
         return []
     runtime_id = str(runtime_session_id or "").strip()
     command = list(prefix)
+    if continuation_prompt and kind == "grok":
+        command = [arg for arg in command if arg not in {"--single", "--single-turn", "-p", "--print"}]
+    elif continuation_prompt and kind == "vibe":
+        command = [arg for arg in command if arg != "-p"]
+    elif continuation_prompt and kind == "claude":
+        command = [arg for arg in command if arg not in {"-p", "--print"}]
     if kind == "grok":
         if runtime_id:
             command.extend(["--resume", runtime_id])
@@ -764,8 +777,60 @@ def build_restore_command(
         command.append("resume")
         if runtime_id:
             command.append(runtime_id)
-    print(command)
+    if continuation_prompt and runtime_id and kind != "codex":
+        if kind == "cline" and not any(arg in {"-i", "--interactive"} for arg in command):
+            command.append("-i")
+        if kind == "grok" or (kind == "opencode" and "run" not in prefix[1:]):
+            command.append("--prompt")
+        command.append(continuation_prompt)
+    print(command, file=sys.stderr)
     return command
+
+
+def boot_continuation_prompt(entry: dict[str, Any], runtime_id: str) -> str:
+    """Choose whether login can safely submit a new turn in a known conversation.
+
+    Parameters: entry - saved ACC session metadata; runtime_id - resolved native id.
+    Returns: the continuation prompt, or an empty string for a regular reopen.
+    """
+    print(f"entry={object.__repr__(entry)} runtime_id={runtime_id}", file=sys.stderr)
+    from agent_workflow_status import read_workflow_completion, read_workflow_request, workflow_request_source
+
+    kind = entry.get("kind")
+    if (kind not in SESSION_KINDS or kind == "codex" or not runtime_id
+            or runtime_id != entry.get("runtime_session_id")
+            or TRANSFERRED_SOURCE_SESSION_TAG in (entry.get("session_tags") or ())):
+        print("", file=sys.stderr)
+        return ""
+    plan = workflow_request_source(entry)
+    if plan is None:
+        print("", file=sys.stderr)
+        return ""
+    request = read_workflow_request(plan)
+    requested_at = request.get("requested_at_ns", 0)
+    boot_at = time.time_ns() - time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+    if (not 0 < requested_at < boot_at or request.get("boot_continuation_ns", 0) >= boot_at
+            or request.get("mode") == "question" or request.get("awaiting_input")):
+        print("", file=sys.stderr)
+        return ""
+    completion = read_workflow_completion(plan)
+    ended = completion.get("requested_at_ns") == requested_at
+    result = ""
+    if kind == "vibe" and (not ended or completion.get("outcome") == "Interrupted"):
+        from session_worktree import vibe_turn_can_continue
+
+        env = entry.get("launch_env") or {}
+        if vibe_turn_can_continue(runtime_id, request.get("turn_id", ""), env.get("VIBE_HOME") or env.get("CODEX_HOME") or ""):
+            result = BOOT_CONTINUATION_PROMPT
+    elif not ended and kind != "vibe":
+        result = BOOT_CONTINUATION_PROMPT
+        if kind in LAUNCHER_MODEL_KINDS:
+            from agent_status_publisher import codex_thread_has_active_goal
+
+            if codex_thread_has_active_goal(entry):
+                result = ""
+    print(result, file=sys.stderr)
+    return result
 
 
 def session_restore_context(
@@ -2796,17 +2861,20 @@ def restore_session(
     runtime_id_resolver: Callable[[dict[str, Any]], str] | None = None,
     runtime_id_validator: Callable[[dict[str, Any], str], bool] | None = None,
     replace_live: bool = False,
+    boot_restore: bool = False,
 ) -> bool:
     """Resume a conversation, optionally inside an existing pane.
 
     Parameters: session_id - ACC registry id; root - optional state directory;
         runtime_session_id - explicit native id; runtime_id_resolver - fallback
         lookup; runtime_id_validator - exact native session check;
-        replace_live - whether to respawn a live pane.
+        replace_live - whether to respawn a live pane;
+        boot_restore - whether this request is a bulk login recovery.
     Returns: whether the requested session is available or was restored.
     """
     print(f"session_id={session_id} root={root} runtime_session_id={runtime_session_id} "
-          f"runtime_id_resolver={runtime_id_resolver} runtime_id_validator={runtime_id_validator} replace_live={replace_live}")
+          f"runtime_id_resolver={runtime_id_resolver} runtime_id_validator={runtime_id_validator} "
+          f"replace_live={replace_live} boot_restore={boot_restore}", file=sys.stderr)
     entry = get_session(session_id, root=root)
     if not entry:
         print(False)
@@ -2823,19 +2891,19 @@ def restore_session(
     stored_id = str(entry.get("runtime_session_id") or "").strip()
     override_id = str(runtime_session_id or "").strip()
     runtime_id = override_id
+    validated_stored_id = False
     if not runtime_id and stored_id:
         assigned_id = assigned_runtime_session_id(entry)
+        validated_stored_id = runtime_id_validator is not None and runtime_id_validator(entry, stored_id)
         if assigned_id == stored_id:
             runtime_id = stored_id
-            if runtime_id_validator is not None and not runtime_id_validator(
-                entry, stored_id
-            ):
+            if runtime_id_validator is not None and not validated_stored_id:
                 logger.info(
                     "session restore retaining assigned runtime id=%s acc=%s",
                     stored_id,
                     session_id,
                 )
-        elif runtime_id_validator is None or runtime_id_validator(entry, stored_id):
+        elif runtime_id_validator is None or validated_stored_id:
             runtime_id = stored_id
         else:
             logger.info(
@@ -2860,6 +2928,15 @@ def restore_session(
                     session_id,
                 )
     restore_path, restore_env = session_restore_context(entry, runtime_id)
+    continuation = ""
+    if (not replace_live and entry.get("kind") != "codex" and validated_stored_id
+            and (boot_restore or os.environ.get("PHRASE_AUTOMATION_STARTUP_RESTORE") == "1")
+            and runtime_id == stored_id
+            and runtime_id not in claimed_runtime_session_ids(
+                str(entry.get("project_path") or ""), str(entry.get("kind") or ""),
+                exclude_session_id=session_id, root=root,
+            )):
+        continuation = boot_continuation_prompt(entry, runtime_id)
     restore_command = build_restore_command(
         entry,
         runtime_session_id=runtime_id,
@@ -2868,6 +2945,7 @@ def restore_session(
             if str(entry.get("kind") or "") in CODEX_STYLE_RESUME_KINDS
             else ""
         ),
+        continuation_prompt=continuation,
     )
     if not restore_command:
         logger.warning("session restore could not build resume command id=%s", session_id)
@@ -2905,7 +2983,9 @@ def restore_session(
             tmux_name,
             runtime_id or "(latest)",
         )
-    print(rc == 0)
+        if continuation:
+            logger.info("session boot continuation requested id=%s", session_id)
+    print(rc == 0, file=sys.stderr)
     return rc == 0
 
 
@@ -2942,7 +3022,14 @@ def restore_all_sessions(
     runtime_id_resolver: Callable[[dict[str, Any]], str] | None = None,
     runtime_id_validator: Callable[[dict[str, Any], str], bool] | None = None,
 ) -> int:
-    """Recreate every registry session whose tmux pane is currently missing."""
+    """Recreate missing tmux panes and continue eligible pre-boot turns.
+
+    Parameters: root - optional state directory; runtime_id_resolver - native
+        conversation lookup; runtime_id_validator - exact native session check.
+    Returns: count of available sessions restored from the registry.
+    """
+    print(f"root={root} runtime_id_resolver={runtime_id_resolver} "
+          f"runtime_id_validator={runtime_id_validator}", file=sys.stderr)
     restored = 0
     for entry in list_sessions(root=root):
         session_id = str(entry.get("id") or "")
@@ -2953,9 +3040,11 @@ def restore_all_sessions(
             root=root,
             runtime_id_resolver=runtime_id_resolver,
             runtime_id_validator=runtime_id_validator,
+            boot_restore=True,
         ):
             restored += 1
     logger.info("session restore complete count=%s", restored)
+    print(restored, file=sys.stderr)
     return restored
 
 
