@@ -2315,6 +2315,8 @@ shutdown remains eligible after reboot. When the live shutdown marker is
 missing, ACC checks the previous boot's system journal. The recovery window
 starts when logind initiates shutdown and ends when the system journal stops
 after `shutdown.target`, or at `shutdown.target` if no later stop is recorded.
+Shutdown evidence applies to the recorded interruption time. If the same workflow
+is interrupted again after a replay, ACC checks the new end independently.
 For Local, OpenRouter, NVIDIA, API, Grok, and OpenCode, ACC can also use the
 matching native turn's abort time if it missed the end event. Grok's native
 shutdown event can confirm the interruption on its own. Grok turns with a recorded
