@@ -999,6 +999,11 @@ def _vibe_json_records(files: Iterable[Path], *, tail_only: bool) -> Iterable[di
                 yield entry
 
 
+_VIBE_NO_REPLAY_WORK = "Interrupted: nothing was left to resume after the restart"
+_VIBE_RESTART_INTERRUPTION = "Interrupted after the app server restarted"
+_VIBE_INTENTIONAL_STOPS = frozenset({"client interrupt", "approval cancel_turn", "token_limit", "price_limit"})
+
+
 def vibe_turn_recovery_state(
     session_id: str, turn_id: str, vibe_home: str, *, boot_ns: int,
     shutdown_interrupted: bool = False, transcript_path: str = "", reopened_at_ns: int = 0,
@@ -1054,11 +1059,11 @@ def vibe_turn_recovery_state(
         started_before_boot = type(started_ms) is int and 0 < started_ms * 1_000_000 < boot_ns
         ended_ms = turn.get("completedAt")
         ended_ns = ended_ms * 1_000_000 if type(ended_ms) is int else 0
+        interrupted = status == "interrupted"
         if reopened_at_ns:
             interrupted_on_reopen = (
-                started_before_boot and ended_ns >= reopened_at_ns
-                and status == "interrupted"
-                and reason == "Interrupted: nothing was left to resume after the restart"
+                started_before_boot and ended_ns >= reopened_at_ns and interrupted
+                and reason in {_VIBE_NO_REPLAY_WORK, _VIBE_RESTART_INTERRUPTION}
             )
             result = ("prompt", 0) if interrupted_on_reopen else ("", 0)
             print(result, file=sys.stderr)
@@ -1082,16 +1087,16 @@ def vibe_turn_recovery_state(
             code in {"model_stream_incomplete", "incomplete_stream"}
             or (code == "model_stream_failed" and http_status is None)
         )
-        if (not shutdown_interrupted and ended_ns > 0
-                and (shutdown_stream_failure or (status == "interrupted" and not reason))):
+        interrupted_without_replay = interrupted and reason == _VIBE_NO_REPLAY_WORK
+        shutdown_candidate = shutdown_stream_failure or (
+            interrupted and reason not in _VIBE_INTENTIONAL_STOPS
+        )
+        if shutdown_candidate and not shutdown_interrupted and ended_ns > 0 and not interrupted_without_replay:
             shutdown_interrupted = previous_shutdown_interrupted(ended_ns, boot_ns)
-        recoverable_end = (
-            status == "interrupted" and (bool(reason) or shutdown_interrupted)
-            and reason not in {"client interrupt", "approval cancel_turn"}
-        ) or (
+        recoverable_end = interrupted_without_replay or (shutdown_candidate and shutdown_interrupted) or (
             status == "failed" and code == "model_stream_failed"
             and type(http_status) is int and (http_status == 408 or 500 <= http_status <= 599)
-        ) or (shutdown_stream_failure and shutdown_interrupted)
+        )
         result = ("prompt", 0) if recoverable_end else ("", 0)
     except (OSError, UnicodeError, ValueError, TypeError, KeyError, AttributeError):
         result = ("", 0)
