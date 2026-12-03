@@ -2320,11 +2320,13 @@ confirm the interruption on its own. Grok turns with a recorded
 completion, a manual cancellation, or an outstanding permission prompt stay
 idle. ACC reopens Vibe interactively with the recorded conversation ID. It
 replaces saved session selectors and removes the original positional prompt,
-`-p` or `--prompt` value, or `--prompt-file` option. Vibe handles
-recoverable open turns natively. ACC sends a continuation when Vibe's saved turn
-records a retryable provider failure or an interruption by the runtime. If a
-truncated stream or an interruption with no reason was recorded during
-shutdown, ACC can confirm it using Vibe's saved end time and the system journal.
+`-p` or `--prompt` value, or `--prompt-file` option. ACC reads the transcript
+directory reported by Vibe, including a custom session storage location. Older
+bookmarks without a reported path use the default transcript directory under
+`VIBE_HOME`. Vibe handles recoverable open turns natively. ACC sends a
+continuation when Vibe records a retryable provider failure or a runtime
+interruption. For a truncated stream or an interruption without a reason, ACC
+can confirm shutdown using Vibe's saved end time and the system journal.
 Vibe's ACC hook confirms the native conversation ID before recording the
 continuation and letting the prompt reach the model. A refused resume leaves the
 workflow checkpoint as it was. Completed work and canceled Vibe turns reopen
