@@ -2970,10 +2970,10 @@ removed a star — in
 changes per local day and user, so a user who stars and unstars on the same day
 cancels out, while a different remover keeps both visible: `daily.stars` counts
 gainers and `daily.minus_stars` counts removals, with `daily.star_actors`
-naming the `added` and `removed` usernames per day. In the AFK grid a removed
-star shows as a red `-★N` (-REDSTAR) in the removal date's cell, alongside
-the white `★N` gain when both occur on that day. Phrase
-Automation Notes reads the same ACC document for its activity log and
+naming the `added` and `removed` usernames per day. The AFK grid and
+Phrase Automation Notes calendars use a yellow `★N` for star gains and a
+red `★N` for removals. Both counts appear together when they share a date.
+Phrase Automation Notes reads the same ACC document for its activity log and
 -REDSTAR notifications; the notes file's legacy `github_activity` is unioned
 into ACC's source (deduped by event key), so removals that happened before
 ACC's poller started — the GitHub API cannot report those retroactively —
