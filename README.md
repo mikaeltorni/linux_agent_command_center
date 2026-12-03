@@ -3008,9 +3008,9 @@ cancels out, while a different remover keeps both visible: `daily.stars` counts
 gainers and `daily.minus_stars` counts removals, with `daily.star_actors`
 naming the `added` and `removed` usernames per day. The AFK grid and
 Phrase Automation Notes calendars use a yellow `★N` for star gains and a
-red `★N` for removals. In AFK, the counts sit at the left of the day cell
-and are centered vertically. When both counts appear together, the red star
-comes first.
+red `★N` for removals. In AFK, commits, tokens and agent time stay centered
+in the day cell. Stars are centered vertically near the quarter point on
+the left, with the red star first when both colors appear.
 Phrase Automation Notes reads the same ACC document for its activity log and
 -REDSTAR notifications; the notes file's legacy `github_activity` is unioned
 into ACC's source (deduped by event key), so removals that happened before
