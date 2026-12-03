@@ -371,6 +371,121 @@ class SummaryRenameTests(unittest.TestCase):
             self.assertIsNone(controller.editor)
         print(None)
 
+    def test_editor_ctrl_shift_arrows_select_whole_words(self):
+        """Select word by word with Ctrl+Shift+Left/Right and paint over it.
+
+        Parameters: self - the test case.
+        Returns: None.
+        """
+        print(f'self={object.__repr__(self)}')
+        editor = rename.SummaryEditor('test', 'alpha beta gamma')
+        editor.key('Ctrl+Shift+Left', '')
+        self.assertEqual(editor.cursor, 11)
+        self.assertEqual(editor.render(), 'alpha beta ▏▌gamma▐')
+        editor.key('Ctrl+Shift+Left', '')
+        self.assertEqual(editor.cursor, 6)
+        self.assertEqual(editor.render(), 'alpha ▏▌beta gamma▐')
+        editor.key('Ctrl+Shift+Left', '')
+        self.assertEqual(editor.cursor, 0)
+        self.assertEqual(editor.render(), '▏▌alpha beta gamma▐')
+        editor.key('Ctrl+Shift+Right', '')
+        self.assertEqual(editor.cursor, 6)
+        self.assertEqual(editor.render(), 'alpha ▏▌beta gamma▐')
+        editor.key('Ctrl+Shift+Right', '')
+        self.assertEqual(editor.cursor, 11)
+        self.assertEqual(editor.render(), 'alpha beta ▏▌gamma▐')
+        editor.key('z', 'z')
+        self.assertEqual(editor.value, 'alpha beta z')
+        self.assertEqual(editor.cursor, 12)
+        print(None)
+
+    def test_editor_ctrl_shift_home_end_a_e_select_to_bounds(self):
+        """Select to line start/end with Ctrl+Shift+Home/End/a/e and delete it.
+
+        Parameters: self - the test case.
+        Returns: None.
+        """
+        print(f'self={object.__repr__(self)}')
+        editor = rename.SummaryEditor('test', 'alpha beta')
+        editor.key('Ctrl+Shift+Home', '')
+        self.assertEqual(editor.cursor, 0)
+        self.assertEqual(editor.render(), '▏▌alpha beta▐')
+        editor.key('Ctrl+Shift+End', '')
+        self.assertEqual(editor.cursor, 10)
+        self.assertEqual(editor.render(), 'alpha beta▏')
+        editor.key('Ctrl+Shift+a', '')
+        self.assertEqual(editor.cursor, 0)
+        self.assertEqual(editor.render(), '▏▌alpha beta▐')
+        editor.key('Ctrl+Shift+e', '')
+        self.assertEqual(editor.cursor, 10)
+        self.assertIsNone(editor.selection())
+        second = rename.SummaryEditor('test', 'abc def')
+        second.key('Ctrl+Shift+Home', '')
+        second.key('BackSpace', '')
+        self.assertEqual(second.value, '')
+        third = rename.SummaryEditor('test', 'abc def')
+        third.key('Ctrl+Shift+a', '')
+        self.assertEqual(third.render(), '▏▌abc def▐')
+        third.key('Delete', '')
+        self.assertEqual(third.value, '')
+        print(None)
+
+    def test_decode_key_ctrl_shift_prefixes_for_all_navigation_keys(self):
+        """Decode Ctrl+Shift prefixes on arrows, Home and End alike.
+
+        Parameters: self - the test case.
+        Returns: None.
+        """
+        print(f'self={object.__repr__(self)}')
+        from summary_inline_x11 import decode_key, KeyEvent
+
+        def decode(state, name, keysym, payload):
+            lib = MagicMock()
+            def lookup(_event, buffer, _size, symbol_ptr, _unused):
+                buffer.raw = payload + b'\x00' * (64 - len(payload))
+                symbol_ptr._obj.value = keysym
+                return len(payload)
+            lib.XLookupString.side_effect = lookup
+            lib.XKeysymToString.return_value = name
+            event = KeyEvent()
+            event.state = state
+            return decode_key(lib, event)
+
+        self.assertEqual(decode(5, b'Left', 0xFF51, b''), ('Ctrl+Shift+left', ''))
+        self.assertEqual(decode(5, b'Right', 0xFF53, b''), ('Ctrl+Shift+right', ''))
+        self.assertEqual(decode(5, b'Home', 0xFF50, b''), ('Ctrl+Shift+home', ''))
+        self.assertEqual(decode(5, b'End', 0xFF57, b''), ('Ctrl+Shift+end', ''))
+        print(None)
+
+    def test_inline_editor_ctrl_shift_word_select_drives_rename(self):
+        """Select a word with Ctrl+Shift+Left through the X11 loop and retype it.
+
+        Parameters: self - the test case.
+        Returns: None.
+        """
+        print(f'self={object.__repr__(self)}')
+        import ctypes as C
+        from summary_inline_x11 import InlineSummaryController, Event
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sessions.record_session(kind='codex', project_path='/tmp/demo', project_name='demo', summary='alpha beta', tmux_name='acc-test', session_id='test', root=root)
+            lib, display, banner = MagicMock(), MagicMock(), MagicMock()
+            lib.XGrabKeyboard.return_value = 0
+            keys = [('F2', ''), ('Ctrl+Shift+Left', ''), ('z', 'z'), ('Return', '')]
+            lib.XPending.side_effect = [1] * len(keys) + [0]
+            source = Event()
+            source.key.type = 2
+            source.key.window = 42
+            source.key.state = 0
+            lib.XNextEvent.side_effect = lambda dpy, pointer: C.memmove(pointer, C.byref(source), C.sizeof(source))
+            controller = InlineSummaryController(display, lib, banner, MagicMock())
+            host = SimpleNamespace(spec=SimpleNamespace(x11_id=42, note_id='acc-test'), last_frame=None)
+            with patch('summary_inline_x11.session_for_outline', return_value={'id': 'test', 'summary': 'alpha beta'}), patch('summary_inline_x11.decode_key', side_effect=keys), patch('summary_inline_x11.rename_summary', side_effect=lambda session_id, text: rename.rename_summary(session_id, text, root=root)), patch('summary_rename.apply_session_window_title'):
+                controller.poll({'acc-test': host})
+            self.assertEqual(sessions.get_session('test', root=root)['summary'], 'alpha z')
+            self.assertIsNone(controller.editor)
+        print(None)
+
 if __name__ == '__main__':
     unittest.main()
 
