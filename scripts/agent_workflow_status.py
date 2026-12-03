@@ -10,7 +10,9 @@ import fcntl
 import json
 import os
 import re
+import subprocess
 import sys
+import time
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from html import escape
@@ -542,14 +544,17 @@ def _write_workflow_completion(plan: Path, completion: dict) -> None:
     print(None)
 
 
-def record_workflow_completion(source: str | Path, completed_at: float, outcome: str) -> bool:
+def record_workflow_completion(
+    source: str | Path, completed_at: float, outcome: str, *, shutdown_interrupted: bool = False,
+) -> bool:
     """Record an observed end under the same UI lock used for prompt starts.
 
     Parameters: source - absolute assigned plan; completed_at - actual end epoch;
-        outcome - Complete or Interrupted.
+        outcome - Complete or Interrupted; shutdown_interrupted - OS shutdown
+        was observed when the turn was interrupted.
     Returns: whether a new end checkpoint was written for the current request.
     """
-    print(f'source={source} completed_at={completed_at} outcome={outcome}')
+    print(f'source={source} completed_at={completed_at} outcome={outcome} shutdown_interrupted={shutdown_interrupted}')
     plan = _plan_path(source)
     if not plan.is_absolute() or outcome not in {'Complete', 'Interrupted'}:
         print(False)
@@ -560,12 +565,22 @@ def record_workflow_completion(source: str | Path, completed_at: float, outcome:
             fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
             requested = read_workflow_request_time(plan)
             previous = read_workflow_completion(plan)
-            if (not requested or ended_ns < requested
-                    or (previous.get('requested_at_ns') == requested
-                        and previous.get('completed_at_ns', 0) >= ended_ns)):
+            if not requested or ended_ns < requested:
+                print(False)
+                return False
+            same_request = previous.get('requested_at_ns') == requested
+            prior_end = previous.get('completed_at_ns', 0) if same_request else 0
+            prior_shutdown = same_request and previous.get('shutdown_interrupted') is True
+            new_shutdown_evidence = (
+                shutdown_interrupted and outcome == 'Interrupted'
+                and previous.get('outcome') == 'Interrupted' and not prior_shutdown
+            )
+            if prior_end > ended_ns or (prior_end == ended_ns and not new_shutdown_evidence):
                 print(False)
                 return False
             completion = {'requested_at_ns': requested, 'completed_at_ns': ended_ns, 'outcome': outcome}
+            if outcome == 'Interrupted' and (shutdown_interrupted or prior_shutdown):
+                completion['shutdown_interrupted'] = True
             _write_workflow_completion(plan, completion)
     except OSError:
         print(False)
@@ -574,17 +589,52 @@ def record_workflow_completion(source: str | Path, completed_at: float, outcome:
     return True
 
 
-def finish_registered_workflow(row: dict, completed_at: float, state_dir: Path,
-                               outcome: str = 'Complete') -> bool:
+def system_shutdown_in_progress() -> bool:
+    """Read system shutdown state without requesting any system action.
+
+    Parameters: none.
+    Returns: whether logind or the system manager confirms shutdown.
+    """
+    print("parameters=none", file=sys.stderr)
+    queries = (
+        (["busctl", "--system", "get-property", "org.freedesktop.login1",
+          "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "PreparingForShutdown"], "b true"),
+        (["systemctl", "--system", "is-system-running"], "stopping"),
+    )
+    for command, expected in queries:
+        try:
+            response = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                      stderr=subprocess.DEVNULL, text=True, timeout=1, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        if response.stdout.strip() == expected:
+            print(True, file=sys.stderr)
+            return True
+    print(False, file=sys.stderr)
+    return False
+
+
+def finish_registered_workflow(
+    row: dict, completed_at: float, state_dir: Path, outcome: str = 'Complete', *, live_end: bool = False,
+) -> bool:
     """End only the assigned session's UI workflow without altering its plan.
 
     Parameters: row - registered session; completed_at - native or hook end epoch;
-        state_dir - display payload directory; outcome - Complete or Interrupted.
+        state_dir - display payload directory; outcome - Complete or Interrupted;
+        live_end - whether the end came from a live hook or watcher.
     Returns: whether this session's end checkpoint advanced.
     """
-    print(f'row={object.__repr__(row)} completed_at={completed_at} state_dir={state_dir} outcome={outcome}')
+    print(f'row={object.__repr__(row)} completed_at={completed_at} state_dir={state_dir} outcome={outcome} live_end={live_end}')
     source = workflow_request_source(row)
-    result = source is not None and record_workflow_completion(source, completed_at, outcome)
+    shutdown_interrupted = (
+        source is not None and live_end and outcome == 'Interrupted'
+        and row.get('kind') not in {None, 'codex'}
+        and 0 <= time.time() - completed_at <= 10
+        and system_shutdown_in_progress()
+    )
+    result = source is not None and record_workflow_completion(
+        source, completed_at, outcome, shutdown_interrupted=shutdown_interrupted,
+    )
     if result:
         try:
             from acc_model_status_bar import publish_workflow_request
@@ -929,7 +979,7 @@ class NativeWorkflowStarts:
                     elif cursor['turn'] == event[1]:
                         cursor['active'] = False
                         finish_registered_workflow(cursor['row'], event[2], self.state_dir,
-                            'Interrupted' if event[0] == 'turn_aborted' else 'Complete')
+                            'Interrupted' if event[0] == 'turn_aborted' else 'Complete', live_end=not bootstrap)
                         if latest and latest[1] == event[1]:
                             latest = None
                 if latest:

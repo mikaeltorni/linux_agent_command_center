@@ -815,14 +815,22 @@ def boot_continuation_prompt(entry: dict[str, Any], runtime_id: str) -> str:
         return ""
     completion = read_workflow_completion(plan)
     ended = completion.get("requested_at_ns") == requested_at
+    interrupted_by_shutdown = (
+        ended and completion.get("outcome") == "Interrupted"
+        and completion.get("shutdown_interrupted") is True
+        and completion["completed_at_ns"] < boot_at
+    )
     result = ""
     if kind == "vibe" and (not ended or completion.get("outcome") == "Interrupted"):
         from session_worktree import vibe_turn_can_continue
 
         env = entry.get("launch_env") or {}
-        if vibe_turn_can_continue(runtime_id, request.get("turn_id", ""), env.get("VIBE_HOME") or env.get("CODEX_HOME") or ""):
+        if vibe_turn_can_continue(
+            runtime_id, request.get("turn_id", ""), env.get("VIBE_HOME") or env.get("CODEX_HOME") or "",
+            shutdown_interrupted=interrupted_by_shutdown,
+        ):
             result = BOOT_CONTINUATION_PROMPT
-    elif not ended and kind != "vibe":
+    elif kind != "vibe" and (not ended or interrupted_by_shutdown):
         result = BOOT_CONTINUATION_PROMPT
         if kind in LAUNCHER_MODEL_KINDS:
             from agent_status_publisher import codex_thread_has_active_goal
