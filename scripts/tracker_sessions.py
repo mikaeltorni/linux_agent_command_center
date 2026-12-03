@@ -1002,11 +1002,11 @@ def _boot_continuation(
                     )):
                 result = BOOT_CONTINUATION_PROMPT
     elif kind == "opencode":
-        from acc_runtime_history import opencode_recovery_turn_state
+        from acc_runtime_history import opencode_recovery_turn_state, opencode_session_database
 
-        data_home = Path(env.get("XDG_DATA_HOME") or Path.home() / ".local/share").expanduser()
         state, end_ns = opencode_recovery_turn_state(
-            data_home / "opencode" / "opencode.db", runtime_id, request.get("turn_id", ""), boot_at,
+            opencode_session_database(env.get("XDG_DATA_HOME") or ""),
+            runtime_id, request.get("turn_id", ""), boot_at,
         )
         if _native_turn_can_continue(
             state, end_ns, requested_at, boot_at, ended=ended, confirmed=interrupted_by_shutdown,

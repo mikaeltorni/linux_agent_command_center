@@ -338,6 +338,7 @@ GLOBAL_ENVIRONMENT: dict[str, str] = {
     "CLAUDE_CLARIFY_VOICE": "shared Claude and Vibe clarification voice (default af_jessica). For Vibe, set it in the ACC tracker environment",
     "CLAUDE_CONFIG_DIR": "native Claude Code configuration and transcript directory, saved for tracked session recovery (default ~/.claude)",
     "CLAUDE_CODE_OAUTH_TOKEN_FILE": "private file containing an optional long-lived token for ACC Claude launches (default ~/.config/claude-code/oauth-token)",
+    "XDG_DATA_HOME": "base directory for OpenCode session storage, saved for managed launches (default ~/.local/share)",
     "VIBE_HOME": "Vibe configuration, skills and login home (default ~/.vibe). Relative paths use the launch project",
     "VIBE_SESSION_LOGGING__SAVE_DIR": "native Vibe session directory, carried into managed panes; login restore uses the verified saved directory when available",
     "VIBE_ENABLE_UPDATE_CHECKS": "set to false inside managed Vibe launches and resumes; run vibe update separately",

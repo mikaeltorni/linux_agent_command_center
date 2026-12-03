@@ -453,6 +453,18 @@ def opencode_spans(path: Path) -> list[Span]:
     return result
 
 
+def opencode_session_database(data_home: str) -> Path:
+    """Locate OpenCode's session database under its saved data directory.
+
+    Parameters: data_home - saved XDG data directory, or empty for the default.
+    Returns: native SQLite path without opening the database.
+    """
+    print(f"data_home={data_home}", file=sys.stderr)
+    path = Path(data_home or Path.home() / ".local/share").expanduser() / "opencode" / "opencode.db"
+    print(path, file=sys.stderr)
+    return path
+
+
 def opencode_recovery_turn_state(path: Path, session_id: str, turn_id: str, boot_ns: int) -> tuple[str, int]:
     """Read the state of the latest saved OpenCode prompt for boot recovery.
 
