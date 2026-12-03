@@ -3302,6 +3302,8 @@ def agent_metadata_env(
     elif kind == "api":
         env["CODEX__TTS_VOICE"] = os.environ.get("API_TTS_VOICE", os.environ.get("CODEX__TTS_VOICE", "af_bella"))
     elif kind == "claude":
+        claude_home = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude").expanduser()
+        env["CLAUDE_CONFIG_DIR"] = str(Path(project_path).absolute() / claude_home)
         env["CODEX__TTS_VOICE"] = os.environ.get("CLAUDE_TTS_VOICE", "af_sky")
         env["IS_DEMO"] = "1"
         if pxpipe_proxy_available():
@@ -4087,8 +4089,9 @@ def runtime_session_id_exists(entry: dict, session_id: str) -> bool:
         print(True, file=sys.stderr)
         return True
     if kind == "claude":
-        root = Path.home() / ".claude" / "projects"
-        matches = list(root.glob(f"*/{runtime_id}.jsonl"))
+        from session_worktree import _claude_session_files
+
+        matches = _claude_session_files(runtime_id, launch_env.get("CLAUDE_CONFIG_DIR") or "")
         if not matches:
             print(False, file=sys.stderr)
             return False
