@@ -2303,6 +2303,16 @@ restored windows' workspaces and monitors.
 ACC's separate `sessions restore` bulk-history opt-in remains disabled by
 default; it is not needed for this In Progress recovery.
 
+When either login path restores a missing non-Codex pane, ACC can continue a
+turn recorded before the reboot. It requires the exact saved conversation ID
+and that session's workflow checkpoint. An eligible interrupted turn gets a
+short continuation prompt in the saved conversation and keeps its existing
+workflow plan. Vibe handles recoverable open turns natively. ACC sends a
+continuation when Vibe's saved turn records a retryable provider failure or
+an interruption by the runtime. Completed work, canceled Vibe turns and
+OpenCode turns awaiting input reopen without an added prompt. Ordinary manual
+attachment reopens the session without the login continuation.
+
 Finished tasks keep their unread state across reboot. Once a session's CLI
 window reopens, its flashing outline and bottom-bar completion indicator
 resume with the same finish. Focusing that terminal acknowledges the completion,
