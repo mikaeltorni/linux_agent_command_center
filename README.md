@@ -2324,11 +2324,12 @@ recoverable open turns natively. ACC sends a continuation when Vibe's saved turn
 records a retryable provider failure or an interruption by the runtime. If a
 truncated stream or an interruption with no reason was recorded during
 shutdown, ACC can confirm it using Vibe's saved end time and the system journal.
-Vibe's ACC hook confirms the native conversation ID before the automatic prompt
-reaches the model. Completed work and canceled Vibe turns reopen without an added
-prompt. ACC checks OpenCode's saved messages before continuing the latest
-turn. A completed reply or an unanswered question or plan confirmation keeps
-the session idle. A recorded abort requires evidence of system shutdown.
+Vibe's ACC hook confirms the native conversation ID before recording the
+continuation and letting the prompt reach the model. A refused resume leaves the
+workflow checkpoint as it was. Completed work and canceled Vibe turns reopen
+without an added prompt. ACC checks OpenCode's saved messages before continuing
+the latest turn. A completed reply or an unanswered question or plan confirmation
+keeps the session idle. A recorded abort requires evidence of system shutdown.
 Interactive OpenCode continuations open in mini mode so the saved session
 receives the prompt on OpenCode 1.x.
 Cline 3 discards positional prompts when resuming by ID. ACC waits up to ten
