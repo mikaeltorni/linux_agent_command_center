@@ -745,6 +745,15 @@ def build_restore_command(
         command = [arg for arg in command if arg != "-p"]
     elif continuation_prompt and kind == "claude":
         command = [arg for arg in command if arg not in {"-p", "--print"}]
+    elif continuation_prompt and kind == "opencode":
+        # OpenCode 1.x full-screen resume drops the startup prompt. Remove
+        # renderer opt-outs so the dispatcher can apply its usual mini mode.
+        command = _strip_flag_values(command, frozenset({"--session", "-s"}))
+        command = [
+            arg for arg in command
+            if arg not in {"--no-mini", "--continue", "-c", "--fork"}
+            and not arg.startswith(("--mini=false", "--session=", "-s=", "--continue=", "--fork="))
+        ]
     if kind == "grok":
         if runtime_id:
             command.extend(["--resume", runtime_id])
@@ -780,7 +789,7 @@ def build_restore_command(
     if continuation_prompt and runtime_id and kind != "codex":
         if kind == "cline" and not any(arg in {"-i", "--tui"} for arg in command):
             command.append("-i")
-        if kind == "grok" or (kind == "opencode" and "run" not in prefix[1:]):
+        if kind == "grok" or (kind == "opencode" and command[1:2] != ["run"]):
             command.append("--prompt")
         command.append(continuation_prompt)
     print(command, file=sys.stderr)
