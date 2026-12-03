@@ -70,6 +70,19 @@ def test_rate_limit_help_explains_automatic_rollover():
     print(None)
 
 
+def test_sessions_help_explains_saved_vibe_transfer_retry():
+    """Document when session attach offers to retry the saved Vibe prompt.
+
+    Parameters: none.
+    Returns: None.
+    """
+    print("parameters=none")
+    for topic in (None, "sessions"):
+        assert "retry a saved Vibe transfer after confirmation" in _reference(topic)
+    assert "acc sessions attach SESSION_ID" in _reference("sessions")
+    print(None)
+
+
 def _reference(topic: str | None = None) -> str:
     """Render the full reference against the live dispatcher parser."""
     return acc_help.render_reference(

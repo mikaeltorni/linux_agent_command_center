@@ -194,7 +194,7 @@ MANAGEMENT_COMMANDS: dict[str, str] = {
     "dws": "read or set the fallback workspace for unassigned projects",
     "monitor": "run the live monitor UI (the ACC tmux pane)",
     "reset": "clear all tracked notes and queue state",
-    "sessions": "list, browse, attach, reload, and rename wrapped agent tmux sessions; reopened terminals return to their last connected monitor (otherwise project/primary fallback); rename SESSION_ID \"SUMMARY\" replaces only the AI description",
+    "sessions": "list, browse, attach, reload, and rename wrapped agent tmux sessions; manual reopen can retry a saved Vibe transfer after confirmation if no native conversation ID was recorded; reopened terminals return to their last connected monitor (otherwise project/primary fallback); rename SESSION_ID \"SUMMARY\" replaces only the AI description",
     "prompt-history": "show one ACC session's conversation in a desktop popup",
     "transfer": (
         "transfer a selected ACC session into a new agent while its source "
@@ -281,7 +281,7 @@ MANAGEMENT_EXAMPLES: dict[str, tuple[str, ...]] = {
         "acc s --automatic               check for expired or idle windows using existing Codex status; skip accounts with active or unverified work",
         "The tracker checks published Codex status every two seconds.",
     ),
-    "sessions": ('acc sessions rename SESSION_ID "New summary"',),
+    "sessions": ("acc sessions attach SESSION_ID", 'acc sessions rename SESSION_ID "New summary"'),
     "dws": (
         "acc dws                         show the effective default (initially 6)",
         "acc dws 6                       save the default for unassigned projects",
