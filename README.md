@@ -2369,13 +2369,14 @@ ACC can reconnect tracking even when it had already recorded an interruption
 confirmed by the system shutdown.
 If ACC missed the live finish, the exact completed turn in Vibe's saved
 journal can close the workflow during login or native reopen.
-If Vibe records on reopen that the same turn has no work
-left it can resume, ACC waits briefly for an empty composer in the new
-detached pane and submits a continuation there. ACC can also continue work
-after a saved retryable provider failure or runtime interruption. For a truncated
-stream, a connection failure without an HTTP response, or an interruption
-without a reason, ACC can confirm shutdown using Vibe's saved end time and the
-system journal.
+If Vibe ends the same turn during login reopen because there is no work left
+to replay or the app server retired the turn on restart, ACC waits briefly for
+an empty composer in the new detached pane and submits a continuation there.
+ACC can also continue work after a saved retryable provider failure. For a
+truncated stream, a connection failure without an HTTP response, or an
+interruption without a recognized restart reason, ACC can confirm shutdown
+using Vibe's saved end time and the system journal. Turns stopped by a token
+or price limit stay idle.
 Vibe's ACC hook confirms the native conversation ID before recording the
 continuation and letting the prompt reach the model. A refused resume leaves the
 workflow checkpoint as it was. Completed work and canceled Vibe turns reopen
