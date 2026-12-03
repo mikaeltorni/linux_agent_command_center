@@ -124,6 +124,7 @@ from agent_status_publisher import (
 )
 from tracker_sessions import (
     BOOT_CONTINUATION_PROMPT,
+    LAUNCHER_MODEL_KINDS,
     SESSION_KINDS,
     TITLE_RESCAN_INTERVAL_SECONDS,
     TITLE_PENDING_SUMMARY,
@@ -3653,34 +3654,53 @@ def scan_live_agents(state: dict) -> list[str]:
 
 
 def session_roots() -> list[Path]:
-    """Return session-log roots for supported runtimes."""
+    """Return the rollout directories watched for turn lifecycle events.
+
+    Parameters: none.
+    Returns: unique session roots for Codex accounts and provider launchers.
+    """
+    print("parameters=none", file=sys.stderr)
     roots = [
         Path.home() / ".codex" / "sessions",
         Path.home() / ".codex-qwen" / "sessions",
         Path.home() / ".codex-api" / "sessions",
     ]
     roots.extend(Path(row["home"]).expanduser() / "sessions" for row in list_instances())
-    return list(dict.fromkeys(roots))
+    roots.extend(session_root_for_kind(kind) for kind in ("openrouter", "nvidia"))
+    result = list(dict.fromkeys(roots))
+    print(result, file=sys.stderr)
+    return result
 
 
 def session_root_for_kind(kind: str, codex_home: str | None = None) -> Path:
-    """Return the session-log root for an agent kind."""
-    if codex_home:
-        return Path(codex_home).expanduser() / "sessions"
-    if kind == "qwen":
-        return Path.home() / ".codex-qwen" / "sessions"
-    if kind == "api":
-        return Path.home() / ".codex-api" / "sessions"
-    return Path.home() / ".codex" / "sessions"
+    """Locate a provider's native rollout directory.
+
+    Parameters: kind - harness kind; codex_home - explicitly recorded native home.
+    Returns: session directory in the explicit home or the harness default.
+    """
+    print(f"kind={kind} codex_home={codex_home}", file=sys.stderr)
+    home = codex_home
+    if not home and kind in LAUNCHER_MODEL_KINDS:
+        home = AGENT_TYPES[kind]["codex_home"]
+    result = Path(home or Path.home() / ".codex").expanduser() / "sessions"
+    print(result, file=sys.stderr)
+    return result
 
 
 def session_kind(path: Path) -> str:
-    """Infer the agent kind for a session-log path."""
-    if ".codex-qwen" in path.parts:
-        return "qwen"
-    if ".codex-api" in path.parts:
-        return "api"
-    return "codex"
+    """Identify a rollout's provider by its native session directory.
+
+    Parameters: path - rollout path returned by the watcher.
+    Returns: provider kind, defaulting to Codex for its account directories.
+    """
+    print(f"path={path}", file=sys.stderr)
+    result = next(
+        (kind for kind in LAUNCHER_MODEL_KINDS
+         if Path(AGENT_TYPES[kind]["codex_home"]).name in path.parts),
+        "codex",
+    )
+    print(result, file=sys.stderr)
+    return result
 
 
 def list_session_files() -> list[Path]:
@@ -3885,7 +3905,14 @@ def lookup_runtime_session_id(
     *,
     entry: dict | None = None,
 ) -> str:
-    """Return the newest upstream runtime session id for one project/kind."""
+    """Find a native conversation for the project and, when supplied, its launch.
+
+    Parameters: kind - harness kind; project_path - original working directory;
+        env - saved runtime environment; entry - registered launch or None.
+    Returns: native conversation ID or an empty string when lookup fails.
+    """
+    print(f"kind={kind} project_path={project_path} "
+          f"env={object.__repr__(env)} entry={object.__repr__(entry)}", file=sys.stderr)
     launch_env = dict(env or {})
     codex_home = launch_env.get("CODEX_HOME") or AGENT_TYPES.get(kind, {}).get("codex_home", "")
     since_epoch = _entry_created_at_epoch(entry) if entry else None
@@ -3902,33 +3929,36 @@ def lookup_runtime_session_id(
             )
         )
     if kind == "grok":
-        return latest_grok_session_id(
+        result = latest_grok_session_id(
             project_path,
             codex_home,
             since_epoch=since_epoch,
             exclude_ids=exclude_ids,
         )
-    if kind == "opencode":
-        return latest_opencode_session_id(
+    elif kind == "opencode":
+        result = latest_opencode_session_id(
             project_path,
             since_epoch=since_epoch,
             exclude_ids=exclude_ids,
         )
-    if kind == "cline":
-        return latest_cline_session_id(project_path)
-    if kind == "claude":
-        return latest_claude_session_id(project_path)
-    if kind == "codex" and entry:
-        return _codex_session_id_for_launch(
+    elif kind == "cline":
+        result = latest_cline_session_id(project_path)
+    elif kind == "claude":
+        result = latest_claude_session_id(project_path)
+    elif entry and (kind == "codex" or kind in LAUNCHER_MODEL_KINDS):
+        result = _codex_session_id_for_launch(
             entry,
             codex_home,
             project_path,
             since_epoch=since_epoch,
             exclude_ids=exclude_ids,
         )
-    if kind in {"codex", "qwen", "openrouter", "nvidia", "api"}:
-        return latest_session_id(kind, project_path, codex_home)
-    return ""
+    elif kind == "codex" or kind in LAUNCHER_MODEL_KINDS:
+        result = latest_session_id(kind, project_path, codex_home)
+    else:
+        result = ""
+    print(result, file=sys.stderr)
+    return result
 
 
 def _entry_created_at_epoch(entry: dict) -> float | None:
@@ -4994,6 +5024,9 @@ def process_session_line(state: dict, path: Path, line: str) -> bool:
 
     if payload_type == "token_count":
         kind = session_kind(path)
+        if kind in {"openrouter", "nvidia"}:
+            print(False)
+            return False
         info = payload.get("info") or {}
         state.setdefault("usage", {})[kind] = {
             "updated_at": now(),
