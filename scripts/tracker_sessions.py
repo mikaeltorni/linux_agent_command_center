@@ -897,15 +897,18 @@ def _native_turn_can_continue(
     return result
 
 
-def _boot_continuation(entry: dict[str, Any], runtime_id: str, boot_at: int) -> tuple[str, str]:
+def _boot_continuation(
+    entry: dict[str, Any], runtime_id: str, boot_at: int, state_root: Path,
+) -> tuple[str, str]:
     """Choose an immediate login continuation or a Vibe turn to watch during reopen.
 
     Parameters: entry - saved ACC session metadata; runtime_id - resolved native id;
-        boot_at - current boot epoch in nanoseconds.
+        boot_at - current boot epoch in nanoseconds; state_root - ACC state directory.
     Returns: immediate prompt and Vibe turn id to watch, each empty when unused.
     """
-    print(f"entry={object.__repr__(entry)} runtime_id={runtime_id} boot_at={boot_at}", file=sys.stderr)
+    print(f"entry={object.__repr__(entry)} runtime_id={runtime_id} boot_at={boot_at} state_root={state_root}", file=sys.stderr)
     from agent_workflow_status import (
+        finish_registered_workflow,
         previous_shutdown_interrupted,
         read_workflow_completion,
         read_workflow_request,
@@ -946,12 +949,14 @@ def _boot_continuation(entry: dict[str, Any], runtime_id: str, boot_at: int) -> 
         from session_worktree import vibe_turn_recovery_state
 
         turn_id = request.get("turn_id", "")
-        state = vibe_turn_recovery_state(
+        state, completed_ns = vibe_turn_recovery_state(
             runtime_id, turn_id, env.get("VIBE_HOME") or env.get("CODEX_HOME") or "",
             boot_ns=boot_at, shutdown_interrupted=interrupted_by_shutdown,
             transcript_path=entry.get("vibe_transcript_path") or "",
         )
-        if state == "prompt":
+        if state == "complete" and requested_at <= completed_ns <= time.time_ns():
+            finish_registered_workflow(entry, completed_ns / 1_000_000_000, state_root)
+        elif state == "prompt":
             result = BOOT_CONTINUATION_PROMPT
         elif state == "open" and may_resume_open_turn:
             vibe_turn_to_watch = turn_id
@@ -3209,7 +3214,7 @@ def restore_session(
             return False
         if validated_stored_id or runtime_id != stored_id:
             boot_at = time.time_ns() - time.clock_gettime_ns(time.CLOCK_BOOTTIME)
-            continuation, vibe_turn_to_watch = _boot_continuation(entry, runtime_id, boot_at)
+            continuation, vibe_turn_to_watch = _boot_continuation(entry, runtime_id, boot_at, root or state_dir())
     if kind == "vibe" and runtime_id:
         restore_env["ACC_VIBE_SESSION_ID"] = session_id
     restore_command = build_restore_command(
@@ -3281,7 +3286,7 @@ def restore_session(
                     runtime_id, vibe_turn_to_watch, restore_env.get("VIBE_HOME") or restore_env.get("CODEX_HOME") or "",
                     boot_ns=boot_at, transcript_path=entry.get("vibe_transcript_path") or "",
                     reopened_at_ns=reopened_at_ns,
-                ) == "prompt",
+                )[0] == "prompt",
             )
             if submitted:
                 print(f"session boot continuation requested id={session_id} after Vibe ended its recovered turn",
