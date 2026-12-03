@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from acc_logging_utils import get_logger, log_call
+from agent_model_catalog import CODEX_STATUS_EFFORTS
 from stale_pane_monitor import (
     interruption_has_resumed,
     INTERRUPTED_RUN_PHASE,
@@ -102,8 +103,11 @@ DEFAULT_EMPTY_PROMPT_DONE_GRACE_SECONDS = 10.0
 DEFAULT_INACTIVE_DONE_SECONDS = 120.0
 
 _TEXT_BOX_LINE_RE = re.compile(r"^(?:[│┃]\s*)?([›❯>])\s*")
+# Registry-backed provider names can include a slash or a marketing name.
+# The composer and blank separator checks below identify the actual status row.
 _CODEX_MODEL_STATUS_LINE_RE = re.compile(
-    r"^gpt[-\w. ]+\s+(?P<effort>default|minimal|low|medium|high|xhigh|max|ultra)"
+    r"^(?:gpt[-\w. ]+|[\w][\w./:-]*|[\w][\w./: -]*(?=.+\s+·\s+))"
+    r"\s+(?P<effort>" + "|".join(CODEX_STATUS_EFFORTS) + r")"
     r"(?:\s+(?:Fast|Flex|Priority))?(?:\s+·\s+.+)?$",
     re.IGNORECASE,
 )

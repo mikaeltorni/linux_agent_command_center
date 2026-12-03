@@ -700,6 +700,128 @@ def test_publish_tick_refreshes_codex_reasoning_effort(tmp_path, monkeypatch):
     print(None)
 
 
+@pytest.mark.parametrize(("kind", "model", "effort", "expected"), [
+    ("codex", "GPT-6.2-Sol", "low", "low"),
+    ("codex", "GPT-6.2-Sol", "default", "none"),
+    ("qwen", "qwen3.8-27b", "medium", "medium"),
+    ("openrouter", "stealth/ox-alpha", "high", "high"),
+    ("nvidia", "deepseek-ai/deepseek-v4-pro", "low", "low"),
+    ("api", "auto", "minimal", "minimal"),
+])
+def test_live_effort_survives_session_recovery(tmp_path, monkeypatch, kind, model, effort, expected):
+    """Recover the last live setting after the footer and tmux pane disappear.
+
+    Parameters: tmp_path - isolated state; monkeypatch - runtime overrides;
+        kind - harness; model - rendered name; effort - last live label;
+        expected - native config value on resume.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} kind={kind} model={model} effort={effort} expected={expected}")
+    from tracker_sessions import list_sessions, record_session, restore_session
+    import tracker_sessions
+
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    name = f"acc-{kind}-effort"
+    account = tmp_path / "account-2"
+    runtime_id = "019f43ba-b518-76e1-8e18-42818648729e"
+    launch = [
+        kind, "--config", 'model_reasoning_effort="xhigh"', "-c", 'feature.name="test"',
+        '-c=model_reasoning_effort="medium"', "--", "initial prompt",
+    ]
+    record_session(
+        kind=kind, project_path=str(tmp_path), project_name="repo", summary="Effort",
+        tmux_name=name, session_id="effort", runtime_session_id=runtime_id,
+        launch_env={"CODEX_HOME": str(account)}, launch_command=launch, root=tmp_path,
+    )
+    for pane, visible in [
+        (f"› Ask Codex to do anything\n\n  {model} xhigh · Context 66% left\n", "xhigh"),
+        (f"› Ask Codex to do anything\n\n  {model} {effort} · Context 66% left\n", effort),
+        (f"  {model} ultra · Context 66% left\n\n› Ask Codex to do anything\n", effort),
+        ("› Menu hides the status line\n", effort),
+    ]:
+        snapshot = publish_agent_status_tick(
+            {"agents": {}}, list_sessions(root=tmp_path),
+            capture_pane=lambda _: pane, tmux_has_session=lambda _: True,
+            state_dir=tmp_path, apply_outlines=False, activity_state={}, harness_rates=[],
+        )
+        assert snapshot["by_tmux"][name]["reasoning_effort"] == visible, pane
+
+    assert list_sessions(root=tmp_path)[0]["launch_command"] == launch
+    create = MagicMock(return_value=0)
+    monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda _: False)
+    monkeypatch.setattr(tracker_sessions, "create_tmux_agent_session", create)
+    assert restore_session(
+        "effort", root=tmp_path, boot_restore=True,
+        runtime_id_validator=lambda entry, native_id: native_id == runtime_id,
+    )
+    inner = create.call_args.args[2]
+    assert json.loads(inner[inner.index("--env-json") + 1])["CODEX_HOME"] == str(account)
+    assert inner[-2:] == ["resume", runtime_id]
+    assert 'feature.name="test"' in inner
+    assert "initial prompt" not in inner
+    assert [arg for arg in inner if "model_reasoning_effort=" in arg] == [
+        f'model_reasoning_effort="{expected}"',
+    ]
+    print(None)
+
+
+def test_restore_uses_newer_native_effort_before_next_pane_sample(tmp_path, monkeypatch):
+    """Recover an exact native checkpoint written after the latest pane sample.
+
+    Parameters: tmp_path - isolated tracker and Codex account roots;
+        monkeypatch - runtime overrides.
+    Returns: None.
+    """
+    print(f"tmp_path={tmp_path} monkeypatch={monkeypatch}")
+    import tracker_sessions
+
+    monkeypatch.setenv("CODEX_AGENT_TRACKER_STATE_DIR", str(tmp_path))
+    account = tmp_path / "account-2"
+    runtime_id = "019f43ba-b518-76e1-8e18-42818648729e"
+    name = "acc-codex-native-effort"
+    tracker_sessions.record_session(
+        kind="codex", project_path=str(tmp_path), project_name="repo", summary="Effort",
+        tmux_name=name, session_id="effort", runtime_session_id=runtime_id,
+        launch_env={"CODEX_HOME": str(account)},
+        launch_command=["codex", "-c", 'model_reasoning_effort="xhigh"'], root=tmp_path,
+    )
+    now = _now()
+    publish_agent_status_tick(
+        {"agents": {}}, tracker_sessions.list_sessions(root=tmp_path), now=now,
+        capture_pane=lambda _: "› Ask Codex to do anything\n\n  GPT-6.2-Sol low\n",
+        tmux_has_session=lambda _: True, state_dir=tmp_path, apply_outlines=False,
+        activity_state={}, harness_rates=[],
+    )
+    rollout = account / "sessions" / f"rollout-{runtime_id}.jsonl"
+    rollout.parent.mkdir(parents=True)
+    records = [
+        {"type": "session_meta", "payload": {"id": runtime_id}},
+        {
+            "type": "event_msg", "timestamp": (now + timedelta(seconds=1)).isoformat(),
+            "payload": {"type": "thread_settings_applied", "thread_id": runtime_id,
+                        "thread_settings": {"reasoning_effort": "high"}},
+        },
+        {
+            "type": "event_msg", "timestamp": (now + timedelta(seconds=2)).isoformat(),
+            "payload": {"type": "thread_settings_applied", "thread_id": "foreign-thread",
+                        "thread_settings": {"reasoning_effort": "ultra"}},
+        },
+    ]
+    rollout.write_text("".join(json.dumps(row) + "\n" for row in records))
+    create = MagicMock(return_value=0)
+    monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda _: False)
+    monkeypatch.setattr(tracker_sessions, "create_tmux_agent_session", create)
+    for delta, expected in [(1, "high"), (-1, "low")]:
+        records[1]["timestamp"] = (now + timedelta(seconds=delta)).isoformat()
+        rollout.write_text("".join(json.dumps(row) + "\n" for row in records))
+        assert tracker_sessions.restore_session("effort", root=tmp_path)
+        inner = create.call_args.args[2]
+        assert [arg for arg in inner if "model_reasoning_effort=" in arg] == [
+            f'model_reasoning_effort="{expected}"',
+        ]
+    print(None)
+
+
 def test_publish_tick_records_a_finished_instance_and_skips_a_running_one(
     tmp_path: Path, monkeypatch,
 ):

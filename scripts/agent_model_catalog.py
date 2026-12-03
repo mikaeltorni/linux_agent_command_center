@@ -147,6 +147,12 @@ def effort_specs() -> tuple[ReasoningEffort, ...]:
     return REASONING_EFFORTS
 
 
+# Labels shown by the Codex TUI, including its spelling for no explicit effort.
+CODEX_STATUS_EFFORTS = (
+    "default", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent",
+)
+
+
 def normalize_reasoning_effort(value: str | None) -> str | None:
     """Normalize an effort flag, suffix or name without restricting unknown tiers.
 
