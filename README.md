@@ -2028,7 +2028,9 @@ with the same hotkeys as a console line: Left/Right, Home/End, **Ctrl+Left**,
 **Ctrl+Right** (or **Alt+b**/**Alt+f**) to jump over a word, **Ctrl+a**/**Ctrl+e**
 for the start/end, **Ctrl+u**/**Ctrl+k** to kill to the start/end, **Ctrl+w**
 to delete the previous word, plus Backspace and Delete. Hold **Shift** with any
-movement key to select text, then type or press Backspace/Delete to paint over
+movement key to select text — **Ctrl+Shift+Left**/**Ctrl+Shift+Right** select
+whole words, **Ctrl+Shift+Home**/**End** (or **Ctrl+Shift+a**/**e**) select to
+the start/end — then type or press Backspace/Delete to paint over
 the selection. **Enter** saves the replacement; **Esc** cancels and
 keeps the original summary. An empty draft also leaves the summary unchanged.
 Editing keys are captured by the editor while it is open. The saved summary
