@@ -10,6 +10,7 @@ import fcntl
 import json
 import os
 import re
+import sys
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from html import escape
@@ -316,6 +317,11 @@ def read_workflow_request(source: str | Path) -> dict:
                     receipt = document.get('steering_receipt_ns')
                     if type(receipt) is int and receipt > 0:
                         result['steering_receipt_ns'] = receipt
+                    if document.get('awaiting_input') is True:
+                        result['awaiting_input'] = True
+                    recovery = document.get('boot_continuation_ns')
+                    if type(recovery) is int and recovery > value:
+                        result['boot_continuation_ns'] = recovery
     except (OSError, UnicodeError, ValueError):
         pass
     print(result)
@@ -420,6 +426,11 @@ def record_workflow_request(source: str | Path, submitted_at: float, continuatio
             if steering and not turn_id:
                 turn_id = previous.get('turn_id', '')
             same_turn = bool(turn_id and turn_id == previous.get('turn_id'))
+            recovering = not same_turn and 0 < previous.get('boot_continuation_ns', 0) <= requested_at_ns
+            if recovering:
+                current_mode = 'continue'
+                new_plan = False
+                steering = False
             migration = 'mode' not in previous and recovered_plan_ns is not None
             if same_turn and read_workflow_completion(plan).get('requested_at_ns') == previous['requested_at_ns']:
                 print(False)
@@ -443,16 +454,56 @@ def record_workflow_request(source: str | Path, submitted_at: float, continuatio
             if steering:
                 receipt = append_workflow_followup(plan, prompt, requested_at_ns,
                     previous.get('steering_receipt_ns', 0))
-            temporary.write_text(json.dumps({'requested_at_ns': requested_at_ns,
+            request = {'requested_at_ns': requested_at_ns,
                 'plan_requested_at_ns': plan_requested, 'mode': current_mode,
                 'turn_id': turn_id, 'retained_plan_requested_at_ns': retained,
-                'steering': steering, 'steering_receipt_ns': receipt}) + '\n', encoding='utf-8')
+                'steering': steering, 'steering_receipt_ns': receipt}
+            if (same_turn or steering) and previous.get('awaiting_input'):
+                request['awaiting_input'] = True
+            if not recovering and previous.get('boot_continuation_ns', 0) > requested_at_ns:
+                request['boot_continuation_ns'] = previous['boot_continuation_ns']
+            temporary.write_text(json.dumps(request) + '\n', encoding='utf-8')
             temporary.replace(checkpoint)
     except OSError:
         print(False)
         return False
     print(True)
     return True
+
+
+def update_workflow_recovery(
+    plan: Path, *, turn_id: str = "", awaiting_input: bool | None = None,
+    boot_continuation_ns: int = 0,
+) -> None:
+    """Record a recovery launch or a native input wait beside the owning turn.
+
+    Parameters: plan - exact registered plan; turn_id - native input turn id;
+        awaiting_input - whether this turn still has outstanding input requests;
+        boot_continuation_ns - launch time of the resumed process.
+    Returns: None after updating the checkpoint or ignoring an obsolete turn.
+    """
+    print(f"plan={plan} turn_id={turn_id} awaiting_input={awaiting_input} "
+          f"boot_continuation_ns={boot_continuation_ns}", file=sys.stderr)
+    if plan.is_absolute():
+        checkpoint = plan.with_suffix('.request.json')
+        try:
+            with plan.with_suffix('.request.lock').open('a') as lock:
+                fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+                request = read_workflow_request(plan)
+                if request:
+                    if awaiting_input is not None and turn_id and turn_id == request.get('turn_id'):
+                        request['awaiting_input'] = awaiting_input
+                    elif boot_continuation_ns > request['requested_at_ns']:
+                        request['boot_continuation_ns'] = boot_continuation_ns
+                    else:
+                        print(None, file=sys.stderr)
+                        return
+                    temporary = checkpoint.with_suffix('.json.tmp')
+                    temporary.write_text(json.dumps(request) + '\n', encoding='utf-8')
+                    temporary.replace(checkpoint)
+        except OSError:
+            pass
+    print(None, file=sys.stderr)
 
 
 def read_workflow_completion(source: str | Path) -> dict:

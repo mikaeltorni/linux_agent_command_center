@@ -103,7 +103,8 @@ from session_prompt_history import discussion_for_session, prompts_for_session, 
 from stale_pane_monitor import capture_pane_tail, native_interruption_times, resolve_agent_workspace_number, update_stopped_agents_from_panes
 from rate_limit_timer import read_status as read_rate_limit_status, timer_for_kind
 from agent_workflow_status import (restart_registered_workflow, finish_registered_workflow,
-    native_workflow_continuation, workflow_prompt_mode, parse_native_workflow_prompt, parse_native_goal_creation)
+    native_workflow_continuation, workflow_prompt_mode, parse_native_workflow_prompt,
+    parse_native_goal_creation, update_workflow_recovery, workflow_request_source)
 from acc_activity_stats import background_activity_publisher
 from acc_github_activity import background_github_activity_monitor
 from agent_status_publisher import (
@@ -122,6 +123,7 @@ from agent_status_publisher import (
     read_status_snapshot,
 )
 from tracker_sessions import (
+    BOOT_CONTINUATION_PROMPT,
     SESSION_KINDS,
     TITLE_RESCAN_INTERVAL_SECONDS,
     TITLE_PENDING_SUMMARY,
@@ -1612,23 +1614,37 @@ def cmd_raw_launch(args) -> int:
 
 
 def cmd_session_exec(args) -> int:
-    """Execute an agent launch inside an already-created tmux session."""
+    """Execute an agent launch inside an already-created tmux session.
+
+    Parameters: args - runtime kind, project path, child environment and argv.
+    Returns: error status for invalid input or if native execution returns.
+    """
+    print(f"args={object.__repr__(args)}", file=sys.stderr)
     os.environ["AGENT_COMMAND_CENTER_SESSION_RUN"] = "1"
     try:
         env = json.loads(args.env_json or "{}")
     except ValueError:
         print("Invalid --env-json payload.", file=sys.stderr)
+        print(2, file=sys.stderr)
         return 2
     if not isinstance(env, dict):
         print("Invalid --env-json payload.", file=sys.stderr)
+        print(2, file=sys.stderr)
         return 2
     command = list(args.command or [])
     while command and command[0] == "--":
         command.pop(0)
     if not command:
         print("session-exec requires an agent command.", file=sys.stderr)
+        print(2, file=sys.stderr)
         return 2
+    if args.kind != "codex" and command[-1] == BOOT_CONTINUATION_PROMPT:
+        entry = get_session_by_tmux_name(current_tmux_session_name())
+        plan = workflow_request_source(entry) if entry else None
+        if plan is not None and str(plan) == env.get("ACC_WORKFLOW_FILE"):
+            update_workflow_recovery(plan, boot_continuation_ns=time.time_ns())
     _exec_agent_command_impl(args.kind, args.project, env, command)
+    print(127, file=sys.stderr)
     return 127
 
 
@@ -5800,6 +5816,10 @@ def cmd_finish(args) -> int:
                 agent["retired_at"] = now()
                 state.setdefault("retired_end_hook_agents", {})[args.token] = agent
                 append_log(f"retired turn awaiting end hook token={args.token}")
+                if (agent.get("kind") != "codex" and agent.get("active_turn")
+                        and not agent.get("session_completion_pending_hook")
+                        and args.status not in {129, 137, 143}):
+                    finish_agent_workflow(agent, now(), "Interrupted")
             maybe_capture_wrapped_runtime_session_id(
                 str(agent.get("kind") or ""),
                 str(agent.get("project_path") or agent.get("cwd") or ""),
@@ -9295,8 +9315,9 @@ def reset_prompt_workflow(agent: dict, turn_id: str, prompt: str, submitted_at: 
     if timestamp is None or (duplicate and not prompt):
         print(False)
         return False
+    boot_continuation = agent.get("kind") != "codex" and prompt == BOOT_CONTINUATION_PROMPT
     result = restart_agent_workflow(agent, timestamp.timestamp(), prompt, deduplicate=duplicate, turn_id=turn_id,
-                                    new_plan=not duplicate, steering=duplicate)
+                                    new_plan=not duplicate and not boot_continuation, steering=duplicate)
     print(result)
     return result
 
@@ -9445,6 +9466,11 @@ def cmd_turn_input(args) -> int:
                 requests[args.request_id] = True
             else:
                 requests.pop(args.request_id, None)
+            entry = get_session(os.environ.get("ACC_OPENCODE_SESSION_ID", ""))
+            if entry and (entry.get("launch_env") or {}).get("CODEX_AGENT_FEATURE_KEY") == agent.get("feature_key"):
+                plan = workflow_request_source(entry)
+                if plan is not None:
+                    update_workflow_recovery(plan, turn_id=args.turn_id, awaiting_input=bool(requests))
     print(0, file=sys.stderr)
     return 0
 
