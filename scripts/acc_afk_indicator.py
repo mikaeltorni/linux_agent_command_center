@@ -888,7 +888,7 @@ def format_activity_tokens(count):
 
 
 def draw_daily_activity(canvas, activity, top, width, scale):
-    """Draw the twelve-week grid with colored star counts and weekly meters.
+    """Draw centered daily metrics and a separate star group in each activity cell.
 
     Parameters: canvas - Tk drawing surface; activity - published activity document; top - vertical position; width - canvas width; scale - display scale.
     Returns: the bottom edge of the grid.
@@ -984,49 +984,54 @@ def draw_daily_activity(canvas, activity, top, width, scale):
             has_run = (isinstance(run, dict) and isinstance(run.get("label"), str)
                        and re.fullmatch(r"#[0-9a-fA-F]{6}", str(run.get("color", ""))))
             middle = y + (cell_height - 3 * scale) / 2
-            timer_x = x + cell_width / 2
-            timer_font = ("Sans", int(9 * scale), "bold")
-            timer_anchor = "center"
-            if count or star or minus or token:
-                plain_label = "  ".join(part for part in (
-                    str(count) if count else "", format_activity_tokens(token) if token else "",
-                ) if part)
-                stars_to_draw = [
-                    (f"★{amount}", color, tag)
-                    for amount, color, tag in (
-                        (minus, "#ff6b6b", "activity-redstar"),
-                        (star, "#f6cf53", "activity-star"),
-                    )
-                    if amount
-                ]
-                inset = 2 * scale if stars_to_draw else 0
-                available = max(1, cell_width - 3 * scale - 2 * inset)
-                detail_labels = [plain_label] if plain_label else []
-                if has_run and stars_to_draw:
-                    detail_labels.append(run["label"])
+            painted_width = cell_width - 3 * scale
+            center = x + painted_width / 2
+            plain_label = "  ".join(part for part in (
+                str(count) if count else "", format_activity_tokens(token) if token else "",
+            ) if part)
+            metrics = []
+            if plain_label:
+                metrics.append((plain_label, y + 8 * scale if has_run else middle,
+                                "#e0f4ef", 8, ""))
+            if has_run:
+                metrics.append((run["label"], y + 21 * scale if plain_label else middle,
+                                run["color"], 9, "activity-runtime"))
+            left_limit = center
+            for label, label_y, color, size, tag in metrics:
+                font_size = max(1, int(size * scale))
+                label_width = measure_card_text(canvas, label, font_size, True)
+                while label_width > painted_width * .66 and font_size > 1:
+                    font_size -= 1
+                    label_width = measure_card_text(canvas, label, font_size, True)
+                left_limit = min(left_limit, center - label_width / 2)
+                canvas.create_text(center, label_y, text=label, anchor="center",
+                                   fill=color, font=("Sans", font_size, "bold"), tags=tag)
+
+            stars_to_draw = [
+                (f"★{amount}", color, tag)
+                for amount, color, tag in (
+                    (minus, "#ff6b6b", "activity-redstar"),
+                    (star, "#f6cf53", "activity-star"),
+                )
+                if amount
+            ]
+            if stars_to_draw:
+                inset = 2 * scale
+                available = left_limit - x - 2 * inset
                 font_size = max(1, int(8 * scale))
+                gap = scale
                 while True:
-                    gap = measure_card_text(canvas, "  ", font_size, True)
                     widths = [measure_card_text(canvas, label, font_size, True) for label, _, _ in stars_to_draw]
-                    detail_width = max((measure_card_text(canvas, label, font_size, True) for label in detail_labels), default=0)
-                    fields = len(widths) + bool(detail_labels)
-                    total = sum(widths) + detail_width + gap * max(0, fields - 1)
+                    total = sum(widths) + gap * (len(widths) - 1)
                     if total <= available or font_size == 1:
                         break
                     font_size -= 1
-                cursor = x + inset if stars_to_draw else x + (available - total) / 2
+                quarter = x + painted_width / 4
+                cursor = max(x + inset, min(quarter - total / 2, left_limit - inset - total))
                 font = ("Sans", font_size, "bold")
                 for (label, color, tag), star_width in zip(stars_to_draw, widths):
                     canvas.create_text(cursor, middle, anchor="w", text=label, fill=color, font=font, tags=tag)
                     cursor += star_width + gap
-                if plain_label:
-                    label_y = y + 8 * scale if has_run else middle
-                    canvas.create_text(cursor, label_y, anchor="w", text=plain_label, fill="#e0f4ef", font=font)
-                if stars_to_draw:
-                    timer_x, timer_anchor, timer_font = cursor, "w", font
-            if has_run:
-                timer_y = y + 21 * scale if count or token else middle
-                canvas.create_text(timer_x, timer_y, anchor=timer_anchor, text=run["label"], fill=run["color"], font=timer_font, tags="activity-runtime")
     result = start_y + 7 * cell_height + 24 * scale
     print(result)
     return result
