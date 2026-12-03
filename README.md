@@ -2319,8 +2319,10 @@ idle. ACC reopens Vibe with the recorded conversation ID, replacing any
 recoverable open turns natively. ACC sends a continuation when Vibe's saved turn
 records a retryable provider failure or an interruption by the runtime. Vibe's
 ACC hook confirms the native conversation ID before the automatic prompt reaches
-the model. Completed work, canceled Vibe turns, and OpenCode turns awaiting
-input reopen without an added prompt.
+the model. Completed work and canceled Vibe turns reopen without an added
+prompt. ACC checks OpenCode's saved messages before continuing the latest
+turn. A completed reply or an unanswered question or plan confirmation keeps
+the session idle. A recorded abort requires evidence of system shutdown.
 Interactive OpenCode continuations open in mini mode so the saved session
 receives the prompt on OpenCode 1.x.
 Ordinary manual attachment reopens the session without the login continuation.
