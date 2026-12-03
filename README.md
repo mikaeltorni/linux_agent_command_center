@@ -2311,9 +2311,10 @@ short continuation prompt in the saved conversation and keeps its existing
 workflow plan. An abort recorded while the system is shutting down remains
 eligible after reboot. Vibe handles recoverable open turns natively. ACC sends a
 continuation when Vibe's saved turn records a retryable provider failure or
-an interruption by the runtime. Completed work, canceled Vibe turns and
-OpenCode turns awaiting input reopen without an added prompt. Ordinary manual
-attachment reopens the session without the login continuation.
+an interruption by the runtime. Vibe's ACC hook confirms the native conversation
+ID before the automatic prompt reaches the model. Completed work, canceled
+Vibe turns, and OpenCode turns awaiting input reopen without an added prompt.
+Ordinary manual attachment reopens the session without the login continuation.
 
 Finished tasks keep their unread state across reboot. Once a session's CLI
 window reopens, its flashing outline and bottom-bar completion indicator
