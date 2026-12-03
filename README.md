@@ -2312,11 +2312,12 @@ outside shutdown keeps the session idle even if ACC missed the end event.
 An eligible interrupted turn gets a short continuation prompt in the saved
 conversation and keeps its existing workflow plan. An abort recorded during
 shutdown remains eligible after reboot. When the live shutdown marker is
-missing, ACC checks whether the abort occurred between the previous boot's
-logind shutdown start and systemd shutdown target. For Local, OpenRouter,
-NVIDIA, API, Grok, and OpenCode, it can also use the matching native turn's
-abort time if ACC missed the end event. Grok's native shutdown event can
-confirm the interruption on its own. Grok turns with a recorded
+missing, ACC checks the previous boot's system journal. The recovery window
+starts when logind initiates shutdown and ends when the system journal stops
+after `shutdown.target`, or at `shutdown.target` if no later stop is recorded.
+For Local, OpenRouter, NVIDIA, API, Grok, and OpenCode, ACC can also use the
+matching native turn's abort time if it missed the end event. Grok's native
+shutdown event can confirm the interruption on its own. Grok turns with a recorded
 completion, a manual cancellation, or an outstanding permission prompt stay
 idle. ACC reopens Vibe interactively with the recorded conversation ID. It
 replaces saved session selectors and removes the original positional prompt,
