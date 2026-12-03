@@ -1838,27 +1838,27 @@ def test_afk_shows_shared_daily_activity_at_bottom(monkeypatch, tmp_path):
     (tmp_path / "daily_activity.json").write_text(json.dumps({"daily": {"commits": {day: 7}, "stars": {day: 2}, "tokens": {day: 12000}}}))
     module.watch()
     calls = canvas.create_text.call_args_list
-    heading = next(call for call in calls if call.kwargs.get("text") == "★ STARS  /  -★ REDSTARS  /  COMMITS  /  TOKENS")
+    heading = next(call for call in calls if call.kwargs.get("text") == "STARS GAINED  /  STARS LOST  /  COMMITS  /  TOKENS")
     agent = next(call for call in calls if call.kwargs.get("text") == "Sample session")
     assert heading.args[1] > agent.args[1]
     texts = [str(call.kwargs.get("text", "")) for call in calls]
     assert "DAILY ACTIVITY" not in texts, texts
-    assert "★ STARS  /  -★ REDSTARS  /  COMMITS  /  TOKENS" in texts, texts
-    assert "★2  7  12K" in texts, texts
+    assert "STARS GAINED  /  STARS LOST  /  COMMITS  /  TOKENS" in texts, texts
+    assert "★2" in texts and "7  12K" in texts, texts
     assert any(text.startswith("W") and "12K" in text for text in texts), texts
     assert any(call.kwargs.get("tags") == "activity-token-meter" for call in canvas.create_rectangle.call_args_list)
     print(None)
 
 
 def test_afk_daily_activity_shows_red_redstar_beside_star(monkeypatch):
-    """Draw -★N in red next to ★N when a different user removed a star.
+    """Draw unsigned red losses and yellow gains together inside the same day.
 
     Parameters: monkeypatch - isolated desktop probes.
     Returns: None.
     """
     print(f"monkeypatch={monkeypatch}")
     import importlib.util
-    from datetime import date
+    from datetime import date, timedelta
     from unittest.mock import MagicMock
     spec = importlib.util.spec_from_file_location("afk_redstar", SCRIPT)
     module = importlib.util.module_from_spec(spec)
@@ -1866,20 +1866,31 @@ def test_afk_daily_activity_shows_red_redstar_beside_star(monkeypatch):
     canvas = MagicMock()
     canvas.winfo_width.return_value = 1600
     canvas.winfo_height.return_value = 900
-    day = date.today().isoformat()
-    activity = {"daily": {"commits": {day: 3}, "stars": {day: 2}, "minus_stars": {day: 1}, "tokens": {day: 5000}}}
-    module.draw_daily_activity(canvas, activity, 600, 1600, 1.0)
-    texts = [str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list]
-    assert "★ STARS  /  -★ REDSTARS  /  COMMITS  /  TOKENS" in texts, texts
-    assert "★2  3  5K" in texts, texts
-    red = next(call for call in canvas.create_text.call_args_list if call.kwargs.get("text") == "-★1")
-    assert red.kwargs.get("fill") == "#ff6b6b"
-    assert red.kwargs.get("tags") == "activity-redstar"
-    white = next(call for call in canvas.create_text.call_args_list if call.kwargs.get("text") == "★2  3  5K")
-    assert white.kwargs.get("anchor") == "w" and red.kwargs.get("anchor") == "w"
-    assert red.args[0] > white.args[0]
+    today = date.today()
+    day = today.isoformat()
+    previous = (today - timedelta(days=1)).isoformat()
+    future = (today + timedelta(days=1)).isoformat()
+    activity = {"daily": {
+        "commits": {day: 37}, "stars": {day: 2},
+        "minus_stars": {day: 1, previous: 3, future: 99}, "tokens": {day: 5000},
+    }}
+    monkeypatch.setattr(module, "measure_card_text", lambda _canvas, text, size, _bold: len(text) * size)
+    module.draw_daily_activity(canvas, activity, 600, 800, 1.0)
+    calls = canvas.create_text.call_args_list
+    texts = [call.kwargs.get("text") for call in calls]
+    red = next(call for call in calls if call.kwargs.get("text") == "★1")
+    yellow = next(call for call in calls if call.kwargs.get("text") == "★2")
+    other = next(call for call in calls if call.kwargs.get("text") == "37  5K")
+    losses = [call.kwargs["text"] for call in calls if call.kwargs.get("tags") == "activity-redstar"]
+    assert sorted(losses) == ["★1", "★3"]
+    assert "-★1" not in texts and "★99" not in texts
+    assert red.kwargs.get("fill") == "#ff6b6b" and yellow.kwargs.get("fill") == "#f6cf53"
+    assert red.args[1] == yellow.args[1] == other.args[1]
+    assert red.args[0] < yellow.args[0] < other.args[0]
+    assert all(call.kwargs.get("anchor") == "w" for call in (red, yellow, other))
+    cell_right = 94 + (800 - 2 * 48 - 46) / 12
+    assert 94 <= red.args[0] and other.args[0] + len(other.kwargs["text"]) * other.kwargs["font"][1] <= cell_right
     print(None)
-
 
 def test_afk_heading_shows_playing_spotify_track(monkeypatch, tmp_path):
     """Show the playing Spotify song with a musical note in the heading.
@@ -2071,7 +2082,7 @@ def test_daily_activity_is_pinned_for_sparse_and_crowded_sessions(monkeypatch):
         canvas.winfo_width.return_value = 1600
         canvas.winfo_height.return_value = 900
         module.draw_dashboard(canvas, {"entries": [{"phase": "RUNNING", "workspace": i + 1} for i in range(count)]})
-        heading = next(call for call in canvas.create_text.call_args_list if call.kwargs.get("text") == "★ STARS  /  -★ REDSTARS  /  COMMITS  /  TOKENS")
+        heading = next(call for call in canvas.create_text.call_args_list if call.kwargs.get("text") == "STARS GAINED  /  STARS LOST  /  COMMITS  /  TOKENS")
         positions.append(heading.args[1])
     assert positions[0] == positions[1]
     assert 600 <= positions[0] < 900
@@ -2101,10 +2112,10 @@ def test_crowded_afk_cards_cycle_behind_pinned_activity(monkeypatch):
         module.draw_dashboard(canvas, {"entries": rows})
         offsets.append(canvas.move.call_args.args[2])
         canvas.dtag.assert_called_once_with("afk-header", "afk-cards")
-        heading = next(call for call in canvas.create_text.call_args_list if call.kwargs.get("text") == "★ STARS  /  -★ REDSTARS  /  COMMITS  /  TOKENS")
+        heading = next(call for call in canvas.create_text.call_args_list if call.kwargs.get("text") == "STARS GAINED  /  STARS LOST  /  COMMITS  /  TOKENS")
         assert heading.args[1] == 670
         raised = next(i for i, call in enumerate(canvas.mock_calls) if call[0] == "tag_raise")
-        footer = next(i for i, call in enumerate(canvas.mock_calls) if call[0] == "create_text" and call.kwargs.get("text") == "★ STARS  /  -★ REDSTARS  /  COMMITS  /  TOKENS")
+        footer = next(i for i, call in enumerate(canvas.mock_calls) if call[0] == "create_text" and call.kwargs.get("text") == "STARS GAINED  /  STARS LOST  /  COMMITS  /  TOKENS")
         assert raised < footer
     assert offsets[0] == 0 and offsets[2] < offsets[1] < offsets[0]
     print(None)
@@ -2250,7 +2261,7 @@ def test_afk_header_reclaims_space_below_clock(monkeypatch):
     panel = next(call for call in canvas.create_rectangle.call_args_list if call.kwargs.get("fill") == "#101f2d")
     separator = next(call for call in canvas.create_line.call_args_list if call.kwargs.get("fill") == "#2b4053")
     workspace = next(call for call in canvas.create_text.call_args_list if call.kwargs.get("text") == "W1")
-    footer = next(call for call in canvas.create_text.call_args_list if call.kwargs.get("text") == "★ STARS  /  -★ REDSTARS  /  COMMITS  /  TOKENS")
+    footer = next(call for call in canvas.create_text.call_args_list if call.kwargs.get("text") == "STARS GAINED  /  STARS LOST  /  COMMITS  /  TOKENS")
     assert separator.args[1] == 80
     assert panel.args[1] == 97
     assert workspace.args[1] == 227
@@ -3035,7 +3046,7 @@ def test_afk_cards_use_available_vertical_space(monkeypatch):
         cards = [call.args for call in canvas.create_rectangle.call_args_list if call.kwargs.get("fill") == "#142235"]
         assert len(cards) == 5
         assert len({card[1] for card in cards}) == expected_rows, (height, cards)
-        footer = next(call.args[1] for call in canvas.create_text.call_args_list if call.kwargs.get("text") == "★ STARS  /  -★ REDSTARS  /  COMMITS  /  TOKENS")
+        footer = next(call.args[1] for call in canvas.create_text.call_args_list if call.kwargs.get("text") == "STARS GAINED  /  STARS LOST  /  COMMITS  /  TOKENS")
         assert max(card[3] for card in cards) <= footer, (height, cards, footer)
     print(None)
 
