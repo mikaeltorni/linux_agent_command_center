@@ -1494,7 +1494,7 @@ def test_afk_hides_unmeasured_and_expired_limit_projections(monkeypatch, tmp_pat
 
 
 def test_afk_shows_both_reset_times_and_missing_values(monkeypatch, tmp_path):
-    """Show local 5h and weekly reset times without fabricating missing values.
+    """Show distance-aware local 5h and weekly reset times without fabricating missing values.
 
     Parameters: monkeypatch - isolated desktop probes; tmp_path - isolated tracker state.
     Returns: None.
@@ -1516,6 +1516,7 @@ def test_afk_shows_both_reset_times_and_missing_values(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     (tmp_path / "agent_status_snapshot.json").write_text(json.dumps({"entries": [{"phase": "RUNNING"}]}))
     now = 1794480000
+    monkeypatch.setattr(module.time, "time", lambda: now)
     status = {"generated_at": now, "clis": {"codex": {"instances": [{"id": 1, "windows": [
         {"label": "5h", "used_percent": 40, "resets_at": now + 3600},
         {"label": "week", "used_percent": 80, "resets_at": now + 345600},
@@ -1526,10 +1527,64 @@ def test_afk_shows_both_reset_times_and_missing_values(monkeypatch, tmp_path):
     path.write_text(json.dumps(status))
     module.watch()
     texts = [str(call.kwargs.get("text", "")) for call in canvas.create_text.call_args_list]
-    for label, stamp in (("5h", now + 3600), ("week", now + 345600)):
-        expected = datetime.fromtimestamp(stamp).astimezone().strftime("%a %H:%M")
+    for label, stamp, fmt in (("5h", now + 3600, "%H:%M"), ("week", now + 345600, "%a %H:%M")):
+        expected = datetime.fromtimestamp(stamp).astimezone().strftime(fmt)
         assert any(label in text and f"reset {expected}" in text for text in texts), (label, expected, texts)
     assert any("other" in text and "reset unavailable" in text for text in texts), texts
+    print(None)
+
+
+def test_reset_label_format_follows_remaining_distance(monkeypatch, tmp_path):
+    """Render reset labels by distance: clock time under a day, weekday within a week, date beyond.
+
+    Parameters: monkeypatch - isolated clock; tmp_path - isolated state directory.
+    Returns: None.
+    """
+    print(f"monkeypatch={monkeypatch} tmp_path={tmp_path}")
+    import importlib.util
+    from datetime import datetime
+    spec = importlib.util.spec_from_file_location("afk_reset_distance", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    now = 1794480000
+    monkeypatch.setattr(module.time, "time", lambda: now)
+    codex_windows = [
+        {"label": "5h", "used_percent": 40, "resets_at": now + 3600},
+        {"label": "day", "used_percent": 40, "resets_at": now + 86400},
+        {"label": "week", "used_percent": 80, "resets_at": now + 345600},
+        {"label": "edge", "used_percent": 10, "resets_at": now + 7 * 86400},
+        {"label": "month", "used_percent": 4, "resets_at": now + 28 * 86400},
+        {"label": "other", "used_percent": 20, "resets_at": None},
+    ]
+    status = {"clis": {
+        "codex": {"instances": [{"id": 1, "windows": codex_windows}]},
+        "vibe": {"available": True, "windows": [{"label": "month", "used_percent": 4, "resets_at": now + 28 * 86400}]},
+    }}
+
+    def local(stamp, fmt):
+        """Format an epoch in the local timezone.
+
+        Parameters: stamp - epoch seconds; fmt - strftime pattern.
+        Returns: the formatted local time.
+        """
+        print(f"stamp={stamp} fmt={fmt}")
+        result = datetime.fromtimestamp(stamp).astimezone().strftime(fmt)
+        print(result)
+        return result
+
+    rows = module.codex_limit_lines(status, 1, set())
+    summaries = {piece[0].split()[0]: piece[0] for piece in rows[0][2]}
+    assert summaries["5h"].endswith(f"reset {local(now + 3600, '%H:%M')}"), summaries["5h"]
+    assert local(now + 3600, "%a") not in summaries["5h"], summaries["5h"]
+    assert summaries["day"].endswith(f"reset {local(now + 86400, '%a %H:%M')}"), summaries["day"]
+    assert summaries["week"].endswith(f"reset {local(now + 345600, '%a %H:%M')}"), summaries["week"]
+    assert local(now + 345600, "%d %b") not in summaries["week"], summaries["week"]
+    assert summaries["edge"].endswith(f"reset {local(now + 7 * 86400, '%a %H:%M')}"), summaries["edge"]
+    assert summaries["month"].endswith(f"reset {local(now + 28 * 86400, '%a %d %b %H:%M')}"), summaries["month"]
+    assert "reset unavailable" in summaries["other"], summaries["other"]
+    vibe = module.vibe_limit_line(status, now)
+    assert vibe[0] == "Mistral Vibe", vibe
+    assert vibe[2][0][0].endswith(f"reset {local(now + 28 * 86400, '%a %d %b %H:%M')}"), vibe
     print(None)
 
 
@@ -3112,7 +3167,7 @@ def test_afk_dashboard_shows_vibe_monthly_line_like_codex(monkeypatch):
     canvas.winfo_width.return_value = 1920
     canvas.winfo_height.return_value = 1080
     reset = 1796083200
-    reset_label = datetime.fromtimestamp(reset).astimezone().strftime("%a %H:%M")
+    reset_label = datetime.fromtimestamp(reset).astimezone().strftime("%a %d %b %H:%M")
     countdown = "12d13h"
     known = {"available": True, "windows": [{"label": "month", "used_percent": 17.5, "resets_at": reset}]}
     summary = f"month 82% left · {countdown} · reset {reset_label}"
