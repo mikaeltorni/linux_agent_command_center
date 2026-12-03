@@ -2328,6 +2328,8 @@ session storage location. Older bookmarks without a reported path use the
 default transcript directory under `VIBE_HOME`. Vibe gets the first chance to
 resume an open turn. When Vibe confirms that it resumed the saved turn, ACC
 marks it active under the existing workflow so its completion can be tracked.
+ACC can reconnect tracking even when it had already recorded an interruption
+confirmed by the system shutdown.
 If ACC missed the live finish, the exact completed turn in Vibe's saved
 journal can close the workflow during login or native reopen.
 If Vibe records on reopen that the same turn has no work
