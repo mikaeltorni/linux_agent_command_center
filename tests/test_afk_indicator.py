@@ -1928,6 +1928,7 @@ def test_afk_daily_activity_shows_red_redstar_beside_star(monkeypatch):
     activity = {"daily": {
         "commits": {day: 37}, "stars": {day: 2},
         "minus_stars": {day: 1, previous: 3, future: 99}, "tokens": {day: 5000},
+        "runtime": {day: {"seconds": 63, "label": "1:03", "color": "#78ff67"}},
     }}
     monkeypatch.setattr(module, "measure_card_text", lambda _canvas, text, size, _bold: len(text) * size)
     module.draw_daily_activity(canvas, activity, 600, 800, 1.0)
@@ -1940,7 +1941,13 @@ def test_afk_daily_activity_shows_red_redstar_beside_star(monkeypatch):
     assert sorted(losses) == ["★1", "★3"]
     assert "-★1" not in texts and "★99" not in texts
     assert red.kwargs.get("fill") == "#ff6b6b" and yellow.kwargs.get("fill") == "#f6cf53"
-    assert red.args[1] == yellow.args[1] == other.args[1]
+    timer = next(call for call in calls if call.kwargs.get("tags") == "activity-runtime")
+    weekday = (today.weekday() + 1) % 7
+    row_top = 652 + weekday * 32
+    assert red.args[:2] == (96, row_top + 14.5)
+    assert yellow.args[1] == red.args[1]
+    assert other.args[1] < red.args[1] < timer.args[1]
+    assert timer.args[0] == other.args[0]
     assert red.args[0] < yellow.args[0] < other.args[0]
     assert all(call.kwargs.get("anchor") == "w" for call in (red, yellow, other))
     cell_right = 94 + (800 - 2 * 48 - 46) / 12
