@@ -954,39 +954,41 @@ def _vibe_json_records(files: Iterable[Path], *, tail_only: bool) -> Iterable[di
                 yield entry
 
 
-def vibe_turn_can_continue(
+def vibe_turn_recovery_state(
     session_id: str, turn_id: str, vibe_home: str, *, boot_ns: int,
-    shutdown_interrupted: bool = False, transcript_path: str = "",
-) -> bool:
-    """Check whether Vibe needs a new turn to recover from a saved failure.
+    shutdown_interrupted: bool = False, transcript_path: str = "", reopened_at_ns: int = 0,
+) -> str:
+    """Determine how to continue the exact turn in Vibe's saved projection.
 
     Parameters: session_id - exact native conversation; turn_id - last ACC turn;
         vibe_home - Vibe home used when no native directory was saved; boot_ns - current boot epoch
         in nanoseconds; shutdown_interrupted - ACC confirmed shutdown at the turn's end;
-        transcript_path - exact native transcript directory reported by Vibe, if saved.
-    Returns: whether the same native turn was interrupted or had a recoverable stream failure.
+        transcript_path - exact native transcript directory reported by Vibe, if saved;
+        reopened_at_ns - launch time when checking the outcome of Vibe's own recovery.
+    Returns: open for a pre-boot turn Vibe can try, prompt if a new turn is needed, or an empty string.
     """
     print(f"session_id={session_id} turn_id={turn_id} vibe_home={vibe_home} boot_ns={boot_ns} "
-          f"shutdown_interrupted={shutdown_interrupted} transcript_path={transcript_path}", file=sys.stderr)
+          f"shutdown_interrupted={shutdown_interrupted} transcript_path={transcript_path} "
+          f"reopened_at_ns={reopened_at_ns}", file=sys.stderr)
     from agent_workflow_status import previous_shutdown_interrupted
 
     if not turn_id or not re.fullmatch(r"[a-fA-F0-9-]{36}", session_id):
-        print(False, file=sys.stderr)
-        return False
+        print("", file=sys.stderr)
+        return ""
     try:
         if transcript_path:
             root = Path(transcript_path)
             if not root.is_absolute() or root.name != session_id:
-                print(False, file=sys.stderr)
-                return False
+                print("", file=sys.stderr)
+                return ""
         else:
             home = Path(vibe_home or Path.home() / ".vibe").expanduser()
             root = home / "logs" / "session" / "unified" / session_id
         pointer = json.loads((root / "CURRENT").read_text(encoding="utf-8"))
         generation = pointer["generation"]
         if not re.fullmatch(r"[0-9]+", generation) or pointer["session_id"] != session_id:
-            print(False, file=sys.stderr)
-            return False
+            print("", file=sys.stderr)
+            return ""
         checkpoint = json.loads(
             (root / "generations" / generation / "projection-state.json").read_text(encoding="utf-8")
         )
@@ -999,18 +1001,32 @@ def vibe_turn_can_continue(
         turn = projection.get("latestTurn") or {}
         if (turn.get("id") != turn_id or turn.get("sessionId") != session_id
                 or projection.get("activeCallbacks") or (projection.get("turnQueue") or {}).get("items")):
-            print(False, file=sys.stderr)
-            return False
+            print("", file=sys.stderr)
+            return ""
         reason = turn.get("reason")
         status = turn.get("status")
+        started_ms = turn.get("startedAt")
+        started_before_boot = type(started_ms) is int and 0 < started_ms * 1_000_000 < boot_ns
+        ended_ms = turn.get("completedAt")
+        ended_ns = ended_ms * 1_000_000 if type(ended_ms) is int else 0
+        if reopened_at_ns:
+            interrupted_on_reopen = (
+                started_before_boot and ended_ns >= reopened_at_ns
+                and status == "interrupted"
+                and reason == "Interrupted: nothing was left to resume after the restart"
+            )
+            result = "prompt" if interrupted_on_reopen else ""
+            print(result, file=sys.stderr)
+            return result
+        if status == "in_progress" and started_before_boot and not ended_ns:
+            print("open", file=sys.stderr)
+            return "open"
         error = turn.get("error") or {}
         code = error.get("code")
         http_status = (error.get("details") or {}).get("httpStatus")
-        ended_ms = turn.get("completedAt")
-        ended_ns = ended_ms * 1_000_000 if type(ended_ms) is int else 0
         if ended_ns >= boot_ns:
-            print(False, file=sys.stderr)
-            return False
+            print("", file=sys.stderr)
+            return ""
         # The saved projection has the Harness error code before the app server
         # translates it for clients. A transport failure may have no HTTP response.
         shutdown_stream_failure = status == "failed" and (
@@ -1020,15 +1036,16 @@ def vibe_turn_can_continue(
         if (not shutdown_interrupted and ended_ns > 0
                 and (shutdown_stream_failure or (status == "interrupted" and not reason))):
             shutdown_interrupted = previous_shutdown_interrupted(ended_ns, boot_ns)
-        result = (
+        recoverable_end = (
             status == "interrupted" and (bool(reason) or shutdown_interrupted)
             and reason not in {"client interrupt", "approval cancel_turn"}
         ) or (
             status == "failed" and code == "model_stream_failed"
             and type(http_status) is int and (http_status == 408 or 500 <= http_status <= 599)
         ) or (shutdown_stream_failure and shutdown_interrupted)
+        result = "prompt" if recoverable_end else ""
     except (OSError, UnicodeError, ValueError, TypeError, KeyError, AttributeError):
-        result = False
+        result = ""
     print(result, file=sys.stderr)
     return result
 
