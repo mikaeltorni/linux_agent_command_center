@@ -1,5 +1,8 @@
 # F1 — focused CLI summary rename
 Public forms: focused F2 opens an inline editor; text/backspace; Enter commits.
+Console-style editing: Ctrl/Alt+Left/Right word jumps, Shift+movement selection,
+typing/Backspace/Delete paints over the selection, Ctrl+a/e/u/k/w line and word
+operations (SummaryEditor.key + modifier-prefixed decode_key).
 No raw command grammar or numeric operands; missing/extra operands inapplicable to key events.
 | Operation | Success | Rejections | Owner |
 | --- | --- | --- | --- |

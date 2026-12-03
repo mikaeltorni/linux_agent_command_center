@@ -2013,8 +2013,13 @@ worktrees has no mark. The GNOME agent status taskbar does not show this mark.
 
 To rename the AI summary, focus a tracked CLI window on the X11 desktop and
 press **F2**. The inline editor opens with the current summary and the caret
-at the end. Press **Shift+F2** to start with an empty draft. Use the arrow
-keys, Home, End, Backspace and Delete to edit the draft. **Enter** saves the replacement; **Esc** cancels and
+at the end. Press **Shift+F2** to start with an empty draft. Edit the draft
+with the same hotkeys as a console line: Left/Right, Home/End, **Ctrl+Left**,
+**Ctrl+Right** (or **Alt+b**/**Alt+f**) to jump over a word, **Ctrl+a**/**Ctrl+e**
+for the start/end, **Ctrl+u**/**Ctrl+k** to kill to the start/end, **Ctrl+w**
+to delete the previous word, plus Backspace and Delete. Hold **Shift** with any
+movement key to select text, then type or press Backspace/Delete to paint over
+the selection. **Enter** saves the replacement; **Esc** cancels and
 keeps the original summary. An empty draft also leaves the summary unchanged.
 Editing keys are captured by the editor while it is open. The saved summary
 updates the window title and the linked Phrase Automation In Progress entry,
