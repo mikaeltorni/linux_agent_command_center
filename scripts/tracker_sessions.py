@@ -2919,6 +2919,18 @@ def _terminal_stderr_text(process: object) -> str:
     return text
 
 
+def _notes_startup_restore_requested() -> bool:
+    """Identify a background session attach requested by Notes at login.
+
+    Parameters: none.
+    Returns: whether the current attach is part of Notes login recovery.
+    """
+    print("parameters=none", file=sys.stderr)
+    requested = os.environ.get("PHRASE_AUTOMATION_STARTUP_RESTORE") == "1"
+    print(requested, file=sys.stderr)
+    return requested
+
+
 def startup_restore_monitor(monitor: int | None) -> int | None:
     """Select a connected startup display other than monitor one.
 
@@ -2983,7 +2995,7 @@ def spawn_terminal_with_command(
     if workspace is None:
         workspace = _transfer_source_workspace(launch_env)
     monitor = saved_monitor if saved_monitor is not None else default_placement_monitor(placement.monitor if placement else None)
-    startup_restore = os.environ.get("PHRASE_AUTOMATION_STARTUP_RESTORE") == "1"
+    startup_restore = _notes_startup_restore_requested()
     if startup_restore:
         monitor = startup_restore_monitor(monitor)
         if monitor is None:
@@ -3199,7 +3211,7 @@ def restore_session(
         return False
     kind = str(entry.get("kind") or "")
     login_recovery = not replace_live and kind != "codex" and (
-        boot_restore or os.environ.get("PHRASE_AUTOMATION_STARTUP_RESTORE") == "1"
+        boot_restore or _notes_startup_restore_requested()
     )
     stored_id = str(entry.get("runtime_session_id") or "").strip()
     override_id = str(runtime_session_id or "").strip()
@@ -3725,7 +3737,10 @@ def attach_session_in_new_terminal(
         runtime_id_validator=runtime_id_validator,
     )
     if not entry:
-        zenity_error(f"Could not restore session '{session_id}'.")
+        if _notes_startup_restore_requested():
+            print(f"Could not restore session at login: {session_id}", file=sys.stderr)
+        else:
+            zenity_error(f"Could not restore session '{session_id}'.")
         print(1, file=sys.stderr)
         return 1
     touch_last_opened(session_id, root=root)
