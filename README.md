@@ -1256,10 +1256,16 @@ Use `--` if a literal prompt must start with an option-looking word.
   goal remains visible. After every resize, the panel uses at most 75% of the
   console's width and 75% of its height, measured inside the window frame.
   The panel wraps text, fits whole rows below its top edge, and restores rows
-  as the console grows. It names explicitly skipped phases and test/code/commit
-  steps under `Skipped:`. Task completion follows the saved plan. ACC records
-  response completion separately. Without a plan, a non-question turn can
-  still show `Skipped (not reported):` to identify missing evidence. Existing
+  as the console grows. Under `Skipped:`, the panel names explicitly skipped
+  phases and combines repeated skips by stage or action, such as
+  `Write tests ×4`. `Todo:` previews the next three entries. `Completed:`
+  previews up to three distinct entries from the end of the plan and counts
+  repeated labels. Counts indicate when the panel omits more entries. Open
+  the session's `ACC_WORKFLOW_FILE` for every action and its saved evidence,
+  including the reasons for explicit skips. Task completion follows the saved
+  plan. ACC records response completion separately. Without a plan, a
+  non-question turn can still show `Skipped (not reported):` to identify
+  missing evidence. Existing
   task rows and their counts remain intact across response
   boundaries. Session-owned `.request.json` and `.completion.json` checkpoints
   sit beside the assigned plan; the tracker does not rewrite the plan.
@@ -1275,7 +1281,8 @@ Use `--` if a literal prompt must start with an option-looking word.
   `workflow.interaction` contains `mode` (`task`, `continue`, `question`),
   `state` (`active` or `complete`) and a display `label`. `workflow.task_complete`
   distinguishes task completion from an answered question.
-  `workflow.skipped_text` remains available when there is an explanation. Regression checks:
+  `workflow.skipped_text` carries the same skip summary when there is an
+  explanation. Regression checks:
   `python3 -m pytest tests/test_workflow_skipped_stages.py -q`.
 
   Selected global workflow instructions require agents to establish their
