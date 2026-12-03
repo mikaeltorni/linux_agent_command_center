@@ -336,6 +336,7 @@ GLOBAL_ENVIRONMENT: dict[str, str] = {
     "PHRASE_AUTOMATION_STARTUP_RESTORE": "internal Notes login attach mode; skipped restores return a failure status without a session error dialog; successful attaches report placed X11 window IDs for the startup grid",
     "AGENT_COMMAND_CENTER_SESSIONS_RESTORE_ON_BOOT": "1 recreates wrapped panes at login; 0 keeps registry rows inactive",
     "CLAUDE_CLARIFY_VOICE": "shared Claude and Vibe clarification voice (default af_jessica). For Vibe, set it in the ACC tracker environment",
+    "CLAUDE_CONFIG_DIR": "native Claude Code configuration and transcript directory, saved for tracked session recovery (default ~/.claude)",
     "CLAUDE_CODE_OAUTH_TOKEN_FILE": "private file containing an optional long-lived token for ACC Claude launches (default ~/.config/claude-code/oauth-token)",
     "VIBE_HOME": "Vibe configuration, skills and login home (default ~/.vibe)",
     "VIBE_ENABLE_UPDATE_CHECKS": "set to false inside managed Vibe launches and resumes; run vibe update separately",
