@@ -4874,7 +4874,7 @@ def finish_agent_workflow(agent: dict, completed_at: str, outcome: str = 'Comple
     for row in list_sessions():
         env = row.get('launch_env') or {}
         if isinstance(env, dict) and env.get('CODEX_AGENT_FEATURE_KEY') == agent['feature_key']:
-            result = finish_registered_workflow(row, timestamp.timestamp(), STATE_DIR, outcome)
+            result = finish_registered_workflow(row, timestamp.timestamp(), STATE_DIR, outcome, live_end=True)
             print(result)
             return result
     print(False)

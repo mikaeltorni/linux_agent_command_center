@@ -843,14 +843,18 @@ def _vibe_json_records(files: Iterable[Path], *, tail_only: bool) -> Iterable[di
                 yield entry
 
 
-def vibe_turn_can_continue(session_id: str, turn_id: str, vibe_home: str) -> bool:
+def vibe_turn_can_continue(
+    session_id: str, turn_id: str, vibe_home: str, *, shutdown_interrupted: bool = False,
+) -> bool:
     """Check whether Vibe needs a new turn to recover from a saved failure.
 
     Parameters: session_id - exact native conversation; turn_id - last ACC turn;
-        vibe_home - Vibe home saved at launch.
+        vibe_home - Vibe home saved at launch; shutdown_interrupted - system
+        shutdown was observed at the turn's end.
     Returns: whether the same native turn ended on a recoverable failure.
     """
-    print(f"session_id={session_id} turn_id={turn_id} vibe_home={vibe_home}", file=sys.stderr)
+    print(f"session_id={session_id} turn_id={turn_id} vibe_home={vibe_home} "
+          f"shutdown_interrupted={shutdown_interrupted}", file=sys.stderr)
     if not turn_id or not re.fullmatch(r"[a-fA-F0-9-]{36}", session_id):
         print(False, file=sys.stderr)
         return False
@@ -880,7 +884,7 @@ def vibe_turn_can_continue(session_id: str, turn_id: str, vibe_home: str) -> boo
         error = turn.get("error") or {}
         http_status = (error.get("details") or {}).get("httpStatus")
         result = (
-            turn.get("status") == "interrupted" and bool(reason)
+            turn.get("status") == "interrupted" and (bool(reason) or shutdown_interrupted)
             and reason not in {"client interrupt", "approval cancel_turn"}
         ) or (
             turn.get("status") == "failed" and error.get("code") == "model_stream_failed"
