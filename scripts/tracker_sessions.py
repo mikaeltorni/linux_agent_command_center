@@ -778,7 +778,7 @@ def build_restore_command(
         if runtime_id:
             command.append(runtime_id)
     if continuation_prompt and runtime_id and kind != "codex":
-        if kind == "cline" and not any(arg in {"-i", "--interactive"} for arg in command):
+        if kind == "cline" and not any(arg in {"-i", "--tui"} for arg in command):
             command.append("-i")
         if kind == "grok" or (kind == "opencode" and "run" not in prefix[1:]):
             command.append("--prompt")
@@ -2888,6 +2888,10 @@ def restore_session(
         logger.warning("session restore missing launch metadata id=%s", session_id)
         print(False)
         return False
+    kind = str(entry.get("kind") or "")
+    login_recovery = not replace_live and kind != "codex" and (
+        boot_restore or os.environ.get("PHRASE_AUTOMATION_STARTUP_RESTORE") == "1"
+    )
     stored_id = str(entry.get("runtime_session_id") or "").strip()
     override_id = str(runtime_session_id or "").strip()
     runtime_id = override_id
@@ -2903,7 +2907,7 @@ def restore_session(
                     stored_id,
                     session_id,
                 )
-        elif runtime_id_validator is None or validated_stored_id:
+        elif validated_stored_id or (runtime_id_validator is None and not login_recovery):
             runtime_id = stored_id
         else:
             logger.info(
@@ -2915,12 +2919,23 @@ def restore_session(
         logger.warning("session restore could not validate the native OpenCode session id=%s", session_id)
         print(False)
         return False
-    if not runtime_id and runtime_id_resolver:
+    # Login can recover an uncaptured provider rollout when the dispatcher can
+    # match its original prompt. Project-wide "latest" is only for manual use.
+    original_prompt = str(entry.get("copy_prompt") or "")
+    launch_command = entry.get("launch_command") or []
+    matchable_provider_launch = (
+        kind in LAUNCHER_MODEL_KINDS and bool(original_prompt) and bool(launch_command)
+        and str(launch_command[-1]).startswith(original_prompt)
+    )
+    if not runtime_id and runtime_id_resolver and (not login_recovery or matchable_provider_launch):
         candidate = str(runtime_id_resolver(entry) or "").strip()
         if candidate:
-            if runtime_id_validator is None or runtime_id_validator(entry, candidate):
+            if (runtime_id_validator is None and not login_recovery
+                    or runtime_id_validator is not None and runtime_id_validator(entry, candidate)):
                 runtime_id = candidate
-                update_runtime_session_id(session_id, runtime_id, root=root)
+                updated_entry = update_runtime_session_id(session_id, runtime_id, root=root)
+                if login_recovery and updated_entry is not None:
+                    entry = updated_entry
             else:
                 logger.info(
                     "session restore ignoring resolver runtime id=%s acc=%s",
@@ -2929,14 +2944,15 @@ def restore_session(
                 )
     restore_path, restore_env = session_restore_context(entry, runtime_id)
     continuation = ""
-    if (not replace_live and entry.get("kind") != "codex" and validated_stored_id
-            and (boot_restore or os.environ.get("PHRASE_AUTOMATION_STARTUP_RESTORE") == "1")
-            and runtime_id == stored_id
-            and runtime_id not in claimed_runtime_session_ids(
-                str(entry.get("project_path") or ""), str(entry.get("kind") or ""),
-                exclude_session_id=session_id, root=root,
-            )):
-        continuation = boot_continuation_prompt(entry, runtime_id)
+    if login_recovery:
+        if not runtime_id or runtime_id in claimed_runtime_session_ids(
+            str(entry.get("project_path") or ""), kind, exclude_session_id=session_id, root=root,
+        ):
+            logger.warning("session login restore has no unique validated conversation id=%s kind=%s", session_id, kind)
+            print(False, file=sys.stderr)
+            return False
+        if validated_stored_id or runtime_id != stored_id:
+            continuation = boot_continuation_prompt(entry, runtime_id)
     restore_command = build_restore_command(
         entry,
         runtime_session_id=runtime_id,
