@@ -2341,6 +2341,9 @@ the latest turn. A completed reply or an unanswered question or plan confirmatio
 keeps the session idle. A recorded abort requires evidence of system shutdown.
 Interactive OpenCode continuations open in mini mode so the saved session
 receives the prompt on OpenCode 1.x.
+For Cline's regular local store, ACC checks the exact conversation in the
+saved session index or manifest, including sessions outside the recent history
+list. Explicit storage flags and remote backends still use Cline's history command.
 Cline 3 discards positional prompts when resuming by ID. ACC waits up to ten
 seconds for an empty chat composer in the newly restored, detached pane before
 sending the continuation. If the composer stays unavailable or a client
