@@ -2353,7 +2353,11 @@ For local Cline sessions, ACC checks the exact conversation in the saved
 session index or manifest, including sessions outside the recent history list.
 The resume command keeps Cline's original `--config`, `--data-dir`, and
 `--cwd` options so the lookup and resume use the same local store. Remote
-backends use Cline's history command.
+backends use Cline's history command. ACC also preserves the exact conversation
+selected by `clr`, including for older bookmarks with the ID in their saved
+launch command. At login, when no matching pane is already live, the newest
+explicit bookmark takes precedence if several point to the same conversation
+in the same project.
 Cline 3 discards positional prompts when resuming by ID. ACC waits up to ten
 seconds for an empty chat composer in the newly restored, detached pane before
 sending the continuation. If the composer stays unavailable or a client
