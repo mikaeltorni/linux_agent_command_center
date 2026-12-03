@@ -125,6 +125,7 @@ from agent_status_publisher import (
 )
 from tracker_sessions import (
     BOOT_CONTINUATION_PROMPT,
+    vibe_home_at_project,
     LAUNCHER_MODEL_KINDS,
     SESSION_KINDS,
     TITLE_RESCAN_INTERVAL_SECONDS,
@@ -3285,7 +3286,7 @@ def agent_metadata_env(
         env["ATTS_SUPPRESS_ANNOUNCEMENTS"] = "1"
         append_log("rate-limit probe metadata preserves quiet child settings")
     if kind == "vibe":
-        env["VIBE_HOME"] = os.environ.get("VIBE_HOME", str(Path.home() / ".vibe"))
+        env["VIBE_HOME"] = vibe_home_at_project(os.environ.get("VIBE_HOME", ""), project_path)
         env["CODEX_HOME"] = env["VIBE_HOME"]
         storage_root = os.environ.get("VIBE_SESSION_LOGGING__SAVE_DIR")
         if storage_root:
