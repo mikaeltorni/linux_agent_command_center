@@ -829,9 +829,9 @@ def test_vibe_workflow_hook_supplies_the_missing_plan_path(tmp_path, reserved):
     print(None)
 
 
-@pytest.mark.parametrize("opening", ["retry", "cancel", "startup", "resume", "native-picker"])
+@pytest.mark.parametrize("opening", ["retry", "cancel", "startup", "resume", "native-picker", "missing"])
 def test_open_vibe_transfer_from_session_picker(tmp_path, monkeypatch, opening):
-    """Retry a saved Vibe transfer on request and otherwise preserve resume behavior.
+    """Retry a saved transfer and keep unstarted bookmarks quiet during login.
 
     Parameters: tmp_path - isolated ACC state and project; monkeypatch - desktop
         and tmux subprocess replacements; opening - picker action or startup mode.
@@ -847,7 +847,8 @@ def test_open_vibe_transfer_from_session_picker(tmp_path, monkeypatch, opening):
     monkeypatch.setattr(tracker_sessions, "tmux_has_session", lambda name: False)
     monkeypatch.setattr(tracker_sessions, "ensure_gui_session_env", lambda: None)
     monkeypatch.setattr(tracker_sessions, "gui_overlay_available", lambda: True)
-    monkeypatch.setattr(tracker_sessions, "zenity_error", lambda message: None)
+    restore_errors = []
+    monkeypatch.setattr(tracker_sessions, "zenity_error", restore_errors.append)
     monkeypatch.setattr(tracker_sessions, "spawn_detached_title_reassert", lambda *args: None)
     monkeypatch.setattr(tracker_sessions, "spawn_terminal_with_command", lambda *args, **kwargs: 0)
     monkeypatch.delenv("PHRASE_AUTOMATION_STARTUP_RESTORE", raising=False)
@@ -876,6 +877,12 @@ def test_open_vibe_transfer_from_session_picker(tmp_path, monkeypatch, opening):
         root=tmp_path,
     )
 
+    if opening == "missing":
+        assert tracker._attach_session_in_new_terminal_with_restore("missing") == 1
+        assert restore_errors == ["Could not restore session 'missing'."]
+        assert confirmations == launches == []
+        print(None)
+        return
     result = tracker._attach_session_in_new_terminal_with_restore("transfer")
     assert result == (1 if opening in {"cancel", "startup"} else 0)
     if opening in {"retry", "resume", "native-picker"}:
@@ -896,5 +903,7 @@ def test_open_vibe_transfer_from_session_picker(tmp_path, monkeypatch, opening):
     assert len(confirmations) == int(opening in {"retry", "cancel"})
     if confirmations:
         assert confirmations[0][:2] == ["zenity", "--question"]
+    if opening == "startup":
+        assert restore_errors == []
     assert tracker_sessions.get_session("transfer", root=tmp_path)["launch_command"] == saved_command
     print(None)
