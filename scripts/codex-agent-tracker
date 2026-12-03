@@ -1639,9 +1639,9 @@ def cmd_session_exec(args) -> int:
         print("session-exec requires an agent command.", file=sys.stderr)
         print(2, file=sys.stderr)
         return 2
-    # Vibe's pre-agent hook checks the resumed conversation before recording
-    # the prompt. A refused resume must leave the prior workflow untouched.
-    if args.kind not in {"codex", "vibe"} and command[-1] == BOOT_CONTINUATION_PROMPT:
+    # These provider rollouts can report a start before recording the user text.
+    # Other launchers with a startup prompt report it through their native hook.
+    if args.kind in LAUNCHER_MODEL_KINDS and command[-1] == BOOT_CONTINUATION_PROMPT:
         entry = get_session_by_tmux_name(current_tmux_session_name())
         plan = workflow_request_source(entry) if entry else None
         if plan is not None and str(plan) == env.get("ACC_WORKFLOW_FILE"):
