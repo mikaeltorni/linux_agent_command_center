@@ -2367,9 +2367,9 @@ sending the continuation. If the composer stays unavailable or a client
 attaches first, the session stays open for manual input.
 ACC records the effective Claude Code configuration directory at launch.
 At login, it uses that directory to verify and reopen the saved conversation,
-including launches with a custom `CLAUDE_CONFIG_DIR`. A recorded turn
-end after a final reply, an unanswered question, or a pending plan approval
-keeps the session idle. Automatic continuation reuses the saved Claude
+including launches with a custom `CLAUDE_CONFIG_DIR`. A saved successful
+final reply keeps the session idle even if Claude did not save its turn-duration
+record. An unanswered question or a pending plan approval also keeps it idle. Automatic continuation reuses the saved Claude
 conversation ID even when the original launch used `--fork-session`.
 For Claude Code, Grok, and OpenCode, ACC records the continuation when the
 native prompt hook reports that the CLI received it.
