@@ -684,6 +684,31 @@ def _strip_flag_values(command: list[str], flags: frozenset[str]) -> list[str]:
     return result
 
 
+def _strip_vibe_resume_selectors(command: list[str]) -> list[str]:
+    """Remove saved native session selectors before Vibe restore chooses an ID.
+
+    Parameters: command - nonempty Vibe argv from the session registry.
+    Returns: the executable and all arguments other than old session selectors.
+    """
+    print(f"command={command}", file=sys.stderr)
+    executable, *arguments = command
+    result = [executable]
+    resume_id_follows = False
+    for index, argument in enumerate(arguments):
+        if argument == "--":
+            result.extend(arguments[index:])
+            break
+        if resume_id_follows and not argument.startswith("-"):
+            resume_id_follows = False
+            continue
+        resume_id_follows = argument == "--resume"
+        if (not resume_id_follows and argument not in {"-c", "--continue"}
+                and not argument.startswith("--resume=")):
+            result.append(argument)
+    print(result, file=sys.stderr)
+    return result
+
+
 @log_call(logger)
 def build_restore_command(
     entry: dict[str, Any],
@@ -722,6 +747,8 @@ def build_restore_command(
                 model_id,
             )
         launch_command = _command_with_model(kind, launch_command, model_id)
+    if kind == "vibe" and launch_command:
+        launch_command = _strip_vibe_resume_selectors(launch_command)
     prefix = launch_command_prefix(launch_command)
     if kind in CODEX_STYLE_RESUME_KINDS:
         # Initial attachments already belong to the saved conversation.
