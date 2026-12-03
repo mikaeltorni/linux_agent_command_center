@@ -48,6 +48,8 @@ def test_docs_commit_progress(tmp_path, writing, commit, outer):
     if outer != 'skipped':
         assert 'Write and verify README.md' in text
         assert 'Commit documentation' in text
+        if writing == 'in_progress':
+            assert text.count('Write and verify README.md') == 1
         if writing == 'complete' and commit in {'pending', 'in_progress'}:
             assert '4 Write documentation · Commit documentation · 1 out of 2' in text
         if commit == 'pending':

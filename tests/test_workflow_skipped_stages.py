@@ -254,3 +254,57 @@ def test_bad_completion_metadata_preserves_current_turn(session, content):
     plan.with_suffix('.completion.json').write_text(content)
     assert model.agent_workflow_payload(row) == before
     print(None)
+
+
+@pytest.mark.parametrize('distinct_features', [False, True])
+def test_long_plans_group_repeated_skips_in_both_displays(session, distinct_features, monkeypatch):
+    """Count repeated skipped stages without inflating the outline or changing progress.
+
+    Parameters: session - isolated tracked session; distinct_features - whether each cycle has its own feature;
+        monkeypatch - disables optional background summaries.
+    Returns: None.
+    """
+    print(f'session={session} distinct_features={distinct_features} monkeypatch={monkeypatch}')
+    monkeypatch.setattr('kitty_outline_helper.read_workflow_code_summaries', lambda _: ())
+    _, _, row, plan, _, clock = session
+    saved = write_plan(plan, 'in_progress', clock['epoch'] + 1)
+    source = saved.split('| 1 | Write code |', 1)[0]
+    for cycle in range(17):
+        step = cycle * 3 + 1
+        feature = f'recovery-{cycle}' if distinct_features else 'recovery'
+        status = 'in_progress' if cycle == 16 else 'complete'
+        commit = 'pending' if cycle == 16 else 'complete'
+        source += f'| {step} | Write code | {feature} | 3.1 | Check native recovery | skipped | User requested no tests. |\n'
+        source += f'| {step+1} | Write code | {feature} | 3.2 | Fix recovery | {status} | Reviewed logs. |\n'
+        source += f'| {step+2} | Write code | {feature} | 3.3 | Commit | {commit} | |\n'
+    plan.write_text(source)
+    progress = model.agent_workflow_payload(row)
+    host, _ = _host_with_mock_display()
+    host.set_workflow_project(str(plan))
+    expected_skip = 'Skipped: Write tests ×17'
+    stage = '19.2' if distinct_features else '3.2'
+    assert progress['label'] == f'{stage} Write code · 32 out of 34'
+    assert progress['skipped_text'] == expected_skip
+    assert host.workflow.spec.text().splitlines()[:2] == [progress['label'], expected_skip]
+    assert host.workflow.spec.text(details=False) == progress['label']
+    assert plan.read_text() == source
+    print(None)
+
+
+def test_long_legacy_skip_lists_report_omitted_actions(session):
+    """Bound distinct skips in older plans and leave every reason on disk.
+
+    Parameters: session - isolated tracked session and plan.
+    Returns: None.
+    """
+    print(f'session={session}')
+    _, _, row, plan, _, clock = session
+    source = write_plan(plan, 'in_progress', clock['epoch'] + 1)
+    for step in range(4, 10):
+        source += f'| {step} | Write code | Legacy check {step} | skipped | Evidence {step} |\n'
+    plan.write_text(source)
+    progress = model.agent_workflow_payload(row)
+    assert progress['skipped_text'] == 'Skipped: Legacy check 4, Legacy check 5, Legacy check 6, 3 more in plan'
+    assert progress['label'] == '3.2 Write code · 1 out of 3'
+    assert plan.read_text() == source
+    print(None)

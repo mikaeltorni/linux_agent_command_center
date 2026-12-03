@@ -236,7 +236,7 @@ def wait_for_workflow_panel(window, accepts):
 
 @pytest.mark.parametrize("title_height", [0, 37])
 def test_workflow_overlay_stays_within_console_after_resize(workflow_display, tmp_path, title_height):
-    """Feed a long plan to the helper and measure the mapped child across resizes.
+    """Measure the compact outline of a long plan across terminal resizes.
 
     Parameters: workflow_display - private X11 server; tmp_path - isolated workflow plan;
         title_height - window-manager title bar height in pixels.
@@ -282,7 +282,7 @@ def test_workflow_overlay_stays_within_console_after_resize(workflow_display, tm
                 f"UPSERT resize {terminal} 20 120 90 1 4\n"
             )
             app.stdin.flush()
-            expanded = wait_for_workflow_panel(frame, lambda w, h: 0 < w <= 630 and 225 < h <= 655)
+            expanded = wait_for_workflow_panel(frame, lambda w, h: 0 < w <= 630 and 70 < h <= 160)
             for width, height in ((840, 301), (330, 221), (330, 119), (319, 97), (840, 874)):
                 if parent:
                     display.place(frame, 0, 0, width, height + title_height, (0, 0, 0), 1)
