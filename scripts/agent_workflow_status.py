@@ -184,9 +184,7 @@ class WorkflowProgress:
             return result
         if self.interaction_mode == 'question' or self.task_pending:
             task = replace(self, interaction_mode='', interaction_state='', task_pending=False)
-            prefix = workflow_interaction(self)['label'] if (
-                self.interaction_mode == 'question' or self.interaction_state == 'waiting'
-            ) else 'Task pending'
+            prefix = workflow_interaction(self)['label'] if self.interaction_mode == 'question' else 'Task pending'
             result = f'{prefix} · {task.label}' if task.tasks else prefix
             print(result)
             return result
@@ -510,7 +508,7 @@ def read_workflow_completion(source: str | Path) -> dict:
     """Read a bounded backend-only turn-end checkpoint.
 
     Parameters: source - assigned plan or launch directory.
-    Returns: validated end time, owning request, outcome and any answer wait.
+    Returns: validated end time, owning request and outcome, or an empty mapping.
     """
     print(f'source={source}')
     result = {}
@@ -568,45 +566,12 @@ def record_workflow_completion(source: str | Path, completed_at: float, outcome:
                 print(False)
                 return False
             completion = {'requested_at_ns': requested, 'completed_at_ns': ended_ns, 'outcome': outcome}
-            if (previous.get('requested_at_ns') == requested
-                    and previous.get('awaiting_input') is True and outcome == 'Complete'):
-                completion['awaiting_input'] = True
             _write_workflow_completion(plan, completion)
     except OSError:
         print(False)
         return False
     print(True)
     return True
-
-
-def record_workflow_answer_wait(plan: Path, requested_at_ns: int, turn_id: str) -> bool:
-    """Associate an observed clarification with the completed request that asked it.
-
-    Parameters: plan - validated session-owned plan; requested_at_ns - observed request epoch;
-        turn_id - native turn that issued the clarification.
-    Returns: whether the same request still owns the recorded wait.
-    """
-    print(f'plan={plan} requested_at_ns={requested_at_ns} turn_id={turn_id}')
-    if not plan.is_absolute() or not requested_at_ns or not turn_id:
-        print(False)
-        return False
-    try:
-        with plan.with_suffix('.request.lock').open('a') as lock:
-            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
-            request = read_workflow_request(plan)
-            completion = read_workflow_completion(plan)
-            if (request.get('requested_at_ns') == requested_at_ns
-                    and request.get('turn_id') == turn_id
-                    and completion.get('requested_at_ns') == requested_at_ns
-                    and completion.get('outcome') == 'Complete'):
-                if completion.get('awaiting_input') is not True:
-                    _write_workflow_completion(plan, {**completion, 'awaiting_input': True})
-                print(True)
-                return True
-    except OSError:
-        pass
-    print(False)
-    return False
 
 
 def finish_registered_workflow(row: dict, completed_at: float, state_dir: Path,
@@ -707,7 +672,7 @@ def workflow_interaction(progress: WorkflowProgress) -> dict:
     result = {}
     if progress.interaction_mode:
         mode, state = progress.interaction_mode, progress.interaction_state
-        label = 'Awaiting input' if state == 'waiting' else {
+        label = {
             'question': 'Question answered' if state == 'complete' else 'Question',
             'continue': 'Continuing', 'steering': 'Updating plan', 'task': 'Task',
         }.get(mode, 'Task')
@@ -1111,9 +1076,7 @@ def read_workflow_progress(source: str | Path) -> WorkflowProgress:
     elif mode == 'question':
         result = replace(progress, interaction_mode=mode, interaction_state='complete' if ended else 'active')
     elif progress.tasks and any(status in {'pending', 'in_progress'} for _, status in progress.tasks):
-        waiting = (mode in {'task', 'continue'} and ended and completion.get('outcome') == 'Complete'
-                   and completion.get('awaiting_input') is True)
-        interaction_state = 'waiting' if waiting else 'complete' if ended else 'active'
+        interaction_state = 'complete' if ended else 'active'
         result = replace(progress, interaction_mode=mode, interaction_state=interaction_state, task_pending=ended)
     elif mode:
         result = replace(result, interaction_mode=mode, interaction_state='complete' if ended else 'active')

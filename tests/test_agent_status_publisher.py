@@ -4000,12 +4000,12 @@ def test_completion_survives_boot_before_terminal_is_reopened(
     print(None)
 
 
-@pytest.mark.parametrize("case", ["clarification", "optional", "older-turn", "complete-plan", "interrupted"])
-def test_vibe_text_clarification_updates_workflow_status(tmp_path, monkeypatch, case):
-    """Track a clarification after Vibe returns to its normal command prompt.
+@pytest.mark.parametrize("case", ["completed-reply", "restored-flag"])
+def test_vibe_completed_reply_does_not_create_an_answer_wait(tmp_path, monkeypatch, case):
+    """Keep ordinary chat idle after Vibe finishes a reply containing a question.
 
     Parameters: tmp_path - isolated tracker and Vibe home; monkeypatch - dependency overrides;
-        case - observed response, turn ownership or completion boundary.
+        case - completed native reply or a persisted pre-fix wait.
     Returns: None.
     """
     print(f"tmp_path={tmp_path} monkeypatch={monkeypatch} case={case}")
@@ -4031,12 +4031,10 @@ def test_vibe_text_clarification_updates_workflow_status(tmp_path, monkeypatch, 
         "the switch refused with a warning (keeping the current instance), capped after N rapid switches, or "
         "something else? Once you complete that sentence, I'll run the 3.1 baseline checks."
     )
-    if case == "optional":
-        reply = "The investigation is recorded. Would you also like a diagram?"
     checkpoint.write_text(json.dumps({
         "turn": {
             "type": "terminal",
-            "turn_id": "older" if case == "older-turn" else "turn-1",
+            "turn_id": "turn-1",
             "outcome": {"type": "completed", "output": [{"type": "text", "text": reply}]},
         },
     }))
@@ -4048,18 +4046,19 @@ def test_vibe_text_clarification_updates_workflow_status(tmp_path, monkeypatch, 
              }}]
     now = _now()
     assert record_workflow_request(plan, (now - timedelta(seconds=20)).timestamp(), turn_id="turn-1")
-    remaining = "complete" if case == "complete-plan" else "pending"
     original = (
         "## Tasks\n| 1 | Establish worktree | complete | |\n| 2 | Plan | complete | |\n"
-        f"| 3 | Write code | {remaining} | |\n| 4 | Write documentation | {remaining} | |\n"
+        "| 3 | Write code | pending | |\n| 4 | Write documentation | pending | |\n"
     )
     plan.write_text(original)
     updated = (now - timedelta(seconds=15)).timestamp()
     os.utime(plan, (updated, updated))
     completed_at = now - timedelta(seconds=10)
-    assert record_workflow_completion(
-        plan, completed_at.timestamp(), "Interrupted" if case == "interrupted" else "Complete",
-    )
+    assert record_workflow_completion(plan, completed_at.timestamp(), "Complete")
+    if case == "restored-flag":
+        completion = plan.with_suffix(".completion.json")
+        completion.write_text(json.dumps({**json.loads(completion.read_text()), "awaiting_input": True}))
+        checkpoint.unlink()
     agent = {"token": name, "kind": "vibe", "feature_key": name, "active_turn": False,
              "active_completed_at": completed_at.isoformat()}
     state = {"agents": {name: agent}}
@@ -4086,29 +4085,19 @@ def test_vibe_text_clarification_updates_workflow_status(tmp_path, monkeypatch, 
     row, display = tick(now)
     host, _ = _host_with_mock_display()
     host.set_workflow_project(str(plan))
-    if case == "clarification":
-        assert (row["phase"], row["phase_reason"]) == (PHASE_ATTN, "awaiting-user-answer")
+    for seconds in range(2):
+        assert row["phase"] == display["phase"] == PHASE_DONE
+        assert row["phase_reason"] != "awaiting-user-answer"
+        assert display["phase_reason"] != "awaiting-user-answer"
         assert row["active_turn"] is False
-        assert (display["workflow"]["label"], display["workflow"]["fraction"]) == ("Awaiting input · Write code", 0.5)
+        assert (display["workflow"]["label"], display["workflow"]["fraction"]) == ("Task pending · Write code", 0.5)
         assert display["workflow"]["task_complete"] is False
-        assert host.workflow.spec.text().splitlines()[0] == "Awaiting input · Write code"
-        pane[0] = None
-        row, display = tick(now + timedelta(seconds=1))
-        assert row["phase"] == PHASE_ATTN
-        assert display["workflow"]["label"] == "Awaiting input · Write code"
-        assert plan.read_text() == original
-
-        assert record_workflow_request(plan, (now + timedelta(seconds=2)).timestamp(), turn_id="turn-2", new_plan=True)
-        agent.update(active_turn=True, active_started_at=(now + timedelta(seconds=2)).isoformat())
-        pane[0] = "• Working (8s • esc to interrupt)"
-        row, display = tick(now + timedelta(seconds=3))
-        assert row["phase"] == PHASE_RUNNING
-        assert display["workflow"]["label"] == "Establish worktree · Awaiting plan"
-        host._refresh_workflow()
-        assert host.workflow.spec.text().splitlines()[0] == "Establish worktree · Awaiting plan"
-    else:
-        assert row["phase"] != PHASE_ATTN
-        assert "Awaiting input" not in host.workflow.spec.text()
+        assert host.workflow.spec.text().splitlines()[0] == "Task pending · Write code"
+        if seconds == 0:
+            pane[0] = None
+            row, display = tick(now + timedelta(seconds=1))
+            host._refresh_workflow()
+    assert plan.read_text() == original
     publisher.announce_vibe_question.assert_not_called()
     print(None)
 
